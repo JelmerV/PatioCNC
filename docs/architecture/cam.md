@@ -41,3 +41,17 @@ In src/toolpath/pipeline.rs resolve computational inputs once. Prepare independe
 - Validate even full retracts against known travel, stick-out and obstacles. Unknown setup information cannot justify a shortcut. Keep conservative fallback distinct from proven clearance.
 - Bound swept-depth evidence by segment endpoints. A sloping cut cannot clear beyond its end. Credit only stock actually removed by the accepted trajectory, including fitted arcs. Recheck walls, depth, engagement and stock evidence in execution order. Fall back to linear motion when proof fails.
 - Keep independent replay and negative controls for missing cuts, excessive depth and unsafe links. Sampled coverage is not a continuous proof. See tests/vcarve_optimization.rs, tests/common/vcarve_clamps.rs and [historical measurements](../reference/benchmarks/README.md).
+
+## Post package boundaries
+
+- **`post_issues` and the form assume a TOML package.** A `post.rhai` must give its properties (`PropDef`, with their place in the file for
+  `properties_in_file_order`) and its load errors with file and line the same way, or the Post tab shows nothing useful.
+- **The source map must stay the engine's.** `gcodelink`, the cross-check (the machine's own code) and `Output::insert_lines` rely on
+  `Rendered.source` being one entry per line written by the engine; a Rhai handler must not be able to write lines past it or set it.
+- **`props::check` is the only gate for property values**: a Rhai post reading `props` must go through `prop_values` too, or the form and the
+  export disagree.
+- **`check_machine` is the Test post**: whatever a Rhai post needs to render the test program (its scripts) must come from the machine's
+  `PostPackage.files`, never from the folder at render time, or Test post and the export can differ.
+- **Customise copies the built-in's TOML**; a built-in that becomes Rhai needs Customise to copy every file of the package.
+- **The import window and `preview_import`** load the post to say whether it loads: loading a Rhai script must be safe on an untrusted file
+  (no file or network access, a time limit) before it is shown in that window.

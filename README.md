@@ -33,13 +33,12 @@ There is no project page yet: this repository is the place for downloads, proble
   tool libraries and translations are plain files; `patio-gcode` writes G-code from the command line. The CAM core is a separate
   crate with no GUI dependency.
 - **The workspace.** Light and dark themes in the PatioCNC colours with Inter and IBM Plex Mono built in, or the desktop's accent
-  and fonts (Preferences → Appearance); millimetres or inches (decimals or fractions); English and Italian; a setup assistant, a
+  and fonts (Preferences → Appearance); millimetres or inches (decimals or fractions); English and Italian plus partial Dutch and German; a setup assistant, a
   quick tour and five sample projects.
 
 Every option is described in [docs/features.md](docs/features.md); what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 Settings and machine lists of versions before 0.8.0 are not carried over; old projects open, and you choose their machine again.
-Planned next: registries that let new tools, importers, generators and checks plug in without wiring code by hand
-([extensible architecture](docs/devlog/extensible-architecture/README.md)).
+See the [roadmap](ROADMAP.md) for priorities and the [documentation guide](docs/README.md) for contributors.
 
 ![2D design: a rounded plate with a pocketed name and four drilled holes](docs/site/screenshot-2d.png)
 *2D design: draw or import shapes, assign them to profile, pocket, V-carve, drill or inlay operations, and set the tool, depth, passes and options such as tabs, ramping and lead-in.*
@@ -126,7 +125,7 @@ no GUI dependency and also builds the command-line tool, and **`patiocnc-gui`** 
 
 The calculation core of PatioCNC, in Rust: project model, geometry and G-code generation.
 It turns a project into a program of events (the IR) that the machine's post processor writes as G-code; its output is pinned by
-golden files and read back by an independent G-code verifier. How the parts fit: [ARCHITECTURE.md](ARCHITECTURE.md).
+golden files and read back by an independent G-code verifier. How the parts fit: [architecture](docs/architecture/README.md).
 
 ## What's in it
 
@@ -211,7 +210,7 @@ since become a project of its own. Compared with upstream PutiaCNC it adds:
 - The G-code tab and the 3D preview point at the same step: click a line, the preview goes there.
 
 PatioCNC opens PutiaCNC's projects and, on its first start, copies PutiaCNC's setup (see [Build from source](#build-from-source)).
-Matching upstream's behaviour or file formats is not a goal; the project's history is in [docs/devlog/](docs/devlog/README.md).
+Matching upstream's behaviour or file formats is not a goal; the project's history is in [Git history](docs/README.md#history).
 
 ## License
 

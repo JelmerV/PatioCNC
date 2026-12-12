@@ -4,6 +4,7 @@
 //!
 //! These tests assert what the code does now; a test that pins a surprising behaviour says so in a
 //! `// characterization: current behaviour, see ...` comment.
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::ids::EXPANDED_ID;
 use patiocnc_core::model::{Operation, ProjectFile, TabPt};
@@ -351,7 +352,7 @@ fn load_repairs_dangling_references() {
     let tool = d.tools[0].id.clone();
     d.loops
         .push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None));
-    d.loops[0].id = 3;
+    d.loops[0].id = ObjectId::from_wire(3);
     d.loops[0].ops = vec![
         OperationId::from_wire(1).unwrap(),
         OperationId::from_wire(4).unwrap(),
@@ -360,22 +361,22 @@ fn load_repairs_dangling_references() {
     let mut p = shapes::default_op_params(&tool);
     p.tab_pts = Some(vec![
         TabPt {
-            s: 3,
+            s: ObjectId::from_wire(3),
             u: 0.5,
             v: 0.0,
         },
         TabPt {
-            s: 99,
+            s: ObjectId::from_wire(99),
             u: 0.5,
             v: 0.0,
         },
         TabPt {
-            s: 0,
+            s: ObjectId::NONE,
             u: 0.5,
             v: 1.0,
         },
         TabPt {
-            s: EXPANDED_ID + 3,
+            s: ObjectId::from_wire(EXPANDED_ID + 3),
             u: 0.5,
             v: 1.0,
         },
@@ -388,7 +389,7 @@ fn load_repairs_dangling_references() {
     // an operation that names a shape that does not use it: its tab goes
     let mut q = p;
     q.tab_pts = Some(vec![TabPt {
-        s: 3,
+        s: ObjectId::from_wire(3),
         u: 0.0,
         v: 0.5,
     }]);
@@ -413,7 +414,7 @@ fn load_repairs_dangling_references() {
         d.ops[0].p.tab_pts.as_deref(),
         Some(
             &[TabPt {
-                s: 3,
+                s: ObjectId::from_wire(3),
                 u: 0.5,
                 v: 0.0
             }][..]
@@ -585,7 +586,7 @@ fn save_does_not_normalize_so_an_expansion_would_write_reserved_ids() {
         .data
         .loops
         .iter()
-        .all(|l| l.id > 0 && l.id < EXPANDED_ID));
+        .all(|l| l.id > ObjectId::NONE && l.id.get() < EXPANDED_ID));
     assert!(back.data.sid < EXPANDED_ID);
 }
 
@@ -595,7 +596,7 @@ fn save_writes_no_id_for_an_unnumbered_shape_and_load_numbers_it() {
     f.data
         .loops
         .push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None));
-    assert_eq!(f.data.loops[0].id, 0);
+    assert_eq!(f.data.loops[0].id, ObjectId::NONE);
     let v = value(&save_project(&f).unwrap());
     assert!(
         v["data"]["loops"][0].get("id").is_none(),
@@ -603,7 +604,7 @@ fn save_writes_no_id_for_an_unnumbered_shape_and_load_numbers_it() {
     );
     assert!(v["data"].get("sid").is_none(), "sid 0 is skipped on save");
     let back = load_project(&v.to_string()).unwrap();
-    assert_eq!((back.data.loops[0].id, back.data.sid), (1, 1));
+    assert_eq!((back.data.loops[0].id.get(), back.data.sid), (1, 1));
 }
 
 #[test]
@@ -617,7 +618,7 @@ fn checked_in_projects_load_already_normalized() {
             .as_array()
             .map(|a| a.iter().map(|l| l["id"].as_u64()).collect())
             .unwrap_or_default();
-        let loaded: Vec<Option<u64>> = f.data.loops.iter().map(|l| Some(l.id)).collect();
+        let loaded: Vec<Option<u64>> = f.data.loops.iter().map(|l| Some(l.id.get())).collect();
         if file_ids.iter().all(Option::is_some) {
             assert_eq!(file_ids, loaded, "{}: shape ids", p.display());
         }

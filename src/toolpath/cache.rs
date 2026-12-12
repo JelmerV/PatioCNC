@@ -440,16 +440,20 @@ mod tests {
             0.0,
             crate::ids::OperationId::from_wire(1),
         );
-        cut.id = 1;
+        cut.id = crate::ids::ObjectId::from_wire(1);
         d.loops.push(cut);
         let mut other = crate::shapes::new_rect([40.0, 40.0], [50.0, 44.0], 0.0, None);
-        other.id = 2;
+        other.id = crate::ids::ObjectId::from_wire(2);
         d.loops.push(other);
         d
     }
 
     fn tab(u: f64, v: f64) -> TabPt {
-        TabPt { s: 1, u, v }
+        TabPt {
+            s: crate::ids::ObjectId::from_wire(1),
+            u,
+            v,
+        }
     }
 
     fn key(d: &ProjectData) -> OpKey {
@@ -479,12 +483,12 @@ mod tests {
         assert_eq!(key(&reordered), k, "reordering shapes");
 
         let mut deleted = base.clone();
-        deleted.loops.retain(|l| l.id != 2);
+        deleted.loops.retain(|l| l.id.get() != 2);
         assert_eq!(key(&deleted), k, "deleting an unrelated shape");
 
         let mut added = base.clone();
         let mut extra = crate::shapes::new_rect([60.0, 60.0], [70.0, 64.0], 0.0, None);
-        extra.id = 3;
+        extra.id = crate::ids::ObjectId::from_wire(3);
         added.loops.push(extra);
         assert_eq!(key(&added), k, "adding an unrelated shape");
 
@@ -504,8 +508,8 @@ mod tests {
 
         // the shape and its tab renamed together: ids never enter the key
         let mut renamed = base.clone();
-        renamed.loops[0].id = 99;
-        renamed.ops[0].p.tab_pts.as_mut().unwrap()[0].s = 99;
+        renamed.loops[0].id = crate::ids::ObjectId::from_wire(99);
+        renamed.ops[0].p.tab_pts.as_mut().unwrap()[0].s = crate::ids::ObjectId::from_wire(99);
         assert_eq!(key(&renamed), k, "renaming the shape and its tab id");
     }
 
@@ -560,12 +564,12 @@ mod tests {
         p_tabs.tabs = true;
         p_tabs.tab_pts = Some(vec![
             TabPt {
-                s: 2,
+                s: crate::ids::ObjectId::from_wire(2),
                 u: 0.5,
                 v: 0.0,
             },
             TabPt {
-                s: 2,
+                s: crate::ids::ObjectId::from_wire(2),
                 u: 0.5,
                 v: 1.0,
             },
@@ -599,14 +603,14 @@ mod tests {
             0.0,
             crate::ids::OperationId::from_wire(1),
         );
-        s1.id = 1;
+        s1.id = crate::ids::ObjectId::from_wire(1);
         let mut s2 = crate::shapes::new_rect(
             [40.0, 10.0],
             [50.0, 20.0],
             0.0,
             crate::ids::OperationId::from_wire(2),
         );
-        s2.id = 2;
+        s2.id = crate::ids::ObjectId::from_wire(2);
         d.loops = vec![s1, s2];
         d.sid = 2;
         d
@@ -639,7 +643,7 @@ mod tests {
                 0.0,
                 crate::ids::OperationId::from_wire(1),
             );
-            extra.id = 3;
+            extra.id = crate::ids::ObjectId::from_wire(3);
             added.loops.insert(0, extra);
             added.sid = 3;
             assert_eq!(
@@ -697,7 +701,7 @@ mod tests {
             }
 
             let mut deleted = added.clone();
-            deleted.loops.retain(|l| l.id != 1);
+            deleted.loops.retain(|l| l.id.get() != 1);
             assert_eq!(
                 op_key(&deleted, &Machine::default(), tab_op_idx, Units::Metric),
                 op_key(&base, &Machine::default(), tab_op_idx, Units::Metric)
@@ -836,7 +840,7 @@ mod tests {
                 0.0,
                 crate::ids::OperationId::from_wire(op),
             );
-            l.id = id;
+            l.id = crate::ids::ObjectId::from_wire(id);
             d.loops.push(l);
         }
         d
@@ -1018,7 +1022,7 @@ mod tests {
             (
                 "a shape's id, layer, group and eye",
                 Box::new(|d, _| {
-                    d.loops[0].id = 77;
+                    d.loops[0].id = crate::ids::ObjectId::from_wire(77);
                     d.loops[0].lay = Some(crate::ids::LayerId::from_wire(4));
                     d.loops[0].grp = Some(2);
                     d.loops[0].hide = true;

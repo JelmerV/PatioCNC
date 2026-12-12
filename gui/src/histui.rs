@@ -29,7 +29,7 @@ pub fn preview(
     // going back from now to just before step i
     let ch = changes::diff(cur, &e.snap);
     let (now, back) = changes::affected(&e.snap, cur);
-    let now = patiocnc_core::ids::positions(cur, &now.into_iter().collect());
+    let now = patiocnc_core::ids::positions(cur, &now.into_iter().map(|id| id.get()).collect());
     (
         ch,
         now,
@@ -243,18 +243,26 @@ mod tests {
         let touched: std::collections::BTreeSet<u64> = ch
             .iter()
             .flat_map(|c| c.shape.into_iter().chain(c.was))
+            .map(|id| id.get())
             .collect();
         assert_eq!(
             touched,
             [circle, point]
                 .into_iter()
+                .map(|id| id.get())
                 .collect::<std::collections::BTreeSet<u64>>(),
             "{ch:?}"
         );
-        assert!(!touched.contains(&rect), "the rectangle did not change");
+        assert!(
+            !touched.contains(&rect.get()),
+            "the rectangle did not change"
+        );
         assert_eq!(
             now,
-            patiocnc_core::ids::positions(a.doc.data(), &[circle, point].into_iter().collect())
+            patiocnc_core::ids::positions(
+                a.doc.data(),
+                &[circle, point].into_iter().map(|id| id.get()).collect()
+            )
         );
         assert_eq!(back.len(), 1);
         assert_eq!(

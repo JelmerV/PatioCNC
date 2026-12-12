@@ -187,7 +187,7 @@ fn build_grid_fixture(count: usize, name: &'static str, description: &'static st
             0.0,
             OperationId::from_wire(1),
         );
-        lp.id = (i + 1) as u64;
+        lp.id = patiocnc_core::ids::ObjectId::from_wire((i + 1) as u64);
         d.loops.push(lp);
     }
     let digest = fixture_digest(d);
@@ -237,7 +237,7 @@ fn build_array_parts_fixture() -> Fixture {
     d.loops.clear();
     // 5x5 live grid array of pocket circles
     let mut arr_shape = shapes::new_circle([20.0, 20.0], 6.0, OperationId::from_wire(2));
-    arr_shape.id = 10;
+    arr_shape.id = patiocnc_core::ids::ObjectId::from_wire(10);
     arr_shape.arr = Some(1);
     d.loops.push(arr_shape);
     d.arrays.push(GridArray {
@@ -259,11 +259,11 @@ fn build_array_parts_fixture() -> Fixture {
 
     // Linked PartDef with outer rect + inner hole, placed 12 times (rotated & mirrored)
     let mut outer = shapes::new_rect([-12.0, -8.0], [12.0, 8.0], 2.0, OperationId::from_wire(1));
-    outer.id = 101;
+    outer.id = patiocnc_core::ids::ObjectId::from_wire(101);
     let mut inner = shapes::new_circle([0.0, 0.0], 3.5, OperationId::from_wire(2));
-    inner.id = 102;
+    inner.id = patiocnc_core::ids::ObjectId::from_wire(102);
     d.parts.push(PartDef {
-        id: 100,
+        id: patiocnc_core::ids::ObjectId::from_wire(100),
         name: "Bracket".into(),
         loops: vec![outer, inner],
         groups: vec![],
@@ -273,8 +273,8 @@ fn build_array_parts_fixture() -> Fixture {
         let col = idx % 4;
         let row = idx / 4;
         d.instances.push(PartInstance {
-            id: 200 + idx as u64,
-            part: 100,
+            id: patiocnc_core::ids::ObjectId::from_wire(200 + idx as u64),
+            part: patiocnc_core::ids::ObjectId::from_wire(100),
             x: 170.0 + col as f64 * 45.0,
             y: 35.0 + row as f64 * 45.0,
             rot_deg: (idx % 4) as f64 * 90.0,

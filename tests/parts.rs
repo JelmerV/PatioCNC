@@ -4,6 +4,7 @@
 //! Make Part and Break into shapes undo and redo as one step under both scopes; reserved ids load clean; inlays need one placement.
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::ids::{self, EXPANDED_ID};
 use patiocnc_core::model::{PartInstance, ProjectData, ProjectFile, TabPt};
@@ -52,7 +53,7 @@ fn the_fixture_cuts_exactly_as_its_instances_broken_into_shapes() {
     patiocnc_core::arrays::flatten(&mut b, 1);
     assert_eq!(b.instances.len(), 4);
     for id in b.instances.iter().map(|i| i.id).collect::<Vec<_>>() {
-        parts::break_into_shapes(&mut b, id);
+        parts::break_into_shapes(&mut b, id.get());
     }
     assert!(b.parts.is_empty() && b.instances.is_empty());
     assert_eq!(b.loops.len(), 4 * 4);
@@ -148,7 +149,7 @@ fn changing_part_a_keeps_the_cache_of_an_operation_on_part_b() {
     let mut d = fixture().data;
     // Part B: a copy of the Part for the fixture's second instance, with its own profile operation (manual tabs from the copy)
     let b_inst = d.instances[1].id;
-    let b_part = parts::make_unique(&mut d, &BTreeSet::from([b_inst])).unwrap();
+    let b_part = parts::make_unique(&mut d, &BTreeSet::from([b_inst.get()])).unwrap();
     let mut p = d.ops[0].p.clone();
     p.tab_pts = Some(vec![]);
     d.oid += 1;
@@ -162,7 +163,7 @@ fn changing_part_a_keeps_the_cache_of_an_operation_on_part_b() {
             p,
         },
     );
-    let pb = d.parts.iter_mut().find(|p| p.id == b_part).unwrap();
+    let pb = d.parts.iter_mut().find(|p| p.id.get() == b_part).unwrap();
     pb.loops[0].ops = vec![op2];
     for t in pb.tabs.iter_mut() {
         t.op = op2;
@@ -183,7 +184,7 @@ fn changing_part_a_keeps_the_cache_of_an_operation_on_part_b() {
         (
             "add an instance of A",
             Box::new(move |d| {
-                parts::duplicate_instance(d, a, 0.0, 100.0);
+                parts::duplicate_instance(d, a.get(), 0.0, 100.0);
             }),
         ),
         (
@@ -236,7 +237,7 @@ fn make_part_and_break_into_shapes_undo_and_redo_as_one_step() {
         f.data.arrays.clear();
         f.data.instances.iter_mut().for_each(|i| i.arr = None);
         for id in f.data.instances.iter().map(|i| i.id).collect::<Vec<_>>() {
-            parts::break_into_shapes(&mut f.data, id);
+            parts::break_into_shapes(&mut f.data, id.get());
         }
         f.data.loops.truncate(4);
         let mut doc = Document::new(f, String::new());
@@ -246,7 +247,7 @@ fn make_part_and_break_into_shapes_undo_and_redo_as_one_step() {
                 + d.parts.iter().map(|p| p.tabs.len()).sum::<usize>()
         };
         assert_eq!(tabs(&start), 2);
-        let sel: BTreeSet<u64> = start.loops.iter().map(|l| l.id).collect();
+        let sel: BTreeSet<u64> = start.loops.iter().map(|l| l.id.get()).collect();
         let (inst, _) = doc.edit(Some("Make Part"), |d| parts::make_part(d, &sel, "Bracket"));
         let inst = inst.unwrap();
         let made = doc.data().clone();
@@ -319,9 +320,10 @@ fn reserved_and_repeated_ids_of_parts_and_instances_load_clean() {
     let n = d.parts.iter().map(|p| 1 + p.loops.len()).sum::<usize>() + d.instances.len();
     assert_eq!(all.len(), n, "every id unique");
     assert!(
-        all.iter().all(|&id| id > 0 && id < EXPANDED_ID)
+        all.iter()
+            .all(|&id| id > ObjectId::NONE && id < ObjectId::from_wire(EXPANDED_ID))
             && d.sid < EXPANDED_ID
-            && all.iter().all(|&id| id <= d.sid)
+            && all.iter().all(|&id| id <= ObjectId::from_wire(d.sid))
     );
     // an instance whose Part id was renumbered no longer finds it, and goes with the Part's other references repaired
     assert!(d
@@ -338,11 +340,13 @@ fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_piece() {
         .push(shapes::new_poly(&[[10.0, 10.0], [40.0, 10.0], [25.0, 35.0]], true, None).unwrap());
     ids::normalize(&mut d);
     let s = d.loops[0].id;
-    let inst = parts::make_part(&mut d, &BTreeSet::from([s]), "Triangle").unwrap();
+    let inst = parts::make_part(&mut d, &BTreeSet::from([s.get()]), "Triangle").unwrap();
     // turn the instance, so the plug must come from its placed shape, not the Part's local one
     d.instances[0].rot_deg = 90.0;
-    assert!(patiocnc_core::why::add_operation(&d, &BTreeSet::from([s]), OpKind::Inlay).is_none());
-    shapes::add_operation(&mut d, &BTreeSet::from([s]), OpKind::Inlay);
+    assert!(
+        patiocnc_core::why::add_operation(&d, &BTreeSet::from([s.get()]), OpKind::Inlay).is_none()
+    );
+    shapes::add_operation(&mut d, &BTreeSet::from([s.get()]), OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
     assert!(
         d.parts[0].loops[0].uses_operation(pocket),
@@ -382,7 +386,9 @@ fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_piece() {
     assert!(((pb2[2] - pb2[0]) - w).abs() < 1e-3);
     // a second instance that is cut makes the inlay refused, for the button and for the export
     parts::duplicate_instance(&mut d, inst, 0.0, 60.0);
-    assert!(patiocnc_core::why::add_operation(&d, &BTreeSet::from([s]), OpKind::Inlay).is_some());
+    assert!(
+        patiocnc_core::why::add_operation(&d, &BTreeSet::from([s.get()]), OpKind::Inlay).is_some()
+    );
     let e = generate(&d, Units::Metric).unwrap_err();
     assert!(e.contains("'Triangle' (2 instances)"), "{e}");
     assert!(patiocnc_core::pieces::generate_parts(&d, Units::Metric).is_err());
@@ -393,7 +399,7 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
     let d = fixture().data;
     let mut e = d.clone();
     let i = e.instances[1].id;
-    parts::duplicate_instance(&mut e, i, 0.0, 80.0);
+    parts::duplicate_instance(&mut e, i.get(), 0.0, 80.0);
     assert_eq!(changes::label(&d, &e), "Place Bracket #4");
     let mut s = d.clone();
     s.instances[1].skip = true;
@@ -402,12 +408,12 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
     m.instances[0].x += 5.0;
     assert_eq!(changes::label(&d, &m), "Move Bracket #1");
     let mut b = d.clone();
-    parts::break_into_shapes(&mut b, i);
+    parts::break_into_shapes(&mut b, i.get());
     assert_eq!(changes::label(&d, &b), "Break into shapes");
     let mut p = d.clone();
     p.parts[0].loops[1].pts.iter_mut().for_each(|v| *v += 1000);
     assert_eq!(changes::label(&d, &p), "Edit part Bracket");
-    let ids: Vec<u64> = d.instances.iter().map(|i| i.id).collect();
+    let ids: Vec<u64> = d.instances.iter().map(|i| i.id.get()).collect();
     let one = deps::instance_impact(&d, &BTreeSet::from([ids[0]]));
     assert_eq!(one.len(), 3, "each operation of the Part: {one:?}");
     assert!(one[0].contains("loses 1 instance (2 remain)"), "{one:?}");
@@ -419,13 +425,13 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
         .push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None));
     ids::normalize(&mut f);
     let g0 = f.clone();
-    let sel = BTreeSet::from([f.loops[0].id]);
+    let sel = BTreeSet::from([f.loops[0].id.get()]);
     parts::make_part(&mut f, &sel, "");
     assert_eq!(changes::label(&g0, &f), "Make Part");
     let _ = (
         PartInstance::default(),
         TabPt {
-            s: 0,
+            s: ObjectId::NONE,
             u: 0.0,
             v: 0.0,
         },

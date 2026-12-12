@@ -112,7 +112,7 @@ impl App {
             d.loops.extend(made);
             patiocnc_core::ids::normalize(d);
             let sel: std::collections::BTreeSet<u64> =
-                d.loops[start..].iter().map(|l| l.id).collect();
+                d.loops[start..].iter().map(|l| l.id.get()).collect();
             let mut note = if dogs == 0 {
                 tr_f("{n} plates added", &[("n", &n_panels)])
             } else if matches!(dogbone, Some((_, Relief::TBone))) {

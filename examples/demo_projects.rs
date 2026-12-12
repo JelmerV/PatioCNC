@@ -35,7 +35,10 @@ fn main() -> Result<(), String> {
         // read as stored, without `load_project`'s id pass, so the file keeps the shape of the original
         let mut f: ProjectFile = serde_json::from_str(&json).map_err(|e| format!("{path}: {e}"))?;
         let d = &mut f.data;
-        let had_ids = d.loops.iter().any(|l| l.id != 0);
+        let had_ids = d
+            .loops
+            .iter()
+            .any(|l| l.id != patiocnc_core::ids::ObjectId::NONE);
         let sid = d.sid;
         let gid = d
             .groups
@@ -46,7 +49,7 @@ fn main() -> Result<(), String> {
         relay_group(d, gid, SEMIBOLD, WORD, Some(SEMIBOLD)).map_err(|e| format!("{path}: {e}"))?;
         if !had_ids {
             for l in &mut d.loops {
-                l.id = 0;
+                l.id = patiocnc_core::ids::ObjectId::NONE;
             }
             d.sid = sid;
         }

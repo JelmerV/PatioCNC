@@ -6,6 +6,7 @@
 //! `// characterization: current behaviour, see ...` comment.
 use patiocnc_core::document::{Changed, Document};
 use patiocnc_core::history::{Kind, Scope};
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{LoopData, Machine, Operation, ProjectData, TabPt};
 use patiocnc_core::shapes;
@@ -16,7 +17,7 @@ fn doc() -> Document {
     let mut f = shapes::blank_project();
     let tool = f.data.tools[0].id.clone();
     let mut r = shapes::new_rect([10.0, 10.0], [40.0, 30.0], 0.0, OperationId::from_wire(1));
-    r.id = 1;
+    r.id = ObjectId::from_wire(1);
     f.data.loops.push(r);
     f.data.ops.push(Operation {
         id: OperationId::from_wire(1).unwrap(),
@@ -32,7 +33,7 @@ fn doc() -> Document {
 
 fn circle(id: u64, op: i64) -> LoopData {
     let mut l = shapes::new_circle([80.0, 40.0], 5.0, OperationId::from_wire(op));
-    l.id = id;
+    l.id = ObjectId::from_wire(id);
     l
 }
 
@@ -95,7 +96,7 @@ fn a_drawing_undo_that_would_drop_a_later_tab_is_refused() {
     d.edit(Some("Add circle"), |p| p.loops.push(circle(2, 1)));
     // step 2, rest: a manual tab on that circle
     let tab = vec![TabPt {
-        s: 2,
+        s: ObjectId::from_wire(2),
         u: 0.5,
         v: 0.0,
     }];
@@ -312,12 +313,12 @@ fn a_compound_edit_of_drawing_and_operations_is_one_step_under_either_scope() {
         d.edit(None, |p| {
             p.ops[0].p.tab_pts = Some(vec![
                 TabPt {
-                    s: 1,
+                    s: ObjectId::from_wire(1),
                     u: 0.5,
                     v: 0.0,
                 },
                 TabPt {
-                    s: 2,
+                    s: ObjectId::from_wire(2),
                     u: 0.5,
                     v: 0.0,
                 },
@@ -485,7 +486,11 @@ fn every_edit_runs_the_load_fix_ups() {
     });
     assert!(c.drawing);
     let l = d.data().loops.last().unwrap();
-    assert_eq!(l.id, 2, "a shape with no id gets the next one");
+    assert_eq!(
+        l.id,
+        ObjectId::from_wire(2),
+        "a shape with no id gets the next one"
+    );
     assert_eq!(
         l.ops,
         vec![OperationId::from_wire(1).unwrap()],

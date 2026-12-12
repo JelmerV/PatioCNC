@@ -1,5 +1,6 @@
 //! Phase 4 verification tests: per-operation cache byte-equivalence, prepare/plan reuse counters,
 //! `stale_ops` agreement with `OpKey` across random edits, bounded LRU budgets, and cancellation.
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{LoopData, Machine, Operation, PlugPiece, ProjectData, Tool, Units};
 use patiocnc_core::pieces::{default_piece, generate_parts, generate_parts_cached};
@@ -158,7 +159,7 @@ fn cached_matches_uncached_across_samples_and_projects() {
     d.loops
         .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
     patiocnc_core::ids::normalize(d);
-    let sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
+    let sel: BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
     let plug_id = d.ops[1].id;
     let piece = PlugPiece {
@@ -272,7 +273,7 @@ fn only_the_edited_operation_is_prepared_again() {
     d.loops
         .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
     patiocnc_core::ids::normalize(d);
-    let sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
+    let sel: BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
     let plug_id = d.ops[1].id;
     let piece = PlugPiece {
@@ -767,12 +768,12 @@ fn resolved_inputs_project() -> ProjectData {
     o.tabs = true;
     o.tab_pts = Some(vec![
         TabPt {
-            s: 3,
+            s: ObjectId::from_wire(3),
             u: 0.5,
             v: 0.0,
         },
         TabPt {
-            s: 3,
+            s: ObjectId::from_wire(3),
             u: 0.5,
             v: 1.0,
         },
@@ -788,7 +789,7 @@ fn resolved_inputs_project() -> ProjectData {
         (3, 3, [80.0, 10.0], [120.0, 40.0]),
     ] {
         let mut l = shapes::new_rect(a, b, 0.0, OperationId::from_wire(op));
-        l.id = id;
+        l.id = ObjectId::from_wire(id);
         d.loops.push(l);
     }
     d.loops[2].start = Some(0.1);
@@ -922,9 +923,9 @@ fn cached_matches_uncached_when_each_resolved_input_changes() {
         (
             "shape ids renumbered with their tabs",
             Box::new(|d| {
-                d.loops[2].id = 9;
+                d.loops[2].id = ObjectId::from_wire(9);
                 for t in d.ops[2].p.tab_pts.as_mut().unwrap() {
-                    t.s = 9;
+                    t.s = ObjectId::from_wire(9);
                 }
             }),
         ),

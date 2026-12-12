@@ -1,7 +1,7 @@
 //! Holding tabs, reference repair, shape deletion, group copying, and operation assignment/lifecycle.
 
 use crate::i18n::tr;
-use crate::ids::{LayerId, OperationId};
+use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::*;
 use crate::opkind::OpKind;
 
@@ -10,7 +10,7 @@ use super::query::{bbox, bbox_many, nearest_on_loop};
 use super::S;
 
 /// Anchors a point on the shape whose id is `id` as a tab (position relative to the shape's bounding box).
-pub fn tab_anchor(loops: &[LoopData], id: u64, p: [f64; 2]) -> Option<TabPt> {
+pub fn tab_anchor(loops: &[LoopData], id: ObjectId, p: [f64; 2]) -> Option<TabPt> {
     let b = bbox(loops.iter().find(|l| l.id == id)?)?;
     let (w, h) = (b[2] - b[0], b[3] - b[1]);
     Some(TabPt {
@@ -43,7 +43,7 @@ pub fn tab_positions(
     for (oi, o) in ops.iter().enumerate() {
         let Some(tp) = &o.p.tab_pts else { continue };
         for (ti, t) in tp.iter().enumerate() {
-            if !sel.contains(&t.s) {
+            if !sel.contains(&t.s.get()) {
                 continue;
             }
             if let Some((p, _)) = tab_resolve(loops, o.id, t) {
@@ -68,17 +68,13 @@ pub fn repair_refs(d: &mut ProjectData) {
     if d.act.is_some_and(|id| !ids.contains(&id)) {
         d.act = ids.first().copied();
     }
-    let live: std::collections::HashMap<u64, &LoopData> =
+    let live: std::collections::HashMap<ObjectId, &LoopData> =
         d.loops.iter().map(|l| (l.id, l)).collect();
     for o in d.ops.iter_mut() {
         let Some(v) = o.p.tab_pts.as_mut() else {
             continue;
         };
-        v.retain(|t| {
-            t.s != 0
-                && t.s < crate::ids::EXPANDED_ID
-                && live.get(&t.s).is_some_and(|l| l.uses_operation(o.id))
-        });
+        v.retain(|t| t.s.is_real() && live.get(&t.s).is_some_and(|l| l.uses_operation(o.id)));
     }
     crate::parts::repair_refs(d, &ids);
     crate::arrays::prune(d);
@@ -115,14 +111,16 @@ fn repair_layer_refs(d: &mut ProjectData) {
 pub fn delete_shapes(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) -> Vec<u64> {
     // a selection names ids, so shapes sharing an id (or still at 0) must get unique ids first: otherwise removing by id
     // would take a shape nobody selected with it
-    let repeat = d.loops.iter().enumerate().any(|(i, l)| {
-        l.id == 0 || l.id >= crate::ids::EXPANDED_ID || d.loops[..i].iter().any(|p| p.id == l.id)
-    });
+    let repeat = d
+        .loops
+        .iter()
+        .enumerate()
+        .any(|(i, l)| !l.id.is_real() || d.loops[..i].iter().any(|p| p.id == l.id));
     if repeat && !sel.is_empty() {
         crate::ids::normalize(d);
     }
     let pos = crate::ids::positions(d, sel);
-    let gone: Vec<u64> = pos.iter().map(|&i| d.loops[i].id).collect();
+    let gone: Vec<u64> = pos.iter().map(|&i| d.loops[i].id.get()).collect();
     for &i in pos.iter().rev() {
         d.loops.remove(i);
     }
@@ -143,8 +141,8 @@ mod delete_tests {
             new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None),
             new_rect([20.0, 0.0], [30.0, 10.0], 0.0, None),
         ];
-        d.loops[0].id = first_id;
-        d.loops[1].id = second_id;
+        d.loops[0].id = ObjectId::from_wire(first_id);
+        d.loops[1].id = ObjectId::from_wire(second_id);
         d.sid = first_id.max(second_id);
         d
     }
@@ -155,7 +153,7 @@ mod delete_tests {
         let gone = delete_shapes(&mut d, &[7].into_iter().collect());
         assert_eq!(gone, vec![7]);
         assert_eq!(
-            d.loops.iter().map(|l| l.id).collect::<Vec<_>>(),
+            d.loops.iter().map(|l| l.id.get()).collect::<Vec<_>>(),
             vec![9],
             "the other shape stays"
         );
@@ -172,7 +170,7 @@ mod delete_tests {
             "exactly the first shape, which keeps the shared id"
         );
         assert_eq!(d.loops.len(), 1, "the second shape is left");
-        assert_ne!(d.loops[0].id, 5, "the survivor was given a fresh id");
+        assert_ne!(d.loops[0].id.get(), 5, "the survivor was given a fresh id");
         let b = bbox(&d.loops[0]).unwrap();
         assert!(
             (b[0] - 20.0).abs() < 1e-9,
@@ -185,13 +183,13 @@ mod delete_tests {
 pub fn tabs_drop(ops: &mut [Operation], gone: &[u64]) {
     for o in ops.iter_mut() {
         if let Some(v) = o.p.tab_pts.as_mut() {
-            v.retain(|t| !gone.contains(&t.s));
+            v.retain(|t| !gone.contains(&t.s.get()));
         }
     }
 }
 
 /// Copies the tabs of shape `from` to its duplicate `to`.
-pub fn tabs_copy(ops: &mut [Operation], from: u64, to: u64) {
+pub fn tabs_copy(ops: &mut [Operation], from: ObjectId, to: ObjectId) {
     for o in ops.iter_mut() {
         if let Some(v) = o.p.tab_pts.as_mut() {
             let extra: Vec<TabPt> = v
@@ -490,7 +488,7 @@ pub fn add_operation(
                 d.parts
                     .iter()
                     .flat_map(|p| p.loops.iter())
-                    .filter(|l| features.contains(&l.id)),
+                    .filter(|l| features.contains(&l.id.get())),
             )
             .flat_map(|l| l.ops.iter().copied())
             .filter(|&o| o != id)
@@ -502,7 +500,7 @@ pub fn add_operation(
             .parts
             .iter_mut()
             .flat_map(|p| p.loops.iter_mut())
-            .filter(|l| features.contains(&l.id))
+            .filter(|l| features.contains(&l.id.get()))
         {
             l.add_operation(id);
         }
@@ -558,7 +556,7 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
         .parts
         .iter_mut()
         .flat_map(|p| p.loops.iter_mut())
-        .filter(|l| sel.contains(&l.id))
+        .filter(|l| sel.contains(&l.id.get()))
     {
         l.add_operation(first);
     }
@@ -610,7 +608,7 @@ pub fn put_plug_on_piece(
         .filter(|(_, l)| l.uses_operation(plug_id) && l.ops.len() == 1)
         .map(|(i, _)| i)
         .collect();
-    let gone: Vec<u64> = gone_pos.iter().map(|&i| d.loops[i].id).collect();
+    let gone: Vec<u64> = gone_pos.iter().map(|&i| d.loops[i].id.get()).collect();
     for l in &mut d.loops {
         l.remove_operation(plug_id);
     }
@@ -619,7 +617,7 @@ pub fn put_plug_on_piece(
     }
     for o in &mut d.ops {
         if let Some(v) = o.p.tab_pts.as_mut() {
-            v.retain(|t| !gone.contains(&t.s));
+            v.retain(|t| !gone.contains(&t.s.get()));
         }
     }
     // the pocket as it is cut: its top-level shapes, or those of the one Part instance that is cut
@@ -656,7 +654,7 @@ pub fn assign_to_op(
     let picked: Vec<usize> = loops
         .iter()
         .enumerate()
-        .filter(|(_, l)| sel.contains(&l.id))
+        .filter(|(_, l)| sel.contains(&l.id.get()))
         .map(|(i, _)| i)
         .collect();
     let mut n = 0;
@@ -698,7 +696,7 @@ impl GroupCopies {
     }
     pub fn apply(&mut self, l: &mut LoopData) {
         // a copy gets a fresh id of its own and is not an original of its original's live array
-        l.id = 0;
+        l.id = ObjectId::NONE;
         l.arr = None;
         if let Some(g) = l.ug {
             let next = &mut self.next;
@@ -761,9 +759,9 @@ pub fn edit_operation_shapes(
     let features = crate::parts::feature_ids(d, sel);
     for l in d.parts.iter_mut().flat_map(|p| p.loops.iter_mut()) {
         changed |= match how {
-            Membership::Add if features.contains(&l.id) => l.add_operation(op),
-            Membership::Remove if features.contains(&l.id) => l.remove_operation(op),
-            Membership::Replace if features.contains(&l.id) => l.add_operation(op),
+            Membership::Add if features.contains(&l.id.get()) => l.add_operation(op),
+            Membership::Remove if features.contains(&l.id.get()) => l.remove_operation(op),
+            Membership::Replace if features.contains(&l.id.get()) => l.add_operation(op),
             Membership::Replace => l.remove_operation(op),
             _ => false,
         };
@@ -886,8 +884,8 @@ mod group_copy_tests {
         let mut a = new_rect([0.0, 0.0], [5.0, 5.0], 0.0, OperationId::from_wire(4));
         let mut b = new_rect([10.0, 0.0], [15.0, 5.0], 0.0, None);
         a.set_operation(OperationId::from_wire(4));
-        a.id = 1;
-        b.id = 2;
+        a.id = ObjectId::from_wire(1);
+        b.id = ObjectId::from_wire(2);
         let mut v = vec![a, b];
         let sel: std::collections::BTreeSet<u64> = [1, 2].into_iter().collect();
         assert_eq!(assign_to_op(&mut v, &sel, OperationId::from_wire(7)), 2);
@@ -996,13 +994,13 @@ mod add_operation_tests {
     }
 
     fn ids(f: &ProjectFile) -> std::collections::BTreeSet<u64> {
-        f.data.loops.iter().map(|l| l.id).collect()
+        f.data.loops.iter().map(|l| l.id.get()).collect()
     }
 
     #[test]
     fn a_new_operation_references_the_selected_shapes() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
+        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id.get()].into_iter().collect();
         let from = add_operation(&mut f.data, &sel, OpKind::Pocket).unwrap();
         assert!(from.is_empty()); // the shape had no operation before
         let op = f.data.ops.last().unwrap();
@@ -1029,7 +1027,7 @@ mod add_operation_tests {
     #[test]
     fn operation_ids_never_repeat() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
+        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id.get()].into_iter().collect();
         for _ in 0..3 {
             add_operation(&mut f.data, &sel, OpKind::Outside);
         }
@@ -1042,7 +1040,7 @@ mod add_operation_tests {
     #[test]
     fn a_relief_operation_leaves_the_shapes_alone_and_picks_a_ball_nose() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
+        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id.get()].into_iter().collect();
         let from = add_operation(&mut f.data, &sel, OpKind::Relief).unwrap();
         assert!(from.is_empty());
         assert_eq!(f.data.loops[0].first_operation(), None);
@@ -1062,7 +1060,7 @@ mod add_operation_tests {
     #[test]
     fn a_vcarve_operation_picks_a_cone_tool() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
+        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id.get()].into_iter().collect();
         add_operation(&mut f.data, &sel, OpKind::VCarve);
         let op = f.data.ops.last().unwrap();
         assert!(f
@@ -1165,27 +1163,27 @@ mod membership_tests {
             .collect();
         crate::ids::normalize(&mut d);
         let (id0, id1, id2) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
-        add_operation(&mut d, &[id0].into_iter().collect(), OpKind::Pocket);
+        add_operation(&mut d, &[id0.get()].into_iter().collect(), OpKind::Pocket);
         let first = d.ops.last().unwrap().id;
-        add_operation(&mut d, &[id1].into_iter().collect(), OpKind::Inside);
+        add_operation(&mut d, &[id1.get()].into_iter().collect(), OpKind::Inside);
         let second = d.ops.last().unwrap().id;
         assert!(edit_operation_shapes(
             &mut d,
-            &[id1, id2].into_iter().collect(),
+            &[id1, id2].into_iter().map(|id| id.get()).collect(),
             first,
             Membership::Add
         ));
         assert!(d.loops.iter().all(|l| l.first_operation() == Some(first)));
         assert!(edit_operation_shapes(
             &mut d,
-            &[id1].into_iter().collect(),
+            &[id1.get()].into_iter().collect(),
             first,
             Membership::Remove
         ));
         assert_eq!(d.loops[1].ops, vec![second]);
         assert!(edit_operation_shapes(
             &mut d,
-            &[id2].into_iter().collect(),
+            &[id2.get()].into_iter().collect(),
             first,
             Membership::Replace
         ));
@@ -1195,7 +1193,7 @@ mod membership_tests {
         );
         assert!(edit_operation_shapes(
             &mut d,
-            &[id2].into_iter().collect(),
+            &[id2.get()].into_iter().collect(),
             second,
             Membership::Add
         ));

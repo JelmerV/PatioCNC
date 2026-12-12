@@ -678,7 +678,7 @@ impl App {
                 l.id = patiocnc_core::ids::fresh(d);
                 d.loops.push(l);
             }
-            d.loops[start..].iter().map(|l| l.id).collect()
+            d.loops[start..].iter().map(|l| l.id.get()).collect()
         });
         self.doc.set_selection(new_sel);
         self.canvas.mode = Mode::Select;

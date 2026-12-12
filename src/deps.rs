@@ -55,7 +55,7 @@ pub fn impact(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<Impact> {
             let losing = d.unit_count_of(
                 d.loops
                     .iter()
-                    .filter(|l| sel.contains(&l.id))
+                    .filter(|l| sel.contains(&l.id.get()))
                     .filter(|l| d.op_cuts(o, l)),
             );
             (losing > 0).then(|| Impact {
@@ -83,7 +83,7 @@ pub fn instance_impact(d: &ProjectData, insts: &BTreeSet<u64>) -> Vec<String> {
             let losing = d
                 .instances
                 .iter()
-                .filter(|i| i.part == p.id && insts.contains(&i.id))
+                .filter(|i| i.part == p.id && insts.contains(&i.id.get()))
                 .count();
             if losing == 0 {
                 continue;
@@ -127,7 +127,7 @@ mod tests {
             shapes::new_circle([90.0, 10.0], 2.0, None),
         ];
         crate::ids::normalize(&mut d);
-        let ids: Vec<u64> = d.loops.iter().map(|l| l.id).collect();
+        let ids: Vec<u64> = d.loops.iter().map(|l| l.id.get()).collect();
         shapes::add_operation(
             &mut d,
             &[ids[0]].into_iter().collect(),

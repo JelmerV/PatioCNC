@@ -168,7 +168,11 @@ mod tests {
         .data;
         let (a, b) = (d.ops[0].id, d.ops[1].id);
         let first_id = d.loops[0].id;
-        shapes::add_operation(&mut d, &[first_id].into_iter().collect(), OpKind::Drill);
+        shapes::add_operation(
+            &mut d,
+            &[first_id.get()].into_iter().collect(),
+            OpKind::Drill,
+        );
         (d.clone(), a, b, d.act.unwrap())
     }
 

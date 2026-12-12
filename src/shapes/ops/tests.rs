@@ -10,7 +10,7 @@ fn mirroring_a_selection_flips_it_about_its_own_centre() {
         new_rect([50.0, 20.0], [60.0, 25.0], 0.0, None),
     ];
     for (i, l) in loops.iter_mut().enumerate() {
-        l.id = (i + 1) as u64;
+        l.id = crate::ids::ObjectId::from_wire((i + 1) as u64);
     }
     let sel: std::collections::BTreeSet<u64> = [1, 2].into_iter().collect();
     let mut ops: Vec<Operation> = vec![];

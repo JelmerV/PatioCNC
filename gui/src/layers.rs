@@ -178,7 +178,7 @@ mod tests {
             let old = d.add_layer("Old machining");
             d.loops[0].lay = Some(old);
             let target = d.add_layer("New machining");
-            let ids = [id].into_iter().collect();
+            let ids = [id.get()].into_iter().collect();
             for layer in [old, target] {
                 patiocnc_core::shapes::add_operation(
                     d,
@@ -192,7 +192,7 @@ mod tests {
             target
         });
         let before = a.doc.data().clone();
-        a.doc.set_selection([id].into());
+        a.doc.set_selection([id.get()].into());
         a.move_selection_to_layer(target);
         assert_eq!(a.doc.data(), &before);
         let ask = a.ui.layer_ask.as_ref().unwrap();
@@ -255,13 +255,14 @@ mod tests {
         });
         assert_eq!(
             a.pick_shape([50.0, 20.0], 1.0),
-            Some(a.doc.data().loops[1].id)
+            Some(a.doc.data().loops[1].id.get())
         );
         a.edit(None, |d| {
             d.layer_mut(b).unwrap().hidden = true;
         });
         assert!(
-            a.loop_hidden(a.doc.data().loops[1].id) && !a.loop_hidden(a.doc.data().loops[0].id)
+            a.loop_hidden(a.doc.data().loops[1].id.get())
+                && !a.loop_hidden(a.doc.data().loops[0].id.get())
         );
         assert_eq!(
             a.pick_shape([50.0, 20.0], 1.0),
@@ -270,7 +271,7 @@ mod tests {
         );
         assert_eq!(
             a.pick_shape([20.0, 20.0], 1.0),
-            Some(a.doc.data().loops[0].id),
+            Some(a.doc.data().loops[0].id.get()),
             "the other layer still is"
         );
         a.edit(None, |d| {
@@ -280,13 +281,13 @@ mod tests {
             d.layer_mut(b).unwrap().locked = true;
         });
         a.doc
-            .set_selection([a.doc.data().loops[1].id].into_iter().collect());
+            .set_selection([a.doc.data().loops[1].id.get()].into_iter().collect());
         assert!(
             a.sel_locked(),
             "a shape on a locked layer stays where it is"
         );
         a.doc
-            .set_selection([a.doc.data().loops[0].id].into_iter().collect());
+            .set_selection([a.doc.data().loops[0].id.get()].into_iter().collect());
         assert!(!a.sel_locked());
     }
 
@@ -295,7 +296,7 @@ mod tests {
         let mut a = app();
         let id = a.edit(None, |d| d.add_layer("Two"));
         let sid = a.doc.data().loops[1].id;
-        a.doc.set_selection([sid].into_iter().collect());
+        a.doc.set_selection([sid.get()].into_iter().collect());
         a.move_selection_to_layer(id);
         let lay = |a: &App| {
             a.doc
@@ -336,7 +337,7 @@ mod tests {
             d.loops[0].lay = Some(b);
         });
         a.doc
-            .set_selection([a.doc.data().loops[0].id].into_iter().collect());
+            .set_selection([a.doc.data().loops[0].id.get()].into_iter().collect());
         a.tools.array.virtual_array = false;
         a.tools.array.cols = 2.0;
         a.array_selection();
@@ -369,7 +370,7 @@ mod tests {
         });
         let sid0 = a.doc.data().loops[0].id;
         let sid1 = a.doc.data().loops[1].id;
-        a.doc.set_selection([sid1].into_iter().collect());
+        a.doc.set_selection([sid1.get()].into_iter().collect());
         let before = a.doc.data().loops.clone();
         assert!(
             !a.run_tool("corners", |a| a.corner_selection(CornerKind::Fillet, 2.0)),
@@ -383,7 +384,7 @@ mod tests {
             .as_ref()
             .is_some_and(|(k, m)| *k == "corners" || m.contains("locked")));
         // a preview shows nothing either
-        a.preview("corners", &[sid1], |x| {
+        a.preview("corners", &[sid1.get()], |x| {
             x.corner_selection(CornerKind::Fillet, 2.0)
         });
         assert!(a.canvas.ghost.loops.is_empty());
@@ -391,13 +392,14 @@ mod tests {
         a.nudge(5.0, 0.0);
         assert!(a.doc.data().loops == before);
         // Delete keeps a locked shape too, and deletes the unlocked ones of a mixed selection
-        a.doc.set_selection([sid1].into_iter().collect());
+        a.doc.set_selection([sid1.get()].into_iter().collect());
         a.delete_selection();
         assert!(
             a.doc.data().loops == before,
             "a locked shape is not deleted"
         );
-        a.doc.set_selection([sid0, sid1].into_iter().collect());
+        a.doc
+            .set_selection([sid0, sid1].into_iter().map(|id| id.get()).collect());
         a.delete_selection();
         assert_eq!(a.doc.data().loops.len(), 1);
         assert_eq!(
@@ -410,7 +412,7 @@ mod tests {
             f.id = a.edit(None, patiocnc_core::ids::fresh);
             f
         };
-        a.doc.set_selection([fresh.id].into_iter().collect());
+        a.doc.set_selection([fresh.id.get()].into_iter().collect());
         a.edit(None, |d| {
             d.loops.insert(0, fresh);
         });

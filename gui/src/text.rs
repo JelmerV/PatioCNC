@@ -540,7 +540,7 @@ impl TextTool {
 /// The outline of the shape with id `id` as a path to set text along: one closed outline that is not a point or a letter.
 pub fn shape_path(d: &patiocnc_core::ProjectData, id: impl TryInto<u64>) -> Option<Vec<[f64; 2]>> {
     let id = id.try_into().ok()?;
-    let l = d.loops.iter().find(|l| l.id == id)?;
+    let l = d.loops.iter().find(|l| l.id.get() == id)?;
     if !l.closed()
         || shapes::is_point(l)
         || l.grp
@@ -643,11 +643,13 @@ pub fn place(app: &mut App) {
                     patiocnc_core::ids::normalize(d);
                     old.iter()
                         .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+                        .map(|id| id.get())
                         .collect()
                 } else {
                     let gone: Vec<u64> = old
                         .iter()
                         .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+                        .map(|id| id.get())
                         .collect();
                     shapes::tabs_drop(&mut d.ops, &gone);
                     for &i in old.iter().rev() {
@@ -657,6 +659,7 @@ pub fn place(app: &mut App) {
                     shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
                     (start..d.loops.len())
                         .filter_map(|i| d.loops.get(i).map(|l| l.id))
+                        .map(|id| id.get())
                         .collect()
                 };
                 if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) {
@@ -681,6 +684,7 @@ pub fn place(app: &mut App) {
                 shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
                 (start..d.loops.len())
                     .filter_map(|i| d.loops.get(i).map(|l| l.id))
+                    .map(|id| id.get())
                     .collect()
             }
         });
@@ -812,7 +816,7 @@ impl App {
         let mut gid = None;
         let mut matched = 0usize;
         for l in &d.loops {
-            if !self.doc.selection().contains(&l.id) {
+            if !self.doc.selection().contains(&l.id.get()) {
                 continue;
             }
             matched += 1;
@@ -1094,7 +1098,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 .data()
                 .loops
                 .iter()
-                .position(|l| l.id == id)
+                .position(|l| l.id.get() == id)
                 .and_then(|i| shape_path(app.doc.data(), i)),
             _ => None,
         }

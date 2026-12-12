@@ -5,6 +5,7 @@
 //! - `tests/data/old_tab_anchors.project.json` drops its legacy index-anchored tabs on load, reports them via `machines::old_tab_note`,
 //!   and `patio-gcode` prints the `note:` line and exits 0.
 
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::{self, EXPANDED_ID};
 use patiocnc_core::model::{GridArray, LoopData, ProjectData, ProjectFile};
 use patiocnc_core::{arrays, load_project, machines, sample, save_project, shapes};
@@ -25,7 +26,7 @@ fn assert_valid_ids(d: &ProjectData, ctx: &str) {
     let mut seen = HashSet::with_capacity(d.loops.len());
     for (i, l) in d.loops.iter().enumerate() {
         assert!(
-            l.id > 0 && l.id < EXPANDED_ID,
+            l.id > ObjectId::NONE && l.id.get() < EXPANDED_ID,
             "{ctx}: loop[{i}] has invalid id {}",
             l.id
         );
@@ -35,7 +36,7 @@ fn assert_valid_ids(d: &ProjectData, ctx: &str) {
             l.id
         );
         assert!(
-            l.id <= d.sid,
+            l.id <= ObjectId::from_wire(d.sid),
             "{ctx}: loop[{i}] id {} exceeds sid {}",
             l.id,
             d.sid
@@ -45,7 +46,7 @@ fn assert_valid_ids(d: &ProjectData, ctx: &str) {
         if let Some(tabs) = &o.p.tab_pts {
             for t in tabs {
                 assert!(
-                    t.s > 0 && t.s < EXPANDED_ID && seen.contains(&t.s),
+                    t.s > ObjectId::NONE && t.s.get() < EXPANDED_ID && seen.contains(&t.s),
                     "{ctx}: op {} has tab pointing to missing/invalid shape {}",
                     o.id,
                     t.s
@@ -110,8 +111,9 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                             src_ids.push(id);
                         }
                     }
-                    let pos = ids::positions(&d, &src_ids.iter().copied().collect());
-                    let copies: Vec<(u64, LoopData)> = pos
+                    let pos =
+                        ids::positions(&d, &src_ids.iter().copied().map(|id| id.get()).collect());
+                    let copies: Vec<(ObjectId, LoopData)> = pos
                         .into_iter()
                         .map(|i| {
                             let orig = d.loops[i].id;
@@ -131,14 +133,14 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                 // Delete a random subset
                 4 if !d.loops.is_empty() => {
                     let id = d.loops[r.below(d.loops.len())].id;
-                    shapes::delete_shapes(&mut d, &BTreeSet::from([id]));
+                    shapes::delete_shapes(&mut d, &BTreeSet::from([id.get()]));
                 }
                 // Create an outside operation and place a manual tab on a shape
                 5 if !d.loops.is_empty() => {
                     let id = d.loops[r.below(d.loops.len())].id;
                     shapes::add_operation(
                         &mut d,
-                        &BTreeSet::from([id]),
+                        &BTreeSet::from([id.get()]),
                         patiocnc_core::opkind::OpKind::Outside,
                     );
                     if let Some(op) = d.ops.last_mut() {
@@ -171,7 +173,7 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                 // Mirror or rotate a selection
                 7 if !d.loops.is_empty() => {
                     let id = d.loops[r.below(d.loops.len())].id;
-                    let sel = BTreeSet::from([id]);
+                    let sel = BTreeSet::from([id.get()]);
                     let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
                     if r.below(2) == 0 {
                         shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, true, &tabs0);
@@ -197,7 +199,7 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                     let exp = patiocnc_core::expand::cutting(&d);
                     for l in &exp.loops[d.loops.len()..] {
                         assert!(
-                            l.id >= EXPANDED_ID,
+                            l.id.get() >= EXPANDED_ID,
                             "seed {seed} step {step}: expanded shape id must be >= EXPANDED_ID"
                         );
                     }
@@ -217,11 +219,11 @@ fn loading_json_with_reserved_or_duplicate_ids_normalizes_cleanly() {
     let mut c = shapes::new_rect([40.0, 0.0], [50.0, 10.0], 0.0, None);
     let mut d = shapes::new_rect([60.0, 0.0], [70.0, 10.0], 0.0, None);
     let mut e = shapes::new_rect([80.0, 0.0], [90.0, 10.0], 0.0, None);
-    a.id = 0;
-    b.id = EXPANDED_ID;
-    c.id = u64::MAX;
-    d.id = 7;
-    e.id = 7; // duplicate of d
+    a.id = ObjectId::NONE;
+    b.id = ObjectId::from_wire(EXPANDED_ID);
+    c.id = ObjectId::from_wire(u64::MAX);
+    d.id = ObjectId::from_wire(7);
+    e.id = ObjectId::from_wire(7); // duplicate of d
     f.data.loops = vec![a, b, c, d, e];
     f.data.sid = u64::MAX;
 
@@ -229,15 +231,20 @@ fn loading_json_with_reserved_or_duplicate_ids_normalizes_cleanly() {
     let loaded = load_project(&json).unwrap();
     assert_valid_ids(&loaded.data, "normalized corrupt json");
     assert_eq!(
-        loaded.data.loops[3].id, 7,
+        loaded.data.loops[3].id,
+        ObjectId::from_wire(7),
         "the first valid occurrence of 7 keeps its id"
     );
-    assert_ne!(loaded.data.loops[4].id, 7, "the duplicate is reassigned");
+    assert_ne!(
+        loaded.data.loops[4].id.get(),
+        7,
+        "the duplicate is reassigned"
+    );
 
     // Deterministic: loading the same corrupt JSON a second time gives identical ids.
     let loaded2 = load_project(&json).unwrap();
-    let ids1: Vec<u64> = loaded.data.loops.iter().map(|l| l.id).collect();
-    let ids2: Vec<u64> = loaded2.data.loops.iter().map(|l| l.id).collect();
+    let ids1: Vec<u64> = loaded.data.loops.iter().map(|l| l.id.get()).collect();
+    let ids2: Vec<u64> = loaded2.data.loops.iter().map(|l| l.id.get()).collect();
     assert_eq!(ids1, ids2);
     assert_eq!(loaded.data.sid, loaded2.data.sid);
 }
@@ -254,11 +261,11 @@ fn samples_and_example_projects_round_trip_with_exact_ids() {
         let mut f = shapes::blank_project();
         sample::fill_kind(&mut f.data, false, kind).unwrap();
         assert_valid_ids(&f.data, &format!("sample {kind:?}"));
-        let before: Vec<u64> = f.data.loops.iter().map(|l| l.id).collect();
+        let before: Vec<u64> = f.data.loops.iter().map(|l| l.id.get()).collect();
         let before_sid = f.data.sid;
         let json = save_project(&f).unwrap();
         let back = load_project(&json).unwrap();
-        let after: Vec<u64> = back.data.loops.iter().map(|l| l.id).collect();
+        let after: Vec<u64> = back.data.loops.iter().map(|l| l.id.get()).collect();
         assert_eq!(
             after, before,
             "sample {kind:?} ids changed across round trip"
@@ -284,11 +291,11 @@ fn samples_and_example_projects_round_trip_with_exact_ids() {
         let text = std::fs::read_to_string(&path).unwrap();
         let loaded: ProjectFile = load_project(&text).unwrap();
         assert_valid_ids(&loaded.data, &path.display().to_string());
-        let before: Vec<u64> = loaded.data.loops.iter().map(|l| l.id).collect();
+        let before: Vec<u64> = loaded.data.loops.iter().map(|l| l.id.get()).collect();
         let before_sid = loaded.data.sid;
         let saved = save_project(&loaded).unwrap();
         let again = load_project(&saved).unwrap();
-        let after: Vec<u64> = again.data.loops.iter().map(|l| l.id).collect();
+        let after: Vec<u64> = again.data.loops.iter().map(|l| l.id.get()).collect();
         assert_eq!(
             after,
             before,

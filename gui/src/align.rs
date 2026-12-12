@@ -15,11 +15,9 @@ pub fn units_doc(doc: &crate::app::Document) -> Vec<Vec<u64>> {
     let mut out: Vec<Vec<u64>> = Vec::new();
     let mut seen: std::collections::BTreeSet<u64> = Default::default();
     // a placed Part instance is a unit of its own
-    for id in
-        doc.selection().iter().copied().filter(|&id| {
-            d.loops.iter().any(|l| l.id == id) || d.instances.iter().any(|i| i.id == id)
-        })
-    {
+    for id in doc.selection().iter().copied().filter(|&id| {
+        d.loops.iter().any(|l| l.id.get() == id) || d.instances.iter().any(|i| i.id.get() == id)
+    }) {
         if seen.contains(&id) {
             continue;
         }

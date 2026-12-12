@@ -8,6 +8,7 @@ use patiocnc_core::document::Document;
 use patiocnc_core::flute::Flute;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::LayerId;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{
     CustomFeeds, Hatch, OpParams, Operation, PartDef, PartInstance, PartTabPt, PlugPiece,
@@ -37,7 +38,7 @@ fn profile_project() -> ProjectFile {
         .id
         .clone();
     let mut r = shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, OperationId::from_wire(1));
-    r.id = 1;
+    r.id = ObjectId::from_wire(1);
     f.data.loops.push(r);
     f.data.ops.push(Operation {
         id: OperationId::from_wire(1).unwrap(),
@@ -307,7 +308,7 @@ fn applying_a_preset_makes_a_new_named_operation_on_the_selection() {
         &d,
     )
     .unwrap();
-    let sel: BTreeSet<u64> = [d.loops[1].id].into_iter().collect();
+    let sel: BTreeSet<u64> = [d.loops[1].id.get()].into_iter().collect();
     let tools = d.tools.len();
     let new = pr.apply(&mut d, &sel).unwrap();
     let o = d.ops.last().unwrap();
@@ -339,7 +340,7 @@ fn a_preset_cutter_whose_id_is_taken_by_another_cutter_comes_in_under_a_numbered
     .unwrap();
     let tid = pr.params.tool.clone();
     d.tools.iter_mut().find(|t| t.id == tid).unwrap().dia += 1.0;
-    let sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
+    let sel: BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
     pr.apply(&mut d, &sel).unwrap();
     assert_eq!(d.ops.last().unwrap().p.tool, format!("{tid}-preset-1"));
     // the second time the imported cutter is equal, so it is reused
@@ -370,7 +371,7 @@ fn a_preset_that_lacks_a_cutter_it_names_does_nothing() {
     .unwrap();
     pr.tools.clear();
     let before = d.clone();
-    let sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
+    let sel: BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
     assert!(pr.apply(&mut d, &sel).is_none());
     assert!(!pr.reapply(&mut d, id));
     assert_eq!(d, before);
@@ -464,7 +465,7 @@ fn a_new_operation_inherits_the_last_ones_settings_but_not_its_project_links() {
     let i = d.ops.iter().position(|o| o.id == id).unwrap();
     let last = d.ops.remove(i);
     d.ops.push(last.clone());
-    let sel: BTreeSet<u64> = [d.loops[1].id].into_iter().collect();
+    let sel: BTreeSet<u64> = [d.loops[1].id.get()].into_iter().collect();
     let from = shapes::add_operation(&mut d, &sel, OpKind::Inside).unwrap();
     let o = d.ops.last().unwrap();
     // characterization: current behaviour, see `shapes::add_operation`: asking for a profile side keeps the last operation's
@@ -562,18 +563,18 @@ fn the_active_operation_after_a_removal_is_the_previous_one_but_after_a_repair_t
 fn deleting_a_shape_through_the_document_drops_its_tabs_and_undo_brings_both_back() {
     let mut f = profile_project();
     let mut c = shapes::new_circle([150.0, 50.0], 10.0, OperationId::from_wire(1));
-    c.id = 2;
+    c.id = ObjectId::from_wire(2);
     f.data.loops.push(c);
     f.data.sid = 2;
     f.data.ops[0].p.tabs = true;
     f.data.ops[0].p.tab_pts = Some(vec![
         TabPt {
-            s: 1,
+            s: ObjectId::from_wire(1),
             u: 0.5,
             v: 0.0,
         },
         TabPt {
-            s: 2,
+            s: ObjectId::from_wire(2),
             u: 0.5,
             v: 1.0,
         },
@@ -587,7 +588,7 @@ fn deleting_a_shape_through_the_document_drops_its_tabs_and_undo_brings_both_bac
             doc.data().ops[0].p.tab_pts.as_deref(),
             Some(
                 &[TabPt {
-                    s: 1,
+                    s: ObjectId::from_wire(1),
                     u: 0.5,
                     v: 0.0
                 }][..]
@@ -651,7 +652,7 @@ fn edit_operation_shapes_replace_unlinks_part_shapes_outside_the_selection() {
         .collect();
     assert!(before.iter().any(|&b| b));
     let mut c = shapes::new_circle([150.0, 140.0], 5.0, None);
-    c.id = 9;
+    c.id = ObjectId::from_wire(9);
     d.loops.push(c);
     d.sid = 9;
     let sel: BTreeSet<u64> = [9].into_iter().collect();
@@ -677,22 +678,22 @@ fn edit_operation_shapes_replace_unlinks_part_shapes_outside_the_selection() {
 fn a_part_defined_by_hand_round_trips_its_tabs_and_links() {
     let mut f = profile_project();
     let mut l = shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, OperationId::from_wire(1));
-    l.id = 2;
+    l.id = ObjectId::from_wire(2);
     f.data.parts.push(PartDef {
-        id: 3,
+        id: ObjectId::from_wire(3),
         name: "P".into(),
         loops: vec![l],
         tabs: vec![PartTabPt {
             op: OperationId::from_wire(1).unwrap(),
-            s: 2,
+            s: ObjectId::from_wire(2),
             x: 5.0,
             y: 0.0,
         }],
         ..PartDef::default()
     });
     f.data.instances.push(PartInstance {
-        id: 4,
-        part: 3,
+        id: ObjectId::from_wire(4),
+        part: ObjectId::from_wire(3),
         x: 100.0,
         y: 80.0,
         ..PartInstance::default()

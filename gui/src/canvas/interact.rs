@@ -81,7 +81,7 @@ impl App {
         let editing_nodes = app
             .canvas
             .node_edit
-            .filter(|&id| app.doc.data().loops.iter().any(|l| l.id == id));
+            .filter(|&id| app.doc.data().loops.iter().any(|l| l.id.get() == id));
         if editing_nodes.is_none() {
             app.canvas.node_edit = None;
             app.canvas.node_drag = NodeDrag::None;
@@ -175,8 +175,8 @@ impl App {
                                 .data()
                                 .loops
                                 .iter()
-                                .filter(|l| app.doc.selection().contains(&l.id))
-                                .map(|l| (l.id, l.clone()))
+                                .filter(|l| app.doc.selection().contains(&l.id.get()))
+                                .map(|l| (l.id.get(), l.clone()))
                                 .collect();
                             app.canvas.drag = Drag::Rotate {
                                 pivot,
@@ -209,8 +209,8 @@ impl App {
                                     .data()
                                     .loops
                                     .iter()
-                                    .filter(|l| app.doc.selection().contains(&l.id))
-                                    .map(|l| (l.id, l.clone()))
+                                    .filter(|l| app.doc.selection().contains(&l.id.get()))
+                                    .map(|l| (l.id.get(), l.clone()))
                                     .collect(),
                             };
                         }
@@ -231,20 +231,20 @@ impl App {
                                 a.1.total_cmp(&b.1).then_with(|| {
                                     app.doc
                                         .selection()
-                                        .contains(&b.0)
-                                        .cmp(&app.doc.selection().contains(&a.0))
+                                        .contains(&b.0.get())
+                                        .cmp(&app.doc.selection().contains(&a.0.get()))
                                 })
                             })
-                            .map(|(id, _)| id);
+                            .map(|(id, _)| id.get());
                         let hit = edge
                             .or_else(|| {
                                 loops
                                     .iter()
                                     .find(|l| {
-                                        app.doc.selection().contains(&l.id)
+                                        app.doc.selection().contains(&l.id.get())
                                             && shapes::point_in_loop(l, w)
                                     })
-                                    .map(|l| l.id)
+                                    .map(|l| l.id.get())
                             })
                             .or_else(|| app.pick_shape(w, tol));
                         match hit {
@@ -356,12 +356,15 @@ impl App {
                                 &patiocnc_core::model::LoopData,
                             > = orig.iter().map(|(id, l)| (*id, l)).collect();
                             for s in &mut d.loops {
-                                if let Some(l) = orig_map.get(&s.id) {
+                                if let Some(l) = orig_map.get(&s.id.get()) {
                                     *s = (*l).clone();
                                 }
                             }
-                            let mut refs: Vec<&mut patiocnc_core::model::LoopData> =
-                                d.loops.iter_mut().filter(|l| sel.contains(&l.id)).collect();
+                            let mut refs: Vec<&mut patiocnc_core::model::LoopData> = d
+                                .loops
+                                .iter_mut()
+                                .filter(|l| sel.contains(&l.id.get()))
+                                .collect();
                             shapes::fit_to_bbox(&mut refs, sb, nb);
                         });
                     }
@@ -396,7 +399,7 @@ impl App {
                                 &patiocnc_core::model::LoopData,
                             > = orig.iter().map(|(id, l)| (*id, l)).collect();
                             for s in &mut d.loops {
-                                if let Some(l) = orig_map.get(&s.id) {
+                                if let Some(l) = orig_map.get(&s.id.get()) {
                                     *s = (*l).clone();
                                 }
                             }
@@ -555,7 +558,7 @@ impl App {
                                 }) && !d.shape_hidden(l)
                                     && !d.shape_locked(l)
                             })
-                            .map(|l| l.id)
+                            .map(|l| l.id.get())
                             .collect();
                         app.doc.sel_mut().extend(boxed);
                         // placed Parts: whole instances, or in Operations their features
@@ -591,7 +594,7 @@ impl App {
                 if resp.double_clicked_by(prim) && !cycle_pick && !start_reset {
                     if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) {
                         // a placed Part opens in the Part editor (Design)
-                        if app.doc.data().instances.iter().any(|i| i.id == h) {
+                        if app.doc.data().instances.iter().any(|i| i.id.get() == h) {
                             if policy.move_shapes {
                                 app.enter_part_edit(h);
                             }
@@ -604,7 +607,7 @@ impl App {
                                 .data()
                                 .loops
                                 .iter()
-                                .find(|l| l.id == h)
+                                .find(|l| l.id.get() == h)
                                 .and_then(|l| l.grp)
                                 .filter(|g| {
                                     app.doc
@@ -677,11 +680,9 @@ impl App {
                                     if handles && !app.sel_locked() {
                                         app.canvas.rotate_mode = !app.canvas.rotate_mode;
                                         app.canvas.rot_pivot = if app.canvas.rotate_mode {
-                                            shapes::bbox_many(
-                                                app.doc.data().loops.iter().filter(|l| {
-                                                    app.doc.selection().contains(&l.id)
-                                                }),
-                                            )
+                                            shapes::bbox_many(app.doc.data().loops.iter().filter(
+                                                |l| app.doc.selection().contains(&l.id.get()),
+                                            ))
                                             .map(|b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0])
                                         } else {
                                             None
@@ -938,13 +939,13 @@ impl App {
                             loops
                                 .iter()
                                 .find(|l| {
-                                    app.doc.selection().contains(&l.id)
+                                    app.doc.selection().contains(&l.id.get())
                                         && shapes::point_in_loop(l, w)
                                 })
                                 .map(|l| l.id)
                         });
                         if hit.is_some_and(|h| {
-                            app.doc.selection().contains(&h) && !app.loop_locked(h)
+                            app.doc.selection().contains(&h.get()) && !app.loop_locked(h.get())
                         }) {
                             ctx.set_cursor_icon(egui::CursorIcon::AllScroll);
                         }

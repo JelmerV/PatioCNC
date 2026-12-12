@@ -14,6 +14,7 @@
 //! the original shape), so adding or skipping an instance never changes another shape's id and the per-operation cache keys stay.
 //! Expanded ids are never saved: only the expansion's own copy of the project holds them.
 use crate::arrays::{self, Cell};
+use crate::ids::ObjectId;
 use crate::model::{GridArray, LoopData, PartInstance, ProjectData};
 use crate::parts;
 use crate::shapes;
@@ -26,8 +27,8 @@ pub use crate::ids::EXPANDED_ID;
 /// placed by, the live-array cell `(array, column, row)` that copied it, and whether it is not cut (its instance is skipped).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShapeRef {
-    pub shape: u64,
-    pub instance: Option<u64>,
+    pub shape: ObjectId,
+    pub instance: Option<ObjectId>,
     pub cell: Option<CellId>,
     pub skipped: bool,
 }
@@ -175,7 +176,10 @@ fn instance_shapes(
         .iter()
         .map(|pl| {
             let mut l = parts::shape_world(inst, pl);
-            l.id = unique(seen, expanded_id(inst.id, arr, col, row, pl.id));
+            l.id = ObjectId::from_wire(unique(
+                seen,
+                expanded_id(inst.id.get(), arr, col, row, pl.id.get()),
+            ));
             l.hide |= inst.hide;
             l.grp = None;
             l.ug = None;
@@ -224,9 +228,9 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
         };
         let id = unique(
             &mut seen,
-            expanded_id(0, cp.array, cp.cell.col, cp.cell.row, cp.src),
+            expanded_id(0, cp.array, cp.cell.col, cp.cell.row, cp.src.get()),
         );
-        arrays::add_copy(&mut e, cp, id);
+        arrays::add_copy(&mut e, cp, ObjectId::from_wire(id));
         if provenance {
             prov.push(r);
         }
@@ -302,13 +306,13 @@ pub fn for_display(d: &ProjectData) -> DisplayExpanded {
     for cp in shape_copies(d) {
         let id = unique(
             &mut seen,
-            expanded_id(0, cp.array, cp.cell.col, cp.cell.row, cp.src),
+            expanded_id(0, cp.array, cp.cell.col, cp.cell.row, cp.src.get()),
         );
         if d.shape_hidden(&cp.shape) {
             continue;
         }
         let mut l = cp.shape;
-        l.id = id;
+        l.id = ObjectId::from_wire(id);
         out.refs.push(ShapeRef {
             shape: cp.src,
             instance: None,
@@ -357,9 +361,9 @@ mod tests {
         d.loops.push(shapes::new_circle([200.0, 100.0], 5.0, None));
         crate::ids::normalize(&mut d);
         let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
-        add_operation(&mut d, &BTreeSet::from([a, c]), OpKind::Outside);
+        add_operation(&mut d, &BTreeSet::from([a.get(), c.get()]), OpKind::Outside);
         let prof = crate::ids::OperationId::from_wire(d.oid).unwrap();
-        add_operation(&mut d, &BTreeSet::from([b]), OpKind::Pocket);
+        add_operation(&mut d, &BTreeSet::from([b.get()]), OpKind::Pocket);
         let pocket = crate::ids::OperationId::from_wire(d.oid).unwrap();
         let o = d.ops.iter_mut().find(|o| o.id == prof).unwrap();
         o.p.tabs = true;
@@ -380,11 +384,19 @@ mod tests {
                 v: 0.5,
             },
         ]);
-        let i0 = parts::make_part(&mut d, &BTreeSet::from([a, b]), "Panel").unwrap();
+        let i0 = parts::make_part(&mut d, &BTreeSet::from([a.get(), b.get()]), "Panel").unwrap();
         let i1 = parts::duplicate_instance(&mut d, i0, 70.0, 0.0).unwrap();
-        d.instances.iter_mut().find(|i| i.id == i1).unwrap().rot_deg = 90.0;
+        d.instances
+            .iter_mut()
+            .find(|i| i.id.get() == i1)
+            .unwrap()
+            .rot_deg = 90.0;
         let i2 = parts::duplicate_instance(&mut d, i0, 140.0, 0.0).unwrap();
-        d.instances.iter_mut().find(|i| i.id == i2).unwrap().mirror = true;
+        d.instances
+            .iter_mut()
+            .find(|i| i.id.get() == i2)
+            .unwrap()
+            .mirror = true;
         (d, prof, pocket)
     }
 
@@ -402,7 +414,7 @@ mod tests {
         assert_eq!(e.provenance.len(), x.loops.len());
         assert!(x.loops[1..]
             .iter()
-            .all(|l| l.id >= EXPANDED_ID && l.grp.is_none() && l.ug.is_none()));
+            .all(|l| l.id.get() >= EXPANDED_ID && l.grp.is_none() && l.ug.is_none()));
         assert_eq!(x.loops.iter().filter(|l| l.uses_operation(prof)).count(), 4);
         assert_eq!(
             x.loops.iter().filter(|l| l.uses_operation(pocket)).count(),
@@ -443,8 +455,8 @@ mod tests {
         let back = crate::load_project(&saved).unwrap();
         assert!(crate::ids::all_ids(&back.data)
             .iter()
-            .all(|&id| id < EXPANDED_ID));
-        assert!(back.data.loops.iter().all(|l| l.id < EXPANDED_ID));
+            .all(|&id| id < ObjectId::from_wire(EXPANDED_ID)));
+        assert!(back.data.loops.iter().all(|l| l.id.get() < EXPANDED_ID));
     }
 
     #[test]
@@ -525,7 +537,7 @@ mod tests {
         });
         // a new shape on the layer, linked to nothing; the circle on it and linked to the profile; the Part's inner rectangle on it
         let mut extra = new_rect([250.0, 10.0], [280.0, 40.0], 0.0, None);
-        extra.id = d.sid + 1;
+        extra.id = ObjectId::from_wire(d.sid + 1);
         d.sid += 1;
         extra.lay = Some(crate::ids::LayerId::from_wire(7));
         d.loops.push(extra);
@@ -651,7 +663,7 @@ mod tests {
         let mut copy = e.instances[0].clone();
         parts::mirror_placement(&mut copy, true, cx);
         copy.x += 50.0;
-        copy.id = 0;
+        copy.id = ObjectId::NONE;
         e.instances.push(copy);
         crate::ids::normalize(&mut e);
         let by_hand = cutting(&e).into_owned();
@@ -694,7 +706,7 @@ mod tests {
         };
         let before = ids(&d);
         let i0 = d.instances[0].id;
-        parts::duplicate_instance(&mut d, i0, 0.0, 60.0);
+        parts::duplicate_instance(&mut d, i0.get(), 0.0, 60.0);
         d.instances[1].skip = true;
         let after = ids(&d);
         for (r, id) in &after {

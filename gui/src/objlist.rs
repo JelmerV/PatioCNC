@@ -121,7 +121,7 @@ fn set_layer_hidden(
             .loops
             .iter()
             .filter(|l| d.layer_of(l) == id)
-            .map(|l| l.id)
+            .map(|l| l.id.get())
             .collect();
         for member in selection::unit_of(d, &on_layer) {
             sel.remove(&member);
@@ -507,6 +507,7 @@ pub fn section(
                     .iter()
                     .map(|l| l.id)
                     .chain(d.instances.iter().map(|i| i.id))
+                    .map(|id| id.get())
                     .collect();
                 local_changed |= objects::set_hidden(d, &all, false);
             }
@@ -1446,7 +1447,7 @@ mod tests {
         d.loops[0].lay = Some(id);
         d.loops.iter_mut().for_each(|l| l.ug = Some(42));
         let ctx = egui::Context::default();
-        let mut sel = d.loops.iter().map(|l| l.id).collect();
+        let mut sel = d.loops.iter().map(|l| l.id.get()).collect();
         run(&ctx, &mut d, &mut sel, vec![], 0.1);
         let (_, text) = run(&ctx, &mut d, &mut sel, vec![], 0.2);
         let row = text
@@ -1539,7 +1540,7 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 action,
-                (!locked).then(|| PanelAction::Move(vec![d.loops[0].id], target))
+                (!locked).then(|| PanelAction::Move(vec![d.loops[0].id.get()], target))
             );
         }
     }
@@ -1577,7 +1578,7 @@ mod tests {
             egui::Modifiers::SHIFT,
             false,
         );
-        assert_eq!(sel, [d.loops[1].id, d.loops[2].id].into());
+        assert_eq!(sel, [d.loops[1].id.get(), d.loops[2].id.get()].into());
     }
 
     #[test]
@@ -1600,7 +1601,7 @@ mod tests {
         });
         set_query(&ctx, "unrelated search".into());
         run(&ctx, &mut d, &mut sel, vec![], 0.1);
-        start_rename(&ctx, d.loops[49].id);
+        start_rename(&ctx, d.loops[49].id.get());
         run(&ctx, &mut d, &mut sel, vec![], 0.2);
         run(&ctx, &mut d, &mut sel, vec![], 0.3);
         run(
@@ -1652,7 +1653,7 @@ mod tests {
             egui::Modifiers::NONE,
             false,
         );
-        assert_eq!(sel, [d.loops[2].id].into());
+        assert_eq!(sel, [d.loops[2].id.get()].into());
         click(
             &ctx,
             &mut d,
@@ -1664,7 +1665,7 @@ mod tests {
         );
         assert_eq!(
             sel,
-            [d.loops[0].id, d.loops[2].id].into(),
+            [d.loops[0].id.get(), d.loops[2].id.get()].into(),
             "Ctrl+click adds"
         );
         // double click, type a name, Enter
@@ -1764,7 +1765,7 @@ mod tests {
         patiocnc_core::ids::normalize(&mut d);
         let lay2 = d.add_layer("Guides");
         let ctx = egui::Context::default();
-        let mut sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
+        let mut sel: BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
         let mut t = 0.0;
         for _ in 0..2 {
             t += 0.1;
@@ -1783,7 +1784,7 @@ mod tests {
         assert_eq!(d.active_layer, lay2);
         assert_eq!(
             sel,
-            [d.loops[0].id].into(),
+            [d.loops[0].id.get()].into(),
             "object selection stays untouched"
         );
     }
@@ -1796,7 +1797,7 @@ mod tests {
             shapes::new_circle([10.0, 10.0], 2.0, None),
         ];
         patiocnc_core::ids::normalize(&mut d);
-        let all: BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
+        let all: BTreeSet<u64> = d.loops.iter().map(|l| l.id.get()).collect();
         let a = patiocnc_core::parts::make_part(&mut d, &all, "Bracket").unwrap();
         let b = patiocnc_core::parts::duplicate_instance(&mut d, a, 120.0, 0.0).unwrap();
         let ctx = egui::Context::default();

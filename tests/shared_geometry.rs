@@ -10,7 +10,7 @@ use patiocnc_core::{
 };
 use std::collections::BTreeSet;
 fn selection(d: &patiocnc_core::model::ProjectData, idx: &[usize]) -> BTreeSet<u64> {
-    idx.iter().map(|&i| d.loops[i].id).collect()
+    idx.iter().map(|&i| d.loops[i].id.get()).collect()
 }
 fn project() -> ProjectFile {
     let mut p = load_project(include_str!("data/two_ops_toolchange.project.json")).unwrap();
@@ -28,7 +28,7 @@ fn independent_geometry(p: &ProjectFile) -> ProjectFile {
     for (i, l) in p.data.loops.iter().enumerate() {
         for &id in &l.ops {
             let mut copy = l.clone();
-            copy.id = 0;
+            copy.id = patiocnc_core::ids::ObjectId::NONE;
             copy.set_operation(Some(id));
             indices.insert((i, id), loops.len());
             loops.push(copy);

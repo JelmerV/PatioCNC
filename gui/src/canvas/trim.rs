@@ -31,12 +31,12 @@ fn trim_hover_doc(
         .map(|(i, id, _)| (i, id))?;
     Some(if trim_extend {
         match patiocnc_core::trim::plan_extend(loops, t.0, w) {
-            Some(p) => TrimHover::Extend(t.1, p),
+            Some(p) => TrimHover::Extend(t.1.get(), p),
             None => TrimHover::Nothing,
         }
     } else {
         match patiocnc_core::trim::plan_trim(loops, t.0, w) {
-            Some(p) => TrimHover::Trim(t.1, p),
+            Some(p) => TrimHover::Trim(t.1.get(), p),
             None => TrimHover::Nothing,
         }
     })
@@ -102,6 +102,7 @@ pub(super) fn join_after_trim(
         let gone: Vec<u64> = removed
             .iter()
             .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+            .map(|id| id.get())
             .collect();
         shapes::tabs_drop(&mut d.ops, &gone);
         d.loops = res;
@@ -110,6 +111,7 @@ pub(super) fn join_after_trim(
     sel_pos
         .iter()
         .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+        .map(|id| id.get())
         .collect()
 }
 
@@ -147,7 +149,7 @@ pub(super) fn trim_click(
                     None => {
                         let gone = d.loops[t].id;
                         d.loops.remove(t);
-                        shapes::tabs_drop(&mut d.ops, &[gone]);
+                        shapes::tabs_drop(&mut d.ops, &[gone.get()]);
                     }
                 }
                 join_after_trim(d, t, n_before)

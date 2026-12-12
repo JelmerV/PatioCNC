@@ -92,7 +92,7 @@ pub(super) fn imports_section(
                 ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
                 if ui.add_enabled(!lock_now, egui::Button::new(tr("Convert to Part"))).on_disabled_hover_text(tr("The drawing is locked: unlock it first"))
                     .tip(tr("The drawing becomes a part: duplicate or mirror it, and every copy changes when the part is edited")).clicked() {
-                    let sel: std::collections::BTreeSet<u64> = d.loops.iter().filter(|l| l.grp == Some(g.id)).map(|l| l.id).collect();
+                    let sel: std::collections::BTreeSet<u64> = d.loops.iter().filter(|l| l.grp == Some(g.id)).map(|l| l.id.get()).collect();
                     let name = std::path::Path::new(&g.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| g.name.clone());
                     if patiocnc_core::parts::make_part(d, &sel, &name).is_some() { *changed = true; }
                 }

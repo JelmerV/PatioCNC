@@ -37,7 +37,7 @@ impl App {
             .data()
             .instances
             .iter()
-            .filter(|i| i.part == c.part)
+            .filter(|i| i.part.get() == c.part)
             .count();
         Some(tr_f(
             "Editing part: {name} ({count})",
@@ -82,7 +82,7 @@ impl App {
         let session = self.doc.session(sub);
         let main = std::mem::replace(&mut self.doc, session);
         self.canvas.part_edit = Some(Box::new(PartEditCtx {
-            part,
+            part: part.get(),
             instance: inst,
             name,
             main,
@@ -113,7 +113,12 @@ impl App {
                 parts::commit_session(d, instance, &sub);
             });
         }
-        let keep = self.doc.data().instances.iter().any(|i| i.id == instance);
+        let keep = self
+            .doc
+            .data()
+            .instances
+            .iter()
+            .any(|i| i.id.get() == instance);
         self.doc.set_selection(if keep {
             BTreeSet::from([instance])
         } else {
@@ -190,7 +195,7 @@ impl App {
         let skip = !d
             .instances
             .iter()
-            .filter(|i| ids.contains(&i.id))
+            .filter(|i| ids.contains(&i.id.get()))
             .all(|i| i.skip);
         self.edit(None, |d| {
             parts::set_skip(d, &ids, skip);
@@ -204,7 +209,7 @@ impl App {
         !ids.is_empty()
             && d.instances
                 .iter()
-                .filter(|i| ids.contains(&i.id))
+                .filter(|i| ids.contains(&i.id.get()))
                 .all(|i| i.skip)
     }
 }
@@ -226,7 +231,7 @@ mod tests {
             d.loops.push(shapes::new_circle([20.0, 20.0], 2.0, None));
             patiocnc_core::ids::normalize(d);
         });
-        let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
+        let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id.get()).collect();
         a.doc.set_selection(all);
         a.make_part_from_selection();
         let first = a.selected_instance().unwrap();
@@ -243,7 +248,7 @@ mod tests {
         let (mut a, first, _) = app_with_part();
         assert_eq!(a.doc.data().loops.len(), 0);
         assert_eq!(a.doc.data().parts.len(), 1);
-        assert!(a.doc.data().instances.iter().any(|i| i.id == first));
+        assert!(a.doc.data().instances.iter().any(|i| i.id.get() == first));
         a.do_undo_drawing();
         a.do_undo_drawing();
         assert_eq!((a.doc.data().loops.len(), a.doc.data().parts.len()), (2, 0));
@@ -266,7 +271,7 @@ mod tests {
         assert_eq!(ghosts.len(), 2, "the second instance, dimmed around it");
         // move the hole 5 mm right, in the editor, with the ordinary tools
         let hole = a.doc.data().loops[1].id;
-        a.doc.set_selection(BTreeSet::from([hole]));
+        a.doc.set_selection(BTreeSet::from([hole.get()]));
         a.nudge(5.0, 0.0);
         let ghosts = a.part_edit_ghosts().unwrap();
         let moved = ghosts
@@ -363,7 +368,7 @@ mod tools_tests {
                 .push(shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None));
             patiocnc_core::ids::normalize(d);
         });
-        let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
+        let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id.get()).collect();
         a.doc.set_selection(all);
         a.make_part_from_selection();
         let i = a.selected_instance().unwrap();

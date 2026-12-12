@@ -144,7 +144,7 @@ pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
     let on_shape = d.loops.iter().any(|l| shapes::dist_to_loop(l, w) <= tol)
         || d.loops
             .iter()
-            .any(|l| app.doc.selection().contains(&l.id) && shapes::point_in_loop(l, w));
+            .any(|l| app.doc.selection().contains(&l.id.get()) && shapes::point_in_loop(l, w));
     if on_shape {
         return None;
     }
@@ -324,7 +324,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
                 d.loops
                     .iter()
                     .chain(d.parts.iter().flat_map(|p| p.loops.iter()))
-                    .find(|l| l.id == h)
+                    .find(|l| l.id.get() == h)
             })
             .map(|l| l.ops.clone())
             .unwrap_or_default()
@@ -350,7 +350,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
             .data()
             .loops
             .iter()
-            .position(|l| l.id == id)
+            .position(|l| l.id.get() == id)
             .into_iter()
             .collect(),
         _ => Vec::new(),
@@ -559,7 +559,7 @@ mod interaction_tests {
         );
         assert_eq!(r.app.doc.data().loops.len(), 1, "nothing drawn");
         assert!(
-            r.app.doc.selection().contains(&id),
+            r.app.doc.selection().contains(&id.get()),
             "the press selected the shape"
         );
         assert_eq!(bb(&r), before, "and moved nothing");
@@ -712,6 +712,7 @@ mod interaction_tests {
                     *r.app.doc.selection(),
                     [expected]
                         .into_iter()
+                        .map(|id| id.get())
                         .collect::<std::collections::BTreeSet<u64>>()
                 );
                 assert!(
@@ -743,6 +744,7 @@ mod interaction_tests {
             *r.app.doc.selection(),
             [id0]
                 .into_iter()
+                .map(|id| id.get())
                 .collect::<std::collections::BTreeSet<u64>>()
         );
         r.app.duplicate_selection();
@@ -757,6 +759,7 @@ mod interaction_tests {
             *r.app.doc.selection(),
             [id1]
                 .into_iter()
+                .map(|id| id.get())
                 .collect::<std::collections::BTreeSet<u64>>()
         );
         assert_eq!(

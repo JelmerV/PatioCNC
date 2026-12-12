@@ -2643,7 +2643,7 @@ mod toolpath_mesh_tests {
             for k in 0..2 {
                 let shape = app.doc.data().loops[k].id;
                 app.edit(None, |d| {
-                    shapes::add_inlay(d, &[shape].into_iter().collect());
+                    shapes::add_inlay(d, &[shape.get()].into_iter().collect());
                 });
                 let (pocket, plug) = {
                     let o = &app.doc.data().ops;

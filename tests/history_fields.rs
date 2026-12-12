@@ -4,6 +4,7 @@
 use patiocnc_core::backdrop::Backdrop;
 use patiocnc_core::document::{Changed, Document};
 use patiocnc_core::history::{self, Kind, Scope};
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::*;
 use patiocnc_core::shapes;
@@ -20,16 +21,16 @@ fn project() -> ProjectData {
 /// A Part of one circle, id `id`, and an instance of it, `id + 2`.
 fn part_with_instance(d: &mut ProjectData, id: u64) {
     let mut l = shapes::new_circle([0.0, 0.0], 5.0, None);
-    l.id = id + 1;
+    l.id = ObjectId::from_wire(id + 1);
     d.parts.push(PartDef {
-        id,
+        id: ObjectId::from_wire(id),
         name: format!("Part {id}"),
         loops: vec![l],
         ..PartDef::default()
     });
     d.instances.push(PartInstance {
-        id: id + 2,
-        part: id,
+        id: ObjectId::from_wire(id + 2),
+        part: ObjectId::from_wire(id),
         x: 50.0,
         y: 50.0,
         ..PartInstance::default()

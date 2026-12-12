@@ -82,14 +82,59 @@ impl std::fmt::Display for LayerId {
     }
 }
 
+/// A shared shape, Part or instance identifier, stored as a bare JSON integer.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+#[serde(transparent)]
+pub struct ObjectId(u64);
+
+impl ObjectId {
+    /// Missing on input, or an unanchored manual tab.
+    pub const NONE: Self = Self(0);
+
+    pub fn is_none(&self) -> bool {
+        *self == Self::NONE
+    }
+
+    pub(crate) const fn is_real(self) -> bool {
+        self.0 != 0 && self.0 < EXPANDED_ID
+    }
+
+    /// Retain malformed and reserved values until project normalization.
+    pub const fn from_wire(value: u64) -> Self {
+        Self(value)
+    }
+
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for ObjectId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 /// The first id expansion reserves for the shapes it makes; every real shape's id is below it.
 pub const EXPANDED_ID: u64 = 1 << 63;
 
 /// The first id after `from` that is valid and not in `used`, wrapping back to 1 if the high end of the range is
 /// reached (a project can never hold that many shapes).
-fn next_free(from: u64, used: &HashSet<u64>) -> u64 {
+fn next_free(from: u64, used: &HashSet<ObjectId>) -> u64 {
     let mut id = if from >= EXPANDED_ID - 1 { 1 } else { from + 1 };
-    while used.contains(&id) {
+    while used.contains(&ObjectId(id)) {
         id = if id >= EXPANDED_ID - 1 { 1 } else { id + 1 };
     }
     id
@@ -97,8 +142,8 @@ fn next_free(from: u64, used: &HashSet<u64>) -> u64 {
 
 /// Every id slot of the project that draws from the shape-id counter, in a fixed order: the top-level shapes, then each Part's id
 /// and its shapes, then the instances. Shapes, Parts and instances share one id space, so a selection can carry a plain id.
-fn id_slots(d: &mut ProjectData) -> Vec<&mut u64> {
-    let mut v: Vec<&mut u64> = d.loops.iter_mut().map(|l| &mut l.id).collect();
+fn id_slots(d: &mut ProjectData) -> Vec<&mut ObjectId> {
+    let mut v: Vec<&mut ObjectId> = d.loops.iter_mut().map(|l| &mut l.id).collect();
     for p in d.parts.iter_mut() {
         v.push(&mut p.id);
         v.extend(p.loops.iter_mut().map(|l| &mut l.id));
@@ -108,7 +153,7 @@ fn id_slots(d: &mut ProjectData) -> Vec<&mut u64> {
 }
 
 /// Every valid id in use: shapes, Parts, Part shapes and instances.
-pub fn all_ids(d: &ProjectData) -> HashSet<u64> {
+pub fn all_ids(d: &ProjectData) -> HashSet<ObjectId> {
     let shapes = d.loops.iter().map(|l| l.id);
     let parts = d
         .parts
@@ -118,7 +163,7 @@ pub fn all_ids(d: &ProjectData) -> HashSet<u64> {
     shapes
         .chain(parts)
         .chain(insts)
-        .filter(|&id| id != 0 && id < EXPANDED_ID)
+        .filter(|&id| id.is_real())
         .collect()
 }
 
@@ -134,23 +179,33 @@ pub fn normalize(d: &mut ProjectData) {
     // Hand out ids above everything already in the file (and above a valid `sid`), never from 1, so a repeated run sees
     // exactly the ids it made and cannot shuffle them. A corrupt `sid >= EXPANDED_ID` is discarded so the counter stays clean.
     let base_sid = if d.sid < EXPANDED_ID { d.sid } else { 0 };
-    let mut next = used.iter().copied().max().unwrap_or(0).max(base_sid);
-    let mut seen: HashSet<u64> = HashSet::new();
+    let mut next = used
+        .iter()
+        .map(|id| id.get())
+        .max()
+        .unwrap_or(0)
+        .max(base_sid);
+    let mut seen: HashSet<ObjectId> = HashSet::new();
     for id in id_slots(d) {
-        if *id != 0 && *id < EXPANDED_ID && seen.insert(*id) {
+        if id.is_real() && seen.insert(*id) {
             continue;
         }
         let n = next_free(next, &used);
-        *id = n;
-        used.insert(n);
+        *id = ObjectId(n);
+        used.insert(*id);
         next = next.max(n);
     }
-    d.sid = used.iter().copied().max().unwrap_or(0).max(base_sid);
+    d.sid = used
+        .iter()
+        .map(|id| id.get())
+        .max()
+        .unwrap_or(0)
+        .max(base_sid);
     follow_renumbered_parts(d, &before);
 }
 
 /// The ids of every Part and of its shapes, in Part order, before [`normalize`] hands out new ones.
-fn part_ids(d: &ProjectData) -> Vec<(u64, Vec<u64>)> {
+fn part_ids(d: &ProjectData) -> Vec<(ObjectId, Vec<ObjectId>)> {
     d.parts
         .iter()
         .map(|p| (p.id, p.loops.iter().map(|l| l.id).collect()))
@@ -160,7 +215,7 @@ fn part_ids(d: &ProjectData) -> Vec<(u64, Vec<u64>)> {
 /// Points the references to a Part, or to a Part shape, at the id [`normalize`] gave it: an instance follows its Part and a Part's
 /// manual tab follows its shape. Only when no Part (no shape of that Part) kept the old id, so a reference that two of them shared
 /// stays with the one that kept it; of two renumbered ones that shared it, the first takes it.
-fn follow_renumbered_parts(d: &mut ProjectData, before: &[(u64, Vec<u64>)]) {
+fn follow_renumbered_parts(d: &mut ProjectData, before: &[(ObjectId, Vec<ObjectId>)]) {
     for (k, (old, old_loops)) in before.iter().enumerate() {
         let Some(new) = d.parts.get(k).map(|p| p.id) else {
             continue;
@@ -187,11 +242,11 @@ fn follow_renumbered_parts(d: &mut ProjectData, before: &[(u64, Vec<u64>)]) {
 }
 
 /// Hands out one id no shape, Part or instance uses, below `EXPANDED_ID`, and records it in `d.sid`.
-pub fn fresh(d: &mut ProjectData) -> u64 {
+pub fn fresh(d: &mut ProjectData) -> ObjectId {
     let used = all_ids(d);
     let id = next_free(d.sid.min(EXPANDED_ID - 1), &used);
     d.sid = id;
-    id
+    ObjectId(id)
 }
 
 /// The indices in `d.loops`, in loop order, whose shape id is in `sel`.
@@ -202,7 +257,7 @@ pub fn positions(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<usize> {
     d.loops
         .iter()
         .enumerate()
-        .filter(|(_, l)| sel.contains(&l.id))
+        .filter(|(_, l)| sel.contains(&l.id.get()))
         .map(|(i, _)| i)
         .collect()
 }
@@ -211,6 +266,19 @@ pub fn positions(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<usize> {
 mod tests {
     use super::*;
     use crate::model::LoopData;
+
+    #[test]
+    fn object_ids_keep_the_full_unsigned_wire_range_until_normalization() {
+        for raw in [0, 1, EXPANDED_ID - 1, EXPANDED_ID, u64::MAX] {
+            let json = raw.to_string();
+            let id: ObjectId = serde_json::from_str(&json).unwrap();
+            assert_eq!(id.get(), raw);
+            assert_eq!(serde_json::to_string(&id).unwrap(), json);
+        }
+        assert!(serde_json::from_str::<ObjectId>("-1").is_err());
+        let shape = serde_json::to_value(LoopData::default()).unwrap();
+        assert!(shape.get("id").is_none());
+    }
 
     #[test]
     fn zero_means_an_absent_operation_and_a_real_first_layer() {
@@ -248,7 +316,7 @@ mod tests {
         d.loops = ids
             .iter()
             .map(|&id| LoopData {
-                id,
+                id: ObjectId::from_wire(id),
                 ..Default::default()
             })
             .collect();
@@ -256,15 +324,15 @@ mod tests {
     }
 
     fn ids(d: &ProjectData) -> Vec<u64> {
-        d.loops.iter().map(|l| l.id).collect()
+        d.loops.iter().map(|l| l.id.get()).collect()
     }
 
     #[test]
     fn zero_id_gets_a_fresh_id() {
         let mut d = loops(&[0]);
         normalize(&mut d);
-        assert!(d.loops[0].id > 0 && d.loops[0].id < EXPANDED_ID);
-        assert_eq!(d.sid, d.loops[0].id);
+        assert!(d.loops[0].id > ObjectId::NONE && d.loops[0].id < ObjectId::from_wire(EXPANDED_ID));
+        assert_eq!(d.sid, d.loops[0].id.get());
     }
 
     #[test]
@@ -326,8 +394,8 @@ mod tests {
         let mut d = loops(&[1, 2]);
         d.sid = EXPANDED_ID - 1;
         let f = fresh(&mut d);
-        assert!(f > 0 && f < EXPANDED_ID);
-        assert!(!ids(&d).contains(&f));
+        assert!(f > ObjectId::NONE && f < ObjectId::from_wire(EXPANDED_ID));
+        assert!(!ids(&d).contains(&f.get()));
 
         let mut d = loops(&[]);
         let mut got = Vec::new();
@@ -338,29 +406,31 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), got.len(), "fresh ids are unique");
-        assert!(got.iter().all(|&id| id > 0 && id < EXPANDED_ID));
+        assert!(got
+            .iter()
+            .all(|&id| id > ObjectId::NONE && id < ObjectId::from_wire(EXPANDED_ID)));
     }
 
     #[test]
     fn references_follow_a_renumbered_part_unless_another_part_kept_the_id() {
         use crate::model::{PartDef, PartInstance, PartTabPt};
         let part = |id: u64, shape: u64| PartDef {
-            id,
+            id: ObjectId::from_wire(id),
             loops: vec![LoopData {
-                id: shape,
+                id: ObjectId::from_wire(shape),
                 ..Default::default()
             }],
             tabs: vec![PartTabPt {
                 op: crate::ids::OperationId::from_wire(1).unwrap(),
-                s: shape,
+                s: ObjectId::from_wire(shape),
                 x: 0.0,
                 y: 0.0,
             }],
             ..PartDef::default()
         };
         let inst = |id: u64, part: u64| PartInstance {
-            id,
-            part,
+            id: ObjectId::from_wire(id),
+            part: ObjectId::from_wire(part),
             ..PartInstance::default()
         };
         // two Parts with one id: the first keeps it and its instances, the second is renumbered without taking them
@@ -368,16 +438,19 @@ mod tests {
         d.parts = vec![part(5, 6), part(5, 7)];
         d.instances = vec![inst(9, 5)];
         normalize(&mut d);
-        assert_eq!(d.parts[0].id, 5);
-        assert_ne!(d.parts[1].id, 5);
-        assert_eq!(d.instances[0].part, 5);
+        assert_eq!(d.parts[0].id, ObjectId::from_wire(5));
+        assert_ne!(d.parts[1].id.get(), 5);
+        assert_eq!(d.instances[0].part, ObjectId::from_wire(5));
         // a Part shape that repeats the id of a shape in another Part is renumbered, and its tab follows it
         let mut d = loops(&[]);
         d.parts = vec![part(2, 3), part(4, 3)];
         normalize(&mut d);
         let s = d.parts[1].loops[0].id;
-        assert_ne!(s, 3);
-        assert_eq!((d.parts[0].tabs[0].s, d.parts[1].tabs[0].s), (3, s));
+        assert_ne!(s.get(), 3);
+        assert_eq!(
+            (d.parts[0].tabs[0].s, d.parts[1].tabs[0].s),
+            (ObjectId::from_wire(3), s)
+        );
         let once = d.clone();
         normalize(&mut d);
         assert_eq!(d, once, "a second run changes nothing");
@@ -389,7 +462,9 @@ mod tests {
         normalize(&mut d);
         let all: BTreeSet<u64> = ids(&d).into_iter().collect();
         assert_eq!(positions(&d, &all), vec![0, 1, 2]);
-        let some: BTreeSet<u64> = [d.loops[2].id, d.loops[0].id].into_iter().collect();
+        let some: BTreeSet<u64> = [d.loops[2].id.get(), d.loops[0].id.get()]
+            .into_iter()
+            .collect();
         assert_eq!(
             positions(&d, &some),
             vec![0, 2],

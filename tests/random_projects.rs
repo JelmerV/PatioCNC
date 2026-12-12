@@ -294,9 +294,9 @@ fn random_project(seed: u64) -> ProjectFile {
             }
         }
         if kind == patiocnc_core::opkind::OpKind::Inlay {
-            let sel: BTreeSet<u64> = d.loops[first..].iter().map(|l| l.id).collect();
+            let sel: BTreeSet<u64> = d.loops[first..].iter().map(|l| l.id.get()).collect();
             for i in &sel {
-                let k = d.loops.iter().position(|l| l.id == *i).unwrap();
+                let k = d.loops.iter().position(|l| l.id.get() == *i).unwrap();
                 d.loops[k].set_operation(None);
             }
             shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay);

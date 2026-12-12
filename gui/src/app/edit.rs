@@ -189,7 +189,7 @@ impl App {
         let mut ugs: Vec<i64> = Vec::new();
         let mut group_selected: std::collections::HashSet<u64> = std::collections::HashSet::new();
         for l in &before.loops {
-            if !self.doc.selection().contains(&l.id) {
+            if !self.doc.selection().contains(&l.id.get()) {
                 continue;
             }
             let in_text = l.grp.is_some_and(|g| is_text(before, g));
@@ -202,7 +202,7 @@ impl App {
                 ugs.push(g);
             }
             if in_text || l.ug.is_some() {
-                group_selected.insert(l.id);
+                group_selected.insert(l.id.get());
             }
         }
         texts.sort_unstable();
@@ -234,7 +234,7 @@ impl App {
             .filter(|l| {
                 l.grp.is_some_and(|g| texts.contains(&g)) || l.ug.is_some_and(|g| ugs.contains(&g))
             })
-            .map(|l| l.id)
+            .map(|l| l.id.get())
             .collect();
         self.doc.sel_mut().extend(add);
     }
@@ -270,8 +270,8 @@ impl App {
         let kept: Vec<u64> = d
             .loops
             .iter()
-            .filter(|l| self.doc.selection().contains(&l.id) && d.shape_locked(l))
-            .map(|l| l.id)
+            .filter(|l| self.doc.selection().contains(&l.id.get()) && d.shape_locked(l))
+            .map(|l| l.id.get())
             .collect();
         if !kept.is_empty() {
             self.doc.sel_mut().retain(|id| !kept.contains(id));
@@ -440,7 +440,7 @@ impl App {
         let sel = self.doc.selection().clone();
         let fresh = self.edit(Some(tr("Duplicate")), |d| {
             let pos = patiocnc_core::ids::positions(d, &sel);
-            let mut new: Vec<(u64, patiocnc_core::model::LoopData)> = Vec::with_capacity(pos.len());
+            let mut new = Vec::with_capacity(pos.len());
             let mut gc = shapes::GroupCopies::new(&d.loops);
             let mut text_copies: std::collections::HashMap<i64, Option<i64>> = Default::default();
             for i in pos {
@@ -465,7 +465,7 @@ impl App {
                 l.id = to;
                 d.loops.push(l);
                 shapes::tabs_copy(&mut d.ops, orig, to);
-                fresh.insert(to);
+                fresh.insert(to.get());
             }
             fresh
         });
@@ -502,21 +502,21 @@ impl App {
                     let mut nl = res.swap_remove(0);
                     nl.id = id;
                     d.loops[pos] = nl;
-                    replaced.push(id);
+                    replaced.push(id.get());
                 } else {
-                    removed.push(id);
+                    removed.push(id.get());
                     added.extend(res);
                 }
             }
             if !removed.is_empty() {
                 let rem_set: std::collections::HashSet<u64> = removed.iter().copied().collect();
-                d.loops.retain(|l| !rem_set.contains(&l.id));
+                d.loops.retain(|l| !rem_set.contains(&l.id.get()));
                 shapes::tabs_drop(&mut d.ops, &removed);
             }
             let start = d.loops.len();
             d.loops.extend(added);
             patiocnc_core::ids::normalize(d);
-            let fresh: Vec<u64> = d.loops[start..].iter().map(|l| l.id).collect();
+            let fresh: Vec<u64> = d.loops[start..].iter().map(|l| l.id.get()).collect();
             (
                 skipped,
                 vanished,
@@ -571,6 +571,7 @@ impl App {
         let idx: Vec<u64> = closed_pos
             .iter()
             .map(|&i| self.doc.data().loops[i].id)
+            .map(|id| id.get())
             .collect();
         let result = {
             let refs: Vec<&patiocnc_core::model::LoopData> = closed_pos
@@ -585,13 +586,13 @@ impl App {
         let new_sel = self.edit(Some(tr("Combine shapes")), |d| {
             if !keep {
                 let idx_set: std::collections::HashSet<u64> = idx.iter().copied().collect();
-                d.loops.retain(|l| !idx_set.contains(&l.id));
+                d.loops.retain(|l| !idx_set.contains(&l.id.get()));
                 shapes::tabs_drop(&mut d.ops, &idx);
             }
             let start = d.loops.len();
             d.loops.extend(result);
             patiocnc_core::ids::normalize(d);
-            d.loops[start..].iter().map(|l| l.id).collect()
+            d.loops[start..].iter().map(|l| l.id.get()).collect()
         });
         self.doc.set_selection(new_sel);
         if open > 0 {
@@ -746,7 +747,7 @@ impl App {
         // drawing a shape hands control back to the select tool
         self.canvas.mode = Mode::Select;
         self.canvas.poly.clear();
-        self.doc.set_selection([id].into_iter().collect());
+        self.doc.set_selection([id.get()].into_iter().collect());
     }
 
     /// The object snap point near `p`, if object snap is on and one is close. Hidden shapes and the shapes being moved or edited
@@ -779,7 +780,7 @@ impl App {
         let d = self.doc.data();
         d.instances
             .iter()
-            .filter(|i| !i.hide && !skip.contains(&i.id))
+            .filter(|i| !i.hide && !skip.contains(&i.id.get()))
             .filter_map(|i| patiocnc_core::parts::part_of(d, i).map(|p| (i, p)))
             .flat_map(|(i, p)| {
                 p.loops
@@ -859,12 +860,12 @@ mod duplicate_tests {
             d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
         });
         let orig = a.doc.data().loops[0].id;
-        a.doc.set_selection([orig].into_iter().collect());
+        a.doc.set_selection([orig.get()].into_iter().collect());
         a.duplicate_selection();
         let copy = a.doc.data().loops[1].id;
         assert_ne!(orig, copy);
         assert_eq!(a.doc.data().loops[0].pts, a.doc.data().loops[1].pts);
-        assert_eq!(a.doc.selection(), &[copy].into_iter().collect());
+        assert_eq!(a.doc.selection(), &[copy.get()].into_iter().collect());
         a.nudge(5.0, 0.0);
         assert_eq!(shapes::bbox(&a.doc.data().loops[0]).unwrap()[0], 10.0);
         assert_eq!(shapes::bbox(&a.doc.data().loops[1]).unwrap()[0], 15.0);
@@ -878,12 +879,12 @@ mod duplicate_tests {
             d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
         });
         let orig = a.doc.data().loops[0].id;
-        a.doc.set_selection([orig].into_iter().collect());
+        a.doc.set_selection([orig.get()].into_iter().collect());
         a.tools.array.gap_x = 7.0;
         a.run_action(&ctx, crate::app::actions::ActionId::MirrorCopyX);
         assert_eq!(a.doc.data().loops.len(), 2);
         let copy = a.doc.data().loops[1].id;
-        assert_eq!(a.doc.selection(), &[copy].into_iter().collect());
+        assert_eq!(a.doc.selection(), &[copy.get()].into_iter().collect());
         assert_eq!(
             shapes::bbox(&a.doc.data().loops[1]).unwrap(),
             [37.0, 20.0, 57.0, 60.0]
@@ -896,7 +897,7 @@ mod duplicate_tests {
         );
         // a locked selection: the action is greyed out and makes nothing
         a.edit(None, |d| d.loops[0].lock = true);
-        a.doc.set_selection([orig].into_iter().collect());
+        a.doc.set_selection([orig.get()].into_iter().collect());
         assert!(
             (crate::app::actions::action(crate::app::actions::ActionId::MirrorCopyY).why)(&a)
                 .is_some()

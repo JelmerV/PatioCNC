@@ -62,7 +62,8 @@ fn main() {
         );
         let n = d.loops.len();
         patiocnc_core::ids::normalize(d);
-        let sel: std::collections::BTreeSet<u64> = d.loops[n - 3..].iter().map(|l| l.id).collect();
+        let sel: std::collections::BTreeSet<u64> =
+            d.loops[n - 3..].iter().map(|l| l.id.get()).collect();
         shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Draw);
         let o = d.ops.last_mut().unwrap();
         o.p.tool = tool.clone();

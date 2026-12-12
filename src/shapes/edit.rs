@@ -504,7 +504,7 @@ pub fn rotate_selection(
     deg: f64,
     tabs0: &[(usize, usize, [f64; 2])],
 ) {
-    for l in loops.iter_mut().filter(|l| sel.contains(&l.id)) {
+    for l in loops.iter_mut().filter(|l| sel.contains(&l.id.get())) {
         rotate_about(l, pivot[0], pivot[1], deg);
     }
     let (sn, cs) = deg.to_radians().sin_cos();
@@ -533,11 +533,11 @@ pub fn mirror_selection(
     left_right: bool,
     tabs0: &[(usize, usize, [f64; 2])],
 ) -> bool {
-    let Some(b) = bbox_many(loops.iter().filter(|l| sel.contains(&l.id))) else {
+    let Some(b) = bbox_many(loops.iter().filter(|l| sel.contains(&l.id.get()))) else {
         return false;
     };
     let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-    for l in loops.iter_mut().filter(|l| sel.contains(&l.id)) {
+    for l in loops.iter_mut().filter(|l| sel.contains(&l.id.get())) {
         if left_right {
             mirror_x(l, c[0])
         } else {
@@ -579,7 +579,7 @@ pub fn mirror_copy_selection(
     if crate::why::editable(d, sel).is_some() {
         return vec![];
     }
-    let Some(b) = bbox_many(d.loops.iter().filter(|l| sel.contains(&l.id))) else {
+    let Some(b) = bbox_many(d.loops.iter().filter(|l| sel.contains(&l.id.get()))) else {
         return vec![];
     };
     let gap = if gap.is_finite() { gap.max(0.0) } else { 0.0 };
@@ -589,7 +589,7 @@ pub fn mirror_copy_selection(
         b[3] + gap / 2.0
     };
     let mut gc = GroupCopies::new(&d.loops);
-    let copies: Vec<(u64, LoopData)> = crate::ids::positions(d, sel)
+    let copies: Vec<(crate::ids::ObjectId, LoopData)> = crate::ids::positions(d, sel)
         .into_iter()
         .map(|i| {
             let orig = d.loops[i].id;
@@ -624,7 +624,7 @@ pub fn mirror_copy_selection(
                 .collect();
             v.extend(extra);
         }
-        fresh.push(to);
+        fresh.push(to.get());
     }
     fresh
 }
@@ -663,7 +663,9 @@ mod mirror_copy_tests {
             l.ug = Some(1);
         }
         d.loops[0].start = Some(0.3);
-        let sel: BTreeSet<u64> = [d.loops[0].id, d.loops[1].id].into_iter().collect();
+        let sel: BTreeSet<u64> = [d.loops[0].id.get(), d.loops[1].id.get()]
+            .into_iter()
+            .collect();
         add_operation(&mut d, &sel, crate::opkind::OpKind::Outside).unwrap();
         let op = crate::ids::OperationId::from_wire(d.oid).unwrap();
         let s = d.loops[0].id;
@@ -684,17 +686,17 @@ mod mirror_copy_tests {
     fn copies_sit_beside_the_original_mirrored_with_their_operations_tabs_and_start() {
         for left_right in [true, false] {
             let (mut d, sel, op) = project();
-            let before = bbox_many(d.loops.iter().filter(|l| sel.contains(&l.id))).unwrap();
+            let before = bbox_many(d.loops.iter().filter(|l| sel.contains(&l.id.get()))).unwrap();
             let n = d.loops.len();
             let ids = mirror_copy_selection(&mut d, &sel, left_right, 5.0);
             assert_eq!(ids.len(), 2);
             assert_eq!(d.loops.len(), n + 2);
             // fresh, unique ids that are the new shapes'
-            let all: BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
+            let all: BTreeSet<u64> = d.loops.iter().map(|l| l.id.get()).collect();
             assert_eq!(all.len(), d.loops.len(), "ids stay unique");
             assert!(ids
                 .iter()
-                .all(|i| !sel.contains(i) && d.loops[n..].iter().any(|l| l.id == *i)));
+                .all(|i| !sel.contains(i) && d.loops[n..].iter().any(|l| l.id.get() == *i)));
             let (l, c) = (&d.loops[n], &d.loops[n + 1]);
             // beside, gap mm away, never overlapping
             let after = bbox_many([l, c]).unwrap();
@@ -799,7 +801,7 @@ mod mirror_copy_tests {
         assert!(d
             .loops
             .iter()
-            .filter(|l| ids.contains(&l.id))
+            .filter(|l| ids.contains(&l.id.get()))
             .all(|l| l.grp.is_none()));
         assert_eq!(
             d.groups.len(),
@@ -948,7 +950,7 @@ mod offset_tests {
             id: crate::ids::OperationId::from_wire(1).unwrap(),
             p,
         });
-        let sel: BTreeSet<u64> = [id].into_iter().collect();
+        let sel: BTreeSet<u64> = [id.get()].into_iter().collect();
         let t0 = tab_positions(&d.loops, &d.ops, &sel);
         assert_eq!(t0.len(), 1);
         assert!((t0[0].2[0] - 40.0).abs() < 1e-6 && (t0[0].2[1] - 10.0).abs() < 1e-6);

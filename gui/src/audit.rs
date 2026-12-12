@@ -65,7 +65,8 @@ fn project() -> App {
     a.edit(None, |d| {
         patiocnc_core::ids::normalize(d);
     });
-    let sel: std::collections::BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
+    let sel: std::collections::BTreeSet<u64> =
+        a.doc.data().loops.iter().map(|l| l.id.get()).collect();
     let _ = a.edit(None, |d| {
         shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Outside)
     });
@@ -389,15 +390,15 @@ fn setup_backup_pending() -> crate::backup::Pending {
 fn dialogs() -> Vec<(&'static str, Setup)> {
     fn all_sel(a: &mut App) {
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
     }
     // point editing is a Design tool (`workflow::canvas_policy`)
     fn first_shape(a: &mut App) {
         a.ui.step = crate::app::Step::Design;
         let id = a.doc.data().loops[0].id;
-        a.doc.set_selection([id].into_iter().collect());
+        a.doc.set_selection([id.get()].into_iter().collect());
         a.canvas.mode = crate::app::Mode::Node;
-        a.canvas.node_edit = Some(id);
+        a.canvas.node_edit = Some(id.get());
         a.canvas.node_sel = [0, 1].into_iter().collect();
     }
     use crate::machmgr::MachTab;
@@ -1219,7 +1220,7 @@ fn survey_of_number_fields() {
             a.ui.disp_in = inches;
             a.ui.frac_in = inches;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
             run(&mut a, egui::vec2(sw, sh));
         }
     }

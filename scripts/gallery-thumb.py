@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The thumbnail of a gallery project (docs/site/gallery/<id>.png, 765 x 420): the finished cut in the 3D preview, light theme,
+"""The thumbnail of a gallery project (website/gallery/<id>.png, 765 x 420): the finished cut in the 3D preview, light theme,
 without panels, toolpaths or the step highlight, cropped to the board with a margin (Linux; needs xvfb, imagemagick, python3-pil).
   scripts/gallery-thumb.py name-plate oval-sign      # rewrites those thumbnails
 Needs a debug build (cargo build -p patiocnc-gui). Uses its own virtual screen (SHOT_DISPLAY, default :97).
@@ -8,7 +8,7 @@ import os, subprocess, sys, tempfile
 from PIL import Image, ImageChops
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-GALLERY = os.path.join(os.path.dirname(HERE), "docs", "site", "gallery")
+GALLERY = os.path.join(os.path.dirname(HERE), "website", "gallery")
 
 
 def crop(src, dst):

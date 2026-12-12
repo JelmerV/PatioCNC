@@ -97,13 +97,13 @@ Done: "…" and "×" everywhere in the app's texts, sentence case in the menus. 
 - [ ] Mac: how the all-scroll (four-way) move cursor looks.
 
 ## Release 0.3.2
-- [x] README screenshots refreshed (`docs/site/screenshot-2d.png`, `docs/site/screenshot-3d.png`; project built by `examples/docproject.rs`).
-- [x] Demo video replaced (`docs/site/demo.mp4` and the one embedded in the README); the unused GIF was removed. The sound was taken out of `docs/site/demo.mp4` (the website uses that file). The copy embedded in the README was uploaded again without sound.
+- [x] README screenshots refreshed (`website/screenshot-2d.png`, `website/screenshot-3d.png`; project built by `examples/docproject.rs`).
+- [x] Demo video replaced (`website/demo.mp4` and the one embedded in the README); the unused GIF was removed. The sound was taken out of `website/demo.mp4` (the website uses that file). The copy embedded in the README was uploaded again without sound.
 - [x] Maintainer tags and publishes (0.3.2 is out).
 
 ## Project page
 - [ ] This fork has no project page yet (parked): the README, the About window, the metainfo and the issue form link the repository.
-  `docs/site/` is a PatioCNC page (brand styles and self-hosted fonts, the gallery), marked parked. To publish it: Settings → Pages →
+  `website/` is a PatioCNC page (brand styles and self-hosted fonts, the gallery), marked parked. To publish it: Settings → Pages →
   Source: "GitHub Actions", put back the push trigger in `.github/workflows/pages.yml`, then point the README, `gui/src/about.rs` and
   the metainfo's homepage at the page. The page counts no visits: the upstream's GoatCounter script was removed, and no analytics
   replace it for now.
@@ -146,7 +146,7 @@ Reach and polish
 - [ ] Distribution — Windows MSI. The WiX v3 installer and `windows-msi` job are in place. CI checks silent installation and removal. Try the interactive installer and first launch before publishing. See [Windows packaging](docs/windows.md).
 - [ ] Distribution — Flatpak. Pin a release tag and submit to Flathub. CI builds the bundle with offline Cargo and smoke-tests the launch. See [Flatpak packaging](docs/flatpak.md).
 - [ ] Distribution — notarized macOS disk image. See [macOS notarization](docs/macos-notarization.md).
-- [ ] More project templates (five samples exist: Generate → Sample projects; the example gallery is on the project page, docs/site/gallery.html); a short manual with videos.
+- [ ] More project templates (five samples exist: Generate → Sample projects; the example gallery is on the project page, website/gallery.html); a short manual with videos.
 - [x] Shared tool and machine preset libraries on GitHub (the ready-made libraries are in `libraries/`; removals and corrections are taken as issues).
 - [x] First-run setup assistant (units, machine, starter tools).
 - [x] Machine catalogue from the makers' published specs (setup assistant and Machines → From catalogue).

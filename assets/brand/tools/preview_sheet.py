@@ -42,7 +42,7 @@ for bg, logo, compact in [
     b.alpha_composite(svg(B + compact, 500), (780, 40))
     sheet.alpha_composite(b, (0, y))
     y += 200
-for bg, banner in [("#ffffff", "docs/site/banner-light.png"), ("#0d1117", "docs/site/banner-dark.png")]:
+for bg, banner in [("#ffffff", "website/banner-light.png"), ("#0d1117", "website/banner-dark.png")]:
     b = band(W // 2, 160, bg)
     b.alpha_composite(png(banner).resize((480, 120), Image.LANCZOS), (20, 20))
     sheet.alpha_composite(b, (0 if bg == "#ffffff" else W // 2, y))
@@ -63,5 +63,5 @@ for bg in ["#202124", "#ececec"]:
         bx += s + 24
     sheet.alpha_composite(b, (20, y))
     y += 80
-sheet.alpha_composite(png("docs/site/social-preview.png").resize((640, 320), Image.LANCZOS), (360, y - 160))
+sheet.alpha_composite(png("website/social-preview.png").resize((640, 320), Image.LANCZOS), (360, y - 160))
 sheet.crop((0, 0, W, y + 180)).convert("RGB").save(B + "preview.png", optimize=True)

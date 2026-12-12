@@ -293,7 +293,7 @@ type Setup = fn(&mut App);
 
 /// A release as the update window shows it: notes with long lines and a list, and a download for this platform (or not).
 fn release(asset: bool) -> Release {
-    Release { version: "0.9.0".into(), page: "https://github.com/JelmerV/patiocnc/releases/tag/v0.9.0".into(),
+    Release { version: "0.9.0".into(), page: "https://github.com/JelmerV/PatioCNC/releases/tag/v0.9.0".into(),
         notes: "## What's new in 0.9.0 (a sample release for the screenshots)\n\n### New\n- **A long first entry.** It runs on past the width of the window, so that the screenshot shows how the notes wrap: two lines or more, with the bullet hanging.\n- **A second entry.** Short.\n\n### Fixed\n- A third entry, under its own heading.".into(),
         asset: if asset { Some(("patiocnc-0.9.0-x86_64.AppImage".into(), "https://example.invalid/patiocnc-0.9.0-x86_64.AppImage".into())) } else { None } }
 }
@@ -653,7 +653,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("updates failed", |a| {
             a.ui.updater.open = true;
-            a.ui.updater.status = Status::Failed("Could not reach github.com: error sending request for url (https://api.github.com/repos/JelmerV/patiocnc/releases/latest): connection timed out".into());
+            a.ui.updater.status = Status::Failed("Could not reach github.com: error sending request for url (https://api.github.com/repos/JelmerV/PatioCNC/releases/latest): connection timed out".into());
         }),
         ("unsaved changes", |a| {
             a.doc.mark_dirty();

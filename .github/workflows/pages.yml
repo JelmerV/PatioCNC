@@ -1,12 +1,4 @@
-# Publishes the docs/site/ folder (the project's web page) to GitHub Pages.
-# One deployment at a time: a push that arrives while another is still deploying waits for it instead of colliding with it.
-# Needs Settings → Pages → Build and deployment → Source: "GitHub Actions". "Deploy from a branch" cannot serve the page:
-# it only publishes the repository root or docs/, and the page is in docs/site/.
-# Off for now: Pages is not enabled on this repository, so a push to main would only fail here. Runs by hand only (Actions tab);
-# to turn it back on, enable Pages as above and put back the trigger:
-#   push:
-#     branches: [main]
-#     paths: ["docs/site/**", ".github/workflows/pages.yml"]
+# Manual deployment from website/. Select GitHub Actions as the Pages source.
 name: Pages
 
 on:
@@ -32,6 +24,6 @@ jobs:
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: docs/site
+          path: website
       - id: deployment
         uses: actions/deploy-pages@v5

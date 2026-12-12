@@ -3,7 +3,7 @@ use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
 
 /// This fork's repository (there is no project page yet: the repository stands in for it).
-const REPO_URL: &str = "https://github.com/JelmerV/patiocnc";
+const REPO_URL: &str = "https://github.com/JelmerV/PatioCNC";
 /// The upstream project this is a fork of, credited in the window.
 const UPSTREAM_URL: &str = "https://github.com/tonyrh/putiacnc";
 
@@ -278,7 +278,7 @@ mod tests {
         assert!(
             UPSTREAM_URL.ends_with("github.com/tonyrh/putiacnc") && !REPO_URL.contains("tonyrh")
         );
-        assert_eq!(REPO_URL, "https://github.com/JelmerV/patiocnc");
+        assert_eq!(REPO_URL, "https://github.com/JelmerV/PatioCNC");
     }
 
     #[test]

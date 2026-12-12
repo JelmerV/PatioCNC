@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// This fork's repository: its releases are the only ones checked (never upstream's).
-pub const REPO: &str = "JelmerV/patiocnc";
+pub const REPO: &str = "JelmerV/PatioCNC";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// Release notes (GitHub markdown) as plain text: headings without their #, bullets as •, no ** or `, links as their text.
@@ -536,7 +536,7 @@ mod tests {
     fn only_this_repositorys_releases_are_checked() {
         assert_eq!(
             latest_url(),
-            "https://api.github.com/repos/JelmerV/patiocnc/releases/latest"
+            "https://api.github.com/repos/JelmerV/PatioCNC/releases/latest"
         );
         // a release without a page links this repository's releases
         let r = parse_release(r#"{"tag_name":"v0.8.0","assets":[]}"#).unwrap();
@@ -544,7 +544,7 @@ mod tests {
             (r.version.as_str(), r.page.as_str(), r.asset),
             (
                 "0.8.0",
-                "https://github.com/JelmerV/patiocnc/releases",
+                "https://github.com/JelmerV/PatioCNC/releases",
                 None
             )
         );

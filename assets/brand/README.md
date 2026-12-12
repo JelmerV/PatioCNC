@@ -24,12 +24,12 @@ Everything except `reference/` is written by the scripts in `tools/`; edit a scr
 | [`patiocnc-icon-square.svg`](patiocnc-icon-square.svg) | Full-bleed square icon for platforms that round it themselves (`apple-touch-icon.png`). |
 | [`patiocnc-banner-light.svg`](patiocnc-banner-light.svg), [`patiocnc-banner-dark.svg`](patiocnc-banner-dark.svg) | README and website banners, 960 × 240, transparent. |
 | [`patiocnc-social-preview.svg`](patiocnc-social-preview.svg) | GitHub social preview and Open Graph image, 1280 × 640, on Carbon. |
-| [`patiocnc.css`](patiocnc.css) | The palette, type, radii, spacing and light/dark semantic tokens as CSS custom properties. `docs/site/patiocnc.css` is a copy. |
+| [`patiocnc.css`](patiocnc.css) | The palette, type, radii, spacing and light/dark semantic tokens as CSS custom properties. `website/patiocnc.css` is a copy. |
 | [`preview.png`](preview.png) | Every asset on light and dark, the icons at every size with the hinted ones enlarged: the sheet to review by eye. |
 | [`tools/gen_logos.py`](tools/gen_logos.py) | Writes every SVG above from one geometry. |
-| [`tools/export_rasters.py`](tools/export_rasters.py) | Writes `assets/patiocnc.svg`, `assets/patiocnc.ico`, `assets/icons/patiocnc-*.png` and the PNG/ICO files of `docs/site/`. |
+| [`tools/export_rasters.py`](tools/export_rasters.py) | Writes `assets/patiocnc.svg`, `assets/patiocnc.ico`, `assets/icons/patiocnc-*.png` and the PNG/ICO files of `website/`. |
 | [`tools/preview_sheet.py`](tools/preview_sheet.py) | Writes `preview.png`. |
-| [`tools/export_webfonts.py`](tools/export_webfonts.py) | Writes the website's fonts (`docs/site/fonts/`: Inter, Manrope SemiBold and IBM Plex Mono as WOFF2, with their OFL texts) and `docs/site/patiocnc.css`, the copy of `patiocnc.css`. `tools/Manrope-OFL.txt` is Manrope's licence, which it copies. |
+| [`tools/export_webfonts.py`](tools/export_webfonts.py) | Writes the website's fonts (`website/fonts/`: Inter, Manrope SemiBold and IBM Plex Mono as WOFF2, with their OFL texts) and `website/patiocnc.css`, the copy of `patiocnc.css`. `tools/Manrope-OFL.txt` is Manrope's licence, which it copies. |
 
 ### Regenerating
 
@@ -135,7 +135,7 @@ accent is needed for small text on light, use Petrol, not a darkened Jade.
 All three are under the SIL Open Font License 1.1, which allows bundling with a GPL-3.0-or-later program as long as the
 licence text goes with them and the fonts are not sold on their own. The logos need no font (their text is outlined). The app
 bundles Inter (Regular, Medium, SemiBold) and IBM Plex Mono, with their OFL texts, in `assets/fonts/` (phase 7); its headings
-are Inter SemiBold. The website hosts its own copies (`docs/site/fonts/`, written by `tools/export_webfonts.py`, with the
+are Inter SemiBold. The website hosts its own copies (`website/fonts/`, written by `tools/export_webfonts.py`, with the
 `@font-face` rules in `patiocnc.css`), so every visitor sees the same type: Inter and Manrope SemiBold cut down to Latin,
 IBM Plex Mono whole, because its licence reserves the name "Plex", which a cut-down copy could not keep.
 

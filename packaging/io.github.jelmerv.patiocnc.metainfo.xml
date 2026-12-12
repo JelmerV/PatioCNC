@@ -11,16 +11,16 @@
     <p>PatioCNC began as a fork of PutiaCNC by tonyrh (github.com/tonyrh/putiacnc). GPL-3.0-or-later.</p>
   </description>
   <launchable type="desktop-id">io.github.jelmerv.patiocnc.desktop</launchable>
-  <url type="homepage">https://github.com/JelmerV/patiocnc</url>
-  <url type="bugtracker">https://github.com/JelmerV/patiocnc/issues</url>
+  <url type="homepage">https://github.com/JelmerV/PatioCNC</url>
+  <url type="bugtracker">https://github.com/JelmerV/PatioCNC/issues</url>
   <screenshots>
     <screenshot type="default">
       <caption>The 2D design view with an operation</caption>
-      <image>https://raw.githubusercontent.com/JelmerV/patiocnc/main/docs/images/appstream-2d.png</image>
+      <image>https://raw.githubusercontent.com/JelmerV/PatioCNC/main/docs/images/appstream-2d.png</image>
     </screenshot>
     <screenshot>
       <caption>The 3D preview of the toolpaths</caption>
-      <image>https://raw.githubusercontent.com/JelmerV/patiocnc/main/docs/site/screenshot-3d.png</image>
+      <image>https://raw.githubusercontent.com/JelmerV/PatioCNC/main/website/screenshot-3d.png</image>
     </screenshot>
   </screenshots>
   <categories>

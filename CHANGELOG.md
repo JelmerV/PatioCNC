@@ -11,7 +11,7 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   name: a program starts with `(PatioCNC - <post>)` and its summary says "written by PatioCNC". The binaries are `patiocnc`,
   `patio-gcode` and `patio-i18n`; the crates `patiocnc-core` and `patiocnc-gui`; the app id `io.github.jelmerv.patiocnc`; the
   environment variables `PATIOCNC_*` and `PATIO_*` (the `PUTIACNC_*` ones are no longer read). The repository moves to
-  `JelmerV/patiocnc`; GitHub forwards the old address.
+  `JelmerV/PatioCNC`; GitHub forwards the old address.
 - **New file names and format tags**: projects save as `.patio` (`"app": "patio-cnc"`), machines export as `.patiomachine`,
   setup backups as `.patiobackup`, tool libraries as `"patio-cnc-tools"`.
 - **Your PutiaCNC files still open.** A `.putia` or `.putiacnc` project opens as it did; Save then asks for a new `.patio` name and

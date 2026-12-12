@@ -8,11 +8,11 @@ Writes:
     assets/patiocnc.svg                 copy of assets/brand/patiocnc-icon.svg (the app icon's master)
     assets/icons/patiocnc-<n>.png       16, 24, 32, 48, 64, 128, 256, 512 px (16, 24 and 32 from the hinted SVGs)
     assets/patiocnc.ico                 16, 24, 32, 48, 64, 128, 256 px, embedded in the Windows exe and MSI
-    docs/site/banner-light.png          960 x 240 (README and site header, light pages), transparent
-    docs/site/banner-dark.png           960 x 240 (dark pages), transparent
-    docs/site/favicon.ico               16, 32, 48 px
-    docs/site/favicon-48.png, icon-192.png, apple-touch-icon.png (180 px, full-bleed square)
-    docs/site/social-preview.png        1280 x 640 (GitHub social preview, Open Graph image)
+    website/banner-light.png          960 x 240 (README and site header, light pages), transparent
+    website/banner-dark.png           960 x 240 (dark pages), transparent
+    website/favicon.ico               16, 32, 48 px
+    website/favicon-48.png, icon-192.png, apple-touch-icon.png (180 px, full-bleed square)
+    website/social-preview.png        1280 x 640 (GitHub social preview, Open Graph image)
     assets/icons/patiocnc-mark-mask-<h>.png   the P of the mark without its Jade corner, white on transparent, 64 and 256 px
                                         high: the app tints it with a theme colour and draws the corner itself (theme/mark.rs)
 
@@ -83,7 +83,7 @@ def main():
     for h in (64, 256):
         save_png(mark_mask(h), Path(f"assets/icons/patiocnc-mark-mask-{h}.png"))
 
-    site = Path("docs/site")
+    site = Path("website")
     save_png(render(BRAND / "patiocnc-banner-light.svg", 960, 240), site / "banner-light.png")
     save_png(render(BRAND / "patiocnc-banner-dark.svg", 960, 240), site / "banner-dark.png")
     save_ico([icons[16], icons[32], icons[48]], site / "favicon.ico")

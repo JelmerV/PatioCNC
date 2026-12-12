@@ -6,7 +6,7 @@ The releases page carries two files for Windows:
 
 | File | What it is |
 |---|---|
-| `PatioCNC-<version>-windows-x86_64.msi` | the installer: adds PatioCNC to the Start menu, lists it in *Apps & features* (where it can be removed again), and installs the icon, README, licence and third-party notices next to `PatioCNC.exe` |
+| `PatioCNC-<version>-windows-x86_64.msi` | the installer: adds PatioCNC to the Start menu, lists it in *Apps & features* (where it can be removed again), registers `.patio` projects (a PatioCNC document icon in Explorer; double-click opens them in PatioCNC), and installs the icon, README, licence and third-party notices next to `PatioCNC.exe` |
 | `PatioCNC-<version>-windows-x86_64.zip` | the portable form, for a USB stick or a folder you keep yourself: unzip it and run `PatioCNC.exe`. Nothing is installed and nothing is registered |
 
 Both hold the same programme. The installer puts it in `C:\Program Files\PatioCNC` for every account on the computer
@@ -17,10 +17,11 @@ usual "do you want to allow this app to make changes" prompt.
 
 1. Download `PatioCNC-<version>-windows-x86_64.msi` from the [releases page](https://github.com/JelmerV/PatioCNC/releases).
 2. Double-click it. Accept the licence, choose the folder, click *Install*.
-3. PatioCNC appears in the Start menu. Nothing else is added: no desktop shortcut, no `PATH` entry, no background service.
+3. PatioCNC appears in the Start menu, and `.patio` files get its document icon. Nothing else is added: no desktop shortcut,
+   no `PATH` entry, no background service. If Explorer still shows the old icon, sign out and in again or restart Explorer.
 
 To remove it, use *Settings → Apps → Installed apps → PatioCNC → Uninstall*, or *Apps & features* on Windows 10. The
-uninstaller removes the programme and the Start-menu entry; project files, tool libraries and settings you made in the app
+uninstaller removes the programme, the Start-menu entry and the `.patio` file type; project files, tool libraries and settings you made in the app
 stay where they are, and a later install finds them again.
 
 ## The installer is not signed
@@ -52,8 +53,8 @@ script after `cargo build --release -p patiocnc-gui` and attaches the result to 
 ## Verifying the package
 
 The release workflow silently installs and uninstalls the MSI on its Windows
-runner. It checks the installed executable, documentation and Start menu shortcut,
-then checks that uninstall removes the executable and shortcut.
+runner. It checks the installed executable, documentation, Start menu shortcut and `.patio` file type
+(extension, document icon, Open command), then checks that uninstall removes all of them.
 
 To verify a pushed branch and download its MSI and Windows Installer logs from
 Actions, dispatch the release workflow in MSI-only mode.

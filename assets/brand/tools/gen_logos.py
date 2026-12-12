@@ -230,6 +230,61 @@ for px, h in HINTED.items():
     )
     write(f"patiocnc-icon-{px}.svg", body, px, px)
 
+# 3b. Document icon for .patio project files (file browsers show it once PatioCNC is installed): a Canvas page with
+# a 45-degree folded corner, like the mark's own chamfer, and the light mark (Petrol P, Jade triangle) below the fold. The
+# page's edge is the light input border (#7D908A, 3.2:1 on Canvas), so the page reads on white and on dark backgrounds.
+# Outside corners away from the fold are rounded a little, as a sheet's are; the fold and the mark stay sharp.
+DOC_EDGE = "#7D908A"
+DOC = dict(x0=72, y0=16, x1=440, y1=496, fold=120, r=28, stroke=16, mark_h=232)
+
+
+def document(x0, y0, x1, y1, fold, r, stroke, mark_h):
+    h = stroke / 2  # the stroke is centred on the outline: inset it so the page stays inside its box
+    page = filleted(
+        [(x0 + h, y0 + h), (x1 - fold, y0 + h), (x1 - h, y0 + fold), (x1 - h, y1 - h), (x0 + h, y1 - h)],
+        [r, 0, 0, r, r],
+    )
+    flap = polygon([(x1 - fold, y0 + h), (x1 - fold, y0 + fold), (x1 - h, y0 + fold)])
+    msc = mark_h / MARK_H
+    mx = (x0 + x1 - MARK_W * msc) / 2 + 4  # nudged towards the mark's area centroid, as in the app icon
+    my = (y0 + fold + y1 - mark_h) / 2 + 8
+    line = f'stroke="{DOC_EDGE}" stroke-width="{num(stroke)}" stroke-linejoin="round"'
+    return (
+        f'<path fill="{CANVAS}" {line} d="{page}"/>'
+        f'<path fill="{MIST}" {line} d="{flap}"/>' + mark(PETROL, JADE, mx, my, msc)
+    )
+
+
+write("patiocnc-document.svg", document(**DOC), ICON, ICON)
+
+# Hinted document icons for 16, 24 and 32 px: the page on the pixel grid with a one-pixel edge, the fold a Mist
+# triangle, and a pixel mark (the 16 px icon's mark at 24 px, the 24 px icon's at 32 px, a 7 x 8 px redraw at 16 px).
+DOC_HINTED = {
+    16: dict(page=(2, 0, 14, 16), fold=4, mark=dict(
+        body=[(4, 6), (8, 6), (11, 9), (11, 10), (9, 12), (6, 12), (6, 14), (4, 14)],
+        counter=[(6, 8), (8, 8), (9, 9), (8, 10), (6, 10)],
+        tri=[(9, 6), (11, 6), (11, 8)],
+    ), dx=0, dy=0),
+    24: dict(page=(3, 0, 21, 24), fold=6, mark=HINTED[16], dx=4, dy=6),
+    32: dict(page=(4, 0, 28, 32), fold=8, mark=HINTED[24], dx=4, dy=7),
+}
+for px, d in DOC_HINTED.items():
+    x0, y0, x1, y1 = d["page"]
+    f = d["fold"]
+    outer = polygon([(x0, y0), (x1 - f, y0), (x1, y0 + f), (x1, y1), (x0, y1)])
+    inner = polygon([(x0 + 1, y0 + 1), (x1 - f - 1, y0 + 1), (x1 - f - 1, y0 + f + 1), (x1 - 1, y0 + f + 1), (x1 - 1, y1 - 1), (x0 + 1, y1 - 1)])
+    flap = polygon([(x1 - f, y0 + 1), (x1 - f, y0 + f), (x1 - 1, y0 + f)])
+    m = d["mark"]
+    sh = lambda pts: polygon([(x + d["dx"], y + d["dy"]) for x, y in pts])  # noqa: E731
+    body = (
+        f'<path fill="{DOC_EDGE}" d="{outer}"/>'
+        f'<path fill="{CANVAS}" d="{inner}"/>'
+        f'<path fill="{MIST}" d="{flap}"/>'
+        f'<path fill="{PETROL}" fill-rule="evenodd" d="{sh(m["body"])}{sh(m["counter"])}"/>'
+        f'<path fill="{JADE}" d="{sh(m["tri"])}"/>'
+    )
+    write(f"patiocnc-document-{px}.svg", body, px, px)
+
 # 4. Lockups.
 write("patiocnc-logo.svg", logo(**LIGHT), LOGO_W, LOGO_H)
 write("patiocnc-logo-reversed.svg", logo(**DARK), LOGO_W, LOGO_H)

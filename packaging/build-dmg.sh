@@ -22,6 +22,15 @@ cp assets/icons/patiocnc-64.png  "$IS/icon_32x32@2x.png"
 cp assets/icons/patiocnc-256.png "$IS/icon_128x128@2x.png"
 cp assets/icons/patiocnc-512.png "$IS/icon_256x256@2x.png"
 iconutil -c icns "$IS" -o "$APP/Contents/Resources/patiocnc.icns"
+# the .patio document icon, the same way (Finder shows it on project files; Info.plist names it twice below)
+DS=target/patiocnc-project.iconset
+rm -rf "$DS" && mkdir -p "$DS"
+for s in 16 32 128 256 512; do cp "assets/icons/patiocnc-document-$s.png" "$DS/icon_${s}x${s}.png"; done
+cp assets/icons/patiocnc-document-32.png  "$DS/icon_16x16@2x.png"
+cp assets/icons/patiocnc-document-64.png  "$DS/icon_32x32@2x.png"
+cp assets/icons/patiocnc-document-256.png "$DS/icon_128x128@2x.png"
+cp assets/icons/patiocnc-document-512.png "$DS/icon_256x256@2x.png"
+iconutil -c icns "$DS" -o "$APP/Contents/Resources/patiocnc-project.icns"
 
 cp LICENSE THIRD-PARTY-LICENSES.txt "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -39,6 +48,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDocumentTypes</key><array><dict>
     <key>CFBundleTypeName</key><string>PatioCNC project</string>
     <key>CFBundleTypeRole</key><string>Editor</string>
+    <key>CFBundleTypeIconFile</key><string>patiocnc-project</string>
+    <key>LSHandlerRank</key><string>Owner</string>
     <key>LSItemContentTypes</key><array><string>io.github.jelmerv.patiocnc.project</string></array>
   </dict><dict>
     <key>CFBundleTypeName</key><string>PutiaCNC project</string>
@@ -48,6 +59,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>UTExportedTypeDeclarations</key><array><dict>
     <key>UTTypeIdentifier</key><string>io.github.jelmerv.patiocnc.project</string>
     <key>UTTypeDescription</key><string>PatioCNC project</string>
+    <key>UTTypeIconFile</key><string>patiocnc-project</string>
     <key>UTTypeConformsTo</key><array><string>public.json</string></array>
     <key>UTTypeTagSpecification</key><dict>
       <key>public.filename-extension</key><array><string>patio</string></array>

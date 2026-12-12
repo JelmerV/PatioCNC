@@ -23,8 +23,9 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   `machines.json` is left out, as before.
 - **Installers**: `patiocnc-<version>-x86_64.AppImage`, `PatioCNC-<version>-macos.dmg`, `PatioCNC-<version>-windows-x86_64.zip`
   and `.msi`. The Windows installer is a new product: it installs beside an installed PutiaCNC rather than replacing it, so remove
-  PutiaCNC in *Apps & features* yourself. On Linux and macOS, `.patio` files open PatioCNC, and it offers to open `.putia` and
-  `.putiacnc` files too.
+  PutiaCNC in *Apps & features* yourself. On Windows, Linux and macOS, `.patio` files open PatioCNC on a double-click and show a
+  PatioCNC document icon (a page with the P) in the file browser once PatioCNC is installed; on Linux and macOS it also offers
+  to open `.putia` and `.putiacnc` files.
 - **A new icon and look of its own**: a geometric P with a jade accent on a petrol tile, in every size from 16 px (hand-hinted
   for the smallest sizes) to 512 px, on the window, in About, the installers, the menu entry and the website, which also gets
   the PatioCNC colours.

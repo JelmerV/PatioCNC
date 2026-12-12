@@ -33,6 +33,10 @@ runs for the same PR or branch when a new one starts.
 - The `test` job also runs the tests of these scripts
   ([`test_ci_scripts.py`](test_ci_scripts.py)):
   `python3 -m unittest discover -s .github/ci -p 'test_*.py'`.
+- **Documentation integrity** runs [`check-docs.py`](check-docs.py) without building Rust: relative links, heading
+  anchors, agent skill metadata and the entry points (`AGENTS.md` links every skill and folder guide, each guide has a
+  `CLAUDE.md` importing it). Run it locally with `python3 .github/ci/check-docs.py`. The Rust `docs_links::` test still
+  checks relative links in the core job.
 - Every file in `tests/` must be registered in `tests/main.rs` (see "Adding a
   test" in [development](../../docs/engineering/development.md)): the core job's
   `test_registration::every_integration_test_file_is_registered` fails and
@@ -45,7 +49,7 @@ runs for the same PR or branch when a new one starts.
   The walkthrough opens egui frames, exports through the GUI and compares the
   G-code byte for byte with the CLI's output. Linux covers these same tests in
   the full workspace suite. PRs limited to Markdown in `docs/` or `.agents/`, `README.md`, `ROADMAP.md`,
-  `AGENTS.md`, `CLAUDE.md` or `CHANGELOG.md` keep the Linux checks and skip the native jobs. Pushes to
+  `CHANGELOG.md` or any `AGENTS.md`/`CLAUDE.md` ([`docs-only.py`](docs-only.py)) keep the Linux checks and skip the native jobs. Pushes to
   `main` and manual dispatches always run all three platforms. For native
   window captures, use **Screenshots**.
 - Under **Committed golden-file changes**, the `test` job lists changed

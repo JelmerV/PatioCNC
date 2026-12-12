@@ -22,8 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
+      - name: Stage the site without the agent instructions
+        run: rsync -a --exclude AGENTS.md --exclude CLAUDE.md website/ "$RUNNER_TEMP/site/"
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: website
+          path: ${{ runner.temp }}/site
       - id: deployment
         uses: actions/deploy-pages@v5

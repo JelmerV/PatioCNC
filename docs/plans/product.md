@@ -16,7 +16,7 @@ These are constraints and options for future work, not a release commitment. Kee
 - Two tools of one name in a library look alike in the rack's picker.
 - Dry-run follow-ups: wait for the background checks when exporting right after an edit; also warn about operations with no moves and cuts on hidden layers in the same list.
 
-Sandboxed Rhai handlers shipped through phase 5c. Keep the engine in charge of formatting, properties and source maps. Test post and export must consume the same embedded files. No filesystem or network access on untrusted import. Phase 6 has no defined scope.
+Sandboxed Rhai post handlers have shipped; no further Rhai work is scoped. Keep the engine in charge of formatting, properties and source maps. Test post and export must consume the same embedded files. No filesystem or network access on untrusted import. The [post package boundaries](../architecture/cam.md#post-package-boundaries) apply.
 
 ## Controllers and catalogue
 
@@ -36,8 +36,8 @@ Check GitHub redirects, latest-release API and AppImage zsync on a real release.
 - Number fields, done properly (issue #11, closed by the maintainer; the root fix is still to do): today a field that is too narrow for its value makes the text smaller and then drops decimals (0.7.2), and the inch fields were widened card by card. A real fix means rethinking the panels so every length field has room for a value like 12.3456 or 12 63/64 at full size in every language: fewer fields per row, or fields that take the row's width as in the Stock, Clamps and Imported cards. Rows still tight in inches: Depth / Pass in Italian, the tabs row. In mm the same fields are narrow too (3.17 already shows smaller): once they have room, Decimals in millimetres can offer 3.
 - Update eframe (0.27, with winit 0.29): its macOS dependency objc2 0.4 does not compile with Rust 1.100, so the macOS jobs of the release and screenshots workflows are pinned to Rust 1.99.1 (`.github/workflows/release.yml`, `screenshots.yml`). After the update, go back to `stable` there. A big step: egui and its widgets change between versions, so every panel and the layout test (`layout_tests`) need a look.
 - macOS notarization: the procedure is written down in `docs/macos-notarization.md`. It needs a paid Apple Developer Program
-  membership and a Developer ID Application certificate, and the release workflow is not changed yet (it belongs to the CI sprint;
-  coordinate before adding the signing and notarization steps to the `macos-dmg` job).
+  membership and a Developer ID Application certificate, and the release workflow is not changed yet (check open PRs that touch
+  `.github/workflows/release.yml` before adding the signing and notarization steps to the `macos-dmg` job).
 - Haiku port (idea, low priority): Rust has a Tier 3 `x86_64-unknown-haiku` target, but eframe/winit has no Haiku backend as far as I know, so the GUI would need an SDL-style windowing layer, and file dialogs and clipboard would need Haiku replacements. The core crate and `patio-gcode` might build as they are; untested.
 - Raspberry Pi / ARM64 Linux (Pi 4 and 5, 64-bit OS). The [ARM64 feasibility report](../arm64.md#what-was-tried) records a successful core type-check for `aarch64-unknown-linux-gnu`. The GUI check needs target OpenSSL headers, and linking needs a cross toolchain and sysroot. A native build and GUI smoke test on a Pi are still open.
 - Distribution — Windows MSI. The WiX v3 installer and `windows-msi` job are in place. CI checks silent installation and removal. Try the interactive installer and first launch before publishing. See [Windows packaging](../windows.md).

@@ -90,10 +90,30 @@ case-sensitive; the loop tries both and does nothing when neither exists.
 Without it, the first test command of a fresh checkout builds from nothing (`cargo test --test integration golden::`: 101 s,
 `cargo test --workspace --no-run`: about 3.5 minutes); with it, the first command after an edit takes the times above.
 
+### Work contract
+
+Every piece of parallel work, and every PR an agent opens, starts with this block at the top of the PR description (for
+planned work, copy it from the plan section). Git and the PR hold execution state and evidence; there is no other tracker.
+
+```text
+Base:        <exact SHA the branch starts from>
+Scope:       <one sentence: what changes and what explicitly does not>
+Owns:        <files or folders only this work edits; overlap with open PRs: none | #NN (how it is resolved)>
+Depends on:  <merged PRs or plan steps that must land first; none>
+Plan:        <links to the plan section(s), e.g. docs/plans/model.md#r21b-core-first>
+Acceptance:  <tests that must pass or be added; golden drift: none | explained in commit>
+Tier:        <docs | focused + CI | full gate>  (see testing-and-performance.md#verification-tiers)
+Evidence:    <filled in at the end: commands run, candidate SHA, results, what was skipped>
+```
+
+One worktree per contract (see above). Overlapping `Owns` entries are serialized, never edited in parallel; shared contracts
+(model, ids, document, history, toolpath root, post engine) have one open contract at a time.
+
 ### CI
 
 CI (`.github/workflows/ci.yml`, explained in `.github/ci/README.md`) runs every command with `--locked` (dependencies pinned to
-`Cargo.lock`). The aggregate `test` check requires Rust formatting and three Linux jobs:
+`Cargo.lock`). The aggregate `test` check requires the documentation check (`check-docs.py`, no Rust build), Rust formatting
+and three Linux jobs:
 
 - `core`: `cargo nextest run --profile ci --workspace --lib --bin patio-gcode --bin patio-i18n --test integration --test i18n`,
   then the doc tests `cargo test --workspace --doc`.

@@ -1,14 +1,16 @@
 # CAM engineering
 
-V-carve optimization (#95), explicit computational inputs with the staged pipeline (#98) and the V-carve clamp and collision refusals (#102) are integrated. Preserve [current safety contracts](../architecture/cam.md). R4 owns diagnostics, cancellation, typed preparation and orchestration. Its input restriction and pipeline split are already in place. Measure remaining stage costs and determinism. The old strategy skeleton and parallel plugin implementation are superseded. Prefer the existing private V-carve graph seam. Stronger continuous floor coverage, post-simplification engagement proof and an audit of emitter-added motion remain open questions, not certified properties.
+V-carve optimization (#95), explicit computational inputs with the staged pipeline (#98) and the V-carve clamp and collision refusals (#102) are integrated. Preserve [current safety contracts](../architecture/cam.md). R4 owns diagnostics, cancellation, typed preparation and orchestration. Its input restriction and pipeline split are already in place. Measure remaining stage costs and determinism. The old strategy skeleton and parallel plugin implementation are superseded. The private V-carve graph seam (`strategy/vcarve/graph.rs`) exists; extend it instead of adding a second medial provider.
+
+Sections: R4.0–R4.5 restructure generation; [A1](#a1--analytical-v-carve-tests-sm) adds analytical V-carve tests; [Bore](#bore-a-new-strategy-through-the-registry) is a new strategy; CV1–CV4 are the [curve work](#curve-proposal). The [verification matrix](#verification-matrix) says which checks each needs. R0 is the [benchmark baseline](../reference/benchmarks/README.md). Stronger continuous floor coverage, post-simplification engagement proof and an audit of emitter-added motion remain open questions, not certified properties.
 
 ## R4.0 — Contracts and safety characterization
 
-Inspect `src/toolpath/{mod,cache,oppath,plan,geom,emit,strategy,dressup}` and `program.rs`, `post/`, `verify.rs`, `replay.rs`, `crosscheck.rs`, `toolnum.rs`. Map each stage's inputs/outputs, machine-limit resolution, coordinate systems, safe Z, linking, passes, feed caps, tool roles, source map, timing, note ordering, cancellation and failure behavior. Inventory strategy reads against `OpKey`/plan start position and stale marks; missing dependencies are separate bug fixes with regression tests. Add analytical assertions for toolpath geometry, cut/rapid safety under modeled constraints, depth limit, invalid inputs, machine switching, ATC, cached/uncached and deterministic order. Use actual replayed text where applicable. Existing analytical V-carve owner tests are mandatory; coordinate their execution with feature branch. Characterize rounding (`to_fixed`, `to_fixed_exact`, decimal inputs and extreme values) before touching code; don't alter tie behavior. Golden equality remains necessary, not sufficient.
+Inspect `src/toolpath/{mod,cache,oppath,plan,geom,emit,strategy,dressup}` and `program.rs`, `post/`, `verify.rs`, `replay.rs`, `crosscheck.rs`, `toolnum.rs`. Map each stage's inputs/outputs, machine-limit resolution, coordinate systems, safe Z, linking, passes, feed caps, tool roles, source map, timing, note ordering, cancellation and failure behavior. Inventory strategy reads against `OpKey`/plan start position and stale marks; missing dependencies are separate bug fixes with regression tests. Add analytical assertions for toolpath geometry, cut/rapid safety under modeled constraints, depth limit, invalid inputs, machine switching, ATC, cached/uncached and deterministic order. Use actual replayed text where applicable. The analytical V-carve tests in `tests/vcarve_optimization.rs` are mandatory. Characterize rounding (`to_fixed`, `to_fixed_exact`, decimal inputs and extreme values) before touching code; don't alter tie behavior. Golden equality remains necessary, not sufficient.
 
 ## R4.1 — Structured diagnostics and cancellation
 
-Extend existing `GenError` and `Note`/`NoteCode` rather than adding duplicate diagnostic systems. Introduce stable internal categories and contextual fields (operation ID/index, tool, invalid input, geometry, post, verification, cancelled), with source errors where meaningful. Keep public string wrappers for callers until migrated; localize at presentation boundary, and preserve existing visible text/ordering for structural PRs. Follow existing descriptor/typed-note ownership in follow-up phases 3–4. Thread cancellation through planning as well as preparation; evaluate loops in path ordering, linking, clearing, relief, dressups, rendering and verification. Use cooperative checks at bounded useful intervals, check before cache publication and final output, distinguish cancellation from failure/empty result. Cache only complete valid prepared/planned values; never commit partial geometry. Preserve existing stale-job semantics and parallel ordering. Where an external geometry/post call cannot be interrupted, document max observed latency and bounded-work alternative. Test cancel before/during each expensive stage, no cache poisoning, subsequent valid regeneration, no stale export, exact output when not cancelled. Remove blanket toolpath `unwrap_used` allowance incrementally; for truly infallible operations document local invariants, otherwise return error. Validate public rounding precision domain without changing valid output. Test hostile numeric cases, indexing and empty paths; do not replace errors with silent default cuts.
+Extend existing `GenError` and `Note`/`NoteCode` rather than adding duplicate diagnostic systems. Introduce stable internal categories and contextual fields (operation ID/index, tool, invalid input, geometry, post, verification, cancelled), with source errors where meaningful. Keep public string wrappers for callers until migrated; localize at presentation boundary, and preserve existing visible text/ordering for structural PRs. Strategy descriptors and typed notes extend the existing `Strategy` registry and `opkind` settings table (Drill and V-carve pilot): geometry and tool requirements, stable note codes with units, one query shared by UI and validation; no second registry. Thread cancellation through planning as well as preparation; evaluate loops in path ordering, linking, clearing, relief, dressups, rendering and verification. Use cooperative checks at bounded useful intervals, check before cache publication and final output, distinguish cancellation from failure/empty result. Cache only complete valid prepared/planned values; never commit partial geometry. Preserve existing stale-job semantics and parallel ordering. Where an external geometry/post call cannot be interrupted, document max observed latency and bounded-work alternative. Test cancel before/during each expensive stage, no cache poisoning, subsequent valid regeneration, no stale export, exact output when not cancelled. Remove blanket toolpath `unwrap_used` allowance incrementally; for truly infallible operations document local invariants, otherwise return error. Validate public rounding precision domain without changing valid output. Test hostile numeric cases, indexing and empty paths; do not replace errors with silent default cuts.
 
 ## R4.2 — Typed prepared state and cache context
 
@@ -36,30 +38,28 @@ Inventory `plan.rs` job/ordering/cut routines, `geom`, `dressup`, pocket/profile
 
 ## R4.5 — Curve/kernel coordination and closeout
 
-Track follow-up phases 5–8 for one authoritative curve model, bounded flattening, imports and native arc pilot. They remain independent feature work with their own correctness gates; do not block R4 refactor on a complete curve kernel. Bore similarly retains existing owner. Verify post capability and reader independence after any IR extension. Document new generation stages, cancellation boundaries, cache-key semantics and diagnostics contract; remove migration shims only after consumer audit.
+The [curve work](#curve-proposal) (CV1–CV4: one authoritative curve model, bounded flattening, imports, native arc pilot) is independent feature work with its own correctness gates; do not block the R4 refactor on a complete curve kernel. [Bore](#bore-a-new-strategy-through-the-registry) is specified separately. Verify post capability and reader independence after any IR extension. Document new generation stages, cancellation boundaries, cache-key semantics and diagnostics contract; remove migration shims only after consumer audit.
 
 ## Roadmap and gates
 
-| Phase | Gate | Work ownership |
+| Phase | Gate | Parallel work |
 |---|---|---|
-| 0 | Analytical tests/fixture baseline, active V-carve reconciliation | test lane; existing follow-up 0–2 |
-| 1a | Structured diagnostics/rounding tests and localized errors | shared API lane |
-| 1b | Cancellable planning and no partial cache/export | shared API lane, then disjoint loops |
-| 2a | Typed adapter pilot + restricted input/cache contract | R2/follow-up 3–4 coordination |
-| 2b | All strategies migrated, no per-kind downcasts | parallel leaf lanes after contract freeze |
-| 3 | Staged root pipeline + deterministic output | exclusive root |
-| 4 | One shared primitive per reviewed slice, safety proof | disjoint where proven |
-| 5 | Full gates and docs; update feature documentation | integration |
+| R4.0 | Analytical tests and fixture baseline (with [A1](#a1--analytical-v-carve-tests-sm)) | tests only; can run beside anything |
+| R4.1a | Structured diagnostics/rounding tests and localized errors | serial over `GenError`/`Note` |
+| R4.1b | Cancellable planning and no partial cache/export | serial first, then disjoint strategy loops |
+| R4.2a | Typed adapter pilot + restricted input/cache contract | coordinate with [R2.3 resolved operations](model.md#r23-settings-and-resolved-operations) |
+| R4.2b | All strategies migrated, no per-kind downcasts | one strategy per PR after the adapter contract is frozen |
+| R4.3 | Staged root pipeline + deterministic output | exclusive on `src/toolpath/mod.rs` and `pipeline.rs` |
+| R4.4 | One shared primitive per reviewed slice, safety proof | disjoint where proven |
+| R4.5 | Full gates and docs; update feature documentation | integration |
 
 Full test suite, exact golden outputs for structural changes, TX-35 immutability, cached equivalence, independent replay/crosscheck and ATC tests, benchmark measurements and cancellation latency are mandatory. Run CLI export for mixed-tool and V-carve fixtures; inspect text and notes. No machining on real hardware required for purely structural changes; any actual safety/behavior feature requiring hardware must explicitly report whether validation occurred. No claims that simulation proves real machine safety.
 
-## Analytical follow-up
+## A1 — Analytical V-carve tests (S–M)
 
 Reconcile against tests/vcarve_optimization.rs before adding cases. Keep only uncovered analytical and replay checks.
 
-### Phase 1 — Port analytical and integration test intent (S–M)
-
-**Dependencies:** phase 0. **Files:** `tests/vcarve_flat.rs`, `tests/vcarve_limits.rs`, suggested `tests/vcarve_geometry.rs`, `src/toolpath/strategy/vcarve/medial.rs` tests.
+**Dependencies:** a recorded baseline (R4.0: starting SHA, release-binary output hashes and generation CPU for representative fixtures; existing focused V-carve, golden, replay, cache and independence suites pass unchanged). **Files:** `tests/vcarve_flat.rs`, `tests/vcarve_limits.rs`, suggested `tests/vcarve_geometry.rs`, `src/toolpath/strategy/vcarve/medial.rs` tests.
 
 - Add independent rectangle and circle depth/coverage oracles; verify cap, clearance margin and actual replayed cutter path.
 - Add missing cases for sharp corner/concavity, islands and disconnected geometry, rounded-tool fallback, air lift and work-zero transforms; reuse existing fixtures if their assertions are equivalent.
@@ -101,9 +101,9 @@ Keep Drill separate. Add a translated operation card, check its screenshot and r
 
 ## Curve proposal
 
-Requires R2.2 geometry vocabulary. Coordinate import and editing with Document and Parts. Bore must land before phase 7. The kernel evaluation and any additional medial provider remain optional.
+Requires the [R2.2 geometry vocabulary](model.md#r22--geometry-vocabulary-not-a-second-geometry-kernel). Coordinate import and editing with Document and Parts. Bore must land before CV3. Model and kernel decisions come first, then phases CV1–CV4. The kernel evaluation and any additional medial provider remain optional.
 
-### R6 — Curve-preserving geometry, with one source of truth
+### Curve model: one source of truth
 
 The useful new geometry proposal is a contour with straight segments and circular arcs. A bulge is `tan(sweep/4)` for the segment to the next vertex; positive is CCW in a right-handed Y-up frame. A full circle needs multiple non-degenerate arcs. Nonuniform scale/shear transforms a circle into an ellipse, so a circular-bulge representation must flatten or use an explicitly supported alternative, not pretend the transformed curve is still circular.
 
@@ -119,15 +119,15 @@ Use a transient curve representation in the first phases, and only introduce per
 
 Implement validated finite input, bounded subdivisions, an explicit chord-error budget, endpoint continuity and deterministic quantization. No hardcoded minimum angular step may violate the requested tolerance. Reject nonfinite or invalid tolerances. Test positive/negative bulges, semicircles, arcs >180 degrees, very small/large radii, near-zero bulges, degenerate chords, reversing closed/open contours, mirrored transforms and full circles. Independent tests should measure maximum sagitta, not just check that points lie on the source circle. Include micrometre rounding in the error budget. Reuse existing curve math where sound; evaluate dependencies only after a gap is shown.
 
-### R7 — Kernel and native arc emission are incremental
+### Kernel and native arc emission are incremental
 
 Keep `clip`/`i_overlay` and integer paths for polygon booleans, V-carve Voronoi and current offsets. A single `flatten_for_kernel(tolerance)` conversion should be shared once curve data is adopted. Do not import the old `clipper-sys` assumption or add an alternate geometry kernel merely for abstractness. `cavalier_contours` (arc-aware offsets/booleans) and `kurbo` (curve utilities) are evaluation candidates, not mandated dependencies. Benchmark robustness with islands, concave regions, tiny edges and realistic drawings before adoption.
 
 `Program::Event::Arc` already exists. `OpPath::Seg` currently represents straight moves; if a native arc pilot needs it, introduce a compact arc variant compatible with current `PathBuilder`, shared emitter, source maps and replay. Respect the existing 48-byte `Item` size guard (e.g. boxed arc payload if justified), post capabilities, helical support restrictions, chord tolerance, rounding, direction and max sweep. Derive time/move representations through a shared and tested expansion, and prevent arc fitting from refitting already exact arcs. For unsupported posts, lower to bounded line segments once, never emit unsupported syntax. Do not claim V-carve parabolic branches can be exported as exact circular arcs.
 
-### Phase 5 — Curve geometry foundation (M)
+### CV1 — Curve geometry foundation (M)
 
-**Dependencies:** phase 0; independent of phases 2–4 where interfaces do not overlap. **Files:** suggested `src/geometry/contour.rs`, `src/geometry/flatten.rs`, `tests/curve_geometry.rs`; use the geometry crate if extraction has landed.
+**Dependencies:** R4.0 baseline; independent of R4.1–R4.3 where interfaces do not overlap. **Files:** suggested `src/geometry/contour.rs`, `src/geometry/flatten.rs`, `tests/curve_geometry.rs`; use the geometry crate if extraction has landed.
 
 - Implement validated line/arc contour types, segment iteration, length, signed area, reversal, rigid transforms, uniform scaling and reflection. Avoid duplicating existing ID and unit types.
 - Implement bounded flattening with chord and quantization tolerances, a vertex budget, and explicit error reporting. Test major arcs and signed bulges, near-zero bulges, exact semicircles, closed seams and invalid input.
@@ -136,9 +136,9 @@ Keep `clip`/`i_overlay` and integer paths for polygon booleans, V-carve Voronoi 
 
 **Gate:** independent analytic area/length/sagitta tests; deterministic bounded flattening; existing import outputs and goldens unchanged. No new project schema.
 
-### Phase 6 — Curve-aware import and design integration (L, split by source)
+### CV2 — Curve-aware import and design integration (L, split by source)
 
-**Dependencies:** phase 5 and stable Document/Parts edit contracts. Coordinate with the importer registry phase of `extensible-architecture`.
+**Dependencies:** CV1 and stable Document/Parts edit contracts. Coordinate with the importer registry ([editing phase 6](editing.md#phase-6--importers-import-passes-and-checks-m)).
 
 **6a: DXF pilot**
 
@@ -160,9 +160,9 @@ Keep `clip`/`i_overlay` and integer paths for polygon booleans, V-carve Voronoi 
 
 **Gate:** unchanged default import and G-code output; native metadata retained through supported edits and save/load if persistence is approved; no dual-authority geometry. Existing project fixtures still load per current policy. Add an end-to-end mirrored DXF arc → document → undo/redo → save/reopen regression. Unsupported or lossy operations are explicit and tested.
 
-### Phase 7 — Native arc pilot through existing CAM pipeline (L)
+### CV3 — Native arc pilot through existing CAM pipeline (L)
 
-**Dependencies:** phases 5/6; coordinate with toolpath-pipeline phase 6 (Bore). Reuse its native arc output if already available.
+**Dependencies:** CV1/CV2 and [Bore](#bore-a-new-strategy-through-the-registry). Reuse Bore's native arc output if already available.
 
 - Choose a small opt-in pilot: circular on-line operation or existing Bore output, not V-carve or general curved offsets. Establish a fixture and independent expected radii, endpoints, direction and depth.
 - Extend existing `OpPath` only if necessary to represent an exact arc; retain compact item layout and current planner/emitter contracts. Lower to `Program::Event::Arc`; no new post engine.
@@ -172,40 +172,40 @@ Keep `clip`/`i_overlay` and integer paths for polygon booleans, V-carve Voronoi 
 
 **Gate:** verified exact arcs on capable controllers, bounded fallback on others, correct replay and source mapping, unchanged existing goldens. Any new/changed opt-in goldens require documented rationale and review.
 
-### Phase 8 — Geometry-kernel evaluation and closeout (optional M)
+### CV4 — Geometry-kernel evaluation and closeout (optional M)
 
-**Dependencies:** phases 5–7. This is a decision gate, not permission for a wholesale kernel replacement.
+**Dependencies:** CV1–CV3. This is a decision gate, not permission for a wholesale kernel replacement.
 
 - Compare current polygon kernel and one candidate arc-aware implementation on profile/pocket fixtures: lines/arcs, holes, acute corners, near-tangent and self-intersecting shapes, large coordinates, negative offsets and narrow channels.
 - Record failure modes, Hausdorff/area error, determinism, time, memory, dependency footprint and licensing. Set per-operation acceptance limits before selecting a candidate.
 - If a clear benefit exists, propose a separate scoped strategy pilot behind opt-in settings, with deliberate reviewed output changes. Otherwise keep `clip`/`i_overlay` and close the evaluation.
 - Assess whether the curve representation reduces preprocessing cost on dense V-carve inputs. V-carve continues to consume validated polygon paths unless a future separate project proves equal or better safety and coverage. Do not weaken the radial margin or change graph pruning as a side effect of curve import.
-- Update `docs/architecture/cam.md`, `docs/features.md`, `docs/testing.md`, roadmap and cross-links. Record the disposition of every historical proposal. After PR #55 or an equivalent archive is merged and verified, the historical branch may be deleted.
+- Update `docs/architecture/cam.md`, `docs/features.md`, `docs/testing.md`, roadmap and cross-links. Record the disposition of every historical proposal. The old `plugin-architecture` branch was archived by #55; deleting it is a maintainer decision.
 
 **Gate:** documented adoption/no-adoption decision, no unfinished experimental runtime paths, accepted regression report and all current CI gates green.
 
-## 7. Verification matrix
+## Verification matrix
 
 | ID | Verification | Required in phases | Acceptance |
 |---|---|---|---|
 | V1 | Existing golden matrix and fixtures | All | Byte-identical existing G-code and notes unless explicitly approved for a feature. |
-| V2 | Analytical geometry oracle | 1–2, 5–8 | Independent depth, wall clearance, arc area/length and sagitta as appropriate. |
-| V3 | Replayed G-code machining safety | 1–2, 4, 7–8 | Tool roles, pass increments, clearance, floor coverage and machine frame correct; no silent incomplete output. |
-| V4 | Cancellation, caches and determinism | 1–4, 6–8 | No stale/cancelled publication; every relevant input changes key; no unrelated invalidation. |
-| V5 | Descriptors and note formatting | 3–4 | One source of requirements; conditional fallback and unit/language formatting preserved. |
-| V6 | Curve validity and bounded flattening | 5–8 | Finite/valid input; maximum error and resource budgets proven; transformations preserve or explicitly flatten arcs. |
-| V7 | Document and file round-trip | 6–8 | Stable IDs, reference integrity, no stale metadata, undo/redo restores representation. |
-| V8 | Native arc end-to-end | 7–8 | Controller-capability-aware emission, independent replay, source mapping and bounded fallback. |
+| V2 | Analytical geometry oracle | A1, CV1–CV4 | Independent depth, wall clearance, arc area/length and sagitta as appropriate. |
+| V3 | Replayed G-code machining safety | A1, R4.2–R4.4, CV3–CV4 | Tool roles, pass increments, clearance, floor coverage and machine frame correct; no silent incomplete output. |
+| V4 | Cancellation, caches and determinism | A1, R4.1–R4.3, CV2–CV4 | No stale/cancelled publication; every relevant input changes key; no unrelated invalidation. |
+| V5 | Descriptors and note formatting | R4.1–R4.2 | One source of requirements; conditional fallback and unit/language formatting preserved. |
+| V6 | Curve validity and bounded flattening | CV1–CV4 | Finite/valid input; maximum error and resource budgets proven; transformations preserve or explicitly flatten arcs. |
+| V7 | Document and file round-trip | CV2–CV4 | Stable IDs, reference integrity, no stale metadata, undo/redo restores representation. |
+| V8 | Native arc end-to-end | CV3–CV4 | Controller-capability-aware emission, independent replay, source mapping and bounded fallback. |
 | V9 | Architecture independence | All | No reader dependency on generator/post; GUI not in core geometry/strategy. |
 | V10 | Packaging and CI | All, especially dependencies | Existing CI green; locked dependencies; Flatpak offline source list and platform packaging updated when required. |
-| V11 | Performance | 0, 2, 4, 5–8 | Same-host comparison; separate CPU time vs estimated machining time. Explain regressions rather than hiding safety costs. |
+| V11 | Performance | R4.0, R4.2, R4.4, CV1–CV4 | Same-host comparison; separate CPU time vs estimated machining time. Explain regressions rather than hiding safety costs. |
 
-## 8. Risks and explicit decisions
+## Risks and explicit decisions
 
 | Risk | Mitigation / decision |
 |---|---|
 | Regression from old V-carve skeleton | Do not merge algorithm; current implementation is authoritative. |
-| Duplicate abstractions and sprints | Existing strategy/emitter/cache/Document/Note contracts are the single source. Cross-link tasks to their owning sprint. |
+| Duplicate abstractions and parallel plans | Existing strategy/emitter/cache/Document/Note contracts are the single source. Link each task to the plan section that owns it. |
 | Two persisted representations drift | Single authority; derived polyline invalidated or regenerated atomically; schema approval required. |
 | False assumption that affine transforms preserve circular arcs | Only similarity transforms preserve circles; otherwise bounded approximation or supported alternative. |
 | Unsafe provider or discretization | Independent full-segment clearance validation; preserve conservative bounds; fail closed on invalid/incomplete work. |
@@ -213,4 +213,4 @@ Keep `clip`/`i_overlay` and integer paths for polygon booleans, V-carve Voronoi 
 | Cache key excludes native curve/tolerance or settings | Explicit read dependency audit and mutation tests. |
 | Native arcs break post, simulation or replay | Capability-aware fallback; crosscheck with independent text reader; source-map tests. |
 | Scope creep into CAD kernel | Pilot one operation and evaluate before adoption; keep general curved booleans optional. |
-| Stale branch archive or pending Document changes | Verify PR #55 and pinned source; rebase before implementation. |
+| Pending Document or model changes | Check open PRs touching `src/document.rs`, `src/model.rs` and `src/toolpath/`; rebase before implementation. |

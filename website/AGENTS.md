@@ -1,0 +1,8 @@
+# Project page (`website/`)
+
+Static files that Pages publishes as https://jelmerv.github.io/PatioCNC/ (this file and `CLAUDE.md` are left out of the upload). Follow [publishing the website](../docs/engineering/website.md).
+
+- Icons, banners, favicons, social preview and web fonts are generated from [`assets/brand/`](../assets/brand/README.md): edit the source and rerun its scripts, never the files here.
+- Gallery projects come from `examples/gallery.rs`, thumbnails from `scripts/gallery-thumb.py`.
+- Keep the site self-contained and without analytics; relative links only (`cargo test --test integration docs_links::` or `python3 .github/ci/check-docs.py`).
+- Deploying is the maintainer's decision: never dispatch the Pages workflow yourself.

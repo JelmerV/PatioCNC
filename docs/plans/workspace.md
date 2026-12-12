@@ -36,7 +36,7 @@ Clippy clean, and `git diff -- tests/data tests/golden` empty.
 |---|---|
 | Layout changes break the many GUI layout tests (panel widths, header fit) | Change the tests with the layout, phase by phase, saying why in each commit |
 | A workflow change surprises existing users | U0 measures first; each phase keeps the old path until the new one is reviewed |
-| The sprint grows into a framework | Non-goal above; new pieces go in `theme::components` and the gallery, nowhere else |
+| The work grows into a framework | Non-goal above; new pieces go in `theme::components` and the gallery, nowhere else |
 
 ## Form layout checks for the audit
 

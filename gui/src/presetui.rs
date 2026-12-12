@@ -1,3 +1,6 @@
+//! Operation presets in the window: the presets menu (apply to the selection, delete), Save as preset… on an
+//! operation, and the line on an operation's card that says whether it still matches its preset (put the preset back,
+//! update the preset, unlink).
 use crate::app::App;
 use eframe::egui;
 use patiocnc_core::{i18n::tr, op_presets::Preset};

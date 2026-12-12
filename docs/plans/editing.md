@@ -1,6 +1,10 @@
 # Editing and extension points
 
-Follow the [model plan](model.md) for prerequisites, contract decisions, assignments and [how to read the codes](model.md#owners-and-order). Phases 7 and 8 are in the model plan as R2.3 and R2.4. Ext 1–2 implement R3.1, 3–6 implement R3.3 and 9–10 cover R3.4. Use the existing Setting vocabulary and resolved views from R2.3. Keep one history engine. Capture representative tool and card screenshots before UI work. Repeat history measurements over multiple processes including p95. Proposed budgets require measurements and approval.
+Follow the [model plan](model.md) for prerequisites, contract decisions, assignments and [how to read the codes](model.md#owners-and-order). Phases 1–2 build typed edits and history (R3.1), 3–6 the extension registries (R3.3), 9 the independent verifier crate and 10 the extension proof (R3.4). Phases 7 and 8 are in the model plan as [R2.3](model.md#r23-settings-and-resolved-operations) and [R2.4](model.md#r24-persistence). Use the existing Setting vocabulary and resolved views from R2.3. Keep one history engine. Capture representative tool and card screenshots before UI work. Repeat history measurements over multiple processes including p95. Proposed budgets require measurements and approval.
+
+Read the phase you are implementing, then only the design section it links: [history](#history-design-phases-12), [migration pilot](#migration-sequence-and-pilot), [registries](#extension-registries-phases-36), the [application API](#r32--shared-application-api-new-integration-contract) or the [acceptance matrix](#verification-and-acceptance-matrix).
+
+## Phases
 
 ### Phase 1 — Typed edit engine and journal (L)
 
@@ -17,7 +21,7 @@ Follow the [model plan](model.md) for prerequisites, contract decisions, assignm
 
 **1c — gesture and sync semantics**
 
-- Implement journal gesture coalescing, cancellation and net-zero detection. Cover all cases in [§4.3](#43-continuous-gestures).
+- Implement journal gesture coalescing, cancellation and net-zero detection. Cover all cases in [continuous gestures](#continuous-gestures).
 - Integrate save identity and no-history library synchronization in testable coordinator/document helpers; cover stale save completion, same-length history branches, sync/undo and dirty flag transitions.
 
 **Gate:** new core engine is tested without changing production GUI history yet; no regression in existing history or goldens. No public raw mutable document API added. Record the temporary coexistence plan and removal deadline (phase 2).
@@ -29,12 +33,12 @@ Follow the [model plan](model.md) for prerequisites, contract decisions, assignm
 - 2c: migrate canvas gestures, property fields, GUI menu/palette, CLI/headless and fuzz paths. Remove temporary adapter, retained undo snapshots and broad edit closures. Update history UI to read journal labels/changes rather than reconstructing full snapshots.
 - 2d: measure and optimize ID lookup, validation and journal retention. Add architecture lint prohibiting production raw project mutation and snapshot history fallback, allowing local read-only snapshot builders and approved constructors.
 
-**Gate:** existing scope tests, random sequences, gesture tests, full GUI tests, and G-code goldens pass. Release measurements satisfy [§4.4](#44-memory-and-timing) or explicitly revised approved budget. No whole-project snapshots in history; no unported adapter calls. Keep read-only worker/export and saved comparison snapshots. Verify UI undo/redo via screenshots and real project CLI output.
+**Gate:** existing scope tests, random sequences, gesture tests, full GUI tests, and G-code goldens pass. Release measurements satisfy [memory and timing](#memory-and-timing) or explicitly revised approved budget. No whole-project snapshots in history; no unported adapter calls. Keep read-only worker/export and saved comparison snapshots. Verify UI undo/redo via screenshots and real project CLI output.
 
 ### Phase 3 — Shared settings and tool registry pilot (M)
 
-- Introduce typed `FieldSpec`/values, context and validators alongside phase 5's existing `Setting` table. Build a common egui renderer for length/angle/count/bool/choice/tool/text controls using existing number fields, units and i18n.
-- Define object-safe core tool contract and typed adapter, ordered registry, stable IDs and availability reasons. Integrate with phase 3 action catalogue without duplicated shortcuts or menu metadata.
+- Introduce typed `FieldSpec`/values, context and validators alongside the existing `opkind::Setting` table. Build a common egui renderer for length/angle/count/bool/choice/tool/text controls using existing number fields, units and i18n.
+- Define object-safe core tool contract and typed adapter, ordered registry, stable IDs and availability reasons. Integrate with the action list (`ACTIONS` in `gui/src/app/actions.rs`) without duplicated shortcuts or menu metadata.
 - Port Offset as pilot: `available`, typed params, pure plan, preview/commit, undo. Use existing geometry implementation; add no new behavior.
 - Add tests for schema keys/defaults, finite/range validation, deterministic plans, stale previews, selection, metric/imperial controls, duplicate IDs and shortcut conflicts.
 
@@ -68,7 +72,28 @@ Follow the [model plan](model.md) for prerequisites, contract decisions, assignm
 
 **Gate:** same supported imports and diagnostics as baseline; original fixtures and screenshots unchanged; new importer needs module + registration/tests, without edits to individual dialog/dispatch branches. Unsupported inputs fail clearly.
 
-### 4.2 History storage
+### Phase 9 — Compile-time dependency boundaries (L)
+
+- 9a: map dependencies of `verify`, `replay`, `crosscheck`, `moves`, `program` and any read-side summary. Define minimal neutral reader inputs; prove equivalent replay/verification with independent parser tests, including dwell units and custom posts.
+- 9b: extract required neutral types/IR and independent reader crate in small mechanical PRs; leave public re-exports in `patiocnc-core`. Keep test data and CLI/package names stable. Update independent-source lint and enforce metadata graph rules with negative tests.
+- 9c: measure clean/incremental build time, dependency graph and tests. Evaluate pure geometry extraction; only implement if a concrete benefit and no dependency cycle are established. Record optional follow-up splits separately; no blanket ten-crate migration.
+- Run supported CI/packaging workflows (Linux/macOS/Windows as applicable), CLI smoke and representative GUI exports; test the Rhai sandbox and existing package authoring checks after dependency changes.
+
+**Gate:** `patio-verify` cannot compile against post/CAM/facade through its production dependency graph; independent read-back and all goldens pass; CLI and GUI package names/API remain usable. Build-time metrics and any deferred split documented.
+
+### Phase 10 — Prove extension ergonomics (M)
+
+- Add a test-only or explicitly opt-in joint-fitting (slotfit) extension pilot, following the original proposal's acceptance target: analyse an imported drawing, propose a tool with validated stock-thickness/clearance settings, preview a reversible edit, and display diagnostics/overlay. Do not claim production-ready joint detection or ship automatic geometry changes as part of this architecture task.
+- A fixture-based minimal implementation may recognise a clearly defined simple rectangular slot; document limitations, reject ambiguous geometry, preserve other shapes and require explicit Apply. A full slotfit feature has its own specification and accuracy tests.
+- Record all files changed by the extension. Allowed: extension modules, explicit registry entries, localization, tests/fixtures/docs. Not allowed: new central `App` field, manual dialog/frame/menu branch, bespoke mutation path, or new general-purpose schema engine. A failure is an architecture finding to fix or document, not a reason to waive the gate.
+- Write `docs/extensions.md` with small examples: shape tool, generator, importer, overlay, settings field and strategy/post extension; include headless test and preview/undo example.
+- Remove transition shims and dead dispatch paths, reconcile docs and final dependency graph, summarize measurements and open follow-ups. Confirm no duplicate document/ID/settings/action system remains.
+
+**Gate:** pilot can be added by extension modules and registrations with undo/redo, validation, preview and test coverage; full CI, CLI smoke and UI verification pass. Architecture acceptance checklist below is green or explicitly deferred by maintainer.
+
+## History design (phases 1–2)
+
+### History storage
 
 ```rust
 struct Entry {
@@ -88,19 +113,18 @@ Each entry stores one reversible side; undo applies it in reverse logical order 
 
 System synchronization is not ordinary undo. For `sync_tools`/`sync_machine`, preserve existing dirty-state policy and no-history behavior; explicitly reconcile affected journal references or invalidate only unsafe entries and report it. Never overwrite external library contents by replaying a project edit. Persisted system changes still participate in saved-state detection. Track saved state by a documented content/state identity, not merely undo stack length (branching and scoped undo make a numeric cursor insufficient). Stale asynchronous save completions must not clear dirty for subsequent edits.
 
-### 4.3 Continuous gestures
+### Continuous gestures
 
 Keep oldest inverse and newest value per key, with structural ordering preserved. Required cases: insert→replace; insert→remove (no-op); replace→replace; replace→remove; remove→insert including position; reorder→reorder; mixed edits; invalid update after a valid update; cancellation. One drag/slider/text gesture = one entry. Subject to M2, Esc restores exact pre-gesture content and selection, with no history entry; revision remains monotonic and invalidates previews. An ID allocated during a cancelled gesture is not reused. Returning to the original state produces no entry. Closing a document or starting an unrelated edit deterministically commits/cancels the open gesture following existing UX.
 
-### 4.4 Memory and timing
+### Memory and timing
 
 - Proposed defaults: combined undo+redo limit 500 entries and estimated retained bytes 256 MiB; retain newest oversized entry alone and expose the over-budget condition. Preserve current defaults until the new limit policy is reviewed. Evict oldest safe entries without invalidating dependent surviving journal state.
 - Account for changed geometry, metadata, keys, ordering, selection and heap allocations. `Arc` blobs such as relief maps/backdrops must not be charged as copies on every edit; count unique retained allocations consistently and conservatively. Publish what the estimator measures, including overhead it omits. Keep the saved comparison snapshot and worker snapshots outside the history metric and measure them separately.
 - Release-mode target: single-shape apply/undo/redo p95 ≤ 5 ms at 100k simple shapes, excluding CAM and rendering, and median/p95 benchmark at 1k/10k/100k. This is a proposed target to measure on a recorded host, not a demonstrated result. If not met, profile index lookup, normalization, reference validation, comparison and snapshot invalidation; fix before claiming completion or obtain explicit approval of a revised budget.
 - For fixed-size edits and fixed-size selections, retained journal bytes must be essentially independent of the number of untouched shapes; test 1k vs 100k and report the ratio (target ≤ 1.1×, excluding fixed project storage). Test 1,000 moves, bounded history, large shared blobs and large compound edits. Do not promise constant-time insert/delete in a `Vec`; measure and document separately.
 
-
-### 5.4 Coexistence during migration (private delta adapter)
+### Coexistence during migration (private delta adapter)
 
 Recommended shape (single history system from phase 2a on):
 1. Phase 1: engine (`Change` apply/inverse/validate, journal, footprints, gestures, saved identity) built and tested headless;
@@ -116,7 +140,7 @@ Recommended shape (single history system from phase 2a on):
 Risk: `diff`-derived changes are only as good as id-matching; clamps/tools are whole-collection; ProjectData whole replacements
 (`surface.rs:30`) are fine under diff but should be ported early.
 
-### 5.5 Must NOT change
+### Must not change
 
 Scope semantics (`Kind::matches`), atomic Both entries, view fields not undoable (`act`, `hidden_ops`), sid never lowered,
 reserved `EXPANDED_ID` range, history labels (`changes::label` names, command labels), `Changed` drawing/rest reporting,
@@ -124,7 +148,7 @@ revision monotonic incl. `replace` and scratch `SCRATCH_VER`, `edit_snapshot` sh
 dirty flags (`mark_dirty_if_changed`), Part-editor single "Edit part" step, gesture net-zero → no step + flag restore + redo kept,
 G-code goldens, project file format (no new persisted fields for the journal).
 
-## 6. Migration sequence and pilot
+## Migration sequence and pilot
 
 | Order | Feature family | Writers | Gate |
 |---|---|---|---|
@@ -134,9 +158,9 @@ G-code goldens, project file format (no new persisted fields for the journal).
 | 2a-2 | shapes basic | draw, points, duplicate, mirror, rotate-by, delete, nudge, node edits | adapter call-site count drops; tab-follow tests (`document.rs:669`) pass |
 | 2b-1 | operations + tabs | split the side-panel mega-closure (`panels/project/mod.rs:287`) into returned intents (add/remove/reorder/use/preset/settings) applied via commands; manual tabs, start points | op tests in `app/mod.rs`, `tests/golden` byte-identical |
 | 2b-2 | tools/machine choices, layers/groups, arrays, Parts, Part editor commit | `set_machine`, lib switch reassign, `LayerEdit`, `array.rs`, `part_edit.rs` | `tests/parts.rs:126`, layers tests |
-| 2b-3 | generators + imports + presets | fingers (move refit out of frame hook into the stock edit = extensible phase 5), box, text, relief, surface, `place_import`, backdrop/relief/STL | fingers undo test: today the `refit_fingers` frame hook re-applies after undo, so Ctrl+Z cannot get past a stock-thickness refit; after 2b-3 one undo restores stock and fingers together |
+| 2b-3 | generators + imports + presets | fingers (move refit out of frame hook into the stock edit = phase 5), box, text, relief, surface, `place_import`, backdrop/relief/STL | fingers undo test: today the `refit_fingers` frame hook re-applies after undo, so Ctrl+Z cannot get past a stock-thickness refit; after 2b-3 one undo restores stock and fingers together |
 | 2c | gestures + property fields, CLI/fuzz | canvas drags → begin/update/commit/cancel; selection bar; notes | GUI Rig tests, screenshots; remove adapter, `edit`/`edit_continuous`, update `document_lint.rs` |
-| 2d | perf | — | [§4.4](#44-memory-and-timing) release measurements |
+| 2d | perf | — | [memory and timing](#memory-and-timing) release measurements |
 
 **Pilot set (2a-1)** — small, covers each risk once:
 
@@ -153,22 +177,11 @@ Files: `src/document.rs` → `src/document/{mod,edit,journal}.rs`, `src/history.
 Tests: `tests/journal.rs` (H1 per-change invert/rollback), `tests/history_props.rs` (seeded sequences incl. P1–P5), existing
 `document.rs` tests, `history_fields.rs`, `tests/parts.rs`, GUI `app/mod.rs` history tests, Rig drag tests.
 
-## R3.2 — Shared application API (new integration contract)
+## Extension registries (phases 3–6)
 
-Define a narrow core-facing API using typed commands and queries over the existing Document. Example only:
+### Registry conventions
 
-```rust
-struct CommandOutcome { revision: DocumentRevision, changed: Changed }
-fn execute(&mut self, command: DocumentCommand)
-    -> Result<CommandOutcome, CommandError>;
-fn query(&self, query: DocumentQuery) -> Result<QueryResult, QueryError>;
-```
-
-Use typed request/response methods instead of a giant enum if clearer. Distinguish application use cases from reversible edits; `Generate`/`Export` are jobs/requests, not undo entries. Queries are read-only and do not silently mutate or generate. Generation consumes an immutable document snapshot/revision and cancellation token. Completion contains revision and result; stale completion cannot replace newer output or export. Export captures the requested current revision and fails on stale/cancelled/invalid output, preserves machine/post/rack settings, and reports diagnostics. Keep GUI dialogs, path picking, window state, interaction state, OS notifications and rendering outside core. A headless adapter must not link egui. Start with create/transform/delete geometry, assign/update operation, generation and export; use actual existing APIs where sufficient. Do not add a daemon, event bus or generic DI container.
-
-### 5.3 Extension registry conventions
-
-Explicit ordered Rust registries (`static` slices or builder functions), no runtime discovery, proc macro, `inventory` or `linkme`. Each descriptor has stable ID, translated display name, order, capabilities, stage applicability, action ID/shortcut where relevant, and typed error reason for unavailable states. Validate duplicate IDs and shortcut conflicts. Registries are the source for action metadata, not a second action catalogue: phase 3's action model consumes tool descriptors and keeps built-in global actions. One descriptor maps to one action; aliases/shortcuts resolve the same command.
+Explicit ordered Rust registries (`static` slices or builder functions), no runtime discovery, proc macro, `inventory` or `linkme`. Each descriptor has stable ID, translated display name, order, capabilities, stage applicability, action ID/shortcut where relevant, and typed error reason for unavailable states. Validate duplicate IDs and shortcut conflicts. Registries are the source for action metadata, not a second action catalogue: the action list (`ACTIONS`) consumes tool descriptors and keeps built-in global actions. One descriptor maps to one action; aliases/shortcuts resolve the same command.
 
 | Registry | Contract | Initial modules / examples |
 |---|---|---|
@@ -185,9 +198,7 @@ A core tool receives a restricted `ToolContext` (selection, read-only design, st
 
 GUI `ToolHost` owns per-tool state and handles dialog lifecycle, preview, OK/Cancel or Apply/Close and Esc. A small registry adapter may wrap existing dialogs while porting them individually; do not force interactive tools into modal dialogs. Retire duplicated `ToolWindows` fields as each tool is migrated, preserving global app parts. One central dispatcher replaces the hard-coded dialog call list. Menus/palette/audit use the registered actions and tools. Workspace availability follows Design/Operations/Export and existing action rules, not the old two-tab proposal.
 
-## 6. Dependency-driven generators
-
-### 6.1 Contract
+### Dependency-driven generators
 
 ```rust
 pub trait DynGenerator: Sync {
@@ -210,7 +221,7 @@ The application edit coordinator owns generator execution, using a staged read-o
 - Heavy work runs as an existing cancellable job. The initiating edit and its generated geometry commit together only when the matching revision is still current. No half-applied generator edits on cancellation or worker failure. For continuous gestures, coalesce and compute at an appropriate existing UX boundary; do not generate repeatedly on unrelated frames. The originating gesture still gets a single history entry.
 - Undo/redo replay recorded results without invoking generators. Import previews and offers never modify the live project.
 
-### 6.2 Import and overlay contracts
+### Import and overlay contracts
 
 Importers declare file types, deterministic priority and optional content probes. Route file dialogs, drag/drop, startup file opening and CLI import entry points (where supported) through the same format catalogue. Return typed artifacts (`Drawing`, `Bitmap`, `Model`, or the existing equivalent) with units, bounds and diagnostics; do not assume all file formats return 2D shapes. Preserve existing placement, grouping, origin, trace/backdrop choices and error handling. Limit input sizes and respect existing parsing safety limits. No parser directly writes a project or executes an offer. Import passes provide typed findings or offers to open an existing tool with validated params; a user must explicitly apply it.
 
@@ -218,26 +229,20 @@ Overlays read immutable view/document/output context. Give each overlay explicit
 
 Checks use typed findings and explicit inputs for drawing-only vs CAM output checks. Do not merge the independent G-code verifier into this registry's CAM implementation: a UI adapter can display its results but the reader remains separate.
 
-### Phase 9 — Compile-time dependency boundaries (L)
+## R3.2 — Shared application API (new integration contract)
 
-- 9a: map dependencies of `verify`, `replay`, `crosscheck`, `moves`, `program` and any read-side summary. Define minimal neutral reader inputs; prove equivalent replay/verification with independent parser tests, including dwell units and custom posts.
-- 9b: extract required neutral types/IR and independent reader crate in small mechanical PRs; leave public re-exports in `patiocnc-core`. Keep test data and CLI/package names stable. Update independent-source lint and enforce metadata graph rules with negative tests.
-- 9c: measure clean/incremental build time, dependency graph and tests. Evaluate pure geometry extraction; only implement if a concrete benefit and no dependency cycle are established. Record optional follow-up splits separately; no blanket ten-crate migration.
-- Run supported CI/packaging workflows (Linux/macOS/Windows as applicable), CLI smoke and representative GUI exports; test the Rhai sandbox and existing package authoring checks after dependency changes.
+Define a narrow core-facing API using typed commands and queries over the existing Document. Example only:
 
-**Gate:** `patio-verify` cannot compile against post/CAM/facade through its production dependency graph; independent read-back and all goldens pass; CLI and GUI package names/API remain usable. Build-time metrics and any deferred split documented.
+```rust
+struct CommandOutcome { revision: DocumentRevision, changed: Changed }
+fn execute(&mut self, command: DocumentCommand)
+    -> Result<CommandOutcome, CommandError>;
+fn query(&self, query: DocumentQuery) -> Result<QueryResult, QueryError>;
+```
 
-### Phase 10 — Prove extension ergonomics (M)
+Use typed request/response methods instead of a giant enum if clearer. Distinguish application use cases from reversible edits; `Generate`/`Export` are jobs/requests, not undo entries. Queries are read-only and do not silently mutate or generate. Generation consumes an immutable document snapshot/revision and cancellation token. Completion contains revision and result; stale completion cannot replace newer output or export. Export captures the requested current revision and fails on stale/cancelled/invalid output, preserves machine/post/rack settings, and reports diagnostics. Keep GUI dialogs, path picking, window state, interaction state, OS notifications and rendering outside core. A headless adapter must not link egui. Start with create/transform/delete geometry, assign/update operation, generation and export; use actual existing APIs where sufficient. Do not add a daemon, event bus or generic DI container.
 
-- Add a test-only or explicitly opt-in joint-fitting (slotfit) extension pilot, following the original proposal's acceptance target: analyse an imported drawing, propose a tool with validated stock-thickness/clearance settings, preview a reversible edit, and display diagnostics/overlay. Do not claim production-ready joint detection or ship automatic geometry changes as part of this architecture task.
-- A fixture-based minimal implementation may recognise a clearly defined simple rectangular slot; document limitations, reject ambiguous geometry, preserve other shapes and require explicit Apply. A full slotfit feature has its own specification and accuracy tests.
-- Record all files changed by the extension. Allowed: extension modules, explicit registry entries, localization, tests/fixtures/docs. Not allowed: new central `App` field, manual dialog/frame/menu branch, bespoke mutation path, or new general-purpose schema engine. A failure is an architecture finding to fix or document, not a reason to waive the gate.
-- Write `docs/extensions.md` with small examples: shape tool, generator, importer, overlay, settings field and strategy/post extension; include headless test and preview/undo example.
-- Remove transition shims and dead dispatch paths, reconcile docs and final dependency graph, summarize measurements and open follow-ups. Confirm no duplicate document/ID/settings/action system remains.
-
-**Gate:** pilot can be added by extension modules and registrations with undo/redo, validation, preview and test coverage; full CI, CLI smoke and UI verification pass. Architecture acceptance checklist below is green or explicitly deferred by maintainer.
-
-## 10. Verification and acceptance matrix
+## Verification and acceptance matrix
 
 Follow the [integration gate](../engineering/testing-and-performance.md), inspect screenshots and run representative CLI exports.
 

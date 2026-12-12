@@ -1,0 +1,12 @@
+# Desktop app (`gui/`)
+
+The GUI draws, reads input and calls core functions. An `if` that changes the project belongs in `src/` with a test.
+
+- Find the file in the [module map](../docs/architecture/modules.md#gui-crate-guisrc). Edits go through `App::edit`/`App::edit_continuous` into the core `Document`.
+- Menus, the palette, shortcuts and right-click menus all read `ACTIONS` (`src/app/actions.rs`); add an action there, not a hand-wired branch.
+- Every user-facing string goes through `tr`/`tr_f`; colours, shapes and sizes come from the theme (`colour_lint`, `style_lint`); a greyed-out control says why (`disabled_lint`, `why` in core).
+- GUI tests live next to the code and run as threads of one process: give anything a test writes its own config folder (`toolmgr::config_dir`).
+
+**Plans.** Layout and interaction changes: the [workspace proposal](../docs/plans/workspace.md) (not approved yet). Writer migration and tool registries: the matching phase of the [editing plan](../docs/plans/editing.md).
+
+**Focused checks.** `cargo test -p patiocnc-gui <module>::`, then look at the window: `scripts/shot.sh` ([screenshots](../docs/testing.md#looking-at-the-window-without-a-screen)); a missing picture is a failure. `scripts/shot-sweep.py` when many windows change.

@@ -1,3 +1,5 @@
+//! The cut direction on the canvas: a start marker naming the operation, its kind and its direction, and arrows along
+//! its first pass (`path_cues`), for the operation hovered, selected or active, while the toolpath is up to date.
 use crate::app::{App, View};
 use eframe::egui::{self, Color32, Stroke, Vec2};
 use patiocnc_core::i18n::{tr, tr_f};

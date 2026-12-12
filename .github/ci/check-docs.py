@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Documentation integrity without building Rust: python3 .github/ci/check-docs.py [repo root]
+
+Checks, over the tracked Markdown and HTML files (git ls-files; a folder walk without git):
+- every relative link and HTML src/href/srcset points at a file that exists;
+- every #anchor into a Markdown file names a heading there (GitHub's heading ids);
+- every agent skill in .agents/skills/<name>/SKILL.md has front matter with that name and a description,
+  and .claude/skills, when present, is a link to ../.agents/skills;
+- the navigation entry points exist: AGENTS.md links ROADMAP.md, docs/README.md, every skill and every scoped
+  AGENTS.md; CLAUDE.md files import their AGENTS.md; every scoped AGENTS.md has such a CLAUDE.md.
+
+The Rust test `docs_links::` checks relative links too (with `cargo test`); this script is the fast pre-check and adds the rest.
+Prints one line per problem and exits 1 when there is any.
+"""
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+SKIP = ("tests/golden/", "target/", ".git/")
+LINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+ATTR = re.compile(r"\b(?:src|href|srcset)=\"([^\"]+)\"")
+SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
+
+def tracked(root):
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z"], check=True, capture_output=True
+        ).stdout.decode()
+        files = [f for f in out.split("\0") if f]
+    except (OSError, subprocess.CalledProcessError):
+        files = [
+            str(p.relative_to(root)).replace(os.sep, "/")
+            for p in root.rglob("*")
+            if p.is_file() or p.is_symlink()
+        ]
+    return sorted(f for f in files if not f.startswith(SKIP))
+
+
+def strip_code(text):
+    """Markdown without fenced blocks and inline code spans, keeping line count."""
+    out, fence = [], None
+    for line in text.split("\n"):
+        m = re.match(r"^\s*(```+|~~~+)", line)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence = None
+            out.append("")
+            continue
+        if m:
+            fence = m.group(1)
+            out.append("")
+            continue
+        out.append(re.sub(r"(`+)(?:(?!\1).)+?\1", "", line))
+    return "\n".join(out)
+
+
+def slug(heading):
+    h = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading.strip())
+    h = re.sub(r"<[^>]+>", "", h).lower()
+    h = re.sub(r"[^\w\- ]", "", h)
+    return h.replace(" ", "-")
+
+
+def anchors(text):
+    seen, ids = {}, set()
+    for line in strip_code_keep_headings(text):
+        m = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if not m:
+            continue
+        base = slug(m.group(1))
+        n = seen.get(base, 0)
+        seen[base] = n + 1
+        ids.add(base if n == 0 else f"{base}-{n}")
+    ids.update(re.findall(r"<a\s+(?:name|id)=\"([^\"]+)\"", text))
+    return ids
+
+
+def strip_code_keep_headings(text):
+    fence = None
+    for line in text.split("\n"):
+        m = re.match(r"^\s*(```+|~~~+)", line)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence = None
+            continue
+        if m:
+            fence = m.group(1)
+            continue
+        yield line
+
+
+def front_matter(text):
+    if not text.startswith("---\n"):
+        return None
+    end = text.find("\n---", 4)
+    if end < 0:
+        return None
+    fields = {}
+    for line in text[4:end].split("\n"):
+        m = re.match(r"^([A-Za-z_-]+):\s*(.*)$", line)
+        if m:
+            fields[m.group(1)] = m.group(2).strip().strip("\"'")
+    return fields
+
+
+def check(root):
+    root = Path(root).resolve()
+    files = tracked(root)
+    docs = [f for f in files if f.endswith((".md", ".html"))]
+    problems = []
+    cache = {}
+
+    def anchors_of(rel):
+        if rel not in cache:
+            cache[rel] = anchors((root / rel).read_text(encoding="utf-8", errors="replace"))
+        return cache[rel]
+
+    for rel in docs:
+        path = root / rel
+        if path.is_symlink() or not path.is_file():
+            continue
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        text = strip_code(raw) if rel.endswith(".md") else raw
+        targets = []
+        if rel.endswith(".md"):
+            targets += LINK.findall(text)
+        for value in ATTR.findall(text):
+            targets += [part.strip().split(" ")[0] for part in value.split(",")] if "," in value else [value]
+        for target in targets:
+            if not target or SCHEME.match(target) or target.startswith("//"):
+                continue
+            target = target.split("?", 1)[0]
+            file_part, _, anchor = target.partition("#")
+            if file_part:
+                dest = (root / file_part.lstrip("/")) if file_part.startswith("/") else (path.parent / file_part)
+                dest = Path(os.path.normpath(dest))
+                if not dest.exists():
+                    problems.append(f"{rel}: link to missing file {target}")
+                    continue
+                dest_rel = str(dest.relative_to(root)).replace(os.sep, "/") if str(dest).startswith(str(root)) else None
+            else:
+                dest, dest_rel = path, rel
+            if anchor and dest_rel and dest_rel.endswith(".md") and dest.is_file():
+                if anchor not in anchors_of(dest_rel):
+                    problems.append(f"{rel}: no heading for #{anchor} in {dest_rel}")
+
+    skills_dir = root / ".agents" / "skills"
+    skills = sorted(p.name for p in skills_dir.iterdir() if p.is_dir()) if skills_dir.is_dir() else []
+    for name in skills:
+        skill = skills_dir / name / "SKILL.md"
+        if not skill.is_file():
+            problems.append(f".agents/skills/{name}: no SKILL.md")
+            continue
+        fm = front_matter(skill.read_text(encoding="utf-8"))
+        if fm is None:
+            problems.append(f".agents/skills/{name}/SKILL.md: no front matter")
+            continue
+        if fm.get("name") != name:
+            problems.append(f".agents/skills/{name}/SKILL.md: name is {fm.get('name')!r}, not {name!r}")
+        if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name) or len(name) > 64:
+            problems.append(f".agents/skills/{name}: name must be lowercase words joined by hyphens")
+        desc = fm.get("description", "")
+        if not desc or len(desc) > 1024:
+            problems.append(f".agents/skills/{name}/SKILL.md: description missing or longer than 1024 characters")
+    claude_skills = root / ".claude" / "skills"
+    if claude_skills.exists() or claude_skills.is_symlink():
+        if not claude_skills.is_symlink() or os.readlink(claude_skills) != "../.agents/skills":
+            problems.append(".claude/skills: must be a link to ../.agents/skills")
+
+    agents = root / "AGENTS.md"
+    if not agents.is_file():
+        problems.append("AGENTS.md: missing")
+        return problems
+    root_text = agents.read_text(encoding="utf-8")
+    links = {
+        os.path.normpath(t.split("#")[0]).replace(os.sep, "/")
+        for t in LINK.findall(strip_code(root_text))
+        if not SCHEME.match(t) and t.split("#")[0]
+    }
+    for required in ("ROADMAP.md", "docs/README.md"):
+        if not (root / required).is_file():
+            problems.append(f"{required}: missing")
+        elif required not in links:
+            problems.append(f"AGENTS.md: does not link {required}")
+    for name in skills:
+        if f".agents/skills/{name}/SKILL.md" not in links:
+            problems.append(f"AGENTS.md: does not link the {name} skill")
+    scoped = [f for f in files if f.endswith("/AGENTS.md")]
+    for rel in scoped:
+        if rel not in links:
+            problems.append(f"AGENTS.md: does not link {rel}")
+    for rel in ["AGENTS.md"] + scoped:
+        claude = rel[: -len("AGENTS.md")] + "CLAUDE.md"
+        if not (root / claude).is_file():
+            problems.append(f"{claude}: missing (one line: @AGENTS.md)")
+        elif "@AGENTS.md" not in (root / claude).read_text(encoding="utf-8"):
+            problems.append(f"{claude}: does not import @AGENTS.md")
+    return problems
+
+
+def main(argv):
+    root = argv[1] if len(argv) > 1 else "."
+    problems = check(root)
+    for p in problems:
+        print(p)
+    print(f"check-docs: {len(problems)} problem(s)", file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,4 +1,4 @@
-//! Architecture lints for the `app-architecture` sprint.
+//! Architecture lints for `App` (the GUI's shared state).
 //!
 //! Each check records today's baseline ceiling in Phase 0 and tightens as its phase lands:
 //! - `thread::spawn` / `thread::Builder`: tightened in Phase 2a to `gui/src/jobs.rs` only.

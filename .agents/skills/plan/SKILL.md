@@ -5,9 +5,9 @@ description: Plan a cross-domain or multi-PR engineering change before implement
 
 # Plan
 
-Read ROADMAP.md, docs/plans/ and relevant architecture and tests.
+Read ROADMAP.md, then only the plan sections and architecture pages for the domains involved (the folder AGENTS.md files name them), and the relevant tests.
 
-Check main, branches and PR overlap. Identify existing owners and reuse their plan. State scope, exclusions, contracts, unresolved decisions, serial files, parallel boundaries, ordered increments, acceptance tests and rollback risks. Put complex work in docs/plans/ and link it from the roadmap. Use Git and CI for progress.
+Check main, branches and PR overlap. Identify existing owners and reuse their plan. State scope, exclusions, contracts, unresolved decisions, serial files, parallel boundaries, ordered increments, acceptance tests and rollback risks. Put complex work in docs/plans/ and link it from the roadmap. End each increment with a work contract (docs/engineering/development.md#work-contract) so it can run in its own worktree. Use Git and CI for progress.
 
 ## Completion
 

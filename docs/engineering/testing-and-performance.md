@@ -2,6 +2,20 @@
 
 Companion to [`docs/testing.md`](../testing.md) and [`.github/ci/README.md`](../../.github/ci/README.md) covering the modernization verification policy, reproducible benchmarks, and PR evidence checklist.
 
+## Verification tiers
+
+Pick the tier by what the change touches; report which tier you ran, on which commit.
+
+| Tier | When | Run | Cost |
+|---|---|---|---|
+| **Docs** | Only Markdown: `docs/`, `.agents/`, any `AGENTS.md` or `CLAUDE.md`, `README.md`, `ROADMAP.md`, `CHANGELOG.md` | `python3 .github/ci/check-docs.py`; nothing compiled | under a second |
+| **Focused** | While editing anything else | The narrowest commands for the touched module ([development loop](development.md#the-agent-loop)), Clippy on the targets you built | seconds to a minute |
+| **Full gate** | Once per candidate commit, before a PR is reported ready | The [full integration gate](#full-integration-gate-on-the-exact-candidate-commit) below | a few minutes warm |
+
+- **Run the full gate locally** for changes to shared contracts (`model`, `ids`, `document`, `history`, `expand`, `opkind`), persistence and compatibility (`lib.rs` loading, `legacy`, `persist`, `backup`, `machines`), CAM correctness (`toolpath`, `post`, `program`, `toolnum`, `verify`, `replay`, `crosscheck`, `moves`, `motion`), `Cargo.toml`/`Cargo.lock`, CI scripts and final integration. Other changes (one GUI window, one importer, tests only) may rely on CI's run on the exact PR head as their full gate, after their focused checks pass.
+- **Never rerun the full gate on an unchanged candidate.** A full-gate result (yours or CI's) for an exact SHA stands for that SHA: cite it instead of repeating it. Any edit, rebase or merge makes a new candidate; then rerun what the change can affect and the full gate once more on the final SHA.
+- **Docs-only PRs still run the Linux jobs in CI**, which build and run every test, including the Rust `docs_links::` test; only the native Windows build is skipped. Anything else, including a mixed change with a single non-Markdown file, a renamed source file or the `.claude/skills` link, runs every job (`.github/ci/docs-only.py`, tested in `test_ci_scripts.py`).
+
 ## 1. Local development vs integration gates
 
 ### Fast iteration (during development)

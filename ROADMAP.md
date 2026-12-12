@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**R2.1b-core, shared ObjectId** follows the architecture inventories and characterization tests (#99) and the typed `OperationId` and `LayerId` (#106, #109). Start with [model and application contracts](docs/plans/model.md). Keep selection migration with the history pilot. Preserve the integer wire format, cache keys, fingerprints and all golden outputs.
+**R2.1b-core, shared ObjectId** follows the architecture inventories and characterization tests (#99) and the typed `OperationId` and `LayerId` (#106, #109). Start with [R2.1b-core in the model plan](docs/plans/model.md#r21b-core-first). Keep selection migration with the history pilot. Preserve the integer wire format, cache keys, fingerprints and all golden outputs.
 
 ## Coordinated work
 

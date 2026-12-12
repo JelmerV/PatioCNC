@@ -1,112 +1,87 @@
 # Module map
 
+Where to look, one line per module. Each module's own doc comment (`//!` at the top of the file) is the authority on what it
+does; [document and geometry](document.md) and [CAM and machine safety](cam.md) hold the cross-module contracts.
+
 ## Core crate (`src/`)
+
+**Project data and editing**
 
 | Module | Job |
 |---|---|
-| `model` | The data structures above, with serde defaults for keys a file leaves out. |
-| `shapes` | `src/shapes/`: public facade (`mod.rs`) re-exporting shape construction (`construct.rs`), geometric queries/hit-testing (`query.rs`), shape editing/transforms/tabs (`edit.rs`), and operation defaults/membership/management (`ops.rs`, including `add_operation`, `add_inlay`, `GroupCopies`). |
-| `arrays` | Live grid arrays (Array and copy → Grid): copies in columns and rows, each in the same operations as its original, with spacing, row and column shifts and mirroring. Only the originals are in the drawing (the shapes and instances whose `arr` is the array's id); the copies are made by `expand` when needed, so a change to an original reaches every copy. `cells` and `place` lay the grid out, `create_for` makes an array of shapes and instances, and `flatten` turns the copies into shapes (or instances) of their own. |
-| `expand` | The one expansion of live arrays, Parts and operations by layer (see Data): `for_cutting` / `cutting` for everything that cuts, `for_display` for the canvas, with provenance-derived expanded ids (`expanded_id`) so adding an instance never changes the ids, cache keys or G-code of others. Idempotent; a project with neither comes back borrowed. |
-| `parts` | Linked Parts: the placement transform (`to_world`, `to_local`, `shape_world`, mirror first, then the turn, then the move), Make Part, duplicate, mirror and mirror-copy, Make unique, Break into shapes, moving, turning, deleting and skipping instances, picking and box selection, the in-place edit session (`edit_session`, `commit_session`, `session_ghosts`), and in Operations the features: picking a Part's shape on every instance, its start point and its manual tabs (`PartTabPt`, in the Part's millimetres). Also the inlay rule for Parts placed more than once. |
-| `ids` | Shape ids: `normalize` (renumbers `0`, reserved and repeated ids on load, for shapes, Parts, Part shapes and instances), `fresh`, `positions`, `all_ids`. |
-| `workflow` | The three steps (`Step`: Design, Operations, Export): which step an action belongs to (`step_for`), where toolpaths are generated (`generates`), which panels each step shows, and what the canvas may do in each (`canvas_policy`: moving shapes, drawing, points, tabs, start points, clamps, picking Part features). |
-| `opkind` | Operation kinds (`OpKind`) and the settings table the operation card asks: which `Setting` rows a kind shows and why one is off, their ranges and defaults, their groups, and what changing one changes. The card holds no kind test. |
-| `clip` | Polygon booleans, even-odd union and round-join offsets on integer points, in pure Rust (the `i_overlay` crate). |
-| `arcs` | Fits runs of short straight cuts that lie on a circle as arcs (`fit_items_from`, on the numbers as the post writes them). The post engine uses it; the tests also read text into the same items (`arcs::text`). |
-| `trim`, `cleanup` | The Trim and Extend tool; the Clean up command for imported drawings (joins paths, drops duplicates, finds open contours). |
-| `svg`, `dxf`, `bitmap`, `text` | Importers and the font-to-outline code. |
-| `backdrop` | A picture shown behind the drawing, to trace by hand or to place the drawing on a photo of the work. It is kept in the project file (JPEG or PNG in base64, at most 2048 pixels on the long side), so the project can be moved or sent without the picture file. |
-| `toolpath` | `generate(&ProjectData, Units) -> Output` and `generate_cached(&ProjectData, Units, &Cache, &Cancel)` (`src/toolpath/`: `mod.rs`, `pipeline.rs`, `input.rs`, `cache.rs`, `oppath.rs`, `emit.rs`, `geom.rs`, `plan.rs`, `dressup/`, `strategy/`): each operation kind is a `Strategy` registered in `STRATEGIES` (profile, pocket, V-carve, flute, drill, inlay, relief, photo, draw) that prepares position-free geometry in parallel (cached by `OpKey` in a bounded LRU). A strategy reads only its `OpInput`, resolved once per operation from the expanded project by `toolpath::input` out of minimal computational types (the operation's parameters with non-computational references cleared, `Contour`s that show only a shape's outline, closed flag, circle and point marks and start point, tools held to the machine's limits there without their library notes, resolved manual tabs, `OpEnv` with stock size, safe height, air flag and limits, and only for the kinds that read them a `HeightMap` without the model's name, the `ToolChoice`s the too-wide-tool advice names and, for V-carve, a `PlanEnv`: the machine copy's raw travel and holder before normalization (`None` with no machine selected), the effective travel and holder, the stock, the clamps and the motion model as `MotionEnv`), never `ProjectData`, `Machine`, `LoopData` or `Relief`. Three keys come from that input alone (`cache`): the prepare key hashes its serialization without `PlanEnv` and the language (`prep_key`), the plan key hashes the `PlanEnv` (`plan_key`), and the public `OpKey` fingerprint of `op_key`/`op_keys` is both. `toolpath::tests::strategies_read_only_their_resolved_inputs` refuses a path back and `no_prepare_reads_the_planning_inputs` keeps a `prepare` off the `PlanEnv`. `generate_cached_with` only runs the stages of `toolpath::pipeline` in order (resolve the job, start the program, prepare every operation, plan and emit, finish the program, render, verify the text independently, retime), each taking only what the stages before it made. Plan and emit also rebuilds each V-carve operation's arc-guard context from its prepared geometry and current `PlanEnv` (cached or not); render then goes through `Post::render_guarded` with the V-carve arc guard whenever one exists, so an arc the guard cannot prove stays linear. Each strategy plans an `OpPath` (memoised by `(prep_key, plan_key, from)`) through fixed dressup slots (lead, entry, tabs, trochoids, corner relief, corner slowdown) driven by a `Role` precedence table; `Em::emit_op` alone turns `OpPath` into program `Event`s, the move list and a time estimate. It writes with the post of the project's machine copy (`post::for_machine`) and its property values, reads the post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect or kind branches. |
-| `moves` | The move record (`Move`: from, to, cut, time, pass, operation, which tool): built by the generator and by the replay, used by the timing (`motion`), the simulation and the 3D preview. Plain data in a module of its own so the replay need not reach into `toolpath`. |
-| `program` | The intermediate representation between the generator and the text (`Program`, `Meta`, `Event`). |
-| `toolnum` | Tool numbers (`T#`) and length offsets (`H#`): from the machine's tool rack, else the tool's own number, else the order of first use when the post allows it (`Caps.tool_numbers`). Two tools on one number, or a tool without one for a post that requires it, stop the export; `rack_problems` says what is wrong with a rack row for the Tool rack tab. |
-| `post` | Post-processors: the `Post` trait and `Caps`, the engine that loads a post package (TOML manifest, `manifest.rs`; templates checked at load, `template.rs`) and renders a program with it (`engine.rs`: arc fitting, handlers, word modes, start/end code, line numbers, a source map), number formats and text filters (`text.rs`), and the five built-in dialects as embedded packages (`builtin/<name>/post.toml`). `machine.rs` picks a machine's post (its built-in, or its own package carried in the machine copy) and `check.rs` lints one (`patio-gcode --check-post`, and the machine manager's Test post: `check_machine`). `props.rs` holds the one check of a property value that the export and the machine manager's form share, reads a form field in the app's units and carries values over when a machine's post changes; `describe.rs` says what a post means in words (its capabilities in one line, the export window's warnings). How to write one: `docs/posts/authoring.md`. |
-| `gcodelink` | The link between a line of the G-code tab and a step of the 3D preview, through the source map (`Output.source`, kept in step when the summary, a split or a plug piece adds lines): the same for every post, without reading its dialect. |
-| `path_cues` | Direction cues for the canvas: the start and arrows along each operation's first pass, taken from the moves the generator made (`Output.moves`), never guessed from a contour's winding. |
-| `machines` | `src/machines/`: machine library types & validation (`mod.rs`), folder/zip persistence under `<config dir>/machines/` and `.patiomachine` bundles (`store.rs`), and machine-manager domain decisions (`manager.rs`: `set_post`, `Store::customise`, `reload`, `post_issues`, `post_difference`, import preview/replace). A machine's post is `"builtin:<name>"` or `"local"`; anything else is refused (`post::machine::invalid_post`), and pre-v0.8.0 project machines require re-selection (`old_machine_note`). |
-| `grblsettings` | Reads a Grbl `$$` settings dump into a machine: travel, top speeds, accelerations, junction deviation and spindle range. Settings the dump does not hold keep the new machine's defaults. |
-| `sha256` | SHA-256, small and with no dependency: the hash of a machine's own post package (`post::package_hash`), so a project's copy can be told apart from the one in the machine's folder, and of the big golden files. |
-| `flute` | The Flute operation's settings and math: the depth along a path (constant, ramp, taper in and out), the pattern woven over it (a rise and a sideways wave, with presets), and the points the tool follows (`sample`) and the card previews (`preview`), both from the same function of the distance along the path. |
-| `relief` | The 3D model roughing, finishing and detail (rest machining) passes. |
-| `reliefshapes` | A relief built from closed shapes: each shape gets a height and a profile (flat top, rounded edge, dome, slope), and the result is a height map like an imported model's, carved by the same 3D relief operation. A shape inside another is a hole in it. |
-| `photo` | Photo V-carve: a picture etched into a flat surface with a V-bit along parallel lines, deeper where the picture is darker, so the width of the grooves gives the tones. The picture is the project's height map read as a tone map (1 is white, 0 is black). |
-| `rest` | Rest machining of pockets: what the main cutter leaves (the pocket minus the pocket "opened" by the cutter) and the area a smaller cutter must visit. |
-| `joints` | Dogbone corner reliefs and finger joints, and the box plates. |
-| `nest` | Nesting parts on the stock, simple and predictable rather than optimal: by their boxes in rows ("shelves"), tallest first, with an optional quarter turn (`nest`); or by their outlines on a grid, largest first, trying each angle given, with other parts allowed into a part's holes (`nest_shapes`). Both keep clear of the clamps. |
-| `pieces`, `split` | Inlay plugs on a separate piece of stock; one program split into several files (per tool or per operation). |
-| `feeds` | Feeds and speeds by material, tool and machine stiffness. |
-| `motion` | How long the machine really takes: it speeds up and slows down at a limited acceleration, takes a corner at the speed the corner allows and keeps each axis under its top speed, as Grbl's planner does. Used for the time estimate and the playback of the 3D preview when the machine has an acceleration set; without one the time is length / feed. |
-| `linetext` | Single-line (Hershey) text for pen drawing. |
-| `sim` | Material-removal simulation on a height field: each cutting move is stamped into a grid with the tool's profile, which the 3D preview shows. |
-| `checks` | Reads the generated toolpath and reports what would go wrong: clamp collisions, depth beyond the stock, and so on. |
-| `replay`, `verify`, `summary` | The G-code text read back: as steps for the 3D preview, as an independent safety check (with the tool-changer checks, `AtcCheck`), and as a plain summary of what the program will do. None shares code with `toolpath` or the posts, so they catch their mistakes. |
-| `crosscheck` | The motion cross-check: the moves `verify::read` found in the text against the program's motion events, in order (the fitter's tolerance for arcs). |
-| `setup`, `sample`, `surface`, `setupsheet` | First-run setup (machine and starter tools); the sample projects (name plate, finger-joint box) made to fit the user's machine; the Surface tool (a pocket over the whole stock with a wide cutter); the printable setup sheet (HTML). |
-| `document` | The open project and its only edit boundary: discrete and continuous edits, scoped undo/redo, selection, edit versions, shared snapshots, save state, narrow library syncs and scratch previews. It owns private project data and history, without a public mutable data accessor. |
-| `history`, `fingerprint` | Undo and redo as project snapshots, each tagged Drawing / Project / Both and named by the command or `changes::label`. Allocation-free per-part fingerprints report continuous edits each frame; a gesture keeps one undo snapshot and drops its step if it returns to its starting state. |
-| `selection` | Selection units, group and ungroup; `SelItem` (a shape, an instance, or a Part's shape) worked out from an id. |
-| `alignment` | Smart alignment while moving shapes, on bounding boxes in mm: snaps an edge or the centre to another shape's within the snap tolerance (`correction`) and gives the guide lines to draw, with the nearest clear gap on each axis (`guides`). |
-| `objects` | What things are called: operation kinds and names, shape kinds, the object list's rows (one per selection unit, with name, kind, operations, eye and lock; each Part with its instances under it, with the scissors of Skip cutting), its search, naming, hiding and locking. |
-| `changes` | What changed between two states of a project, in words (shapes matched by alignment; operations and cutters by id): the history's step names and preview, and the comparison with the saved file (`diff`, `label`, `summary`, `affected`). |
-| `multiop` | Editing several operations at once: which settings they share, their common value or Mixed, setting one value on all. |
-| `op_presets` | Operation presets: an operation's settings without its geometry or project ids. An operation made from a preset keeps its name (`OpParams::preset`); `status` says whether it still matches and which settings differ, `reapply` puts the preset's settings back, and `Preset::capture` under the same name updates the preset. |
-| `why` | Why an action is unavailable, as the greyed-out control says it; the window greys a control out exactly when this gives a reason. |
-| `number` | Arithmetic in number fields: numbers, `+ - * /` and brackets (`2*(25+3)`), bounded in length and depth. No variables, no code, and never a result that is not finite. |
-| `workspace` | Each project's window arrangement (view, split, folded cards, what is shown, tab), kept in `workspaces.json` in the settings folder. |
-| `deps` | What deleting shapes or Part instances takes from each operation, and detaching shapes from one operation instead. |
-| `stale` | Which operations of the toolpath on screen an edit has made out of date, built on the same resolved inputs as the cache (`toolpath::op_keys`: each operation's prepare and plan inputs together, one resolution per project), so a clamp, holder, travel or motion edit marks the V-carve operations it re-plans. |
-| `toollib` | The tool library store and the bundled libraries (`libraries/*.json`). |
-| `i18n` | Translation of the text the program shows. The English text is the key (`tr`; `tr_f` puts values in by name, `tr_n` picks the form for a count); the translations are `locales/<code>.json`, embedded in the program, and a text without one is shown in English. G-code comments and the summary written into a file stay in English: the 3D replay reads them. |
-| `i18n_tools` | Finds the texts that go through `tr`, writes the template for translators and checks a translation against the code. Used by `patio-i18n` and the tests. |
+| `model` | Project data structures and their serde defaults ([data](document.md#data)). |
+| `ids` | Shape id normalization on load and fresh ids. |
+| `document` | The open project and its only edit boundary: edits, undo/redo, selection, versions, save state, syncs. |
+| `history`, `fingerprint` | Undo/redo snapshots tagged Drawing / Project / Both; per-part fingerprints for continuous edits. |
+| `changes` | What changed between two project states, in words: history step names and the comparison with the saved file. |
+| `selection` | Selection units, group and ungroup, `SelItem` from an id. |
+| `expand` | The one expansion of arrays, Parts and layer operations: `for_cutting` for everything that cuts, `for_display` for the canvas. |
+| `shapes/` | Shape construction, queries and hit-testing, edits/transforms/tabs, operation defaults and membership (`add_operation`). |
+| `arrays`, `parts` | Live grid arrays; linked Parts and their instances, transforms and in-place edit session. |
+| `deps` | What deleting shapes or instances takes from each operation. |
+| `workflow` | The three steps (Design, Operations, Export) and what each allows. |
+| `opkind` | Operation kinds and the settings table the operation card reads. |
+| `multiop`, `op_presets` | Editing several operations at once; operation presets. |
+| `objects`, `why`, `number`, `workspace` | Object list names and rows; why an action is unavailable; arithmetic in number fields; per-project window layout. |
+| `alignment` | Smart alignment guides while moving shapes. |
+
+**Geometry and import**
+
+| Module | Job |
+|---|---|
+| `clip` | Polygon booleans and offsets on integer points (`i_overlay`). |
+| `arcs` | Fits runs of short cuts as arcs, on the numbers as the post writes them. |
+| `trim`, `cleanup` | Trim and Extend; Clean up for imported drawings. |
+| `svg`, `dxf`, `bitmap`, `text`, `linetext`, `backdrop` | Importers, font outlines, single-line text, the picture behind the drawing. |
+| `drawing_export` | Export of the 2D contours in millimetres. |
+| `joints`, `nest`, `surface` | Dogbones, finger joints and box plates; nesting on the stock; the Surface tool. |
+| `reliefshapes` | A relief height map built from closed shapes. |
+
+**Generation, posts and checks** ([CAM contracts](cam.md))
+
+| Module | Job |
+|---|---|
+| `toolpath/` | Generation pipeline, strategies, cache and dressups ([code layout](cam.md#code-layout)). |
+| `program` | The IR between the generator and the text (`Program`, `Event`). |
+| `post/` | Post engine, packages, built-in dialects, checks and property forms ([code layout](cam.md#code-layout), [authoring](../posts/authoring.md)). |
+| `toolnum` | Tool numbers and length offsets from the machine's rack. |
+| `moves`, `motion`, `sim` | The move record; acceleration-aware timing; material-removal simulation. |
+| `relief`, `photo`, `flute`, `rest`, `feeds` | 3D relief passes; photo V-carve; Flute math; pocket rest machining; feeds and speeds. |
+| `pieces`, `split` | Inlay plug pieces; splitting a program into files. |
+| `replay`, `verify`, `crosscheck`, `summary` | The final text read back independently: 3D replay, safety and ATC checks, motion cross-check, summary. No shared code with `toolpath` or `post`. |
+| `checks` | Warnings from the generated toolpath (clamps, depth beyond stock). |
+| `stale`, `gcodelink`, `path_cues` | Which operations an edit made stale; G-code line ↔ preview step; direction cues for the canvas. |
+
+**Machines, setup and translation**
+
+| Module | Job |
+|---|---|
+| `machines/` | Machine library, folder and `.patiomachine` storage, machine-manager decisions; pre-0.8 machines need reselection. |
+| `grblsettings`, `sha256` | Grbl `$$` import; dependency-free hashing of post packages and big goldens. |
+| `toollib`, `setup`, `sample`, `setupsheet` | Tool libraries; first-run setup; sample projects; the printable setup sheet. |
+| `backup` | Export and import of the whole app setup (`.patiobackup`); [setup recovery](../user/recovery.md). |
+| `persist`, `legacy` | Atomic writes and unreadable-config protection; PutiaCNC name translation ([compatibility](../legacy.md)). |
+| `i18n`, `i18n_tools` | Translated UI text (G-code comments stay English: the replay reads them); translator tooling. |
+| `bin/` | The CLIs: `patio-gcode` (project in, G-code out; `--check-post`) and `patio-i18n`. |
 
 ## GUI crate (`gui/src/`)
 
-`main.rs` owns the window and the frame loop: it lays out the panels and calls into the modules below.
-`app/` is the shared state (`App`) and what changes it.
+`main.rs` runs the window and frame loop; `app/` holds the shared state (`App`) and what changes it. The GUI draws and calls
+core; it decides nothing that changes the project.
 
 | Module | Job |
 |---|---|
-| `app/mod.rs` | The `App` struct, the drag states, `Mode`, and the tests that exercise `App` as a whole (with `shared_geometry_tests.rs`: one outline in several operations, through edits, duplicate, delete and undo). |
-| `app/session.rs`, `files.rs`, `generate.rs`, `edit.rs` | New / load / preferences; opening, importing, saving, exporting; background toolpath generation and the checks; delete, duplicate, offset, combine, undo steps, snapping. |
-| `app/doc_memos.rs` | GUI selection and object-count caches keyed on the core document's edit version and selection. `Document` itself lives in the core. |
-| `app/actions.rs` | The one action list (`ACTIONS`): each action's label, menu, step, keys, palette words, the reason it is unavailable and what it runs. The menus, the right-click menus, the command palette, the shortcut window, the keyboard, the header's Undo/Redo and step action all read it; the shortcut-clash test reads it too. |
-| `app/part_edit.rs` | The in-place Part editor: the Part's edit session is swapped in as the document, the main one kept in `PartEditCtx` (with the dimmed other placements), and written back as one undo step on Done, Esc, leaving Design or saving. Also Make Part, Make unique, Break into shapes and Skip cutting on the selection. |
-| `scenes.rs` | Every `PATIOCNC_*` start-up and screenshot variable, read in one place (kept in step with `docs/testing.md` by `scenes_matches_testing_docs`). |
-| `canvas/` | The 2D drawing split by frame phase: `mod.rs` (frame orchestrator, `handle_keys`, and interaction tests), `interact.rs` (active tool routing, drags, selection, and document edits via `App::canvas_interact`), `render.rs` (texture sync + read-only `paint(&App, ...)` and cached 2D shape/toolpath meshes), plus `snap.rs`, `palette.rs`, `handles.rs`, `tabs.rs`, `nodes.rs`, `trim.rs`, `rulers.rs`, `draw.rs`, `backdrop.rs`, and `measure.rs`. |
-| `panels/` | `menu.rs`, `bottom.rs` (the bottom bar), `dialogs.rs` (status bar, confirm), `project/` (`mod.rs` sidebar orchestrator, `imports.rs`, `placement.rs`, `operations.rs`, `cards/{mod,picture_relief,advanced}.rs` reading the single `opkind` table), `flutecard.rs`, and `stock.rs` (stock and clamps cards). |
-| `view3d.rs`, `viewcube.rs` | The 3D preview and its cube card. |
-| `preview.rs` | The "ghost" previews for tools that change the drawing: the tool runs on a scratch copy, what it would change is drawn over the canvas, and applying does exactly that. |
-| `model3d.rs` | The Import 3D model dialog (pick which axis is up). |
-| `imagechoice.rs` | The question when a picture is imported: trace its outlines into shapes, show it behind the drawing as a backdrop, or V-carve it as a photo. |
-| `picrelief.rs` | The Photo V-carve dialog: the picture read as a tone map (light is not cut, dark is cut deep) and shown as the 3D model dialog does, with the few settings that decide how the tones are read. Importing places the picture and adds a Photo V-carve operation. |
-| `reliefgen.rs` | Relief from shapes: gives the selected closed shapes a height and a profile and makes them the project's relief (`reliefshapes`). Once made it is a relief of its own: change it by making it again. |
-| `zoomcard.rs` | The zoom card (2D and 3D). |
-| `text.rs`, `array.rs`, `offset.rs`, `combine.rs`, `corners.rs`, `align.rs`, `trace.rs`, `cleanup.rs` | The dialogs and popovers of the tools of the same name (Text, Array and copy, Offset, Combine, Fillet and chamfer, Align, bitmap trace, Clean up). |
-| `nest.rs` | The Nest dialog: packs the selected shapes onto the stock (`nest` in core), by their boxes or their outlines, a group or a placed text as one part. Parts that do not fit stay where they are. |
-| `editpoints.rs` | The Edit points window: says which shape's points are being edited and simplifies the shape. The points are dragged, added and removed on the canvas; rounding or bevelling them is the Fillet and chamfer window. |
-| `toolmgr.rs`, `machmgr.rs`, `toolpick.rs` | Tool and machine managers, the tool picker. |
-| `posttab.rs`, `racktab.rs`, `testpost.rs` | The machine manager's Post tab (the post, Customise, Open folder, Reload, the settings form) and Tool rack tab, and the Test post window. |
-| `postask.rs`, `machimport.rs` | The question when a project's copy of its machine's post differs from the installed one; the import window of File → Import machine…. |
-| `fingers.rs`, `boxgen.rs`, `surface.rs` | The Finger joint, Box and Surface windows. |
-| `setup.rs`, `tour.rs` | The setup assistant (first run) and the quick tour. |
-| `exportui.rs`, `timeui.rs`, `units.rs` | The export window (split into files); the time breakdown; messages from the core rewritten in the user's units. |
-| `audit.rs`, `fuzz.rs`, `perf.rs`, `walkthrough.rs`, `tips.rs` | Tests only: the machine manager's walk-through driven through the `App` (install, rack, settings, Test post, export = `patio-gcode`); every dialog drawn and checked in every size and unit; random sequences of user actions; frame time of the 3D preview with big toolpaths; hover help (the pointer is put over every label and field that has help, and the same help has to come up for both, and for nothing else). |
-| `checkui.rs`, `osnap.rs`, `dynin.rs` | The warnings chip, list and 3D markers; object snap; typed values while drawing. |
-| `cutcues.rs` | The cut direction on the canvas: a start marker naming the operation, its kind and its direction, and arrows along its first pass (`path_cues`), for the operation hovered, selected or active, while the toolpath is up to date. |
-| `objlist.rs`, `histui.rs`, `multiopui.rs`, `startpt.rs` | The unified Objects & Parts panel of the left sidebar (layers as expandable containers with layer-cut operation badges, active drawing layer indicator, geometry icons, linked Parts & instances, drag-and-drop, context menus, search); the History window; the card for several selected operations; the start marker of a profile's shape (of a Part's shape too, on the instance it was picked on). |
-| `layers.rs` | Shared layer helpers (`HIDDEN_TIP`, `move_selection_to_layer`) and layer behavior tests; layer display lives in `objlist.rs`. |
-| `usedby.rs` | The "Used by" line of a selection: the operations its shapes are in, to open one, take the shapes out of one operation only, or add them to another. |
-| `opdrag.rs` | Reordering operations by dragging their cards: the order changes only on drop, so one drop is one undo step. |
-| `presetui.rs` | Operation presets in the window: the presets menu (apply to the selection, delete), Save as preset… on an operation, and the line on an operation's card that says whether it still matches its preset (put the preset back, update the preset, unlink). |
-| `hoverlink.rs` | Hover emphasis between the panels and the canvas: the operation card or object-list rows under the pointer, and the History window's preview outlines. Kept in egui's memory for this frame and the next, never in the project or the selection. |
-| `commands.rs` | The command search (Ctrl+K): every action of the action list, found by typing, and unavailable for the reasons the menus give. |
-| `delask.rs`, `groupask.rs`, `compareui.rs`, `wsui.rs` | The question before deleting shapes or Part instances operations use; the destination-layer prompt before grouping shapes across multiple layers; the comparison with the saved version; restoring each project's workspace. |
-| `recovery.rs` | Recovery copies: while a project has unsaved changes, a copy is written in the background now and then, atomically, in a file of its own. A running window holds a lock on its copy, so a later start offers only copies left behind (after a crash). |
-| `disabled_lint.rs` | Tests only: reads the window code and fails on a control that can be greyed out without saying why. |
-| `icons.rs`, `theme.rs`, `widgets.rs`, `csd.rs`, `about.rs`, `update.rs`, `prefs.rs`, `shortcuts.rs` | Drawn icons, colours, shared widgets, the window header, About, update check, preferences, the shortcut list. |
-| `msg.rs` | The look of a message, in one place: each level (error, warning, news) has one colour and one sign wherever it is shown. |
-| `colorpick.rs` | The colour picker: standard colours, the user's own, a hex field (#RRGGBB, so a colour can be pasted) and a colour wheel. |
-| `prefwin.rs` | File → Preferences: the person's settings, not a project's (theme, language, how lengths and speeds are shown). A choice takes effect at once and is remembered, so there is nothing to apply. |
-| `display_dpi.rs` | The display's real DPI, read from the monitor the window is on and kept apart from the OS scaling, for true size in the zoom card; without usable monitor data the zoom card falls back to its OS scaling estimate. |
-| `wmstate.rs` | Whether the window manager has the window maximized, read from the X server every frame (eframe does not ask on Linux), so the header buttons, the resize edges and the saved window state follow the real state. Under Wayland there is nothing to read. |
+| `app/` | `App` and its tests; session, files, background generation, edits; `actions.rs` is the one action list (`ACTIONS`) for menus, palette and shortcuts; `part_edit.rs` the in-place Part editor. |
+| `scenes.rs` | Every `PATIOCNC_*` start-up and screenshot variable (kept in step with [testing](../testing.md) by a test). |
+| `canvas/` | The 2D drawing: `interact.rs` routes tools and drags, `render.rs` paints, plus snap, handles, tabs, nodes, trim, rulers, measure. |
+| `panels/` | Menu, bottom bar, dialogs, the project sidebar and its operation cards (`project/cards/`, read from `opkind`), stock and clamps. |
+| `view3d.rs`, `viewcube.rs`, `zoomcard.rs` | The 3D preview and its cards. |
+| `jobs.rs`, `memo.rs` | Background jobs that wake the UI; single-entry memo cache for derived UI state. |
+| `preview.rs` | Ghost previews: a tool runs on a scratch copy and applying does exactly what was shown. |
+| Tool windows | `text`, `array`, `offset`, `combine`, `corners`, `align`, `trace`, `cleanup`, `nest`, `editpoints`, `fingers`, `boxgen`, `surface`, `model3d`, `imagechoice`, `picrelief`, `reliefgen`. |
+| Managers | `toolmgr`, `machmgr`, `toolpick`, `posttab`, `racktab`, `testpost`, `postask`, `machimport`. |
+| Panels and cues | `objlist`, `histui`, `multiopui`, `startpt`, `layers`, `usedby`, `opdrag`, `presetui`, `hoverlink`, `cutcues`, `checkui`, `osnap`, `dynin`, `commands`. |
+| Files | `backup` (app setup export/import), `clipboard` (pasting artwork and pictures). |
+| Questions | `delask`, `groupask`, `compareui`, `wsui`, `setup`, `tour`, `exportui`, `timeui`, `units`. |
+| Shell | `icons`, `theme`, `widgets`, `csd`, `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
+| Tests only | `audit` (every dialog in every size and unit, machine-manager walk-through), `fuzz`, `perf`, `walkthrough`, `tips`, `disabled_lint` (no unexplained greyed-out control), `app_lint` (`App` architecture), `colour_lint` and `style_lint` (colours, shapes and sizes from the theme), `gallery` (component gallery page). |

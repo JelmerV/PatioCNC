@@ -1,6 +1,6 @@
 # Performance and reliability
 
-#96 established [measurements](../reference/benchmarks/README.md), workload harnesses and initial deterministic properties. Extend tests/r5_properties.rs and examples/bench_r5.rs. Do not repeat completed optimizations without new profiles. Treat budgets as proposals. Cover deep narrow V-carves and distinguish planner cost from simulation cost.
+The R5 performance work (#96) established [measurements](../reference/benchmarks/README.md), workload harnesses and initial deterministic properties. Extend tests/r5_properties.rs and examples/bench_r5.rs. Do not repeat completed optimizations without new profiles. Treat budgets as proposals. Cover deep narrow V-carves and distinguish planner cost from simulation cost.
 
 ## R5.0 — Benchmark budgets and measurement
 

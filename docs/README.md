@@ -20,5 +20,10 @@ The [static website](../website/index.html) can be deployed manually by [Pages](
 
 ## History
 
-[Pre-migration tree](https://github.com/JelmerV/PatioCNC/tree/687b9fd7bc12af22955f4b18b79ab21db092ee7c/docs/devlog) including original specs, decisions and logs. Retrieve individual files with
-`git show 687b9fd7bc12af22955f4b18b79ab21db092ee7c:docs/devlog/README.md`.
+[Pre-migration tree](https://github.com/JelmerV/PatioCNC/tree/687b9fd7bc12af22955f4b18b79ab21db092ee7c/docs/devlog) including original specs, decisions and logs. The current plans are self-contained; open the archive only for background. From any clone, shallow ones included:
+
+```sh
+git fetch --depth=1 origin 687b9fd7bc12af22955f4b18b79ab21db092ee7c   # needed once in a shallow clone; about 2 s
+git show 687b9fd7bc12af22955f4b18b79ab21db092ee7c:docs/devlog/README.md
+git ls-tree -r --name-only 687b9fd7bc12af22955f4b18b79ab21db092ee7c docs/devlog
+```

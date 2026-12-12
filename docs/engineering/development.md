@@ -81,8 +81,11 @@ of a similar commit first (Cargo then rebuilds only what differs). Share `~/.car
 the checkout, before the session starts:
 
 ```bash
-cd PatioCNC && bash scripts/agent-setup.sh
+for d in PatioCNC patiocnc; do if [ -d "$d" ]; then (cd "$d" && bash scripts/agent-setup.sh); break; fi; done
 ```
+
+The clone's folder name depends on how the environment clones it (`PatioCNC` or `patiocnc`), and Linux folder names are
+case-sensitive; the loop tries both and does nothing when neither exists.
 
 Without it, the first test command of a fresh checkout builds from nothing (`cargo test --test integration golden::`: 101 s,
 `cargo test --workspace --no-run`: about 3.5 minutes); with it, the first command after an edit takes the times above.

@@ -1,6 +1,6 @@
 # Editing and extension points
 
-Follow the [model plan](model.md) for prerequisites, contract decisions and assignments. Ext 1–2 implement R3.1, 3–6 implement R3.3 and 9–10 cover R3.4. Use the existing Setting vocabulary and resolved views from R2.3. Keep one history engine. Capture representative tool and card screenshots before UI work. Repeat history measurements over multiple processes including p95. Proposed budgets require measurements and approval.
+Follow the [model plan](model.md) for prerequisites, contract decisions, assignments and [how to read the codes](model.md#owners-and-order). Phases 7 and 8 are in the model plan as R2.3 and R2.4. Ext 1–2 implement R3.1, 3–6 implement R3.3 and 9–10 cover R3.4. Use the existing Setting vocabulary and resolved views from R2.3. Keep one history engine. Capture representative tool and card screenshots before UI work. Repeat history measurements over multiple processes including p95. Proposed budgets require measurements and approval.
 
 ### Phase 1 — Typed edit engine and journal (L)
 
@@ -17,7 +17,7 @@ Follow the [model plan](model.md) for prerequisites, contract decisions and assi
 
 **1c — gesture and sync semantics**
 
-- Implement journal gesture coalescing, cancellation and net-zero detection. Cover all cases in §4.3.
+- Implement journal gesture coalescing, cancellation and net-zero detection. Cover all cases in [§4.3](#43-continuous-gestures).
 - Integrate save identity and no-history library synchronization in testable coordinator/document helpers; cover stale save completion, same-length history branches, sync/undo and dirty flag transitions.
 
 **Gate:** new core engine is tested without changing production GUI history yet; no regression in existing history or goldens. No public raw mutable document API added. Record the temporary coexistence plan and removal deadline (phase 2).
@@ -29,7 +29,7 @@ Follow the [model plan](model.md) for prerequisites, contract decisions and assi
 - 2c: migrate canvas gestures, property fields, GUI menu/palette, CLI/headless and fuzz paths. Remove temporary adapter, retained undo snapshots and broad edit closures. Update history UI to read journal labels/changes rather than reconstructing full snapshots.
 - 2d: measure and optimize ID lookup, validation and journal retention. Add architecture lint prohibiting production raw project mutation and snapshot history fallback, allowing local read-only snapshot builders and approved constructors.
 
-**Gate:** existing scope tests, random sequences, gesture tests, full GUI tests, and G-code goldens pass. Release measurements satisfy §4.4 or explicitly revised approved budget. No whole-project snapshots in history; no unported adapter calls. Keep read-only worker/export and saved comparison snapshots. Verify UI undo/redo via screenshots and real project CLI output.
+**Gate:** existing scope tests, random sequences, gesture tests, full GUI tests, and G-code goldens pass. Release measurements satisfy [§4.4](#44-memory-and-timing) or explicitly revised approved budget. No whole-project snapshots in history; no unported adapter calls. Keep read-only worker/export and saved comparison snapshots. Verify UI undo/redo via screenshots and real project CLI output.
 
 ### Phase 3 — Shared settings and tool registry pilot (M)
 
@@ -129,14 +129,14 @@ G-code goldens, project file format (no new persisted fields for the journal).
 | Order | Feature family | Writers | Gate |
 |---|---|---|---|
 | 1a/1b/1c | engine only | none | headless H1/H2/H3 tests, `tests/history_memory.rs` baseline unchanged, document_lint unchanged |
-| 2a-0 | storage swap + adapter | all (`edit`/`edit_continuous` → adapter) | every existing core+GUI history test passes unchanged; §8 characterization tests pass or are deliberately re-pinned with a decision |
+| 2a-0 | storage swap + adapter | all (`edit`/`edit_continuous` → adapter) | every existing core+GUI history test passes unchanged; the characterization tests in `tests/arch_history.rs`, `arch_ids.rs` and `arch_settings.rs` pass or are deliberately re-pinned with a decision |
 | 2a-1 | pilot (below) | 5 commands | equivalence test: same final data/history labels/Changed via adapter vs typed path |
 | 2a-2 | shapes basic | draw, points, duplicate, mirror, rotate-by, delete, nudge, node edits | adapter call-site count drops; tab-follow tests (`document.rs:669`) pass |
 | 2b-1 | operations + tabs | split the side-panel mega-closure (`panels/project/mod.rs:287`) into returned intents (add/remove/reorder/use/preset/settings) applied via commands; manual tabs, start points | op tests in `app/mod.rs`, `tests/golden` byte-identical |
 | 2b-2 | tools/machine choices, layers/groups, arrays, Parts, Part editor commit | `set_machine`, lib switch reassign, `LayerEdit`, `array.rs`, `part_edit.rs` | `tests/parts.rs:126`, layers tests |
-| 2b-3 | generators + imports + presets | fingers (move refit out of frame hook into the stock edit = extensible phase 5), box, text, relief, surface, `place_import`, backdrop/relief/STL | fingers undo test (G9) |
+| 2b-3 | generators + imports + presets | fingers (move refit out of frame hook into the stock edit = extensible phase 5), box, text, relief, surface, `place_import`, backdrop/relief/STL | fingers undo test: today the `refit_fingers` frame hook re-applies after undo, so Ctrl+Z cannot get past a stock-thickness refit; after 2b-3 one undo restores stock and fingers together |
 | 2c | gestures + property fields, CLI/fuzz | canvas drags → begin/update/commit/cancel; selection bar; notes | GUI Rig tests, screenshots; remove adapter, `edit`/`edit_continuous`, update `document_lint.rs` |
-| 2d | perf | — | §4.4 release measurements |
+| 2d | perf | — | [§4.4](#44-memory-and-timing) release measurements |
 
 **Pilot set (2a-1)** — small, covers each risk once:
 
@@ -145,8 +145,8 @@ G-code goldens, project file format (no new persisted fields for the journal).
 | P1 | `set_job_wcs(doc, wcs)` | `exportui.rs:69` | `SetJob` | simplest Rest value change; dirty/revision/label |
 | P2 | `translate_selection(doc, ids, dx, dy)` | `edit.rs:401-406` (`parts::translate_selection`) | `ReplaceShape`/`ReplaceInstance` | discrete Drawing; selection kept |
 | P3 | `delete_selection(doc, ids)` | `edit.rs:146-160` | `RemoveShape`, `ReplaceOp` (tab_pts), `RemoveArray`, `RemoveInstance`/`RemovePart` | compound + reference repair captured; Both atomic under both scopes |
-| P4 | `add_operation(doc, ids, kind) -> OperationId` | `actions.rs:141-147` → `shapes::add_operation` | `InsertOp`, `ReplaceShape` (ops), `SetOpCounter` | compound Both; id allocation (D3) |
-| P5 | Move drag gesture | `canvas/interact.rs:503-530` | `begin/update/commit` with `ReplaceShape` | coalescing, net-zero, (cancel behind D2) |
+| P4 | `add_operation(doc, ids, kind) -> OperationId` | `actions.rs:141-147` → `shapes::add_operation` | `InsertOp`, `ReplaceShape` (ops), `SetOpCounter` | compound Both; id allocation (operation ids already only grow across undo; keep it) |
+| P5 | Move drag gesture | `canvas/interact.rs:503-530` | `begin/update/commit` with `ReplaceShape` | coalescing, net-zero, (cancel waits for [decision M2](model.md#decisions-still-needed)) |
 
 Files: `src/document.rs` → `src/document/{mod,edit,journal}.rs`, `src/history.rs`, new `src/commands.rs` (core command fns),
 `gui/src/app/edit.rs`, `gui/src/app/actions.rs`, `gui/src/exportui.rs`, `gui/src/canvas/interact.rs`, `tests/document_lint.rs`.

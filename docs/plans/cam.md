@@ -1,6 +1,6 @@
 # CAM engineering
 
-#95, #98 and #102 are integrated. Preserve [current safety contracts](../architecture/cam.md). R4 owns diagnostics, cancellation, typed preparation and orchestration. Its input restriction and pipeline split are already in place. Measure remaining stage costs and determinism. The old strategy skeleton and parallel plugin implementation are superseded. Prefer the existing private V-carve graph seam. Stronger continuous floor coverage, post-simplification engagement proof and an audit of emitter-added motion remain open questions, not certified properties.
+V-carve optimization (#95), explicit computational inputs with the staged pipeline (#98) and the V-carve clamp and collision refusals (#102) are integrated. Preserve [current safety contracts](../architecture/cam.md). R4 owns diagnostics, cancellation, typed preparation and orchestration. Its input restriction and pipeline split are already in place. Measure remaining stage costs and determinism. The old strategy skeleton and parallel plugin implementation are superseded. Prefer the existing private V-carve graph seam. Stronger continuous floor coverage, post-simplification engagement proof and an audit of emitter-added motion remain open questions, not certified properties.
 
 ## R4.0 — Contracts and safety characterization
 

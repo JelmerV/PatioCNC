@@ -6,15 +6,15 @@ Start from tests/arch_ids.rs and trace the shared namespace through src/ids.rs, 
 
 ## Owners and order
 
-This table controls sequencing across [editing](editing.md), [CAM](cam.md) and [automation](automation.md). Ext numbers denote slices within these plans. Serialize edits to model/ids, document/history and the toolpath root within each respective area. Parallel work needs disjoint files and stable interfaces. Rebase and repeat the integration gate after shared contract changes. #98 is integrated.
+This table controls sequencing across [editing](editing.md), [CAM](cam.md) and [automation](automation.md). Ext numbers denote slices within these plans. How to read the codes: "Ext N" and "extensible N" are phase N of the [editing plan](editing.md) (phases 7 and 8 live here, as [R2.3](#r23-settings-and-resolved-operations) and [R2.4](#r24-persistence)); R2.x are sections of this plan; R3.2 is the [application API](editing.md#r32--shared-application-api-new-integration-contract); R4 is the [CAM plan](cam.md), R5 [reliability](reliability.md) and R6 [automation](automation.md). K and M rows are below; H, E, G1, I1, S1, L1, C1 and X rows are the [acceptance matrix](editing.md#10-verification-and-acceptance-matrix). A `#NN` is a merged pull request on GitHub. Serialize edits to model/ids, document/history and the toolpath root within each respective area. Parallel work needs disjoint files and stable interfaces. Rebase and repeat the integration gate after shared contract changes. #98 is integrated.
 
 | Phase | Authority | Needs (contracts) | Slices | Files / ownership | Parallel restrictions | Acceptance | Merge after |
 |---|---|---|---|---|---|---|---|
 | **R2.1b-core** `ObjectId` | R2.1 | R2.1a | one PR | `ids.rs`, `model.rs` id fields, `parts.rs`, `expand.rs` (`ShapeRef`), `selection.rs` internals; `Document.sel` stays `u64` | serial over `model.rs` | opening checks including `arch_ids` | R2.1a |
 | **R2.1b-sel** typed selection | R2.1, R3 | R2.1b-core, Ext 2a | inside Ext 2a | `document.rs`, about 490 GUI call lines | with Ext 2a only | GUI history and selection tests | Ext 2a |
-| **R2.1c** `SyntheticId` | R2.1 | R2.1b-core | one PR | `expand.rs`, canvas render picking | no toolpath edits; #98's expansion use is read-only | no synthetic id persisted or selected (R2.0 G9) | R2.1b-core |
+| **R2.1c** `SyntheticId` | R2.1 | R2.1b-core | one PR | `expand.rs`, canvas render picking | no toolpath edits; #98's expansion use is read-only | no synthetic id persisted or selected; add a GUI-level integration test (expand.rs unit tests already cover the range) | R2.1b-core |
 | **R2.1d** `ToolRole` + `dir`/`zr`/`zm`/tool-shape enums | R2.1 (part 2) | M6, K7 | role PR, then an enums PR | neutral `src/role.rs` or `model.rs`; `moves.rs`, `checks.rs`, `sim.rs`, `summary.rs`; strategies only with the R4 owner after #98 | `replay.rs` keeps its own copy (independence) | every mode tested; keep setup sheet and Stock::top_z aligned for unknown modes (#99); goldens unchanged | #98 (for the strategy hunks) |
-| **R2.2** geometry vocabulary | R2 spec R2.2 | R2.1b-core | small PRs | `clip`, `shapes`, `parts`, one `S = 1000.0` constant | not with toolpath-followup 5 | no precision or allocation regression | R2.1b-core |
+| **R2.2** geometry vocabulary | [R2.2](#r22--geometry-vocabulary-not-a-second-geometry-kernel) | R2.1b-core | small PRs | `clip`, `shapes`, `parts`, one `S = 1000.0` constant | not with [curve geometry phase 5](cam.md#phase-5--curve-geometry-foundation-m) | no precision or allocation regression | R2.1b-core |
 | **Ext 1a** edit vocabulary + atomic apply | editing 1a, K2 | R2.1a, R2.1b-core | one PR | new `src/document/edit.rs` (`document.rs` → `src/document/mod.rs`) | no production `History` change; no other `document.rs` work | H1 (every change inverts, rollback, invalid ids or positions, no-op) | R2.1b-core |
 | **Ext 1b** journal, footprints, scoped undo, budget | extensible 1b | Ext 1a, M1 | one PR | `src/history/` (new journal module beside today's `History`) | serial | H2 (seeded sequences), conflict and refusal tests, memory accounting against repeated release measurements | Ext 1a |
 | **Ext 1c** gestures + saved identity + syncs | extensible 1c | Ext 1b, M4 | one PR | `src/document/` | serial | H3 | Ext 1b |
@@ -23,14 +23,14 @@ This table controls sequencing across [editing](editing.md), [CAM](cam.md) and [
 | **R3.2a** application commands | R3.2, K13 | Ext 2a | one PR | `src/commands.rs`, CLI adoption optional | | GUI and headless equivalence for P1–P5 | Ext 2a |
 | **R3.2b** generate/export requests with revision | R3.2 | #98, R3.2a | one PR | `gui/src/app/{generate,files}.rs`, core request types | not while R4 is in the pipeline | stale completion and export refused; `edit_snapshot` shared | #98 |
 | **Ext 3** `FieldKind`/renderer + tool registry, Offset pilot | extensible 3 (K5) | Ext 2 (the tool commits through `apply`) | one PR | `src/settings.rs`, `src/tools.rs`, GUI renderer | no card changes at the same time as 7d | E1, E2 | Ext 2c |
-| **Ext 4 / 5 / 6** | extensible 4–6 (K12) | Ext 3 (and Ext 2 for 5) | per the spec | per the spec | 5 removes the `refit_fingers` frame hook (F20); 4 moves GUI-side geometry into core (F21) | E3, G1, I1 | in order |
-| **Ext 7a** settings audit as tests | extensible 7a = R2.3 (K4, K6) | none (tests and metadata only) | one PR | `src/opkind.rs` (`Setting::fields`, `spec`), tests | serial with other `opkind.rs` edits | every serde key covered; mismatches in F16 pinned | `main` |
+| **Ext 4 / 5 / 6** | extensible 4–6 (K12) | Ext 3 (and Ext 2 for 5) | as in [editing phases 4–6](editing.md#phase-4--tool-host-canvas-tools-overlays-l) | as in editing phases 4–6 | 5 removes the `refit_fingers` frame hook (today it re-applies right after Ctrl+Z of a thickness change); 4 moves geometry the GUI still decides into core (box depth `t+0.2` and layout, nest hole classification, align math, import placement, finger refit, text shadow) | E3, G1, I1 | in order |
+| **Ext 7a** settings audit as tests | extensible 7a = R2.3 (K4, K6) | none (tests and metadata only) | one PR | `src/opkind.rs` (`Setting::fields`, `spec`), tests | serial with other `opkind.rs` edits | every serde key covered; current disagreements between `opkind::Setting`, `multiop::Field`, `changes::SETTINGS` (15 keys missing) and strategy literals pinned | `main` |
 | **Ext 7b–7d** `ResolvedOp`, pilot Draw then Drill, other kinds, forms | extensible 7b–7d = R2.3 | #98 merged, 7a, R2.1d (roles) for 7c; Ext 3 for 7d | per family | new `src/opsettings.rs`; strategy leaves with the R4 owner; `OpInput.params` → `ResolvedOp` | one kind family per PR; V-carve with the V-carve owner | goldens byte-identical, cached = uncached, no strategy reads `o.p.` | #98 |
 | **Ext 7e** storage decision | M15 | 7c | decision record | — | — | written decision | 7c |
 | **Ext 8.0–8.7** persistence boundary | extensible 8 = R2.4; persistence slices below (K10, K11) | 8.0: none; 8.3: M10, M11, M14; 8.4: #98 + 8.2; 8.5 and 8.6 preserve M8 and M12 | as listed | `src/persistence/{mod,compat}.rs`, `src/lib.rs`, `docs/legacy.md` | 8.4 touches toolpath (R4 owner) | L1; goldens and TX-35 untouched | 8.0 any time |
 | **Ext 9** `patio-verify` | extensible 9 = R3.4 (K12) | neutral types out of `model` (`Units`, `Event`, `Xyz`, `Move`, `Motion`), `ReplayContext` | 9a–9c | `crates/`, `tests/independence.rs` → metadata check | no overlap with R5 `replay`/`verify` edits (#96) | C1 | after #96 |
-| **R4** | rust-cam-modernization | #98; `ResolvedOp` per kind from 7b | per its spec | `src/toolpath/**` | exclusive toolpath lane | per its spec | #98 |
-| **R6** | rust-automation | R3.2a/b, R4 diagnostics | per its spec | | | | R3.2b |
+| **R4** | [CAM plan](cam.md) | #98; `ResolvedOp` per kind from 7b | R4.0–R4.5 in the CAM plan | `src/toolpath/**` | exclusive toolpath lane | [CAM gates](cam.md#roadmap-and-gates) | #98 |
+| **R6** | [automation plan](automation.md) | R3.2a/b, R4 diagnostics | R6.0–R6.3 in the automation plan | | | | R3.2b |
 
 ## Binding design constraints
 
@@ -41,7 +41,7 @@ These decisions govern future work. Earlier proposals for separate aliases, a se
 | K1 | **One name per id family: `ObjectId`** (shapes, Parts, Part shapes, instances share one namespace), `OperationId`, `LayerId`, plus a separate `SyntheticId` for expansion. Use ObjectId for shape references. |
 | K2 | **The journal uses the R2.1 newtypes, not aliases.** The edit engine (extensible 1a) starts after R2.1a (`OperationId`, `LayerId`) and R2.1b-core (the `ObjectId` type and model fields, with `Document.sel` still `BTreeSet<u64>`). Typed selection (R2.1b-sel) is done with writer migration 2a. |
 | K3 | Ids keep their integer widths and wire forms: `i64` for operations and layers, `u64` for objects, through `#[serde(transparent)]`. JSON, history fingerprints and cache-key bytes stay identical. Wire 0 = absence is mapped at the serde adapter (`Option<OperationId>`). `LayerId::FIRST` (0) is a real layer. |
-| K4 | **The flat `OpParams` stays the single persisted and editable store.** It already preserves inactive values, which is what extensible §5.2's "draft" asks for. Typed payloads come in as a validated `ResolvedOp` view, built once per generation input, which replaces `params: OpParams` inside #98's `OpInput`. Changing the stored representation is gate 7e, a maintainer decision. |
+| K4 | **The flat `OpParams` stays the single persisted and editable store.** It already preserves inactive values, which is the "draft" the original typed-payload proposal asked for (keep values of fields a kind switch deactivates, so switching back restores them). Typed payloads come in as a validated `ResolvedOp` view, built once per generation input, which replaces `params: OpParams` inside #98's `OpInput`. Changing the stored representation is gate 7e, a maintainer decision. |
 | K5 | **One settings vocabulary:** `FieldSpec` is `Setting::spec()`, and `Setting` is the operation field key. Tool parameters (phase 3) use the same `FieldKind` and renderer with their own keys. Phase 3 lands `FieldKind` and the renderer (Offset pilot); 7d reuses them. |
 | K6 | **Typed-payload pilot: Draw, then Drill.** Draw owns 5 exclusive fields and skips `prepare_cut`. Drill forces `CommonCutSettings`. The R2.3 spec's example "Drill or Profile" is narrowed to this. |
 | K7 | **The tool-role mapping moves into 7c** as `ToolRoles`, replacing `second_tool`/`detail_tool`/`flat_mill` and the cache-key tuple. The neutral `ToolRole` enum (R2.1d) comes first, in `model` or a new neutral module, never under `toolpath`. |
@@ -60,10 +60,10 @@ Recommendations require approval. Already covered by arch_history, arch_settings
 | # | Decision | Recommendation | Blocks |
 |---|---|---|---|
 | M2 | Should Esc cancel a canvas drag (restore the pre-drag state, no history step)? | yes, as a named UX change in 2c | extensible 2c only |
-| M4 | Dirty by content identity, so undoing back to the saved data counts as clean (F18) | yes | extensible 1c |
+| M4 | Dirty by content identity, so undoing back to the saved data counts as clean (today undo and redo always set dirty, and a sync during a drag joins the drag's step; both pinned in arch_history) | yes | extensible 1c |
 | M6 | String modes as enums: preserve unknown strings verbatim on re-save, or canonicalize them | preserve (no wire change) | R2.1d |
 | M7 | Should `edit` prune the selection the way undo does? | yes | extensible 2a |
-| M13 | F13: should `add_operation` stop inheriting cross-kind settings? | stop for kind-exclusive fields | 7a characterization, then 7b |
+| M13 | `add_operation` copies the last operation's params into a new operation of any kind (`tab_pts`, `piece`, `surf`, pen and clearing settings; `w_leave` on On-line profiles and `flat` in `prepare_cut` still change output). Should it stop inheriting cross-kind settings? | stop for kind-exclusive fields | 7a characterization, then 7b |
 | M14 | Project version policy (`v`): refuse newer files, or keep reading them | refuse newer, read older per the compat list | slice 8.3 |
 | M15 | Gate 7e: keep the flat `OpParams` store, or move to a tagged payload | decide after 7c, on evidence | 7e |
 
@@ -75,11 +75,11 @@ Replace string modes with enums or validated domain values for cut direction, st
 
 ## R2.2 — Geometry vocabulary, not a second geometry kernel
 
-Establish named point/vector/bounds/transform types or small wrappers where they prevent frame/unit mistakes. Specify stock-space millimetres, part-local millimetres, screen pixels, machine/work offsets, and integer polygon coordinates (1/1000 mm). Keep existing robust integer boolean engine and representation initially; provide allocation-free point iteration where appropriate, plus checked conversions and explicit rounding policies. Validate finite/range constraints before conversion; preserve existing tolerance/rounding of valid inputs. Use `BoundingBox` fields instead of magic indexes at selected interfaces. Do not wrap all f64 values or add a new geometry authority. Curve-preserving geometry remains `toolpath-architecture-followup` phases 5–8. Tests: transform inverse, mirror/winding and tabs, degenerate/empty geometry, invalid values, integer overflow limits, expansion equivalence and exact goldens.
+Establish named point/vector/bounds/transform types or small wrappers where they prevent frame/unit mistakes. Specify stock-space millimetres, part-local millimetres, screen pixels, machine/work offsets, and integer polygon coordinates (1/1000 mm). Keep existing robust integer boolean engine and representation initially; provide allocation-free point iteration where appropriate, plus checked conversions and explicit rounding policies. Validate finite/range constraints before conversion; preserve existing tolerance/rounding of valid inputs. Use `BoundingBox` fields instead of magic indexes at selected interfaces. Do not wrap all f64 values or add a new geometry authority. Curve-preserving geometry remains [CAM plan phases 5–8](cam.md#curve-proposal). Tests: transform inverse, mirror/winding and tabs, degenerate/empty geometry, invalid values, integer overflow limits, expansion equivalence and exact goldens.
 
 ## R2.3 settings and resolved operations
 
-Resolution: **the flat `OpParams` stays the single persisted and editable store.** It already *is* the "preserved inactive-field draft" that §5.2 asks for. Typed payloads come in as **validated resolved views** consumed by strategies, the cache key, `multiop` and `changes`. Changing the stored representation becomes a separate maintainer decision gate (7e), taken on evidence.
+Resolution: **the flat `OpParams` stays the single persisted and editable store.** It already *is* the "preserved inactive-field draft" the original typed-payload proposal asked for. Typed payloads come in as **validated resolved views** consumed by strategies, the cache key, `multiop` and `changes`. Changing the stored representation becomes a separate maintainer decision gate (7e), taken on evidence.
 
 | slice | deliverable | gate |
 |---|---|---|
@@ -93,7 +93,7 @@ Retain authored optional values separately from defaults and effective machine-l
 
 ## R2.4 persistence
 
-Follow [centralized import](../legacy.md). Extend the existing matrix in place. All supported translations run once at import. Keep name translation in src/legacy.rs. The following fixture and slice definitions use inventory labels from #99. Check existing tests/arch_persistence.rs before adding missing coverage. Preserve subsequent fixes above as regression tests. Historical line numbers are hints only.
+Follow [centralized import](../legacy.md). Extend the existing matrix in place. All supported translations run once at import. Keep name translation in src/legacy.rs. The following fixture and slice definitions use inventory labels from #99, defined in [inventory codes](#inventory-codes). Check existing tests/arch_persistence.rs before adding missing coverage. Preserve subsequent fixes above as regression tests. Historical line numbers are hints only.
 
 ### 5b. Gaps: tests to add (characterization; must pass on current main without code changes)
 
@@ -116,6 +116,21 @@ old fixtures unconverted. Check this matrix for remaining coverage gaps.
 | G11 | a `.patiobackup` whose `machines/index.json` has `v:1` | Refused (backup.rs:254), while `Store::load` accepts the same index (M06). |
 | G12 | every tests/data project: `load_project(text)` vs `Document::new(load_project(text))` | Equal data (P19: the double normalize is a no-op on loaded data). |
 | G13 | outside_holes with an op `"type": 5` (non-string) | Error text is `Operation 1 has an unknown type "5".` (opkind.rs:208). |
+
+### Inventory codes
+
+Labels from the persistence inventory (#99) that the slices use. Line numbers are hints; check the code.
+
+| Code | Meaning |
+|---|---|
+| HIST | A rule that exists only to read historical files. Each one moves into `persistence::compat` with a `compat(L-xx)` marker and a row in [legacy.md](../legacy.md). |
+| P04 | Air cut: when `job.air` is true at load, every operation gets `p.air = true`, then `job.air = false` (`src/lib.rs`). Safety: losing it makes an old air-cut project cut stock. |
+| P05 | A file with no `data.machine` whose raw `job` has `post` or `numbered` gets a machine without a post, so it fails closed at export and is never read as GRBL. Done by an extra raw parse. |
+| P11 | No version policy: the project `v` field is passed through and never checked. |
+| P12 | An operation with a missing `type` used to become Profile outside; it is now refused (see G3). |
+| P19 | `Document::new` repeats `ids::normalize` and `repair_refs` that load already ran. |
+| C01 | CAM, the summary and the setup sheet still read `job.air` after load has cleared it (toolpath `sz_init`, strategies, cache key, `summary.rs`, `setupsheet.rs`). Removing those reads is slice 8.4. |
+| M06 | Machine index versions disagree: `Store::load` accepts any `v`, a backup restore requires `v == 2`. Not decision M6 above. |
 
 ---
 

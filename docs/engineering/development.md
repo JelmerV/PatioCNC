@@ -113,7 +113,7 @@ Check overlap before claiming files: `gh pr list --state open`, then `gh pr diff
 ### CI
 
 CI (`.github/workflows/ci.yml`, explained in `.github/ci/README.md`) runs every command with `--locked` (dependencies pinned to
-`Cargo.lock`). The aggregate `test` check requires the documentation check (`check-docs.py`, no Rust build), Rust formatting
+`Cargo.lock`). The aggregate `test` check requires the docs and file-size checks (`check-docs.py`, `check-sizes.py`, no Rust build), Rust formatting
 and three Linux jobs:
 
 - `core`: `cargo nextest run --profile ci --workspace --lib --bin patio-gcode --bin patio-i18n --test integration --test i18n`,

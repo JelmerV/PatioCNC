@@ -283,9 +283,10 @@ mod tests {
                 "tips.rs",
                 "perf.rs",
                 "walkthrough.rs",
-                "disabled_lint.rs",
+                "lints/disabled.rs",
             ]
             .contains(&name.as_str())
+                || crate::lints::is_test_file(&name)
             {
                 continue;
             }

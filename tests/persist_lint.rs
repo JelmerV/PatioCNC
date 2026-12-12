@@ -11,14 +11,19 @@ use std::path::{Path, PathBuf};
 /// Test-only modules in `gui/src/` (compiled under `#[cfg(test)]`).
 const GUI_TEST_ONLY: &[&str] = &[
     "gui/src/app/shared_geometry_tests.rs",
-    "gui/src/app_lint.rs",
     "gui/src/audit.rs",
-    "gui/src/disabled_lint.rs",
     "gui/src/fuzz.rs",
+    "gui/src/lints/app.rs",
+    "gui/src/lints/disabled.rs",
     "gui/src/perf.rs",
     "gui/src/tips.rs",
     "gui/src/walkthrough.rs",
 ];
+
+/// A module's tests moved out of the file (`foo/tests.rs`) or anything under a `tests/` folder of `src/` or `gui/src/`.
+fn is_test_file(rel: &str) -> bool {
+    rel.ends_with("/tests.rs") || rel.contains("/tests/")
+}
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -245,6 +250,7 @@ fn all_direct_writes() -> Vec<String> {
         if rel == "src/persist.rs"
             || rel == "src/bin/patio-i18n.rs"
             || GUI_TEST_ONLY.contains(&rel.as_str())
+            || is_test_file(&rel)
         {
             continue;
         }

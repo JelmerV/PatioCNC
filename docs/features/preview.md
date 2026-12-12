@@ -1,0 +1,14 @@
+# 3D preview
+
+Stock appearance, the replay, the view cube and the 2D + 3D split. Part of the [feature reference](../features.md).
+
+- Stock appearance: Light wood, Dark wood, Plywood, MDF, Acrylic, Metal, Foam and Paper (for pen drawings), each with its own colours in the drawing and the 3D preview in both themes (grain rings for the woods and plywood, speckle for MDF and foam, brushed streaks for metal). Choosing a Material in the Stock section sets the matching look (softwood: light wood, hardwood: dark wood, aluminium: metal and so on); Appearance can be changed afterwards. The look is only for the screen.
+- 2D + 3D: a third tab beside "2D design" and "3D preview" shows the drawing and the 3D preview side by side, with a draggable divider between them and one bottom bar for both: Grid and Snap on the left, playback (restart, play, slider, time, speed) in the middle, the Toolpaths and Rapids checks and Guides on the right (in a narrow window playback moves to a second row of the same bar). Edits show in 3D as the toolpath is regenerated. Zoom and fit keys (F, +, -) go to the view the pointer is over; Fit to stock in the View menu fits both. Choosing "Show in 3D" from the G-code list or a warning keeps the split instead of switching away from it. The Preview checkbox of the tool windows still shows its result in the 2D side. On a busy toolpath (140,000 moves) an idle frame of the split view costs less than the 2D view alone in the test project.
+- The 3D preview replays the program in short slices, so switching to it never freezes the window; a progress badge shows while it catches up.
+- Stock appearance (light wood, dark wood, metal or foam) in the drawing and the 3D preview.
+- 3D view cube: in the corner of the 3D preview, click a face (Top, Front, Right, Back, Left), an edge (a 45 degree view) or a corner (isometric) and the camera glides there and fits the stock; drag the cube to orbit; the Persp./Ortho icon pair sits below it (hover for a description).
+- 3D bottom bar: one bar with restart, play, the progress slider and the time on the left, then Toolpaths, Rapids and the playback speed (where Guides is in 2D). In a narrow window the toggles move to a second row under the playback row.
+- The 3D preview plays the G-code text: it stops at every `M0` (a pause or a tool change) with the message on the screen until Play is pressed, shows the wait for the spindle, and draws the cutter faded while the spindle is off. In the G-code tab the line the preview is at is highlighted and the list follows it; clicking a line takes the preview to that point.
+- Show or hide operations in the 3D preview: the eye on each operation (shown while the 3D preview is open) leaves it out of the replay and the time line; the choice is saved with the project. The G-code still contains every operation.
+- 3D preview: GPU ray-marched height field of the stock with the toolpath, rapids and cutter
+  marker, and a play bar to replay the job.

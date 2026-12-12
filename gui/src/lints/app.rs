@@ -14,16 +14,21 @@ use std::path::{Path, PathBuf};
 
 const GUI_TEST_ONLY: &[&str] = &[
     "app/shared_geometry_tests.rs",
-    "app_lint.rs",
     "audit.rs",
-    "disabled_lint.rs",
     "fuzz.rs",
+    "lints/app.rs",
+    "lints/disabled.rs",
     "perf.rs",
     "tips.rs",
     "walkthrough.rs",
 ];
 
-const CORE_TEST_ONLY: &[&str] = &["post/tests.rs"];
+const CORE_TEST_ONLY: &[&str] = &[];
+
+/// Whether `rel` is test-only code: listed, or a test file by its path ([`super::is_test_file`]).
+fn is_test_only(list: &[&str], rel: &str) -> bool {
+    list.contains(&rel) || super::is_test_file(rel)
+}
 
 fn gui_src() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")
@@ -328,7 +333,7 @@ fn threads_only_in_jobs() {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        if GUI_TEST_ONLY.contains(&rel.as_str()) {
+        if is_test_only(GUI_TEST_ONLY, &rel) {
             continue;
         }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
@@ -503,7 +508,7 @@ fn mut_app_functions_allowlist() {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        if GUI_TEST_ONLY.contains(&rel.as_str()) {
+        if is_test_only(GUI_TEST_ONLY, &rel) {
             continue;
         }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
@@ -577,7 +582,7 @@ fn no_unwrap_outside_tests_and_toolpath() {
             .replace('\\', "/");
         if rel == "toolpath.rs"
             || rel.starts_with("toolpath/")
-            || CORE_TEST_ONLY.contains(&rel.as_str())
+            || is_test_only(CORE_TEST_ONLY, &rel)
         {
             continue;
         }
@@ -597,7 +602,7 @@ fn no_unwrap_outside_tests_and_toolpath() {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        if GUI_TEST_ONLY.contains(&rel.as_str()) {
+        if is_test_only(GUI_TEST_ONLY, &rel) {
             continue;
         }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
@@ -635,7 +640,7 @@ fn no_expect_outside_tests() {
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            if test_only.contains(&rel.as_str()) {
+            if is_test_only(test_only, &rel) {
                 continue;
             }
             let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
@@ -816,7 +821,7 @@ fn job_thread_names_fit_the_kernel_limit() {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        if GUI_TEST_ONLY.contains(&rel.as_str()) {
+        if is_test_only(GUI_TEST_ONLY, &rel) {
             continue;
         }
         let raw = std::fs::read_to_string(&f).unwrap();

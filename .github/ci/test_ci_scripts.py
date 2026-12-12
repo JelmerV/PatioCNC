@@ -298,5 +298,48 @@ class CheckDocs(Files):
         self.assertIn(".claude/skills: must be a link to ../.agents/skills", self.check_docs.check(root))
 
 
+class CheckSizes(Files):
+    """check-sizes.py on a throwaway git repository."""
+
+    check_sizes = load("check-sizes")
+
+    def repo(self, files, listed=None):
+        root = Path(tempfile.mkdtemp(dir=self.dir))
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+        for name, size in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x" * size)
+        if listed is not None:
+            self.check_sizes.write_list(root / self.check_sizes.LIST, listed)
+        return root
+
+    def test_small_files_pass(self):
+        self.assertEqual(self.check_sizes.check(self.repo({"src/a.rs": 1000, "docs/a.md": 2000})), [])
+
+    def test_a_new_large_file_fails(self):
+        found = self.check_sizes.check(self.repo({"src/big.rs": self.check_sizes.LIMIT + 1}))
+        self.assertTrue(found and found[0].startswith("src/big.rs:"), found)
+
+    def test_large_data_files_are_not_checked(self):
+        self.assertEqual(self.check_sizes.check(self.repo({"tests/golden/x.nc": 10 * self.check_sizes.LIMIT})), [])
+
+    def test_a_listed_file_may_grow_a_little_but_not_more(self):
+        limit = self.check_sizes.LIMIT
+        self.assertEqual(self.check_sizes.check(self.repo({"src/big.rs": limit + 5000}, {"src/big.rs": limit + 4000})), [])
+        found = self.check_sizes.check(self.repo({"src/big.rs": 2 * limit}, {"src/big.rs": limit + 1}))
+        self.assertTrue(any("grew past" in p for p in found), found)
+
+    def test_update_drops_split_files_and_keeps_shrunk_sizes(self):
+        limit = self.check_sizes.LIMIT
+        root = self.repo({"src/split.rs": 100, "src/shrunk.rs": limit + 10}, {"src/split.rs": limit + 50, "src/shrunk.rs": limit + 900, "src/gone.rs": limit + 1})
+        self.assertEqual(self.check_sizes.check(root, update=True), [])
+        self.assertEqual(self.check_sizes.read_list(root / self.check_sizes.LIST), {"src/shrunk.rs": limit + 10})
+
+    def test_a_listed_file_that_was_deleted_is_reported(self):
+        found = self.check_sizes.check(self.repo({}, {"src/gone.rs": 50_000}))
+        self.assertTrue(any("no longer exists" in p for p in found), found)
+
+
 if __name__ == "__main__":
     unittest.main()

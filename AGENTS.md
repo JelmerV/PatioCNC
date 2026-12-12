@@ -16,6 +16,7 @@ Run from the repository root, without `-p patiocnc-core`. Which tier a change ne
 ```bash
 bash scripts/agent-setup.sh                     # once per environment (Linux): system libraries, nextest, a warm build
 python3 .github/ci/check-docs.py                # docs tier: links, anchors, skills, entry points; no build, under a second
+python3 .github/ci/check-sizes.py               # no new source or doc file over 40 KB (aim for 25 KB)
 cargo check                                     # focused tier, while editing: the narrowest command that covers the change
 cargo test --lib <filter>                       #   core unit tests
 cargo test --test integration <file>::          #   one file of tests/, e.g. cli:: or golden::
@@ -30,6 +31,7 @@ cargo test --locked --workspace --no-fail-fast
 - Golden files change only on purpose: regenerate with `UPDATE_SNAPSHOTS=1`, read `git diff tests/data tests/golden` line by line and give the reason for every changed snapshot in the commit message.
 - Never edit `tests/data/tx35/`: those are reference inputs.
 - Report what you ran, on which commit, and what you skipped.
+- Search skips generated and bulk data files (golden G-code, locales, libraries; see `.ignore`); add `--no-ignore-dot` to `rg` when you need them.
 
 ## Choose a workflow
 

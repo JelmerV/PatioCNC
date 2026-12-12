@@ -1,7 +1,7 @@
 # Module map
 
-Where to look, one line per module. Each module's own doc comment (`//!` at the top of the file) is the authority on what it
-does; [document and geometry](document.md) and [CAM and machine safety](cam.md) hold the cross-module contracts.
+Where to look, one line per module. A module's tests are in `<module>/tests.rs` or at the end of its file. Each module's own
+doc comment (`//!` at the top of the file) is the authority on what it does; [document and geometry](document.md) and [CAM and machine safety](cam.md) hold the cross-module contracts.
 
 ## Core crate (`src/`)
 
@@ -84,4 +84,5 @@ core; it decides nothing that changes the project.
 | Files | `backup` (app setup export/import), `clipboard` (pasting artwork and pictures). |
 | Questions | `delask`, `groupask`, `compareui`, `wsui`, `setup`, `tour`, `exportui`, `timeui`, `units`. |
 | Shell | `icons`, `theme`, `widgets`, `csd`, `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
-| Tests only | `audit` (every dialog in every size and unit, machine-manager walk-through), `fuzz`, `perf`, `walkthrough`, `tips`, `disabled_lint` (no unexplained greyed-out control), `app_lint` (`App` architecture), `colour_lint` and `style_lint` (colours, shapes and sizes from the theme), `gallery` (component gallery page). |
+| Tests only | `audit` (every dialog in every size and unit, machine-manager walk-through), `fuzz`, `perf`, `walkthrough`, `tips`, `gallery` (component gallery page). |
+| `lints/` | Source lints run as tests: `app` (`App` architecture, no `.unwrap()`/`.expect()` outside tests), `colour` and `style` (from the theme), `disabled` (a greyed-out control says why). |

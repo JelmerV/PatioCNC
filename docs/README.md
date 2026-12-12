@@ -4,7 +4,7 @@ See [contributor workflows and skills](../AGENTS.md). Start with the [product](p
 
 | Path | What | For |
 |---|---|---|
-| [`features.md`](features.md) | Every feature and option of the program | users |
+| [`features.md`](features.md) | Every feature and option of the program, one page per area (`features/`) | users |
 | [`windows.md`](windows.md) | The Windows installer: what it installs, how to remove it, that it is unsigned, how it is built | Windows users, maintainers |
 | [`controllers.md`](controllers.md) | What Smoothieware and Duet / RepRapFirmware expect, the gaps against the post manifest, and future golden cases; a research page, nothing run on hardware | post authors |
 | [`posts/authoring.md`](posts/authoring.md) | Writing a post package: the manifest keys, templates, `--check-post` | post authors |

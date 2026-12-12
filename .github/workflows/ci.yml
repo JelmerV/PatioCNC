@@ -46,15 +46,20 @@ jobs:
           printf 'Markdown-only PR: %s\n' "$docs_only" >> "$GITHUB_STEP_SUMMARY"
 
   docs:
-    # Links, heading anchors, agent skills and entry points, in Python: no Rust build, so it reports in seconds.
-    name: Documentation integrity
+    # Links, heading anchors, agent skills and entry points, and the file-size ceiling, in Python: no Rust build, so it
+    # reports in seconds.
+    name: Docs and file sizes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: python3 .github/ci/check-docs.py
+      - name: Documentation integrity
+        run: python3 .github/ci/check-docs.py
+      - name: File-size ceiling
+        if: ${{ !cancelled() }}
+        run: python3 .github/ci/check-sizes.py
 
   fmt:
     name: Rust formatting
@@ -221,7 +226,7 @@ jobs:
           SCRIPTS_OUTCOME: ${{ steps.scripts.outcome }}
         run: |
           if [[ $DOCS_RESULT != success ]]; then
-            echo "::error::Documentation integrity concluded with $DOCS_RESULT. See that job for the broken links or entry points."
+            echo "::error::Docs and file sizes concluded with $DOCS_RESULT. See that job for broken links, entry points or oversized files."
             exit 1
           fi
           if [[ $FMT_RESULT != success ]]; then

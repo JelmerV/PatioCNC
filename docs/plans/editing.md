@@ -135,7 +135,7 @@ Recommended shape (single history system from phase 2a on):
    *derived inverse* is retained — the snapshot is transient. So there is never a second retained history; the adapter is
    `fn derive(before: &ProjectData, after: &ProjectData) -> Vec<Change>` with `pub(crate)` or private visibility (no `edit_raw`).
 3. Ported writers call `apply`/gesture API directly; adapter call count is tracked by a lint (count of `edit(`/`edit_continuous(`
-   call sites, shrinking allowlist like `app_lint.rs:313`), reaching 0 at end of phase 2 when `edit`/`edit_continuous` are deleted
+   call sites, shrinking allowlist like `gui/src/lints/app.rs`), reaching 0 at end of phase 2 when `edit`/`edit_continuous` are deleted
    and `document_lint.rs:53` is updated.
 Risk: `diff`-derived changes are only as good as id-matching; clamps/tools are whole-collection; ProjectData whole replacements
 (`surface.rs:30`) are fine under diff but should be ported early.

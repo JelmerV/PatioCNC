@@ -1,4 +1,4 @@
-//! Shapes and sizes come from the theme (`theme/style.rs`), as colours do (`colour_lint.rs`). This test reads the GUI's code,
+//! Shapes and sizes come from the theme (`theme/style.rs`), as colours do (`lints/colour.rs`). This test reads the GUI's code,
 //! test modules left out, and fails on:
 //! * an icon drawn at a size of its own: every `paint_icon(…)` outside `icons.rs` takes one of the tiers of
 //!   `crate::theme::icon` (`LARGE`, `MEDIUM`, `SMALL`, `INLINE` or `for_button(…)`), never a number;
@@ -191,8 +191,11 @@ fn gui_sources() -> Vec<(String, String)> {
                     .strip_prefix(&root)
                     .map(|r| r.to_string_lossy().replace('\\', "/"))
                     .unwrap_or_default();
+                if super::is_test_file(&rel) {
+                    continue;
+                }
                 let text = std::fs::read_to_string(&p).unwrap_or_default();
-                out.push((rel, crate::colour_lint::without_tests(&text)));
+                out.push((rel, crate::lints::colour::without_tests(&text)));
             }
         }
     }
@@ -203,7 +206,7 @@ fn gui_sources() -> Vec<(String, String)> {
 fn icons_use_the_theme_tiers() {
     let mut bad = Vec::new();
     for (rel, text) in gui_sources() {
-        if rel.starts_with("theme/") || rel == "icons.rs" || rel == "style_lint.rs" {
+        if rel.starts_with("theme/") || rel == "icons.rs" || rel == "lints/style.rs" {
             continue;
         }
         let found = untiered_icons(&text);
@@ -221,7 +224,7 @@ fn icons_use_the_theme_tiers() {
 fn sliders_use_the_component() {
     let mut bad = Vec::new();
     for (rel, text) in gui_sources() {
-        if rel.starts_with("theme/") || rel == "style_lint.rs" {
+        if rel.starts_with("theme/") || rel == "lints/style.rs" {
             continue;
         }
         let (sliders, wrapped) = (
@@ -242,7 +245,7 @@ fn sliders_use_the_component() {
 fn text_fields_have_their_boundary() {
     let mut bad = Vec::new();
     for (rel, text) in gui_sources() {
-        if rel.starts_with("theme/") || rel == "style_lint.rs" {
+        if rel.starts_with("theme/") || rel == "lints/style.rs" {
             continue;
         }
         let fields = text.matches("TextEdit::singleline(").count()
@@ -263,7 +266,7 @@ fn corner_radii_come_from_the_theme() {
     let mut bad = Vec::new();
     let mut seen = Vec::new();
     for (rel, text) in gui_sources() {
-        if rel.starts_with("theme/") || rel == "style_lint.rs" {
+        if rel.starts_with("theme/") || rel == "lints/style.rs" {
             continue;
         }
         let found = literal_radii(&text);

@@ -16,8 +16,6 @@
 mod about;
 mod align;
 mod app;
-#[cfg(test)]
-mod app_lint;
 mod array;
 #[cfg(test)]
 mod audit;
@@ -28,8 +26,6 @@ mod checkui;
 mod cleanup;
 mod clipboard;
 mod colorpick;
-#[cfg(test)]
-mod colour_lint;
 mod combine;
 mod compareui;
 mod corners;
@@ -37,8 +33,6 @@ mod crash;
 mod csd;
 mod cutcues;
 mod delask;
-#[cfg(test)]
-mod disabled_lint;
 mod display_dpi;
 mod dynin;
 mod editpoints;
@@ -54,6 +48,8 @@ mod icons;
 mod imagechoice;
 mod jobs;
 mod layers;
+#[cfg(test)]
+mod lints;
 mod machimport;
 mod machmgr;
 mod memo;
@@ -80,8 +76,6 @@ mod scenes;
 mod setup;
 mod shortcuts;
 mod startpt;
-#[cfg(test)]
-mod style_lint;
 mod surface;
 mod testpost;
 mod text;

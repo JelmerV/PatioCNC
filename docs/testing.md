@@ -22,7 +22,7 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   pieces). `UPDATE_GOLDEN=1 cargo test --test integration golden::` rewrites them; see
   `tests/golden/README.md`. It pins the output of every built-in post: a change to the generator or a built-in that changes
   G-code shows here, and each changed file needs its reason in the commit.
-- **Posts** (`src/post/tests.rs`, `src/post/template.rs`, `src/post/text.rs`, `src/arcs.rs`): the post engine and the
+- **Posts** (`src/post/tests/`, `src/post/template.rs`, `src/post/text.rs`, `src/arcs.rs`): the post engine and the
   built-in packages: each handler, word mode, number format, the motion group, `?` lines, filters and comment styles, every
   load error with its line, the render errors, a lint of every built-in (loads, renders `post::test_program` in mm and
   inches), and the TX-35 manifest in `examples/machines/tx35/post.toml`. The arc fitter is tested on its own (`src/arcs.rs`) and
@@ -86,7 +86,7 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   back), `src/multiop.rs`, `src/why.rs`, `src/workspace.rs`, `src/op_presets.rs` (match, reapply, update), `src/deps.rs`, `src/stale.rs`, and
   `tests/start_points.rs` (a profile enters beside its start point in both directions, the same cutting length, the independent reader finds
   nothing wrong). In the app: `gui/src/objlist.rs`, `histui.rs`, `multiopui.rs`, `startpt.rs`, `wsui.rs`, `delask.rs`, `compareui.rs`, and
-  `disabled_lint.rs`, which reads the window code and fails on any `add_enabled` without `on_disabled_hover_text`, any `add_enabled_ui` without
+  `lints/disabled.rs`, which reads the window code and fails on any `add_enabled` without `on_disabled_hover_text`, any `add_enabled_ui` without
   `widgets::why_ui` (egui never shows a disabled tip on a block), and any menu item or icon button that can be greyed out without a reason.
   Screenshot switches: `PATIOCNC_SHOW_HISTORY` (`=demo`), `PATIOCNC_HISTORY_HOVER=n`, `PATIOCNC_DEMO_EDITS`, `PATIOCNC_OP_SEL=1,2`,
   `PATIOCNC_DELETE_ASK`, `PATIOCNC_STALE_DEMO=k`, `PATIOCNC_SHOW_COMPARE`.

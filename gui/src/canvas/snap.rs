@@ -1,7 +1,7 @@
 //! How a pointer position becomes the point a canvas tool uses: one reading of the modifier keys per frame, and one resolver for
 //! snapping and for the Shift constraint, shared by the drawing tools, the drags and the snap marker.
 //!
-//! The rules (see `docs/features.md`, "Snapping and drag keys"):
+//! The rules (see `docs/features/drawing.md`, the Snapping entries):
 //! - without a key a point jumps to the nearest object snap point within reach, else to the grid, else stays where it is;
 //! - Shift constrains a moving point to the horizontal, the vertical or a 45° diagonal through its anchor (the raw offset picks the
 //!   direction; then only the coordinate that is still free follows the grid, so the snap never pulls the point off its line);

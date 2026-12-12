@@ -1,0 +1,107 @@
+# Code structure for smaller files and faster agent loops
+
+Proposed; not started beyond the baseline below. Goal: files an agent can read and edit whole, folders that show which domain
+owns a file, and an edit → check → test loop that rebuilds less. **No behaviour change in any step**: moves and splits only,
+goldens byte-identical, the same tests passing in the same numbers.
+
+Rules for every step:
+
+- One file (S1, S2) or one folder (S3) per PR. Move code with `git mv` where a file keeps its role, so `git log --follow` works.
+  A move commit has no logic edit; follow-up fixes go in their own commit.
+- Keep public paths: a moved module is re-exported where it used to be (`pub use`), and the re-exports go in a separate,
+  later sweep. New items get the narrowest visibility (`pub(super)`, `pub(crate)`).
+- Update in the same PR: the [module map](../architecture/modules.md), the folder `AGENTS.md`, path-based test lists
+  (`gui/src/lints/app.rs`, `gui/src/lints/disabled.rs`, `tests/persist_lint.rs`, `tests/independence.rs`) and
+  `python3 .github/ci/check-sizes.py --update`.
+- Verification: the full gate for `src/` changes to shared contracts, CAM or persistence ([tiers](../engineering/testing-and-performance.md#verification-tiers)); focused checks plus CI otherwise.
+- Work contract per PR, with `Owns` listing every moved file. Never move a file that an open PR edits.
+
+## Baseline (done in #110)
+
+- `.ignore` keeps golden G-code, locales, libraries and other bulk data out of ripgrep-based search (86 MB → 15 MB searched).
+- `docs/features.md` is an index over nine pages in `docs/features/`.
+- `src/post/tests.rs` (90 KB) is ten topic files in `src/post/tests/`; the four GUI source lints are in `gui/src/lints/`.
+- Inline test modules moved to `<module>/tests.rs` for `shapes/ops`, `text`, `document`, `backup`, `joints`, `sample`, `checks`,
+  `parts`, `objects`, `relief` (core) and `gui/src/text.rs`. The lints treat `tests.rs` and `tests/` folders as test code
+  (`gui/src/lints/mod.rs::is_test_file`, `tests/persist_lint.rs`).
+- `check-sizes.py` in CI: no new `.rs`/`.md`/`.py` file over 40 KB; the 42 files in `.github/ci/large-files.txt` may not
+  grow more than 10 %. Target size is 25 KB.
+
+## S1 — Finish moving tests out of large files (S, any time)
+
+Files where tests are a large share (measured at #110). Moving them is test-only and drops most of these under 40 KB.
+
+| File | Size | Tests | Note |
+|---|---:|---:|---|
+| `gui/src/app/mod.rs` | 42 KB | 71 % | several test modules; next to `app/shared_geometry_tests.rs` |
+| `src/toolpath/cache.rs` | 44 KB | 70 % | needs the scanners below |
+| `src/toolpath/mod.rs` | 51 KB | 54 % | holds the source scanners themselves |
+| `src/machines/store.rs` | 45 KB | 42 % | test module not named `tests` |
+| `src/toolpath/strategy/vcarve/arc_guard.rs` | 43 KB | 42 % | needs the scanners below |
+| `src/verify.rs` | 55 KB | 40 % | `tests/independence.rs` reads it |
+| `gui/src/widgets.rs` | 84 KB | 37 % | then S2 |
+| `src/shapes/ops.rs` | 42 KB | 34 % | the remaining test modules |
+| `gui/src/view3d.rs` | 128 KB | 28 % | then S2 |
+| `gui/src/csd.rs` | 70 KB | 27 % | five test modules |
+
+Before moving tests under `src/toolpath/`, `src/post/` or the readers, teach the source scanners the same test-file rule: the
+`toolpath::tests` scanners (`strategies_read_only_their_resolved_inputs`, `no_prepare_reads_the_planning_inputs`, the
+dressup and strategy walks) and `tests/independence.rs`. Gate: per-file test counts equal before and after; lints green.
+
+## S2 — Split oversized production modules (M each, one file per PR)
+
+Proposed boundaries, from each module's doc comment and top-level items; confirm against the code before splitting. Sizes are
+without tests.
+
+| File | Size | Proposed split | When |
+|---|---:|---|---|
+| `gui/src/view3d.rs` | 92 KB | `view3d/`: camera and input, stock height-field mesh, toolpath and rapid lines, shader and uniforms, replay slicing, markers | any time |
+| `src/toolpath/strategy/vcarve/route.rs` | 81 KB | by route stage (graph traversal, linking, ordering, arc-guard hand-off) | with the R4 lane only ([CAM plan](cam.md)) |
+| `gui/src/canvas/render.rs` | 78 KB | texture sync, shape mesh cache, toolpath mesh cache, overlay painting | any time |
+| `gui/src/objlist.rs` | 65 KB | tree and rows, search, drag and drop, context menus | any time |
+| `src/model.rs` | 64 KB | `model/`: file and project, shapes and groups, operations (`OpParams`), tools and machine, stock and clamps; `pub use` keeps `crate::model::X` | right after [R2.1b-core](model.md#r21b-core-first), which edits its id fields |
+| `gui/src/panels/project/cards/mod.rs` | 61 KB | one file per card family, sharing the `opkind` row renderer | with or before [editing phase 7d](model.md#r23-settings-and-resolved-operations) (form reuse) |
+| `gui/src/toolmgr.rs`, `gui/src/machmgr.rs` | 59, 47 KB | list and search, editor form, import/export | any time |
+| `gui/src/text.rs`, `src/text.rs` | 56, 43 KB | font list and menu, layout options, along-path, preview (GUI); font loading, outlines, layout (core) | any time |
+| `src/post/engine.rs` | 53 KB | arc fitting, word modes and formatting, handlers and source map | after [R4.1](cam.md#r41--structured-diagnostics-and-cancellation) settles diagnostics |
+| `gui/src/widgets.rs`, `gui/src/csd.rs` | 52, 50 KB | widgets by family (number fields, buttons and toggles, cards, lists); header layout, window controls, resize edges | any time |
+| `src/relief.rs`, `src/changes.rs`, `src/parts.rs` | 48, 48, 45 KB | relief roughing, finishing, rest; diff matching, labels, summary; transforms, edit session, instances, picking, features | `parts` after R2.1b-core |
+| Test files `tests/vcarve_optimization.rs`, `tests/golden.rs`, `tests/r5_properties.rs` | 181, 75, 66 KB | folder modules by topic (`tests/vcarve_optimization/…`), registered as one `mod` in `tests/main.rs` | teach `test_registration.rs` folder modules first |
+
+## S3 — Group flat folders by domain (M, one folder per PR)
+
+`src/` has 67 top-level files, `gui/src/` 82. Proposed folders (re-export at the old path during the transition):
+
+- `src/geometry/`: `clip`, `arcs`, `trim`, `cleanup`, `nest`, `rest`, and the R2.2 geometry vocabulary.
+- `src/import/`: `svg`, `dxf`, `bitmap`, `text`, `linetext`, `backdrop`, `drawing_export`.
+- `src/cam/`: `toolpath`, `program`, `post`, `toolnum`, `moves`, `motion`, `sim`, `relief`, `photo`, `flute`, `feeds`, `pieces`,
+  `split`, `checks`, `stale`, `gcodelink`, `path_cues`, `reliefshapes`.
+- `src/readback/`: `verify`, `replay`, `crosscheck`, `summary`: the future `patio-verify` crate ([editing phase 9](editing.md#phase-9--compile-time-dependency-boundaries-l)).
+- `src/machine/`: `machines`, `grblsettings`, `toollib`, `setup`, `sample`, `setupsheet`, `backup`, `persist`, `legacy`, `sha256`.
+- Project model and editing (`model`, `ids`, `document`, `history`, `fingerprint`, `changes`, `selection`, `expand`, `arrays`,
+  `parts`, `deps`): group with [editing phase 1](editing.md#phase-1--typed-edit-engine-and-journal-l), which creates `src/document/`.
+- `gui/src/dialogs/` (tool windows), `gui/src/managers/` (tool and machine managers, post and rack tabs), `gui/src/viewport/`
+  (3D view, view cube, zoom card, cut cues, snapping and typed input), `gui/src/shell/` (header, icons, widgets, messages,
+  preferences, updates, recovery), `gui/src/testing/` (audit, fuzz, perf, walkthrough, tips, gallery) next to `lints/`.
+
+Each folder move changes `mod`/`use` lines and path lists only. `tests/independence.rs` checks the crate root's re-exports and
+must be updated with them. S3 conflicts with almost every open PR: schedule each move in a window with no other open work
+on those files.
+
+## S4 — Crates for build speed (L, evidence first)
+
+[Editing phase 9](editing.md#phase-9--compile-time-dependency-boundaries-l) already owns extracting the independent reader
+(`patio-verify`) and evaluating a geometry crate. This step adds measurement and the order after it:
+
+1. Measure the loop agents run most: `cargo test --lib <module>` and `cargo check` after a one-line edit in `clip`,
+   `post/engine.rs`, a toolpath strategy and `model.rs` (`cargo build --timings`), on a recorded host. Keep the numbers in
+   [benchmarks](../reference/benchmarks/README.md).
+2. Candidates by dependency direction (`scripts/modgraph.py`): geometry (after R2.2), the reader (phase 9), the post engine
+   and IR (after R4.1), the model last (everything depends on it). `patiocnc-core` stays as a facade re-exporting them.
+3. Adopt a crate only when it shortens the measured loop clearly (proposed: at least 25 % for the edits it covers) and adds no
+   cycle; regenerate `packaging/cargo-sources.json` for Flatpak.
+
+## Order
+
+S1 any time, file by file. S2 per the "When" column. S3 after S1/S2 for the files it moves, in quiet windows. S4 after S3,
+together with editing phase 9.

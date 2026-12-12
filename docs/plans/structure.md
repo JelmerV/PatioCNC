@@ -13,7 +13,7 @@ Rules for every step:
 - Update in the same PR: the [module map](../architecture/modules.md), the folder `AGENTS.md`, path-based test lists
   (`gui/src/lints/app.rs`, `gui/src/lints/disabled.rs`, `tests/persist_lint.rs`, `tests/independence.rs`) and
   `python3 .github/ci/check-sizes.py --update`.
-- Verification: the full gate for `src/` changes to shared contracts, CAM or persistence ([tiers](../engineering/testing-and-performance.md#verification-tiers)); focused checks plus CI otherwise.
+- Verification: the full gate for `src/` changes to shared contracts, CAM or persistence ([verification matrix](../engineering/testing-and-performance.md#verification-matrix)); focused checks plus CI otherwise.
 - Work contract per PR, with `Owns` listing every moved file. Never move a file that an open PR edits.
 
 ## Baseline (done in #110)
@@ -22,10 +22,11 @@ Rules for every step:
 - `docs/features.md` is an index over nine pages in `docs/features/`.
 - `src/post/tests.rs` (90 KB) is ten topic files in `src/post/tests/`; the four GUI source lints are in `gui/src/lints/`.
 - Inline test modules moved to `<module>/tests.rs` for `shapes/ops`, `text`, `document`, `backup`, `joints`, `sample`, `checks`,
-  `parts`, `objects`, `relief` (core) and `gui/src/text.rs`. The lints treat `tests.rs` and `tests/` folders as test code
-  (`gui/src/lints/mod.rs::is_test_file`, `tests/persist_lint.rs`).
-- `check-sizes.py` in CI: no new `.rs`/`.md`/`.py` file over 40 KB; the 42 files in `.github/ci/large-files.txt` may not
-  grow more than 10 %. Target size is 25 KB.
+  `parts`, `objects`, `relief` (core) and `gui/src/text.rs`. The lints skip a `tests.rs` file or `tests/` folder only when
+  the parent declares it under `#[cfg(test)]` (`gui/src/lints/mod.rs::is_test_file`, `tests/persist_lint.rs`, with negative
+  controls in `gui/src/lints/tests.rs`); a production file with such a name is linted and flagged.
+- `check-sizes.py` in CI: no new `.rs`/`.md`/`.py` file over 40 KB; the 36 files over it at #110, listed in `.github/ci/large-files.txt`,
+  may not grow more than 10 %. Target size is 25 KB.
 
 ## S1 — Finish moving tests out of large files (S, any time)
 
@@ -44,8 +45,10 @@ Files where tests are a large share (measured at #110). Moving them is test-only
 | `gui/src/view3d.rs` | 128 KB | 28 % | then S2 |
 | `gui/src/csd.rs` | 70 KB | 27 % | five test modules |
 
-Before moving tests under `src/toolpath/`, `src/post/` or the readers, teach the source scanners the same test-file rule: the
-`toolpath::tests` scanners (`strategies_read_only_their_resolved_inputs`, `no_prepare_reads_the_planning_inputs`, the
+Prerequisites for every move: the parent keeps `#[cfg(test)]` on `mod tests;` (checked by
+`lints::tests::every_test_named_file_is_compiled_only_for_tests`), and every source scanner that reads the folder knows the
+rule. `gui/src/lints/` and `tests/persist_lint.rs` do; before moving tests under `src/toolpath/`, `src/post/` or the readers,
+give the same rule to the `toolpath::tests` scanners (`strategies_read_only_their_resolved_inputs`, `no_prepare_reads_the_planning_inputs`, the
 dressup and strategy walks) and `tests/independence.rs`. Gate: per-file test counts equal before and after; lints green.
 
 ## S2 — Split oversized production modules (M each, one file per PR)

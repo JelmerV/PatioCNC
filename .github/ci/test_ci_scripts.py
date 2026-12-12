@@ -295,7 +295,19 @@ class CheckDocs(Files):
         root = self.repo()
         (root / ".claude").mkdir()
         os.symlink("../elsewhere", root / ".claude" / "skills")
-        self.assertIn(".claude/skills: must be a link to ../.agents/skills", self.check_docs.check(root))
+        self.assertTrue(any(p.startswith(".claude/skills: must be a link") for p in self.check_docs.check(root)))
+
+    def test_the_placeholder_git_writes_without_symlinks_is_accepted(self):
+        root = self.repo()
+        (root / ".claude").mkdir()
+        (root / ".claude" / "skills").write_text("../.agents/skills")
+        self.assertEqual(self.check_docs.check(root), [])
+
+    def test_a_copied_skills_folder_is_refused(self):
+        root = self.repo()
+        (root / ".claude" / "skills" / "plan").mkdir(parents=True)
+        (root / ".claude" / "skills" / "plan" / "SKILL.md").write_text("---\nname: plan\ndescription: copy\n---\n")
+        self.assertTrue(any(p.startswith(".claude/skills: must be a link") for p in self.check_docs.check(root)))
 
 
 class CheckSizes(Files):

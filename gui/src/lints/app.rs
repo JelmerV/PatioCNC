@@ -25,9 +25,9 @@ const GUI_TEST_ONLY: &[&str] = &[
 
 const CORE_TEST_ONLY: &[&str] = &[];
 
-/// Whether `rel` is test-only code: listed, or a test file by its path ([`super::is_test_file`]).
-fn is_test_only(list: &[&str], rel: &str) -> bool {
-    list.contains(&rel) || super::is_test_file(rel)
+/// Whether `rel` (relative to `root`) is test-only code: listed, or a file only tests compile ([`super::is_test_file`]).
+fn is_test_only(list: &[&str], root: &Path, rel: &str) -> bool {
+    list.contains(&rel) || super::is_test_file(root, rel)
 }
 
 fn gui_src() -> PathBuf {
@@ -333,7 +333,7 @@ fn threads_only_in_jobs() {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        if is_test_only(GUI_TEST_ONLY, &rel) {
+        if is_test_only(GUI_TEST_ONLY, &gui_src(), &rel) {
             continue;
         }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
@@ -508,7 +508,7 @@ fn mut_app_functions_allowlist() {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        if is_test_only(GUI_TEST_ONLY, &rel) {
+        if is_test_only(GUI_TEST_ONLY, &gui_src(), &rel) {
             continue;
         }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
@@ -582,7 +582,7 @@ fn no_unwrap_outside_tests_and_toolpath() {
             .replace('\\', "/");
         if rel == "toolpath.rs"
             || rel.starts_with("toolpath/")
-            || is_test_only(CORE_TEST_ONLY, &rel)
+            || is_test_only(CORE_TEST_ONLY, &core_src(), &rel)
         {
             continue;
         }
@@ -602,7 +602,7 @@ fn no_unwrap_outside_tests_and_toolpath() {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        if is_test_only(GUI_TEST_ONLY, &rel) {
+        if is_test_only(GUI_TEST_ONLY, &gui_src(), &rel) {
             continue;
         }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
@@ -640,7 +640,7 @@ fn no_expect_outside_tests() {
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            if is_test_only(test_only, &rel) {
+            if is_test_only(test_only, &root, &rel) {
                 continue;
             }
             let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
@@ -821,7 +821,7 @@ fn job_thread_names_fit_the_kernel_limit() {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        if is_test_only(GUI_TEST_ONLY, &rel) {
+        if is_test_only(GUI_TEST_ONLY, &gui_src(), &rel) {
             continue;
         }
         let raw = std::fs::read_to_string(&f).unwrap();

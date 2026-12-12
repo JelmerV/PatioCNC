@@ -191,7 +191,7 @@ fn gui_sources() -> Vec<(String, String)> {
                     .strip_prefix(&root)
                     .map(|r| r.to_string_lossy().replace('\\', "/"))
                     .unwrap_or_default();
-                if super::is_test_file(&rel) {
+                if super::is_test_file(&root, &rel) {
                     continue;
                 }
                 let text = std::fs::read_to_string(&p).unwrap_or_default();

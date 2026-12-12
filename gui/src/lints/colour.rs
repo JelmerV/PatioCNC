@@ -164,7 +164,8 @@ fn interface_colours_come_from_the_theme() {
             .strip_prefix(&root)
             .map(|r| r.to_string_lossy().replace('\\', "/"))
             .unwrap_or_default();
-        if rel.starts_with("theme/") || rel == "lints/colour.rs" || super::is_test_file(&rel) {
+        if rel.starts_with("theme/") || rel == "lints/colour.rs" || super::is_test_file(&root, &rel)
+        {
             continue;
         }
         let text = std::fs::read_to_string(&p).unwrap_or_default();

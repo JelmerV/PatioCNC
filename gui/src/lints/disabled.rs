@@ -286,7 +286,7 @@ mod tests {
                 "lints/disabled.rs",
             ]
             .contains(&name.as_str())
-                || crate::lints::is_test_file(&name)
+                || crate::lints::is_test_file(&root, &name)
             {
                 continue;
             }

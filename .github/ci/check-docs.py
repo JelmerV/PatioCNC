@@ -5,7 +5,7 @@ Checks, over the tracked Markdown and HTML files (git ls-files; a folder walk wi
 - every relative link and HTML src/href/srcset points at a file that exists;
 - every #anchor into a Markdown file names a heading there (GitHub's heading ids);
 - every agent skill in .agents/skills/<name>/SKILL.md has front matter with that name and a description,
-  and .claude/skills, when present, is a link to ../.agents/skills;
+  and .claude/skills, when present, is a link to ../.agents/skills (or Git's placeholder file for it);
 - the navigation entry points exist: AGENTS.md links ROADMAP.md, docs/README.md, every skill and every scoped
   AGENTS.md; CLAUDE.md files import their AGENTS.md; every scoped AGENTS.md has such a CLAUDE.md.
 
@@ -168,8 +168,16 @@ def check(root):
             problems.append(f".agents/skills/{name}/SKILL.md: description missing or longer than 1024 characters")
     claude_skills = root / ".claude" / "skills"
     if claude_skills.exists() or claude_skills.is_symlink():
-        if not claude_skills.is_symlink() or os.readlink(claude_skills) != "../.agents/skills":
-            problems.append(".claude/skills: must be a link to ../.agents/skills")
+        # Without symlink support (Windows without Developer Mode, core.symlinks=false) Git writes the link as a small file
+        # holding the target path: accept that, so the check passes on such checkouts too. A copy of the skills is refused.
+        if claude_skills.is_symlink():
+            target = os.readlink(claude_skills)
+        elif claude_skills.is_file():
+            target = claude_skills.read_text(encoding="utf-8", errors="replace").strip()
+        else:
+            target = None
+        if target != "../.agents/skills":
+            problems.append(".claude/skills: must be a link to ../.agents/skills (never a copy of the skills)")
 
     agents = root / "AGENTS.md"
     if not agents.is_file():

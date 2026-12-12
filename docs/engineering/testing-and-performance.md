@@ -2,34 +2,42 @@
 
 Companion to [`docs/testing.md`](../testing.md) and [`.github/ci/README.md`](../../.github/ci/README.md) covering the modernization verification policy, reproducible benchmarks, and PR evidence checklist.
 
-## Verification tiers
+## Verification matrix
 
-Pick the tier by what the change touches; report which tier you ran, on which commit.
+The one authority on what to run. Other pages and the skills link here instead of repeating it. Report the row you used, the
+commands, the commit SHA, the test counts and anything skipped.
 
-| Tier | When | Run | Cost |
-|---|---|---|---|
-| **Docs** | Only Markdown: `docs/`, `.agents/`, any `AGENTS.md` or `CLAUDE.md`, `README.md`, `ROADMAP.md`, `CHANGELOG.md` | `python3 .github/ci/check-docs.py`; nothing compiled | under a second |
-| **Focused** | While editing anything else | The narrowest commands for the touched module ([development loop](development.md#the-agent-loop)), Clippy on the targets you built | seconds to a minute |
-| **Full gate** | Once per candidate commit, before a PR is reported ready | The [full integration gate](#full-integration-gate-on-the-exact-candidate-commit) below | a few minutes warm |
+| Work | Prepare | Run locally | CI adds | Shared-process gate |
+|---|---|---|---|---|
+| Read-only audit, review, planning | nothing: no `cargo`, no setup script | read code and docs; build only to reproduce a specific finding | — | no |
+| Markdown only: `docs/`, `.agents/`, any `AGENTS.md`/`CLAUDE.md`, `README.md`, `ROADMAP.md`, `CHANGELOG.md` | nothing | `python3 .github/ci/check-docs.py`, `python3 .github/ci/check-sizes.py` | the Linux jobs and the docs job; native jobs skipped | no |
+| CI scripts and workflows (`.github/`) | nothing for Python | the two checks above and `python3 -m unittest discover -s .github/ci -p 'test_*.py'` | everything | no |
+| Leaf change: one GUI window, one importer, one example, tests only | [setup](development.md#the-agent-loop) | focused tests of the module (counts above zero), Clippy on what you built, `cargo fmt --all -- --check` | every job below | only when it touches process-wide state (statics, environment variables, the i18n language, config or temp paths) |
+| Shared contracts (`model`, `ids`, `document`, `history`, `expand`, `opkind`), persistence (`lib.rs` loading, `legacy`, `persist`, `backup`, `machines`), CAM (`toolpath`, `post`, `program`, `toolnum`, `verify`, `replay`, `crosscheck`, `moves`, `motion`), `Cargo.toml`/`Cargo.lock`, source lints and test harness | setup | focused tests while editing, then the [full gate](#full-integration-gate-on-the-exact-candidate-commit) once on the final SHA | every job below | yes, part of the full gate |
+| Integrating a PR | — | nothing new for an unchanged head: cite the recorded results; after a rebase or conflict resolution, the full gate once on the new SHA | every job below | yes |
 
-- **Run the full gate locally** for changes to shared contracts (`model`, `ids`, `document`, `history`, `expand`, `opkind`), persistence and compatibility (`lib.rs` loading, `legacy`, `persist`, `backup`, `machines`), CAM correctness (`toolpath`, `post`, `program`, `toolnum`, `verify`, `replay`, `crosscheck`, `moves`, `motion`), `Cargo.toml`/`Cargo.lock`, CI scripts and final integration. Other changes (one GUI window, one importer, tests only) may rely on CI's run on the exact PR head as their full gate, after their focused checks pass.
-- **Never rerun the full gate on an unchanged candidate.** A full-gate result (yours or CI's) for an exact SHA stands for that SHA: cite it instead of repeating it. Any edit, rebase or merge makes a new candidate; then rerun what the change can affect and the full gate once more on the final SHA.
-- **Docs-only PRs still run the Linux jobs in CI**, which build and run every test, including the Rust `docs_links::` test; only the native Windows build is skipped. Anything else, including a mixed change with a single non-Markdown file, a renamed source file or the `.claude/skills` link, runs every job (`.github/ci/docs-only.py`, tested in `test_ci_scripts.py`).
+**What CI runs** on every PR head: `cargo nextest` (each test in its own process) over the core's library, CLIs and
+integration tests and the GUI's binary, the doc tests, Clippy with warnings as errors, `cargo fmt`, the docs and file-size
+checks, the CI script tests, the golden-change report, and the Windows build and smoke tests (CLI, GUI walkthrough, setup
+backup) unless the PR is docs-only. **What CI does not run:** `cargo test --workspace`, where the tests of a binary share one
+process and can interfere through globals, environment, the language setting and shared paths; the ignored stress and
+benchmark suites (weekly **Extended fuzz** runs the fuzz suites); screenshots that someone looks at; anything on a machine.
+A green CI run is therefore not the full gate: the shared-process run is local only.
+
+Rules:
+
+- **Once per SHA.** A result for an exact SHA, yours or CI's, stands for that SHA: cite it instead of repeating it. Any edit,
+  rebase or merge makes a new candidate: rerun only what the change can affect, and the full gate once more on the final SHA
+  when its row asks for it.
+- **Zero tests is a failure.** `cargo test <filter>` passes when the filter matches nothing (`0 passed`), and so does a
+  `tests/` file missing from `tests/main.rs`. Read the count of every filtered run and treat 0 as a failure, or use
+  `cargo nextest run --no-tests=fail <filter>`, as CI does.
+- **Docs-only PRs** are classified by `.github/ci/docs-only.py` (tested in `test_ci_scripts.py`); a mixed change, a renamed
+  source file or the `.claude/skills` link runs every job.
 
 ## 1. Local development vs integration gates
 
-### Fast iteration (during development)
-
-The authoritative workflow (one-time setup, focused loop, full gate, optional benchmarks, adding a test, worktrees) is
-"The agent loop" in [development](development.md); this section only summarises it. Run focused tests matching the subsystem
-you touched, from the repository root (see development.md for why not `-p patiocnc-core`, and the expected times):
-
-```bash
-cargo test --locked --lib <filter>
-cargo test --locked --test integration <suite>::
-cargo test --locked -p patiocnc-gui <filter>
-cargo clippy --locked --all-targets -- -D warnings
-```
+The focused loop, with timings and why to run from the repository root, is [the agent loop](development.md#the-agent-loop).
 
 ### Full integration gate (on the exact candidate commit)
 
@@ -104,12 +112,13 @@ Environment/flag controls:
 
 ## 4. PR evidence checklist
 
-Include the following in every modernization PR:
+The PR description carries the [work contract](development.md#work-contract); its Evidence line covers:
 
-- [ ] Exact base SHA and candidate commit SHA tested.
-- [ ] Owned files / scope and confirmation of zero overlap with active feature branches (e.g., `vcarve-opt`).
-- [ ] Exact test commands run and pass/fail/skipped counts (explicitly mark unavailable checks such as macOS/Windows native smoke as `skipped`/`pending`).
-- [ ] Golden diff check (`git diff --stat <base> -- tests/data tests/golden`).
-- [ ] CLI smoke output (for CAM/core changes) or screenshot captures inspected (for GUI changes).
-- [ ] Benchmark comparison against R0 baseline (for performance-sensitive or pipeline changes).
-- [ ] Relative link check (`cargo test --locked --test integration docs_links::`) and updated living docs and any affected plan.
+- [ ] Base SHA and the exact candidate SHA the results are for, and the [matrix](#verification-matrix) row used.
+- [ ] `Owns` checked against open PRs, drafts included.
+- [ ] Local commands with their pass/fail/ignored counts (no filtered run at 0), kept apart from CI results for the same SHA,
+  and checks not performed named as such (native smoke on other platforms, the shared-process run if skipped, hardware).
+- [ ] Golden diff (`git diff --stat <base> -- tests/data tests/golden`): none, or explained line by line.
+- [ ] CLI output read (CAM/core changes) or screenshots looked at (GUI changes).
+- [ ] Benchmark comparison against the R0 baseline (performance-sensitive or pipeline changes).
+- [ ] `python3 .github/ci/check-docs.py` and `check-sizes.py` clean; living docs and the affected plan updated.

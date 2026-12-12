@@ -24,7 +24,8 @@ Four kinds of command, in this order. Run them from the repository root without 
 plain command select the whole workspace, so it reuses what `cargo test --workspace` built, while `-p patiocnc-core` resolves
 fewer dependency features and builds part of the dependencies and the core a second time (about a minute the first time).
 
-1. **Once per environment**: `bash scripts/agent-setup.sh` (Linux). It installs the system libraries and `cargo-nextest` when
+1. **Before the first build in an environment**: `bash scripts/agent-setup.sh` (Linux). Skip it for read-only audits,
+   planning and Markdown-only changes: they need no Cargo fetch or build ([verification matrix](testing-and-performance.md#verification-matrix)). It installs the system libraries and `cargo-nextest` when
    they are missing, fetches the crates and builds every test target and the check and Clippy metadata. It is idempotent and
    non-interactive (root, or a user with password-less sudo; `AGENT_SETUP_SKIP_APT=1` without either), so rerun it after an
    interruption or on a reused machine: on a prepared checkout it takes seconds.
@@ -43,7 +44,7 @@ fewer dependency features and builds part of the dependencies and the core a sec
    An edit to a file in `tests/` only rebuilds the `integration` binary (1 s). While a long command runs, keep reading or
    editing the next independent part instead of waiting; run independent focused commands one after another, not in parallel
    in one checkout (they wait for the same build lock).
-3. On the exact final commit run the [full gate](testing-and-performance.md#full-integration-gate-on-the-exact-candidate-commit). Record failures and skips. Repeat affected checks after edits.
+3. **Once, on the final candidate**: what the [verification matrix](testing-and-performance.md#verification-matrix) row of the change asks, the full gate included when it does. Record counts, failures and skips.
 4. **Optional, expensive** (only when the change is about them): the ignored stress and benchmark tests, in release:
    `cargo test --release --test integration random_projects:: -- --ignored`, `hostile::` likewise,
    `cargo test --release --test integration vcarve_optimization::vcarve_benchmarks -- --ignored --nocapture`,
@@ -77,8 +78,9 @@ Give each worktree (or clone) its own `target/`, the default: Cargo locks the bu
 of a similar commit first (Cargo then rebuilds only what differs). Share `~/.cargo` (the crates and installed tools), never one
 `target/` between agents that build at the same time. Run timing measurements only when nothing else builds on the machine.
 
-**Cloud sessions.** Use the setup script as the cloud environment's setup script, which runs as root in the folder that holds
-the checkout, before the session starts:
+**Cloud sessions.** For an environment used to implement and test, use the setup script as the cloud environment's setup
+script, which runs as root in the folder that holds the checkout, before the session starts (an environment only for review,
+planning or documentation leaves it out and starts in seconds):
 
 ```bash
 for d in PatioCNC patiocnc; do if [ -d "$d" ]; then (cd "$d" && bash scripts/agent-setup.sh); break; fi; done
@@ -90,10 +92,24 @@ case-sensitive; the loop tries both and does nothing when neither exists.
 Without it, the first test command of a fresh checkout builds from nothing (`cargo test --test integration golden::`: 101 s,
 `cargo test --workspace --no-run`: about 3.5 minutes); with it, the first command after an edit takes the times above.
 
+### Skills
+
+`.agents/skills/` is the one copy of the workflow skills (Codex reads it directly). `.claude/skills` is a symbolic link to it
+for Claude Code. Where Git cannot make links (Windows without Developer Mode, or `core.symlinks=false`), it checks the link
+out as a one-line text file holding `../.agents/skills`; `check-docs.py` accepts that. Then either enable links (turn on
+Developer Mode, `git config core.symlinks true`, `git checkout -- .claude/skills`) or skip discovery: the root `AGENTS.md`
+links every `SKILL.md`, so an agent opens the one it needs directly. Never copy the skills into `.claude/skills`, and never
+commit the placeholder as a changed file.
+
 ### Work contract
 
 Every piece of parallel work, and every PR an agent opens, starts with this block at the top of the PR description (for
 planned work, copy it from the plan section). Git and the PR hold execution state and evidence; there is no other tracker.
+
+**Claim before you build.** When agents work at the same time, ownership is settled before significant implementation, in
+one of two ways: the coordinating session assigns each agent its contract (base, `Owns`) before starting it, or the agent
+opens a draft PR whose description holds the contract as soon as it has scoped the work, before writing code. Until one of
+those exists the agent only reads. Open PRs, drafts included, are the record of who owns what.
 
 ```text
 Base:        <origin/main SHA the branch starts from (git fetch origin main; git rev-parse origin/main)>
@@ -102,26 +118,21 @@ Owns:        <files or folders only this work edits; overlap with open PRs: none
 Depends on:  <merged PRs or plan steps that must land first; none>
 Plan:        <links to the plan section(s), e.g. docs/plans/model.md#r21b-core-first>
 Acceptance:  <tests that must pass or be added; golden drift: none | explained in commit>
-Tier:        <docs | focused + CI | full gate>  (see testing-and-performance.md#verification-tiers)
+Verify:      <the verification-matrix row: docs | leaf | shared contract | integration>
 Evidence:    <filled in at the end: commands run, candidate SHA, results, what was skipped>
 ```
 
-Check overlap before claiming files: `gh pr list --state open`, then `gh pr diff <n> --name-only` for each
-(or compare `git diff --name-only origin/main...origin/<branch>` without `gh`). One worktree per contract (see above). Overlapping `Owns` entries are serialized, never edited in parallel; shared contracts
+Check overlap before claiming files: `gh pr list --state open` (drafts included) and the `Owns` line of each, or
+`gh pr diff <n> --name-only`; without `gh`, `git diff --name-only origin/main...origin/<branch>`. A file another open
+contract owns is not edited until that PR merges or hands it over in its description. One worktree per contract (see above).
+Overlapping `Owns` entries are serialized, never edited in parallel; shared contracts
 (model, ids, document, history, toolpath root, post engine) have one open contract at a time.
 
 ### CI
 
-CI (`.github/workflows/ci.yml`, explained in `.github/ci/README.md`) runs every command with `--locked` (dependencies pinned to
-`Cargo.lock`). The aggregate `test` check requires the docs and file-size checks (`check-docs.py`, `check-sizes.py`, no Rust build), Rust formatting
-and three Linux jobs:
-
-- `core`: `cargo nextest run --profile ci --workspace --lib --bin patio-gcode --bin patio-i18n --test integration --test i18n`,
-  then the doc tests `cargo test --workspace --doc`.
-- `gui`: `cargo nextest run --profile ci --workspace --bin patiocnc`.
-- `clippy`: `cargo clippy --locked --workspace --all-targets -- -D warnings`.
-
-Windows smoke must pass when selected. Qualifying docs-only PRs skip native jobs. macOS smoke is available on manual dispatch.
+What CI runs and what it leaves out (the shared-process `cargo test --workspace` among it) is in the
+[verification matrix](testing-and-performance.md#verification-matrix); the jobs themselves are explained in
+[`.github/ci/README.md`](../../.github/ci/README.md).
 
 ## Testing like the end user
 

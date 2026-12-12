@@ -251,7 +251,7 @@ Follow the [integration gate](../engineering/testing-and-performance.md), inspec
 | H1 | All typed changes invert exactly; invalid compound edits rollback | edit/document unit tests | 1–2 |
 | H2 | 1,000 deterministic seeded mixed command sequences in CI; longer ignored stress run; scopes, arrays, Parts, references | `tests/history_props.rs` | 1–2 |
 | H3 | Coalescing, cancellation, no-op, redo invalidation, selection, sync and saved-state identity | history/document tests | 1–2 |
-| H4 | Retained memory ratio, bounded history, shared blobs, 100k shape timing | `tests/history_memory.rs`, release benchmark | 0, 2 |
+| H4 | Retained memory ratio, bounded history, shared blobs, 100k shape timing | `tests/history_memory.rs`, release benchmark | R2.0 baseline (done, #99), 2 |
 | E1 | Registry IDs/shortcuts unique, deterministic order and availability reasons | `tests/registry.rs` + GUI audit | 3–6 |
 | E2 | Tool plan determinism, preview/commit equivalence, stale revision rejection and undo | `tests/tools.rs` | 3–4 |
 | E3 | Dialog lifecycle, stage visibility, gestures, overlays and frame timing | GUI tests, screenshots, release perf | 4 |

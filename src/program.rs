@@ -1,5 +1,5 @@
 //! The intermediate representation (IR) between the toolpath generator and the G-code text (the design:
-//! `docs/devlog/post-processors-and-machines/spec.md`).
+//! `docs/architecture/cam.md`).
 //!
 //! `toolpath::generate` asks the job's post (`crate::post`) what the controller can do, walks the operations and pushes
 //! [`Event`]s, in program order, into a [`Program`]; the post turns the program into text (`crate::post`: the post engine with the

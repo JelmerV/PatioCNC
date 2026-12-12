@@ -66,7 +66,6 @@ pub mod text;
 pub mod toollib;
 pub mod toolnum;
 pub mod verify;
-// `src/toolpath.rs` waits until the toolpath-pipeline sprint moves it (see docs/devlog/app-architecture/spec.md).
 // Only `unwrap_used` is exempted: `expect_used` is enforced here too, because a panic in the G-code pipeline costs the
 // user their program.
 #[allow(clippy::unwrap_used)]

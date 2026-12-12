@@ -1,4 +1,4 @@
-//! The motion cross-check (`docs/devlog/post-processors-and-machines/spec.md`, "Verification"): the moves the post wrote, as `verify` reads them back from the
+//! The motion cross-check (`docs/architecture/cam.md`): the moves the post wrote, as `verify` reads them back from the
 //! final text, must be the program's moves, in order. A post that drops, swaps, mis-scales or bends a move stops the export.
 //!
 //! `verify::read` parses the text (it shares no code with the generator or the post engine) and hands each move line to a

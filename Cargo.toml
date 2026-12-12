@@ -53,7 +53,7 @@ path = "tests/i18n.rs"
 # opt-level 1 for the workspace crates too: the geometry, Clipper, relief and golden-matrix tests run about three times
 # faster than at 0, while a rebuild after an edit costs little more. Debug assertions and overflow checks stay on (the
 # dev profile's defaults). Line tables keep file and line in backtraces; the dependencies carry no debug info, which keeps
-# target/ and the CI cache small and the links quick. Measured in docs/devlog/build-speed/phase-2-profile.md.
+# target/ and the CI cache small and the links quick. See PR #97 for measurements.
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"

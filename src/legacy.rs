@@ -1,5 +1,5 @@
-//! The names PutiaCNC used, read as PatioCNC's: the rebrand's compat rules (decisions D2 and D5 of
-//! `docs/devlog/rebrand-patiocnc/spec.md`, rows L-PUTIA-01 to L-PUTIA-07 of `docs/legacy.md`).
+//! The names PutiaCNC used, read as PatioCNC's: the rebrand's compat rules (decisions D2 and D5,
+//! rows L-PUTIA-01 to L-PUTIA-07 of `docs/legacy.md`).
 //!
 //! Every old format tag, file extension and the old config folder are translated here, in one step, when a file is read. The
 //! loaders then see only current names, and nothing ever writes an old one. Only names are translated: a file whose *shape* is

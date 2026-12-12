@@ -1,5 +1,5 @@
 //! Per-operation generation time, for comparing before and after the toolpath-pipeline refactor and cache
-//! (docs/devlog/toolpath-pipeline/spec.md).
+//! (docs/architecture/cam.md).
 //!
 //! `cargo run --release --example op_time`: runs each built-in sample and `examples/projects/oval-sign.project.json`
 //! on the fixed golden machine (GRBL, metric, arcs off) whole and one operation at a time. `N=` runs (default 3);

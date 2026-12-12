@@ -1,4 +1,4 @@
-//! The independence rule (`ARCHITECTURE.md`): `verify`, `replay` and `crosscheck` read the final G-code text and share no code with
+//! The independence rule (`docs/architecture/cam.md`): `verify`, `replay` and `crosscheck` read the final G-code text and share no code with
 //! `toolpath` or the posts, so a mistake in the generator or a post cannot hide itself in the check or the 3D preview. This test reads
 //! their source and fails on any path into `crate::toolpath` or `crate::post`, naming the file and the line: in a `use` line, inside a
 //! `use crate::{…}` group, or written out in the code (`crate::toolpath::num(…)`). The names the crate root re-exports from either module
@@ -288,7 +288,7 @@ fn the_readers_reach_neither_the_generator_nor_the_posts() {
         }
     }
     assert!(bad.is_empty(),
-        "these read the G-code text on their own and must share no code with `toolpath` or the posts (ARCHITECTURE.md, the independence \
+        "these read the G-code text on their own and must share no code with `toolpath` or the posts (docs/architecture/cam.md, the independence \
          rule); write what they need in the module itself, or move plain data to a neutral module such as `moves`:\n{}", bad.join("\n"));
 }
 

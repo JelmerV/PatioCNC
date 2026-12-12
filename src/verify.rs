@@ -11,7 +11,7 @@
 //! What it knows of the post that wrote the text is a small description, [`ReadBack`], plain data that the post package fills in (its
 //! comment style, whether I/J are incremental, line numbers, whether motion codes are written on every move, the dwell unit, the
 //! decimals of the axes, which tool numbers are pens). It parses the text itself and shares no code with the generator or the post
-//! engine (ARCHITECTURE.md), so a broken post cannot hide a wrong move behind the code that wrote it. [`read`] reports what it sees
+//! engine (docs/architecture/cam.md), so a broken post cannot hide a wrong move behind the code that wrote it. [`read`] reports what it sees
 //! as [`Fact`]s, line by line, for the motion cross-check (`crosscheck`) and the tool-changer checks ([`AtcCheck`]); one pass serves
 //! all three.
 

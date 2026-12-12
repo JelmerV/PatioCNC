@@ -1,5 +1,5 @@
 //! Post-processors: a [`Program`] (the generator's events) written as G-code text for one controller (the design:
-//! `docs/devlog/post-processors-and-machines/spec.md`).
+//! `docs/architecture/cam.md`).
 //!
 //! Every post implements [`Post`] and declares what its controller can do ([`Caps`]); the generator reads the capabilities before
 //! it generates, the post renders afterwards. One engine implements the trait. It loads a *post package* with a TOML manifest

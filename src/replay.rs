@@ -9,7 +9,7 @@
 //! `(Tool: name)` for the tool in the spindle (an operation's second tool shows as `alt`), `(Pass n)` and `(Pass n, levelling lap)`.
 //! Lines it cannot place (machine coordinates with `G53`, relative moves, radius arcs) are listed in `unknown`, not guessed at.
 //!
-//! The independence rule (`ARCHITECTURE.md`): this module reads the final text and shares no code with `toolpath` or the posts, so a
+//! The independence rule (`docs/architecture/cam.md`): this module reads the final text and shares no code with `toolpath` or the posts, so a
 //! mistake in the generator or a post shows in the preview instead of agreeing with itself. Where the work zero is, how a stop line
 //! carries its message and how a tool's name looks in a comment are worked out here; `tests/independence.rs` fails on an import of
 //! either. The move record itself is plain data in `moves`.

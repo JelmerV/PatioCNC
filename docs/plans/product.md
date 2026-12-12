@@ -61,7 +61,7 @@ Coordinate layout changes with the [workspace proposal](workspace.md).
 
 - Wayland: the maximized state is not read from the compositor (under X11 it is, `gui/src/wmstate.rs`, 0.7.5), so a window the compositor maximizes or restores can show the wrong title-bar button there.
 - A narrow window (tiled to half the screen, below about 914 points) hides both side panels and cannot show either; a panel could be shown over a narrower drawing.
-- macOS (the app runs there; checked by the maintainer): fix a few mouse cursor icons (list to come from the maintainer). The app keeps its own header bar on macOS (no native title bar; see `docs/devlog/three-step-workflow/spec.md`).
+- macOS (the app runs there; checked by the maintainer): fix a few mouse cursor icons (list to come from the maintainer). The app keeps its own header bar on macOS (no native title bar).
 - Maybe later: dimension lines (linear, radius, diameter, angle; display only, attached to their points). Left out for now: operations already group shapes by what is cut.
 - Text: manual kerning handles on the canvas.
 - Text along an open path.

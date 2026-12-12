@@ -1,4 +1,4 @@
-//! `Document` is the only writer of a project (`docs/devlog/three-step-workflow/spec.md`, "The document in the core"). This reads
+//! `Document` is the only writer of a project (`docs/architecture/document.md`). This reads
 //! `src/document.rs` and fails on any public function that hands out `&mut ProjectData` / `&mut ProjectFile`, or that takes a
 //! closure over them other than `edit` and `edit_continuous`.
 

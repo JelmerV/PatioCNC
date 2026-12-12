@@ -3,7 +3,7 @@
 //! warnings and the 3D preview work on either.
 //!
 //! A neutral home for the type: the replay reads the text on its own and shares no code with `toolpath` or the posts (the independence
-//! rule in `ARCHITECTURE.md`), so the type both build cannot live in `toolpath`. Plain data only: nothing here decides G-code or reads it,
+//! rule in `docs/architecture/cam.md`), so the type both build cannot live in `toolpath`. Plain data only: nothing here decides G-code or reads it,
 //! and this module imports neither `toolpath` nor `post` (`tests/independence.rs` holds it to that).
 
 #[derive(Debug, Clone)]

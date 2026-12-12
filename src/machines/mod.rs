@@ -6,10 +6,9 @@
 //! machine (`Machines.def`). [`Store`] reads and writes the folders. A `.patiomachine` file is one folder as a zip ([`export_folder`],
 //! [`Store::import`]).
 //!
-//! Nothing from before v0.8.0 is converted: the machine list of those versions (`<config dir>/machines.json`) is not read (one note
+//! Pre-v0.8 machine settings require reselection: the machine list of those versions (`<config dir>/machines.json`) is not read (one note
 //! says so, and the file is left as it is), and a project whose machine copy has no post reference opens with a note and cannot export
-//! until its machine is chosen again ([`old_machine_note`]). See `docs/devlog/post-processors-and-machines/phase-4c-machine-manager.md`,
-//! "After the sprint".
+//! until its machine is chosen again ([`old_machine_note`]). See `docs/legacy.md`.
 
 use crate::i18n::{tr, tr_f};
 use crate::model::{Machine, ProjectData};

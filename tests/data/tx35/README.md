@@ -1,6 +1,6 @@
 # TX-35 ATC fixtures
 
-Reference material for the TX-35 post package (see [`docs/devlog/post-processors-and-machines/spec.md`](../../../docs/devlog/post-processors-and-machines/spec.md), "Verification", item 4).
+Reference material for the TX-35 post package (see [original post specification](https://github.com/JelmerV/PatioCNC/blob/687b9fd7bc12af22955f4b18b79ab21db092ee7c/docs/devlog/post-processors-and-machines/spec.md), "Verification", item 4).
 These files are inputs to tests: do not edit them. They keep their original CRLF line endings (`.gitattributes`).
 
 | File | What it is |

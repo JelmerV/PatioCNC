@@ -31,7 +31,7 @@ The sprint is done and shipped in v0.8.0 (`docs/devlog/post-processors-and-machi
 ## Small
 - [ ] Wayland: the maximized state is not read from the compositor (under X11 it is, `gui/src/wmstate.rs`, 0.7.5), so a window the compositor maximizes or restores can show the wrong title-bar button there.
 - [ ] A narrow window (tiled to half the screen, below about 914 points) hides both side panels and cannot show either; a panel could be shown over a narrower drawing.
-- [ ] macOS (the app runs there; checked by the maintainer): fix a few mouse cursor icons (list to come from the maintainer). The app keeps its own header bar on macOS (no native title bar; see `docs/devlog/three-step-workflow/spec.md`).
+- [ ] macOS (the app runs there; checked by the maintainer): fix a few mouse cursor icons (list to come from the maintainer). The app keeps its own header bar on macOS (no native title bar; see `docs/architecture/cam.md`).
 - [x] Mark clamp collisions on the 2D drawing too (a clamp the toolpath runs into turns solid red with the same warning sign as the 3D preview).
 - [x] Count the tool holder in the clamp check: Holder dia. in the machine settings (behind a "Tool holder" switch, off by default), Stick-out in the tool manager (0 = unknown, check off). Also drawn in the 3D preview, which turns the clamp and the touching part red during the replay, with a banner. Not done: the holder against the stock itself (a deep cut with a short stick-out) and the shank diameter in the clamp check.
 - [x] Move shapes into an existing operation: "Use selected shapes" (shown in the active operation, and in any operation without shapes). Maybe later: a right-click menu.
@@ -141,7 +141,7 @@ Machine side
 Reach and polish
 - [x] Italian translation (0.7.0): the whole interface, chosen in Preferences or the setup assistant.
 - [ ] A colour-blind-safe theme.
-- [ ] More languages (right-to-left and CJK out of scope for now; see docs/devlog/i18n/plan.md).
+- [ ] More languages (right-to-left and CJK out of scope for now; see docs/architecture/cam.md).
 - [x] Distribution — Linux AppImage, macOS disk image and portable Windows zip.
 - [ ] Distribution — Windows MSI. The WiX v3 installer and `windows-msi` job are in place. CI checks silent installation and removal. Try the interactive installer and first launch before publishing. See [Windows packaging](docs/windows.md).
 - [ ] Distribution — Flatpak. Pin a release tag and submit to Flathub. CI builds the bundle with offline Cargo and smoke-tests the launch. See [Flatpak packaging](docs/flatpak.md).

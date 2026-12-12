@@ -180,7 +180,7 @@ Keep `clip`/`i_overlay` and integer paths for polygon booleans, V-carve Voronoi 
 - Record failure modes, Hausdorff/area error, determinism, time, memory, dependency footprint and licensing. Set per-operation acceptance limits before selecting a candidate.
 - If a clear benefit exists, propose a separate scoped strategy pilot behind opt-in settings, with deliberate reviewed output changes. Otherwise keep `clip`/`i_overlay` and close the evaluation.
 - Assess whether the curve representation reduces preprocessing cost on dense V-carve inputs. V-carve continues to consume validated polygon paths unless a future separate project proves equal or better safety and coverage. Do not weaken the radial margin or change graph pruning as a side effect of curve import.
-- Update `ARCHITECTURE.md`, `docs/features.md`, `docs/testing.md`, sprint index and cross-links. Record the disposition of every historical proposal. After PR #55 or an equivalent archive is merged and verified, the historical branch may be deleted.
+- Update `docs/architecture/cam.md`, `docs/features.md`, `docs/testing.md`, sprint index and cross-links. Record the disposition of every historical proposal. After PR #55 or an equivalent archive is merged and verified, the historical branch may be deleted.
 
 **Gate:** documented adoption/no-adoption decision, no unfinished experimental runtime paths, accepted regression report and all current CI gates green.
 

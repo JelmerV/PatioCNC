@@ -1,6 +1,6 @@
 //! Independent analytical oracle, swept-cutter safety checks, deterministic fixtures,
 //! and reproducible benchmark collector for the V-carve optimization sprint
-//! (`docs/devlog/vcarve-optimization/spec.md`).
+//! (`docs/architecture/cam.md`).
 //!
 //! Independence: all geometric inclusion, wall-distance, target-surface, cutter-envelope,
 //! and prior-sweep stepdown checks are computed directly from the input `ProjectData`

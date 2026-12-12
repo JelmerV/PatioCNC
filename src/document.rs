@@ -4,8 +4,7 @@
 //! There is no `&mut ProjectData` accessor and no other mutation closure: view state (`act`, `hidden_ops`), the automatic
 //! syncs with the tool library and the machine list, and the scratch copies of tool previews each have a narrow method.
 //!
-//! The GUI, the CLI, tests and fuzz runs all edit a project through it (`docs/devlog/three-step-workflow/spec.md`, "The
-//! document in the core").
+//! The GUI, the CLI, tests and fuzz runs all edit a project through it (`docs/architecture/document.md`).
 use crate::history::{self, History, Scope};
 use crate::ids::OperationId;
 use crate::model::{LoopData, Machine, ProjectData, ProjectFile, Tool};

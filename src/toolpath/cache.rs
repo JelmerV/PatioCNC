@@ -115,7 +115,7 @@ fn missing(k: usize) -> OpKey {
 ///
 /// The language stays in the key while strategies write their notes as translated text at prepare time: a cached `Prepared` or
 /// `Planned` holds sentences in one language. It can leave once notes are typed and translated when the output is assembled
-/// (`docs/devlog/toolpath-architecture-followup/spec.md`, R4 and R5).
+/// (`docs/architecture/cam.md`).
 pub fn prep_key(input: &OpInput) -> OpKey {
     let mut w = DualHashWriter::new();
     write_json(&mut w, &(crate::i18n::language(), input));

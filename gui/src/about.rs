@@ -2,8 +2,8 @@
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
 
-/// This fork's repository (there is no project page yet: the repository stands in for it).
-const REPO_URL: &str = "https://github.com/JelmerV/patiocnc";
+/// This fork's repository (the About window links the repository; the project page is https://jelmerv.github.io/PatioCNC/).
+const REPO_URL: &str = "https://github.com/JelmerV/PatioCNC";
 /// The upstream project this is a fork of, credited in the window.
 const UPSTREAM_URL: &str = "https://github.com/tonyrh/putiacnc";
 
@@ -229,7 +229,7 @@ pub fn window(ctx: &egui::Context, open: &mut bool, gl_info: &str) {
                 ui.weak(tr("Design and CAM software for CNC routers. From design to machining."));
             });
         }).response;
-        // the whole top block is a link to the repository (there is no project page yet)
+        // the whole top block is a link to the repository
         let link = ui.interact(head.rect, egui::Id::new("about_head"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(REPO_URL);
         if link.clicked() { let _ = open::that_detached(REPO_URL); }
         ui.add_space(10.0);
@@ -278,7 +278,7 @@ mod tests {
         assert!(
             UPSTREAM_URL.ends_with("github.com/tonyrh/putiacnc") && !REPO_URL.contains("tonyrh")
         );
-        assert_eq!(REPO_URL, "https://github.com/JelmerV/patiocnc");
+        assert_eq!(REPO_URL, "https://github.com/JelmerV/PatioCNC");
     }
 
     #[test]

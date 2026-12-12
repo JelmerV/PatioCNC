@@ -167,5 +167,191 @@ class LinuxDepsBackground(Files):
         self.assertIn("did not finish in 1s", done.stdout)
 
 
+class DocsOnly(Files):
+    """docs-only.py on a throwaway repository: a base commit, then a commit that applies the given change."""
+
+    def classify(self, change):
+        repo = Path(tempfile.mkdtemp(dir=self.dir))
+        git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, text=True)
+        git("init", "-q")
+        git("config", "user.email", "ci@example.invalid")
+        git("config", "user.name", "ci")
+        (repo / "src").mkdir()
+        (repo / "src" / "lib.rs").write_text("pub fn f() {}\n")
+        (repo / "README.md").write_text("x\n")
+        git("add", "-A")
+        git("commit", "-qm", "base")
+        change(repo)
+        git("add", "-A")
+        git("commit", "-qm", "head")
+        out = subprocess.run(
+            ["python3", str(HERE / "docs-only.py"), "HEAD~1", "HEAD"],
+            cwd=repo, check=True, capture_output=True, text=True,
+        )
+        return out.stdout.strip()
+
+    @staticmethod
+    def write(*paths):
+        def change(repo):
+            for p in paths:
+                f = repo / p
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text("changed\n")
+        return change
+
+    def test_markdown_for_people_and_agents_is_docs_only(self):
+        self.assertEqual(
+            self.classify(self.write("README.md", "ROADMAP.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md",
+                                     "docs/plans/model.md", ".agents/skills/plan/SKILL.md",
+                                     "src/AGENTS.md", "src/toolpath/CLAUDE.md", "website/AGENTS.md")),
+            "true",
+        )
+
+    def test_mixed_documentation_and_production_changes_are_not_docs_only(self):
+        self.assertEqual(self.classify(self.write("docs/plans/model.md", "src/lib.rs")), "false")
+        self.assertEqual(self.classify(self.write("AGENTS.md", "Cargo.toml")), "false")
+        self.assertEqual(self.classify(self.write(".agents/skills/plan/SKILL.md", ".github/workflows/ci.yml")), "false")
+
+    def test_other_files_in_documentation_folders_are_not_docs_only(self):
+        self.assertEqual(self.classify(self.write("website/index.html")), "false")
+        self.assertEqual(self.classify(self.write("tests/data/README.md")), "false")
+        self.assertEqual(self.classify(self.write("src/notes.md")), "false")
+        self.assertEqual(self.classify(self.write(".agents/skills/plan/run.sh")), "false")
+        self.assertEqual(self.classify(self.write("docs/images/shot.png")), "false")
+
+    def test_moving_source_into_docs_is_not_docs_only(self):
+        def move(repo):
+            (repo / "docs").mkdir()
+            (repo / "src" / "lib.rs").rename(repo / "docs" / "lib.md")
+        self.assertEqual(self.classify(move), "false")
+
+    def test_a_symlink_is_not_docs_only(self):
+        def link(repo):
+            (repo / ".claude").mkdir()
+            os.symlink("../.agents/skills", repo / ".claude" / "skills")
+        self.assertEqual(self.classify(link), "false")
+
+
+class CheckDocs(Files):
+    """check-docs.py on a small repository built in a temporary folder."""
+
+    check_docs = load("check-docs")
+
+    def repo(self, **overrides):
+        files = {
+            "AGENTS.md": "[r](ROADMAP.md) [d](docs/README.md) [p](.agents/skills/plan/SKILL.md) [s](src/AGENTS.md)\n",
+            "CLAUDE.md": "@AGENTS.md\n",
+            "ROADMAP.md": "# Roadmap\n\nSee [the step](docs/plan.md#step-one-first).\n",
+            "docs/README.md": "# Docs\n",
+            "docs/plan.md": "# Plan\n\n## Step one: first\n\n```\n## not a heading\n```\n",
+            ".agents/skills/plan/SKILL.md": "---\nname: plan\ndescription: Plan things.\n---\n# Plan\n",
+            "src/AGENTS.md": "# Core\n\nSee [root](../AGENTS.md).\n",
+            "src/CLAUDE.md": "@AGENTS.md\n",
+        }
+        files.update(overrides)
+        root = Path(tempfile.mkdtemp(dir=self.dir))
+        for name, text in files.items():
+            if text is None:
+                continue
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        return root
+
+    def problems(self, **overrides):
+        return self.check_docs.check(self.repo(**overrides))
+
+    def test_a_consistent_repository_passes(self):
+        self.assertEqual(self.problems(), [])
+
+    def test_a_missing_file_is_reported(self):
+        self.assertIn("docs/README.md: link to missing file gone.md", self.problems(**{"docs/README.md": "[x](gone.md)\n"}))
+
+    def test_a_missing_heading_is_reported(self):
+        found = self.problems(**{"ROADMAP.md": "[x](docs/plan.md#step-two)\n"})
+        self.assertIn("ROADMAP.md: no heading for #step-two in docs/plan.md", found)
+
+    def test_links_inside_code_are_ignored(self):
+        self.assertEqual(self.problems(**{"docs/README.md": "`[x](gone.md)`\n\n```\n[y](gone.md)\n```\n"}), [])
+
+    def test_a_skill_whose_name_differs_from_its_folder_is_reported(self):
+        found = self.problems(**{".agents/skills/plan/SKILL.md": "---\nname: planning\ndescription: x\n---\n"})
+        self.assertTrue(any("name is 'planning'" in p for p in found), found)
+
+    def test_a_skill_without_description_is_reported(self):
+        found = self.problems(**{".agents/skills/plan/SKILL.md": "---\nname: plan\n---\n"})
+        self.assertTrue(any("description missing" in p for p in found), found)
+
+    def test_an_unlinked_skill_or_folder_guide_is_reported(self):
+        found = self.problems(**{"AGENTS.md": "[r](ROADMAP.md) [d](docs/README.md)\n"})
+        self.assertIn("AGENTS.md: does not link the plan skill", found)
+        self.assertIn("AGENTS.md: does not link src/AGENTS.md", found)
+
+    def test_a_folder_guide_without_claude_import_is_reported(self):
+        found = self.problems(**{"src/CLAUDE.md": None})
+        self.assertIn("src/CLAUDE.md: missing (one line: @AGENTS.md)", found)
+
+    def test_the_claude_skills_link_must_point_at_the_agent_skills(self):
+        root = self.repo()
+        (root / ".claude").mkdir()
+        os.symlink("../elsewhere", root / ".claude" / "skills")
+        self.assertTrue(any(p.startswith(".claude/skills: must be a link") for p in self.check_docs.check(root)))
+
+    def test_the_placeholder_git_writes_without_symlinks_is_accepted(self):
+        root = self.repo()
+        (root / ".claude").mkdir()
+        (root / ".claude" / "skills").write_text("../.agents/skills")
+        self.assertEqual(self.check_docs.check(root), [])
+
+    def test_a_copied_skills_folder_is_refused(self):
+        root = self.repo()
+        (root / ".claude" / "skills" / "plan").mkdir(parents=True)
+        (root / ".claude" / "skills" / "plan" / "SKILL.md").write_text("---\nname: plan\ndescription: copy\n---\n")
+        self.assertTrue(any(p.startswith(".claude/skills: must be a link") for p in self.check_docs.check(root)))
+
+
+class CheckSizes(Files):
+    """check-sizes.py on a throwaway git repository."""
+
+    check_sizes = load("check-sizes")
+
+    def repo(self, files, listed=None):
+        root = Path(tempfile.mkdtemp(dir=self.dir))
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+        for name, size in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x" * size)
+        if listed is not None:
+            self.check_sizes.write_list(root / self.check_sizes.LIST, listed)
+        return root
+
+    def test_small_files_pass(self):
+        self.assertEqual(self.check_sizes.check(self.repo({"src/a.rs": 1000, "docs/a.md": 2000})), [])
+
+    def test_a_new_large_file_fails(self):
+        found = self.check_sizes.check(self.repo({"src/big.rs": self.check_sizes.LIMIT + 1}))
+        self.assertTrue(found and found[0].startswith("src/big.rs:"), found)
+
+    def test_large_data_files_are_not_checked(self):
+        self.assertEqual(self.check_sizes.check(self.repo({"tests/golden/x.nc": 10 * self.check_sizes.LIMIT})), [])
+
+    def test_a_listed_file_may_grow_a_little_but_not_more(self):
+        limit = self.check_sizes.LIMIT
+        self.assertEqual(self.check_sizes.check(self.repo({"src/big.rs": limit + 5000}, {"src/big.rs": limit + 4000})), [])
+        found = self.check_sizes.check(self.repo({"src/big.rs": 2 * limit}, {"src/big.rs": limit + 1}))
+        self.assertTrue(any("grew past" in p for p in found), found)
+
+    def test_update_drops_split_files_and_keeps_shrunk_sizes(self):
+        limit = self.check_sizes.LIMIT
+        root = self.repo({"src/split.rs": 100, "src/shrunk.rs": limit + 10}, {"src/split.rs": limit + 50, "src/shrunk.rs": limit + 900, "src/gone.rs": limit + 1})
+        self.assertEqual(self.check_sizes.check(root, update=True), [])
+        self.assertEqual(self.check_sizes.read_list(root / self.check_sizes.LIST), {"src/shrunk.rs": limit + 10})
+
+    def test_a_listed_file_that_was_deleted_is_reported(self):
+        found = self.check_sizes.check(self.repo({}, {"src/gone.rs": 50_000}))
+        self.assertTrue(any("no longer exists" in p for p in found), found)
+
+
 if __name__ == "__main__":
     unittest.main()

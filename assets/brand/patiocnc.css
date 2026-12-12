@@ -1,13 +1,13 @@
 /* PatioCNC brand tokens: the canonical palette and type of assets/brand/README.md (decision D4, revised 11 Dec 2026).
-   For the website (docs/site/ keeps a copy, docs/site/patiocnc.css) and any HTML the project writes. The app's egui
+   For the website (website/ keeps a copy, website/patiocnc.css) and any HTML the project writes. The app's egui
    theme mirrors these values in Rust (rebrand phase 7). Keep the three in step; the contrast ratios are in the README.
 
    Two layers: the five brand colours (--patio-*), and semantic tokens (--surface, --text, ...) that pages use. Pages
    use only the semantic tokens, so light and dark are one switch. Petrol and Jade identify the brand; Carbon, Canvas
    and the neutrals derived from them carry the page. Jade is never small text on a light surface (2.3:1).
 
-   The fonts are self-hosted, so every visitor sees the same type: the WOFF2 files and their OFL texts are in docs/site/fonts/,
-   written by assets/brand/tools/export_webfonts.py (the URLs below are relative to the published copy, docs/site/patiocnc.css).
+   The fonts are self-hosted, so every visitor sees the same type: the WOFF2 files and their OFL texts are in website/fonts/,
+   written by assets/brand/tools/export_webfonts.py (the URLs below are relative to the published copy, website/patiocnc.css).
    No local() source, so an older installed copy never stands in. Keep the unicode-range in step with that script. */
 @font-face {
   font-family: "Inter";

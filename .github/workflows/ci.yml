@@ -45,6 +45,22 @@ jobs:
           printf 'docs_only=%s\n' "$docs_only" >> "$GITHUB_OUTPUT"
           printf 'Markdown-only PR: %s\n' "$docs_only" >> "$GITHUB_STEP_SUMMARY"
 
+  docs:
+    # Links, heading anchors, agent skills and entry points, and the file-size ceiling, in Python: no Rust build, so it
+    # reports in seconds.
+    name: Docs and file sizes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Documentation integrity
+        run: python3 .github/ci/check-docs.py
+      - name: File-size ceiling
+        if: ${{ !cancelled() }}
+        run: python3 .github/ci/check-sizes.py
+
   fmt:
     name: Rust formatting
     runs-on: ubuntu-24.04
@@ -165,7 +181,7 @@ jobs:
 
   test:
     # Preserve the existing check name and require formatting and all three Linux jobs.
-    needs: [fmt, linux]
+    needs: [docs, fmt, linux]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -201,13 +217,18 @@ jobs:
           path: ${{ runner.temp }}/workspace-diagnostics/
           if-no-files-found: ignore
           retention-days: 14
-      - name: Require formatting and Linux checks
+      - name: Require documentation, formatting and Linux checks
         if: ${{ !cancelled() }}
         env:
           LINUX_RESULT: ${{ needs.linux.result }}
           FMT_RESULT: ${{ needs.fmt.result }}
+          DOCS_RESULT: ${{ needs.docs.result }}
           SCRIPTS_OUTCOME: ${{ steps.scripts.outcome }}
         run: |
+          if [[ $DOCS_RESULT != success ]]; then
+            echo "::error::Docs and file sizes concluded with $DOCS_RESULT. See that job for broken links, entry points or oversized files."
+            exit 1
+          fi
           if [[ $FMT_RESULT != success ]]; then
             echo "::error::Rust formatting check concluded with $FMT_RESULT. See the Rust formatting job for details."
             exit 1

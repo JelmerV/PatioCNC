@@ -1,10 +1,10 @@
-//! Writes the projects of the gallery on the project page (docs/site/gallery.html), as plain project files that fit a 300 x 200 x 60 mm machine
+//! Writes the projects of the gallery on the project page (website/gallery.html), as plain project files that fit a 300 x 200 x 60 mm machine
 //! with the starter tools: the program's sample projects, and some more that are drawn here with the same functions the program's own
 //! buttons use. Every run gives the tools new ids, so a project that is already in the gallery is only written again with `--all`
 //! (or `--only` and its id).
 //! `--relay-oval-sample` instead re-lays the lettering of the built-in oval sign (`examples/projects/oval-sign.project.json`) from
 //! PutiaCNC's words and fonts to PatioCNC's in the bundled Inter ([`relay_oval`]); it does nothing once the sample says PatioCNC.
-//! Usage: cargo run --release --example gallery -- docs/site/gallery [--all] [--only id] | --relay-oval-sample
+//! Usage: cargo run --release --example gallery -- website/gallery [--all] [--only id] | --relay-oval-sample
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::joints::{reliefs, Cut, Relief};
 use patiocnc_core::model::{
@@ -390,7 +390,7 @@ fn main() {
         .iter()
         .find(|a| !a.starts_with("--"))
         .cloned()
-        .unwrap_or_else(|| "docs/site/gallery".into());
+        .unwrap_or_else(|| "website/gallery".into());
     std::fs::create_dir_all(&out).unwrap();
     let all = args.iter().any(|a| a == "--all");
     let only = args

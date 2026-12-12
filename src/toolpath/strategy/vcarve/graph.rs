@@ -1,7 +1,7 @@
 //! Preserved medial-axis graph seam, depth-restricted roughing subgraphs, and
 //! iterative topology-aware traversal optimization (Phase 3 + Stage A stabilization).
 //!
-//! Private seam aligned with `docs/devlog/toolpath-architecture-followup/spec.md` R2:
+//! Private seam for V-carve geometry:
 //! retains finite nodes, sampled edges, clearances, target depths and required-vs-transit
 //! roles from `medial.rs` so depth roughing and route optimization operate directly on
 //! graph connectivity instead of DFS-flattened polylines.

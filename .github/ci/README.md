@@ -33,8 +33,13 @@ runs for the same PR or branch when a new one starts.
 - The `test` job also runs the tests of these scripts
   ([`test_ci_scripts.py`](test_ci_scripts.py)):
   `python3 -m unittest discover -s .github/ci -p 'test_*.py'`.
+- **Docs and file sizes** runs [`check-sizes.py`](check-sizes.py) (no new `.rs`/`.md`/`.py` file over 40 KB; the files
+  in [`large-files.txt`](large-files.txt) may not grow more than 10 %) and [`check-docs.py`](check-docs.py) without building Rust: relative links, heading
+  anchors, agent skill metadata and the entry points (`AGENTS.md` links every skill and folder guide, each guide has a
+  `CLAUDE.md` importing it). Run it locally with `python3 .github/ci/check-docs.py`. The Rust `docs_links::` test still
+  checks relative links in the core job.
 - Every file in `tests/` must be registered in `tests/main.rs` (see "Adding a
-  test" in [AGENTS.md](../../AGENTS.md)): the core job's
+  test" in [development](../../docs/engineering/development.md)): the core job's
   `test_registration::every_integration_test_file_is_registered` fails and
   names any file Cargo would otherwise skip.
 - **Build and smoke** on Windows (and on macOS only when the workflow is run by hand, without failing the run) builds both binaries, exercises
@@ -44,8 +49,8 @@ runs for the same PR or branch when a new one starts.
   test (Cargo passes on "0 passed"); the Extended fuzz steps do the same.
   The walkthrough opens egui frames, exports through the GUI and compares the
   G-code byte for byte with the CLI's output. Linux covers these same tests in
-  the full workspace suite. PRs limited to Markdown in `docs/`, `README.md`,
-  or `TODO.md` keep the Linux checks and skip the native jobs. Pushes to
+  the full workspace suite. PRs limited to Markdown in `docs/` or `.agents/`, `README.md`, `ROADMAP.md`,
+  `CHANGELOG.md` or any `AGENTS.md`/`CLAUDE.md` ([`docs-only.py`](docs-only.py)) keep the Linux checks and skip the native jobs. Pushes to
   `main` and manual dispatches always run all three platforms. For native
   window captures, use **Screenshots**.
 - Under **Committed golden-file changes**, the `test` job lists changed
@@ -56,7 +61,7 @@ runs for the same PR or branch when a new one starts.
   base, a push with the previous tip and a manual run with the first parent.
   The golden assertions still run normally. Explain every intentional
   golden change in the commit and review its diff as described in
-  [AGENTS.md](../../AGENTS.md).
+  [development](../../docs/engineering/development.md).
 
 Rust caches are isolated by runner, toolchain and job. Only pushes to `main`
 save them; a PR restores `main`'s cache, so PRs do not fill GitHub's 10 GB
@@ -66,10 +71,9 @@ profile is in [`Cargo.toml`](../../Cargo.toml) (`[profile.dev]`: opt-level 1
 for the workspace, line-table debug info, none for dependencies), the same
 locally and in CI; CI only adds `CARGO_INCREMENTAL=0`, and the Windows smoke
 job builds the workspace crates at opt-level 0 (its tests run for seconds).
-The measurements behind these choices are in
-[`docs/devlog/build-speed/`](../../docs/devlog/build-speed/README.md).
+Build profile measurements are preserved in [Git history](../../docs/README.md#history) under build-speed.
 For a focused local loop (and the expected times), see "The agent loop" in
-[AGENTS.md](../../AGENTS.md); `cargo nextest run` uses the same
+[development](../../docs/engineering/development.md); `cargo nextest run` uses the same
 [`.config/nextest.toml`](../../.config/nextest.toml) locally.
 For engineering standards, golden immutability rules, reproducible benchmarks, and the PR evidence checklist, see
 [`docs/engineering/rust-standards.md`](../../docs/engineering/rust-standards.md) and

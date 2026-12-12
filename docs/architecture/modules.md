@@ -1,0 +1,88 @@
+# Module map
+
+Where to look, one line per module. A module's tests are in `<module>/tests.rs` or at the end of its file. Each module's own
+doc comment (`//!` at the top of the file) is the authority on what it does; [document and geometry](document.md) and [CAM and machine safety](cam.md) hold the cross-module contracts.
+
+## Core crate (`src/`)
+
+**Project data and editing**
+
+| Module | Job |
+|---|---|
+| `model` | Project data structures and their serde defaults ([data](document.md#data)). |
+| `ids` | Shape id normalization on load and fresh ids. |
+| `document` | The open project and its only edit boundary: edits, undo/redo, selection, versions, save state, syncs. |
+| `history`, `fingerprint` | Undo/redo snapshots tagged Drawing / Project / Both; per-part fingerprints for continuous edits. |
+| `changes` | What changed between two project states, in words: history step names and the comparison with the saved file. |
+| `selection` | Selection units, group and ungroup, `SelItem` from an id. |
+| `expand` | The one expansion of arrays, Parts and layer operations: `for_cutting` for everything that cuts, `for_display` for the canvas. |
+| `shapes/` | Shape construction, queries and hit-testing, edits/transforms/tabs, operation defaults and membership (`add_operation`). |
+| `arrays`, `parts` | Live grid arrays; linked Parts and their instances, transforms and in-place edit session. |
+| `deps` | What deleting shapes or instances takes from each operation. |
+| `workflow` | The three steps (Design, Operations, Export) and what each allows. |
+| `opkind` | Operation kinds and the settings table the operation card reads. |
+| `multiop`, `op_presets` | Editing several operations at once; operation presets. |
+| `objects`, `why`, `number`, `workspace` | Object list names and rows; why an action is unavailable; arithmetic in number fields; per-project window layout. |
+| `alignment` | Smart alignment guides while moving shapes. |
+
+**Geometry and import**
+
+| Module | Job |
+|---|---|
+| `clip` | Polygon booleans and offsets on integer points (`i_overlay`). |
+| `arcs` | Fits runs of short cuts as arcs, on the numbers as the post writes them. |
+| `trim`, `cleanup` | Trim and Extend; Clean up for imported drawings. |
+| `svg`, `dxf`, `bitmap`, `text`, `linetext`, `backdrop` | Importers, font outlines, single-line text, the picture behind the drawing. |
+| `drawing_export` | Export of the 2D contours in millimetres. |
+| `joints`, `nest`, `surface` | Dogbones, finger joints and box plates; nesting on the stock; the Surface tool. |
+| `reliefshapes` | A relief height map built from closed shapes. |
+
+**Generation, posts and checks** ([CAM contracts](cam.md))
+
+| Module | Job |
+|---|---|
+| `toolpath/` | Generation pipeline, strategies, cache and dressups ([code layout](cam.md#code-layout)). |
+| `program` | The IR between the generator and the text (`Program`, `Event`). |
+| `post/` | Post engine, packages, built-in dialects, checks and property forms ([code layout](cam.md#code-layout), [authoring](../posts/authoring.md)). |
+| `toolnum` | Tool numbers and length offsets from the machine's rack. |
+| `moves`, `motion`, `sim` | The move record; acceleration-aware timing; material-removal simulation. |
+| `relief`, `photo`, `flute`, `rest`, `feeds` | 3D relief passes; photo V-carve; Flute math; pocket rest machining; feeds and speeds. |
+| `pieces`, `split` | Inlay plug pieces; splitting a program into files. |
+| `replay`, `verify`, `crosscheck`, `summary` | The final text read back independently: 3D replay, safety and ATC checks, motion cross-check, summary. No shared code with `toolpath` or `post`. |
+| `checks` | Warnings from the generated toolpath (clamps, depth beyond stock). |
+| `stale`, `gcodelink`, `path_cues` | Which operations an edit made stale; G-code line ↔ preview step; direction cues for the canvas. |
+
+**Machines, setup and translation**
+
+| Module | Job |
+|---|---|
+| `machines/` | Machine library, folder and `.patiomachine` storage, machine-manager decisions; pre-0.8 machines need reselection. |
+| `grblsettings`, `sha256` | Grbl `$$` import; dependency-free hashing of post packages and big goldens. |
+| `toollib`, `setup`, `sample`, `setupsheet` | Tool libraries; first-run setup; sample projects; the printable setup sheet. |
+| `backup` | Export and import of the whole app setup (`.patiobackup`); [setup recovery](../user/recovery.md). |
+| `persist`, `legacy` | Atomic writes and unreadable-config protection; PutiaCNC name translation ([compatibility](../legacy.md)). |
+| `i18n`, `i18n_tools` | Translated UI text (G-code comments stay English: the replay reads them); translator tooling. |
+| `bin/` | The CLIs: `patio-gcode` (project in, G-code out; `--check-post`) and `patio-i18n`. |
+
+## GUI crate (`gui/src/`)
+
+`main.rs` runs the window and frame loop; `app/` holds the shared state (`App`) and what changes it. The GUI draws and calls
+core; it decides nothing that changes the project.
+
+| Module | Job |
+|---|---|
+| `app/` | `App` and its tests; session, files, background generation, edits; `actions.rs` is the one action list (`ACTIONS`) for menus, palette and shortcuts; `part_edit.rs` the in-place Part editor. |
+| `scenes.rs` | Every `PATIOCNC_*` start-up and screenshot variable (kept in step with [testing](../testing.md) by a test). |
+| `canvas/` | The 2D drawing: `interact.rs` routes tools and drags, `render.rs` paints, plus snap, handles, tabs, nodes, trim, rulers, measure. |
+| `panels/` | Menu, bottom bar, dialogs, the project sidebar and its operation cards (`project/cards/`, read from `opkind`), stock and clamps. |
+| `view3d.rs`, `viewcube.rs`, `zoomcard.rs` | The 3D preview and its cards. |
+| `jobs.rs`, `memo.rs` | Background jobs that wake the UI; single-entry memo cache for derived UI state. |
+| `preview.rs` | Ghost previews: a tool runs on a scratch copy and applying does exactly what was shown. |
+| Tool windows | `text`, `array`, `offset`, `combine`, `corners`, `align`, `trace`, `cleanup`, `nest`, `editpoints`, `fingers`, `boxgen`, `surface`, `model3d`, `imagechoice`, `picrelief`, `reliefgen`. |
+| Managers | `toolmgr`, `machmgr`, `toolpick`, `posttab`, `racktab`, `testpost`, `postask`, `machimport`. |
+| Panels and cues | `objlist`, `histui`, `multiopui`, `startpt`, `layers`, `usedby`, `opdrag`, `presetui`, `hoverlink`, `cutcues`, `checkui`, `osnap`, `dynin`, `commands`. |
+| Files | `backup` (app setup export/import), `clipboard` (pasting artwork and pictures). |
+| Questions | `delask`, `groupask`, `compareui`, `wsui`, `setup`, `tour`, `exportui`, `timeui`, `units`. |
+| Shell | `icons`, `theme`, `widgets`, `csd`, `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
+| Tests only | `audit` (every dialog in every size and unit, machine-manager walk-through), `fuzz`, `perf`, `walkthrough`, `tips`, `gallery` (component gallery page). |
+| `lints/` | Source lints run as tests: `app` (`App` architecture, no `.unwrap()`/`.expect()` outside tests), `colour` and `style` (from the theme), `disabled` (a greyed-out control says why). |

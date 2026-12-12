@@ -1,0 +1,109 @@
+/* Copy of assets/brand/patiocnc.css (the source; edit that and copy it here, website/ is what Pages publishes).
+   Written by assets/brand/tools/export_webfonts.py.
+   PatioCNC brand tokens: the canonical palette and type of assets/brand/README.md (decision D4, revised 11 Dec 2026).
+   For the website (website/ keeps a copy, website/patiocnc.css) and any HTML the project writes. The app's egui
+   theme mirrors these values in Rust (rebrand phase 7). Keep the three in step; the contrast ratios are in the README.
+
+   Two layers: the five brand colours (--patio-*), and semantic tokens (--surface, --text, ...) that pages use. Pages
+   use only the semantic tokens, so light and dark are one switch. Petrol and Jade identify the brand; Carbon, Canvas
+   and the neutrals derived from them carry the page. Jade is never small text on a light surface (2.3:1).
+
+   The fonts are self-hosted, so every visitor sees the same type: the WOFF2 files and their OFL texts are in website/fonts/,
+   written by assets/brand/tools/export_webfonts.py (the URLs below are relative to the published copy, website/patiocnc.css).
+   No local() source, so an older installed copy never stands in. Keep the unicode-range in step with that script. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/Inter-Regular.woff2") format("woff2");
+  unicode-range: U+0020-007E, U+00A0-017F, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-21FF, U+2212, U+2215;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/Inter-Medium.woff2") format("woff2");
+  unicode-range: U+0020-007E, U+00A0-017F, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-21FF, U+2212, U+2215;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/Inter-SemiBold.woff2") format("woff2");
+  unicode-range: U+0020-007E, U+00A0-017F, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-21FF, U+2212, U+2215;
+}
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/Manrope-SemiBold.woff2") format("woff2");
+  unicode-range: U+0020-007E, U+00A0-017F, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-21FF, U+2212, U+2215;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/IBMPlexMono-Regular.woff2") format("woff2");
+}
+
+:root {
+  /* palette (canonical) */
+  --patio-carbon: #182321;  /* near-black green: text on light, dark surfaces */
+  --patio-petrol: #205c4e;  /* identifying accent: primary actions and links on light, the icon tile */
+  --patio-jade: #45b892;    /* identifying accent: the triangle; accents, links and focus on dark */
+  --patio-mist: #dce7e3;    /* pale neutral: hairlines and quiet fills on light, secondary text on dark */
+  --patio-canvas: #f6f8f7;  /* light neutral: page background, text on dark */
+
+  /* type */
+  --patio-font-brand: "Manrope", "Inter", system-ui, sans-serif;  /* marketing headings, Semibold (600) */
+  --patio-font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;  /* UI and docs: 400, 500, 600 */
+  --patio-font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;  /* G-code, coordinates, numbers */
+
+  /* shape and space: geometric, soft routed-pocket fillets */
+  --patio-radius-s: 4px;     /* inputs, chips */
+  --patio-radius: 8px;       /* buttons, cards */
+  --patio-radius-l: 12px;    /* figures, panels */
+  --patio-radius-tile: 22%;  /* the app icon tile: 112 of 512 */
+  --patio-space-1: 4px;
+  --patio-space-2: 8px;
+  --patio-space-3: 12px;
+  --patio-space-4: 16px;
+  --patio-space-6: 24px;
+  --patio-space-8: 32px;
+
+  /* semantic, light (default). Ratios are against --surface unless noted. */
+  --surface: var(--patio-canvas);
+  --surface-raised: #ffffff;     /* cards */
+  --surface-sunken: #edf2f0;     /* code blocks */
+  --line: var(--patio-mist);     /* hairlines (decorative) */
+  --line-strong: #7d908a;        /* input borders: 3.2:1 */
+  --text: var(--patio-carbon);   /* 15.1:1 */
+  --text-muted: #4e5d59;         /* secondary text: 6.5:1, 6.1:1 on --surface-sunken */
+  --accent: var(--patio-petrol); /* buttons, links: 7.3:1 */
+  --accent-hover: #174538;       /* 10.1:1 */
+  --on-accent: var(--patio-canvas);
+  --focus: var(--patio-petrol);
+  --error: #b3261e;              /* 6.1:1 */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: var(--patio-carbon);
+    --surface-raised: #1f2d2a;
+    --surface-sunken: #121b19;
+    --line: #2e3e3a;
+    --line-strong: #66807a;
+    --text: var(--patio-canvas);   /* 15.1:1 */
+    --text-muted: #a7b8b2;         /* 7.8:1, 6.9:1 on --surface-raised */
+    --accent: var(--patio-jade);   /* 6.5:1; 5.8:1 on --surface-raised */
+    --accent-hover: #5cc7a3;
+    --on-accent: var(--patio-carbon);  /* 6.5:1 on Jade */
+    --focus: var(--patio-jade);
+    --error: #f2867c;              /* 6.5:1 */
+  }
+}

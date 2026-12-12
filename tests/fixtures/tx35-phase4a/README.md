@@ -3,7 +3,7 @@
 `rack_two_tools.nc` is what `patio-gcode tests/data/rack_two_tools.project.json --machine <folder> -o …` wrote at the end of
 phase 4a (commit dd8dd5e), with the folder made of `machine.json` (the project's two tools in the rack as T11 and T10) and
 `post.toml` (the TX-35 manifest exactly as the spec,
-[`docs/devlog/post-processors-and-machines/spec.md`](../../../docs/devlog/post-processors-and-machines/spec.md), showed it then). Bytes as written: CRLF on every line.
+[original post specification](https://github.com/JelmerV/PatioCNC/blob/687b9fd7bc12af22955f4b18b79ab21db092ee7c/docs/devlog/post-processors-and-machines/spec.md), showed it then). Bytes as written: CRLF on every line.
 
 It is unsafe on the real machine, which is why it is kept: phase 4b's checks must refuse it (`tests/tx35.rs`).
 

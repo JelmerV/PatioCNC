@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- Parked: this page is not published. This fork has no project page yet (GitHub Pages is off, see .github/workflows/pages.yml and
-     TODO.md); until it has one, the README and the app link the repository. The canonical, og: and sitemap addresses below are the
-     ones the page will have once Pages is switched on for JelmerV/patiocnc. -->
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://jelmerv.github.io/patiocnc/</loc></url>
-  <url><loc>https://jelmerv.github.io/patiocnc/gallery.html</loc></url>
-</urlset>

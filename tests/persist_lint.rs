@@ -11,14 +11,87 @@ use std::path::{Path, PathBuf};
 /// Test-only modules in `gui/src/` (compiled under `#[cfg(test)]`).
 const GUI_TEST_ONLY: &[&str] = &[
     "gui/src/app/shared_geometry_tests.rs",
-    "gui/src/app_lint.rs",
     "gui/src/audit.rs",
-    "gui/src/disabled_lint.rs",
     "gui/src/fuzz.rs",
+    "gui/src/lints/app.rs",
+    "gui/src/lints/disabled.rs",
     "gui/src/perf.rs",
     "gui/src/tips.rs",
     "gui/src/walkthrough.rs",
 ];
+
+/// Whether `rel` (from the repository root, under `src/` or `gui/src/`) is compiled only for tests: it is a `tests.rs` or
+/// under a `tests/` folder, and its parent module declares `#[cfg(test)] mod tests;`. The same rule as
+/// `gui/src/lints/mod.rs::is_test_file`; a name alone never exempts code.
+fn is_test_file(repo: &Path, rel: &str) -> bool {
+    let Some((src, inner)) = ["gui/src/", "src/"]
+        .iter()
+        .find_map(|p| rel.strip_prefix(p).map(|inner| (repo.join(p), inner)))
+    else {
+        return false;
+    };
+    let parts: Vec<&str> = inner.split('/').collect();
+    let Some(k) = parts.iter().enumerate().position(|(i, p)| {
+        (*p == "tests.rs" && i + 1 == parts.len()) || (*p == "tests" && i + 1 < parts.len())
+    }) else {
+        return false;
+    };
+    let parents = if k == 0 {
+        vec!["main.rs".to_string(), "lib.rs".to_string()]
+    } else {
+        let dir = parts[..k].join("/");
+        vec![format!("{dir}.rs"), format!("{dir}/mod.rs")]
+    };
+    parents
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(src.join(p)).ok())
+        .any(|text| {
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            lines.iter().enumerate().any(|(i, l)| {
+                let decl = l.rsplit(']').next().unwrap_or(l).trim();
+                let decl = decl
+                    .strip_prefix("pub(crate) ")
+                    .or_else(|| decl.strip_prefix("pub "))
+                    .unwrap_or(decl);
+                decl == "mod tests;"
+                    && (l.starts_with("#[cfg(test)]")
+                        || lines[..i]
+                            .iter()
+                            .rev()
+                            .take_while(|a| a.starts_with("#["))
+                            .any(|a| *a == "#[cfg(test)]"))
+            })
+        })
+}
+
+#[test]
+fn a_tests_file_is_exempt_only_when_declared_under_cfg_test() {
+    let repo = std::env::temp_dir().join(format!("patiocnc-persist-lint-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&repo);
+    for (path, text) in [
+        ("src/a.rs", "#[cfg(test)]\nmod tests;\n"),
+        ("src/a/tests.rs", ""),
+        ("src/b.rs", "mod tests;\n"),
+        ("src/b/tests.rs", ""),
+        ("gui/src/c/mod.rs", "#[cfg(not(test))]\nmod tests;\n"),
+        ("gui/src/c/tests/x.rs", ""),
+    ] {
+        let p = repo.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    assert!(is_test_file(&repo, "src/a/tests.rs"));
+    assert!(
+        !is_test_file(&repo, "src/b/tests.rs"),
+        "compiled in production"
+    );
+    assert!(
+        !is_test_file(&repo, "gui/src/c/tests/x.rs"),
+        "not cfg(test)"
+    );
+    assert!(!is_test_file(&repo, "src/contests.rs"));
+    let _ = std::fs::remove_dir_all(&repo);
+}
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -245,6 +318,7 @@ fn all_direct_writes() -> Vec<String> {
         if rel == "src/persist.rs"
             || rel == "src/bin/patio-i18n.rs"
             || GUI_TEST_ONLY.contains(&rel.as_str())
+            || is_test_file(&r, &rel)
         {
             continue;
         }

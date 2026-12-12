@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/site/banner-dark.png">
-  <img src="docs/site/banner-light.png" alt="PatioCNC" width="480">
+  <source media="(prefers-color-scheme: dark)" srcset="website/banner-dark.png">
+  <img src="website/banner-light.png" alt="PatioCNC" width="480">
 </picture>
 
 # PatioCNC
@@ -14,7 +14,7 @@ Built with Rust, PatioCNC combines an approachable design experience with precis
 an extensible architecture.
 
 It runs on Linux, macOS and Windows, and is free software under the GPL-3.0-or-later ([origins and credits](#project-origins)).
-There is no project page yet: this repository is the place for downloads, problems and the source.
+The [project page](https://jelmerv.github.io/PatioCNC/) shows what it does; this repository is the place for downloads, problems and the source.
 
 ## Overview
 
@@ -33,27 +33,26 @@ There is no project page yet: this repository is the place for downloads, proble
   tool libraries and translations are plain files; `patio-gcode` writes G-code from the command line. The CAM core is a separate
   crate with no GUI dependency.
 - **The workspace.** Light and dark themes in the PatioCNC colours with Inter and IBM Plex Mono built in, or the desktop's accent
-  and fonts (Preferences → Appearance); millimetres or inches (decimals or fractions); English and Italian; a setup assistant, a
+  and fonts (Preferences → Appearance); millimetres or inches (decimals or fractions); English and Italian plus partial Dutch and German; a setup assistant, a
   quick tour and five sample projects.
 
 Every option is described in [docs/features.md](docs/features.md); what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 Settings and machine lists of versions before 0.8.0 are not carried over; old projects open, and you choose their machine again.
-Planned next: registries that let new tools, importers, generators and checks plug in without wiring code by hand
-([extensible architecture](docs/devlog/extensible-architecture/README.md)).
+See the [roadmap](ROADMAP.md) for priorities and the [documentation guide](docs/README.md) for contributors.
 
-![2D design: a rounded plate with a pocketed name and four drilled holes](docs/site/screenshot-2d.png)
+![2D design: a rounded plate with a pocketed name and four drilled holes](website/screenshot-2d.png)
 *2D design: draw or import shapes, assign them to profile, pocket, V-carve, drill or inlay operations, and set the tool, depth, passes and options such as tabs, ramping and lead-in.*
 
-![3D preview: the finished cut in light wood](docs/site/screenshot-3d.png)
+![3D preview: the finished cut in light wood](website/screenshot-3d.png)
 *3D preview, here in inches shown as fractions (millimetres, decimal inches and fractions are a setting): the job is replayed on the stock, so you can check the finished cut before sending the G-code to the machine.*
 
-[![The 3D preview replaying a job (click to play the video)](docs/site/demo-poster.jpg)](docs/site/demo.mp4)
+[![The 3D preview replaying a job (click to play the video)](website/demo-poster.jpg)](website/demo.mp4)
 
-*The 3D preview replaying a job: the cutter follows the toolpath and the stock is carved as it goes ([full-quality video](docs/site/demo.mp4)).*
+*The 3D preview replaying a job: the cutter follows the toolpath and the stock is carved as it goes ([full-quality video](website/demo.mp4)).*
 
 ## The desktop app
 
-**Download:** this repository's [Releases page](https://github.com/JelmerV/patiocnc/releases) has an AppImage for Linux, a disk image for macOS and a portable zip for Windows. To build it yourself, see [Build from source](#build-from-source).
+**Download:** this repository's [Releases page](https://github.com/JelmerV/PatioCNC/releases) has an AppImage for Linux, a disk image for macOS and a portable zip for Windows. To build it yourself, see [Build from source](#build-from-source).
 
 Help → About shows the version, licence, this repository and the upstream project, and buttons to open the config folder and copy version info for a bug report (version, system and kernel, desktop session, CPU and memory, window scale, graphics driver, config folder; no user or computer name).
 
@@ -97,11 +96,11 @@ The program is called `patiocnc`. Your tool and machine libraries are stored per
 releases page: publishing creates the tag. A failed build leaves only a draft to delete.
 - **Flatpak:** the [Flatpak workflow](.github/workflows/flatpak.yml) builds and smoke-tests the bundle. For a local
   build and Flathub preparation, see [docs/flatpak.md](docs/flatpak.md).
-- The app icon is in `assets/` (`patiocnc.svg`, PNGs from 16 to 512 px, and `patiocnc.ico`, which is embedded in the Windows exe). It is also set as the window icon on every platform. All of them, and the banners, favicons, social preview and web fonts in `docs/site/`, are generated from [`assets/brand/`](assets/brand/README.md) by its scripts; never edit them by hand.
+- The app icon is in `assets/` (`patiocnc.svg`, PNGs from 16 to 512 px, and `patiocnc.ico`, which is embedded in the Windows exe). It is also set as the window icon on every platform. All of them, and the banners, favicons, social preview and web fonts in `website/`, are generated from [`assets/brand/`](assets/brand/README.md) by its scripts; never edit them by hand.
 - `cargo run --release --example sign` builds a sample sign and times toolpath generation and the 3D replay.
 - The example projects are written by programs, so they can be made again: `cargo run --example demo_projects` sets the lettering
   of the screenshot projects (`docs/screenshot-projects/`) in the bundled Inter SemiBold, and `examples/gallery.rs` writes the
-  gallery's projects (`docs/site/gallery/`; usage in its first lines).
+  gallery's projects (`website/gallery/`; usage in its first lines).
 
 ## Languages
 
@@ -126,7 +125,7 @@ no GUI dependency and also builds the command-line tool, and **`patiocnc-gui`** 
 
 The calculation core of PatioCNC, in Rust: project model, geometry and G-code generation.
 It turns a project into a program of events (the IR) that the machine's post processor writes as G-code; its output is pinned by
-golden files and read back by an independent G-code verifier. How the parts fit: [ARCHITECTURE.md](ARCHITECTURE.md).
+golden files and read back by an independent G-code verifier. How the parts fit: [architecture](docs/architecture/README.md).
 
 ## What's in it
 
@@ -143,14 +142,14 @@ golden files and read back by an independent G-code verifier. How the parts fit:
 | `src/grblsettings.rs` | Reads a Grbl `$$` dump into a machine profile. |
 | `src/sim.rs` | Height-field material-removal simulation used by the 3D preview. |
 | `src/program.rs`, `src/post/` | The IR (`Program`, `Event`) and the post processors: the engine, the package format, the five built-ins. |
-| `src/machines.rs`, `src/toolnum.rs` | Machine folders and `.patiomachine`; tool numbers and length offsets from the rack. |
+| `src/machines/`, `src/toolnum.rs` | Machine folders and `.patiomachine`; tool numbers and length offsets from the rack. |
 | `src/verify.rs`, `src/crosscheck.rs` | The independent read-back of the written G-code and the motion cross-check. |
 | `src/bin/patio-gcode.rs` | Command line: `patio-gcode project.patio [--machine <folder>] [--imperial] [-o out.nc]`, `patio-gcode --check-post <post>` |
 | `src/i18n.rs`, `locales/` | The interface in other languages: texts go through `tr(...)`, translations are `locales/<code>.json`. See [docs/translating.md](docs/translating.md). |
 | `tests/golden.rs` | Golden tests: snapshots of the generator's own output, and the matrix of every built-in post (`tests/golden/`). |
-| `tests/data/` | The test projects, eight with their reference G-code and time estimate. |
+| `tests/data/` | The test projects, nine with their reference G-code and time estimate. |
 
-Also in the core: SVG and DXF import (`src/svg.rs`, `src/dxf.rs`), shape helpers (`src/shapes.rs`), tool and machine libraries (`src/toollib.rs`, `src/machines.rs`) and the height-field simulation behind the 3D preview (`src/sim.rs`).
+Also in the core: SVG and DXF import (`src/svg.rs`, `src/dxf.rs`), shape helpers (`src/shapes/`), tool and machine libraries (`src/toollib.rs`, `src/machines/`) and the height-field simulation behind the 3D preview (`src/sim.rs`).
 
 ## Build and test
 
@@ -164,14 +163,12 @@ no-exec mount. Build elsewhere: `CARGO_TARGET_DIR=/tmp/patio-target cargo test`.
 
 ## Golden tests
 
-Each scenario in `tests/data` has `NAME.project.json` (a saved project), `NAME.snapshot.nc` (the reviewed
+Each snapshot scenario in `tests/data` has `NAME.project.json` (a saved project), `NAME.snapshot.nc` (the reviewed
 G-code) and `NAME.snapshot.json` (units, time estimate). The test regenerates the G-code and compares it with the
 snapshot: same lines, coordinates within 0.0011 mm.
 
-When you change the generator on purpose, run `UPDATE_SNAPSHOTS=1 cargo test --test integration golden::`, read
-`git diff tests/data` and commit what you accept. The snapshots started as the output of the old browser app
-(identical apart from the lift to safe Z, and extra finishing rings in the V-carve centre); they are
-now this project's own. To add a scenario, save a project from the app into `tests/data`, add a one-line test in `golden.rs` and run the update command.
+The [post matrix](tests/golden/README.md) is byte-exact. Use `UPDATE_SNAPSHOTS=1` for scenario snapshots or `UPDATE_GOLDEN=1` for the matrix only for an intentional output change. Review every line of `git diff -- tests/data tests/golden` and justify every change in the commit. See [verification policy](docs/engineering/testing-and-performance.md).
+
 
 ## Notes
 
@@ -186,7 +183,7 @@ Amana Tool, Bosch, CMT, Diablo, Freud and Whiteside are trademarks of their owne
 them; the names are used only to say which bits the ready-made library entries match. The libraries hold part numbers and dimensions
 taken from the makers' published catalogs, booklets and web pages. The feeds, speeds and notes are the author's own conservative
 starting values, not the makers' recommendations. If you are a rights holder and want a library or a bit removed or corrected,
-open an issue in [this repository](https://github.com/JelmerV/patiocnc/issues).
+open an issue in [this repository](https://github.com/JelmerV/PatioCNC/issues).
 
 ## Project origins
 
@@ -211,7 +208,7 @@ since become a project of its own. Compared with upstream PutiaCNC it adds:
 - The G-code tab and the 3D preview point at the same step: click a line, the preview goes there.
 
 PatioCNC opens PutiaCNC's projects and, on its first start, copies PutiaCNC's setup (see [Build from source](#build-from-source)).
-Matching upstream's behaviour or file formats is not a goal; the project's history is in [docs/devlog/](docs/devlog/README.md).
+Matching upstream's behaviour or file formats is not a goal; the project's history is in [Git history](docs/README.md#history).
 
 ## License
 

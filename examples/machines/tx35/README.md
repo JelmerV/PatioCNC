@@ -56,7 +56,7 @@ G0X0.000Y0.000
 M30
 ```
 
-Differences from the VCarve files, all on purpose ([spec](../../../docs/devlog/post-processors-and-machines/spec.md) goal 1, checked by `tests/tx35.rs`):
+Differences from the VCarve files, all on purpose (checked by `tests/tx35.rs`):
 
 - `M5` before every `M06` but the first, so the spindle stop does not rest on the tool-change macro. Setting
   `stop_spindle_before_tool_change` to `false` leaves it out (VCarve's form).
@@ -142,7 +142,7 @@ machine. Before cutting with it, in this order:
    each change (with `stop_spindle_before_tool_change` on).
 5. **Two tools on scrap**: a two-tool job, measuring the depth of the second tool's cut against the first's.
 
-When the maintainer reports the outcome of these checks it goes in `TODO.md` and here.
+When the maintainer reports the outcome of these checks it goes here and in docs/testing.md.
 
 ## Known limits
 

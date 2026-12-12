@@ -3,8 +3,7 @@
 A *post* turns the program PatioCNC generates (a list of events: moves, tool changes, spindle, stops, comments) into G-code
 for one controller. Every post is a **package**: a TOML manifest with the controller's capabilities, number formats, words,
 the motion group and one small text template per event. An optional `post.rhai` provides handlers that need logic. The five
-built-in dialects are packages embedded in the binary: [`src/post/builtin/`](../../src/post/builtin) (`grbl`, `grblhal`, `fluidnc`, `mach`, `marlin`). The design is in
-[`docs/devlog/post-processors-and-machines/spec.md`](../devlog/post-processors-and-machines/spec.md); this page is the reference for writing one.
+built-in dialects are packages embedded in the binary: [`src/post/builtin/`](../../src/post/builtin) (`grbl`, `grblhal`, `fluidnc`, `mach`, `marlin`).
 
 The post belongs to the machine, and the machine manager edits it: File → Machines…, the **Post** tab picks a built-in or
 the machine's own post, **Customise…** copies a built-in into the machine's folder as `post.toml` to edit there (then **Reload**), the

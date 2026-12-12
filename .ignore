@@ -1,0 +1,21 @@
+# Files that ripgrep-based search (rg, fd, and the search tools of coding agents built on them) skips by default.
+# They stay tracked, built and tested as before, and can still be opened by path. To search them anyway:
+#   rg --no-ignore-dot <pattern>          (or rg -uu)
+# Keep this to generated, vendored or bulk data files: never list source, tests or docs.
+
+# Golden and snapshot G-code: 66 MB of generated output (tests/golden/README.md explains them)
+tests/golden/**/*.nc
+tests/golden/**/*.notes.txt
+tests/data/**/*.nc
+tests/fixtures/**/*.nc
+
+# Generated or vendored listings
+THIRD-PARTY-LICENSES.txt
+packaging/cargo-sources.json
+
+# Bulk data: translations (keys are the English text, so every UI string also matches here),
+# bundled tool and machine libraries, benchmark results, gallery projects
+locales/*.json
+libraries/*.json
+docs/reference/benchmarks/*.json
+website/gallery/*.project.json

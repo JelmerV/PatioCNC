@@ -1,0 +1,14 @@
+---
+name: document
+description: Update living knowledge after a change or retire a completed plan.
+---
+
+# Document
+
+Documentation work needs no build. Read docs/README.md, ROADMAP.md, the affected source and tests, and public claims. Keep one source of truth per fact: link to it instead of copying it.
+
+Distinguish shipped behaviour from intent. Update the owning domain page, guides and changelog where relevant. Preserve important decisions, regression evidence and benchmark data. Check Git already contains the substantive plan on main before removing it and updating the roadmap.
+
+## Completion
+
+Stage the files, then run python3 .github/ci/check-docs.py (links, anchors, skills, entry points; no build). A new folder AGENTS.md needs a CLAUDE.md beside it containing @AGENTS.md and a link from the root AGENTS.md. Confirm no stale routing or duplicate status records.

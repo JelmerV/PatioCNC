@@ -15,7 +15,7 @@ usual "do you want to allow this app to make changes" prompt.
 
 ## How to install
 
-1. Download `PatioCNC-<version>-windows-x86_64.msi` from the [releases page](https://github.com/JelmerV/patiocnc/releases).
+1. Download `PatioCNC-<version>-windows-x86_64.msi` from the [releases page](https://github.com/JelmerV/PatioCNC/releases).
 2. Double-click it. Accept the licence, choose the folder, click *Install*.
 3. PatioCNC appears in the Start menu. Nothing else is added: no desktop shortcut, no `PATH` entry, no background service.
 

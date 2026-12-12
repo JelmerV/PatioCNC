@@ -1,8 +1,6 @@
 # PatioCNC brand
 
-The identity of PatioCNC, from the [PatioCNC rebrand](../../docs/devlog/rebrand-patiocnc/README.md). Added in phase 0
-(10 Dec 2026), refined and turned into the app icons, banners, favicons and social preview in phase 5 (11 Dec 2026); phase 7
-turns it into the app's theme and fonts.
+Canonical artwork, tokens and font sources for the app and website.
 
 **PatioCNC — From design to machining.** Modern, professional and approachable design and CAM software for CNC routers.
 The identity belongs with contemporary creative and engineering software, not with a woodworking business, an industrial
@@ -26,12 +24,12 @@ Everything except `reference/` is written by the scripts in `tools/`; edit a scr
 | [`patiocnc-icon-square.svg`](patiocnc-icon-square.svg) | Full-bleed square icon for platforms that round it themselves (`apple-touch-icon.png`). |
 | [`patiocnc-banner-light.svg`](patiocnc-banner-light.svg), [`patiocnc-banner-dark.svg`](patiocnc-banner-dark.svg) | README and website banners, 960 × 240, transparent. |
 | [`patiocnc-social-preview.svg`](patiocnc-social-preview.svg) | GitHub social preview and Open Graph image, 1280 × 640, on Carbon. |
-| [`patiocnc.css`](patiocnc.css) | The palette, type, radii, spacing and light/dark semantic tokens as CSS custom properties. `docs/site/patiocnc.css` is a copy. |
+| [`patiocnc.css`](patiocnc.css) | The palette, type, radii, spacing and light/dark semantic tokens as CSS custom properties. `website/patiocnc.css` is a copy. |
 | [`preview.png`](preview.png) | Every asset on light and dark, the icons at every size with the hinted ones enlarged: the sheet to review by eye. |
 | [`tools/gen_logos.py`](tools/gen_logos.py) | Writes every SVG above from one geometry. |
-| [`tools/export_rasters.py`](tools/export_rasters.py) | Writes `assets/patiocnc.svg`, `assets/patiocnc.ico`, `assets/icons/patiocnc-*.png` and the PNG/ICO files of `docs/site/`. |
+| [`tools/export_rasters.py`](tools/export_rasters.py) | Writes `assets/patiocnc.svg`, `assets/patiocnc.ico`, `assets/icons/patiocnc-*.png` and the PNG/ICO files of `website/`. |
 | [`tools/preview_sheet.py`](tools/preview_sheet.py) | Writes `preview.png`. |
-| [`tools/export_webfonts.py`](tools/export_webfonts.py) | Writes the website's fonts (`docs/site/fonts/`: Inter, Manrope SemiBold and IBM Plex Mono as WOFF2, with their OFL texts) and `docs/site/patiocnc.css`, the copy of `patiocnc.css`. `tools/Manrope-OFL.txt` is Manrope's licence, which it copies. |
+| [`tools/export_webfonts.py`](tools/export_webfonts.py) | Writes the website's fonts (`website/fonts/`: Inter, Manrope SemiBold and IBM Plex Mono as WOFF2, with their OFL texts) and `website/patiocnc.css`, the copy of `patiocnc.css`. `tools/Manrope-OFL.txt` is Manrope's licence, which it copies. |
 
 ### Regenerating
 
@@ -75,7 +73,9 @@ keep it one value, never per corner.
 **Clear space.** At least the triangle's width (115 grid units, 24 % of the mark's height) on every side of the mark or a
 lockup. The banners keep it at their scale (38 px).
 
-**Small sizes.** Below 24 px use the icon, never a lockup; below about 120 px wide use the compact lockup, not the primary one.
+### Small sizes
+
+Below 24 px use the icon, never a lockup; below about 120 px wide use the compact lockup, not the primary one.
 The 16, 24 and 32 px icons are separate drawings on the pixel grid: every edge on a pixel boundary, no fillets (at those sizes a
 fillet is less than a pixel), the counter opened by about a pixel and the triangle moved a little off the chamfer so the gap
 between them stays visible. The mark fills 75 % of the tile's height at 16 and 24 px and 62 % at 32 px (the master: 59 %).
@@ -137,7 +137,7 @@ accent is needed for small text on light, use Petrol, not a darkened Jade.
 All three are under the SIL Open Font License 1.1, which allows bundling with a GPL-3.0-or-later program as long as the
 licence text goes with them and the fonts are not sold on their own. The logos need no font (their text is outlined). The app
 bundles Inter (Regular, Medium, SemiBold) and IBM Plex Mono, with their OFL texts, in `assets/fonts/` (phase 7); its headings
-are Inter SemiBold. The website hosts its own copies (`docs/site/fonts/`, written by `tools/export_webfonts.py`, with the
+are Inter SemiBold. The website hosts its own copies (`website/fonts/`, written by `tools/export_webfonts.py`, with the
 `@font-face` rules in `patiocnc.css`), so every visitor sees the same type: Inter and Manrope SemiBold cut down to Latin,
 IBM Plex Mono whole, because its licence reserves the name "Plex", which a cut-down copy could not keep.
 

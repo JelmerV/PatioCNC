@@ -1,7 +1,7 @@
 //! The interface's styling system: one [`Theme`] (light or dark, the colour choice, the desktop's accent and font size), the
 //! colour tokens derived from it (`tokens.rs`), the fonts (`fonts.rs`), the viewport's functional colours (`viewport.rs`) and
 //! [`apply_style`] (`style.rs`), which hands all of it to egui once. Widgets ask the theme or egui's `Visuals` for a role, never
-//! for a literal colour (`crate::colour_lint` keeps it so).
+//! for a literal colour (`crate::lints::colour` keeps it so).
 //!
 //! By default the interface wears the PatioCNC palette and the bundled Inter and IBM Plex Mono (decisions D6, D7). Preferences →
 //! Appearance gives back the desktop's look: *Colours: Desktop* (the desktop's accent on grey surfaces) and *Use desktop fonts*.

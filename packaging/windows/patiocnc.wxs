@@ -31,7 +31,7 @@
 
     <Icon Id="appIcon.ico" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="appIcon.ico" />
-    <Property Id="ARPHELPLINK" Value="https://github.com/JelmerV/patiocnc" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/JelmerV/PatioCNC" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">

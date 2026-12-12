@@ -10,7 +10,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull request.
 
 - **Unit tests** sit next to the code they test, in both crates.
-- **Golden tests** (`tests/golden.rs`): eight projects in `tests/data` are turned into G-code and compared with
+- **Golden tests** (`tests/golden.rs`): nine projects in `tests/data` are turned into G-code and compared with
   snapshots of this generator's own reviewed output (coordinates within 0.0011 mm, same lines, same time estimate).
   They catch unintended changes. After a change you meant to make, run `UPDATE_SNAPSHOTS=1 cargo test --test integration golden::`,
   read `git diff tests/data` by eye, and commit what you accept. Whether the G-code is *right* is the job of
@@ -22,10 +22,10 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   pieces). `UPDATE_GOLDEN=1 cargo test --test integration golden::` rewrites them; see
   `tests/golden/README.md`. It pins the output of every built-in post: a change to the generator or a built-in that changes
   G-code shows here, and each changed file needs its reason in the commit.
-- **Posts** (`src/post/tests.rs`, `src/post/template.rs`, `src/post/text.rs`, `src/arcs.rs`): the post engine and the
+- **Posts** (`src/post/tests/`, `src/post/template.rs`, `src/post/text.rs`, `src/arcs.rs`): the post engine and the
   built-in packages: each handler, word mode, number format, the motion group, `?` lines, filters and comment styles, every
   load error with its line, the render errors, a lint of every built-in (loads, renders `post::test_program` in mm and
-  inches), and the TX-35 manifest as `docs/devlog/post-processors-and-machines/spec.md` shows it. The arc fitter is tested on its own (`src/arcs.rs`) and
+  inches), and the TX-35 manifest in `examples/machines/tx35/post.toml`. The arc fitter is tested on its own (`src/arcs.rs`) and
   through the engine, which takes the fitter's position from the program's moves only, never from the text of a stop or a tool
   line (the golden case `arc-start-after-stop`); the tests read text into the fitter's items with `arcs::text`. To try a package by hand:
   `cargo run --bin patio-gcode -- --check-post path/to/post.toml` (or a machine folder, or `builtin:grbl`), see `docs/posts/authoring.md`.
@@ -33,7 +33,7 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   folders, `.patiomachine` import/export, package selection and properties, and the real CLI's output and failure behavior. Regressions
   cover multiline inline defaults (including commands hidden after a comment), invalid portable extensions (exit 1, no file), switching
   an installed local post to a built-in while retaining the same package files, and whole/split/plug exports with semicolon or no
-  comments, line numbers and CRLF. Nothing from before v0.8.0 is converted, and the tests hold that: an old project
+  comments, line numbers and CRLF. Pre-0.8 machine settings require reselection. an old project
   (`tests/fixtures/old-project/`, two files from history) opens with the note and cannot export until a machine is chosen (in the
   core, `src/machines/`; in the app, `gui/src/machmgr.rs`; on the command line, `tests/cli.rs`), a config folder with only an old
   `machines.json` starts with the default machine and one note and leaves the file as it is, and an old post value (`""`, `"mach"`,
@@ -81,19 +81,19 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   of the TX-35 project and the import window (new and replacing); `tips.rs` checks the Post tab of GRBL and the TX-35, the Tool rack tab
   and the tool manager's slot row. Those tests keep the machines they add in memory (`Store::none()`), so they never write the machine
   folders the other tests of the process share.
-- **Names, history, intent and feedback** (devlog `intuitive-workflow/phase-2`): the core decides and is tested in `src/objects.rs`,
+- **Names, history, intent and feedback**: the core decides and is tested in `src/objects.rs`,
   `src/changes.rs` (step names, the diff behind the History preview and the comparison, shape alignment), `src/history.rs` (labels to redo and
   back), `src/multiop.rs`, `src/why.rs`, `src/workspace.rs`, `src/op_presets.rs` (match, reapply, update), `src/deps.rs`, `src/stale.rs`, and
   `tests/start_points.rs` (a profile enters beside its start point in both directions, the same cutting length, the independent reader finds
   nothing wrong). In the app: `gui/src/objlist.rs`, `histui.rs`, `multiopui.rs`, `startpt.rs`, `wsui.rs`, `delask.rs`, `compareui.rs`, and
-  `disabled_lint.rs`, which reads the window code and fails on any `add_enabled` without `on_disabled_hover_text`, any `add_enabled_ui` without
+  `lints/disabled.rs`, which reads the window code and fails on any `add_enabled` without `on_disabled_hover_text`, any `add_enabled_ui` without
   `widgets::why_ui` (egui never shows a disabled tip on a block), and any menu item or icon button that can be greyed out without a reason.
   Screenshot switches: `PATIOCNC_SHOW_HISTORY` (`=demo`), `PATIOCNC_HISTORY_HOVER=n`, `PATIOCNC_DEMO_EDITS`, `PATIOCNC_OP_SEL=1,2`,
   `PATIOCNC_DELETE_ASK`, `PATIOCNC_STALE_DEMO=k`, `PATIOCNC_SHOW_COMPARE`.
 - **GUI tests** (`gui/src`) build an `App` without a window and drive it: undo scopes, groups, operations keeping
   their settings, the background generator.
 
-Anything that decides something should be testable without a window. See `ARCHITECTURE.md`.
+Anything that decides something should be testable without a window. See [architecture](architecture/README.md).
 
 ## Looking at the window without a screen
 

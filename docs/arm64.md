@@ -2,7 +2,7 @@
 
 This page records what is known about running PatioCNC on a 64-bit Raspberry Pi, what was actually tried, and what a
 maintainer would have to do to ship a build. Nothing has been run on a Raspberry Pi: no ARM64 binary has been produced,
-installed or tested. The open item in `TODO.md` ("Raspberry Pi / ARM64 Linux") stays open.
+installed or tested. The open item in [product follow-ups](plans/product.md) ("Raspberry Pi / ARM64 Linux") stays open.
 
 ## What ARM64 Linux means here
 

@@ -9,11 +9,11 @@ Usage, from the repository root (needs `pip install fonttools==4.69.1 brotli==1.
 and IBM Plex Mono come from `assets/fonts/`, the files the app bundles.
 
 Writes:
-    docs/site/fonts/Inter-Regular.woff2, Inter-Medium.woff2, Inter-SemiBold.woff2   400, 500, 600: body text, buttons, small headings
-    docs/site/fonts/IBMPlexMono-Regular.woff2                                       code
-    docs/site/fonts/Manrope-SemiBold.woff2                                          the page headings: the variable font at wght 600
-    docs/site/fonts/Inter-OFL.txt, IBMPlexMono-OFL.txt, Manrope-OFL.txt             their licences (SIL OFL 1.1)
-    docs/site/patiocnc.css                                                          assets/brand/patiocnc.css with a header line
+    website/fonts/Inter-Regular.woff2, Inter-Medium.woff2, Inter-SemiBold.woff2   400, 500, 600: body text, buttons, small headings
+    website/fonts/IBMPlexMono-Regular.woff2                                       code
+    website/fonts/Manrope-SemiBold.woff2                                          the page headings: the variable font at wght 600
+    website/fonts/Inter-OFL.txt, IBMPlexMono-OFL.txt, Manrope-OFL.txt             their licences (SIL OFL 1.1)
+    website/patiocnc.css                                                          assets/brand/patiocnc.css with a header line
 
 Inter and Manrope are cut down to Latin (Basic Latin, Latin-1, Latin Extended-A) and the punctuation, arrows and symbols the pages
 use; the `unicode-range` of their `@font-face` rules in patiocnc.css says the same, so a character outside it falls back to the
@@ -38,9 +38,9 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
 FONTS = Path("assets/fonts")
-OUT = Path("docs/site/fonts")
+OUT = Path("website/fonts")
 BRAND_CSS = Path("assets/brand/patiocnc.css")
-SITE_CSS = Path("docs/site/patiocnc.css")
+SITE_CSS = Path("website/patiocnc.css")
 # The licence of Manrope as google/fonts ships it (ofl/manrope/OFL.txt), kept beside this script.
 MANROPE_OFL = Path(__file__).resolve().parent / "Manrope-OFL.txt"
 MANROPE_SHA256 = "3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6"
@@ -57,7 +57,7 @@ UNICODES = (
 )
 
 COPY_HEADER = (
-    "/* Copy of assets/brand/patiocnc.css (the source; edit that and copy it here, docs/site/ is what Pages publishes).\n"
+    "/* Copy of assets/brand/patiocnc.css (the source; edit that and copy it here, website/ is what Pages publishes).\n"
     "   Written by assets/brand/tools/export_webfonts.py.\n"
 )
 
@@ -94,7 +94,7 @@ def load(path):
 
 
 def site_css():
-    """docs/site/patiocnc.css: the brand CSS behind a header that says where it comes from."""
+    """website/patiocnc.css: the brand CSS behind a header that says where it comes from."""
     src = BRAND_CSS.read_text(encoding="utf-8")
     if not src.startswith("/* "):
         sys.exit(f"{BRAND_CSS} must start with a comment")

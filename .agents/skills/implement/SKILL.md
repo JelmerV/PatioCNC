@@ -1,0 +1,14 @@
+---
+name: implement
+description: Implement and verify a focused fix or an agreed plan increment.
+---
+
+# Implement
+
+Read the AGENTS.md of the folder you change, the work contract if there is one, and only the plan section it links. The verification matrix (docs/engineering/testing-and-performance.md#verification-matrix) says what the change must run and what CI covers.
+
+With other agents active, start only once your contract is allocated or posted in a draft PR (docs/engineering/development.md#work-contract). Check the base and isolate concurrent builds in separate worktrees. Reproduce the problem or pin existing behaviour. Make the smallest coherent change and register new integration tests. Run focused tests serially. For CAM compare warm and cold generation, CLI diagnostics and verified output. Inspect affected UI screenshots.
+
+## Completion
+
+Run the matrix row for the change on the exact candidate, once; a filtered run with 0 tests is a failure. Review every snapshot diff, justify intentional changes in the commit and fill the contract's Evidence line with commands, SHA, results and skips. Then apply "Closing a task" in AGENTS.md.

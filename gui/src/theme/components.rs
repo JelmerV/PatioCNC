@@ -141,7 +141,7 @@ pub fn input_scope<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
-/// A text field (or another egui input) with its boundary: every `egui::TextEdit` goes through here (`crate::style_lint`).
+/// A text field (or another egui input) with its boundary: every `egui::TextEdit` goes through here (`crate::lints::style`).
 pub fn field(ui: &mut Ui, input: impl egui::Widget) -> egui::Response {
     input_scope(ui, |ui| ui.add(input))
 }

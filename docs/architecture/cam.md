@@ -1,0 +1,67 @@
+# CAM and machine safety
+
+## From a project to a file
+
+```
+ProjectData ──► toolpath::generate ──► Program (IR: events) ──► post (engine + package) ──► G-code text ──► file
+                    │ asks post::for_machine          │                     │ source map: line → event
+                    │ for the Caps first              │                     ▼
+                    │                                 └──────► crosscheck ◄── verify::read (the text, read back)
+                    ▼                                                          ▲
+               moves, time estimate                                  ATC checks (verify::AtcCheck)
+```
+
+1. **Generator.** `toolpath::generate` walks the operations and pushes `Event`s (rapid, feed, tool change, spindle, dwell, stop,
+   comments, program start and end) into a `Program` (`program.rs`). It asks the machine's post for its capabilities first
+   (`post::for_machine` → `Caps`: who changes tools, who runs the spindle, work offsets, arcs) and holds no dialect branches. Tool
+   numbers and length offsets come from the machine's rack (`toolnum`).
+2. **Post.** The machine's post renders the program: one engine (`post/engine.rs`) runs a post package (a TOML manifest with templates,
+   `post/manifest.rs`, `template.rs`), a built-in or the machine's own. It fits arcs on the numbers as written, applies the word modes
+   and writes the start and end code; it returns the text and a source map (which event wrote each line).
+3. **Read back.** Before anything is saved, the text is read back on its own: `verify::read` parses it with the post's description of
+   its own words (`ReadBack`: comment style, dwell unit, tool-change form), `crosscheck` compares the moves it read with the program's
+   motion events in order, and for a tool changer `verify::AtcCheck` checks every change (the spindle stopped by one `M5`, a `G43` with
+   the tool's `H` before the first Z move, X and Y before Z after the change). A post that drops, swaps, mis-scales or bends a move, or changes a tool unsafely, stops the export.
+
+**The independence rule:** `verify`, `replay` and `crosscheck`'s reader see only the final text. They share no code with `toolpath`
+or the posts (not even a number parser), so a mistake in the generator or a post cannot hide itself in the check. `crosscheck` gets
+the program's events from the generator, but pairs moves by order, never through the post's source map, which a broken post could
+get wrong. What the replay needs from the project (where the work zero is, how a stop line carries its message, a tool's name as a
+comment writes it) it works out itself; the move record it builds, like the generator, is plain data in `moves`. `tests/independence.rs`
+reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on any path into `toolpath` or `post`, naming the line.
+
+
+## Code layout
+
+**`toolpath`.** `generate(&ProjectData, Units) -> Output` and `generate_cached(&ProjectData, Units, &Cache, &Cancel)` (`src/toolpath/`: `mod.rs`, `pipeline.rs`, `input.rs`, `cache.rs`, `oppath.rs`, `emit.rs`, `geom.rs`, `plan.rs`, `dressup/`, `strategy/`): each operation kind is a `Strategy` registered in `STRATEGIES` (profile, pocket, V-carve, flute, drill, inlay, relief, photo, draw) that prepares position-free geometry in parallel (cached by `OpKey` in a bounded LRU). A strategy reads only its `OpInput`, resolved once per operation from the expanded project by `toolpath::input` out of minimal computational types (the operation's parameters with non-computational references cleared, `Contour`s that show only a shape's outline, closed flag, circle and point marks and start point, tools held to the machine's limits there without their library notes, resolved manual tabs, `OpEnv` with stock size, safe height, air flag and limits, and only for the kinds that read them a `HeightMap` without the model's name, the `ToolChoice`s the too-wide-tool advice names and, for V-carve, a `PlanEnv`: the machine copy's raw travel and holder before normalization (`None` with no machine selected), the effective travel and holder, the stock, the clamps and the motion model as `MotionEnv`), never `ProjectData`, `Machine`, `LoopData` or `Relief`. Three keys come from that input alone (`cache`): the prepare key hashes its serialization without `PlanEnv` and the language (`prep_key`), the plan key hashes the `PlanEnv` (`plan_key`), and the public `OpKey` fingerprint of `op_key`/`op_keys` is both. `toolpath::tests::strategies_read_only_their_resolved_inputs` refuses a path back and `no_prepare_reads_the_planning_inputs` keeps a `prepare` off the `PlanEnv`. `generate_cached_with` only runs the stages of `toolpath::pipeline` in order (resolve the job, start the program, prepare every operation, plan and emit, finish the program, render, verify the text independently, retime), each taking only what the stages before it made. Plan and emit also rebuilds each V-carve operation's arc-guard context from its prepared geometry and current `PlanEnv` (cached or not); render then goes through `Post::render_guarded` with the V-carve arc guard whenever one exists, so an arc the guard cannot prove stays linear. Each strategy plans an `OpPath` (memoised by `(prep_key, plan_key, from)`) through fixed dressup slots (lead, entry, tabs, trochoids, corner relief, corner slowdown) driven by a `Role` precedence table; `Em::emit_op` alone turns `OpPath` into program `Event`s, the move list and a time estimate. It writes with the post of the project's machine copy (`post::for_machine`) and its property values, reads the post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect or kind branches.
+
+**`post`.** Post-processors: the `Post` trait and `Caps`, the engine that loads a post package (TOML manifest, `manifest.rs`; templates checked at load, `template.rs`) and renders a program with it (`engine.rs`: arc fitting, handlers, word modes, start/end code, line numbers, a source map), number formats and text filters (`text.rs`), and the five built-in dialects as embedded packages (`builtin/<name>/post.toml`). `machine.rs` picks a machine's post (its built-in, or its own package carried in the machine copy) and `check.rs` lints one (`patio-gcode --check-post`, and the machine manager's Test post: `check_machine`). `props.rs` holds the one check of a property value that the export and the machine manager's form share, reads a form field in the app's units and carries values over when a machine's post changes; `describe.rs` says what a post means in words (its capabilities in one line, the export window's warnings). How to write one: `docs/posts/authoring.md`.
+
+## Cache and geometry contracts
+
+In src/toolpath/pipeline.rs resolve computational inputs once. Prepare independent misses in parallel, then plan in operation order. A preparation hit cannot certify motion. Key the plan by preparation, planning environment and exact incoming position. Include both tools, raw and effective machine constraints, clamps, holder, motion model and stock where they influence the result. Compare cold, warm and cache-disabled paths after edits. Rebuild render guards even on hits. See the [module map](modules.md) for the concrete types.
+
+## V-carve regression boundaries
+
+- Reject malformed clamps before planning and check cuts and flat clearing against the active tool envelope (V-carve export refusals, #102). Exercise invalid and blocking clamps together and GUI export after a previously successful generation. A general warning or successful readback cannot establish physical clearance.
+- Validate even full retracts against known travel, stick-out and obstacles. Unknown setup information cannot justify a shortcut. Keep conservative fallback distinct from proven clearance.
+- Bound swept-depth evidence by segment endpoints. A sloping cut cannot clear beyond its end. Credit only stock actually removed by the accepted trajectory, including fitted arcs. Recheck walls, depth, engagement and stock evidence in execution order. Fall back to linear motion when proof fails.
+- Keep independent replay and negative controls for missing cuts, excessive depth and unsafe links. Sampled coverage is not a continuous proof. See tests/vcarve_optimization.rs, tests/common/vcarve_clamps.rs and [historical measurements](../reference/benchmarks/README.md).
+
+## Post package boundaries
+
+- **`post_issues` and the form assume a TOML package.** A `post.rhai` must give its properties (`PropDef`, with their place in the file for
+  `properties_in_file_order`) and its load errors with file and line the same way, or the Post tab shows nothing useful.
+- **The source map must stay the engine's.** `gcodelink`, the cross-check (the machine's own code) and `Output::insert_lines` rely on
+  `Rendered.source` being one entry per line written by the engine; a Rhai handler must not be able to write lines past it or set it.
+- **`props::check` is the only gate for property values**: a Rhai post reading `props` must go through `prop_values` too, or the form and the
+  export disagree.
+- **`check_machine` is the Test post**: whatever a Rhai post needs to render the test program (its scripts) must come from the machine's
+  `PostPackage.files`, never from the folder at render time, or Test post and the export can differ.
+- **Customise copies the built-in's TOML**; a built-in that becomes Rhai needs Customise to copy every file of the package.
+- **The import window and `preview_import`** load the post to say whether it loads: loading a Rhai script must be safe on an untrusted file
+  (no file or network access, a time limit) before it is shown in that window.
+
+## Hardware assumptions
+
+A successful readback cannot measure real travel, stock placement, holder dimensions or the motion inside a tool changer macro. Check the [TX-35 procedure](../../examples/machines/tx35/README.md) before first use. Treat unverified machine assumptions separately from errors that block export.

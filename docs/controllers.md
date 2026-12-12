@@ -1,11 +1,11 @@
 # Controllers other than GRBL
 
-`TODO.md` lists the next G-code styles in this order: Smoothieware and Duet / RepRapFirmware, then a generic
+[Product follow-ups](plans/product.md) lists the next G-code styles in this order: Smoothieware and Duet / RepRapFirmware, then a generic
 Fanuc-style output. This page gathers what is actually documented about the first two, so that a post package for
 either can be planned against evidence instead of guesswork.
 
 Nothing on this page has been run on a controller or on a machine. Every new style stays marked
-"untested on a machine" until someone runs it on the hardware; that rule is in `TODO.md`. Where a fact could not
+"untested on a machine" until someone runs it on the hardware; that rule is in [Product follow-ups](plans/product.md). Where a fact could not
 be sourced it is marked **not confirmed** rather than guessed.
 
 ## What PatioCNC's post engine can already say

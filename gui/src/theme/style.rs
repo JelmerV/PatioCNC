@@ -32,7 +32,7 @@ pub mod stroke {
 }
 
 /// Icon sizes by context. `icons::paint_icon` takes a scale (1.0 fits a 36 px button); every icon the interface draws uses one
-/// of these four tiers, so the same kind of place gets the same size everywhere (`crate::style_lint` keeps it so).
+/// of these four tiers, so the same kind of place gets the same size everywhere (`crate::lints::style` keeps it so).
 pub mod icon {
     /// The indent and check box width (egui's `spacing.indent` / `icon_width`).
     pub const TOOL: f32 = 16.0;

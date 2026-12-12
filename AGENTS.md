@@ -1,158 +1,62 @@
-# AGENTS.md
+# PatioCNC contributor guide
 
-PatioCNC fork (JelmerV/patiocnc, app id `io.github.jelmerv.patiocnc`): 2.5D CAM in Rust. Core crate (`src/`, lib
-`patiocnc_core`, CLI `patio-gcode`) and the egui desktop app (`gui/`, binary `patiocnc`). The sprints, their specs and their
-status: `docs/devlog/README.md`. Read `ARCHITECTURE.md` and `docs/testing.md` before changing generation code.
+PatioCNC is a Rust desktop 2.5D CAM application: the core crate (`src/`, CLI `patio-gcode`) and the egui app (`gui/`, binary `patiocnc`). Git records completed work; the [roadmap](ROADMAP.md) is the only list of priorities.
 
-## Build and test
+## Load context in this order
 
-Needs Rust 1.89+ (`rust-version` in `Cargo.toml`). The core is pure Rust: no C or C++ compiler is needed.
-On Linux the GUI also needs the window libraries CI installs:
-`libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev`,
-plus `libssl-dev` and `pkg-config` for OpenSSL, which `openssl-sys` builds because `gui/Cargo.toml` uses
-`ureq` with the `native-tls` feature. `.github/ci/install-linux-deps.sh` is the source of truth for that list.
-To *run* the GUI (screenshots under Xvfb) it also needs `libxkbcommon-x11-0`; without it the app panics at start
-with "Library libxkbcommon-x11.so could not be loaded" (`scripts/shot.sh` then fails and prints that output).
+1. This file.
+2. The guide for the folder you change (your tool may load it on its own): [src/](src/AGENTS.md), [src/toolpath/](src/toolpath/AGENTS.md), [gui/](gui/AGENTS.md), [tests/](tests/AGENTS.md), [website/](website/AGENTS.md). Documentation-only work: the [documentation map](docs/README.md).
+3. One workflow skill (below).
+4. Only the architecture page and plan section that the folder guide or the roadmap names. Plans are long: open the section for your step, not the whole file, and never every plan.
 
-```bash
-cargo test --workspace
-```
+## Commands
+
+Run from the repository root, without `-p patiocnc-core`. What a change needs, and what CI covers: the [verification matrix](docs/engineering/testing-and-performance.md#verification-matrix). Timings and worktrees: [development loop](docs/engineering/development.md).
+
+Read-only audits, planning and Markdown-only changes need no Cargo at all: no setup script, no fetch, no build.
 
 ```bash
-cargo clippy --workspace --all-targets -- -D warnings
+python3 .github/ci/check-docs.py                # Markdown: links, anchors, skills, entry points; under a second
+python3 .github/ci/check-sizes.py               # no new source or doc file over 40 KB (aim for 25 KB)
+
+bash scripts/agent-setup.sh                     # only before your first build in an environment (Linux)
+cargo check                                     # while editing: the narrowest command that covers the change
+cargo test --lib <filter>                       #   core unit tests; a count of 0 means the filter missed
+cargo test --test integration <file>::          #   one file of tests/, e.g. cli:: or golden::
+cargo test -p patiocnc-gui <filter>             #   GUI tests, only when gui/ changed
+cargo fmt --all -- --check                      # full gate, once per candidate SHA, when the matrix asks for it:
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo nextest run --locked --workspace --no-fail-fast
+cargo test --locked --workspace --no-fail-fast  # shared-process run: CI never does this one
 ```
 
-### The agent loop
+- A new `tests/foo.rs` needs `mod foo;` in `tests/main.rs` (sorted), or `test_registration::` fails.
+- Golden files change only on purpose: regenerate with `UPDATE_SNAPSHOTS=1`, read `git diff tests/data tests/golden` line by line and give the reason for every changed snapshot in the commit message.
+- Never edit `tests/data/tx35/`: those are reference inputs.
+- Report what you ran, on which commit, and what you skipped.
+- Search skips generated and bulk data files (golden G-code, locales, libraries; see `.ignore`); add `--no-ignore-dot` to `rg` when you need them.
 
-Four kinds of command, in this order. Run them from the repository root without `-p patiocnc-core`: `default-members` makes a
-plain command select the whole workspace, so it reuses what `cargo test --workspace` built, while `-p patiocnc-core` resolves
-fewer dependency features and builds part of the dependencies and the core a second time (about a minute the first time).
+## Choose a workflow
 
-1. **Once per environment**: `bash scripts/agent-setup.sh` (Linux). It installs the system libraries and `cargo-nextest` when
-   they are missing, fetches the crates and builds every test target and the check and Clippy metadata. It is idempotent and
-   non-interactive (root, or a user with password-less sudo; `AGENT_SETUP_SKIP_APT=1` without either), so rerun it after an
-   interruption or on a reused machine: on a prepared checkout it takes seconds.
-2. **While editing**: the narrowest command that covers the change. Times are for a 4-core cloud session after the setup, with
-   one function added to `src/lib.rs` before each command:
+Open the linked SKILL.md directly if your tool does not discover repository skills. Parallel work starts from a [work contract](docs/engineering/development.md#work-contract).
 
-| Command | What it checks | After an edit to the core |
-|---|---|---:|
-| `cargo check` | the whole workspace compiles | 3 s |
-| `cargo test --lib` | the core's unit tests | 6 s |
-| `cargo test --test integration cli::` | one file of `tests/` (here `tests/cli.rs`): a module of the `integration` binary | 9 s |
-| `cargo test --test integration golden::` | the G-code snapshots in `tests/data` and the matrix in `tests/golden` | 29 s |
-| `cargo test -p patiocnc-gui panels::` | some of the GUI's tests; only when `gui/` (or what it shows) changed | 43 s for all |
-| `cargo clippy --all-targets -- -D warnings` | Clippy as CI runs it | 8 s |
+- [Plan](.agents/skills/plan/SKILL.md) a complex or multi-PR change. Small fixes can go straight to [implementation and testing](.agents/skills/implement/SKILL.md).
+- [Review independently](.agents/skills/independent-review/SKILL.md) or [integrate a PR](.agents/skills/integrate/SKILL.md).
+- [Maintain documentation](.agents/skills/document/SKILL.md) or [prepare a release](.agents/skills/release/SKILL.md).
 
-   An edit to a file in `tests/` only rebuilds the `integration` binary (1 s). While a long command runs, keep reading or
-   editing the next independent part instead of waiting; run independent focused commands one after another, not in parallel
-   in one checkout (they wait for the same build lock).
-3. **Once, on the final candidate, before a PR or a "done"**: the full gate, on the exact commit you report:
+## Closing a task
 
-```bash
-cargo nextest run --workspace --locked          # every test as CI runs them, each in its own process (80 s)
-cargo test --workspace --locked                 # the same tests in one process per binary, plus the doc tests (85 s)
-cargo clippy --workspace --all-targets --locked -- -D warnings
-```
+Before reporting done, fix what would have cost the next agent time, in the place that owns it, and only when it mattered:
 
-   Run both test commands: nextest isolates tests, `cargo test` shares a process between the tests of a binary, so each catches
-   interference the other cannot. Results from an older commit do not validate a newer one: after any change, rerun what it can
-   affect, and say which commit each result is for.
-4. **Optional, expensive** (only when the change is about them): the ignored stress and benchmark tests, in release:
-   `cargo test --release --test integration random_projects:: -- --ignored`, `hostile::` likewise,
-   `cargo test --release --test integration vcarve_optimization::vcarve_benchmarks -- --ignored --nocapture`,
-   `cargo run --release --example bench_baseline`, `cargo test --release -p patiocnc-gui fuzz:: -- --ignored`. CI's
-   **Extended fuzz** workflow runs the three fuzz suites weekly.
+- A consequential knowledge gap (you had to rediscover how something works, or a doc was wrong): correct the owning doc.
+- A process failure that has happened before (a step skipped or done in the wrong order): tighten the relevant skill.
+- A correctness failure (a bug, a wrong output): a deterministic test that fails without the fix.
 
-```bash
-cargo run --bin patio-gcode -- tests/data/two_ops_toolchange.project.json -o /tmp/out.nc
-```
+A one-off slip gets none of these. Prefer editing or deleting an existing rule to adding a new one.
 
-The build profile is `[profile.dev]` in `Cargo.toml` (opt-level 1, debug assertions and overflow checks on, line tables for
-backtraces), the same for every command above and for CI. Do not test with `--profile fast` or `--release` except for the
-benchmarks: they turn the debug assertions and overflow checks off and build into another directory, so nothing is reused.
+## Always preserve
 
-### Adding a test
-
-The integration tests are one binary, `integration`: `tests/main.rs` declares each file of `tests/` as a module, because
-`Cargo.toml` sets `autotests = false`. A new `tests/foo.rs` needs `mod foo;` in `tests/main.rs` (sorted); run it with
-`cargo test --test integration foo::`. `test_registration::every_integration_test_file_is_registered` (part of the normal run)
-fails and names any file that is not registered, a `mod` line without a file, and a file registered twice. Only a test that
-changes state of the whole process gets its own binary (today `tests/i18n.rs`, which switches the language): a `[[test]]` in
-`Cargo.toml` and an entry with its reason in `STANDALONE` in `tests/test_registration.rs`. A test of the GUI goes next to the
-code it tests in `gui/src/`; give anything it writes a path of its own (the GUI's tests each get their own config folder from
-`toolmgr::config_dir`), because `cargo test` runs them as threads of one process.
-
-### Several agents, several worktrees
-
-Give each worktree (or clone) its own `target/`, the default: Cargo locks the build directory, so agents sharing one
-`CARGO_TARGET_DIR` wait for each other, and a branch's build replaces another's. Each worktree's first build is a cold one
-(about 4.5 minutes of setup on 4 cores); run `scripts/agent-setup.sh` in it, or copy a prepared `target/` from another checkout
-of a similar commit first (Cargo then rebuilds only what differs). Share `~/.cargo` (the crates and installed tools), never one
-`target/` between agents that build at the same time. Run timing measurements only when nothing else builds on the machine.
-
-**Cloud sessions.** Use the setup script as the cloud environment's setup script, which runs as root in the folder that holds
-the checkout, before the session starts:
-
-```bash
-if [ -d patiocnc ]; then (cd patiocnc && bash scripts/agent-setup.sh); fi
-```
-
-Without it, the first test command of a fresh checkout builds from nothing (`cargo test --test integration golden::`: 101 s,
-`cargo test --workspace --no-run`: about 3.5 minutes); with it, the first command after an edit takes the times above.
-
-### CI
-
-CI (`.github/workflows/ci.yml`, explained in `.github/ci/README.md`) runs every command with `--locked` (dependencies pinned to
-`Cargo.lock`). Three Linux jobs run side by side, and the required `test` check fails unless all three pass:
-
-- `core`: `cargo nextest run --profile ci --workspace --lib --bin patio-gcode --bin patio-i18n --test integration --test i18n`,
-  then the doc tests `cargo test --workspace --doc`.
-- `gui`: `cargo nextest run --profile ci --workspace --bin patiocnc`.
-- `clippy`: `cargo clippy --locked --workspace --all-targets -- -D warnings`.
-
-The Windows build and smoke job must pass too. `cargo test --workspace` runs the same tests locally.
-
-## Working rules
-
-- **Never update golden files without stating why.** `UPDATE_SNAPSHOTS=1` (and any later `tests/golden/` regeneration)
-  is only for intended output changes. Read `git diff tests/data` line by line and put the reason for every changed
-  snapshot in the commit message. An unexplained golden change is a bug.
-- **Core logic lives in `src/` with a test.** Anything that decides G-code, geometry, tool numbers or post behaviour
-  goes in the core crate with a unit or integration test, not in `gui/`. The GUI only displays and edits.
-- `verify`/`replay` stay independent of `toolpath` and of the posts: they read the final text. Do not share code
-  between them (see `ARCHITECTURE.md`); `tests/independence.rs` fails on a path into either from `verify`, `replay`, `crosscheck`
-  or `moves`.
-- Fixtures in `tests/data/tx35/` (VCarve post and its output, CRLF) are reference inputs: never edit them.
-- **No legacy readers.** Settings from before v0.8.0 are not converted: an old project opens but its machine is chosen again,
-  an old `machines.json` is not read, and a machine's post is only `"builtin:<name>"` or `"local"` (see the devlog,
-  `docs/devlog/post-processors-and-machines/phase-4c-machine-manager.md`, "After the sprint"). Do not add a reader that turns an
-  old value into a current one; refuse it with a message that names it.
-  **One exception, the PutiaCNC names:** files and the config folder PutiaCNC wrote (`"putia-cnc"`, `.putia`, `.putiamachine`,
-  `.putiabackup`, `~/.config/putiacnc`, …) are read as PatioCNC's, translated in one step at load by the table in `src/legacy.rs`
-  (rows L-PUTIA-01 to 07 of `docs/legacy.md`). It translates names only; nothing ever writes an old name. Add no other rule there.
-- **No parity with the old browser app, no backwards compatibility.** Matching the browser (JavaScript) app is not a goal anywhere in
-  the code, and compatibility with older versions may be dropped. Comments saying "like the browser app" describe history, not a requirement.
-- Phases of a sprint land in order, each only when the gate its spec gives passes.
-- Each sprint has its own folder in `docs/devlog/`, and each phase of it writes its log there as a new file (the post-processor
-  and machine work: `docs/devlog/post-processors-and-machines/`; conventions in `docs/devlog/README.md`).
-- **Rust standards & verification policy.** Follow [`docs/engineering/rust-standards.md`](docs/engineering/rust-standards.md)
-  (standard `rustfmt` on new/refactored files, narrow visibility, no new production `.unwrap()`/`.expect()` or blanket
-  lint allows, `Document` as sole writer, no new `&mut App` allowlist growth, justified dependencies with `rhai` pinned)
-  and [`docs/engineering/testing-and-performance.md`](docs/engineering/testing-and-performance.md) (exact-SHA integration
-  gates, golden immutability, reproducible `--release` benchmarks, and PR evidence checklist).
-
-## Testing like the end user
-
-Test efficiently, but to the level a user would hit it. In this order:
-
-1. **Unit / integration tests** for the logic (`cargo test`), including the case that failed.
-2. **CLI flow**: run `patio-gcode` on a real project (`tests/data/*.project.json`, `examples/projects/`), read the
-   G-code it writes, and for TX-35 work diff it against `tests/data/tx35/vcarve/*.nc`. Check the exit code and the
-   `note:` lines, not just that a file appeared.
-3. **UI**: build the app (`cargo build -p patiocnc-gui`) and look at the affected window with `scripts/shot.sh`
-   (Xvfb + ImageMagick, no screen needed; see `docs/testing.md` for options and `PATIOCNC_*` variables). Open the
-   screenshot and check it. `shot.sh` exits non-zero and writes no picture when the app dies or the window never
-   draws, so a missing picture is a failure, never a pass. Use `scripts/shot-sweep.py` when a change touches many windows.
-
-Report what was run and what was seen; say plainly if a step was skipped.
+- Follow [Rust standards](docs/engineering/rust-standards.md) and the [verification policy](docs/engineering/testing-and-performance.md).
+- Keep decisions in core with tests and Document as the only project writer. Apply [compatibility rules](docs/legacy.md) once at import.
+- Read [CAM contracts](docs/architecture/cam.md) before touching generation. Preserve independent final-text checks, immutable TX-35 inputs and explained, intentional golden changes only.
+- Keep upstream attribution and licensing. Never represent simulation as machine validation.

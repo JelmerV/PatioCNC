@@ -2,4 +2,4 @@ blank_issues_enabled: false
 contact_links:
   - name: Downloads and the source
     url: https://github.com/JelmerV/PatioCNC
-    about: This fork has no project page yet. The README describes what it does, and the Releases page has the downloads.
+    about: The project page (https://jelmerv.github.io/PatioCNC/) and the README describe what it does, and the Releases page has the downloads.

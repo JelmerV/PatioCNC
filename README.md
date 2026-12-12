@@ -14,7 +14,7 @@ Built with Rust, PatioCNC combines an approachable design experience with precis
 an extensible architecture.
 
 It runs on Linux, macOS and Windows, and is free software under the GPL-3.0-or-later ([origins and credits](#project-origins)).
-There is no project page yet: this repository is the place for downloads, problems and the source.
+The [project page](https://jelmerv.github.io/PatioCNC/) shows what it does; this repository is the place for downloads, problems and the source.
 
 ## Overview
 

@@ -9,8 +9,8 @@ paths = subprocess.check_output(
 ).split(b"\0")[:-1]
 
 docs_only = bool(paths) and all(
-    path in (b"README.md", b"ROADMAP.md")
-    or (path.startswith(b"docs/") and path.endswith(b".md"))
+    path in (b"README.md", b"ROADMAP.md", b"AGENTS.md", b"CLAUDE.md", b"CHANGELOG.md")
+    or (path.startswith((b"docs/", b".agents/")) and path.endswith(b".md"))
     for path in paths
 )
 print("true" if docs_only else "false")

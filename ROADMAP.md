@@ -4,13 +4,13 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**R2.1b-core, shared ObjectId** follows the inventories (#99) and typed operation and layer IDs (#106, #109). Start with [model and application contracts](docs/plans/model.md). Keep selection migration with the history pilot. Preserve the integer wire format, cache keys, fingerprints and all golden outputs.
+**R2.1b-core, shared ObjectId** follows the architecture inventories and characterization tests (#99) and the typed `OperationId` and `LayerId` (#106, #109). Start with [model and application contracts](docs/plans/model.md). Keep selection migration with the history pilot. Preserve the integer wire format, cache keys, fingerprints and all golden outputs.
 
 ## Coordinated work
 
 - [Editing and extension points](docs/plans/editing.md) follow ObjectId. Introduce reversible edits before replacing snapshots, then expose shared commands. The model plan owns typed settings and persistence.
-- [CAM and geometry](docs/plans/cam.md) builds on V-carve stabilization (#95, #102) and staged inputs (#98). Coordinate diagnostics and cancellation with settings. Bore precedes the native arc pilot.
-- [Reliability](docs/plans/reliability.md) builds on #96. Measure before optimizing. Independent fixtures can proceed without touching shared contracts.
+- [CAM and geometry](docs/plans/cam.md) builds on V-carve optimization and stabilization (#95), the V-carve clamp and collision refusals (#102) and explicit computational inputs with the staged pipeline (#98). Coordinate diagnostics and cancellation with settings. Bore precedes the native arc pilot.
+- [Reliability](docs/plans/reliability.md) builds on the R5 workload benchmarks and property and hostile-input tests (#96). Measure before optimizing. Independent fixtures can proceed without touching shared contracts.
 - [Automation](docs/plans/automation.md) waits for commands, revision checks and structured diagnostics. External adapters remain optional.
 
 ## Product and distribution

@@ -37,7 +37,7 @@ In src/toolpath/pipeline.rs resolve computational inputs once. Prepare independe
 
 ## V-carve regression boundaries
 
-- Reject malformed clamps before planning and check cuts and flat clearing against the active tool envelope (#102). Exercise invalid and blocking clamps together and GUI export after a previously successful generation. A general warning or successful readback cannot establish physical clearance.
+- Reject malformed clamps before planning and check cuts and flat clearing against the active tool envelope (V-carve export refusals, #102). Exercise invalid and blocking clamps together and GUI export after a previously successful generation. A general warning or successful readback cannot establish physical clearance.
 - Validate even full retracts against known travel, stick-out and obstacles. Unknown setup information cannot justify a shortcut. Keep conservative fallback distinct from proven clearance.
 - Bound swept-depth evidence by segment endpoints. A sloping cut cannot clear beyond its end. Credit only stock actually removed by the accepted trajectory, including fitted arcs. Recheck walls, depth, engagement and stock evidence in execution order. Fall back to linear motion when proof fails.
 - Keep independent replay and negative controls for missing cuts, excessive depth and unsafe links. Sampled coverage is not a continuous proof. See tests/vcarve_optimization.rs, tests/common/vcarve_clamps.rs and [historical measurements](../reference/benchmarks/README.md).

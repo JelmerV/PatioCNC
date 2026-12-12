@@ -44,8 +44,8 @@ runs for the same PR or branch when a new one starts.
   test (Cargo passes on "0 passed"); the Extended fuzz steps do the same.
   The walkthrough opens egui frames, exports through the GUI and compares the
   G-code byte for byte with the CLI's output. Linux covers these same tests in
-  the full workspace suite. PRs limited to Markdown in `docs/`, `README.md`,
-  or `ROADMAP.md` keep the Linux checks and skip the native jobs. Pushes to
+  the full workspace suite. PRs limited to Markdown in `docs/` or `.agents/`, `README.md`, `ROADMAP.md`,
+  `AGENTS.md`, `CLAUDE.md` or `CHANGELOG.md` keep the Linux checks and skip the native jobs. Pushes to
   `main` and manual dispatches always run all three platforms. For native
   window captures, use **Screenshots**.
 - Under **Committed golden-file changes**, the `test` job lists changed

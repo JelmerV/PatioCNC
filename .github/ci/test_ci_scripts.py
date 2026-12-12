@@ -167,5 +167,42 @@ class LinuxDepsBackground(Files):
         self.assertIn("did not finish in 1s", done.stdout)
 
 
+class DocsOnly(Files):
+    """docs-only.py on a throwaway repository: two commits, the second changing the given paths."""
+
+    def classify(self, *paths):
+        repo = Path(tempfile.mkdtemp(dir=self.dir))
+        git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, text=True)
+        git("init", "-q")
+        git("config", "user.email", "ci@example.invalid")
+        git("config", "user.name", "ci")
+        (repo / "seed").write_text("x\n")
+        git("add", "-A")
+        git("commit", "-qm", "base")
+        for p in paths:
+            f = repo / p
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("changed\n")
+        git("add", "-A")
+        git("commit", "-qm", "head")
+        out = subprocess.run(
+            ["python3", str(HERE / "docs-only.py"), "HEAD~1", "HEAD"],
+            cwd=repo, check=True, capture_output=True, text=True,
+        )
+        return out.stdout.strip()
+
+    def test_markdown_for_people_and_agents_is_docs_only(self):
+        self.assertEqual(
+            self.classify("README.md", "ROADMAP.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md",
+                          "docs/plans/model.md", ".agents/skills/plan/SKILL.md"),
+            "true",
+        )
+
+    def test_code_or_other_files_are_not_docs_only(self):
+        self.assertEqual(self.classify("docs/plans/model.md", "src/lib.rs"), "false")
+        self.assertEqual(self.classify("website/index.html"), "false")
+        self.assertEqual(self.classify("tests/data/README.md"), "false")
+
+
 if __name__ == "__main__":
     unittest.main()

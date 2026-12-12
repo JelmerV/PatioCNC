@@ -802,3 +802,38 @@ fn split_setup_uses_the_first_emitted_tool_including_clearing_fallback() {
         }
     }
 }
+
+#[test]
+fn an_end_mill_too_wide_for_the_floor_clears_as_deep_as_it_fits_and_says_what_would_fit() {
+    // 8 mm wide: the floor at 3 mm is 2 mm wide, too narrow for the 3.175 mm end mill.
+    let mut d = project(Some(3.0), true);
+    d.ops[0].p.flat_pass = Some(1.5);
+    d.loops[0] = shapes::new_rect([20.0, 36.0], [80.0, 44.0], 0.0, OperationId::from_wire(1));
+    let out = generate(&d, Units::Metric).unwrap();
+    let deepest = out
+        .moves
+        .iter()
+        .filter(|m| m.cut && m.alt)
+        .map(|m| -m.to[2])
+        .fold(0.0, f64::max);
+    // It fits down to (8 - 3.175 - 2 * 0.04) / 2 = 2.37 mm, not only to the 1.5 mm pass split.
+    assert!(deepest > 2.2 && deepest < 2.4, "{deepest}");
+    let notes: Vec<_> = out.notes.iter().map(|n| n.text.as_str()).collect();
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("does not fit on the floor at the flat depth")),
+        "{notes:?}"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("An end mill of 1.9 mm or less")),
+        "{notes:?}"
+    );
+    // The V-bit still finishes the whole floor to the flat depth.
+    assert!(out
+        .moves
+        .iter()
+        .any(|m| m.cut && !m.alt && (m.to[2] + 3.0).abs() < 1e-6));
+}

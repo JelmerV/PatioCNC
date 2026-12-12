@@ -246,6 +246,74 @@ fn clear_layer(
     })
 }
 
+/// The deepest clearing layer between `top` (fits, or the stock top) and
+/// `bottom` (does not fit), to 0.01 mm. A flat cutter that fits at one depth
+/// fits at every shallower one, so the search can halve the interval.
+#[allow(clippy::too_many_arguments)]
+fn deepest_layer(
+    region: &[Path],
+    boundary: &Boundary,
+    ctx: &OpCtx,
+    inset_at: &dyn Fn(f64) -> f64,
+    offset: f64,
+    top: f64,
+    bottom: f64,
+    cancel: &Cancel,
+) -> Result<Option<ClearLayer>, GenError> {
+    const RESOLUTION: f64 = 0.01;
+    // depths below the stock top, in whole hundredths of a millimetre
+    let (mut fits, mut fails) = (
+        (-top / RESOLUTION).ceil() as i64,
+        (-bottom / RESOLUTION).floor() as i64,
+    );
+    let mut best = None;
+    while fails - fits > 1 {
+        let mid = (fits + fails) / 2;
+        let z = -(mid as f64) * RESOLUTION;
+        let layer = clear_layer(region, boundary, ctx, inset_at(z), offset, z, cancel)?;
+        if layer.jobs.is_empty() {
+            fails = mid;
+        } else {
+            fits = mid;
+            best = Some(layer);
+        }
+    }
+    Ok(best)
+}
+
+/// The widest flat end mill (diameter, at most `dia`, rounded down to 0.1 mm)
+/// that fits on the floor of every part of the region that has one, or `None`
+/// when no smaller end mill of at least 0.5 mm would.
+fn floor_mill_fit(
+    region: &[Path],
+    inset: f64,
+    wall_stock: f64,
+    dia: f64,
+    cancel: &Cancel,
+) -> Result<Option<f64>, GenError> {
+    let padding = 0.04; // as in `clear_layer`
+    let mut widest = f64::INFINITY;
+    for component in components(region) {
+        let boundary = Boundary::new(component);
+        if !boundary.may_fit_disk(inset, cancel)? {
+            continue; // no floor here
+        }
+        // tenths of a millimetre of diameter
+        let (mut fits, mut fails) = (0_i64, (dia * 10.0).ceil() as i64 + 1);
+        while fails - fits > 1 {
+            let mid = (fits + fails) / 2;
+            let radius = mid as f64 / 20.0;
+            if boundary.may_fit_disk(inset + radius + wall_stock + padding, cancel)? {
+                fits = mid;
+            } else {
+                fails = mid;
+            }
+        }
+        widest = widest.min(fits as f64 / 10.0);
+    }
+    Ok((widest.is_finite() && widest >= 0.5 && widest < dia).then_some(widest))
+}
+
 /// Conservative floor coverage of the planned end-mill rings. A closed
 /// centerline sweeps its outward offset minus its inward offset. Using the
 /// actual rings also accounts for regions missed by stepover and thinning.
@@ -467,11 +535,12 @@ impl Strategy for VCarve {
                         for &z in &zs {
                             let layer = clear_layer(region, &boundary, &rctx, inset_at(z), radius + wall_stock, z, cancel)?;
                             if layer.jobs.is_empty() {
-                                // Deeper sections can only get smaller. If the
-                                // first step does not fit, try a shallower cut.
-                                if layers.is_empty() {
-                                    let shallow = clear_layer(region, &boundary, &rctx, inset_at(z / 2.0), radius + wall_stock, z / 2.0, cancel)?;
-                                    if !shallow.jobs.is_empty() { layers.push(shallow); }
+                                // Deeper sections can only get smaller: clear down to the
+                                // deepest level the end mill still fits, so the V-bit is left
+                                // with as little as possible.
+                                let top = layers.last().map_or(0.0, |layer: &ClearLayer| layer.depth);
+                                if let Some(deepest) = deepest_layer(region, &boundary, &rctx, &inset_at, radius + wall_stock, top, z, cancel)? {
+                                    layers.push(deepest);
                                 }
                                 break;
                             }
@@ -481,9 +550,15 @@ impl Strategy for VCarve {
                             notes.push(tr_f("{pre}The end mill has no room with {v} {un} of wall stock. The V-bit cuts the floor.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]));
                         } else if layers.is_empty() {
                             notes.push(tr_f("{pre}There is no room for the {v} {un} end mill at the clearing depths. The V-bit carves it all.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un)]));
+                            if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, rt.dia, cancel)? {
+                                notes.push(tr_f("{pre}An end mill of {v} {un} or less reaches the floor of every shape.", &[("pre", &pre), ("v", &num(fl(fit))), ("un", &un)]));
+                            }
                         } else {
-                            if layers.last().is_some_and(|layer| layer.depth > -zmax) {
-                                notes.push(tr_f("{pre}The end mill roughs the wider areas first. The V-bit finishes to the flat depth.", &[("pre", &pre)]));
+                            if let Some(last) = layers.last().filter(|layer| layer.depth > -zmax) {
+                                notes.push(tr_f("{pre}The {v} {un} end mill does not fit on the floor at the flat depth: it clears down to {v2} {un2}, and the V-bit clears the floor.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un), ("v2", &num(fl(-last.depth))), ("un2", &un)]));
+                                if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, rt.dia, cancel)? {
+                                    notes.push(tr_f("{pre}An end mill of {v} {un} or less reaches the floor of every shape.", &[("pre", &pre), ("v", &num(fl(fit))), ("un", &un)]));
+                                }
                             } else if wall_stock > 0.0 {
                                 notes.push(tr_f("{pre}The end mill clears first, leaving {v} {un} at the floor walls for the V-bit.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]));
                             } else {

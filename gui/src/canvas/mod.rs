@@ -586,6 +586,62 @@ mod interaction_tests {
             bb(&r)
         );
     }
+
+    #[test]
+    fn canvas_picks_part_sources_and_save_keeps_only_project_ids() {
+        use patiocnc_core::{expand, ids, model::GridArray, parts};
+        use std::collections::BTreeSet;
+
+        let mut r = Rig::new();
+        let (shape, instance) = r.app.edit(None, |d| {
+            let mut l = shapes::new_rect([150.0, 150.0], [190.0, 190.0], 0.0, None);
+            l.id = ids::fresh(d);
+            let shape = l.id.get();
+            d.loops.push(l);
+            let instance = parts::make_part(d, &BTreeSet::from([shape]), "Test Part").unwrap();
+            d.arrays.push(GridArray {
+                id: 1,
+                cols: 2,
+                sx: 20.0,
+                ..GridArray::default()
+            });
+            d.instances[0].arr = Some(1);
+            (shape, instance)
+        });
+        let project = r.app.doc.data().clone();
+        let shown = expand::for_display(&project);
+        assert_eq!(shown.shapes.len(), 2);
+        assert!(shown.shapes.iter().any(|s| s.source.cell.is_some()));
+
+        // The original and the array copy have left edges at x=150 and x=210.
+        for (step, x, expected) in [
+            (crate::app::Step::Design, 150.0, instance),
+            (crate::app::Step::Operations, 210.0, shape),
+        ] {
+            r.app.ui.step = step;
+            let p = Pos2::new(8.0 + 2.0 * x, 708.0 - 2.0 * 170.0);
+            r.drag(p, p, Modifiers::NONE);
+            assert_eq!(r.app.doc.selection(), &BTreeSet::from([expected]));
+        }
+
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("patio-canvas-pick-{unique}.patio"));
+        r.app.doc.set_path(path.display().to_string());
+        r.app.save();
+        let json = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        // Decode the wire data directly so import's reserved-ID repair cannot hide a save regression.
+        let saved: patiocnc_core::model::ProjectFile = serde_json::from_str(&json).unwrap();
+        assert!(saved.data.loops.is_empty());
+        assert_eq!(saved.data.parts, project.parts);
+        assert_eq!(saved.data.instances, project.instances);
+        assert_eq!(saved.data.arrays, project.arrays);
+        assert_eq!(saved.data.sid, project.sid);
+    }
+
     #[test]
     fn shift_drags_in_a_straight_line_and_alt_or_ctrl_drags_off_the_grid() {
         let mut r = Rig::new();

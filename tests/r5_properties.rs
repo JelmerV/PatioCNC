@@ -515,20 +515,18 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
         });
     }
     let shown = expand::for_display(&d);
-    let keep: Vec<usize> = shown
-        .refs
-        .iter()
-        .enumerate()
-        .filter(|(_, rf)| rf.instance.is_some())
-        .map(|(k, _)| k)
-        .collect();
-    let expanded_loops: Vec<LoopData> = keep.iter().map(|&k| shown.shapes[k].clone()).collect();
+    let (expanded_loops, refs): (Vec<_>, Vec<_>) = shown
+        .shapes
+        .into_iter()
+        .filter(|s| s.source.instance.is_some())
+        .map(|s| (s.geometry, s.source))
+        .unzip();
 
     for k in 0..80usize {
         let p = [r.f(0.0, 260.0), r.f(0.0, 180.0)];
         let tol = 1.2;
         let expected = reference::pick(&expanded_loops, p, tol).and_then(|hit| {
-            let rf = &shown.refs[keep[hit]];
+            let rf = &refs[hit];
             Some((rf.shape.get(), rf.instance?.get()))
         });
         assert_eq!(
@@ -1452,16 +1450,14 @@ fn reference_pick_feature(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<(u64
         return None;
     }
     let shown = expand::for_display(d);
-    let keep: Vec<usize> = shown
-        .refs
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| r.instance.is_some())
-        .map(|(k, _)| k)
-        .collect();
-    let loops: Vec<LoopData> = keep.iter().map(|&k| shown.shapes[k].clone()).collect();
+    let (loops, refs): (Vec<_>, Vec<_>) = shown
+        .shapes
+        .into_iter()
+        .filter(|s| s.source.instance.is_some())
+        .map(|s| (s.geometry, s.source))
+        .unzip();
     let hit = reference::pick(&loops, p, tol)?;
-    let r = &shown.refs[keep[hit]];
+    let r = &refs[hit];
     Some((r.shape.get(), r.instance?.get()))
 }
 
@@ -1566,11 +1562,12 @@ fn parts_project() -> ProjectData {
 fn part_probes(r: &mut Rng, d: &ProjectData, tol: f64) -> Vec<[f64; 2]> {
     let shown = expand::for_display(d);
     let mut ps = Vec::new();
-    for (l, rf) in shown.shapes.iter().zip(&shown.refs) {
+    for shape in &shown.shapes {
+        let rf = &shape.source;
         if rf.instance.is_none() {
             continue;
         }
-        let v = reference::points(l);
+        let v = reference::points(&shape.geometry);
         for i in 0..v.len() {
             let (a, c) = (v[i], v[(i + 1) % v.len()]);
             ps.push(a);
@@ -1585,7 +1582,8 @@ fn part_probes(r: &mut Rng, d: &ProjectData, tol: f64) -> Vec<[f64; 2]> {
             }
         }
     }
-    let b = shapes::bbox_many(shown.shapes.iter()).unwrap_or([0.0, 0.0, 100.0, 100.0]);
+    let b = shapes::bbox_many(shown.shapes.iter().map(|s| &s.geometry))
+        .unwrap_or([0.0, 0.0, 100.0, 100.0]);
     for _ in 0..150 {
         ps.push([r.f(b[0] - 5.0, b[2] + 5.0), r.f(b[1] - 5.0, b[3] + 5.0)]);
     }
@@ -1657,17 +1655,18 @@ fn parts_pick_matches_reference_on_visible_mirrored_and_rotated_array_copies() {
     // picking on a copy returns the copy's ORIGINAL instance id and the Part's own shape id
     let shown = expand::for_display(&d);
     let mut copy_hits = 0;
-    for (l, rf) in shown.shapes.iter().zip(&shown.refs) {
+    for shape in &shown.shapes {
+        let rf = &shape.source;
         let (Some(inst_id), Some(_cell)) = (rf.instance, rf.cell) else {
             continue;
         };
-        let v = reference::points(l);
+        let v = reference::points(&shape.geometry);
         let mid = [(v[0][0] + v[1][0]) / 2.0, (v[0][1] + v[1][1]) / 2.0];
         // only where that edge is not shared with an overlapping neighbour
         let others = shown
             .shapes
             .iter()
-            .filter(|o| reference::dist_to_loop(o, mid) <= 0.05)
+            .filter(|o| reference::dist_to_loop(&o.geometry, mid) <= 0.05)
             .count();
         if others != 1 {
             continue;

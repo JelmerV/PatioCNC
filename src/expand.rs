@@ -12,7 +12,8 @@
 //!
 //! Every synthetic shape gets an id at or above [`EXPANDED_ID`], derived from where it came from (the instance, the array cell and
 //! the original shape), so adding or skipping an instance never changes another shape's id and the per-operation cache keys stay.
-//! Expanded ids are never saved: only the expansion's own copy of the project holds them.
+//! The canvas carries these as `SyntheticId` alongside geometry and provenance. Only the temporary cutting projection
+//! encodes them in loop and tab IDs for existing consumers.
 use crate::arrays::{self, Cell};
 use crate::ids::ObjectId;
 use crate::model::{GridArray, LoopData, PartInstance, ProjectData};
@@ -22,6 +23,20 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 pub use crate::ids::EXPANDED_ID;
+
+/// Identity of one generated shape, in the range reserved for expansion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SyntheticId(u64);
+
+impl SyntheticId {
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+
+    fn cutting_id(self) -> ObjectId {
+        ObjectId::from_wire(self.get())
+    }
+}
 
 /// Where a shape of an expansion came from: the original shape's id (a top-level shape, or a shape of a Part), the instance it was
 /// placed by, the live-array cell `(array, column, row)` that copied it, and whether it is not cut (its instance is skipped).
@@ -49,14 +64,21 @@ impl AsRef<ProjectData> for Expanded<'_> {
 /// each came from.
 #[derive(Debug, Clone, Default)]
 pub struct DisplayExpanded {
-    pub shapes: Vec<LoopData>,
-    pub refs: Vec<ShapeRef>,
+    pub shapes: Vec<ExpandedShape>,
+}
+
+/// One synthetic shape. The geometry's project ID is unassigned and picks use the source IDs.
+#[derive(Debug, Clone)]
+pub struct ExpandedShape {
+    pub id: SyntheticId,
+    pub geometry: LoopData,
+    pub source: ShapeRef,
 }
 
 /// The id of a synthetic shape: the top bit is [`EXPANDED_ID`]'s, so it can never be taken for a drawn shape, and the rest is a hash
 /// of where it came from, so the same project expands to the same ids. (`inst` is 0 for an array copy of a top-level shape, `arr` 0
 /// for a shape of an instance that is not an array copy.)
-pub fn expanded_id(inst: u64, arr: i64, col: u32, row: u32, src: u64) -> u64 {
+pub fn expanded_id(inst: u64, arr: i64, col: u32, row: u32, src: u64) -> SyntheticId {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for part in [inst, arr as u64, col as u64, row as u64, src] {
         for b in part.to_le_bytes() {
@@ -64,13 +86,13 @@ pub fn expanded_id(inst: u64, arr: i64, col: u32, row: u32, src: u64) -> u64 {
             h = h.wrapping_mul(0x0000_0100_0000_01b3);
         }
     }
-    EXPANDED_ID | (h & (EXPANDED_ID - 1))
+    SyntheticId(EXPANDED_ID | (h & (EXPANDED_ID - 1)))
 }
 
 /// An id not handed out yet in this expansion (a hash collision moves to the next value).
-fn unique(seen: &mut HashSet<u64>, mut id: u64) -> u64 {
+fn unique(seen: &mut HashSet<SyntheticId>, mut id: SyntheticId) -> SyntheticId {
     while !seen.insert(id) {
-        id = EXPANDED_ID | ((id + 1) & (EXPANDED_ID - 1));
+        id = SyntheticId(EXPANDED_ID | (id.get().wrapping_add(1) & (EXPANDED_ID - 1)));
     }
     id
 }
@@ -166,8 +188,8 @@ fn instance_shapes(
     d: &ProjectData,
     inst: &PartInstance,
     cell: Option<CellId>,
-    seen: &mut HashSet<u64>,
-) -> Vec<(LoopData, ShapeRef)> {
+    seen: &mut HashSet<SyntheticId>,
+) -> Vec<ExpandedShape> {
     let Some(part) = parts::part_of(d, inst) else {
         return vec![];
     };
@@ -176,23 +198,22 @@ fn instance_shapes(
         .iter()
         .map(|pl| {
             let mut l = parts::shape_world(inst, pl);
-            l.id = ObjectId::from_wire(unique(
-                seen,
-                expanded_id(inst.id.get(), arr, col, row, pl.id.get()),
-            ));
+            let id = unique(seen, expanded_id(inst.id.get(), arr, col, row, pl.id.get()));
+            l.id = ObjectId::NONE;
             l.hide |= inst.hide;
             l.grp = None;
             l.ug = None;
             l.arr = None;
-            (
-                l,
-                ShapeRef {
+            ExpandedShape {
+                id,
+                geometry: l,
+                source: ShapeRef {
                     shape: pl.id,
                     instance: Some(inst.id),
                     cell,
                     skipped: inst.skip,
                 },
-            )
+            }
         })
         .collect()
 }
@@ -218,7 +239,7 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
     }
     let mut e = d.clone();
     let mut prov = own(d);
-    let mut seen: HashSet<u64> = HashSet::new();
+    let mut seen = HashSet::new();
     for cp in shape_copies(d) {
         let r = ShapeRef {
             shape: cp.src,
@@ -230,35 +251,38 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
             &mut seen,
             expanded_id(0, cp.array, cp.cell.col, cp.cell.row, cp.src.get()),
         );
-        arrays::add_copy(&mut e, cp, ObjectId::from_wire(id));
+        arrays::add_copy(&mut e, cp, id.cutting_id());
         if provenance {
             prov.push(r);
         }
     }
     for (inst, cell) in placements(d) {
         // made before the skip test, so the ids handed out follow the same order as in `for_display`
-        let made = instance_shapes(d, &inst, cell, &mut seen);
+        let mut made = instance_shapes(d, &inst, cell, &mut seen);
         if inst.skip {
             continue;
         }
         let Some(part) = parts::part_of(d, &inst) else {
             continue;
         };
+        for shape in &mut made {
+            shape.geometry.id = shape.id.cutting_id();
+        }
         // the Part's manual tabs, for the operations placing tabs by hand only: an operation with evenly spaced tabs stays so
         for o in e.ops.iter_mut().filter(|o| o.p.tabs) {
             let Some(v) = o.p.tab_pts.as_mut() else {
                 continue;
             };
             for t in part.tabs.iter().filter(|t| t.op == o.id) {
-                if let Some((l, _)) = made.iter().find(|(_, r)| r.shape == t.s) {
-                    v.extend(parts::tab_on(&inst, t, l));
+                if let Some(shape) = made.iter().find(|shape| shape.source.shape == t.s) {
+                    v.extend(parts::tab_on(&inst, t, &shape.geometry));
                 }
             }
         }
-        for (l, r) in made {
-            e.loops.push(l);
+        for shape in made {
+            e.loops.push(shape.geometry);
             if provenance {
-                prov.push(r);
+                prov.push(shape.source);
             }
         }
     }
@@ -302,7 +326,7 @@ pub fn for_display(d: &ProjectData) -> DisplayExpanded {
     if plain(d) {
         return out;
     }
-    let mut seen: HashSet<u64> = HashSet::new();
+    let mut seen = HashSet::new();
     for cp in shape_copies(d) {
         let id = unique(
             &mut seen,
@@ -312,27 +336,25 @@ pub fn for_display(d: &ProjectData) -> DisplayExpanded {
             continue;
         }
         let mut l = cp.shape;
-        l.id = ObjectId::from_wire(id);
-        out.refs.push(ShapeRef {
-            shape: cp.src,
-            instance: None,
-            cell: Some((cp.array, cp.cell.col, cp.cell.row)),
-            skipped: false,
+        l.id = ObjectId::NONE;
+        out.shapes.push(ExpandedShape {
+            id,
+            geometry: l,
+            source: ShapeRef {
+                shape: cp.src,
+                instance: None,
+                cell: Some((cp.array, cp.cell.col, cp.cell.row)),
+                skipped: false,
+            },
         });
-        out.shapes.push(l);
     }
     for (inst, cell) in placements(d) {
         let made = instance_shapes(d, &inst, cell, &mut seen);
         if inst.hide {
             continue;
         }
-        for (l, r) in made {
-            if d.shape_hidden(&l) {
-                continue;
-            }
-            out.shapes.push(l);
-            out.refs.push(r);
-        }
+        out.shapes
+            .extend(made.into_iter().filter(|s| !d.shape_hidden(&s.geometry)));
     }
     out
 }
@@ -345,6 +367,13 @@ mod tests {
     use crate::shapes::{add_operation, blank_project, new_rect};
     use std::collections::BTreeSet;
 
+    #[test]
+    fn synthetic_id_collision_wraps_within_the_reserved_range() {
+        let last = SyntheticId(u64::MAX);
+        let first = SyntheticId(EXPANDED_ID);
+        let mut seen = HashSet::from([last, first]);
+        assert_eq!(unique(&mut seen, last).get(), EXPANDED_ID + 1);
+    }
     /// A Part of two rectangles (a profile with two manual tabs on the outer one, a pocket on the inner), placed three times: as
     /// made, turned 90° and mirrored; and a plain circle outside the Part in the profile.
     fn project() -> (
@@ -507,20 +536,23 @@ mod tests {
         );
         let s = for_display(&d);
         assert_eq!(s.shapes.len(), 2 * 2, "the hidden instance is not drawn");
+        let refs = || s.shapes.iter().map(|s| &s.source);
         assert!(
-            s.refs
-                .iter()
-                .filter(|r| r.instance == Some(i0))
-                .all(|r| r.skipped)
-                && s.refs.iter().any(|r| r.instance == Some(i0))
+            refs().filter(|r| r.instance == Some(i0)).all(|r| r.skipped)
+                && refs().any(|r| r.instance == Some(i0))
         );
-        assert!(!s.refs.iter().any(|r| r.instance == Some(i1)));
+        assert!(!refs().any(|r| r.instance == Some(i1)));
         // the shapes both make are the same, point for point, start for start
-        for (l, r) in s.shapes.iter().zip(&s.refs).filter(|(_, r)| !r.skipped) {
-            let k = e.provenance.iter().position(|q| q == r).unwrap();
+        for shape in s.shapes.iter().filter(|s| !s.source.skipped) {
+            let l = &shape.geometry;
+            let k = e
+                .provenance
+                .iter()
+                .position(|q| *q == shape.source)
+                .unwrap();
             assert_eq!(
-                (&x.loops[k].pts, x.loops[k].start, x.loops[k].id),
-                (&l.pts, l.start, l.id)
+                (&x.loops[k].pts, x.loops[k].start, x.loops[k].id.get()),
+                (&l.pts, l.start, shape.id.get())
             );
         }
     }

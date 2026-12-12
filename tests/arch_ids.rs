@@ -254,28 +254,28 @@ fn the_shared_id_space_counts_shapes_parts_part_shapes_and_instances() {
 
 #[test]
 fn expanded_ids_are_a_fixed_hash_of_where_the_shape_came_from() {
-    // pinned values: the per-operation cache keys and the selection of synthetic shapes rely on these never changing
+    // pinned values: the cutting projection and canvas share these stable identities
     assert_eq!(
-        expand::expanded_id(0, 0, 0, 0, 0),
+        expand::expanded_id(0, 0, 0, 0, 0).get(),
         13_895_467_478_717_717_573
     );
     assert_eq!(
-        expand::expanded_id(6, 0, 0, 0, 1),
+        expand::expanded_id(6, 0, 0, 0, 1).get(),
         16_475_228_942_389_861_602
     );
     assert_eq!(
-        expand::expanded_id(0, 1, 0, 1, 3),
+        expand::expanded_id(0, 1, 0, 1, 3).get(),
         12_211_167_305_144_761_894
     );
     assert_eq!(
-        expand::expanded_id(7, -1, 2, 3, 4),
+        expand::expanded_id(7, -1, 2, 3, 4).get(),
         10_559_330_468_709_463_647
     );
     for id in [
         expand::expanded_id(0, 0, 0, 0, 0),
         expand::expanded_id(u64::MAX, i64::MIN, u32::MAX, u32::MAX, u64::MAX),
     ] {
-        assert!(id >= EXPANDED_ID);
+        assert!(id.get() >= EXPANDED_ID);
     }
 }
 
@@ -338,7 +338,7 @@ fn expansion_provenance_maps_every_synthetic_shape_back_to_its_source() {
                 // the hash input; a collision would move the id on, which these few shapes do not hit
                 assert_eq!(
                     l.id.get(),
-                    expand::expanded_id(i.get(), arr, col, row, r.shape.get()),
+                    expand::expanded_id(i.get(), arr, col, row, r.shape.get()).get(),
                     "{r:?}"
                 );
                 placed += 1;
@@ -353,7 +353,7 @@ fn expansion_provenance_maps_every_synthetic_shape_back_to_its_source() {
                 );
                 assert_eq!(
                     l.id.get(),
-                    expand::expanded_id(0, arr, col, row, r.shape.get()),
+                    expand::expanded_id(0, arr, col, row, r.shape.get()).get(),
                     "{r:?}"
                 );
                 copies += 1;
@@ -392,10 +392,12 @@ fn expansion_is_deterministic_and_display_uses_the_cutting_ids() {
         .zip(a.as_ref().loops.iter().map(|l| l.id))
         .collect();
     assert!(!shown.shapes.is_empty());
-    for (l, r) in shown.shapes.iter().zip(&shown.refs) {
+    for shape in &shown.shapes {
+        let r = &shape.source;
+        assert_eq!(shape.geometry.id, ObjectId::NONE);
         assert_eq!(
             by_ref.get(&key(r)),
-            Some(&l.id),
+            Some(&ObjectId::from_wire(shape.id.get())),
             "the canvas and the generator give {r:?} the same id"
         );
     }

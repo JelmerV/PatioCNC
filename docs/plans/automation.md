@@ -2,7 +2,7 @@
 
 Wait for [R3.2](editing.md), [R4 diagnostics](cam.md) and stable model contracts. No agent runtime is required.
 
-Expose the same reliable CAD/CAM functionality to GUI, CLI and automation consumers through a headless core application API. Require R2 typed settings, R3 command/query/job contracts and R4 stable diagnostics/export pipeline for the interfaces being exposed. Reuse existing `patio-gcode`, application actions, post checking and `extensible-architecture` phase 10 extension proof. Do not rename binaries in this sprint unless rebrand already landed; adapt examples to the current names. No network service, remote machine control, runtime native plugins, Python ABI or MCP server required in the first delivery.
+Expose the same reliable CAD/CAM functionality to GUI, CLI and automation consumers through a headless core application API. Require R2 typed settings, R3 command/query/job contracts and R4 stable diagnostics/export pipeline for the interfaces being exposed. Reuse existing `patio-gcode`, application actions, post checking and `extensible-architecture` phase 10 extension proof. No network service, remote machine control, runtime native plugins, Python ABI or MCP server required in the first delivery.
 
 ## R6.0 — Consumer workflows and contract design
 

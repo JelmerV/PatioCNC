@@ -90,14 +90,14 @@ Without it, the first test command of a fresh checkout builds from nothing (`car
 ### CI
 
 CI (`.github/workflows/ci.yml`, explained in `.github/ci/README.md`) runs every command with `--locked` (dependencies pinned to
-`Cargo.lock`). Three Linux jobs run side by side, and the required `test` check fails unless all three pass:
+`Cargo.lock`). The aggregate `test` check requires Rust formatting and three Linux jobs:
 
 - `core`: `cargo nextest run --profile ci --workspace --lib --bin patio-gcode --bin patio-i18n --test integration --test i18n`,
   then the doc tests `cargo test --workspace --doc`.
 - `gui`: `cargo nextest run --profile ci --workspace --bin patiocnc`.
 - `clippy`: `cargo clippy --locked --workspace --all-targets -- -D warnings`.
 
-The Windows build and smoke job must pass too. `cargo test --workspace` runs the same tests locally.
+Windows smoke must pass when selected. Qualifying docs-only PRs skip native jobs. macOS smoke is available on manual dispatch.
 
 ## Testing like the end user
 

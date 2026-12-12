@@ -68,6 +68,38 @@ Follow the [model plan](model.md) for prerequisites, contract decisions and assi
 
 **Gate:** same supported imports and diagnostics as baseline; original fixtures and screenshots unchanged; new importer needs module + registration/tests, without edits to individual dialog/dispatch branches. Unsupported inputs fail clearly.
 
+### 4.2 History storage
+
+```rust
+struct Entry {
+    label: EditLabel,
+    inverse: Vec<Change>,
+    scope: Kind, // Drawing, Project/Rest, Both; existing classification
+    footprint: Footprint,
+    selection_before: Selection,
+    selection_after: Selection,
+    estimated_bytes: usize,
+}
+```
+
+Each entry stores one reversible side; undo applies it in reverse logical order and constructs the redo entry from the values actually replaced. Do not run generators during undo or redo; regenerated shapes and provenance are already part of the journal. A no-op is no entry. Selection metadata is restored only for still-existing items; include its memory in accounting, avoiding full large selection copies per gesture where unchanged.
+
+`Footprint` records entity/field keys changed, reference dependencies and collection-order changes. Scoped undo cannot silently clobber later edits: before undoing a non-tail entry, check its footprint against intervening entries. Disjoint edits can commute; if an overlap cannot be proven safe, refuse the scoped operation with a reason and offer global undo. Test this against all existing scope behaviours; any intentional new refusal requires a documented UX decision. Apply the same rule to scoped redo. Compound edits remain atomic; a drawing undo cannot restore only their geometry half. New edits invalidate incompatible redo entries (including dependency/ordering conflicts); retain unrelated redo where the existing semantics permit. Never allow a partial undo to corrupt operations, manual tabs, arrays or Parts.
+
+System synchronization is not ordinary undo. For `sync_tools`/`sync_machine`, preserve existing dirty-state policy and no-history behavior; explicitly reconcile affected journal references or invalidate only unsafe entries and report it. Never overwrite external library contents by replaying a project edit. Persisted system changes still participate in saved-state detection. Track saved state by a documented content/state identity, not merely undo stack length (branching and scoped undo make a numeric cursor insufficient). Stale asynchronous save completions must not clear dirty for subsequent edits.
+
+### 4.3 Continuous gestures
+
+Keep oldest inverse and newest value per key, with structural ordering preserved. Required cases: insert→replace; insert→remove (no-op); replace→replace; replace→remove; remove→insert including position; reorder→reorder; mixed edits; invalid update after a valid update; cancellation. One drag/slider/text gesture = one entry. Subject to M2, Esc restores exact pre-gesture content and selection, with no history entry; revision remains monotonic and invalidates previews. An ID allocated during a cancelled gesture is not reused. Returning to the original state produces no entry. Closing a document or starting an unrelated edit deterministically commits/cancels the open gesture following existing UX.
+
+### 4.4 Memory and timing
+
+- Proposed defaults: combined undo+redo limit 500 entries and estimated retained bytes 256 MiB; retain newest oversized entry alone and expose the over-budget condition. Preserve current defaults until the new limit policy is reviewed. Evict oldest safe entries without invalidating dependent surviving journal state.
+- Account for changed geometry, metadata, keys, ordering, selection and heap allocations. `Arc` blobs such as relief maps/backdrops must not be charged as copies on every edit; count unique retained allocations consistently and conservatively. Publish what the estimator measures, including overhead it omits. Keep the saved comparison snapshot and worker snapshots outside the history metric and measure them separately.
+- Release-mode target: single-shape apply/undo/redo p95 ≤ 5 ms at 100k simple shapes, excluding CAM and rendering, and median/p95 benchmark at 1k/10k/100k. This is a proposed target to measure on a recorded host, not a demonstrated result. If not met, profile index lookup, normalization, reference validation, comparison and snapshot invalidation; fix before claiming completion or obtain explicit approval of a revised budget.
+- For fixed-size edits and fixed-size selections, retained journal bytes must be essentially independent of the number of untouched shapes; test 1k vs 100k and report the ratio (target ≤ 1.1×, excluding fixed project storage). Test 1,000 moves, bounded history, large shared blobs and large compound edits. Do not promise constant-time insert/delete in a `Vec`; measure and document separately.
+
+
 ### 5.4 Coexistence during migration (private delta adapter)
 
 Recommended shape (single history system from phase 2a on):

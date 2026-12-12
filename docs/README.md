@@ -1,6 +1,6 @@
 # PatioCNC documentation
 
-Start with the [product](product/README.md), [architecture](architecture/README.md) or [roadmap](../ROADMAP.md). For a change, follow the [development loop](engineering/development.md). For file formats, see [compatibility](legacy.md) and [setup recovery](user/recovery.md). For measurements, see [benchmark evidence](reference/benchmarks/README.md).
+See [contributor workflows and skills](../AGENTS.md). Start with the [product](product/README.md), [architecture](architecture/README.md) or [roadmap](../ROADMAP.md). For a change, follow the [development loop](engineering/development.md). For file formats, see [compatibility](legacy.md) and [setup recovery](user/recovery.md). For measurements, see [benchmark evidence](reference/benchmarks/README.md).
 
 | Path | What | For |
 |---|---|---|
@@ -16,7 +16,7 @@ Start with the [product](product/README.md), [architecture](architecture/README.
 | [`arm64.md`](arm64.md) | Running on a 64-bit Raspberry Pi: what was tried, what is unknown, the options for shipping an ARM64 build | contributors, maintainers |
 | [`macos-notarization.md`](macos-notarization.md) | How the macOS dmg would be signed with a Developer ID and notarized, what that costs, and the ad-hoc fallback | maintainers |
 
-The [static website](../website/index.html) is deployed manually by [Pages](../.github/workflows/pages.yml). See [publishing](engineering/website.md).
+The [static website](../website/index.html) can be deployed manually by [Pages](../.github/workflows/pages.yml). See [publishing](engineering/website.md).
 
 ## History
 

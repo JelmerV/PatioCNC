@@ -6,9 +6,7 @@ Pre-0.8 projects require machine reselection. Do not silently interpret machines
 
 ## PutiaCNC names (rebrand decision D2 and D5)
 
-The fork was called PutiaCNC until the PatioCNC rebrand. Everything PutiaCNC wrote opens in
-PatioCNC: the table in [`src/legacy.rs`](../src/legacy.rs) translates the old name to the current one in one step, when the
-file is read, and the current loader (with its own refusals of shapes older than 0.8.0) does the rest. Nothing writes an old name.
+Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). Name translation does not bypass format validation. The project loader in [src/lib.rs](../src/lib.rs) rejects missing or unknown operation types and zero or duplicate operation IDs. It normalizes IDs before repairing references. If obsolete positional tab anchors leave an empty manual list, it uses evenly spaced tabs and advises checking placement. Preserve this across save and reload (tests/arch_persistence.rs).
 
 | id | Family | Old name | Read as | Where | Test |
 |---|---|---|---|---|---|

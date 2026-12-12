@@ -55,3 +55,7 @@ In src/toolpath/pipeline.rs resolve computational inputs once. Prepare independe
 - **Customise copies the built-in's TOML**; a built-in that becomes Rhai needs Customise to copy every file of the package.
 - **The import window and `preview_import`** load the post to say whether it loads: loading a Rhai script must be safe on an untrusted file
   (no file or network access, a time limit) before it is shown in that window.
+
+## Hardware assumptions
+
+A successful readback cannot measure real travel, stock placement, holder dimensions or the motion inside a tool changer macro. Check the [TX-35 procedure](../../examples/machines/tx35/README.md) before first use. Treat unverified machine assumptions separately from errors that block export.

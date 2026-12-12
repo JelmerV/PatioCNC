@@ -142,14 +142,14 @@ golden files and read back by an independent G-code verifier. How the parts fit:
 | `src/grblsettings.rs` | Reads a Grbl `$$` dump into a machine profile. |
 | `src/sim.rs` | Height-field material-removal simulation used by the 3D preview. |
 | `src/program.rs`, `src/post/` | The IR (`Program`, `Event`) and the post processors: the engine, the package format, the five built-ins. |
-| `src/machines.rs`, `src/toolnum.rs` | Machine folders and `.patiomachine`; tool numbers and length offsets from the rack. |
+| `src/machines/`, `src/toolnum.rs` | Machine folders and `.patiomachine`; tool numbers and length offsets from the rack. |
 | `src/verify.rs`, `src/crosscheck.rs` | The independent read-back of the written G-code and the motion cross-check. |
 | `src/bin/patio-gcode.rs` | Command line: `patio-gcode project.patio [--machine <folder>] [--imperial] [-o out.nc]`, `patio-gcode --check-post <post>` |
 | `src/i18n.rs`, `locales/` | The interface in other languages: texts go through `tr(...)`, translations are `locales/<code>.json`. See [docs/translating.md](docs/translating.md). |
 | `tests/golden.rs` | Golden tests: snapshots of the generator's own output, and the matrix of every built-in post (`tests/golden/`). |
-| `tests/data/` | The test projects, eight with their reference G-code and time estimate. |
+| `tests/data/` | The test projects, nine with their reference G-code and time estimate. |
 
-Also in the core: SVG and DXF import (`src/svg.rs`, `src/dxf.rs`), shape helpers (`src/shapes.rs`), tool and machine libraries (`src/toollib.rs`, `src/machines.rs`) and the height-field simulation behind the 3D preview (`src/sim.rs`).
+Also in the core: SVG and DXF import (`src/svg.rs`, `src/dxf.rs`), shape helpers (`src/shapes/`), tool and machine libraries (`src/toollib.rs`, `src/machines/`) and the height-field simulation behind the 3D preview (`src/sim.rs`).
 
 ## Build and test
 
@@ -163,14 +163,12 @@ no-exec mount. Build elsewhere: `CARGO_TARGET_DIR=/tmp/patio-target cargo test`.
 
 ## Golden tests
 
-Each scenario in `tests/data` has `NAME.project.json` (a saved project), `NAME.snapshot.nc` (the reviewed
+Each snapshot scenario in `tests/data` has `NAME.project.json` (a saved project), `NAME.snapshot.nc` (the reviewed
 G-code) and `NAME.snapshot.json` (units, time estimate). The test regenerates the G-code and compares it with the
 snapshot: same lines, coordinates within 0.0011 mm.
 
-When you change the generator on purpose, run `UPDATE_SNAPSHOTS=1 cargo test --test integration golden::`, read
-`git diff tests/data` and commit what you accept. The snapshots started as the output of the old browser app
-(identical apart from the lift to safe Z, and extra finishing rings in the V-carve centre); they are
-now this project's own. To add a scenario, save a project from the app into `tests/data`, add a one-line test in `golden.rs` and run the update command.
+The [post matrix](tests/golden/README.md) is byte-exact. Use `UPDATE_SNAPSHOTS=1` for scenario snapshots or `UPDATE_GOLDEN=1` for the matrix only for an intentional output change. Review every line of `git diff -- tests/data tests/golden` and justify every change in the commit. See [verification policy](docs/engineering/testing-and-performance.md).
+
 
 ## Notes
 

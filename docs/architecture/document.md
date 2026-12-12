@@ -7,9 +7,9 @@
 - The project carries a copy of its machine (`ProjectData.machine`): the post it names (`"builtin:<name>"` or `"local"`), the post's
   property values, the tool rack and, for a post of its own, the post's files with their hash. So a project writes the same G-code on
   any computer and generating reads no file.
-- Translate supported names once at [import](../legacy.md). Older machine settings retain their schema restrictions. A project of those versions opens (its drawing, tools and operations),
+- Translate supported names once at [import](../legacy.md). Older machine settings retain their schema restrictions. A pre-0.8 project opens (its drawing, tools and operations),
   but its machine copy names no post reference, so it cannot export until its machine is chosen again (`machines::old_machine_note`);
-  the machine list of those versions (`machines.json`) is not read. The one conversion left is the project-wide air-cut switch, which
+  the machine list of those versions (`machines.json`) is not read. Another migration handles the project-wide air-cut switch, which
   goes onto each operation (dropping it would cut what was meant as an air cut).
 - Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
 - `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text and imports), `layers`, `arrays` (live grid
@@ -27,13 +27,15 @@
   picks, each with its provenance (`ShapeRef`: the source shape, the instance, the array cell, skipped). Generation, the checks, the
   pieces, the setup sheet and the stale-operation test all go through `for_cutting`, so the strategies, the posts and the readers never
   see a Part or an array (`tests/independence.rs` checks this).
-- Each `LoopData` has `ops: Vec<OperationId>`: operation IDs referencing the same editable geometry. The legacy JSON `op` number is accepted (0 = none); shared geometry uses an array. Membership edits affect only the chosen operation. Split exports intersect memberships before generation, so a shared outline cannot leak another operation into a file.
+- Each `LoopData` has `ops: Vec<OperationId>`: operation IDs referencing the same editable geometry. The scalar JSON `op` number is accepted (0 = none); shared geometry uses an array. Membership edits affect only the chosen operation. Split exports intersect memberships before generation, so a shared outline cannot leak another operation into a file.
 - Two kinds of group exist on a shape (`LoopData`): `grp` (a placed text or an import) and `ug` (made with Edit > Group).
   They are selected, moved and copied as one unit; `selection::unit_of` is the single place that decides this.
 
 
 ## Identity and durable state
 
-Operation references use Option<OperationId> in Rust where absent, encoded as zero on disk. LayerId::FIRST is a real zero. Keep the integer allocation high-water mark across undo. Never substitute positional toolpath indices for persistent IDs. Shapes, Parts and instances share a u64 space below EXPANDED_ID. Normalization repairs duplicates deterministically and follows unambiguous Part and tab references. Expansion creates synthetic IDs for machining only.
+Operation references use `Option<OperationId>` in Rust where absent, encoded as zero on disk. `LayerId::FIRST` is a real zero. Keep the integer allocation high-water mark across undo. Never substitute positional toolpath indices for persistent IDs. Shapes, Parts and instances share a u64 space below EXPANDED_ID. Normalization repairs duplicates deterministically and follows unambiguous Part and tab references. Expansion creates synthetic IDs for machining only.
 
 Use src/persist.rs for atomic replacement. Project saves, abandoned-session snapshots (gui/src/recovery.rs, separate locks) and [setup restore](../user/recovery.md) have distinct lifetimes. A setup restore replaces local configuration and keeps the previous state. It excludes screen placement, recent projects and the open project’s copies.
+
+Unreadable settings and tool libraries are reported and moved aside by `persist::read_config`. If both moving and copying fail, a subsequent save can replace the original. Protect the original before retrying.

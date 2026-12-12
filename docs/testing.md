@@ -10,7 +10,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull request.
 
 - **Unit tests** sit next to the code they test, in both crates.
-- **Golden tests** (`tests/golden.rs`): eight projects in `tests/data` are turned into G-code and compared with
+- **Golden tests** (`tests/golden.rs`): nine projects in `tests/data` are turned into G-code and compared with
   snapshots of this generator's own reviewed output (coordinates within 0.0011 mm, same lines, same time estimate).
   They catch unintended changes. After a change you meant to make, run `UPDATE_SNAPSHOTS=1 cargo test --test integration golden::`,
   read `git diff tests/data` by eye, and commit what you accept. Whether the G-code is *right* is the job of
@@ -33,7 +33,7 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   folders, `.patiomachine` import/export, package selection and properties, and the real CLI's output and failure behavior. Regressions
   cover multiline inline defaults (including commands hidden after a comment), invalid portable extensions (exit 1, no file), switching
   an installed local post to a built-in while retaining the same package files, and whole/split/plug exports with semicolon or no
-  comments, line numbers and CRLF. Nothing from before v0.8.0 is converted, and the tests hold that: an old project
+  comments, line numbers and CRLF. Pre-0.8 machine settings require reselection. an old project
   (`tests/fixtures/old-project/`, two files from history) opens with the note and cannot export until a machine is chosen (in the
   core, `src/machines/`; in the app, `gui/src/machmgr.rs`; on the command line, `tests/cli.rs`), a config folder with only an old
   `machines.json` starts with the default machine and one note and leaves the file as it is, and an old post value (`""`, `"mach"`,

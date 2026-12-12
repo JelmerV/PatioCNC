@@ -73,7 +73,9 @@ keep it one value, never per corner.
 **Clear space.** At least the triangle's width (115 grid units, 24 % of the mark's height) on every side of the mark or a
 lockup. The banners keep it at their scale (38 px).
 
-**Small sizes.** Below 24 px use the icon, never a lockup; below about 120 px wide use the compact lockup, not the primary one.
+### Small sizes
+
+Below 24 px use the icon, never a lockup; below about 120 px wide use the compact lockup, not the primary one.
 The 16, 24 and 32 px icons are separate drawings on the pixel grid: every edge on a pixel boundary, no fillets (at those sizes a
 fillet is less than a pixel), the counter opened by about a pixel and the triangle moved a little off the chamfer so the gap
 between them stays visible. The mark fills 75 % of the tile's height at 16 and 24 px and 62 % at 32 px (the master: 59 %).

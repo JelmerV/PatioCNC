@@ -20,7 +20,7 @@ Sandboxed Rhai handlers shipped through phase 5c. Keep the engine in charge of f
 
 ## Controllers and catalogue
 
-Use [controller research](../controllers.md). Check vendor specifications, cite the source, verify usable travel and obtain maintainer review. Presets are starting points.
+Use [controller research](../controllers.md). The catalogue has 40 entries in libraries/machines.json at the migration baseline. Check vendor specifications, cite the source, verify usable travel and obtain maintainer review. Presets are starting points.
 
 - More G-code styles, in this order: Smoothieware and Duet / RepRapFirmware, then a generic Fanuc-style output (`G54`-`G59`, `G43`, `M6` with `T`, `%` markers; the Haas manuals are free). GRBL-compatible controllers (grblHAL, FluidNC, Carbide Motion, OpenBuilds Blackbox) probably already work: only machine presets. Every new style is marked "untested on a machine" until someone has tried it.
 - TwoTrees, OpenBuilds LEAD and Stepcraft. Find accessible maker pages to cite.
@@ -45,7 +45,7 @@ Check GitHub redirects, latest-release API and AppImage zsync on a real release.
 
 ## Flute polish
 
-Add per-path flip (which end a taper's `in` is on), the canvas showing the side offset before generating, a "Fluted column" sample . Verify generation and independent readback for the sample.
+Add per-path flip (which end a taper's `in` is on), the canvas showing the side offset before generating, a "Fluted column" sample. Verify generation and independent readback for the sample.
 
 ## Later (not scheduled)
 

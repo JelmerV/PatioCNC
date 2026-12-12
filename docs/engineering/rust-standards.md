@@ -1,6 +1,6 @@
 # Rust Engineering Standards
 
-Concise, enforceable standards for `patiocnc-core` and `patiocnc-gui`. For system architecture see [`ARCHITECTURE.md`](../../ARCHITECTURE.md); for test workflows and benchmarks see [`testing-and-performance.md`](testing-and-performance.md).
+Concise, enforceable standards for `patiocnc-core` and `patiocnc-gui`. For system architecture see [architecture](../architecture/README.md); for test workflows and benchmarks see [`testing-and-performance.md`](testing-and-performance.md).
 
 ## 1. Formatting and toolchain
 
@@ -33,7 +33,7 @@ Concise, enforceable standards for `patiocnc-core` and `patiocnc-gui`. For syste
 - **Express units and frames in names:** Make millimetres (`_mm`), inches (`_in`), radians/degrees (`_rad`/`_deg`), screen pixels (`_px`), and coordinate frames (stock vs part-local vs work-zero) explicit in field/parameter names or types.
 - **Intentional borrowing:** Avoid cloning `ProjectData`, `Output`, relief height maps, or large geometry buffers solely to satisfy the borrow checker. Reuse `Arc` snapshots and borrowed slices.
 - **Fail closed:** Reject invalid geometry, unsupported settings, unknown operation kinds, and broken posts explicitly rather than substituting silent default cuts.
-- **No legacy readers and no browser-parity requirement:** Follow `AGENTS.md` — do not add converters for pre-v0.8.0 settings/formats. When touching code with stale comments that imply browser-app parity is a requirement, update the comment to state the actual numerical/machining invariant without changing numerical behavior.
+- **Centralized import:** Follow the [compatibility policy](../legacy.md). Browser parity is not required. When touching code with stale comments that imply browser-app parity is a requirement, update the comment to state the actual numerical/machining invariant without changing numerical behavior.
 
 ## 5. Dependencies
 

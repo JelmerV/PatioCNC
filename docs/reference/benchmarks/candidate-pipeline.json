@@ -1,0 +1,599 @@
+{
+  "arch": "x86_64",
+  "cancellation": {
+    "cancelled_count": 5,
+    "completed_before_cancel": 0,
+    "delay_before_signal_ms": 8,
+    "fixture": "large-relief",
+    "latency": {
+      "iqr_ms": 0.055,
+      "max_ms": 1.046,
+      "median_ms": 0.86,
+      "min_ms": 0.833,
+      "p95_ms": 0.894,
+      "runs": 5
+    },
+    "runs": 5
+  },
+  "fixtures": [
+    {
+      "cache_cold": {
+        "plan_bytes": 21931,
+        "plan_hits": 0,
+        "plan_misses": 1,
+        "prep_bytes": 15936,
+        "prep_hits": 0,
+        "prep_misses": 1
+      },
+      "cache_single_op_edit_delta": null,
+      "cache_warm_delta": {
+        "plan_hits": 1,
+        "plan_misses": 0,
+        "prep_hits": 1,
+        "prep_misses": 0
+      },
+      "cold_generate": {
+        "iqr_ms": 0.019,
+        "max_ms": 3.024,
+        "median_ms": 2.356,
+        "min_ms": 2.349,
+        "p95_ms": 2.371,
+        "runs": 5
+      },
+      "description": "tests/data/outside_holes.project.json",
+      "expand_cutting": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.005,
+        "median_ms": 0.0,
+        "min_ms": 0.0,
+        "p95_ms": 0.0,
+        "runs": 5
+      },
+      "expand_display": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.0,
+        "median_ms": 0.0,
+        "min_ms": 0.0,
+        "p95_ms": 0.0,
+        "runs": 5
+      },
+      "fixture_sha256": "fd7907d777b2069b3ee9b1df6531232b4ad0f3239be48427e4b6e9e3820a9086",
+      "gcode_sha256": "ccbb9365f53e76cfcc4758152e70fb1f1d53bd2a91fa71a6e017328910de881b",
+      "lines": 550,
+      "loops": 3,
+      "moves": 527,
+      "name": "small-cli",
+      "notes": 0,
+      "ops": 1,
+      "output_bytes": 12693,
+      "readback": {
+        "iqr_ms": 0.002,
+        "max_ms": 0.255,
+        "median_ms": 0.243,
+        "min_ms": 0.241,
+        "p95_ms": 0.243,
+        "runs": 5
+      },
+      "render_text": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.004,
+        "median_ms": 0.003,
+        "min_ms": 0.003,
+        "p95_ms": 0.003,
+        "runs": 5
+      },
+      "single_op_edit_generate": null,
+      "warm_generate": {
+        "iqr_ms": 0.003,
+        "max_ms": 0.818,
+        "median_ms": 0.795,
+        "min_ms": 0.792,
+        "p95_ms": 0.796,
+        "runs": 5
+      }
+    },
+    {
+      "cache_cold": {
+        "plan_bytes": 22057,
+        "plan_hits": 0,
+        "plan_misses": 2,
+        "prep_bytes": 16096,
+        "prep_hits": 0,
+        "prep_misses": 2
+      },
+      "cache_single_op_edit_delta": {
+        "plan_hits": 1,
+        "plan_misses": 1,
+        "prep_hits": 1,
+        "prep_misses": 1
+      },
+      "cache_warm_delta": {
+        "plan_hits": 2,
+        "plan_misses": 0,
+        "prep_hits": 2,
+        "prep_misses": 0
+      },
+      "cold_generate": {
+        "iqr_ms": 0.025,
+        "max_ms": 1.569,
+        "median_ms": 1.142,
+        "min_ms": 1.108,
+        "p95_ms": 1.167,
+        "runs": 5
+      },
+      "description": "tests/data/two_ops_toolchange.project.json",
+      "expand_cutting": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.0,
+        "median_ms": 0.0,
+        "min_ms": 0.0,
+        "p95_ms": 0.0,
+        "runs": 5
+      },
+      "expand_display": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.0,
+        "median_ms": 0.0,
+        "min_ms": 0.0,
+        "p95_ms": 0.0,
+        "runs": 5
+      },
+      "fixture_sha256": "2e8c3f416a850e2fd2eb8cfc3dcd2a1337bb054b1fdf0c027842e1a6c85bf924",
+      "gcode_sha256": "1abd6542058469149ba88bbe5fa318a31ad00a081fc7c7a9908283402fd0afd0",
+      "lines": 469,
+      "loops": 2,
+      "moves": 446,
+      "name": "mixed-toolchange",
+      "notes": 0,
+      "ops": 2,
+      "output_bytes": 8371,
+      "readback": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.177,
+        "median_ms": 0.176,
+        "min_ms": 0.175,
+        "p95_ms": 0.176,
+        "runs": 5
+      },
+      "render_text": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.003,
+        "median_ms": 0.003,
+        "min_ms": 0.003,
+        "p95_ms": 0.003,
+        "runs": 5
+      },
+      "single_op_edit_generate": {
+        "iqr_ms": 0.002,
+        "max_ms": 0.903,
+        "median_ms": 0.886,
+        "min_ms": 0.885,
+        "p95_ms": 0.888,
+        "runs": 5
+      },
+      "warm_generate": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.551,
+        "median_ms": 0.55,
+        "min_ms": 0.549,
+        "p95_ms": 0.55,
+        "runs": 5
+      }
+    },
+    {
+      "cache_cold": {
+        "plan_bytes": 16133,
+        "plan_hits": 0,
+        "plan_misses": 2,
+        "prep_bytes": 15056,
+        "prep_hits": 0,
+        "prep_misses": 2
+      },
+      "cache_single_op_edit_delta": {
+        "plan_hits": 1,
+        "plan_misses": 1,
+        "prep_hits": 1,
+        "prep_misses": 1
+      },
+      "cache_warm_delta": {
+        "plan_hits": 2,
+        "plan_misses": 0,
+        "prep_hits": 2,
+        "prep_misses": 0
+      },
+      "cold_generate": {
+        "iqr_ms": 0.02,
+        "max_ms": 1.676,
+        "median_ms": 1.589,
+        "min_ms": 1.566,
+        "p95_ms": 1.6,
+        "runs": 5
+      },
+      "description": "tests/data/tx35_two_tools.project.json + examples/machines/tx35",
+      "expand_cutting": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.0,
+        "median_ms": 0.0,
+        "min_ms": 0.0,
+        "p95_ms": 0.0,
+        "runs": 5
+      },
+      "expand_display": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.0,
+        "median_ms": 0.0,
+        "min_ms": 0.0,
+        "p95_ms": 0.0,
+        "runs": 5
+      },
+      "fixture_sha256": "3c3271ac409a0c465f2444fe2e39681138f6a9381ece8f1c9885fad2d2be58bb",
+      "gcode_sha256": "1cb4ec631367d6362d1d18051974196c22dc1a463f728a78ca1888a0487f305f",
+      "lines": 306,
+      "loops": 2,
+      "moves": 354,
+      "name": "tx35-atc",
+      "notes": 1,
+      "ops": 2,
+      "output_bytes": 5871,
+      "readback": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.162,
+        "median_ms": 0.161,
+        "min_ms": 0.16,
+        "p95_ms": 0.161,
+        "runs": 5
+      },
+      "render_text": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.004,
+        "median_ms": 0.004,
+        "min_ms": 0.004,
+        "p95_ms": 0.004,
+        "runs": 5
+      },
+      "single_op_edit_generate": {
+        "iqr_ms": 0.015,
+        "max_ms": 1.547,
+        "median_ms": 1.527,
+        "min_ms": 1.526,
+        "p95_ms": 1.542,
+        "runs": 5
+      },
+      "warm_generate": {
+        "iqr_ms": 0.0,
+        "max_ms": 1.007,
+        "median_ms": 1.005,
+        "min_ms": 1.005,
+        "p95_ms": 1.005,
+        "runs": 5
+      }
+    },
+    {
+      "cache_cold": {
+        "plan_bytes": 1221664,
+        "plan_hits": 0,
+        "plan_misses": 4,
+        "prep_bytes": 2450629,
+        "prep_hits": 0,
+        "prep_misses": 4
+      },
+      "cache_single_op_edit_delta": {
+        "plan_hits": 3,
+        "plan_misses": 1,
+        "prep_hits": 3,
+        "prep_misses": 1
+      },
+      "cache_warm_delta": {
+        "plan_hits": 4,
+        "plan_misses": 0,
+        "prep_hits": 4,
+        "prep_misses": 0
+      },
+      "cold_generate": {
+        "iqr_ms": 1.121,
+        "max_ms": 1014.714,
+        "median_ms": 1009.717,
+        "min_ms": 1008.963,
+        "p95_ms": 1010.203,
+        "runs": 5
+      },
+      "description": "Built-in sample: Oval sign (V-carve + flat clearing + profile)",
+      "expand_cutting": {
+        "iqr_ms": 0.001,
+        "max_ms": 0.018,
+        "median_ms": 0.016,
+        "min_ms": 0.002,
+        "p95_ms": 0.017,
+        "runs": 5
+      },
+      "expand_display": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.001,
+        "median_ms": 0.0,
+        "min_ms": 0.0,
+        "p95_ms": 0.0,
+        "runs": 5
+      },
+      "fixture_sha256": "1fe280c8156f480d7995e8531d998093be2b5ba69e7dfcbd420809635b526b4a",
+      "gcode_sha256": "b2a68b2b5c3c135dadf02efe5e667ce33d21af80c286b611be7ec4d3f005c1ac",
+      "lines": 32957,
+      "loops": 66,
+      "moves": 30494,
+      "name": "complex-vcarve",
+      "notes": 2,
+      "ops": 4,
+      "output_bytes": 719103,
+      "readback": {
+        "iqr_ms": 1.014,
+        "max_ms": 14.487,
+        "median_ms": 13.183,
+        "min_ms": 12.631,
+        "p95_ms": 13.675,
+        "runs": 5
+      },
+      "render_text": {
+        "iqr_ms": 0.016,
+        "max_ms": 0.272,
+        "median_ms": 0.207,
+        "min_ms": 0.19,
+        "p95_ms": 0.214,
+        "runs": 5
+      },
+      "single_op_edit_generate": {
+        "iqr_ms": 1.304,
+        "max_ms": 50.299,
+        "median_ms": 48.256,
+        "min_ms": 46.717,
+        "p95_ms": 49.29,
+        "runs": 5
+      },
+      "warm_generate": {
+        "iqr_ms": 0.763,
+        "max_ms": 47.756,
+        "median_ms": 44.588,
+        "min_ms": 44.446,
+        "p95_ms": 45.277,
+        "runs": 5
+      }
+    },
+    {
+      "cache_cold": {
+        "plan_bytes": 312188,
+        "plan_hits": 0,
+        "plan_misses": 1,
+        "prep_bytes": 175409,
+        "prep_hits": 0,
+        "prep_misses": 1
+      },
+      "cache_single_op_edit_delta": null,
+      "cache_warm_delta": {
+        "plan_hits": 1,
+        "plan_misses": 0,
+        "prep_hits": 1,
+        "prep_misses": 0
+      },
+      "cold_generate": {
+        "iqr_ms": 0.204,
+        "max_ms": 147.291,
+        "median_ms": 146.677,
+        "min_ms": 146.369,
+        "p95_ms": 146.691,
+        "runs": 5
+      },
+      "description": "Built-in sample: ShapedRelief (3D heightmap roughing + finishing)",
+      "expand_cutting": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.001,
+        "median_ms": 0.0,
+        "min_ms": 0.0,
+        "p95_ms": 0.0,
+        "runs": 5
+      },
+      "expand_display": {
+        "iqr_ms": 0.0,
+        "max_ms": 0.0,
+        "median_ms": 0.0,
+        "min_ms": 0.0,
+        "p95_ms": 0.0,
+        "runs": 5
+      },
+      "fixture_sha256": "3831d75de18c0c1ddd610633336af18efa98164761f60073654475e8fb4f8f53",
+      "gcode_sha256": "f1a21912d5d61cd449e8571f056350dac28199fde0688d9fd7115a3989d95b21",
+      "lines": 7541,
+      "loops": 3,
+      "moves": 7225,
+      "name": "large-relief",
+      "notes": 2,
+      "ops": 1,
+      "output_bytes": 111527,
+      "readback": {
+        "iqr_ms": 0.007,
+        "max_ms": 2.337,
+        "median_ms": 2.328,
+        "min_ms": 2.321,
+        "p95_ms": 2.331,
+        "runs": 5
+      },
+      "render_text": {
+        "iqr_ms": 0.001,
+        "max_ms": 0.047,
+        "median_ms": 0.047,
+        "min_ms": 0.042,
+        "p95_ms": 0.047,
+        "runs": 5
+      },
+      "single_op_edit_generate": null,
+      "warm_generate": {
+        "iqr_ms": 0.002,
+        "max_ms": 8.12,
+        "median_ms": 8.118,
+        "min_ms": 8.114,
+        "p95_ms": 8.119,
+        "runs": 5
+      }
+    },
+    {
+      "cache_cold": {
+        "plan_bytes": 877221,
+        "plan_hits": 0,
+        "plan_misses": 2,
+        "prep_bytes": 300160,
+        "prep_hits": 0,
+        "prep_misses": 2
+      },
+      "cache_single_op_edit_delta": {
+        "plan_hits": 1,
+        "plan_misses": 1,
+        "prep_hits": 1,
+        "prep_misses": 1
+      },
+      "cache_warm_delta": {
+        "plan_hits": 2,
+        "plan_misses": 0,
+        "prep_hits": 2,
+        "prep_misses": 0
+      },
+      "cold_generate": {
+        "iqr_ms": 10.838,
+        "max_ms": 2292.104,
+        "median_ms": 2276.642,
+        "min_ms": 2274.131,
+        "p95_ms": 2285.239,
+        "runs": 5
+      },
+      "description": "5x5 live grid array + 12 linked Part instances (1 skipped, rotated/mirrored)",
+      "expand_cutting": {
+        "iqr_ms": 0.004,
+        "max_ms": 0.093,
+        "median_ms": 0.09,
+        "min_ms": 0.087,
+        "p95_ms": 0.091,
+        "runs": 5
+      },
+      "expand_display": {
+        "iqr_ms": 0.001,
+        "max_ms": 0.062,
+        "median_ms": 0.059,
+        "min_ms": 0.058,
+        "p95_ms": 0.06,
+        "runs": 5
+      },
+      "fixture_sha256": "7bb3535d039edac97b3873a2d8af53c5a25749197b2e483a1090d3704df234b8",
+      "gcode_sha256": "7226474c42bf944eec5314ff3733057580cbe40dd1ef56e95793070bb0ed648d",
+      "lines": 21773,
+      "loops": 1,
+      "moves": 21382,
+      "name": "array-parts-expand",
+      "notes": 0,
+      "ops": 2,
+      "output_bytes": 469899,
+      "readback": {
+        "iqr_ms": 0.014,
+        "max_ms": 8.233,
+        "median_ms": 8.207,
+        "min_ms": 8.194,
+        "p95_ms": 8.213,
+        "runs": 5
+      },
+      "render_text": {
+        "iqr_ms": 0.003,
+        "max_ms": 0.115,
+        "median_ms": 0.107,
+        "min_ms": 0.105,
+        "p95_ms": 0.109,
+        "runs": 5
+      },
+      "single_op_edit_generate": {
+        "iqr_ms": 4.398,
+        "max_ms": 2278.187,
+        "median_ms": 2273.256,
+        "min_ms": 2273.17,
+        "p95_ms": 2277.633,
+        "runs": 5
+      },
+      "warm_generate": {
+        "iqr_ms": 0.014,
+        "max_ms": 27.266,
+        "median_ms": 27.234,
+        "min_ms": 27.224,
+        "p95_ms": 27.245,
+        "runs": 5
+      }
+    },
+    {
+      "cache_cold": {
+        "plan_bytes": 20800371,
+        "plan_hits": 0,
+        "plan_misses": 1,
+        "prep_bytes": 3840256,
+        "prep_hits": 0,
+        "prep_misses": 1
+      },
+      "cache_single_op_edit_delta": null,
+      "cache_warm_delta": {
+        "plan_hits": 1,
+        "plan_misses": 0,
+        "prep_hits": 1,
+        "prep_misses": 0
+      },
+      "cold_generate": {
+        "iqr_ms": 33.093,
+        "max_ms": 913.256,
+        "median_ms": 904.2,
+        "min_ms": 871.107,
+        "p95_ms": 904.2,
+        "runs": 3
+      },
+      "description": "5,000 square shapes with outside profile (2D/generation scale fixture)",
+      "expand_cutting": {
+        "iqr_ms": 0.021,
+        "max_ms": 0.151,
+        "median_ms": 0.123,
+        "min_ms": 0.102,
+        "p95_ms": 0.123,
+        "runs": 3
+      },
+      "expand_display": {
+        "iqr_ms": 0.006,
+        "max_ms": 0.04,
+        "median_ms": 0.028,
+        "min_ms": 0.022,
+        "p95_ms": 0.028,
+        "runs": 3
+      },
+      "fixture_sha256": "9f420346b68f03286509c073dfe2d8681375b3941f7ebfcbb8773db3c09f1e37",
+      "gcode_sha256": "260639c8844d80b37f3d7dc5129b539d5c05054857a9d51f62dbb514cdce5679",
+      "lines": 520011,
+      "loops": 5000,
+      "moves": 505000,
+      "name": "grid-5k-shapes",
+      "notes": 0,
+      "ops": 1,
+      "output_bytes": 12481297,
+      "readback": null,
+      "render_text": {
+        "iqr_ms": 4.848,
+        "max_ms": 10.081,
+        "median_ms": 9.431,
+        "min_ms": 4.583,
+        "p95_ms": 9.431,
+        "runs": 3
+      },
+      "single_op_edit_generate": null,
+      "warm_generate": {
+        "iqr_ms": 1.098,
+        "max_ms": 815.882,
+        "median_ms": 800.665,
+        "min_ms": 799.567,
+        "p95_ms": 800.665,
+        "runs": 3
+      }
+    }
+  ],
+  "os": "linux",
+  "peak_rss_kib": 293440,
+  "peak_rss_method": "linux /proc/self/status VmHWM",
+  "profile": "release",
+  "rayon_threads": 4,
+  "schema_version": 1
+}

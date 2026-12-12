@@ -1,8 +1,6 @@
 # PatioCNC brand
 
-The identity of PatioCNC, from the [PatioCNC rebrand](../../docs/devlog/rebrand-patiocnc/README.md). Added in phase 0
-(10 Dec 2026), refined and turned into the app icons, banners, favicons and social preview in phase 5 (11 Dec 2026); phase 7
-turns it into the app's theme and fonts.
+Canonical artwork, tokens and font sources for the app and website.
 
 **PatioCNC — From design to machining.** Modern, professional and approachable design and CAM software for CNC routers.
 The identity belongs with contemporary creative and engineering software, not with a woodworking business, an industrial

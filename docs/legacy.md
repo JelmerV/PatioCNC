@@ -1,12 +1,12 @@
-# Legacy formats
+# Compatibility at import
 
-What PatioCNC still reads that it no longer writes, and why. Each rule is tagged in the code with `compat(<id>)`; a rule that is
-not in this table does not belong in the code (see "No legacy readers" in [`AGENTS.md`](../AGENTS.md)). The R2.4 persistence work
-(`docs/devlog/rust-domain-model/persistence-inventory.md`, "proposed rows") adds its rows (L-01 …) here when it lands.
+Apply supported migrations once, centrally at import. Translate names in [src/legacy.rs](../src/legacy.rs), validate with current loaders and write only current formats. Keep compatibility out of editing, planning and export. Document each supported decision here with a regression test. The persistence plan covers remaining scattered field aliases.
+
+Pre-0.8 projects require machine reselection. Do not silently interpret machines.json or guess a post. Preserve the project-wide air-cut conversion so a dry run cannot become a cut.
 
 ## PutiaCNC names (rebrand decision D2 and D5)
 
-The fork was called PutiaCNC until the [PatioCNC rebrand](devlog/rebrand-patiocnc/README.md). Everything PutiaCNC wrote opens in
+The fork was called PutiaCNC until the PatioCNC rebrand. Everything PutiaCNC wrote opens in
 PatioCNC: the table in [`src/legacy.rs`](../src/legacy.rs) translates the old name to the current one in one step, when the
 file is read, and the current loader (with its own refusals of shapes older than 0.8.0) does the rest. Nothing writes an old name.
 

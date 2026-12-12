@@ -1,76 +1,4 @@
-# How PatioCNC is put together
-
-Two Rust crates in one workspace.
-
-| Crate | Folder | What it is |
-|---|---|---|
-| `patiocnc-core` | `src/` | Everything that is not a window: the project model, geometry, toolpaths, G-code, checks, undo history, selection rules. Binary `patio-gcode` (project JSON in, G-code out with the machine's post; `--check-post` lints a post), and `patio-i18n` for translators (`i18n_tools`). |
-| `patiocnc-gui` | `gui/src/` | The egui/eframe window. Binary `patiocnc`. |
-
-The rule that keeps this manageable: **anything that decides something lives in the core crate, with a test.**
-The GUI draws, reads the mouse and keyboard, and calls core functions. If you find yourself writing an `if` that
-changes the project inside a drawing function, it probably belongs in core.
-
-## Data
-
-- A project is `ProjectFile { data: ProjectData, .. }` (`src/model.rs`), saved as JSON. The structs mirror the file
-  format of the old browser app; keys this version does not know are ignored.
-- The project carries a copy of its machine (`ProjectData.machine`): the post it names (`"builtin:<name>"` or `"local"`), the post's
-  property values, the tool rack and, for a post of its own, the post's files with their hash. So a project writes the same G-code on
-  any computer and generating reads no file.
-- No legacy readers: nothing from before v0.8.0 is converted. A project of those versions opens (its drawing, tools and operations),
-  but its machine copy names no post reference, so it cannot export until its machine is chosen again (`machines::old_machine_note`);
-  the machine list of those versions (`machines.json`) is not read. The one conversion left is the project-wide air-cut switch, which
-  goes onto each operation (dropping it would cut what was meant as an air cut).
-- Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
-- `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text and imports), `layers`, `arrays` (live grid
-  arrays: only their originals are shapes in `loops`), `parts` and `instances` (linked Parts: a `PartDef` holds shapes in its own
-  coordinates, each `PartInstance` places it, moved, turned, mirrored, skipped or hidden), `ops` (operations), `tools`, `clamps`, the
-  optional `backdrop` picture and 3D `relief`, and the machine.
-- Every shape, Part, Part shape and instance has an id from one id space (`ids`), so the selection is a set of ids and the kind of
-  each follows from the id (`selection::SelItem`). Ids at or above `expand::EXPANDED_ID` belong to shapes the expansion makes and are
-  never saved.
-- **One expansion** (`expand`): live arrays and Parts become plain shapes before anything cuts them. `expand::for_cutting` (and
-  `cutting`) gives the project as it is cut: array copies, the shapes of every instance that is not skipped, and the Part tabs of
-  manual-tab operations, with no array, Part or instance left. An operation that cuts whole layers (`OpParams.layers`) is linked
-  there to every shape on them, once, so the generator only ever reads links; `ProjectData::cut_by` and `op_cuts` answer "which
-  operations cut this shape" the same way for the window. `expand::for_display` gives the synthetic shapes the canvas draws and
-  picks, each with its provenance (`ShapeRef`: the source shape, the instance, the array cell, skipped). Generation, the checks, the
-  pieces, the setup sheet and the stale-operation test all go through `for_cutting`, so the strategies, the posts and the readers never
-  see a Part or an array (`tests/independence.rs` checks this).
-- Each `LoopData` has `ops: Vec<i64>`: operation IDs referencing the same editable geometry. The legacy JSON `op` number is accepted (0 = none); shared geometry uses an array. Membership edits affect only the chosen operation. Split exports intersect memberships before generation, so a shared outline cannot leak another operation into a file.
-- Two kinds of group exist on a shape (`LoopData`): `grp` (a placed text or an import) and `ug` (made with Edit > Group).
-  They are selected, moved and copied as one unit; `selection::unit_of` is the single place that decides this.
-
-## From a project to a file
-
-```
-ProjectData ──► toolpath::generate ──► Program (IR: events) ──► post (engine + package) ──► G-code text ──► file
-                    │ asks post::for_machine          │                     │ source map: line → event
-                    │ for the Caps first              │                     ▼
-                    │                                 └──────► crosscheck ◄── verify::read (the text, read back)
-                    ▼                                                          ▲
-               moves, time estimate                                  ATC checks (verify::AtcCheck)
-```
-
-1. **Generator.** `toolpath::generate` walks the operations and pushes `Event`s (rapid, feed, tool change, spindle, dwell, stop,
-   comments, program start and end) into a `Program` (`program.rs`). It asks the machine's post for its capabilities first
-   (`post::for_machine` → `Caps`: who changes tools, who runs the spindle, work offsets, arcs) and holds no dialect branches. Tool
-   numbers and length offsets come from the machine's rack (`toolnum`).
-2. **Post.** The machine's post renders the program: one engine (`post/engine.rs`) runs a post package (a TOML manifest with templates,
-   `post/manifest.rs`, `template.rs`), a built-in or the machine's own. It fits arcs on the numbers as written, applies the word modes
-   and writes the start and end code; it returns the text and a source map (which event wrote each line).
-3. **Read back.** Before anything is saved, the text is read back on its own: `verify::read` parses it with the post's description of
-   its own words (`ReadBack`: comment style, dwell unit, tool-change form), `crosscheck` compares the moves it read with the program's
-   motion events in order, and for a tool changer `verify::AtcCheck` checks every change (the spindle stopped by one `M5`, a `G43` with
-   the tool's `H` before the first Z move, X and Y before Z after the change). A post that drops, swaps, mis-scales or bends a move, or changes a tool unsafely, stops the export.
-
-**The independence rule:** `verify`, `replay` and `crosscheck`'s reader see only the final text. They share no code with `toolpath`
-or the posts (not even a number parser), so a mistake in the generator or a post cannot hide itself in the check. `crosscheck` gets
-the program's events from the generator, but pairs moves by order, never through the post's source map, which a broken post could
-get wrong. What the replay needs from the project (where the work zero is, how a stop line carries its message, a tool's name as a
-comment writes it) it works out itself; the move record it builds, like the generator, is plain data in `moves`. `tests/independence.rs`
-reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on any path into `toolpath` or `post`, naming the line.
+# Module map
 
 ## Core crate (`src/`)
 
@@ -89,9 +17,9 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 | `trim`, `cleanup` | The Trim and Extend tool; the Clean up command for imported drawings (joins paths, drops duplicates, finds open contours). |
 | `svg`, `dxf`, `bitmap`, `text` | Importers and the font-to-outline code. |
 | `backdrop` | A picture shown behind the drawing, to trace by hand or to place the drawing on a photo of the work. It is kept in the project file (JPEG or PNG in base64, at most 2048 pixels on the long side), so the project can be moved or sent without the picture file. |
-| `toolpath` | `generate(&ProjectData, Units) -> Output` and `generate_cached(&ProjectData, Units, &Cache, &Cancel)` (`src/toolpath/`: `mod.rs`, `pipeline.rs`, `input.rs`, `cache.rs`, `oppath.rs`, `emit.rs`, `geom.rs`, `plan.rs`, `dressup/`, `strategy/`): each operation kind is a `Strategy` registered in `STRATEGIES` (profile, pocket, V-carve, flute, drill, inlay, relief, photo, draw) that prepares position-free geometry in parallel (cached by `OpKey` in a bounded LRU). A strategy reads only its `OpInput`, resolved once per operation from the expanded project by `toolpath::input` out of minimal computational types (the operation's parameters with non-computational references cleared, `Contour`s that show only a shape's outline, closed flag, circle and point marks and start point, tools held to the machine's limits there without their library notes, resolved manual tabs, `OpEnv` with stock size, safe height, air flag and limits, and only for the kinds that read them a `HeightMap` without the model's name, the `ToolChoice`s the too-wide-tool advice names and, for V-carve, a `PlanEnv`: the machine copy's raw travel and holder before normalization (`None` with no machine selected), the effective travel and holder, the stock, the clamps and the motion model as `MotionEnv`), never `ProjectData`, `Machine`, `LoopData` or `Relief`. Three keys come from that input alone (`cache`): the prepare key hashes its serialization without `PlanEnv` and the language (`prep_key`), the plan key hashes the `PlanEnv` (`plan_key`), and the public `OpKey` fingerprint of `op_key`/`op_keys` is both. `toolpath::tests::strategies_read_only_their_resolved_inputs` refuses a path back and `no_prepare_reads_the_planning_inputs` keeps a `prepare` off the `PlanEnv`. `generate_cached_with` only runs the stages of `toolpath::pipeline` in order (resolve the job, start the program, prepare every operation, plan and emit, finish the program, render, verify the text independently, retime), each taking only what the stages before it made. Plan and emit also rebuilds each V-carve operation's arc-guard context from its prepared geometry and current `PlanEnv` (cached or not); render then goes through `Post::render_guarded` with the V-carve arc guard whenever one exists, so an arc the guard cannot prove stays linear. Each strategy plans an `OpPath` (memoised by `(prep_key, plan_key, from)`) through fixed dressup slots (lead, entry, tabs, trochoids, corner relief, corner slowdown) driven by a `Role` precedence table; `Em::emit_op` alone turns `OpPath` into program `Event`s, the move list and a time estimate. It writes with the post of the project's machine copy (`post::for_machine`) and its property values, reads the post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect or kind branches. |
+| `toolpath` | `generate(&ProjectData, Units) -> Output` and `generate_cached(&ProjectData, Units, &Cache, &Cancel)` (`src/toolpath/`: `mod.rs`, `pipeline.rs`, `input.rs`, `cache.rs`, `oppath.rs`, `emit.rs`, `geom.rs`, `plan.rs`, `dressup/`, `strategy/`): each operation kind is a `Strategy` registered in `STRATEGIES` (profile, pocket, bore, V-carve, flute, drill, inlay, relief, photo, draw) that prepares position-free geometry in parallel (cached by `OpKey` in a bounded LRU). A strategy reads only its `OpInput`, resolved once per operation from the expanded project by `toolpath::input` out of minimal computational types (the operation's parameters with non-computational references cleared, `Contour`s that show only a shape's outline, closed flag, circle and point marks and start point, tools held to the machine's limits there without their library notes, resolved manual tabs, `OpEnv` with stock size, safe height, air flag and limits, and only for the kinds that read them a `HeightMap` without the model's name, the `ToolChoice`s the too-wide-tool advice names and, for V-carve, a `PlanEnv`: the machine copy's raw travel and holder before normalization (`None` with no machine selected), the effective travel and holder, the stock, the clamps and the motion model as `MotionEnv`), never `ProjectData`, `Machine`, `LoopData` or `Relief`. Three keys come from that input alone (`cache`): the prepare key hashes its serialization without `PlanEnv` and the language (`prep_key`), the plan key hashes the `PlanEnv` (`plan_key`), and the public `OpKey` fingerprint of `op_key`/`op_keys` is both. `toolpath::tests::strategies_read_only_their_resolved_inputs` refuses a path back and `no_prepare_reads_the_planning_inputs` keeps a `prepare` off the `PlanEnv`. `generate_cached_with` only runs the stages of `toolpath::pipeline` in order (resolve the job, start the program, prepare every operation, plan and emit, finish the program, render, verify the text independently, retime), each taking only what the stages before it made. Plan and emit also rebuilds each V-carve operation's arc-guard context from its prepared geometry and current `PlanEnv` (cached or not); render then goes through `Post::render_guarded` with the V-carve arc guard whenever one exists, so an arc the guard cannot prove stays linear. Each strategy plans an `OpPath` (memoised by `(prep_key, plan_key, from)`) through fixed dressup slots (lead, entry, tabs, trochoids, corner relief, corner slowdown) driven by a `Role` precedence table; `Em::emit_op` alone turns `OpPath` into program `Event`s, the move list and a time estimate. It writes with the post of the project's machine copy (`post::for_machine`) and its property values, reads the post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect or kind branches. |
 | `moves` | The move record (`Move`: from, to, cut, time, pass, operation, which tool): built by the generator and by the replay, used by the timing (`motion`), the simulation and the 3D preview. Plain data in a module of its own so the replay need not reach into `toolpath`. |
-| `program` | The intermediate representation between the generator and the text (`Program`, `Meta`, `Event`; the design: `docs/devlog/post-processors-and-machines/spec.md`). |
+| `program` | The intermediate representation between the generator and the text (`Program`, `Meta`, `Event`). |
 | `toolnum` | Tool numbers (`T#`) and length offsets (`H#`): from the machine's tool rack, else the tool's own number, else the order of first use when the post allows it (`Caps.tool_numbers`). Two tools on one number, or a tool without one for a post that requires it, stop the export; `rack_problems` says what is wrong with a rack row for the Tool rack tab. |
 | `post` | Post-processors: the `Post` trait and `Caps`, the engine that loads a post package (TOML manifest, `manifest.rs`; templates checked at load, `template.rs`) and renders a program with it (`engine.rs`: arc fitting, handlers, word modes, start/end code, line numbers, a source map), number formats and text filters (`text.rs`), and the five built-in dialects as embedded packages (`builtin/<name>/post.toml`). `machine.rs` picks a machine's post (its built-in, or its own package carried in the machine copy) and `check.rs` lints one (`patio-gcode --check-post`, and the machine manager's Test post: `check_machine`). `props.rs` holds the one check of a property value that the export and the machine manager's form share, reads a form field in the app's units and carries values over when a machine's post changes; `describe.rs` says what a post means in words (its capabilities in one line, the export window's warnings). How to write one: `docs/posts/authoring.md`. |
 | `gcodelink` | The link between a line of the G-code tab and a step of the 3D preview, through the source map (`Output.source`, kept in step when the summary, a split or a plug piece adds lines): the same for every post, without reading its dialect. |
@@ -182,19 +110,3 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 | `prefwin.rs` | File → Preferences: the person's settings, not a project's (theme, language, how lengths and speeds are shown). A choice takes effect at once and is remembered, so there is nothing to apply. |
 | `display_dpi.rs` | The display's real DPI, read from the monitor the window is on and kept apart from the OS scaling, for true size in the zoom card; without usable monitor data the zoom card falls back to its OS scaling estimate. |
 | `wmstate.rs` | Whether the window manager has the window maximized, read from the X server every frame (eframe does not ask on Linux), so the header buttons, the resize edges and the saved window state follow the real state. Under Wayland there is nothing to read. |
-
-## How a change reaches the machine
-
-1. `App::edit` or `App::edit_continuous` sends the change through the core `Document`, which repairs references, updates history and the edit version, and returns drawing/rest `Changed` flags.
-2. `App::after_edit` marks the toolpath stale when those flags report a change. `generate.rs` cancels any running worker (`Cancel`), shares the toolpath state's `Cache` (disabled with `PATIOCNC_NO_CACHE=1`), and starts `pieces::generate_parts_cached` on a shared document snapshot so only edited operations are prepared again.
-3. When the result arrives, `checks::run` is started in another thread on the same data.
-4. The G-code panel, the 3D preview and Export all use that `Output`. Saving or exporting never uses an old one.
-
-## Adding a feature
-
-- Put the decision in core with a unit test (`#[cfg(test)]` in the module, or a file in `tests/`).
-- If it changes G-code, add or update a golden test (`tests/golden.rs`, see `docs/testing.md`), and say in the commit why each golden
-  file changed.
-- A new post capability goes in `Caps` and the manifest (`post/manifest.rs`), with the built-ins' values and `docs/posts/authoring.md`.
-- Keep the window code to drawing and input. New dialogs get their own file in `gui/src/`.
-- Run `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings` (CI does both).

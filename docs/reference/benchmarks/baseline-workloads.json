@@ -1,0 +1,476 @@
+{
+  "arch": "x86_64",
+  "history_memory": {
+    "elapsed_ms": 40.83,
+    "est_loop_storage_kib": 21562,
+    "relief_bytes": 1600000,
+    "rss_after_kib": 199232,
+    "rss_before_kib": 174268,
+    "rss_delta_kib": 24964,
+    "shapes_per_step": 1000,
+    "steps": 60,
+    "unique_relief_buffers": 1
+  },
+  "os": "linux",
+  "peak_rss_kib": 245124,
+  "peak_rss_method": "linux /proc/self/status VmHWM",
+  "profile": "release",
+  "rayon_threads": 4,
+  "schema_version": 1,
+  "workloads": [
+    {
+      "category": "persist",
+      "checksum": 3,
+      "meta": {
+        "bytes": 16991,
+        "sha256": "f92146aaaead55bf028a99b530965ba44e967c49ca1ea76471cdccf4941d1551"
+      },
+      "name": "project_load_small",
+      "timing": {
+        "iqr_ms": 0.004,
+        "max_ms": 0.048,
+        "median_ms": 0.035,
+        "min_ms": 0.033,
+        "p95_ms": 0.037,
+        "runs": 5
+      }
+    },
+    {
+      "category": "persist",
+      "checksum": 5777,
+      "meta": {
+        "loops": 3
+      },
+      "name": "project_save_small",
+      "timing": {
+        "iqr_ms": 0.001,
+        "max_ms": 0.014,
+        "median_ms": 0.011,
+        "min_ms": 0.011,
+        "p95_ms": 0.012,
+        "runs": 5
+      }
+    },
+    {
+      "category": "persist",
+      "checksum": 66,
+      "meta": {
+        "bytes": 264452,
+        "sha256": "5af45b2ec8f2c33ad3ce8e04ca71976a9b5cbbcbbf2dc4084b7094e063435a41"
+      },
+      "name": "project_load_oval",
+      "timing": {
+        "iqr_ms": 0.008,
+        "max_ms": 1.157,
+        "median_ms": 0.992,
+        "min_ms": 0.987,
+        "p95_ms": 0.999,
+        "runs": 5
+      }
+    },
+    {
+      "category": "persist",
+      "checksum": 264452,
+      "meta": {
+        "loops": 66
+      },
+      "name": "project_save_oval",
+      "timing": {
+        "iqr_ms": 0.006,
+        "max_ms": 0.564,
+        "median_ms": 0.512,
+        "min_ms": 0.509,
+        "p95_ms": 0.516,
+        "runs": 5
+      }
+    },
+    {
+      "category": "persist",
+      "checksum": 5000,
+      "meta": {
+        "bytes": 490994,
+        "sha256": "1ff34ca64d8722ba4fbc537439c468788ff02d5be04572c008d813c0e63891ea"
+      },
+      "name": "project_load_5k",
+      "timing": {
+        "iqr_ms": 0.535,
+        "max_ms": 4.909,
+        "median_ms": 4.03,
+        "min_ms": 3.733,
+        "p95_ms": 4.526,
+        "runs": 5
+      }
+    },
+    {
+      "category": "persist",
+      "checksum": 490994,
+      "meta": {
+        "loops": 5000
+      },
+      "name": "project_save_5k",
+      "timing": {
+        "iqr_ms": 0.02,
+        "max_ms": 0.953,
+        "median_ms": 0.919,
+        "min_ms": 0.908,
+        "p95_ms": 0.931,
+        "runs": 5
+      }
+    },
+    {
+      "category": "geometry",
+      "checksum": 9890,
+      "meta": {
+        "loops": 5000,
+        "vertices": 365000
+      },
+      "name": "shapes_bbox_many_5k",
+      "timing": {
+        "iqr_ms": 0.035,
+        "max_ms": 4.061,
+        "median_ms": 3.809,
+        "min_ms": 3.784,
+        "p95_ms": 3.831,
+        "runs": 5
+      }
+    },
+    {
+      "category": "geometry",
+      "checksum": 730000,
+      "meta": {
+        "loops": 5000,
+        "ops": "translate+rotate+mirror_x",
+        "vertices": 365000
+      },
+      "name": "shapes_transform_5k",
+      "timing": {
+        "iqr_ms": 0.122,
+        "max_ms": 14.143,
+        "median_ms": 10.48,
+        "min_ms": 10.343,
+        "p95_ms": 10.485,
+        "runs": 5
+      }
+    },
+    {
+      "category": "geometry",
+      "checksum": 10000,
+      "meta": {
+        "loops": 5000,
+        "vertices": 365000
+      },
+      "name": "shapes_corner_count_5k",
+      "timing": {
+        "iqr_ms": 0.051,
+        "max_ms": 0.404,
+        "median_ms": 0.29,
+        "min_ms": 0.289,
+        "p95_ms": 0.34,
+        "runs": 5
+      }
+    },
+    {
+      "category": "hittest",
+      "checksum": 80835,
+      "meta": {
+        "loops": 5000,
+        "probes": 50,
+        "vertices": 365000
+      },
+      "name": "hittest_pick_50x5k",
+      "timing": {
+        "iqr_ms": 0.221,
+        "max_ms": 415.152,
+        "median_ms": 414.307,
+        "min_ms": 413.832,
+        "p95_ms": 414.365,
+        "runs": 5
+      }
+    },
+    {
+      "category": "hittest",
+      "checksum": 1375,
+      "meta": {
+        "boxes": 50,
+        "loops": 5000
+      },
+      "name": "hittest_touches_box_50x5k",
+      "timing": {
+        "iqr_ms": 0.492,
+        "max_ms": 25.339,
+        "median_ms": 24.416,
+        "min_ms": 24.124,
+        "p95_ms": 24.622,
+        "runs": 5
+      }
+    },
+    {
+      "category": "hittest",
+      "checksum": 861,
+      "meta": {
+        "boxes": 50,
+        "loops": 5000
+      },
+      "name": "hittest_inside_box_50x5k",
+      "timing": {
+        "iqr_ms": 0.322,
+        "max_ms": 24.79,
+        "median_ms": 24.389,
+        "min_ms": 24.15,
+        "p95_ms": 24.577,
+        "runs": 5
+      }
+    },
+    {
+      "category": "hittest",
+      "checksum": 186834730,
+      "meta": {
+        "loops": 5000
+      },
+      "name": "hittest_nearest_on_loop_5k",
+      "timing": {
+        "iqr_ms": 0.01,
+        "max_ms": 8.037,
+        "median_ms": 8.02,
+        "min_ms": 8.008,
+        "p95_ms": 8.03,
+        "runs": 5
+      }
+    },
+    {
+      "category": "expand",
+      "checksum": 640,
+      "meta": {
+        "arrays": 1,
+        "instances": 100
+      },
+      "name": "expand_cutting_100inst_10x10",
+      "timing": {
+        "iqr_ms": 0.022,
+        "max_ms": 1.245,
+        "median_ms": 1.182,
+        "min_ms": 1.175,
+        "p95_ms": 1.199,
+        "runs": 5
+      }
+    },
+    {
+      "category": "expand",
+      "checksum": 699,
+      "meta": {
+        "arrays": 1,
+        "instances": 100
+      },
+      "name": "expand_display_100inst_10x10",
+      "timing": {
+        "iqr_ms": 0.006,
+        "max_ms": 1.173,
+        "median_ms": 1.167,
+        "min_ms": 1.165,
+        "p95_ms": 1.171,
+        "runs": 5
+      }
+    },
+    {
+      "category": "expand",
+      "checksum": 40000,
+      "meta": {
+        "instances": 100
+      },
+      "name": "parts_bbox_100inst",
+      "timing": {
+        "iqr_ms": 0.009,
+        "max_ms": 10.336,
+        "median_ms": 10.297,
+        "min_ms": 10.289,
+        "p95_ms": 10.306,
+        "runs": 5
+      }
+    },
+    {
+      "category": "hittest",
+      "checksum": 12475,
+      "meta": {
+        "instances": 100,
+        "probes": 50
+      },
+      "name": "parts_pick_instance_50x100",
+      "timing": {
+        "iqr_ms": 0.044,
+        "max_ms": 125.8,
+        "median_ms": 125.605,
+        "min_ms": 125.514,
+        "p95_ms": 125.638,
+        "runs": 5
+      }
+    },
+    {
+      "category": "import",
+      "checksum": 1000,
+      "meta": {
+        "bytes": 87689,
+        "sha256": "23ec037bc3a038e56d3f6c43c6b912dd06a63bb534ac554a6ec840c4ea0f3928"
+      },
+      "name": "import_svg_1k_paths",
+      "timing": {
+        "iqr_ms": 0.083,
+        "max_ms": 7.243,
+        "median_ms": 7.125,
+        "min_ms": 7.105,
+        "p95_ms": 7.193,
+        "runs": 5
+      }
+    },
+    {
+      "category": "import",
+      "checksum": 50,
+      "meta": {
+        "bytes": 114561,
+        "chains": 50,
+        "segs_per_chain": 40,
+        "sha256": "107abe6274b12f3857db05eebf9c34b85e12a00e7a4922da5e94427b828701c9"
+      },
+      "name": "import_dxf_2k_loose_lines",
+      "timing": {
+        "iqr_ms": 0.018,
+        "max_ms": 8.91,
+        "median_ms": 8.9,
+        "min_ms": 8.879,
+        "p95_ms": 8.909,
+        "runs": 5
+      }
+    },
+    {
+      "category": "cleanup",
+      "checksum": 2000,
+      "meta": {
+        "open_segments": 1000
+      },
+      "name": "cleanup_loose_ends_1k",
+      "timing": {
+        "iqr_ms": 0.028,
+        "max_ms": 24.366,
+        "median_ms": 24.236,
+        "min_ms": 24.211,
+        "p95_ms": 24.259,
+        "runs": 5
+      }
+    },
+    {
+      "category": "cleanup",
+      "checksum": 50050,
+      "meta": {
+        "open_segments": 1000
+      },
+      "name": "cleanup_clean_join_1k",
+      "timing": {
+        "iqr_ms": 0.026,
+        "max_ms": 17.13,
+        "median_ms": 17.064,
+        "min_ms": 17.057,
+        "p95_ms": 17.085,
+        "runs": 5
+      }
+    },
+    {
+      "category": "verify",
+      "checksum": 1029470,
+      "meta": {
+        "lines": 32957,
+        "moves": 30494
+      },
+      "name": "verify_crosscheck_oval",
+      "timing": {
+        "iqr_ms": 0.02,
+        "max_ms": 15.011,
+        "median_ms": 14.985,
+        "min_ms": 14.98,
+        "p95_ms": 15.002,
+        "runs": 5
+      }
+    },
+    {
+      "category": "verify",
+      "checksum": 30431,
+      "meta": {
+        "lines": 32957
+      },
+      "name": "replay_oval",
+      "timing": {
+        "iqr_ms": 1.351,
+        "max_ms": 11.862,
+        "median_ms": 9.743,
+        "min_ms": 9.711,
+        "p95_ms": 11.068,
+        "runs": 5
+      }
+    },
+    {
+      "category": "sim",
+      "checksum": 30494,
+      "meta": {
+        "cells": 200000,
+        "moves": 30494
+      },
+      "name": "sim_advance_oval",
+      "timing": {
+        "iqr_ms": 0.026,
+        "max_ms": 67.278,
+        "median_ms": 67.163,
+        "min_ms": 66.265,
+        "p95_ms": 67.183,
+        "runs": 5
+      }
+    },
+    {
+      "category": "verify",
+      "checksum": 10485000,
+      "meta": {
+        "lines": 520011,
+        "moves": 505000
+      },
+      "name": "verify_crosscheck_520k_lines",
+      "timing": {
+        "iqr_ms": 0.046,
+        "max_ms": 244.553,
+        "median_ms": 244.454,
+        "min_ms": 244.338,
+        "p95_ms": 244.467,
+        "runs": 5
+      }
+    },
+    {
+      "category": "verify",
+      "checksum": 500005,
+      "meta": {
+        "lines": 520011
+      },
+      "name": "replay_520k_lines",
+      "timing": {
+        "iqr_ms": 5.843,
+        "max_ms": 199.212,
+        "median_ms": 184.102,
+        "min_ms": 183.644,
+        "p95_ms": 189.556,
+        "runs": 5
+      }
+    },
+    {
+      "category": "checks",
+      "checksum": 1,
+      "meta": {
+        "clamps": 1,
+        "moves": 30494
+      },
+      "name": "checks_run_oval_with_clamp",
+      "timing": {
+        "iqr_ms": 2.02,
+        "max_ms": 186.012,
+        "median_ms": 172.608,
+        "min_ms": 162.759,
+        "p95_ms": 173.191,
+        "runs": 5
+      }
+    }
+  ]
+}

@@ -9,7 +9,7 @@ paths = subprocess.check_output(
 ).split(b"\0")[:-1]
 
 docs_only = bool(paths) and all(
-    path in (b"README.md", b"TODO.md")
+    path in (b"README.md", b"ROADMAP.md")
     or (path.startswith(b"docs/") and path.endswith(b".md"))
     for path in paths
 )

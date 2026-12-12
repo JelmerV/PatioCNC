@@ -7,8 +7,8 @@ Companion to [`docs/testing.md`](../testing.md) and [`.github/ci/README.md`](../
 ### Fast iteration (during development)
 
 The authoritative workflow (one-time setup, focused loop, full gate, optional benchmarks, adding a test, worktrees) is
-"The agent loop" in [`AGENTS.md`](../../AGENTS.md); this section only summarises it. Run focused tests matching the subsystem
-you touched, from the repository root (see `AGENTS.md` for why not `-p patiocnc-core`, and the expected times):
+"The agent loop" in [development](development.md); this section only summarises it. Run focused tests matching the subsystem
+you touched, from the repository root (see development.md for why not `-p patiocnc-core`, and the expected times):
 
 ```bash
 cargo test --locked --lib <filter>
@@ -36,7 +36,7 @@ cargo test --locked --workspace --no-fail-fast
 ```
 
 Both test commands are part of the gate: they differ in process isolation, so each can catch interference the other hides.
-A new file in `tests/` must be registered in `tests/main.rs` (see "Adding a test" in `AGENTS.md`); the
+A new file in `tests/` must be registered in `tests/main.rs` (see "Adding a test" in development.md); the
 `test_registration::` tests fail otherwise.
 
 For GUI changes, also build `patiocnc` and verify screenshots with `scripts/shot.sh` (or `scripts/shot-sweep.py` when layout across multiple panels/dialogs is affected) and inspect the PNG outputs visually.
@@ -81,7 +81,7 @@ Environment/flag controls:
 ### Measurement and regression rules
 
 - Always measure in `--release` with `--locked` and record: commit SHA, `rustc --version`, OS/CPU, thread count, cache state (cold vs warm), fixture hash, and repetition count (`>= 5` when affordable).
-- Keep large transient artifacts out of Git; commit only compact baseline summaries/JSON referenced by devlog phase records.
+- Keep large transient artifacts out of Git; commit only compact baseline summaries/JSON under docs/reference/benchmarks.
 - **Proposed engineering budgets** (for dedicated comparable hardware; advisory on shared/hosted CI runners):
   - Structural refactors: `<= 10%` median runtime regression and `<= 10%` peak RSS regression, with zero unexplained output changes.
   - Warm unchanged cache reuse: `0` prepare misses and `0` plan misses.
@@ -90,7 +90,7 @@ Environment/flag controls:
 
 ## 4. PR evidence checklist
 
-Include the following in every modernization PR and phase devlog entry:
+Include the following in every modernization PR:
 
 - [ ] Exact base SHA and candidate commit SHA tested.
 - [ ] Owned files / scope and confirmation of zero overlap with active feature branches (e.g., `vcarve-opt`).
@@ -98,4 +98,4 @@ Include the following in every modernization PR and phase devlog entry:
 - [ ] Golden diff check (`git diff --stat <base> -- tests/data tests/golden`).
 - [ ] CLI smoke output (for CAM/core changes) or screenshot captures inspected (for GUI changes).
 - [ ] Benchmark comparison against R0 baseline (for performance-sensitive or pipeline changes).
-- [ ] Relative link check (`cargo test --locked --test integration docs_links::`) and updated `docs/devlog/` phase record & index.
+- [ ] Relative link check (`cargo test --locked --test integration docs_links::`) and updated living docs and any affected plan.

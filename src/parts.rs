@@ -826,9 +826,10 @@ pub fn session_ghosts(main: &ProjectData, inst: u64, sub: &ProjectData) -> Vec<L
         shown
             .shapes
             .into_iter()
-            .zip(shown.refs)
-            .filter(|(_, r)| !(r.instance == Some(ObjectId::from_wire(inst)) && r.cell.is_none()))
-            .map(|(l, _)| l),
+            .filter(|s| {
+                !(s.source.instance == Some(ObjectId::from_wire(inst)) && s.source.cell.is_none())
+            })
+            .map(|s| s.geometry),
     );
     out
 }

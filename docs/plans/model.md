@@ -12,7 +12,7 @@ This table controls sequencing across [editing](editing.md), [CAM](cam.md) and [
 |---|---|---|---|---|---|---|---|
 | **R2.1b-core** `ObjectId` | [R2.1b-core first](#r21b-core-first) | R2.1a (done: #106, #109) | one PR | `ids.rs`, `model.rs` id fields, `parts.rs`, `expand.rs` (`ShapeRef`), `selection.rs` internals; `Document.sel` stays `u64` | serial over `model.rs` | the tests listed in [R2.1b-core first](#r21b-core-first), including `arch_ids` | — (R2.1a merged) |
 | **R2.1b-sel** typed selection | K2, [editing phase 2](editing.md#phase-2--migrate-document-writers-and-retire-snapshots-l) | R2.1b-core, Ext 2a | inside Ext 2a | `document.rs`, about 490 GUI call lines | with Ext 2a only | GUI history and selection tests | Ext 2a |
-| **R2.1c** `SyntheticId` | [subsequent domain changes](#subsequent-domain-changes) | R2.1b-core | one PR | `expand.rs`, canvas render picking | no toolpath edits; #98's expansion use is read-only | no synthetic id persisted or selected; add a GUI-level integration test (expand.rs unit tests already cover the range) | R2.1b-core |
+| **R2.1c** `SyntheticId` | [synthetic expansion identity](#r21c--synthetic-expansion-identity) | R2.1b-core (#111) | one PR | `expand.rs`, display consumers and canvas picking tests | no toolpath edits; #98's expansion use is read-only | no synthetic id persisted or selected through the GUI; preserve the pinned expansion hash, cutting tab IDs and goldens | R2.1b-core |
 | **R2.1d** `ToolRole` + `dir`/`zr`/`zm`/tool-shape enums | [subsequent domain changes](#subsequent-domain-changes), K7 | M6, K7 | role PR, then an enums PR | neutral `src/role.rs` or `model.rs`; `moves.rs`, `checks.rs`, `sim.rs`, `summary.rs`; strategies only when no open PR is editing them | `replay.rs` keeps its own copy (independence) | every mode tested; keep setup sheet and Stock::top_z aligned for unknown modes (#99); goldens unchanged | #98 (for the strategy hunks) |
 | **R2.2** geometry vocabulary | [R2.2](#r22--geometry-vocabulary-not-a-second-geometry-kernel) | R2.1b-core | small PRs | `clip`, `shapes`, `parts`, one `S = 1000.0` constant | not with [curve phase CV1](cam.md#cv1--curve-geometry-foundation-m) | no precision or allocation regression | R2.1b-core |
 | **Ext 1a** edit vocabulary + atomic apply | editing 1a, K2 | R2.1a, R2.1b-core | one PR | new `src/document/edit.rs` (`document.rs` → `src/document/mod.rs`) | no production `History` change; no other `document.rs` work | H1 (every change inverts, rollback, invalid ids or positions, no-op) | R2.1b-core |
@@ -66,6 +66,10 @@ Recommendations require approval. Already covered by arch_history, arch_settings
 | M13 | `add_operation` copies the last operation's params into a new operation of any kind (`tab_pts`, `piece`, `surf`, pen and clearing settings; `w_leave` on On-line profiles and `flat` in `prepare_cut` still change output). Should it stop inheriting cross-kind settings? | stop for kind-exclusive fields | 7a characterization, then 7b |
 | M14 | Project version policy (`v`): refuse newer files, or keep reading them | refuse newer, read older per the compat list | slice 8.3 |
 | M15 | Gate 7e: keep the flat `OpParams` store, or move to a tagged payload | decide after 7c, on evidence | 7e |
+
+## R2.1c — Synthetic expansion identity
+
+The expansion owns the reserved ID range. Carry the generated identity as a `SyntheticId` alongside display geometry and `ShapeRef` provenance. Canvas picks resolve to editable source IDs. The temporary cutting projection encodes the same numbers in loops and tab anchors for existing consumers. Preserve the pinned hash, collision order, cache keys and integer project wire format. Verify with the expansion and architecture ID tests, a canvas test that picks and saves an arrayed Part, and the shared-contract gate.
 
 ## Subsequent domain changes
 

@@ -535,7 +535,9 @@ pub(super) fn paint(
     if !d.arrays.is_empty() || !d.instances.is_empty() {
         let previewing = app.tools.array.open && app.canvas.ghost.owner == "array";
         let shown = patiocnc_core::expand::for_display(d);
-        for (shape, r) in shown.shapes.iter().zip(&shown.refs) {
+        for expanded in &shown.shapes {
+            let shape = &expanded.geometry;
+            let r = &expanded.source;
             if previewing && r.cell.is_some_and(|c| app.tools.array.editing == Some(c.0)) {
                 continue;
             }

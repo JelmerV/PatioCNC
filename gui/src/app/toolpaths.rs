@@ -129,6 +129,37 @@ pub struct ToolpathJobs {
 pub struct ExportJobs {
     pub export_snap: Option<ExportSnapshot>,
     pub export_job: Option<Job<Result<ExportDone, String>>>,
+    /// Stops the running export before it writes anything (the Cancel button of its progress card).
+    pub export_cancel: Option<patiocnc_core::toolpath::Cancel>,
+    /// How far the running export has got, as the worker reports it.
+    pub export_progress: std::sync::Arc<ExportProgress>,
+}
+
+/// How far a G-code export has got: making the files of a split (step `done` of `total`), then writing them.
+#[derive(Default)]
+pub struct ExportProgress {
+    pub done: std::sync::atomic::AtomicUsize,
+    pub total: std::sync::atomic::AtomicUsize,
+    pub writing: std::sync::atomic::AtomicBool,
+}
+
+impl ExportProgress {
+    /// `(done, total, writing)` as the worker last set them.
+    pub fn get(&self) -> (usize, usize, bool) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (
+            self.done.load(Relaxed),
+            self.total.load(Relaxed),
+            self.writing.load(Relaxed),
+        )
+    }
+
+    pub fn set(&self, done: usize, total: usize, writing: bool) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.done.store(done, Relaxed);
+        self.total.store(total, Relaxed);
+        self.writing.store(writing, Relaxed);
+    }
 }
 
 /// Toolpath outputs, generation/check/export jobs, and check results owned by [`crate::app::App`].

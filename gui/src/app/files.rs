@@ -766,7 +766,7 @@ impl App {
     fn plug_files(
         pieces: &[PiecePart],
         path: &std::path::Path,
-    ) -> Vec<(std::path::PathBuf, String)> {
+    ) -> Vec<(std::path::PathBuf, std::sync::Arc<Output>)> {
         let mut v = Vec::with_capacity(pieces.len());
         for pp in pieces {
             let suffix = if pieces.len() == 1 {
@@ -774,34 +774,102 @@ impl App {
             } else {
                 format!("-plug-{}", pp.job.op_index + 1)
             };
-            v.push((Self::split_path(path, &suffix), pp.output.program_text()));
+            v.push((
+                Self::split_path(path, &suffix),
+                std::sync::Arc::clone(&pp.output),
+            ));
         }
         v
     }
 
+    /// Makes and writes the files on a worker thread. A split export makes each file's toolpath again, from the cache the toolpath
+    /// on screen was made with (so the operations already worked out are not worked out again); the progress card shows how far
+    /// it has got and its Cancel stops it before anything is written. Each file is streamed to disk through a buffer.
     fn start_export_job(&mut self, snap: ExportSnapshot, path: std::path::PathBuf) {
+        if let Some(cancel) = self.tp.export.export_cancel.take() {
+            cancel.cancel();
+        }
+        let cancel = patiocnc_core::toolpath::Cancel::new();
+        let worker_cancel = cancel.clone();
+        let progress = std::sync::Arc::new(crate::app::toolpaths::ExportProgress::default());
+        let worker_progress = std::sync::Arc::clone(&progress);
+        let cache = self.tp.state.gen_cache.clone();
+        let ctx = self.ctx.clone();
         self.tp.export.export_job = Some(crate::jobs::Job::spawn(&self.ctx, "export", move || {
-            let split = snap.split != patiocnc_core::split::Split::One;
-            let mut out: Vec<(std::path::PathBuf, String)> = if split {
-                let files =
-                    patiocnc_core::split::generate_files(&snap.data, snap.units, snap.split)?;
-                files
-                    .iter()
-                    .map(|f| (Self::split_path(&path, &f.suffix), f.out.program_text()))
-                    .collect()
-            } else {
-                vec![(path.clone(), snap.output.program_text())]
-            };
-            out.extend(Self::plug_files(&snap.pieces, &path));
-            for (p, t) in &out {
-                patiocnc_core::persist::write_atomic(p, t.as_bytes()).map_err(|e| e.to_string())?;
-            }
-            let names: Vec<String> = out
-                .iter()
-                .filter_map(|(p, _)| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-                .collect();
-            Ok(ExportDone { names, split })
+            Self::run_export(
+                &snap,
+                &path,
+                &cache,
+                &worker_cancel,
+                &worker_progress,
+                &|| ctx.request_repaint(),
+            )
         }));
+        self.tp.export.export_cancel = Some(cancel);
+        self.tp.export.export_progress = progress;
+    }
+
+    /// The export's work, on the worker thread: make the files (a split makes each one's toolpath, from `cache`), then write them.
+    /// `wake` repaints the window each time `progress` moves. A set `cancel` stops it before anything is written.
+    pub(crate) fn run_export(
+        snap: &ExportSnapshot,
+        path: &std::path::Path,
+        cache: &patiocnc_core::toolpath::Cache,
+        cancel: &patiocnc_core::toolpath::Cancel,
+        progress: &crate::app::toolpaths::ExportProgress,
+        wake: &dyn Fn(),
+    ) -> Result<ExportDone, String> {
+        let split = snap.split != patiocnc_core::split::Split::One;
+        let mut out: Vec<(std::path::PathBuf, std::sync::Arc<Output>)> = if split {
+            let files = patiocnc_core::split::generate_files_with(
+                &snap.data,
+                snap.units,
+                snap.split,
+                cache,
+                cancel,
+                &mut |done, total| {
+                    progress.set(done, total, false);
+                    wake();
+                },
+            )
+            .map_err(|e| match e {
+                patiocnc_core::toolpath::GenError::Failed(e) => e,
+                patiocnc_core::toolpath::GenError::Cancelled => tr("cancelled.").to_string(),
+            })?;
+            files
+                .into_iter()
+                .map(|f| {
+                    (
+                        Self::split_path(path, &f.suffix),
+                        std::sync::Arc::new(f.out),
+                    )
+                })
+                .collect()
+        } else {
+            vec![(path.to_path_buf(), std::sync::Arc::clone(&snap.output))]
+        };
+        out.extend(Self::plug_files(&snap.pieces, path));
+        if cancel.is_cancelled() {
+            return Err(tr("cancelled.").to_string());
+        }
+        // once writing starts every file is written, so a cancelled export never leaves half a set of files behind
+        for (i, (p, o)) in out.iter().enumerate() {
+            progress.set(i, out.len(), true);
+            wake();
+            o.save_program(p).map_err(|e| e.to_string())?;
+        }
+        let names: Vec<String> = out
+            .iter()
+            .filter_map(|(p, _)| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect();
+        Ok(ExportDone { names, split })
+    }
+
+    /// The Cancel button of the export's progress card: the worker stops before it writes anything.
+    pub fn cancel_export(&mut self) {
+        if let Some(cancel) = &self.tp.export.export_cancel {
+            cancel.cancel();
+        }
     }
 
     /// Picks up a finished background export job and surfaces errors or multi-file notes.
@@ -815,7 +883,17 @@ impl App {
             crate::jobs::Poll::Lost => Err(tr("the export stopped without an answer.").to_string()),
         };
         self.tp.export.export_job = None;
+        let cancelled = self
+            .tp
+            .export
+            .export_cancel
+            .take()
+            .is_some_and(|c| c.is_cancelled());
         match res {
+            Err(_) if cancelled => self.say(
+                Level::Info,
+                tr("Export cancelled: no files were written.").into(),
+            ),
             Err(e) => self.say(
                 crate::app::Level::Error,
                 tr_f("Export failed: {e}", &[("e", &e)]),

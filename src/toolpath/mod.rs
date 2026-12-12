@@ -100,6 +100,24 @@ impl Output {
         }
     }
 
+    /// Writes exactly what [`Output::program_text`] holds to `w`, line by line, without building the whole text in memory first
+    /// (a big program is a hundred megabytes of text). Give it a buffered writer.
+    pub fn stream_program(&self, w: &mut impl std::io::Write) -> std::io::Result<()> {
+        let crlf = self.line_ending == crate::post::LineEnding::Crlf;
+        for (i, l) in self.lines.iter().enumerate() {
+            if crlf {
+                w.write_all(l.as_bytes())?;
+                w.write_all(b"\r\n")?;
+            } else {
+                if i > 0 {
+                    w.write_all(b"\n")?;
+                }
+                w.write_all(l.as_bytes())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Puts `new` in before line `at` (at most the end), with no event in the source map: the summary header, the comments of a split
     /// file. The one way lines are added after rendering, so `source` always has one entry per line.
     pub fn insert_lines(&mut self, at: usize, new: Vec<String>) {
@@ -125,8 +143,17 @@ impl Output {
     /// Writes the program to `path` (with the post's extension when the path has none): `program_text`. Returns the path written.
     pub fn write_program(&self, path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
         let p = self.file_path(path);
-        crate::persist::write_atomic(&p, self.program_text().as_bytes())?;
+        self.save_program(&p)?;
         Ok(p)
+    }
+
+    /// Writes the program to exactly `path`, atomically, streamed through a buffer ([`Output::stream_program`]).
+    pub fn save_program(&self, path: &std::path::Path) -> std::io::Result<()> {
+        crate::persist::write_atomic_with(path, |f| {
+            let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
+            self.stream_program(&mut w)?;
+            std::io::Write::flush(&mut w)
+        })
     }
 
     /// Where the estimated time goes, per operation (the index in the project's list): cutting moves, and moves between cuts.
@@ -475,7 +502,7 @@ fn sanity(data: &ProjectData) -> Result<(), String> {
     Ok(())
 }
 
-fn gen_err_string(e: GenError) -> String {
+pub(crate) fn gen_err_string(e: GenError) -> String {
     match e {
         GenError::Failed(s) => s,
         GenError::Cancelled => "Cancelled".into(),

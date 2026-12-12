@@ -16,36 +16,165 @@ const TOL: f64 = 0.2;
 /// Where a flat cutter's centre may not be, for one operation.
 enum Guard {
     /// Outside profile: the centre must stay out of every part (own and other operations') grown by the cutter radius.
-    Keep(Vec<Vec<Path>>),
+    Keep(Vec<Zone>),
     /// Inside profile or pocket: the centre must stay within the shape shrunk by the cutter radius.
-    Stay(Vec<Path>),
+    Stay(Zone),
 }
 
-/// Even-odd test against closed paths, looking only at the paths whose bounding box holds the point.
-fn inside_zone(z: &[Path], x: f64, y: f64) -> bool {
-    let (xi, yi) = ((x * S) as i64, (y * S) as i64);
-    let near: Vec<Path> = z
-        .iter()
-        .filter(|p| {
-            let (mut x0, mut x1, mut y0, mut y1) = (i64::MAX, i64::MIN, i64::MAX, i64::MIN);
-            for q in p.iter() {
-                x0 = x0.min(q[0]);
-                x1 = x1.max(q[0]);
-                y0 = y0.min(q[1]);
-                y1 = y1.max(q[1]);
+/// Closed paths indexed for the point test, worked out once: the checks test every sample of every cutting move against them, and
+/// going through every point of every path per sample made the checks of a big job take minutes. A grid says which paths' boxes
+/// reach each cell, and each path keeps its edges in horizontal bands, so a test looks at a few edges instead of all of them.
+struct Zone {
+    paths: Vec<Ring>,
+    /// The box of all the paths, the grid's cell count per side and cell size, and per cell the paths whose box reaches it.
+    bounds: [i64; 4],
+    side: usize,
+    cell: [i64; 2],
+    cells: Vec<Vec<usize>>,
+}
+
+/// One closed path: its box (x0, x1, y0, y1), and per band of its height the edges (index of their first point) that reach it.
+struct Ring {
+    pts: Path,
+    b: [i64; 4],
+    band: i64,
+    bands: Vec<Vec<u32>>,
+}
+
+impl Ring {
+    fn new(pts: Path) -> Self {
+        let mut b = [i64::MAX, i64::MIN, i64::MAX, i64::MIN];
+        for q in pts.iter() {
+            b[0] = b[0].min(q[0]);
+            b[1] = b[1].max(q[0]);
+            b[2] = b[2].min(q[1]);
+            b[3] = b[3].max(q[1]);
+        }
+        let n = pts.len();
+        let count = (n / 4).clamp(1, 256);
+        let band = ((b[3].saturating_sub(b[2])) / count as i64 + 1).max(1);
+        let mut bands = vec![vec![]; count];
+        if n >= 3 {
+            let mut j = n - 1;
+            for i in 0..n {
+                let (lo, hi) = (pts[i][1].min(pts[j][1]), pts[i][1].max(pts[j][1]));
+                let (k0, k1) = (((lo - b[2]) / band) as usize, ((hi - b[2]) / band) as usize);
+                for k in k0..=k1.min(count - 1) {
+                    bands[k].push(i as u32);
+                }
+                j = i;
             }
-            xi >= x0 && xi <= x1 && yi >= y0 && yi <= y1
-        })
-        .cloned()
-        .collect();
-    inside_eo(&near, x, y)
+        }
+        Self {
+            pts,
+            b,
+            band,
+            bands,
+        }
+    }
+
+    /// The even-odd test of `inside_eo` for this path alone, over the edges of the point's band (an edge that crosses the
+    /// point's height reaches that band).
+    fn contains(&self, x: f64, y: f64, yi_int: i64) -> bool {
+        let n = self.pts.len();
+        if n < 3 {
+            return false;
+        }
+        let (xi, yi) = (x * S, y * S);
+        let k = (((yi_int - self.b[2]) / self.band) as usize).min(self.bands.len() - 1);
+        let mut c = false;
+        for &i in &self.bands[k] {
+            let i = i as usize;
+            let j = if i == 0 { n - 1 } else { i - 1 };
+            let (a, b) = (
+                [self.pts[i][0] as f64, self.pts[i][1] as f64],
+                [self.pts[j][0] as f64, self.pts[j][1] as f64],
+            );
+            if (a[1] > yi) != (b[1] > yi) && xi < a[0] + (yi - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+            {
+                c = !c;
+            }
+        }
+        c
+    }
+}
+
+impl Zone {
+    fn new(paths: Vec<Path>) -> Self {
+        let paths: Vec<Ring> = paths
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .map(Ring::new)
+            .collect();
+        let mut bounds = [i64::MAX, i64::MIN, i64::MAX, i64::MIN];
+        for r in &paths {
+            let b = r.b;
+            bounds = [
+                bounds[0].min(b[0]),
+                bounds[1].max(b[1]),
+                bounds[2].min(b[2]),
+                bounds[3].max(b[3]),
+            ];
+        }
+        // about two cells per path on each side, so most cells hold one or two boxes
+        let side = ((paths.len() as f64).sqrt().ceil() as usize * 2).clamp(1, 128);
+        let cell = [
+            ((bounds[1].saturating_sub(bounds[0])) / side as i64 + 1).max(1),
+            ((bounds[3].saturating_sub(bounds[2])) / side as i64 + 1).max(1),
+        ];
+        let mut cells = vec![vec![]; side * side];
+        for (i, r) in paths.iter().enumerate() {
+            let b = r.b;
+            let (x0, x1) = (
+                ((b[0] - bounds[0]) / cell[0]) as usize,
+                ((b[1] - bounds[0]) / cell[0]) as usize,
+            );
+            let (y0, y1) = (
+                ((b[2] - bounds[2]) / cell[1]) as usize,
+                ((b[3] - bounds[2]) / cell[1]) as usize,
+            );
+            for y in y0..=y1.min(side - 1) {
+                for x in x0..=x1.min(side - 1) {
+                    cells[y * side + x].push(i);
+                }
+            }
+        }
+        Self {
+            paths,
+            bounds,
+            side,
+            cell,
+            cells,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.paths.is_empty()
+    }
+
+    /// Even-odd test over all the paths, as `inside_eo` gives it, looking only at the paths whose bounding box holds the point
+    /// (a closed path that does not hold it is crossed an even number of times, so leaving it out does not change the answer).
+    fn contains(&self, x: f64, y: f64) -> bool {
+        let (xi, yi) = ((x * S) as i64, (y * S) as i64);
+        let b = self.bounds;
+        if self.paths.is_empty() || xi < b[0] || xi > b[1] || yi < b[2] || yi > b[3] {
+            return false;
+        }
+        let cx = (((xi - b[0]) / self.cell[0]) as usize).min(self.side - 1);
+        let cy = (((yi - b[2]) / self.cell[1]) as usize).min(self.side - 1);
+        self.cells[cy * self.side + cx]
+            .iter()
+            .map(|&i| &self.paths[i])
+            .filter(|r| xi >= r.b[0] && xi <= r.b[1] && yi >= r.b[2] && yi <= r.b[3])
+            .fold(false, |c, r| c ^ r.contains(x, y, yi))
+    }
 }
 
 impl Guard {
     fn violates(&self, x: f64, y: f64) -> bool {
         match self {
-            Guard::Keep(zones) => zones.iter().any(|z| inside_zone(z, x, y)),
-            Guard::Stay(safe) => !inside_zone(safe, x, y),
+            Guard::Keep(zones) => zones.iter().any(|z| z.contains(x, y)),
+            Guard::Stay(safe) => !safe.contains(x, y),
         }
     }
 }
@@ -464,11 +593,11 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
                     "outside" => Some(Guard::Keep(
                         (0..n_ops)
                             .filter(|&j| kinds[j] == "outside" && !regions[j].is_empty())
-                            .map(|j| clip::offset(&regions[j], reach * S, S * 0.01))
+                            .map(|j| Zone::new(clip::offset(&regions[j], reach * S, S * 0.01)))
                             .collect(),
                     )),
                     "inside" | "pocket" => {
-                        let safe = clip::offset(&regions[op], -reach * S, S * 0.01);
+                        let safe = Zone::new(clip::offset(&regions[op], -reach * S, S * 0.01));
                         if safe.is_empty() {
                             None
                         } else {

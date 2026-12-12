@@ -12,7 +12,7 @@ Concise, enforceable standards for `patiocnc-core` and `patiocnc-gui`. For syste
 
 - **Core decides; GUI displays and edits.** Any rule that affects G-code, geometry, tool numbers, post behaviour, selection semantics, or validation belongs in `patiocnc-core` with unit/integration tests.
 - **Narrow visibility by default:** Prefer private items, `pub(super)`, and `pub(crate)`. Expose `pub` items only when consumed across crate boundaries (`patiocnc-gui`, CLI binaries, integration tests) or part of an intentional core API.
-- **Document is the sole writer:** Never expose `&mut ProjectData`, `&mut ProjectFile`, or an unrestricted mutation closure from `src/document.rs` (enforced by `tests/document_lint.rs`).
+- **Document is the sole writer:** Never expose `&mut ProjectData`, `&mut ProjectFile`, or an unrestricted mutation closure from `src/document/` (enforced by `tests/document_lint.rs`).
 - **Independent verification boundary:** `verify`, `replay`, `crosscheck`, and `moves` must never import or call `toolpath` or `post` (enforced by `tests/independence.rs`). Do not share number parsers, coordinate helpers, or post logic across this boundary.
 - **Single authorities:** Keep one settings catalogue (`src/opkind.rs`), one action catalogue (`gui/src/app/actions.rs`), one expansion stage (`src/expand.rs`), and one thread launcher (`gui/src/jobs.rs`). Architectural lints (`tests/opkind_cards.rs`, `gui/src/lints/app.rs`, `gui/src/lints/disabled.rs`) enforce these invariants.
 - **Shrinking `&mut App` surface:** Pass narrow borrowed/mutable slices of `App` (`Document`, `CanvasState`, `UiState`, etc.) to child modules rather than adding new `&mut App` functions to `gui/src/lints/app.rs::mut_app_functions_allowlist`.

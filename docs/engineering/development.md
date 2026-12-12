@@ -96,7 +96,7 @@ Every piece of parallel work, and every PR an agent opens, starts with this bloc
 planned work, copy it from the plan section). Git and the PR hold execution state and evidence; there is no other tracker.
 
 ```text
-Base:        <exact SHA the branch starts from>
+Base:        <origin/main SHA the branch starts from (git fetch origin main; git rev-parse origin/main)>
 Scope:       <one sentence: what changes and what explicitly does not>
 Owns:        <files or folders only this work edits; overlap with open PRs: none | #NN (how it is resolved)>
 Depends on:  <merged PRs or plan steps that must land first; none>
@@ -106,7 +106,8 @@ Tier:        <docs | focused + CI | full gate>  (see testing-and-performance.md#
 Evidence:    <filled in at the end: commands run, candidate SHA, results, what was skipped>
 ```
 
-One worktree per contract (see above). Overlapping `Owns` entries are serialized, never edited in parallel; shared contracts
+Check overlap before claiming files: `gh pr list --state open`, then `gh pr diff <n> --name-only` for each
+(or compare `git diff --name-only origin/main...origin/<branch>` without `gh`). One worktree per contract (see above). Overlapping `Owns` entries are serialized, never edited in parallel; shared contracts
 (model, ids, document, history, toolpath root, post engine) have one open contract at a time.
 
 ### CI

@@ -71,12 +71,14 @@ Reconcile against tests/vcarve_optimization.rs before adding cases. Keep only un
 
 ## Bore (a new strategy through the registry)
 
+**Size:** M. **Depends on:** nothing open; must land before CV3. **Owns:** `src/toolpath/strategy/bore.rs` (new), its line in `STRATEGIES` (`strategy/mod.rs`), the kind in `src/opkind.rs` (a shared contract: full gate), its operation card and `locales/`, the `opt-bore` golden case. It does not touch the pipeline root (`toolpath/mod.rs`, `pipeline.rs`), so it can run beside R4 work that stays out of those files and `opkind.rs`. Saved projects gain the kind value `"bore"`; older versions refuse it as an unknown type, which is expected for a new kind (CHANGELOG entry).
+
 **For the user.** A new operation kind `bore`, *Bore (helical)*, for circles: cutter, depth, pass depth, helix angle. The Drill
 operation's note about holes wider than the cutter suggests it.
 
 **Rules.**
 
-- **Holes.** Closed shapes that are circles, by the Drill operation's circle test; other shapes are skipped with a note. With hole
+- **Holes.** Closed shapes that are circles, by the Drill operation's circle test (`Contour::is_circle` in `toolpath/input.rs`); other shapes are skipped with a note. With hole
   diameter `D` and cutter diameter `d`: `D ≤ 1.02 d` → skipped with a note to use Drill. The tool centre runs on the radius
   `ρ = (D − d) / 2`.
 - **Small holes** (`ρ ≤ 0.45 d`: the cutter covers the centre, so no core is left). One helix from 0.5 mm above the stock to full depth.
@@ -86,7 +88,7 @@ operation's note about holes wider than the cutter suggests it.
   outwards at the cutter's stepover, the last one at `ρ`. No core is left at any depth, so nothing comes loose at breakthrough.
 - **Arcs.** Rings and flat turns are XY arcs, split at the post's `max_arc_sweep` (180° for the built-ins, so two halves per turn).
   The helix is an arc with Z only for a post that declares `arcs = "helical"` (none of the built-ins does today); otherwise it is
-  short lines at the helical entry's tolerance (`helix_steps`). Arcs are written only when the post may write them (`caps.arcs` not
+  short lines at the helical entry's tolerance (`helix_steps` in `dressup/entry.rs`: make it `pub(crate)` or move it to `geom.rs`; calling it is not using a dressup). Arcs are written only when the post may write them (`caps.arcs` not
   `none`) **and** its well-known `arcs` property is on ("Arcs (G2/G3) for circles and rounded corners", off by default in the
   built-ins). A post without that property, or with it off, gets short lines, like the rest of its program.
 - The strategy is one module (`strategy/bore.rs`), one registry entry and one operation card. It uses no dressup, so it shows that a
@@ -189,13 +191,13 @@ Keep `clip`/`i_overlay` and integer paths for polygon booleans, V-carve Voronoi 
 | ID | Verification | Required in phases | Acceptance |
 |---|---|---|---|
 | V1 | Existing golden matrix and fixtures | All | Byte-identical existing G-code and notes unless explicitly approved for a feature. |
-| V2 | Analytical geometry oracle | A1, CV1–CV4 | Independent depth, wall clearance, arc area/length and sagitta as appropriate. |
-| V3 | Replayed G-code machining safety | A1, R4.2–R4.4, CV3–CV4 | Tool roles, pass increments, clearance, floor coverage and machine frame correct; no silent incomplete output. |
-| V4 | Cancellation, caches and determinism | A1, R4.1–R4.3, CV2–CV4 | No stale/cancelled publication; every relevant input changes key; no unrelated invalidation. |
+| V2 | Analytical geometry oracle | A1, Bore, CV1–CV4 | Independent depth, wall clearance, arc area/length and sagitta as appropriate. |
+| V3 | Replayed G-code machining safety | A1, R4.2–R4.4, Bore, CV3–CV4 | Tool roles, pass increments, clearance, floor coverage and machine frame correct; no silent incomplete output. |
+| V4 | Cancellation, caches and determinism | A1, R4.1–R4.3, Bore, CV2–CV4 | No stale/cancelled publication; every relevant input changes key; no unrelated invalidation. |
 | V5 | Descriptors and note formatting | R4.1–R4.2 | One source of requirements; conditional fallback and unit/language formatting preserved. |
 | V6 | Curve validity and bounded flattening | CV1–CV4 | Finite/valid input; maximum error and resource budgets proven; transformations preserve or explicitly flatten arcs. |
 | V7 | Document and file round-trip | CV2–CV4 | Stable IDs, reference integrity, no stale metadata, undo/redo restores representation. |
-| V8 | Native arc end-to-end | CV3–CV4 | Controller-capability-aware emission, independent replay, source mapping and bounded fallback. |
+| V8 | Native arc end-to-end | Bore (arcs on and off), CV3–CV4 | Controller-capability-aware emission, independent replay, source mapping and bounded fallback. |
 | V9 | Architecture independence | All | No reader dependency on generator/post; GUI not in core geometry/strategy. |
 | V10 | Packaging and CI | All, especially dependencies | Existing CI green; locked dependencies; Flatpak offline source list and platform packaging updated when required. |
 | V11 | Performance | R4.0, R4.2, R4.4, CV1–CV4 | Same-host comparison; separate CPU time vs estimated machining time. Explain regressions rather than hiding safety costs. |

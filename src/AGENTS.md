@@ -8,6 +8,6 @@ Everything that decides something lives here, with a test; the GUI only draws an
 - **`verify`, `replay`, `crosscheck` and `moves` never import `toolpath` or `post`** (`tests/independence.rs`). Read the final text instead.
 - No new production `.unwrap()`/`.expect()`, lint allows or dependencies without the [Rust standards](../docs/engineering/rust-standards.md).
 
-**Plans.** Model, ids, settings and persistence: [model plan](../docs/plans/model.md), starting at the row of the step you are doing in "Owners and order". Typed edits, history, registries and commands: [editing plan](../docs/plans/editing.md), only the phase you are doing.
+**Plans.** Model, ids, settings and persistence: [model plan](../docs/plans/model.md), starting at the section the [roadmap](../ROADMAP.md) names, then that step's row in "Owners and order" for files, dependencies and acceptance. Typed edits, history, registries and commands: [editing plan](../docs/plans/editing.md), only the phase you are doing.
 
 **Focused checks.** `cargo test --lib <module>`, then the matching `tests/` file (`cargo test --test integration <file>::`): `arch_ids`, `arch_history`, `arch_settings`, `arch_persistence`, `parts`, `shared_geometry`, `history_fields`, `ids`, `legacy_names`. Changes to model, ids, document, history or persistence need the full gate ([verification tiers](../docs/engineering/testing-and-performance.md#verification-tiers)).

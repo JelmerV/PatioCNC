@@ -416,7 +416,7 @@ pub(super) fn alignment_boxes(app: &App) -> Vec<[f64; 4]> {
         .data()
         .loops
         .iter()
-        .filter(|l| !app.doc.selection().contains(&l.id) && !app.doc.data().shape_hidden(l))
+        .filter(|l| !app.doc.selection().contains(&l.id.get()) && !app.doc.data().shape_hidden(l))
         .filter_map(shapes::bbox)
         .collect()
 }
@@ -476,7 +476,7 @@ mod guide_tests {
             ]
         });
         let first = app.doc.data().loops[0].id;
-        app.doc.sel_mut().insert(first);
+        app.doc.sel_mut().insert(first.get());
         let view = View {
             scale: 2.0,
             offset: Vec2::new(10.0, 100.0),

@@ -121,8 +121,8 @@ pub(super) fn show_card_body(
         let shared = all()
             .filter(|l| l.uses_operation(id) && l.ops.len() > 1)
             .count();
-        let to_add = all().any(|l| sel.contains(&l.id) && !l.uses_operation(id));
-        let to_remove = all().any(|l| sel.contains(&l.id) && l.uses_operation(id));
+        let to_add = all().any(|l| sel.contains(&l.id.get()) && !l.uses_operation(id));
+        let to_remove = all().any(|l| sel.contains(&l.id.get()) && l.uses_operation(id));
         if shared > 0 {
             ui.weak(tr_n(
                 shared as u64,
@@ -136,7 +136,7 @@ pub(super) fn show_card_body(
                         ui.menu_button(tr("Edit shapes…"), |ui| {
                             ui.set_width(270.0);
                             if ui.add_enabled(mine > 0, egui::Button::new(tr("Select operation shapes"))).on_disabled_hover_text(tr("This operation has no shapes yet")).clicked() {
-                                *sel = all().filter(|l| l.uses_operation(id)).map(|l| l.id).chain(by_layer.iter().copied()).collect(); ui.close_menu();
+                                *sel = all().filter(|l| l.uses_operation(id)).map(|l| l.id.get()).chain(by_layer.iter().copied()).collect(); ui.close_menu();
                             }
                             ui.separator();
                             for (label, enabled, action) in [

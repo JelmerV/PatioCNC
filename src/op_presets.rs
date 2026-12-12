@@ -258,7 +258,9 @@ mod tests {
         tool.dia += 1.0;
         let dia = tool.dia;
         let first = d.loops[0].id;
-        let id = preset.apply(&mut d, &BTreeSet::from([first])).unwrap();
+        let id = preset
+            .apply(&mut d, &BTreeSet::from([first.get()]))
+            .unwrap();
         assert_eq!(id, crate::ids::OperationId::from_wire(151).unwrap());
         assert_eq!(d.oid, id.get());
         assert_eq!(d.ops.len(), count + 1);
@@ -277,7 +279,9 @@ mod tests {
             dia
         );
         let cutters = d.tools.len();
-        assert!(preset.apply(&mut d, &BTreeSet::from([first])).is_some());
+        assert!(preset
+            .apply(&mut d, &BTreeSet::from([first.get()]))
+            .is_some());
         assert_eq!(d.tools.len(), cutters);
         assert!(preset.apply(&mut d, &BTreeSet::new()).is_none());
     }
@@ -297,7 +301,9 @@ mod tests {
             "not linked yet"
         );
         let first = d.loops[0].id;
-        let id = preset.apply(&mut d, &BTreeSet::from([first])).unwrap();
+        let id = preset
+            .apply(&mut d, &BTreeSet::from([first.get()]))
+            .unwrap();
         let op = |d: &ProjectData| d.ops.iter().find(|o| o.id == id).unwrap().clone();
         assert_eq!(op(&d).p.preset.as_deref(), Some("Rough cut"));
         assert_eq!(
@@ -360,8 +366,8 @@ mod tests {
         .data;
         let preset = Preset::capture("Rough cut".into(), &d.ops[0], &d).unwrap();
         let (first, second) = (d.loops[0].id, d.loops[1].id);
-        preset.apply(&mut d, &BTreeSet::from([first]));
-        crate::shapes::add_operation(&mut d, &BTreeSet::from([second]), OpKind::Pocket);
+        preset.apply(&mut d, &BTreeSet::from([first.get()]));
+        crate::shapes::add_operation(&mut d, &BTreeSet::from([second.get()]), OpKind::Pocket);
         assert!(d.ops.last().unwrap().p.preset.is_none());
     }
 }

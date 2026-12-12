@@ -238,7 +238,10 @@ fn a_cutting_job_followed_by_a_drawing_stops_the_spindle_and_asks_for_the_pen() 
         .push(shapes::new_rect([5.0, 5.0], [15.0, 15.0], 0.0, None));
     let n = f.data.loops.len();
     patiocnc_core::ids::normalize(&mut f.data);
-    let sel: std::collections::BTreeSet<u64> = [f.data.loops[n - 1].id].into_iter().collect();
+    let sel: std::collections::BTreeSet<u64> = [f.data.loops[n - 1].id]
+        .into_iter()
+        .map(|id| id.get())
+        .collect();
     shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     let o = f.data.ops.last().unwrap();
     assert_eq!(o.p.kind, patiocnc_core::opkind::OpKind::Draw);
@@ -261,7 +264,10 @@ fn a_cutting_job_followed_by_a_drawing_stops_the_spindle_and_asks_for_the_pen() 
         .push(shapes::new_rect([30.0, 5.0], [40.0, 15.0], 0.0, None));
     let n = f.data.loops.len();
     patiocnc_core::ids::normalize(&mut f.data);
-    let sel: std::collections::BTreeSet<u64> = [f.data.loops[n - 1].id].into_iter().collect();
+    let sel: std::collections::BTreeSet<u64> = [f.data.loops[n - 1].id]
+        .into_iter()
+        .map(|id| id.get())
+        .collect();
     shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Outside);
     let o = f.data.ops.last().unwrap();
     assert!(
@@ -431,7 +437,7 @@ fn single_line_text_is_followed_by_the_pen_stroke_by_stroke() {
     .unwrap();
     assert!(f.data.loops.iter().all(|l| l.pts.len() >= 4));
     patiocnc_core::ids::normalize(&mut f.data);
-    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
+    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id.get()).collect();
     f.data.ops.clear();
     shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     let l = generate(&f.data, Units::Metric).unwrap().lines;
@@ -448,7 +454,7 @@ fn hatch_job(
     let mut f = pen_project();
     f.data.loops = shapes_;
     patiocnc_core::ids::normalize(&mut f.data);
-    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
+    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id.get()).collect();
     f.data.ops.clear();
     shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     f.data.ops[0].p.hatch = Some(h);
@@ -646,7 +652,8 @@ fn a_join_distance_keeps_the_pen_down_between_nearby_strokes() {
         let mut f = pen_project();
         f.data.loops = vec![a.clone(), b.clone(), c.clone()];
         patiocnc_core::ids::normalize(&mut f.data);
-        let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
+        let sel: std::collections::BTreeSet<u64> =
+            f.data.loops.iter().map(|l| l.id.get()).collect();
         f.data.ops.clear();
         shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
         f.data.ops[0].p.join = join;
@@ -682,7 +689,7 @@ fn an_edge_two_shapes_share_is_drawn_once() {
     let mut f = pen_project();
     f.data.loops = vec![l, r];
     patiocnc_core::ids::normalize(&mut f.data);
-    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
+    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id.get()).collect();
     f.data.ops.clear();
     shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     let lines = generate(&f.data, Units::Metric).unwrap().lines;
@@ -696,7 +703,7 @@ fn an_edge_two_shapes_share_is_drawn_once() {
     ];
     g.data.ops.clear();
     patiocnc_core::ids::normalize(&mut g.data);
-    let sel: std::collections::BTreeSet<u64> = g.data.loops.iter().map(|l| l.id).collect();
+    let sel: std::collections::BTreeSet<u64> = g.data.loops.iter().map(|l| l.id.get()).collect();
     shapes::add_operation(&mut g.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     assert!((ink(&generate(&g.data, Units::Metric).unwrap().lines) - 80.0).abs() < 1e-6);
 }
@@ -740,7 +747,7 @@ fn square_job(repeat: Option<u32>, dwell: Option<f64>) -> Vec<String> {
         shapes::new_poly(&[[40.0, 10.0], [60.0, 10.0]], false, None).unwrap(),
     ];
     patiocnc_core::ids::normalize(&mut f.data);
-    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
+    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id.get()).collect();
     f.data.ops.clear();
     shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     f.data.ops[0].p.repeat = repeat;
@@ -798,7 +805,7 @@ fn the_pen_rests_after_going_down_when_asked_to() {
     let mut f = pen_project();
     f.data.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None)];
     patiocnc_core::ids::normalize(&mut f.data);
-    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
+    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id.get()).collect();
     f.data.ops.clear();
     shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     f.data.ops[0].p.hatch = Some(patiocnc_core::model::Hatch {
@@ -858,7 +865,7 @@ fn sketch_job(loops: Vec<patiocnc_core::model::LoopData>) -> ProjectFile {
     let mut f = pen_project();
     f.data.loops = loops;
     patiocnc_core::ids::normalize(&mut f.data);
-    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
+    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id.get()).collect();
     f.data.ops.clear();
     shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     f

@@ -834,7 +834,8 @@ mod tests {
                 }
             }),
             ("mirror", |d| {
-                let sel: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
+                let sel: std::collections::BTreeSet<u64> =
+                    d.loops.iter().map(|l| l.id.get()).collect();
                 let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
                 assert!(shapes::mirror_selection(
                     &mut d.loops,
@@ -845,8 +846,10 @@ mod tests {
                 ));
             }),
             ("rotate", |d| {
-                let sel: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
-                let b = shapes::bbox_many(d.loops.iter().filter(|l| sel.contains(&l.id))).unwrap();
+                let sel: std::collections::BTreeSet<u64> =
+                    d.loops.iter().map(|l| l.id.get()).collect();
+                let b = shapes::bbox_many(d.loops.iter().filter(|l| sel.contains(&l.id.get())))
+                    .unwrap();
                 let pivot = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
                 let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
                 shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, pivot, 90.0, &tabs0);

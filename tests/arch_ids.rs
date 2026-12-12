@@ -7,6 +7,7 @@
 use patiocnc_core::document::Document;
 use patiocnc_core::expand::{self, ShapeRef};
 use patiocnc_core::history::Scope;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::ids::{self, EXPANDED_ID};
 use patiocnc_core::model::{
@@ -39,7 +40,7 @@ fn the_shape_id_counter_survives_deletion_save_and_load_so_no_id_is_reused() {
             d.loops.extend([rect_at(0.0), rect_at(20.0), rect_at(40.0)])
         })
     });
-    let ids: Vec<u64> = doc.data().loops.iter().map(|l| l.id).collect();
+    let ids: Vec<u64> = doc.data().loops.iter().map(|l| l.id.get()).collect();
     assert_eq!(ids, vec![1, 2, 3]);
     let gone: BTreeSet<u64> = [2, 3].into_iter().collect();
     doc.edit(None, |d| shapes::delete_shapes(d, &gone));
@@ -56,7 +57,7 @@ fn the_shape_id_counter_survives_deletion_save_and_load_so_no_id_is_reused() {
     let mut d = back.data;
     assert_eq!(
         ids::fresh(&mut d),
-        4,
+        ObjectId::from_wire(4),
         "a deleted shape's id is never handed out again, even after a reload"
     );
 }
@@ -92,19 +93,19 @@ fn colliding_project() -> ProjectFile {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     let mut top = rect_at(0.0);
-    top.id = 5;
+    top.id = ObjectId::from_wire(5);
     let mut inner = rect_at(0.0);
-    inner.id = 5;
+    inner.id = ObjectId::from_wire(5);
     d.loops.push(top);
     d.parts.push(PartDef {
-        id: 5,
+        id: ObjectId::from_wire(5),
         name: "P".into(),
         loops: vec![inner],
         ..PartDef::default()
     });
     d.instances.push(PartInstance {
-        id: 5,
-        part: 5,
+        id: ObjectId::from_wire(5),
+        part: ObjectId::from_wire(5),
         x: 50.0,
         y: 50.0,
         ..PartInstance::default()
@@ -119,13 +120,13 @@ fn colliding_ids_across_collections_are_renumbered_in_slot_order() {
     ids::normalize(&mut d);
     // slot order: top-level shapes, then each Part's id and its shapes, then the instances; the first keeps the id and the
     // others take the next free ids above the largest id in use (and above `sid`)
-    assert_eq!(d.loops[0].id, 5);
-    assert_eq!(d.parts[0].id, 6);
-    assert_eq!(d.parts[0].loops[0].id, 7);
-    assert_eq!(d.instances[0].id, 8);
+    assert_eq!(d.loops[0].id, ObjectId::from_wire(5));
+    assert_eq!(d.parts[0].id, ObjectId::from_wire(6));
+    assert_eq!(d.parts[0].loops[0].id, ObjectId::from_wire(7));
+    assert_eq!(d.instances[0].id, ObjectId::from_wire(8));
     assert_eq!(d.sid, 8);
     // fixed (phase-0 baseline F6, decision M10): the instance follows its renumbered Part
-    assert_eq!(d.instances[0].part, 6);
+    assert_eq!(d.instances[0].part, ObjectId::from_wire(6));
 }
 
 #[test]
@@ -135,12 +136,15 @@ fn loading_a_part_whose_id_collides_with_a_shape_keeps_the_part_and_its_instance
     // fixed (phase-0 baseline F6, decision M10): the Part is renumbered to 6 and its instance follows it, so
     // `parts::repair_refs` keeps both
     assert_eq!(d.loops.len(), 1);
-    assert_eq!(d.loops[0].id, 5);
-    assert_eq!(d.parts.iter().map(|p| p.id).collect::<Vec<_>>(), vec![6]);
+    assert_eq!(d.loops[0].id, ObjectId::from_wire(5));
+    assert_eq!(
+        d.parts.iter().map(|p| p.id.get()).collect::<Vec<_>>(),
+        vec![6]
+    );
     assert_eq!(
         d.instances
             .iter()
-            .map(|i| (i.id, i.part))
+            .map(|i| (i.id.get(), i.part.get()))
             .collect::<Vec<_>>(),
         vec![(8, 6)]
     );
@@ -153,14 +157,14 @@ fn a_tab_on_a_repeated_shape_id_stays_with_the_first_shape() {
     let tool = f.data.tools[0].id.clone();
     let mut a = rect_at(0.0);
     let mut b = rect_at(20.0);
-    a.id = 7;
-    b.id = 7;
+    a.id = ObjectId::from_wire(7);
+    b.id = ObjectId::from_wire(7);
     a.ops = vec![OperationId::from_wire(1).unwrap()];
     b.ops = vec![OperationId::from_wire(1).unwrap()];
     f.data.loops = vec![a, b];
     let mut p = shapes::default_op_params(&tool);
     p.tab_pts = Some(vec![TabPt {
-        s: 7,
+        s: ObjectId::from_wire(7),
         u: 0.5,
         v: 0.0,
     }]);
@@ -170,13 +174,13 @@ fn a_tab_on_a_repeated_shape_id_stays_with_the_first_shape() {
         p,
     });
     let d = round_trip(&f).data;
-    assert_eq!(d.loops[0].id, 7);
-    assert_eq!(d.loops[1].id, 8);
+    assert_eq!(d.loops[0].id, ObjectId::from_wire(7));
+    assert_eq!(d.loops[1].id, ObjectId::from_wire(8));
     assert_eq!(
         d.ops[0].p.tab_pts.as_deref(),
         Some(
             &[TabPt {
-                s: 7,
+                s: ObjectId::from_wire(7),
                 u: 0.5,
                 v: 0.0
             }][..]
@@ -195,30 +199,31 @@ fn a_part_tab_follows_its_renumbered_part_shape() {
     });
     let mut a = rect_at(0.0);
     let mut b = rect_at(20.0);
-    a.id = 2;
-    b.id = 2;
+    a.id = ObjectId::from_wire(2);
+    b.id = ObjectId::from_wire(2);
     b.ops = vec![OperationId::from_wire(1).unwrap()];
     f.data.loops.push(a);
     f.data.parts.push(PartDef {
-        id: 3,
+        id: ObjectId::from_wire(3),
         name: "P".into(),
         loops: vec![b],
         tabs: vec![PartTabPt {
             op: OperationId::from_wire(1).unwrap(),
-            s: 2,
+            s: ObjectId::from_wire(2),
             x: 0.0,
             y: 0.0,
         }],
         ..PartDef::default()
     });
     f.data.instances.push(PartInstance {
-        id: 4,
-        part: 3,
+        id: ObjectId::from_wire(4),
+        part: ObjectId::from_wire(3),
         ..PartInstance::default()
     });
     let d = round_trip(&f).data;
     assert_eq!(
-        d.parts[0].loops[0].id, 5,
+        d.parts[0].loops[0].id,
+        ObjectId::from_wire(5),
         "the Part shape that repeats a top-level id is renumbered"
     );
     // fixed (phase-0 baseline F6, decision M10): the Part tab follows its shape to the new id and is kept
@@ -226,7 +231,7 @@ fn a_part_tab_follows_its_renumbered_part_shape() {
         d.parts[0]
             .tabs
             .iter()
-            .map(|t| (t.op.get(), t.s))
+            .map(|t| (t.op.get(), t.s.get()))
             .collect::<Vec<_>>(),
         vec![(1, 5)]
     );
@@ -236,11 +241,14 @@ fn a_part_tab_follows_its_renumbered_part_shape() {
 fn the_shared_id_space_counts_shapes_parts_part_shapes_and_instances() {
     let d = fixture("parts.project.json").data;
     let all = ids::all_ids(&d);
-    let expect: HashSet<u64> = [1, 2, 3, 4, 5, 6, 7, 8].into_iter().collect();
+    let expect: HashSet<_> = [1, 2, 3, 4, 5, 6, 7, 8]
+        .into_iter()
+        .map(ObjectId::from_wire)
+        .collect();
     assert_eq!(all, expect, "Part 5, its shapes 1..4 and instances 6..8");
     assert_eq!(d.sid, 8);
     let mut d = d;
-    assert_eq!(ids::fresh(&mut d), 9);
+    assert_eq!(ids::fresh(&mut d), ObjectId::from_wire(9));
     assert_eq!(d.sid, 9);
 }
 
@@ -301,13 +309,14 @@ fn expansion_provenance_maps_every_synthetic_shape_back_to_its_source() {
         .parts
         .iter()
         .flat_map(|p| p.loops.iter().map(|l| l.id))
+        .map(|id| id.get())
         .collect();
-    let top: HashSet<u64> = d.loops.iter().map(|l| l.id).collect();
-    let insts: HashSet<u64> = d.instances.iter().map(|i| i.id).collect();
+    let top: HashSet<u64> = d.loops.iter().map(|l| l.id.get()).collect();
+    let insts: HashSet<u64> = d.instances.iter().map(|i| i.id.get()).collect();
     let arrays: HashSet<i64> = d.arrays.iter().map(|g| g.id).collect();
     let (mut own, mut copies, mut placed) = (0, 0, 0);
     for (l, r) in x.loops.iter().zip(&e.provenance) {
-        if l.id < EXPANDED_ID {
+        if l.id.get() < EXPANDED_ID {
             // a shape of the drawing itself keeps its id and points at itself
             assert_eq!(
                 *r,
@@ -323,13 +332,13 @@ fn expansion_provenance_maps_every_synthetic_shape_back_to_its_source() {
         }
         match r.instance {
             Some(i) => {
-                assert!(insts.contains(&i), "{r:?}");
-                assert!(part_shapes.contains(&r.shape), "{r:?}");
+                assert!(insts.contains(&i.get()), "{r:?}");
+                assert!(part_shapes.contains(&r.shape.get()), "{r:?}");
                 let (arr, col, row) = r.cell.unwrap_or((0, 0, 0));
                 // the hash input; a collision would move the id on, which these few shapes do not hit
                 assert_eq!(
-                    l.id,
-                    expand::expanded_id(i, arr, col, row, r.shape),
+                    l.id.get(),
+                    expand::expanded_id(i.get(), arr, col, row, r.shape.get()),
                     "{r:?}"
                 );
                 placed += 1;
@@ -338,10 +347,13 @@ fn expansion_provenance_maps_every_synthetic_shape_back_to_its_source() {
                 let (arr, col, row) = r
                     .cell
                     .unwrap_or_else(|| panic!("an array copy has its cell: {r:?}"));
-                assert!(arrays.contains(&arr) && top.contains(&r.shape), "{r:?}");
+                assert!(
+                    arrays.contains(&arr) && top.contains(&r.shape.get()),
+                    "{r:?}"
+                );
                 assert_eq!(
-                    l.id,
-                    expand::expanded_id(0, arr, col, row, r.shape),
+                    l.id.get(),
+                    expand::expanded_id(0, arr, col, row, r.shape.get()),
                     "{r:?}"
                 );
                 copies += 1;
@@ -350,7 +362,7 @@ fn expansion_provenance_maps_every_synthetic_shape_back_to_its_source() {
     }
     // 1 own shape (the array original); 2 copies of it; 3 instances + 1 array copy of the first, 4 shapes each
     assert_eq!((own, copies, placed), (1, 2, 16));
-    let unique: HashSet<u64> = x.loops.iter().map(|l| l.id).collect();
+    let unique: HashSet<u64> = x.loops.iter().map(|l| l.id.get()).collect();
     assert_eq!(
         unique.len(),
         x.loops.len(),
@@ -373,7 +385,7 @@ fn expansion_is_deterministic_and_display_uses_the_cutting_ids() {
     );
     let shown = expand::for_display(&d);
     let key = |r: &ShapeRef| (r.shape, r.instance, r.cell);
-    let by_ref: HashMap<_, u64> = a
+    let by_ref: HashMap<_, _> = a
         .provenance
         .iter()
         .map(key)
@@ -405,7 +417,7 @@ fn expansion_allocates_no_id_and_leaves_the_project_alone() {
         e.as_ref()
             .loops
             .iter()
-            .filter(|l| l.id >= EXPANDED_ID)
+            .filter(|l| l.id.get() >= EXPANDED_ID)
             .count()
             > 0
     );
@@ -421,7 +433,7 @@ fn expansion_allocates_no_id_and_leaves_the_project_alone() {
     doc.edit(None, |p| {
         shapes::with_fresh_ids(p, |p| p.loops.push(rect_at(200.0)))
     });
-    assert_eq!(doc.data().loops.last().map(|l| l.id), Some(d.sid + 1));
+    assert_eq!(doc.data().loops.last().map(|l| l.id.get()), Some(d.sid + 1));
 }
 
 #[test]
@@ -432,10 +444,10 @@ fn a_reserved_id_selected_from_the_canvas_selects_nothing_in_the_document() {
         .as_ref()
         .loops
         .iter()
-        .find(|l| l.id >= EXPANDED_ID)
+        .find(|l| l.id.get() >= EXPANDED_ID)
         .unwrap()
         .id;
-    let sel: BTreeSet<u64> = [synthetic].into_iter().collect();
+    let sel: BTreeSet<u64> = [synthetic.get()].into_iter().collect();
     assert!(ids::positions(&d, &sel).is_empty());
     let mut doc = Document::new(
         ProjectFile {
@@ -445,6 +457,11 @@ fn a_reserved_id_selected_from_the_canvas_selects_nothing_in_the_document() {
         String::new(),
     );
     doc.set_selection(sel);
+    assert!(
+        doc.selection().is_empty(),
+        "a display copy cannot be selected"
+    );
+    doc.sel_mut().insert(synthetic.get());
     // an undo step prunes the selection to ids that exist in the project; the synthetic one is not one of them
     doc.edit(None, |p| p.stock.w += 1.0);
     doc.undo(Scope::All).unwrap();
@@ -455,7 +472,7 @@ fn a_reserved_id_selected_from_the_canvas_selects_nothing_in_the_document() {
 fn add_operation_on_a_part_shape_links_the_part_shape_not_a_synthetic_one() {
     let mut d = fixture("parts.project.json").data;
     let shape = d.parts[0].loops[1].id;
-    let sel: BTreeSet<u64> = [shape].into_iter().collect();
+    let sel: BTreeSet<u64> = [shape.get()].into_iter().collect();
     shapes::add_operation(&mut d, &sel, OpKind::Pocket);
     let id = OperationId::from_wire(d.oid).unwrap();
     assert!(d.parts[0].loops[1].uses_operation(id));

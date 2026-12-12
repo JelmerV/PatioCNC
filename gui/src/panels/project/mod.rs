@@ -432,7 +432,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         .loops
                         .iter()
                         .filter(|l| l.grp == Some(id))
-                        .map(|l| l.id)
+                        .map(|l| l.id.get())
                         .collect(),
                 );
                 app.delete_selection();

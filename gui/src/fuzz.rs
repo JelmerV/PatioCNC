@@ -63,7 +63,8 @@ fn broken(a: &App) -> Vec<String> {
     let mut bad = vec![];
     let n = d.loops.len();
     if let Some(id) = a.doc.selection().iter().find(|id| {
-        !d.loops.iter().any(|l| l.id == **id) && !d.instances.iter().any(|i| i.id == **id)
+        !d.loops.iter().any(|l| l.id.get() == **id)
+            && !d.instances.iter().any(|i| i.id.get() == **id)
     }) {
         bad.push(format!(
             "the selection holds shape {id} which does not exist, and there are {n} shapes"
@@ -111,7 +112,9 @@ fn broken(a: &App) -> Vec<String> {
     }
     let mut seen_sids = std::collections::HashSet::with_capacity(n);
     for (i, l) in d.loops.iter().enumerate() {
-        if l.id == 0 || l.id >= patiocnc_core::ids::EXPANDED_ID {
+        if l.id == patiocnc_core::ids::ObjectId::NONE
+            || l.id.get() >= patiocnc_core::ids::EXPANDED_ID
+        {
             bad.push(format!("shape {i} has reserved id {}", l.id));
         } else if !seen_sids.insert(l.id) {
             bad.push(format!("shape id {} repeats at {i}", l.id));
@@ -320,6 +323,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                         .filter_map(|_| {
                             a.doc.data().loops.get(r.below(nloops.max(1))).map(|l| l.id)
                         })
+                        .map(|id| id.get())
                         .collect(),
                 );
                 "select some shapes"
@@ -444,7 +448,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             }
             24 => {
                 a.doc
-                    .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+                    .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
                 "select all"
             }
             26 => {
@@ -491,6 +495,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                 a.doc.set_selection(
                     (0..1 + r.below(2))
                         .filter_map(|_| a.doc.data().instances.get(r.below(n.max(1))).map(|i| i.id))
+                        .map(|id| id.get())
                         .collect(),
                 );
                 "select instances"
@@ -507,7 +512,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                     .map(|i| i.id)
                 {
                     a.ui.step = crate::app::Step::Design;
-                    a.enter_part_edit(i);
+                    a.enter_part_edit(i.get());
                     "open the part editor"
                 } else {
                     "open the part editor (no part)"

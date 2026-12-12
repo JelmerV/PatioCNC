@@ -1379,13 +1379,13 @@ pub fn relay_group(
             d.loops[i] = l;
         }
     } else {
-        let gone: Vec<u64> = old.iter().map(|&i| d.loops[i].id).collect();
+        let gone: Vec<u64> = old.iter().map(|&i| d.loops[i].id.get()).collect();
         crate::shapes::tabs_drop(&mut d.ops, &gone);
         for &i in old.iter().rev() {
             d.loops.remove(i);
         }
         for l in &mut loops {
-            l.id = 0;
+            l.id = crate::ids::ObjectId::NONE;
         }
         d.loops.splice(first..first, loops);
     }
@@ -1472,8 +1472,10 @@ mod relay_tests {
         assert_eq!(d.groups[0].name, "Text: PatioCNC");
         // the letters of an outline font are closed shapes in the old letters' operation, with fresh, unique ids
         let new = letters(&d, gid);
-        assert!(new.iter().all(|l| l.closed() && l.ops == ops && l.id != 0));
-        let ids: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
+        assert!(new
+            .iter()
+            .all(|l| l.closed() && l.ops == ops && l.id != crate::ids::ObjectId::NONE));
+        let ids: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id.get()).collect();
         assert_eq!(ids.len(), d.loops.len());
         // nothing else moved
         let kept: Vec<&LoopData> = d.loops.iter().filter(|l| l.grp != Some(gid)).collect();
@@ -1533,11 +1535,14 @@ mod relay_tests {
             "{before:?} {after:?}"
         );
         // the same words again, in the same font: as many shapes, so every one keeps its id
-        let ids: Vec<u64> = letters(&d, gid).iter().map(|l| l.id).collect();
+        let ids: Vec<u64> = letters(&d, gid).iter().map(|l| l.id.get()).collect();
         let pts: Vec<Vec<i64>> = letters(&d, gid).iter().map(|l| l.pts.clone()).collect();
         relay_group(&mut d, gid, regular, "design and CAM", None).unwrap();
         assert_eq!(
-            letters(&d, gid).iter().map(|l| l.id).collect::<Vec<_>>(),
+            letters(&d, gid)
+                .iter()
+                .map(|l| l.id.get())
+                .collect::<Vec<_>>(),
             ids
         );
         assert_eq!(

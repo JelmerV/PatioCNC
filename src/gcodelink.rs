@@ -172,7 +172,7 @@ mod tests {
             None,
         ));
         crate::ids::normalize(d);
-        let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
+        let sel: std::collections::BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
         assert!(crate::shapes::add_operation(d, &sel, crate::opkind::OpKind::Inlay).is_none());
         let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
         let piece = crate::model::PlugPiece {

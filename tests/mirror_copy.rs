@@ -101,10 +101,11 @@ fn the_mirrored_copy_cuts_the_mirror_image_of_the_original() {
         let mut d = project(left_right);
         let (out_a, sim_a) = run(&d);
         let id = d.loops[0].id;
-        let ids = shapes::mirror_copy_selection(&mut d, &BTreeSet::from([id]), left_right, 10.0);
+        let ids =
+            shapes::mirror_copy_selection(&mut d, &BTreeSet::from([id.get()]), left_right, 10.0);
         assert_eq!(ids.len(), 1);
         // the copy alone: the original removed with its tabs
-        shapes::delete_shapes(&mut d, &BTreeSet::from([id]));
+        shapes::delete_shapes(&mut d, &BTreeSet::from([id.get()]));
         assert_eq!(
             d.ops[0].p.tab_pts.as_ref().unwrap().len(),
             2,

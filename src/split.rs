@@ -392,7 +392,10 @@ mod tests {
     #[test]
     fn shapes_sharing_id_zero_are_not_dropped_together_when_split_per_tool() {
         let d = unnumbered_ids();
-        assert_eq!(d.loops.iter().map(|l| l.id).collect::<Vec<_>>(), vec![0, 0]);
+        assert_eq!(
+            d.loops.iter().map(|l| l.id.get()).collect::<Vec<_>>(),
+            vec![0, 0]
+        );
         assert_eq!(groups(&d, Split::PerTool), vec![vec![0], vec![1]]);
         let files = generate_files(&d, Units::Metric, Split::PerTool).unwrap();
         assert_eq!(files.len(), 2, "one file per tool");

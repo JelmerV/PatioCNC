@@ -13,7 +13,7 @@ pub(super) const TAB_REACH_PX: f64 = 16.0;
 /// every instance shows it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Near {
-    Top(u64),
+    Top(patiocnc_core::ids::ObjectId),
     Feature { shape: u64, inst: u64 },
 }
 
@@ -54,11 +54,11 @@ pub(super) fn part_tab_marks(
             let s = d
                 .parts
                 .iter()
-                .find(|p| p.id == t.part)?
+                .find(|p| p.id.get() == t.part)?
                 .tabs
                 .get(t.index)?
                 .s;
-            let placed = parts::feature_world(d, s, t.instance)?;
+            let placed = parts::feature_world(d, s.get(), t.instance)?;
             shapes::nearest_on_loop(&placed, t.at).map(|(q, _, tang)| {
                 (
                     TabRef::Part {
@@ -135,7 +135,8 @@ pub(super) fn tab_interaction(
                 }
                 // a Part's tab slides along the Part's shapes, on whichever instance the pointer is
                 (TabRef::Part { part, index }, Some((Near::Feature { shape, inst }, q, _, _)))
-                    if parts::instance(app.doc.data(), inst).is_some_and(|i| i.part == part) =>
+                    if parts::instance(app.doc.data(), inst)
+                        .is_some_and(|i| i.part.get() == part) =>
                 {
                     app.edit_continuous(None, |d| {
                         parts::move_part_tab(d, part, index, shape, inst, q);

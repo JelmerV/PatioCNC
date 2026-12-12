@@ -297,7 +297,8 @@ impl Document {
         Self::fix_up(&mut self.file.data);
         // shapes, Part shapes and instances share one id space, so a selection of any of them survives while it exists
         let live = crate::ids::all_ids(&self.file.data);
-        self.sel.retain(|id| live.contains(id));
+        self.sel
+            .retain(|id| live.contains(&crate::ids::ObjectId::from_wire(*id)));
         self.bump();
         self.modified = true;
         let fp1 = self.fingerprints();
@@ -418,7 +419,8 @@ impl Document {
     pub fn selection(&self) -> &BTreeSet<u64> {
         &self.sel
     }
-    pub fn set_selection(&mut self, sel: BTreeSet<u64>) {
+    pub fn set_selection(&mut self, mut sel: BTreeSet<u64>) {
+        sel.retain(|&id| id < crate::ids::EXPANDED_ID);
         self.sel = sel;
     }
     /// The selection to change in place (it is not project data: no undo step).
@@ -473,11 +475,11 @@ impl Document {
         let d = &self.file.data;
         d.loops
             .iter()
-            .filter(|l| self.sel.contains(&l.id))
+            .filter(|l| self.sel.contains(&l.id.get()))
             .any(|l| loop_locked_ref_in(d, l))
             || d.instances
                 .iter()
-                .any(|i| self.sel.contains(&i.id) && i.lock)
+                .any(|i| self.sel.contains(&i.id.get()) && i.lock)
     }
 
     /// True when shape `id` belongs to a locked imported drawing or is on a locked layer.
@@ -485,7 +487,7 @@ impl Document {
         let d = &self.file.data;
         d.loops
             .iter()
-            .find(|l| l.id == id)
+            .find(|l| l.id.get() == id)
             .is_some_and(|l| loop_locked_ref_in(d, l))
     }
 
@@ -499,7 +501,7 @@ impl Document {
         let d = &self.file.data;
         d.loops
             .iter()
-            .find(|l| l.id == id)
+            .find(|l| l.id.get() == id)
             .is_some_and(|l| d.shape_hidden(l))
     }
 
@@ -518,7 +520,7 @@ impl Document {
         let d = &self.file.data;
         shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
             .and_then(|i| d.loops.get(i))
-            .map(|l| l.id)
+            .map(|l| l.id.get())
             .or_else(|| crate::parts::pick_instance(d, p, tol))
     }
 
@@ -527,7 +529,7 @@ impl Document {
         let d = &self.file.data;
         shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
             .and_then(|i| d.loops.get(i))
-            .map(|l| l.id)
+            .map(|l| l.id.get())
             .or_else(|| crate::parts::pick_feature(d, p, tol).map(|(s, _)| s))
     }
 

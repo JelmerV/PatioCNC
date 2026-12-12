@@ -75,7 +75,7 @@ fn tabs_on_missing_or_foreign_shapes_are_ignored() {
     let id = p.data.ops[0].id;
     p.data.ops[0].p.tabs = true;
     p.data.ops[0].p.tab_pts = Some(vec![TabPt {
-        s: 99,
+        s: patiocnc_core::ids::ObjectId::from_wire(99),
         u: 0.5,
         v: 0.5,
     }]);
@@ -83,7 +83,7 @@ fn tabs_on_missing_or_foreign_shapes_are_ignored() {
         &p.data.loops,
         id,
         &TabPt {
-            s: 99,
+            s: patiocnc_core::ids::ObjectId::from_wire(99),
             u: 0.5,
             v: 0.5
         }
@@ -149,20 +149,24 @@ fn deleting_and_duplicating_shapes_keeps_tab_anchors_right() {
             v: 0.5,
         },
     ]);
-    shapes::tabs_drop(&mut p.data.ops, &[b]);
+    shapes::tabs_drop(&mut p.data.ops, &[b.get()]);
     let v = p.data.ops[0].p.tab_pts.clone().unwrap();
     assert_eq!(
         v.iter().map(|t| t.s).collect::<Vec<_>>(),
         vec![a, c],
         "the tab of the deleted shape goes, the others stay put"
     );
-    shapes::tabs_copy(&mut p.data.ops, a, 5);
+    shapes::tabs_copy(
+        &mut p.data.ops,
+        a,
+        patiocnc_core::ids::ObjectId::from_wire(5),
+    );
     let v = p.data.ops[0].p.tab_pts.clone().unwrap();
     assert_eq!(v.len(), 3);
     assert_eq!(
         v[2],
         TabPt {
-            s: 5,
+            s: patiocnc_core::ids::ObjectId::from_wire(5),
             u: 0.5,
             v: 0.0
         }
@@ -173,7 +177,7 @@ fn deleting_and_duplicating_shapes_keeps_tab_anchors_right() {
 fn project_file_round_trips_tab_points() {
     let mut p = load_project(&sample()).unwrap();
     p.data.ops[0].p.tab_pts = Some(vec![TabPt {
-        s: 1,
+        s: patiocnc_core::ids::ObjectId::from_wire(1),
         u: 0.25,
         v: 0.75,
     }]);
@@ -183,7 +187,7 @@ fn project_file_round_trips_tab_points() {
     assert_eq!(
         q.data.ops[0].p.tab_pts,
         Some(vec![TabPt {
-            s: 1,
+            s: patiocnc_core::ids::ObjectId::from_wire(1),
             u: 0.25,
             v: 0.75
         }])

@@ -5,7 +5,7 @@
 //! Shapes are matched by their stable id (`LoopData::id`): the same id is the same shape, and what is left over on one side was added
 //! or removed. Operations and cutters are matched by id too.
 use crate::i18n::{n_, tr, tr_dyn, tr_f, tr_n};
-use crate::ids::OperationId;
+use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData};
 use crate::objects;
 
@@ -61,9 +61,9 @@ pub struct Change {
     /// The sentence shown.
     pub text: String,
     /// The shape in the newer state, by id, when the change is about one.
-    pub shape: Option<u64>,
+    pub shape: Option<ObjectId>,
     /// The same shape in the older state, by id.
-    pub was: Option<u64>,
+    pub was: Option<ObjectId>,
     /// The operation it is about, by id.
     pub op: Option<OperationId>,
     /// For a shape: what happened to it.
@@ -116,10 +116,14 @@ fn translation(a: &LoopData, b: &LoopData) -> Option<[i64; 2]> {
 
 /// Pairs of (older id, newer id); `None` on one side for a shape removed or added. Shapes pair up by their stable id, so a shape that
 /// moved in the list still pairs with itself; the order of each list is kept.
-pub fn match_shapes(before: &[LoopData], after: &[LoopData]) -> Vec<(Option<u64>, Option<u64>)> {
+pub fn match_shapes(
+    before: &[LoopData],
+    after: &[LoopData],
+) -> Vec<(Option<ObjectId>, Option<ObjectId>)> {
     use std::collections::{HashMap, HashSet};
-    let after_pos: HashMap<u64, usize> = after.iter().enumerate().map(|(i, l)| (l.id, i)).collect();
-    let before_ids: HashSet<u64> = before.iter().map(|l| l.id).collect();
+    let after_pos: HashMap<ObjectId, usize> =
+        after.iter().enumerate().map(|(i, l)| (l.id, i)).collect();
+    let before_ids: HashSet<ObjectId> = before.iter().map(|l| l.id).collect();
     let mut out = Vec::with_capacity(before.len() + after.len());
     let mut ai = 0;
     for b in before {
@@ -159,9 +163,9 @@ fn layer_name(d: &ProjectData, l: &LoopData) -> String {
 }
 
 fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>) {
-    let before_by_id: std::collections::HashMap<u64, &LoopData> =
+    let before_by_id: std::collections::HashMap<ObjectId, &LoopData> =
         before.loops.iter().map(|l| (l.id, l)).collect();
-    let after_by_id: std::collections::HashMap<u64, &LoopData> =
+    let after_by_id: std::collections::HashMap<ObjectId, &LoopData> =
         after.loops.iter().map(|l| (l.id, l)).collect();
     for (bi, ai) in match_shapes(&before.loops, &after.loops) {
         let mut push = |edit: ShapeEdit, text: String| {
@@ -180,14 +184,14 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                 ShapeEdit::Added,
                 tr_f(
                     "{shape} added",
-                    &[("shape", &objects::shape_label(after, j))],
+                    &[("shape", &objects::shape_label(after, j.get()))],
                 ),
             ),
             (Some(i), None) => push(
                 ShapeEdit::Removed,
                 tr_f(
                     "{shape} removed",
-                    &[("shape", &objects::shape_label(before, i))],
+                    &[("shape", &objects::shape_label(before, i.get()))],
                 ),
             ),
             (Some(i), Some(j)) => {
@@ -197,7 +201,7 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                 if b == a {
                     continue;
                 }
-                let name = objects::shape_label(after, j);
+                let name = objects::shape_label(after, j.get());
                 if b.pts != a.pts || b.c != a.c {
                     if let Some([dx, dy]) = translation(b, a).filter(|_| b.c == a.c) {
                         let (dx, dy) = (dx as f64 / 1000.0, dy as f64 / 1000.0);
@@ -254,7 +258,7 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                 }
                 if b.name.trim() != a.name.trim() {
                     let old = if b.name.trim().is_empty() {
-                        objects::shape_label(before, i)
+                        objects::shape_label(before, i.get())
                     } else {
                         b.name.trim().to_string()
                     };
@@ -947,11 +951,11 @@ pub fn diff(before: &ProjectData, after: &ProjectData) -> Vec<Change> {
 }
 
 /// "rectangle" for an unnamed shape (its kind in lower case), the name for a named one.
-fn what(after_or_before: &ProjectData, id: u64) -> String {
+fn what(after_or_before: &ProjectData, id: ObjectId) -> String {
     let Some(l) = after_or_before.loops.iter().find(|l| l.id == id) else {
         return String::new();
     };
-    let row = objects::shape_label(after_or_before, id);
+    let row = objects::shape_label(after_or_before, id.get());
     if l.name.trim().is_empty() && l.grp.is_none() && l.ug.is_none() {
         tr_dyn(objects::shape_kind(l)).to_lowercase()
     } else {
@@ -1031,7 +1035,7 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
     if !added.is_empty() && removed.is_empty() {
         return count_or(
             &added,
-            &|c| what(after, c.shape.unwrap_or(0)),
+            &|c| what(after, c.shape.unwrap_or(ObjectId::NONE)),
             n_("Add {n} shapes"),
             n_("Add {what}"),
         );
@@ -1039,7 +1043,7 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
     if !removed.is_empty() && added.is_empty() {
         return count_or(
             &removed,
-            &|c| what(before, c.was.unwrap_or(0)),
+            &|c| what(before, c.was.unwrap_or(ObjectId::NONE)),
             n_("Delete {n} shapes"),
             n_("Delete {what}"),
         );
@@ -1057,7 +1061,7 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
         )
     });
     if !geometry.is_empty() {
-        let first = |c: &Change| what(after, c.shape.unwrap_or(0));
+        let first = |c: &Change| what(after, c.shape.unwrap_or(ObjectId::NONE));
         if geometry
             .iter()
             .all(|c| matches!(c.edit, Some(ShapeEdit::Moved(_))))
@@ -1110,11 +1114,11 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
     {
         let new = c
             .shape
-            .map(|i| objects::shape_label(after, i))
+            .map(|i| objects::shape_label(after, i.get()))
             .unwrap_or_default();
         return tr_f("Rename to {name}", &[("name", &new)]);
     }
-    let first = |c: &Change| what(after, c.shape.unwrap_or(0));
+    let first = |c: &Change| what(after, c.shape.unwrap_or(ObjectId::NONE));
     if let Some(c) = shapes
         .iter()
         .find(|c| matches!(c.edit, Some(ShapeEdit::Start(_))))
@@ -1323,14 +1327,14 @@ pub fn summary(all: &[Change]) -> String {
 
 /// The shapes of `after` that a step back to `before` would change (moved, reshaped, renamed, attached...), plus the shapes of `before`
 /// that it would bring back. Used to emphasise them on the canvas while the pointer is over a history step.
-pub fn affected(before: &ProjectData, after: &ProjectData) -> (Vec<u64>, Vec<u64>) {
+pub fn affected(before: &ProjectData, after: &ProjectData) -> (Vec<ObjectId>, Vec<ObjectId>) {
     let (mut now, mut back) = (Vec::new(), Vec::new());
     if before.loops == after.loops {
         return (now, back);
     }
-    let before_by_id: std::collections::HashMap<u64, &LoopData> =
+    let before_by_id: std::collections::HashMap<ObjectId, &LoopData> =
         before.loops.iter().map(|l| (l.id, l)).collect();
-    let after_by_id: std::collections::HashMap<u64, &LoopData> =
+    let after_by_id: std::collections::HashMap<ObjectId, &LoopData> =
         after.loops.iter().map(|l| (l.id, l)).collect();
     for (b, a) in match_shapes(&before.loops, &after.loops) {
         match (b, a) {
@@ -1365,7 +1369,8 @@ mod tests {
     }
 
     fn with_pocket(d: &mut ProjectData, sel: &[usize]) -> OperationId {
-        let ids: std::collections::BTreeSet<u64> = sel.iter().map(|&i| d.loops[i].id).collect();
+        let ids: std::collections::BTreeSet<u64> =
+            sel.iter().map(|&i| d.loops[i].id.get()).collect();
         shapes::add_operation(d, &ids, crate::opkind::OpKind::Pocket);
         d.act.unwrap()
     }
@@ -1442,7 +1447,7 @@ mod tests {
         let second_id = f.loops[1].id;
         shapes::edit_operation_shapes(
             &mut f,
-            &[second_id].into_iter().collect(),
+            &[second_id.get()].into_iter().collect(),
             id,
             shapes::Membership::Remove,
         );
@@ -1477,7 +1482,7 @@ mod tests {
         let first_id = d.loops[0].id;
         shapes::add_operation(
             &mut d,
-            &[first_id].into_iter().collect(),
+            &[first_id.get()].into_iter().collect(),
             crate::opkind::OpKind::Outside,
         );
         let mut e = d.clone();
@@ -1517,7 +1522,7 @@ mod tests {
         let d = project();
         let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
         let mut point = shapes::new_point([1.0, 1.0], None);
-        point.id = 1000;
+        point.id = ObjectId::from_wire(1000);
         let mut e = d.clone();
         e.loops.insert(1, point);
         shapes::translate(&mut e.loops[3], 5.0, 0.0);
@@ -1526,13 +1531,13 @@ mod tests {
             m,
             vec![
                 (Some(a), Some(a)),
-                (None, Some(1000)),
+                (None, Some(ObjectId::from_wire(1000))),
                 (Some(b), Some(b)),
                 (Some(c), Some(c))
             ]
         );
         let (now, back) = affected(&d, &e);
-        assert_eq!((now, back), (vec![1000, c], vec![c]));
+        assert_eq!((now, back), (vec![ObjectId::from_wire(1000), c], vec![c]));
     }
 
     #[test]

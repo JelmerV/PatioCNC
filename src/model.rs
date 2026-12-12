@@ -1,7 +1,7 @@
 //! Data model. The structs mirror the JSON that the browser app exports, so existing
 //! project files (`"app": "patio-cnc"`) load unchanged. All lengths are millimetres,
 //! feeds are mm/min, and loop points are integers in 1/1000 mm.
-use crate::ids::{LayerId, OperationId};
+use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::opkind::OpKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -365,8 +365,8 @@ fn d_clamp_h() -> f64 {
 /// is cut with them.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct PartDef {
-    #[serde(default, skip_serializing_if = "is_zero_u64")]
-    pub id: u64,
+    #[serde(default, skip_serializing_if = "ObjectId::is_none")]
+    pub id: ObjectId,
     #[serde(default)]
     pub name: String,
     /// Shapes of this part, in local coordinates (1/1000 mm integers).
@@ -387,7 +387,7 @@ pub struct PartTabPt {
     /// The operation the tab belongs to.
     pub op: OperationId,
     /// The shape, by id.
-    pub s: u64,
+    pub s: ObjectId,
     /// Local position in mm, projected onto the transformed outline when expanded.
     pub x: f64,
     pub y: f64,
@@ -396,9 +396,9 @@ pub struct PartTabPt {
 /// One placed copy of a `PartDef` on the stock.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct PartInstance {
-    #[serde(default, skip_serializing_if = "is_zero_u64")]
-    pub id: u64,
-    pub part: u64,
+    #[serde(default, skip_serializing_if = "ObjectId::is_none")]
+    pub id: ObjectId,
+    pub part: ObjectId,
     /// Optional label; empty shows `<PartDef.name> #N` when there are several instances.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
@@ -1295,8 +1295,8 @@ impl PlugPiece {
 /// moves the tab with it.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub struct TabPt {
-    #[serde(default, skip_serializing_if = "is_zero_u64")]
-    pub s: u64,
+    #[serde(default, skip_serializing_if = "ObjectId::is_none")]
+    pub s: ObjectId,
     pub u: f64,
     pub v: f64,
 }
@@ -1322,8 +1322,8 @@ pub struct FingerSpec {
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct LoopData {
     /// The shape's stable id, unique in the project (`ids::normalize`); 0 = not given yet, and reserved ids (`0`, `>= ids::EXPANDED_ID`) are never saved.
-    #[serde(default, skip_serializing_if = "is_zero_u64")]
-    pub id: u64,
+    #[serde(default, skip_serializing_if = "ObjectId::is_none")]
+    pub id: ObjectId,
     /// 1 = closed.
     #[serde(default)]
     pub c: u8,

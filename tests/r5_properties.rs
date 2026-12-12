@@ -18,6 +18,7 @@ use patiocnc_core::dxf;
 use patiocnc_core::expand;
 use patiocnc_core::ids;
 use patiocnc_core::ids::LayerId;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{
     Clamp, GridArray, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
@@ -206,8 +207,8 @@ fn geometry_transform_inverse_and_translation_invariance() {
 
         // Part placement to_world / to_local & shape_world / shape_local round-trip.
         let inst = PartInstance {
-            id: 1,
-            part: 1,
+            id: ObjectId::from_wire(1),
+            part: ObjectId::from_wire(1),
             x: r.f(-150.0, 150.0),
             y: r.f(-150.0, 150.0),
             rot_deg: r.f(0.0, 360.0),
@@ -288,8 +289,8 @@ fn geometry_mirror_winding_and_part_placement_semantics() {
 
         // Part mirror_placement twice is an exact identity on placement parameters.
         let mut inst = PartInstance {
-            id: 1,
-            part: 1,
+            id: ObjectId::from_wire(1),
+            part: ObjectId::from_wire(1),
             x: r.f(-100.0, 100.0),
             y: r.f(-100.0, 100.0),
             rot_deg: parts::canonical_rot(r.f(0.0, 360.0)),
@@ -459,7 +460,7 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
             1 => shapes::new_circle([x + w / 2.0, y + h / 2.0], w.min(h) / 2.0, None),
             _ => shapes::new_poly(&[[x, y], [x + w, y + h]], false, None).expect("line"),
         };
-        lp.id = (i + 1) as u64;
+        lp.id = ObjectId::from_wire((i + 1) as u64);
         loops.push(lp);
     }
     for k in 0..100usize {
@@ -476,14 +477,14 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
     let mut d = shapes::blank_project().data;
     d.loops.clear();
     let mut outer = shapes::new_rect([-15.0, -10.0], [15.0, 10.0], 2.0, None);
-    outer.id = 101;
+    outer.id = ObjectId::from_wire(101);
     let mut hole = shapes::new_circle([0.0, 0.0], 4.0, None);
-    hole.id = 102;
+    hole.id = ObjectId::from_wire(102);
     let mut hidden = shapes::new_rect([-5.0, -5.0], [5.0, 5.0], 0.0, None);
-    hidden.id = 103;
+    hidden.id = ObjectId::from_wire(103);
     hidden.hide = true;
     d.parts.push(PartDef {
-        id: 100,
+        id: ObjectId::from_wire(100),
         name: "Bracket".into(),
         loops: vec![outer, hole, hidden],
         groups: vec![],
@@ -500,8 +501,8 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
     });
     for idx in 0..24usize {
         d.instances.push(PartInstance {
-            id: 200 + idx as u64,
-            part: 100,
+            id: ObjectId::from_wire(200 + idx as u64),
+            part: ObjectId::from_wire(100),
             x: 30.0 + (idx % 6) as f64 * 40.0,
             y: 30.0 + (idx / 6) as f64 * 35.0,
             rot_deg: (idx % 8) as f64 * 45.0,
@@ -528,7 +529,7 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
         let tol = 1.2;
         let expected = reference::pick(&expanded_loops, p, tol).and_then(|hit| {
             let rf = &shown.refs[keep[hit]];
-            Some((rf.shape, rf.instance?))
+            Some((rf.shape.get(), rf.instance?.get()))
         });
         assert_eq!(
             parts::pick_feature(&d, p, tol),
@@ -597,12 +598,12 @@ fn project_save_load_roundtrip_preserves_complex_data_and_gcode() {
 
     // Shared shape in both op 1 and op 2, plus a live array shape on layer 2, plus a Part instance.
     let mut shared = shapes::new_rect([15.0, 15.0], [55.0, 55.0], 3.0, OperationId::from_wire(1));
-    shared.id = 10;
+    shared.id = ObjectId::from_wire(10);
     shared.add_operation(OperationId::from_wire(2).unwrap());
     d.loops.push(shared);
 
     let mut arrayed = shapes::new_circle([80.0, 35.0], 8.0, None);
-    arrayed.id = 11;
+    arrayed.id = ObjectId::from_wire(11);
     arrayed.lay = Some(LayerId::from_wire(2));
     arrayed.arr = Some(1);
     d.loops.push(arrayed);
@@ -617,17 +618,17 @@ fn project_save_load_roundtrip_preserves_complex_data_and_gcode() {
 
     let mut part_rect =
         shapes::new_rect([-10.0, -10.0], [10.0, 10.0], 0.0, OperationId::from_wire(1));
-    part_rect.id = 101;
+    part_rect.id = ObjectId::from_wire(101);
     d.parts.push(PartDef {
-        id: 100,
+        id: ObjectId::from_wire(100),
         name: "Tile".into(),
         loops: vec![part_rect],
         groups: vec![],
         tabs: vec![],
     });
     d.instances.push(PartInstance {
-        id: 200,
-        part: 100,
+        id: ObjectId::from_wire(200),
+        part: ObjectId::from_wire(100),
         x: 160.0,
         y: 50.0,
         rot_deg: 45.0,
@@ -691,20 +692,20 @@ fn malformed_json_and_duplicate_or_dangling_references_fail_safely() {
         ..Machine::default()
     });
     let mut a = shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, OperationId::from_wire(999));
-    a.id = 7;
+    a.id = ObjectId::from_wire(7);
     a.lay = Some(LayerId::from_wire(999));
     a.arr = Some(888);
     let mut b = shapes::new_rect([40.0, 10.0], [60.0, 30.0], 0.0, None);
-    b.id = 7; // duplicate ID!
+    b.id = ObjectId::from_wire(7); // duplicate ID!
     d.loops = vec![a, b];
     d.instances.push(PartInstance {
-        id: 7, // collides with shape id AND points to missing Part 555!
-        part: 555,
+        id: ObjectId::from_wire(7), // collides with shape id AND points to missing Part 555!
+        part: ObjectId::from_wire(555),
         ..PartInstance::default()
     });
     ids::normalize(&mut d);
     let all = ids::all_ids(&d);
-    let unique: BTreeSet<u64> = all.iter().copied().collect();
+    let unique: BTreeSet<u64> = all.iter().copied().map(|id| id.get()).collect();
     assert_eq!(
         all.len(),
         unique.len(),
@@ -712,7 +713,7 @@ fn malformed_json_and_duplicate_or_dangling_references_fail_safely() {
     );
 
     let exp = expand::for_cutting(&d);
-    assert!(exp.data.loops.iter().all(|l| l.id > 0));
+    assert!(exp.data.loops.iter().all(|l| l.id > ObjectId::NONE));
     let _ = generate(&d, Units::Metric); // ok or clean Err, never panic
 }
 
@@ -1461,7 +1462,7 @@ fn reference_pick_feature(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<(u64
     let loops: Vec<LoopData> = keep.iter().map(|&k| shown.shapes[k].clone()).collect();
     let hit = reference::pick(&loops, p, tol)?;
     let r = &shown.refs[keep[hit]];
-    Some((r.shape, r.instance?))
+    Some((r.shape.get(), r.instance?.get()))
 }
 
 /// The pre-R5 `parts::shape_world` (per-point `to_world`, allocating reversal).
@@ -1488,8 +1489,8 @@ fn reference_shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
 
 fn inst(id: u64, part: u64, x: f64, y: f64, rot_deg: f64, mirror: bool) -> PartInstance {
     PartInstance {
-        id,
-        part,
+        id: ObjectId::from_wire(id),
+        part: ObjectId::from_wire(part),
         x,
         y,
         rot_deg,
@@ -1517,19 +1518,19 @@ fn bracket_part(part_id: u64, first_shape: u64) -> PartDef {
         None,
     )
     .expect("outline");
-    outer.id = first_shape;
+    outer.id = ObjectId::from_wire(first_shape);
     let mut hole = shapes::new_circle([-6.0, 0.0], 3.0, None);
-    hole.id = first_shape + 1;
+    hole.id = ObjectId::from_wire(first_shape + 1);
     let mut slot = shapes::new_poly(&[[2.0, -6.0], [10.0, -6.0]], false, None).expect("slot");
-    slot.id = first_shape + 2;
+    slot.id = ObjectId::from_wire(first_shape + 2);
     let mut hidden = shapes::new_rect([4.0, -2.0], [9.0, 2.0], 0.0, None);
-    hidden.id = first_shape + 3;
+    hidden.id = ObjectId::from_wire(first_shape + 3);
     hidden.hide = true;
     let mut on_hidden_layer = shapes::new_rect([-12.0, 5.0], [-8.0, 8.0], 0.0, None);
-    on_hidden_layer.id = first_shape + 4;
+    on_hidden_layer.id = ObjectId::from_wire(first_shape + 4);
     on_hidden_layer.lay = Some(LayerId::from_wire(7));
     PartDef {
-        id: part_id,
+        id: ObjectId::from_wire(part_id),
         name: format!("Bracket {part_id}"),
         loops: vec![outer, hole, slot, hidden, on_hidden_layer],
         groups: vec![],
@@ -1673,7 +1674,7 @@ fn parts_pick_matches_reference_on_visible_mirrored_and_rotated_array_copies() {
         }
         assert_eq!(
             parts::pick_feature(&d, mid, 0.05),
-            Some((rf.shape, inst_id)),
+            Some((rf.shape.get(), inst_id.get())),
             "copy edge at {mid:?}"
         );
         assert!(
@@ -1744,7 +1745,7 @@ fn parts_pick_overlaps_hidden_skipped_and_tie_breaking_are_deterministic() {
     let sk = d
         .instances
         .iter()
-        .find(|i| i.id == 203)
+        .find(|i| i.id.get() == 203)
         .cloned()
         .expect("skipped instance");
     let on_skipped = parts::to_world(&sk, [-15.0, 0.0]);
@@ -1769,7 +1770,7 @@ fn parts_pick_overlaps_hidden_skipped_and_tie_breaking_are_deterministic() {
     // hiding the skipped instance too leaves nothing at that spot
     d.instances
         .iter_mut()
-        .filter(|i| i.id == 203)
+        .filter(|i| i.id.get() == 203)
         .for_each(|i| i.hide = true);
     assert_eq!(parts::pick_feature(&d, on_skipped, 0.1), None);
     assert_eq!(reference_pick_feature(&d, on_skipped, 0.1), None);
@@ -1872,7 +1873,7 @@ fn parts_pick_tolerance_boundary_and_rounded_world_aabb_pruning() {
                 .expect("extreme vertex");
             assert_eq!(
                 parts::pick_feature(&d, v, tol).map(|h| h.1),
-                Some(i.id),
+                Some(i.id.get()),
                 "extreme vertex of {}",
                 i.id
             );

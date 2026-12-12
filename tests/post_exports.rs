@@ -115,7 +115,7 @@ fn whole_and_split_exports_obey_the_posts_annotation_style() {
             ));
             patiocnc_core::ids::normalize(&mut inlay);
             let inlay_sel: std::collections::BTreeSet<u64> =
-                [inlay.loops[0].id].into_iter().collect();
+                [inlay.loops[0].id.get()].into_iter().collect();
             patiocnc_core::shapes::add_operation(
                 &mut inlay,
                 &inlay_sel,

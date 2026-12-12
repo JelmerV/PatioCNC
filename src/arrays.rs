@@ -6,6 +6,7 @@
 //! original reaches every copy. `expand::for_cutting` is the project as it is cut (the generator, the warnings and the setup sheet
 //! go through it, so the G-code, the 3D preview and the checks all have the copies), `expand::for_display` is what the drawing
 //! shows faded, and [`flatten`] turns the copies into shapes (and instances) of their own.
+use crate::ids::ObjectId;
 use crate::model::{GridArray, LoopData, ProjectData, TabPt};
 use crate::shapes;
 use std::collections::{BTreeSet, HashMap};
@@ -81,13 +82,13 @@ pub fn cells(g: &GridArray, b: [f64; 4]) -> Vec<Cell> {
 pub struct Copy {
     pub array: i64,
     /// The original's id in the project's shapes.
-    pub src: u64,
+    pub src: ObjectId,
     pub cell: Cell,
     pub shape: LoopData,
 }
 
 /// The ids of the originals of live array `id`.
-pub fn originals(d: &ProjectData, id: i64) -> Vec<u64> {
+pub fn originals(d: &ProjectData, id: i64) -> Vec<ObjectId> {
     d.loops
         .iter()
         .filter(|l| l.arr == Some(id))
@@ -103,22 +104,22 @@ pub fn array_of<'a>(
     if d.arrays.is_empty() {
         return None;
     }
-    let by_id: HashMap<u64, Option<i64>> = d
+    let by_id: HashMap<ObjectId, Option<i64>> = d
         .loops
         .iter()
         .map(|l| (l.id, l.arr))
         .chain(d.instances.iter().map(|i| (i.id, i.arr)))
         .collect();
     sel.into_iter()
-        .filter_map(|id| *by_id.get(id)?)
+        .filter_map(|id| *by_id.get(&ObjectId::from_wire(*id))?)
         .find_map(|id| d.arrays.iter().find(|g| g.id == id))
 }
 
 /// Shapes laid out as the grid `g` would place copies of the shapes whose ids are in `src`: one shape per original per cell, cell by
 /// cell, about the bounding box of those shapes. The copies keep everything of their original (operations, layer, groups) but the
 /// live array.
-pub fn place(loops: &[LoopData], src: &[u64], g: &GridArray) -> Vec<Copy> {
-    let by_id: HashMap<u64, &LoopData> = loops.iter().map(|l| (l.id, l)).collect();
+pub fn place(loops: &[LoopData], src: &[ObjectId], g: &GridArray) -> Vec<Copy> {
+    let by_id: HashMap<ObjectId, &LoopData> = loops.iter().map(|l| (l.id, l)).collect();
     match shapes::bbox_many(src.iter().filter_map(|id| by_id.get(id).copied())) {
         Some(b) => place_at(loops, src, g, b),
         None => vec![],
@@ -127,9 +128,9 @@ pub fn place(loops: &[LoopData], src: &[u64], g: &GridArray) -> Vec<Copy> {
 
 /// [`place`] about the box `b` of all the array's originals (its shapes and its Part instances, `expand::originals_bbox`): the
 /// pitch and the mirror centre come from it.
-pub fn place_at(loops: &[LoopData], src: &[u64], g: &GridArray, b: [f64; 4]) -> Vec<Copy> {
-    let by_id: HashMap<u64, &LoopData> = loops.iter().map(|l| (l.id, l)).collect();
-    let bases: Vec<(u64, &LoopData)> = src
+pub fn place_at(loops: &[LoopData], src: &[ObjectId], g: &GridArray, b: [f64; 4]) -> Vec<Copy> {
+    let by_id: HashMap<ObjectId, &LoopData> = loops.iter().map(|l| (l.id, l)).collect();
+    let bases: Vec<(ObjectId, &LoopData)> = src
         .iter()
         .filter_map(|&id| by_id.get(&id).map(|&l| (id, l)))
         .collect();
@@ -167,7 +168,7 @@ pub fn copies_of(d: &ProjectData, g: &GridArray) -> Vec<Copy> {
 
 /// Adds one copy under `id`, with the manual tabs of its original (mirrored with it, as a tab is anchored to a spot in its shape's
 /// bounding box so a mirrored copy has it on the other side).
-pub(crate) fn add_copy(d: &mut ProjectData, mut cp: Copy, id: u64) {
+pub(crate) fn add_copy(d: &mut ProjectData, mut cp: Copy, id: ObjectId) {
     for o in d.ops.iter_mut() {
         let Some(v) = o.p.tab_pts.as_mut() else {
             continue;
@@ -194,7 +195,7 @@ pub fn push_copies(d: &mut ProjectData, copies: Vec<Copy>) -> Vec<u64> {
     for cp in copies {
         let id = crate::ids::fresh(d);
         add_copy(d, cp, id);
-        ids.push(id);
+        ids.push(id.get());
     }
     ids
 }
@@ -270,10 +271,10 @@ pub fn create(d: &mut ProjectData, src: &[usize], mut g: GridArray) -> i64 {
 pub fn create_for(d: &mut ProjectData, sel: &BTreeSet<u64>, mut g: GridArray) -> i64 {
     let id = d.arrays.iter().map(|a| a.id).max().unwrap_or(0) + 1;
     g.id = id;
-    for l in d.loops.iter_mut().filter(|l| sel.contains(&l.id)) {
+    for l in d.loops.iter_mut().filter(|l| sel.contains(&l.id.get())) {
         l.arr = Some(id);
     }
-    for i in d.instances.iter_mut().filter(|i| sel.contains(&i.id)) {
+    for i in d.instances.iter_mut().filter(|i| sel.contains(&i.id.get())) {
         i.arr = Some(id);
     }
     d.arrays.push(g);
@@ -328,14 +329,14 @@ pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<u64> {
         for cell in cells(&g, b) {
             for o in &origs {
                 let mut i = crate::expand::place_in_cell(o, &cell, c);
-                i.id = 0;
+                i.id = ObjectId::NONE;
                 i.lock = false;
                 d.instances.push(i);
                 let n = crate::ids::fresh(d);
                 if let Some(i) = d.instances.last_mut() {
                     i.id = n;
                 }
-                r.push(n);
+                r.push(n.get());
             }
         }
     }
@@ -395,7 +396,7 @@ mod tests {
             .loops
             .push(new_rect([10.0, 10.0], [20.0, 14.0], 0.0, None));
         crate::ids::normalize(&mut f.data);
-        let sel: BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
+        let sel: BTreeSet<u64> = [f.data.loops[0].id.get()].into_iter().collect();
         assert!(add_operation(&mut f.data, &sel, crate::opkind::OpKind::Outside).is_some());
         f.data
     }
@@ -644,7 +645,7 @@ mod tests {
         assert_eq!(r.len(), 3);
         assert_eq!(
             r,
-            f.loops[1..].iter().map(|l| l.id).collect::<Vec<_>>(),
+            f.loops[1..].iter().map(|l| l.id.get()).collect::<Vec<_>>(),
             "the new shapes' ids are real, fresh ids"
         );
         assert!(r.iter().all(|&id| id > 0 && id < crate::ids::EXPANDED_ID));

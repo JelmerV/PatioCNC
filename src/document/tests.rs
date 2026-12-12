@@ -13,7 +13,7 @@ fn doc() -> Document {
 }
 
 fn first_id(d: &Document) -> u64 {
-    d.data().loops[0].id
+    d.data().loops[0].id.get()
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn a_new_document_is_normalized_clean_and_has_no_history() {
         .data()
         .loops
         .iter()
-        .all(|l| l.id > 0 && l.id < ids::EXPANDED_ID));
+        .all(|l| l.id > crate::ids::ObjectId::NONE && l.id.get() < ids::EXPANDED_ID));
     assert!(!d.dirty());
     assert!(!d.history().can_undo(Scope::All));
 }
@@ -208,7 +208,7 @@ fn edits_normalize_ids_and_repair_references() {
         p.loops[0].ops.push(OperationId::from_wire(99).unwrap()); // no such operation
     });
     let ls = &d.data().loops;
-    assert!(ls[2].id > 0 && ls[2].id != ls[0].id && ls[2].id != ls[1].id);
+    assert!(ls[2].id > crate::ids::ObjectId::NONE && ls[2].id != ls[0].id && ls[2].id != ls[1].id);
     assert!(
         ls[0].ops.is_empty(),
         "a dangling operation reference is dropped"
@@ -343,16 +343,16 @@ fn tab_carrying_edits_undo_and_redo_whole_through_the_document_under_both_scopes
     type Edit = (&'static str, fn(&mut ProjectData));
     let edits: [Edit; 3] = [
         ("delete", |p| {
-            let sel: BTreeSet<u64> = [p.loops[1].id].into_iter().collect();
+            let sel: BTreeSet<u64> = [p.loops[1].id.get()].into_iter().collect();
             shapes::delete_shapes(p, &sel);
         }),
         ("mirror", |p| {
-            let sel: BTreeSet<u64> = p.loops.iter().map(|l| l.id).collect();
+            let sel: BTreeSet<u64> = p.loops.iter().map(|l| l.id.get()).collect();
             let tabs0 = shapes::tab_positions(&p.loops, &p.ops, &sel);
             shapes::mirror_selection(&mut p.loops, &mut p.ops, &sel, true, &tabs0);
         }),
         ("rotate", |p| {
-            let sel: BTreeSet<u64> = p.loops.iter().map(|l| l.id).collect();
+            let sel: BTreeSet<u64> = p.loops.iter().map(|l| l.id.get()).collect();
             let tabs0 = shapes::tab_positions(&p.loops, &p.ops, &sel);
             shapes::rotate_selection(&mut p.loops, &mut p.ops, &sel, [55.0, 25.0], 90.0, &tabs0);
         }),
@@ -395,7 +395,7 @@ fn undo_and_redo_repair_references_and_prune_the_selection() {
         p.loops.push(l);
     });
     let c = d.data().loops[2].id;
-    d.set_selection([a, b, c].into_iter().collect());
+    d.set_selection([a, b, c].into_iter().map(|id| id.get()).collect());
     d.set_active_op(OperationId::from_wire(1));
     d.set_hidden_ops(vec![OperationId::from_wire(1).unwrap()]);
     // then the operation goes (a rest step that also drops its links and tabs)
@@ -407,10 +407,10 @@ fn undo_and_redo_repair_references_and_prune_the_selection() {
     assert!(d.undo(Scope::Drawing).is_some());
     assert!(!d.data().loops.iter().any(|l| l.id == c));
     assert!(
-        !d.selection().contains(&c),
+        !d.selection().contains(&c.get()),
         "the selection is pruned to surviving shapes"
     );
-    assert!(d.selection().contains(&a) && d.selection().contains(&b));
+    assert!(d.selection().contains(&a.get()) && d.selection().contains(&b.get()));
     // redo the drawing step, then the deletion: references stay valid and the view fields follow the live operations
     assert!(d.redo(Scope::Drawing).is_some());
     assert!(d.redo(Scope::All).is_some());
@@ -455,7 +455,7 @@ fn the_shape_id_counter_is_never_lowered() {
         p.loops.push(shapes::new_circle([90.0, 20.0], 3.0, None))
     });
     assert!(
-        d.data().loops.last().is_some_and(|l| l.id > sid),
+        d.data().loops.last().is_some_and(|l| l.id.get() > sid),
         "an id is never handed out twice"
     );
 }

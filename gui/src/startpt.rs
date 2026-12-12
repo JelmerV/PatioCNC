@@ -19,15 +19,15 @@ pub fn instance_of(app: &App, id: u64) -> Option<u64> {
     let shown = |i: &&patiocnc_core::model::PartInstance| i.part == part && !i.hide;
     app.canvas
         .feature_inst
-        .and_then(|k| d.instances.iter().filter(shown).find(|i| i.id == k))
+        .and_then(|k| d.instances.iter().filter(shown).find(|i| i.id.get() == k))
         .or_else(|| d.instances.iter().find(shown))
-        .map(|i| i.id)
+        .map(|i| i.id.get())
 }
 
 /// The shape `id` as it lies on the stock: a top-level shape, or a Part's shape as the instance [`instance_of`] gives places it.
 fn placed(app: &App, id: u64) -> Option<LoopData> {
     let d = app.doc.data();
-    match d.loops.iter().find(|l| l.id == id) {
+    match d.loops.iter().find(|l| l.id.get() == id) {
         Some(l) => Some(l.clone()),
         None => parts::feature_world(d, id, instance_of(app, id)?),
     }
@@ -45,7 +45,7 @@ pub fn target(app: &App) -> Option<u64> {
     }
     let id = *app.doc.selection().iter().next()?;
     let d = app.doc.data();
-    let l = match d.loops.iter().find(|l| l.id == id) {
+    let l = match d.loops.iter().find(|l| l.id.get() == id) {
         Some(l) => {
             if app.loop_locked(id) || d.shape_hidden(l) {
                 return None;
@@ -110,7 +110,7 @@ pub fn hit(app: &App, view: &View, p: Pos2) -> Option<u64> {
 /// Slides the start of shape `id` to the point of its outline nearest to `w` (one undo step per drag). A Part's shape is slid on
 /// instance `inst` and the start is kept in the Part. Returns `true` when changed.
 pub fn drag_to(doc: &mut crate::app::Document, id: u64, inst: Option<u64>, w: [f64; 2]) -> bool {
-    let Some(i) = doc.data().loops.iter().position(|l| l.id == id) else {
+    let Some(i) = doc.data().loops.iter().position(|l| l.id.get() == id) else {
         let Some(inst) = inst else { return false };
         return doc
             .edit_continuous(None, |d| {
@@ -135,7 +135,7 @@ pub fn drag_to(doc: &mut crate::app::Document, id: u64, inst: Option<u64>, w: [f
 
 /// Puts the start of shape `id` (top-level or a Part's) back to automatic. Returns `true` when changed.
 pub fn reset(doc: &mut crate::app::Document, id: u64) -> bool {
-    match doc.data().loops.iter().position(|l| l.id == id) {
+    match doc.data().loops.iter().position(|l| l.id.get() == id) {
         Some(i) => {
             if doc.data().loops[i].start.is_none() {
                 return false;
@@ -148,7 +148,7 @@ pub fn reset(doc: &mut crate::app::Document, id: u64) -> bool {
                 .parts
                 .iter()
                 .flat_map(|p| p.loops.iter())
-                .any(|l| l.id == id && l.start.is_some());
+                .any(|l| l.id.get() == id && l.start.is_some());
             set && doc
                 .edit(None, |d| {
                     parts::reset_feature_start(d, id);
@@ -294,8 +294,16 @@ mod tests {
             .unwrap(),
             String::new(),
         );
-        a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id).take(1).collect());
+        a.doc.set_selection(
+            a.doc
+                .data()
+                .loops
+                .iter()
+                .map(|l| l.id)
+                .take(1)
+                .map(|id| id.get())
+                .collect(),
+        );
         a
     }
 
@@ -303,22 +311,35 @@ mod tests {
     fn the_marker_belongs_to_one_selected_profile_shape_and_slides_along_it() {
         let mut a = app();
         let id = a.doc.data().loops[0].id;
-        assert_eq!(target(&a), Some(id));
-        a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id).take(2).collect());
+        assert_eq!(target(&a), Some(id.get()));
+        a.doc.set_selection(
+            a.doc
+                .data()
+                .loops
+                .iter()
+                .map(|l| l.id)
+                .take(2)
+                .map(|id| id.get())
+                .collect(),
+        );
         assert_eq!(target(&a), None, "two shapes: no marker");
-        a.doc.set_selection([id].into_iter().collect());
+        a.doc.set_selection([id.get()].into_iter().collect());
         let b = shapes::bbox(&a.doc.data().loops[0]).unwrap();
         // drag to a point beside the middle of the bottom edge: the start lands on the edge
         let n = a.doc.history().undo.len();
-        drag_to(&mut a.doc, id, None, [(b[0] + b[2]) / 2.0, b[1] - 5.0]);
         drag_to(
             &mut a.doc,
-            id,
+            id.get(),
+            None,
+            [(b[0] + b[2]) / 2.0, b[1] - 5.0],
+        );
+        drag_to(
+            &mut a.doc,
+            id.get(),
             None,
             [(b[0] + b[2]) / 2.0 + 1.0, b[1] - 5.0],
         );
-        let p = position(&a, id).unwrap();
+        let p = position(&a, id.get()).unwrap();
         assert!(
             (p[1] - b[1]).abs() < 1e-6 && (p[0] - ((b[0] + b[2]) / 2.0 + 1.0)).abs() < 1e-6,
             "{p:?}"
@@ -334,7 +355,7 @@ mod tests {
             .history()
             .undo_label(n, a.doc.data())
             .starts_with("Move start point of"));
-        reset(&mut a.doc, id);
+        reset(&mut a.doc, id.get());
         assert!(a.doc.data().loops[0].start.is_none());
         a.do_undo();
         assert!(

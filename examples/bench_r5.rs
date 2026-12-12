@@ -164,7 +164,7 @@ fn build_mixed_5k_loops() -> Vec<LoopData> {
         } else {
             shapes::new_circle([x0 + 4.5, y0 + 4.5], 4.5, OperationId::from_wire(1))
         };
-        lp.id = (i + 1) as u64;
+        lp.id = patiocnc_core::ids::ObjectId::from_wire((i + 1) as u64);
         loops.push(lp);
     }
     loops
@@ -203,7 +203,7 @@ fn build_grid_5k_project() -> ProjectFile {
             0.0,
             OperationId::from_wire(1),
         );
-        lp.id = (i + 1) as u64;
+        lp.id = patiocnc_core::ids::ObjectId::from_wire((i + 1) as u64);
         d.loops.push(lp);
     }
     f
@@ -241,7 +241,7 @@ fn build_large_parts_array_project() -> ProjectData {
 
     // 10x10 live grid array of pocket circles
     let mut arr_shape = shapes::new_circle([20.0, 20.0], 6.0, OperationId::from_wire(2));
-    arr_shape.id = 10;
+    arr_shape.id = patiocnc_core::ids::ObjectId::from_wire(10);
     arr_shape.arr = Some(1);
     d.loops.push(arr_shape);
     d.arrays.push(GridArray {
@@ -264,7 +264,7 @@ fn build_large_parts_array_project() -> ProjectData {
     // Linked PartDef with 6 shapes (outer rounded rect + 5 holes)
     let mut part_loops = Vec::with_capacity(6);
     let mut outer = shapes::new_rect([-20.0, -14.0], [20.0, 14.0], 3.0, OperationId::from_wire(1));
-    outer.id = 101;
+    outer.id = patiocnc_core::ids::ObjectId::from_wire(101);
     part_loops.push(outer);
     for (k, c) in [
         [-12.0, -7.0],
@@ -277,11 +277,11 @@ fn build_large_parts_array_project() -> ProjectData {
     .enumerate()
     {
         let mut hole = shapes::new_circle(*c, 3.0, OperationId::from_wire(2));
-        hole.id = 102 + k as u64;
+        hole.id = patiocnc_core::ids::ObjectId::from_wire(102 + k as u64);
         part_loops.push(hole);
     }
     d.parts.push(PartDef {
-        id: 100,
+        id: patiocnc_core::ids::ObjectId::from_wire(100),
         name: "Plate".into(),
         loops: part_loops,
         groups: vec![],
@@ -291,8 +291,8 @@ fn build_large_parts_array_project() -> ProjectData {
         let col = idx % 10;
         let row = idx / 10;
         d.instances.push(PartInstance {
-            id: 200 + idx as u64,
-            part: 100,
+            id: patiocnc_core::ids::ObjectId::from_wire(200 + idx as u64),
+            part: patiocnc_core::ids::ObjectId::from_wire(100),
             x: 260.0 + col as f64 * 60.0,
             y: 40.0 + row as f64 * 50.0,
             rot_deg: (idx % 8) as f64 * 45.0,
@@ -409,7 +409,7 @@ fn build_open_segments_for_cleanup(chains: usize, segs_per_chain: usize) -> Vec<
             let p0 = [cx + r * a0.cos(), cy + r * a0.sin()];
             let p1 = [cx + r * a1.cos(), cy + r * a1.sin()];
             if let Some(mut lp) = shapes::new_poly(&[p0, p1], false, None) {
-                lp.id = id;
+                lp.id = patiocnc_core::ids::ObjectId::from_wire(id);
                 id += 1;
                 loops.push(lp);
             }
@@ -1002,7 +1002,7 @@ fn main() -> Result<(), String> {
                     0.0,
                     None,
                 );
-                lp.id = (i + 1) as u64;
+                lp.id = patiocnc_core::ids::ObjectId::from_wire((i + 1) as u64);
                 lp
             })
             .collect();

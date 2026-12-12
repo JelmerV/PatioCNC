@@ -44,7 +44,7 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
 }
 
 pub(super) fn enter_node_edit(app: &mut App, id: u64) {
-    let Some(l) = app.doc.data().loops.iter().find(|l| l.id == id) else {
+    let Some(l) = app.doc.data().loops.iter().find(|l| l.id.get() == id) else {
         return;
     };
     if shapes::is_point(l) {
@@ -167,7 +167,7 @@ pub(super) fn node_interaction(
     let prim = PointerButton::Primary;
     let (keys, pointer_w) = (input.keys, input.pointer);
     let shift = keys.shift;
-    let Some(l) = app.doc.data().loops.iter().find(|l| l.id == id) else {
+    let Some(l) = app.doc.data().loops.iter().find(|l| l.id.get() == id) else {
         return;
     };
     let pts = shapes::points(l);
@@ -216,7 +216,7 @@ pub(super) fn node_interaction(
             if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
                 let nodes = app.canvas.node_sel.clone();
                 app.edit_continuous(None, |d| {
-                    if let Some(l) = d.loops.iter_mut().find(|l| l.id == id) {
+                    if let Some(l) = d.loops.iter_mut().find(|l| l.id.get() == id) {
                         shapes::move_points(l, &nodes, step[0], step[1]);
                     }
                 });
@@ -260,12 +260,19 @@ pub(super) fn node_interaction(
                     app.canvas.node_sel.insert(k);
                 }
             } else {
-                let Some(mut l) = app.doc.data().loops.iter().find(|l| l.id == id).cloned() else {
+                let Some(mut l) = app
+                    .doc
+                    .data()
+                    .loops
+                    .iter()
+                    .find(|l| l.id.get() == id)
+                    .cloned()
+                else {
                     return;
                 };
                 if let Some(k) = shapes::insert_point(&mut l, w, tol) {
                     app.edit(None, |d| {
-                        if let Some(slot) = d.loops.iter_mut().find(|s| s.id == id) {
+                        if let Some(slot) = d.loops.iter_mut().find(|s| s.id.get() == id) {
                             *slot = l;
                         }
                     });
@@ -283,7 +290,7 @@ pub(super) fn node_interaction(
         if let Some(w) = hover_w {
             if node_at(app, &pts, w).is_some() {
                 ctx.set_cursor_icon(egui::CursorIcon::Grab);
-            } else if let Some(l) = app.doc.data().loops.iter().find(|l| l.id == id) {
+            } else if let Some(l) = app.doc.data().loops.iter().find(|l| l.id.get() == id) {
                 if l.pts.len() >= 4 && shapes::dist_to_loop(l, w) <= tol {
                     ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
                 }

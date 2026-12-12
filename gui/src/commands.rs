@@ -175,7 +175,7 @@ mod tests {
         );
         // the selection names shape ids: pick the loaded rectangle so "Add pocket operation" can run
         let first = app.doc.data().loops[0].id;
-        app.doc.set_selection([first].into_iter().collect());
+        app.doc.set_selection([first.get()].into_iter().collect());
         let count = app.doc.data().ops.len();
         for _ in 0..3 {
             let _ = ctx.run(Default::default(), |ctx| window(ctx, &mut app));

@@ -24,7 +24,7 @@ pub(super) fn add_op_buttons(
     let mut add_kind: Option<OpKind> = None;
     // two rows: the plain operations with the collapse button at the right edge, then Inlay (it adds two operations)
     // an operation is made for the shapes that are selected, so the buttons wait for a selection
-    let has_sel = d.loops.iter().any(|l| sel.contains(&l.id));
+    let has_sel = d.loops.iter().any(|l| sel.contains(&l.id.get()));
     let all_folded = d.ops.iter().all(|o| collapsed.contains(&o.id));
     let has_model = d.relief.is_some();
     // the eight buttons: Profile, Pocket, V-carve, Drill, then Inlay, Draw, 3D relief, Photo
@@ -265,7 +265,7 @@ pub(super) fn operations_section(
         d.loops
             .iter()
             .chain(d.parts.iter().flat_map(|p| p.loops.iter()))
-            .filter(|l| sel.contains(&l.id))
+            .filter(|l| sel.contains(&l.id.get()))
             .flat_map(|l| l.ops.iter().copied())
             .collect()
     };
@@ -546,10 +546,10 @@ pub(super) fn operations_section(
                         .loops
                         .iter()
                         .filter(|l| op_sel.iter().any(|o| l.uses_operation(*o)))
-                        .map(|l| l.id)
+                        .map(|l| l.id.get())
                         .collect();
                 } else {
-                    *sel = mine.collect();
+                    *sel = mine.map(|id| id.get()).collect();
                 }
             }
             // one of the operations edited together: a check mark at the left of its title
@@ -623,7 +623,7 @@ pub(super) fn operations_section(
                 d.loops
                     .iter()
                     .filter(|l| !l.uses_operation(id) && d.op_cuts(&d.ops[i], l))
-                    .map(|l| l.id)
+                    .map(|l| l.id.get())
                     .collect()
             };
             let o = &mut d.ops[i];

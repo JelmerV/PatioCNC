@@ -98,6 +98,7 @@ impl App {
         let gone: Vec<u64> = removed
             .iter()
             .filter_map(|&i| self.doc.data().loops.get(i).map(|l| l.id))
+            .map(|id| id.get())
             .collect();
         for id in &gone {
             self.doc.sel_mut().remove(id);

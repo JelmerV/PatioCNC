@@ -75,7 +75,7 @@ fn an_inlay_with_its_second_tool_and_a_relief_replay_too() {
         .loops
         .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
     patiocnc_core::ids::normalize(&mut f.data);
-    let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
+    let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id.get()].into_iter().collect();
     shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Inlay);
     let o = generate(&f.data, Units::Metric).unwrap();
     assert!(

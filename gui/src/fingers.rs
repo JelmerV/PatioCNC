@@ -43,7 +43,7 @@ impl App {
             .data()
             .loops
             .iter()
-            .any(|l| self.doc.selection().contains(&l.id) && l.rc.is_some() && l.closed())
+            .any(|l| self.doc.selection().contains(&l.id.get()) && l.rc.is_some() && l.closed())
     }
 
     /// Cuts fingers into the edges of every selected rectangle. The thickness of the material is the stock's.
@@ -122,6 +122,7 @@ impl App {
             let gone: Vec<u64> = removed
                 .iter()
                 .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+                .map(|id| id.get())
                 .collect();
             for &i in removed.iter().rev() {
                 d.loops.remove(i);
@@ -130,7 +131,7 @@ impl App {
             let start = d.loops.len();
             d.loops.extend(new);
             patiocnc_core::ids::normalize(d);
-            d.loops[start..].iter().map(|l| l.id).collect()
+            d.loops[start..].iter().map(|l| l.id.get()).collect()
         });
         self.doc.set_selection(new_sel);
         Some(if dogs > 0 {
@@ -344,7 +345,7 @@ mod tests {
             d.oid = 1;
         });
         let id = a.doc.data().loops[0].id;
-        a.doc.set_selection([id].into_iter().collect());
+        a.doc.set_selection([id.get()].into_iter().collect());
         assert!(a.selection_has_rect());
         let n0 = a.doc.data().loops[0].pts.len();
         let msg = a
@@ -365,7 +366,7 @@ mod tests {
         assert_eq!(a.doc.data().loops[0].pts.len(), n0);
         assert_eq!(a.doc.data().loops[0].id, id);
         // slots with dogbones add reliefs
-        a.doc.set_selection([id].into_iter().collect());
+        a.doc.set_selection([id.get()].into_iter().collect());
         let msg = a
             .finger_selection(
                 [Edge::Slots, Edge::Flat, Edge::Flat, Edge::Flat],
@@ -393,13 +394,13 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         let (r_id, c_id) = (a.doc.data().loops[0].id, a.doc.data().loops[1].id);
-        a.doc.set_selection([c_id].into_iter().collect());
+        a.doc.set_selection([c_id.get()].into_iter().collect());
         assert!(!a.selection_has_rect());
         assert!(a
             .finger_selection([Edge::Tabs; 4], 10.0, 0.0, None)
             .unwrap()
             .contains("Select a rectangle"));
-        a.doc.set_selection([r_id].into_iter().collect());
+        a.doc.set_selection([r_id.get()].into_iter().collect());
         assert!(a
             .finger_selection([Edge::Flat; 4], 10.0, 0.0, None)
             .unwrap()
@@ -439,7 +440,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection([a.doc.data().loops[0].id].into_iter().collect());
+            .set_selection([a.doc.data().loops[0].id.get()].into_iter().collect());
         a.finger_selection(
             [Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat],
             10.0,
@@ -471,7 +472,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         b.doc
-            .set_selection([b.doc.data().loops[0].id].into_iter().collect());
+            .set_selection([b.doc.data().loops[0].id.get()].into_iter().collect());
         b.finger_selection(
             [Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat],
             10.0,

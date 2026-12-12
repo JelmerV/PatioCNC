@@ -47,19 +47,23 @@ fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
     if sel.is_empty() {
         return SelInfo::default();
     }
-    let picked: Vec<&LoopData> = data.loops.iter().filter(|l| sel.contains(&l.id)).collect();
+    let picked: Vec<&LoopData> = data
+        .loops
+        .iter()
+        .filter(|l| sel.contains(&l.id.get()))
+        .collect();
     // a placed Part instance moves and turns as a whole, but is not resized (its Part is edited in the Part editor)
     let insts: Vec<&patiocnc_core::model::PartInstance> = data
         .instances
         .iter()
-        .filter(|i| sel.contains(&i.id))
+        .filter(|i| sel.contains(&i.id.get()))
         .collect();
     // the features of Parts (picked in Operations): selected, but they have no box of their own, and are not moved here
     let features = data
         .parts
         .iter()
         .flat_map(|p| p.loops.iter())
-        .filter(|l| sel.contains(&l.id))
+        .filter(|l| sel.contains(&l.id.get()))
         .count();
     let valid_sel_count = picked.len() + insts.len() + features;
     let bbox = patiocnc_core::parts::selection_bbox(data, sel);
@@ -70,6 +74,7 @@ fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
         .filter(|l| data.shape_hidden(l))
         .map(|l| l.id)
         .chain(insts.iter().filter(|i| i.hide).map(|i| i.id))
+        .map(|id| id.get())
         .collect();
     let obj_count = data.unit_count_of(picked.iter().copied()) + insts.len() + features;
     let single_unit = if obj_count == 1 {
@@ -149,7 +154,7 @@ mod tests {
             env!("CARGO_MANIFEST_DIR")
         ));
         let first_id = a.doc.data().loops[0].id;
-        a.doc.set_selection([first_id].into_iter().collect());
+        a.doc.set_selection([first_id.get()].into_iter().collect());
 
         let first = a.sel_info();
         let again = a.sel_info();

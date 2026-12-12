@@ -17,7 +17,7 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App) {
             .data()
             .loops
             .iter()
-            .filter(|l| app.doc.selection().contains(&l.id))
+            .filter(|l| app.doc.selection().contains(&l.id.get()))
             .flat_map(|l| l.ops.iter().copied())
             .collect();
     }

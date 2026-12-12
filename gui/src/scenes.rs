@@ -534,14 +534,14 @@ impl App {
         {
             let id0 = a.doc.data().loops[0].id;
             a.edit(None, |d| {
-                patiocnc_core::objects::set_name(d, &[id0], "Outer edge")
+                patiocnc_core::objects::set_name(d, &[id0.get()], "Outer edge")
             });
             a.edit(None, |d| shapes::translate(&mut d.loops[0], 12.0, 0.0));
             if let Some(&op) = a.doc.data().loops[0].ops.first() {
                 a.edit(None, |d| {
                     shapes::edit_operation_shapes(
                         d,
-                        &[id0].into_iter().collect(),
+                        &[id0.get()].into_iter().collect(),
                         op,
                         shapes::Membership::Remove,
                     )
@@ -553,12 +553,12 @@ impl App {
         }
         if s.select_all {
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
         }
         if s.edit_part {
             if let Some(i) = a.doc.data().instances.first().map(|i| i.id) {
                 a.ui.step = crate::app::Step::Design;
-                a.enter_part_edit(i);
+                a.enter_part_edit(i.get());
             }
         }
         if let Some(id) = s.feature {
@@ -572,6 +572,7 @@ impl App {
             a.doc.set_selection(
                 idx.iter()
                     .filter_map(|&i| a.doc.data().loops.get(i).map(|l| l.id))
+                    .map(|id| id.get())
                     .collect(),
             );
         }
@@ -590,6 +591,7 @@ impl App {
                     .first()
                     .map(|l| l.id)
                     .into_iter()
+                    .map(|id| id.get())
                     .collect(),
             );
         }
@@ -611,11 +613,11 @@ impl App {
         if s.show_array {
             a.tools.array.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
         }
         if let Some(i) = s.array_path {
             a.tools.array.along = true;
-            a.tools.array.path = a.doc.data().loops.get(i).map(|l| l.id);
+            a.tools.array.path = a.doc.data().loops.get(i).map(|l| l.id.get());
             a.doc.set_selection(
                 a.doc
                     .data()
@@ -623,13 +625,14 @@ impl App {
                     .first()
                     .map(|l| l.id)
                     .into_iter()
+                    .map(|id| id.get())
                     .collect(),
             );
         }
         if s.show_corners {
             a.tools.corners.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
         }
         if let Some(v) = &s.show_box {
             a.tools.boxgen.open = true;
@@ -638,12 +641,12 @@ impl App {
         if s.show_fingers {
             a.tools.fingers.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
         }
         if s.show_combine {
             a.tools.combine.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
         }
         if s.show_clean {
             a.tools.clean.open = true;
@@ -651,17 +654,17 @@ impl App {
         if s.show_align {
             a.tools.align.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
         }
         if s.show_reliefgen {
             a.tools.reliefgen.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
         }
         if s.show_offset {
             a.tools.offset.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
         }
         if s.deselect {
             a.doc.sel_mut().clear();
@@ -689,7 +692,7 @@ impl App {
             };
             a.edit(None, |d| d.loops = loops);
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
             a.canvas.preview_on = false;
             match which.as_str() {
                 "combine" => {
@@ -833,9 +836,9 @@ impl App {
         if let Some(i) = s.node_edit {
             let id = a.doc.data().loops.get(i).map(|l| l.id);
             a.canvas.mode = Mode::Node;
-            a.canvas.node_edit = id;
+            a.canvas.node_edit = id.map(|id| id.get());
             if let Some(id) = id {
-                a.doc.sel_mut().insert(id);
+                a.doc.sel_mut().insert(id.get());
             }
             a.canvas.node_sel.extend([0usize, 1]);
         }
@@ -886,7 +889,7 @@ impl App {
                         .loops
                         .iter()
                         .filter(|l| l.uses_operation(id))
-                        .map(|l| l.id)
+                        .map(|l| l.id.get())
                         .collect(),
                 );
                 a.ui.collapsed = a

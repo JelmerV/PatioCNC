@@ -147,13 +147,13 @@ mod tests {
             patiocnc_core::ids::normalize(d);
             let target = d.add_layer("Cut");
             d.loops[1].lay = Some(target);
-            let selected = [d.loops[1].id].into_iter().collect();
+            let selected = [d.loops[1].id.get()].into_iter().collect();
             shapes::add_operation(d, &selected, patiocnc_core::opkind::OpKind::Outside);
             d.loops[1].ops.clear();
             d.ops[0].p.layers = vec![target];
             target
         });
-        let ids = a.doc.data().loops.iter().map(|l| l.id).collect();
+        let ids = a.doc.data().loops.iter().map(|l| l.id.get()).collect();
         a.doc.set_selection(ids);
         a.group_selection();
         a.ui.group_ask.as_mut().unwrap().target = target;
@@ -231,7 +231,7 @@ mod tests {
         a.edit(None, |d| {
             d.loops[1].lay = Some(lay2);
         });
-        let ids: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
+        let ids: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id.get()).collect();
         a.doc.set_selection(ids.clone());
 
         a.group_selection();

@@ -377,7 +377,7 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     let shapes = a.doc.data().loops.len();
 
     // 1. select everything and Make part (Ctrl+Shift+P): one instance, selected, where the shapes were
-    let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
+    let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id.get()).collect();
     a.doc.set_selection(all);
     a.make_part_from_selection();
     let first = a.selected_instance().expect("the new instance is selected");
@@ -396,7 +396,7 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     assert!(a.part_editing());
     frames(&mut a, &ctx, 3);
     let one = a.doc.data().loops[0].id;
-    a.doc.set_selection(BTreeSet::from([one]));
+    a.doc.set_selection(BTreeSet::from([one.get()]));
     a.nudge(1.0, 0.0);
     frames(&mut a, &ctx, 2);
     a.finish_part_edit();

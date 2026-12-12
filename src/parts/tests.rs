@@ -3,8 +3,8 @@ use crate::shapes::{add_operation, bbox, blank_project, new_circle, new_poly, ne
 
 fn inst(x: f64, y: f64, rot: f64, mirror: bool) -> PartInstance {
     PartInstance {
-        id: 1,
-        part: 1,
+        id: ObjectId::from_wire(1),
+        part: ObjectId::from_wire(1),
         x,
         y,
         rot_deg: rot,
@@ -139,9 +139,9 @@ fn project() -> (ProjectData, BTreeSet<u64>, OperationId, OperationId) {
     d.loops.push(new_circle([100.0, 100.0], 3.0, None));
     crate::ids::normalize(&mut d);
     let (a, b) = (d.loops[0].id, d.loops[1].id);
-    add_operation(&mut d, &BTreeSet::from([a]), OpKind::Outside);
+    add_operation(&mut d, &BTreeSet::from([a.get()]), OpKind::Outside);
     let prof = crate::ids::OperationId::from_wire(d.oid).unwrap();
-    add_operation(&mut d, &BTreeSet::from([b]), OpKind::Pocket);
+    add_operation(&mut d, &BTreeSet::from([b.get()]), OpKind::Pocket);
     let pocket = crate::ids::OperationId::from_wire(d.oid).unwrap();
     let o = d.ops.iter_mut().find(|o| o.id == prof).unwrap();
     o.p.tabs = true;
@@ -157,7 +157,7 @@ fn project() -> (ProjectData, BTreeSet<u64>, OperationId, OperationId) {
             v: 0.5,
         },
     ]);
-    (d, BTreeSet::from([a, b]), prof, pocket)
+    (d, BTreeSet::from([a, b].map(|id| id.get())), prof, pocket)
 }
 
 #[test]
@@ -168,7 +168,7 @@ fn make_part_moves_the_shapes_keeps_ids_and_operations_and_converts_the_tabs() {
     assert_eq!(d.loops.len(), 1, "the circle stays");
     assert_eq!((d.parts.len(), d.instances.len()), (1, 1));
     let (p, i) = (&d.parts[0], &d.instances[0]);
-    assert_eq!(i.id, id);
+    assert_eq!(i.id, ObjectId::from_wire(id));
     assert_eq!(p.name, "Part 1");
     assert_eq!(
         (i.x, i.y),
@@ -176,7 +176,7 @@ fn make_part_moves_the_shapes_keeps_ids_and_operations_and_converts_the_tabs() {
         "placed at the centre of the shapes"
     );
     assert_eq!(
-        p.loops.iter().map(|l| l.id).collect::<BTreeSet<_>>(),
+        p.loops.iter().map(|l| l.id.get()).collect::<BTreeSet<_>>(),
         sel,
         "the shapes keep their ids"
     );
@@ -243,7 +243,7 @@ fn moving_turning_deleting_and_picking_instances() {
     let both = BTreeSet::from([a, b]);
     assert_eq!(selection_bbox(&d, &both), Some([10.0, 10.0, 150.0, 30.0]));
     let circle = d.loops[0].id;
-    let j = selection_bbox(&d, &BTreeSet::from([a, circle])).unwrap();
+    let j = selection_bbox(&d, &BTreeSet::from([a, circle.get()])).unwrap();
     assert!(
         near([j[0], j[1]], [10.0, 10.0])
             && near(
@@ -252,7 +252,7 @@ fn moving_turning_deleting_and_picking_instances() {
             ),
         "shapes and instances together: {j:?}"
     );
-    translate_selection(&mut d, &BTreeSet::from([a, circle]), 5.0, 1.0);
+    translate_selection(&mut d, &BTreeSet::from([a, circle.get()]), 5.0, 1.0);
     assert_eq!((d.instances[0].x, d.instances[0].y), (35.0, 21.0));
     assert!((bbox(&d.loops[0]).unwrap()[0] - 102.0).abs() < 0.01);
     d.instances[1].lock = true;
@@ -301,7 +301,7 @@ fn moving_turning_deleting_and_picking_instances() {
         "a hidden one is not"
     );
     assert_eq!(duplicate_instances(&mut d, &both, 0.0, 50.0).len(), 2);
-    let all: BTreeSet<u64> = d.instances.iter().map(|i| i.id).collect();
+    let all: BTreeSet<u64> = d.instances.iter().map(|i| i.id.get()).collect();
     assert!(delete_instances(&mut d, &all));
     assert!(d.parts.is_empty(), "the Part goes with its last instance");
 }
@@ -412,10 +412,15 @@ fn duplicate_mirror_copy_and_make_unique() {
     let p2 = make_unique(&mut d, &BTreeSet::from([i1])).unwrap();
     assert_eq!(d.parts.len(), 2);
     assert_eq!(d.parts[1].name, "Side (copy)");
-    assert_eq!(d.instances.iter().find(|i| i.id == i1).unwrap().part, p2);
-    let new_ids: BTreeSet<u64> = d.parts[1].loops.iter().map(|l| l.id).collect();
+    assert_eq!(
+        d.instances.iter().find(|i| i.id.get() == i1).unwrap().part,
+        ObjectId::from_wire(p2)
+    );
+    let new_ids: BTreeSet<u64> = d.parts[1].loops.iter().map(|l| l.id.get()).collect();
     assert!(new_ids.is_disjoint(&sel));
-    assert!(d.parts[1].tabs.iter().all(|t| new_ids.contains(&t.s)) && d.parts[1].tabs.len() == 2);
+    assert!(
+        d.parts[1].tabs.iter().all(|t| new_ids.contains(&t.s.get())) && d.parts[1].tabs.len() == 2
+    );
     assert_eq!(
         crate::ids::all_ids(&d).len(),
         1 + 2 + 2 * 2 + 3,
@@ -465,12 +470,34 @@ fn break_into_shapes_gives_placed_shapes_their_tabs_and_text_groups() {
         .tab_pts
         .clone()
         .unwrap();
-    assert_eq!(tabs.iter().filter(|t| t.s == a[0]).count(), 2);
-    assert_eq!(tabs.iter().filter(|t| t.s == b[0]).count(), 2);
+    assert_eq!(
+        tabs.iter()
+            .filter(|t| t.s == ObjectId::from_wire(a[0]))
+            .count(),
+        2
+    );
+    assert_eq!(
+        tabs.iter()
+            .filter(|t| t.s == ObjectId::from_wire(b[0]))
+            .count(),
+        2
+    );
     // the unmirrored copy keeps its text, the mirrored one is plain outlines; both groups are new and unlocked
     assert_eq!(d.groups.len(), 2);
-    let ga = d.loops.iter().find(|l| l.id == a[1]).unwrap().grp.unwrap();
-    let gb = d.loops.iter().find(|l| l.id == b[1]).unwrap().grp.unwrap();
+    let ga = d
+        .loops
+        .iter()
+        .find(|l| l.id == ObjectId::from_wire(a[1]))
+        .unwrap()
+        .grp
+        .unwrap();
+    let gb = d
+        .loops
+        .iter()
+        .find(|l| l.id == ObjectId::from_wire(b[1]))
+        .unwrap()
+        .grp
+        .unwrap();
     assert_ne!(ga, gb);
     let (ta, tb) = (
         d.groups.iter().find(|g| g.id == ga).unwrap(),
@@ -490,19 +517,19 @@ fn repair_refs_drops_dangling_instances_tabs_and_orphan_parts() {
     let (mut d, sel, prof, _) = project();
     let i0 = make_part(&mut d, &sel, "").unwrap();
     d.parts.push(PartDef {
-        id: 999,
+        id: ObjectId::from_wire(999),
         ..PartDef::default()
     });
     d.instances.push(PartInstance {
-        id: 998,
-        part: 12345,
+        id: ObjectId::from_wire(998),
+        part: ObjectId::from_wire(12345),
         ..PartInstance::default()
     });
     d.ops.retain(|o| o.id != prof);
     let ops: Vec<OperationId> = d.ops.iter().map(|o| o.id).collect();
     repair_refs(&mut d, &ops);
     assert_eq!(
-        d.instances.iter().map(|i| i.id).collect::<Vec<_>>(),
+        d.instances.iter().map(|i| i.id.get()).collect::<Vec<_>>(),
         vec![i0]
     );
     assert_eq!(d.parts.len(), 1);
@@ -516,18 +543,24 @@ fn inlays_need_one_placement() {
         .push(new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None));
     crate::ids::normalize(&mut d);
     let s = d.loops[0].id;
-    add_operation(&mut d, &BTreeSet::from([s]), OpKind::Inlay);
+    add_operation(&mut d, &BTreeSet::from([s.get()]), OpKind::Inlay);
     assert!(inlay_conflicts(&d).is_empty());
     // a one-instance Part is fine
-    let i0 = make_part(&mut d, &BTreeSet::from([s]), "Star").unwrap();
-    assert!(inlay_conflicts(&d).is_empty() && inlay_refused(&d, &BTreeSet::from([s])).is_none());
+    let i0 = make_part(&mut d, &BTreeSet::from([s.get()]), "Star").unwrap();
+    assert!(
+        inlay_conflicts(&d).is_empty() && inlay_refused(&d, &BTreeSet::from([s.get()])).is_none()
+    );
     let i1 = duplicate_instance(&mut d, i0, 40.0, 0.0).unwrap();
     let c = inlay_conflicts(&d);
     assert_eq!(c.len(), 1);
     assert!(c[0].contains("'Star' (2 instances)"), "{c:?}");
-    assert!(inlay_refused(&d, &BTreeSet::from([s])).is_some());
+    assert!(inlay_refused(&d, &BTreeSet::from([s.get()])).is_some());
     // a skipped instance is not cut, so one placement is left
-    d.instances.iter_mut().find(|i| i.id == i1).unwrap().skip = true;
+    d.instances
+        .iter_mut()
+        .find(|i| i.id.get() == i1)
+        .unwrap()
+        .skip = true;
     assert!(inlay_conflicts(&d).is_empty());
     // a live array of more than one cell is refused
     let mut e = blank_project().data;
@@ -535,7 +568,7 @@ fn inlays_need_one_placement() {
         .push(new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None));
     crate::ids::normalize(&mut e);
     let s = e.loops[0].id;
-    add_operation(&mut e, &BTreeSet::from([s]), OpKind::Inlay);
+    add_operation(&mut e, &BTreeSet::from([s.get()]), OpKind::Inlay);
     crate::arrays::create(
         &mut e,
         &[0],
@@ -563,32 +596,39 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     let second = duplicate_instance(&mut d, first, 0.0, 100.0).unwrap();
     // the second is mirrored and turned a quarter: local (x, y) lands at (30 - y, 120 - x)
     {
-        let i = d.instances.iter_mut().find(|i| i.id == second).unwrap();
+        let i = d
+            .instances
+            .iter_mut()
+            .find(|i| i.id.get() == second)
+            .unwrap();
         i.rot_deg = 90.0;
         i.mirror = true;
     }
     let pid = d.parts[0].id;
 
     // picking: the feature and the instance it was picked on
-    assert_eq!(pick_feature(&d, [30.0, 10.0], 0.5), Some((a, first)));
-    assert_eq!(pick_feature(&d, [20.0, 120.0], 0.5), Some((a, second)));
+    assert_eq!(pick_feature(&d, [30.0, 10.0], 0.5), Some((a.get(), first)));
+    assert_eq!(
+        pick_feature(&d, [20.0, 120.0], 0.5),
+        Some((a.get(), second))
+    );
     assert_eq!(pick_instance(&d, [20.0, 120.0], 0.5), Some(second));
-    assert_eq!(feature_instances(&d, a), Some(2));
+    assert_eq!(feature_instances(&d, a.get()), Some(2));
     assert_eq!(
         features_in_box(&d, [0.0, 0.0, 60.0, 40.0], false),
-        vec![a, b]
+        vec![a.get(), b.get()]
     );
     assert_eq!(
         features_in_box(&d, [25.0, 0.0, 26.0, 40.0], true),
-        vec![a, b],
+        vec![a.get(), b.get()],
         "touching"
     );
     assert_eq!(
-        feature_label(&d, &BTreeSet::from([a])).as_deref(),
+        feature_label(&d, &BTreeSet::from([a.get()])).as_deref(),
         Some("Part feature · 2 instances")
     );
     assert_eq!(
-        feature_label(&d, &BTreeSet::from([a, b])).as_deref(),
+        feature_label(&d, &BTreeSet::from([a.get(), b.get()])).as_deref(),
         Some("2 part features · 2 instances")
     );
     assert_eq!(feature_label(&d, &BTreeSet::from([first])), None);
@@ -596,7 +636,7 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     // attaching and detaching a feature edits the Part, so every instance follows
     assert!(shapes::edit_operation_shapes(
         &mut d,
-        &BTreeSet::from([a]),
+        &BTreeSet::from([a.get()]),
         pocket,
         shapes::Membership::Add
     ));
@@ -616,7 +656,7 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     );
     assert!(shapes::edit_operation_shapes(
         &mut d,
-        &BTreeSet::from([a]),
+        &BTreeSet::from([a.get()]),
         pocket,
         shapes::Membership::Remove
     ));
@@ -636,7 +676,7 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     // a tab placed on the second instance is held by the Part and shown on both
     let held = d.parts[0].tabs.len();
     assert_eq!(part_tab_count(&d, prof), held);
-    assert!(add_part_tab(&mut d, prof, a, second, [20.0, 125.0]));
+    assert!(add_part_tab(&mut d, prof, a.get(), second, [20.0, 125.0]));
     let t = *d.parts[0].tabs.last().unwrap();
     assert!(close([t.x, t.y], [-5.0, 10.0]), "{t:?}");
     let shown: Vec<PlacedTab> = placed_tabs(&d, prof)
@@ -658,14 +698,21 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     );
     assert_eq!(
         nearest_feature(&d, prof, [36.0, 31.0]).map(|n| (n.0, n.1)),
-        Some((a, first))
+        Some((a.get(), first))
     );
     // dragged on the first instance: it moves on both
-    assert!(move_part_tab(&mut d, pid, held, a, first, [35.0, 30.5]));
+    assert!(move_part_tab(
+        &mut d,
+        pid.get(),
+        held,
+        a.get(),
+        first,
+        [35.0, 30.5]
+    ));
     let t = d.parts[0].tabs[held];
     assert!(close([t.x, t.y], [5.0, 10.0]), "{t:?}");
     assert!(
-        !move_part_tab(&mut d, pid, held, a, first, [35.0, 30.5]),
+        !move_part_tab(&mut d, pid.get(), held, a.get(), first, [35.0, 30.5]),
         "no change, no edit"
     );
     // the cut has it on every placement: the expansion turns it into a tab of each placed outline
@@ -682,7 +729,7 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
             .len(),
         2 * (held + 1)
     );
-    assert!(remove_part_tab(&mut d, pid, held) && !remove_part_tab(&mut d, pid, 99));
+    assert!(remove_part_tab(&mut d, pid.get(), held) && !remove_part_tab(&mut d, pid.get(), 99));
     // switching to manual seeds the Part's shapes; back to automatic clears them
     assert!(clear_part_tabs(&mut d, prof));
     assert_eq!(part_tab_count(&d, prof), 0);
@@ -694,22 +741,22 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     );
 
     // the start point, set where the pointer meets the outline on the mirrored, turned instance
-    assert!(set_feature_start(&mut d, a, second, [20.0, 125.0]));
+    assert!(set_feature_start(&mut d, a.get(), second, [20.0, 125.0]));
     let l = d.parts[0].loops.iter().find(|l| l.id == a).unwrap().clone();
     assert!(close(
         shapes::point_at_fraction(&l, l.start.unwrap()).unwrap(),
         [-5.0, 10.0]
     ));
     for (inst, at) in [(first, [25.0, 30.0]), (second, [20.0, 125.0])] {
-        let w = feature_world(&d, a, inst).unwrap();
+        let w = feature_world(&d, a.get(), inst).unwrap();
         assert!(
             close(shapes::point_at_fraction(&w, w.start.unwrap()).unwrap(), at),
             "every instance starts at the same place of its outline"
         );
     }
     assert!(
-        !set_feature_start(&mut d, a, second, [20.0, 125.0]),
+        !set_feature_start(&mut d, a.get(), second, [20.0, 125.0]),
         "the same place: no change"
     );
-    assert!(reset_feature_start(&mut d, a) && !reset_feature_start(&mut d, a));
+    assert!(reset_feature_start(&mut d, a.get()) && !reset_feature_start(&mut d, a.get()));
 }

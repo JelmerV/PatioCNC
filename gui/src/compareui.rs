@@ -109,11 +109,14 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                                             r
                                         };
                                         if r.hovered() && (c.shape.is_some() || c.was.is_some()) {
-                                            hover = Some((c.shape, c.was));
+                                            hover = Some((
+                                                c.shape.map(|id| id.get()),
+                                                c.was.map(|id| id.get()),
+                                            ));
                                         }
                                         if r.clicked() {
                                             if let Some(id) = c.shape {
-                                                pick = Some(id);
+                                                pick = Some(id.get());
                                             } else if let Some(id) = c.op.filter(|id| {
                                                 app.doc.data().ops.iter().any(|o| o.id == *id)
                                             }) {
@@ -132,7 +135,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         crate::hoverlink::loops(ctx, patiocnc_core::ids::positions(app.doc.data(), &now_ids));
         crate::hoverlink::ghosts(
             ctx,
-            was.and_then(|k| saved.loops.iter().find(|l| l.id == k).cloned())
+            was.and_then(|k| saved.loops.iter().find(|l| l.id.get() == k).cloned())
                 .into_iter()
                 .collect(),
         );

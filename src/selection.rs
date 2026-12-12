@@ -2,6 +2,7 @@
 //! selected, moved and copied as one unit. Pure functions of the project, so the rules are tested here and the
 //! window only calls them. Selections are sets of shape ids (`LoopData::id`), not list positions.
 use crate::ids::LayerId;
+use crate::ids::ObjectId;
 use crate::model::ProjectData;
 use crate::shapes::GroupCopies;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -11,25 +12,26 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SelItem {
     /// A top-level shape, by id.
-    Shape(u64),
+    Shape(ObjectId),
     /// A whole placed instance, by id: Design, and Operations with Arrange on.
-    Instance(u64),
+    Instance(ObjectId),
     /// A shape inside a Part, by the Part's and the shape's ids: Operations picking and in-place Part editing.
-    PartShape { part: u64, shape: u64 },
+    PartShape { part: ObjectId, shape: ObjectId },
 }
 
 impl SelItem {
     /// The id the selection holds for it.
     pub fn id(self) -> u64 {
         match self {
-            SelItem::Shape(id) | SelItem::Instance(id) => id,
-            SelItem::PartShape { shape, .. } => shape,
+            SelItem::Shape(id) | SelItem::Instance(id) => id.get(),
+            SelItem::PartShape { shape, .. } => shape.get(),
         }
     }
 }
 
 /// What the selected id `id` stands for, or `None` when nothing in the project has it.
 pub fn item(d: &ProjectData, id: u64) -> Option<SelItem> {
+    let id = ObjectId::from_wire(id);
     if d.loops.iter().any(|l| l.id == id) {
         return Some(SelItem::Shape(id));
     }
@@ -54,7 +56,7 @@ fn loops_of<'a>(
     d: &'a ProjectData,
     sel: &'a BTreeSet<u64>,
 ) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a {
-    d.loops.iter().filter(|l| sel.contains(&l.id))
+    d.loops.iter().filter(|l| sel.contains(&l.id.get()))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -65,8 +67,8 @@ enum Membership {
 
 /// Index of the links that join shapes into selection units.
 pub(crate) struct Units {
-    memberships: HashMap<u64, Vec<Membership>>,
-    members: HashMap<Membership, Vec<u64>>,
+    memberships: HashMap<ObjectId, Vec<Membership>>,
+    members: HashMap<Membership, Vec<ObjectId>>,
 }
 
 impl Units {
@@ -94,12 +96,12 @@ impl Units {
 
     pub(crate) fn resolve(&self, seed: &[u64]) -> Vec<u64> {
         if let [id] = seed {
-            if !self.memberships.contains_key(id) {
+            if !self.memberships.contains_key(&ObjectId::from_wire(*id)) {
                 return vec![*id];
             }
         }
-        let mut shapes: BTreeSet<_> = seed.iter().copied().collect();
-        let mut queue = seed.to_vec();
+        let mut queue: Vec<_> = seed.iter().copied().map(ObjectId::from_wire).collect();
+        let mut shapes: BTreeSet<_> = queue.iter().copied().collect();
         let mut visited = HashSet::new();
         while let Some(id) = queue.pop() {
             for &membership in self.memberships.get(&id).into_iter().flatten() {
@@ -113,14 +115,14 @@ impl Units {
                 }
             }
         }
-        shapes.into_iter().collect()
+        shapes.into_iter().map(ObjectId::get).collect()
     }
 }
 
 /// The shapes of `seed` plus everything that belongs with them (user groups and placed text).
 pub fn unit_of(d: &ProjectData, seed: &[u64]) -> Vec<u64> {
     if let [id] = seed {
-        let grouped = d.loops.iter().find(|l| l.id == *id).is_some_and(|l| {
+        let grouped = d.loops.iter().find(|l| l.id.get() == *id).is_some_and(|l| {
             l.ug.is_some()
                 || l.grp
                     .is_some_and(|id| d.groups.iter().any(|g| g.id == id && g.text.is_some()))
@@ -157,7 +159,7 @@ pub fn unit_count(d: &ProjectData, sel: &BTreeSet<u64>) -> usize {
     let mut grouped = BTreeSet::new();
     let mut found = 0usize;
     for l in &d.loops {
-        if !sel.contains(&l.id) {
+        if !sel.contains(&l.id.get()) {
             continue;
         }
         found += 1;
@@ -176,8 +178,8 @@ pub fn unit_count(d: &ProjectData, sel: &BTreeSet<u64>) -> usize {
     }
     let units = Units::new(d);
     while let Some(&i) = grouped.iter().next() {
-        for k in units.resolve(&[i]) {
-            grouped.remove(&k);
+        for k in units.resolve(&[i.get()]) {
+            grouped.remove(&ObjectId::from_wire(k));
         }
         grouped.remove(&i);
         n += 1;
@@ -214,7 +216,7 @@ pub fn group(d: &mut ProjectData, sel: &BTreeSet<u64>) -> Option<BTreeSet<u64>> 
     let id = GroupCopies::new(&d.loops).fresh();
     let all_ids: BTreeSet<u64> = all.iter().copied().collect();
     for l in &mut d.loops {
-        if all_ids.contains(&l.id) {
+        if all_ids.contains(&l.id.get()) {
             l.ug = Some(id);
         }
     }
@@ -236,7 +238,7 @@ pub fn group_on_layer(
     let lay = (layer_id != LayerId::FIRST).then_some(layer_id);
     let id = GroupCopies::new(&d.loops).fresh();
     for l in &mut d.loops {
-        if all_ids.contains(&l.id) {
+        if all_ids.contains(&l.id.get()) {
             l.ug = Some(id);
             l.lay = lay;
         }
@@ -250,7 +252,7 @@ pub fn ungroup(d: &mut ProjectData, sel: &BTreeSet<u64>) -> bool {
         return false;
     }
     for l in &mut d.loops {
-        if sel.contains(&l.id) {
+        if sel.contains(&l.id.get()) {
             l.ug = None;
         }
     }
@@ -280,14 +282,14 @@ pub fn pick_stack(d: &ProjectData, point: [f64; 2], tolerance: f64) -> Vec<u64> 
     let mut seen = BTreeSet::new();
     let mut hits = Vec::new();
     for l in d.loops.iter().rev() {
-        if d.shape_hidden(l) || seen.contains(&l.id) {
+        if d.shape_hidden(l) || seen.contains(&l.id.get()) {
             continue;
         }
         if crate::shapes::dist_to_loop(l, point) <= tolerance
             || crate::shapes::point_in_loop(l, point)
         {
-            seen.extend(unit_of(d, &[l.id]));
-            hits.push(l.id);
+            seen.extend(unit_of(d, &[l.id.get()]));
+            hits.push(l.id.get());
         }
     }
     hits
@@ -314,7 +316,7 @@ mod tests {
     #[test]
     fn grouping_needs_two_shapes_and_selects_them_all() {
         let mut d = three_circles();
-        let (a, b) = (d.loops[0].id, d.loops[1].id);
+        let (a, b) = (d.loops[0].id.get(), d.loops[1].id.get());
         assert!(!can_group(&d, &set(&[a])));
         assert_eq!(group(&mut d, &set(&[a, b])), Some(set(&[a, b])));
         assert!(
@@ -325,7 +327,11 @@ mod tests {
     #[test]
     fn a_placed_text_is_one_unit_so_it_cannot_be_grouped_alone() {
         let mut d = three_circles();
-        let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
+        let (a, b, c) = (
+            d.loops[0].id.get(),
+            d.loops[1].id.get(),
+            d.loops[2].id.get(),
+        );
         // circles 0 and 1 are the letters of one placed text
         let spec: crate::model::TextSpec = serde_json::from_str(
             r#"{"content":"ab","font":"Hack","size":10.0,"spacing":0.0,"align":"Left"}"#,
@@ -348,7 +354,11 @@ mod tests {
     #[test]
     fn a_click_on_one_member_reaches_the_whole_group() {
         let mut d = three_circles();
-        let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
+        let (a, b, c) = (
+            d.loops[0].id.get(),
+            d.loops[1].id.get(),
+            d.loops[2].id.get(),
+        );
         group(&mut d, &set(&[a, c]));
         assert_eq!(unit_of(&d, &[c]), vec![a, c]);
         assert_eq!(unit_of(&d, &[b]), vec![b]);
@@ -357,7 +367,11 @@ mod tests {
     #[test]
     fn a_group_that_is_the_whole_selection_is_not_grouped_again() {
         let mut d = three_circles();
-        let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
+        let (a, b, c) = (
+            d.loops[0].id.get(),
+            d.loops[1].id.get(),
+            d.loops[2].id.get(),
+        );
         group(&mut d, &set(&[a, b]));
         assert!(is_whole_group(&d, &set(&[a, b])));
         assert!(!can_group(&d, &set(&[a, b])));
@@ -369,7 +383,11 @@ mod tests {
     #[test]
     fn ungroup_frees_the_selected_members() {
         let mut d = three_circles();
-        let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
+        let (a, b, c) = (
+            d.loops[0].id.get(),
+            d.loops[1].id.get(),
+            d.loops[2].id.get(),
+        );
         group(&mut d, &set(&[a, b, c]));
         assert!(ungroup(&mut d, &set(&[a, b, c])));
         assert!(d.loops.iter().all(|l| l.ug.is_none()));
@@ -382,12 +400,16 @@ mod tests {
     #[test]
     fn each_group_gets_its_own_id() {
         let mut d = three_circles();
-        let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
+        let (a, b, c) = (
+            d.loops[0].id.get(),
+            d.loops[1].id.get(),
+            d.loops[2].id.get(),
+        );
         group(&mut d, &set(&[a, b]));
         let first = d.loops[0].ug;
         d.loops.push(shapes::new_circle([70.0, 20.0], 5.0, None));
         crate::ids::normalize(&mut d);
-        let e = d.loops[3].id;
+        let e = d.loops[3].id.get();
         group(&mut d, &set(&[c, e]));
         assert_ne!(first, d.loops[2].ug);
     }
@@ -397,7 +419,7 @@ mod tests {
         let mut d = three_circles();
         let lay = d.add_layer("Second");
         d.loops[1].lay = Some(lay);
-        let (a, b) = (d.loops[0].id, d.loops[1].id);
+        let (a, b) = (d.loops[0].id.get(), d.loops[1].id.get());
         let sel = set(&[a, b]);
         assert_eq!(group_layers(&d, &sel), vec![LayerId::FIRST, lay]);
         assert_eq!(
@@ -445,7 +467,11 @@ mod precision_tests {
         d.loops[0].ug = Some(1);
         d.loops[1].ug = Some(1);
         crate::ids::normalize(&mut d);
-        let (one, two, three) = (d.loops[1].id, d.loops[2].id, d.loops[3].id);
+        let (one, two, three) = (
+            d.loops[1].id.get(),
+            d.loops[2].id.get(),
+            d.loops[3].id.get(),
+        );
         assert_eq!(pick_stack(&d, [20.0, 20.0], 1.0), vec![three, two, one]);
         let layer = d.add_layer("hidden");
         d.layer_mut(layer).unwrap().hidden = true;
@@ -467,22 +493,28 @@ mod sel_item_tests {
         d.loops.push(new_rect([20.0, 0.0], [30.0, 10.0], 0.0, None));
         crate::ids::normalize(&mut d);
         let (a, b) = (d.loops[0].id, d.loops[1].id);
-        let inst = crate::parts::make_part(&mut d, &BTreeSet::from([b]), "").unwrap();
+        let inst = crate::parts::make_part(&mut d, &BTreeSet::from([b.get()]), "").unwrap();
         let part = d.parts[0].id;
-        assert_eq!(item(&d, a), Some(SelItem::Shape(a)));
-        assert_eq!(item(&d, inst), Some(SelItem::Instance(inst)));
-        assert_eq!(item(&d, b), Some(SelItem::PartShape { part, shape: b }));
+        assert_eq!(item(&d, a.get()), Some(SelItem::Shape(a)));
         assert_eq!(
-            item(&d, part),
+            item(&d, inst),
+            Some(SelItem::Instance(ObjectId::from_wire(inst)))
+        );
+        assert_eq!(
+            item(&d, b.get()),
+            Some(SelItem::PartShape { part, shape: b })
+        );
+        assert_eq!(
+            item(&d, part.get()),
             None,
             "a Part itself is not selected, its instances are"
         );
         assert_eq!(
-            items(&d, &BTreeSet::from([a, b, inst, 99_999]))
+            items(&d, &BTreeSet::from([a.get(), b.get(), inst, 99_999]))
                 .iter()
                 .map(|i| i.id())
                 .collect::<Vec<_>>(),
-            vec![a, b, inst]
+            vec![a.get(), b.get(), inst]
         );
     }
 }

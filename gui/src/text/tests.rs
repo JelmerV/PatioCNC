@@ -175,12 +175,12 @@ fn clicking_a_letter_selects_the_whole_text() {
         .loops
         .iter()
         .filter(|l| l.grp == Some(gid))
-        .map(|l| l.id)
+        .map(|l| l.id.get())
         .collect();
     assert_eq!(letters.len(), a.doc.data().loops.len());
     for l in &a.doc.data().loops {
         assert_eq!(
-            a.text_siblings(l.id)
+            a.text_siblings(l.id.get())
                 .into_iter()
                 .collect::<std::collections::BTreeSet<u64>>(),
             letters,
@@ -199,7 +199,7 @@ fn undo_and_redo_of_a_text_edit_keep_the_whole_text_selected() {
             .loops
             .iter()
             .filter(|l| l.grp == Some(gid))
-            .map(|l| l.id)
+            .map(|l| l.id.get())
             .collect::<std::collections::BTreeSet<u64>>()
     };
     let short = letters(&a);
@@ -377,7 +377,7 @@ fn oval_app() -> App {
         d.loops = vec![shapes::new_ellipse([10.0, 10.0], [210.0, 130.0], None)];
     });
     let first = a.doc.data().loops[0].id;
-    a.doc.set_selection([first].into_iter().collect());
+    a.doc.set_selection([first.get()].into_iter().collect());
     a.tools.text.sel = a
         .tools
         .text
@@ -490,15 +490,15 @@ fn the_bottom_of_the_shape_reads_left_to_right_facing_the_middle() {
 #[test]
 fn a_closed_shape_can_be_taken_as_the_path_but_a_line_or_a_letter_cannot() {
     let mut a = oval_app();
-    let oval = a.doc.data().loops[0].id;
+    let oval = a.doc.data().loops[0].id.get();
     assert!(shape_path(a.doc.data(), oval).is_some_and(|p| p.len() > 50));
     assert!(shape_path(a.doc.data(), oval + 5).is_none());
     let mut ln = a.doc.data().loops[0].clone();
-    ln.id = 0;
+    ln.id = patiocnc_core::ids::ObjectId::NONE;
     ln.c = 0;
     ln.pts = vec![0, 0, 10000, 10000];
     a.edit(None, |d| d.loops.push(ln));
-    let line = a.doc.data().loops[1].id;
+    let line = a.doc.data().loops[1].id.get();
     assert!(
         shape_path(a.doc.data(), line).is_none(),
         "an open line has no inside"

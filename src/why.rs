@@ -16,7 +16,7 @@ fn picked<'a>(
     d.loops
         .iter()
         .chain(d.parts.iter().flat_map(|p| p.loops.iter()))
-        .filter(|l| sel.contains(&l.id))
+        .filter(|l| sel.contains(&l.id.get()))
 }
 
 fn locked(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
@@ -24,11 +24,14 @@ fn locked(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
         d.shape_locked(l)
             || l.grp
                 .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
-    }) || d.instances.iter().any(|i| sel.contains(&i.id) && i.lock)
+    }) || d
+        .instances
+        .iter()
+        .any(|i| sel.contains(&i.id.get()) && i.lock)
 }
 
 fn has_instance(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
-    d.instances.iter().any(|i| sel.contains(&i.id))
+    d.instances.iter().any(|i| sel.contains(&i.id.get()))
 }
 
 /// The selection holds a placed Part instance (Make unique, Break into shapes, Skip cutting).
@@ -242,7 +245,8 @@ mod tests {
     #[test]
     fn every_reason_names_what_to_select_or_add() {
         let d = d();
-        let at = |v: &[usize]| -> BTreeSet<u64> { v.iter().map(|&i| d.loops[i].id).collect() };
+        let at =
+            |v: &[usize]| -> BTreeSet<u64> { v.iter().map(|&i| d.loops[i].id.get()).collect() };
         assert_eq!(
             selection(&d, &at(&[])),
             Some("Select one or more shapes first")
@@ -288,7 +292,8 @@ mod tests {
     fn locked_shapes_and_missing_cutters_are_named() {
         let mut d = d();
         d.loops[0].lock = true;
-        let at = |v: &[usize]| -> BTreeSet<u64> { v.iter().map(|&i| d.loops[i].id).collect() };
+        let at =
+            |v: &[usize]| -> BTreeSet<u64> { v.iter().map(|&i| d.loops[i].id.get()).collect() };
         assert!(editable(&d, &at(&[0, 1]))
             .unwrap()
             .starts_with("The selection is locked"));

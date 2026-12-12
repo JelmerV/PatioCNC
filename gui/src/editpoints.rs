@@ -10,7 +10,12 @@ impl App {
     /// Simplifies the shape whose points are being edited: points that hardly change it go. Returns what happened, to say in the window.
     pub fn simplify_points(&mut self, tol: f64) -> Option<String> {
         let id = self.canvas.node_edit?;
-        let li = self.doc.data().loops.iter().position(|l| l.id == id)?;
+        let li = self
+            .doc
+            .data()
+            .loops
+            .iter()
+            .position(|l| l.id.get() == id)?;
         let mut probe = self.doc.data().loops.get(li)?.clone();
         let (before, after) = shapes::simplify(&mut probe, tol);
         if after >= before {
@@ -26,7 +31,12 @@ impl App {
     /// Rounds or bevels the selected points of the shape being edited (only sharp corners count).
     pub fn corner_points(&mut self, kind: shapes::CornerKind, size: f64) -> Option<String> {
         let id = self.canvas.node_edit?;
-        let li = self.doc.data().loops.iter().position(|l| l.id == id)?;
+        let li = self
+            .doc
+            .data()
+            .loops
+            .iter()
+            .position(|l| l.id.get() == id)?;
         let l = self.doc.data().loops.get(li)?;
         let Some((r, n, lim)) =
             shapes::round_corners_at(l, kind, size, Some(&self.canvas.node_sel))
@@ -61,7 +71,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let Some(li) = app
         .canvas
         .node_edit
-        .and_then(|id| app.doc.data().loops.iter().position(|l| l.id == id))
+        .and_then(|id| app.doc.data().loops.iter().position(|l| l.id.get() == id))
     else {
         app.canvas.ghost.clear_if("simplify");
         if app
@@ -152,8 +162,8 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         let id = a.doc.data().loops[0].id;
-        a.doc.set_selection([id].into_iter().collect());
-        a.canvas.node_edit = Some(id);
+        a.doc.set_selection([id.get()].into_iter().collect());
+        a.canvas.node_edit = Some(id.get());
         a
     }
 

@@ -262,7 +262,15 @@ impl App {
                 self.doc.sel_mut().extend(added);
                 return None;
             }
-            let mut cps = arrays::place(&self.doc.data().loops, &src_ids, &g);
+            let mut cps = arrays::place(
+                &self.doc.data().loops,
+                &src_ids
+                    .iter()
+                    .copied()
+                    .map(patiocnc_core::ids::ObjectId::from_wire)
+                    .collect::<Vec<_>>(),
+                &g,
+            );
             let r = self.edit(Some(tr("Array and copy")), |d| {
                 let mut gc = shapes::GroupCopies::new(&d.loops);
                 let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
@@ -296,7 +304,7 @@ impl App {
         if a.along {
             let Some(pl) = a
                 .path
-                .and_then(|pid| self.doc.data().loops.iter().find(|l| l.id == pid))
+                .and_then(|pid| self.doc.data().loops.iter().find(|l| l.id.get() == pid))
             else {
                 return Some(
                     tr("Pick the path: click Pick path, then a shape in the drawing.").into(),
@@ -412,10 +420,11 @@ impl App {
             }
             // the copies came in with their originals' ids: give them fresh ones, then carry their tabs over
             patiocnc_core::ids::normalize(d);
-            let made: Vec<u64> = d.loops[first_new..].iter().map(|l| l.id).collect();
-            for (b, &to) in made.iter().enumerate() {
+            let mut made = Vec::with_capacity(d.loops.len() - first_new);
+            for (b, copy) in d.loops[first_new..].iter().enumerate() {
                 let from = d.loops[src[b % src.len()]].id;
-                shapes::tabs_copy(&mut d.ops, from, to);
+                shapes::tabs_copy(&mut d.ops, from, copy.id);
+                made.push(copy.id.get());
             }
             made
         });
@@ -489,7 +498,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         .tools
         .array
         .path
-        .and_then(|pid| app.doc.data().loops.iter().position(|l| l.id == pid));
+        .and_then(|pid| app.doc.data().loops.iter().position(|l| l.id.get() == pid));
     let (mut apply, mut close, mut flatten, mut remove_id) = (false, false, None, None);
     egui::Window::new("Array and copy").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Array and copy", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -641,7 +650,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection([a.doc.data().loops[0].id].into_iter().collect());
+            .set_selection([a.doc.data().loops[0].id.get()].into_iter().collect());
         a
     }
 
@@ -723,7 +732,7 @@ mod tests {
             d.loops.push(l);
         });
         a.tools.array.along = true;
-        a.tools.array.path = Some(path_id);
+        a.tools.array.path = Some(path_id.get());
         a.tools.array.pcount = 3.0;
         a.tools.array.rotate = true;
         assert!(a.array_selection().is_none());
@@ -754,7 +763,7 @@ mod tests {
         let id = a.doc.data().loops[0].id;
         a.doc.sel_mut().clear();
         assert!(a.array_selection().is_some());
-        a.doc.set_selection([id].into_iter().collect());
+        a.doc.set_selection([id.get()].into_iter().collect());
         a.tools.array.cols = 100.0;
         a.tools.array.rows = 100.0;
         assert!(a.array_selection().unwrap().contains("limit"));

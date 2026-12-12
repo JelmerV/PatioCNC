@@ -24,7 +24,7 @@ fn includes(project: &ProjectData, selection: Option<&BTreeSet<u64>>, shape: &Lo
     shape.pts.len() / 2 >= min_points
         && selection.map_or_else(
             || !project.shape_hidden(shape),
-            |ids| ids.contains(&shape.id),
+            |ids| ids.contains(&shape.id.get()),
         )
 }
 
@@ -138,12 +138,12 @@ mod tests {
     fn both_formats_export_visible_contours_or_the_selected_array() {
         let mut project = blank_project().data;
         let mut rect = new_rect([-20.0, -10.0], [-10.0, 5.0], 0.0, None);
-        rect.id = 1;
+        rect.id = crate::ids::ObjectId::from_wire(1);
         rect.arr = Some(1);
         let mut line = new_poly(&[[30.0, 40.0], [31.0, 45.0]], false, None).unwrap();
-        line.id = 2;
+        line.id = crate::ids::ObjectId::from_wire(2);
         let mut hidden = new_rect([100.0, 100.0], [110.0, 110.0], 0.0, None);
-        hidden.id = 3;
+        hidden.id = crate::ids::ObjectId::from_wire(3);
         hidden.hide = true;
         project.loops = vec![rect, line, hidden];
         project.arrays = vec![GridArray {

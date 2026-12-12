@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 1a, typed edits and transactional apply** follows the shared `ObjectId` migration (#111) and the separation of synthetic expansion IDs ([R2.1c](docs/plans/model.md#r21c--synthetic-expansion-identity)). Start with [editing phase 1a](docs/plans/editing.md#phase-1--typed-edit-engine-and-journal-l) and its ownership and acceptance row in the [model plan](docs/plans/model.md#owners-and-order). Keep production history and selection migration with their planned slices.
+**Ext 1b, inverse history and scope safety** follows the [typed edit engine](docs/plans/editing.md#phase-1--typed-edit-engine-and-journal-l). Start with editing phase 1b and the [ownership and acceptance row](docs/plans/model.md#owners-and-order). Keep the journal headless until the phase 2a writer migration.
 
 ## Coordinated work
 

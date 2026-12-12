@@ -12,6 +12,8 @@ use crate::{ids, machines, shapes, toollib};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+pub mod edit;
+
 /// Which part of the project an edit (or an undo/redo step) changed ("Drawing, rest and view" in the spec).
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Changed {

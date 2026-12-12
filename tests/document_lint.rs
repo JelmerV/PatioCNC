@@ -1,5 +1,5 @@
 //! `Document` is the only writer of a project (`docs/architecture/document.md`). This reads
-//! `src/document.rs` and fails on any public function that hands out `&mut ProjectData` / `&mut ProjectFile`, or that takes a
+//! the Rust modules in `src/document/` and fails on any public function that hands out `&mut ProjectData` / `&mut ProjectFile`, or that takes a
 //! closure over them other than `edit` and `edit_continuous`.
 
 fn pub_fns(src: &str) -> Vec<String> {
@@ -24,7 +24,7 @@ fn name_of(sig: &str) -> &str {
     &s[..end]
 }
 
-fn offending(src: &str) -> Vec<String> {
+fn offending(src: &str, allow_legacy_writers: bool) -> Vec<String> {
     let mut bad = vec![];
     for sig in pub_fns(src) {
         let ret = sig.split("->").nth(1).unwrap_or("");
@@ -40,7 +40,9 @@ fn offending(src: &str) -> Vec<String> {
             || sig.contains("FnOnce(&mut ProjectFile")
             || sig.contains("FnMut(&mut ProjectFile")
             || sig.contains("Fn(&mut ProjectFile");
-        if takes_closure && !matches!(name_of(&sig), "edit" | "edit_continuous") {
+        if takes_closure
+            && !(allow_legacy_writers && matches!(name_of(&sig), "edit" | "edit_continuous"))
+        {
             bad.push(format!("takes a mutation closure: {sig}"));
         }
         // a plain `&mut ProjectData` parameter of a pub fn would be a way in as well (free functions taking it are fine:
@@ -52,18 +54,31 @@ fn offending(src: &str) -> Vec<String> {
     bad
 }
 
+fn check_modules(dir: &std::path::Path, root: &std::path::Path) {
+    for entry in dir.read_dir().unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            check_modules(&path, root);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            let src = std::fs::read_to_string(&path).unwrap();
+            let bad = offending(&src, path == root);
+            assert!(
+                bad.is_empty(),
+                "Document must stay the only writer ({}):\n{}",
+                path.display(),
+                bad.join("\n")
+            );
+        }
+    }
+}
+
 #[test]
 fn document_has_no_mutable_escape_hatch() {
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/document.rs"))
-        .expect("src/document.rs");
-    // only what comes before the tests is the API
-    let api = src.split("#[cfg(test)]").next().unwrap_or(&src);
-    let bad = offending(api);
-    assert!(
-        bad.is_empty(),
-        "Document must stay the only writer:\n{}",
-        bad.join("\n")
-    );
+    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/document"));
+    let root = dir.join("mod.rs");
+    check_modules(dir, &root);
+    let src = std::fs::read_to_string(root).unwrap();
+    let api = src.as_str();
     // the two writers are there
     let names: Vec<String> = pub_fns(api)
         .iter()
@@ -91,7 +106,8 @@ fn document_has_no_mutable_escape_hatch() {
 #[test]
 fn the_lint_catches_an_accessor_and_a_closure() {
     let bad = "impl Document {\n pub fn data_mut(&mut self) -> &mut ProjectData { &mut self.file.data }\n pub fn with<R>(&mut self, f: impl FnOnce(&mut ProjectData) -> R) -> R { f(&mut self.file.data) }\n pub fn edit<R>(&mut self, label: Option<&str>, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Changed) { todo!() }\n}";
-    let found = offending(bad);
+    let found = offending(bad, true);
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[0].contains("data_mut") && found[1].contains("with"));
+    assert_eq!(offending(bad, false).len(), 3);
 }

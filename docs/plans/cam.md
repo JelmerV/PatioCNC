@@ -215,4 +215,4 @@ Keep `clip`/`i_overlay` and integer paths for polygon booleans, V-carve Voronoi 
 | Cache key excludes native curve/tolerance or settings | Explicit read dependency audit and mutation tests. |
 | Native arcs break post, simulation or replay | Capability-aware fallback; crosscheck with independent text reader; source-map tests. |
 | Scope creep into CAD kernel | Pilot one operation and evaluate before adoption; keep general curved booleans optional. |
-| Pending Document or model changes | Check open PRs touching `src/document.rs`, `src/model.rs` and `src/toolpath/`; rebase before implementation. |
+| Pending Document or model changes | Check open PRs touching `src/document/`, `src/model.rs` and `src/toolpath/`; rebase before implementation. |

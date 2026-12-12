@@ -13,6 +13,8 @@ Read the phase you are implementing, then only the design section it links: [his
 - Add `src/edit.rs` (or `src/document/edit.rs`), typed changes, preconditions, inverse construction, validation and rollback. Reuse final stable IDs and `Changed`/selection types. Cover all persisted fields and Parts, arrays, manual tabs and reference repairs.
 - Add headless unit tests for every change, duplicate/invalid IDs, invalid positions/references, rollback of partially staged changes, no-op detection and deterministic ordering.
 
+The headless engine in `src/document/edit.rs` applies batches to detached `ProjectData`. It stages touched fields and validates references in the final state. Include reference repairs as changes in the batch so the inverse can restore them. The file envelope remains part of persistence. View fields and allocation counters have exact transaction inverses. The phase 2a adapter will apply the existing history policy to those fields and will replace the production snapshot path.
+
 **1b — inverse history and scope safety**
 
 - Add journal entries, inverse generation, memory accounting, footprints, scope conflict detection, safe eviction and redo rules under `src/history/` or equivalent.
@@ -130,7 +132,7 @@ Recommended shape (single history system from phase 2a on):
 1. Phase 1: engine (`Change` apply/inverse/validate, journal, footprints, gestures, saved identity) built and tested headless;
    `History` untouched in production.
 2. Phase 2a: `History` storage switches to `JournalEntry` only. `Document::edit`/`edit_continuous` keep their signatures but
-   become the **private adapter**: the existing `before` clone (`document.rs:132`, `take_snapshot` 187) is diffed against the
+   become the **private adapter**: the existing `before` clone (`src/document/mod.rs`, `take_snapshot`) is diffed against the
    post-`fix_up` state into `Vec<Change>` (match by stable id; reuse `changes::match_shapes` `changes.rs:82` idea), and the
    *derived inverse* is retained — the snapshot is transient. So there is never a second retained history; the adapter is
    `fn derive(before: &ProjectData, after: &ProjectData) -> Vec<Change>` with `pub(crate)` or private visibility (no `edit_raw`).
@@ -155,7 +157,7 @@ G-code goldens, project file format (no new persisted fields for the journal).
 | 1a/1b/1c | engine only | none | headless H1/H2/H3 tests, `tests/history_memory.rs` baseline unchanged, document_lint unchanged |
 | 2a-0 | storage swap + adapter | all (`edit`/`edit_continuous` → adapter) | every existing core+GUI history test passes unchanged; the characterization tests in `tests/arch_history.rs`, `arch_ids.rs` and `arch_settings.rs` pass or are deliberately re-pinned with a decision |
 | 2a-1 | pilot (below) | 5 commands | equivalence test: same final data/history labels/Changed via adapter vs typed path |
-| 2a-2 | shapes basic | draw, points, duplicate, mirror, rotate-by, delete, nudge, node edits | adapter call-site count drops; tab-follow tests (`document.rs:669`) pass |
+| 2a-2 | shapes basic | draw, points, duplicate, mirror, rotate-by, delete, nudge, node edits | adapter call-site count drops; tab-follow tests (`src/document/tests.rs`) pass |
 | 2b-1 | operations + tabs | split the side-panel mega-closure (`panels/project/mod.rs:287`) into returned intents (add/remove/reorder/use/preset/settings) applied via commands; manual tabs, start points | op tests in `app/mod.rs`, `tests/golden` byte-identical |
 | 2b-2 | tools/machine choices, layers/groups, arrays, Parts, Part editor commit | `set_machine`, lib switch reassign, `LayerEdit`, `array.rs`, `part_edit.rs` | `tests/parts.rs:126`, layers tests |
 | 2b-3 | generators + imports + presets | fingers (move refit out of frame hook into the stock edit = phase 5), box, text, relief, surface, `place_import`, backdrop/relief/STL | fingers undo test: today the `refit_fingers` frame hook re-applies after undo, so Ctrl+Z cannot get past a stock-thickness refit; after 2b-3 one undo restores stock and fingers together |
@@ -172,10 +174,10 @@ G-code goldens, project file format (no new persisted fields for the journal).
 | P4 | `add_operation(doc, ids, kind) -> OperationId` | `actions.rs:141-147` → `shapes::add_operation` | `InsertOp`, `ReplaceShape` (ops), `SetOpCounter` | compound Both; id allocation (operation ids already only grow across undo; keep it) |
 | P5 | Move drag gesture | `canvas/interact.rs:503-530` | `begin/update/commit` with `ReplaceShape` | coalescing, net-zero, (cancel waits for [decision M2](model.md#decisions-still-needed)) |
 
-Files: `src/document.rs` → `src/document/{mod,edit,journal}.rs`, `src/history.rs`, new `src/commands.rs` (core command fns),
+Files: `src/document/{mod,edit,journal}.rs`, `src/history.rs`, new `src/commands.rs` (core command fns),
 `gui/src/app/edit.rs`, `gui/src/app/actions.rs`, `gui/src/exportui.rs`, `gui/src/canvas/interact.rs`, `tests/document_lint.rs`.
 Tests: `tests/journal.rs` (H1 per-change invert/rollback), `tests/history_props.rs` (seeded sequences incl. P1–P5), existing
-`document.rs` tests, `history_fields.rs`, `tests/parts.rs`, GUI `app/mod.rs` history tests, Rig drag tests.
+`src/document/tests.rs`, `history_fields.rs`, `tests/parts.rs`, GUI `app/mod.rs` history tests, Rig drag tests.
 
 ## Extension registries (phases 3–6)
 

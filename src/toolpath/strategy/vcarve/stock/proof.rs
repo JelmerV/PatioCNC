@@ -176,18 +176,21 @@ impl StockEvidence {
             if i.is_multiple_of(256) && cancel.is_cancelled() {
                 return Err(GenError::Cancelled);
             }
-            let da = (-w[0][2].max(cap_z)).max(0.0);
-            let db = (-w[1][2].max(cap_z)).max(0.0);
-            if !self.is_cone_segment_cleared(
-                [w[0][0], w[0][1]],
-                da,
-                [w[1][0], w[1][1]],
-                db,
-                geo,
-                obs,
-                &mut scratch,
-            ) {
-                return Ok(false);
+            // `is_cone_segment_cleared` refuses a long segment outright (a floor raster
+            // line can span the whole floor), so check it in pieces of at most 24 mm.
+            let pieces = (dist2_xy([w[0][0], w[0][1]], [w[1][0], w[1][1]]).sqrt() / 24.0)
+                .ceil()
+                .max(1.0) as usize;
+            let at = |t: f64| {
+                let p: [f64; 3] = std::array::from_fn(|i| w[0][i] + (w[1][i] - w[0][i]) * t);
+                ([p[0], p[1]], (-p[2].max(cap_z)).max(0.0))
+            };
+            for piece in 0..pieces {
+                let (a, da) = at(piece as f64 / pieces as f64);
+                let (b, db) = at((piece + 1) as f64 / pieces as f64);
+                if !self.is_cone_segment_cleared(a, da, b, db, geo, obs, &mut scratch) {
+                    return Ok(false);
+                }
             }
         }
         Ok(true)

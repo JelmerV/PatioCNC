@@ -3,7 +3,7 @@
 (Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X72.705)
 (                        Y36.771.)
 (Tools:                  30 engraving bit -1/8in-. No tool change.)
-(Cutting:                Down to Z -1 mm. 7623 mm of cutting, about 29 min 27 s in all.)
+(Cutting:                Down to Z -1 mm. 7621 mm of cutting, about 29 min 27 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (File 2 of 3: 30 engraving bit 1/8in operations 2, 3)
 (Before you start: change to 30 engraving bit 1/8in and touch off Z0 again.)
@@ -7296,10 +7296,8 @@ G1 X100.212 Y136.555
 G1 X100.328 Y136.274
 G1 X100.2 Y136.546
 (Pass 550)
-G1 Z1
-G1 X99.726 Y136.948
-G0 Z0.5
-(Pass 550)
+G1 Z-0.1 F150
+G1 X99.726 Y136.948 F500
 G1 Z-0.5 F150
 G1 X99.711 Y136.907 F500
 G1 X99.325 Y137.031

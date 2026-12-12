@@ -87,6 +87,29 @@ impl FloorStrategies {
                 .sum::<usize>()
     }
 
+    /// Clears the floors of `self` and of `other` together: candidate `i` of
+    /// the result runs candidate `i` of both (the last one of a list that is shorter).
+    pub(super) fn merged(self, other: Self) -> Self {
+        if other.is_empty() {
+            return self;
+        }
+        if self.is_empty() {
+            return other;
+        }
+        let n = self.candidates.len().max(other.candidates.len());
+        let pick = |c: &[Vec<VPath>], i: usize| c[i.min(c.len() - 1)].clone();
+        Self {
+            candidates: (0..n)
+                .map(|i| {
+                    let mut cand = pick(&self.candidates, i);
+                    cand.extend(pick(&other.candidates, i));
+                    cand
+                })
+                .collect(),
+            simp_xy_tol_mm: self.simp_xy_tol_mm.min(other.simp_xy_tol_mm),
+        }
+    }
+
     /// Convert each non-empty candidate strategy into `StageTask`s for machine-time selection.
     pub(super) fn as_stage_task_candidates(&self) -> Vec<Vec<StageTask>> {
         self.candidates

@@ -7,8 +7,10 @@ use std::collections::HashMap;
 pub(super) const MAX_BUCKET_ENTRIES: usize = 1_000_000;
 /// Hard cap on spatial cells inspected in one segment clearance query (O(1) worst-case bound).
 const MAX_QUERY_CELLS: usize = 64;
-/// Hard cap on unique candidate sweeps evaluated per clearance query.
-const MAX_QUERY_CANDS: usize = 256;
+/// Hard cap on unique candidate sweeps evaluated per clearance query. A fine V-bit floor
+/// stepover leaves hundreds of short sweeps in a cell; at 256 the query gave up there and the
+/// V-bit repeated its upper floor passes over floor the end mill had already cleared.
+const MAX_QUERY_CANDS: usize = 1_024;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct GridCheckpoint {

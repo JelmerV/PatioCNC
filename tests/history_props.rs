@@ -318,3 +318,43 @@ fn stress_journal_sequences() {
     linear_sequences(SEQUENCES * 10);
     scoped_sequences(SEQUENCES * 10);
 }
+
+#[test]
+fn scoped_round_trip_preserves_mixed_live_and_temporarily_removed_selections() {
+    for seed in 0..SEQUENCES {
+        let mut rng = Rng(seed);
+        let mut data = fixture();
+        let (batch, Some(inserted)) = command(&data, &mut rng, 0) else {
+            // Only array and Part insertions introduce new selectable identities.
+            continue;
+        };
+        let mut journal = Journal::default();
+        let mut selection = Selection::new();
+        journal
+            .record(&mut data, &mut selection, "Insert", batch, None)
+            .unwrap();
+        let existing = object(1 + rng.next(2));
+        let selected = Selection::from([existing, inserted]);
+        journal
+            .record(
+                &mut data,
+                &mut selection,
+                "Notes",
+                vec![Change::SetNotes("Keep".into())],
+                Some(selected.clone()),
+            )
+            .unwrap();
+        let expected = data.clone();
+        journal
+            .undo(&mut data, &mut selection, Scope::Drawing)
+            .unwrap()
+            .unwrap();
+        assert_eq!(selection, Selection::from([existing]), "seed {seed}");
+        journal
+            .redo(&mut data, &mut selection, Scope::Drawing)
+            .unwrap()
+            .unwrap();
+        assert_eq!(selection, selected, "seed {seed}");
+        assert_eq!(data, expected, "seed {seed}");
+    }
+}

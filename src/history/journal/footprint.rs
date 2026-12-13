@@ -46,6 +46,11 @@ pub(super) struct Footprint {
 }
 
 impl Footprint {
+    pub(super) fn merge(&mut self, other: Self) {
+        self.reads.extend(other.reads);
+        self.writes.extend(other.writes);
+    }
+
     pub(super) fn write_selection(&mut self) {
         self.writes.push(Key::Selection);
     }

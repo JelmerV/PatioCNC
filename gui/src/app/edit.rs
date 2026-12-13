@@ -384,7 +384,7 @@ impl App {
         match w {
             ToolWin::Align => self.tools.align.open = true,
             ToolWin::Offset => self.tools.offset.open = true,
-            ToolWin::TileFill => crate::tile_fill::open(self),
+            ToolWin::TileFill => self.open_tile_fill(),
             ToolWin::Array => {
                 self.array_load();
                 self.tools.array.open = true;

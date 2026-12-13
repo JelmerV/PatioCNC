@@ -3,18 +3,11 @@
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::model::LoopData;
-use patiocnc_core::shapes::tile_fill::{
-    EdgeTreatment, FillError, Pattern, Preset, ResolveError, TileFill,
-};
-
-use crate::app::App;
-
-const TOOL: &str = "tile_fill";
+use patiocnc_core::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
 
 pub struct TileFillTool {
     pub open: bool,
-    fill: TileFill,
+    pub fill: TileFill,
     preset: Preset,
     use_custom: bool,
     size_mm: f64,
@@ -24,7 +17,7 @@ pub struct TileFillTool {
     master_size_mm: [f64; 2],
     whole: bool,
     min_area_mm2: f64,
-    revision: u64,
+    pub revision: u64,
 }
 
 impl Default for TileFillTool {
@@ -57,39 +50,24 @@ impl Default for TileFillTool {
     }
 }
 
-pub fn open(app: &mut App) {
-    let boundary = selected_outlines(app).filter(|ids| ids.len() == 1);
-    let mut tool = TileFillTool {
-        open: true,
-        ..Default::default()
-    };
-    if let Some(ids) = boundary {
-        tool.fill.boundary = ids[0];
+impl TileFillTool {
+    pub fn open(&mut self, boundary: ObjectId) {
+        *self = Self {
+            open: true,
+            ..Self::default()
+        };
+        self.fill.boundary = boundary;
     }
-    app.tools.tile_fill = tool;
 }
 
-pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.tile_fill.open {
-        app.canvas.ghost.clear_if(TOOL);
-        return;
-    }
-    let selected = selected_outlines(app);
-    let selected_bounds = patiocnc_core::shapes::bbox_many(
-        app.doc
-            .data()
-            .loops
-            .iter()
-            .filter(|l| app.doc.selection().contains(&l.id.get())),
-    );
-    let note = app
-        .canvas
-        .ghost
-        .note_of(TOOL)
-        .or_else(|| app.tools.note_for(TOOL).map(String::as_str))
-        .map(str::to_owned);
-    let anchor = crate::csd::anchor(app);
-    let tool = &mut app.tools.tile_fill;
+pub fn draw(
+    ctx: &egui::Context,
+    tool: &mut TileFillTool,
+    anchor: egui::Pos2,
+    selected: Option<&[ObjectId]>,
+    selected_bounds: Option<[f64; 4]>,
+    note: Option<&str>,
+) -> (bool, bool) {
     let before = tool.fill.clone();
     let mut apply = false;
     let mut close = false;
@@ -106,7 +84,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.label(tr("Select closed outlines on the canvas, then use them as the boundary, keep-outs, or custom master."));
             });
             crate::csd::scroll(ui, 90.0, |ui| {
-                let single = selected.as_ref().and_then(|ids| match ids.as_slice() {
+                let single = selected.and_then(|ids| match ids {
                     [id] => Some(*id),
                     _ => None,
                 });
@@ -123,12 +101,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     }
                 });
                 ui.horizontal(|ui| {
-                    let ids = selected.as_ref().filter(|ids| !ids.is_empty() && !ids.contains(&tool.fill.boundary));
+                    let ids = selected.filter(|ids| !ids.is_empty() && !ids.contains(&tool.fill.boundary));
                     if ui.add_enabled(ids.is_some(), egui::Button::new(tr("Use selection as keep-outs")))
                         .on_disabled_hover_text(tr("Select closed outlines other than the fill boundary.")).clicked()
                     {
                         if let Some(ids) = ids {
-                            tool.fill.keep_outs.clone_from(ids);
+                            tool.fill.keep_outs = ids.to_vec();
                         }
                     }
                     ui.label(tool.fill.keep_outs.len().to_string());
@@ -139,12 +117,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
 
                 crate::widgets::check(ui, &mut tool.use_custom, tr("Custom master"));
                 if tool.use_custom {
-                    let ids = selected.as_ref().filter(|ids| !ids.is_empty() && !ids.contains(&tool.fill.boundary));
+                    let ids = selected.filter(|ids| !ids.is_empty() && !ids.contains(&tool.fill.boundary));
                     if ui.add_enabled(ids.is_some(), egui::Button::new(tr("Use selection as master")))
                         .on_disabled_hover_text(tr("Select the closed outlines for the master tile.")).clicked()
                     {
                         if let (Some(ids), Some([x0, y0, x1, y1])) = (ids, selected_bounds) {
-                            tool.master.clone_from(ids);
+                            tool.master = ids.to_vec();
                             tool.master_origin_mm = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
                         }
                     }
@@ -161,24 +139,27 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     ui.horizontal(|ui| {
                         ui.label(tr("Tile size"));
                         length(ui, &mut tool.size_mm, 0.1);
+                        ui.weak(crate::widgets::len_unit(ui));
                         ui.label(tr("Coverage"));
-                        crate::widgets::num(ui, [54.0, 24.0], &mut tool.coverage, 1.0, 100.0, 1.0, 1, "%");
+                        crate::widgets::num(ui, [54.0, 24.0], &mut tool.coverage, 1.0, 100.0, 1.0, 1, "");
+                        ui.weak("%");
                     });
                 }
 
                 lengths(ui, tr("Repeat origin"), &mut tool.fill.repeat_origin_mm, -10000.0);
                 ui.horizontal(|ui| {
                     ui.label(tr("Orientation"));
-                    crate::widgets::num_kind(ui, [54.0, 24.0], &mut tool.fill.rotation_deg, -360.0, 360.0, 1.0, 1, "°", crate::widgets::NumberKind::Angle);
+                    crate::widgets::num_kind(ui, [54.0, 24.0], &mut tool.fill.rotation_deg, -360.0, 360.0, 1.0, 1, "", crate::widgets::NumberKind::Angle);
+                    ui.weak("°");
                 });
                 crate::widgets::check(ui, &mut tool.whole, tr("Keep whole shapes"));
                 if !tool.whole {
                     ui.horizontal(|ui| {
                         ui.label(tr("Minimum fragment area"));
-                        crate::widgets::num(ui, [72.0, 24.0], &mut tool.min_area_mm2, 0.0, 10000.0, 0.1, 2, " mm²");
+                        area(ui, &mut tool.min_area_mm2);
                     });
                 }
-                if let Some(note) = &note {
+                if let Some(note) = note {
                     crate::msg::line(ui, crate::app::Level::Warning, note);
                 }
             });
@@ -212,20 +193,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if tool.fill != before {
         tool.revision = tool.revision.wrapping_add(1);
     }
-    let fill = tool.fill.clone();
-    let revision = tool.revision;
-    if apply && app.run_tool(TOOL, |app| apply_fill(app, &fill)) {
-        close = true;
-    }
-    if close {
-        app.tools.tile_fill.open = false;
-        app.canvas.ghost.clear_if(TOOL);
-        app.tools.clear_note(TOOL);
-    } else if !fill.boundary.is_none() {
-        app.preview(TOOL, &[app.doc.edit_ver(), revision], |app| {
-            apply_fill(app, &fill)
-        });
-    }
+    (apply, close)
 }
 
 fn preset_name(preset: Preset) -> &'static str {
@@ -251,103 +219,23 @@ fn lengths(ui: &mut egui::Ui, label: &str, values: &mut [f64; 2], min: f64) {
     });
 }
 
-fn selected_outlines(app: &App) -> Option<Vec<ObjectId>> {
-    let selection = app.doc.selection();
-    let outlines: Vec<_> = app
-        .doc
-        .data()
-        .loops
-        .iter()
-        .filter(|l| selection.contains(&l.id.get()) && l.closed() && l.pt.is_none())
-        .map(|l| l.id)
-        .collect();
-    (outlines.len() == selection.len()).then_some(outlines)
-}
-
-fn apply_fill(app: &mut App, fill: &TileFill) -> Option<String> {
-    let paths = match fill.resolve(app.doc.data()) {
-        Ok(paths) if paths.is_empty() => {
-            return Some(tr("No tiles fit inside this boundary.").into())
-        }
-        Ok(paths) => paths,
-        Err(error) => return Some(fill_error(error)),
-    };
-    let layer = app.new_shape_layer();
-    let selection = app.edit(Some(tr("Tile Fill")), |d| {
-        let start = d.loops.len();
-        patiocnc_core::shapes::with_fresh_ids(d, |d| {
-            d.loops.extend(paths.into_iter().map(|path| LoopData {
-                c: 1,
-                lay: layer,
-                pts: path.into_iter().flatten().collect(),
-                ..Default::default()
-            }));
-        });
-        let selection = d.loops[start..].iter().map(|l| l.id.get()).collect();
-        patiocnc_core::selection::group(d, &selection).unwrap_or(selection)
-    });
-    app.doc.set_selection(selection);
-    None
-}
-
-fn fill_error(error: ResolveError) -> String {
-    use FillError::*;
-    match error {
-        ResolveError::MissingOutline(id)
-        | ResolveError::AmbiguousOutline(id)
-        | ResolveError::InvalidOutline(id) => tr_f(
-            "Shape {id} no longer identifies a closed outline.",
-            &[("id", &id)],
-        ),
-        ResolveError::Fill(error) => match error {
-            InvalidGrid => tr("The tile size, orientation, or origin is out of range."),
-            InvalidBoundary => tr("The fill boundary cannot form a closed region."),
-            InvalidKeepOut => tr("A keep-out cannot form a closed region."),
-            InvalidMaster => tr("The master tile needs closed geometry with an enclosed area."),
-            InvalidMinimumArea => tr("The minimum fragment area is invalid."),
-            TooManyRepeats => {
-                tr("Too many repeats. Increase the tile size or reduce the fill area.")
-            }
-        }
-        .into(),
+fn area(ui: &mut egui::Ui, mm2: &mut f64) {
+    let factor = crate::widgets::len_k(ui).powi(2);
+    let mut display = *mm2 / factor;
+    let decimals = if factor == 1.0 { 2 } else { 4 };
+    if crate::widgets::num(
+        ui,
+        [72.0, 24.0],
+        &mut display,
+        0.0,
+        10000.0 / factor,
+        0.1 / factor,
+        decimals,
+        "",
+    )
+    .changed()
+    {
+        *mm2 = display * factor;
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use patiocnc_core::{opkind::OpKind, shapes};
-
-    #[test]
-    fn applying_a_fill_is_one_undoable_group_that_can_take_a_cam_operation() {
-        let mut app = App::new(None);
-        let boundary = app.edit(None, |project| {
-            let mut outline = shapes::new_rect([0.0, 0.0], [40.0, 40.0], 0.0, None);
-            outline.id = patiocnc_core::ids::fresh(project);
-            let id = outline.id;
-            project.loops = vec![outline];
-            id
-        });
-        app.doc
-            .set_selection([boundary.get()].into_iter().collect());
-        open(&mut app);
-        let fill = app.tools.tile_fill.fill.clone();
-        let expected = fill.resolve(app.doc.data()).unwrap();
-        assert!(expected.len() > 1);
-        assert!(apply_fill(&mut app, &fill).is_none());
-        assert_eq!(app.doc.selection().len(), expected.len());
-        assert!(patiocnc_core::selection::is_whole_group(
-            app.doc.data(),
-            app.doc.selection()
-        ));
-        let assigned = app.doc.selection().clone();
-        app.edit(None, |d| {
-            shapes::add_operation(d, &assigned, OpKind::Pocket)
-        });
-        assert!(app.doc.data().loops[1..].iter().all(|l| l.ops.len() == 1));
-        app.do_undo();
-        app.do_undo();
-        assert_eq!(app.doc.data().loops.len(), 1);
-        assert_eq!(app.doc.data().loops[0].id, boundary);
-    }
+    ui.weak(if factor == 1.0 { "mm²" } else { "in²" });
 }

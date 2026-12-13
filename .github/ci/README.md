@@ -36,7 +36,7 @@ runs for the same PR or branch when a new one starts.
 - **Docs and file sizes** runs [`check-sizes.py`](check-sizes.py) (no new `.rs`/`.md`/`.py` file over 40 KB; the files
   in [`large-files.txt`](large-files.txt) may not grow more than 10 %) and [`check-docs.py`](check-docs.py) without building Rust: relative links, heading
   anchors, agent skill metadata and the entry points (`AGENTS.md` links every skill and folder guide, each guide has a
-  `CLAUDE.md` importing it). Run it locally with `python3 .github/ci/check-docs.py`. On pull requests targeting `sprint/**`, the same job also runs [`check-sprint.py`](check-sprint.py) (`contract --stage claim`) to verify the work contract and changed-file ownership. The Rust `docs_links::` test still
+  `CLAUDE.md` importing it). Run it locally with `python3 .github/ci/check-docs.py`. The [sprint adapter](sprint-github.py) checks the current PR contract and ownership when claiming or integrating work. The Rust `docs_links::` test still
   checks relative links in the core job.
 - Every file in `tests/` must be registered in `tests/main.rs` (see "Adding a
   test" in [development](../../docs/engineering/development.md)): the core job's

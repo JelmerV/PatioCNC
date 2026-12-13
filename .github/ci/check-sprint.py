@@ -17,6 +17,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+from importlib import import_module
+
+is_docs = import_module("docs-only").is_docs
+
 REQUIRED_FIELDS = ("Base", "Scope", "Owns", "Depends on", "Plan", "Acceptance", "Verify")
 ALL_FIELDS = ("Target",) + REQUIRED_FIELDS + ("Evidence",)
 FIELD_ALIASES = {name.lower(): name for name in ALL_FIELDS}
@@ -45,15 +49,24 @@ KEY_LINE = re.compile(
     r"^\s*(?:[-*]\s*)?(?:\*\*)?(Target|Base|Scope|Owns|Depends on|Plan|Acceptance|Verify|Evidence)(?:\*\*)?\s*:\s*(.*)$",
     re.IGNORECASE,
 )
-REVIEW_KEY_LINE = re.compile(
-    r"^\s*(?:[-*]\s*)?(?:\*\*)?(Reviewer-Role|Review-SHA|Verdict|Blocking|Optional|Residual gaps|Escalation)(?:\*\*)?\s*:\s*(.*)$",
-    re.IGNORECASE,
-)
 PLACEHOLDER = re.compile(r"<[^>\n]{2,}>")
 HEX_SHA = re.compile(r"\b[0-9a-fA-F]{7,40}\b")
-PR_REF = re.compile(r"#(\d+)")
-ZERO_PASSED = re.compile(r"\b0\s+passed\b", re.IGNORECASE)
-FAILED_COUNT = re.compile(r"\b([1-9]\d*)\s+failed\b", re.IGNORECASE)
+PR_REF = re.compile(r"#([1-9]\d*)")
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
+VERIFY_ORDER = ("docs", "ci", "leaf", "shared contract", "integration")
+LOCAL_CHECKS = {
+    "docs": {"docs", "sizes"},
+    "ci": {"docs", "sizes", "ci-scripts"},
+    "leaf": {"focused-tests", "fmt", "clippy"},
+    "shared contract": {"fmt", "clippy", "nextest", "shared-process"},
+    "integration": {"fmt", "clippy", "nextest", "shared-process"},
+}
+COUNTED_CHECKS = {"focused-tests", "nextest", "shared-process"}
+CI_JOBS = {
+    "Classify PR changes", "Docs and file sizes", "Rust formatting", "Linux core",
+    "Linux gui", "Linux clippy", "test",
+}
+WINDOWS_JOB = "Build and smoke (windows-latest)"
 
 
 def parse_contract(text):
@@ -148,28 +161,47 @@ def path_matches_own(path, pattern):
     pattern = normalize_path(pattern)
     if not pattern:
         return False
-    if pattern.endswith("/"):
-        return path.startswith(pattern)
-    if any(ch in pattern for ch in "*?["):
-        if "**/" in pattern:
-            # Handle `dir/**/*.ext` matching zero or more intermediate directories.
-            alt = pattern.replace("**/", "")
-            if fnmatch.fnmatch(path, alt):
-                return True
-        return fnmatch.fnmatch(path, pattern)
-    return path == pattern or path.startswith(pattern + "/")
+    if not any(ch in pattern for ch in "*?["):
+        return path == pattern.rstrip("/") or path.startswith(pattern.rstrip("/") + "/")
+
+    def matches(parts, globs):
+        if not globs:
+            return not parts
+        if globs[0] == "**":
+            return any(matches(parts[index:], globs[1:]) for index in range(len(parts) + 1))
+        return bool(parts and fnmatch.fnmatchcase(parts[0], globs[0]) and matches(parts[1:], globs[1:]))
+
+    return matches(path.split("/"), pattern.split("/"))
 
 
 def patterns_overlap(a, b):
-    """Conservative overlap check between two Owns patterns."""
-    a, b = normalize_path(a), normalize_path(b)
-    if a == b:
-        return True
-    if path_matches_own(a.rstrip("/"), b) or path_matches_own(b.rstrip("/"), a):
-        return True
-    a_dir = a.rstrip("/") + "/"
-    b_dir = b.rstrip("/") + "/"
-    return a_dir.startswith(b_dir) or b_dir.startswith(a_dir)
+    """Prove disjointness where possible, otherwise serialize the claims."""
+    a, b = (normalize_path(pattern).rstrip("/") for pattern in (a, b))
+    a_glob, b_glob = (any(ch in pattern for ch in "*?[") for pattern in (a, b))
+    if not a_glob and not b_glob:
+        return path_matches_own(a, b) or path_matches_own(b, a)
+    if a_glob and b_glob and "**" not in a.split("/") + b.split("/"):
+        if len(a.split("/")) != len(b.split("/")):
+            return False
+    for left, right in zip(a.split("/"), b.split("/")):
+        if "**" in (left, right):
+            break
+        left_glob, right_glob = (any(ch in part for ch in "*?[") for part in (left, right))
+        if not left_glob and not fnmatch.fnmatchcase(left, right):
+            return False
+        if not right_glob and not fnmatch.fnmatchcase(right, left):
+            return False
+        if left_glob and right_glob:
+            # Literal suffixes provide a cheap disjointness proof for common extension globs.
+            suffix_a, suffix_b = (re.split(r"[*?\[\]]", part)[-1] for part in (left, right))
+            if not (suffix_a.endswith(suffix_b) or suffix_b.endswith(suffix_a)):
+                return False
+    return True
+
+
+def ownership_paths(pr):
+    owns, _ = parse_owns(parse_contract(pr.get("body") or "").get("Owns", ""))
+    return owns + pr_files_list(pr)
 
 
 def shared_families_for(paths):
@@ -183,25 +215,11 @@ def shared_families_for(paths):
                     p == prefix
                     or p == prefix + ".rs"
                     or p.startswith(prefix + "/")
-                    or path_matches_own(prefix, p)
-                    or path_matches_own(prefix + ".rs", p)
+                    or patterns_overlap(prefix, p)
+                    or patterns_overlap(prefix + ".rs", p)
                 ):
                     families.add(family)
     return families
-
-
-def sha_matches(candidate, reference):
-    """True when `candidate` is an exact or >=7-char prefix match of `reference` (or vice versa)."""
-    c = (candidate or "").strip().lower()
-    r = (reference or "").strip().lower()
-    if not c or not r or not re.fullmatch(r"[0-9a-f]{7,40}", c) or not re.fullmatch(r"[0-9a-f]{7,40}", r):
-        return False
-    return r.startswith(c) or c.startswith(r)
-
-
-def text_cites_sha(text, head_sha):
-    """True when `text` contains a hex token matching `head_sha` (>=7 chars)."""
-    return any(sha_matches(tok, head_sha) for tok in HEX_SHA.findall(text or ""))
 
 
 def parse_depends_on(value):
@@ -215,9 +233,9 @@ def parse_depends_on(value):
         item = part.strip()
         if not item or item.lower() == "none":
             continue
-        found = [int(m) for m in PR_REF.findall(item)]
-        if found:
-            prs.extend(found)
+        reference = PR_REF.fullmatch(item)
+        if reference:
+            prs.append(int(reference[1]))
         else:
             tokens.append(item)
     return prs, tokens
@@ -273,7 +291,13 @@ def validate_contract(
             allowed = ", ".join(sorted(VALID_VERIFY_ROWS))
             problems.append(f"contract: Verify row {verify!r} is not one of: {allowed}")
 
-    owns_patterns, declared_overlaps = parse_owns(fields.get("Owns", ""))
+    rows = verification_rows(changed_files or [], verify.lower())
+    if verify.lower() in VALID_VERIFY_ROWS and rows:
+        minimum = max(rows, key=VERIFY_ORDER.index)
+        if VERIFY_ORDER.index(verify.lower()) < VERIFY_ORDER.index(minimum):
+            problems.append(f"evidence: changed files require at least Verify: {minimum}")
+
+    owns_patterns, _ = parse_owns(fields.get("Owns", ""))
     if fields.get("Owns", "").strip() and not has_placeholder(fields["Owns"]) and not owns_patterns:
         problems.append("contract: Owns must name at least one repo-relative path or pattern")
 
@@ -284,242 +308,206 @@ def validate_contract(
                 problems.append(f"ownership: changed file {norm!r} is outside contract Owns ({', '.join(owns_patterns)})")
 
     if open_prs and owns_patterns:
-        my_shared = shared_families_for(owns_patterns + list(changed_files or []))
+        mine = owns_patterns + list(changed_files or [])
         for other in open_prs:
             other_num = other.get("number")
-            if pr_number is not None and other_num == pr_number:
+            if other_num == pr_number and pr_number is not None:
                 continue
-            other_base = other.get("baseRefName") or "main"
-            if other_base != target:
-                continue
-            other_contract = parse_contract(other.get("body") or "")
-            other_owns, _ = parse_owns(other_contract.get("Owns", ""))
-            other_files = pr_files_list(other)
-            other_paths = other_owns or other_files
-            if other_num not in declared_overlaps:
-                for mine in owns_patterns:
-                    for theirs in other_paths:
-                        if patterns_overlap(mine, theirs):
-                            problems.append(
-                                f"ownership: {mine!r} overlaps open PR #{other_num} ({theirs!r}); serialize or record resolution"
-                            )
-                            break
-            other_shared = shared_families_for(other_owns + other_files)
-            shared_conflict = sorted(my_shared & other_shared)
-            if shared_conflict and other_num not in declared_overlaps:
-                problems.append(
-                    f"ownership: shared contract {', '.join(shared_conflict)} already open in PR #{other_num}"
-                )
+            problems.extend(ownership_conflicts(mine, other))
 
     evidence = fields.get("Evidence", "").strip()
     if stage == "ready":
         if not evidence or has_placeholder(evidence):
             problems.append("evidence: Evidence is missing or still a placeholder")
         else:
-            problems.extend(validate_evidence(evidence, verify.lower(), head_sha))
+            problems.extend(validate_evidence(evidence, verify.lower(), head_sha, rows=rows))
 
     return problems
 
 
-def validate_evidence(evidence, verify_row, head_sha=None):
-    """Check verification evidence for exact candidate SHA, zero-test/failure traps, and shared-process gate."""
+def ownership_conflicts(mine, other):
+    theirs = ownership_paths(other)
+    number = other.get("number")
     problems = []
-    if head_sha:
-        if not text_cites_sha(evidence, head_sha):
-            found = HEX_SHA.findall(evidence)
-            if found:
-                problems.append(
-                    f"evidence: stale verification evidence (cites {', '.join(found)}, current head is {head_sha[:12]})"
-                )
-            else:
-                problems.append(f"evidence: must cite exact candidate SHA {head_sha[:12]}")
-
-    if FAILED_COUNT.search(evidence) or re.search(r"\btest result:\s*FAILED\b", evidence):
-        problems.append("evidence: verification evidence reports test failures")
-
-    if ZERO_PASSED.search(evidence):
-        problems.append("evidence: verification evidence reports '0 passed' (a filtered run with 0 tests is a failure)")
-
-    if verify_row in ("shared contract", "integration"):
-        has_shared = bool(
-            re.search(r"cargo\s+test\b[^\n;]*--workspace", evidence)
-            or re.search(r"shared[- ]process", evidence, re.IGNORECASE)
-        )
-        if not has_shared:
-            problems.append(
-                f"evidence: Verify row '{verify_row}' requires local shared-process `cargo test --locked --workspace --no-fail-fast`"
-            )
+    overlap = next(((a, b) for a in mine for b in theirs if patterns_overlap(a, b)), None)
+    if overlap:
+        problems.append(f"ownership: {overlap[0]!r} overlaps open PR #{number} ({overlap[1]!r}); serialize or transfer the claim")
+    families = sorted(shared_families_for(mine) & shared_families_for(theirs))
+    if families:
+        problems.append(f"ownership: shared contract {', '.join(families)} already open in PR #{number}")
     return problems
 
 
-def parse_review_records(pr):
-    """Parse structured review records and escalation markers from PR reviews and comments."""
+def verification_rows(paths, declared):
+    """Conservative path floor. Semantic risks can raise the declared row."""
+    rows = set()
+    for path in paths:
+        if is_docs(path.encode()):
+            rows.add("docs")
+        elif path.startswith(".github/"):
+            rows.add("ci")
+        elif path.startswith(("tests/", "examples/", "src/import/", "gui/src/windows/")) and path.endswith(".rs"):
+            if Path(path).name in {"main.rs", "mod.rs", "lib.rs"} or path.startswith("tests/support/"):
+                rows.add("shared contract")
+            else:
+                rows.add("leaf")
+        elif path.endswith(".rs") or Path(path).name in {"Cargo.toml", "Cargo.lock"}:
+            rows.add("shared contract")
+        else:
+            rows.add("integration")
+    if declared in VALID_VERIFY_ROWS:
+        rows.add(declared)
+    return rows
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def validate_evidence(evidence, verify_row, head_sha=None, *, rows=()):
+    """Require one explicit passing result per mandatory check on the full SHA."""
+    try:
+        record = json.loads(evidence, object_pairs_hook=unique_object)
+    except ValueError:
+        return ["evidence: expected JSON with sha and checks"]
+    if not isinstance(record, dict) or not isinstance(record.get("checks"), dict):
+        return ["evidence: expected JSON with sha and checks"]
+    sha = record.get("sha")
+    if not isinstance(sha, str) or not FULL_SHA.fullmatch(sha) or (head_sha and sha != head_sha):
+        return ["evidence: stale verification evidence; sha must equal the full candidate SHA"]
+    required = set().union(*(LOCAL_CHECKS[row] for row in set(rows) | {verify_row} if row in LOCAL_CHECKS))
+    problems = []
+    for name in sorted(required):
+        result = record["checks"].get(name)
+        if name in COUNTED_CHECKS:
+            if not isinstance(result, dict) or result.get("status") != "passed":
+                problems.append(f"evidence: mandatory {name} must pass")
+            elif type(result.get("tests")) is not int or result["tests"] < 1:
+                problems.append(f"evidence: mandatory {name} reports 0 passed or lacks a positive test count")
+        elif result != "passed":
+            problems.append(f"evidence: mandatory {name} must pass")
+    return problems
+
+
+def review_fields(text):
+    fields = {}
+    allowed = {"reviewer-role", "review-sha", "verdict", "blocking", "optional", "residual gaps",
+               "escalation", "review-context", "coordinator-attestation"}
+    for line in (text or "").splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key.lower() in allowed:
+            if key.lower() in fields:
+                return {}
+            fields[key.lower()] = value.strip()
+    return fields
+
+
+def check_reviews(pr, head_sha, *, coordinator="", reviewers=(), budget=MAX_CORRECTION_CYCLES):
+    """Accept an allowlisted GitHub review or an isolated coordinator's attestation."""
+    problems = []
+    author = (pr.get("author") or {}).get("login", "").lower()
+    coordinator = coordinator.lower()
+    reviewers = {login.lower() for login in reviewers}
     records = []
     escalations = []
-
-    def scan_text(text, source, author_login="", github_state="", commit_oid="", timestamp=""):
-        parsed = {}
-        for line in (text or "").splitlines():
-            m = REVIEW_KEY_LINE.match(line)
-            if m:
-                parsed[m.group(1).lower()] = m.group(2).strip()
-        esc = parsed.get("escalation", "").strip()
-        if esc and esc.lower() != "none":
-            escalations.append(f"{source}: {esc}")
-
-        verdict = parsed.get("verdict", "").upper()
-        if not verdict and github_state in ("APPROVED", "CHANGES_REQUESTED"):
-            verdict = "APPROVE" if github_state == "APPROVED" else "REQUEST_CHANGES"
-        if not verdict:
-            return
-
-        review_sha = parsed.get("review-sha", "").strip() or commit_oid or ""
-        role = parsed.get("reviewer-role", "").strip().lower()
-        blocking = parsed.get("blocking", "").strip()
-        optional = parsed.get("optional", "").strip()
-        records.append(
-            {
-                "source": source,
-                "author": author_login,
-                "role": role,
-                "sha": review_sha,
-                "verdict": verdict,
-                "blocking": blocking,
-                "optional": optional,
-                "timestamp": timestamp,
-            }
-        )
-
-    # The PR body belongs to the implementer: it may carry an escalation, never a review verdict.
-    body_records_before = len(records)
-    scan_text(pr.get("body") or "", "pr-body")
-    del records[body_records_before:]
-    for idx, rev in enumerate(pr.get("reviews") or []):
-        author = (rev.get("author") or {}).get("login") or ""
-        commit = (rev.get("commit") or {}).get("oid") or rev.get("commit_id") or ""
-        scan_text(
-            rev.get("body") or "",
-            f"review[{idx}]",
-            author_login=author,
-            github_state=(rev.get("state") or "").upper(),
-            commit_oid=commit,
-            timestamp=rev.get("submittedAt") or "",
-        )
-    for idx, com in enumerate(pr.get("comments") or []):
-        author = (com.get("author") or {}).get("login") or ""
-        scan_text(
-            com.get("body") or "",
-            f"comment[{idx}]",
-            author_login=author,
-            timestamp=com.get("createdAt") or "",
-        )
-    return records, escalations
-
-
-def has_blocking_findings(blocking_value):
-    val = (blocking_value or "").strip()
-    return bool(val) and val.lower() not in ("none", "0", "n/a", "-")
-
-
-def check_reviews(pr, head_sha):
-    """Evaluate independent review status, staleness, and 3-cycle correction budget."""
-    problems = []
-    records, escalations = parse_review_records(pr)
-    for esc in escalations:
-        problems.append(f"escalation: {esc}")
-
-    pr_author = ((pr.get("author") or {}).get("login") or "").strip().lower()
-
-    # Keep only structured review verdicts.
-    verdicts = [r for r in records if r["verdict"] in ("APPROVE", "REQUEST_CHANGES")]
-    # Order by submission time when GitHub provides it (ISO 8601 sorts lexically); stable for ties/missing.
-    if all(r["timestamp"] for r in verdicts):
-        verdicts.sort(key=lambda r: r["timestamp"])
-    rejections = [r for r in verdicts if r["verdict"] == "REQUEST_CHANGES"]
-
-    for rej in rejections:
-        if not has_blocking_findings(rej["blocking"]):
-            problems.append(f"review: {rej['source']} issued REQUEST_CHANGES without concrete blocking findings")
-
-    if not verdicts:
-        problems.append("review: missing independent review approval on current candidate SHA")
-        return problems, {
-            "rejections": 0,
-            "latest_verdict": None,
-            "stale": False,
-            "budget_exhausted": False,
-            "escalated": bool(escalations),
-        }
-
-    latest = verdicts[-1]
-    stale = bool(head_sha and not sha_matches(latest["sha"], head_sha))
-    # Rejections 1..3 start correction cycles 1..3; a 4th rejection means all 3 correction cycles failed.
-    budget_exhausted = len(rejections) > MAX_CORRECTION_CYCLES
-
-    if budget_exhausted:
-        problems.append(
-            f"escalation: correction cycle budget ({MAX_CORRECTION_CYCLES}) exhausted ({len(rejections)} rejections)"
-        )
-
-    if latest["role"] in ("self", "implementer", "author", "same-context"):
-        problems.append(f"review: Reviewer-Role {latest['role']!r} is not an independent reviewer")
-    elif latest["role"] != "independent-review":
-        problems.append("review: latest review missing 'Reviewer-Role: independent-review'")
-    if pr_author and latest["author"].strip().lower() == pr_author:
-        # GitHub itself refuses self-approval; a comment from the PR author is never independent either.
-        problems.append("review: the PR author cannot review their own PR")
-
-    if latest["verdict"] != "APPROVE":
-        problems.append(f"review: latest verdict is {latest['verdict']} (cycle {len(rejections)}/{MAX_CORRECTION_CYCLES})")
-    else:
-        if has_blocking_findings(latest["blocking"]):
-            problems.append("review: APPROVE verdict still lists unresolved blocking findings")
-        if stale:
-            problems.append(
-                f"review: stale review approval (approved {latest['sha'] or 'unspecified'}, current head is {head_sha[:12]})"
-            )
-
-    return problems, {
-        "rejections": len(rejections),
-        "latest_verdict": latest["verdict"],
-        "stale": stale,
-        "budget_exhausted": budget_exhausted,
-        "escalated": bool(escalations) or budget_exhausted,
-    }
-
-
-def check_ci_checks(pr, head_sha=None):
-    """Verify CI statusCheckRollup on the candidate head."""
-    rollup = pr.get("statusCheckRollup") or []
-    if not rollup:
-        return ["ci: no CI checks reported for candidate head"]
-    problems = []
-    passed = 0
-    for item in rollup:
-        name = item.get("name") or item.get("context") or "unnamed-check"
-        check_sha = item.get("headSha") or (item.get("commit") or {}).get("oid") or ""
-        if head_sha and check_sha and not sha_matches(check_sha, head_sha):
-            problems.append(f"ci: check {name!r} is for stale SHA {check_sha[:12]} (head is {head_sha[:12]})")
-            continue
-        if "conclusion" in item or "status" in item:
-            status = (item.get("status") or "").upper()
-            conclusion = (item.get("conclusion") or "").upper()
-            if status != "COMPLETED":
-                problems.append(f"ci: check {name!r} is still {status or 'PENDING'}")
-            elif conclusion in ("SUCCESS",):
-                passed += 1
-            elif conclusion in ("NEUTRAL", "SKIPPED"):
+    body_escalation = review_fields(pr.get("body")).get("escalation")
+    if body_escalation and body_escalation.lower() != "none":
+        escalations.append(body_escalation)
+    for source, entries in (("review", pr.get("reviews", [])), ("comment", pr.get("comments", []))):
+        for entry in entries:
+            login = (entry.get("author") or {}).get("login", "").lower()
+            fields = review_fields(entry.get("body"))
+            if not login or login == author:
+                if fields.get("verdict") and login == author:
+                    problems.append("review: the PR author cannot review their own PR")
                 continue
+            state = (entry.get("state") or "").upper()
+            if source == "review":
+                if login not in reviewers:
+                    continue
+                if state not in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
+                    continue
+                sha = (entry.get("commit") or {}).get("oid", "")
+                expected = {"APPROVED": "APPROVE", "CHANGES_REQUESTED": "REQUEST_CHANGES"}.get(state)
+                if fields.get("review-sha") != sha or (expected and fields.get("verdict") != expected):
+                    problems.append("review: native review commit or verdict disagrees with GitHub")
+                    continue
             else:
-                problems.append(f"ci: check {name!r} concluded with {conclusion or 'UNKNOWN'}")
-        else:
-            state = (item.get("state") or "").upper()
-            if state == "SUCCESS":
-                passed += 1
-            else:
-                problems.append(f"ci: status {name!r} is {state or 'PENDING'}")
-    if passed == 0 and not problems:
-        problems.append("ci: no passing CI checks recorded")
+                if login != coordinator or not coordinator:
+                    continue
+                sha = fields.get("review-sha", "")
+                if fields.get("verdict") and (fields.get("coordinator-attestation") != "independent"
+                                              or not fields.get("review-context")):
+                    problems.append("review: coordinator attestation requires an independent review context")
+                    continue
+
+            escalation = fields.get("escalation")
+            if escalation and escalation.lower() != "none":
+                escalations.append(escalation)
+            verdict = fields.get("verdict")
+            if verdict not in {"APPROVE", "REQUEST_CHANGES"}:
+                continue
+            if fields.get("reviewer-role") != "independent-review" or not FULL_SHA.fullmatch(sha):
+                problems.append("review: record lacks a full SHA or is not an independent reviewer")
+                continue
+            blocking = fields.get("blocking", "")
+            if verdict == "REQUEST_CHANGES" and blocking.lower() in {"", "none", "0", "n/a", "-"}:
+                problems.append("review: REQUEST_CHANGES without concrete blocking findings")
+                continue
+            if verdict == "APPROVE" and blocking.lower() != "none":
+                problems.append("review: APPROVE verdict still lists unresolved blocking findings or lacks Blocking: none")
+                continue
+            timestamp = entry.get("submittedAt") or entry.get("createdAt") or ""
+            records.append((timestamp, verdict, sha, state))
+
+    rejected_shas = {sha for _, verdict, sha, _ in records if verdict == "REQUEST_CHANGES"}
+    rejections = len(rejected_shas)
+    exhausted = rejections > budget
+    if exhausted:
+        problems.append(f"escalation: correction cycle budget ({budget}) exhausted ({rejections} rejected candidates)")
+    problems.extend(f"escalation: {note}" for note in escalations)
+    records.sort(key=lambda record: (record[0], record[1] == "REQUEST_CHANGES"))
+    verdict, sha, state = records[-1][1:] if records else (None, "", "")
+    stale = bool(verdict and sha != head_sha)
+    if not verdict:
+        problems.append("review: missing independent review approval on current candidate SHA")
+    elif verdict != "APPROVE":
+        problems.append(f"review: latest verdict is {verdict} (cycle {rejections}/{budget})")
+    elif sha in rejected_shas:
+        problems.append("review: this SHA received blocking findings; submit a corrected candidate")
+    elif state == "DISMISSED":
+        problems.append("review: latest approval was dismissed")
+    elif stale:
+        problems.append(f"review: stale review approval (approved {sha}, current head is {head_sha})")
+    return problems, {"rejections": rejections, "latest_verdict": verdict, "stale": stale,
+                      "budget_exhausted": exhausted, "escalated": bool(escalations) or exhausted}
+
+
+def check_ci_checks(pr, head_sha=None, *, paths=()):
+    """Check all expected jobs from one trusted Actions run and attempt."""
+    required = CI_JOBS | ({WINDOWS_JOB} if not paths or not all(is_docs(path.encode()) for path in paths) else set())
+    problems = []
+    jobs = {}
+    for item in pr.get("ciJobs") or []:
+        name = item.get("name")
+        if name not in required:
+            continue
+        if name in jobs:
+            problems.append(f"ci: duplicate check {name!r}")
+        jobs[name] = item
+    for name in sorted(required):
+        item = jobs.get(name)
+        if item is None:
+            problems.append(f"ci: missing mandatory check {name!r}")
+        elif item.get("head_sha") != head_sha:
+            problems.append(f"ci: mandatory check {name!r} has a stale SHA")
+        elif item.get("status") != "completed" or item.get("conclusion") != "success":
+            problems.append(f"ci: check {name!r} concluded with {(item.get('conclusion') or item.get('status') or 'UNKNOWN').upper()}")
     return problems
 
 
@@ -539,41 +527,25 @@ def git_changed_files(repo, base, head, two_dot=False):
     return [p for p in out.split("\0") if p]
 
 
-def check_dependencies(depends_on_raw, target, merged_prs, repo=None, head_sha=None):
-    """Verify every listed prerequisite is merged into `target` (and in git ancestry if repo provided)."""
-    pr_refs, tokens = parse_depends_on(depends_on_raw)
-    if not pr_refs and not tokens:
-        return []
-    merged_on_target = [m for m in (merged_prs or []) if (m.get("baseRefName") or target) == target]
-    merged_by_num = {m.get("number"): m for m in merged_on_target if m.get("number") is not None}
+def dependency_present(pr, target, branches, repo, target_head):
+    merge = (pr.get("mergeCommit") or {}).get("oid")
+    return bool(pr.get("state") == "MERGED" and pr.get("baseRefName") in {target, "main", *branches}
+                and merge and FULL_SHA.fullmatch(merge) and repo and target_head
+                and git_is_ancestor(repo, merge, target_head))
 
-    problems = []
-    for num in pr_refs:
-        if num not in merged_by_num:
-            problems.append(f"dependency: prerequisite PR #{num} is not merged into {target!r}")
-            continue
-        merge_sha = (merged_by_num[num].get("mergeCommit") or {}).get("oid") or merged_by_num[num].get("mergeCommitOid")
-        if repo and head_sha and merge_sha and not git_is_ancestor(repo, merge_sha, head_sha):
-            problems.append(f"dependency: head {head_sha[:12]} does not include merged PR #{num} ({merge_sha[:12]})")
 
-    for tok in tokens:
-        tok_low = tok.lower()
-        matched = None
-        for m in merged_on_target:
-            haystack = " ".join(
-                str(m.get(k) or "") for k in ("task_id", "headRefName", "title")
-            ).lower()
-            if re.search(rf"(?<![a-z0-9]){re.escape(tok_low)}(?![a-z0-9])", haystack):
-                matched = m
-                break
-        if matched is None:
-            problems.append(f"dependency: prerequisite {tok!r} is not merged into {target!r}")
-        else:
-            merge_sha = (matched.get("mergeCommit") or {}).get("oid") or matched.get("mergeCommitOid")
-            if repo and head_sha and merge_sha and not git_is_ancestor(repo, merge_sha, head_sha):
-                problems.append(
-                    f"dependency: head {head_sha[:12]} does not include merged prerequisite {tok!r} ({merge_sha[:12]})"
-                )
+def check_dependencies(depends_on_raw, target, merged_prs, repo=None, head_sha=None, *,
+                       target_head=None, branches=()):
+    """Prove each merged prerequisite is in the refreshed target and candidate."""
+    numbers, tokens = parse_depends_on(depends_on_raw)
+    problems = [f"dependency: use an exact PR reference for prerequisite {token!r}" for token in tokens]
+    by_number = {pr.get("number"): pr for pr in merged_prs or []}
+    for number in numbers:
+        pr = by_number.get(number, {})
+        if not dependency_present(pr, target, branches, repo, target_head):
+            problems.append(f"dependency: target does not include authorized merged PR #{number}")
+        elif head_sha and not git_is_ancestor(repo, pr["mergeCommit"]["oid"], head_sha):
+            problems.append(f"dependency: head does not include merged PR #{number}")
     return problems
 
 
@@ -585,10 +557,14 @@ def check_eligible(
     merged_prs=None,
     repo=None,
     target_head=None,
+    coordinator="",
+    reviewers=(),
+    branches=(),
+    budget=MAX_CORRECTION_CYCLES,
 ):
     """Full deterministic integration eligibility check for autonomous sprint merge."""
     problems = []
-    if not authorized_target or authorized_target == "main":
+    if not authorized_target or not authorized_target.startswith("sprint/"):
         problems.append("policy: autonomous merge into 'main' is never allowed; open a consolidated PR for maintainer merge")
         return problems, {"escalated": False, "rejections": 0, "latest_verdict": None, "stale": False}
 
@@ -602,12 +578,16 @@ def check_eligible(
         problems.append("state: draft PR is not eligible for merge")
 
     head_sha = pr.get("headRefOid") or ""
-    if not head_sha:
-        problems.append("state: PR is missing headRefOid")
+    if not FULL_SHA.fullmatch(head_sha):
+        problems.append("state: PR is missing a full headRefOid")
+    if pr.get("state", "OPEN") != "OPEN":
+        problems.append("state: PR must be open")
 
     changed = pr_files_list(pr)
-    if not changed and repo and target_head and head_sha:
+    if repo and target_head and FULL_SHA.fullmatch(head_sha):
         changed = git_changed_files(repo, target_head, head_sha)
+    if not changed:
+        problems.append("ownership: no changed files available")
 
     problems.extend(
         validate_contract(
@@ -629,69 +609,60 @@ def check_eligible(
             merged_prs,
             repo=repo,
             head_sha=head_sha or None,
+            target_head=target_head,
+            branches=branches,
         )
     )
 
-    if repo and target_head and head_sha and not git_is_ancestor(repo, target_head, head_sha):
+    if repo and target_head and FULL_SHA.fullmatch(head_sha) and not git_is_ancestor(repo, target_head, head_sha):
         problems.append(
             f"branch: head {head_sha[:12]} is behind current {authorized_target} head {target_head[:12]}; rebase or merge target first"
         )
 
-    review_problems, review_meta = check_reviews(pr, head_sha)
+    review_problems, review_meta = check_reviews(pr, head_sha, coordinator=coordinator, reviewers=reviewers, budget=budget)
     problems.extend(review_problems)
-    problems.extend(check_ci_checks(pr, head_sha=head_sha or None))
+    problems.extend(check_ci_checks(pr, head_sha=head_sha or None, paths=changed))
 
     return problems, review_meta
 
 
 def match_pr_for_task(task, prs):
-    """Find a PR matching a sprint task by branch name, PR number, or task id in title/headRefName."""
-    branch = task.get("branch") or ""
-    task_id = (task.get("id") or "").lower()
-    pr_num = task.get("pr")
-    for pr in prs:
-        if pr_num is not None and pr.get("number") == pr_num:
-            return pr
-        if branch and pr.get("headRefName") == branch:
-            return pr
-        if task_id:
-            head = (pr.get("headRefName") or "").lower()
-            title = (pr.get("title") or "").lower()
-            if re.search(rf"(?<![a-z0-9]){re.escape(task_id)}(?![a-z0-9])", f"{head} {title}"):
-                return pr
-    return None
+    """Match only the approved branch (and PR number when supplied)."""
+    return next((pr for pr in prs if pr.get("headRefName") == task["branch"]
+                 and (task.get("pr") is None or pr.get("number") == task["pr"])), None)
 
 
-def reconstruct_sprint(tasks, *, target, open_prs=None, merged_prs=None, repo=None, target_head=None):
+def reconstruct_sprint(tasks, *, target, open_prs=None, merged_prs=None, repo=None, target_head=None,
+                       coordinator="", reviewers=(), branches=(), budget=MAX_CORRECTION_CYCLES, ownership_prs=None):
     """Reconstruct stateless sprint task statuses purely from task specs, Git, and GitHub PRs."""
+    claims = open_prs if ownership_prs is None else ownership_prs
     open_on_target = [p for p in (open_prs or []) if (p.get("baseRefName") or target) == target]
-    merged_on_target = [p for p in (merged_prs or []) if (p.get("baseRefName") or target) == target]
+    present = [pr for pr in merged_prs or [] if dependency_present(pr, target, branches, repo, target_head)]
 
     statuses = {}
     details = {}
 
     # Pass 1: classify tasks that already have a merged or open PR.
-    active_owns = []
     for task in tasks:
         tid = task["id"]
-        merged = match_pr_for_task(task, merged_on_target)
+        merged = match_pr_for_task(task, present)
         if merged:
             statuses[tid] = "merged"
             details[tid] = {"pr": merged.get("number"), "reasons": []}
             continue
         opened = match_pr_for_task(task, open_on_target)
         if opened:
-            contract = parse_contract(opened.get("body") or "")
-            owns, _ = parse_owns(contract.get("Owns", ""))
-            active_owns.append((tid, opened.get("number"), owns or pr_files_list(opened)))
-
             problems, meta = check_eligible(
                 opened,
                 authorized_target=target,
-                open_prs=open_on_target,
-                merged_prs=merged_on_target,
+                open_prs=claims,
+                merged_prs=merged_prs,
                 repo=repo,
                 target_head=target_head,
+                coordinator=coordinator,
+                reviewers=reviewers,
+                branches=branches,
+                budget=budget,
             )
             if not problems:
                 statuses[tid] = "ready-to-merge"
@@ -723,23 +694,21 @@ def reconstruct_sprint(tasks, *, target, open_prs=None, merged_prs=None, repo=No
             statuses[tid] = "blocked"
             reasons.append(f"waiting on unmerged dependency: {', '.join(unmerged_dep)}")
         else:
-            task_owns = [normalize_path(p) for p in (task.get("owns") or [])]
-            task_shared = shared_families_for(task_owns)
-            conflict = None
-            for other_tid, other_pr, other_owns in active_owns:
-                if any(patterns_overlap(a, b) for a in task_owns for b in other_owns):
-                    conflict = f"ownership overlaps active task {other_tid} (PR #{other_pr})"
-                    break
-                shared_both = sorted(task_shared & shared_families_for(other_owns))
-                if shared_both:
-                    conflict = f"shared contract {', '.join(shared_both)} busy in task {other_tid} (PR #{other_pr})"
-                    break
-            if conflict:
-                statuses[tid] = "blocked"
-                reasons.append(conflict)
-            else:
-                statuses[tid] = "ready-to-start"
+            task_owns = [pattern for path in task["owns"] for pattern in expand_braces(path)]
+            reasons.extend(problem for other in claims or [] for problem in ownership_conflicts(task_owns, other))
+            statuses[tid] = "blocked" if reasons else "ready-to-start"
         details[tid] = {"pr": None, "reasons": reasons}
+
+    for _ in tasks:
+        for task in tasks:
+            tid = task["id"]
+            if statuses[tid] in {"merged", "escalated", "blocked-by-escalation"}:
+                continue
+            paused = [dep for dep in task.get("depends_on", [])
+                      if statuses.get(dep) in {"escalated", "blocked-by-escalation"}]
+            if paused:
+                statuses[tid] = "blocked-by-escalation"
+                details[tid]["reasons"].append(f"waiting on escalated dependency: {', '.join(paused)}")
 
     return [
         {"id": task["id"], "status": statuses[task["id"]], **details[task["id"]]}
@@ -779,6 +748,8 @@ def main(argv=None):
     p_elig.add_argument("--merged-prs", help="JSON file of merged PRs.")
     p_elig.add_argument("--repo", help="Optional git repo root for ancestry and diff checks.")
     p_elig.add_argument("--target-head", help="Optional current SHA of the authorized sprint branch.")
+    p_elig.add_argument("--reviewer", action="append", default=[], help="Trusted native reviewer login; repeatable.")
+    p_elig.add_argument("--coordinator", default="", help="Trusted login for coordinator attestations.")
     p_elig.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON.")
 
     p_rec = sub.add_parser("reconstruct", help="Reconstruct sprint task state from Git + plans + PR JSON.")
@@ -788,6 +759,8 @@ def main(argv=None):
     p_rec.add_argument("--merged-prs", help="JSON file of merged PRs.")
     p_rec.add_argument("--repo", help="Optional git repo root.")
     p_rec.add_argument("--target-head", help="Optional current SHA of the sprint branch.")
+    p_rec.add_argument("--reviewer", action="append", default=[], help="Trusted native reviewer login; repeatable.")
+    p_rec.add_argument("--coordinator", default="", help="Trusted login for coordinator attestations.")
     p_rec.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON.")
 
     args = parser.parse_args(argv)
@@ -823,6 +796,8 @@ def main(argv=None):
             merged_prs=load_json(args.merged_prs),
             repo=args.repo,
             target_head=args.target_head,
+            coordinator=args.coordinator,
+            reviewers=args.reviewer,
         )
         if args.as_json:
             print(json.dumps({"eligible": not problems, "problems": problems, **meta}, indent=2))
@@ -841,6 +816,8 @@ def main(argv=None):
             merged_prs=load_json(args.merged_prs),
             repo=args.repo,
             target_head=args.target_head,
+            coordinator=args.coordinator,
+            reviewers=args.reviewer,
         )
         if args.as_json:
             print(json.dumps(result, indent=2))

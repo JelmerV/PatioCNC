@@ -119,7 +119,7 @@ Verify:      <the verification-matrix row: docs | ci | leaf | shared contract | 
 Evidence:    <filled in at the end: commands run, candidate SHA, results, what was skipped>
 ```
 
-`Target:` may be omitted for standalone PRs targeting `main`. Check overlap before claiming files: `gh pr list --state open --base <target>` (drafts included) and the `Owns` line of each, or `gh pr diff <n> --name-only`; without `gh`, `git diff --name-only origin/<target>...origin/<branch>`. A file another open contract owns is not edited until that PR merges or hands it over in its description. One worktree per contract (see above). Overlapping `Owns` entries are serialized, never edited in parallel; shared contracts (model, ids, document, history, toolpath root, post engine) have one open contract at a time. Run `python3 .github/ci/check-sprint.py contract` to validate contract fields and ownership deterministically.
+`Target:` may be omitted for standalone PRs targeting `main`. Check overlap before claiming files: inspect all relevant open PRs (drafts and other bases included) and the `Owns` line of each, or `gh pr diff <n> --name-only`; without `gh`, `git diff --name-only origin/<target>...origin/<branch>`. A file another open contract owns is not edited until that PR closes, merges, or relinquishes both the claim and any overlapping changes. One worktree per contract (see above). Overlapping `Owns` entries are serialized, never edited in parallel; shared contracts (model, ids, document, history, toolpath root, post engine) have one open contract at a time. Run `python3 .github/ci/check-sprint.py contract` to validate contract fields and ownership deterministically.
 
 ### CI
 

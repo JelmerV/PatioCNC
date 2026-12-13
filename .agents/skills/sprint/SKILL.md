@@ -10,7 +10,7 @@ Run a maintainer-authorized bounded sprint on a dedicated integration branch (`s
 
 1. Require a bounded sprint authorization from the maintainer naming the approved tasks or plan increments, the integration branch (`sprint/<slug>`, never `main`) and any constraints.
 2. Fetch `origin/main` (or the existing `origin/sprint/<slug>` when resuming) and read `ROADMAP.md` and linked plans from that target branch. If the sprint has not started yet, create `sprint/<slug>` from `origin/main`, push it, and land any missing substantive plan via [plan](../plan/SKILL.md) before implementation.
-3. Reconstruct progress solely from Git branches/commits, existing plans and GitHub PRs targeting `sprint/<slug>` (`python3 .github/ci/check-sprint.py reconstruct`). Do not create a task tracker, execution ledger or devlog.
+3. Before allocating work, open the consolidated draft to `main` and record approved tasks, exclusions and budgets in its authenticated [authorization comment](../../../docs/engineering/sprint.md#authorization-and-recovery). Recover from that draft, the trusted coordinator login, Git and live PRs. Check ownership across all open PRs, including drafts and other bases.
 
 ## Roles and task execution
 
@@ -18,21 +18,21 @@ Keep four roles distinct and spawn fresh worker contexts wherever the host runti
 
 - **Coordinator**: owns sprint scope, sequences the task graph, allocates [work contracts](../../../docs/engineering/development.md#work-contract) (`Target: sprint/<slug>`) and isolated worktrees, enforces budgets, routes review findings and triggers escalations.
 - **Implementer** ([implement](../implement/SKILL.md)): runs in a fresh context and its own `git worktree` branched from the latest integrated `origin/sprint/<slug>` head, opens/updates the task PR targeting `sprint/<slug>`, runs the required [verification matrix](../../../docs/engineering/testing-and-performance.md#verification-matrix) row on the exact candidate SHA and records it in `Evidence`.
-- **Independent Reviewer** ([independent-review](../independent-review/SKILL.md)): runs in a fresh context on a clean checkout, never edits code or implements its own fixes, and posts a structured review bound to the exact candidate head SHA separating concrete blocking findings from optional suggestions.
+- **Independent Reviewer** ([independent-review](../independent-review/SKILL.md)): runs in a fresh context on a clean checkout, never edits code or implements its own fixes, and returns a structured review bound to the exact candidate head SHA using an [authenticated review path](../../../docs/engineering/sprint.md#review-record-format) separating concrete blocking findings from optional suggestions.
 - **Integrator** ([integrate](../integrate/SKILL.md)): checks eligibility on the exact candidate head SHA, merges approved task PRs into `sprint/<slug>` and rechecks the resulting sprint head.
 
-Dependent tasks wait until every prerequisite in `Depends on` has merged into `sprint/<slug>`, then branch from the updated `origin/sprint/<slug>` head. Independent tasks with disjoint `Owns` (and no shared-contract conflict) may run concurrently in separate worktrees.
+Dependent tasks wait until every prerequisite merge commit in `Depends on` is proven in the target ancestry, then branch from the updated `origin/sprint/<slug>` head. Independent tasks with disjoint `Owns` (and no shared-contract conflict) may run concurrently in separate worktrees.
 
 ## Review-fix-reverify loop
 
-1. After CI is green and `Evidence` cites the exact candidate SHA, invoke a fresh Independent Reviewer.
+1. After the complete CI suite is green and structured `Evidence` passes for the exact candidate SHA, invoke a fresh Independent Reviewer.
 2. Require concrete blocking findings (`path`, `line`, `reproduction`, `impact`) for `REQUEST_CHANGES`. Optional improvements never block integration or consume a correction cycle.
 3. Route blocking findings back to the Implementer, which produces a new commit, reruns required verification on the new SHA, waits for green CI and returns to a fresh Independent Reviewer.
 4. Limit correction cycles to three (`<= 3` fix passes). Any new commit, rebase or conflict resolution invalidates earlier approval and verification evidence; reverify and re-review on the new SHA.
 
 ## Autonomous integration into the sprint branch
 
-Merge a task PR into the authorized `sprint/<slug>` branch only when `python3 .github/ci/check-sprint.py eligible` and all gates pass: valid contract targeting `sprint/<slug>`, changed files inside `Owns`, no unresolved overlap or shared-contract conflict with open PRs, all `Depends on` merged into `sprint/<slug>`, independent `APPROVE` bound to the exact current candidate SHA with zero blocking findings, required local verification recorded for that SHA (including local shared-process `cargo test` when the matrix asks for it) and green CI on that SHA. Never merge into `main`, never bypass repository protection, never weaken tests and never regenerate goldens to hide a failure.
+Use the [serialized integration procedure](../../../docs/engineering/sprint.md#verification-and-serialized-integration) from the trusted integration checkout. Require current authorization, clear ownership, ancestry-proven prerequisites, a trusted independent verdict, explicit passing local checks, all expected CI jobs and strict branch protection. Never merge into `main` or bypass GitHub protection.
 
 ## Stop and escalate
 
@@ -54,4 +54,4 @@ When all authorized tasks are integrated (or explicitly escalated/deferred):
 1. Update `sprint/<slug>` against `origin/main` if needed and update living docs via [document](../document/SKILL.md) where relevant.
 2. Run the [full integration gate](../../../docs/engineering/testing-and-performance.md#full-integration-gate-on-the-exact-candidate-commit) (or the highest matrix row touched by the cumulative diff) once on the exact final sprint head SHA.
 3. Run a fresh [independent review](../independent-review/SKILL.md) over the entire cumulative diff `origin/main...sprint/<slug>`, resolving any blocking findings through the same bounded loop.
-4. Open one consolidated PR (`--base main --head sprint/<slug>`) for maintainer merge, listing task-level traceability (task PR numbers, merge SHAs, scopes and review SHAs), completed work, escalated/deferred items, outstanding risks and final-SHA verification evidence.
+4. Update the existing consolidated draft PR (`--base main --head sprint/<slug>`) for maintainer merge, listing task-level traceability (task PR numbers, merge SHAs, scopes and review SHAs), completed work, escalated/deferred items, outstanding risks and final-SHA verification evidence.

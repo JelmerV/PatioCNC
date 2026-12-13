@@ -68,6 +68,7 @@ def make_review(
     residual="Windows smoke left to CI.",
     escalation="none",
     author="reviewer-bot",
+    submitted_at=None,
 ):
     body = "\n".join(
         [
@@ -81,6 +82,7 @@ def make_review(
         ]
     )
     return {
+        "submittedAt": submitted_at or "2026-01-01T10:00:00Z",
         "author": {"login": author},
         "state": "APPROVED" if verdict == "APPROVE" else "CHANGES_REQUESTED",
         "commit": {"oid": sha},
@@ -88,14 +90,23 @@ def make_review(
     }
 
 
-def make_ci(sha, *, conclusion="SUCCESS", status="COMPLETED", name="test"):
-    return [{"name": name, "status": status, "conclusion": conclusion, "headSha": sha}]
+def make_evidence(sha, *, row="docs", **overrides):
+    names = sprint.LOCAL_CHECKS[row] | {"docs", "sizes"}
+    checks = {name: {"status": "passed", "tests": 1} if name in sprint.COUNTED_CHECKS else "passed"
+              for name in names}
+    checks.update(overrides)
+    return json.dumps({"sha": sha, "checks": checks})
+
+
+def make_ci(sha, *, conclusion="SUCCESS", status="COMPLETED"):
+    return [{"name": name, "status": status.lower(), "conclusion": conclusion.lower(), "head_sha": sha}
+            for name in sorted(sprint.CI_JOBS | {sprint.WINDOWS_JOB})]
 
 
 class ContractTests(unittest.TestCase):
     def test_standalone_contract_defaults_target_to_main(self):
         sha = "aaaaaaa111111111111111111111111111111111"
-        body = make_contract(omit_target=True, evidence=f"check-docs clean on {sha[:7]}")
+        body = make_contract(omit_target=True, evidence=make_evidence(sha))
         self.assertEqual(
             sprint.validate_contract(body, expected_target="main", head_sha=sha, changed_files=["docs/a.md"]),
             [],
@@ -109,7 +120,7 @@ class ContractTests(unittest.TestCase):
         self.assertTrue(any("Evidence" in p for p in problems), problems)
 
     def test_claim_stage_allows_placeholder_evidence_but_enforces_owns(self):
-        body = make_contract(owns="gui/src/app/{edit,actions}.rs, docs/engineering/", evidence="<pending>")
+        body = make_contract(owns="gui/src/app/{edit,actions}.rs, docs/engineering/", verify="shared contract", evidence="<pending>")
         self.assertEqual(
             sprint.validate_contract(
                 body,
@@ -152,16 +163,14 @@ class ContractTests(unittest.TestCase):
         )
         self.assertTrue(any("shared contract document" in p for p in problems), problems)
 
-        # Direct overlap on the same file is rejected unless explicitly acknowledged with #55.
+        # The previous owner must relinquish the claim and remove overlapping changes.
         same = make_contract(owns="src/document/mod.rs", evidence="ok on aaaaaaa")
         overlap = sprint.validate_contract(same, stage="claim", expected_target="sprint/demo", open_prs=open_prs)
         self.assertTrue(any("overlaps open PR #55" in p for p in overlap), overlap)
 
         resolved = make_contract(owns="src/document/mod.rs; overlap with open PRs: #55 (handed over)")
-        self.assertEqual(
-            sprint.validate_contract(resolved, stage="claim", expected_target="sprint/demo", open_prs=open_prs),
-            [],
-        )
+        self.assertTrue(sprint.validate_contract(resolved, stage="claim", open_prs=open_prs))
+        self.assertFalse(sprint.validate_contract(resolved, stage="claim", open_prs=[]))
 
 
 class EligibilityTests(unittest.TestCase):
@@ -173,11 +182,11 @@ class EligibilityTests(unittest.TestCase):
             "headRefName": "sprint-demo/task-a",
             "headRefOid": sha,
             "isDraft": False,
-            "body": make_contract(evidence=f"check-docs clean on {sha[:10]}"),
+            "body": make_contract(evidence=make_evidence(sha)),
             "files": [{"path": "docs/a.md"}],
             "reviews": [make_review(sha)],
             "comments": [],
-            "statusCheckRollup": make_ci(sha),
+            "ciJobs": make_ci(sha),
         }
         pr.update(overrides)
         return pr
@@ -193,7 +202,7 @@ class EligibilityTests(unittest.TestCase):
             sha,
             reviews=[make_review(sha, optional="Consider shorter phrasing in paragraph 2.")],
         )
-        problems, _ = sprint.check_eligible(pr, authorized_target="sprint/demo")
+        problems, _ = sprint.check_eligible(pr, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
         self.assertEqual(problems, [])
 
     def test_stale_review_and_stale_evidence_are_rejected(self):
@@ -201,11 +210,11 @@ class EligibilityTests(unittest.TestCase):
         new_sha = "bbbbbbb222222222222222222222222222222222"
         pr = self.base_pr(
             new_sha,
-            body=make_contract(evidence=f"check-docs clean on {old_sha[:10]}"),
+            body=make_contract(evidence=make_evidence(old_sha)),
             reviews=[make_review(old_sha)],
-            statusCheckRollup=make_ci(new_sha),
+            ciJobs=make_ci(new_sha),
         )
-        problems, meta = sprint.check_eligible(pr, authorized_target="sprint/demo")
+        problems, meta = sprint.check_eligible(pr, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
         self.assertTrue(meta["stale"])
         self.assertTrue(any("stale verification evidence" in p for p in problems), problems)
         self.assertTrue(any("stale review approval" in p for p in problems), problems)
@@ -214,7 +223,7 @@ class EligibilityTests(unittest.TestCase):
         sha = "aaaaaaa111111111111111111111111111111111"
         for role in ("self", "same-context", "implementer"):
             pr = self.base_pr(sha, reviews=[make_review(sha, role=role)])
-            problems, _ = sprint.check_eligible(pr, authorized_target="sprint/demo")
+            problems, _ = sprint.check_eligible(pr, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
             self.assertTrue(any("not an independent reviewer" in p for p in problems), problems)
 
     def test_verification_failures_zero_tests_and_missing_shared_process(self):
@@ -222,9 +231,9 @@ class EligibilityTests(unittest.TestCase):
         # Zero tests passed in filtered run
         pr_zero = self.base_pr(
             sha,
-            body=make_contract(verify="leaf", evidence=f"cargo test foo (0 passed; 0 failed) on {sha[:10]}"),
+            body=make_contract(verify="leaf", evidence=make_evidence(sha, row="leaf", **{"focused-tests": {"status": "passed", "tests": 0}})),
         )
-        probs_zero, _ = sprint.check_eligible(pr_zero, authorized_target="sprint/demo")
+        probs_zero, _ = sprint.check_eligible(pr_zero, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
         self.assertTrue(any("0 passed" in p for p in probs_zero), probs_zero)
 
         # Shared contract without local shared-process cargo test
@@ -233,16 +242,16 @@ class EligibilityTests(unittest.TestCase):
             body=make_contract(
                 owns="src/history/mod.rs",
                 verify="shared contract",
-                evidence=f"cargo nextest run passed on {sha[:10]}",
+                evidence=make_evidence(sha, row="shared contract", **{"shared-process": "skipped"}),
             ),
             files=[{"path": "src/history/mod.rs"}],
         )
-        probs_shared, _ = sprint.check_eligible(pr_shared, authorized_target="sprint/demo")
+        probs_shared, _ = sprint.check_eligible(pr_shared, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
         self.assertTrue(any("shared-process" in p for p in probs_shared), probs_shared)
 
         # Failing CI check
-        pr_ci = self.base_pr(sha, statusCheckRollup=make_ci(sha, conclusion="FAILURE"))
-        probs_ci, _ = sprint.check_eligible(pr_ci, authorized_target="sprint/demo")
+        pr_ci = self.base_pr(sha, ciJobs=make_ci(sha, conclusion="FAILURE"))
+        probs_ci, _ = sprint.check_eligible(pr_ci, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
         self.assertTrue(any("concluded with FAILURE" in p for p in probs_ci), probs_ci)
 
     def test_three_correction_cycles_allowed_and_fourth_rejection_escalates(self):
@@ -257,10 +266,10 @@ class EligibilityTests(unittest.TestCase):
             make_review(shas[0], verdict="REQUEST_CHANGES", blocking="docs/a.md:1 — issue 1"),
             make_review(shas[1], verdict="REQUEST_CHANGES", blocking="docs/a.md:2 — issue 2"),
             make_review(shas[2], verdict="REQUEST_CHANGES", blocking="docs/a.md:3 — issue 3"),
-            make_review(shas[3], verdict="APPROVE"),
+            make_review(shas[3], verdict="APPROVE", submitted_at="2026-01-01T11:00:00Z"),
         ]
         pr_ok = self.base_pr(shas[3], reviews=reviews_ok)
-        problems_ok, meta_ok = sprint.check_eligible(pr_ok, authorized_target="sprint/demo")
+        problems_ok, meta_ok = sprint.check_eligible(pr_ok, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
         self.assertEqual(problems_ok, [])
         self.assertFalse(meta_ok["budget_exhausted"])
 
@@ -269,22 +278,22 @@ class EligibilityTests(unittest.TestCase):
             make_review(shas[3], verdict="REQUEST_CHANGES", blocking="docs/a.md:4 — still broken")
         ]
         pr_bad = self.base_pr(shas[3], reviews=reviews_exhausted)
-        problems_bad, meta_bad = sprint.check_eligible(pr_bad, authorized_target="sprint/demo")
+        problems_bad, meta_bad = sprint.check_eligible(pr_bad, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
         self.assertTrue(meta_bad["budget_exhausted"])
         self.assertTrue(meta_bad["escalated"])
         self.assertTrue(any("budget (3) exhausted" in p for p in problems_bad), problems_bad)
 
     def test_verdict_in_pr_body_is_not_a_review(self):
         sha = "aaaaaaa111111111111111111111111111111111"
-        body = make_contract(evidence=f"ok on {sha[:10]}") + make_review(sha)["body"]
+        body = make_contract(evidence=make_evidence(sha)) + make_review(sha)["body"]
         pr = self.base_pr(sha, body=body, reviews=[])
-        problems, _ = sprint.check_eligible(pr, authorized_target="sprint/demo")
+        problems, _ = sprint.check_eligible(pr, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
         self.assertTrue(any("missing independent review" in p for p in problems), problems)
 
     def test_pr_author_claiming_independent_role_is_rejected(self):
         sha = "aaaaaaa111111111111111111111111111111111"
         pr = self.base_pr(sha, reviews=[], comments=[{"author": {"login": "impl-agent"}, "body": make_review(sha)["body"]}])
-        problems, _ = sprint.check_eligible(pr, authorized_target="sprint/demo")
+        problems, _ = sprint.check_eligible(pr, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
         self.assertTrue(any("cannot review their own PR" in p for p in problems), problems)
 
     def test_latest_verdict_follows_submission_time(self):
@@ -293,27 +302,28 @@ class EligibilityTests(unittest.TestCase):
         reject = dict(make_review(sha, verdict="REQUEST_CHANGES", blocking="docs/a.md:1 — x"), submittedAt="2026-01-01T11:00:00Z")
         # Approval listed last but submitted first: the later rejection wins.
         pr = self.base_pr(sha, reviews=[reject, approve])
-        problems, meta = sprint.check_eligible(pr, authorized_target="sprint/demo")
+        problems, meta = sprint.check_eligible(pr, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
         self.assertEqual(meta["latest_verdict"], "REQUEST_CHANGES", problems)
 
     def test_explicit_escalation_marker_blocks_merge(self):
         sha = "aaaaaaa111111111111111111111111111111111"
         pr = self.base_pr(
             sha,
-            comments=[{"author": {"login": "reviewer-bot"}, "body": "Escalation: machining-safety: retract Z changed"}],
+            comments=[{"author": {"login": "coordinator"}, "body": "Escalation: machining-safety: retract Z changed"}],
         )
-        problems, meta = sprint.check_eligible(pr, authorized_target="sprint/demo")
+        problems, meta = sprint.check_eligible(pr, authorized_target="sprint/demo", reviewers=["reviewer-bot"],
+                                                coordinator="coordinator")
         self.assertTrue(meta["escalated"])
         self.assertTrue(any("machining-safety" in p for p in problems), problems)
 
     def test_reject_without_blocking_findings_or_approve_with_blockers_fails(self):
         sha = "aaaaaaa111111111111111111111111111111111"
         pr_empty_rej = self.base_pr(sha, reviews=[make_review(sha, verdict="REQUEST_CHANGES", blocking="none")])
-        p1, _ = sprint.check_eligible(pr_empty_rej, authorized_target="sprint/demo")
+        p1, _ = sprint.check_eligible(pr_empty_rej, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
         self.assertTrue(any("without concrete blocking findings" in p for p in p1), p1)
 
         pr_bad_app = self.base_pr(sha, reviews=[make_review(sha, verdict="APPROVE", blocking="src/a.rs:9 — crash")])
-        p2, _ = sprint.check_eligible(pr_bad_app, authorized_target="sprint/demo")
+        p2, _ = sprint.check_eligible(pr_bad_app, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
         self.assertTrue(any("still lists unresolved blocking findings" in p for p in p2), p2)
 
 
@@ -323,8 +333,6 @@ class CiWorkflowSprintTests(unittest.TestCase):
         self.assertIn("branches: [main, 'sprint/**']", ci_text)
         # Unfiltered `pull_request:` ensures PRs targeting sprint/** run CI.
         self.assertRegex(ci_text, r"(?m)^  pull_request:\s*$")
-        self.assertIn("startsWith(github.base_ref, 'sprint/')", ci_text)
-        self.assertIn("check-sprint.py contract", ci_text)
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash on POSIX")
     def test_report_goldens_handles_initial_push_of_new_sprint_branch(self):
@@ -422,7 +430,7 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
 
         # 1. Dependency ordering: independent tasks A & B are ready-to-start; dependents C & D are blocked.
         state0 = sprint.reconstruct_sprint(
-            self.tasks, target=self.target, open_prs=[], merged_prs=[], repo=self.coord, target_head=sprint_head_0
+            self.tasks, target=self.target, reviewers=["reviewer-bot"], open_prs=[], merged_prs=[], repo=self.coord, target_head=sprint_head_0
         )
         by_id = {row["id"]: row["status"] for row in state0}
         self.assertEqual(
@@ -481,7 +489,7 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
                 target=self.target,
                 base=sprint_head_0,
                 owns="docs/a.md",
-                evidence=f"check-docs clean (0 problems) on {sha_a1}",
+                evidence=make_evidence(sha_a1),
             ),
             "files": [{"path": "docs/a.md"}],
             "reviews": [
@@ -493,7 +501,7 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
                 )
             ],
             "comments": [],
-            "statusCheckRollup": make_ci(sha_a1),
+            "ciJobs": make_ci(sha_a1),
         }
         pr_b = {
             "number": 102,
@@ -507,12 +515,13 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
             "files": [{"path": "docs/b.md"}],
             "reviews": [],
             "comments": [],
-            "statusCheckRollup": make_ci(sha_b1),
+            "ciJobs": make_ci(sha_b1),
         }
 
         state1 = sprint.reconstruct_sprint(
             self.tasks,
             target=self.target,
+            reviewers=["reviewer-bot"],
             open_prs=[pr_a, pr_b],
             merged_prs=[],
             repo=self.coord,
@@ -531,19 +540,19 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
             target=self.target,
             base=sprint_head_0,
             owns="docs/a.md",
-            evidence=f"check-docs clean (0 problems) on {sha_a2}",
+            evidence=make_evidence(sha_a2),
         )
-        pr_a["statusCheckRollup"] = make_ci(sha_a2, conclusion="FAILURE")
+        pr_a["ciJobs"] = make_ci(sha_a2, conclusion="FAILURE")
         self.git(self.coord, "fetch", "-q", "origin")
 
         probs_fail, _ = sprint.check_eligible(
-            pr_a, authorized_target=self.target, open_prs=[pr_a, pr_b], merged_prs=[], repo=self.coord, target_head=sprint_head_0
+            pr_a, authorized_target=self.target, reviewers=["reviewer-bot"], open_prs=[pr_a, pr_b], merged_prs=[], repo=self.coord, target_head=sprint_head_0
         )
         self.assertTrue(any("concluded with FAILURE" in p for p in probs_fail), probs_fail)
 
         # 5. CI passes and reviewer approves A2, then a new commit A3 makes A2 approval & evidence stale.
-        pr_a["statusCheckRollup"] = make_ci(sha_a2, conclusion="SUCCESS")
-        pr_a["reviews"].append(make_review(sha_a2, verdict="APPROVE"))
+        pr_a["ciJobs"] = make_ci(sha_a2, conclusion="SUCCESS")
+        pr_a["reviews"].append(make_review(sha_a2, verdict="APPROVE", submitted_at="2026-01-01T11:00:00Z"))
 
         (wt_a / "docs" / "a.md").write_text("# Task A\nAcceptance summary included.\nPolished wording.\n", encoding="utf-8")
         self.git(wt_a, "add", "docs/a.md")
@@ -552,10 +561,10 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
         sha_a3 = self.rev(wt_a)
         self.git(self.coord, "fetch", "-q", "origin")
         pr_a["headRefOid"] = sha_a3
-        pr_a["statusCheckRollup"] = make_ci(sha_a3, conclusion="SUCCESS")
+        pr_a["ciJobs"] = make_ci(sha_a3, conclusion="SUCCESS")
 
         probs_stale, meta_stale = sprint.check_eligible(
-            pr_a, authorized_target=self.target, open_prs=[pr_a, pr_b], merged_prs=[], repo=self.coord, target_head=sprint_head_0
+            pr_a, authorized_target=self.target, reviewers=["reviewer-bot"], open_prs=[pr_a, pr_b], merged_prs=[], repo=self.coord, target_head=sprint_head_0
         )
         self.assertTrue(meta_stale["stale"])
         self.assertTrue(any("stale review approval" in p for p in probs_stale), probs_stale)
@@ -566,9 +575,9 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
             target=self.target,
             base=sprint_head_0,
             owns="docs/a.md",
-            evidence=f"check-docs clean (0 problems) on {sha_a3}",
+            evidence=make_evidence(sha_a3),
         )
-        pr_a["reviews"].append(make_review(sha_a3, verdict="APPROVE", optional="Nice polish."))
+        pr_a["reviews"].append(make_review(sha_a3, verdict="APPROVE", optional="Nice polish.", submitted_at="2026-01-01T12:00:00Z"))
         res_elig = self.run_cli(
             "eligible",
             "--pr", self.write_json("pr_a.json", pr_a),
@@ -577,6 +586,7 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
             "--merged-prs", self.write_json("merged_0.json", []),
             "--repo", str(self.coord),
             "--target-head", sprint_head_0,
+            "--reviewer", "reviewer-bot",
             "--json",
         )
         self.assertEqual(res_elig.returncode, 0, res_elig.stdout + res_elig.stderr)
@@ -591,6 +601,7 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
             {
                 "number": 101,
                 "title": "task-a: add docs/a.md",
+                "state": "MERGED",
                 "baseRefName": self.target,
                 "headRefName": "sprint-demo/task-a",
                 "mergeCommit": {"oid": merge_a_sha},
@@ -603,11 +614,11 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
             target=self.target,
             base=sprint_head_0,
             owns="docs/b.md",
-            evidence=f"check-docs clean on {sha_b1}",
+            evidence=make_evidence(sha_b1),
         )
         pr_b["reviews"] = [
-            make_review(sha_b1, verdict="REQUEST_CHANGES", blocking=f"docs/b.md:{i} — unresolved defect {i}")
-            for i in range(1, 5)
+            make_review(sha, verdict="REQUEST_CHANGES", blocking=f"docs/b.md:{i} — unresolved defect {i}")
+            for i, sha in enumerate(["4" * 40, "5" * 40, "6" * 40, sha_b1], 1)
         ]
 
         # 8. Interruption recovery: stateless CLI reconstruct from Git + PR JSON + task list (no sidecar files).
@@ -620,6 +631,7 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
             "--merged-prs", self.write_json("merged_a.json", merged_prs),
             "--repo", str(self.coord),
             "--target-head", merge_a_sha,
+            "--reviewer", "reviewer-bot",
             "--json",
         )
         self.assertEqual(res_rec.returncode, 0, res_rec.stderr)
@@ -655,16 +667,16 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
                 base=sprint_head_0,
                 owns="docs/c.md",
                 depends_on="#101",
-                evidence=f"check-docs clean on {sha_c_stale}",
+                evidence=make_evidence(sha_c_stale),
             ),
             "files": [{"path": "docs/c.md"}],
             "reviews": [make_review(sha_c_stale)],
             "comments": [],
-            "statusCheckRollup": make_ci(sha_c_stale),
+            "ciJobs": make_ci(sha_c_stale),
         }
         probs_behind, _ = sprint.check_eligible(
             pr_c_stale,
-            authorized_target=self.target,
+            authorized_target=self.target, reviewers=["reviewer-bot"],
             open_prs=[pr_b, pr_c_stale],
             merged_prs=merged_prs,
             repo=self.coord,
@@ -697,16 +709,16 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
                 base=merge_a_sha,
                 owns="docs/c.md",
                 depends_on="#101",
-                evidence=f"check-docs clean on {sha_c}",
+                evidence=make_evidence(sha_c),
             ),
             "files": [{"path": "docs/c.md"}],
             "reviews": [make_review(sha_c)],
             "comments": [],
-            "statusCheckRollup": make_ci(sha_c),
+            "ciJobs": make_ci(sha_c),
         }
         probs_c, _ = sprint.check_eligible(
             pr_c,
-            authorized_target=self.target,
+            authorized_target=self.target, reviewers=["reviewer-bot"],
             open_prs=[pr_b, pr_c],
             merged_prs=merged_prs,
             repo=self.coord,
@@ -727,7 +739,7 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
             owns="docs/a.md, docs/c.md; overlap with open PRs: none",
             depends_on="none",
             verify="docs",
-            evidence=f"check-docs & check-sizes clean on {final_sprint_sha}; skipped: native",
+            evidence=make_evidence(final_sprint_sha),
         )
         res_consol = self.run_cli(
             "contract",
@@ -753,7 +765,7 @@ class RepresentativeSprintScenarioTests(unittest.TestCase):
             "files": [{"path": "docs/a.md"}, {"path": "docs/c.md"}],
             "reviews": [make_review(final_sprint_sha)],
             "comments": [],
-            "statusCheckRollup": make_ci(final_sprint_sha),
+            "ciJobs": make_ci(final_sprint_sha),
         }
         probs_main, _ = sprint.check_eligible(pr_main, authorized_target="main", repo=self.coord, target_head=self.main_sha)
         self.assertTrue(any("never allowed" in p for p in probs_main), probs_main)

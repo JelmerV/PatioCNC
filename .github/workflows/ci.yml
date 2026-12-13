@@ -5,6 +5,7 @@ on:
   push:
     branches: [main, 'sprint/**']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   workflow_dispatch:
 
 permissions:
@@ -47,7 +48,7 @@ jobs:
 
   docs:
     # Links, heading anchors, agent skills and entry points, and the file-size ceiling, in Python: no Rust build, so it
-    # reports in seconds. For PRs targeting sprint/**, also checks the work contract and file ownership.
+    # reports in seconds. The integrator checks the current sprint contract and ownership.
     name: Docs and file sizes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -61,25 +62,6 @@ jobs:
       - name: File-size ceiling
         if: ${{ !cancelled() }}
         run: python3 .github/ci/check-sizes.py
-      - name: Sprint work contract
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && startsWith(github.base_ref, 'sprint/') }}
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          BASE_REF: ${{ github.base_ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        shell: bash
-        run: |
-          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          fi
-          printf '%s\n' "$PR_BODY" | python3 .github/ci/check-sprint.py contract \
-            --body-file - \
-            --stage claim \
-            --target "$BASE_REF" \
-            --repo . \
-            --base-ref "$BASE_SHA" \
-            --head-ref "$GITHUB_SHA" \
-            --two-dot
 
   fmt:
     name: Rust formatting

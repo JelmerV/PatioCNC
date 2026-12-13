@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 pub mod edit;
+pub mod journaled;
 
 /// Which part of the project an edit (or an undo/redo step) changed ("Drawing, rest and view" in the spec).
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]

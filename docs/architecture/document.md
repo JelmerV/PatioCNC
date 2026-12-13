@@ -41,3 +41,11 @@ Shapes, Parts, Part shapes and instances share one `ObjectId` space. The wire va
 Use src/persist.rs for atomic replacement. Project saves, abandoned-session snapshots (gui/src/recovery.rs, separate locks) and [setup restore](../user/recovery.md) have distinct lifetimes. A setup restore replaces local configuration and keeps the previous state. It excludes screen placement, recent projects and the open project’s copies.
 
 Unreadable settings and tool libraries are reported and moved aside by `persist::read_config`. If both moving and copying fail, a subsequent save can replace the original. Protect the original before retrying.
+
+
+## Editing and saved state
+
+`Document` is the production project writer and uses snapshot history. The headless
+`document::journaled` coordinator owns detached project data and combines typed edits,
+inverse history, gestures, save completion and library sync. The [editing plan](../plans/editing.md#phase-1--typed-edit-engine-and-journal-l)
+describes the coordinator's behavior and the sequence for adopting it in `Document`.

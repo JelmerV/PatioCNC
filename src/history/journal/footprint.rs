@@ -46,6 +46,37 @@ pub(super) struct Footprint {
 }
 
 impl Footprint {
+    pub(super) fn tool_sync(tools_changed: bool, reassigned: &[OperationId]) -> Self {
+        let mut footprint = Self::default();
+        footprint.writes.extend(tools_changed.then_some(Key::Tools));
+        footprint
+            .writes
+            .extend(reassigned.iter().copied().map(Key::Operation));
+        footprint.finish();
+        footprint
+    }
+
+    pub(super) fn machine_sync(machine: bool, safe_z: bool) -> Self {
+        let mut footprint = Self::default();
+        footprint.writes.extend(machine.then_some(Key::Machine));
+        footprint.writes.extend(safe_z.then_some(Key::Job));
+        footprint.finish();
+        footprint
+    }
+
+    pub(super) fn writes_overlap(&self, other: &Self) -> bool {
+        self.writes
+            .iter()
+            .any(|key| other.writes.binary_search(key).is_ok())
+    }
+
+    pub(super) fn remove_synced_keys(&mut self, sync: &Self) {
+        self.reads
+            .retain(|key| sync.writes.binary_search(key).is_err());
+        self.writes
+            .retain(|key| sync.writes.binary_search(key).is_err());
+    }
+
     pub(super) fn merge(&mut self, other: Self) {
         self.reads.extend(other.reads);
         self.writes.extend(other.writes);

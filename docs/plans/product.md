@@ -74,5 +74,6 @@ Coordinate layout changes with the [workspace proposal](workspace.md).
 - Box lids that slide or hinge.
 - A colour-blind-safe theme.
 - More languages (right-to-left and CJK out of scope for now; see docs/translating.md).
-- More project templates (five samples exist: Generate → Sample projects; the example gallery is on the project page, website/gallery.html); a short manual with videos.
+- More project templates alongside [the built-in samples](../features/getting-started.md#sample-projects) and [the example gallery](../../website/gallery.html), plus a short manual with videos.
+- [Linked design features](automation.md#linked-design-features) for tile fills, inlays, fillets, and offsets. The sign workflow illustrates the proposal across desktop and headless editing.
 - Low priority, not worth an upgrade on its own: in egui 0.27 a disabled widget takes the Tab focus for one frame and drops it, so Tab cannot get past a greyed-out button (the Operations panel's controls are out of reach by keyboard while no shapes are selected). Left as it is. If egui is upgraded for another reason, check whether the newer version fixes it and test Tab in the Operations panel with nothing selected and in a dialog with a disabled button. (A vendored egui with a one-line change in `create_widget`, skipping `interested_in_focus` for a disabled widget, would also fix it.)

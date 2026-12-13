@@ -1,11 +1,16 @@
 //! Bitmap import: a picture (PNG, JPG, BMP) is cut to black and white at a threshold and its outlines are
 //! traced into closed shapes, in millimetres, ready for Profile, Pocket and the other operations.
 //!
-//! The tracing itself (outlines, holes, curve fitting) is done by `visioncortex`.
+//! Outlines follow the brightness between pixels ([`contour`]), so an anti-aliased edge is found to a fraction of a
+//! pixel; [`fit`] then keeps the corners sharp and fits curves (or straight lines) within a tolerance between them.
+//! `visioncortex` finds the strokes for centre lines.
 use crate::i18n::{tr, tr_f};
 use crate::model::LoopData;
 use crate::svg::Imported;
-use visioncortex::{BinaryImage, CompoundPathElement, PathSimplifyMode, PointF64};
+use visioncortex::BinaryImage;
+
+mod contour;
+mod fit;
 
 /// Pictures are reduced to this many pixels on the long side before tracing; more detail than this only slows it down.
 const MAX_SIDE: u32 = 1600;
@@ -36,8 +41,12 @@ pub struct Opts {
     pub width_mm: f64,
     /// Specks smaller than this area (mm²) are dropped.
     pub speck_mm2: f64,
-    /// Round the outlines with curves (true) or keep straight, pixel-following polygons (false).
+    /// Fit curves between the corners (true) or straight lines (false).
     pub smooth: bool,
+    /// A bend at least this sharp (degrees turned, 0..=180) stays a sharp corner; 180 rounds every corner.
+    pub corner_deg: f64,
+    /// How far the result may stray from the traced edge, in pixels of the picture: more is simpler, with fewer points.
+    pub tolerance_px: f64,
 }
 
 impl Default for Opts {
@@ -51,9 +60,16 @@ impl Default for Opts {
             width_mm: 100.0,
             speck_mm2: 0.5,
             smooth: true,
+            corner_deg: CORNER_DEG,
+            tolerance_px: TOLERANCE_PX,
         }
     }
 }
+
+/// The default corner angle: catches the 45-degree bevels of a logo while round letters stay round.
+pub const CORNER_DEG: f64 = 35.0;
+/// The default tolerance: well under a pixel, so the shape follows the picture closely without stair steps.
+pub const TOLERANCE_PX: f64 = 0.4;
 
 /// A decoded picture, as brightness only (transparent areas count as white).
 pub struct Bitmap {
@@ -140,6 +156,23 @@ impl Bitmap {
         b
     }
 
+    /// The traced region as a height field: positive on the shape, zero where the brightness meets the threshold.
+    fn field(&self, o: &Opts) -> Vec<f32> {
+        let (x0, y0, x1, y1) = self.region(o);
+        let level = o.threshold as f32 - 0.5;
+        let sign = if o.invert { -1.0 } else { 1.0 };
+        let mut f = Vec::with_capacity((x1 - x0) * (y1 - y0));
+        for y in y0..y1 {
+            for x in x0..x1 {
+                f.push(sign * (level - self.luma[y * self.w + x] as f32));
+            }
+        }
+        if hard_edged(&f, x1 - x0, y1 - y0) {
+            blur(&mut f, x1 - x0, y1 - y0);
+        }
+        f
+    }
+
     /// Size of the result in mm.
     pub fn size_mm(&self, o: &Opts) -> (f64, f64) {
         let (x0, y0, x1, y1) = self.region(o);
@@ -152,44 +185,28 @@ impl Bitmap {
         let bin = self.binary(o);
         let k = wmm / bin.width as f64; // mm per pixel
         let min_px = (o.speck_mm2 / (k * k)).ceil().max(1.0) as usize;
-        let clusters = bin.to_clusters(false);
+        let f = fit::Fit {
+            corner_rad: o.corner_deg.clamp(0.0, 180.0).to_radians(),
+            tol_px: o.tolerance_px.clamp(0.05, 50.0),
+            smooth: o.smooth,
+            flat_px: 0.01 / k, // curves become lines within 0.01 mm
+        };
         let mut loops: Vec<LoopData> = vec![];
         match o.mode {
             Mode::Outline => {
-                let mode = if o.smooth {
-                    PathSimplifyMode::Spline
-                } else {
-                    PathSimplifyMode::Polygon
-                };
-                for c in clusters.iter() {
-                    if c.size() < min_px {
+                let field = self.field(o);
+                let min_area = o.speck_mm2.max(0.0) / (k * k);
+                for c in contour::contours(&field, bin.width, bin.height) {
+                    if contour::area(&c).abs() < min_area {
                         continue;
                     }
-                    // corner threshold 60 degrees, segments of at least 4 px, 10 refinements, splice at 45 degrees (vtracer's defaults)
-                    let cp = c.to_compound_path(
-                        mode,
-                        60.0_f64.to_radians(),
-                        4.0,
-                        10,
-                        45.0_f64.to_radians(),
-                    );
-                    for el in cp.iter() {
-                        let pts: Vec<[f64; 2]> = match el {
-                            CompoundPathElement::PathI32(p) => {
-                                p.path.iter().map(|q| [q.x as f64, q.y as f64]).collect()
-                            }
-                            CompoundPathElement::PathF64(p) => {
-                                p.path.iter().map(|q| [q.x, q.y]).collect()
-                            }
-                            CompoundPathElement::Spline(s) => flatten(&s.points, k),
-                        };
-                        if let Some(l) = to_loop(pts, k, hmm, true) {
-                            loops.push(l);
-                        }
+                    if let Some(l) = to_loop(fit::closed(&c, &f), k, hmm, true) {
+                        loops.push(l);
                     }
                 }
             }
             Mode::Centerline => {
+                let clusters = bin.to_clusters(false);
                 // drop the specks first, so they do not leave stray dots
                 let mut keep = BinaryImage::new_w_h(bin.width, bin.height);
                 for c in clusters.iter() {
@@ -203,13 +220,13 @@ impl Bitmap {
                 // a tail shorter than about half a millimetre (and never under 2 px) is a thinning artefact, not part of the drawing
                 let spur = ((0.5 / k).ceil() as usize).max(2);
                 for (pts, closed) in skeleton_paths(&skel, bin.width, bin.height, spur) {
-                    let tol = (0.05 / k).max(0.7); // simplify to 0.05 mm, but never finer than the pixel grid can tell
-                    let mut pts = simplify(&pts, tol, closed);
-                    if o.smooth {
-                        for _ in 0..2 {
-                            pts = chaikin(&pts, closed);
-                        }
-                    }
+                    // a skeleton runs through pixel centres in steps: ease them out before fitting
+                    let pts = ease(&pts, closed, 3);
+                    let pts = if closed {
+                        fit::closed(&pts, &f)
+                    } else {
+                        fit::open(&pts, &f)
+                    };
                     if let Some(l) = to_loop(pts, k, hmm, closed) {
                         loops.push(l);
                     }
@@ -439,109 +456,82 @@ fn skeleton_paths(s: &[bool], w: usize, h: usize, spur: usize) -> Vec<(Vec<[f64;
         .collect()
 }
 
-/// Douglas-Peucker: fewest points that stay within `tol` pixels of the line (a closed shape is split at its far point).
-fn simplify(p: &[[f64; 2]], tol: f64, closed: bool) -> Vec<[f64; 2]> {
-    fn dp(p: &[[f64; 2]], tol: f64, out: &mut Vec<[f64; 2]>) {
-        let (a, b) = (p[0], p[p.len() - 1]);
-        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let len = dx.hypot(dy);
-        let (mut worst, mut wi) = (0.0, 0);
-        for (i, q) in p.iter().enumerate().take(p.len() - 1).skip(1) {
-            let d = if len < 1e-12 {
-                (q[0] - a[0]).hypot(q[1] - a[1])
-            } else {
-                ((q[0] - a[0]) * dy - (q[1] - a[1]) * dx).abs() / len
-            };
-            if d > worst {
-                worst = d;
-                wi = i;
+/// Whether the edges jump straight from dark to light with no grey in between (a black-and-white picture, or one
+/// drawn without anti-aliasing): then most neighbours across an edge differ by nearly the full contrast.
+fn hard_edged(f: &[f32], w: usize, h: usize) -> bool {
+    let (lo, hi) = f
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+    let range = hi - lo;
+    if range.is_nan() || range <= 0.0 {
+        return false;
+    }
+    let (mut edges, mut jumps) = (0usize, 0usize);
+    let mut pair = |a: f32, b: f32| {
+        if (a > 0.0) != (b > 0.0) {
+            edges += 1;
+            if (a - b).abs() > 0.8 * range {
+                jumps += 1;
             }
         }
-        if worst > tol {
-            dp(&p[..=wi], tol, out);
-            out.pop();
-            dp(&p[wi..], tol, out);
-        } else {
-            out.push(a);
-            out.push(b);
+    };
+    for y in 0..h {
+        for x in 0..w {
+            let v = f[y * w + x];
+            if x + 1 < w {
+                pair(v, f[y * w + x + 1]);
+            }
+            if y + 1 < h {
+                pair(v, f[(y + 1) * w + x]);
+            }
         }
     }
-    if p.len() < 3 {
-        return p.to_vec();
-    }
-    let mut out = vec![];
-    if closed {
-        let far = (1..p.len())
-            .max_by(|&i, &j| {
-                let d = |k: usize| (p[k][0] - p[0][0]).hypot(p[k][1] - p[0][1]);
-                d(i).total_cmp(&d(j))
-            })
-            .unwrap_or(1);
-        let mut a = vec![];
-        dp(&p[..=far], tol, &mut a);
-        let mut rest = p[far..].to_vec();
-        rest.push(p[0]);
-        let mut b = vec![];
-        dp(&rest, tol, &mut b);
-        a.pop();
-        b.pop();
-        out.extend(a);
-        out.extend(b);
-    } else {
-        dp(p, tol, &mut out);
-    }
-    out.dedup();
-    out
+    edges > 0 && jumps * 2 > edges
 }
 
-/// One round of corner cutting, which rounds a polyline; the ends of an open line stay where they are.
-fn chaikin(p: &[[f64; 2]], closed: bool) -> Vec<[f64; 2]> {
-    if p.len() < 3 {
-        return p.to_vec();
+/// A light Gaussian blur (sigma 0.7 px), edges repeated outward, for hard-edged pictures: without it their stair
+/// steps would come out as wiggles and false corners. The corners it rounds are put back by the fitting.
+fn blur(f: &mut [f32], w: usize, h: usize) {
+    const K: [f32; 5] = [0.0096, 0.2054, 0.5699, 0.2054, 0.0096];
+    let mut tmp = vec![0.0f32; f.len()];
+    let at = |v: usize, d: isize, n: usize| (v as isize + d).clamp(0, n as isize - 1) as usize;
+    for y in 0..h {
+        for x in 0..w {
+            tmp[y * w + x] = (0..5)
+                .map(|k| K[k] * f[y * w + at(x, k as isize - 2, w)])
+                .sum();
+        }
     }
-    let mut out = vec![];
+    for y in 0..h {
+        for x in 0..w {
+            f[y * w + x] = (0..5)
+                .map(|k| K[k] * tmp[at(y, k as isize - 2, h) * w + x])
+                .sum();
+        }
+    }
+}
+
+/// Moving averages over neighbouring points (the ends of an open line stay put): stair steps become slopes.
+fn ease(p: &[[f64; 2]], closed: bool, rounds: usize) -> Vec<[f64; 2]> {
     let n = p.len();
-    if !closed {
-        out.push(p[0]);
+    let mut p = p.to_vec();
+    if n < 3 {
+        return p;
     }
-    let last = if closed { n } else { n - 1 };
-    for i in 0..last {
-        let (a, b) = (p[i], p[(i + 1) % n]);
-        out.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]]);
-        out.push([0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]);
-    }
-    if !closed {
-        out.push(p[n - 1]);
-    }
-    out
-}
-
-/// A chain of cubic Béziers (1 + 3n points) as a polyline, with points about 0.4 mm apart along the curve.
-fn flatten(p: &[PointF64], k: f64) -> Vec<[f64; 2]> {
-    let mut out = vec![];
-    if p.is_empty() {
-        return out;
-    }
-    out.push([p[0].x, p[0].y]);
-    for c in p[1..].chunks_exact(3) {
-        let a = out[out.len() - 1];
-        let (c1, c2, d) = ([c[0].x, c[0].y], [c[1].x, c[1].y], [c[2].x, c[2].y]);
-        let len = ((c1[0] - a[0]).hypot(c1[1] - a[1])
-            + (c2[0] - c1[0]).hypot(c2[1] - c1[1])
-            + (d[0] - c2[0]).hypot(d[1] - c2[1]))
-            * k;
-        let n = ((len / 0.4).ceil() as usize).clamp(2, 48);
-        for i in 1..=n {
-            let t = i as f64 / n as f64;
-            let u = 1.0 - t;
-            let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
-            out.push([
-                w0 * a[0] + w1 * c1[0] + w2 * c2[0] + w3 * d[0],
-                w0 * a[1] + w1 * c1[1] + w2 * c2[1] + w3 * d[1],
-            ]);
+    for _ in 0..rounds {
+        let q = p.clone();
+        for i in 0..n {
+            if !closed && (i == 0 || i == n - 1) {
+                continue;
+            }
+            let (a, b) = (q[(i + n - 1) % n], q[(i + 1) % n]);
+            p[i] = [
+                0.25 * a[0] + 0.5 * q[i][0] + 0.25 * b[0],
+                0.25 * a[1] + 0.5 * q[i][1] + 0.25 * b[1],
+            ];
         }
     }
-    out
+    p
 }
 
 /// Pixel coordinates (y down) to a closed loop in 1/1000 mm (y up).

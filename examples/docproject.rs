@@ -123,6 +123,7 @@ fn main() {
         id: 1,
         name: "Text: PatioCNC".into(),
         locked: false,
+        linked: None,
         text: Some(TextSpec {
             content: "PatioCNC".into(),
             font: label.clone(),

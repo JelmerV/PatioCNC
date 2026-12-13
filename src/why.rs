@@ -49,6 +49,14 @@ pub fn make_part(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
     if has_instance(d, sel) {
         return Some(n_("A part cannot hold another part: select shapes only"));
     }
+    if d.loops.iter().any(|l| {
+        sel.contains(&l.id.get())
+            && d.groups
+                .iter()
+                .any(|g| Some(g.id) == l.grp && g.linked.is_some())
+    }) {
+        return Some(n_("A linked feature cannot be moved into a Part."));
+    }
     editable(d, sel)
 }
 

@@ -191,12 +191,19 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                     app.menu_item_short(ui, id);
                 }
             });
-            for id in [A::Align, A::Array, A::Nest, A::TileFill] {
+            for id in [A::Align, A::Array, A::Nest, A::TileFill, A::EditFeature] {
                 app.menu_item(ui, id);
             }
             ui.separator();
             // reshape
-            for id in [A::Offset, A::Corners, A::Combine] {
+            for id in [
+                A::Offset,
+                A::LinkedOffset,
+                A::Corners,
+                A::LinkedFillet,
+                A::LinkedInlay,
+                A::Combine,
+            ] {
                 app.menu_item(ui, id);
             }
             ui.separator();

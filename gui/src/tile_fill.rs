@@ -3,11 +3,16 @@
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::ids::ObjectId;
+use patiocnc_core::shapes::linked::Feature;
 use patiocnc_core::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
+use patiocnc_core::shapes::OffsetSide;
 
 pub struct TileFillTool {
     pub open: bool,
     pub fill: TileFill,
+    pub editing: Option<i64>,
+    pub edit_tile: bool,
+    geometry: Option<Feature>,
     preset: Preset,
     use_custom: bool,
     size_mm: f64,
@@ -24,6 +29,9 @@ impl Default for TileFillTool {
     fn default() -> Self {
         Self {
             open: false,
+            editing: None,
+            edit_tile: false,
+            geometry: None,
             fill: TileFill {
                 boundary: ObjectId::NONE,
                 keep_outs: Vec::new(),
@@ -51,6 +59,56 @@ impl Default for TileFillTool {
 }
 
 impl TileFillTool {
+    pub fn feature(&self) -> Feature {
+        self.geometry.clone().unwrap_or_else(|| Feature::Tile {
+            fill: self.fill.clone(),
+        })
+    }
+
+    pub fn edit(&mut self, id: i64, feature: Feature) {
+        let Feature::Tile { fill } = feature else {
+            self.open_geometry(Some(id), feature);
+            return;
+        };
+        self.open(fill.boundary);
+        self.editing = Some(id);
+        match &fill.pattern {
+            Pattern::Preset {
+                shape,
+                size_mm,
+                coverage,
+            } => {
+                self.preset = *shape;
+                self.size_mm = *size_mm;
+                self.coverage = coverage * 100.0;
+            }
+            Pattern::Custom {
+                shapes,
+                origin_mm,
+                size_mm,
+            } => {
+                self.use_custom = true;
+                self.master.clone_from(shapes);
+                self.master_origin_mm = *origin_mm;
+                self.master_size_mm = *size_mm;
+            }
+        }
+        match fill.edges {
+            EdgeTreatment::Trim { min_area_mm2 } => self.min_area_mm2 = min_area_mm2,
+            EdgeTreatment::WholeShapes => self.whole = true,
+        }
+        self.fill = fill;
+    }
+
+    pub fn open_geometry(&mut self, editing: Option<i64>, feature: Feature) {
+        *self = Self {
+            open: true,
+            editing,
+            geometry: Some(feature),
+            ..Self::default()
+        };
+    }
+
     pub fn open(&mut self, boundary: ObjectId) {
         *self = Self {
             open: true,
@@ -60,14 +118,82 @@ impl TileFillTool {
     }
 }
 
+/// The unrotated master cell and its neighboring repeats, in drawing coordinates.
+pub fn tile_scene(
+    tool: &TileFillTool,
+    project: &patiocnc_core::model::ProjectData,
+) -> Option<([f64; 4], Vec<patiocnc_core::model::LoopData>)> {
+    use patiocnc_core::shapes::translate;
+    if !tool.open || !tool.edit_tile || !tool.use_custom {
+        return None;
+    }
+    let [x, y] = tool.master_origin_mm;
+    let [w, h] = tool.master_size_mm;
+    if ![x, y, w, h]
+        .into_iter()
+        .all(|v| v.is_finite() && v.abs() <= 1_000_000.0)
+        || w <= 0.0
+        || h <= 0.0
+    {
+        return None;
+    }
+    let originals: Vec<_> = project
+        .loops
+        .iter()
+        .filter(|l| {
+            tool.master.contains(&l.id)
+                && !project.shape_hidden(l)
+                && l.pts
+                    .iter()
+                    .all(|p| (-1_000_000_000..=1_000_000_000).contains(p))
+        })
+        .collect();
+    let mut copies = Vec::new();
+    for row in -1..=1 {
+        for col in -1..=1 {
+            for source in &originals {
+                let mut copy = (*source).clone();
+                translate(&mut copy, f64::from(col) * w, f64::from(row) * h);
+                copies.push(copy);
+            }
+        }
+    }
+    Some(([x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0], copies))
+}
+
+pub struct PickedCorners {
+    pub source: ObjectId,
+    pub points: std::collections::BTreeSet<usize>,
+    pub point_count: usize,
+}
+
+impl TileFillTool {
+    pub fn keeps_node_tool(&self) -> bool {
+        self.open && (self.edit_tile || matches!(self.geometry, Some(Feature::Fillet { .. })))
+    }
+}
+
 pub fn draw(
     ctx: &egui::Context,
     tool: &mut TileFillTool,
     anchor: egui::Pos2,
     selected: Option<&[ObjectId]>,
     selected_bounds: Option<[f64; 4]>,
+    corners: Option<&PickedCorners>,
     note: Option<&str>,
 ) -> (bool, bool) {
+    if let Some(feature) = &mut tool.geometry {
+        let before = feature.clone();
+        let source = selected.and_then(|ids| match ids {
+            [id] => Some(*id),
+            _ => None,
+        });
+        let event = geometry_dialog(ctx, feature, anchor, source, corners, note);
+        if *feature != before {
+            tool.revision = tool.revision.wrapping_add(1);
+        }
+        return event;
+    }
     let before = tool.fill.clone();
     let mut apply = false;
     let mut close = false;
@@ -122,13 +248,17 @@ pub fn draw(
                         .on_disabled_hover_text(tr("Select the closed outlines for the master tile.")).clicked()
                     {
                         if let (Some(ids), Some([x0, y0, x1, y1])) = (ids, selected_bounds) {
+                            if tool.master.is_empty() {
+                                tool.master_origin_mm = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
+                            }
                             tool.master = ids.to_vec();
-                            tool.master_origin_mm = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
                         }
                     }
                     lengths(ui, tr("Master origin"), &mut tool.master_origin_mm, -10000.0);
                     lengths(ui, tr("Cell width and height"), &mut tool.master_size_mm, 0.1);
+                    ui.toggle_value(&mut tool.edit_tile, tr("Edit Tile"));
                 } else {
+                    tool.edit_tile = false;
                     egui::ComboBox::from_id_source("tile_preset")
                         .selected_text(preset_name(tool.preset))
                         .show_ui(ui, |ui| {
@@ -194,6 +324,133 @@ pub fn draw(
         tool.revision = tool.revision.wrapping_add(1);
     }
     (apply, close)
+}
+
+fn geometry_dialog(
+    ctx: &egui::Context,
+    feature: &mut Feature,
+    anchor: egui::Pos2,
+    candidate: Option<ObjectId>,
+    picked: Option<&PickedCorners>,
+    note: Option<&str>,
+) -> (bool, bool) {
+    let title = feature.label();
+    let mut apply = false;
+    let mut close = false;
+    egui::Window::new("Linked geometry")
+        .frame(crate::csd::dialog_frame(ctx))
+        .constrain_to(crate::csd::dialog_bounds(ctx))
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .current_pos(crate::csd::spot(ctx, "Linked geometry", anchor))
+        .show(
+            ctx,
+            crate::csd::trapped(|ui| {
+                ui.set_width(crate::csd::dialog_w(300.0));
+                close |= crate::csd::dialog_header_help(ui, title, true, |ui| {
+                    ui.label(tr("The outline follows changes to its source."));
+                });
+                match feature {
+                    Feature::Offset { offset } => {
+                        if let Some(new) = source_control(ui, offset.source, candidate) {
+                            offset.source = new;
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label(tr("Distance"));
+                            length(ui, &mut offset.distance_mm, 0.001);
+                            ui.weak(crate::widgets::len_unit(ui));
+                        });
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(&mut offset.side, OffsetSide::Inside, tr("Inward"));
+                            ui.selectable_value(
+                                &mut offset.side,
+                                OffsetSide::Outside,
+                                tr("Outward"),
+                            );
+                        });
+                    }
+                    Feature::Fillet {
+                        source,
+                        radius_mm,
+                        corners,
+                        point_count,
+                    } => {
+                        if let Some(new) = source_control(ui, *source, candidate) {
+                            *source = new;
+                            *corners = None;
+                            *point_count = None;
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label(tr("Radius"));
+                            length(ui, radius_mm, 0.001);
+                            ui.weak(crate::widgets::len_unit(ui));
+                        });
+                        if let Some(corners) = corners.as_ref() {
+                            ui.label(tr_f(
+                                "Selected corners: {count}",
+                                &[("count", &corners.len())],
+                            ));
+                        }
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(
+                                    picked.is_some(),
+                                    egui::Button::new(tr("Use selected corners")),
+                                )
+                                .on_disabled_hover_text(tr("Select points in Edit points first."))
+                                .clicked()
+                            {
+                                if let Some(picked) = picked {
+                                    *source = picked.source;
+                                    *corners = Some(picked.points.clone());
+                                    *point_count = Some(picked.point_count);
+                                }
+                            }
+                            if corners.is_some() && ui.button(tr("Use all corners")).clicked() {
+                                *corners = None;
+                                *point_count = None;
+                            }
+                        });
+                    }
+                    Feature::InlayPlug { center_mm, .. } => {
+                        lengths(ui, tr("Plug center"), center_mm, -10000.0);
+                        ui.label(tr(
+                            "Adjust the fit clearance under Gap on the plug operation.",
+                        ));
+                    }
+                    Feature::Tile { .. } => {}
+                }
+                if let Some(note) = note {
+                    crate::msg::line(ui, crate::app::Level::Warning, note);
+                }
+                ui.horizontal(|ui| {
+                    apply = ui.button(tr("OK")).clicked();
+                    close |= ui.button(tr("Cancel")).clicked();
+                });
+            }),
+        );
+    (apply, close)
+}
+
+fn source_control(
+    ui: &mut egui::Ui,
+    source: ObjectId,
+    candidate: Option<ObjectId>,
+) -> Option<ObjectId> {
+    let candidate = candidate.filter(|id| *id != source);
+    ui.horizontal(|ui| {
+        ui.label(tr_f("Shape {id}", &[("id", &source)]));
+        ui.add_enabled(
+            candidate.is_some(),
+            egui::Button::new(tr("Use selection as source")),
+        )
+        .on_disabled_hover_text(tr("Select one closed outline."))
+        .clicked()
+        .then_some(candidate)
+        .flatten()
+    })
+    .inner
 }
 
 fn preset_name(preset: Preset) -> &'static str {

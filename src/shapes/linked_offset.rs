@@ -6,13 +6,13 @@ use crate::model::ProjectData;
 
 use super::{OFFSET_ARC_TOLERANCE, S};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OffsetSide {
     Inside,
     Outside,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LinkedOffset {
     /// The stable ID of a closed outline in the project's drawing.
     pub source: ObjectId,

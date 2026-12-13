@@ -66,6 +66,7 @@ pub(super) fn resolve_job<'a>(
     if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() {
         return Err(GenError::Failed(e));
     }
+    crate::shapes::linked::check_cutting(data).map_err(GenError::Failed)?;
     let data = crate::expand::cutting(data);
     sanity(&data).map_err(GenError::Failed)?;
     if cancel.is_cancelled() {

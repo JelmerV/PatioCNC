@@ -644,6 +644,7 @@ impl App {
                 id: gid,
                 name: gname,
                 locked: false,
+                linked: None,
                 text: None,
             });
             // the layers of the file: a layer of the project with the same name takes the shapes, otherwise a new one is made
@@ -741,6 +742,7 @@ impl App {
 
     /// Freezes the current toolpath, plug pieces and project snapshot before the save dialog opens.
     fn capture_output_snapshot(&self) -> Option<ExportSnapshot> {
+        patiocnc_core::shapes::linked::check_cutting(self.doc.data()).ok()?;
         let output = self.tp.state.output.as_ref().map(std::sync::Arc::clone)?;
         let data = self
             .tp

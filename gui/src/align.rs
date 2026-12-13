@@ -447,6 +447,7 @@ mod tests {
                 id: 1,
                 name: "Text: AB".into(),
                 locked: false,
+                linked: None,
                 text: Some(TextSpec {
                     content: "AB".into(),
                     font: "Hack".into(),

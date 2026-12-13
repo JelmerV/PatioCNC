@@ -49,6 +49,7 @@ fn add_text(
         id: gid,
         name: format!("Text: {s}"),
         locked: false,
+        linked: None,
         text: Some(TextSpec {
             content: s.into(),
             font: label.into(),
@@ -115,6 +116,7 @@ fn add_shape_text(
         id: gid,
         name: format!("Text: {s}"),
         locked: false,
+        linked: None,
         text: Some(TextSpec {
             content: s.into(),
             font: label.into(),

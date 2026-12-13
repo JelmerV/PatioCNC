@@ -68,8 +68,7 @@ impl Document {
     /// A document for a project just opened, made, recovered or loaded as a sample: ids normalized, references repaired, empty
     /// history, nothing selected, no unsaved changes.
     pub fn new(mut file: ProjectFile, path: String) -> Document {
-        ids::normalize(&mut file.data);
-        shapes::repair_refs(&mut file.data);
+        Self::fix_up(&mut file.data);
         Document {
             file,
             hist: History::default(),
@@ -134,6 +133,7 @@ impl Document {
     fn fix_up(d: &mut ProjectData) {
         ids::normalize(d);
         shapes::repair_refs(d);
+        shapes::linked::refresh(d);
     }
 
     fn changed_between(a: (u64, u64), b: (u64, u64)) -> Changed {

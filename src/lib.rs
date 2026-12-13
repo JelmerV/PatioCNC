@@ -115,6 +115,7 @@ pub fn load_project(json: &str) -> Result<ProjectFile, String> {
     }
     ids::normalize(&mut f.data);
     shapes::repair_refs(&mut f.data);
+    shapes::linked::refresh(&mut f.data);
     // Manual tabs anchored by shape index (before stable shape ids) cannot be read and are dropped above. An operation left with an
     // empty manual list would cut its part free although it asks for tabs, and the note saying so would be gone after one save, so it
     // gets evenly spaced tabs instead (`machines::old_tab_note` tells the person to check them).

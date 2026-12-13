@@ -7,7 +7,16 @@ use super::*;
 pub(super) fn set_mode(app: &mut App, m: Mode) {
     // one tool at a time: another tool closes the windows of the selection tools, and leaving Text closes its window.
     // Select is how the shapes for those tools are picked, so it leaves them open.
-    if m != Mode::Select {
+    let tile_edit = app.tools.tile_fill.open
+        && app.tools.tile_fill.edit_tile
+        && matches!(
+            m,
+            Mode::Node | Mode::Line | Mode::Rect | Mode::Ellipse | Mode::Polygon
+        );
+    if m != Mode::Select
+        && !tile_edit
+        && !(m == Mode::Node && app.tools.tile_fill.keeps_node_tool())
+    {
         app.close_tool_windows();
     }
     if m != Mode::Text {

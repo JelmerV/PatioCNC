@@ -6,6 +6,7 @@ use crate::model::LoopData;
 
 mod construct;
 mod edit;
+pub mod linked;
 mod linked_offset;
 mod ops;
 mod query;

@@ -183,6 +183,7 @@ Before cutting for real
             id: gid,
             name: format!("Text: {text}"),
             locked: false,
+            linked: None,
             text: Some(spec),
         });
         d.loops.extend(letters);

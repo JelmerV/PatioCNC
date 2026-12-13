@@ -7,7 +7,7 @@ use crate::model::ProjectData;
 use super::{fill, EdgeTreatment, FillError, Grid, MAX_COORD};
 use crate::shapes::S;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Preset {
     Square,
     #[default]
@@ -16,7 +16,7 @@ pub enum Preset {
     Hexagon,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Pattern {
     Preset {
         shape: Preset,
@@ -30,7 +30,7 @@ pub enum Pattern {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TileFill {
     pub boundary: ObjectId,
     pub keep_outs: Vec<ObjectId>,

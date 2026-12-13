@@ -731,6 +731,13 @@ impl App {
     /// The shape under a point of the drawing, hidden layers left out.
     /// The shape under `p`: in Operations (without Arrange) a placed Part gives its feature, elsewhere the whole instance.
     pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> {
+        if let Some((_, repeats)) =
+            crate::tile_fill::tile_scene(&self.tools.tile_fill, self.doc.data())
+        {
+            if let Some(index) = shapes::pick_where(&repeats, p, tol, |_| true) {
+                return Some(repeats[index].id.get());
+            }
+        }
         if self.ui.canvas_policy().features {
             self.doc.pick_feature(p, tol)
         } else {

@@ -1,10 +1,8 @@
 //! Connects the Tile Fill controls to selection, preview, and document edits.
 
 use eframe::egui;
-use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::model::LoopData;
-use patiocnc_core::shapes::tile_fill::{FillError, ResolveError, TileFill};
+use patiocnc_core::shapes::linked::{self, Feature};
 
 use super::App;
 use crate::tile_fill;
@@ -17,6 +15,81 @@ impl App {
             .filter(|ids| ids.len() == 1)
             .map_or(ObjectId::NONE, |ids| ids[0]);
         self.tools.tile_fill.open(boundary);
+    }
+
+    pub fn linked_outline_source(&self) -> Option<ObjectId> {
+        let source = if let Some(id) = self.canvas.node_edit {
+            ObjectId::from_wire(id)
+        } else {
+            let ids = selected_outlines(self)?;
+            let [source] = ids.as_slice() else {
+                return None;
+            };
+            *source
+        };
+        self.doc
+            .data()
+            .loops
+            .iter()
+            .any(|l| l.id == source && l.closed() && l.pt.is_none())
+            .then_some(source)
+    }
+
+    pub fn open_linked_outline(&mut self, fillet: bool) {
+        let Some(source) = self.linked_outline_source() else {
+            return;
+        };
+        let feature = if fillet {
+            let corners = (self.canvas.node_edit.is_some() && !self.canvas.node_sel.is_empty())
+                .then(|| self.canvas.node_sel.clone());
+            let point_count = corners.as_ref().and_then(|_| {
+                self.doc
+                    .data()
+                    .loops
+                    .iter()
+                    .find(|l| l.id == source)
+                    .map(|l| l.pts.len() / 2)
+            });
+            Feature::Fillet {
+                source,
+                radius_mm: 2.0,
+                corners,
+                point_count,
+            }
+        } else {
+            Feature::Offset {
+                offset: patiocnc_core::shapes::LinkedOffset {
+                    source,
+                    distance_mm: 2.0,
+                    side: patiocnc_core::shapes::OffsetSide::Inside,
+                },
+            }
+        };
+        self.open_tool_window(super::ToolWin::TileFill);
+        self.tools.tile_fill.open_geometry(None, feature);
+    }
+
+    pub fn add_linked_inlay(&mut self) {
+        let selection = self.doc.selection().clone();
+        let layer = self.new_shape_layer();
+        match self.edit(Some(patiocnc_core::i18n::tr("Linked Inlay")), |d| {
+            linked::add_inlay(d, &selection, layer)
+        }) {
+            Ok(plug) => {
+                self.doc.set_selection(plug);
+                self.ui.show_operations();
+            }
+            Err(error) => self.say(super::Level::Warning, error.to_owned()),
+        }
+    }
+
+    pub fn edit_linked_feature(&mut self) {
+        let Some((id, feature)) = linked::selected(self.doc.data(), self.doc.selection()) else {
+            return;
+        };
+        let feature = feature.clone();
+        self.open_tool_window(super::ToolWin::TileFill);
+        self.tools.tile_fill.edit(id, feature);
     }
 
     pub fn tile_fill_dialog(&mut self, ctx: &egui::Context) {
@@ -39,6 +112,22 @@ impl App {
             .note_of(TOOL)
             .or_else(|| app.tools.note_for(TOOL).map(String::as_str))
             .map(str::to_owned);
+        let picked = app
+            .canvas
+            .node_edit
+            .filter(|_| !app.canvas.node_sel.is_empty())
+            .and_then(|id| {
+                app.doc
+                    .data()
+                    .loops
+                    .iter()
+                    .find(|l| l.id.get() == id && l.closed())
+            })
+            .map(|l| tile_fill::PickedCorners {
+                source: l.id,
+                points: app.canvas.node_sel.clone(),
+                point_count: l.pts.len() / 2,
+            });
         let anchor = crate::csd::anchor(app);
         let tool = &mut app.tools.tile_fill;
         let (apply, mut close) = tile_fill::draw(
@@ -47,48 +136,57 @@ impl App {
             anchor,
             selected.as_deref(),
             selected_bounds,
+            picked.as_ref(),
             note.as_deref(),
         );
-        let fill = tool.fill.clone();
+        let feature = tool.feature();
+        let editing = tool.editing;
         let revision = tool.revision;
-        if apply && app.run_tool(TOOL, |app| app.apply_tile_fill(&fill)) {
+        let edit_tile = tool.edit_tile;
+        if apply
+            && app.run_tool(TOOL, |app| {
+                app.apply_linked_feature(editing, feature.clone())
+            })
+        {
             close = true;
         }
         if close {
             app.tools.tile_fill.open = false;
             app.canvas.ghost.clear_if(TOOL);
             app.tools.clear_note(TOOL);
-        } else if !fill.boundary.is_none() {
+        } else if edit_tile {
+            app.canvas.ghost.clear();
+            app.canvas.ghost.owner = TOOL;
+            app.canvas.ghost.hide.extend(0..app.doc.data().loops.len());
+        } else if feature.sources().all(|id| !id.is_none()) {
             app.preview(TOOL, &[app.doc.edit_ver(), revision], |app| {
-                app.apply_tile_fill(&fill)
+                app.apply_linked_feature(editing, feature.clone())
             });
+            if editing.is_some() && app.canvas.ghost.owner == TOOL {
+                let sources: std::collections::BTreeSet<_> = feature.sources().collect();
+                app.canvas.ghost.hide.extend(
+                    app.doc
+                        .data()
+                        .loops
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, l)| l.grp != editing && !sources.contains(&l.id))
+                        .map(|(i, _)| i),
+                );
+            }
         }
     }
 
-    fn apply_tile_fill(&mut self, fill: &TileFill) -> Option<String> {
-        let paths = match fill.resolve(self.doc.data()) {
-            Ok(paths) if paths.is_empty() => {
-                return Some(tr("No tiles fit inside this boundary.").into())
-            }
-            Ok(paths) => paths,
-            Err(error) => return Some(fill_error(error)),
-        };
+    fn apply_linked_feature(&mut self, editing: Option<i64>, feature: Feature) -> Option<String> {
+        let label = feature.label();
         let layer = self.new_shape_layer();
-        let selection = self.edit(Some(tr("Tile Fill")), |d| {
-            let start = d.loops.len();
-            patiocnc_core::shapes::with_fresh_ids(d, |d| {
-                d.loops.extend(paths.into_iter().map(|path| LoopData {
-                    c: 1,
-                    lay: layer,
-                    pts: path.into_iter().flatten().collect(),
-                    ..Default::default()
-                }));
-            });
-            let selection = d.loops[start..].iter().map(|l| l.id.get()).collect();
-            patiocnc_core::selection::group(d, &selection).unwrap_or(selection)
-        });
-        self.doc.set_selection(selection);
-        None
+        match self.edit(Some(label), |d| linked::put(d, editing, feature, layer)) {
+            Ok(selection) => {
+                self.doc.set_selection(selection);
+                None
+            }
+            Err(error) => Some(error.to_owned()),
+        }
     }
 }
 
@@ -103,29 +201,6 @@ fn selected_outlines(app: &App) -> Option<Vec<ObjectId>> {
         .map(|l| l.id)
         .collect();
     (outlines.len() == selection.len()).then_some(outlines)
-}
-
-fn fill_error(error: ResolveError) -> String {
-    use FillError::*;
-    match error {
-        ResolveError::MissingOutline(id)
-        | ResolveError::AmbiguousOutline(id)
-        | ResolveError::InvalidOutline(id) => tr_f(
-            "Shape {id} no longer identifies a closed outline.",
-            &[("id", &id)],
-        ),
-        ResolveError::Fill(error) => match error {
-            InvalidGrid => tr("The tile size, orientation, or origin is out of range."),
-            InvalidBoundary => tr("The fill boundary cannot form a closed region."),
-            InvalidKeepOut => tr("A keep-out cannot form a closed region."),
-            InvalidMaster => tr("The master tile needs closed geometry with an enclosed area."),
-            InvalidMinimumArea => tr("The minimum fragment area is invalid."),
-            TooManyRepeats => {
-                tr("Too many repeats. Increase the tile size or reduce the fill area.")
-            }
-        }
-        .into(),
-    }
 }
 
 #[cfg(test)]
@@ -149,12 +224,14 @@ mod tests {
         let fill = app.tools.tile_fill.fill.clone();
         let expected = fill.resolve(app.doc.data()).unwrap();
         assert!(expected.len() > 1);
-        assert!(app.apply_tile_fill(&fill).is_none());
+        assert!(app
+            .apply_linked_feature(None, Feature::Tile { fill: fill.clone() })
+            .is_none());
         assert_eq!(app.doc.selection().len(), expected.len());
-        assert!(patiocnc_core::selection::is_whole_group(
-            app.doc.data(),
-            app.doc.selection()
-        ));
+        assert!(linked::selected(app.doc.data(), app.doc.selection()).is_some());
+        app.edit_linked_feature();
+        assert_eq!(app.tools.tile_fill.fill, fill);
+        assert!(app.tools.tile_fill.editing.is_some());
         let assigned = app.doc.selection().clone();
         app.edit(None, |d| {
             shapes::add_operation(d, &assigned, OpKind::Pocket)

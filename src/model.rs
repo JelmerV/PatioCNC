@@ -440,6 +440,9 @@ pub struct ShapeGroup {
     /// so the text can be edited later (see `text::fit_affine`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<TextSpec>,
+    /// Settings and source references for a group of derived outlines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<crate::shapes::linked::Feature>,
 }
 
 /// The settings a text was set with. The shapes of its group are these settings turned into outlines at the

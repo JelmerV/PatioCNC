@@ -20,7 +20,7 @@ pub struct Grid {
     pub steps: [Pt; 2],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum EdgeTreatment {
     Trim { min_area_mm2: f64 },
     WholeShapes,

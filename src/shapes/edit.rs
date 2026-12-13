@@ -774,6 +774,7 @@ mod mirror_copy_tests {
             id: 7,
             name: "file.dxf".into(),
             locked: true,
+            linked: None,
             text: None,
         });
         d.loops[0].grp = Some(7);
@@ -793,6 +794,7 @@ mod mirror_copy_tests {
             id: 4,
             name: "Text: ab".into(),
             locked: false,
+            linked: None,
             text: Some(spec),
         });
         d.loops[0].grp = Some(4);

@@ -76,7 +76,7 @@ impl Units {
         let texts: HashSet<_> = d
             .groups
             .iter()
-            .filter(|g| g.text.is_some())
+            .filter(|g| g.text.is_some() || g.linked.is_some())
             .map(|g| g.id)
             .collect();
         let mut units = Self {
@@ -341,6 +341,7 @@ mod tests {
             id: 7,
             name: "Text".into(),
             locked: false,
+            linked: None,
             text: Some(spec),
         });
         d.loops[0].grp = Some(7);

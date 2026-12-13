@@ -7,7 +7,7 @@ cargo build --release -p patiocnc-gui
 T="${CARGO_TARGET_DIR:-target}"
 A="$T/patiocnc.AppDir"
 rm -rf "$A"
-mkdir -p "$A/usr/bin" "$A/usr/share/licenses/patiocnc" "$A/usr/share/applications" "$A/usr/share/icons/hicolor/256x256/apps"
+mkdir -p "$A/usr/bin" "$A/usr/share/licenses/patiocnc" "$A/usr/share/applications" "$A/usr/share/icons/hicolor/256x256/apps" "$A/usr/share/icons/hicolor/256x256/mimetypes"
 cp "$T/release/patiocnc" "$A/usr/bin/patiocnc" && strip "$A/usr/bin/patiocnc"
 cp LICENSE THIRD-PARTY-LICENSES.txt "$A/usr/share/licenses/patiocnc/"
 # appimagetool wants usr/share/metainfo/<name of the .desktop file>.appdata.xml, and appstreamcli wants the file name to be the component's id,
@@ -21,6 +21,8 @@ mkdir -p "$A/usr/share/mime/packages"
 cp packaging/patiocnc-project.xml "$A/usr/share/mime/packages/"
 cp assets/icons/patiocnc-256.png "$A/$ID.png"
 cp assets/icons/patiocnc-256.png "$A/usr/share/icons/hicolor/256x256/apps/$ID.png"
+# the .patio document icon that patiocnc-project.xml names (desktop integration tools install it with the mime type)
+cp assets/icons/patiocnc-document-256.png "$A/usr/share/icons/hicolor/256x256/mimetypes/$ID.project.png"
 # The windowing libraries the program loads at run time (winit opens them with dlopen, so ldd does not list them).
 # Bundled so that the AppImage starts on a system that lacks them; a few are on every desktop, these often are not.
 mkdir -p "$A/usr/lib"

@@ -25,7 +25,7 @@ refresh() {
 
 if [ "${1:-}" = "--uninstall" ]; then
     rm -f "$BIN" "$APPS/$ID.desktop" "$PREFIX/share/mime/packages/patiocnc-project.xml"
-    for s in $SIZES; do rm -f "$ICONS/${s}x${s}/apps/$ID.png"; done
+    for s in $SIZES; do rm -f "$ICONS/${s}x${s}/apps/$ID.png" "$ICONS/${s}x${s}/mimetypes/$ID.project.png"; done
     refresh
     echo "PatioCNC removed from $PREFIX"
     exit 0
@@ -39,7 +39,11 @@ install -Dm755 "$TARGET/release/patiocnc" "$BIN"
 # the menu entry points at the installed program, so it works even when ~/.local/bin is not on PATH
 sed "s|^Exec=.*|Exec=$BIN %f|" "packaging/$ID.desktop" | install -Dm644 /dev/stdin "$APPS/$ID.desktop"
 install -Dm644 packaging/patiocnc-project.xml "$PREFIX/share/mime/packages/patiocnc-project.xml"
-for s in $SIZES; do install -Dm644 "assets/icons/patiocnc-$s.png" "$ICONS/${s}x${s}/apps/$ID.png"; done
+for s in $SIZES; do
+    install -Dm644 "assets/icons/patiocnc-$s.png" "$ICONS/${s}x${s}/apps/$ID.png"
+    # the .patio document icon, which packaging/patiocnc-project.xml names
+    install -Dm644 "assets/icons/patiocnc-document-$s.png" "$ICONS/${s}x${s}/mimetypes/$ID.project.png"
+done
 refresh
-echo "Installed PatioCNC into $PREFIX (program, menu entry and icons)."
+echo "Installed PatioCNC into $PREFIX (program, menu entry, icons and the .patio file type)."
 echo "Restart your launcher or panel if the icon does not show up yet."

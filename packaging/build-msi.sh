@@ -19,6 +19,7 @@ STAGE=target/windows-msi/stage
 rm -rf "$STAGE" && mkdir -p "$STAGE"
 cp "$EXE" "$STAGE/PatioCNC.exe"
 cp LICENSE THIRD-PARTY-LICENSES.txt README.md "$STAGE/"
+cp assets/patiocnc-document.ico "$STAGE/patiocnc-document.ico"  # the .patio file icon (ProgId in the .wxs)
 cp packaging/windows/license.rtf "$STAGE/license.rtf"
 
 # v3 has no `wix build` (that is v4): the source is compiled with candle and linked with light.

@@ -8,6 +8,9 @@ Writes:
     assets/patiocnc.svg                 copy of assets/brand/patiocnc-icon.svg (the app icon's master)
     assets/icons/patiocnc-<n>.png       16, 24, 32, 48, 64, 128, 256, 512 px (16, 24 and 32 from the hinted SVGs)
     assets/patiocnc.ico                 16, 24, 32, 48, 64, 128, 256 px, embedded in the Windows exe and MSI
+    assets/icons/patiocnc-document-<n>.png   the .patio document icon, same sizes (16, 24 and 32 hinted), for the Linux
+                                        packages (hicolor mimetypes) and the macOS .icns
+    assets/patiocnc-document.ico        the .patio document icon, 16 to 256 px, which the MSI registers for .patio files
     website/banner-light.png          960 x 240 (README and site header, light pages), transparent
     website/banner-dark.png           960 x 240 (dark pages), transparent
     website/favicon.ico               16, 32, 48 px
@@ -43,10 +46,10 @@ def render(svg, width, height=None):
     return img.convert("RGBA")
 
 
-def icon(size):
-    """The app icon at `size` px: the hinted drawing where there is one, the master otherwise."""
-    hinted = BRAND / f"patiocnc-icon-{size}.svg"
-    return render(hinted if hinted.exists() else BRAND / "patiocnc-icon.svg", size)
+def icon(size, name="patiocnc-icon"):
+    """The app icon (or another icon master) at `size` px: the hinted drawing where there is one, the master otherwise."""
+    hinted = BRAND / f"{name}-{size}.svg"
+    return render(hinted if hinted.exists() else BRAND / f"{name}.svg", size)
 
 
 def mark_mask(height):
@@ -80,6 +83,10 @@ def main():
     for s, img in icons.items():
         save_png(img, Path(f"assets/icons/patiocnc-{s}.png"))
     save_ico([icons[s] for s in ICO_SIZES], Path("assets/patiocnc.ico"))
+    docs = {s: icon(s, "patiocnc-document") for s in ICON_SIZES}
+    for s, img in docs.items():
+        save_png(img, Path(f"assets/icons/patiocnc-document-{s}.png"))
+    save_ico([docs[s] for s in ICO_SIZES], Path("assets/patiocnc-document.ico"))
     for h in (64, 256):
         save_png(mark_mask(h), Path(f"assets/icons/patiocnc-mark-mask-{h}.png"))
 

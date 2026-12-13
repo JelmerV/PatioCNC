@@ -5,6 +5,7 @@ use crate::imagechoice::{Pick, Picture};
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::ids::LayerId;
+use patiocnc_core::toolpath::GenError;
 use std::path::Path;
 
 const PROJECT_EXTENSION: &str = "patio";
@@ -786,9 +787,7 @@ impl App {
     /// on screen was made with (so the operations already worked out are not worked out again); the progress card shows how far
     /// it has got and its Cancel stops it before anything is written. Each file is streamed to disk through a buffer.
     fn start_export_job(&mut self, snap: ExportSnapshot, path: std::path::PathBuf) {
-        if let Some(cancel) = self.tp.export.export_cancel.take() {
-            cancel.cancel();
-        }
+        self.cancel_export();
         let cancel = patiocnc_core::toolpath::Cancel::new();
         let worker_cancel = cancel.clone();
         let progress = std::sync::Arc::new(crate::app::toolpaths::ExportProgress::default());
@@ -818,7 +817,7 @@ impl App {
         cancel: &patiocnc_core::toolpath::Cancel,
         progress: &crate::app::toolpaths::ExportProgress,
         wake: &dyn Fn(),
-    ) -> Result<ExportDone, String> {
+    ) -> Result<ExportDone, GenError> {
         let split = snap.split != patiocnc_core::split::Split::One;
         let mut out: Vec<(std::path::PathBuf, std::sync::Arc<Output>)> = if split {
             let files = patiocnc_core::split::generate_files_with(
@@ -828,14 +827,10 @@ impl App {
                 cache,
                 cancel,
                 &mut |done, total| {
-                    progress.set(done, total, false);
+                    progress.update(done, total);
                     wake();
                 },
-            )
-            .map_err(|e| match e {
-                patiocnc_core::toolpath::GenError::Failed(e) => e,
-                patiocnc_core::toolpath::GenError::Cancelled => tr("cancelled.").to_string(),
-            })?;
+            )?;
             files
                 .into_iter()
                 .map(|f| {
@@ -849,12 +844,12 @@ impl App {
             vec![(path.to_path_buf(), std::sync::Arc::clone(&snap.output))]
         };
         out.extend(Self::plug_files(&snap.pieces, path));
-        if cancel.is_cancelled() {
-            return Err(tr("cancelled.").to_string());
+        if !progress.begin_writing(cancel, out.len()) {
+            return Err(GenError::Cancelled);
         }
         // once writing starts every file is written, so a cancelled export never leaves half a set of files behind
         for (i, (p, o)) in out.iter().enumerate() {
-            progress.set(i, out.len(), true);
+            progress.update(i, out.len());
             wake();
             o.save_program(p).map_err(|e| e.to_string())?;
         }
@@ -868,7 +863,7 @@ impl App {
     /// The Cancel button of the export's progress card: the worker stops before it writes anything.
     pub fn cancel_export(&mut self) {
         if let Some(cancel) = &self.tp.export.export_cancel {
-            cancel.cancel();
+            self.tp.export.export_progress.cancel(cancel);
         }
     }
 
@@ -880,21 +875,18 @@ impl App {
         let res = match job.poll() {
             crate::jobs::Poll::Ready(r) => r,
             crate::jobs::Poll::Running => return true,
-            crate::jobs::Poll::Lost => Err(tr("the export stopped without an answer.").to_string()),
+            crate::jobs::Poll::Lost => Err(tr("the export stopped without an answer.")
+                .to_string()
+                .into()),
         };
         self.tp.export.export_job = None;
-        let cancelled = self
-            .tp
-            .export
-            .export_cancel
-            .take()
-            .is_some_and(|c| c.is_cancelled());
+        self.tp.export.export_cancel = None;
         match res {
-            Err(_) if cancelled => self.say(
+            Err(GenError::Cancelled) => self.say(
                 Level::Info,
                 tr("Export cancelled: no files were written.").into(),
             ),
-            Err(e) => self.say(
+            Err(GenError::Failed(e)) => self.say(
                 crate::app::Level::Error,
                 tr_f("Export failed: {e}", &[("e", &e)]),
             ),

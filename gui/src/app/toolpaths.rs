@@ -133,7 +133,7 @@ pub struct ToolpathJobs {
 #[derive(Default)]
 pub struct ExportJobs {
     pub export_snap: Option<ExportSnapshot>,
-    pub export_job: Option<Job<Result<ExportDone, String>>>,
+    pub export_job: Option<Job<Result<ExportDone, patiocnc_core::toolpath::GenError>>>,
     /// Stops the running export before it writes anything (the Cancel button of its progress card).
     pub export_cancel: Option<patiocnc_core::toolpath::Cancel>,
     /// How far the running export has got, as the worker reports it.
@@ -143,27 +143,40 @@ pub struct ExportJobs {
 /// How far a G-code export has got: making the files of a split (step `done` of `total`), then writing them.
 #[derive(Default)]
 pub struct ExportProgress {
-    pub done: std::sync::atomic::AtomicUsize,
-    pub total: std::sync::atomic::AtomicUsize,
-    pub writing: std::sync::atomic::AtomicBool,
+    state: std::sync::Mutex<(usize, usize, bool)>,
 }
 
 impl ExportProgress {
-    /// `(done, total, writing)` as the worker last set them.
-    pub fn get(&self) -> (usize, usize, bool) {
-        use std::sync::atomic::Ordering::Relaxed;
-        (
-            self.done.load(Relaxed),
-            self.total.load(Relaxed),
-            self.writing.load(Relaxed),
-        )
+    fn lock(&self) -> std::sync::MutexGuard<'_, (usize, usize, bool)> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn set(&self, done: usize, total: usize, writing: bool) {
-        use std::sync::atomic::Ordering::Relaxed;
-        self.done.store(done, Relaxed);
-        self.total.store(total, Relaxed);
-        self.writing.store(writing, Relaxed);
+    pub fn get(&self) -> (usize, usize, bool) {
+        *self.lock()
+    }
+
+    pub fn update(&self, done: usize, total: usize) {
+        let mut state = self.lock();
+        state.0 = done;
+        state.1 = total;
+    }
+
+    // Serialize the last cancellation check with the button handler. Never
+    // hold this lock while generating, repainting or writing a file.
+    pub fn begin_writing(&self, cancel: &patiocnc_core::toolpath::Cancel, total: usize) -> bool {
+        let mut state = self.lock();
+        if cancel.is_cancelled() {
+            return false;
+        }
+        *state = (0, total, true);
+        true
+    }
+
+    pub fn cancel(&self, cancel: &patiocnc_core::toolpath::Cancel) {
+        let state = self.lock();
+        if !state.2 {
+            cancel.cancel();
+        }
     }
 }
 

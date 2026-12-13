@@ -478,19 +478,57 @@ mod tests {
             "{steps:?}"
         );
 
+        // Simulate a stale Cancel click after the worker committed to writing.
+        // An existing directory blocks only the second destination.
+        let partial = dir.join("partial");
+        std::fs::create_dir_all(partial.join(&done.names[1])).unwrap();
+        let progress = crate::app::toolpaths::ExportProgress::default();
+        let cancel = Cancel::new();
+        let result = App::run_export(
+            &snap,
+            &partial.join("job.nc"),
+            &a.tp.state.gen_cache,
+            &cancel,
+            &progress,
+            &|| {
+                if progress.get() == (0, 2, true) {
+                    progress.cancel(&cancel);
+                }
+            },
+        );
+        assert!(!cancel.is_cancelled());
+        assert!(partial.join(&done.names[0]).is_file());
+        assert!(matches!(
+            result,
+            Err(patiocnc_core::toolpath::GenError::Failed(_))
+        ));
+        let (tx, job) = crate::jobs::Job::pending();
+        a.tp.export.export_job = Some(job);
+        a.tp.export.export_cancel = Some(cancel);
+        tx.send(result).unwrap();
+        assert!(!a.poll_export());
+        assert_eq!(a.ui.banner_level_now(), crate::app::Level::Error);
+
+        let progress = crate::app::toolpaths::ExportProgress::default();
         let dir2 = dir.join("cancelled");
         std::fs::create_dir_all(&dir2).unwrap();
         let cancel = Cancel::new();
-        cancel.cancel();
         let r = App::run_export(
             &snap,
             &dir2.join("job.nc"),
             &a.tp.state.gen_cache,
             &cancel,
             &progress,
-            &|| {},
+            &|| {
+                if progress.get() == (2, 2, false) {
+                    progress.cancel(&cancel);
+                }
+            },
         );
-        assert!(r.is_err());
+        assert!(matches!(
+            r,
+            Err(patiocnc_core::toolpath::GenError::Cancelled)
+        ));
         assert_eq!(
             std::fs::read_dir(&dir2).unwrap().count(),
             0,

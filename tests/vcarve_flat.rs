@@ -927,3 +927,28 @@ fn the_v_bit_skips_its_upper_floor_pass_where_the_end_mill_cleared() {
         "{upper:.0} mm at 2.625 mm, {floor:.0} mm at the floor"
     );
 }
+
+#[test]
+fn recommended_mill_actually_clears_a_borderline_floor() {
+    // At 5.25 mm depth this leaves 1.56 mm. A 1.5 mm mill passes the
+    // approximate disk test but needs 1.58 mm including path padding.
+    let mut d = narrow_floor_project(&[[20.0, 20.0, 32.06, 80.0]]);
+    let out = generate(&d, Units::Metric).unwrap();
+    let note = out
+        .notes
+        .iter()
+        .find_map(|n| n.text.split_once("An end mill of "))
+        .unwrap()
+        .1;
+    let dia: f64 = note.split_whitespace().next().unwrap().parse().unwrap();
+    let id = d.ops[0].p.tool2.clone().unwrap();
+    d.tools.iter_mut().find(|t| t.id == id).unwrap().dia = dia;
+    let retry = generate(&d, Units::Metric).unwrap();
+    assert!(
+        retry
+            .moves
+            .iter()
+            .any(|m| m.cut && m.alt && (m.to[2] + 5.25).abs() < 1e-6),
+        "{note}"
+    );
+}

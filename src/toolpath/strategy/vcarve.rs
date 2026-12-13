@@ -383,13 +383,13 @@ impl Strategy for VCarve {
                             notes.push(tr_f("{pre}The end mill has no room with {v} {un} of wall stock. The V-bit cuts the floor.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]));
                         } else if layers.is_empty() {
                             notes.push(tr_f("{pre}There is no room for the {v} {un} end mill at the clearing depths. The V-bit carves it all.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un)]));
-                            if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, rt.dia, cancel)? {
+                            if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, &rctx, -zmax, cancel)? {
                                 notes.push(tr_f("{pre}An end mill of {v} {un} or less reaches the floor of every shape.", &[("pre", &pre), ("v", &num(fl(fit))), ("un", &un)]));
                             }
                         } else {
                             if let Some(last) = layers.last().filter(|layer| layer.depth > -zmax) {
                                 notes.push(tr_f("{pre}The {v} {un} end mill does not fit on the floor at the flat depth: it clears down to {v2} {un2}, and the V-bit clears the floor.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un), ("v2", &num(fl(-last.depth))), ("un2", &un)]));
-                                if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, rt.dia, cancel)? {
+                                if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, &rctx, -zmax, cancel)? {
                                     notes.push(tr_f("{pre}An end mill of {v} {un} or less reaches the floor of every shape.", &[("pre", &pre), ("v", &num(fl(fit))), ("un", &un)]));
                                 }
                             } else if wall_stock > 0.0 {

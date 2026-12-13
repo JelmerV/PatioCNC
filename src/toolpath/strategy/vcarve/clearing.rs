@@ -144,37 +144,43 @@ pub(super) fn deepest_layer(
     Ok(best)
 }
 
-/// The widest flat end mill (diameter, at most `dia`, rounded down to 0.1 mm)
-/// that fits on the floor of every part of the region that has one, or `None`
-/// when no smaller end mill of at least 0.5 mm would.
+/// Search in tenths of a millimetre. A possible disk fit alone does not
+/// guarantee the padded offset survives clipping and clearance checks.
 pub(super) fn floor_mill_fit(
     region: &[Path],
     inset: f64,
     wall_stock: f64,
-    dia: f64,
+    ctx: &OpCtx,
+    depth: f64,
     cancel: &Cancel,
 ) -> Result<Option<f64>, GenError> {
-    let padding = 0.04; // as in `clear_layer`
-    let mut widest = f64::INFINITY;
+    let mut floors = Vec::new();
     for component in components(region) {
-        let boundary = Boundary::new(component);
-        if !boundary.may_fit_disk(inset, cancel)? {
-            continue; // no floor here
+        if !floor_area(component, inset, cancel)?.is_empty() {
+            floors.push((component, Boundary::new(component)));
         }
-        // tenths of a millimetre of diameter
-        let (mut fits, mut fails) = (0_i64, (dia * 10.0).ceil() as i64 + 1);
-        while fails - fits > 1 {
-            let mid = (fits + fails) / 2;
-            let radius = mid as f64 / 20.0;
-            if boundary.may_fit_disk(inset + radius + wall_stock + padding, cancel)? {
-                fits = mid;
-            } else {
+    }
+    if floors.is_empty() {
+        return Ok(None);
+    }
+
+    let mut trial = ctx.clone();
+    let mut fits = 4_i64; // only suggest diameters of 0.5 mm and up
+    let mut fails = (ctx.dia * 10.0).ceil() as i64;
+    'search: while fails - fits > 1 {
+        let mid = fits + (fails - fits) / 2;
+        trial.dia = mid as f64 / 10.0;
+        let offset = trial.dia / 2.0 + wall_stock;
+        for (component, boundary) in &floors {
+            let layer = clear_layer(component, boundary, &trial, inset, offset, depth, cancel)?;
+            if layer.jobs.is_empty() {
                 fails = mid;
+                continue 'search;
             }
         }
-        widest = widest.min(fits as f64 / 10.0);
+        fits = mid;
     }
-    Ok((widest.is_finite() && widest >= 0.5 && widest < dia).then_some(widest))
+    Ok((fits >= 5).then_some(fits as f64 / 10.0))
 }
 
 /// Conservative floor coverage of the planned end-mill rings. A closed

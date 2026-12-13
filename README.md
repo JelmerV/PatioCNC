@@ -96,7 +96,7 @@ The program is called `patiocnc`. Your tool and machine libraries are stored per
 releases page: publishing creates the tag. A failed build leaves only a draft to delete.
 - **Flatpak:** the [Flatpak workflow](.github/workflows/flatpak.yml) builds and smoke-tests the bundle. For a local
   build and Flathub preparation, see [docs/flatpak.md](docs/flatpak.md).
-- The app icon is in `assets/` (`patiocnc.svg`, PNGs from 16 to 512 px, and `patiocnc.ico`, which is embedded in the Windows exe). It is also set as the window icon on every platform. All of them, and the banners, favicons, social preview and web fonts in `website/`, are generated from [`assets/brand/`](assets/brand/README.md) by its scripts; never edit them by hand.
+- The app icon is in `assets/` (`patiocnc.svg`, PNGs from 16 to 512 px, and `patiocnc.ico`, which is embedded in the Windows exe); the `.patio` document icon beside it (`patiocnc-document.ico`, `icons/patiocnc-document-*.png`) is what the installers register for project files. It is also set as the window icon on every platform. All of them, and the banners, favicons, social preview and web fonts in `website/`, are generated from [`assets/brand/`](assets/brand/README.md) by its scripts; never edit them by hand.
 - `cargo run --release --example sign` builds a sample sign and times toolpath generation and the 3D replay.
 - The example projects are written by programs, so they can be made again: `cargo run --example demo_projects` sets the lettering
   of the screenshot projects (`docs/screenshot-projects/`) in the bundled Inter SemiBold, and `examples/gallery.rs` writes the

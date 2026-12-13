@@ -14,7 +14,7 @@ mod validate;
 
 /// An edit in an ordered collection addressed by stable identity. Positions are zero-based
 /// in the staged collection. A move's position is the final index after removal.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum ListEdit<Id, T> {
     Insert { at: usize, value: T },
     Remove { id: Id },
@@ -155,7 +155,7 @@ macro_rules! project_changes {
         other { $( $other:ident: $other_ty:ty ),+ $(,)? }
         changes { $( $variant:ident($ty:ty) => $field:ident $(, $key:expr, $valid:expr)? $(=> $boxed:ident)?; )+ }
     ) => {
-        #[derive(Debug)]
+        #[derive(Clone, Debug)]
         pub enum Change {
             $( $variant($ty), )+
         }
@@ -184,7 +184,18 @@ macro_rules! project_changes {
                 })
             }
 
-            fn finish(self, mut inverse: Vec<Change>) -> Result<Applied, EditError> {
+            fn finish(mut self, mut inverse: Vec<Change>, replay: bool) -> Result<Applied, EditError> {
+                if replay && self.ops.changed() {
+                    // View choices are never restored from history. Repair only those
+                    // whose operation disappeared, as Document does after snapshot undo.
+                    let ops = self.ops.get();
+                    if self.act.get().is_some_and(|id| !ops.iter().any(|op| op.id == id)) {
+                        self.act.replace(ops.first().map(|op| op.id));
+                    }
+                    if self.hidden_ops.get().iter().any(|id| !ops.iter().any(|op| op.id == *id)) {
+                        self.hidden_ops.get_mut().retain(|id| ops.iter().any(|op| op.id == *id));
+                    }
+                }
                 let changed = Changed {
                     drawing: $( self.$drawing.changed() )||+,
                     rest: $( self.$rest.changed() )||+,
@@ -256,12 +267,24 @@ pub fn apply(
     data: &mut ProjectData,
     changes: impl IntoIterator<Item = Change>,
 ) -> Result<Applied, EditError> {
+    apply_batch(data, changes, false)
+}
+
+pub(crate) fn replay(data: &mut ProjectData, changes: &[Change]) -> Result<Applied, EditError> {
+    apply_batch(data, changes.iter().cloned(), true)
+}
+
+fn apply_batch(
+    data: &mut ProjectData,
+    changes: impl IntoIterator<Item = Change>,
+    replay: bool,
+) -> Result<Applied, EditError> {
     let mut staged = Staged::new(data);
     let inverse = changes
         .into_iter()
         .map(|change| staged.apply(change))
         .collect::<Result<Vec<_>, _>>()?;
-    staged.finish(inverse)
+    staged.finish(inverse, replay)
 }
 
 #[cfg(test)]

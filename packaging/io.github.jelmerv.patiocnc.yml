@@ -33,6 +33,8 @@ modules:
       - for s in 16 24 32 48 64 128 256 512; do
           install -Dm644 "assets/icons/patiocnc-$s.png"
             "/app/share/icons/hicolor/${s}x${s}/apps/io.github.jelmerv.patiocnc.png";
+          install -Dm644 "assets/icons/patiocnc-document-$s.png"
+            "/app/share/icons/hicolor/${s}x${s}/mimetypes/io.github.jelmerv.patiocnc.project.png";
         done
     sources:
       # Verify the checked-out revision, including changes in a pull request.

@@ -27,6 +27,17 @@ try {
     if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) {
         throw 'Installation is missing its Start menu shortcut'
     }
+    # the .patio file type: extension -> ProgId, which carries the document icon and an Open command that starts the exe
+    $ext = Get-ItemProperty -LiteralPath 'HKLM:\Software\Classes\.patio' -ErrorAction SilentlyContinue
+    if (-not $ext -or $ext.'(default)' -ne 'PatioCNC.Project') { throw '.patio is not registered to PatioCNC.Project' }
+    $iconValue = (Get-ItemProperty -LiteralPath 'HKLM:\Software\Classes\PatioCNC.Project\DefaultIcon').'(default)'
+    $iconFile = ($iconValue -replace '^"?([^",]+)"?(,\s*-?\d+)?$', '$1')
+    if (-not (Test-Path -LiteralPath $iconFile -PathType Leaf) -or $iconFile -notlike '*patiocnc-document.ico') {
+        throw "PatioCNC.Project has no installed document icon: $iconValue"
+    }
+    $command = (Get-ItemProperty -LiteralPath 'HKLM:\Software\Classes\PatioCNC.Project\shell\open\command').'(default)'
+    if ($command -notlike '*PatioCNC.exe*"%1"*') { throw "PatioCNC.Project opens with an unexpected command: $command" }
+    Write-Host ".patio -> PatioCNC.Project, icon $iconValue, open: $command"
 } finally {
     Invoke-Installer '/x' 'patiocnc-msi-uninstall.log'
 }
@@ -34,4 +45,8 @@ try {
 if ((Test-Path -LiteralPath (Join-Path $appDir 'PatioCNC.exe')) -or
     (Test-Path -LiteralPath $shortcut)) {
     throw 'Uninstall left the executable or Start menu shortcut behind'
+}
+if ((Test-Path -LiteralPath 'HKLM:\Software\Classes\.patio') -or
+    (Test-Path -LiteralPath 'HKLM:\Software\Classes\PatioCNC.Project')) {
+    throw 'Uninstall left the .patio file type registered'
 }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Windows installer for PatioCNC, WiX Toolset v3 (candle.exe + light.exe), built by packaging/build-msi.sh.
-     It installs the same programme the portable zip carries, plus a Start-menu entry and the icon.
+     It installs the same programme the portable zip carries, plus a Start-menu entry, the icon, and the .patio file type
+     (a PatioCNC document icon in Explorer; double-click opens the project in PatioCNC).
      Per-machine (Program Files), so every account on the computer gets the shortcut and the uninstaller entry. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
 
@@ -48,6 +49,18 @@
             <RegistryValue Root="HKLM" Key="Software\PatioCNC" Name="InstallDir" Type="string" Value="[APPLICATIONFOLDER]" />
             <RemoveFolder Id="RemoveProgramMenuShortcutFolder" Directory="ProgramMenuShortcutFolder" On="uninstall" />
           </Component>
+          <!-- .patio projects: a ProgId with the document icon, the extension pointing at it, and an Open verb that starts
+               PatioCNC with the file (the app opens its first argument). Not advertised, so the registry values are written
+               as is under HKLM\Software\Classes and removed on uninstall. The icon is its own file so that Explorer can
+               read it without loading the exe. -->
+          <Component Id="ProjectFileTypeComponent" Guid="*" Win64="yes">
+            <File Id="DocumentIcon" Source="$(var.SourceDir)\patiocnc-document.ico" KeyPath="yes" />
+            <ProgId Id="PatioCNC.Project" Description="PatioCNC project" Icon="DocumentIcon" IconIndex="0">
+              <Extension Id="patio" ContentType="application/x-patiocnc-project">
+                <Verb Id="open" Command="Open with PatioCNC" TargetFile="MainExecutable" Argument="&quot;%1&quot;" />
+              </Extension>
+            </ProgId>
+          </Component>
           <Component Id="ReadmeComponent" Guid="*" Win64="yes">
             <File Id="ReadmeFile" Source="$(var.SourceDir)\README.md" KeyPath="yes" />
           </Component>
@@ -66,6 +79,7 @@
 
     <Feature Id="Complete" Title="PatioCNC" Level="1" Display="expand" ConfigurableDirectory="APPLICATIONFOLDER">
       <ComponentRef Id="MainExecutableComponent" />
+      <ComponentRef Id="ProjectFileTypeComponent" />
       <ComponentRef Id="ReadmeComponent" />
       <ComponentRef Id="LicenseComponent" />
       <ComponentRef Id="ThirdPartyComponent" />

@@ -13,7 +13,9 @@
 //! The byte estimate counts what a snapshot copies: each shape's struct, its point, operation-id and name buffers.
 //! It omits allocator overhead and the small fixed fields (stock, job, tools, operations), so it is a lower bound.
 //! Shared pictures (`Relief::hm`, `Backdrop::img`) are `Arc<str>` and are not copied by a snapshot.
+use patiocnc_core::document::edit::{Change, ListEdit};
 use patiocnc_core::document::Document;
+use patiocnc_core::history::journal::{Journal, Selection};
 use patiocnc_core::history::Scope;
 use patiocnc_core::model::{LoopData, ProjectData};
 use patiocnc_core::shapes;
@@ -143,6 +145,67 @@ fn history_baseline() {
         println!(
             "| {n} | {em:.3} / {ep:.3} | {um:.3} / {up:.3} | {rm:.3} / {rp:.3} | {fm:.3} / {fp:.3} | {saved:.3} | {one:.2} | {:.2} |",
             retained as f64 / (1024.0 * 1024.0)
+        );
+    }
+}
+
+fn journal_nudge(h: &mut Journal, d: &mut ProjectData, sel: &mut Selection, at: usize) {
+    let mut value = d.loops[at].clone();
+    for x in value.pts.iter_mut().step_by(2) {
+        *x += 1000;
+    }
+    let edit = Change::Shape(ListEdit::Replace {
+        id: value.id,
+        value,
+    });
+    h.record(d, sel, "nudge", vec![edit], None).unwrap();
+}
+
+#[test]
+fn journal_retained_memory_depends_on_edits_and_selection() {
+    fn retained(shapes: usize, moves: usize) -> usize {
+        let mut d = project_with(shapes).data().clone();
+        let mut sel = Selection::from([d.loops[0].id]);
+        let mut h = Journal::default();
+        for index in 0..moves {
+            journal_nudge(&mut h, &mut d, &mut sel, index % shapes);
+        }
+        h.retained_bytes()
+    }
+
+    assert_eq!(retained(1_000, 1), retained(100_000, 1));
+    assert_eq!(retained(50, 60), retained(50, 1_000));
+}
+
+#[test]
+#[ignore = "measurement: run in release with --ignored --nocapture"]
+fn journal_measurement() {
+    println!("| shapes | apply median/p95 ms | undo median/p95 ms | redo median/p95 ms | 20 entries (estimated bytes) |");
+    println!("|---|---|---|---|---|");
+    for n in [1_000, 10_000, 100_000] {
+        let mut d = project_with(n).data().clone();
+        let mut sel = Selection::from([d.loops[0].id]);
+        let mut h = Journal::default();
+        let (mut apply, mut undo, mut redo) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..20 {
+            let start = Instant::now();
+            journal_nudge(&mut h, &mut d, &mut sel, i);
+            apply.push(start.elapsed());
+        }
+        for _ in 0..20 {
+            let start = Instant::now();
+            h.undo(&mut d, &mut sel, Scope::All).unwrap().unwrap();
+            undo.push(start.elapsed());
+        }
+        for _ in 0..20 {
+            let start = Instant::now();
+            h.redo(&mut d, &mut sel, Scope::All).unwrap().unwrap();
+            redo.push(start.elapsed());
+        }
+        let ((am, ap), (um, up), (rm, rp)) = (stats(apply), stats(undo), stats(redo));
+        println!(
+            "| {n} | {am:.3} / {ap:.3} | {um:.3} / {up:.3} | {rm:.3} / {rp:.3} | {} |",
+            h.retained_bytes()
         );
     }
 }

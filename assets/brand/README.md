@@ -21,13 +21,14 @@ Everything except `reference/` is written by the scripts in `tools/`; edit a scr
 | [`patiocnc-logo-compact.svg`](patiocnc-logo-compact.svg), [`patiocnc-logo-compact-reversed.svg`](patiocnc-logo-compact-reversed.svg) | Mark and wordmark without the tagline, for headers and small sizes. |
 | [`patiocnc-icon.svg`](patiocnc-icon.svg) | The app icon master: the reversed mark on a Petrol rounded tile, 512 × 512. Copied to `assets/patiocnc.svg`. |
 | [`patiocnc-icon-16.svg`](patiocnc-icon-16.svg), [`-24`](patiocnc-icon-24.svg), [`-32`](patiocnc-icon-32.svg) | The icon hinted for 16, 24 and 32 px (see [Small sizes](#small-sizes)). |
+| [`patiocnc-document.svg`](patiocnc-document.svg), [`-16`](patiocnc-document-16.svg), [`-24`](patiocnc-document-24.svg), [`-32`](patiocnc-document-32.svg) | The `.patio` document icon: the light mark on a Canvas page with a folded corner, edged `#7D908A`; hinted for 16, 24 and 32 px. Rasterized to `assets/icons/patiocnc-document-*.png` and `assets/patiocnc-document.ico`, which the installers register for project files. |
 | [`patiocnc-icon-square.svg`](patiocnc-icon-square.svg) | Full-bleed square icon for platforms that round it themselves (`apple-touch-icon.png`). |
 | [`patiocnc-banner-light.svg`](patiocnc-banner-light.svg), [`patiocnc-banner-dark.svg`](patiocnc-banner-dark.svg) | README and website banners, 960 × 240, transparent. |
 | [`patiocnc-social-preview.svg`](patiocnc-social-preview.svg) | GitHub social preview and Open Graph image, 1280 × 640, on Carbon. |
 | [`patiocnc.css`](patiocnc.css) | The palette, type, radii, spacing and light/dark semantic tokens as CSS custom properties. `website/patiocnc.css` is a copy. |
 | [`preview.png`](preview.png) | Every asset on light and dark, the icons at every size with the hinted ones enlarged: the sheet to review by eye. |
 | [`tools/gen_logos.py`](tools/gen_logos.py) | Writes every SVG above from one geometry. |
-| [`tools/export_rasters.py`](tools/export_rasters.py) | Writes `assets/patiocnc.svg`, `assets/patiocnc.ico`, `assets/icons/patiocnc-*.png` and the PNG/ICO files of `website/`. |
+| [`tools/export_rasters.py`](tools/export_rasters.py) | Writes `assets/patiocnc.svg`, `assets/patiocnc.ico`, `assets/patiocnc-document.ico`, `assets/icons/patiocnc-*.png` and the PNG/ICO files of `website/`. |
 | [`tools/preview_sheet.py`](tools/preview_sheet.py) | Writes `preview.png`. |
 | [`tools/export_webfonts.py`](tools/export_webfonts.py) | Writes the website's fonts (`website/fonts/`: Inter, Manrope SemiBold and IBM Plex Mono as WOFF2, with their OFL texts) and `website/patiocnc.css`, the copy of `patiocnc.css`. `tools/Manrope-OFL.txt` is Manrope's licence, which it copies. |
 

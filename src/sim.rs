@@ -239,6 +239,24 @@ impl Sim {
         true
     }
 
+    /// Goes to the place a playback position names: `upto` whole moves, then fraction `f` of the next one. Gives up after `budget` like
+    /// `advance_for`; returns true once there. A move already cut part of the way is carried on, not rewound: a paused or slow playback
+    /// asks for the same move every frame, and starting it again from a kept copy each time sent the view back to catching up for ever.
+    pub fn seek(
+        &mut self,
+        moves: &[Move],
+        upto: usize,
+        f: f64,
+        budget: Option<std::time::Duration>,
+    ) -> bool {
+        let resume = upto.min(moves.len()) == self.done && f >= self.part - 1e-9;
+        if !resume && !self.advance_for(moves, upto, budget) {
+            return false;
+        }
+        self.advance_into(moves, f);
+        true
+    }
+
     /// Cuts the part of a move between fractions `f0` and `f1` of its length.
     /// Cuts a level stretch from `a` to `b` at height `z` in one sweep: every cell takes the cutter's height at its distance from the
     /// stretch. The same as stamping the cutter all along it, because the cutter (and its wall ramp) never gets lower further out.
@@ -671,6 +689,38 @@ mod tests {
         u.advance(&out.moves, k);
         u.advance_into(&out.moves, 0.2);
         assert_eq!((s.done, cut(&s)), (k, cut(&u)));
+    }
+
+    #[test]
+    fn seeking_the_same_place_again_does_no_work() {
+        let d = proj();
+        let out = generate(&d, Units::Metric).unwrap();
+        let n = out.moves.len();
+        // a cutting move far from any kept copy of the surface, so going back to one would replay many moves
+        let k = (n / 2..n).find(|&i| out.moves[i].cut).unwrap();
+        let mut s = Sim::new(&d, 100_000);
+        assert!(s.seek(&out.moves, k, 0.4, None));
+        let (done, rev, replayed, z) = (s.done, s.rev, s.replayed, s.z.clone());
+        // a paused view asks for the same place every frame: nothing is cut again, with or without a budget
+        for _ in 0..3 {
+            assert!(s.seek(&out.moves, k, 0.4, Some(std::time::Duration::ZERO)));
+        }
+        assert_eq!((s.done, s.rev, s.replayed), (done, rev, replayed));
+        assert!(s.z == z);
+        // a slow playback moves on within the same move: only the new stretch is cut
+        assert!(s.seek(&out.moves, k, 0.7, Some(std::time::Duration::ZERO)));
+        assert_eq!((s.done, s.replayed), (k, replayed));
+        let mut t = Sim::new(&d, 100_000);
+        t.advance(&out.moves, k);
+        t.advance_into(&out.moves, 0.7);
+        assert!(s.z == t.z);
+        // going back within the move still gives the surface of that place
+        assert!(s.seek(&out.moves, k, 0.2, None));
+        let mut u = Sim::new(&d, 100_000);
+        u.advance(&out.moves, k);
+        u.advance_into(&out.moves, 0.2);
+        assert_eq!(s.done, k);
+        assert!(s.z == u.z);
     }
 
     #[test]

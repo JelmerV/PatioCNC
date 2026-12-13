@@ -4,6 +4,6 @@
     <comment>PatioCNC project</comment>
     <sub-class-of type="application/json"/>
     <glob pattern="*.patio"/>
-    <icon name="io.github.jelmerv.patiocnc"/>
+    <icon name="io.github.jelmerv.patiocnc.project"/>
   </mime-type>
 </mime-info>

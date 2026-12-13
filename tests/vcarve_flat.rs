@@ -828,9 +828,23 @@ fn an_end_mill_too_wide_for_the_floor_clears_as_deep_as_it_fits_and_says_what_wo
     assert!(
         notes
             .iter()
-            .any(|n| n.contains("An end mill of 1.9 mm or less")),
+            .any(|n| n.contains("An end mill of 1.8 mm or less")),
         "{notes:?}"
     );
+    // The 1.9 mm offset leaves a sliver that does not survive path cleanup.
+    let id = d.ops[0].p.tool2.clone().unwrap();
+    for (dia, reaches) in [(1.9, false), (1.8, true)] {
+        d.tools.iter_mut().find(|t| t.id == id).unwrap().dia = dia;
+        let retry = generate(&d, Units::Metric).unwrap();
+        assert_eq!(
+            retry
+                .moves
+                .iter()
+                .any(|m| m.cut && m.alt && (m.to[2] + 3.0).abs() < 1e-6),
+            reaches,
+            "diameter {dia}"
+        );
+    }
     // The V-bit still finishes the whole floor to the flat depth.
     assert!(out
         .moves

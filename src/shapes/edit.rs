@@ -7,7 +7,7 @@ use crate::model::*;
 use super::construct::{new_point, rounded_rect};
 use super::ops::{tab_anchor, GroupCopies};
 use super::query::{bbox, bbox_many, corner_at, fraction_at, point_at_fraction, points, pts_mm};
-use super::{to_i, S};
+use super::{to_i, OFFSET_ARC_TOLERANCE, S};
 
 pub fn translate(l: &mut LoopData, dx: f64, dy: f64) {
     let (ix, iy) = (to_i(dx), to_i(dy));
@@ -410,7 +410,7 @@ pub fn offset_loop(l: &LoopData, delta_mm: f64) -> Vec<LoopData> {
         return vec![];
     }
     let region = crate::clip::simplify_even_odd(&[l.path()]);
-    let out = crate::clip::offset(&region, delta_mm * S, S * 0.01);
+    let out = crate::clip::offset(&region, delta_mm * S, OFFSET_ARC_TOLERANCE);
     crate::clip::thin(&out, S * 0.02)
         .into_iter()
         .map(|p| LoopData {

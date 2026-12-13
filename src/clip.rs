@@ -183,11 +183,14 @@ pub fn offset(paths: &[Path], delta: f64, arc_tolerance: f64) -> Vec<Path> {
     offset_with(paths, delta, arc_tolerance, true)
 }
 
+pub(crate) fn valid_offset_delta(delta: f64) -> bool {
+    delta.is_finite() && delta.abs() <= MAX_DELTA
+}
+
 /// [`offset`], with `split` false outlining every path in one call of the engine (what the split must equal).
 fn offset_with(paths: &[Path], delta: f64, arc_tolerance: f64, split: bool) -> Vec<Path> {
     if paths.is_empty()
-        || !delta.is_finite()
-        || delta.abs() > MAX_DELTA
+        || !valid_offset_delta(delta)
         || !arc_tolerance.is_finite()
         || arc_tolerance <= 0.0
     {

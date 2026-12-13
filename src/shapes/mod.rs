@@ -6,6 +6,7 @@ use crate::model::LoopData;
 
 mod construct;
 mod edit;
+mod linked_offset;
 mod ops;
 mod query;
 
@@ -19,6 +20,7 @@ pub use edit::{
     rotate_about, rotate_selection, round_corners, round_corners_at, scale_about,
     set_corner_radius, simplify, translate, BoolOp, CornerKind,
 };
+pub use linked_offset::{LinkedOffset, LinkedOffsetError, OffsetSide};
 pub use ops::{
     add_inlay, add_operation, assign_to_op, auto_tab_points, auto_tabs, copy_text_group,
     default_op_params, delete_shapes, edit_operation_shapes, photo_tool, put_plug_on_piece,
@@ -32,6 +34,7 @@ pub use query::{
 };
 
 pub const S: f64 = 1000.0;
+const OFFSET_ARC_TOLERANCE: f64 = S * 0.01;
 
 pub(super) fn to_i(v: f64) -> i64 {
     (v * S).round() as i64

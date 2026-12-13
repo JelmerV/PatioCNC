@@ -67,8 +67,8 @@ impl<'a, T: PartialEq> Slot<'a, T> {
             .is_some_and(|staged| staged != self.original)
     }
 
-    fn commit(self) {
-        if self.changed() {
+    fn commit(self, changed: bool) {
+        if changed {
             if let Some(value) = self.staged {
                 *self.original = value;
             }
@@ -196,18 +196,26 @@ macro_rules! project_changes {
                         self.hidden_ops.get_mut().retain(|id| ops.iter().any(|op| op.id == *id));
                     }
                 }
+                // Compare each staged field once, even for long batches. An unchanged
+                // field must never be written back over a later, independent edit.
+                $( let $drawing = self.$drawing.changed(); )+
+                $( let $rest = self.$rest.changed(); )+
+                $( let $other = self.$other.changed(); )+
                 let changed = Changed {
-                    drawing: $( self.$drawing.changed() )||+,
-                    rest: $( self.$rest.changed() )||+,
+                    drawing: $( $drawing )||+,
+                    rest: $( $rest )||+,
                 };
-                if !changed.any() && !($( self.$other.changed() )||+) {
+                if !changed.any() && !($( $other )||+) {
                     inverse.clear();
                 } else {
                     validate::project(&self)?;
+                    inverse.retain(|change| match change {
+                        $( Change::$variant(_) => $field, )+
+                    });
                     inverse.reverse();
-                    $( self.$drawing.commit(); )+
-                    $( self.$rest.commit(); )+
-                    $( self.$other.commit(); )+
+                    $( self.$drawing.commit($drawing); )+
+                    $( self.$rest.commit($rest); )+
+                    $( self.$other.commit($other); )+
                 }
                 Ok(Applied { changed, inverse })
             }

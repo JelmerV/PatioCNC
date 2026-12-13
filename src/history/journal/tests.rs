@@ -552,3 +552,57 @@ fn a_new_project_edit_cannot_replay_half_an_invalidated_mixed_edit() {
     assert_eq!(data.loops[0], original);
     assert_eq!(data.notes, "different setup");
 }
+
+#[test]
+fn scoped_round_trip_restores_selection_pruned_during_replay() {
+    let mut d = shapes::blank_project().data;
+    let (mut h, mut s) = (Journal::default(), Selection::new());
+    h.record(
+        &mut d,
+        &mut s,
+        "add",
+        vec![shape(0, 1, None), Change::SetShapeCounter(1)],
+        None,
+    )
+    .unwrap();
+    h.record(
+        &mut d,
+        &mut s,
+        "note",
+        vec![Change::SetNotes("note".into())],
+        Some([id(1)].into()),
+    )
+    .unwrap();
+    for _ in 0..2 {
+        h.undo(&mut d, &mut s, Scope::Drawing).unwrap().unwrap();
+        assert!(s.is_empty());
+        h.redo(&mut d, &mut s, Scope::Drawing).unwrap().unwrap();
+        assert_eq!(s, [id(1)].into());
+        assert_eq!(d.notes, "note");
+    }
+}
+
+#[test]
+fn unchanged_fields_neither_drop_redo_nor_overwrite_replayed_values() {
+    let mut d = shapes::blank_project().data;
+    let (mut h, mut s) = (Journal::default(), Selection::new());
+    note(&mut h, &mut d, &mut s, "new".into());
+    h.undo(&mut d, &mut s, Scope::All).unwrap().unwrap();
+    let notes = d.notes.clone();
+    h.record(
+        &mut d,
+        &mut s,
+        "add",
+        vec![
+            shape(0, 1, None),
+            Change::SetShapeCounter(1),
+            Change::SetNotes(notes),
+        ],
+        None,
+    )
+    .unwrap();
+    h.redo(&mut d, &mut s, Scope::All).unwrap().unwrap();
+    h.undo(&mut d, &mut s, Scope::Drawing).unwrap().unwrap();
+    assert_eq!(d.notes, "new");
+    assert!(d.loops.is_empty());
+}

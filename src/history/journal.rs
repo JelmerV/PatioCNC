@@ -1,7 +1,8 @@
 //! Headless inverse history for typed transactions. Document adopts this storage in phase 2a.
 //! Run all content edits on the same detached project through the journal while it is in use.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::mem::discriminant;
 use std::num::NonZeroUsize;
 
 use crate::document::edit::{self, Change, EditError};
@@ -91,9 +92,11 @@ impl Journal {
         changes: Vec<Change>,
         select: Option<Selection>,
     ) -> Result<Changed, EditError> {
-        let mut footprint = Footprint::default();
+        // Each variant targets one project field. Keep its forward dependencies
+        // separate until staging tells us which fields actually changed.
+        let mut forward = HashMap::<_, Footprint>::new();
         for change in &changes {
-            footprint.add(change);
+            forward.entry(discriminant(change)).or_default().add(change);
         }
 
         let (mut sid, mut oid) = (data.sid, data.oid);
@@ -125,7 +128,11 @@ impl Journal {
             (true, true) => Kind::Both,
         };
         applied.inverse.retain(is_history_change);
+        let mut footprint = Footprint::default();
         for change in &applied.inverse {
+            if let Some(field) = forward.remove(&discriminant(change)) {
+                footprint.merge(field);
+            }
             footprint.add(change);
         }
         if selection_change.is_some() {
@@ -200,8 +207,27 @@ impl Journal {
         if let Some(change) = &entry.selection {
             let ids = if undo { &change.before } else { &change.after };
             *selection = ids.iter().copied().collect();
+            prune_selection(data, selection);
+        } else if !selection.is_empty() {
+            // A later edit may have selected an object removed by this replay.
+            // Remember that transition in chronological order for the return trip.
+            let mut live = selection.clone();
+            prune_selection(data, &mut live);
+            if live != *selection {
+                let (before, after) = if undo {
+                    (&live, &*selection)
+                } else {
+                    (&*selection, &live)
+                };
+                entry.selection = Some(SelectionChange {
+                    before: before.iter().copied().collect(),
+                    after: after.iter().copied().collect(),
+                });
+                entry.footprint.write_selection();
+                entry.footprint.finish();
+                *selection = live;
+            }
         }
-        prune_selection(data, selection);
         to.push(entry);
         self.enforce_budget(!undo);
         Ok(Some(applied.changed))

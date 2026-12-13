@@ -122,7 +122,7 @@ pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
         }
     });
     if let Some(i) = pick.filter(|&i| i != doc.data().job.wcs as usize) {
-        return doc.edit(None, |d| d.job.wcs = i as u8).1.any();
+        return patiocnc_core::commands::set_job_wcs(doc, i as u8).is_ok_and(|o| o.value);
     }
     false
 }

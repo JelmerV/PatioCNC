@@ -38,6 +38,23 @@ impl App {
         r
     }
 
+    /// The reactions to a core command ([`patiocnc_core::commands`]): its value, or `None` when the core refused its batch.
+    pub fn command<T>(
+        &mut self,
+        r: Result<patiocnc_core::commands::Outcome<T>, patiocnc_core::document::edit::EditError>,
+    ) -> Option<T> {
+        debug_assert!(
+            r.is_ok(),
+            "a command built an invalid batch: {:?}",
+            r.as_ref().err()
+        );
+        let o = r.ok()?;
+        if o.changed.any() {
+            self.after_edit(&o.changed);
+        }
+        Some(o.value)
+    }
+
     /// The reactions to an edit made straight on `self.doc` by a function that has only the document (Align, Trim).
     pub fn after_doc_edit(&mut self) {
         self.after_edit(&Changed {
@@ -289,10 +306,8 @@ impl App {
             }
         }
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| {
-            shapes::delete_shapes(d, &sel);
-            patiocnc_core::parts::delete_instances(d, &sel);
-        });
+        let r = patiocnc_core::commands::delete_selection(&mut self.doc, &sel);
+        self.command(r);
         self.doc.sel_mut().clear();
         // the tools that work on the selection have nothing left to work on
         self.close_tool_windows();
@@ -710,9 +725,8 @@ impl App {
         }
         self.canvas.rotate_mode = false;
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| {
-            patiocnc_core::parts::translate_selection(d, &sel, dx, dy)
-        });
+        let r = patiocnc_core::commands::translate_selection(&mut self.doc, &sel, dx, dy);
+        self.command(r);
     }
 
     /// The layer a new shape goes on (none = the first layer).

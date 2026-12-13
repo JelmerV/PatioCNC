@@ -306,9 +306,12 @@ impl App {
             return;
         }
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| {
-            patiocnc_core::shapes::add_operation(d, &sel, kind);
-        });
+        if kind == patiocnc_core::opkind::OpKind::Inlay {
+            self.edit(None, |d| patiocnc_core::shapes::add_inlay(d, &sel));
+        } else {
+            let r = patiocnc_core::commands::add_operation(&mut self.doc, &sel, kind);
+            self.command(r);
+        }
         self.ui.show_operations();
     }
 }

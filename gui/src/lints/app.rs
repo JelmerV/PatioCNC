@@ -955,3 +955,87 @@ fn menus_and_the_palette_are_built_from_actions() {
         "commands.rs reads the action list"
     );
 }
+
+/// The production call sites of the delta adapter (`Document::edit`/`edit_continuous` and the `App` wrappers around them),
+/// per file, outside tests. The writer migration (editing plan, phase 2) ports them to typed commands; this list may only
+/// shrink, and every entry must match exactly so a port removes its line. It reaches zero when the adapter is deleted.
+const ADAPTER_CALLS: &[(&str, usize)] = &[
+    ("gui/src/align.rs", 1),
+    ("gui/src/app/actions.rs", 1),
+    ("gui/src/app/edit.rs", 9),
+    ("gui/src/app/files.rs", 3),
+    ("gui/src/app/generate.rs", 1),
+    ("gui/src/app/part_edit.rs", 5),
+    ("gui/src/array.rs", 13),
+    ("gui/src/boxgen.rs", 1),
+    ("gui/src/canvas/backdrop.rs", 1),
+    ("gui/src/canvas/draw.rs", 1),
+    ("gui/src/canvas/handles.rs", 2),
+    ("gui/src/canvas/interact.rs", 7),
+    ("gui/src/canvas/nodes.rs", 4),
+    ("gui/src/canvas/tabs.rs", 6),
+    ("gui/src/canvas/trim.rs", 2),
+    ("gui/src/cleanup.rs", 1),
+    ("gui/src/corners.rs", 2),
+    ("gui/src/delask.rs", 1),
+    ("gui/src/dynin.rs", 1),
+    ("gui/src/editpoints.rs", 2),
+    ("gui/src/fingers.rs", 3),
+    ("gui/src/groupask.rs", 1),
+    ("gui/src/layers.rs", 3),
+    ("gui/src/machmgr.rs", 2),
+    ("gui/src/main.rs", 1),
+    ("gui/src/nest.rs", 1),
+    ("gui/src/panels/mod.rs", 1),
+    ("gui/src/panels/project/mod.rs", 6),
+    ("gui/src/presetui.rs", 1),
+    ("gui/src/reliefgen.rs", 1),
+    ("gui/src/scenes.rs", 12),
+    ("gui/src/startpt.rs", 4),
+    ("gui/src/surface.rs", 1),
+    ("gui/src/text.rs", 4),
+    ("gui/src/toolmgr.rs", 2),
+];
+
+#[test]
+fn adapter_call_sites_only_shrink() {
+    let mut found: Vec<(String, usize)> = Vec::new();
+    for (root, prefix, test_only) in [
+        (gui_src(), "gui/src/", GUI_TEST_ONLY),
+        (core_src(), "src/", CORE_TEST_ONLY),
+    ] {
+        let mut files = Vec::new();
+        collect_rs(&root, &mut files);
+        files.sort();
+        for f in files {
+            let rel = f
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if is_test_only(test_only, &root, &rel) {
+                continue;
+            }
+            let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
+            let n = find_pattern(&clean, ".edit(").len()
+                + find_pattern(&clean, ".edit_continuous(").len();
+            if n > 0 {
+                found.push((format!("{prefix}{rel}"), n));
+            }
+        }
+    }
+    let want: Vec<(String, usize)> = ADAPTER_CALLS
+        .iter()
+        .map(|(f, n)| (f.to_string(), *n))
+        .collect();
+    assert_eq!(
+        found,
+        want,
+        "adapter call sites changed; a port removes or lowers its entry, and no new site may appear:\n{}",
+        found
+            .iter()
+            .map(|(f, n)| format!("    (\"{f}\", {n}),"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}

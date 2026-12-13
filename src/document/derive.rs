@@ -133,7 +133,7 @@ pub(crate) fn changed(changes: &[Change]) -> Changed {
 
 /// The list edits that turn `before` into `after`: removals, then replacements, then inserts and moves walking `after` from
 /// the front. Ids are expected to be unique within each list (the import boundary and the typed engine both require it).
-fn list<Id, T>(
+pub(super) fn list<Id, T>(
     before: &[T],
     after: &[T],
     key: impl Fn(&T) -> Id,

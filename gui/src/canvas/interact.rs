@@ -520,9 +520,13 @@ impl App {
                         let step = [desired[0] - applied[0], desired[1] - applied[1]];
                         if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
                             let sel = app.doc.selection().clone();
-                            app.edit_continuous(None, |d| {
-                                patiocnc_core::parts::translate_selection(d, &sel, step[0], step[1])
-                            });
+                            let r = patiocnc_core::commands::drag_selection(
+                                &mut app.doc,
+                                &sel,
+                                step[0],
+                                step[1],
+                            );
+                            app.command(r);
                             if let Some(p) = app.canvas.rot_pivot.as_mut() {
                                 p[0] += step[0];
                                 p[1] += step[1];

@@ -96,7 +96,7 @@ impl JournaledProject {
 
     pub fn begin_gesture(&mut self, label: impl Into<String>) -> Result<(), EditError> {
         self.commit_gesture()?;
-        self.gesture = Some(Gesture::new(label.into(), &self.selection));
+        self.gesture = Some(Gesture::new(Some(label.into()), &self.selection));
         Ok(())
     }
 

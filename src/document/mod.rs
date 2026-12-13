@@ -8,7 +8,7 @@
 //! syncs with the tool library and the machine list, and the scratch copies of tool previews each have a narrow method.
 //!
 //! The GUI, the CLI, tests and fuzz runs all edit a project through it (`docs/architecture/document.md`).
-use crate::history::journal::{prune_selection, Selection};
+use crate::history::journal::{prune_selection, Gesture, Selection};
 use crate::history::{self, History, Scope};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Machine, ProjectData, ProjectFile, Tool};
@@ -17,9 +17,15 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 mod derive;
+mod draft;
 pub mod edit;
 pub mod journaled;
+pub(crate) mod label;
 
+#[cfg(test)]
+pub(crate) use derive::changes as derive_changes;
+pub use draft::Draft;
+use edit::{Change, EditError};
 use journaled::LibrarySync;
 
 /// Which part of the project an edit (or an undo/redo step) changed ("Drawing, rest and view" in the spec).
@@ -74,6 +80,10 @@ pub struct Document {
     /// `history::part_fingerprints` of the data at an edit version, so a continuous frame hashes the project once, not twice.
     edit_fp: Option<(u64, (u64, u64))>,
     continuous: Option<ContinuousEdit>,
+    /// An open typed gesture ([`Document::apply_continuous`]) and whether the project was dirty before it.
+    gesture: Option<(Gesture, bool)>,
+    /// Library syncs that arrived during a typed gesture: applied in order when it closes.
+    deferred: Vec<LibrarySync>,
     path: String,
     modified: bool,
     /// The project as it was when last opened or saved (the comparison window); `None` for one never saved.
@@ -100,6 +110,8 @@ impl Document {
             edit_snap: None,
             edit_fp: None,
             continuous: None,
+            gesture: None,
+            deferred: Vec::new(),
             path,
             modified: false,
             saved: None,
@@ -241,6 +253,15 @@ impl Document {
             fp1 = history::part_fingerprints(&self.file.data);
         }
         let changed = Self::changed_between(fp0, fp1);
+        // A frame that changes something during a typed gesture starts a gesture of its own: the typed one ends at the
+        // state before this frame. Panels run their widgets through here every frame, so a frame that changes nothing
+        // leaves it open.
+        let typed_open = changed.any() && self.gesture.is_some();
+        if let (true, Some(snap)) = (typed_open, &before) {
+            let after = std::mem::replace(&mut self.file.data, (**snap).clone());
+            self.commit_gesture();
+            self.file.data = after;
+        }
         match before {
             Some(snap) if changed.any() => {
                 self.continuous = Some(ContinuousEdit {
@@ -259,6 +280,10 @@ impl Document {
             self.modified = true;
             self.edit_fp = Some((self.edit_ver, fp1));
         }
+        if typed_open {
+            // syncs that waited for the typed gesture: applied now, and to the new gesture's starting copy
+            self.flush_syncs();
+        }
         (r, changed)
     }
 
@@ -272,18 +297,146 @@ impl Document {
 
     /// Whether a continuous gesture is open.
     pub fn in_continuous(&self) -> bool {
-        self.continuous.is_some()
+        self.continuous.is_some() || self.gesture.is_some()
     }
 
     /// Closes the open continuous gesture, if any. One that ended exactly where it began leaves no undo step, keeps the redo list
     /// and puts the unsaved-changes flag back as it was; any other becomes one classified undo step.
     pub fn end_continuous(&mut self) {
+        self.close_gesture();
         let Some(c) = self.continuous.take() else {
             return;
         };
         let changed = self.record_since(&c.before, c.before_sel, c.label.as_deref());
         if !changed.any() {
             self.modified = c.before_modified;
+        }
+    }
+
+    /// One discrete typed step: applies `changes` atomically through the journal, validated against the final state, and
+    /// records their inverse (none when nothing in the drawing or the rest changed). `label` names the step; `None` names it
+    /// from the change (`changes::label`). Closes an open continuous step first. Objects the step deletes leave the selection
+    /// (M7). On an error nothing changes.
+    pub fn apply(
+        &mut self,
+        label: Option<&str>,
+        changes: Vec<Change>,
+    ) -> Result<Changed, EditError> {
+        self.apply_selecting(label, changes, None)
+    }
+
+    /// [`Document::apply`] that also makes `select` the selection, as part of the step (undo puts the earlier one back).
+    pub fn apply_selecting(
+        &mut self,
+        label: Option<&str>,
+        changes: Vec<Change>,
+        select: Option<BTreeSet<u64>>,
+    ) -> Result<Changed, EditError> {
+        self.end_continuous();
+        let mut sel = typed(&self.sel);
+        let changed = self.hist.record_labelled(
+            &mut self.file.data,
+            &mut sel,
+            label.map(str::to_string),
+            changes,
+            select.as_ref().map(typed),
+        )?;
+        self.sel = untyped(sel);
+        if changed.any() {
+            self.bump();
+            self.modified = true;
+        }
+        Ok(changed)
+    }
+
+    /// One frame of a typed continuous gesture (a drag, a slider): applies `changes` now and joins them to the open gesture,
+    /// opening one named `label` (`None`: named from its net change) when none is open. [`Document::end_continuous`] records
+    /// the net change as one step, none when it ended where it began; [`Document::cancel_continuous`] puts back the state from
+    /// before it. Library syncs that arrive meanwhile wait until it closes. On an error this frame changes nothing.
+    pub fn apply_continuous(
+        &mut self,
+        label: Option<&str>,
+        changes: Vec<Change>,
+    ) -> Result<Changed, EditError> {
+        // a widget drawn every frame passes an empty batch when nothing moved: it must not close a drag
+        if changes.is_empty() {
+            return Ok(Changed::default());
+        }
+        if self.continuous.is_some() {
+            self.end_continuous();
+        }
+        let mut sel = typed(&self.sel);
+        let (gesture, _) = self
+            .gesture
+            .get_or_insert_with(|| (Gesture::new(label.map(str::to_string), &sel), self.modified));
+        let (changed, revised) = gesture.update(&mut self.file.data, &mut sel, changes, None)?;
+        self.sel = untyped(sel);
+        if revised {
+            self.bump();
+        }
+        if changed.any() {
+            self.modified = true;
+        }
+        Ok(changed)
+    }
+
+    /// Cancels the open continuous gesture (Esc during a drag): the content and selection from before it come back, with no
+    /// step and the unsaved-changes flag as it was. Ids it handed out are not handed out again. What came back is returned.
+    pub fn cancel_continuous(&mut self) -> Changed {
+        let mut changed = Changed::default();
+        if let Some((gesture, before_modified)) = self.gesture.take() {
+            let mut sel = typed(&self.sel);
+            if let Ok((c, revised)) = gesture.cancel(&mut self.file.data, &mut sel) {
+                changed = c;
+                if revised {
+                    self.bump();
+                }
+            }
+            self.sel = untyped(sel);
+            self.modified = before_modified;
+            self.flush_syncs();
+        }
+        if let Some(c) = self.continuous.take() {
+            let back: Vec<Change> = derive::changes(&self.file.data, &c.before)
+                .into_iter()
+                .filter(|c| !matches!(c, Change::SetShapeCounter(_) | Change::SetOpCounter(_)))
+                .collect();
+            if let Ok(applied) = edit::apply(&mut self.file.data, back) {
+                changed = applied.changed;
+                if !applied.inverse.is_empty() {
+                    self.bump();
+                }
+            }
+            self.sel = untyped(c.before_sel);
+            self.modified = c.before_modified;
+        }
+        changed
+    }
+
+    /// Commits the open typed gesture, if any, then applies the syncs that waited for it.
+    fn close_gesture(&mut self) {
+        if self.commit_gesture() {
+            self.flush_syncs();
+        }
+    }
+
+    /// Commits the open typed gesture, if any, leaving the syncs that waited for it. True when one was open.
+    fn commit_gesture(&mut self) -> bool {
+        let Some((gesture, before_modified)) = self.gesture.take() else {
+            return false;
+        };
+        let sel = typed(&self.sel);
+        match gesture.commit(&mut self.hist, &mut self.file.data, &sel) {
+            Ok(true) => {}
+            // ended where it began, or its net change could not be validated: no step
+            Ok(false) | Err(_) => self.modified = before_modified,
+        }
+        true
+    }
+
+    fn flush_syncs(&mut self) {
+        for sync in std::mem::take(&mut self.deferred) {
+            self.apply_sync(sync);
         }
     }
 
@@ -367,6 +520,15 @@ impl Document {
     }
 
     fn apply_sync(&mut self, sync: LibrarySync) -> journaled::SyncReport {
+        if self.gesture.is_some() {
+            // a typed gesture's inverse cannot be rebased: the sync waits until it closes (editing plan, phase 1c)
+            self.deferred.push(sync);
+            return journaled::SyncReport {
+                changed: false,
+                reassigned_operations: 0,
+                invalidated_steps: Vec::new(),
+            };
+        }
         let report = sync.apply(&mut self.file.data, &mut self.hist);
         if report.changed {
             if let Some(c) = &mut self.continuous {
@@ -391,6 +553,8 @@ impl Document {
             edit_snap: None,
             edit_fp: None,
             continuous: None,
+            gesture: None,
+            deferred: Vec::new(),
             path: self.path.clone(),
             modified: self.modified,
             saved: None,

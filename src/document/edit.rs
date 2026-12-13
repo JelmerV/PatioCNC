@@ -188,7 +188,7 @@ macro_rules! project_changes {
                 })
             }
 
-            fn finish(mut self, mut inverse: Vec<Change>, replay: bool, commit: bool) -> Result<Applied, EditError> {
+            fn finish(mut self, mut inverse: Vec<Change>, replay: bool, commit: bool, check: bool) -> Result<Applied, EditError> {
                 if replay && self.ops.changed() {
                     // View choices are never restored from history. Repair only those
                     // whose operation disappeared, as Document does after snapshot undo.
@@ -212,7 +212,9 @@ macro_rules! project_changes {
                 if !changed.any() && !($( $other )||+) {
                     inverse.clear();
                 } else {
-                    validate::project(&self, !replay)?;
+                    if check {
+                        validate::project(&self, !replay)?;
+                    }
                     inverse.retain(|change| match change {
                         $( Change::$variant(_) => $field, )+
                     });
@@ -281,11 +283,20 @@ pub fn apply(
     data: &mut ProjectData,
     changes: impl IntoIterator<Item = Change>,
 ) -> Result<Applied, EditError> {
-    apply_batch(data, changes, false, true)
+    apply_batch(data, changes, false, true, true)
 }
 
 pub(crate) fn replay(data: &mut ProjectData, changes: &[Change]) -> Result<Applied, EditError> {
-    apply_batch(data, changes.iter().cloned(), true, true)
+    apply_batch(data, changes.iter().cloned(), true, true, true)
+}
+
+/// Apply a batch without the final reference checks, to a partial read-only projection (history labels). Never on a
+/// document's data.
+pub(crate) fn apply_unchecked(
+    data: &mut ProjectData,
+    changes: impl IntoIterator<Item = Change>,
+) -> Result<Applied, EditError> {
+    apply_batch(data, changes, true, true, false)
 }
 
 /// Stage a gesture's accumulated inverse without modifying the live state. The
@@ -294,7 +305,7 @@ pub(crate) fn inspect_inverse(
     data: &mut ProjectData,
     inverse: impl IntoIterator<Item = Change>,
 ) -> Result<Applied, EditError> {
-    apply_batch(data, inverse, false, false)
+    apply_batch(data, inverse, false, false, true)
 }
 
 fn apply_batch(
@@ -302,13 +313,14 @@ fn apply_batch(
     changes: impl IntoIterator<Item = Change>,
     replay: bool,
     commit: bool,
+    check: bool,
 ) -> Result<Applied, EditError> {
     let mut staged = Staged::new(data);
     let inverse = changes
         .into_iter()
         .map(|change| staged.apply(change))
         .collect::<Result<Vec<_>, _>>()?;
-    staged.finish(inverse, replay, commit)
+    staged.finish(inverse, replay, commit, check)
 }
 
 #[cfg(test)]

@@ -30,6 +30,11 @@ impl OperationId {
     pub const fn get(self) -> i64 {
         self.0
     }
+
+    /// The id an allocation counter hands out: never zero.
+    pub(crate) const fn allocated(counter: i64) -> Self {
+        Self(if counter == 0 { 1 } else { counter })
+    }
 }
 
 impl std::fmt::Display for OperationId {

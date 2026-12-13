@@ -98,8 +98,28 @@ impl Journal {
         changes: Vec<Change>,
         select: Option<Selection>,
     ) -> Result<Changed, EditError> {
+        self.record_labelled(data, selection, Some(label.into()), changes, select)
+    }
+
+    /// [`Journal::record`] with the label worked out from the step itself when `None` (`changes::label`, as the history
+    /// names an edit its command did not name).
+    pub(crate) fn record_labelled(
+        &mut self,
+        data: &mut ProjectData,
+        selection: &mut Selection,
+        label: Option<String>,
+        changes: Vec<Change>,
+        select: Option<Selection>,
+    ) -> Result<Changed, EditError> {
         let forward = footprints(&changes);
         let applied = apply_changes(data, changes)?;
+        let label = label.unwrap_or_else(|| {
+            if applied.changed.any() {
+                crate::document::label::of(data, &applied.inverse)
+            } else {
+                String::new()
+            }
+        });
         let mut next_selection = select.unwrap_or_else(|| selection.clone());
         prune_selection(data, &mut next_selection);
         let selection_change = selection_change(selection, &next_selection);

@@ -357,6 +357,62 @@ pub fn add_operation(
         add_inlay(d, sel);
         return None;
     }
+    let p = new_op_params(d, kind);
+    let id = d.new_operation_id();
+    d.ops.push(Operation {
+        name: String::new(),
+        id,
+        p,
+    });
+    let from = link_new_operation(d, sel, id, kind);
+    if kind != OpKind::Relief && kind != OpKind::Photo {
+        for i in crate::ids::positions(d, sel) {
+            d.loops[i].add_operation(id);
+        }
+        let features = crate::parts::feature_ids(d, sel);
+        for l in d
+            .parts
+            .iter_mut()
+            .flat_map(|p| p.loops.iter_mut())
+            .filter(|l| features.contains(&l.id.get()))
+        {
+            l.add_operation(id);
+        }
+    }
+    d.act = Some(id);
+    Some(from)
+}
+
+/// The operations the shapes `sel` were already cut by, which a new operation `id` of `kind` joins (none for Relief and
+/// Photo, which cut no shapes). What [`add_operation`] returns.
+pub fn link_new_operation(
+    d: &ProjectData,
+    sel: &std::collections::BTreeSet<u64>,
+    id: OperationId,
+    kind: OpKind,
+) -> Vec<OperationId> {
+    if kind == OpKind::Relief || kind == OpKind::Photo {
+        return Vec::new();
+    }
+    let picked = crate::ids::positions(d, sel);
+    let features = crate::parts::feature_ids(d, sel);
+    picked
+        .iter()
+        .filter_map(|&i| d.loops.get(i))
+        .chain(
+            d.parts
+                .iter()
+                .flat_map(|p| p.loops.iter())
+                .filter(|l| features.contains(&l.id.get())),
+        )
+        .flat_map(|l| l.ops.iter().copied())
+        .filter(|&o| o != id)
+        .collect()
+}
+
+/// The settings of a new operation of `kind` (not Inlay): the last operation's, without what belongs to it alone, with a
+/// tool and depth that suit the kind.
+pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
     let base = d.ops.last().map(|o| o.p.clone());
     let mut p = base
         .unwrap_or_else(|| default_op_params(d.tools.first().map(|t| t.id.as_str()).unwrap_or("")));
@@ -471,42 +527,7 @@ pub fn add_operation(
         p.f_dir = None;
         p.custom2 = None;
     }
-    let id = d.new_operation_id();
-    d.ops.push(Operation {
-        name: String::new(),
-        id,
-        p,
-    });
-    let mut from = Vec::new();
-    if kind != OpKind::Relief && kind != OpKind::Photo {
-        let picked = crate::ids::positions(d, sel);
-        let features = crate::parts::feature_ids(d, sel);
-        from = picked
-            .iter()
-            .filter_map(|&i| d.loops.get(i))
-            .chain(
-                d.parts
-                    .iter()
-                    .flat_map(|p| p.loops.iter())
-                    .filter(|l| features.contains(&l.id.get())),
-            )
-            .flat_map(|l| l.ops.iter().copied())
-            .filter(|&o| o != id)
-            .collect();
-        for &i in &picked {
-            d.loops[i].add_operation(id);
-        }
-        for l in d
-            .parts
-            .iter_mut()
-            .flat_map(|p| p.loops.iter_mut())
-            .filter(|l| features.contains(&l.id.get()))
-        {
-            l.add_operation(id);
-        }
-    }
-    d.act = Some(id);
-    Some(from)
+    p
 }
 
 /// The Inlay button: a pocket operation for the selected shapes and a plug operation for a mirrored copy

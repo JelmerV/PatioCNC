@@ -10,13 +10,14 @@ use crate::model::ProjectData;
 use super::{apply_changes, footprints, prune_selection, selection_change, Journal, Selection};
 
 pub(crate) struct Gesture {
-    label: String,
+    /// `None`: named from the net change when it closes.
+    label: Option<String>,
     before: Selection,
     inverse: Vec<Change>,
 }
 
 impl Gesture {
-    pub(crate) fn new(label: String, selection: &Selection) -> Self {
+    pub(crate) fn new(label: Option<String>, selection: &Selection) -> Self {
         Self {
             label,
             before: selection.clone(),
@@ -47,24 +48,29 @@ impl Gesture {
         Ok((changed, revised))
     }
 
+    /// Records the gesture's net change as one step. False when it ended where it began (no step).
     pub(crate) fn commit(
         &self,
         journal: &mut Journal,
         data: &mut ProjectData,
         selection: &Selection,
-    ) -> Result<(), EditError> {
+    ) -> Result<bool, EditError> {
         let forward = edit::inspect_inverse(data, self.inverse.iter().rev().cloned())?;
         if forward.changed.any() {
             let fields: HashSet<_> = forward.inverse.iter().map(discriminant).collect();
-            let inverse = self
+            let inverse: Vec<Change> = self
                 .inverse
                 .iter()
                 .rev()
                 .filter(|change| fields.contains(&discriminant(*change)))
                 .cloned()
                 .collect();
+            let label = self
+                .label
+                .clone()
+                .unwrap_or_else(|| crate::document::label::of(data, &inverse));
             journal.push(
-                &self.label,
+                label,
                 Applied {
                     changed: forward.changed,
                     inverse,
@@ -72,8 +78,9 @@ impl Gesture {
                 footprints(&forward.inverse),
                 selection_change(&self.before, selection),
             );
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
     pub(crate) fn cancel(

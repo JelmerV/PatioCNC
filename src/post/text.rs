@@ -44,10 +44,30 @@ impl Format {
             None => push_num(out, v),
             Some(d) if self.trim => push_num(out, to_fixed(v, d as usize)),
             Some(d) => {
+                // the digits of `to_fixed`'s whole number of 10^-d units are what `{:.d}` writes for its value (below 2^50 units the
+                // value is far nearer to them than half a unit); written straight from them, without formatting a float twice
+                if let Some(n) =
+                    crate::toolpath::fixed_units(v, d as usize).filter(|n| *n < 1 << 50)
+                {
+                    push_units(out, v < 0.0 && n != 0, n, d as usize);
+                    return;
+                }
                 let r = to_fixed(v, d as usize);
                 let _ = write!(out, "{:.*}", d as usize, if r == 0.0 { 0.0 } else { r });
             }
         }
+    }
+}
+
+/// `n` units of `10^-d` with `d` decimals ("-12.340" for 12340 units, 3 places, negative).
+fn push_units(out: &mut String, neg: bool, n: u128, d: usize) {
+    if neg {
+        out.push('-');
+    }
+    let p = 10u128.pow(d as u32);
+    let _ = write!(out, "{}", n / p);
+    if d > 0 {
+        let _ = write!(out, ".{:0d$}", n % p, d = d);
     }
 }
 
@@ -115,6 +135,50 @@ mod tests {
         let mut s = String::new();
         f.write(&mut s, v, inch, if inch { 25.4 } else { 1.0 }, false);
         s
+    }
+
+    /// Fixed decimals are written from the rounded whole number of units: the same text as formatting the rounded value, for
+    /// positive and negative numbers, zero and almost zero, ties and every number of places.
+    #[test]
+    fn fixed_decimals_read_as_the_rounded_value_formatted() {
+        let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut vals = vec![
+            0.0,
+            -0.0,
+            -0.0004,
+            0.0005,
+            2.5,
+            -2.5,
+            1.0005,
+            299.9995,
+            -1234.56789,
+            1e9 + 0.25,
+            1e16,
+        ];
+        for _ in 0..30_000 {
+            let mag = 10f64.powi((next() % 10) as i32 - 4);
+            vals.push(((next() >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 2.0 * mag);
+            vals.push(((next() % 2_000_000) as f64 - 1_000_000.0) / 2000.0);
+        }
+        for d in 0..=6u32 {
+            let f = Format {
+                decimals: Some(d),
+                inch_decimals: None,
+                trim: false,
+                length: true,
+            };
+            for &v in &vals {
+                let r = to_fixed(v, d as usize);
+                let want = format!("{:.*}", d as usize, if r == 0.0 { 0.0 } else { r });
+                assert_eq!(w(&f, v, false), want, "{v:e} to {d} places");
+            }
+        }
     }
 
     #[test]

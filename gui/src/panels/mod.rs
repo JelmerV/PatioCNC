@@ -304,34 +304,27 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     let mut export_checks = ExportChecks::of(&app.tp, app.gen_stale());
     match (&app.tp.state.output, tab) {
         (Some(main), ExportTab::Gcode | ExportTab::Export) => {
-            let o = app
-                .tp
-                .state
-                .gcode_part
-                .checked_sub(1)
-                .and_then(|i| app.tp.state.pieces.get(i))
-                .map_or(main, |pp| &pp.output);
+            let o = std::sync::Arc::clone(
+                app.tp
+                    .state
+                    .gcode_part
+                    .checked_sub(1)
+                    .and_then(|i| app.tp.state.pieces.get(i))
+                    .map_or(main, |pp| &pp.output),
+            );
             let several = !app.tp.state.pieces.is_empty();
-            // what the program will do, in plain words; made again only when the G-code was
+            // what the program will do, in plain words; read again (beside the window: it reads every line) only when the G-code changed
             let key = (app.tp.state.out_ver, app.tp.state.gcode_part);
-            if app.tp.state.summary.as_ref().map(|s| s.0) != Some(key) {
-                let units = if app.ui.imperial {
-                    patiocnc_core::Units::Imperial
-                } else {
-                    patiocnc_core::Units::Metric
-                };
-                app.tp.state.summary = Some((
-                    key,
-                    patiocnc_core::summary::describe(
-                        app.doc.data(),
-                        o,
-                        units,
-                        app.tp.state.gcode_part > 0,
-                    ),
-                ));
-            }
+            let fresh = app.summary_for(key, &o);
             // the `Export` tab has what the program will do; the `G-code` tab its lines
-            if let (ExportTab::Export, Some((_, rows))) = (tab, &app.tp.state.summary) {
+            if let (ExportTab::Export, Some((_, rows))) = (
+                tab,
+                app.tp
+                    .state
+                    .summary
+                    .as_ref()
+                    .or(Some(&((0, 0), Vec::new()))),
+            ) {
                 let warn_col = crate::theme::status(ui.visuals().dark_mode).attention;
                 // on a short window the summary scrolls, so the G-code list and the buttons below it always keep their room
                 let cap = (ui.available_height() - 60.0).max(90.0);
@@ -360,6 +353,13 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                         .id_source("gcode_summary")
                         .default_open(true)
                         .show(ui, |ui| {
+                            if !fresh {
+                                ui.horizontal(|ui| {
+                                    ui.add(egui::Spinner::new());
+                                    ui.weak(tr("Reading the program…"));
+                                });
+                                return;
+                            }
                             let lw = rows.iter().map(|r| tw(ui, r.label)).fold(0.0_f32, f32::max);
                             ui.spacing_mut().item_spacing.y = 4.0;
                             for r in rows {

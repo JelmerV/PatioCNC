@@ -751,6 +751,7 @@ fn the_toolpath_groups_are_built_field_by_field() {
                 "gen_job",
                 "gen_started",
                 "checks_job",
+                "summary_job",
             ],
         ),
         (

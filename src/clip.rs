@@ -89,12 +89,28 @@ const MIN_AREA: f64 = 100.0;
 /// The engine's shapes (outer outline, then its holes) as one flat list of rings. Each ring starts at its lowest vertex (the
 /// rightmost of those on a tie), so where a toolpath ring starts does not depend on the library's internal order.
 fn from_shapes<I: Engine>(shapes: Vec<Vec<Vec<IntPoint<I>>>>) -> Vec<Path> {
+    finish_shapes(raw_shapes(shapes))
+}
+
+/// The engine's shapes as the crate's points, as the engine gave them.
+fn raw_shapes<I: Engine>(shapes: Vec<Vec<Vec<IntPoint<I>>>>) -> Vec<Vec<Path>> {
+    shapes
+        .into_iter()
+        .map(|sh| {
+            sh.into_iter()
+                .map(|c| c.into_iter().map(|q| [q.x.into(), q.y.into()]).collect())
+                .collect()
+        })
+        .collect()
+}
+
+/// [`raw_shapes`] as one flat list of rings, each from its canonical start, slivers left out.
+fn finish_shapes(shapes: Vec<Vec<Path>>) -> Vec<Path> {
     shapes
         .into_iter()
         .flatten()
         .filter(|c| c.len() > 2)
-        .map(|c| {
-            let mut p: Path = c.into_iter().map(|q| [q.x.into(), q.y.into()]).collect();
+        .map(|mut p| {
             let first = (0..p.len())
                 .min_by_key(|&i| (p[i][1], std::cmp::Reverse(p[i][0])))
                 .unwrap_or(0);
@@ -164,6 +180,11 @@ pub fn boolean(kind: BoolKind, subject: &[Path], clip: &[Path]) -> Vec<Path> {
 /// turned over first: the path that reaches lowest (then leftmost) is always an outer outline, so when it runs clockwise every
 /// path is reversed.
 pub fn offset(paths: &[Path], delta: f64, arc_tolerance: f64) -> Vec<Path> {
+    offset_with(paths, delta, arc_tolerance, true)
+}
+
+/// [`offset`], with `split` false outlining every path in one call of the engine (what the split must equal).
+fn offset_with(paths: &[Path], delta: f64, arc_tolerance: f64, split: bool) -> Vec<Path> {
     if paths.is_empty()
         || !delta.is_finite()
         || delta.abs() > MAX_DELTA
@@ -211,20 +232,111 @@ pub fn offset(paths: &[Path], delta: f64, arc_tolerance: f64) -> Vec<Path> {
         max_step: step,
         ..Default::default()
     });
-    fn run<I: Engine>(paths: &[Path], d: i64, join: IntLineJoin) -> Option<Vec<Path>> {
+    fn run<I: Engine>(paths: &[Path], d: i64, join: IntLineJoin) -> Option<Vec<Vec<Path>>> {
         let style = IntOutlineStyle::new(I::try_from(d).ok()?).line_join(join);
         let p = to_int::<I>(paths);
         p.validate_outline(&style).ok()?;
-        Some(from_shapes(p.outline(&style).ok()?))
+        Some(raw_shapes(p.outline(&style).ok()?))
     }
+    // Paths far enough apart that their outlines cannot meet are outlined on their own, in parallel, and the shapes put back in
+    // the order the engine gives one call (by the lowest-leftmost point of each outer outline): the same result, on every core.
+    // A pocket of a hundred holes outlines each ring dozens of times, and this was most of its time.
+    let groups = clusters(&paths, d.max(0).saturating_add(4));
+    let all = |small: bool| -> Option<Vec<Vec<Path>>> {
+        if !split || groups.len() < 4 {
+            return if small {
+                run::<i32>(&paths, d, join)
+            } else {
+                run::<i64>(&paths, d, join)
+            };
+        }
+        use rayon::prelude::*;
+        let per: Vec<Option<Vec<Vec<Path>>>> = groups
+            .par_iter()
+            .map(|g| {
+                let part: Vec<Path> = g.iter().map(|&i| paths[i].clone()).collect();
+                if small {
+                    run::<i32>(&part, d, join)
+                } else {
+                    run::<i64>(&part, d, join)
+                }
+            })
+            .collect();
+        let mut shapes: Vec<Vec<Path>> = per
+            .into_iter()
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+        shapes.sort_by_key(|sh| sh.first().and_then(|c| c.iter().min().copied()));
+        Some(shapes)
+    };
     let small = far.saturating_add(d.saturating_abs()) <= I32_LIMIT;
-    (if small {
-        run::<i32>(&paths, d, join)
-    } else {
-        None
-    })
-    .or_else(|| run::<i64>(&paths, d, join))
-    .unwrap_or_default()
+    (if small { all(true) } else { None })
+        .or_else(|| all(false))
+        .map(finish_shapes)
+        .unwrap_or_default()
+}
+
+/// The paths in groups that cannot touch each other once each is grown by `grow`: paths whose bounding boxes, grown by `grow`,
+/// overlap (directly or through others) are in one group. Each group lists its paths in their order; the groups are in the order
+/// of their first path.
+fn clusters(paths: &[Path], grow: i64) -> Vec<Vec<usize>> {
+    let boxes: Vec<[i64; 4]> = paths
+        .iter()
+        .map(|p| {
+            let mut b = [i64::MAX, i64::MIN, i64::MAX, i64::MIN];
+            for q in p {
+                b = [
+                    b[0].min(q[0]),
+                    b[1].max(q[0]),
+                    b[2].min(q[1]),
+                    b[3].max(q[1]),
+                ];
+            }
+            [
+                b[0].saturating_sub(grow),
+                b[1].saturating_add(grow),
+                b[2].saturating_sub(grow),
+                b[3].saturating_add(grow),
+            ]
+        })
+        .collect();
+    let mut parent: Vec<usize> = (0..paths.len()).collect();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    // sweep along x: each box meets the boxes still open at its left edge
+    let mut order: Vec<usize> = (0..paths.len()).collect();
+    order.sort_by_key(|&i| boxes[i][0]);
+    let mut open: Vec<usize> = Vec::new();
+    for &i in &order {
+        open.retain(|&j| boxes[j][1] >= boxes[i][0]);
+        for &j in &open {
+            if boxes[j][2] <= boxes[i][3] && boxes[i][2] <= boxes[j][3] {
+                let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+                if a != b {
+                    parent[a.max(b)] = a.min(b);
+                }
+            }
+        }
+        open.push(i);
+    }
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut slot: Vec<Option<usize>> = vec![None; paths.len()];
+    for i in 0..paths.len() {
+        let r = root(&mut parent, i);
+        let g = *slot[r].get_or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[g].push(i);
+    }
+    groups
 }
 
 /// Thins closed paths with the Douglas-Peucker rule: every vertex that is dropped lies within `tol` of the line that replaces it,
@@ -296,6 +408,86 @@ fn thin_ring(p: &Path, tol: f64) -> Path {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Outlining groups of paths apart, in parallel, gives what one call gives, ring for ring and in the same order: scenes of
+    /// circles, squares with holes and islands in the holes, shapes that overlap or nearly touch, drawn either way round, grown and
+    /// shrunk by small and large amounts.
+    #[test]
+    fn outlining_apart_is_outlining_together() {
+        let mut seed: u64 = 0x1234_5678_9abc_def1;
+        let mut next = move |m: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % m
+        };
+        let circle = |cx: i64, cy: i64, r: i64, n: usize, ccw: bool| -> Path {
+            let mut p: Path = (0..n)
+                .map(|k| {
+                    let a = k as f64 / n as f64 * std::f64::consts::TAU;
+                    [
+                        cx + (r as f64 * a.cos()) as i64,
+                        cy + (r as f64 * a.sin()) as i64,
+                    ]
+                })
+                .collect();
+            if !ccw {
+                p.reverse();
+            }
+            p
+        };
+        let square = |x: i64, y: i64, w: i64, ccw: bool| -> Path {
+            let mut p = vec![[x, y], [x + w, y], [x + w, y + w], [x, y + w]];
+            if !ccw {
+                p.reverse();
+            }
+            p
+        };
+        let mut split_used = 0;
+        for scene in 0..24 {
+            let mut paths: Vec<Path> = Vec::new();
+            for _ in 0..(6 + next(30)) {
+                let (x, y) = (next(200_000) as i64 - 50_000, next(150_000) as i64);
+                match next(4) {
+                    0 => paths.push(circle(
+                        x,
+                        y,
+                        2_000 + next(9_000) as i64,
+                        24 + next(120) as usize,
+                        next(2) == 0,
+                    )),
+                    1 => {
+                        // a square with a hole and an island in the hole
+                        let w = 12_000 + next(10_000) as i64;
+                        paths.push(square(x, y, w, true));
+                        paths.push(square(x + 2_000, y + 2_000, w - 4_000, false));
+                        paths.push(circle(x + w / 2, y + w / 2, w / 2 - 4_000, 40, true));
+                    }
+                    2 => paths.push(square(x, y, 1_000 + next(15_000) as i64, next(2) == 0)),
+                    _ => {
+                        // two shapes that just touch or overlap
+                        paths.push(square(x, y, 5_000, true));
+                        paths.push(square(
+                            x + 5_000 - next(3) as i64 * 500,
+                            y + 1_000,
+                            5_000,
+                            true,
+                        ));
+                    }
+                }
+            }
+            for delta in [-200.0, -1_500.0, -6_000.0, 150.0, 2_500.0, 9_000.0] {
+                let together = offset_with(&paths, delta, 10.0, false);
+                let apart = offset_with(&paths, delta, 10.0, true);
+                assert_eq!(apart, together, "scene {scene}, delta {delta}");
+                split_used += usize::from(clusters(&paths, (delta as i64).max(0) + 4).len() >= 4);
+            }
+        }
+        assert!(
+            split_used > 40,
+            "the scenes are split often enough to test it: {split_used}"
+        );
+    }
     fn sq(x0: i64, y0: i64, x1: i64, y1: i64) -> Path {
         vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
     }

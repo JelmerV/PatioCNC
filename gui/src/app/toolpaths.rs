@@ -13,6 +13,8 @@ pub type GenResult = (
     Result<Vec<patiocnc_core::pieces::PartOutput>, patiocnc_core::toolpath::GenError>,
     f64,
 );
+/// The "What this will do" lines being read, with the output version and piece they are for.
+pub type SummaryJob = ((u64, usize), Job<Vec<patiocnc_core::summary::Row>>);
 pub type ChecksResult = (u64, Vec<(usize, patiocnc_core::checks::Finding)>);
 pub type StaleMemo = Memo<(u64, u64), Option<BTreeSet<usize>>>;
 
@@ -122,6 +124,9 @@ pub struct ToolpathJobs {
     pub gen_job: Option<Job<GenResult>>,
     pub gen_started: Option<Instant>,
     pub checks_job: Option<Job<ChecksResult>>,
+    /// The "What this will do" lines being read from a new program beside the window (a big program takes seconds), with the output
+    /// version and piece they are for.
+    pub summary_job: Option<SummaryJob>,
 }
 
 /// What G-code export took a picture of, and the export running from it.

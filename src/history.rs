@@ -7,6 +7,8 @@ use crate::model::{
     Relief, ShapeGroup, Stock, Tool,
 };
 
+pub mod journal;
+
 /// Which part of the project an edit touched.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {

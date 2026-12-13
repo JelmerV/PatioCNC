@@ -14,7 +14,7 @@ PatioCNC is a Rust desktop 2.5D CAM application: the core crate (`src/`, CLI `pa
 
 Run from the repository root, without `-p patiocnc-core`. What a change needs, and what CI covers: the [verification matrix](docs/engineering/testing-and-performance.md#verification-matrix). Timings and worktrees: [development loop](docs/engineering/development.md).
 
-Read-only audits, planning and Markdown-only changes need no Cargo at all: no setup script, no fetch, no build.
+Read-only audits, planning and Markdown-only changes need no Cargo at all. Skip the setup script, `cargo fetch` and builds for those tasks.
 
 ```bash
 python3 .github/ci/check-docs.py                # Markdown: links, anchors, skills, entry points; under a second

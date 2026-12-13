@@ -1,0 +1,320 @@
+//! Deterministic phase 1b coverage. The legacy snapshot engine is the scoped
+//! oracle for commands whose drawing and project effects are independent.
+use patiocnc_core::document::edit::{self, Change, ListEdit};
+use patiocnc_core::history::journal::{Journal, Selection, StepError};
+use patiocnc_core::history::{self, History, Kind, Scope};
+use patiocnc_core::ids::{ObjectId, OperationId};
+use patiocnc_core::model::{
+    GridArray, LoopData, Operation, PartDef, PartInstance, PartTabPt, ProjectData, TabPt,
+};
+use patiocnc_core::shapes;
+
+const SEQUENCES: u64 = 1_000;
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self, n: u64) -> u64 {
+        // SplitMix64 keeps the sequence fixed across platforms and Rust versions.
+        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
+        let mut x = self.0;
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
+        (x ^ (x >> 31)) % n
+    }
+}
+
+fn object(n: u64) -> ObjectId {
+    ObjectId::from_wire(n)
+}
+
+fn circle(n: u64, op: Option<OperationId>) -> LoopData {
+    let mut shape = shapes::new_circle([n as f64, 10.0], 2.0, op);
+    shape.id = object(n);
+    shape
+}
+
+fn fixture() -> ProjectData {
+    let mut d = shapes::blank_project().data;
+    let op = OperationId::from_wire(1).unwrap();
+    d.ops.push(Operation {
+        id: op,
+        name: "Contour".into(),
+        p: shapes::default_op_params(&d.tools[0].id),
+    });
+    d.loops = vec![circle(1, Some(op)), circle(2, None)];
+    d.act = Some(op);
+    d.oid = 1;
+    d.sid = 2;
+    d
+}
+
+fn command(d: &ProjectData, rng: &mut Rng, tick: usize) -> (Vec<Change>, Option<ObjectId>) {
+    let op = d.ops[0].id;
+    let n = d.sid + 1;
+    let mut outline = d.loops.iter().find(|s| s.id == object(1)).unwrap().clone();
+    match rng.next(6) {
+        0 => (vec![Change::SetNotes(format!("Setup {tick}"))], None),
+        1 => {
+            let mut independent = d.loops.iter().find(|s| s.id == object(2)).unwrap().clone();
+            shapes::translate(&mut independent, 1.0, 0.0);
+            (
+                vec![Change::Shape(ListEdit::Replace {
+                    id: independent.id,
+                    value: independent,
+                })],
+                None,
+            )
+        }
+        2 => {
+            let at = usize::from(d.loops[0].id == outline.id);
+            (
+                vec![Change::Shape(ListEdit::Move {
+                    id: outline.id,
+                    to: at,
+                })],
+                None,
+            )
+        }
+        3 => {
+            let array = GridArray {
+                id: n as i64,
+                ..GridArray::default()
+            };
+            let mut value = circle(n, None);
+            value.arr = Some(array.id);
+            (
+                vec![
+                    Change::Shape(ListEdit::Insert {
+                        at: d.loops.len(),
+                        value,
+                    }),
+                    Change::Array(ListEdit::Insert {
+                        at: d.arrays.len(),
+                        value: array,
+                    }),
+                    Change::SetShapeCounter(n),
+                ],
+                Some(object(n)),
+            )
+        }
+        4 => {
+            let part = PartDef {
+                id: object(n),
+                loops: vec![circle(n + 1, Some(op))],
+                tabs: vec![PartTabPt {
+                    op,
+                    s: object(n + 1),
+                    x: 2.0,
+                    y: 1.0,
+                }],
+                ..PartDef::default()
+            };
+            let instance = PartInstance {
+                id: object(n + 2),
+                part: part.id,
+                ..PartInstance::default()
+            };
+            (
+                vec![
+                    Change::Part(ListEdit::Insert {
+                        at: d.parts.len(),
+                        value: part,
+                    }),
+                    Change::Instance(ListEdit::Insert {
+                        at: d.instances.len(),
+                        value: instance,
+                    }),
+                    Change::SetShapeCounter(n + 2),
+                ],
+                Some(object(n + 1 + rng.next(2))),
+            )
+        }
+        _ => {
+            shapes::translate(&mut outline, 0.0, 1.0);
+            let mut value = d.ops[0].clone();
+            let tabs = value.p.tab_pts.get_or_insert_with(Vec::new);
+            tabs.push(TabPt {
+                s: outline.id,
+                u: rng.next(100) as f64 / 100.0,
+                v: 1.0,
+            });
+            (
+                vec![
+                    Change::Shape(ListEdit::Replace {
+                        id: outline.id,
+                        value: outline,
+                    }),
+                    Change::Operation(Box::new(ListEdit::Replace { id: op, value })),
+                ],
+                None,
+            )
+        }
+    }
+}
+
+fn compare_content(actual: &ProjectData, expected: &ProjectData, seed: u64, tick: usize) {
+    // The fingerprint fields are exactly the persisted history content. View
+    // and high-water marks are checked separately at the call sites.
+    assert!(
+        history::drawing_eq(actual, expected),
+        "drawing: seed {seed}, step {tick}"
+    );
+    assert!(
+        history::rest_eq(actual, expected),
+        "project: seed {seed}, step {tick}"
+    );
+    assert_eq!(
+        (actual.act, &actual.hidden_ops),
+        (expected.act, &expected.hidden_ops)
+    );
+}
+
+fn linear_sequences(sequences: u64) {
+    for seed in 0..sequences {
+        let mut rng = Rng(seed);
+        let mut data = fixture();
+        let mut selection = Selection::from([object(1)]);
+        let mut journal = Journal::default();
+        let mut states = vec![(data.clone(), selection.clone())];
+        for tick in 0..12 {
+            let (batch, select) = command(&data, &mut rng, tick);
+            let mut expected = data.clone();
+            assert!(edit::apply(&mut expected, batch.clone())
+                .unwrap()
+                .changed
+                .any());
+            let expected_selection =
+                select.map_or_else(|| selection.clone(), |id| Selection::from([id]));
+            assert!(journal
+                .record(
+                    &mut data,
+                    &mut selection,
+                    format!("Edit {tick}"),
+                    batch,
+                    select.map(|id| Selection::from([id])),
+                )
+                .unwrap()
+                .any());
+            assert_eq!(data, expected);
+            assert_eq!(selection, expected_selection);
+            states.push((expected, expected_selection));
+        }
+
+        let counters = (data.sid, data.oid);
+        for (tick, (expected, selected)) in states.iter().enumerate().rev().skip(1) {
+            journal
+                .undo(&mut data, &mut selection, Scope::All)
+                .unwrap()
+                .unwrap();
+            compare_content(&data, expected, seed, tick);
+            assert_eq!(&selection, selected, "seed {seed}, undo {tick}");
+            assert_eq!((data.sid, data.oid), counters);
+        }
+        assert!(journal
+            .undo(&mut data, &mut selection, Scope::All)
+            .unwrap()
+            .is_none());
+        for (tick, (expected, selected)) in states.iter().enumerate().skip(1) {
+            journal
+                .redo(&mut data, &mut selection, Scope::All)
+                .unwrap()
+                .unwrap();
+            compare_content(&data, expected, seed, tick);
+            assert_eq!(&selection, selected, "seed {seed}, redo {tick}");
+            assert_eq!((data.sid, data.oid), counters);
+        }
+        assert!(journal
+            .redo(&mut data, &mut selection, Scope::All)
+            .unwrap()
+            .is_none());
+    }
+}
+
+fn scoped_sequences(sequences: u64) {
+    for seed in 0..sequences {
+        let mut rng = Rng(seed);
+        let mut data = fixture();
+        let mut expected = data.clone();
+        let mut selection = Selection::from([object(1)]);
+        let mut journal = Journal::default();
+        let mut snapshots = History::default();
+        for tick in 0..32 {
+            match rng.next(8) {
+                0..=3 => {
+                    let (batch, _) = command(&data, &mut rng, tick);
+                    // A legacy snapshot can carry an entire drawing or project
+                    // from a discarded compound step into otherwise unrelated
+                    // redo. The journal's branch regression tests cover that
+                    // intentional difference. Compare the shared behavior here.
+                    if snapshots
+                        .redo
+                        .iter()
+                        .any(|entry| entry.kind == Some(Kind::Both))
+                    {
+                        continue;
+                    }
+                    snapshots.record(&expected);
+                    edit::apply(&mut expected, batch.clone()).unwrap();
+                    snapshots.classify(&expected);
+                    journal
+                        .record(
+                            &mut data,
+                            &mut selection,
+                            format!("Edit {tick}"),
+                            batch,
+                            None,
+                        )
+                        .unwrap();
+                }
+                action => {
+                    let scope = if action % 2 == 0 {
+                        Scope::Drawing
+                    } else {
+                        Scope::All
+                    };
+                    let undo = action < 6;
+                    let blocked = snapshots.blocked(scope, undo);
+                    let stepped = snapshots.step(&mut expected, scope, undo);
+                    let result = if undo {
+                        journal.undo(&mut data, &mut selection, scope)
+                    } else {
+                        journal.redo(&mut data, &mut selection, scope)
+                    };
+                    if blocked {
+                        assert!(
+                            matches!(result, Err(StepError::MixedScope { .. })),
+                            "seed {seed}, step {tick}: {result:?}"
+                        );
+                    } else {
+                        assert_eq!(
+                            result.unwrap().is_some(),
+                            stepped,
+                            "seed {seed}, step {tick}"
+                        );
+                    }
+                }
+            }
+            compare_content(&data, &expected, seed, tick);
+            assert_eq!((data.sid, data.oid), (expected.sid, expected.oid));
+            assert_eq!(selection, Selection::from([object(1)]));
+        }
+    }
+}
+
+#[test]
+fn seeded_mixed_transactions_undo_and_redo_exactly() {
+    linear_sequences(SEQUENCES);
+}
+
+#[test]
+fn seeded_scoped_replay_matches_independent_snapshot_history() {
+    scoped_sequences(SEQUENCES);
+}
+
+#[test]
+#[ignore = "extended seeded replay"]
+fn stress_journal_sequences() {
+    linear_sequences(SEQUENCES * 10);
+    scoped_sequences(SEQUENCES * 10);
+}

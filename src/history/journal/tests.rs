@@ -1,0 +1,554 @@
+use std::sync::Arc;
+
+use super::*;
+use crate::document::edit::ListEdit;
+use crate::ids::OperationId;
+use crate::model::{Operation, Relief, TabPt};
+use crate::shapes;
+
+fn id(n: u64) -> ObjectId {
+    ObjectId::from_wire(n)
+}
+
+fn op(n: i64) -> OperationId {
+    OperationId::from_wire(n).unwrap()
+}
+
+fn shape(at: usize, n: u64, operation: Option<OperationId>) -> Change {
+    let mut value = shapes::new_circle([n as f64, 0.0], 1.0, operation);
+    value.id = id(n);
+    Change::Shape(ListEdit::Insert { at, value })
+}
+
+fn operation(at: usize, value: Operation) -> Change {
+    Change::Operation(Box::new(ListEdit::Insert { at, value }))
+}
+
+fn cut(data: &ProjectData, n: i64) -> Operation {
+    Operation {
+        id: op(n),
+        name: format!("Cut {n}"),
+        p: shapes::default_op_params(&data.tools[0].id),
+    }
+}
+
+#[test]
+fn scoped_undo_refuses_a_tab_dependency_and_leaves_everything_in_place() {
+    let mut data = shapes::blank_project().data;
+    data.ops.push(cut(&data, 1));
+    data.oid = 1;
+    let (mut h, mut sel) = (Journal::default(), Selection::new());
+    h.record(
+        &mut data,
+        &mut sel,
+        "Add shape",
+        vec![shape(0, 1, Some(op(1))), Change::SetShapeCounter(1)],
+        Some([id(1)].into()),
+    )
+    .unwrap();
+    let mut value = data.ops[0].clone();
+    value.p.tab_pts = Some(vec![TabPt {
+        s: id(1),
+        u: 0.5,
+        v: 0.0,
+    }]);
+    h.record(
+        &mut data,
+        &mut sel,
+        "Add tab",
+        vec![Change::Operation(Box::new(ListEdit::Replace {
+            id: op(1),
+            value,
+        }))],
+        None,
+    )
+    .unwrap();
+
+    let before = data.clone();
+    let bytes = h.retained_bytes();
+    assert_eq!(
+        h.undo(&mut data, &mut sel, Scope::Drawing),
+        Err(StepError::Conflict {
+            intervening: "Add tab".into()
+        }),
+    );
+    assert_eq!(data, before);
+    assert_eq!(sel, [id(1)].into());
+    assert_eq!(h.retained_bytes(), bytes);
+    assert_eq!((h.undo.len(), h.redo.len()), (2, 0));
+
+    h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    h.undo(&mut data, &mut sel, Scope::Drawing)
+        .unwrap()
+        .unwrap();
+    assert!(data.loops.is_empty());
+    assert!(sel.is_empty());
+    assert_eq!(
+        h.redo(&mut data, &mut sel, Scope::Drawing).unwrap(),
+        Some(Changed {
+            drawing: true,
+            rest: false
+        }),
+    );
+    h.redo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert_eq!(data, before);
+    assert_eq!(sel, [id(1)].into());
+}
+
+#[test]
+fn scoped_redo_refuses_an_operation_prerequisite_even_if_the_shape_has_no_tab() {
+    let (mut h, mut sel) = (Journal::default(), Selection::new());
+    let mut data = shapes::blank_project().data;
+    let cut = cut(&data, 1);
+    h.record(
+        &mut data,
+        &mut sel,
+        "Add operation",
+        vec![operation(0, cut), Change::SetOpCounter(1)],
+        None,
+    )
+    .unwrap();
+    h.record(
+        &mut data,
+        &mut sel,
+        "Add linked shape",
+        vec![shape(0, 1, Some(op(1))), Change::SetShapeCounter(1)],
+        None,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    }
+    assert_eq!(
+        h.redo(&mut data, &mut sel, Scope::Drawing),
+        Err(StepError::Conflict {
+            intervening: "Add operation".into()
+        }),
+    );
+    assert!(data.ops.is_empty() && data.loops.is_empty());
+    assert_eq!((data.sid, data.oid), (1, 1));
+    for _ in 0..2 {
+        h.redo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    }
+    assert_eq!(data.loops[0].ops, vec![op(1)]);
+}
+
+#[test]
+fn branching_clears_transitive_redo_dependencies_but_keeps_disjoint_redo() {
+    let mut data = shapes::blank_project().data;
+    data.sid = 1;
+    let (mut h, mut sel) = (Journal::default(), Selection::new());
+    let cut = cut(&data, 1);
+    h.record(&mut data, &mut sel, "Shape", vec![shape(0, 1, None)], None)
+        .unwrap();
+    let mut tabbed = cut;
+    tabbed.p.tab_pts = Some(vec![TabPt {
+        s: id(1),
+        u: 0.5,
+        v: 0.0,
+    }]);
+    let mut linked = data.loops[0].clone();
+    linked.ops.push(op(1));
+    h.record(
+        &mut data,
+        &mut sel,
+        "Tab and operation",
+        vec![
+            operation(0, tabbed),
+            Change::SetOpCounter(1),
+            Change::Shape(ListEdit::Replace {
+                id: id(1),
+                value: linked,
+            }),
+        ],
+        None,
+    )
+    .unwrap();
+    h.record(
+        &mut data,
+        &mut sel,
+        "Notes",
+        vec![Change::SetNotes("Read me".into())],
+        None,
+    )
+    .unwrap();
+    for _ in 0..3 {
+        h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    }
+    h.record(
+        &mut data,
+        &mut sel,
+        "Different shape",
+        vec![shape(0, 2, None), Change::SetShapeCounter(2)],
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        h.redo.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(),
+        ["Notes"]
+    );
+    h.redo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert_eq!(data.notes, "Read me");
+    assert_eq!(data.loops[0].id, id(2));
+    assert!(data.ops.is_empty());
+}
+
+#[test]
+fn redo_invalidation_follows_a_removed_predecessor_into_the_other_scope() {
+    // The branch does not reference the operation, but the removed shape
+    // insertion does. Its dependent tab edit must go with it.
+    let mut data = shapes::blank_project().data;
+    data.ops.push(cut(&data, 1));
+    data.sid = 2;
+    data.oid = 1;
+    let (mut h, mut sel) = (Journal::default(), Selection::new());
+    h.record(
+        &mut data,
+        &mut sel,
+        "Shape",
+        vec![shape(0, 1, Some(op(1)))],
+        None,
+    )
+    .unwrap();
+    let mut value = data.ops[0].clone();
+    value.p.tab_pts = Some(vec![TabPt {
+        s: id(1),
+        u: 0.5,
+        v: 0.0,
+    }]);
+    h.record(
+        &mut data,
+        &mut sel,
+        "Tab",
+        vec![Change::Operation(Box::new(ListEdit::Replace {
+            id: op(1),
+            value,
+        }))],
+        None,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    }
+    h.record(
+        &mut data,
+        &mut sel,
+        "New shape",
+        vec![shape(0, 2, None)],
+        None,
+    )
+    .unwrap();
+    assert!(h.redo.is_empty());
+}
+
+#[test]
+fn view_selection_and_counters_are_atomic_and_follow_history_policy() {
+    let mut data = shapes::blank_project().data;
+    data.ops.push(cut(&data, 1));
+    let cut = cut(&data, 2);
+    let reserved = id(crate::ids::EXPANDED_ID);
+    let (mut h, mut sel) = (Journal::default(), Selection::new());
+    h.record(
+        &mut data,
+        &mut sel,
+        "Add geometry and operation",
+        vec![
+            shape(0, 1, Some(op(2))),
+            operation(1, cut),
+            Change::SetActiveOperation(Some(op(2))),
+            Change::SetHiddenOperations(vec![op(2), op(1)]),
+            Change::SetShapeCounter(1),
+            Change::SetOpCounter(2),
+        ],
+        Some([id(1), id(99), reserved].into()),
+    )
+    .unwrap();
+    assert_eq!(sel, [id(1)].into());
+    h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert_eq!(data.act, Some(op(1)));
+    assert_eq!(data.hidden_ops, vec![op(1)]);
+    assert_eq!((data.sid, data.oid), (1, 2));
+    assert!(sel.is_empty());
+
+    assert!(!h
+        .record(
+            &mut data,
+            &mut sel,
+            "View only",
+            vec![
+                Change::SetActiveOperation(None),
+                Change::SetOpCounter(0),
+                Change::SetShapeCounter(0)
+            ],
+            None,
+        )
+        .unwrap()
+        .any());
+    assert_eq!(data.act, None);
+    assert_eq!((data.sid, data.oid), (1, 2));
+    assert_eq!(h.redo.len(), 1);
+    let before = data.clone();
+    assert!(h
+        .record(
+            &mut data,
+            &mut sel,
+            "Invalid compound",
+            vec![Change::SetNotes("do not commit".into()), shape(9, 1, None)],
+            Some([id(1)].into()),
+        )
+        .is_err());
+    assert_eq!(data, before);
+    assert!(sel.is_empty());
+    assert_eq!(h.redo.len(), 1);
+
+    h.redo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert_eq!(data.act, None);
+    assert_eq!(data.hidden_ops, vec![op(1)]);
+    assert_eq!(sel, [id(1)].into());
+}
+
+fn note(h: &mut Journal, d: &mut ProjectData, s: &mut Selection, notes: String) {
+    h.record(d, s, "Notes", vec![Change::SetNotes(notes)], None)
+        .unwrap();
+}
+
+#[test]
+fn budget_keeps_nearest_replay_and_newest_oversized_entry() {
+    let mut data = shapes::blank_project().data;
+    let (mut h, mut sel) = (
+        Journal::new(Budget {
+            entries: NonZeroUsize::new(2).unwrap(),
+            bytes: 2048,
+        }),
+        Selection::new(),
+    );
+    for name in ["one", "two", "three"] {
+        note(&mut h, &mut data, &mut sel, name.into());
+    }
+    assert_eq!(h.undo.len(), 2);
+    for expected in ["two", "one"] {
+        h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+        assert_eq!(data.notes, expected);
+    }
+    assert!(h.undo(&mut data, &mut sel, Scope::All).unwrap().is_none());
+    for expected in ["two", "three"] {
+        h.redo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+        assert_eq!(data.notes, expected);
+    }
+
+    let long = "x".repeat(4096);
+    note(&mut h, &mut data, &mut sel, long.clone());
+    assert!(!h.over_budget(), "only the replaced short note is retained");
+    h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert_eq!(data.notes, "three");
+    assert!(h.over_budget());
+    assert_eq!((h.undo.len(), h.redo.len()), (0, 1));
+    h.redo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert_eq!(data.notes, long);
+    assert!(!h.over_budget());
+}
+
+#[test]
+fn journal_counts_shared_blobs_once_across_both_stacks() {
+    let mut data = shapes::blank_project().data;
+    let size = 1 << 20;
+    let blob: Arc<str> = "x".repeat(size).into();
+    data.relief = Some(Relief {
+        name: "height map".into(),
+        nx: 1,
+        ny: 1,
+        res: 1.0,
+        zmax: 1.0,
+        hm: blob.clone(),
+        x: 0.0,
+        y: 0.0,
+        scale: 1.0,
+        edge: false,
+    });
+    let budget = Budget {
+        bytes: size + 65536,
+        ..Budget::default()
+    };
+    let (mut h, mut sel) = (Journal::new(budget), Selection::new());
+    for _ in 0..30 {
+        let mut r = data.relief.clone().unwrap();
+        r.x += 1.0;
+        h.record(
+            &mut data,
+            &mut sel,
+            "Move relief",
+            vec![Change::SetRelief(Some(r))],
+            None,
+        )
+        .unwrap();
+    }
+    for _ in 0..15 {
+        h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    }
+    assert_eq!((h.undo.len(), h.redo.len()), (15, 15));
+    assert!(h.retained_bytes() >= size);
+    assert!(!h.over_budget());
+    assert!(Arc::ptr_eq(&data.relief.as_ref().unwrap().hm, &blob));
+}
+
+#[test]
+fn failed_replay_validation_preserves_the_entry_and_the_whole_project() {
+    let mut data = shapes::blank_project().data;
+    data.ops.push(cut(&data, 1));
+    data.sid = 1;
+    let (mut h, mut sel) = (Journal::default(), Selection::new());
+    h.record(
+        &mut data,
+        &mut sel,
+        "Add shape and notes",
+        vec![shape(0, 1, Some(op(1))), Change::SetNotes("Keep".into())],
+        Some([id(1)].into()),
+    )
+    .unwrap();
+
+    // Simulate a detached caller supplying a project that already has a
+    // reference the journal never observed.
+    data.ops[0].p.tab_pts = Some(vec![TabPt {
+        s: id(1),
+        u: 0.5,
+        v: 0.0,
+    }]);
+    let before = data.clone();
+    let bytes = h.retained_bytes();
+    assert_eq!(
+        h.undo(&mut data, &mut sel, Scope::All),
+        Err(StepError::Invalid(EditError::InvalidReference(
+            "operation tab"
+        ))),
+    );
+    assert_eq!(data, before);
+    assert_eq!(sel, [id(1)].into());
+    assert_eq!(h.retained_bytes(), bytes);
+    assert_eq!((h.undo.len(), h.redo.len()), (1, 0));
+}
+
+#[test]
+fn compound_payload_budget_counts_geometry_order_labels_and_selection() {
+    let mut data = shapes::blank_project().data;
+    let (mut h, mut sel) = (
+        Journal::new(Budget {
+            bytes: 16_384,
+            ..Budget::default()
+        }),
+        Selection::new(),
+    );
+    let mut batch = vec![Change::SetShapeCounter(64)];
+    for n in 1..=64 {
+        let Change::Shape(ListEdit::Insert { at, mut value }) = shape((n - 1) as usize, n, None)
+        else {
+            unreachable!()
+        };
+        value.pts = vec![0; 128];
+        batch.push(Change::Shape(ListEdit::Insert { at, value }));
+    }
+    h.record(
+        &mut data,
+        &mut sel,
+        "Compound",
+        batch,
+        Some((1..=64).map(id).collect()),
+    )
+    .unwrap();
+    let before = h.retained_bytes();
+    assert!(before > 64 * size_of::<ObjectId>());
+    h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert!(h.retained_bytes() >= before + 64 * 128 * size_of::<i64>());
+    assert!(h.over_budget());
+    assert!(sel.is_empty() && data.loops.is_empty());
+    h.redo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert_eq!(sel.len(), 64);
+    assert_eq!(data.loops.len(), 64);
+    assert_eq!(h.retained_bytes(), before);
+}
+
+#[test]
+fn drawing_steps_commute_with_parameters_of_an_existing_operation() {
+    let mut data = shapes::blank_project().data;
+    data.ops.push(cut(&data, 1));
+    data.sid = 1;
+    let (mut h, mut sel) = (Journal::default(), Selection::new());
+    h.record(
+        &mut data,
+        &mut sel,
+        "Add linked shape",
+        vec![shape(0, 1, Some(op(1)))],
+        None,
+    )
+    .unwrap();
+    let mut value = data.ops[0].clone();
+    let depth = value.p.depth + 1.0;
+    value.p.depth = depth;
+    h.record(
+        &mut data,
+        &mut sel,
+        "Change depth",
+        vec![Change::Operation(Box::new(ListEdit::Replace {
+            id: op(1),
+            value,
+        }))],
+        None,
+    )
+    .unwrap();
+
+    h.undo(&mut data, &mut sel, Scope::Drawing)
+        .unwrap()
+        .unwrap();
+    assert_eq!(data.ops[0].p.depth, depth);
+    h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    h.redo(&mut data, &mut sel, Scope::Drawing)
+        .unwrap()
+        .unwrap();
+    assert_eq!(data.loops[0].ops, vec![op(1)]);
+    assert_ne!(data.ops[0].p.depth, depth);
+    h.redo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert_eq!(data.ops[0].p.depth, depth);
+}
+
+#[test]
+fn a_new_project_edit_cannot_replay_half_an_invalidated_mixed_edit() {
+    let (mut h, mut sel) = (Journal::default(), Selection::new());
+    let mut data = shapes::blank_project().data;
+    data.sid = 1;
+    edit::apply(&mut data, [shape(0, 1, None)]).unwrap();
+    let original = data.loops[0].clone();
+    let mut value = original.clone();
+    shapes::translate(&mut value, 1.0, 0.0);
+    h.record(
+        &mut data,
+        &mut sel,
+        "Move and add notes",
+        vec![
+            Change::Shape(ListEdit::Replace {
+                id: id(1),
+                value: value.clone(),
+            }),
+            Change::SetNotes("first setup".into()),
+        ],
+        None,
+    )
+    .unwrap();
+    shapes::translate(&mut value, 0.0, 1.0);
+    h.record(
+        &mut data,
+        &mut sel,
+        "Move again",
+        vec![Change::Shape(ListEdit::Replace { id: id(1), value })],
+        None,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    }
+    note(&mut h, &mut data, &mut sel, "different setup".into());
+    assert!(h
+        .redo(&mut data, &mut sel, Scope::Drawing)
+        .unwrap()
+        .is_none());
+    assert_eq!(data.loops[0], original);
+    assert_eq!(data.notes, "different setup");
+}

@@ -21,6 +21,10 @@ The headless engine in `src/document/edit.rs` applies batches to detached `Proje
 - Add seeded property tests for undo-all/redo-all and random scoped undo/redo interleaved with edits, including mixed compound commands. Compare normalized persisted project and relevant selection; explicitly exclude monotonic counters/view fields from equality where required and assert them separately.
 - Add tests for conflict/refusal behavior and history budget limits; record any UX decision necessary for conflicted scoped undo.
 
+`history::journal` records inverse batches over detached projects. The drawing scope retains M1's refusal when a compound step would cross a project step. For undo and redo, an overlap with a skipped entry also refuses the step and identifies the intervening label. The history UI should direct users to the all-scope command in phase 2a. A refusal leaves the project, selection and both stacks intact. The journal validates the entire replay, including references in its final state.
+
+The footprint uses stable IDs, whole-field keys for unkeyed changes, and order keys for positional edits. It covers both sides of a change so removing a reference does not hide a dependency. A new edit clears same-scope redo and redo that depends on a discarded step. Disjoint opposite-scope redo survives. Selection metadata is retained only when it changes, and restores live shape, instance and Part-shape IDs. Replay leaves allocation counters at their high-water marks and repairs the current operation view only when an operation disappears.
+
 **1c — gesture and sync semantics**
 
 - Implement journal gesture coalescing, cancellation and net-zero detection. Cover all cases in [continuous gestures](#continuous-gestures).
@@ -125,6 +129,8 @@ Keep oldest inverse and newest value per key, with structural ordering preserved
 - Account for changed geometry, metadata, keys, ordering, selection and heap allocations. `Arc` blobs such as relief maps/backdrops must not be charged as copies on every edit; count unique retained allocations consistently and conservatively. Publish what the estimator measures, including overhead it omits. Keep the saved comparison snapshot and worker snapshots outside the history metric and measure them separately.
 - Release-mode target: single-shape apply/undo/redo p95 ≤ 5 ms at 100k simple shapes, excluding CAM and rendering, and median/p95 benchmark at 1k/10k/100k. This is a proposed target to measure on a recorded host, not a demonstrated result. If not met, profile index lookup, normalization, reference validation, comparison and snapshot invalidation; fix before claiming completion or obtain explicit approval of a revised budget.
 - For fixed-size edits and fixed-size selections, retained journal bytes must be essentially independent of the number of untouched shapes; test 1k vs 100k and report the ratio (target ≤ 1.1×, excluding fixed project storage). Test 1,000 moves, bounded history, large shared blobs and large compound edits. Do not promise constant-time insert/delete in a `Vec`; measure and document separately.
+
+The headless journal defaults to 60 entries across both stacks. It accepts a byte limit for measurement and policy testing. Eviction removes the farthest undo or redo before dropping any nearer step and retains the newest oversized entry alone. The estimate counts entries, labels, footprint and selection buffers, retained change payloads and their nested allocations. It counts each reachable relief or backdrop blob once across both stacks, including its reference counts. B-tree node storage is approximated. Allocator overhead, spare stack capacity, staging allocations and the current project are outside this metric. Run `cargo test --locked --release --test integration history_memory::journal_measurement -- --ignored --nocapture` in separate processes to measure the headless journal.
 
 ### Coexistence during migration (private delta adapter)
 

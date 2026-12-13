@@ -1,0 +1,192 @@
+use crate::document::edit::{Change, ListEdit};
+use crate::ids::{LayerId, ObjectId, OperationId};
+use crate::model::LoopData;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Collection {
+    Shapes,
+    Groups,
+    Layers,
+    Arrays,
+    Parts,
+    Instances,
+    Operations,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Key {
+    Object(ObjectId),
+    Operation(OperationId),
+    OperationExists(OperationId),
+    Layer(LayerId),
+    LayerExists(LayerId),
+    Group(i64),
+    Array(i64),
+    // Final validation requires every Part and array to have a user. Changes
+    // to their users can conflict even when they touch disjoint object ids.
+    PartUsers(ObjectId),
+    ArrayUsers(i64),
+    Order(Collection),
+    ActiveLayer,
+    Backdrop,
+    Relief,
+    Stock,
+    Job,
+    Machine,
+    Tools,
+    Clamps,
+    Notes,
+    Selection,
+}
+
+#[derive(Default)]
+pub(super) struct Footprint {
+    reads: Vec<Key>,
+    writes: Vec<Key>,
+}
+
+impl Footprint {
+    pub(super) fn write_selection(&mut self) {
+        self.writes.push(Key::Selection);
+    }
+
+    pub(super) fn add(&mut self, change: &Change) {
+        use Collection::*;
+        match change {
+            Change::Shape(edit) => {
+                if let Some(shape) = self.list(edit, Shapes, Key::Object, |s| s.id) {
+                    self.shape_refs(shape, true);
+                }
+            }
+            Change::Group(edit) => {
+                self.list(edit, Groups, Key::Group, |g| g.id);
+            }
+            Change::Layer(edit) => {
+                self.list(edit, Layers, Key::Layer, |l| l.id);
+                self.existence(edit, Key::LayerExists, |l| l.id);
+            }
+            Change::Array(edit) => {
+                self.list(edit, Arrays, Key::Array, |a| a.id);
+            }
+            Change::Part(edit) => {
+                if let Some(part) = self.list(edit, Parts, Key::Object, |p| p.id) {
+                    for shape in &part.loops {
+                        self.writes.push(Key::Object(shape.id));
+                        self.shape_refs(shape, false);
+                    }
+                    self.reads
+                        .extend(part.tabs.iter().map(|tab| Key::OperationExists(tab.op)));
+                }
+            }
+            Change::Instance(edit) => {
+                if let Some(instance) = self.list(edit, Instances, Key::Object, |i| i.id) {
+                    self.reads.push(Key::Object(instance.part));
+                    self.writes.push(Key::PartUsers(instance.part));
+                    self.array_use(instance.arr);
+                }
+            }
+            Change::Operation(edit) => {
+                self.existence(edit, Key::OperationExists, |o| o.id);
+                if let Some(op) = self.list(edit, Operations, Key::Operation, |o| o.id) {
+                    self.reads.push(Key::Tools);
+                    self.reads
+                        .extend(op.p.layers.iter().copied().map(Key::LayerExists));
+                    if let Some(tabs) = &op.p.tab_pts {
+                        self.reads.extend(tabs.iter().map(|tab| Key::Object(tab.s)));
+                    }
+                }
+            }
+            Change::SetActiveLayer(id) => {
+                self.writes.push(Key::ActiveLayer);
+                self.reads.push(Key::LayerExists(*id));
+            }
+            Change::SetBackdrop(_) => self.writes.push(Key::Backdrop),
+            Change::SetRelief(_) => self.writes.push(Key::Relief),
+            Change::SetStock(_) => self.writes.push(Key::Stock),
+            Change::SetJob(_) => self.writes.push(Key::Job),
+            Change::SetMachine(_) => {
+                self.writes.push(Key::Machine);
+                self.reads.push(Key::Tools);
+            }
+            Change::SetTools(_) => self.writes.push(Key::Tools),
+            Change::SetClamps(_) => self.writes.push(Key::Clamps),
+            Change::SetNotes(_) => self.writes.push(Key::Notes),
+            Change::SetActiveOperation(_)
+            | Change::SetHiddenOperations(_)
+            | Change::SetShapeCounter(_)
+            | Change::SetOpCounter(_) => {}
+        }
+    }
+
+    fn list<'a, Id: Copy, T>(
+        &mut self,
+        edit: &'a ListEdit<Id, T>,
+        collection: Collection,
+        key: impl FnOnce(Id) -> Key,
+        id_of: impl FnOnce(&T) -> Id,
+    ) -> Option<&'a T> {
+        let (id, value) = match edit {
+            ListEdit::Insert { value, .. } => (id_of(value), Some(value)),
+            ListEdit::Replace { id, value } => (*id, Some(value)),
+            ListEdit::Remove { id } | ListEdit::Move { id, .. } => (*id, None),
+        };
+        if !matches!(edit, ListEdit::Move { .. }) {
+            self.writes.push(key(id));
+        }
+        if !matches!(edit, ListEdit::Replace { .. }) {
+            self.writes.push(Key::Order(collection));
+        }
+        value
+    }
+
+    fn existence<Id: Copy, T>(
+        &mut self,
+        edit: &ListEdit<Id, T>,
+        key: impl FnOnce(Id) -> Key,
+        id_of: impl FnOnce(&T) -> Id,
+    ) {
+        let id = match edit {
+            ListEdit::Insert { value, .. } => id_of(value),
+            ListEdit::Remove { id } => *id,
+            _ => return,
+        };
+        self.writes.push(key(id));
+    }
+
+    fn shape_refs(&mut self, shape: &LoopData, top_level: bool) {
+        self.reads
+            .extend(shape.ops.iter().copied().map(Key::OperationExists));
+        self.reads.extend(shape.lay.map(Key::LayerExists));
+        if top_level {
+            self.reads.extend(shape.grp.map(Key::Group));
+            self.array_use(shape.arr);
+        }
+    }
+
+    fn array_use(&mut self, id: Option<i64>) {
+        self.reads.extend(id.map(Key::Array));
+        self.writes.extend(id.map(Key::ArrayUsers));
+    }
+
+    pub(super) fn finish(&mut self) {
+        self.reads.sort_unstable();
+        self.reads.dedup();
+        self.writes.sort_unstable();
+        self.writes.dedup();
+        self.reads.shrink_to_fit();
+        self.writes.shrink_to_fit();
+    }
+
+    pub(super) fn conflicts(&self, other: &Self) -> bool {
+        self.writes.iter().any(|key| {
+            other.writes.binary_search(key).is_ok() || other.reads.binary_search(key).is_ok()
+        }) || other
+            .writes
+            .iter()
+            .any(|key| self.reads.binary_search(key).is_ok())
+    }
+
+    pub(super) fn heap_bytes(&self) -> usize {
+        (self.reads.capacity() + self.writes.capacity()) * size_of::<Key>()
+    }
+}

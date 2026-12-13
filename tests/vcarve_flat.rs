@@ -802,3 +802,167 @@ fn split_setup_uses_the_first_emitted_tool_including_clearing_fallback() {
         }
     }
 }
+
+#[test]
+fn an_end_mill_too_wide_for_the_floor_clears_as_deep_as_it_fits_and_says_what_would_fit() {
+    // 8 mm wide: the floor at 3 mm is 2 mm wide, too narrow for the 3.175 mm end mill.
+    let mut d = project(Some(3.0), true);
+    d.ops[0].p.flat_pass = Some(1.5);
+    d.loops[0] = shapes::new_rect([20.0, 36.0], [80.0, 44.0], 0.0, OperationId::from_wire(1));
+    let out = generate(&d, Units::Metric).unwrap();
+    let deepest = out
+        .moves
+        .iter()
+        .filter(|m| m.cut && m.alt)
+        .map(|m| -m.to[2])
+        .fold(0.0, f64::max);
+    // It fits down to (8 - 3.175 - 2 * 0.04) / 2 = 2.37 mm, not only to the 1.5 mm pass split.
+    assert!(deepest > 2.2 && deepest < 2.4, "{deepest}");
+    let notes: Vec<_> = out.notes.iter().map(|n| n.text.as_str()).collect();
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("does not fit on the floor at the flat depth")),
+        "{notes:?}"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("An end mill of 1.8 mm or less")),
+        "{notes:?}"
+    );
+    // The 1.9 mm offset leaves a sliver that does not survive path cleanup.
+    let id = d.ops[0].p.tool2.clone().unwrap();
+    for (dia, reaches) in [(1.9, false), (1.8, true)] {
+        d.tools.iter_mut().find(|t| t.id == id).unwrap().dia = dia;
+        let retry = generate(&d, Units::Metric).unwrap();
+        assert_eq!(
+            retry
+                .moves
+                .iter()
+                .any(|m| m.cut && m.alt && (m.to[2] + 3.0).abs() < 1e-6),
+            reaches,
+            "diameter {dia}"
+        );
+    }
+    // The V-bit still finishes the whole floor to the flat depth.
+    assert!(out
+        .moves
+        .iter()
+        .any(|m| m.cut && !m.alt && (m.to[2] + 3.0).abs() < 1e-6));
+}
+
+/// The reported layout: a 12 mm 90° V-bit (4 mm stepdown) and an 8 mm end mill, 5.25 mm flat
+/// depth: in a 17.5 mm wide rectangle the end mill fits down to about 4.7 mm, not on the floor.
+fn narrow_floor_project(rects: &[[f64; 4]]) -> patiocnc_core::ProjectData {
+    let mut d = project(Some(5.25), true);
+    d.stock.w = 200.0;
+    d.stock.h = 150.0;
+    d.ops[0].p.depth = 10.5;
+    let id = d.ops[0].p.tool2.clone().unwrap();
+    let flat = d.tools.iter_mut().find(|t| t.id == id).unwrap();
+    flat.dia = 8.0;
+    flat.pd = 5.0;
+    let v = d.tools.iter_mut().find(|t| t.id == "v90").unwrap();
+    v.pd = 4.0;
+    d.loops.clear();
+    for &[x0, y0, x1, y1] in rects {
+        d.loops.push(shapes::new_rect(
+            [x0, y0],
+            [x1, y1],
+            0.0,
+            OperationId::from_wire(1),
+        ));
+    }
+    d
+}
+
+/// V-bit cutting length (mm) at constant `z` inside `[x0, y0, x1, y1]`.
+fn v_len_at(out: &patiocnc_core::Output, z: f64, [x0, y0, x1, y1]: [f64; 4]) -> f64 {
+    out.moves
+        .iter()
+        .filter(|m| {
+            m.cut
+                && !m.alt
+                && (m.from[2] - z).abs() < 1e-3
+                && (m.to[2] - z).abs() < 1e-3
+                && [m.from, m.to]
+                    .iter()
+                    .all(|p| (x0..=x1).contains(&p[0]) && (y0..=y1).contains(&p[1]))
+        })
+        .map(|m| (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]))
+        .sum()
+}
+
+#[test]
+fn a_floor_the_end_mill_never_reaches_gets_the_full_floor_stepover() {
+    let narrow = [20.0, 20.0, 37.5, 80.0];
+    let wide = [60.0, 20.0, 120.0, 80.0];
+    // The end mill clears the wide floor; the narrow one is the V-bit's alone.
+    let both = generate(&narrow_floor_project(&[narrow, wide]), Units::Metric).unwrap();
+    assert!(both
+        .moves
+        .iter()
+        .any(|m| m.cut && m.alt && m.to[0] > 60.0 && (m.to[2] + 5.25).abs() < 1e-3));
+    let mut alone = narrow_floor_project(&[narrow]);
+    alone.ops[0].p.tool2 = None;
+    let alone = generate(&alone, Units::Metric).unwrap();
+    // The finer stepover for leftover patches beside an end-mill floor would nearly double it.
+    let (with_mill, without) = (
+        v_len_at(&both, -5.25, narrow),
+        v_len_at(&alone, -5.25, narrow),
+    );
+    assert!(
+        with_mill < without * 1.15,
+        "{with_mill:.0} mm of V-bit floor with the end mill, {without:.0} mm without"
+    );
+}
+
+#[test]
+fn the_v_bit_skips_its_upper_floor_pass_where_the_end_mill_cleared() {
+    let narrow = [20.0, 20.0, 37.5, 80.0];
+    let out = generate(&narrow_floor_project(&[narrow]), Units::Metric).unwrap();
+    let mill_depth = out
+        .moves
+        .iter()
+        .filter(|m| m.cut && m.alt)
+        .map(|m| -m.to[2])
+        .fold(0.0, f64::max);
+    assert!(mill_depth > 4.5 && mill_depth < 5.0, "{mill_depth}");
+    // The V-bit's 4 mm stepdown splits the 5.25 mm floor into passes at 2.625 and 5.25 mm. The
+    // end mill already cleared the floor's width at 2.625 mm, so only edge pieces remain there.
+    let (upper, floor) = (
+        v_len_at(&out, -2.625, narrow),
+        v_len_at(&out, -5.25, narrow),
+    );
+    assert!(floor > 1000.0, "{floor}");
+    assert!(
+        upper < floor * 0.15,
+        "{upper:.0} mm at 2.625 mm, {floor:.0} mm at the floor"
+    );
+}
+
+#[test]
+fn recommended_mill_actually_clears_a_borderline_floor() {
+    // At 5.25 mm depth this leaves 1.56 mm. A 1.5 mm mill passes the
+    // approximate disk test but needs 1.58 mm including path padding.
+    let mut d = narrow_floor_project(&[[20.0, 20.0, 32.06, 80.0]]);
+    let out = generate(&d, Units::Metric).unwrap();
+    let note = out
+        .notes
+        .iter()
+        .find_map(|n| n.text.split_once("An end mill of "))
+        .unwrap()
+        .1;
+    let dia: f64 = note.split_whitespace().next().unwrap().parse().unwrap();
+    let id = d.ops[0].p.tool2.clone().unwrap();
+    d.tools.iter_mut().find(|t| t.id == id).unwrap().dia = dia;
+    let retry = generate(&d, Units::Metric).unwrap();
+    assert!(
+        retry
+            .moves
+            .iter()
+            .any(|m| m.cut && m.alt && (m.to[2] + 5.25).abs() < 1e-6),
+        "{note}"
+    );
+}

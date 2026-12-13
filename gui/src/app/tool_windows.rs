@@ -51,6 +51,7 @@ pub struct AlignTool {
 #[derive(Default)]
 pub struct ToolWindows {
     pub offset: OffsetTool,
+    pub tile_fill: crate::tile_fill::TileFillTool,
     pub combine: CombineTool,
     pub align: AlignTool,
     pub clean: crate::cleanup::CleanTool,
@@ -83,6 +84,7 @@ impl ToolWindows {
         self.array.open = false;
         self.nest.open = false;
         self.offset.open = false;
+        self.tile_fill.open = false;
         self.corners.open = false;
         self.clean.open = false;
         self.fingers.open = false;
@@ -107,6 +109,7 @@ impl ToolWindows {
         match w {
             ToolWin::Align => self.align.open,
             ToolWin::Offset => self.offset.open,
+            ToolWin::TileFill => self.tile_fill.open,
             ToolWin::Array => self.array.open,
             ToolWin::Nest => self.nest.open,
             ToolWin::Corners => self.corners.open,

@@ -342,9 +342,10 @@ impl App {
 
     /// Safety net for any way of opening a tool window: when more than one is open, the one opened last stays.
     pub fn one_tool_window(&mut self) {
-        const ALL: [ToolWin; 11] = [
+        const ALL: [ToolWin; 12] = [
             ToolWin::Align,
             ToolWin::Offset,
+            ToolWin::TileFill,
             ToolWin::Array,
             ToolWin::Nest,
             ToolWin::Corners,
@@ -383,6 +384,7 @@ impl App {
         match w {
             ToolWin::Align => self.tools.align.open = true,
             ToolWin::Offset => self.tools.offset.open = true,
+            ToolWin::TileFill => crate::tile_fill::open(self),
             ToolWin::Array => {
                 self.array_load();
                 self.tools.array.open = true;

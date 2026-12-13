@@ -254,6 +254,7 @@ pub enum Level {
 pub enum ToolWin {
     Align,
     Offset,
+    TileFill,
     Array,
     Nest,
     Corners,

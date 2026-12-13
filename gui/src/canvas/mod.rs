@@ -93,12 +93,14 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         // an open tool dialog (fillet, offset, array, combine, clean up) is closed first; the selection stays for the next press
         if app.tools.corners.open
             || app.tools.offset.open
+            || app.tools.tile_fill.open
             || app.tools.combine.open
             || app.tools.array.open
             || app.tools.clean.open
         {
             app.tools.corners.open = false;
             app.tools.offset.open = false;
+            app.tools.tile_fill.open = false;
             app.tools.combine.open = false;
             app.tools.array.open = false;
             app.tools.clean.open = false;

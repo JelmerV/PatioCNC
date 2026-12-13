@@ -191,7 +191,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                     app.menu_item_short(ui, id);
                 }
             });
-            for id in [A::Align, A::Array, A::Nest] {
+            for id in [A::Align, A::Array, A::Nest, A::TileFill] {
                 app.menu_item(ui, id);
             }
             ui.separator();

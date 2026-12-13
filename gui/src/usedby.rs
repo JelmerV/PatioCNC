@@ -4,20 +4,17 @@ use patiocnc_core::ids::OperationId;
 use patiocnc_core::{
     i18n::{tr, tr_f},
     model::ProjectData,
-    shapes::{self, Membership},
+    shapes::Membership,
 };
 use std::collections::BTreeSet;
 #[derive(Default)]
 pub struct Outcome {
-    /// Attach the selected shapes to an operation or detach them from it: the caller applies it as an edit ([`apply`]).
+    /// Attach the selected shapes to an operation or detach them from it: the caller applies it through the selection bar
+    /// command (`commands::modify::selection_bar`).
     pub action: Option<(OperationId, Membership)>,
     pub navigate: Option<OperationId>,
 }
 
-/// Applies a chip's attach or detach to the project; true when it changed anything.
-pub fn apply(d: &mut ProjectData, sel: &BTreeSet<u64>, action: (OperationId, Membership)) -> bool {
-    shapes::edit_operation_shapes(d, sel, action.0, action.1)
-}
 pub fn row(ui: &mut egui::Ui, d: &ProjectData, sel: &BTreeSet<u64>) -> Outcome {
     let total = sel.len();
     // cut by the operation (linked, or on one of its layers), and linked to it by hand: only a link can be detached
@@ -91,7 +88,7 @@ mod tests {
                 },
             );
             if let Some(a) = result.action.take() {
-                apply(d, &sel, a);
+                patiocnc_core::shapes::edit_operation_shapes(d, &sel, a.0, a.1);
             }
             for s in out.shapes {
                 if let egui::Shape::Text(t) = s.shape {

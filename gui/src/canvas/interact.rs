@@ -350,23 +350,14 @@ impl App {
                         app.canvas.snap_hit.set(hit);
                         let (sb, orig) = (*start_bbox, orig.clone());
                         let sel = app.doc.selection().clone();
-                        app.edit_continuous(None, |d| {
-                            let orig_map: std::collections::HashMap<
-                                u64,
-                                &patiocnc_core::model::LoopData,
-                            > = orig.iter().map(|(id, l)| (*id, l)).collect();
-                            for s in &mut d.loops {
-                                if let Some(l) = orig_map.get(&s.id.get()) {
-                                    *s = (*l).clone();
-                                }
-                            }
-                            let mut refs: Vec<&mut patiocnc_core::model::LoopData> = d
-                                .loops
-                                .iter_mut()
-                                .filter(|l| sel.contains(&l.id.get()))
-                                .collect();
-                            shapes::fit_to_bbox(&mut refs, sb, nb);
-                        });
+                        let r = patiocnc_core::commands::modify::resize_drag(
+                            &mut app.doc,
+                            &sel,
+                            &orig,
+                            sb,
+                            nb,
+                        );
+                        app.command(r);
                     }
                     if let (
                         Drag::Rotate {
@@ -393,25 +384,15 @@ impl App {
                             deg = patiocnc_core::alignment::snap_angle(deg, 15.0);
                         }
                         let sel = app.doc.selection().clone();
-                        app.edit_continuous(None, |d| {
-                            let orig_map: std::collections::HashMap<
-                                u64,
-                                &patiocnc_core::model::LoopData,
-                            > = orig.iter().map(|(id, l)| (*id, l)).collect();
-                            for s in &mut d.loops {
-                                if let Some(l) = orig_map.get(&s.id.get()) {
-                                    *s = (*l).clone();
-                                }
-                            }
-                            shapes::rotate_selection(
-                                &mut d.loops,
-                                &mut d.ops,
-                                &sel,
-                                pivot,
-                                deg,
-                                &tabs0,
-                            );
-                        });
+                        let r = patiocnc_core::commands::modify::rotate_drag(
+                            &mut app.doc,
+                            &sel,
+                            &orig,
+                            pivot,
+                            deg,
+                            &tabs0,
+                        );
+                        app.command(r);
                         app.canvas.drag = Drag::Rotate {
                             pivot,
                             a0,
@@ -433,12 +414,16 @@ impl App {
                             .as_ref()
                             .is_some_and(|b| (b.x - t[0]).abs() > 1e-9 || (b.y - t[1]).abs() > 1e-9)
                         {
-                            app.edit_continuous(None, |d| {
-                                if let Some(b) = d.backdrop.as_mut() {
+                            let r = patiocnc_core::commands::edit_backdrop(
+                                &mut app.doc,
+                                None,
+                                true,
+                                |b| {
                                     b.x = t[0];
                                     b.y = t[1];
-                                }
-                            });
+                                },
+                            );
+                            app.command(r);
                         }
                     }
                     if let (Drag::BackdropSize { anchor, sx, sy }, Some(cur)) =
@@ -454,13 +439,17 @@ impl App {
                                     || (b.x - x).abs() > 1e-9
                                     || (b.y - y).abs() > 1e-9
                             }) {
-                                app.edit_continuous(None, |d| {
-                                    if let Some(b) = d.backdrop.as_mut() {
+                                let r = patiocnc_core::commands::edit_backdrop(
+                                    &mut app.doc,
+                                    None,
+                                    true,
+                                    |b| {
                                         b.w = w;
                                         b.x = x;
                                         b.y = y;
-                                    }
-                                });
+                                    },
+                                );
+                                app.command(r);
                             }
                         }
                     }
@@ -473,12 +462,16 @@ impl App {
                             (r.x - t[0]).abs() > 1e-9 || (r.y - t[1]).abs() > 1e-9
                         });
                         if moved {
-                            app.edit_continuous(None, |d| {
-                                if let Some(r) = d.relief.as_mut() {
+                            let r = patiocnc_core::commands::edit_relief(
+                                &mut app.doc,
+                                None,
+                                true,
+                                |r| {
                                     r.x = t[0];
                                     r.y = t[1];
-                                }
-                            });
+                                },
+                            );
+                            app.command(r);
                         }
                     }
                     if let (Drag::Clamp { idx, start, orig }, Some(cur)) =
@@ -491,12 +484,18 @@ impl App {
                             (c.x - t[0]).abs() > 1e-9 || (c.y - t[1]).abs() > 1e-9
                         });
                         if moved {
-                            app.edit_continuous(None, |d| {
-                                if let Some(c) = d.clamps.get_mut(idx) {
-                                    c.x = t[0];
-                                    c.y = t[1];
-                                }
-                            });
+                            let r = patiocnc_core::commands::edit_clamps(
+                                &mut app.doc,
+                                None,
+                                true,
+                                |cs| {
+                                    if let Some(c) = cs.get_mut(idx) {
+                                        c.x = t[0];
+                                        c.y = t[1];
+                                    }
+                                },
+                            );
+                            app.command(r);
                         }
                     }
                     if let (Drag::Pivot { start, orig }, Some(cur)) = (&app.canvas.drag, pointer_w)
@@ -794,7 +793,12 @@ impl App {
                                 let p = resolve_point(app, w, keys.free()).p;
                                 let mut pt = [shapes::new_point(p, None)];
                                 app.stamp_layer(&mut pt);
-                                app.edit(None, |d| d.loops.extend(pt));
+                                let r = patiocnc_core::commands::add_shapes(
+                                    &mut app.doc,
+                                    None,
+                                    pt.to_vec(),
+                                );
+                                app.command(r);
                                 app.doc.sel_mut().clear();
                             }
                         }

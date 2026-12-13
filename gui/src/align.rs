@@ -51,9 +51,11 @@ pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> boo
         return false;
     }
     let (sw, sh) = (doc.data().stock.w, doc.data().stock.h);
-    let (_, c) = doc.edit(Some(patiocnc_core::i18n::tr("Align")), |d| {
-        let mv = |d: &mut patiocnc_core::model::ProjectData, u: &[u64], dx: f64, dy: f64| {
-            patiocnc_core::parts::translate_selection(d, &u.iter().copied().collect(), dx, dy);
+    let d = doc.data();
+    let mut moves: Vec<(std::collections::BTreeSet<u64>, f64, f64)> = Vec::new();
+    {
+        let mut mv = |_: &patiocnc_core::model::ProjectData, u: &[u64], dx: f64, dy: f64| {
+            moves.push((u.iter().copied().collect(), dx, dy));
         };
         if !each {
             let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
@@ -124,8 +126,13 @@ pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> boo
                 pos += (l1 - l0) + gap;
             }
         }
-    });
-    c.any()
+    }
+    let r = patiocnc_core::commands::translate_each(
+        doc,
+        Some(patiocnc_core::i18n::tr("Align")),
+        &moves,
+    );
+    r.is_ok_and(|o| o.changed.any())
 }
 
 /// The palette button. Greyed out until something is selected (and for a locked drawing).

@@ -117,10 +117,8 @@ pub fn window(
         let shapes = current.shapes.clone();
         let target = current.target;
         *ask = None;
-        let (grouped, _) = doc.edit(Some(tr("Group")), |d| {
-            selection::group_on_layer(d, &shapes, target)
-        });
-        return grouped;
+        let r = patiocnc_core::commands::drawing::group_on_layer(doc, &shapes, target);
+        return r.ok().and_then(|o| o.value);
     }
     if cancel {
         *ask = None;

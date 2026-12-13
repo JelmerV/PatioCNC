@@ -21,7 +21,8 @@ impl App {
         if after >= before {
             return Some(tr("Nothing to simplify at this tolerance.").into());
         }
-        self.edit(None, |d| d.loops[li] = probe);
+        let r = patiocnc_core::commands::drawing::replace_shape(&mut self.doc, probe);
+        self.command(r);
         Some(tr_f(
             "Simplified: {before} \u{2192} {after} points.",
             &[("before", &before), ("after", &after)],
@@ -43,7 +44,8 @@ impl App {
         else {
             return Some(tr("The selected points are not sharp corners.").into());
         };
-        self.edit(None, |d| d.loops[li] = r);
+        let r = patiocnc_core::commands::drawing::replace_shape(&mut self.doc, r);
+        self.command(r);
         let what = if kind == shapes::CornerKind::Chamfer {
             tr_n(n as u64, "Chamfered {n} corner", "Chamfered {n} corners")
         } else {

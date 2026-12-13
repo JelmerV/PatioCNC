@@ -69,31 +69,8 @@ impl App {
             return Some(tr("There are no sharp corners in the selection.").into());
         }
         // rounded letters are no longer what the font draws: a changed text becomes plain outlines
-        let texts = self.edit(Some(patiocnc_core::i18n::tr("Fillet and chamfer")), |d| {
-            let mut by_id: std::collections::HashMap<u64, patiocnc_core::model::LoopData> =
-                changes.into_iter().collect();
-            let mut texts: Vec<i64> = Vec::new();
-            for l in &mut d.loops {
-                if let Some(r) = by_id.remove(&l.id.get()) {
-                    if let Some(g) = l
-                        .grp
-                        .filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some()))
-                    {
-                        texts.push(g);
-                    }
-                    *l = r;
-                }
-            }
-            texts.sort_unstable();
-            texts.dedup();
-            for g in &texts {
-                for l in d.loops.iter_mut().filter(|l| l.grp == Some(*g)) {
-                    l.grp = None;
-                }
-                d.groups.retain(|x| x.id != *g);
-            }
-            texts
-        });
+        let r = patiocnc_core::commands::drawing::replace_corners(&mut self.doc, changes);
+        let texts = self.command(r).unwrap_or_default();
         let _ = corners;
         let mut note = String::new();
         if limited > 0 {
@@ -265,41 +242,8 @@ impl App {
                 tr("There are no sharp inside corners that need a relief for this cutter.").into(),
             );
         };
-        let (new_sel, texts) = self.edit(Some(patiocnc_core::i18n::tr("Dog-bone corners")), |d| {
-            let mut texts: Vec<i64> = idx
-                .iter()
-                .filter_map(|&i| d.loops[i].grp)
-                .filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some()))
-                .collect();
-            texts.sort_unstable();
-            texts.dedup();
-            let gone: Vec<u64> = idx
-                .iter()
-                .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                .map(|id| id.get())
-                .collect();
-            for &i in idx.iter().rev() {
-                d.loops.remove(i);
-            }
-            shapes::tabs_drop(&mut d.ops, &gone);
-            for g in &texts {
-                for l in d.loops.iter_mut().filter(|l| l.grp == Some(*g)) {
-                    l.grp = None;
-                }
-                d.groups.retain(|x| x.id != *g);
-            }
-            let start = d.loops.len();
-            d.loops.extend(result);
-            patiocnc_core::ids::normalize(d);
-            (
-                d.loops[start..]
-                    .iter()
-                    .map(|l| l.id.get())
-                    .collect::<std::collections::BTreeSet<u64>>(),
-                texts,
-            )
-        });
-        self.doc.set_selection(new_sel);
+        let r = patiocnc_core::commands::drawing::dogbones(&mut self.doc, &idx, result);
+        let texts = self.command(r).unwrap_or_default();
         let mut note = if tbone {
             tr_n(n as u64, "{n} T-bone added.", "{n} T-bones added.")
         } else {

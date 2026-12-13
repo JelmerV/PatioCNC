@@ -103,8 +103,8 @@ pub fn window(
             .copied()
             .filter(|id| doc.data().loops.iter().any(|l| l.id.get() == *id))
             .collect();
-        let (detached, c) = doc.edit(None, |d| deps::detach(d, &shapes, op));
-        if detached && c.any() {
+        let r = patiocnc_core::commands::drawing::detach(doc, &shapes, op);
+        if r.is_ok_and(|o| o.value && o.changed.any()) {
             act = Some(DelAction::Detached);
         }
     }

@@ -221,7 +221,8 @@ pub(super) fn commit_draw(app: &mut App, e: DrawEval) {
     match e.kind {
         DrawKind::PointGrid | DrawKind::BoltCircle => {
             app.stamp_layer(&mut loops);
-            app.edit(None, |d| d.loops.extend(loops));
+            let r = patiocnc_core::commands::add_shapes(&mut app.doc, None, loops);
+            app.command(r);
             app.doc.sel_mut().clear();
         }
         _ => {

@@ -453,38 +453,8 @@ impl App {
             return;
         }
         let sel = self.doc.selection().clone();
-        let fresh = self.edit(Some(tr("Duplicate")), |d| {
-            let pos = patiocnc_core::ids::positions(d, &sel);
-            let mut new = Vec::with_capacity(pos.len());
-            let mut gc = shapes::GroupCopies::new(&d.loops);
-            let mut text_copies: std::collections::HashMap<i64, Option<i64>> = Default::default();
-            for i in pos {
-                let orig = d.loops[i].id;
-                let mut l = d.loops[i].clone();
-                gc.apply(&mut l); // a copy of a group is a group of its own (and gets id = 0)
-                                  // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's shape is loose
-                l.grp = l.grp.and_then(|g| {
-                    *text_copies
-                        .entry(g)
-                        .or_insert_with(|| shapes::copy_text_group(d, g))
-                });
-                new.push((orig, l));
-            }
-            // a duplicated instance is a new placement of the same Part, in the same place, as a duplicated shape is
-            let mut fresh: std::collections::BTreeSet<u64> =
-                patiocnc_core::parts::duplicate_instances(d, &sel, 0.0, 0.0)
-                    .into_iter()
-                    .collect();
-            for (orig, mut l) in new {
-                let to = patiocnc_core::ids::fresh(d);
-                l.id = to;
-                d.loops.push(l);
-                shapes::tabs_copy(&mut d.ops, orig, to);
-                fresh.insert(to.get());
-            }
-            fresh
-        });
-        self.doc.set_selection(fresh);
+        let r = patiocnc_core::commands::modify::duplicate(&mut self.doc, &sel);
+        self.command(r);
     }
 
     /// Grows (or shrinks) the selected closed shapes by `dist` mm. With `keep` the originals stay and the
@@ -494,55 +464,11 @@ impl App {
             return None;
         }
         let sel = self.doc.selection().clone();
-        let (skipped, vanished, new_sel) = self.edit(Some(tr("Offset")), |d| {
-            let (mut skipped, mut vanished) = (0, 0);
-            let mut added: Vec<patiocnc_core::model::LoopData> = vec![];
-            let mut replaced: Vec<u64> = vec![];
-            let mut removed: Vec<u64> = vec![];
-            for pos in patiocnc_core::ids::positions(d, &sel) {
-                let l = d.loops[pos].clone();
-                let id = l.id;
-                if !l.closed() {
-                    skipped += 1;
-                    continue;
-                }
-                let mut res = shapes::offset_loop(&l, dist);
-                if res.is_empty() {
-                    vanished += 1;
-                    continue;
-                }
-                if keep {
-                    added.extend(res);
-                } else if res.len() == 1 {
-                    let mut nl = res.swap_remove(0);
-                    nl.id = id;
-                    d.loops[pos] = nl;
-                    replaced.push(id.get());
-                } else {
-                    removed.push(id.get());
-                    added.extend(res);
-                }
-            }
-            if !removed.is_empty() {
-                let rem_set: std::collections::HashSet<u64> = removed.iter().copied().collect();
-                d.loops.retain(|l| !rem_set.contains(&l.id.get()));
-                shapes::tabs_drop(&mut d.ops, &removed);
-            }
-            let start = d.loops.len();
-            d.loops.extend(added);
-            patiocnc_core::ids::normalize(d);
-            let fresh: Vec<u64> = d.loops[start..].iter().map(|l| l.id.get()).collect();
-            (
-                skipped,
-                vanished,
-                replaced
-                    .iter()
-                    .copied()
-                    .chain(fresh)
-                    .collect::<std::collections::BTreeSet<u64>>(),
-            )
-        });
-        self.doc.set_selection(new_sel);
+        let r = patiocnc_core::commands::modify::offset(&mut self.doc, &sel, dist, keep);
+        let patiocnc_core::commands::modify::OffsetSkips {
+            open: skipped,
+            vanished,
+        } = self.command(r).unwrap_or_default();
         let mut notes = vec![];
         if skipped > 0 {
             notes.push(patiocnc_core::i18n::tr_n(
@@ -598,18 +524,8 @@ impl App {
         if result.is_empty() {
             return Some(tr("Nothing is left: the shapes do not overlap that way.").into());
         }
-        let new_sel = self.edit(Some(tr("Combine shapes")), |d| {
-            if !keep {
-                let idx_set: std::collections::HashSet<u64> = idx.iter().copied().collect();
-                d.loops.retain(|l| !idx_set.contains(&l.id.get()));
-                shapes::tabs_drop(&mut d.ops, &idx);
-            }
-            let start = d.loops.len();
-            d.loops.extend(result);
-            patiocnc_core::ids::normalize(d);
-            d.loops[start..].iter().map(|l| l.id.get()).collect()
-        });
-        self.doc.set_selection(new_sel);
+        let r = patiocnc_core::commands::modify::combine(&mut self.doc, &idx, result, keep);
+        self.command(r);
         if open > 0 {
             Some(patiocnc_core::i18n::tr_n(
                 open as u64,
@@ -644,17 +560,9 @@ impl App {
             return;
         }
         self.canvas.rotate_mode = false;
-        let label = if left_right {
-            tr("Mirror left to right")
-        } else {
-            tr("Mirror top to bottom")
-        };
         let sel = self.doc.selection().clone();
-        self.edit(Some(label), |d| {
-            let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
-            shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, left_right, &tabs0);
-            patiocnc_core::parts::mirror_instances(d, &sel, left_right);
-        });
+        let r = patiocnc_core::commands::modify::mirror(&mut self.doc, &sel, left_right);
+        self.command(r);
     }
 
     /// Mirror-copy: a mirrored copy of the selection beside it (left to right) or above it (top to bottom), at the Array tool's last
@@ -670,21 +578,8 @@ impl App {
         } else {
             self.tools.array.gap_y
         };
-        let label = if left_right {
-            tr("Mirror-copy left to right")
-        } else {
-            tr("Mirror-copy top to bottom")
-        };
-        let fresh = self.edit(Some(label), |d| {
-            let mut f = shapes::mirror_copy_selection(d, &sel, left_right, gap);
-            f.extend(patiocnc_core::parts::mirror_copy_instances(
-                d, &sel, left_right, gap,
-            ));
-            f
-        });
-        if !fresh.is_empty() {
-            self.doc.set_selection(fresh.into_iter().collect());
-        }
+        let r = patiocnc_core::commands::modify::mirror_copy(&mut self.doc, &sel, left_right, gap);
+        self.command(r);
     }
 
     /// Turns the selection by `deg` degrees (counter-clockwise is positive) about the centre of its box (Modify menu).
@@ -698,14 +593,10 @@ impl App {
         };
         self.canvas.rotate_mode = false;
         self.canvas.rot_pivot = None;
-        let label = patiocnc_core::i18n::tr_f("Rotate {deg}°", &[("deg", &deg)]);
         let sel = self.doc.selection().clone();
-        self.edit(Some(&label), |d| {
-            let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
-            let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-            shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, c, deg, &tabs0);
-            patiocnc_core::parts::rotate_instances(d, &sel, c, deg);
-        });
+        let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+        let r = patiocnc_core::commands::modify::rotate(&mut self.doc, &sel, c, deg);
+        self.command(r);
     }
 
     /// Shows the rotate handles and the angle field for the selection, like a double click on it (Modify menu).
@@ -752,16 +643,11 @@ impl App {
 
     pub fn add_loop(&mut self, mut l: patiocnc_core::model::LoopData) {
         l.lay = self.new_shape_layer();
-        let id = self.edit(None, |d| {
-            l.id = patiocnc_core::ids::fresh(d);
-            let id = l.id;
-            d.loops.push(l);
-            id
-        });
+        let r = patiocnc_core::commands::modify::add_shape(&mut self.doc, l);
+        self.command(r);
         // drawing a shape hands control back to the select tool
         self.canvas.mode = Mode::Select;
         self.canvas.poly.clear();
-        self.doc.set_selection([id.get()].into_iter().collect());
     }
 
     /// The object snap point near `p`, if object snap is on and one is close. Hidden shapes and the shapes being moved or edited

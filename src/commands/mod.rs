@@ -66,6 +66,188 @@ pub fn update_operations(d: &ProjectData, mut f: impl FnMut(&mut Operation)) -> 
         .collect()
 }
 
+/// The typed changes a project helper makes that still changes a whole project (most structural commands: arrays, Parts,
+/// generators, imports): `f` runs on a private working copy of `d`, the document's reference repairs follow
+/// (`ids::normalize`, `shapes::repair_refs`), and the difference from `d` comes back as typed changes, matched by stable id.
+/// The working copy is local to the command and never reaches the journal: history stays typed inverses. Commands on a
+/// handful of entities (the hot paths: drags, nudges, property fields) build their changes directly instead.
+pub fn derived<R>(d: &ProjectData, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Vec<Change>) {
+    let mut w = d.clone();
+    let r = f(&mut w);
+    crate::ids::normalize(&mut w);
+    shapes::repair_refs(&mut w);
+    (r, crate::document::derive_changes(d, &w))
+}
+
+/// One step built by [`derived`]: `label` names it (`None`: named from the change).
+pub fn run<R>(
+    doc: &mut Document,
+    label: Option<&str>,
+    f: impl FnOnce(&mut ProjectData) -> R,
+) -> Result<Outcome<R>, EditError> {
+    let (r, changes) = derived(doc.data(), f);
+    let changed = doc.apply(label, changes)?;
+    Ok(outcome(doc, r, changed))
+}
+
+/// One frame of a gesture built by [`derived`]: joins the open gesture, as [`Document::apply_continuous`].
+pub fn run_continuous<R>(
+    doc: &mut Document,
+    label: Option<&str>,
+    f: impl FnOnce(&mut ProjectData) -> R,
+) -> Result<Outcome<R>, EditError> {
+    let (r, changes) = derived(doc.data(), f);
+    let changed = doc.apply_continuous(label, changes)?;
+    Ok(outcome(doc, r, changed))
+}
+
+/// Applies `changes` as one step (`continuous` false) or as a frame of the open gesture (`continuous` true).
+fn commit(
+    doc: &mut Document,
+    label: Option<&str>,
+    changes: Vec<Change>,
+    continuous: bool,
+) -> Result<Outcome<()>, EditError> {
+    let changed = if continuous {
+        doc.apply_continuous(label, changes)?
+    } else {
+        doc.apply(label, changes)?
+    };
+    Ok(outcome(doc, (), changed))
+}
+
+/// Changes the top-level shapes whose id is in `ids` with `f` (a node edit, a handle drag): one step, or with `continuous` a
+/// frame of the open gesture. Only the shapes `f` changes are replaced.
+pub fn edit_shapes(
+    doc: &mut Document,
+    label: Option<&str>,
+    ids: &BTreeSet<u64>,
+    continuous: bool,
+    f: impl FnMut(&mut LoopData),
+) -> Result<Outcome<()>, EditError> {
+    let changes = update_shapes(doc.data(), ids, f);
+    commit(doc, label, changes, continuous)
+}
+
+/// Changes the operation `id` with `f`; nothing when there is no such operation or `f` leaves it as it was.
+pub fn edit_operation(
+    doc: &mut Document,
+    label: Option<&str>,
+    id: OperationId,
+    continuous: bool,
+    mut f: impl FnMut(&mut Operation),
+) -> Result<Outcome<()>, EditError> {
+    let changes = update_operations(doc.data(), |o| {
+        if o.id == id {
+            f(o)
+        }
+    });
+    commit(doc, label, changes, continuous)
+}
+
+/// Changes the backdrop picture with `f`; nothing when there is none.
+pub fn edit_backdrop(
+    doc: &mut Document,
+    label: Option<&str>,
+    continuous: bool,
+    f: impl FnOnce(&mut crate::backdrop::Backdrop),
+) -> Result<Outcome<()>, EditError> {
+    let mut v = doc.data().backdrop.clone();
+    let changes = match v.as_mut() {
+        Some(b) => {
+            f(b);
+            if v != doc.data().backdrop {
+                vec![Change::SetBackdrop(v)]
+            } else {
+                vec![]
+            }
+        }
+        None => vec![],
+    };
+    commit(doc, label, changes, continuous)
+}
+
+/// Sets (or with `None` removes) the backdrop picture.
+pub fn set_backdrop(
+    doc: &mut Document,
+    label: Option<&str>,
+    v: Option<crate::backdrop::Backdrop>,
+) -> Result<Outcome<()>, EditError> {
+    let changes = if v != doc.data().backdrop {
+        vec![Change::SetBackdrop(v)]
+    } else {
+        vec![]
+    };
+    commit(doc, label, changes, false)
+}
+
+/// Changes the relief model with `f`; nothing when there is none.
+pub fn edit_relief(
+    doc: &mut Document,
+    label: Option<&str>,
+    continuous: bool,
+    f: impl FnOnce(&mut crate::model::Relief),
+) -> Result<Outcome<()>, EditError> {
+    let mut v = doc.data().relief.clone();
+    let changes = match v.as_mut() {
+        Some(r) => {
+            f(r);
+            if v != doc.data().relief {
+                vec![Change::SetRelief(v)]
+            } else {
+                vec![]
+            }
+        }
+        None => vec![],
+    };
+    commit(doc, label, changes, continuous)
+}
+
+/// Sets (or with `None` removes) the relief model.
+pub fn set_relief(
+    doc: &mut Document,
+    label: Option<&str>,
+    v: Option<crate::model::Relief>,
+) -> Result<Outcome<()>, EditError> {
+    let changes = if v != doc.data().relief {
+        vec![Change::SetRelief(v)]
+    } else {
+        vec![]
+    };
+    commit(doc, label, changes, false)
+}
+
+/// Changes the clamp list with `f` (move one, add one, remove one).
+pub fn edit_clamps(
+    doc: &mut Document,
+    label: Option<&str>,
+    continuous: bool,
+    f: impl FnOnce(&mut Vec<crate::model::Clamp>),
+) -> Result<Outcome<()>, EditError> {
+    let mut v = doc.data().clamps.clone();
+    f(&mut v);
+    let changes = if v != doc.data().clamps {
+        vec![Change::SetClamps(v)]
+    } else {
+        vec![]
+    };
+    commit(doc, label, changes, continuous)
+}
+
+/// Adds `new` shapes (drawn points, a point grid) with fresh ids; returns the ids, in order.
+pub fn add_shapes(
+    doc: &mut Document,
+    label: Option<&str>,
+    new: Vec<LoopData>,
+) -> Result<Outcome<Vec<u64>>, EditError> {
+    run(doc, label, |d| {
+        let start = d.loops.len();
+        d.loops.extend(new);
+        crate::ids::normalize(d);
+        d.loops[start..].iter().map(|l| l.id.get()).collect()
+    })
+}
+
 // ------------------------------------------------------------------------------------------------------------------- P1
 
 /// The batch that selects work coordinate system `wcs` (G54 = 0) for the job; empty when it is already chosen.
@@ -103,6 +285,20 @@ pub fn translate_changes(d: &ProjectData, sel: &BTreeSet<u64>, dx: f64, dy: f64)
             }),
     );
     out
+}
+
+/// Moves each group of objects by its own offset, as one step (Align, Distribute). The groups must not share objects.
+pub fn translate_each(
+    doc: &mut Document,
+    label: Option<&str>,
+    moves: &[(BTreeSet<u64>, f64, f64)],
+) -> Result<Outcome<()>, EditError> {
+    let d = doc.data();
+    let changes = moves
+        .iter()
+        .flat_map(|(ids, dx, dy)| translate_changes(d, ids, *dx, *dy))
+        .collect();
+    commit(doc, label, changes, false)
 }
 
 /// P2: moves the selection by `(dx, dy)` mm as one step. The selection is kept.
@@ -284,6 +480,11 @@ pub fn drag_selection(
     let changed = doc.apply_continuous(None, changes)?;
     Ok(outcome(doc, (), changed))
 }
+
+pub mod drawing;
+pub mod modify;
+pub mod tabs;
+pub mod trim;
 
 #[cfg(test)]
 mod tests;

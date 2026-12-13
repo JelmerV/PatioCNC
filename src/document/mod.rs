@@ -22,7 +22,6 @@ pub mod edit;
 pub mod journaled;
 pub(crate) mod label;
 
-#[cfg(test)]
 pub(crate) use derive::changes as derive_changes;
 pub use draft::Draft;
 use edit::{Change, EditError};

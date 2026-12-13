@@ -120,17 +120,8 @@ pub(super) fn tab_interaction(
             match (tab, nearest_outline(app, op_id, cur)) {
                 (TabRef::Own(i), Some((Near::Top(id), q, _, _))) => {
                     if let Some(anchor) = shapes::tab_anchor(&app.doc.data().loops, id, q) {
-                        app.edit_continuous(None, |d| {
-                            if let Some(t) = d
-                                .ops
-                                .iter_mut()
-                                .find(|o| o.id == op_id)
-                                .and_then(|o| o.p.tab_pts.as_mut())
-                                .and_then(|v| v.get_mut(i))
-                            {
-                                *t = anchor;
-                            }
-                        });
+                        let r = patiocnc_core::commands::tabs::drag(&mut app.doc, op_id, i, anchor);
+                        app.command(r);
                     }
                 }
                 // a Part's tab slides along the Part's shapes, on whichever instance the pointer is
@@ -138,9 +129,15 @@ pub(super) fn tab_interaction(
                     if parts::instance(app.doc.data(), inst)
                         .is_some_and(|i| i.part.get() == part) =>
                 {
-                    app.edit_continuous(None, |d| {
-                        parts::move_part_tab(d, part, index, shape, inst, q);
-                    });
+                    let r = patiocnc_core::commands::tabs::drag_part_tab(
+                        &mut app.doc,
+                        part,
+                        index,
+                        shape,
+                        inst,
+                        q,
+                    );
+                    app.command(r);
                 }
                 _ => {}
             }
@@ -160,22 +157,23 @@ pub(super) fn tab_interaction(
                                 if let Some(anchor) =
                                     shapes::tab_anchor(&app.doc.data().loops, id, q)
                                 {
-                                    app.edit(None, |d| {
-                                        if let Some(v) = d
-                                            .ops
-                                            .iter_mut()
-                                            .find(|o| o.id == op_id)
-                                            .and_then(|o| o.p.tab_pts.as_mut())
-                                        {
-                                            v.push(anchor);
-                                        }
-                                    });
+                                    let r = patiocnc_core::commands::tabs::add(
+                                        &mut app.doc,
+                                        op_id,
+                                        anchor,
+                                    );
+                                    app.command(r);
                                 }
                             }
                             Near::Feature { shape, inst } => {
-                                app.edit(None, |d| {
-                                    parts::add_part_tab(d, op_id, shape, inst, q);
-                                });
+                                let r = patiocnc_core::commands::tabs::add_part_tab(
+                                    &mut app.doc,
+                                    op_id,
+                                    shape,
+                                    inst,
+                                    q,
+                                );
+                                app.command(r);
                             }
                         }
                     }
@@ -186,23 +184,12 @@ pub(super) fn tab_interaction(
     if resp.clicked_by(PointerButton::Secondary) {
         match hover_w.and_then(|w| hovered_tab(app, op_id, w)) {
             Some(TabRef::Own(i)) => {
-                app.edit(None, |d| {
-                    if let Some(v) = d
-                        .ops
-                        .iter_mut()
-                        .find(|o| o.id == op_id)
-                        .and_then(|o| o.p.tab_pts.as_mut())
-                    {
-                        if i < v.len() {
-                            v.remove(i);
-                        }
-                    }
-                });
+                let r = patiocnc_core::commands::tabs::remove(&mut app.doc, op_id, i);
+                app.command(r);
             }
             Some(TabRef::Part { part, index }) => {
-                app.edit(None, |d| {
-                    parts::remove_part_tab(d, part, index);
-                });
+                let r = patiocnc_core::commands::tabs::remove_part_tab(&mut app.doc, part, index);
+                app.command(r);
             }
             None => app.ui.esc_request = true, // not on a tab: leave the mode, as Esc does
         }

@@ -54,10 +54,8 @@ pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
             .rot_pivot
             .unwrap_or([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
         let sel = app.doc.selection().clone();
-        app.edit_continuous(None, |d| {
-            let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
-            shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, pivot, deg, &tabs0);
-        });
+        let r = patiocnc_core::commands::modify::rotate_frame(&mut app.doc, &sel, pivot, deg);
+        app.command(r);
         app.canvas.rot_pivot = Some(pivot);
         // a typed angle finishes the turn (Enter), like a dialog's OK: back to the normal handles. Dragging the number keeps going.
         if typed {
@@ -325,30 +323,22 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     }
     if geom || new_name.is_some() || action.is_some() {
         let sel = app.doc.selection().clone();
-        app.edit_continuous(None, |d| {
-            if geom {
-                let mut refs: Vec<&mut patiocnc_core::model::LoopData> = d
-                    .loops
-                    .iter_mut()
-                    .filter(|l| sel.contains(&l.id.get()))
-                    .collect();
-                shapes::fit_to_bbox(
-                    &mut refs,
+        let e = patiocnc_core::commands::modify::BarEdit {
+            fit: geom.then(|| {
+                (
                     b,
                     patiocnc_core::selection::bbox_from_anchor(
                         [x + zx, y + zy],
                         [w.max(0.01), h.max(0.01)],
                         anchor,
                     ),
-                );
-            }
-            if let Some((unit, name)) = &new_name {
-                patiocnc_core::objects::set_name(d, unit, name);
-            }
-            if let Some(a) = action {
-                crate::usedby::apply(d, &sel, a);
-            }
-        });
+                )
+            }),
+            name: new_name,
+            link: action,
+        };
+        let r = patiocnc_core::commands::modify::selection_bar(&mut app.doc, &sel, e);
+        app.command(r);
     }
 }
 

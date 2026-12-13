@@ -4,7 +4,6 @@ use crate::widgets::Tip;
 use eframe::egui;
 use patiocnc_core::cleanup::{self, Options};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
-use patiocnc_core::shapes;
 
 #[derive(Clone)]
 pub struct CleanTool {
@@ -103,10 +102,8 @@ impl App {
         for id in &gone {
             self.doc.sel_mut().remove(id);
         }
-        self.edit(Some(patiocnc_core::i18n::tr("Clean up drawing")), |d| {
-            shapes::tabs_drop(&mut d.ops, &gone);
-            d.loops = res;
-        });
+        let r = patiocnc_core::commands::drawing::clean_up(&mut self.doc, &gone, res);
+        self.command(r);
         let mut parts: Vec<String> = Vec::new();
         if rep.joined > 0 {
             parts.push(tr_n(

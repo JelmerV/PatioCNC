@@ -747,7 +747,7 @@ pub fn copy_text_group(d: &mut ProjectData, old: i64) -> Option<i64> {
     Some(id)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Membership {
     Add,
     Remove,

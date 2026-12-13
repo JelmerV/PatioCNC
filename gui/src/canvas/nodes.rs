@@ -132,7 +132,11 @@ pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
     if del && !app.canvas.node_sel.is_empty() {
         let mut probe = app.doc.data().loops[li].clone();
         if shapes::delete_points(&mut probe, &app.canvas.node_sel) {
-            app.edit(None, |d| d.loops[li] = probe);
+            let ids = std::collections::BTreeSet::from([probe.id.get()]);
+            let r = patiocnc_core::commands::edit_shapes(&mut app.doc, None, &ids, false, |l| {
+                *l = probe.clone()
+            });
+            app.command(r);
             app.canvas.node_sel.clear();
         }
     }
@@ -147,9 +151,11 @@ pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
     );
     if (dx != 0.0 || dy != 0.0) && !app.canvas.node_sel.is_empty() {
         let nodes = app.canvas.node_sel.clone();
-        app.edit(None, |d| {
-            shapes::move_points(&mut d.loops[li], &nodes, dx, dy)
+        let ids = std::collections::BTreeSet::from([app.doc.data().loops[li].id.get()]);
+        let r = patiocnc_core::commands::edit_shapes(&mut app.doc, None, &ids, false, |l| {
+            shapes::move_points(l, &nodes, dx, dy)
         });
+        app.command(r);
     }
 }
 
@@ -215,11 +221,11 @@ pub(super) fn node_interaction(
             let step = [desired[0] - applied[0], desired[1] - applied[1]];
             if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
                 let nodes = app.canvas.node_sel.clone();
-                app.edit_continuous(None, |d| {
-                    if let Some(l) = d.loops.iter_mut().find(|l| l.id.get() == id) {
-                        shapes::move_points(l, &nodes, step[0], step[1]);
-                    }
+                let ids = std::collections::BTreeSet::from([id]);
+                let r = patiocnc_core::commands::edit_shapes(&mut app.doc, None, &ids, true, |l| {
+                    shapes::move_points(l, &nodes, step[0], step[1]);
                 });
+                app.command(r);
                 app.canvas.node_drag = NodeDrag::Move {
                     start,
                     base,
@@ -271,11 +277,15 @@ pub(super) fn node_interaction(
                     return;
                 };
                 if let Some(k) = shapes::insert_point(&mut l, w, tol) {
-                    app.edit(None, |d| {
-                        if let Some(slot) = d.loops.iter_mut().find(|s| s.id.get() == id) {
-                            *slot = l;
-                        }
-                    });
+                    let ids = std::collections::BTreeSet::from([id]);
+                    let r = patiocnc_core::commands::edit_shapes(
+                        &mut app.doc,
+                        None,
+                        &ids,
+                        false,
+                        |s| *s = l.clone(),
+                    );
+                    app.command(r);
                     app.canvas.node_sel.clear();
                     app.canvas.node_sel.insert(k);
                 } else if let Some(h) = app.pick_shape(w, tol).filter(|&h| h != id) {

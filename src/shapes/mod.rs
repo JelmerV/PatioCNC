@@ -9,6 +9,7 @@ mod edit;
 mod linked_offset;
 mod ops;
 mod query;
+pub mod tile_fill;
 
 pub use construct::{
     blank_project, bolt_circle, drag_corners, is_circle, is_point, is_rect, new_circle,

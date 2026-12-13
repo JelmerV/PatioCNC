@@ -109,18 +109,23 @@ the commands and when process-wide state raises the gate.
 
 The adapter requires the complete job set from the latest matching **Tests** pull request run and attempt,
 including Windows for non-Markdown changes. The run must match the PR number and both current SHAs.
-Edits to PR metadata can start a new run at the same SHA. Wait for that run before integrating.
-CI validates the code, while the adapter validates the live PR contract and ownership.
+Body edits reuse code CI. The adapter checks the current contract and ownership directly. A retarget
+needs a run for the new base. Bring the candidate up to date and push it to trigger that run.
 
 Configure strict up-to-date required status checks on the sprint branch, with `test` from GitHub Actions
-as the required aggregate check. Leave merge queues and auto-merge off for the sprint. The coordinator
-uses one trusted checkout and its linked worktrees as the single integration host. Serialize ownership
+as the required aggregate check. Leave merge queues and auto-merge off for the sprint. GitHub only
+pins the candidate head on merge. To prevent a late retarget from merging elsewhere, use a dedicated
+merge credential and an active repository branch ruleset restricting updates to all refs except the
+exact authorized sprint branch. The adapter accepts audited Team and SSH deploy key bypass entries
+on that rule. The merge login must be outside every bypass team and the credential must be able to
+read the rule and its team memberships. If the repository cannot establish this fence, use maintainer
+integration. The check command reports missing protection before any merge attempt.
+
+Use a trusted checkout and its linked worktrees as the single integration host. Serialize ownership
 changes, task PR edits, retargets and merges through the coordinator while the integration lock is held.
-The lock is local to Git's common directory. GitHub's merge command atomically checks the candidate head
-SHA. It offers no equivalent condition on PR base or mutable metadata, so concurrent writers outside
-this protocol require manual integration. The adapter checks GitHub's merge state, refreshes the full
-eligibility snapshot, rechecks the target and invokes `gh pr merge --merge --match-head-commit SHA`.
-It verifies the resulting merge ancestry before releasing the lock.
+The adapter runs on POSIX hosts and its lock is local to Git's common directory. The adapter refreshes the eligibility snapshot, rechecks
+the target and PR and invokes `gh pr merge --merge --match-head-commit SHA`. It verifies the resulting
+merge ancestry before releasing the lock.
 
 When the protected sprint branch is ready, run `merge` using the same arguments as `check`.
 At closeout, run the final verification and independent review, then update the existing consolidated

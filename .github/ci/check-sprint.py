@@ -423,8 +423,6 @@ def check_reviews(pr, head_sha, *, coordinator="", reviewers=(), budget=MAX_CORR
             login = (entry.get("author") or {}).get("login", "").lower()
             fields = review_fields(entry.get("body"))
             if not login or login == author:
-                if fields.get("verdict") and login == author:
-                    problems.append("review: the PR author cannot review their own PR")
                 continue
             state = (entry.get("state") or "").upper()
             if source == "review":
@@ -628,8 +626,8 @@ def check_eligible(
 
 def match_pr_for_task(task, prs):
     """Match only the approved branch (and PR number when supplied)."""
-    return next((pr for pr in prs if pr.get("headRefName") == task["branch"]
-                 and (task.get("pr") is None or pr.get("number") == task["pr"])), None)
+    return next((pr for pr in prs if not pr.get("isCrossRepository")
+                 and pr.get("headRefName") == task["branch"] and (task.get("pr") is None or pr.get("number") == task["pr"])), None)
 
 
 def reconstruct_sprint(tasks, *, target, open_prs=None, merged_prs=None, repo=None, target_head=None,

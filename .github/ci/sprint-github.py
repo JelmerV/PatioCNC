@@ -22,12 +22,12 @@ def run(*command):
 
 
 def gh(repo, *args):
-    return run("gh", *args, "--repo", repo)
+    return run("gh", *args, "--repo", f"github.com/{repo}")
 
 
-def api(repo, endpoint, *, pages=False):
+def github_api(endpoint, *, pages=False):
     args = ("--paginate",) if pages else ()
-    output = run("gh", "api", *args, f"repos/{repo}/{endpoint}")
+    output = run("gh", "api", "--hostname", "github.com", *args, endpoint)
     if not pages:
         return json.loads(output)
     decoder = json.JSONDecoder()
@@ -37,6 +37,10 @@ def api(repo, endpoint, *, pages=False):
         result.append(page)
         output = output[end:].lstrip()
     return result
+
+
+def api(repo, endpoint, *, pages=False):
+    return github_api(f"repos/{repo}/{endpoint}", pages=pages)
 
 
 def items(repo, endpoint):
@@ -191,11 +195,50 @@ def merged_prs(repo, target, manifest, numbers=()):
     return [pull(repo, number) for number in sorted(matches)]
 
 
+def destination_fence(repo, target):
+    """Prove that GitHub denies this CLI principal updates to every other branch."""
+    actor = github_api("user")
+    if actor.get("type") != "User":
+        return ["protection: the destination fence requires an auditable GitHub user credential"]
+    login = actor["login"].lower()
+    for entry in items(repo, "rulesets?includes_parents=true&per_page=100"):
+        if entry.get("enforcement") != "active" or entry.get("target") != "branch":
+            continue
+        if entry.get("source_type") != "Repository":
+            continue
+        rule = api(repo, f"rulesets/{entry['id']}")
+        conditions = rule.get("conditions", {}).get("ref_name", {})
+        if conditions != {"include": ["~ALL"], "exclude": [f"refs/heads/{target}"]}:
+            continue
+        if not any(item["type"] == "update" and not item.get("parameters", {}).get("update_allows_fetch_and_merge")
+                   for item in rule.get("rules", [])):
+            continue
+        # GitHub hides bypass_actors under credentials that cannot audit the rule.
+        bypass = rule.get("bypass_actors")
+        if not isinstance(bypass, list):
+            continue
+        for actor in bypass:
+            kind = actor["actor_type"]
+            if kind == "DeployKey":
+                # gh invokes GitHub's HTTPS API, so it cannot use an SSH deploy key identity.
+                continue
+            if kind != "Team":
+                break
+            pages = github_api(f"teams/{actor['actor_id']}/members?per_page=100", pages=True)
+            if any(member["login"].lower() == login for page in pages for member in page):
+                break
+        else:
+            return []
+    return ["protection: could not prove the merge credential is fenced to the authorized destination"]
+
+
 def protection(repo, target, pr):
     """Require a server-side up-to-date rule in addition to the local lock."""
     rules = api(repo, f"rules/branches/{quote(target, safe='')}")
     required = [rule["parameters"] for rule in rules if rule["type"] == "required_status_checks"]
-    strict = any(item.get("strict_required_status_checks_policy") and item.get("required_status_checks")
+    strict = any(item.get("strict_required_status_checks_policy") and
+                 any(check.get("context") == "test" and check.get("integration_id") == 15368
+                     for check in item.get("required_status_checks", []))
                  for item in required)
     branch = api(repo, f"branches/{quote(target, safe='')}")
     if branch["protected"] and not strict:
@@ -204,7 +247,9 @@ def protection(repo, target, pr):
             classic = api(repo, f"branches/{quote(target, safe='')}/protection/required_status_checks")
         except subprocess.CalledProcessError:
             classic = {}
-        strict = bool(classic.get("strict") and (classic.get("checks") or classic.get("contexts")))
+        strict = bool(classic.get("strict") and any(
+            check.get("context") == "test" and check.get("app_id") == 15368 for check in classic.get("checks", [])
+        ))
     problems = []
     if not strict:
         problems.append("protection: the sprint branch needs strict up-to-date required status checks")
@@ -234,7 +279,7 @@ def task_constraints(pr, manifest, merged, target, target_head):
             problems.append(f"authorization: changed files touch excluded path {excluded!r}")
     by_id = {entry["id"]: entry for entry in manifest["tasks"]}
     for dep in task["depends_on"]:
-        prereq = sprint.match_pr_for_task(by_id[dep], [item for item in merged if not item["isCrossRepository"]])
+        prereq = sprint.match_pr_for_task(by_id[dep], merged)
         if not prereq or not sprint.dependency_present(prereq, target, manifest["integration_branches"], ".", target_head):
             problems.append(f"dependency: approved prerequisite task {dep!r} is absent from target ancestry")
     return problems
@@ -262,6 +307,7 @@ def snapshot(repo, target, number, envelope, coordinator):
         problems.append("ci: no completed successful Tests run for this PR, head and base")
     problems.extend(task_constraints(pr, manifest, merged, target, target_head))
     problems.extend(protection(repo, target, pr))
+    problems.extend(destination_fence(repo, target))
     return {"target_head": target_head, "head": head, "problems": problems, "ci_run": ci_run,
             "state": [manifest, pr, claims, merged]}
 
@@ -287,6 +333,10 @@ def integrate(repo, target, number, envelope, coordinator, *, merge=False):
         if fresh != first or remote_head(repo, target) != fresh["target_head"]:
             fresh["problems"].append("state: remote eligibility changed before merge; retry from fresh evidence")
         if fresh["problems"]:
+            return fresh
+        current = pull(repo, number)
+        if any(current[key] != fresh["state"][1][key] for key in PR_FIELDS.split(",")):
+            fresh["problems"].append("state: PR changed immediately before merge")
             return fresh
         gh(repo, "pr", "merge", str(number), "--merge", "--match-head-commit", fresh["head"])
         merged = pull(repo, number)

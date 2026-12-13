@@ -294,7 +294,7 @@ class EligibilityTests(unittest.TestCase):
         sha = "aaaaaaa111111111111111111111111111111111"
         pr = self.base_pr(sha, reviews=[], comments=[{"author": {"login": "impl-agent"}, "body": make_review(sha)["body"]}])
         problems, _ = sprint.check_eligible(pr, authorized_target="sprint/demo", reviewers=["reviewer-bot"])
-        self.assertTrue(any("cannot review their own PR" in p for p in problems), problems)
+        self.assertTrue(any("missing independent review" in p for p in problems), problems)
 
     def test_latest_verdict_follows_submission_time(self):
         sha = "aaaaaaa111111111111111111111111111111111"

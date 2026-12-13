@@ -13,8 +13,8 @@ GALLERY = os.path.join(os.path.dirname(HERE), "website", "gallery")
 
 def crop(src, dst):
     im = Image.open(src).convert("RGB")
-    # the 3D view without the window border, the header, the HUD chip, the view cube and the hints under it
-    im = im.crop((2, 110, 1740, 930))
+    # Leave out the window chrome, the view cube and the stock/plug tabs at the foot of the preview.
+    im = im.crop((2, 110, 1740, 870))
     edge = im.crop((5, 0, 6, im.height)).resize(im.size)  # the background, row by row (a gradient)
     mask = ImageChops.difference(im, edge).convert("L").point(lambda v: 255 if v > 30 else 0)
     l, t, r, b = mask.getbbox()

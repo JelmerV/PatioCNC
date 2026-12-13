@@ -1,8 +1,47 @@
 # Automation after the shared command API
 
-Wait for [R3.2](editing.md), [R4 diagnostics](cam.md) and stable model contracts. No agent runtime is required.
+Wait for [R3.2 command/query/job contracts](editing.md#r32--shared-application-api-new-integration-contract), [R4 diagnostics](cam.md#r41--structured-diagnostics-and-cancellation), and stable model contracts. No agent runtime is required.
 
 Expose the same reliable CAD/CAM functionality to GUI, CLI and automation consumers through a headless core application API. Require [R2.3 typed settings](model.md#r23-settings-and-resolved-operations), [R3.2 command/query/job contracts](editing.md#r32--shared-application-api-new-integration-contract) and [R4 stable diagnostics/export pipeline](cam.md#r41--structured-diagnostics-and-cancellation) for the interfaces being exposed. Reuse existing `patio-gcode`, application actions, post checking and the [extension proof](editing.md#phase-10--prove-extension-ergonomics-m) (editing phase 10). No network service, remote machine control, runtime native plugins, Python ABI or MCP server required in the first delivery.
+
+## Headless workflow goals and requirements
+
+Extend the existing GUI and CLI split so people and agents can create, revise, preview, and export an editable PatioCNC project without opening the desktop app. The CLI already generates G-code from saved projects. Headless authoring and inspection extend that workflow, using the same design and CAM rules as the desktop app.
+
+| Capability | Requirement |
+|---|---|
+| Project authoring | Create, open, edit, and save ordinary PatioCNC projects. Import vector references, draw and modify shapes, repeat patterns, and clip them to boundaries. Keep the saved geometry editable in the desktop app. |
+| Geometry and CAM | Keep shape and operation references stable across edits. Identify pocket regions, islands, and open engraving paths. Assign, inspect, and reorder profiles, pockets, V-carves, and paired inlays. |
+| Job setup | Reuse machine profiles, tool libraries, and post-processors. Show units, work zero, stock dimensions, and tool choices for each piece. Report missing setup before export. |
+| Preview and inspection | Produce a shareable design and cut preview for each stock piece. Report the region cut, depth range, tool, and estimated machining time per operation. |
+| Validation and revision | Associate errors and warnings with the affected shape, operation, tool, or stock piece. Identify stale toolpaths after a revision and preserve the last valid project when an edit fails. |
+| Export and desktop parity | Produce equivalent CAM results in the GUI and CLI for the same project and settings. Identify each program’s stock piece, work zero, tools, and operation order. |
+
+### Linked design features
+
+These are follow-on product and editing proposals. Review their project-model, history, and interaction requirements with the [model plan](model.md#owners-and-order), [editing plan](editing.md), and [workspace proposal](workspace.md). The R6 pilot can proceed with the design operations already available through the shared application API. The [Offset registry pilot](editing.md#phase-3--shared-settings-and-tool-registry-pilot-m) ports the current tool. A persistent linked offset would be a later change.
+
+Keep the source geometry and adjustable settings with each feature so the result can follow design edits. In the desktop app, select a result and choose **Edit Feature** to focus its source and controls, fade the surrounding geometry, and preview the change in place. The same source references and settings should be available for headless inspection and editing as each feature becomes available. A linked result keeps its CAM assignments when its source updates. If a source disappears or a setting becomes invalid, identify the affected feature and prevent export of any program that depends on its stale or invalid geometry.
+
+| Feature | What stays editable | How it responds to changes |
+|---|---|---|
+| **Tile Fill** | Fill boundary, keep-out shapes, master tile geometry and size, repeat origin, orientation, and edge treatment. Offer square, diamond, triangular, and hexagonal presets and a custom master tile. | Refill the area when any boundary moves or changes. Keep the pattern anchored to its repeat origin. Support trimming at the fill boundary or keeping whole shapes, with a minimum size for trimmed fragments. Assign a CAM operation to the fill as a whole. |
+| **Linked Inlay** | Pocket contours, fit clearance per side, and plug placement on its own blank. | Derive the mirrored plug from the current pocket, respecting its islands and rounded corners. Keep the plug's chosen placement while the contours update. Apply fit clearance once to the mating geometry and define the reference plane for the per-side measurement on sloped walls. Show both pieces in the preview. |
+| **Fillet** | Corner selection and radius. | Follow the source corners when the outline moves or changes. Identify a missing corner or a radius that no longer fits. |
+| **Offset** | Source outline, distance, and side. | Follow source edits and remain usable as a border, cutout, or fill boundary. |
+
+**Edit Tile** is a dedicated mode within this editing workflow. Show the editable parts inside the master tile at full opacity, with overhangs and adjacent repeats faded. Selecting a faded repeat takes the user to its editable source. Permit shapes to cross a tile edge and show their copies at the opposite edge. A shape crossing a corner wraps in both directions. Tiles meet edge to edge, and spacing between engraved shapes comes from the master drawing. A closed contour that spans a tile seam stays one machinable region. Apply edge treatment at the fill boundary and its keep-outs.
+
+### Showcase acceptance case
+
+Use the saved [Diamond inlay sign](../../website/gallery/diamond-inlay-sign.project.json) as a representative R6 fixture for inspection, supported edits, previews, validation, and separate sign and plug exports. Use the smaller fixtures in [R6.2](#r62--reproducible-automation-scenarios) to prove basic authoring and CAM parity.
+
+Extend the sign workflow as the linked design features become available:
+
+1. Create a framed sign from vector geometry. Use an editable fillet on the cutout corners and an inset offset to define the diamond field. Use the medallion to drive both a fill keep-out and the inlay pocket, with room for an independently adjustable margin around the keep-out.
+2. In **Edit Tile**, draw a diamond that straddles a master tile corner. Verify the faded repeats and the wrap in both directions. In the fill, verify that each full diamond crossing a tile seam cuts as one closed V-carve recess.
+3. Resize the cutout and change the medallion outline. Verify that the fillets and inset follow the cutout, the diamond field re-trims within the inset and around the medallion, and the mirrored plug follows the pocket on its own blank. The V-carve and inlay operations stay assigned. Reopen the features and adjust a radius, the inset distance, the master tile, and the fit clearance independently.
+4. Invert the inlay and inspect both stock previews. Check that the rounded white areas become pockets, the colored mark remains as islands, and the mirrored plugs match. Export the sign and plug programs separately. Open the saved project in the desktop app and confirm that the linked features are still editable. As each linked feature becomes available headlessly, repeat its edits and confirm equivalent previews and machining results.
 
 ## R6.0 — Consumer workflows and contract design
 
@@ -18,7 +57,7 @@ Implement representative end-to-end fixtures: create simple shapes -> assign pro
 
 ## R6.3 — Extension ergonomics and optional adapters
 
-Prove one new drawing tool/importer or strategy through existing registry and command contracts, coordinated with editing phase 10. Document required interfaces, setting metadata, tests, cancellation, error reporting, dependency rules and registration. Do not ship an unnecessary new operation solely for proof if a realistic existing extension can serve as test. Evaluate external adapters after the JSON CLI is stable: Python wrapper can invoke CLI first; MCP could expose typed commands/queries if there is a concrete client need. If pursued in separate gated phase, specify explicit capabilities, local file access, user authorization, path confinement, output validation, resource limits and no automatic machine execution. Avoid native plugin ABI instability and arbitrary script privileges; existing Rhai post sandbox remains unchanged. No general plugin manager, remote daemon or protocol duplication without maintainer approval. Write a decision note identifying what is intentionally deferred and why.
+Reuse the [editing phase 10 extension proof](editing.md#phase-10--prove-extension-ergonomics-m) to verify how an existing tool, importer, or strategy is exposed through the shared application API. Document the relevant settings, tests, cancellation, and error reporting for CLI consumers. Evaluate external adapters after the JSON CLI is stable: Python wrapper can invoke CLI first; MCP could expose typed commands/queries if there is a concrete client need. If pursued in separate gated phase, specify explicit capabilities, local file access, user authorization, path confinement, output validation, resource limits and no automatic machine execution. Avoid native plugin ABI instability and arbitrary script privileges; existing Rhai post sandbox remains unchanged. No general plugin manager, remote daemon or protocol duplication without maintainer approval. Write a decision note identifying what is intentionally deferred and why.
 
 ## Roadmap and gates
 

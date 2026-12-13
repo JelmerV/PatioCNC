@@ -214,6 +214,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             ui.menu_button(tr("Sample projects"), |ui| {
                 ui.style_mut().wrap = Some(false);
                 for id in [
+                    A::SampleDiamondSign,
                     A::SampleNamePlate,
                     A::SampleBox,
                     A::SampleRelief,

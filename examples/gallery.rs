@@ -399,6 +399,7 @@ fn main() {
         .and_then(|i| args.get(i + 1))
         .cloned();
     for (id, kind) in [
+        ("diamond-inlay-sign", Kind::DiamondSign),
         ("name-plate", Kind::NamePlate),
         ("finger-joint-box", Kind::Box),
         ("oval-sign", Kind::Oval),
@@ -412,13 +413,17 @@ fn main() {
         sample::fill_kind(&mut f.data, false, kind).unwrap();
         f.name = kind.title().into();
         write(&out, id, &f);
-        let o = generate(&f.data, Units::Metric).unwrap_or_else(|e| panic!("{id}: {e}"));
-        println!(
-            "   {id}: {} lines, {:.1} min, notes: {:?}",
-            o.lines.len(),
-            o.time_min,
-            o.notes
-        );
+        let parts =
+            pieces::generate_parts(&f.data, Units::Metric).unwrap_or_else(|e| panic!("{id}: {e}"));
+        for (i, part) in parts.iter().enumerate() {
+            println!(
+                "   {id}{}: {} lines, {:.1} min, notes: {:?}",
+                pieces::file_suffix(&parts, i),
+                part.out.lines.len(),
+                part.out.time_min,
+                part.out.notes
+            );
+        }
     }
     type Build = fn(&mut ProjectData);
     let drawn: [(&str, &str, Build); 5] = [

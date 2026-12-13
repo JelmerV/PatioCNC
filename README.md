@@ -34,7 +34,7 @@ The [project page](https://jelmerv.github.io/PatioCNC/) shows what it does; this
   crate with no GUI dependency.
 - **The workspace.** Light and dark themes in the PatioCNC colours with Inter and IBM Plex Mono built in, or the desktop's accent
   and fonts (Preferences → Appearance); millimetres or inches (decimals or fractions); English and Italian plus partial Dutch and German; a setup assistant, a
-  quick tour and five sample projects.
+  quick tour and six sample projects.
 
 Every option is described in [docs/features.md](docs/features.md); what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 Settings and machine lists of versions before 0.8.0 are not carried over; old projects open, and you choose their machine again.

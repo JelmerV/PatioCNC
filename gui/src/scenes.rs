@@ -938,6 +938,7 @@ impl App {
                 "box" => patiocnc_core::sample::Kind::Box,
                 "relief" => patiocnc_core::sample::Kind::Relief,
                 "shaped" => patiocnc_core::sample::Kind::ShapedRelief,
+                "diamond" => patiocnc_core::sample::Kind::DiamondSign,
                 "oval" => patiocnc_core::sample::Kind::Oval,
                 _ => patiocnc_core::sample::Kind::NamePlate,
             });

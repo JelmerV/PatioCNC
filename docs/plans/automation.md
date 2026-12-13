@@ -4,6 +4,23 @@ Wait for [R3.2](editing.md), [R4 diagnostics](cam.md) and stable model contracts
 
 Expose the same reliable CAD/CAM functionality to GUI, CLI and automation consumers through a headless core application API. Require [R2.3 typed settings](model.md#r23-settings-and-resolved-operations), [R3.2 command/query/job contracts](editing.md#r32--shared-application-api-new-integration-contract) and [R4 stable diagnostics/export pipeline](cam.md#r41--structured-diagnostics-and-cancellation) for the interfaces being exposed. Reuse existing `patio-gcode`, application actions, post checking and the [extension proof](editing.md#phase-10--prove-extension-ergonomics-m) (editing phase 10). No network service, remote machine control, runtime native plugins, Python ABI or MCP server required in the first delivery.
 
+## Headless workflow goals and requirements
+
+Extend the existing GUI and CLI split so people and agents can create, revise, preview, and export an editable PatioCNC project without opening the desktop app. The CLI already generates G-code from saved projects. Headless authoring and inspection extend that workflow, using the same design and CAM rules as the desktop app.
+
+| Capability | Requirement |
+|---|---|
+| Project authoring | Create, open, edit, and save ordinary PatioCNC projects. Import vector references, draw and modify shapes, repeat patterns, and clip them to boundaries. Keep the saved geometry editable in the desktop app. |
+| Geometry and CAM | Keep shape and operation references stable across edits. Identify pocket regions, islands, and open engraving paths. Assign, inspect, and reorder profiles, pockets, V-carves, and paired inlays. |
+| Job setup | Reuse machine profiles, tool libraries, and post-processors. Show units, work zero, stock dimensions, and tool choices for each piece. Report missing setup before export. |
+| Preview and inspection | Produce a shareable design and cut preview for each stock piece. Report the region cut, depth range, tool, and estimated machining time per operation. |
+| Validation and revision | Associate errors and warnings with the affected shape, operation, tool, or stock piece. Identify stale toolpaths after a revision and preserve the last valid project when an edit fails. |
+| Export and desktop parity | Produce equivalent CAM results in the GUI and CLI for the same project and settings. Identify each program’s stock piece, work zero, tools, and operation order. |
+
+### Showcase acceptance case
+
+Use the [Diamond inlay sign](../../website/gallery/diamond-inlay-sign.project.json) as the first full design-to-export acceptance case, alongside the smaller fixtures below. Starting from vector geometry and a design brief, create a framed sign with individually V-carved diamonds and a centered logo inlay. Revise the diamond field and invert the inlay. Inspect both stock pieces to confirm that the rounded white areas become pockets, the colored mark remains as islands, and the mirrored plugs use their own blank. Export separate programs for the sign and the plugs. Open the saved project in the desktop app and confirm that the geometry and operations are editable.
+
 ## R6.0 — Consumer workflows and contract design
 
 Inventory current CLI flags, exit statuses, stderr/stdout, project format, existing `--check-post` and native smoke tests. Define use cases: inspect project, list geometry/operations/tools, validate, apply a deterministic batch of supported design/CAM edits, save project, generate/verify/export with existing machine snapshot, retrieve diagnostics and results. Choose a minimal versioned JSON protocol for structured input/output while preserving existing CLI defaults and human-readable text. Document schema/version, units/frames, ID references, defaults, invalid input handling, output ordering, determinism and compatibility policy. No duplicated validation or generation logic; adapters invoke R3 commands and R4 pipeline. Avoid raw mutation access to ProjectData or arbitrary untrusted code execution.

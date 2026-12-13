@@ -86,6 +86,7 @@ pub enum ActionId {
     SampleBox,
     SampleRelief,
     SampleShapedRelief,
+    SampleDiamondSign,
     SampleOval,
     // Operations
     AddPocket,
@@ -421,6 +422,7 @@ pub static ACTIONS: &[Action] = &[
     act!(SampleBox, n_("Finger-joint box"), Generate, Any, keys: [], palette: Some("sample project example"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::Box)), tip: n_("The five plates of a small box with finger joints, laid out on your stock; the Notes tab explains it")),
     act!(SampleRelief, n_("3D relief"), Generate, Any, keys: [], palette: Some("sample project example rosette"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::Relief)), tip: n_("A six-petal rosette carved with roughing, finishing and detail tools, made to fit your machine and tools; the Notes tab explains it")),
     act!(SampleShapedRelief, n_("Relief from shapes"), Generate, Any, keys: [], palette: Some("sample project example cushion"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::ShapedRelief)), tip: n_("A cushion with a groove and a button, made from three closed shapes with Generate > Relief from shapes and carved as a 3D relief; the Notes tab explains it")),
+    act!(SampleDiamondSign, n_("Diamond inlay sign"), Generate, Any, keys: [], palette: Some("sample project example showcase diamond engraving pocket plug"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::DiamondSign)), tip: n_("A framed sign with a V-engraved diamond pattern and a contrasting PatioCNC logo inlay")),
     act!(SampleOval, n_("Oval sign"), Generate, Any, keys: [], palette: Some("sample project example vcarve"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::Oval)), tip: n_("An oval plate with its name V-carved in the middle, text following the oval, a fine border and four holding tabs; needs a work area of about 260 x 170 mm; the Notes tab explains it")),
     // Operations
     act!(AddPocket, n_("Add pocket operation"), Operations, Operations, keys: [], palette: Some("machine cut geometry clear"), why: |a| some(patiocnc_core::why::add_operation(a.doc.data(), a.doc.selection(), patiocnc_core::opkind::OpKind::Pocket)), run: |a, _| a.add_operation_for_selection(patiocnc_core::opkind::OpKind::Pocket)),

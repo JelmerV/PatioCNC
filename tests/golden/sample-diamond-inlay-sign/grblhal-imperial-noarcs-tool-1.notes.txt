@@ -1,0 +1,2 @@
+Op 2: Effective V-carve depth limit: 0.2047 in.
+Op 2: The geometry reaches 0.2038 in.

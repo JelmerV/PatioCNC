@@ -1,5 +1,6 @@
-//! The sample projects (Generate → Sample projects): a small name plate made to fit the user's own machine, tools and units.
-//! The Notes tab explains it and how to try it as an air cut first.
+//! The built-in projects in Generate → Sample projects. Each includes notes on its design and operations.
+mod diamond_sign;
+
 use crate::i18n::{tr, tr_f};
 use crate::ids::OperationId;
 use crate::linetext::line_text_loops;
@@ -288,6 +289,7 @@ pub enum Kind {
     Relief,
     ShapedRelief,
     Oval,
+    DiamondSign,
 }
 
 impl Kind {
@@ -298,6 +300,7 @@ impl Kind {
             Kind::Relief => tr("Sample 3D relief"),
             Kind::ShapedRelief => tr("Sample relief from shapes"),
             Kind::Oval => tr("Sample oval sign"),
+            Kind::DiamondSign => tr("Diamond inlay sign"),
         }
     }
 }
@@ -309,6 +312,7 @@ pub fn fill_kind(d: &mut ProjectData, inches: bool, kind: Kind) -> Result<(), St
         Kind::Relief => fill_relief(d, inches),
         Kind::ShapedRelief => fill_shaped_relief(d, inches),
         Kind::Oval => fill_oval(d),
+        Kind::DiamondSign => diamond_sign::fill(d),
     };
     if r.is_ok() {
         crate::ids::normalize(d);

@@ -652,27 +652,30 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         ctx.request_repaint();
     }
     let idx = st.cum.partition_point(|&c| c <= st.t + 1e-12);
+    // the move in progress is cut as far as the cutter has got
+    let f = moves.get(idx).map_or(0.0, |m| {
+        let start = idx
+            .checked_sub(1)
+            .and_then(|i| st.cum.get(i).copied())
+            .unwrap_or(0.0);
+        if m.dt > 1e-12 {
+            ((st.t - start) / m.dt).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    });
     // the simulation catches up in slices, so the window keeps answering while a long program is replayed
     if let Some(sim) = st.sim.as_mut() {
         // a slow frame (software drawing, big window) gets a longer slice, so the replay does not crawl
         let slice = (ctx.input(|i| i.stable_dt) * 0.6).clamp(0.010, 0.05);
-        st.catching_up =
-            !sim.advance_for(moves, idx, Some(std::time::Duration::from_secs_f32(slice)));
+        st.catching_up = !sim.seek(
+            moves,
+            idx,
+            f,
+            Some(std::time::Duration::from_secs_f32(slice)),
+        );
         if st.catching_up {
             ctx.request_repaint();
-        } else if let Some(m) = moves.get(sim.done) {
-            // the move in progress is cut as far as the cutter has got
-            let start = if sim.done > 0 {
-                st.cum.get(sim.done - 1).copied().unwrap_or(0.0)
-            } else {
-                0.0
-            };
-            let f = if m.dt > 1e-12 {
-                ((st.t - start) / m.dt).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            sim.advance_into(moves, f);
         }
     }
 }
@@ -2586,6 +2589,69 @@ mod scrub_tests {
             assert!(
                 work <= n / 4 && work < idx,
                 "at {frac}: {work} moves cut again to reach step {idx} of {n}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_paused_preview_stays_put() {
+        let mut app = App::new(None);
+        app.doc.replace(
+            patiocnc_core::load_project(include_str!(
+                "../../tests/data/two_ops_toolchange.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
+        app.regenerate();
+        app.ui.step = crate::app::Step::Export;
+        let ctx = egui::Context::default();
+        let mut t = 0.0;
+        let mut frame = |app: &mut App| {
+            t += 0.1;
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))),
+                    time: Some(t),
+                    ..Default::default()
+                },
+                |ctx| app.ui_frame(ctx),
+            );
+        };
+        fn caught_up(app: &mut App, frame: &mut impl FnMut(&mut App)) {
+            for _ in 0..2000 {
+                frame(app);
+                if app.ui.v3.sim.is_some()
+                    && !app.ui.v3.catching_up
+                    && app.ui.v3.ver == app.tp.state.out_ver
+                {
+                    return;
+                }
+            }
+            panic!("the simulation never caught up");
+        }
+        caught_up(&mut app, &mut frame);
+        // paused halfway along a cutting move in the second half of the program, away from the start and any kept copy
+        let st = &app.ui.v3;
+        let n = st.rp.moves.len();
+        let k = (n * 2 / 3..n)
+            .find(|&i| st.rp.moves[i].cut && st.rp.moves[i].dt > 1e-6)
+            .expect("a cutting move");
+        app.ui.v3.t = app.ui.v3.cum[k - 1] + app.ui.v3.rp.moves[k].dt / 2.0;
+        app.ui.v3.playing = false;
+        caught_up(&mut app, &mut frame);
+        let sim = app.ui.v3.sim.as_ref().unwrap();
+        let (done, rev, replayed) = (sim.done, sim.rev, sim.replayed);
+        assert_eq!(done, k);
+        // every later frame shows the same place: no catching up (its overlay), no moves cut again, no new surface to upload
+        for i in 0..20 {
+            frame(&mut app);
+            let sim = app.ui.v3.sim.as_ref().unwrap();
+            assert!(!app.ui.v3.catching_up, "frame {i} went back to catching up");
+            assert_eq!(
+                (sim.done, sim.rev, sim.replayed),
+                (done, rev, replayed),
+                "frame {i}"
             );
         }
     }

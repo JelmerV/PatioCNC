@@ -154,10 +154,70 @@ fn review(ui: &mut egui::Ui, doc: &crate::app::Document, tp: &mut crate::app::To
     fix
 }
 
+/// While an export runs: what it is doing, how far it has got, and (until it starts writing) a Cancel button. The window stays
+/// usable behind it; the worker repaints the window each time it gets further. True when Cancel was pressed.
+fn progress_card(ctx: &egui::Context, app: &App) -> bool {
+    let (done, total, writing) = app.tp.export.export_progress.get();
+    let cancelling = app
+        .tp
+        .export
+        .export_cancel
+        .as_ref()
+        .is_some_and(|c| c.is_cancelled());
+    let mut cancel = false;
+    egui::Window::new("Exporting G-code")
+        .frame(crate::csd::dialog_frame(ctx))
+        .title_bar(false)
+        .collapsible(false)
+        .movable(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -48.0))
+        .show(ctx, |ui| {
+            ui.set_width(crate::csd::dialog_w(340.0));
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(14.0));
+                ui.strong(tr("Exporting G-code…"));
+            });
+            ui.add_space(4.0);
+            let what = if cancelling {
+                tr("Cancelling…").to_string()
+            } else if writing {
+                tr_f(
+                    "Writing file {i} of {n}",
+                    &[("i", &(done + 1).min(total.max(1))), ("n", &total.max(1))],
+                )
+            } else if total > 0 {
+                tr_f(
+                    "Making file {i} of {n}",
+                    &[("i", &(done + 1).min(total)), ("n", &total)],
+                )
+            } else {
+                tr("Preparing the files").to_string()
+            };
+            let frac = if total == 0 {
+                0.0
+            } else if writing {
+                (done as f32 / total as f32) * 0.2 + 0.8
+            } else {
+                done as f32 / total as f32 * 0.8
+            };
+            ui.add(egui::ProgressBar::new(frac).text(what));
+            if !writing && !cancelling {
+                ui.add_space(4.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(tr("Cancel")).clicked() {
+                        cancel = true;
+                    }
+                });
+            }
+        });
+    cancel
+}
+
 pub fn window(ctx: &egui::Context, app: &mut App) {
-    // an export being written: its Job wakes the window as soon as the files are written
-    if app.tp.export.export_job.is_some() {
-        app.poll_export();
+    // an export being written: its Job wakes the window as soon as the files are written, and its card shows how far it has got
+    if app.tp.export.export_job.is_some() && app.poll_export() && progress_card(ctx, app) {
+        app.cancel_export();
     }
     if !app.ui.win.export {
         return;
@@ -225,8 +285,11 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(10.0);
         let checks_pending = app.tp.jobs.checks_job.is_some() || app.tp.state.checks_ver != app.tp.state.out_ver;
         let waiting = app.gen_stale() || (app.tp.state.output.is_some() && checks_pending);
-        let ready = app.tp.state.output.is_some() && !waiting;
-        let why_not = if app.gen_stale() {
+        let exporting = app.tp.export.export_job.is_some();
+        let ready = app.tp.state.output.is_some() && !waiting && !exporting;
+        let why_not = if exporting {
+            tr("An export is still being written")
+        } else if app.gen_stale() {
             tr("The toolpath is still being worked out")
         } else if checks_pending {
             tr("Toolpath checks are still running")
@@ -375,6 +438,121 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert!(dir2.join("all.nc").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A split export makes its files from the cache the toolpath on screen came from, reports each step, and a Cancel before
+    /// writing leaves no file behind; the card's Cancel says so instead of reporting a failure.
+    #[test]
+    fn a_split_export_reports_progress_and_cancel_writes_nothing() {
+        use patiocnc_core::toolpath::Cancel;
+        let mut a = app("two_ops_toolchange.project.json");
+        a.ui.export_split = Split::PerOperation;
+        let snap = a.capture_export_snapshot().expect("snapshot");
+        let dir = std::env::temp_dir().join(format!("patio-split-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let progress = crate::app::toolpaths::ExportProgress::default();
+        let steps = std::cell::RefCell::new(vec![]);
+        let wake = || steps.borrow_mut().push(progress.get());
+        let hits = a.tp.state.gen_cache.stats().prepare_hits;
+        let done = App::run_export(
+            &snap,
+            &dir.join("job.nc"),
+            &a.tp.state.gen_cache,
+            &Cancel::new(),
+            &progress,
+            &wake,
+        )
+        .unwrap();
+        assert_eq!(done.names.len(), 2);
+        // each file's own operation is the operation on screen: its prepared shapes are found, not worked out again
+        assert!(
+            a.tp.state.gen_cache.stats().prepare_hits >= hits + 2,
+            "{:?}",
+            a.tp.state.gen_cache.stats()
+        );
+        let steps = steps.into_inner();
+        assert_eq!(steps.first(), Some(&(0, 2, false)), "{steps:?}");
+        assert!(
+            steps.contains(&(2, 2, false)) && steps.last() == Some(&(1, 2, true)),
+            "{steps:?}"
+        );
+
+        // Simulate a stale Cancel click after the worker committed to writing.
+        // An existing directory blocks only the second destination.
+        let partial = dir.join("partial");
+        std::fs::create_dir_all(partial.join(&done.names[1])).unwrap();
+        let progress = crate::app::toolpaths::ExportProgress::default();
+        let cancel = Cancel::new();
+        let result = App::run_export(
+            &snap,
+            &partial.join("job.nc"),
+            &a.tp.state.gen_cache,
+            &cancel,
+            &progress,
+            &|| {
+                if progress.get() == (0, 2, true) {
+                    progress.cancel(&cancel);
+                }
+            },
+        );
+        assert!(!cancel.is_cancelled());
+        assert!(partial.join(&done.names[0]).is_file());
+        assert!(matches!(
+            result,
+            Err(patiocnc_core::toolpath::GenError::Failed(_))
+        ));
+        let (tx, job) = crate::jobs::Job::pending();
+        a.tp.export.export_job = Some(job);
+        a.tp.export.export_cancel = Some(cancel);
+        tx.send(result).unwrap();
+        assert!(!a.poll_export());
+        assert_eq!(a.ui.banner_level_now(), crate::app::Level::Error);
+
+        let progress = crate::app::toolpaths::ExportProgress::default();
+        let dir2 = dir.join("cancelled");
+        std::fs::create_dir_all(&dir2).unwrap();
+        let cancel = Cancel::new();
+        let r = App::run_export(
+            &snap,
+            &dir2.join("job.nc"),
+            &a.tp.state.gen_cache,
+            &cancel,
+            &progress,
+            &|| {
+                if progress.get() == (2, 2, false) {
+                    progress.cancel(&cancel);
+                }
+            },
+        );
+        assert!(matches!(
+            r,
+            Err(patiocnc_core::toolpath::GenError::Cancelled)
+        ));
+        assert_eq!(
+            std::fs::read_dir(&dir2).unwrap().count(),
+            0,
+            "nothing is written"
+        );
+
+        // what the window says when the job comes back after Cancel
+        let (tx, job) = crate::jobs::Job::pending();
+        a.tp.export.export_job = Some(job);
+        a.tp.export.export_cancel = Some(Cancel::new());
+        a.cancel_export();
+        tx.send(r).unwrap();
+        assert!(!a.poll_export());
+        assert!(a.tp.export.export_cancel.is_none());
+        assert_eq!(
+            a.ui.banner_level_now(),
+            crate::app::Level::Info,
+            "{:?}",
+            a.ui.error
+        );
+        assert_eq!(
+            a.ui.error.as_deref(),
+            Some(tr("Export cancelled: no files were written."))
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -13,6 +13,8 @@ pub type GenResult = (
     Result<Vec<patiocnc_core::pieces::PartOutput>, patiocnc_core::toolpath::GenError>,
     f64,
 );
+/// The "What this will do" lines being read, with the output version and piece they are for.
+pub type SummaryJob = ((u64, usize), Job<Vec<patiocnc_core::summary::Row>>);
 pub type ChecksResult = (u64, Vec<(usize, patiocnc_core::checks::Finding)>);
 pub type StaleMemo = Memo<(u64, u64), Option<BTreeSet<usize>>>;
 
@@ -122,13 +124,60 @@ pub struct ToolpathJobs {
     pub gen_job: Option<Job<GenResult>>,
     pub gen_started: Option<Instant>,
     pub checks_job: Option<Job<ChecksResult>>,
+    /// The "What this will do" lines being read from a new program beside the window (a big program takes seconds), with the output
+    /// version and piece they are for.
+    pub summary_job: Option<SummaryJob>,
 }
 
 /// What G-code export took a picture of, and the export running from it.
 #[derive(Default)]
 pub struct ExportJobs {
     pub export_snap: Option<ExportSnapshot>,
-    pub export_job: Option<Job<Result<ExportDone, String>>>,
+    pub export_job: Option<Job<Result<ExportDone, patiocnc_core::toolpath::GenError>>>,
+    /// Stops the running export before it writes anything (the Cancel button of its progress card).
+    pub export_cancel: Option<patiocnc_core::toolpath::Cancel>,
+    /// How far the running export has got, as the worker reports it.
+    pub export_progress: std::sync::Arc<ExportProgress>,
+}
+
+/// How far a G-code export has got: making the files of a split (step `done` of `total`), then writing them.
+#[derive(Default)]
+pub struct ExportProgress {
+    state: std::sync::Mutex<(usize, usize, bool)>,
+}
+
+impl ExportProgress {
+    fn lock(&self) -> std::sync::MutexGuard<'_, (usize, usize, bool)> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn get(&self) -> (usize, usize, bool) {
+        *self.lock()
+    }
+
+    pub fn update(&self, done: usize, total: usize) {
+        let mut state = self.lock();
+        state.0 = done;
+        state.1 = total;
+    }
+
+    // Serialize the last cancellation check with the button handler. Never
+    // hold this lock while generating, repainting or writing a file.
+    pub fn begin_writing(&self, cancel: &patiocnc_core::toolpath::Cancel, total: usize) -> bool {
+        let mut state = self.lock();
+        if cancel.is_cancelled() {
+            return false;
+        }
+        *state = (0, total, true);
+        true
+    }
+
+    pub fn cancel(&self, cancel: &patiocnc_core::toolpath::Cancel) {
+        let state = self.lock();
+        if !state.2 {
+            cancel.cancel();
+        }
+    }
 }
 
 /// Toolpath outputs, generation/check/export jobs, and check results owned by [`crate::app::App`].

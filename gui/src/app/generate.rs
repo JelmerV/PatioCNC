@@ -99,6 +99,45 @@ impl App {
         self.tp.jobs.gen_started = Some(std::time::Instant::now());
     }
 
+    /// Whether the "What this will do" lines (`tp.state.summary`) are those of `out`, the program of output version and piece `key`. If
+    /// not, they are read from it on a worker thread (it reads every line: seconds for a big program, which froze the window) and this
+    /// says false until they are in.
+    pub fn summary_for(&mut self, key: (u64, usize), out: &std::sync::Arc<Output>) -> bool {
+        if self.tp.state.summary.as_ref().is_some_and(|s| s.0 == key) {
+            return true;
+        }
+        if let Some((k, job)) = &self.tp.jobs.summary_job {
+            if *k == key {
+                let rows = match job.poll() {
+                    crate::jobs::Poll::Running => return false,
+                    crate::jobs::Poll::Ready(rows) => rows,
+                    crate::jobs::Poll::Lost => Vec::new(),
+                };
+                self.tp.jobs.summary_job = None;
+                self.tp.state.summary = Some((key, rows));
+                return true;
+            }
+        }
+        let units = if self.ui.imperial {
+            Units::Imperial
+        } else {
+            Units::Metric
+        };
+        let data = self
+            .tp
+            .state
+            .out_from
+            .clone()
+            .unwrap_or_else(|| std::sync::Arc::new(self.doc.data().clone()));
+        let out = std::sync::Arc::clone(out);
+        let piece = key.1 > 0;
+        let job = crate::jobs::Job::spawn(&self.ctx, "summary", move || {
+            patiocnc_core::summary::describe(&data, &out, units, piece)
+        });
+        self.tp.jobs.summary_job = Some((key, job));
+        false
+    }
+
     /// Picks up a finished toolpath; true while one is still being worked out.
     pub fn poll_generation(&mut self) -> bool {
         let Some(job) = &self.tp.jobs.gen_job else {
@@ -216,7 +255,20 @@ impl App {
         ms: f64,
     ) {
         self.tp.state.out_ver += 1;
-        self.tp.state.pieces.clear();
+        // the program this one replaces is freed beside the window: a big one is millions of lines, and freeing them took a frame
+        let old = (
+            self.tp.state.output.take(),
+            std::mem::take(&mut self.tp.state.pieces),
+            self.tp.state.out_from.take(),
+        );
+        if old.0.is_some() {
+            // nothing waits for it: the job is let go at once
+            drop(crate::jobs::Job::spawn(
+                &self.ctx,
+                "free-output",
+                move || drop(old),
+            ));
+        }
         match r {
             Ok(parts) => {
                 self.tp.state.out_from = self.tp.state.gen_from.take();

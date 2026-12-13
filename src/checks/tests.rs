@@ -451,3 +451,38 @@ fn ball_and_v_bits_are_checked_against_the_drawing_too() {
         assert_eq!(kinds(&d), vec![], "{shape} {k}");
     }
 }
+
+/// A zone answers as the even-odd rule over all its paths does: a ring (a square with a square hole), a separate square and a
+/// 64-sided polygon across zero (many bands of edges), sampled on a grid that crosses every edge.
+#[test]
+fn a_zone_answers_as_the_even_odd_rule_over_all_its_paths() {
+    let sq = |x0: f64, y0: f64, w: f64| -> Path {
+        [[x0, y0], [x0 + w, y0], [x0 + w, y0 + w], [x0, y0 + w]]
+            .iter()
+            .map(|p| [(p[0] * S) as i64, (p[1] * S) as i64])
+            .collect()
+    };
+    let round: Path = (0..64)
+        .map(|k| {
+            let a = k as f64 / 64.0 * std::f64::consts::TAU;
+            [
+                ((-5.0 + 6.0 * a.cos()) * S) as i64,
+                ((12.0 + 6.0 * a.sin()) * S) as i64,
+            ]
+        })
+        .collect();
+    let paths = vec![
+        sq(0.0, 0.0, 10.0),
+        sq(3.0, 3.0, 4.0),
+        sq(20.0, 0.0, 5.0),
+        round,
+    ];
+    let zone = Zone::new(paths.clone());
+    for i in -48..120 {
+        for j in -8..80 {
+            let (x, y) = (i as f64 * 0.25 + 0.01, j as f64 * 0.25 + 0.01);
+            assert_eq!(zone.contains(x, y), inside_eo(&paths, x, y), "at {x}, {y}");
+        }
+    }
+    assert!(zone.contains(1.0, 1.0) && !zone.contains(5.0, 5.0) && zone.contains(22.0, 2.0));
+}

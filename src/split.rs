@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 
 use crate::model::{ProjectData, Units};
 use crate::pieces;
-use crate::toolpath::{generate, tool_label, Output};
+use crate::toolpath::{generate_cached, tool_label, Cache, Cancel, GenError, Output};
 
 /// How a program is cut into files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -201,12 +201,38 @@ pub fn generate_files(
     units: Units,
     mode: Split,
 ) -> Result<Vec<SplitFile>, String> {
+    generate_files_with(
+        data,
+        units,
+        mode,
+        &Cache::new(),
+        &Cancel::never(),
+        &mut |_, _| {},
+    )
+    .map_err(crate::toolpath::gen_err_string)
+}
+
+/// [`generate_files`] reusing `cache` (the one the toolpath on screen was made with: each file's operations are the same
+/// operations, so their prepared shapes are found there instead of worked out again), stopping when `cancel` is set, and
+/// calling `progress(done, total)` before each file and once all are made.
+pub fn generate_files_with(
+    data: &ProjectData,
+    units: Units,
+    mode: Split,
+    cache: &Cache,
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<Vec<SplitFile>, GenError> {
     let (main, _) = pieces::split(data);
     let gs = groups(data, mode);
     let n = gs.len();
     let mut files: Vec<SplitFile> = vec![];
     let mut prev_tool: Option<String> = None;
     for (gi, g) in gs.iter().enumerate() {
+        progress(gi, n);
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         let keep: BTreeSet<OperationId> = g.iter().map(|&k| main.ops[k].id).collect();
         let mut d = main.clone();
         if std::env::var("DBG_SPLIT").is_ok() {
@@ -242,7 +268,7 @@ pub fn generate_files(
                 m
             }
         });
-        let mut out = generate(&d, units)?;
+        let mut out = generate_cached(&d, units, cache, cancel)?;
         out.notes
             .retain(|x| x.code != crate::toolpath::NoteCode::NoShapes);
 
@@ -316,6 +342,7 @@ pub fn generate_files(
             out,
         });
     }
+    progress(n, n);
     Ok(files)
 }
 
@@ -329,6 +356,81 @@ mod tests {
         crate::load_project(&std::fs::read_to_string(p).unwrap())
             .unwrap()
             .data
+    }
+
+    /// The export reuses the cache the toolpath on screen was made with: the files are the same as without it, the second run
+    /// finds every operation's prepared shapes there, a set flag stops it, and the progress counts every file.
+    #[test]
+    fn files_from_a_shared_cache_match_and_stop_when_cancelled() {
+        let d = project();
+        let plain = generate_files(&d, Units::Metric, Split::PerOperation).unwrap();
+        let cache = Cache::new();
+        let mut seen = vec![];
+        let first = generate_files_with(
+            &d,
+            Units::Metric,
+            Split::PerOperation,
+            &cache,
+            &Cancel::never(),
+            &mut |i, n| seen.push((i, n)),
+        )
+        .unwrap();
+        let n = plain.len();
+        assert!(n >= 2, "the project splits");
+        assert_eq!(seen, (0..=n).map(|i| (i, n)).collect::<Vec<_>>());
+        let runs = cache.stats().prepare_runs;
+        let again = generate_files_with(
+            &d,
+            Units::Metric,
+            Split::PerOperation,
+            &cache,
+            &Cancel::never(),
+            &mut |_, _| {},
+        )
+        .unwrap();
+        assert_eq!(
+            cache.stats().prepare_runs,
+            runs,
+            "a second export prepares nothing again"
+        );
+        for ((a, b), c) in plain.iter().zip(&first).zip(&again) {
+            assert_eq!(a.suffix, b.suffix);
+            assert_eq!(a.out.program_text(), b.out.program_text());
+            assert_eq!(a.out.program_text(), c.out.program_text());
+        }
+        let cancel = Cancel::new();
+        cancel.cancel();
+        let r = generate_files_with(
+            &d,
+            Units::Metric,
+            Split::PerOperation,
+            &cache,
+            &cancel,
+            &mut |_, _| {},
+        );
+        assert!(matches!(r, Err(GenError::Cancelled)));
+    }
+
+    /// A file is streamed with exactly the text `program_text` gives, for both line endings.
+    #[test]
+    fn a_streamed_program_is_the_program_text() {
+        let d = project();
+        let mut out = generate_files(&d, Units::Metric, Split::One)
+            .unwrap()
+            .remove(0)
+            .out;
+        for le in [crate::post::LineEnding::Lf, crate::post::LineEnding::Crlf] {
+            out.line_ending = le;
+            let mut v = vec![];
+            out.stream_program(&mut v).unwrap();
+            assert_eq!(String::from_utf8(v).unwrap(), out.program_text(), "{le:?}");
+        }
+        let dir = std::env::temp_dir().join(format!("patio-stream-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("job.nc");
+        out.save_program(&p).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), out.program_text());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

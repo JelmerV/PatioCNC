@@ -100,6 +100,24 @@ impl Output {
         }
     }
 
+    /// Writes exactly what [`Output::program_text`] holds to `w`, line by line, without building the whole text in memory first
+    /// (a big program is a hundred megabytes of text). Give it a buffered writer.
+    pub fn stream_program(&self, w: &mut impl std::io::Write) -> std::io::Result<()> {
+        let crlf = self.line_ending == crate::post::LineEnding::Crlf;
+        for (i, l) in self.lines.iter().enumerate() {
+            if crlf {
+                w.write_all(l.as_bytes())?;
+                w.write_all(b"\r\n")?;
+            } else {
+                if i > 0 {
+                    w.write_all(b"\n")?;
+                }
+                w.write_all(l.as_bytes())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Puts `new` in before line `at` (at most the end), with no event in the source map: the summary header, the comments of a split
     /// file. The one way lines are added after rendering, so `source` always has one entry per line.
     pub fn insert_lines(&mut self, at: usize, new: Vec<String>) {
@@ -125,8 +143,17 @@ impl Output {
     /// Writes the program to `path` (with the post's extension when the path has none): `program_text`. Returns the path written.
     pub fn write_program(&self, path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
         let p = self.file_path(path);
-        crate::persist::write_atomic(&p, self.program_text().as_bytes())?;
+        self.save_program(&p)?;
         Ok(p)
+    }
+
+    /// Writes the program to exactly `path`, atomically, streamed through a buffer ([`Output::stream_program`]).
+    pub fn save_program(&self, path: &std::path::Path) -> std::io::Result<()> {
+        crate::persist::write_atomic_with(path, |f| {
+            let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
+            self.stream_program(&mut w)?;
+            std::io::Write::flush(&mut w)
+        })
     }
 
     /// Where the estimated time goes, per operation (the index in the project's list): cutting moves, and moves between cuts.
@@ -184,14 +211,57 @@ pub fn to_fixed(v: f64, dec: usize) -> f64 {
     // Rust's own rounding is exact, and differs from JavaScript's only on an exact tie (half up there, half to even here). A tie needs
     // v * 2^(dec+1) to be a whole number, a test that is exact in floating point; everything else takes the short way, which is much
     // faster than writing 40 decimals (it matters for the hundreds of thousands of numbers of a 3D relief).
-    if dec <= 15 && v.abs() < 1e15 && (v * 2f64.powi(dec as i32 + 1)).fract() != 0.0 {
-        let s = format!("{:.*}", dec, v.abs());
-        if let Ok(n) = s.replace('.', "").parse::<u128>() {
-            let r = n as f64 / 10f64.powi(dec as i32);
-            return if v < 0.0 { -r } else { r };
-        }
+    if let Some(n) = fixed_units(v, dec) {
+        let r = n as f64 / 10f64.powi(dec as i32);
+        return if v < 0.0 { -r } else { r };
     }
     to_fixed_exact(v, dec)
+}
+
+/// `|v|` in units of `10^-dec`, rounded to the nearest (`to_fixed` is this over `10^dec`, with `v`'s sign), when the short way applies:
+/// `dec <= 15`, `|v| < 1e15` and no tie. `None` sends the caller the long way.
+pub(crate) fn fixed_units(v: f64, dec: usize) -> Option<u128> {
+    if !(dec <= 15 && v.abs() < 1e15 && (v * 2f64.powi(dec as i32 + 1)).fract() != 0.0) {
+        return None;
+    }
+    nearest_units(v.abs(), dec).or_else(|| {
+        // the formatted digits: exact, and slower (a string per number)
+        let s = format!("{:.*}", dec, v.abs());
+        s.replace('.', "").parse::<u128>().ok()
+    })
+}
+
+/// The whole number nearest to `a * 10^dec` (`a` finite, not negative, not halfway between two), found with one multiplication and
+/// proved with exact integer arithmetic on `a`'s bits. `None` when the guess is not proved; the caller then formats the number, which
+/// gives the same answer the slow way. Writing G-code rounds two or three numbers per line, so this is most of the time of a big file.
+fn nearest_units(a: f64, dec: usize) -> Option<u128> {
+    let p = 10u128.pow(dec as u32);
+    let guess = (a * p as f64).round();
+    if !(0.0..1e30).contains(&guess) {
+        return None;
+    }
+    let n = guess as u128;
+    let bits = a.to_bits();
+    let (be, frac) = (((bits >> 52) & 0x7ff) as i64, bits & ((1u64 << 52) - 1));
+    // a = mant * 2^exp exactly
+    let (mant, exp) = if be == 0 {
+        (frac as u128, -1074i64)
+    } else {
+        ((frac | (1u64 << 52)) as u128, be - 1075)
+    };
+    if exp >= 0 {
+        // a whole number: a * 10^dec is exact
+        let x = mant.checked_shl(exp as u32)?.checked_mul(p)?;
+        return (x == n).then_some(n);
+    }
+    // |a * 10^dec - n| < 1/2  <=>  |2 mant 10^dec - 2 n 2^e| < 2^e, with e = -exp
+    let e = (-exp) as u32;
+    if e > 120 {
+        return None;
+    }
+    let lhs = mant.checked_mul(p)?.checked_mul(2)?;
+    let rhs = n.checked_mul(2)?.checked_mul(1u128 << e)?;
+    (lhs.abs_diff(rhs) < (1u128 << e)).then_some(n)
 }
 
 /// `to_fixed` the long way: the exact decimal expansion, rounded half up.
@@ -475,7 +545,7 @@ fn sanity(data: &ProjectData) -> Result<(), String> {
     Ok(())
 }
 
-fn gen_err_string(e: GenError) -> String {
+pub(crate) fn gen_err_string(e: GenError) -> String {
     match e {
         GenError::Failed(s) => s,
         GenError::Cancelled => "Cancelled".into(),
@@ -676,6 +746,59 @@ mod to_fixed_tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod fixed_units_tests {
+    use super::*;
+
+    /// The proved guess gives the digits formatting gives, for every number of places the short way takes, across magnitudes from
+    /// the smallest subnormal to 1e15; and it proves almost every number G-code holds (else writing G-code is slow again).
+    #[test]
+    fn the_proved_guess_is_the_formatted_number() {
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let (mut proved, mut tried) = (0usize, 0usize);
+        let mut vals = vec![
+            5e-324,
+            1e-300,
+            0.1,
+            0.7,
+            1.0,
+            9.9999999,
+            123.4565,
+            299.9995,
+            1e14 + 0.3,
+            999_999_999_999_999.9,
+        ];
+        for _ in 0..40_000 {
+            let mag = 10f64.powi((next() % 22) as i32 - 6);
+            vals.push((next() >> 11) as f64 / (1u64 << 53) as f64 * mag);
+            vals.push(f64::from_bits(next() >> 2).abs());
+        }
+        for &a in vals.iter().filter(|a| a.is_finite() && **a < 1e15) {
+            for dec in 0..=15usize {
+                if (a * 2f64.powi(dec as i32 + 1)).fract() == 0.0 {
+                    continue;
+                }
+                let want: u128 = format!("{:.*}", dec, a).replace('.', "").parse().unwrap();
+                // G-code numbers: up to 100 m, to at most 6 places
+                let usual = (1e-4..1e5).contains(&a) && dec <= 6;
+                tried += usize::from(usual);
+                if let Some(n) = nearest_units(a, dec) {
+                    proved += usize::from(usual);
+                    assert_eq!(n, want, "{a:e} to {dec} places");
+                }
+                assert_eq!(fixed_units(a, dec), Some(want), "{a:e} to {dec} places");
+            }
+        }
+        assert!(proved * 10 > tried * 9, "{proved} of {tried} proved");
     }
 }
 

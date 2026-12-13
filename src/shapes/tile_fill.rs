@@ -1,6 +1,8 @@
 //! Repeats closed master geometry on a lattice and fits it to the drawing region.
 //! All points and lattice vectors use the drawing grid of 1/1000 mm.
 
+use std::collections::HashSet;
+
 use crate::clip::{self, BoolKind, Path, Pt};
 
 mod pattern;
@@ -141,15 +143,35 @@ pub fn fill(
         EdgeTreatment::WholeShapes => Ok(clip::boolean(BoolKind::Union, &repeats, &[])),
         EdgeTreatment::Trim { min_area_mm2 } => {
             let min_area = min_area_mm2 * super::S.powi(2);
+            let mut original = None;
             Ok(clip::boolean_regions(BoolKind::Intersect, &repeats, &field)
                 .into_iter()
                 .filter(|region| {
-                    region.iter().map(|ring| clip::area(ring)).sum::<f64>() >= min_area
+                    if region.iter().map(|ring| clip::area(ring)).sum::<f64>() >= min_area {
+                        return true;
+                    }
+                    // The size floor applies only to pieces clipped by the boundary or a
+                    // keep-out. Small, intact details drawn in the master stay in the fill.
+                    original
+                        .get_or_insert_with(|| {
+                            clip::boolean_regions(BoolKind::Union, &repeats, &[])
+                                .into_iter()
+                                .map(canonical_region)
+                                .collect::<HashSet<_>>()
+                        })
+                        .contains(&canonical_region(region.clone()))
                 })
                 .flatten()
                 .collect())
         }
     }
+}
+
+fn canonical_region(mut rings: Vec<Path>) -> Vec<Path> {
+    if let Some((_, holes)) = rings.split_first_mut() {
+        holes.sort_unstable();
+    }
+    rings
 }
 
 fn normalize(paths: &[Path], error: FillError) -> Result<Vec<Path>, FillError> {
@@ -235,6 +257,16 @@ mod tests {
         )
         .unwrap()
         .is_empty());
+    }
+
+    #[test]
+    fn minimum_fragment_area_keeps_an_intact_small_detail() {
+        let boundary = rect(-3000, -3000, 10000, 3000);
+        let master = &[rect(-500, -500, 500, 500)];
+        let edges = EdgeTreatment::Trim { min_area_mm2: 2.0 };
+        let contours = fill(&boundary, &[], master, GRID, edges).unwrap();
+        assert_eq!(contours.len(), 1);
+        assert_eq!(clip::area(&contours[0]), 1_000_000.0);
     }
 
     #[test]

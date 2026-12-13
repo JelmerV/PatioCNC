@@ -3,6 +3,9 @@
 
 use crate::clip::{self, BoolKind, Path, Pt};
 
+mod pattern;
+pub use pattern::{Pattern, Preset, ResolveError, TileFill};
+
 const MAX_COORD: i64 = 1_000_000_000;
 const MAX_CELLS: i128 = 20_000;
 const MAX_VERTICES: i128 = 500_000;

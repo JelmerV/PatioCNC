@@ -73,10 +73,10 @@ For CAM/CLI changes, run `patio-gcode` on representative real projects (`tests/d
 | `tests/data/*.snapshot.nc`, `tests/data/*.snapshot.json` | Generator snapshots. Structural/refactor PRs must produce **zero diff**. Intentional algorithm PRs must inspect every changed line and explain each change in the commit message. |
 | `tests/golden/**` | Multi-dialect golden matrix. Structural/refactor PRs must produce **zero diff**. Never run `UPDATE_SNAPSHOTS=1` or `UPDATE_GOLDEN=1` to mask a refactor regression. |
 
-Verify zero golden drift before committing structural changes:
+Verify zero golden drift before committing structural changes (`<target>` is `main` or the sprint integration branch):
 
 ```bash
-git diff --stat main -- tests/data tests/golden
+git diff --stat <target> -- tests/data tests/golden
 ```
 
 ## 3. Reproducible benchmarks
@@ -114,8 +114,8 @@ Environment/flag controls:
 
 The PR description carries the [work contract](development.md#work-contract); its Evidence line covers:
 
-- [ ] Base SHA and the exact candidate SHA the results are for, and the [matrix](#verification-matrix) row used.
-- [ ] `Owns` checked against open PRs, drafts included.
+- [ ] Target branch (`main` or `sprint/<slug>`), Base SHA, the exact candidate SHA the results are for, and the [matrix](#verification-matrix) row used.
+- [ ] `Owns` checked against open PRs targeting the same branch, drafts included.
 - [ ] Local commands with their pass/fail/ignored counts (no filtered run at 0), kept apart from CI results for the same SHA,
   and checks not performed named as such (native smoke on other platforms, the shared-process run if skipped, hardware).
 - [ ] Golden diff (`git diff --stat <base> -- tests/data tests/golden`): none, or explained line by line.

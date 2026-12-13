@@ -3,8 +3,9 @@ name: Tests
 # Agent commands and artifact locations are in .github/ci/README.md.
 on:
   push:
-    branches: [main]
+    branches: [main, 'sprint/**']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -47,13 +48,14 @@ jobs:
 
   docs:
     # Links, heading anchors, agent skills and entry points, and the file-size ceiling, in Python: no Rust build, so it
-    # reports in seconds.
+    # reports in seconds. The integrator checks the current sprint contract and ownership.
     name: Docs and file sizes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 2
           persist-credentials: false
       - name: Documentation integrity
         run: python3 .github/ci/check-docs.py

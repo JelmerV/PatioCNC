@@ -167,6 +167,21 @@ pub fn all_ids(d: &ProjectData) -> HashSet<ObjectId> {
         .collect()
 }
 
+fn ids_for_allocation(d: &ProjectData) -> HashSet<ObjectId> {
+    let mut ids = all_ids(d);
+    // Missing feature sources stay missing. A legacy shape awaiting an ID, or a new
+    // shape added after deleting a source, must never acquire a dangling reference.
+    ids.extend(
+        d.groups
+            .iter()
+            .chain(d.parts.iter().flat_map(|part| &part.groups))
+            .filter_map(|group| group.linked.as_ref())
+            .flat_map(|feature| feature.sources())
+            .filter(|id| id.is_real()),
+    );
+    ids
+}
+
 /// Gives every shape in `d.loops` (and every Part, Part shape and instance, which share the id space) a valid, unique id: one
 /// that is 0, `>= EXPANDED_ID`, or a repeat of an id an earlier slot already has is given the next free id, in slot order (shapes,
 /// then Parts with their shapes, then instances); the first slot with a given valid id keeps it. Then `sid` is kept below
@@ -175,7 +190,7 @@ pub fn all_ids(d: &ProjectData) -> HashSet<ObjectId> {
 /// changes nothing.
 pub fn normalize(d: &mut ProjectData) {
     let before = part_ids(d);
-    let mut used = all_ids(d);
+    let mut used = ids_for_allocation(d);
     // Hand out ids above everything already in the file (and above a valid `sid`), never from 1, so a repeated run sees
     // exactly the ids it made and cannot shuffle them. A corrupt `sid >= EXPANDED_ID` is discarded so the counter stays clean.
     let base_sid = if d.sid < EXPANDED_ID { d.sid } else { 0 };
@@ -243,7 +258,7 @@ fn follow_renumbered_parts(d: &mut ProjectData, before: &[(ObjectId, Vec<ObjectI
 
 /// Hands out one id no shape, Part or instance uses, below `EXPANDED_ID`, and records it in `d.sid`.
 pub fn fresh(d: &mut ProjectData) -> ObjectId {
-    let used = all_ids(d);
+    let used = ids_for_allocation(d);
     let id = next_free(d.sid.min(EXPANDED_ID - 1), &used);
     d.sid = id;
     ObjectId(id)

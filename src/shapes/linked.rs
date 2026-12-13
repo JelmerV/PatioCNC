@@ -162,11 +162,17 @@ impl Feature {
                 corners,
                 point_count,
             } => {
-                let l = d
+                let mut outlines = d
                     .loops
                     .iter()
-                    .find(|l| l.id == *source && l.closed())
+                    .filter(|l| source.is_real() && l.id == *source);
+                let l = outlines
+                    .next()
+                    .filter(|l| l.closed() && l.pt.is_none() && l.pts.len().is_multiple_of(2))
                     .ok_or_else(|| tr("The fillet source needs a closed outline."))?;
+                if outlines.next().is_some() {
+                    return Err(tr("The fillet source needs a closed outline."));
+                }
                 if point_count.is_some_and(|count| l.pts.len() / 2 != count) {
                     return Err(tr(
                         "The source point count changed after the corners were selected.",
@@ -634,5 +640,43 @@ mod tests {
         assert_eq!(pieces[0].data.loops.len(), 2);
         let [x0, y0, x1, y1] = super::super::bbox_many(pieces[0].data.loops.iter()).unwrap();
         assert_eq!([(x0 + x1) / 2.0, (y0 + y1) / 2.0], [100.0, 75.0]);
+    }
+
+    #[test]
+    fn importing_does_not_assign_a_missing_source_id_to_legacy_geometry() {
+        let mut file = blank_project();
+        let data = &mut file.data;
+        let mut source = new_rect([0.0, 0.0], [30.0, 30.0], 0.0, None);
+        source.id = ObjectId::from_wire(2);
+        data.loops.push(source);
+        let result = put(
+            data,
+            None,
+            Feature::Offset {
+                offset: LinkedOffset {
+                    source: ObjectId::from_wire(2),
+                    distance_mm: 2.0,
+                    side: OffsetSide::Inside,
+                },
+            },
+            None,
+        )
+        .unwrap();
+        shapes::add_operation(data, &result, crate::opkind::OpKind::Pocket);
+        // Keep a saved output with ID 2 and point its link at the missing ID 3.
+        // On import, a shape without an ID used to receive 3 and become the new source.
+        let Feature::Offset { offset } = data.groups[0].linked.as_mut().unwrap() else {
+            panic!()
+        };
+        offset.source = ObjectId::from_wire(3);
+        data.loops.remove(0);
+        data.loops[0].id = ObjectId::from_wire(2);
+        data.loops
+            .push(new_rect([10.0, 10.0], [50.0, 50.0], 0.0, None));
+        data.sid = 0;
+        let json = serde_json::to_string(&file).unwrap();
+        let loaded = crate::load_project(&json).unwrap();
+        assert_ne!(loaded.data.loops[1].id, ObjectId::from_wire(3));
+        assert!(check_cutting(&loaded.data).is_err());
     }
 }

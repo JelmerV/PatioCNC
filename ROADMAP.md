@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-The inverse journal is integrated (#118, #119). **Ext 1c, gesture and sync semantics** is next in the [merge order](docs/plans/model.md#owners-and-order) and awaits approval of [decision M4](docs/plans/model.md#decisions-still-needed). Once approved, follow [editing phase 1c](docs/plans/editing.md#phase-1--typed-edit-engine-and-journal-l). Keep the journal headless until the phase 2a writer migration.
+**Ext 2a, journal storage and writer migration** follows the headless [gesture and sync coordinator](docs/plans/editing.md#phase-1--typed-edit-engine-and-journal-l). Start with the storage swap and private delta adapter in the [migration sequence](docs/plans/editing.md#migration-sequence-and-pilot) and the [ownership and acceptance row](docs/plans/model.md#owners-and-order).
 
 ## Coordinated work
 

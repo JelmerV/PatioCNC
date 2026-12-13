@@ -11,6 +11,8 @@ use patiocnc_core::toolpath::{Cancel, Move, Output};
 use std::sync::Arc;
 use std::time::Duration;
 
+mod play_mesh;
+
 pub const SPEEDS: [(f64, &str); 6] = [
     (1.0, "1×"),
     (5.0, "5×"),
@@ -1169,10 +1171,59 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         let style = ToolpathStyle::new(ui.ctx(), app, o.moves.len(), &sim.skip);
         let cache_key = Toolpath3dMeshKey::new(&app.ui.v3, done, rect, style);
         let cache_id = toolpath_mesh_id();
-        let cached: Arc<Cached3dToolpathMesh> = match ui
+        let old = ui
             .ctx()
-            .data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(cache_id))
+            .data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(cache_id));
+        // While playing (the picture changes only in which moves are drawn as executed): from the second such frame on, the frame is put
+        // together from the toolpath tessellated both ways (`play_mesh`) instead of tessellating every move again each frame.
+        let still = Toolpath3dMeshKey {
+            done: 0,
+            ..cache_key.clone()
+        };
+        let play_id = play_mesh_id();
+        let mut play = ui
+            .ctx()
+            .data(|d| d.get_temp::<PlayCache>(play_id))
+            .filter(|p| p.0 == still);
+        if !app.ui.v3.playing {
+            play = None;
+        }
+        if play.is_none()
+            && app.ui.v3.playing
+            && play_mesh::applies(&cache_key.style)
+            && old.as_ref().is_some_and(|c| {
+                c.key != cache_key
+                    && Toolpath3dMeshKey {
+                        done: 0,
+                        ..c.key.clone()
+                    } == still
+            })
         {
+            let p = Arc::new((
+                still.clone(),
+                play_mesh::PlayMesh::new(o, &cam, &cache_key.style, ui.ctx()),
+            ));
+            ui.ctx().data_mut(|d| {
+                d.remove::<Arc<Cached3dToolpathMesh>>(cache_id);
+                d.insert_temp(play_id, Arc::clone(&p));
+            });
+            play = Some(p);
+        }
+        if let Some(p) = &play {
+            for m in p.1.frame(o, done, &cam, &cache_key.style, ui.ctx()) {
+                if !m.is_empty() {
+                    painter.add(Shape::mesh(m));
+                }
+            }
+        } else {
+            ui.ctx().data_mut(|d| d.remove::<PlayCache>(play_id));
+        }
+        let cached: Arc<Cached3dToolpathMesh> = match old {
+            _ if play.is_some() => Arc::new(Cached3dToolpathMesh {
+                key: cache_key,
+                below: egui::Mesh::default(),
+                above: egui::Mesh::default(),
+            }),
             Some(c) if c.key == cache_key => c,
             _ => {
                 let tess = cache_key.style.tessellator(ui.ctx());
@@ -1675,9 +1726,24 @@ fn toolpath_mesh_id() -> egui::Id {
     egui::Id::new("v3_toolpath_mesh")
 }
 
-/// Frees the cached 3D toolpath mesh; egui never drops temp memory by itself.
+/// The colour of a rapid's line in the 3D toolpath: stronger once executed.
+fn rapid_grey(executed: bool) -> Color32 {
+    Color32::from_rgba_unmultiplied(160, 160, 160, if executed { 150 } else { 50 })
+}
+
+/// Where the toolpath tessellated both ways for playing (`play_mesh`) is kept, with the key (its `done` at 0) it was made for.
+fn play_mesh_id() -> egui::Id {
+    egui::Id::new("v3_toolpath_play_mesh")
+}
+
+type PlayCache = Arc<(Toolpath3dMeshKey, play_mesh::PlayMesh)>;
+
+/// Frees the cached 3D toolpath meshes; egui never drops temp memory by itself.
 fn drop_toolpath_mesh(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.remove::<Arc<Cached3dToolpathMesh>>(toolpath_mesh_id()));
+    ctx.data_mut(|d| {
+        d.remove::<Arc<Cached3dToolpathMesh>>(toolpath_mesh_id());
+        d.remove::<PlayCache>(play_mesh_id());
+    });
 }
 
 /// egui's tessellation options for a toolpath of `n_moves` moves: feathering off above `FEATHER_MAX_MOVES`.
@@ -1942,12 +2008,7 @@ fn build_3d_toolpath_mesh(
             run_key = None;
             if style.show_rapids {
                 if let (Some(a), Some(b)) = (cam.p(p3(m.from)), cam.p(p3(m.to))) {
-                    let grey = Color32::from_rgba_unmultiplied(
-                        160,
-                        160,
-                        160,
-                        if executed { 150 } else { 50 },
-                    );
+                    let grey = rapid_grey(executed);
                     tess.tessellate_line([a, b], Stroke::new(1.0_f32, grey), &mut mesh);
                 }
             }
@@ -3156,7 +3217,7 @@ mod toolpath_mesh_tests {
     }
 
     /// A style with egui's real disc atlas, as `preview` gets it.
-    fn ctx_style(ctx: &egui::Context, n_moves: usize) -> ToolpathStyle {
+    pub(super) fn ctx_style(ctx: &egui::Context, n_moves: usize) -> ToolpathStyle {
         let _ = ctx.run(Default::default(), |_| {});
         let (font_tex_size, discs) = ctx.fonts(|f| {
             let atlas = f.texture_atlas();
@@ -3259,7 +3320,7 @@ mod toolpath_mesh_tests {
         assert!(checked_stroke, "a pen stroke in progress was compared");
     }
 
-    fn big_replay(n: usize) -> Replay {
+    pub(super) fn big_replay(n: usize) -> Replay {
         let moves = (0..n)
             .map(|i| {
                 let (a, b) = (i as f64 * 0.01, (i + 1) as f64 * 0.01);

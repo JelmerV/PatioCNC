@@ -5,7 +5,7 @@ PatioCNC is a Rust desktop 2.5D CAM application: the core crate (`src/`, CLI `pa
 ## Load context in this order
 
 1. This file. Before choosing a roadmap step, run `git fetch origin main` and read `git show origin/main:ROADMAP.md`.
-   If that roadmap still names a merged step, use the plan's dependency and merge-order table to find the next approved step.
+   If that roadmap still names a merged step, use the plan's dependency and merge-order table to find its successor. Check that the successor's prerequisites have merged and any required design decisions have recorded approval before claiming implementation.
 2. The guide for the folder you change (your tool may load it on its own): [src/](src/AGENTS.md), [src/toolpath/](src/toolpath/AGENTS.md), [gui/](gui/AGENTS.md), [tests/](tests/AGENTS.md), [website/](website/AGENTS.md). Documentation-only work: the [documentation map](docs/README.md).
 3. One workflow skill (below).
 4. Only the architecture page and plan section that the folder guide or the roadmap names. Plans are long: open the section for your step, not the whole file, and never every plan.

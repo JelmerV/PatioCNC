@@ -17,9 +17,27 @@ Extend the existing GUI and CLI split so people and agents can create, revise, p
 | Validation and revision | Associate errors and warnings with the affected shape, operation, tool, or stock piece. Identify stale toolpaths after a revision and preserve the last valid project when an edit fails. |
 | Export and desktop parity | Produce equivalent CAM results in the GUI and CLI for the same project and settings. Identify each program’s stock piece, work zero, tools, and operation order. |
 
+### Linked design features
+
+Keep the source geometry and adjustable settings with each feature so the result can follow design edits. In the desktop app, select a result and choose **Edit Feature** to focus its source and controls, fade the surrounding geometry, and preview the change in place. The same source references and settings should be available for headless inspection and editing as each feature becomes available. A linked result keeps its CAM assignments when its source updates. If a source disappears or a setting becomes invalid, identify the affected feature and require a valid result before export.
+
+| Feature | What stays editable | How it responds to changes |
+|---|---|---|
+| **Tile Fill** | Fill boundary, keep-out shapes, master tile, repeat origin, orientation, and edge treatment. Offer square, diamond, triangular, and hexagonal presets and a custom master tile. | Refill the area when any boundary moves or changes. Keep the pattern anchored to its repeat origin. Support trimming at the fill boundary or keeping whole shapes, with a minimum size for trimmed fragments. Assign a CAM operation to the fill as a whole. |
+| **Linked Inlay** | Pocket contours, fit clearance per side, and plug placement on its own blank. | Derive the mirrored plug from the current pocket, respecting its islands and rounded corners. Keep the plug's chosen placement while the contours update. Apply fit clearance once to the mating geometry and show both pieces in the preview. |
+| **Fillet** | Corner selection and radius. | Follow the source corners when the outline moves or changes. Identify a missing corner or a radius that no longer fits. |
+| **Offset** | Source outline, distance, and side. | Follow source edits and remain usable as a border, cutout, or fill boundary. |
+
+**Edit Tile** is a dedicated mode within this editing workflow. Show the editable parts inside the master tile at full opacity, with overhangs and adjacent repeats faded. Selecting a faded repeat takes the user to its editable source. Permit shapes to cross a tile edge and show their copies at the opposite edge. A shape crossing a corner wraps in both directions. Tiles meet edge to edge, and spacing between engraved shapes comes from the master drawing. A closed contour that spans a tile seam stays one machinable region. The sign perimeter and medallion keep-out trim the repeated pattern.
+
 ### Showcase acceptance case
 
-Use the [Diamond inlay sign](../../website/gallery/diamond-inlay-sign.project.json) as the first full design-to-export acceptance case, alongside the smaller fixtures below. Starting from vector geometry and a design brief, create a framed sign with individually V-carved diamonds and a centered logo inlay. Revise the diamond field and invert the inlay. Inspect both stock pieces to confirm that the rounded white areas become pockets, the colored mark remains as islands, and the mirrored plugs use their own blank. Export separate programs for the sign and the plugs. Open the saved project in the desktop app and confirm that the geometry and operations are editable.
+Use the [Diamond inlay sign](../../website/gallery/diamond-inlay-sign.project.json) as the full design-to-export acceptance case, alongside the smaller fixtures below.
+
+1. Create a framed sign from vector geometry. Use an editable fillet on the cutout corners and an inset offset to define the diamond field. Use the medallion as a keep-out for the fill and as the source for the inlay.
+2. In **Edit Tile**, draw a diamond that straddles a master tile corner. Verify the faded repeats and the wrap in both directions. In the fill, verify that each full diamond crossing a tile seam cuts as one closed V-carve recess.
+3. Resize the cutout and change the medallion outline. Verify that the fillets and inset follow the cutout, the diamond field re-trims within the inset and around the medallion, and the mirrored plug follows the pocket on its own blank. The V-carve and inlay operations stay assigned. Reopen the features and adjust a radius, the inset distance, the master tile, and the fit clearance independently.
+4. Invert the inlay and inspect both stock previews. Check that the rounded white areas become pockets, the colored mark remains as islands, and the mirrored plugs match. Export the sign and plug programs separately. Open the saved project in the desktop app and confirm that the linked features are still editable. As each linked feature becomes available headlessly, repeat its edits and confirm equivalent previews and machining results.
 
 ## R6.0 — Consumer workflows and contract design
 

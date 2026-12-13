@@ -597,10 +597,10 @@ mod tests {
         });
         a.doc
             .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
-        let (before, undo) = (a.doc.data().clone(), a.doc.history().undo.len());
+        let (before, undo) = (a.doc.data().clone(), a.doc.history().undo_len());
         a.preview("nest", &[1], |x| x.nest_selection());
         assert!(*a.doc.data() == before, "the drawing is untouched");
-        assert_eq!(a.doc.history().undo.len(), undo);
+        assert_eq!(a.doc.history().undo_len(), undo);
         assert!(
             !a.canvas.ghost.loops.is_empty(),
             "the moved parts are shown"

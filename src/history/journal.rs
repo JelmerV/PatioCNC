@@ -15,7 +15,7 @@ use super::{Kind, Scope};
 mod footprint;
 mod gesture;
 mod memory;
-use footprint::Footprint;
+pub use footprint::Footprint;
 pub(crate) use gesture::Gesture;
 
 /// The existing production entry limit. The byte limit is explicit until its default is approved.
@@ -37,16 +37,16 @@ impl Default for Budget {
 pub type Selection = BTreeSet<ObjectId>;
 
 struct SelectionChange {
-    before: Box<[ObjectId]>,
-    after: Box<[ObjectId]>,
+    pub(crate) before: Box<[ObjectId]>,
+    pub(crate) after: Box<[ObjectId]>,
 }
 
-struct Entry {
-    label: String,
-    changes: Box<[Change]>,
-    kind: Kind,
-    footprint: Footprint,
-    selection: Option<SelectionChange>,
+pub struct Entry {
+    pub label: String,
+    pub(crate) changes: Box<[Change]>,
+    pub kind: Kind,
+    pub footprint: Footprint,
+    pub(crate) selection: Option<SelectionChange>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -77,6 +77,14 @@ impl Journal {
 
     pub fn retained_bytes(&self) -> usize {
         self.retained_bytes
+    }
+
+    pub(crate) fn undo_entries(&self) -> &[Entry] {
+        &self.undo
+    }
+
+    pub(crate) fn redo_entries(&self) -> &[Entry] {
+        &self.redo
     }
 
     /// The newest entry can exceed the requested byte budget on its own.

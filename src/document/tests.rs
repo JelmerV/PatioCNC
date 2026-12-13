@@ -34,8 +34,9 @@ fn a_5000_shape_drag_is_one_snapshot_and_one_undo_step() {
             }
         });
         assert!(changed.drawing && !changed.rest);
-        assert_eq!(d.history().undo.len(), 1);
-        let current = d.history().undo[0].snap.loops.as_ptr();
+        assert_eq!(d.history().undo_len(), 1);
+        let snap = d.history().snapshot(0, d.data()).unwrap();
+        let current = snap.loops.as_ptr();
         if frame == 0 {
             snapshot = current;
         }
@@ -49,7 +50,7 @@ fn a_5000_shape_drag_is_one_snapshot_and_one_undo_step() {
         "5000 shapes, 20 continuous frames: {:.2} ms total; one retained snapshot",
         started.elapsed().as_secs_f64() * 1000.0
     );
-    assert_eq!(d.history().undo.len(), 1);
+    assert_eq!(d.history().undo_len(), 1);
     d.undo(Scope::All);
     assert!(history::drawing_eq(&original, d.data()));
     assert!(history::rest_eq(&original, d.data()));
@@ -70,7 +71,7 @@ fn a_continuous_frame_that_changes_nothing_opens_no_gesture() {
         });
         assert!(!c.any());
     }
-    assert!(!d.in_continuous() && d.history().undo.is_empty() && !d.dirty() && d.edit_ver() == ver);
+    assert!(!d.in_continuous() && d.history().undo_len() == 0 && !d.dirty() && d.edit_ver() == ver);
     assert!(
         Arc::ptr_eq(&snap, &d.edit_snapshot()),
         "the shared snapshot survives frames that change nothing"
@@ -83,8 +84,8 @@ fn a_continuous_frame_that_changes_nothing_opens_no_gesture() {
     assert!(c.drawing && d.in_continuous());
     d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], 5.0, 0.0));
     d.end_continuous();
-    assert_eq!(d.history().undo.len(), 1);
-    assert_eq!(d.history().undo[0].label.as_deref(), Some("Move"));
+    assert_eq!(d.history().undo_len(), 1);
+    assert_eq!(d.history().undo_entries()[0].label.as_str(), Some("Move"));
     d.undo(Scope::All);
     assert_eq!(*d.data(), original, "one undo takes the whole gesture back");
 }
@@ -155,14 +156,14 @@ fn an_edit_that_changes_nothing_records_no_step_and_keeps_the_version() {
     assert_eq!(c, Changed::default());
     assert_eq!(d.edit_ver(), v);
     assert!(!d.dirty());
-    assert!(d.history().undo.is_empty());
+    assert!(d.history().undo_len() == 0);
     // a change put straight back is no change either
     let (_, c) = d.edit(None, |p| {
         p.stock.w += 1.0;
         p.stock.w -= 1.0;
     });
     assert!(!c.any());
-    assert!(d.history().undo.is_empty());
+    assert!(d.history().undo_len() == 0);
 }
 
 #[test]
@@ -178,7 +179,7 @@ fn an_edit_is_one_named_step_and_says_what_changed() {
         }
     );
     assert!(d.edit_ver() > v && d.dirty());
-    assert_eq!(d.history().undo.len(), 1);
+    assert_eq!(d.history().undo_len(), 1);
     assert_eq!(d.history().undo_label(0, d.data()), "Widen stock");
     let (_, c) = d.edit(None, |p| shapes::translate(&mut p.loops[0], 5.0, 0.0));
     assert_eq!(
@@ -225,7 +226,7 @@ fn a_drag_that_ends_moved_is_one_step() {
     }
     d.end_continuous();
     assert!(d.dirty());
-    assert_eq!(d.history().undo.len(), 1);
+    assert_eq!(d.history().undo_len(), 1);
     d.undo(Scope::Drawing);
     assert_eq!(d.data(), &orig);
 }
@@ -237,7 +238,7 @@ fn a_drag_away_and_back_leaves_no_step_keeps_redo_and_restores_the_flag() {
     d.edit(None, |p| p.stock.w += 10.0);
     d.undo(Scope::All);
     d.clear_dirty();
-    assert_eq!(d.history().redo.len(), 1);
+    assert_eq!(d.history().redo_len(), 1);
     let mut vers = vec![d.edit_ver()];
     for dx in [3.0, 3.0, -3.0, -3.0] {
         let (_, c) = d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], dx, 0.0));
@@ -253,8 +254,8 @@ fn a_drag_away_and_back_leaves_no_step_keeps_redo_and_restores_the_flag() {
     );
     assert!(d.dirty(), "dirty while the gesture is in flight");
     d.end_continuous();
-    assert!(d.history().undo.is_empty(), "no empty step");
-    assert_eq!(d.history().redo.len(), 1, "the redo list is kept");
+    assert!(d.history().undo_len() == 0, "no empty step");
+    assert_eq!(d.history().redo_len(), 1, "the redo list is kept");
     assert!(
         !d.dirty(),
         "a clean project dragged away and back stays clean"
@@ -273,7 +274,7 @@ fn a_frame_that_changes_nothing_says_so() {
     assert!(!c.any());
     assert_eq!(d.edit_ver(), v);
     d.end_continuous();
-    assert!(d.history().undo.is_empty());
+    assert!(d.history().undo_len() == 0);
 }
 
 #[test]
@@ -283,11 +284,11 @@ fn a_discrete_edit_or_undo_closes_an_open_gesture_first() {
     d.edit(None, |p| p.stock.w += 1.0);
     assert!(!d.in_continuous());
     assert_eq!(
-        d.history().undo.len(),
+        d.history().undo_len(),
         2,
         "the drag and the stock change are two steps"
     );
-    assert!(d.history().undo.iter().all(|e| e.kind.is_some()));
+    assert!(d.history().undo_entries().iter().all(|e| e.kind.is_some()));
 
     let mut d = doc();
     let orig = d.data().clone();
@@ -370,14 +371,14 @@ fn tab_carrying_edits_undo_and_redo_whole_through_the_document_under_both_scopes
                 "{name}/{scope:?}: shapes and tabs back together"
             );
             assert_eq!(
-                d.history().redo.len(),
+                d.history().redo_len(),
                 1,
                 "{name}/{scope:?}: one whole redo entry"
             );
             assert!(d.redo(scope).is_some(), "{name}/{scope:?}");
             assert_eq!(d.data(), &new, "{name}/{scope:?}: forward together");
             assert!(
-                d.history().redo.is_empty(),
+                d.history().redo_len() == 0,
                 "{name}/{scope:?}: no split entry left"
             );
         }
@@ -464,7 +465,7 @@ fn the_shape_id_counter_is_never_lowered() {
 fn view_changes_are_no_step_and_leave_the_version_and_flag() {
     let mut d = doc_with_manual_tabs();
     d.clear_dirty();
-    let (v, n) = (d.edit_ver(), d.history().undo.len());
+    let (v, n) = (d.edit_ver(), d.history().undo_len());
     d.set_active_op(OperationId::from_wire(1));
     d.toggle_hidden_op(OperationId::from_wire(1).unwrap());
     assert_eq!(
@@ -475,7 +476,7 @@ fn view_changes_are_no_step_and_leave_the_version_and_flag() {
     assert!(d.data().hidden_ops.is_empty());
     d.set_hidden_ops(vec![OperationId::from_wire(1).unwrap()]);
     assert_eq!(
-        (d.edit_ver(), d.history().undo.len(), d.dirty()),
+        (d.edit_ver(), d.history().undo_len(), d.dirty()),
         (v, n, false)
     );
 }
@@ -484,7 +485,7 @@ fn view_changes_are_no_step_and_leave_the_version_and_flag() {
 fn tool_and_machine_syncs_bump_only_when_changed_and_record_no_step() {
     let mut d = doc_with_manual_tabs();
     d.clear_dirty();
-    let n0 = d.history().undo.len();
+    let n0 = d.history().undo_len();
     let v = d.edit_ver();
     let same = d.data().tools.clone();
     assert_eq!(d.sync_tools(same, true), 0);
@@ -503,7 +504,7 @@ fn tool_and_machine_syncs_bump_only_when_changed_and_record_no_step() {
         "a change bumps the version; the flag only when asked"
     );
     assert_eq!(d.data().tools, other);
-    assert_eq!(d.history().undo.len(), n0, "no undo step");
+    assert_eq!(d.history().undo_len(), n0, "no undo step");
 
     let v = d.edit_ver();
     let m = Machine {
@@ -521,7 +522,7 @@ fn tool_and_machine_syncs_bump_only_when_changed_and_record_no_step() {
         "the same machine again changes nothing"
     );
     assert_eq!(d.edit_ver(), v);
-    assert_eq!(d.history().undo.len(), n0, "no undo step");
+    assert_eq!(d.history().undo_len(), n0, "no undo step");
 }
 
 #[test]
@@ -534,11 +535,11 @@ fn a_scratch_run_leaves_the_document_untouched() {
         d.selection().clone(),
         d.edit_ver(),
         d.dirty(),
-        d.history().undo.len(),
+        d.history().undo_len(),
     );
     let orig = d.take_scratch();
     assert!(
-        d.history().undo.is_empty(),
+        d.history().undo_len() == 0,
         "the scratch copy has no history"
     );
     d.edit(None, |p| p.loops.clear());
@@ -554,7 +555,7 @@ fn a_scratch_run_leaves_the_document_untouched() {
             d.selection(),
             d.edit_ver(),
             d.dirty(),
-            d.history().undo.len()
+            d.history().undo_len()
         ),
         (&sel, v, dirty, n)
     );
@@ -567,7 +568,7 @@ fn replacing_the_document_never_lowers_the_version() {
     let v = d.edit_ver();
     d.replace(shapes::blank_project(), "x.json".into());
     assert!(d.edit_ver() > v);
-    assert!(!d.dirty() && d.history().undo.is_empty() && d.path() == "x.json");
+    assert!(!d.dirty() && d.history().undo_len() == 0 && d.path() == "x.json");
 }
 
 #[test]

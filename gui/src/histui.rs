@@ -22,19 +22,19 @@ pub fn preview(
     Vec<usize>,
     Vec<patiocnc_core::model::LoopData>,
 ) {
-    let Some(e) = app.doc.history().undo.get(i) else {
+    let Some(snap) = app.doc.history().snapshot(i, app.doc.data()) else {
         return (vec![], vec![], vec![]);
     };
     let cur = app.doc.data();
     // going back from now to just before step i
-    let ch = changes::diff(cur, &e.snap);
-    let (now, back) = changes::affected(&e.snap, cur);
+    let ch = changes::diff(cur, &snap);
+    let (now, back) = changes::affected(&snap, cur);
     let now = patiocnc_core::ids::positions(cur, &now.into_iter().map(|id| id.get()).collect());
     (
         ch,
         now,
         back.into_iter()
-            .filter_map(|k| e.snap.loops.iter().find(|l| l.id == k).cloned())
+            .filter_map(|k| snap.loops.iter().find(|l| l.id == k).cloned())
             .collect(),
     )
 }
@@ -52,7 +52,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         Vec<patiocnc_core::model::LoopData>,
     );
     let mut hover: Option<HistoryHover> = None;
-    let n_undo = app.doc.history().undo.len();
+    let n_undo = app.doc.history().undo_len();
     let at = egui::pos2(
         app.canvas.canvas_right - 12.0,
         app.canvas.bars_bottom + 12.0,
@@ -72,7 +72,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 if crate::csd::dialog_header(ui, tr("History"), true) {
                     close = true;
                 }
-                if n_undo == 0 && app.doc.history().redo.is_empty() {
+                if n_undo == 0 && app.doc.history().redo_len() == 0 {
                     ui.weak(tr(
                         "Nothing to undo yet. Each change you make is listed here by name.",
                     ));
@@ -88,7 +88,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                     .show(ui, |ui| {
                         ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
                             // redo steps above, greyed: the newest state is at the top, as the list reads from now backwards
-                            for k in 0..app.doc.history().redo.len() {
+                            for k in 0..app.doc.history().redo_len() {
                                 let label = app.doc.history().redo_label(k);
                                 let r = ui
                                     .add(
@@ -204,7 +204,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             }
         }
         Some(Go::Redo(k)) => {
-            let n = app.doc.history().redo.len() - k;
+            let n = app.doc.history().redo_len() - k;
             for _ in 0..n {
                 app.do_redo();
             }

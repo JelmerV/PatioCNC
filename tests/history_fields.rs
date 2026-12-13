@@ -217,7 +217,7 @@ fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_
         let after = d.data().clone();
         let h = d.history();
         assert_eq!(h.undo.len(), 1, "{name}: one undo step");
-        assert_eq!(h.undo[0].kind, Some(kind), "{name}: the part it belongs to");
+        assert_eq!(h.undo_entries()[0].kind, kind, "{name}: the part it belongs to");
         assert_eq!(
             h.can_undo(Scope::Drawing),
             kind == Kind::Drawing,
@@ -242,8 +242,8 @@ fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_
             "{name}: the drawing/rest field is put back"
         );
         assert_eq!(
-            d.history().redo[0].kind,
-            Some(kind),
+            d.history().redo_entries()[0].kind,
+            kind,
             "{name}: the redo entry carries the same part"
         );
         assert!(d.redo(s).is_some(), "{name}: redone");
@@ -273,7 +273,7 @@ fn drawing_and_rest_fields_go_back_together_but_a_view_field_is_not_a_step() {
         let v = d.edit_ver();
         set_view(&mut d, name);
         assert!(
-            d.history().undo.is_empty(),
+            d.history().undo_len() == 0,
             "{name}: changing only a view field leaves no step"
         );
         assert!(
@@ -295,7 +295,7 @@ fn drawing_and_rest_fields_go_back_together_but_a_view_field_is_not_a_step() {
             d.data().oid,
         );
         assert_eq!(
-            d.history().undo.len(),
+            d.history().undo_len(),
             1,
             "{name}: only the drawing field is a step"
         );

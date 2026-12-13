@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 pub mod edit;
 pub mod journaled;
+mod delta;
 
 /// Which part of the project an edit (or an undo/redo step) changed ("Drawing, rest and view" in the spec).
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,11 +160,15 @@ impl Document {
             rest: !history::rest_eq(&before, &self.file.data),
         };
         if changed.any() {
-            self.hist.push(before);
-            if let (Some(l), Some(e)) = (label, self.hist.undo.last_mut()) {
-                e.label = Some(l.to_string());
-            }
-            self.hist.classify(&self.file.data);
+            let changes = delta::derive(&before, &self.file.data);
+            let label = label
+                .map(|l| l.to_string())
+                .unwrap_or_else(|| crate::changes::label(&before, &self.file.data));
+            let mut selection = self.sel.iter().copied().map(crate::ids::ObjectId::from_wire).collect();
+            let _ = self
+                .hist
+                .record_changes(&mut self.file.data, &mut selection, label, changes);
+            self.sel = selection.into_iter().map(|id| id.get()).collect();
             self.bump();
             self.modified = true;
         }
@@ -201,11 +206,16 @@ impl Document {
         let changed = Self::changed_between(fp0, fp1);
         match before {
             Some(snap) if changed.any() => {
-                self.hist
-                    .push(Arc::try_unwrap(snap).unwrap_or_else(|a| (*a).clone()));
-                if let (Some(l), Some(e)) = (label, self.hist.undo.last_mut()) {
-                    e.label = Some(l.to_string());
-                }
+                let before_data = Arc::try_unwrap(snap).unwrap_or_else(|a| (*a).clone());
+                let changes = delta::derive(&before_data, &self.file.data);
+                let label = label
+                    .map(|l| l.to_string())
+                    .unwrap_or_else(|| crate::changes::label(&before_data, &self.file.data));
+                let mut selection = self.sel.iter().copied().map(crate::ids::ObjectId::from_wire).collect();
+                let _ = self
+                    .hist
+                    .record_changes(&mut self.file.data, &mut selection, label, changes);
+                self.sel = selection.into_iter().map(|id| id.get()).collect();
                 self.hist.open = true;
                 self.continuous = Some(ContinuousEdit {
                     before_modified: self.modified,
@@ -243,17 +253,9 @@ impl Document {
             return;
         };
         self.hist.open = false;
-        let same = self.hist.undo.last().is_some_and(|e| {
-            e.kind.is_none()
-                && history::drawing_eq(&e.snap, &self.file.data)
-                && history::rest_eq(&e.snap, &self.file.data)
-        });
-        if same {
-            self.hist.undo.pop();
-            self.modified = c.before_modified;
-        } else {
-            self.hist.classify(&self.file.data);
-        }
+        // With the journal, the continuous gesture is recorded on each frame.
+        // Net-zero gestures are handled by the journal's gesture coalescing.
+        self.modified = c.before_modified || self.modified;
     }
 
     /// One undo step of `scope`. Closes an open continuous step first; afterwards ids are normalized (the id counters are
@@ -280,7 +282,8 @@ impl Document {
         if scope != Scope::Drawing {
             return false;
         }
-        let Some(stepped) = self.hist.preview(&self.file.data, scope, undo) else {
+        let selection = self.sel.iter().copied().map(crate::ids::ObjectId::from_wire).collect();
+        let Some(stepped) = self.hist.preview(&self.file.data, &selection, scope, undo) else {
             return false;
         };
         let mut repaired = stepped.clone();
@@ -294,9 +297,12 @@ impl Document {
             return None;
         }
         let fp0 = self.fingerprints();
-        if !self.hist.step(&mut self.file.data, scope, undo) {
-            return None;
-        }
+        let mut selection = self.sel.iter().copied().map(crate::ids::ObjectId::from_wire).collect();
+        let changed = self
+            .hist
+            .step(&mut self.file.data, &mut selection, scope, undo)
+            .ok()??;
+        self.sel = selection.into_iter().map(|id| id.get()).collect();
         Self::fix_up(&mut self.file.data);
         // shapes, Part shapes and instances share one id space, so a selection of any of them survives while it exists
         let live = crate::ids::all_ids(&self.file.data);

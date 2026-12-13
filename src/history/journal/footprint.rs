@@ -40,7 +40,7 @@ enum Key {
 }
 
 #[derive(Default)]
-pub(super) struct Footprint {
+pub struct Footprint {
     reads: Vec<Key>,
     writes: Vec<Key>,
 }
@@ -213,7 +213,7 @@ impl Footprint {
         self.writes.shrink_to_fit();
     }
 
-    pub(super) fn conflicts(&self, other: &Self) -> bool {
+    pub fn conflicts(&self, other: &Self) -> bool {
         self.writes.iter().any(|key| {
             other.writes.binary_search(key).is_ok() || other.reads.binary_search(key).is_ok()
         }) || other

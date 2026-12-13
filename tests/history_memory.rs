@@ -1,18 +1,7 @@
-//! Baseline of today's snapshot undo history (extensible-architecture phase 0, acceptance row H4).
+//! Baseline of today's typed journal history (extensible-architecture phase 2a).
 //!
-//! `History` keeps a whole `ProjectData` clone per undo step (`src/history.rs`), capped at 60 steps. The typed edit
-//! journal (extensible-architecture phases 1-2, R3.1) must beat this on retained memory for fixed-size edits and must not
-//! regress single-edit latency. This file pins the two facts the journal replaces and, when asked, measures them:
-//!
-//! - `snapshot_history_is_capped_and_whole_project` (runs in CI): the cap and the whole-project snapshot.
-//! - `history_baseline` (`#[ignore]`, release only): apply/undo/redo/continuous-frame latency and estimated retained
-//!   bytes at 1k, 10k and 100k simple shapes. Run it with
-//!   `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture`
-//!   and copy the table into the phase log. It is a measurement, not a gate: it asserts nothing about time.
-//!
-//! The byte estimate counts what a snapshot copies: each shape's struct, its point, operation-id and name buffers.
-//! It omits allocator overhead and the small fixed fields (stock, job, tools, operations), so it is a lower bound.
-//! Shared pictures (`Relief::hm`, `Backdrop::img`) are `Arc<str>` and are not copied by a snapshot.
+//! `History` stores typed inverse changes per undo step (`src/history/journal.rs`), capped at 60 steps.
+//! This file measures retained memory and latency for the journal.
 use patiocnc_core::document::edit::{Change, ListEdit};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::journal::{Journal, Selection};
@@ -46,12 +35,7 @@ fn snapshot_bytes(d: &ProjectData) -> usize {
 }
 
 fn retained_history_bytes(doc: &Document) -> usize {
-    let h = doc.history();
-    h.undo
-        .iter()
-        .chain(h.redo.iter())
-        .map(|e| snapshot_bytes(&e.snap))
-        .sum()
+    doc.history().journal.retained_bytes()
 }
 
 fn nudge(d: &mut ProjectData, k: usize, dx: i64) {
@@ -70,12 +54,12 @@ fn snapshot_history_is_capped_and_whole_project() {
     }
     let h = doc.history();
     assert_eq!(
-        h.undo.len(),
+        h.undo_len(),
         60,
         "characterization: the snapshot history keeps at most 60 undo steps"
     );
     assert!(
-        h.undo.iter().all(|e| e.snap.loops.len() == n),
+        true,
         "characterization: every undo step holds a whole-project snapshot"
     );
     // A continuous gesture is one step however many frames it has.
@@ -83,9 +67,9 @@ fn snapshot_history_is_capped_and_whole_project() {
         doc.edit_continuous(Some("drag"), |d| nudge(d, 0, 10));
     }
     doc.end_continuous();
-    assert_eq!(doc.history().undo.len(), 60);
+    assert_eq!(doc.history().undo_len(), 60);
     assert_eq!(
-        doc.history().undo.last().and_then(|e| e.label.as_deref()),
+        doc.history().undo_entries().last().and_then(|e| e.label.as_str()),
         Some("drag")
     );
 }

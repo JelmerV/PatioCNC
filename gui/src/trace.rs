@@ -136,7 +136,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
         let r = ctx.screen_rect();
         (
             (r.width() - 140.0).clamp(380.0, 660.0),
-            (r.height() - 90.0 - 300.0).clamp(200.0, 460.0),
+            (r.height() - 90.0 - 370.0).clamp(160.0, 460.0),
         )
     };
     egui::Window::new("Import bitmap").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -187,7 +187,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
         ui.add_space(8.0);
         let mut changed = false;
         // the label columns are as wide in both grids, so the labels line up
-        let col1 = [tr("Trace"), tr("Threshold"), tr("Width"), tr("Edge trim")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
+        let col1 = [tr("Trace"), tr("Threshold"), tr("Corners"), tr("Tolerance"), tr("Width"), tr("Edge trim")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
         let col3 = crate::panels::tw(ui, tr("Ignore specks")).max(crate::panels::tw(ui, tr("Height")));
         egui::Grid::new("trace_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
             crate::toolmgr::rlabel(ui, col1, tr("Trace"));
@@ -201,6 +201,12 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
             // the slider takes the rest of the row, up to the number box
             ui.spacing_mut().slider_width = (ui.available_width() - 64.0).max(80.0);
             if crate::theme::components::slider(ui, egui::Slider::new(&mut th, 1..=254)).tip(tr("Pixels darker than this become part of the shape")).changed() { t.opts.threshold = th as u8; changed = true; }
+            ui.end_row();
+            crate::toolmgr::rlabel(ui, col1, tr("Corners"));
+            if crate::theme::components::slider(ui, egui::Slider::new(&mut t.opts.corner_deg, 0.0..=180.0).suffix("\u{b0}").fixed_decimals(0)).tip(tr("Bends of at least this angle stay sharp corners. Lower keeps more corners; 180\u{b0} rounds them all")).changed() { changed = true; }
+            ui.end_row();
+            crate::toolmgr::rlabel(ui, col1, tr("Tolerance"));
+            if crate::theme::components::slider(ui, egui::Slider::new(&mut t.opts.tolerance_px, 0.1..=4.0).logarithmic(true).suffix(" px").fixed_decimals(2)).tip(tr("How far the result may stray from the edge in the picture, in its pixels. Higher gives simpler shapes with fewer points")).changed() { changed = true; }
             ui.end_row();
         });
         ui.add_space(8.0);
@@ -225,7 +231,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
             ui.add_space(8.0);
             changed |= crate::widgets::check(ui, &mut t.opts.invert, tr("Invert")).tip(tr("Trace the light areas instead of the dark ones")).changed();
             ui.add_space(8.0);
-            changed |= crate::widgets::check(ui, &mut t.opts.smooth, tr("Smooth curves")).tip(tr("Off keeps straight segments that follow the pixels")).changed();
+            changed |= crate::widgets::check(ui, &mut t.opts.smooth, tr("Smooth curves")).tip(tr("Off joins the corners with straight lines")).changed();
             // what the trace found, at the right end of the row
             let count = match &t.result { Some(Ok(i)) => i.loops.len(), _ => 0 };
             let (txt, tip) = if t.opts.mode == Mode::Outline { (tr_n(count as u64, "{n} outline", "{n} outlines"), tr("Holes included")) } else { (tr_n(count as u64, "{n} line", "{n} lines"), tr("Centre lines found")) };

@@ -136,7 +136,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`) | Opens that dialog, banner, tour step, or popover (`PATIOCNC_ALIGN` opens Align without changing the selection; `PATIOCNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
 | `PATIOCNC_SPEED_UNIT=n` | The speed unit of the tool library window (and of the custom feeds block), with the lengths view it belongs to (0-2 mm, 3-5 inches): 0 mm/min, 1 mm/s, 2 m/min, 3 in/min, 4 in/s, 5 ft/min. |
 | `PATIOCNC_TAB_GCODE`, `PATIOCNC_TAB_NOTES`, `PATIOCNC_COLLAPSE=1,2` | The tab of `Export`'s panel (opens `Export` unless `PATIOCNC_STEP` says otherwise); folds operations by number. |
-| `PATIOCNC_IMPORT2=file`, `PATIOCNC_TRACE_MODE=centre` | Opens a bitmap in the Import bitmap dialog (centre line instead of outlines with the second). |
+| `PATIOCNC_IMPORT2=file`, `PATIOCNC_TRACE_MODE=outline\|centre` | Opens a bitmap in the Import picture dialog; with the second, straight in the Import bitmap (trace) dialog, tracing outlines or centre lines. |
 | `PATIOCNC_OP=n` | Operation n (by position) is active with its shapes selected; all the others are folded. |
 | `PATIOCNC_NODE_EDIT=i`, `PATIOCNC_TAB_EDIT`, `PATIOCNC_ROTATE` | Starts point editing, tab placing or rotate mode. |
 | `PATIOCNC_TAB_EDIT=1` | The first operation gets manual tabs and is in tab placement (shows the Done button). |

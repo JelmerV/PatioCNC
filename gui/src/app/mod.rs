@@ -760,9 +760,9 @@ mod history_tests {
         assert_eq!(a.doc.data().stock.w, w0 + 10.0);
         assert_eq!(a.doc.data().loops.len(), 1);
         // an edit that changes nothing leaves no step behind
-        let n = a.doc.history().undo.len();
+        let n = a.doc.history().undo_len();
         a.edit(None, |d| d.stock.w += 0.0);
-        assert_eq!(a.doc.history().undo.len(), n);
+        assert_eq!(a.doc.history().undo_len(), n);
     }
 }
 

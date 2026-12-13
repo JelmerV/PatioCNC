@@ -7,9 +7,9 @@ use crate::{machines, toollib};
 
 use super::SyncReport;
 
-pub(super) struct LibrarySync {
+pub(crate) struct LibrarySync {
     kind: SyncKind,
-    pub(super) mark_dirty_if_changed: bool,
+    pub(crate) mark_dirty_if_changed: bool,
 }
 
 enum SyncKind {
@@ -21,14 +21,14 @@ enum SyncKind {
 }
 
 impl LibrarySync {
-    pub(super) fn tools(tools: Vec<Tool>, mark_dirty_if_changed: bool) -> Self {
+    pub(crate) fn tools(tools: Vec<Tool>, mark_dirty_if_changed: bool) -> Self {
         Self {
             kind: SyncKind::Tools(tools),
             mark_dirty_if_changed,
         }
     }
 
-    pub(super) fn machine(
+    pub(crate) fn machine(
         machine: &Machine,
         keep_post: Option<&Machine>,
         mark_dirty_if_changed: bool,
@@ -42,7 +42,7 @@ impl LibrarySync {
         }
     }
 
-    pub(super) fn rebase(&self, baseline: &mut ProjectData) {
+    pub(crate) fn rebase(&self, baseline: &mut ProjectData) {
         match &self.kind {
             SyncKind::Tools(tools) => {
                 toollib::reassign_missing(&mut baseline.ops, tools);
@@ -54,7 +54,7 @@ impl LibrarySync {
         }
     }
 
-    pub(super) fn apply(&self, data: &mut ProjectData, journal: &mut Journal) -> SyncReport {
+    pub(crate) fn apply(&self, data: &mut ProjectData, journal: &mut Journal) -> SyncReport {
         match &self.kind {
             SyncKind::Tools(tools) => {
                 let tools_changed = data.tools != *tools;

@@ -2,7 +2,7 @@
 //! oracle for commands whose drawing and project effects are independent.
 use patiocnc_core::document::edit::{self, Change, ListEdit};
 use patiocnc_core::history::journal::{Journal, Selection, StepError};
-use patiocnc_core::history::{self, History, Kind, Scope};
+use patiocnc_core::history::{self, Kind, Scope};
 use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::{
     GridArray, LoopData, Operation, PartDef, PartInstance, PartTabPt, ProjectData, TabPt,
@@ -238,7 +238,7 @@ fn scoped_sequences(sequences: u64) {
         let mut expected = data.clone();
         let mut selection = Selection::from([object(1)]);
         let mut journal = Journal::default();
-        let mut snapshots = History::default();
+        let mut snapshots = oracle::Snapshots::default();
         for tick in 0..32 {
             match rng.next(8) {
                 0..=3 => {
@@ -356,5 +356,116 @@ fn scoped_round_trip_preserves_mixed_live_and_temporarily_removed_selections() {
             .unwrap();
         assert_eq!(selection, selected, "seed {seed}");
         assert_eq!(data, expected, "seed {seed}");
+    }
+}
+
+/// The snapshot history production used before the journal (whole-project copies, restored by part), kept here as the
+/// reference model for commands whose drawing and project effects are independent.
+mod oracle {
+    use patiocnc_core::history::{drawing_eq, rest_eq, Kind, Scope};
+    use patiocnc_core::model::ProjectData;
+
+    pub struct Entry {
+        snap: ProjectData,
+        pub kind: Option<Kind>,
+    }
+
+    #[derive(Default)]
+    pub struct Snapshots {
+        undo: Vec<Entry>,
+        pub redo: Vec<Entry>,
+    }
+
+    fn matches(kind: Option<Kind>, s: Scope) -> bool {
+        s == Scope::All || kind != Some(Kind::Project)
+    }
+
+    fn restore(cur: &mut ProjectData, snap: ProjectData, kind: Kind) {
+        let (sid, oid, act, hidden) = (cur.sid, cur.oid, cur.act, cur.hidden_ops.clone());
+        let mut out = snap;
+        if kind == Kind::Project {
+            out.loops = std::mem::take(&mut cur.loops);
+            out.groups = std::mem::take(&mut cur.groups);
+            out.layers = std::mem::take(&mut cur.layers);
+            out.active_layer = cur.active_layer;
+            out.arrays = std::mem::take(&mut cur.arrays);
+            out.parts = std::mem::take(&mut cur.parts);
+            out.instances = std::mem::take(&mut cur.instances);
+            out.backdrop = cur.backdrop.take();
+            out.relief = cur.relief.take();
+        }
+        if kind == Kind::Drawing {
+            out.stock = cur.stock.clone();
+            out.job = cur.job.clone();
+            out.machine = cur.machine.take();
+            out.ops = std::mem::take(&mut cur.ops);
+            out.tools = std::mem::take(&mut cur.tools);
+            out.clamps = std::mem::take(&mut cur.clamps);
+            out.notes = std::mem::take(&mut cur.notes);
+        }
+        out.sid = sid.max(out.sid);
+        out.oid = oid.max(out.oid);
+        out.act = act;
+        out.hidden_ops = hidden;
+        *cur = out;
+    }
+
+    impl Snapshots {
+        pub fn record(&mut self, d: &ProjectData) {
+            self.undo.push(Entry {
+                snap: d.clone(),
+                kind: None,
+            });
+        }
+
+        pub fn classify(&mut self, cur: &ProjectData) {
+            let Some(e) = self.undo.last_mut().filter(|e| e.kind.is_none()) else {
+                return;
+            };
+            let kind = match (!drawing_eq(&e.snap, cur), !rest_eq(&e.snap, cur)) {
+                (false, false) => {
+                    self.undo.pop();
+                    return;
+                }
+                (true, false) => Kind::Drawing,
+                (false, true) => Kind::Project,
+                (true, true) => Kind::Both,
+            };
+            e.kind = Some(kind);
+            self.redo.retain(|r| match kind {
+                Kind::Both => false,
+                Kind::Drawing => r.kind == Some(Kind::Project),
+                Kind::Project => r.kind == Some(Kind::Drawing),
+            });
+        }
+
+        fn next(list: &[Entry], s: Scope) -> Option<usize> {
+            let i = list.iter().rposition(|e| matches(e.kind, s))?;
+            let both = list[i].kind == Some(Kind::Both);
+            let later_rest = list[i + 1..].iter().any(|e| e.kind != Some(Kind::Drawing));
+            (s == Scope::All || !(both && later_rest)).then_some(i)
+        }
+
+        pub fn blocked(&self, s: Scope, undo: bool) -> bool {
+            let list = if undo { &self.undo } else { &self.redo };
+            list.iter().any(|e| matches(e.kind, s)) && Self::next(list, s).is_none()
+        }
+
+        pub fn step(&mut self, cur: &mut ProjectData, s: Scope, undo: bool) -> bool {
+            let list = if undo { &mut self.undo } else { &mut self.redo };
+            let Some(i) = Self::next(list, s) else {
+                return false;
+            };
+            let e = list.remove(i);
+            let kind = e.kind.unwrap_or(Kind::Both);
+            let before = cur.clone();
+            restore(cur, e.snap, kind);
+            let other = if undo { &mut self.redo } else { &mut self.undo };
+            other.push(Entry {
+                snap: before,
+                kind: Some(kind),
+            });
+            true
+        }
     }
 }

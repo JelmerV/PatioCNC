@@ -521,11 +521,7 @@ pub fn action(id: ActionId) -> &'static Action {
 
 /// The label of `a` as the menus and the palette show it, translated: Undo and Redo name the step they take back.
 pub fn label(app: &App, a: &Action) -> String {
-    let step = |undo| {
-        app.doc
-            .history()
-            .next_label(app.doc.data(), Scope::All, undo)
-    };
+    let step = |undo| app.doc.history().next_label(Scope::All, undo);
     match a.id {
         ActionId::Undo => step(true).map_or_else(
             || tr("Undo").to_string(),

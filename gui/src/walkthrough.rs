@@ -402,7 +402,10 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     a.finish_part_edit();
     assert!(!a.part_editing());
     assert_eq!(
-        a.doc.history().undo.last().and_then(|s| s.label.clone()),
+        a.doc
+            .history()
+            .undo_step(a.doc.history().undo_len().wrapping_sub(1))
+            .map(|s| s.0.to_string()),
         Some(format!("Edit part {}", a.doc.data().parts[0].name))
     );
     frames(&mut a, &ctx, 2);
@@ -601,13 +604,13 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     .unwrap();
     assert_eq!(a.pick_shape(wp, tol), Some(pocket));
     a.doc.set_selection(BTreeSet::from([pocket]));
-    let steps = a.doc.history().undo.len();
+    let steps = a.doc.history().undo_len();
     assert!(a.edit(None, |d| patiocnc_core::deps::detach(
         d,
         &BTreeSet::from([pocket]),
         OperationId::from_wire(2).unwrap()
     )));
-    assert_eq!(a.doc.history().undo.len(), steps + 1);
+    assert_eq!(a.doc.history().undo_len(), steps + 1);
     let out = generate(&mut a);
     let pocket_op = a
         .doc

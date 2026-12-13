@@ -37,8 +37,8 @@ fn circle(id: u64, op: i64) -> LoopData {
     l
 }
 
-fn kinds(d: &Document) -> Vec<Option<Kind>> {
-    d.history().undo.iter().map(|e| e.kind).collect()
+fn kinds(d: &Document) -> Vec<Kind> {
+    d.history().undo_kinds().into_iter().collect()
 }
 
 #[test]
@@ -53,17 +53,17 @@ fn a_drawing_undo_refuses_a_mixed_step_while_a_later_project_step_is_there() {
     });
     // step 2: the rest only
     d.edit(Some("Depth"), |p| p.ops[0].p.depth = 7.0);
-    assert_eq!(kinds(&d), vec![Some(Kind::Both), Some(Kind::Project)]);
+    assert_eq!(kinds(&d), vec![Kind::Both, Kind::Project]);
     // fixed (phase-0 baseline F3, decision M1): putting back step 1's rest would revert the later depth too, so the drawing
     // scope refuses the step and says why; nothing changes
     let before = d.data().clone();
     assert!(!d.history().can_undo(Scope::Drawing));
     assert!(d.history().blocked(Scope::Drawing, true));
-    assert_eq!(d.history().next_label(d.data(), Scope::Drawing, true), None);
+    assert_eq!(d.history().next_label(Scope::Drawing, true), None);
     assert!(d.undo(Scope::Drawing).is_none());
     assert!(d.step_refused(Scope::Drawing, true));
     assert_eq!(d.data(), &before);
-    assert_eq!(kinds(&d), vec![Some(Kind::Both), Some(Kind::Project)]);
+    assert_eq!(kinds(&d), vec![Kind::Both, Kind::Project]);
     // the Edit menu takes both back in order, and each comes back whole
     d.undo(Scope::All).unwrap();
     d.undo(Scope::All).unwrap();
@@ -101,7 +101,7 @@ fn a_drawing_undo_that_would_drop_a_later_tab_is_refused() {
         v: 0.0,
     }];
     d.edit(Some("Tab"), |p| p.ops[0].p.tab_pts = Some(tab.clone()));
-    assert_eq!(kinds(&d), vec![Some(Kind::Drawing), Some(Kind::Project)]);
+    assert_eq!(kinds(&d), vec![Kind::Drawing, Kind::Project]);
     // fixed (phase-0 baseline F3): the reference repair after the step would drop the tab, and a drawing redo would not bring
     // it back, so the step is refused and nothing changes
     let before = d.data().clone();
@@ -131,12 +131,12 @@ fn a_new_edit_forgets_the_redo_steps_of_its_own_part_only() {
     d.edit(None, |p| p.stock.w += 5.0);
     d.undo(Scope::All).unwrap();
     d.undo(Scope::All).unwrap();
-    assert_eq!(d.history().redo.len(), 2);
+    assert_eq!(d.history().redo_len(), 2);
     d.edit(None, |p| p.notes = "n".into());
-    let left: Vec<Option<Kind>> = d.history().redo.iter().map(|e| e.kind).collect();
+    let left: Vec<Kind> = d.history().redo_kinds().into_iter().collect();
     assert_eq!(
         left,
-        vec![Some(Kind::Drawing)],
+        vec![Kind::Drawing],
         "the rest edit forgets the rest redo, keeps the drawing redo"
     );
     assert!(d.redo(Scope::Drawing).is_some());
@@ -148,10 +148,10 @@ fn a_new_edit_forgets_the_redo_steps_of_its_own_part_only() {
     d.undo(Scope::All).unwrap();
     d.undo(Scope::All).unwrap();
     d.edit(None, |p| p.loops[0].name = "Edge".into());
-    let left: Vec<Option<Kind>> = d.history().redo.iter().map(|e| e.kind).collect();
+    let left: Vec<Kind> = d.history().redo_kinds().into_iter().collect();
     assert_eq!(
         left,
-        vec![Some(Kind::Project)],
+        vec![Kind::Project],
         "the drawing edit forgets the drawing redo, keeps the rest redo"
     );
 
@@ -165,7 +165,7 @@ fn a_new_edit_forgets_the_redo_steps_of_its_own_part_only() {
         p.notes = "n".into();
     });
     assert!(
-        d.history().redo.is_empty(),
+        d.history().redo_len() == 0,
         "a mixed edit forgets every redo step"
     );
     assert!(d.redo(Scope::All).is_none());
@@ -238,34 +238,33 @@ fn an_edit_that_ends_where_the_document_was_saved_is_dirty_and_one_step() {
     // saved copy.
     assert!(d.dirty());
     assert_eq!(d.saved_data().map(|s| s.stock.w), Some(w + 1.0));
-    assert_eq!(d.history().undo.len(), 3);
+    assert_eq!(d.history().undo_len(), 3);
 }
 
 #[test]
-fn a_tool_sync_records_no_step_but_an_earlier_rest_undo_reverts_it() {
+fn a_tool_sync_records_no_step_and_discards_a_step_that_would_revert_it() {
     let mut d = doc();
     d.edit(Some("Depth"), |p| p.ops[0].p.depth = 6.0);
-    let tools0 = d.data().tools.clone();
-    let mut fewer = tools0.clone();
+    d.edit(Some("Notes"), |p| p.notes = "n".into());
+    let mut fewer = d.data().tools.clone();
     let used = d.data().ops[0].p.tool.clone();
     fewer.retain(|t| t.id != used);
-    let n = d.history().undo.len();
     let moved = d.sync_tools(fewer.clone(), true);
     assert_eq!(moved, 1);
-    assert_eq!(d.history().undo.len(), n, "no step");
     assert!(d.dirty());
     let new_tool = d.data().ops[0].p.tool.clone();
     assert_ne!(new_tool, used);
+    // re-pinned at Ext 2a-0 (editing plan, phase 1c and "History storage": a sync never has its values overwritten by a
+    // replayed project edit). Before the journal, undoing the Depth step put back the tool list and the operation's cutter
+    // from before the sync. Now the sync records no step and discards the Depth step, which rewrote the reassigned
+    // operation; the unrelated Notes step survives.
+    assert_eq!(d.history().undo_len(), 1, "no step, one discarded");
     d.undo(Scope::All).unwrap();
-    // characterization: current behaviour, see `Document::sync_tools` (no undo step) + `history::restore` (the rest comes back
-    // whole): undoing the step before the sync also puts back the tool list and the operation's cutter from before the sync.
-    assert_eq!(d.data().tools, tools0);
-    assert_eq!(d.data().ops[0].p.tool, used);
-    assert_ne!(d.data().ops[0].p.depth, 6.0);
-    // redo puts back the state after the sync, the sync included
-    d.redo(Scope::All).unwrap();
+    assert_eq!(d.data().notes, "");
     assert_eq!(d.data().tools, fewer);
     assert_eq!(d.data().ops[0].p.tool, new_tool);
+    assert_eq!(d.data().ops[0].p.depth, 6.0);
+    assert!(d.undo(Scope::All).is_none());
 }
 
 #[test]
@@ -280,12 +279,12 @@ fn a_drawing_undo_leaves_a_tool_sync_alone() {
 }
 
 #[test]
-fn a_machine_sync_records_no_step_follows_the_dirty_flag_it_is_given_and_is_undone_with_the_rest() {
+fn a_machine_sync_records_no_step_follows_the_dirty_flag_it_is_given_and_survives_an_undo() {
     let mut d = doc();
     let safe0 = d.data().job.safe;
     d.edit(Some("Width"), |p| p.stock.w += 1.0);
     d.clear_dirty();
-    let n = d.history().undo.len();
+    let n = d.history().undo_len();
     let v = d.edit_ver();
     let m = Machine {
         id: "m".into(),
@@ -296,13 +295,15 @@ fn a_machine_sync_records_no_step_follows_the_dirty_flag_it_is_given_and_is_undo
     assert!(d.sync_machine(&m, None, false));
     assert!(d.edit_ver() > v);
     assert!(!d.dirty(), "not marked when not asked");
-    assert_eq!(d.history().undo.len(), n);
+    assert_eq!(d.history().undo_len(), n);
     assert_eq!(d.data().job.safe, 17.0);
     assert_eq!(d.data().machine.as_ref().map(|m| m.id.as_str()), Some("m"));
     d.undo(Scope::All).unwrap();
-    // characterization: current behaviour, see `a_tool_sync_records_no_step_but_an_earlier_rest_undo_reverts_it`.
-    assert!(d.data().machine.is_none());
-    assert_eq!(d.data().job.safe, safe0);
+    // re-pinned at Ext 2a-0, see `a_tool_sync_records_no_step_and_discards_a_step_that_would_revert_it`: the Width step
+    // does not touch the machine or safe Z, so it survives and its undo leaves the synced machine alone.
+    assert_ne!(d.data().job.safe, safe0);
+    assert_eq!(d.data().job.safe, 17.0);
+    assert_eq!(d.data().machine.as_ref().map(|m| m.id.as_str()), Some("m"));
 }
 
 #[test]
@@ -339,10 +340,7 @@ fn a_compound_edit_of_drawing_and_operations_is_one_step_under_either_scope() {
                 rest: true
             }
         );
-        assert_eq!(
-            d.history().undo.last().and_then(|e| e.kind),
-            Some(Kind::Both)
-        );
+        assert_eq!(d.history().undo_kinds().last().copied(), Some(Kind::Both));
         let after = d.data().clone();
         assert_eq!(after.ops[0].p.tab_pts.as_ref().map(Vec::len), Some(1));
         d.undo(scope).unwrap();
@@ -370,12 +368,12 @@ fn a_gesture_over_both_parts_is_one_mixed_step() {
     assert!(d.in_continuous());
     assert_eq!(
         kinds(&d),
-        vec![None],
-        "the open gesture's step is not classified yet"
+        vec![],
+        "the open gesture's step is recorded when it closes"
     );
     d.end_continuous();
-    assert_eq!(kinds(&d), vec![Some(Kind::Both)]);
-    assert_eq!(d.history().undo[0].label.as_deref(), Some("Drag"));
+    assert_eq!(kinds(&d), vec![Kind::Both]);
+    assert_eq!(d.history().undo_step(0).map(|s| s.0), Some("Drag"));
     d.undo(Scope::Drawing).unwrap();
     assert_eq!(
         d.data(),
@@ -401,11 +399,11 @@ fn a_gesture_open_during_a_view_change_or_selection_stays_open() {
     d.sync_tools(fewer, false);
     assert!(d.in_continuous());
     d.end_continuous();
-    assert_eq!(d.history().undo.len(), 1);
+    assert_eq!(d.history().undo_len(), 1);
 }
 
 #[test]
-fn a_tool_sync_inside_a_gesture_becomes_part_of_the_gesture_step() {
+fn a_tool_sync_inside_a_gesture_stays_out_of_the_gesture_step() {
     let mut d = doc();
     let tools0 = d.data().tools.clone();
     d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], 1.0, 0.0));
@@ -413,11 +411,12 @@ fn a_tool_sync_inside_a_gesture_becomes_part_of_the_gesture_step() {
     fewer.truncate(1);
     d.sync_tools(fewer.clone(), false);
     d.end_continuous();
-    // characterization: current behaviour, see `Document::end_continuous` (the step is classified against the data at its end):
-    // the sync made during the drag is inside the gesture's step, which becomes a mixed step, and undoing the drag undoes it.
-    assert_eq!(kinds(&d), vec![Some(Kind::Both)]);
+    // re-pinned at Ext 2a-0 (editing plan, phase 1c: syncs apply without history entries and never overwrite the library by
+    // replay): the sync is applied to the gesture's starting copy too, so the drag is a drawing step and undoing it keeps the
+    // synced cutters. Before the journal, the sync became part of a mixed step and undo restored the old cutter list.
+    assert_eq!(kinds(&d), vec![Kind::Drawing]);
     d.undo(Scope::Drawing).unwrap();
-    assert_eq!(d.data().tools, tools0);
+    assert_eq!(d.data().tools, fewer);
 }
 
 #[test]
@@ -450,25 +449,12 @@ fn undo_labels_travel_and_a_mixed_drawing_undo_reports_its_label() {
     d.edit(Some("Width"), |p| p.stock.w += 1.0);
     let h = d.history();
     // the drawing scope refuses the mixed step under the later width step (phase-0 baseline F3), so it names no step
-    assert_eq!(h.next_label(d.data(), Scope::Drawing, true), None);
-    assert_eq!(
-        h.next_label(d.data(), Scope::All, true).as_deref(),
-        Some("Width")
-    );
+    assert_eq!(h.next_label(Scope::Drawing, true), None);
+    assert_eq!(h.next_label(Scope::All, true), Some("Width"));
     d.undo(Scope::All).unwrap();
-    assert_eq!(
-        d.history()
-            .next_label(d.data(), Scope::Drawing, true)
-            .as_deref(),
-        Some("Mixed")
-    );
+    assert_eq!(d.history().next_label(Scope::Drawing, true), Some("Mixed"));
     d.undo(Scope::Drawing).unwrap();
-    assert_eq!(
-        d.history()
-            .next_label(d.data(), Scope::All, false)
-            .as_deref(),
-        Some("Mixed")
-    );
+    assert_eq!(d.history().next_label(Scope::All, false), Some("Mixed"));
 }
 
 #[test]

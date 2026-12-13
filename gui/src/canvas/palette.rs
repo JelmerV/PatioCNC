@@ -291,30 +291,28 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
         }
     }
     if g == 3 {
-        let undo_tip =
-            match app
-                .doc
-                .history()
-                .next_label(app.doc.data(), crate::app::Scope::Drawing, true)
-            {
-                Some(l) => patiocnc_core::i18n::tr_f(
-                    "Undo drawing change: {step} (Edit menu: undo anything)",
-                    &[("step", &l)],
-                ),
-                None => tr("Undo drawing change (Edit menu: undo anything)").to_string(),
-            };
-        let redo_tip =
-            match app
-                .doc
-                .history()
-                .next_label(app.doc.data(), crate::app::Scope::Drawing, false)
-            {
-                Some(l) => patiocnc_core::i18n::tr_f(
-                    "Redo drawing change: {step} (Edit menu: redo anything)",
-                    &[("step", &l)],
-                ),
-                None => tr("Redo drawing change (Edit menu: redo anything)").to_string(),
-            };
+        let undo_tip = match app
+            .doc
+            .history()
+            .next_label(crate::app::Scope::Drawing, true)
+        {
+            Some(l) => patiocnc_core::i18n::tr_f(
+                "Undo drawing change: {step} (Edit menu: undo anything)",
+                &[("step", &l)],
+            ),
+            None => tr("Undo drawing change (Edit menu: undo anything)").to_string(),
+        };
+        let redo_tip = match app
+            .doc
+            .history()
+            .next_label(crate::app::Scope::Drawing, false)
+        {
+            Some(l) => patiocnc_core::i18n::tr_f(
+                "Redo drawing change: {step} (Edit menu: redo anything)",
+                &[("step", &l)],
+            ),
+            None => tr("Redo drawing change (Edit menu: redo anything)").to_string(),
+        };
         if crate::icons::icon_button_why(
             ui,
             Icon::Undo,

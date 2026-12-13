@@ -212,7 +212,7 @@ macro_rules! project_changes {
                 if !changed.any() && !($( $other )||+) {
                     inverse.clear();
                 } else {
-                    validate::project(&self)?;
+                    validate::project(&self, !replay)?;
                     inverse.retain(|change| match change {
                         $( Change::$variant(_) => $field, )+
                     });

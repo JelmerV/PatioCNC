@@ -554,23 +554,23 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             "{step}: {desc} [undo {:?} redo {:?}]",
             a.doc
                 .history()
-                .undo
-                .iter()
-                .map(|e| e.kind.map_or('?', |k| match k {
+                .undo_kinds()
+                .into_iter()
+                .map(|k| match k {
                     Kind::Drawing => 'D',
                     Kind::Project => 'P',
                     Kind::Both => 'B',
-                }))
+                })
                 .collect::<String>(),
             a.doc
                 .history()
-                .redo
-                .iter()
-                .map(|e| e.kind.map_or('?', |k| match k {
+                .redo_kinds()
+                .into_iter()
+                .map(|k| match k {
                     Kind::Drawing => 'D',
                     Kind::Project => 'P',
                     Kind::Both => 'B',
-                }))
+                })
                 .collect::<String>()
         ));
         let _ = undoing;

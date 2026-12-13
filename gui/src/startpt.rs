@@ -326,7 +326,7 @@ mod tests {
         a.doc.set_selection([id.get()].into_iter().collect());
         let b = shapes::bbox(&a.doc.data().loops[0]).unwrap();
         // drag to a point beside the middle of the bottom edge: the start lands on the edge
-        let n = a.doc.history().undo.len();
+        let n = a.doc.history().undo_len();
         drag_to(
             &mut a.doc,
             id.get(),
@@ -344,16 +344,16 @@ mod tests {
             (p[1] - b[1]).abs() < 1e-6 && (p[0] - ((b[0] + b[2]) / 2.0 + 1.0)).abs() < 1e-6,
             "{p:?}"
         );
+        a.doc.end_continuous();
         assert_eq!(
-            a.doc.history().undo.len(),
+            a.doc.history().undo_len(),
             n + 1,
             "one drag is one undo step"
         );
-        a.doc.end_continuous();
         assert!(a
             .doc
             .history()
-            .undo_label(n, a.doc.data())
+            .undo_label(n)
             .starts_with("Move start point of"));
         reset(&mut a.doc, id.get());
         assert!(a.doc.data().loops[0].start.is_none());

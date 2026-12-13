@@ -106,7 +106,7 @@ impl App {
         self.canvas.drag = super::Drag::None;
         let session = std::mem::replace(&mut self.doc, main);
         self.doc.follow(&session);
-        if !session.history().undo.is_empty() {
+        if session.history().undo_len() != 0 {
             let sub = session.data().clone();
             let label = tr_f("Edit part {name}", &[("name", &name)]);
             self.edit(Some(&label), |d| {
@@ -301,10 +301,8 @@ mod tests {
         assert_eq!(
             a.doc
                 .history()
-                .undo
-                .last()
-                .and_then(|s| s.label.clone())
-                .as_deref(),
+                .undo_step(a.doc.history().undo_len().wrapping_sub(1))
+                .map(|s| s.0),
             Some("Edit part Part 1")
         );
         a.do_undo_drawing();
@@ -319,10 +317,10 @@ mod tests {
     #[test]
     fn an_editor_closed_without_a_change_leaves_no_step() {
         let (mut a, first, _) = app_with_part();
-        let steps = a.doc.history().undo.len();
+        let steps = a.doc.history().undo_len();
         a.enter_part_edit(first);
         a.finish_part_edit();
-        assert_eq!(a.doc.history().undo.len(), steps);
+        assert_eq!(a.doc.history().undo_len(), steps);
     }
 
     #[test]

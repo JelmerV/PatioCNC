@@ -864,7 +864,7 @@ mod interaction_tests {
 
         let b0 = shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
         let ver0 = r.app.doc.edit_ver();
-        let undo0 = r.app.doc.history().undo.len();
+        let undo0 = r.app.doc.history().undo_len();
         let mid_y = (b0[1] + b0[3]) / 2.0;
 
         // First multi-frame drag (+20 mm in X across 4 pointer updates), finalized by production ui_frame.
@@ -891,7 +891,7 @@ mod interaction_tests {
             "toolpath must transition from current to stale via production invalidation"
         );
         assert_eq!(
-            r.app.doc.history().undo.len(),
+            r.app.doc.history().undo_len(),
             undo0 + 1,
             "first multi-frame drag must finalize into exactly one undo entry without manual end_continuous()"
         );
@@ -914,7 +914,7 @@ mod interaction_tests {
             "expected +15mm Y move from {b1:?}, got {b2:?}"
         );
         assert_eq!(
-            r.app.doc.history().undo.len(),
+            r.app.doc.history().undo_len(),
             undo0 + 2,
             "two consecutive independent drags must produce one undo entry each"
         );
@@ -926,7 +926,7 @@ mod interaction_tests {
             b1,
             "first undo must restore exact post-drag-1 bbox"
         );
-        assert_eq!(r.app.doc.history().undo.len(), undo0 + 1);
+        assert_eq!(r.app.doc.history().undo_len(), undo0 + 1);
 
         r.app.do_undo();
         assert_eq!(
@@ -934,7 +934,7 @@ mod interaction_tests {
             b0,
             "second undo must restore exact initial bbox"
         );
-        assert_eq!(r.app.doc.history().undo.len(), undo0);
+        assert_eq!(r.app.doc.history().undo_len(), undo0);
 
         r.app.do_redo();
         assert_eq!(
@@ -948,7 +948,7 @@ mod interaction_tests {
             b2,
             "second redo must restore exact post-drag-2 bbox"
         );
-        assert_eq!(r.app.doc.history().undo.len(), undo0 + 2);
+        assert_eq!(r.app.doc.history().undo_len(), undo0 + 2);
     }
 
     #[test]
@@ -957,7 +957,7 @@ mod interaction_tests {
         r.app.ui.step = crate::app::Step::Design;
         r.app.canvas.mode = Mode::Rect;
         let rect = r.app_frame(vec![], Modifiers::NONE);
-        let undo_before = r.app.doc.history().undo.len();
+        let undo_before = r.app.doc.history().undo_len();
         let loops_before = r.app.doc.data().loops.len();
         let start = rect.center();
         let mid = start + Vec2::new(80.0, -60.0);
@@ -1008,7 +1008,7 @@ mod interaction_tests {
             "cancelled draw must add no shape"
         );
         assert_eq!(
-            r.app.doc.history().undo.len(),
+            r.app.doc.history().undo_len(),
             undo_before,
             "cancelled draw must add no undo entry"
         );

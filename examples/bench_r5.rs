@@ -15,9 +15,9 @@
 use patiocnc_core::checks;
 use patiocnc_core::cleanup;
 use patiocnc_core::crosscheck;
+use patiocnc_core::document::Document;
 use patiocnc_core::dxf;
 use patiocnc_core::expand;
-use patiocnc_core::history::History;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::machines;
 use patiocnc_core::model::{
@@ -37,7 +37,6 @@ use patiocnc_core::toolpath::{self, Cache, Cancel};
 use patiocnc_core::verify;
 use patiocnc_core::{load_project, save_project};
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -1006,43 +1005,33 @@ fn main() -> Result<(), String> {
                 lp
             })
             .collect();
-        let mut hist = History::default();
+        let mut file = shapes::blank_project();
+        file.data = d;
+        let mut doc = Document::new(file, String::new());
         let t0 = Instant::now();
         for _ in 0..60 {
-            hist.record(&d);
-            shapes::translate(&mut d.loops[0], 1.0, 0.0);
-            hist.classify(&d);
+            doc.edit(None, |d| shapes::translate(&mut d.loops[0], 1.0, 0.0));
         }
         let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let rss_after = proc_status_kib("VmRSS:").unwrap_or(0);
-        let mut unique_relief: BTreeSet<(usize, usize)> = BTreeSet::new();
-        let mut total_pts_i64 = 0usize;
-        for e in &hist.undo {
-            if let Some(r) = &e.snap.relief {
-                unique_relief.insert((r.hm.as_ptr() as usize, r.hm.len()));
-            }
-            total_pts_i64 += e.snap.loops.iter().map(|l| l.pts.len()).sum::<usize>();
-        }
-        let est_loop_kib = (total_pts_i64 * std::mem::size_of::<i64>()
-            + hist.undo.len() * 1000 * std::mem::size_of::<LoopData>())
-            / 1024;
+        // The journal keeps typed inverses: the moved shape per step, never the relief map or the other shapes.
+        let retained_kib = doc.history().retained_bytes() / 1024;
+        let steps = doc.history().undo_len();
         eprintln!(
-            "{:<34} [{:<10}] steps={} elapsed={:.2}ms unique_relief={} est_loops={}KiB rss_delta={}KiB",
+            "{:<34} [{:<10}] steps={} elapsed={:.2}ms retained={}KiB rss_delta={}KiB",
             "history_memory_60x1k_relief",
             "memory",
-            hist.undo.len(),
+            steps,
             elapsed_ms,
-            unique_relief.len(),
-            est_loop_kib,
+            retained_kib,
             rss_after.saturating_sub(rss_before)
         );
         json!({
-            "steps": hist.undo.len(),
+            "steps": steps,
             "shapes_per_step": 1000,
             "elapsed_ms": round3(elapsed_ms),
-            "unique_relief_buffers": unique_relief.len(),
             "relief_bytes": hm_bytes,
-            "est_loop_storage_kib": est_loop_kib,
+            "journal_retained_kib": retained_kib,
             "rss_before_kib": rss_before,
             "rss_after_kib": rss_after,
             "rss_delta_kib": rss_after.saturating_sub(rss_before),

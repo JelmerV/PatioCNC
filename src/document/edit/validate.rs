@@ -60,7 +60,9 @@ fn shape_index<'a>(
     Ok(index)
 }
 
-pub(super) fn project(d: &Staged<'_>) -> Result<(), EditError> {
+/// `view` also checks the view fields (`act`, `hidden_ops`). History replay does not: they are never restored, so a stale
+/// view choice made outside history must not block an undo.
+pub(super) fn project(d: &Staged<'_>, view: bool) -> Result<(), EditError> {
     let shapes = d.loops.get();
     let parts = d.parts.get();
     let instances = d.instances.get();
@@ -85,14 +87,16 @@ pub(super) fn project(d: &Staged<'_>) -> Result<(), EditError> {
     let mut layers = unique(d.layers.get().iter().map(|l| l.id), |_| true, "layers")?;
     layers.insert(LayerId::FIRST);
 
-    reference(
-        d.act.get().is_none_or(|id| ops.contains(&id)),
-        "active operation",
-    )?;
-    reference(
-        d.hidden_ops.get().iter().all(|id| ops.contains(id)),
-        "hidden operation",
-    )?;
+    if view {
+        reference(
+            d.act.get().is_none_or(|id| ops.contains(&id)),
+            "active operation",
+        )?;
+        reference(
+            d.hidden_ops.get().iter().all(|id| ops.contains(id)),
+            "hidden operation",
+        )?;
+    }
     reference(layers.contains(d.active_layer.get()), "active layer")?;
 
     let shapes_by_id = shape_index(shapes, d.groups.get(), &ops, &layers)?;

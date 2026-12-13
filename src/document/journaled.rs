@@ -12,7 +12,7 @@ mod saved;
 mod sync;
 
 use saved::SavedState;
-use sync::LibrarySync;
+pub(crate) use sync::LibrarySync;
 
 pub use saved::SaveSnapshot;
 

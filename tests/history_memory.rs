@@ -1,18 +1,17 @@
-//! Baseline of today's snapshot undo history (extensible-architecture phase 0, acceptance row H4).
+//! Document history memory and timing (acceptance row H4, then the editing plan's "Memory and timing").
 //!
-//! `History` keeps a whole `ProjectData` clone per undo step (`src/history.rs`), capped at 60 steps. The typed edit
-//! journal (extensible-architecture phases 1-2, R3.1) must beat this on retained memory for fixed-size edits and must not
-//! regress single-edit latency. This file pins the two facts the journal replaces and, when asked, measures them:
+//! Since Ext 2a-0 the `Document` history is the inverse journal: a step keeps typed changes, not a whole-project copy, capped
+//! at 60 steps across undo and redo.
 //!
-//! - `snapshot_history_is_capped_and_whole_project` (runs in CI): the cap and the whole-project snapshot.
-//! - `history_baseline` (`#[ignore]`, release only): apply/undo/redo/continuous-frame latency and estimated retained
-//!   bytes at 1k, 10k and 100k simple shapes. Run it with
-//!   `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture`
-//!   and copy the table into the phase log. It is a measurement, not a gate: it asserts nothing about time.
+//! - `document_history_is_capped_and_independent_of_project_size` (runs in CI): the cap, and equal retained bytes for the
+//!   same edits on projects of different sizes.
+//! - `history_baseline` (`#[ignore]`, release only): apply/undo/redo/continuous-frame latency and the journal's estimated
+//!   retained bytes at 1k, 10k and 100k simple shapes. Run it with
+//!   `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture`.
+//!   It is a measurement, not a gate: it asserts nothing about time.
 //!
-//! The byte estimate counts what a snapshot copies: each shape's struct, its point, operation-id and name buffers.
-//! It omits allocator overhead and the small fixed fields (stock, job, tools, operations), so it is a lower bound.
-//! Shared pictures (`Relief::hm`, `Backdrop::img`) are `Arc<str>` and are not copied by a snapshot.
+//! `snapshot_bytes` estimates one whole-project copy (each shape's struct, point, operation-id and name buffers), which the
+//! delta adapter still makes transiently per discrete edit.
 use patiocnc_core::document::edit::{Change, ListEdit};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::journal::{Journal, Selection};
@@ -46,12 +45,7 @@ fn snapshot_bytes(d: &ProjectData) -> usize {
 }
 
 fn retained_history_bytes(doc: &Document) -> usize {
-    let h = doc.history();
-    h.undo
-        .iter()
-        .chain(h.redo.iter())
-        .map(|e| snapshot_bytes(&e.snap))
-        .sum()
+    doc.history().retained_bytes()
 }
 
 fn nudge(d: &mut ProjectData, k: usize, dx: i64) {
@@ -62,7 +56,7 @@ fn nudge(d: &mut ProjectData, k: usize, dx: i64) {
 }
 
 #[test]
-fn snapshot_history_is_capped_and_whole_project() {
+fn document_history_is_capped_and_independent_of_project_size() {
     let n = 50;
     let mut doc = project_with(n);
     for i in 0..70 {
@@ -70,24 +64,24 @@ fn snapshot_history_is_capped_and_whole_project() {
     }
     let h = doc.history();
     assert_eq!(
-        h.undo.len(),
+        h.undo_len(),
         60,
-        "characterization: the snapshot history keeps at most 60 undo steps"
+        "the history keeps at most 60 steps across undo and redo"
     );
-    assert!(
-        h.undo.iter().all(|e| e.snap.loops.len() == n),
-        "characterization: every undo step holds a whole-project snapshot"
-    );
+    // Ext 2a-0: steps hold typed inverses, not whole-project snapshots, so a fixed-size edit retains the same bytes
+    // whatever the size of the project.
+    let mut big = project_with(n * 20);
+    for i in 0..70 {
+        big.edit(Some("nudge"), |d| nudge(d, i % n, 1000));
+    }
+    assert_eq!(h.retained_bytes(), big.history().retained_bytes());
     // A continuous gesture is one step however many frames it has.
     for _ in 0..5 {
         doc.edit_continuous(Some("drag"), |d| nudge(d, 0, 10));
     }
     doc.end_continuous();
-    assert_eq!(doc.history().undo.len(), 60);
-    assert_eq!(
-        doc.history().undo.last().and_then(|e| e.label.as_deref()),
-        Some("drag")
-    );
+    assert_eq!(doc.history().undo_len(), 60);
+    assert_eq!(doc.history().undo_step(59).map(|s| s.0), Some("drag"));
 }
 
 fn stats(mut v: Vec<Duration>) -> (f64, f64) {

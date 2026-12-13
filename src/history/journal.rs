@@ -164,18 +164,10 @@ impl Journal {
         self.step(data, selection, scope, false)
     }
 
-    fn step(
-        &mut self,
-        data: &mut ProjectData,
-        selection: &mut Selection,
-        scope: Scope,
-        undo: bool,
-    ) -> Result<Option<Changed>, StepError> {
-        let (from, to) = if undo {
-            (&mut self.undo, &mut self.redo)
-        } else {
-            (&mut self.redo, &mut self.undo)
-        };
+    /// The entry the next step of `scope` takes, without taking it: `Ok(None)` when there is none, an error when the
+    /// scope would have to skip a later step it cannot commute with. Replay validation is not checked here.
+    pub fn next(&self, scope: Scope, undo: bool) -> Result<Option<usize>, StepError> {
+        let from = if undo { &self.undo } else { &self.redo };
         let Some(index) = from.iter().rposition(|entry| entry.kind.matches(scope)) else {
             return Ok(None);
         };
@@ -192,6 +184,113 @@ impl Journal {
                 });
             }
         }
+        Ok(Some(index))
+    }
+
+    pub fn can_undo(&self, scope: Scope) -> bool {
+        matches!(self.next(scope, true), Ok(Some(_)))
+    }
+
+    pub fn can_redo(&self, scope: Scope) -> bool {
+        matches!(self.next(scope, false), Ok(Some(_)))
+    }
+
+    /// True when a step of `scope` is on the list but taking it is refused.
+    pub fn blocked(&self, scope: Scope, undo: bool) -> bool {
+        self.next(scope, undo).is_err()
+    }
+
+    /// The label of the step the next undo (or redo) of `scope` takes, when it may be taken.
+    pub fn next_label(&self, scope: Scope, undo: bool) -> Option<&str> {
+        let list = if undo { &self.undo } else { &self.redo };
+        let index = self.next(scope, undo).ok()??;
+        Some(list[index].label.as_str())
+    }
+
+    pub fn undo_len(&self) -> usize {
+        self.undo.len()
+    }
+
+    pub fn redo_len(&self) -> usize {
+        self.redo.len()
+    }
+
+    /// Undo step `i`, oldest first: its label and the part of the project it changed.
+    pub fn undo_step(&self, i: usize) -> Option<(&str, Kind)> {
+        self.undo.get(i).map(|e| (e.label.as_str(), e.kind))
+    }
+
+    /// Redo step `i`; the last one is the next to be redone.
+    pub fn redo_step(&self, i: usize) -> Option<(&str, Kind)> {
+        self.redo.get(i).map(|e| (e.label.as_str(), e.kind))
+    }
+
+    /// The label of undo step `i` (oldest first), empty when there is none.
+    pub fn undo_label(&self, i: usize) -> String {
+        self.undo_step(i)
+            .map_or_else(String::new, |(l, _)| l.to_string())
+    }
+
+    /// The label of redo step `i`, empty when there is none.
+    pub fn redo_label(&self, i: usize) -> String {
+        self.redo_step(i)
+            .map_or_else(String::new, |(l, _)| l.to_string())
+    }
+
+    /// The part of the project each undo step changed, oldest first.
+    pub fn undo_kinds(&self) -> Vec<Kind> {
+        self.undo.iter().map(|e| e.kind).collect()
+    }
+
+    /// The part of the project each redo step changed; the last one is the next to be redone.
+    pub fn redo_kinds(&self) -> Vec<Kind> {
+        self.redo.iter().map(|e| e.kind).collect()
+    }
+
+    /// A read-only copy of `data` as it would be after undoing the newest `n` steps in order. For previews only.
+    pub fn rewound(&self, data: &ProjectData, n: usize) -> Option<ProjectData> {
+        let mut d = data.clone();
+        for entry in self.undo.iter().rev().take(n) {
+            edit::replay(&mut d, &entry.changes).ok()?;
+        }
+        Some(d)
+    }
+
+    /// Record a step whose effect is already in `data`: `inverse` puts the state back, `forward` is the batch that made it.
+    /// Used by the delta adapter, which derives both from a transient copy of the state before the edit.
+    pub(crate) fn push_derived(
+        &mut self,
+        label: String,
+        changed: Changed,
+        inverse: Vec<Change>,
+        forward: &[Change],
+        before: &Selection,
+        after: &Selection,
+    ) {
+        self.push(
+            label,
+            Applied { changed, inverse },
+            footprints(forward),
+            selection_change(before, after),
+        );
+    }
+
+    fn step(
+        &mut self,
+        data: &mut ProjectData,
+        selection: &mut Selection,
+        scope: Scope,
+        undo: bool,
+    ) -> Result<Option<Changed>, StepError> {
+        let Some(index) = self.next(scope, undo)? else {
+            return Ok(None);
+        };
+        let (from, to) = if undo {
+            (&mut self.undo, &mut self.redo)
+        } else {
+            (&mut self.redo, &mut self.undo)
+        };
+        let entry = &from[index];
 
         // Keep the entry in place until replay validates. The opposite batch is built
         // from the values actually replaced in the current state.
@@ -357,7 +456,7 @@ fn is_history_change(change: &Change) -> bool {
     )
 }
 
-fn prune_selection(data: &ProjectData, selection: &mut Selection) {
+pub(crate) fn prune_selection(data: &ProjectData, selection: &mut Selection) {
     if selection.len() <= 16 {
         selection.retain(|id| id.is_real() && crate::selection::item(data, id.get()).is_some());
     } else {

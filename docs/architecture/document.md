@@ -45,7 +45,11 @@ Unreadable settings and tool libraries are reported and moved aside by `persist:
 
 ## Editing and saved state
 
-`Document` is the production project writer and uses snapshot history. The headless
-`document::journaled` coordinator owns detached project data and combines typed edits,
-inverse history, gestures, save completion and library sync. The [editing plan](../plans/editing.md#phase-1--typed-edit-engine-and-journal-l)
-describes the coordinator's behavior and the sequence for adopting it in `Document`.
+`Document` is the production project writer. Its history is the inverse journal (`history::journal`): each step keeps the
+typed `Change`s that undo it, its scope (drawing, project or both), a footprint of what it wrote and read, and the selection
+around it. No step holds a project snapshot. `Document::edit` and `edit_continuous` are the private delta adapter of the writer
+migration: they compare a transient copy of the state before the edit with the state after it (`document::derive`) and record
+only the inverse. A scoped undo or redo refuses a step that would have to skip a later step it cannot commute with. The automatic
+tool and machine syncs record no step and discard the steps whose replay would overwrite what they synced. The headless
+`document::journaled` coordinator combines the same journal with typed gestures and saved identity. The
+[editing plan](../plans/editing.md#migration-sequence-and-pilot) gives the order in which writers move to typed commands.

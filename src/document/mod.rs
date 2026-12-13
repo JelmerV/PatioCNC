@@ -1,19 +1,26 @@
 //! The open project: the only writer of its data. Every user edit goes through [`Document::edit`] (one undo step) or
 //! [`Document::edit_continuous`] (one undo step for a whole drag or typing session), which run `ids::normalize` and
 //! `shapes::repair_refs` after the change, record the step, bump the edit version and say which part of the project changed.
+//! The history is the inverse journal (`history::journal`): these two writers are the private delta adapter of the writer
+//! migration (`derive`), which compares a transient copy of the state before the edit with the state after it and keeps only
+//! the typed inverse.
 //! There is no `&mut ProjectData` accessor and no other mutation closure: view state (`act`, `hidden_ops`), the automatic
 //! syncs with the tool library and the machine list, and the scratch copies of tool previews each have a narrow method.
 //!
 //! The GUI, the CLI, tests and fuzz runs all edit a project through it (`docs/architecture/document.md`).
+use crate::history::journal::{prune_selection, Selection};
 use crate::history::{self, History, Scope};
-use crate::ids::OperationId;
+use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Machine, ProjectData, ProjectFile, Tool};
-use crate::{ids, machines, shapes, toollib};
+use crate::{ids, shapes};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+mod derive;
 pub mod edit;
 pub mod journaled;
+
+use journaled::LibrarySync;
 
 /// Which part of the project an edit (or an undo/redo step) changed ("Drawing, rest and view" in the spec).
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,10 +38,25 @@ impl Changed {
     }
 }
 
-/// An open continuous gesture: its undo snapshot is the open entry on top of `hist.undo`.
+/// An open continuous gesture. Its transient copy of the state before it becomes one journal entry when it closes.
 struct ContinuousEdit {
+    /// The project before the gesture's first changing frame. Silent syncs during the gesture are applied to it too, so
+    /// they never become part of the step.
+    before: Arc<ProjectData>,
+    /// The selection before the gesture.
+    before_sel: Selection,
+    /// The label given by the frame that opened the gesture.
+    label: Option<String>,
     /// Whether the project had unsaved changes before the gesture: a gesture that ends where it began puts this back.
     before_modified: bool,
+}
+
+fn typed(sel: &BTreeSet<u64>) -> Selection {
+    sel.iter().map(|id| ObjectId::from_wire(*id)).collect()
+}
+
+fn untyped(sel: Selection) -> BTreeSet<u64> {
+    sel.into_iter().map(ObjectId::get).collect()
 }
 
 /// Edit versions of a scratch copy start here, so the memos of a preview never match a version the real project reaches later.
@@ -154,20 +176,40 @@ impl Document {
         let before = self.file.data.clone();
         let r = f(&mut self.file.data);
         Self::fix_up(&mut self.file.data);
-        let changed = Changed {
-            drawing: !history::drawing_eq(&before, &self.file.data),
-            rest: !history::rest_eq(&before, &self.file.data),
-        };
+        let sel = typed(&self.sel);
+        let changed = self.record_since(&before, sel, label);
         if changed.any() {
-            self.hist.push(before);
-            if let (Some(l), Some(e)) = (label, self.hist.undo.last_mut()) {
-                e.label = Some(l.to_string());
-            }
-            self.hist.classify(&self.file.data);
             self.bump();
             self.modified = true;
         }
         (r, changed)
+    }
+
+    /// The adapter: records the difference between `before` and the current data as one journal step (none when only view
+    /// fields or id counters changed) and prunes deleted objects from the selection (M7). `sel_before` is the selection
+    /// before the edit.
+    fn record_since(
+        &mut self,
+        before: &ProjectData,
+        sel_before: Selection,
+        label: Option<&str>,
+    ) -> Changed {
+        let forward = derive::changes(before, &self.file.data);
+        let changed = derive::changed(&forward);
+        if !changed.any() {
+            return changed;
+        }
+        let inverse = derive::changes(&self.file.data, before);
+        let label = label.map_or_else(
+            || crate::changes::label(before, &self.file.data),
+            str::to_string,
+        );
+        let mut sel = typed(&self.sel);
+        prune_selection(&self.file.data, &mut sel);
+        self.hist
+            .push_derived(label, changed, inverse, &forward, &sel_before, &sel);
+        self.sel = untyped(sel);
+        changed
     }
 
     /// One frame of a continuous edit (a drag, a slider, typing a value): joins the open gesture or opens one, which takes the
@@ -201,13 +243,10 @@ impl Document {
         let changed = Self::changed_between(fp0, fp1);
         match before {
             Some(snap) if changed.any() => {
-                self.hist
-                    .push(Arc::try_unwrap(snap).unwrap_or_else(|a| (*a).clone()));
-                if let (Some(l), Some(e)) = (label, self.hist.undo.last_mut()) {
-                    e.label = Some(l.to_string());
-                }
-                self.hist.open = true;
                 self.continuous = Some(ContinuousEdit {
+                    before: snap,
+                    before_sel: typed(&self.sel),
+                    label: label.map(str::to_string),
                     before_modified: self.modified,
                 });
             }
@@ -242,17 +281,9 @@ impl Document {
         let Some(c) = self.continuous.take() else {
             return;
         };
-        self.hist.open = false;
-        let same = self.hist.undo.last().is_some_and(|e| {
-            e.kind.is_none()
-                && history::drawing_eq(&e.snap, &self.file.data)
-                && history::rest_eq(&e.snap, &self.file.data)
-        });
-        if same {
-            self.hist.undo.pop();
+        let changed = self.record_since(&c.before, c.before_sel, c.label.as_deref());
+        if !changed.any() {
             self.modified = c.before_modified;
-        } else {
-            self.hist.classify(&self.file.data);
         }
     }
 
@@ -267,45 +298,28 @@ impl Document {
         self.step(scope, false)
     }
 
-    /// True when a step of `scope` is on the list but [`Document::undo`] (or redo) refuses it: [`History::next`] refuses it, or it
-    /// is a drawing step after which the reference repair would change the rest. Such a step takes away a shape that a manual tab
-    /// or another reference of the rest points at; the repair would drop that reference, and since a drawing redo puts back only
-    /// the drawing, it would not come back. The Edit menu (`Scope::All`) takes such a step back together with the rest.
+    /// True when a step of `scope` is on the list but [`Document::undo`] (or redo) refuses it: the step would have to skip a
+    /// later step it cannot commute with (`history::journal::StepError`). A drawing step that changed the rest too is refused
+    /// while a later step of the rest is there (M1), and so is a step whose replay overlaps what a skipped step wrote or reads,
+    /// such as taking away a shape a later manual tab points at. The Edit menu (`Scope::All`) takes such a step in order.
     pub fn step_refused(&mut self, scope: Scope, undo: bool) -> bool {
         self.end_continuous();
-        self.hist.blocked(scope, undo) || self.repair_touches_rest(scope, undo)
-    }
-
-    fn repair_touches_rest(&mut self, scope: Scope, undo: bool) -> bool {
-        if scope != Scope::Drawing {
-            return false;
-        }
-        let Some(stepped) = self.hist.preview(&self.file.data, scope, undo) else {
-            return false;
-        };
-        let mut repaired = stepped.clone();
-        Self::fix_up(&mut repaired);
-        !history::rest_eq(&repaired, &stepped)
+        self.hist.blocked(scope, undo)
     }
 
     fn step(&mut self, scope: Scope, undo: bool) -> Option<Changed> {
         self.end_continuous();
-        if self.repair_touches_rest(scope, undo) {
-            return None;
-        }
-        let fp0 = self.fingerprints();
-        if !self.hist.step(&mut self.file.data, scope, undo) {
-            return None;
-        }
-        Self::fix_up(&mut self.file.data);
-        // shapes, Part shapes and instances share one id space, so a selection of any of them survives while it exists
-        let live = crate::ids::all_ids(&self.file.data);
-        self.sel
-            .retain(|id| live.contains(&crate::ids::ObjectId::from_wire(*id)));
+        let mut sel = typed(&self.sel);
+        let stepped = if undo {
+            self.hist.undo(&mut self.file.data, &mut sel, scope)
+        } else {
+            self.hist.redo(&mut self.file.data, &mut sel, scope)
+        };
+        let changed = stepped.ok()??;
+        self.sel = untyped(sel);
         self.bump();
         self.modified = true;
-        let fp1 = self.fingerprints();
-        Some(Self::changed_between(fp0, fp1))
+        Some(changed)
     }
 
     /// Chooses the operation the panels show. View state: no undo step, no edit version, no unsaved change.
@@ -328,47 +342,42 @@ impl Document {
 
     /// The automatic sync with the tool library: operations whose cutter is not in `tools` move to its first cutter
     /// (`toollib::reassign_missing`) and the project's cutter list becomes `tools`. Nothing else is touched and no undo step is
-    /// recorded. Bumps the edit version when anything changed; marks the project dirty only when `mark_dirty_if_changed`.
-    /// Returns how many operations moved.
+    /// recorded; history steps whose replay would overwrite the synced values are discarded. Bumps the edit version when
+    /// anything changed; marks the project dirty only when `mark_dirty_if_changed`. Returns how many operations moved.
     pub fn sync_tools(&mut self, tools: Vec<Tool>, mark_dirty_if_changed: bool) -> usize {
-        let d = &mut self.file.data;
-        let n = toollib::reassign_missing(&mut d.ops, &tools);
-        let changed = n > 0 || d.tools != tools;
-        d.tools = tools;
-        if changed {
-            self.bump();
-            if mark_dirty_if_changed {
-                self.modified = true;
-            }
-        }
-        n
+        self.apply_sync(LibrarySync::tools(tools, mark_dirty_if_changed))
+            .reassigned_operations
     }
 
     /// The automatic sync with the machine list: the project's machine copy and safe Z follow `machine`
     /// (`machines::apply_to_project`), keeping the post of `keep_post` when given (`machines::apply_keeping_post`). Nothing else is
-    /// touched and no undo step is recorded. Bumps the edit version when anything changed; marks the project dirty only when
-    /// `mark_dirty_if_changed`. True when anything changed.
+    /// touched and no undo step is recorded, as for [`Document::sync_tools`]. True when anything changed.
     pub fn sync_machine(
         &mut self,
         machine: &Machine,
         keep_post: Option<&Machine>,
         mark_dirty_if_changed: bool,
     ) -> bool {
-        let d = &mut self.file.data;
-        let before = (d.machine.clone(), d.job.safe);
-        match keep_post {
-            Some(k) => machines::apply_keeping_post(d, machine, k),
-            None => machines::apply_to_project(d, machine),
-        }
-        let changed =
-            (d.machine.as_ref(), d.job.safe.to_bits()) != (before.0.as_ref(), before.1.to_bits());
-        if changed {
+        self.apply_sync(LibrarySync::machine(
+            machine,
+            keep_post,
+            mark_dirty_if_changed,
+        ))
+        .changed
+    }
+
+    fn apply_sync(&mut self, sync: LibrarySync) -> journaled::SyncReport {
+        let report = sync.apply(&mut self.file.data, &mut self.hist);
+        if report.changed {
+            if let Some(c) = &mut self.continuous {
+                sync.rebase(Arc::make_mut(&mut c.before));
+            }
             self.bump();
-            if mark_dirty_if_changed {
+            if sync.mark_dirty_if_changed {
                 self.modified = true;
             }
         }
-        changed
+        report
     }
 
     /// Swaps in a scratch copy (the same project and selection, an empty history) for a tool preview and returns the real

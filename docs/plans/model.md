@@ -17,7 +17,7 @@ This table controls sequencing across [editing](editing.md), [CAM](cam.md) and [
 | **R2.2** geometry vocabulary | [R2.2](#r22--geometry-vocabulary-not-a-second-geometry-kernel) | R2.1b-core | small PRs | `clip`, `shapes`, `parts`, one `S = 1000.0` constant | not with [curve phase CV1](cam.md#cv1--curve-geometry-foundation-m) | no precision or allocation regression | R2.1b-core |
 | **Ext 1a** edit vocabulary + atomic apply | editing 1a, K2 | R2.1a, R2.1b-core | one PR | new `src/document/edit.rs` (`document.rs` → `src/document/mod.rs`) | no production `History` change; no other `src/document/` work | H1 (every change inverts, rollback, invalid ids or positions, no-op) | R2.1b-core |
 | **Ext 1b** journal, footprints, scoped undo, budget | Ext 1b | Ext 1a, M1 | one PR | `src/history/` (new journal module beside today's `History`) | serial | H2 (seeded sequences), conflict and refusal tests, memory accounting against repeated release measurements | Ext 1a |
-| **Ext 1c** gestures + saved identity + syncs | Ext 1c | Ext 1b, M4 | one PR | `src/document/` | serial | H3 | Ext 1b |
+| **Ext 1c** gestures + saved identity + syncs | [Editing phase 1c](editing.md#phase-1--typed-edit-engine-and-journal-l) | Ext 1b (#118, #119), [M4](#maintainer-decisions) | one PR | `src/document/` and headless journal helpers under `src/history/` | serial | H3 | Ext 1b |
 | **Ext 2a** storage swap, private delta adapter, pilot P1–P5 | [editing pilot](editing.md#migration-sequence-and-pilot), K8 | Ext 1c, M7 | adapter PR, then pilot PR | `src/history.rs`, `src/document/`, new `src/commands.rs`, `gui/src/app/{edit,actions}.rs`, `gui/src/exportui.rs`, `gui/src/canvas/interact.rs` | exclusive on document, history and the GUI app root | every existing history test plus `arch_history` (re-pinned only with decisions); first GUI screenshots | Ext 1c |
 | **Ext 2b / 2c / 2d** | Ext 2b–2d; [migration order](editing.md#migration-sequence-and-pilot) | Ext 2a | operations and the side-panel mega-closure, then tools/layers/arrays/Parts, generators/imports/presets, gestures, perf | as in editing pilot | one family per PR | adapter call count shrinks to 0; the [memory and timing](editing.md#memory-and-timing) budget or an approved revision | in order |
 | **R3.2a** application commands | R3.2, K13 | Ext 2a | one PR | `src/commands.rs`, CLI adoption optional | | GUI and headless equivalence for P1–P5 | Ext 2a |
@@ -46,26 +46,26 @@ These decisions govern future work. Earlier proposals for separate aliases, a se
 | K6 | **Typed-payload pilot: Draw, then Drill.** Draw owns 5 exclusive fields and skips `prepare_cut`. Drill forces `CommonCutSettings`. This narrows the earlier proposal of "Drill or Profile". |
 | K7 | **The tool-role mapping moves into 7c** as `ToolRoles`, replacing `second_tool`/`detail_tool`/`flat_mill` and the cache-key tuple. The neutral `ToolRole` enum (R2.1d) comes first, in `model` or a new neutral module, never under `toolpath`. |
 | K8 | **One history system throughout.** Phase 1 builds the engine headless with production `History` untouched. Phase 2a swaps storage to journal entries, and `Document::edit`/`edit_continuous` become the *private* delta adapter: the transient `before` clone is diffed into `Vec<Change>`, and only the inverse is retained. There is no public `edit_raw`; the adapter call sites shrink under a lint to 0 by the end of phase 2. |
-| K9 | **Saved state becomes a content identity** (`part_fingerprints` at save/open), introduced in phase 1c. It changes behaviour, so it is gated on decision M4. Until then, the flag semantics are pinned. |
+| K9 | **Saved state uses a content identity** (M4). Phase 1c compares drawing and project content for the headless coordinator. The production flag semantics stay pinned until the writer migration. |
 | K10 | **Target load pipeline:** decode → identify (sniff today, a version policy later) → migrate supported historical shapes (`persistence::compat`, every rule tagged `compat(L-xx)`) → `validate_and_normalize` (`ids::normalize` then `repair_refs`, in that order) → domain. Save goes through a core `to_wire` (name from the file stem, tool pruning moved out of the GUI) and the existing `persist::write_atomic`. There is one public loader, and `load_project` keeps its signature. |
 | K11 | Preserve scalar/array membership, normalization, reference repair and defaults. Centralize historical air, dialect, positional tabs, posts, machine lists, workspace keys, tool sys defaults and name translations under the [import policy](../legacy.md). Keep the ops alias until explicitly reviewed. |
 | K12 | **One owner per registry, and R3.3 adds only integration:** tool and canvas registries (Ext 3–4), generators (5), importers and checks (6), and the `patio-verify` crate (9). The verifier extraction first needs neutral `Units`/`Event`/`Xyz`/`Move`/`Motion` types and a caller-built `ReplayContext`. A metadata graph check must replace the direct-path-only `tests/independence.rs`. |
 | K13 | **Application API (R3.2):** typed free functions in a core `src/commands.rs` over `&mut Document`, returning `Outcome { value, changed, revision }`, plus core `GenerateRequest`/`ExportRequest` carrying the revision and an `Arc` snapshot. `ACTIONS` stays the only GUI action and shortcut source, and `Job<T>` stays GUI-side. No event bus, no dependency injection, no plugin runtime. |
 | K14 | **Narrow read views, one resolution layer.** #98's `toolpath::input` is the CAM resolution layer. The non-CAM readers (`sim`, `summary`, `setupsheet`, `split`, `checks`) get borrowed projections in core (stock zero, `ToolRoles`, operation shapes, `machine_of` moved to `machines`) that `input::resolve` also calls. Rejected: a copying `ProjectView` struct, a second resolved-settings type beside `OpInput`, and any CAM view used by the verifier or replay. |
 
-## Decisions still needed
+## Maintainer decisions
 
-Recommendations require approval. Already covered by arch_history, arch_settings, arch_ids and arch_persistence are scoped conflict refusal (M1), counter and layer repairs (M3), invalid operation IDs (M5), positional tabs (M9), Part references (M10) and missing operation type (M11). Preserve these behaviours. #100 fixed tool retention (M8). #99 added unreadable config protection (M12) and aligned setup sheet Z zero with Stock::top_z.
+Already covered by arch_history, arch_settings, arch_ids and arch_persistence are scoped conflict refusal (M1), counter and layer repairs (M3), invalid operation IDs (M5), positional tabs (M9), Part references (M10) and missing operation type (M11). Preserve these behaviours. #100 fixed tool retention (M8). #99 added unreadable config protection (M12) and aligned setup sheet Z zero with Stock::top_z.
 
-| # | Decision | Recommendation | Blocks |
-|---|---|---|---|
-| M2 | Should Esc cancel a canvas drag (restore the pre-drag state, no history step)? | yes, as a named UX change in 2c | Ext 2c only |
-| M4 | Dirty by content identity, so undoing back to the saved data counts as clean (today undo and redo always set dirty, and a sync during a drag joins the drag's step; both pinned in arch_history) | yes | Ext 1c |
-| M6 | String modes as enums: preserve unknown strings verbatim on re-save, or canonicalize them | preserve (no wire change) | R2.1d |
-| M7 | Should `edit` prune the selection the way undo does? | yes | Ext 2a |
-| M13 | `add_operation` copies the last operation's params into a new operation of any kind (`tab_pts`, `piece`, `surf`, pen and clearing settings; `w_leave` on On-line profiles and `flat` in `prepare_cut` still change output). Should it stop inheriting cross-kind settings? | stop for kind-exclusive fields | 7a characterization, then 7b |
-| M14 | Project version policy (`v`): refuse newer files, or keep reading them | refuse newer, read older per the compat list | slice 8.3 |
-| M15 | Gate 7e: keep the flat `OpParams` store, or move to a tagged payload | decide after 7c, on evidence | 7e |
+| # | Approved behavior | Phase |
+|---|---|---|
+| M2 | Esc cancels a canvas drag, restoring content and selection without adding history or reusing allocated IDs. | Ext 2c |
+| M4 | Returning to the saved drawing and project content leaves the document clean. See [headless gesture and save behavior](editing.md#phase-1--typed-edit-engine-and-journal-l). | Ext 1c |
+| M6 | Preserve unrecognized mode strings verbatim on re-save when introducing enums. | R2.1d |
+| M7 | Prune deleted objects from selection after edits, as undo does. | Ext 2a |
+| M13 | A new operation of a different kind inherits shared settings only. Characterize existing kind-exclusive inheritance before changing it, including fields that currently affect output. | Ext 7a characterization, then 7b |
+| M14 | Refuse newer project format versions. Continue reading supported older versions per [compatibility policy](../legacy.md). | Ext 8.3 |
+| M15 | Keep flat `OpParams` while porting the remaining operation kinds. Decide whether to retain it or move to a tagged payload after 7c using round-trip evidence, including inactive settings. | Ext 7e |
 
 ## R2.1c — Synthetic expansion identity
 

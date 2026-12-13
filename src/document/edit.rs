@@ -10,7 +10,10 @@ use crate::model::{
 
 use super::Changed;
 
+mod coalesce;
 mod validate;
+
+pub(crate) use coalesce::prepend_inverse;
 
 /// An edit in an ordered collection addressed by stable identity. Positions are zero-based
 /// in the staged collection. A move's position is the final index after removal.
@@ -24,6 +27,7 @@ pub enum ListEdit<Id, T> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum EditError {
+    NoActiveGesture,
     InvalidId(&'static str),
     DuplicateId(&'static str),
     MissingId(&'static str),
@@ -184,7 +188,7 @@ macro_rules! project_changes {
                 })
             }
 
-            fn finish(mut self, mut inverse: Vec<Change>, replay: bool) -> Result<Applied, EditError> {
+            fn finish(mut self, mut inverse: Vec<Change>, replay: bool, commit: bool) -> Result<Applied, EditError> {
                 if replay && self.ops.changed() {
                     // View choices are never restored from history. Repair only those
                     // whose operation disappeared, as Document does after snapshot undo.
@@ -213,9 +217,11 @@ macro_rules! project_changes {
                         $( Change::$variant(_) => $field, )+
                     });
                     inverse.reverse();
-                    $( self.$drawing.commit($drawing); )+
-                    $( self.$rest.commit($rest); )+
-                    $( self.$other.commit($other); )+
+                    if commit {
+                        $( self.$drawing.commit($drawing); )+
+                        $( self.$rest.commit($rest); )+
+                        $( self.$other.commit($other); )+
+                    }
                 }
                 Ok(Applied { changed, inverse })
             }
@@ -275,24 +281,34 @@ pub fn apply(
     data: &mut ProjectData,
     changes: impl IntoIterator<Item = Change>,
 ) -> Result<Applied, EditError> {
-    apply_batch(data, changes, false)
+    apply_batch(data, changes, false, true)
 }
 
 pub(crate) fn replay(data: &mut ProjectData, changes: &[Change]) -> Result<Applied, EditError> {
-    apply_batch(data, changes.iter().cloned(), true)
+    apply_batch(data, changes.iter().cloned(), true, true)
+}
+
+/// Stage a gesture's accumulated inverse without modifying the live state. The
+/// result describes the net effect and retains forward writes only for changed fields.
+pub(crate) fn inspect_inverse(
+    data: &mut ProjectData,
+    inverse: impl IntoIterator<Item = Change>,
+) -> Result<Applied, EditError> {
+    apply_batch(data, inverse, false, false)
 }
 
 fn apply_batch(
     data: &mut ProjectData,
     changes: impl IntoIterator<Item = Change>,
     replay: bool,
+    commit: bool,
 ) -> Result<Applied, EditError> {
     let mut staged = Staged::new(data);
     let inverse = changes
         .into_iter()
         .map(|change| staged.apply(change))
         .collect::<Result<Vec<_>, _>>()?;
-    staged.finish(inverse, replay)
+    staged.finish(inverse, replay, commit)
 }
 
 #[cfg(test)]

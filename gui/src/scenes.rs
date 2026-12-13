@@ -98,7 +98,7 @@ pub struct Scenes {
     // --- Hooks applied after opening `arg` ---
     /// `PATIOCNC_IMPORT2=path`: import a second file (bitmap, 3D model, or drawing) after opening `arg`.
     pub import2: Option<String>,
-    /// `PATIOCNC_TRACE_MODE=centre`: switch bitmap trace mode to centerline.
+    /// `PATIOCNC_TRACE_MODE=outline|centre`: open the `PATIOCNC_IMPORT2` bitmap straight in the trace dialog, in that mode.
     pub trace_mode: Option<String>,
     /// `PATIOCNC_RELIEF`: add a default relief operation when a relief heightmap is present.
     pub relief: bool,
@@ -491,7 +491,9 @@ impl App {
     pub(crate) fn apply_scenes_after_open(&mut self, s: &Scenes) {
         let a = self;
         if let Some(p) = &s.import2 {
-            if App::is_bitmap(p) {
+            if App::is_bitmap(p) && s.trace_mode.is_some() {
+                a.import_picture_as(p, crate::imagechoice::Pick::Trace);
+            } else if App::is_bitmap(p) {
                 a.import_bitmap(p);
             } else if App::is_model(p) {
                 a.import_model(p);

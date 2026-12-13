@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 1b, inverse history and scope safety** follows the [typed edit engine](docs/plans/editing.md#phase-1--typed-edit-engine-and-journal-l). Start with editing phase 1b and the [ownership and acceptance row](docs/plans/model.md#owners-and-order). Keep the journal headless until the phase 2a writer migration.
+**Ext 2a, journal storage and writer migration** follows the headless [gesture and sync coordinator](docs/plans/editing.md#phase-1--typed-edit-engine-and-journal-l). Start with the storage swap and private delta adapter in the [migration sequence](docs/plans/editing.md#migration-sequence-and-pilot) and the [ownership and acceptance row](docs/plans/model.md#owners-and-order).
 
 ## Coordinated work
 

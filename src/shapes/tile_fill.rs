@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn corner_overhang_stays_one_contour_and_origin_survives_a_boundary_edit() {
         let diamond = vec![[2000, 0], [0, 2000], [-2000, 0], [0, -2000]];
-        let master = &[diamond.clone()];
+        let master = std::slice::from_ref(&diamond);
         let first = fill(&rect(-4000, -4000, 4000, 4000), &[], master, GRID, TRIM).unwrap();
         let second = fill(&rect(-3000, -4000, 12000, 4000), &[], master, GRID, TRIM).unwrap();
         assert_eq!(

@@ -274,6 +274,28 @@ class EligibilityTests(unittest.TestCase):
         self.assertTrue(meta_bad["escalated"])
         self.assertTrue(any("budget (3) exhausted" in p for p in problems_bad), problems_bad)
 
+    def test_verdict_in_pr_body_is_not_a_review(self):
+        sha = "aaaaaaa111111111111111111111111111111111"
+        body = make_contract(evidence=f"ok on {sha[:10]}") + make_review(sha)["body"]
+        pr = self.base_pr(sha, body=body, reviews=[])
+        problems, _ = sprint.check_eligible(pr, authorized_target="sprint/demo")
+        self.assertTrue(any("missing independent review" in p for p in problems), problems)
+
+    def test_pr_author_claiming_independent_role_is_rejected(self):
+        sha = "aaaaaaa111111111111111111111111111111111"
+        pr = self.base_pr(sha, reviews=[], comments=[{"author": {"login": "impl-agent"}, "body": make_review(sha)["body"]}])
+        problems, _ = sprint.check_eligible(pr, authorized_target="sprint/demo")
+        self.assertTrue(any("cannot review their own PR" in p for p in problems), problems)
+
+    def test_latest_verdict_follows_submission_time(self):
+        sha = "aaaaaaa111111111111111111111111111111111"
+        approve = dict(make_review(sha), submittedAt="2026-01-01T10:00:00Z")
+        reject = dict(make_review(sha, verdict="REQUEST_CHANGES", blocking="docs/a.md:1 — x"), submittedAt="2026-01-01T11:00:00Z")
+        # Approval listed last but submitted first: the later rejection wins.
+        pr = self.base_pr(sha, reviews=[reject, approve])
+        problems, meta = sprint.check_eligible(pr, authorized_target="sprint/demo")
+        self.assertEqual(meta["latest_verdict"], "REQUEST_CHANGES", problems)
+
     def test_explicit_escalation_marker_blocks_merge(self):
         sha = "aaaaaaa111111111111111111111111111111111"
         pr = self.base_pr(

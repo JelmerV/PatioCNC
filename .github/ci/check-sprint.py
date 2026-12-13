@@ -390,7 +390,10 @@ def parse_review_records(pr):
             }
         )
 
+    # The PR body belongs to the implementer: it may carry an escalation, never a review verdict.
+    body_records_before = len(records)
     scan_text(pr.get("body") or "", "pr-body")
+    del records[body_records_before:]
     for idx, rev in enumerate(pr.get("reviews") or []):
         author = (rev.get("author") or {}).get("login") or ""
         commit = (rev.get("commit") or {}).get("oid") or rev.get("commit_id") or ""
@@ -429,6 +432,9 @@ def check_reviews(pr, head_sha):
 
     # Keep only structured review verdicts.
     verdicts = [r for r in records if r["verdict"] in ("APPROVE", "REQUEST_CHANGES")]
+    # Order by submission time when GitHub provides it (ISO 8601 sorts lexically); stable for ties/missing.
+    if all(r["timestamp"] for r in verdicts):
+        verdicts.sort(key=lambda r: r["timestamp"])
     rejections = [r for r in verdicts if r["verdict"] == "REQUEST_CHANGES"]
 
     for rej in rejections:
@@ -458,10 +464,10 @@ def check_reviews(pr, head_sha):
     if latest["role"] in ("self", "implementer", "author", "same-context"):
         problems.append(f"review: Reviewer-Role {latest['role']!r} is not an independent reviewer")
     elif latest["role"] != "independent-review":
-        if pr_author and latest["author"].strip().lower() == pr_author:
-            problems.append("review: PR author cannot self-approve without distinct independent-review role")
-        elif not latest["role"]:
-            problems.append("review: latest review missing 'Reviewer-Role: independent-review'")
+        problems.append("review: latest review missing 'Reviewer-Role: independent-review'")
+    if pr_author and latest["author"].strip().lower() == pr_author:
+        # GitHub itself refuses self-approval; a comment from the PR author is never independent either.
+        problems.append("review: the PR author cannot review their own PR")
 
     if latest["verdict"] != "APPROVE":
         problems.append(f"review: latest verdict is {latest['verdict']} (cycle {len(rejections)}/{MAX_CORRECTION_CYCLES})")

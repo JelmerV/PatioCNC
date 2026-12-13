@@ -4,7 +4,7 @@ PatioCNC is a Rust desktop 2.5D CAM application: the core crate (`src/`, CLI `pa
 
 ## Load context in this order
 
-1. This file. Before choosing a roadmap step, run `git fetch origin main` and read `git show origin/main:ROADMAP.md`.
+1. This file. Before choosing a roadmap step, fetch the target integration branch (`main` for standalone work, or the authorized `sprint/<slug>` branch during a sprint): run `git fetch origin <target>` and read `git show origin/<target>:ROADMAP.md`.
    If that roadmap still names a merged step, use the plan's dependency and merge-order table to find the next approved step.
 2. The guide for the folder you change (your tool may load it on its own): [src/](src/AGENTS.md), [src/toolpath/](src/toolpath/AGENTS.md), [gui/](gui/AGENTS.md), [tests/](tests/AGENTS.md), [website/](website/AGENTS.md). Documentation-only work: the [documentation map](docs/README.md).
 3. One workflow skill (below).
@@ -43,6 +43,7 @@ Open the linked SKILL.md directly if your tool does not discover repository skil
 
 - [Plan](.agents/skills/plan/SKILL.md) a complex or multi-PR change. Small fixes can go straight to [implementation and testing](.agents/skills/implement/SKILL.md).
 - [Review independently](.agents/skills/independent-review/SKILL.md) or [integrate a PR](.agents/skills/integrate/SKILL.md).
+- [Run an autonomous sprint](.agents/skills/sprint/SKILL.md) across a bounded set of tasks on a sprint integration branch.
 - [Maintain documentation](.agents/skills/document/SKILL.md) or [prepare a release](.agents/skills/release/SKILL.md).
 
 ## Closing a task

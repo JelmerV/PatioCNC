@@ -6,12 +6,12 @@ head=$2
 output=$3
 mkdir -p "$output"
 
-if [[ -z $base ]]; then
-  # A manual run reviews the checked-out commit against its first parent.
+if [[ -z $base || $base == 0000000000000000000000000000000000000000 ]]; then
+  # A manual run or first push of a new branch reviews the checked-out commit against its first parent.
   base=$(git rev-parse --verify --quiet "${head}^" || true)
 fi
 
-if [[ -z $base || $base == 0000000000000000000000000000000000000000 ]]; then
+if [[ -z $base ]]; then
   base=$(git hash-object -t tree /dev/null)
 elif ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
   # Multi-commit pushes and force pushes can put the old tip outside the shallow checkout.

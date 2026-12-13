@@ -3,7 +3,7 @@ name: Tests
 # Agent commands and artifact locations are in .github/ci/README.md.
 on:
   push:
-    branches: [main]
+    branches: [main, 'sprint/**']
   pull_request:
   workflow_dispatch:
 
@@ -47,19 +47,38 @@ jobs:
 
   docs:
     # Links, heading anchors, agent skills and entry points, and the file-size ceiling, in Python: no Rust build, so it
-    # reports in seconds.
+    # reports in seconds. For PRs targeting sprint/**, also checks the work contract and file ownership.
     name: Docs and file sizes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         with:
-          persist-credentials: false
+          fetch-depth: 2
       - name: Documentation integrity
         run: python3 .github/ci/check-docs.py
       - name: File-size ceiling
         if: ${{ !cancelled() }}
         run: python3 .github/ci/check-sizes.py
+      - name: Sprint work contract
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && startsWith(github.base_ref, 'sprint/') }}
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
+          printf '%s\n' "$PR_BODY" | python3 .github/ci/check-sprint.py contract \
+            --body-file - \
+            --stage claim \
+            --target "$BASE_REF" \
+            --repo . \
+            --base-ref "$BASE_SHA" \
+            --head-ref "$GITHUB_SHA" \
+            --two-dot
 
   fmt:
     name: Rust formatting

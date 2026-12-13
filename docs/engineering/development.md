@@ -103,30 +103,23 @@ commit the placeholder as a changed file.
 
 ### Work contract
 
-Every piece of parallel work, and every PR an agent opens, starts with this block at the top of the PR description (for
-planned work, copy it from the plan section). Git and the PR hold execution state and evidence; there is no other tracker.
+Every piece of parallel work, every sprint task and every PR an agent opens starts with this block at the top of the PR description (for planned work, copy it from the plan section). Git and the PR hold execution state and evidence; there is no other tracker. For multi-task autonomous runs on a sprint integration branch, see [autonomous sprints](sprint.md) and [`.agents/skills/sprint/SKILL.md`](../../.agents/skills/sprint/SKILL.md).
 
-**Claim before you build.** When agents work at the same time, ownership is settled before significant implementation, in
-one of two ways: the coordinating session assigns each agent its contract (base, `Owns`) before starting it, or the agent
-opens a draft PR whose description holds the contract as soon as it has scoped the work, before writing code. Until one of
-those exists the agent only reads. Open PRs, drafts included, are the record of who owns what.
+**Claim before you build.** When agents work at the same time, ownership is settled before significant implementation, in one of two ways: the coordinating session assigns each agent its contract (target, base, `Owns`) before starting it, or the agent opens a draft PR whose description holds the contract as soon as it has scoped the work, before writing code. Until one of those exists the agent only reads. Open PRs, drafts included, are the record of who owns what.
 
 ```text
-Base:        <origin/main SHA the branch starts from (git fetch origin main; git rev-parse origin/main)>
+Target:      <integration branch, default main (e.g. sprint/<slug> during a sprint)>
+Base:        <origin/<target> SHA the branch starts from (git fetch origin <target>; git rev-parse origin/<target>)>
 Scope:       <one sentence: what changes and what explicitly does not>
 Owns:        <files or folders only this work edits; overlap with open PRs: none | #NN (how it is resolved)>
 Depends on:  <merged PRs or plan steps that must land first; none>
 Plan:        <links to the plan section(s), e.g. docs/plans/model.md#r21b-core-first>
 Acceptance:  <tests that must pass or be added; golden drift: none | explained in commit>
-Verify:      <the verification-matrix row: docs | leaf | shared contract | integration>
+Verify:      <the verification-matrix row: docs | ci | leaf | shared contract | integration>
 Evidence:    <filled in at the end: commands run, candidate SHA, results, what was skipped>
 ```
 
-Check overlap before claiming files: `gh pr list --state open` (drafts included) and the `Owns` line of each, or
-`gh pr diff <n> --name-only`; without `gh`, `git diff --name-only origin/main...origin/<branch>`. A file another open
-contract owns is not edited until that PR merges or hands it over in its description. One worktree per contract (see above).
-Overlapping `Owns` entries are serialized, never edited in parallel; shared contracts
-(model, ids, document, history, toolpath root, post engine) have one open contract at a time.
+`Target:` may be omitted for standalone PRs targeting `main`. Check overlap before claiming files: `gh pr list --state open --base <target>` (drafts included) and the `Owns` line of each, or `gh pr diff <n> --name-only`; without `gh`, `git diff --name-only origin/<target>...origin/<branch>`. A file another open contract owns is not edited until that PR merges or hands it over in its description. One worktree per contract (see above). Overlapping `Owns` entries are serialized, never edited in parallel; shared contracts (model, ids, document, history, toolpath root, post engine) have one open contract at a time. Run `python3 .github/ci/check-sprint.py contract` to validate contract fields and ownership deterministically.
 
 ### CI
 

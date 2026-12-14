@@ -4,7 +4,7 @@
 //! shape by its unit), and full copies of the small collections. Shapes the step did not touch are equal on both sides, so
 //! leaving them out of both changes nothing `changes::label` reports.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::edit::{self, Change, ListEdit};
 use crate::ids::ObjectId;
@@ -13,8 +13,9 @@ use crate::model::{LoopData, ProjectData};
 /// The label `changes::label` gives the step whose inverse is `inverse`, `after` being the project after it.
 pub(crate) fn of(after: &ProjectData, inverse: &[Change]) -> String {
     // the value of each touched shape before the step: `None` for one the step added
-    let mut before: HashMap<ObjectId, Option<&LoopData>> = HashMap::new();
-    let mut touched = HashSet::new();
+    let mut before: BTreeMap<ObjectId, Option<&LoopData>> = BTreeMap::new();
+    // ordered sets: each is probed once per shape of the project, and is small
+    let mut touched = BTreeSet::new();
     for change in inverse {
         if let Change::Shape(e) = change {
             match e {
@@ -32,7 +33,7 @@ pub(crate) fn of(after: &ProjectData, inverse: &[Change]) -> String {
             }
         }
     }
-    let (mut grp, mut ug) = (HashSet::new(), HashSet::new());
+    let (mut grp, mut ug) = (BTreeSet::new(), BTreeSet::new());
     let mut note = |l: &LoopData| {
         grp.extend(l.grp);
         ug.extend(l.ug);

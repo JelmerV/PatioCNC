@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 2a, journal storage and writer migration** follows the headless [gesture and sync coordinator](docs/plans/editing.md#phase-1--typed-edit-engine-and-journal-l). Start with the storage swap and private delta adapter in the [migration sequence](docs/plans/editing.md#migration-sequence-and-pilot) and the [ownership and acceptance row](docs/plans/model.md#owners-and-order).
+**Ext 3, settings field kinds and the tool registry** (Offset pilot) follows Ext 2a–2d, which moved every writer to typed commands and retired snapshot history ([status](docs/plans/editing.md#phase-2--migrate-document-writers-and-retire-snapshots-l)). See [phase 3](docs/plans/editing.md#phase-3--shared-settings-and-tool-registry-pilot-m) and its [ownership and acceptance row](docs/plans/model.md#owners-and-order). Typed selection (R2.1b-sel) is still open and can go in parallel only if it does not touch the same files.
 
 ## Coordinated work
 

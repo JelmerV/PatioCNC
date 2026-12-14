@@ -99,18 +99,22 @@ fn stats(mut v: Vec<Duration>) -> (f64, f64) {
 #[ignore = "measurement: run in release with --ignored --nocapture"]
 fn history_baseline() {
     println!(
-        "| shapes | edit median/p95 ms | undo median/p95 ms | redo median/p95 ms | continuous frame median/p95 ms | \
-         saved-copy ms | one snapshot (est. MiB) | retained after 60 edits (est. MiB) |"
+        "| shapes | typed edit median/p95 ms | undo median/p95 ms | redo median/p95 ms | drag frame median/p95 ms | \
+         working-copy command median/p95 ms | saved-copy ms | one snapshot (est. MiB) | retained after 60 edits (est. MiB) |"
     );
-    println!("|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|");
     for &n in &[1_000usize, 10_000, 100_000] {
         let mut doc = project_with(n);
         let samples = if n >= 100_000 { 20 } else { 60 };
-        let (mut edits, mut undos, mut redos, mut frames) = (vec![], vec![], vec![], vec![]);
+        let (mut edits, mut undos, mut redos, mut frames, mut derived) =
+            (vec![], vec![], vec![], vec![], vec![]);
+        let one_shape = |doc: &patiocnc_core::document::Document, i: usize| {
+            std::collections::BTreeSet::from([doc.data().loops[i % n].id.get()])
+        };
         for i in 0..samples {
+            let s = one_shape(&doc, i);
             let t = Instant::now();
-            patiocnc_core::commands::run(&mut doc, Some("nudge"), |d| nudge(d, i % n, 1000))
-                .unwrap();
+            patiocnc_core::commands::translate_selection(&mut doc, &s, 1.0, 0.0).unwrap();
             edits.push(t.elapsed());
         }
         let retained = retained_history_bytes(&doc);
@@ -124,13 +128,19 @@ fn history_baseline() {
             doc.redo(Scope::All);
             redos.push(t.elapsed());
         }
+        let s0 = one_shape(&doc, 0);
         for _ in 0..samples {
             let t = Instant::now();
-            patiocnc_core::commands::run_continuous(&mut doc, Some("drag"), |d| nudge(d, 0, 10))
-                .unwrap();
+            patiocnc_core::commands::drag_selection(&mut doc, &s0, 0.01, 0.0).unwrap();
             frames.push(t.elapsed());
         }
         doc.end_continuous();
+        for i in 0..samples.min(20) {
+            let t = Instant::now();
+            patiocnc_core::commands::run(&mut doc, Some("nudge"), |d| nudge(d, i % n, 1000))
+                .unwrap();
+            derived.push(t.elapsed());
+        }
         let t = Instant::now();
         doc.capture_saved_data();
         let saved = t.elapsed().as_secs_f64() * 1e3;
@@ -139,8 +149,9 @@ fn history_baseline() {
         let (um, up) = stats(undos);
         let (rm, rp) = stats(redos);
         let (fm, fp) = stats(frames);
+        let (dm, dp) = stats(derived);
         println!(
-            "| {n} | {em:.3} / {ep:.3} | {um:.3} / {up:.3} | {rm:.3} / {rp:.3} | {fm:.3} / {fp:.3} | {saved:.3} | {one:.2} | {:.2} |",
+            "| {n} | {em:.3} / {ep:.3} | {um:.3} / {up:.3} | {rm:.3} / {rp:.3} | {fm:.3} / {fp:.3} | {dm:.3} / {dp:.3} | {saved:.3} | {one:.2} | {:.2} |",
             retained as f64 / (1024.0 * 1024.0)
         );
     }

@@ -44,6 +44,8 @@ M4 uses exact drawing and project content equality. Selection, preview view fiel
 
 **Gate:** existing scope tests, random sequences, gesture tests, full GUI tests, and G-code goldens pass. Release measurements satisfy [memory and timing](#memory-and-timing) or explicitly revised approved budget. No whole-project snapshots in history; no unported adapter calls. Keep read-only worker/export and saved comparison snapshots. Verify UI undo/redo via screenshots and real project CLI output.
 
+**Status (Ext 2a–2d done).** Every production writer is a named command in `src/commands/` (typed batches through `Document::apply`, `apply_selecting` or the typed gesture). Structural commands that still run a legacy `&mut ProjectData` helper go through `commands::derived`, which diffs a private working copy into typed changes; `Document::edit`, `edit_continuous`, the delta adapter and retained snapshots are gone, and `tests/document_lint.rs` and `gui/src/lints/app.rs` keep them out. Esc cancels a canvas drag (M2). The [memory and timing](#memory-and-timing) target is met (results there). Open: typed selection (R2.1b-sel, the document still converts at its boundary); working-copy commands stay O(project) per call (44 ms median at 100k shapes); a panel-frame gesture clones the project per frame.
+
 ### Phase 3 — Shared settings and tool registry pilot (M)
 
 - Introduce typed `FieldSpec`/values, context and validators alongside the existing `opkind::Setting` table. Build a common egui renderer for length/angle/count/bool/choice/tool/text controls using existing number fields, units and i18n.
@@ -65,7 +67,7 @@ M4 uses exact drawing and project content equality. Selection, preview view fiel
 ### Phase 5 — Dependency-driven generators (L)
 
 - 5a: add generator registry, typed dependency index, plan ordering, transaction coordinator and cycle/error handling. Add core tests for deterministic ordering, cancellation, stale revision, no-op and bounds.
-- 5b: port existing `gui/src/fingers.rs::refit_fingers` logic to a headless generator adapter. Use current finger metadata and preserve existing results. Remove frame-driven regeneration once the dependency path is proven. Stock thickness changes trigger exactly the intended refit in one undoable command.
+- 5b: move `commands::generate::refit_fingers` (in core since Ext 2b; stock commands call it, so a thickness change and its refit are one undoable step and there is no frame hook) behind a headless generator adapter. Use current finger metadata and preserve existing results.
 - 5c: adapt box, text, text-along-path and relief generators where appropriate. Separate explicit regeneration from automatic dependency-driven behavior; preserve existing file fields and user-visible behavior. Introduce generic provenance only with an approved persisted contract.
 - 5d: test stable output/member IDs, manual edit stale/detach, whole-group transformations, Part/local-frame behavior, dependency failures, tab/reference repair and undo/redo without recomputation. For heavy jobs, test stale/cancelled plans and atomic commit.
 
@@ -132,6 +134,16 @@ Keep oldest inverse and newest value per key, with structural ordering preserved
 - Account for changed geometry, metadata, keys, ordering, selection and heap allocations. `Arc` blobs such as relief maps/backdrops must not be charged as copies on every edit; count unique retained allocations consistently and conservatively. Publish what the estimator measures, including overhead it omits. Keep the saved comparison snapshot and worker snapshots outside the history metric and measure them separately.
 - Release-mode target: single-shape apply/undo/redo p95 ≤ 5 ms at 100k simple shapes, excluding CAM and rendering, and median/p95 benchmark at 1k/10k/100k. This is a proposed target to measure on a recorded host, not a demonstrated result. If not met, profile index lookup, normalization, reference validation, comparison and snapshot invalidation; fix before claiming completion or obtain explicit approval of a revised budget.
 - For fixed-size edits and fixed-size selections, retained journal bytes must be essentially independent of the number of untouched shapes; test 1k vs 100k and report the ratio (target ≤ 1.1×, excluding fixed project storage). Test 1,000 moves, bounded history, large shared blobs and large compound edits. Do not promise constant-time insert/delete in a `Vec`; measure and document separately.
+
+**Measured (Ext 2d)**, release, 4-core 2.1 GHz Xeon container, `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture --test-threads=1`; median / p95 in ms, one shape per step:
+
+| shapes | `translate_selection` | undo | redo | drag frame | working-copy command | retained after 60 steps |
+|---|---|---|---|---|---|---|
+| 1k | 0.023 / 0.043 | 0.002 / 0.004 | 0.002 / 0.005 | 0.004 / 0.004 | 0.29 / 0.39 | 0.03 MiB |
+| 10k | 0.12 / 0.18 | 0.015 / 0.017 | 0.015 / 0.016 | 0.028 / 0.038 | 3.5 / 4.3 | 0.03 MiB |
+| 100k | 3.1 / 3.5 | 0.65 / 0.67 | 0.65 / 0.69 | 1.4 / 1.6 | 44 / 58 | 0.01 MiB |
+
+The 20-entry journal holds 10,660 estimated bytes at 1k, 10k and 100k shapes (ratio 1.0). Before 2d the 100k step took 67 ms p95: the engine cloned and compared the whole shape list per batch and re-validated the project. Now the shape list is edited in place with a rollback from the batch's own inverse (`InPlace` in `src/document/edit.rs`), net-zero structural batches are detected from the touched shapes alone, and a batch that changes only shapes and counters is validated for the shapes it touched (`validate::shapes`). The remaining O(n) cost is index lookup by id and the label and selection scans; working-copy commands (`commands::derived`) remain O(project).
 
 The headless journal defaults to 60 entries across both stacks. It accepts a byte limit for measurement and policy testing. Eviction removes the farthest undo or redo before dropping any nearer step and retains the newest oversized entry alone. The estimate counts entries, labels, footprint and selection buffers, retained change payloads and their nested allocations. It counts each reachable relief or backdrop blob once across both stacks, including its reference counts. B-tree node storage is approximated. Allocator overhead, spare stack capacity, staging allocations, the pending gesture, saved and in-flight comparison data, and the current project are outside this metric. Run `cargo test --locked --release --test integration history_memory::journal_measurement -- --ignored --nocapture` in separate processes to measure the headless journal.
 

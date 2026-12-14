@@ -204,7 +204,7 @@ pub(super) fn operations_section(
         // nothing to make the operation with: say so, rather than make one that cannot work
         let now = ui.input(|i| i.time);
         ui.ctx()
-            .data_mut(|x| x.insert_temp(egui::Id::new("status_note"), (why.to_string(), now)));
+            .data_mut(|x| x.insert_temp(egui::Id::unique("status_note"), (why.to_string(), now)));
         add_kind = None;
     }
     if let Some(kind) = add_kind {
@@ -215,7 +215,7 @@ pub(super) fn operations_section(
             let now = ui.input(|i| i.time);
             ui.ctx().data_mut(|x| {
                 x.insert_temp(
-                    egui::Id::new("status_note"),
+                    egui::Id::unique("status_note"),
                     (
                         tr("Geometry reused: existing operations keep their links").to_string(),
                         now,
@@ -275,9 +275,9 @@ pub(super) fn operations_section(
         .filter(|o| sel_ops.contains(&o.id))
         .map(|o| o.id)
         .collect();
-    let hi_key = egui::Id::new("op_highlight_prev");
+    let hi_key = egui::Id::unique("op_highlight_prev");
     let hi_prev: Vec<OperationId> = ui.data(|x| x.get_temp(hi_key)).unwrap_or_default();
-    let scroll_key = egui::Id::new("op_scroll_target");
+    let scroll_key = egui::Id::unique("op_scroll_target");
     let scroll_target: Option<OperationId> = ui.data_mut(|x| {
         let target = x.get_temp(scroll_key);
         x.remove::<OperationId>(scroll_key);
@@ -291,7 +291,7 @@ pub(super) fn operations_section(
     crate::multiopui::card(ui, d, op_sel, &mut changed);
     let multi = op_sel.len() >= 2;
     let op_counts: std::sync::Arc<Vec<(usize, usize)>> = {
-        let cid = egui::Id::new("op_shape_counts_memo");
+        let cid = egui::Id::unique("op_shape_counts_memo");
         match ui.data(|x| x.get_temp::<(u64, std::sync::Arc<Vec<(usize, usize)>>)>(cid)) {
             Some((v, c)) if v == edit_ver && c.len() == d.ops.len() => c,
             _ => {
@@ -387,7 +387,7 @@ pub(super) fn operations_section(
                 crate::hoverlink::operation(ui.ctx(), Some(id));
             }
             let resp = resp.on_hover_text(format!("{}\n{details}",tr("Click to open or close this operation and select its shapes in the drawing. Ctrl+click or Shift+click more operations to edit their shared settings together.")));
-            resp.context_menu(|ui| {
+            crate::widgets::context_menu(&resp, |ui| {
                 if let Some(p) = crate::presetui::save_menu(ui, o, d) {
                     saved_preset = Some((id, p));
                 }
@@ -407,13 +407,13 @@ pub(super) fn operations_section(
             };
             let rm = crate::theme::radius::M;
             let rnd = if folded {
-                egui::Rounding::same(rm)
+                egui::CornerRadius::same(rm as u8)
             } else {
-                egui::Rounding {
-                    nw: rm,
-                    ne: rm,
-                    sw: 0.0,
-                    se: 0.0,
+                egui::CornerRadius {
+                    nw: rm as u8,
+                    ne: rm as u8,
+                    sw: 0,
+                    se: 0,
                 }
             };
             ui.painter().rect_filled(rect, rnd, fill);
@@ -428,6 +428,7 @@ pub(super) fn operations_section(
                         rect.shrink(0.75),
                         rm,
                         egui::Stroke::new(crate::theme::stroke::FOCUS, k.focus),
+                        egui::StrokeKind::Middle,
                     );
                 }
                 if hi_scroll {
@@ -453,7 +454,7 @@ pub(super) fn operations_section(
             let chev = ui
                 .interact(
                     chev_rect,
-                    ui.id().with(("op_fold", id)),
+                    ui.scope_id().with(("op_fold", id)),
                     egui::Sense::click(),
                 )
                 .tip(if folded {
@@ -558,6 +559,7 @@ pub(super) fn operations_section(
                     rect.shrink(1.0),
                     rm,
                     egui::Stroke::new(crate::theme::stroke::FOCUS, k.focus),
+                    egui::StrokeKind::Middle,
                 );
                 ui.painter().text(
                     egui::pos2(rect.max.x - btn_w - 14.0, rect.min.y + 9.0),
@@ -572,7 +574,7 @@ pub(super) fn operations_section(
                 egui::pos2(rect.max.x - btn_w - 6.0, rect.center().y - 13.0),
                 egui::vec2(btn_w, 26.0),
             );
-            ui.allocate_ui_at_rect(brect, |ui| {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(brect), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     ui.horizontal(|ui| {
                         let off = hidden_now.contains(&id);
@@ -630,15 +632,15 @@ pub(super) fn operations_section(
             // one card with the header: the raised surface under both, a hairline between them
             let k = crate::theme::tokens(ui.ctx());
             let mut set_active_op = None;
-            let body_card = egui::Frame::none()
+            let body_card = egui::Frame::NONE
                 .fill(k.surface_raised)
-                .rounding(egui::Rounding {
-                    nw: 0.0,
-                    ne: 0.0,
-                    sw: crate::theme::radius::M,
-                    se: crate::theme::radius::M,
+                .corner_radius(egui::CornerRadius {
+                    nw: 0,
+                    ne: 0,
+                    sw: crate::theme::radius::M as u8,
+                    se: crate::theme::radius::M as u8,
                 })
-                .inner_margin(egui::Margin::same(7.5))
+                .inner_margin(egui::Margin::same(8))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = sy;
                     ui.set_width(lw - 15.0);
@@ -706,6 +708,7 @@ pub(super) fn operations_section(
                         card.shrink(0.75),
                         crate::theme::radius::M,
                         egui::Stroke::new(crate::theme::stroke::FOCUS, k.focus),
+                        egui::StrokeKind::Middle,
                     );
                 }
             }
@@ -726,7 +729,7 @@ pub(super) fn operations_section(
     if let Some((id, slot)) = crate::opdrag::finish(ui, &drag_rows) {
         if shapes::reorder_operation(d, id, slot) {
             changed = true;
-            ui.data_mut(|x| x.insert_temp(egui::Id::new("op_scroll_target"), id));
+            ui.data_mut(|x| x.insert_temp(egui::Id::unique("op_scroll_target"), id));
             ui.ctx().request_repaint();
         }
     }
@@ -735,7 +738,7 @@ pub(super) fn operations_section(
         if j >= 0 && (j as usize) < d.ops.len() {
             let id = d.ops[i].id;
             d.ops.swap(i, j as usize);
-            ui.data_mut(|x| x.insert_temp(egui::Id::new("op_scroll_target"), id));
+            ui.data_mut(|x| x.insert_temp(egui::Id::unique("op_scroll_target"), id));
             ui.ctx().request_repaint();
             changed = true;
         }
@@ -802,11 +805,11 @@ fn paint_stripe(painter: &egui::Painter, rect: egui::Rect, colour: Color32, show
     let stripe = egui::Rect::from_min_size(rect.min, egui::vec2(r - 1.0, rect.height()));
     painter.rect_filled(
         stripe,
-        egui::Rounding {
-            nw: r,
-            sw: r,
-            ne: 0.0,
-            se: 0.0,
+        egui::CornerRadius {
+            nw: r as u8,
+            sw: r as u8,
+            ne: 0,
+            se: 0,
         },
         if shown {
             colour

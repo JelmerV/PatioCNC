@@ -131,17 +131,23 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
                 if filled {
                     painter.rect_filled(r, 0.5, fg);
                 } else {
-                    painter.rect_stroke(r, 0.5, st);
+                    painter.rect_stroke(r, 0.5, st, egui::StrokeKind::Middle);
                 }
             }
         }
         Icon::Offset => {
             // a shape and a copy of it, grown by a distance (dimmer)
-            painter.rect_stroke(Rect::from_min_max(p(-5.0, -4.0), p(5.0, 4.0)), 1.0, st);
+            painter.rect_stroke(
+                Rect::from_min_max(p(-5.0, -4.0), p(5.0, 4.0)),
+                1.0,
+                st,
+                egui::StrokeKind::Middle,
+            );
             painter.rect_stroke(
                 Rect::from_min_max(p(-10.0, -9.0), p(10.0, 9.0)),
                 3.0,
                 Stroke::new(st.width, fg.gamma_multiply(0.5)),
+                egui::StrokeKind::Middle,
             );
         }
         Icon::Flute => {
@@ -178,9 +184,14 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
             for (x, y) in [(-9.0, -9.0), (1.0, -9.0), (-9.0, 1.0), (1.0, 1.0)] {
                 let r = Rect::from_min_max(p(x, y), p(x + 8.0, y + 8.0));
                 if x < 0.0 && y < 0.0 {
-                    painter.rect_stroke(r, 0.5, st);
+                    painter.rect_stroke(r, 0.5, st, egui::StrokeKind::Middle);
                 } else {
-                    painter.rect_stroke(r, 0.5, Stroke::new(st.width, fg.gamma_multiply(0.55)));
+                    painter.rect_stroke(
+                        r,
+                        0.5,
+                        Stroke::new(st.width, fg.gamma_multiply(0.55)),
+                        egui::StrokeKind::Middle,
+                    );
                 }
             }
         }
@@ -209,6 +220,7 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
                 Rect::from_min_max(p(-10.0, -9.0), p(10.0, 9.0)),
                 0.0,
                 Stroke::new(1.2_f32, fg.gamma_multiply(0.5)),
+                egui::StrokeKind::Middle,
             );
             painter.rect_filled(Rect::from_min_max(p(-10.0, -6.0), p(-1.0, -1.0)), 0.0, fg);
             painter.rect_filled(Rect::from_min_max(p(-10.0, 2.0), p(4.0, 7.0)), 0.0, fg);
@@ -242,8 +254,8 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
                 Rect::from_min_max(p(-3.0, -4.0), p(9.0, 8.0)),
             );
             painter.rect_filled(a.intersect(b), 0.0, fg.gamma_multiply(0.55));
-            painter.rect_stroke(a, 0.5, st);
-            painter.rect_stroke(b, 0.5, st);
+            painter.rect_stroke(a, 0.5, st, egui::StrokeKind::Middle);
+            painter.rect_stroke(b, 0.5, st, egui::StrokeKind::Middle);
         }
         Icon::Text => {
             painter.line_segment([p(-8.0, -8.0), p(8.0, -8.0)], st);
@@ -285,6 +297,7 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
                 Rect::from_center_size(c, Vec2::new(20.0, 15.0) * s),
                 1.5 * s,
                 st,
+                egui::StrokeKind::Middle,
             );
         }
         Icon::Circle => {
@@ -297,7 +310,12 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
         }
         Icon::Group => {
             // two shapes grouped inside subtle corner brackets
-            painter.rect_stroke(Rect::from_min_max(p(-7.0, -6.0), p(2.0, 2.0)), 1.0 * s, st);
+            painter.rect_stroke(
+                Rect::from_min_max(p(-7.0, -6.0), p(2.0, 2.0)),
+                1.0 * s,
+                st,
+                egui::StrokeKind::Middle,
+            );
             painter.circle_stroke(p(4.0, 4.0), 4.5 * s, st);
             let br = Stroke::new((1.2 * s).max(1.0), fg.gamma_multiply(0.55));
             for (sx, sy) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
@@ -349,11 +367,13 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
                 Rect::from_center_size(c, Vec2::new(10.0, 8.0) * s),
                 1.0 * s,
                 st,
+                egui::StrokeKind::Middle,
             );
             painter.rect_stroke(
                 Rect::from_center_size(c, Vec2::new(22.0, 18.0) * s),
                 3.0 * s,
                 Stroke::new(st.width * 0.75, fg.gamma_multiply(0.7)),
+                egui::StrokeKind::Middle,
             );
         }
         Icon::Pocket => {
@@ -361,6 +381,7 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
                 Rect::from_center_size(c, Vec2::new(22.0, 18.0) * s),
                 2.0 * s,
                 st,
+                egui::StrokeKind::Middle,
             );
             painter.rect_filled(
                 Rect::from_center_size(c, Vec2::new(13.0, 9.0) * s),
@@ -377,6 +398,7 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
                 Rect::from_center_size(p(-6.0, 0.0), Vec2::new(11.0, 16.0) * s),
                 1.5 * s,
                 st,
+                egui::StrokeKind::Middle,
             );
             painter.rect_filled(
                 Rect::from_center_size(p(7.0, 0.0), Vec2::new(10.0, 13.0) * s),
@@ -413,7 +435,12 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
             );
         }
         Icon::Copy => {
-            painter.rect_stroke(Rect::from_min_max(p(-8.0, -4.0), p(3.0, 9.0)), 1.5 * s, st);
+            painter.rect_stroke(
+                Rect::from_min_max(p(-8.0, -4.0), p(3.0, 9.0)),
+                1.5 * s,
+                st,
+                egui::StrokeKind::Middle,
+            );
             line(vec![
                 p(-3.0, -4.0),
                 p(-3.0, -9.0),
@@ -532,6 +559,7 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
                 egui::Rect::from_two_pos(p(-6.0, -1.0), p(6.0, 8.0)),
                 1.5,
                 st,
+                egui::StrokeKind::Middle,
             );
             let arc: Vec<Pos2> = (0..=8)
                 .map(|k| {
@@ -795,7 +823,13 @@ pub fn icon_text_button(
     );
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let v = *ui.style().interact(&resp);
-    ui.painter().rect(rect, v.rounding, v.bg_fill, v.bg_stroke);
+    ui.painter().rect(
+        rect,
+        v.corner_radius,
+        v.bg_fill,
+        v.bg_stroke,
+        egui::StrokeKind::Middle,
+    );
     paint_icon(
         ui.painter(),
         icon,
@@ -985,6 +1019,7 @@ pub fn paint_cutter(
         2.0 * s,
         col.gamma_multiply(0.22),
         st,
+        egui::StrokeKind::Middle,
     );
     painter.add(egui::Shape::convex_polygon(
         body.clone(),

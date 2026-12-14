@@ -51,7 +51,12 @@ pub(super) fn paint_measure(
     }
     painter.line_segment([sa, sb], st);
     for p in [sa, sb] {
-        painter.rect_stroke(Rect::from_center_size(p, Vec2::splat(10.0)), 0.0, st);
+        painter.rect_stroke(
+            Rect::from_center_size(p, Vec2::splat(10.0)),
+            0.0,
+            st,
+            egui::StrokeKind::Middle,
+        );
     }
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let dist = dx.hypot(dy);
@@ -93,6 +98,7 @@ pub(super) fn paint_measure(
         5.0,
         th.popover(),
         Stroke::new(1.0_f32, col.gamma_multiply(0.8)),
+        egui::StrokeKind::Middle,
     );
     let mut y = card.top() + 7.0;
     for g in galleys {

@@ -62,8 +62,8 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
             if let Some(o) = &own_label { labels.push(o.as_str()); }
             let gw = crate::widgets::combo_fit(ui, &labels).clamp(180.0, 280.0);
             let mut pick: Option<String> = None;
-            let r = egui::ComboBox::from_id_source("post_pick_combo").width(gw).selected_text(crate::widgets::combo_elide(ui, &cur, gw)).show_ui(ui, |ui| {
-                ui.style_mut().wrap = Some(false);
+            let r = egui::ComboBox::from_id_salt("post_pick_combo").width(gw).selected_text(crate::widgets::combo_elide(ui, &cur, gw)).show_ui(ui, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 for d in Dialect::ALL {
                     let name = d.name();
                     let tip = match d {
@@ -88,7 +88,7 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
         // the capabilities in one line
         ui.label("");
         match post::for_machine(&m) {
-            Ok(p) => { ui.add(egui::Label::new(egui::RichText::new(post::describe::caps_summary(&p)).weak()).wrap(true)); }
+            Ok(p) => { ui.add(egui::Label::new(egui::RichText::new(post::describe::caps_summary(&p)).weak()).wrap()); }
             Err(_) => { ui.weak("—"); }
         }
         ui.end_row();
@@ -111,7 +111,7 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
     if app.libs.customise_ask {
         ui.add_space(6.0);
         let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
-        ui.add(egui::Label::new(egui::RichText::new(tr("The machine's folder already has a post.toml. Replace it with a fresh copy of the built-in, or use the one that is there?")).color(col)).wrap(true));
+        ui.add(egui::Label::new(egui::RichText::new(tr("The machine's folder already has a post.toml. Replace it with a fresh copy of the built-in, or use the one that is there?")).color(col)).wrap());
         ui.horizontal(|ui| {
             if ui.button(tr("Replace it")).clicked() {
                 post_action = Some("customise!".into());
@@ -138,7 +138,7 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
             };
             ui.add(
                 egui::Label::new(egui::RichText::new(format!("{at}{}", i.message)).color(col))
-                    .wrap(true),
+                    .wrap(),
             );
         }
         ui.add(
@@ -147,7 +147,7 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
                     .color(col)
                     .strong(),
             )
-            .wrap(true),
+            .wrap(),
         );
         // settings the post does not have or refuses: one click takes them out
         let mut fixed = m.clone();
@@ -307,7 +307,7 @@ fn settings(
             PropKind::Int | PropKind::Number => {
                 let length = props::is_length(&def.key);
                 let k = if length && disp_in { 25.4 } else { 1.0 };
-                let bid = egui::Id::new(("prop_text", &m.id, &def.key, length && disp_in));
+                let bid = egui::Id::unique(("prop_text", &m.id, &def.key, length && disp_in));
                 let eid = bid.with("error");
                 let mut err: Option<String> = ui.data(|d| d.get_temp(eid));
                 let mut text: String = ui
@@ -322,7 +322,7 @@ fn settings(
                     if length {
                         ui.weak(if disp_in { "in" } else { "mm" });
                     }
-                    let lr = ui.add(egui::Label::new(title.as_str()).wrap(true));
+                    let lr = ui.add(egui::Label::new(title.as_str()).wrap());
                     crate::widgets::tip_rect(ui, lr.rect, &def.key, tip.clone());
                     if r.changed() {
                         match props::parse_input(def, &text, k)
@@ -347,8 +347,12 @@ fn settings(
                 ui.data_mut(|d| {
                     d.insert_temp(bid, text);
                     match &err {
-                        Some(e) => d.insert_temp(eid, e.clone()),
-                        None => d.remove::<String>(eid),
+                        Some(e) => {
+                            d.insert_temp(eid, e.clone());
+                        }
+                        None => {
+                            d.remove::<String>(eid);
+                        }
                     }
                 });
                 if let Some(e) = err {
@@ -362,7 +366,7 @@ fn settings(
                 let mut pick: Option<String> = None;
                 ui.horizontal(|ui| {
                     let shown = cur.to_string();
-                    let r = egui::ComboBox::from_id_source(("prop_enum", &def.key))
+                    let r = egui::ComboBox::from_id_salt(("prop_enum", &def.key))
                         .selected_text(shown.clone())
                         .show_ui(ui, |ui| {
                             for o in opts {
@@ -372,7 +376,7 @@ fn settings(
                             }
                         });
                     r.response.tip(tip.clone());
-                    let lr = ui.add(egui::Label::new(title.as_str()).wrap(true));
+                    let lr = ui.add(egui::Label::new(title.as_str()).wrap());
                     crate::widgets::tip_rect(ui, lr.rect, &def.key, tip.clone());
                 });
                 if let Some(o) = pick {
@@ -383,7 +387,7 @@ fn settings(
                 }
             }
             PropKind::Text => {
-                let lr = ui.add(egui::Label::new(title.as_str()).wrap(true));
+                let lr = ui.add(egui::Label::new(title.as_str()).wrap());
                 crate::widgets::tip_rect(ui, lr.rect, &def.key, tip.clone());
                 let mut s = match &cur {
                     PropValue::Text(t) => t.clone(),
@@ -436,7 +440,7 @@ fn settings(
                     }
                 }
                 if !one {
-                    ui.add(egui::Label::new(egui::RichText::new(tr("Added as typed. The time estimate and the 3D preview ignore any moves in these lines.")).small().weak()).wrap(true));
+                    ui.add(egui::Label::new(egui::RichText::new(tr("Added as typed. The time estimate and the 3D preview ignore any moves in these lines.")).small().weak()).wrap());
                 }
             }
         }
@@ -446,7 +450,7 @@ fn settings(
     if p.properties().iter().any(|d| d.key == post::ARCS) {
         ui.add_space(4.0);
         if ui.button(tr("Copy test lines")).on_hover_text(tr("A half circle to send with the spindle off and the tool well above the work. If the machine draws it, it supports arcs.")).clicked() {
-            ui.ctx().output_mut(|o| o.copied_text = "G21 G90 G17\nG0 X0 Y0\nG2 X10 Y0 I5 J0 F300\n".into());
+            ui.ctx().copy_text("G21 G90 G17\nG0 X0 Y0\nG2 X10 Y0 I5 J0 F300\n".into());
             *mach_msg = tr("Test lines copied. Send them with the spindle off and the tool well above the work: a half circle means arcs work, a straight move or an error means they don't.").into();
         }
     }

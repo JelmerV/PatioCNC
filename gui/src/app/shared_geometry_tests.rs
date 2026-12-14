@@ -37,14 +37,15 @@ impl Rig {
     fn frame(&mut self, events: Vec<Event>) {
         self.t += 0.1;
         self.text.clear();
-        let out = self.ctx.run(
+        let out = crate::headless::run_ui(
+            &self.ctx,
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))),
                 time: Some(self.t),
                 events,
                 ..Default::default()
             },
-            |ctx| self.app.ui_frame(ctx),
+            |ui| self.app.ui_frame(ui),
         );
         for s in out.shapes {
             if let egui::Shape::Text(t) = s.shape {

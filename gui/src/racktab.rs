@@ -41,7 +41,7 @@ pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &
         }
     }
     let mut changed = false;
-    ui.add(egui::Label::new(egui::RichText::new(tr("Which tool sits in which slot of the tool changer. The program writes T and the slot for the tool, and with length offsets H and the slot, or the H given here. A job for a tool changer needs a slot for every tool it uses.")).weak()).wrap(true));
+    ui.add(egui::Label::new(egui::RichText::new(tr("Which tool sits in which slot of the tool changer. The program writes T and the slot for the tool, and with length offsets H and the slot, or the H given here. A job for a tool changer needs a slot for every tool it uses.")).weak()).wrap());
     ui.add_space(6.0);
     let atc = patiocnc_core::post::for_machine(&m)
         .ok()
@@ -53,7 +53,7 @@ pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &
     if m.tool_table.is_empty() {
         ui.weak(tr("No tools in the rack yet."));
         ui.add(egui::Label::new(egui::RichText::new(if atc { tr("This machine changes tools itself: add a slot for every tool your jobs use, or the export stops and names them.") }
-            else { tr("Without a rack, a tool takes its own number (tool library), or 1, 2, 3… in the order it is first used.") }).small().weak()).wrap(true));
+            else { tr("Without a rack, a tool takes its own number (tool library), or 1, 2, 3… in the order it is first used.") }).small().weak()).wrap());
     }
     let problems = toolnum::rack_problems(&m.tool_table, &tools);
     let numbers: Vec<u16> = m.tool_table.iter().map(|s| s.number).collect();
@@ -96,7 +96,7 @@ pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &
                     ui.label(""); ui.label(""); ui.label("");
                     ui.vertical(|ui| {
                         ui.set_max_width(tw);
-                        for p in &problems[i] { ui.add(egui::Label::new(egui::RichText::new(p.message(|j| numbers[j])).color(err)).wrap(true)); }
+                        for p in &problems[i] { ui.add(egui::Label::new(egui::RichText::new(p.message(|j| numbers[j])).color(err)).wrap()); }
                     });
                     ui.end_row();
                 }

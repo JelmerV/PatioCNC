@@ -6,13 +6,13 @@ use raw_window_handle::HasWindowHandle;
 const READING: &str = "physical_display_dpi";
 
 pub fn detected(ctx: &egui::Context) -> Option<f64> {
-    ctx.data(|d| d.get_temp::<Option<f64>>(egui::Id::new(READING)))
+    ctx.data(|d| d.get_temp::<Option<f64>>(egui::Id::unique(READING)))
         .flatten()
 }
 
 /// Native queries are limited to once a second, and refreshed immediately when the OS reports a monitor change.
 pub fn update(ctx: &egui::Context, frame: &eframe::Frame) {
-    let key = egui::Id::new("display_dpi_probe");
+    let key = egui::Id::unique("display_dpi_probe");
     let signature = ctx.input(|i| {
         (
             i.viewport().monitor_size,
@@ -30,7 +30,7 @@ pub fn update(ctx: &egui::Context, frame: &eframe::Frame) {
         .and_then(|h| platform::detect(h.as_raw(), ctx));
     ctx.data_mut(|d| {
         d.insert_temp(key, (std::time::Instant::now(), signature));
-        d.insert_temp(egui::Id::new(READING), dpi.filter(|v| valid(*v)));
+        d.insert_temp(egui::Id::unique(READING), dpi.filter(|v| valid(*v)));
     });
 }
 
@@ -382,7 +382,7 @@ mod tests {
     fn detection_precedes_system_scaling_and_manual_calibration_can_override_it() {
         let ctx = egui::Context::default();
         assert_eq!(crate::zoomcard::display_dpi(&ctx, None), 96.0);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new(READING), Some(163.0_f64)));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(READING), Some(163.0_f64)));
         assert_eq!(crate::zoomcard::display_dpi(&ctx, None), 163.0);
         assert_eq!(crate::zoomcard::display_dpi(&ctx, Some(165.0)), 165.0);
         assert_eq!(crate::zoomcard::display_dpi(&ctx, Some(f64::NAN)), 163.0);

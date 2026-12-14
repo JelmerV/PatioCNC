@@ -53,7 +53,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             })
         });
     }
-    if ctx.wants_keyboard_input() || crate::widgets::numeric_escape(ctx) {
+    if ctx.egui_wants_keyboard_input() || crate::widgets::numeric_escape(ctx) {
         return;
     }
     // the shortcuts of the action list (`app::actions`, run by `App::action_keyboard`) are taken before this; what is left here
@@ -158,6 +158,18 @@ pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
 
 /// The scale and offset that frame the stock, plus the machine work area when it is shown, in `rect` (the free band between the
 /// palette at the top and the hint at the bottom). Fit is independent of the actual-size zoom percentage.
+/// What the side panels and bars leave for the canvas this frame (egui's `Context::available_rect` before 0.34); the whole window
+/// until `main` has placed the panels.
+pub(crate) fn central_rect(ctx: &egui::Context) -> Rect {
+    ctx.data(|d| d.get_temp(egui::Id::unique("central_rect")))
+        .unwrap_or_else(|| ctx.content_rect())
+}
+
+/// Called by `main` once the panels are placed, before the central panel.
+pub(crate) fn set_central_rect(ctx: &egui::Context, rect: Rect) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("central_rect"), rect));
+}
+
 pub(super) fn fit_view(app: &App, rect: Rect) -> (f32, Vec2) {
     let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     let (mut bw, mut bh) = (sw, sh);
@@ -244,7 +256,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     };
     if app.canvas.fit_pending
         || key_act == Some(crate::zoomcard::Act::Fit)
-        || (mine && !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::F)))
+        || (mine && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::F)))
     {
         let (scale, offset) = fit_view(app, rect);
         app.canvas.scale = scale;
@@ -452,33 +464,37 @@ mod interaction_tests {
         }
         fn frame(&mut self, events: Vec<egui::Event>, modifiers: Modifiers) {
             self.t += 0.1;
-            let _ = self.ctx.run(
+            let _ = crate::headless::run_ui(
+                &self.ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0))),
                     time: Some(self.t),
-                    events,
-                    modifiers,
+                    events: std::iter::once(egui::Event::ModifiersChanged(modifiers))
+                        .chain(events)
+                        .collect(),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| canvas(ui, &mut self.app));
+                |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| canvas(ui, &mut self.app));
                 },
             );
         }
         fn app_frame(&mut self, events: Vec<egui::Event>, modifiers: Modifiers) -> Rect {
             self.t += 0.1;
             let mut canvas_rect = Rect::NOTHING;
-            let _ = self.ctx.run(
+            let _ = crate::headless::run_ui(
+                &self.ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1500.0, 900.0))),
                     time: Some(self.t),
-                    events,
-                    modifiers,
+                    events: std::iter::once(egui::Event::ModifiersChanged(modifiers))
+                        .chain(events)
+                        .collect(),
                     ..Default::default()
                 },
-                |ctx| {
-                    self.app.ui_frame(ctx);
-                    canvas_rect = ctx.available_rect();
+                |ui| {
+                    self.app.ui_frame(ui);
+                    canvas_rect = central_rect(ui.ctx());
                 },
             );
             canvas_rect
@@ -687,14 +703,15 @@ mod interaction_tests {
         let hint = "Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping";
         let shown = |r: &mut Rig| {
             r.t += 0.1;
-            let out = r.ctx.run(
+            let out = crate::headless::run_ui(
+                &r.ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0))),
                     time: Some(r.t),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| canvas(ui, &mut r.app));
+                |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| canvas(ui, &mut r.app));
                 },
             );
             out.shapes

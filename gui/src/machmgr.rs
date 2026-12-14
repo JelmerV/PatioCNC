@@ -368,7 +368,7 @@ pub fn machine_manager(ctx: &egui::Context, app: &mut App) {
     .current_pos(crate::csd::spot(
         ctx,
         "Machines",
-        ctx.screen_rect().center(),
+        ctx.content_rect().center(),
     ))
     .show(
         ctx,
@@ -411,7 +411,7 @@ fn body(ui: &mut Ui, app: &mut App) {
     };
     let h = (ui.available_height() - 100.0 - extra).clamp(
         120.0,
-        (ui.ctx().screen_rect().height() - 240.0 - extra).max(160.0),
+        (ui.ctx().content_rect().height() - 240.0 - extra).max(160.0),
     );
     ui.horizontal_top(|ui| {
         let used_id = app.doc.data().machine.as_ref().map(|m| m.id.clone()).unwrap_or_default();
@@ -428,7 +428,7 @@ fn body(ui: &mut Ui, app: &mut App) {
             ui.add_space(6.0);
             let hh = (h - 34.0).max(80.0);
             let tab = app.libs.mach_tab;
-            egui::ScrollArea::vertical().id_source(("machform", tab as usize)).max_height(hh).min_scrolled_height(hh).auto_shrink([false, false]).show_following(ui, |ui| match tab {
+            egui::ScrollArea::vertical().id_salt(("machform", tab as usize)).max_height(hh).min_scrolled_height(hh).auto_shrink([false, false]).show_following(ui, |ui| match tab {
                 MachTab::Machine => form(ui, app),
                 MachTab::Post => crate::posttab::post_tab(ui, app),
                 MachTab::Rack => if crate::racktab::rack_tab(ui, &mut app.libs, &app.doc, &mut app.ui.win.tools) { app.machine_edited(); },
@@ -473,7 +473,7 @@ fn paste_panel(ui: &mut Ui, libs: &mut crate::app::Libraries) -> bool {
         "Paste what Grbl prints for $$ (send $$ from any sender, copy the lines):",
     ));
     egui::ScrollArea::vertical()
-        .id_source("grblpaste")
+        .id_salt("grblpaste")
         .max_height(110.0)
         .show(ui, |ui| {
             crate::theme::components::field(
@@ -541,14 +541,14 @@ fn footer(ui: &mut Ui, app: &mut App) {
             }
             if ui.button(tr("Cancel")).clicked() { app.libs.confirm_mach_del = false; }
         } else {
-            ui.menu_button(tr("+ New machine"), |ui| {
-                ui.style_mut().wrap = Some(false);
+            crate::widgets::menu_button(ui, tr("+ New machine"), |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 ui.set_min_width(200.0);
                 if ui.button(tr("Blank machine")).clicked() {
                     let id = app.libs.machines.add(None, false);
                     app.libs.mach_sel = id;
                     app.machine_edited();
-                    ui.close_menu();
+                    ui.close();
                 }
                 let sel_name = app.libs.machines.resolve(&app.libs.mach_sel).name.clone();
                 if ui.button(tr_f("Copy of \"{name}\"", &[("name", &sel_name)])).clicked() {
@@ -556,14 +556,14 @@ fn footer(ui: &mut Ui, app: &mut App) {
                     let id = app.libs.machines.add(Some(&sel), true);
                     app.libs.mach_sel = id;
                     app.machine_edited();
-                    ui.close_menu();
+                    ui.close();
                 }
-                ui.menu_button(tr("From the catalogue"), |ui| {
-                    ui.style_mut().wrap = Some(false);
+                crate::widgets::menu_button(ui, tr("From the catalogue"), |ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                     ui.set_min_width(180.0);
                     for maker in patiocnc_core::setup::makers() {
-                        ui.menu_button(maker, |ui| {
-                            ui.style_mut().wrap = Some(false);
+                        crate::widgets::menu_button(ui, maker, |ui| {
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                             for c in patiocnc_core::setup::catalog().iter().filter(|c| c.maker == maker) {
                                 if ui.button(&c.model).on_hover_text(format!("{} × {} × {} mm", c.x, c.y, c.z)).clicked() {
                                     let mut ms = c.setup();
@@ -572,7 +572,7 @@ fn footer(ui: &mut Ui, app: &mut App) {
                                     app.libs.mach_sel = m.id.clone();
                                     app.libs.machines.push_unique(m);
                                     app.machine_edited();
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                             }
                         });
@@ -580,11 +580,11 @@ fn footer(ui: &mut Ui, app: &mut App) {
                 }).response.on_hover_text(tr("A ready-made machine with the maker's published figures"));
                 if ui.button(tr("From a file…")).on_hover_text(tr("A machine exported from PatioCNC (or PutiaCNC)")).clicked() {
                     app.import_machine_dialog();
-                    ui.close_menu();
+                    ui.close();
                 }
                 if ui.button(tr("From a Grbl $$ dump…")).on_hover_text(tr("Paste the settings a Grbl controller prints for $$: travel, top speeds, accelerations, spindle range")).clicked() {
                     app.libs.grbl_paste = Some(String::new());
-                    ui.close_menu();
+                    ui.close();
                 }
             });
             ui.add_space(12.0);
@@ -596,7 +596,7 @@ fn footer(ui: &mut Ui, app: &mut App) {
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            egui::ComboBox::from_id_source("mspd").width(crate::widgets::combo_fit(ui, &patiocnc_core::toollib::SPEED_UNITS.iter().map(|(n, _)| *n).collect::<Vec<_>>()).max(90.0)).selected_text(sname).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("mspd").width(crate::widgets::combo_fit(ui, &patiocnc_core::toollib::SPEED_UNITS.iter().map(|(n, _)| *n).collect::<Vec<_>>()).max(90.0)).selected_text(sname).show_ui(ui, |ui| {
                 let slot = app.tool_speed_slot();
                 for (i, (n, _)) in SPEED_UNITS.iter().enumerate() { ui.selectable_value(slot, i, *n); }
             });
@@ -612,7 +612,7 @@ fn footer(ui: &mut Ui, app: &mut App) {
 fn list(ui: &mut Ui, libs: &mut crate::app::Libraries, used: &str, h: f32) {
     let mut pick: Option<String> = None;
     egui::ScrollArea::vertical()
-        .id_source("machlist")
+        .id_salt("machlist")
         .max_height(h)
         .auto_shrink([false, false])
         .show_following(ui, |ui| {
@@ -708,7 +708,7 @@ fn form(ui: &mut Ui, app: &mut App) {
     };
     // The right edge of the form's last column, measured where the limit fields end (below, last frame's value until they are drawn):
     // what sits flush right on a row above them lines up with those fields, whatever the grids' own column widths come to.
-    let edge_id = egui::Id::new("mach_form_right_edge");
+    let edge_id = egui::Id::unique("mach_form_right_edge");
     let edge: Option<f32> = ui.ctx().data(|d| d.get_temp(edge_id));
     // The three controls at the right end of a row (Time correction, Line numbers, Copy test lines) stop a little short of that edge,
     // so they do not crowd the scroll bar; the window keeps its size.
@@ -740,11 +740,11 @@ fn form(ui: &mut Ui, app: &mut App) {
         // the whole control (label and box) sits flush with the right edge, like the checkbox and the button below
         ui.allocate_exact_size(egui::vec2(lw, 22.0), Sense::hover());
         let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
-        let mut c = ui.child_ui(flush_right(cell, 60.0 + 8.0 + lw), Layout::right_to_left(Align::Center));
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(flush_right(cell, 60.0 + 8.0 + lw)).layout(Layout::right_to_left(Align::Center)));
         let tip = tr("Multiplies the estimated time to account for acceleration and corners");
         changed |= crate::widgets::num(&mut c, [60.0, 22.0], &mut m.tsc, 0.1, 100.0, 0.01, 2, "").tip(tip).changed();
         c.add_space(8.0 - c.spacing().item_spacing.x);
-        c.add(egui::Label::new(tr("Time correction ×")).wrap(false)).tip(tip);
+        c.add(egui::Label::new(tr("Time correction ×")).extend()).tip(tip);
         ui.end_row();
         // the acceleration model: 0 leaves it off (the time is then length / feed times the correction)
         rlabel(ui, lw, tr("Acceleration (mm/s²)"));
@@ -759,14 +759,14 @@ fn form(ui: &mut Ui, app: &mut App) {
         spacer(ui);
         ui.allocate_exact_size(egui::vec2(lw, 22.0), Sense::hover());
         let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
-        let mut c = ui.child_ui(flush_right(cell, 60.0 + 8.0 + lw), Layout::right_to_left(Align::Center));
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(flush_right(cell, 60.0 + 8.0 + lw)).layout(Layout::right_to_left(Align::Center)));
         let jtip = tr("How closely the path may cut a corner off (Grbl's $11, 0.01 mm by default): the larger it is, the faster corners are taken. Used with the acceleration.");
         let mut jd = m.junction.unwrap_or(patiocnc_core::motion::DEFAULT_JUNCTION);
         crate::widgets::why_ui(c.add_enabled_ui(m.accel.is_some(), |c| {
             if crate::widgets::num(c, [60.0, 22.0], &mut jd, 0.001, 10.0, 0.005, 3, "").tip(jtip).changed() { m.junction = Some(jd); changed = true; }
         }), (!m.accel.is_some()).then(|| tr("Set the acceleration first: the corner deviation is used with it")));
         c.add_space(8.0 - c.spacing().item_spacing.x);
-        c.add(egui::Label::new(tr("Corner deviation (mm)")).wrap(false)).tip(jtip);
+        c.add(egui::Label::new(tr("Corner deviation (mm)")).extend()).tip(jtip);
         ui.end_row();
         // Y and Z can differ from X (Z is usually the slowest); 0 = the same as the first value
         let ztip = tr("Grbl's $121 (Y) and $122 (Z) where they differ from the first value: Z is often much slower than X and Y, and it decides how fast the machine plunges and ramps. 0 = the same as the first.");
@@ -778,13 +778,13 @@ fn form(ui: &mut Ui, app: &mut App) {
         spacer(ui);
         ui.allocate_exact_size(egui::vec2(lw, 22.0), Sense::hover());
         let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
-        let mut c = ui.child_ui(flush_right(cell, 60.0 + 8.0 + lw), Layout::right_to_left(Align::Center));
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(flush_right(cell, 60.0 + 8.0 + lw)).layout(Layout::right_to_left(Align::Center)));
         let mut az = m.accel_z.unwrap_or(0.0);
         crate::widgets::why_ui(c.add_enabled_ui(m.accel.is_some(), |c| {
             if crate::widgets::num(c, [60.0, 22.0], &mut az, 0.0, 100_000.0, 10.0, 0, "").tip(ztip).changed() { m.accel_z = if az > 0.0 { Some(az) } else { None }; changed = true; }
         }), (!m.accel.is_some()).then(|| tr("Set the acceleration of X first")));
         c.add_space(8.0 - c.spacing().item_spacing.x);
-        c.add(egui::Label::new(tr("Acceleration Z (mm/s²)")).wrap(false)).tip(ztip);
+        c.add(egui::Label::new(tr("Acceleration Z (mm/s²)")).extend()).tip(ztip);
         ui.end_row();
         // the top speed of each axis (Grbl's $110 to $112): 0 = no limit; Y and Z follow X where they are 0
         let rtip = tr("The fastest each axis can go (Grbl's $110 to $112). The time estimate holds every move down to what its slowest axis allows, and a note says when a cut is asked to go faster. 0 = no limit; Y and Z follow X where they are 0.");
@@ -794,11 +794,11 @@ fn form(ui: &mut Ui, app: &mut App) {
         spacer(ui);
         ui.allocate_exact_size(egui::vec2(lw, 22.0), Sense::hover());
         let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
-        let mut c = ui.child_ui(flush_right(cell, 60.0 + 8.0 + lw), Layout::right_to_left(Align::Center));
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(flush_right(cell, 60.0 + 8.0 + lw)).layout(Layout::right_to_left(Align::Center)));
         let mut ry = m.rate_y.unwrap_or(0.0) / sfac;
         if crate::widgets::num(&mut c, [60.0, 22.0], &mut ry, 0.0, 1.0e6, 10.0 / sfac, 3, "").tip(rtip).changed() { m.rate_y = if ry > 0.0 { Some(ry * sfac) } else { None }; changed = true; }
         c.add_space(8.0 - c.spacing().item_spacing.x);
-        c.add(egui::Label::new(tr_f("Top speed Y ({unit})", &[("unit", &sname)])).wrap(false)).tip(rtip);
+        c.add(egui::Label::new(tr_f("Top speed Y ({unit})", &[("unit", &sname)])).extend()).tip(rtip);
         ui.end_row();
         rlabel(ui, lw, tr_f("Top speed Z ({unit})", &[("unit", &sname)]));
         let mut rz = m.rate_z.unwrap_or(0.0) / sfac;
@@ -923,7 +923,7 @@ fn form(ui: &mut Ui, app: &mut App) {
     ui.horizontal(|ui| {
         rlabel(ui, lw, tr("Rigidity"));
         let cur = patiocnc_core::feeds::RIGIDITY.iter().find(|r| r.0 == m.rigid).map(|r| tr(r.1)).unwrap_or(tr(patiocnc_core::feeds::RIGIDITY[0].1));
-        egui::ComboBox::from_id_source("mach_rigid").selected_text(cur).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("mach_rigid").selected_text(cur).show_ui(ui, |ui| {
             for (k, l) in patiocnc_core::feeds::RIGIDITY { if ui.selectable_label(m.rigid == k || (m.rigid.is_empty() && k == "light"), tr(l)).clicked() { m.rigid = if k == "light" { String::new() } else { k.into() }; changed = true; } }
         }).response.on_hover_text(tr("How stiff the machine is: the feeds and speeds suggestion takes heavier chips and deeper cuts from a stiffer one. Start with light unless you know better"));
     });

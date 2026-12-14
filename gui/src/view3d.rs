@@ -455,7 +455,13 @@ fn status_card(ui: &mut Ui, rect: Rect, text: &str, loading: bool) {
         rect.center(),
         Vec2::new(label.size().x + padding, label.size().y.max(18.0) + 16.0),
     );
-    painter.rect(card, style.rounding, style.fill, style.stroke);
+    painter.rect(
+        card,
+        style.corner_radius,
+        style.fill,
+        style.stroke,
+        egui::StrokeKind::Middle,
+    );
     let pos = card.left_center() + Vec2::new(10.0, 0.0);
     if loading {
         let spinner = Rect::from_center_size(pos + Vec2::new(9.0, 0.0), Vec2::splat(18.0));
@@ -906,7 +912,7 @@ pub fn play_bar(ui: &mut Ui, v3: &mut State) {
 pub fn speed_box(ui: &mut Ui, v3: &mut State, width: f32) {
     crate::widgets::why_ui(
         ui.add_enabled_ui(v3.total > 0.0, |ui| {
-            egui::ComboBox::from_id_source("speed")
+            egui::ComboBox::from_id_salt("speed")
                 .width(width)
                 .selected_text(SPEEDS[v3.speed_idx].1)
                 .show_ui(ui, |ui| {
@@ -931,7 +937,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     let dark = app.ui.theme.dark;
     // hint line, as wide as the view (it can be hidden in Preferences)
     let show_hint = app.ui.show_hints;
-    let hint = show_hint.then(|| egui::Area::new(egui::Id::new("hint3d")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(rect.left_bottom() + egui::Vec2::new(12.0, -10.0)).interactable(false).show(&ctx, |ui| {
+    let hint = show_hint.then(|| egui::Area::new(egui::Id::unique("hint3d")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(rect.left_bottom() + egui::Vec2::new(12.0, -10.0)).interactable(false).show(&ctx, |ui| {
         ui.set_max_width((rect.width() - 24.0).max(120.0));
         ui.label(egui::RichText::new(tr("Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Scroll or pinch: zoom  ·  F: fit  ·  Double-click: reset")).weak());
     }));
@@ -1012,7 +1018,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             })
             .collect();
         let mut part = app.ui.v3.part;
-        egui::Area::new(egui::Id::new("v3_part")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_hint - 8.0)).show(&ctx, |ui| {
+        egui::Area::new(egui::Id::unique("v3_part")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_hint - 8.0)).show(&ctx, |ui| {
             // the two tabs, or a list when there are more pieces or the view is too narrow for both tabs (a 2D + 3D view in Italian)
             let pad = 2.0 * ui.spacing().button_padding.x + 8.0;
             let tabs_w = crate::panels::tw(ui, tr("Main stock")) + crate::panels::tw(ui, tr("Plug piece")) + 2.0 * pad;
@@ -1020,7 +1026,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 let (c, _) = crate::zoomcard::seg2(ui, [tr("Main stock"), tr("Plug piece")], [tr("Shows the main stock, where the pocket is cut"), tr("Shows the separate piece of stock the plug is cut from (its own G-code file)")], part.min(1));
                 if let Some(i) = c { part = i; }
             } else {
-                egui::ComboBox::from_id_source("v3_part_pick").selected_text(if part == 0 { tr("Main stock").to_string() } else { names[part - 1].clone() }).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("v3_part_pick").selected_text(if part == 0 { tr("Main stock").to_string() } else { names[part - 1].clone() }).show_ui(ui, |ui| {
                     ui.selectable_value(&mut part, 0, tr("Main stock"));
                     for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut part, i + 1, n.as_str()); }
                 });
@@ -1221,8 +1227,8 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         let cached: Arc<Cached3dToolpathMesh> = match old {
             _ if play.is_some() => Arc::new(Cached3dToolpathMesh {
                 key: cache_key,
-                below: egui::Mesh::default(),
-                above: egui::Mesh::default(),
+                below: Arc::default(),
+                above: Arc::default(),
             }),
             Some(c) if c.key == cache_key => c,
             _ => {
@@ -1230,20 +1236,19 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 let (below, above) = build_3d_toolpath_mesh(o, done, &cam, &cache_key.style, tess);
                 let arc = Arc::new(Cached3dToolpathMesh {
                     key: cache_key,
-                    below,
-                    above,
+                    below: Arc::new(below),
+                    above: Arc::new(above),
                 });
                 ui.ctx()
                     .data_mut(|d| d.insert_temp(cache_id, Arc::clone(&arc)));
                 arc
             }
         };
-        // `Shape::Mesh` holds an owned `Mesh` in epaint 0.27 (no `Arc<Mesh>` variant; that came in 0.28), so handing the cached mesh
-        // to the painter copies its vertices and indices once a frame. That copy is a plain memcpy (about 1 ms for the 212k-move busy
-        // project, measured in `toolpath_3d_mesh_memory_and_clone_cost`) against the 40 ms it took to project and tessellate every move
-        // each frame; a paint callback that drew the cached buffers itself would avoid it but is a renderer of its own.
+        // `Shape::Mesh` holds an `Arc<Mesh>` (since epaint 0.28), so the cached mesh goes to the painter without copying its vertices
+        // (with epaint 0.27 that copy took about 1 ms a frame for the 212k-move busy project, against the 40 ms it took to project and
+        // tessellate every move each frame).
         if !cached.below.is_empty() {
-            painter.add(Shape::mesh(cached.below.clone()));
+            painter.add(Shape::mesh(Arc::clone(&cached.below)));
         }
         // The pen's stroke in progress (move `done`, as far as the play position has got): it follows `st.t` from frame to frame, so it
         // is drawn here and not cached. It goes between the two halves of the mesh, where the per-frame drawing before the cache put it:
@@ -1255,7 +1260,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             painter.circle_filled(b, w / 2.0, ink_col);
         }
         if !cached.above.is_empty() {
-            painter.add(Shape::mesh(cached.above.clone()));
+            painter.add(Shape::mesh(Arc::clone(&cached.above)));
         }
         // the steps of the G-code lines highlighted in the G-code tab (the event in progress, or the one clicked): drawn over the toolpath
         if let Some(r) = app.current_gcode_lines().filter(|_| !app.ui.v3.hide_step) {
@@ -1413,7 +1418,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 }
             };
             // lowest Z of each pass of this operation, worked out once per output
-            let cid = egui::Id::new(("v3_pass_z", m.op, app.ui.v3.gen));
+            let cid = egui::Id::unique(("v3_pass_z", m.op, app.ui.v3.gen));
             let lows: std::sync::Arc<Vec<f64>> =
                 ui.data(|d| d.get_temp(cid)).unwrap_or_else(|| {
                     let mut v = vec![f64::INFINITY; passes + 1];
@@ -1464,7 +1469,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 }
             };
             let lap = m.lap && m.cut;
-            let hid = egui::Id::new("v3_label");
+            let hid = egui::Id::unique("v3_label");
             let now = ui.input(|i| i.time);
             let (mut shown, since): ((usize, usize, bool), f64) = ui
                 .data(|d| d.get_temp(hid))
@@ -1641,7 +1646,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             g.size() + Vec2::new(18.0, 8.0),
         );
         let resp = ui
-            .interact(r, ui.id().with("v3_show_all"), egui::Sense::click())
+            .interact(r, ui.scope_id().with("v3_show_all"), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         painter.rect_filled(
             r,
@@ -1693,7 +1698,12 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             g.size() + Vec2::new(44.0, 20.0),
         );
         painter.rect_filled(r, 8.0, app.ui.theme.header());
-        painter.rect_stroke(r, 8.0, Stroke::new(1.0_f32, col.gamma_multiply(0.55)));
+        painter.rect_stroke(
+            r,
+            8.0,
+            Stroke::new(1.0_f32, col.gamma_multiply(0.55)),
+            egui::StrokeKind::Middle,
+        );
         let c = Pos2::new(r.left() + 20.0, r.top() + 10.0 + 9.0);
         painter.circle_filled(c, 8.0, col);
         painter.line_segment(
@@ -1723,7 +1733,7 @@ const FEATHER_MAX_MOVES: usize = 20_000;
 /// The one slot in egui's temp memory for the 3D toolpath mesh: one for the whole preview, not one per part. The part is in the key,
 /// so switching parts rebuilds into the same slot and at most one mesh is kept.
 fn toolpath_mesh_id() -> egui::Id {
-    egui::Id::new("v3_toolpath_mesh")
+    egui::Id::unique("v3_toolpath_mesh")
 }
 
 /// The colour of a rapid's line in the 3D toolpath: stronger once executed.
@@ -1733,7 +1743,7 @@ fn rapid_grey(executed: bool) -> Color32 {
 
 /// Where the toolpath tessellated both ways for playing (`play_mesh`) is kept, with the key (its `done` at 0) it was made for.
 fn play_mesh_id() -> egui::Id {
-    egui::Id::new("v3_toolpath_play_mesh")
+    egui::Id::unique("v3_toolpath_play_mesh")
 }
 
 type PlayCache = Arc<(Toolpath3dMeshKey, play_mesh::PlayMesh)>;
@@ -1770,7 +1780,8 @@ struct ToolpathStyle {
     pen_dia: Vec<Option<(f64, Color32)>>,
     /// egui's tessellation options (Preferences can change them), with feathering off for a big program.
     tess: egui::epaint::TessellationOptions,
-    /// The font atlas's size and its pre-rasterized discs, which egui draws small filled circles (the pen's dots) with.
+    /// The font atlas's size and its pre-rasterized discs. egui 0.38 no longer lets an app read the discs, so they stay empty and
+    /// small filled circles (the pen's dots) are tessellated as polygons, which looks the same.
     font_tex_size: [usize; 2],
     discs: Vec<(f32, f32, Rect)>,
 }
@@ -1794,18 +1805,7 @@ impl ToolpathStyle {
             })
             .collect();
         let tess = toolpath_tess_options(ctx.tessellation_options(|o| *o), n_moves);
-        let (font_tex_size, discs) = ctx.fonts(|f| {
-            let atlas = f.texture_atlas();
-            let atlas = atlas.lock();
-            (
-                atlas.size(),
-                atlas
-                    .prepared_discs()
-                    .iter()
-                    .map(|d| (d.r, d.w, d.uv))
-                    .collect(),
-            )
-        });
+        let (font_tex_size, discs) = ctx.fonts(|f| (f.font_image_resolution(), Vec::new()));
         ToolpathStyle {
             ppp: ctx.pixels_per_point(),
             dark: app.ui.theme.dark,
@@ -1825,10 +1825,9 @@ impl ToolpathStyle {
     }
 
     /// A tessellator set up as egui's own for the frame (`Context::tessellate`), so the cached mesh matches the shapes it replaces.
-    /// The discs come from the atlas itself (epaint does not export their type); `discs` keeps what they were for the key.
-    fn tessellator(&self, ctx: &egui::Context) -> egui::epaint::Tessellator {
-        let discs = ctx.fonts(|f| f.texture_atlas().lock().prepared_discs());
-        egui::epaint::Tessellator::new(self.ppp, self.tess, self.font_tex_size, discs)
+    /// Without the atlas's discs (egui 0.38 does not give them out), small circles are tessellated as polygons.
+    fn tessellator(&self, _ctx: &egui::Context) -> egui::epaint::Tessellator {
+        egui::epaint::Tessellator::new(self.ppp, self.tess, self.font_tex_size, Vec::new())
     }
 }
 
@@ -1881,8 +1880,8 @@ impl Toolpath3dMeshKey {
 /// the rest, and the stroke in progress goes between the two, where the per-frame drawing put it; otherwise all is in `below`.
 struct Cached3dToolpathMesh {
     key: Toolpath3dMeshKey,
-    below: egui::Mesh,
-    above: egui::Mesh,
+    below: Arc<egui::Mesh>,
+    above: Arc<egui::Mesh>,
 }
 
 /// A move along the paper (not the pen going down or up).
@@ -1964,7 +1963,7 @@ fn build_3d_toolpath_mesh(
                 } else {
                     (c.gamma_multiply(0.35), 1.0_f32)
                 };
-                run_path.stroke = Stroke::new(wd, c);
+                run_path.stroke = Stroke::new(wd, c).into();
                 tess.tessellate_path(run_path, mesh);
             }
         }
@@ -1989,7 +1988,7 @@ fn build_3d_toolpath_mesh(
                 let beg = p3(m.from);
                 if let (Some(a), Some(b)) = (cam.p(beg), cam.p(p3(m.to))) {
                     let w = ink_w(cam, beg, dia);
-                    tess.tessellate_line([a, b], Stroke::new(w, ink_col), &mut mesh);
+                    tess.tessellate_line_segment([a, b], Stroke::new(w, ink_col), &mut mesh);
                     tess.tessellate_circle(
                         egui::epaint::CircleShape::filled(b, w / 2.0, ink_col),
                         &mut mesh,
@@ -2009,7 +2008,7 @@ fn build_3d_toolpath_mesh(
             if style.show_rapids {
                 if let (Some(a), Some(b)) = (cam.p(p3(m.from)), cam.p(p3(m.to))) {
                     let grey = rapid_grey(executed);
-                    tess.tessellate_line([a, b], Stroke::new(1.0_f32, grey), &mut mesh);
+                    tess.tessellate_line_segment([a, b], Stroke::new(1.0_f32, grey), &mut mesh);
                 }
             }
             continue;
@@ -2229,7 +2228,7 @@ pub fn warm_gl(ui: &Ui, app: &App) -> bool {
         return true;
     }
     let ctx = ui.ctx().clone();
-    if ctx.frame_nr() == 0 {
+    if ctx.cumulative_frame_nr() == 0 {
         ctx.request_repaint();
         return false;
     }
@@ -2313,7 +2312,7 @@ fn draw_gl(
                     0,
                     glow::RED,
                     glow::FLOAT,
-                    Some(bytes),
+                    glow::PixelUnpackData::Slice(Some(bytes)),
                 );
                 gl.tex_parameter_i32(
                     glow::TEXTURE_2D,
@@ -2346,7 +2345,7 @@ fn draw_gl(
                     ny as i32,
                     glow::RED,
                     glow::FLOAT,
-                    glow::PixelUnpackData::Slice(bytes),
+                    glow::PixelUnpackData::Slice(Some(bytes)),
                 );
             }
         }
@@ -2510,7 +2509,8 @@ mod split_layout_tests {
             a.ui.prefs.split_vertical = vertical;
             let ctx = egui::Context::default();
             for n in 0..4 {
-                let _ = ctx.run(
+                let _ = crate::headless::run_ui(
+                    &ctx,
                     egui::RawInput {
                         screen_rect: Some(Rect::from_min_size(
                             Pos2::ZERO,
@@ -2519,7 +2519,7 @@ mod split_layout_tests {
                         time: Some(n as f64 * 0.1),
                         ..Default::default()
                     },
-                    |ctx| a.ui_frame(ctx),
+                    |ui| a.ui_frame(ui),
                 );
             }
             let r = a.canvas.split_rect.expect("3D has a separate panel");
@@ -2553,12 +2553,13 @@ mod solo_tests {
         app.ui.ops_split = true;
         let ctx = egui::Context::default();
         let frame = |app: &mut App| {
-            let _ = ctx.run(
+            let _ = crate::headless::run_ui(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))),
                     ..Default::default()
                 },
-                |ctx| app.ui_frame(ctx),
+                |ui| app.ui_frame(ui),
             );
         };
         for _ in 0..4 {
@@ -2606,13 +2607,14 @@ mod scrub_tests {
         let mut t = 0.0;
         let mut frame = |app: &mut App| {
             t += 0.1;
-            let _ = ctx.run(
+            let _ = crate::headless::run_ui(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))),
                     time: Some(t),
                     ..Default::default()
                 },
-                |ctx| app.ui_frame(ctx),
+                |ui| app.ui_frame(ui),
             );
         };
         // The simulation advances in slices of wall-clock time per frame (`advance_for`), so a loaded machine needs more frames
@@ -2670,13 +2672,14 @@ mod scrub_tests {
         let mut t = 0.0;
         let mut frame = |app: &mut App| {
             t += 0.1;
-            let _ = ctx.run(
+            let _ = crate::headless::run_ui(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))),
                     time: Some(t),
                     ..Default::default()
                 },
-                |ctx| app.ui_frame(ctx),
+                |ui| app.ui_frame(ui),
             );
         };
         fn caught_up(app: &mut App, frame: &mut impl FnMut(&mut App)) {
@@ -2799,7 +2802,7 @@ mod toolpath_mesh_tests {
                 ..Default::default()
             };
             let app = &mut self.app;
-            let _ = self.ctx.run(input, |ctx| app.ui_frame(ctx));
+            let _ = crate::headless::run_ui(&self.ctx, input, |ui| app.ui_frame(ui));
         }
         fn settle(&mut self) {
             for _ in 0..60 {
@@ -2909,10 +2912,12 @@ mod toolpath_mesh_tests {
             // the per-part slot of the first version of the cache is never filled
             assert!(r
                 .ctx
-                .data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(egui::Id::new((
-                    "v3_toolpath_mesh",
-                    part
-                ))))
+                .data(
+                    |d| d.get_temp::<Arc<Cached3dToolpathMesh>>(egui::Id::unique((
+                        "v3_toolpath_mesh",
+                        part
+                    )))
+                )
                 .is_none());
         }
     }
@@ -3218,19 +3223,8 @@ mod toolpath_mesh_tests {
 
     /// A style with egui's real disc atlas, as `preview` gets it.
     pub(super) fn ctx_style(ctx: &egui::Context, n_moves: usize) -> ToolpathStyle {
-        let _ = ctx.run(Default::default(), |_| {});
-        let (font_tex_size, discs) = ctx.fonts(|f| {
-            let atlas = f.texture_atlas();
-            let atlas = atlas.lock();
-            (
-                atlas.size(),
-                atlas
-                    .prepared_discs()
-                    .iter()
-                    .map(|d| (d.r, d.w, d.uv))
-                    .collect(),
-            )
-        });
+        let _ = crate::headless::run_pass(ctx, Default::default(), |_| {});
+        let (font_tex_size, discs) = ctx.fonts(|f| (f.font_image_resolution(), Vec::new()));
         ToolpathStyle {
             tess: toolpath_tess_options(ctx.tessellation_options(|o| *o), n_moves),
             font_tex_size,
@@ -3423,7 +3417,7 @@ mod toolpath_mesh_tests {
         let t0 = std::time::Instant::now();
         let reps = 50;
         for _ in 0..reps {
-            std::hint::black_box((c.below.clone(), c.above.clone()));
+            std::hint::black_box(((*c.below).clone(), (*c.above).clone()));
         }
         let clone_ms = t0.elapsed().as_secs_f64() * 1000.0 / reps as f64;
         let rp_bytes = r.app.ui.v3.rp.moves.len() * std::mem::size_of::<Move>();

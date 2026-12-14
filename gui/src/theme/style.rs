@@ -2,7 +2,7 @@
 //! strokes are set. Widgets read them back from `ui.visuals()` / `ui.style()`, so nothing else edits `Visuals`.
 use super::fonts::{MEDIUM, SEMIBOLD};
 use super::{Theme, Tokens};
-use eframe::egui::{self, FontFamily, FontId, Rounding, Stroke, TextStyle, Vec2, Visuals};
+use eframe::egui::{self, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Vec2, Visuals};
 
 /// The spacing scale, in logical pixels. Layout code uses these steps rather than its own numbers.
 pub mod space {
@@ -90,7 +90,7 @@ pub mod type_scale {
 
 /// The size in pixels of a [`type_scale`] role for the current style.
 pub fn font_size(ctx: &egui::Context, scale: f32) -> f32 {
-    TextStyle::Body.resolve(&ctx.style()).size * scale
+    TextStyle::Body.resolve(&ctx.global_style()).size * scale
 }
 
 /// The UI font size the layout's fixed widths were drawn for (11 pt at 96 dpi).
@@ -123,30 +123,32 @@ pub fn apply_style(ctx: &egui::Context, t: &Theme) {
     } else {
         Visuals::light()
     };
-    let control = Rounding::same(radius::M);
+    let control = CornerRadius::same(radius::M as u8);
     let text = Stroke::new(stroke::HAIRLINE, k.text_primary);
     v.override_text_color = None;
     v.panel_fill = k.surface_window;
     v.window_fill = k.surface_raised;
     v.extreme_bg_color = k.surface_sunken;
     v.faint_bg_color = k.surface_faint;
-    v.code_bg_color = k.surface_faint;
+    v.code.bg_color = k.surface_faint;
     v.window_stroke = Stroke::new(stroke::HAIRLINE, k.line_subtle);
-    v.window_rounding = Rounding::same(radius::L);
-    v.menu_rounding = Rounding::same(radius::L);
+    v.window_corner_radius = CornerRadius::same(radius::L as u8);
+    v.menu_corner_radius = CornerRadius::same(radius::L as u8);
     v.selection.bg_fill = k.selection_bg;
     v.selection.stroke = Stroke::new(stroke::HAIRLINE, k.text_on_accent);
     v.hyperlink_color = k.accent_text;
     v.warn_fg_color = k.warning;
     v.error_fg_color = k.error;
-    v.text_cursor = Stroke::new(stroke::FOCUS, k.text_primary);
+    v.text_cursor.stroke = Stroke::new(stroke::FOCUS, k.text_primary);
+    // egui 0.27 drew a steady cursor; later versions blink it, which also repaints an idle window twice a second
+    v.text_cursor.blink = false;
 
     // Non-interactive: labels, frames, separators. `weak_bg_fill` is what egui greys out towards (weak text, disabled widgets).
     v.widgets.noninteractive.bg_fill = k.surface_window;
     v.widgets.noninteractive.weak_bg_fill = k.fade;
     v.widgets.noninteractive.bg_stroke = Stroke::new(stroke::HAIRLINE, k.line_subtle);
     v.widgets.noninteractive.fg_stroke = text;
-    v.widgets.noninteractive.rounding = control;
+    v.widgets.noninteractive.corner_radius = control;
     v.widgets.noninteractive.expansion = 0.0;
     // Interactive states: rest, hover, pressed or keyboard-focused (egui draws a focused widget with `active`), and open.
     // With the PatioCNC colours buttons and combo boxes are quiet fills without an outline; inputs (text and number fields,
@@ -168,28 +170,41 @@ pub fn apply_style(ctx: &egui::Context, t: &Theme) {
         w.weak_bg_fill = fill;
         w.bg_stroke = outline;
         w.fg_stroke = text;
-        w.rounding = control;
+        w.corner_radius = control;
         w.expansion = 0.0;
     }
     if t.colours == super::Colours::Brand {
         // one soft, close shadow lifts dialogs and menus; egui's own is large and dark
         let alpha = if t.dark { 110 } else { 34 };
         v.window_shadow = egui::epaint::Shadow {
-            offset: Vec2::new(0.0, 4.0),
-            blur: 16.0,
-            spread: 0.0,
+            offset: [0, 4],
+            blur: 16,
+            spread: 0,
             color: egui::Color32::from_black_alpha(alpha),
         };
         v.popup_shadow = egui::epaint::Shadow {
-            offset: Vec2::new(0.0, 2.0),
-            blur: 8.0,
-            spread: 0.0,
+            offset: [0, 2],
+            blur: 8,
+            spread: 0,
             color: egui::Color32::from_black_alpha(alpha),
         };
     }
+    // egui picks between a dark and a light style by its own theme setting (the desktop's, by default); the app decides the theme
+    // itself, so egui's follows it and the visuals below go to that one
+    ctx.set_theme(if t.dark {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    });
+    // text as egui 0.27 drew it: its font atlas mapped coverage to alpha with a gamma of 0.55 in both themes, without hinting
+    // (0.35 made light mode use the raw coverage, which draws thinner, greyer text)
+    v.text_options.color_transfer_function = egui::epaint::FontColorTransferFunction::Gamma(0.55);
+    v.text_options.font_hinting = false;
+    // weak text half way to the background, as egui 0.27 greyed it (0.35 made it the text colour at 60 % alpha)
+    v.weak_text_color = Some(v.gray_out(v.text_color()));
     ctx.set_visuals(v);
 
-    let mut s = (*ctx.style()).clone();
+    let mut s = (*ctx.global_style()).clone();
     let size = t.size.clamp(10.0, 24.0);
     let semibold = FontFamily::Name(SEMIBOLD.into());
     s.text_styles = [
@@ -213,8 +228,8 @@ pub fn apply_style(ctx: &egui::Context, t: &Theme) {
     s.spacing.button_padding = Vec2::new(space::M + space::XXS, space::XS);
     s.spacing.interact_size = Vec2::new(button::LARGE, control_height(size));
     // 14 px: kept from before the styling system so dialogs keep their size and layout
-    s.spacing.window_margin = egui::Margin::same(space::L + space::XXS);
-    s.spacing.menu_margin = egui::Margin::same(space::S);
+    s.spacing.window_margin = egui::Margin::same((space::L + space::XXS) as i8);
+    s.spacing.menu_margin = egui::Margin::same((space::S) as i8);
     s.spacing.indent = icon::TOOL;
     s.spacing.icon_width = icon::TOOL;
     s.spacing.icon_width_inner = 10.0;
@@ -224,13 +239,23 @@ pub fn apply_style(ctx: &egui::Context, t: &Theme) {
         handle_min_length: control_height(size),
         bar_inner_margin: 3.0,
         bar_outer_margin: 0.0,
+        // no fade over the ends of a scrolled list (egui 0.34 added it); the list's edge stays as it was
+        fade: egui::style::ScrollFadeStyle {
+            strength: 0.0,
+            ..Default::default()
+        },
         ..egui::style::ScrollStyle::solid()
     };
+    // egui 0.35 doubled the default to 0.2 s; panels, menus and collapsing headers keep the quicker pace they had
+    s.animation_time = 1.0 / 12.0;
     super::fonts::ensure_fonts(ctx);
-    ctx.set_style(s);
+    ctx.set_global_style(s);
     ctx.data_mut(|d| {
-        d.insert_temp(egui::Id::new(TOKENS_KEY), k);
-        d.insert_temp(egui::Id::new(BRAND_KEY), t.colours == super::Colours::Brand);
+        d.insert_temp(egui::Id::unique(TOKENS_KEY), k);
+        d.insert_temp(
+            egui::Id::unique(BRAND_KEY),
+            t.colours == super::Colours::Brand,
+        );
     });
 }
 
@@ -239,7 +264,7 @@ const BRAND_KEY: &str = "patiocnc.theme.brand";
 /// Whether [`apply_style`] last applied the PatioCNC colours (the quiet controls) rather than *Colours: Desktop*; true before
 /// the first call.
 pub fn brand_look(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(egui::Id::new(BRAND_KEY)))
+    ctx.data(|d| d.get_temp::<bool>(egui::Id::unique(BRAND_KEY)))
         .unwrap_or(true)
 }
 
@@ -248,9 +273,9 @@ const TOKENS_KEY: &str = "patiocnc.theme.tokens";
 /// The tokens [`apply_style`] last handed to egui, for code that draws without the app's [`Theme`] at hand; before the first
 /// [`apply_style`] (in tests), the PatioCNC tokens for egui's current light or dark mode.
 pub fn tokens(ctx: &egui::Context) -> Tokens {
-    ctx.data(|d| d.get_temp::<Tokens>(egui::Id::new(TOKENS_KEY)))
+    ctx.data(|d| d.get_temp::<Tokens>(egui::Id::unique(TOKENS_KEY)))
         .unwrap_or_else(|| {
-            let dark = ctx.style().visuals.dark_mode;
+            let dark = ctx.global_style().visuals.dark_mode;
             Tokens::new(dark, super::Colours::Brand, super::palette::JADE)
         })
 }
@@ -274,7 +299,7 @@ mod tests {
                 let k = t.tokens();
                 let ctx = egui::Context::default();
                 apply_style(&ctx, &t);
-                let v = ctx.style().visuals.clone();
+                let v = ctx.global_style().visuals.clone();
                 assert_eq!(v.panel_fill, k.surface_window);
                 assert_eq!(v.window_fill, k.surface_raised);
                 assert_eq!(v.extreme_bg_color, k.surface_sunken);
@@ -308,8 +333,8 @@ mod tests {
             };
             let ctx = egui::Context::default();
             apply_style(&ctx, &t);
-            let h = ctx.style().spacing.interact_size.y;
-            let font = TextStyle::Body.resolve(&ctx.style()).size;
+            let h = ctx.global_style().spacing.interact_size.y;
+            let font = TextStyle::Body.resolve(&ctx.global_style()).size;
             assert!(
                 h >= font * 1.7,
                 "size {size}: control {h} for a {font} px font"

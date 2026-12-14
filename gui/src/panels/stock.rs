@@ -15,7 +15,7 @@ pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -
     let sp = ui.spacing().item_spacing.x;
     let font = egui::TextStyle::Body.resolve(ui.style());
     let text_w = |ui: &Ui, s: &str| {
-        ui.fonts(|f| {
+        ui.fonts_mut(|f| {
             f.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE)
                 .size()
                 .x
@@ -23,12 +23,12 @@ pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -
     };
     let stock_w = ui.available_width();
     let _ = (&text_w, sp);
-    let stock_frame = egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
+    let stock_frame = egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
             ui.set_max_width(stock_w - 34.0);
             let l1 = tw(ui, tr("Thickness")).max(tw(ui, tr("XY zero"))).max(tw(ui, tr("Appearance"))).max(tw(ui, tr("Material")));
             let l3 = tw(ui, tr("Height")).max(tw(ui, tr("Z zero")));
             // where the Z block starts when it is not pushed right (kept from the last frame), so the Height label can be widened to line up with it
-            let nat_id = egui::Id::new("stock_z_nat");
+            let nat_id = egui::Id::unique("stock_z_nat");
             let nat: f32 = ui.data(|x| x.get_temp(nat_id)).unwrap_or(0.0);
             let left0 = ui.min_rect().left();
             // the number boxes shrink when the labels are long, so the row never passes the card
@@ -127,7 +127,7 @@ pub(super) fn clamps_card(
     let mut open = true;
     ui.horizontal(|ui| {
             // the small text sits on the heading's baseline instead of floating at its middle
-            let hg = ui.fonts(|f| f.row_height(&egui::TextStyle::Heading.resolve(ui.style())));
+            let hg = ui.fonts_mut(|f| f.row_height(&egui::TextStyle::Heading.resolve(ui.style())));
             open = crate::widgets::sidebar_header(ui, "clamps", tr("Clamps"));
             let g = ui.painter().layout_no_wrap(tr("keep-out zones").to_string(), egui::TextStyle::Body.resolve(ui.style()), ui.visuals().weak_text_color());
             let (r, resp) = ui.allocate_exact_size(egui::vec2(g.size().x, hg), egui::Sense::hover());
@@ -142,7 +142,7 @@ pub(super) fn clamps_card(
         return;
     }
     let clamp_inner_w = frame_w - 22.0;
-    egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
+    egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
             ui.set_max_width(stock_w - 34.0);
             ui.set_min_width(clamp_inner_w);
             let mut del = None;
@@ -155,7 +155,7 @@ pub(super) fn clamps_card(
             // which clamps are folded away (a view setting: kept for the session, not in the project)
             let (inch, frac) = (crate::widgets::inches(ui), crate::widgets::fractions(ui));
             let lnum = |mm: f64| if inch { crate::widgets::fmt_inch(mm / 25.4, crate::widgets::inch_decimals(1), frac) } else { fnum(mm) };
-            let fold_key = egui::Id::new("clamp_folded");
+            let fold_key = egui::Id::unique("clamp_folded");
             let mut folded: Vec<bool> = ui.data(|x| x.get_temp(fold_key)).unwrap_or_default();
             folded.resize(n_clamps, false);
             for (i, c) in d.clamps.iter_mut().enumerate() {

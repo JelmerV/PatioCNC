@@ -26,7 +26,7 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App) {
     }
     let step_mm = 90.0 / app.canvas.scale.max(0.05) as f64;
     let key = (app.tp.state.out_ver, step_mm.to_bits());
-    let cid = egui::Id::new("cutcues_memo");
+    let cid = egui::Id::unique("cutcues_memo");
     let cues: std::sync::Arc<Vec<patiocnc_core::path_cues::Cue>> = match painter.ctx().data(|d| {
         d.get_temp::<(
             (u64, u64),

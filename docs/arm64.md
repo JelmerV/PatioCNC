@@ -33,7 +33,7 @@ no ARM64 binary was produced, and none was run.
 
 ## What the desktop app needs on a Pi
 
-- OpenGL 3.3 or OpenGL ES 3: eframe is built with the `glow` renderer (`eframe` 0.27, features `glow`, `x11`,
+- OpenGL 3.3 or OpenGL ES 3: eframe is built with the `glow` renderer (`eframe` 0.38, features `glow`, `x11`,
   `wayland`). Mesa's V3D driver on the Pi 4 and Pi 5 provides GLES 3.1.
 - X11 or Wayland, with the XKBcommon libraries, because both windowing features are enabled; the app also uses `x11rb`
   and `wayland-client` directly.
@@ -92,7 +92,7 @@ Each of these is unknown, not assumed.
   the target's requirements and notes.
 - [Mesa: V3D](https://docs.mesa3d.org/drivers/v3d.html): the GLES 3.1 driver on the Pi 4 and Pi 5, with VC4 handling
   the display.
-- [`egui_glow`'s shader version selection](https://github.com/emilk/egui/blob/0.27.2/crates/egui_glow/src/shader_version.rs):
+- [`egui_glow`'s shader version selection](https://github.com/emilk/egui/blob/0.38.0/crates/egui_glow/src/shader_version.rs):
   the renderer asks for desktop GL or GLES from the driver's GLSL version string.
 - [`openssl-sys` documentation](https://docs.rs/openssl-sys/0.9.117/openssl_sys/): what the build script needs from
   `pkg-config` and the system OpenSSL.

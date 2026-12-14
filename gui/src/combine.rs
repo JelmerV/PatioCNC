@@ -45,7 +45,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         .current_pos(crate::csd::spot(ctx, "Combine shapes", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(376.0));
         if crate::csd::dialog_header_help(ui, tr("Combine shapes"), true, |ui| { ui.label(tr("The result takes the operation of the base shape. Open shapes are skipped.")); }) { close = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         ui.label(if n < 2 { tr("Select two or more closed shapes first.").to_string() } else { tr_n(n as u64, "{n} shape selected.", "{n} shapes selected.") });
         ui.add_space(6.0);
         for (op, name, tip) in [

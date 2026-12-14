@@ -194,7 +194,7 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App, accent: Color32, ho
         };
         let g = painter.layout_no_wrap(tip.to_string(), egui::FontId::proportional(11.0), accent);
         let r = egui::Rect::from_min_size(s + egui::vec2(12.0, 10.0), g.size()).expand(3.0);
-        painter.rect_filled(r, 3.0, painter.ctx().style().visuals.window_fill);
+        painter.rect_filled(r, 3.0, painter.ctx().global_style().visuals.window_fill);
         painter.galley(s + egui::vec2(12.0, 10.0), g, accent);
     }
 }

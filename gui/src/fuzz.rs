@@ -257,7 +257,7 @@ fn frame(ctx: &egui::Context, a: &mut App, t: &mut f64) -> Vec<String> {
         time: Some(*t),
         ..Default::default()
     };
-    let out = ctx.run(input, |ctx| a.ui_frame(ctx));
+    let out = crate::headless::run_ui(ctx, input, |ui| a.ui_frame(ui));
     let mut texts = vec![];
     for c in &out.shapes {
         text_of(&c.shape, &mut texts);

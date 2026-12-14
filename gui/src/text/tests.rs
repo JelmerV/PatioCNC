@@ -540,12 +540,13 @@ fn tab_stays_inside_the_text_window() {
                     egui::vec2(1500.0, 900.0),
                 )),
                 time: Some(t),
-                events,
-                modifiers: mods,
+                events: std::iter::once(egui::Event::ModifiersChanged(mods))
+                    .chain(events)
+                    .collect(),
                 ..Default::default()
             };
             crate::csd::tab_hook(&ctx, &mut input);
-            let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
+            let _ = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
         };
         for _ in 0..3 {
             run(&mut a, false, false);
@@ -561,7 +562,7 @@ fn tab_stays_inside_the_text_window() {
                 .and_then(|id| ctx.read_response(id))
                 .map(|r| r.layer_id)
         };
-        let text_layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new("Text"));
+        let text_layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("Text"));
         for shift in [false, true] {
             for n in 0..80 {
                 run(&mut a, shift, true);
@@ -608,12 +609,13 @@ fn tab_in_the_main_window_stays_in_the_side_panels() {
                 egui::vec2(1500.0, 900.0),
             )),
             time: Some(t),
-            events,
-            modifiers: mods,
+            events: std::iter::once(egui::Event::ModifiersChanged(mods))
+                .chain(events)
+                .collect(),
             ..Default::default()
         };
         crate::csd::tab_hook(&ctx, &mut input);
-        ctx.run(input, |ctx| a.ui_frame(ctx)).shapes
+        crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)).shapes
     };
     for _ in 0..4 {
         run(&mut a, false, false, vec![]);

@@ -42,9 +42,10 @@ pub fn bundled_fonts() -> FontDefinitions {
         ("inter-semibold", INTER_SEMIBOLD),
         ("plex-mono", PLEX_MONO),
     ] {
-        fonts
-            .font_data
-            .insert(name.into(), FontData::from_static(bytes));
+        fonts.font_data.insert(
+            name.into(),
+            std::sync::Arc::new(FontData::from_static(bytes)),
+        );
     }
     first_in(&mut fonts, FontFamily::Proportional, "inter-regular");
     first_in(&mut fonts, FontFamily::Monospace, "plex-mono");
@@ -60,15 +61,17 @@ fn desktop_fonts() -> FontDefinitions {
     let (mono_name, _) =
         parse_font(&gsetting("monospace-font-name").unwrap_or_else(|| "Monospace 11".into()));
     if let Some(bytes) = load_font(&ui_name) {
-        fonts
-            .font_data
-            .insert("system-ui".into(), FontData::from_owned(bytes));
+        fonts.font_data.insert(
+            "system-ui".into(),
+            std::sync::Arc::new(FontData::from_owned(bytes)),
+        );
         first_in(&mut fonts, FontFamily::Proportional, "system-ui");
     }
     if let Some(bytes) = load_font(&mono_name) {
-        fonts
-            .font_data
-            .insert("system-mono".into(), FontData::from_owned(bytes));
+        fonts.font_data.insert(
+            "system-mono".into(),
+            std::sync::Arc::new(FontData::from_owned(bytes)),
+        );
         first_in(&mut fonts, FontFamily::Monospace, "system-mono");
     }
     name_families(&mut fonts, None, None);
@@ -88,7 +91,7 @@ pub fn apply_fonts(ctx: &egui::Context, desktop: bool) {
     } else {
         bundled_fonts()
     });
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(FONTS_SET), true));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(FONTS_SET), true));
 }
 
 const FONTS_SET: &str = "patiocnc.theme.fonts_set";
@@ -97,7 +100,7 @@ const FONTS_SET: &str = "patiocnc.theme.fonts_set";
 /// families, and egui panics on a family it does not have (a context a test made, which never called `apply_fonts`).
 pub(super) fn ensure_fonts(ctx: &egui::Context) {
     if !ctx.data(|d| {
-        d.get_temp::<bool>(egui::Id::new(FONTS_SET))
+        d.get_temp::<bool>(egui::Id::unique(FONTS_SET))
             .unwrap_or(false)
     }) {
         apply_fonts(ctx, false);
@@ -136,7 +139,7 @@ mod tests {
     fn ctx_with(fonts: FontDefinitions) -> egui::Context {
         let ctx = egui::Context::default();
         ctx.set_fonts(fonts);
-        let _ = ctx.run(Default::default(), |_| {});
+        let _ = crate::headless::run_pass(&ctx, Default::default(), |_| {});
         ctx
     }
 
@@ -193,7 +196,7 @@ mod tests {
             ] {
                 let id = egui::FontId::new(14.0, family);
                 for (c, file) in &symbols {
-                    if !ctx.fonts(|f| f.has_glyphs(&id, &c.to_string())) {
+                    if !ctx.fonts_mut(|f| f.has_glyphs(&id, &c.to_string())) {
                         missing.insert((*c, file.clone()));
                     }
                 }
@@ -215,7 +218,7 @@ mod tests {
         let mut missing = std::collections::BTreeSet::new();
         for v in it.values() {
             for c in v.chars().filter(|c| !c.is_control()) {
-                if !ctx.fonts(|f| f.has_glyphs(&id, &c.to_string())) {
+                if !ctx.fonts_mut(|f| f.has_glyphs(&id, &c.to_string())) {
                     missing.insert(c);
                 }
             }

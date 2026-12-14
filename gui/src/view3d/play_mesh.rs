@@ -75,7 +75,7 @@ impl<'a> Walk<'a> {
                 } else {
                     (c.gamma_multiply(0.35), 1.0_f32)
                 };
-                self.path.stroke = Stroke::new(wd, c);
+                self.path.stroke = Stroke::new(wd, c).into();
                 self.tess.tessellate_path(&self.path, &mut self.mesh);
             }
         }
@@ -94,8 +94,11 @@ impl<'a> Walk<'a> {
             if self.style.show_rapids {
                 if let (Some(a), Some(b)) = (self.cam.p(p3(m.from)), self.cam.p(p3(m.to))) {
                     let grey = super::rapid_grey(executed);
-                    self.tess
-                        .tessellate_line([a, b], Stroke::new(1.0_f32, grey), &mut self.mesh);
+                    self.tess.tessellate_line_segment(
+                        [a, b],
+                        Stroke::new(1.0_f32, grey),
+                        &mut self.mesh,
+                    );
                 }
             }
             return;

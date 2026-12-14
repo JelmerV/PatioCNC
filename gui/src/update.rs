@@ -353,7 +353,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
         .current_pos(crate::csd::spot(
             ctx,
             "Check for updates",
-            ctx.screen_rect().center(),
+            ctx.content_rect().center(),
         ))
         .show(
             ctx,
@@ -362,7 +362,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                 if crate::csd::dialog_header(ui, tr("Check for updates"), true) {
                     close = true;
                 }
-                crate::csd::scroll(ui, 90.0, |ui| {
+                crate::csd::scroll(ui, 96.0, |ui| {
                     ui.label(tr_f("You are using PatioCNC {v}.", &[("v", &CURRENT)]));
                     ui.add_space(6.0);
                     match &up.status {
@@ -403,7 +403,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                                 egui::ScrollArea::vertical()
                                     .max_height(150.0)
                                     .show(ui, |ui| {
-                                        ui.add(egui::Label::new(plain_notes(&r.notes)).wrap(true));
+                                        ui.add(egui::Label::new(plain_notes(&r.notes)).wrap());
                                     });
                             }
                             ui.add_space(8.0);

@@ -183,7 +183,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         .current_pos(crate::csd::spot(ctx, "Clean up drawing", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(376.0));
         if crate::csd::dialog_header_help(ui, tr("Clean up drawing"), true, |ui| { ui.label(tr("Rectangles, circles and ellipses are left as they are. Undo restores everything.")); }) { close = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         ui.label(match n { Some(n) => tr_n(n as u64, "Working on the {n} selected shape.", "Working on the {n} selected shapes."), None => tr("Working on the whole drawing (select shapes to limit it).").to_string() });
         ui.add_space(4.0);
         if open == 0 { ui.label(tr("No open contours.")); }

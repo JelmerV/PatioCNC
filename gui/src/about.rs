@@ -16,7 +16,7 @@ const MARK_DARK: &[u8] = include_bytes!("../../assets/icons/github-mark-dark.png
 
 /// The GitHub mark in the colour that shows on the current theme (loaded once per colour).
 fn github_mark(ctx: &egui::Context, dark_theme: bool) -> Option<egui::TextureHandle> {
-    let id = egui::Id::new(("github_mark", dark_theme));
+    let id = egui::Id::unique(("github_mark", dark_theme));
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return Some(t);
     }
@@ -178,7 +178,7 @@ pub fn version_info(ctx: &egui::Context, gl: &str) -> String {
             .map(|g| format!(", {g:.1} GiB memory"))
             .unwrap_or_default()
     );
-    let r = ctx.screen_rect();
+    let r = ctx.content_rect();
     out += &format!(
         "Window: {:.0} x {:.0} points, scale {:.2}\n",
         r.width(),
@@ -214,10 +214,10 @@ pub fn window(ctx: &egui::Context, open: &mut bool, gl_info: &str) {
     }
     let mut close = false;
     egui::Window::new("About PatioCNC").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "About PatioCNC", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
+        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "About PatioCNC", ctx.content_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(500.0);
         if crate::csd::dialog_header(ui, tr("About PatioCNC"), true) { close = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         ui.add_space(10.0);
         let head = ui.horizontal(|ui| {
             ui.add_space(6.0);
@@ -230,13 +230,13 @@ pub fn window(ctx: &egui::Context, open: &mut bool, gl_info: &str) {
             });
         }).response;
         // the whole top block is a link to the repository
-        let link = ui.interact(head.rect, egui::Id::new("about_head"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(REPO_URL);
+        let link = ui.interact(head.rect, egui::Id::unique("about_head"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(REPO_URL);
         if link.clicked() { let _ = open::that_detached(REPO_URL); }
         ui.add_space(10.0);
-        ui.add(egui::Label::new(tr("Draw or import shapes, add operations, preview the cut in 3D and write the G-code. Free software under the GNU General Public License, version 3 or later: you may use, study, share and change it.")).wrap(true));
+        ui.add(egui::Label::new(tr("Draw or import shapes, add operations, preview the cut in 3D and write the G-code. Free software under the GNU General Public License, version 3 or later: you may use, study, share and change it.")).wrap());
         ui.add_space(6.0);
         // the fork and its upstream: the words are the maintainer's, the upstream address opens its repository
-        let fork = ui.add(egui::Label::new(egui::RichText::new(FORK_LINE).weak()).wrap(true).sense(egui::Sense::click()))
+        let fork = ui.add(egui::Label::new(egui::RichText::new(FORK_LINE).weak()).wrap().sense(egui::Sense::click()))
             .on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(UPSTREAM_URL);
         if fork.clicked() { let _ = open::that_detached(UPSTREAM_URL); }
         ui.add_space(10.0);
@@ -245,13 +245,13 @@ pub fn window(ctx: &egui::Context, open: &mut bool, gl_info: &str) {
             let github = match &mark { Some(t) => egui::Button::image_and_text(egui::Image::new(egui::load::SizedTexture::new(t.id(), egui::vec2(16.0, 16.0))), format!(" {}", tr("Source code"))), None => egui::Button::new(tr("Source code")) };
             if ui.add(github).on_hover_text(tr("The source code, on GitHub")).clicked() { let _ = open::that_detached(REPO_URL); }
             if ui.button(tr("Report a problem")).on_hover_text(tr("Opens the problem form on GitHub (an account is needed to post)")).clicked() { let _ = open::that_detached(format!("{REPO_URL}/issues/new?template=bug_report.yml")); }
-            if ui.button(tr("Copy system info")).on_hover_text(tr("Version, system, display and graphics driver, and config folder, for a bug report (no user or computer name)")).clicked() { let t = version_info(ctx, gl_info); ctx.output_mut(|o| o.copied_text = t); }
+            if ui.button(tr("Copy system info")).on_hover_text(tr("Version, system, display and graphics driver, and config folder, for a bug report (no user or computer name)")).clicked() { let t = version_info(ctx, gl_info); ctx.copy_text(t); }
         });
         ui.add_space(8.0);
         egui::CollapsingHeader::new(egui::RichText::new(tr("Notices")).small().weak()).default_open(false).show(ui, |ui| {
-            ui.add(egui::Label::new(egui::RichText::new(tr("Amana Tool, Bosch, CMT, Diablo, Freud and Whiteside are trademarks of their owners. PatioCNC is not affiliated with or endorsed by them; the names only say which bits the ready-made libraries match. Dimensions come from the makers' published catalogs; feeds, speeds and notes are conservative starting values, not the makers' recommendations.")).small().weak()).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("Amana Tool, Bosch, CMT, Diablo, Freud and Whiteside are trademarks of their owners. PatioCNC is not affiliated with or endorsed by them; the names only say which bits the ready-made libraries match. Dimensions come from the makers' published catalogs; feeds, speeds and notes are conservative starting values, not the makers' recommendations.")).small().weak()).wrap());
             ui.add_space(4.0);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Built with Rust and the egui toolkit. The interface fonts are Inter (Rasmus Andersson) and IBM Plex Mono (IBM), under the SIL Open Font License 1.1; the fallback fonts are the ones bundled with egui. The single-line text fonts are the Hershey fonts (created by Dr. A. V. Hershey at the U.S. National Bureau of Standards; data format by James Hurt, Cognition, Inc.). The GitHub logo is from GitHub\u{2019}s Octicons (MIT licence, copyright GitHub Inc.).")).small().weak()).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("Built with Rust and the egui toolkit. The interface fonts are Inter (Rasmus Andersson) and IBM Plex Mono (IBM), under the SIL Open Font License 1.1; the fallback fonts are the ones bundled with egui. The single-line text fonts are the Hershey fonts (created by Dr. A. V. Hershey at the U.S. National Bureau of Standards; data format by James Hurt, Cognition, Inc.). The GitHub logo is from GitHub\u{2019}s Octicons (MIT licence, copyright GitHub Inc.).")).small().weak()).wrap());
         });
         ui.add_space(6.0);
         });

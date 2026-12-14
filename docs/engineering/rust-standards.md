@@ -5,7 +5,7 @@ Concise, enforceable standards for `patiocnc-core` and `patiocnc-gui`. For syste
 ## 1. Formatting and toolchain
 
 - **Formatter.** The workspace uses standard `rustfmt` with Rust 2021 settings. The required CI check runs `cargo fmt --all -- --check`.
-- **MSRV and CI toolchain:** `rust-version = "1.89"` is declared in `Cargo.toml` and `gui/Cargo.toml`. Linux and Windows CI run `stable`; manual macOS native smoke pins `1.99.1` while `objc2 0.4` remains incompatible with newer toolchains on macOS. Update `rust-version` only intentionally and verify CI/packaging together.
+- **MSRV and CI toolchain:** `rust-version` is `1.89` for the core (`Cargo.toml`) and `1.95` for the desktop app (`gui/Cargo.toml`, the minimum of egui/eframe 0.38). CI, release and screenshot jobs run `stable` on every platform. Update `rust-version` only intentionally and verify CI/packaging together.
 - **Locked builds:** Always run CI-equivalent checks with `--locked` so `Cargo.lock` stays authoritative.
 
 ## 2. Module boundaries and visibility

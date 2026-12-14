@@ -21,23 +21,23 @@ pub fn is_maximized(ctx: &egui::Context) -> bool {
 }
 
 /// Corner rounding for the outer bars (none when maximized).
-pub fn corners(ctx: &egui::Context, top: bool) -> egui::Rounding {
+pub fn corners(ctx: &egui::Context, top: bool) -> egui::CornerRadius {
     if is_maximized(ctx) {
-        return egui::Rounding::ZERO;
+        return egui::CornerRadius::ZERO;
     }
     if top {
-        egui::Rounding {
-            nw: RADIUS,
-            ne: RADIUS,
-            sw: 0.0,
-            se: 0.0,
+        egui::CornerRadius {
+            nw: RADIUS as u8,
+            ne: RADIUS as u8,
+            sw: 0,
+            se: 0,
         }
     } else {
-        egui::Rounding {
-            nw: 0.0,
-            ne: 0.0,
-            sw: RADIUS,
-            se: RADIUS,
+        egui::CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: RADIUS as u8,
+            se: RADIUS as u8,
         }
     }
 }
@@ -112,7 +112,11 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     };
 
     // empty header space drags the window; double click maximizes
-    let drag = ui.interact(rect, egui::Id::new("header_drag"), Sense::click_and_drag());
+    let drag = ui.interact(
+        rect,
+        egui::Id::unique("header_drag"),
+        Sense::click_and_drag(),
+    );
     if drag.drag_started_by(egui::PointerButton::Primary) {
         ctx.send_viewport_cmd(ViewportCommand::StartDrag);
     }
@@ -145,7 +149,7 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
         Pos2::new(rect.max.x, rect.min.y + HEADER_H),
     );
     out.controls = ctl;
-    ui.allocate_ui_at_rect(ctl, |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(ctl), |ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if win_button(ui, WinIcon::Close, tr("Close")) { app.request(crate::app::Action::Quit); }
             if win_button(ui, if maximized { WinIcon::Restore } else { WinIcon::Maximize }, if maximized { tr("Restore") } else { tr("Maximize") }) {
@@ -229,7 +233,7 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     let left_r = Rect::from_min_max(left0, Pos2::new(steps.min.x - GAP, rect.max.y));
     if menus_on {
         let end = ui
-            .allocate_ui_at_rect(left_r, |ui| {
+            .scope_builder(egui::UiBuilder::new().max_rect(left_r), |ui| {
                 ui.set_min_height(HEADER_H);
                 crate::panels::menu_bar(ui, app, false)
             })
@@ -241,7 +245,9 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
             Pos2::new(left0.x, rect.min.y + (HEADER_H - 30.0) / 2.0),
             egui::vec2(ICON_W + 6.0, 30.0),
         );
-        ui.allocate_ui_at_rect(r, |ui| crate::panels::menu_bar(ui, app, true));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
+            crate::panels::menu_bar(ui, app, true)
+        });
         out.burger = Some(r);
         x = r.max.x;
     }
@@ -250,7 +256,7 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
             Pos2::new(x + GAP, rect.min.y),
             egui::vec2(2.0 * ICON_W + 4.0, HEADER_H),
         );
-        ui.allocate_ui_at_rect(r, |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.spacing_mut().interact_size.y = 28.0;
@@ -285,8 +291,12 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
         let name_rect = Rect::from_min_size(at, g.size());
         out.name = Some(name_rect);
         if g.elided {
-            ui.interact(name_rect, egui::Id::new("header_filename"), Sense::hover())
-                .on_hover_text(name);
+            ui.interact(
+                name_rect,
+                egui::Id::unique("header_filename"),
+                Sense::hover(),
+            )
+            .on_hover_text(name);
         }
         ui.painter().galley(at, g, ui.visuals().strong_text_color());
     }
@@ -328,13 +338,13 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
             ),
             egui::vec2(action_w, 28.0),
         );
-        ui.allocate_ui_at_rect(r, |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
             let primary = crate::theme::components::primary(ui, tr(label)).min_size(r.size());
             app.action_button(ui, id, primary);
         });
         out.action = Some(r);
     }
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("header_layout"), out));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("header_layout"), out));
     out
 }
 
@@ -376,7 +386,7 @@ fn step_tabs(
         let a = actions::action(id);
         let resp = ui.interact(
             cell,
-            egui::Id::new(("step_tab", step.as_str())),
+            egui::Id::unique(("step_tab", step.as_str())),
             Sense::click(),
         );
         let resp = resp.on_hover_text(format!(
@@ -444,7 +454,7 @@ fn step_tabs(
 /// The command palette button beside the step tabs (VS Code's Command Center): a painted magnifier.
 fn search_button(ui: &mut Ui, r: Rect, tip: &str) -> bool {
     let resp = ui
-        .interact(r, egui::Id::new("command_center"), Sense::click())
+        .interact(r, egui::Id::unique("command_center"), Sense::click())
         .on_hover_text(tip);
     let vis = ui.visuals();
     if resp.hovered() {
@@ -494,7 +504,8 @@ fn panel_toggle(ui: &mut Ui, left: bool, on: bool, tip: &str) -> bool {
         ui.painter()
             .rect_filled(strip.shrink(1.0), 1.0, col.gamma_multiply(0.8));
     }
-    ui.painter().rect_stroke(body, crate::theme::radius::S, st);
+    ui.painter()
+        .rect_stroke(body, crate::theme::radius::S, st, egui::StrokeKind::Middle);
     let x = if left { strip.max.x } else { strip.min.x };
     ui.painter().line_segment(
         [Pos2::new(x, body.min.y), Pos2::new(x, body.max.y)],
@@ -579,9 +590,9 @@ mod header_tests {
                 time: Some(n as f64 * 0.1),
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| app.ui_frame(ctx));
+            let _ = crate::headless::run_ui(&ctx, input, |ui| app.ui_frame(ui));
         }
-        ctx.data(|d| d.get_temp::<HeaderLayout>(egui::Id::new("header_layout")))
+        ctx.data(|d| d.get_temp::<HeaderLayout>(egui::Id::unique("header_layout")))
             .expect("the header was drawn")
     }
 
@@ -720,13 +731,19 @@ fn win_button(ui: &mut Ui, icon: WinIcon, tip: &str) -> bool {
             p.line_segment([c + egui::vec2(-5.0, 3.0), c + egui::vec2(5.0, 3.0)], st);
         }
         WinIcon::Maximize => {
-            p.rect_stroke(Rect::from_center_size(c, egui::vec2(10.0, 10.0)), 1.5, st);
+            p.rect_stroke(
+                Rect::from_center_size(c, egui::vec2(10.0, 10.0)),
+                1.5,
+                st,
+                egui::StrokeKind::Middle,
+            );
         }
         WinIcon::Restore => {
             p.rect_stroke(
                 Rect::from_center_size(c + egui::vec2(-1.0, 1.0), egui::vec2(8.0, 8.0)),
                 1.5,
                 st,
+                egui::StrokeKind::Middle,
             );
             p.line_segment([c + egui::vec2(-1.0, -5.0), c + egui::vec2(5.0, -5.0)], st);
             p.line_segment([c + egui::vec2(5.0, -5.0), c + egui::vec2(5.0, 1.0)], st);
@@ -744,16 +761,17 @@ pub fn edges(ctx: &egui::Context) {
     if is_maximized(ctx) {
         return;
     }
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     // outline
     ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        egui::Id::new("csd_outline"),
+        egui::Id::unique("csd_outline"),
     ))
     .rect_stroke(
         screen.shrink(0.5),
-        egui::Rounding::same(RADIUS),
+        egui::CornerRadius::same(RADIUS as u8),
         Stroke::new(1.0_f32, Color32::from_black_alpha(70)),
+        egui::StrokeKind::Middle,
     );
 
     let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
@@ -855,7 +873,11 @@ fn dialog_header_inner(
     // the header is the handle that moves the dialog
     let key = ui.layer_id();
     let grab = ui
-        .interact(rect, ui.id().with(("dialog_drag", title)), Sense::drag())
+        .interact(
+            rect,
+            ui.scope_id().with(("dialog_drag", title)),
+            Sense::drag(),
+        )
         .on_hover_cursor(egui::CursorIcon::Grab);
     if grab.dragged() {
         // a drag moves the dialog from where it is shown, which can differ from where it was put if the window got too small for that
@@ -885,7 +907,11 @@ fn dialog_header_inner(
             Pos2::new(rect.max.x - 15.0, rect.center().y),
             egui::vec2(28.0, 28.0),
         );
-        let resp = ui.interact(b, ui.id().with(("dialog_close", title)), Sense::click());
+        let resp = ui.interact(
+            b,
+            ui.scope_id().with(("dialog_close", title)),
+            Sense::click(),
+        );
         if resp.hovered() || resp.is_pointer_button_down_on() {
             let c = if resp.is_pointer_button_down_on() {
                 vis.widgets.active.bg_fill
@@ -907,7 +933,11 @@ fn dialog_header_inner(
             Pos2::new(rect.min.x + 15.0, rect.center().y),
             egui::vec2(28.0, 28.0),
         );
-        let resp = ui.interact(b, ui.id().with(("dialog_help", title)), Sense::hover());
+        let resp = ui.interact(
+            b,
+            ui.scope_id().with(("dialog_help", title)),
+            Sense::hover(),
+        );
         if resp.hovered() {
             ui.painter()
                 .circle_filled(b.center(), 12.0, vis.widgets.hovered.bg_fill);
@@ -945,13 +975,15 @@ fn dialog_header_inner(
 }
 
 pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::symmetric(12.0, 6.0))
+    egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::symmetric(12, 6))
 }
 
 /// The body of a dialog below its pinned header: it scrolls when the window is too short to show all of it.
-/// `reserve` is the height taken by everything else in the dialog (header, padding, any pinned footer).
+/// `reserve` is the height taken by everything else in the dialog (header, padding, any pinned footer). A dialog with only the
+/// header reserves 96: the program's header bar (36) and the dialog's header, frame margins and border (60; egui counts the
+/// border into the frame's size since 0.31). The dialog audit checks that a long dialog stays on a 640-point high screen.
 pub fn scroll<R>(ui: &mut Ui, reserve: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let h = (ui.ctx().screen_rect().height() - reserve).max(160.0);
+    let h = (ui.ctx().content_rect().height() - reserve).max(160.0);
     // A window starts out 420 points tall and only grows to what its content asked for, and a scroll area asks for no more
     // than it is offered, so it would stay stuck at 420. Giving it its own room of `h` lets it take exactly what the content
     // needs, up to the window's height, and scroll only beyond that.
@@ -967,11 +999,11 @@ pub fn scroll<R>(ui: &mut Ui, reserve: f32, add: impl FnOnce(&mut Ui) -> R) -> R
 
 /// How far the user has moved a dialog from its starting spot: only dragging its header changes it.
 fn dialog_key(layer: egui::LayerId) -> egui::Id {
-    egui::Id::new(("dialog_offset", layer))
+    egui::Id::unique(("dialog_offset", layer))
 }
 /// How far from its starting spot the dialog is shown this frame: where it was put, kept inside the window.
 fn shown_key(layer: egui::LayerId) -> egui::Id {
-    egui::Id::new(("dialog_shown_offset", layer))
+    egui::Id::unique(("dialog_shown_offset", layer))
 }
 
 /// Where the tool dialogs (array, combine, text, fillet, offset, clean up) open: at the top left of the drawing, under the palette and
@@ -992,7 +1024,7 @@ pub fn dialog_w(base: f32) -> f32 {
 
 /// Where a dialog may be as a whole: the whole window below the header.
 pub fn dialog_bounds(ctx: &egui::Context) -> Rect {
-    let mut r = ctx.screen_rect();
+    let mut r = ctx.content_rect();
     r.min.y = (r.min.y + HEADER_H).min(r.max.y);
     r
 }
@@ -1009,14 +1041,17 @@ pub fn tall_dialog<'a>(
     width: f32,
     default_h: f32,
 ) -> egui::Window<'a> {
-    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new(title));
+    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique(title));
     let frame = dialog_frame(ctx);
     // the frame around the content: margins, the border, and a point to spare for rounding
-    let edge = frame.inner_margin.top + frame.inner_margin.bottom + 2.0 * frame.stroke.width + 1.0;
+    let edge = f32::from(frame.inner_margin.top)
+        + f32::from(frame.inner_margin.bottom)
+        + 2.0 * frame.stroke.width
+        + 1.0;
     let max_h = (dialog_bounds(ctx).height() - edge).max(1.0);
     let (want_key, max_key) = (
-        egui::Id::new(("dialog_want_h", title)),
-        egui::Id::new(("dialog_max_h", title)),
+        egui::Id::unique(("dialog_want_h", title)),
+        egui::Id::unique(("dialog_max_h", title)),
     );
     let (want, last_max) = ctx.data(|d| (d.get_temp::<f32>(want_key), d.get_temp::<f32>(max_key)));
     let mut want = want.unwrap_or(default_h);
@@ -1045,11 +1080,11 @@ pub fn tall_dialog<'a>(
 /// Where a dialog goes: its starting spot plus however far the user has dragged it by the header. The dialog as a whole (its borders,
 /// not its anchor point) stays inside the window below the header, so it can go over the side panels and the 3D half.
 pub fn spot(ctx: &egui::Context, title: &str, base: Pos2) -> Pos2 {
-    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new(title));
+    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique(title));
     let off = ctx
         .data(|d| d.get_temp::<egui::Vec2>(dialog_key(layer)))
         .unwrap_or_default();
-    let last_key = egui::Id::new(("dialog_last_spot", title));
+    let last_key = egui::Id::unique(("dialog_last_spot", title));
     let mut p = base + off;
     // where the dialog's borders were, relative to the anchor it was given last frame (any pivot works)
     let last = ctx.data(|d| d.get_temp::<Pos2>(last_key));
@@ -1106,12 +1141,12 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
                 pressed: true,
                 ..
             } => ctx.data_mut(|d| {
-                d.insert_temp(egui::Id::new(KEYBOARD_FOCUS), true);
-                d.insert_temp(egui::Id::new("follow_focus_seen"), egui::Id::NULL);
+                d.insert_temp(egui::Id::unique(KEYBOARD_FOCUS), true);
+                d.insert_temp(egui::Id::unique("follow_focus_seen"), egui::Id::NULL);
             }),
-            egui::Event::PointerButton { pressed: true, .. } => {
-                ctx.data_mut(|d| d.insert_temp(egui::Id::new(KEYBOARD_FOCUS), false))
-            }
+            egui::Event::PointerButton { pressed: true, .. } => ctx.data_mut(|d| {
+                d.insert_temp(egui::Id::unique(KEYBOARD_FOCUS), false);
+            }),
             _ => {}
         }
         if let egui::Event::Key {
@@ -1123,16 +1158,16 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
         {
             let s = modifiers.shift;
             ctx.data_mut(|d| {
-                d.insert_temp(egui::Id::new(TAB_SHIFT), s);
-                d.insert_temp(egui::Id::new(TAB_THIS_FRAME), true);
+                d.insert_temp(egui::Id::unique(TAB_SHIFT), s);
+                d.insert_temp(egui::Id::unique(TAB_THIS_FRAME), true);
             });
         }
     }
     // Tab with nothing focused (a click on the drawing leaves it so), or with the focus outside the open dialog, goes to the dialog's
     // first control rather than to the panels behind it: it takes the Tab key out of this frame and has the next one send it again
-    let now = ctx.frame_nr();
+    let now = ctx.cumulative_frame_nr();
     if let Some((stamp, start, inside)) =
-        ctx.data(|d| d.get_temp::<(u64, egui::Id, bool)>(egui::Id::new(OPEN_DIALOG)))
+        ctx.data(|d| d.get_temp::<(u64, egui::Id, bool)>(egui::Id::unique(OPEN_DIALOG)))
     {
         let tab = raw.events.iter().position(|e| {
             matches!(
@@ -1147,7 +1182,7 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
         if let (Some(i), true, false) = (tab, now <= stamp + 2, inside) {
             if let egui::Event::Key { modifiers, .. } = raw.events.remove(i) {
                 ctx.memory_mut(|m| m.request_focus(start));
-                ctx.data_mut(|d| d.insert_temp(egui::Id::new(TAB_PENDING), modifiers.shift));
+                ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TAB_PENDING), modifiers.shift));
                 ctx.request_repaint();
             }
         }
@@ -1155,9 +1190,9 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
     // Tab with nothing focused and no dialog open does nothing: it must not start a walk through the menu, toolbars and panels
     let (dialog, dynin) = ctx.data(|d| {
         (
-            d.get_temp::<(u64, egui::Id, bool)>(egui::Id::new(OPEN_DIALOG))
+            d.get_temp::<(u64, egui::Id, bool)>(egui::Id::unique(OPEN_DIALOG))
                 .is_some_and(|(st, _, _)| now <= st + 2),
-            d.get_temp::<u64>(egui::Id::new(DYN_ACTIVE))
+            d.get_temp::<u64>(egui::Id::unique(DYN_ACTIVE))
                 .is_some_and(|st| now <= st + 2),
         )
     });
@@ -1171,10 +1206,10 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
                 }
             )
         });
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new(TAB_THIS_FRAME), false));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TAB_THIS_FRAME), false));
     }
-    if let Some(shift) = ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new(TAB_PENDING))) {
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new(TAB_THIS_FRAME), true));
+    if let Some(shift) = ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(TAB_PENDING))) {
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TAB_THIS_FRAME), true));
         let modifiers = if shift {
             egui::Modifiers::SHIFT
         } else {
@@ -1194,16 +1229,16 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
 pub fn allow_tab(ctx: &egui::Context, r: Rect) {
     ctx.data_mut(|d| {
         let mut v = d
-            .get_temp::<Vec<Rect>>(egui::Id::new(TAB_REGIONS))
+            .get_temp::<Vec<Rect>>(egui::Id::unique(TAB_REGIONS))
             .unwrap_or_default();
         v.push(r);
-        d.insert_temp(egui::Id::new(TAB_REGIONS), v);
+        d.insert_temp(egui::Id::unique(TAB_REGIONS), v);
     });
 }
 pub fn tab_regions_reset(ctx: &egui::Context) {
     ctx.data_mut(|d| {
-        d.insert_temp(egui::Id::new(TAB_REGIONS), Vec::<Rect>::new());
-        d.insert_temp(egui::Id::new(TAB_DIALOGS), Vec::<egui::LayerId>::new());
+        d.insert_temp(egui::Id::unique(TAB_REGIONS), Vec::<Rect>::new());
+        d.insert_temp(egui::Id::unique(TAB_DIALOGS), Vec::<egui::LayerId>::new());
     });
 }
 
@@ -1215,46 +1250,47 @@ fn tab_allowed(ctx: &egui::Context, id: egui::Id) -> bool {
     };
     if r.layer_id.order == egui::Order::Middle {
         return ctx
-            .data(|d| d.get_temp::<Vec<egui::LayerId>>(egui::Id::new(TAB_DIALOGS)))
+            .data(|d| d.get_temp::<Vec<egui::LayerId>>(egui::Id::unique(TAB_DIALOGS)))
             .is_none_or(|v| v.contains(&r.layer_id));
     }
     if r.layer_id.order != egui::Order::Background {
         return true;
     }
     let c = r.interact_rect.center();
-    ctx.data(|d| d.get_temp::<Vec<Rect>>(egui::Id::new(TAB_REGIONS)))
+    ctx.data(|d| d.get_temp::<Vec<Rect>>(egui::Id::unique(TAB_REGIONS)))
         .is_none_or(|v| v.iter().any(|x| x.contains(c)))
 }
 
 /// Call at the end of every frame: when Tab has landed on a control it may not visit, press it again (the same way a dialog wraps).
 pub fn tab_skip(ctx: &egui::Context) {
     let pressed = ctx
-        .data_mut(|d| d.remove_temp::<bool>(egui::Id::new(TAB_THIS_FRAME)))
+        .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(TAB_THIS_FRAME)))
         .unwrap_or(false);
     let skipping = ctx
-        .data(|d| d.get_temp::<u32>(egui::Id::new(TAB_HOPS)))
+        .data(|d| d.get_temp::<u32>(egui::Id::unique(TAB_HOPS)))
         .unwrap_or(0)
         > 0;
     let kb = ctx
-        .data(|d| d.get_temp::<bool>(egui::Id::new(KEYBOARD_FOCUS)))
+        .data(|d| d.get_temp::<bool>(egui::Id::unique(KEYBOARD_FOCUS)))
         .unwrap_or(false);
     if !pressed && !skipping && !kb {
         return;
     }
-    let now = ctx.frame_nr();
+    let now = ctx.cumulative_frame_nr();
     if ctx
-        .data(|d| d.get_temp::<u64>(egui::Id::new(DYN_ACTIVE)))
+        .data(|d| d.get_temp::<u64>(egui::Id::unique(DYN_ACTIVE)))
         .is_some_and(|st| now <= st + 2)
     {
         return;
     }
-    let done = |ctx: &egui::Context| ctx.data_mut(|d| d.insert_temp(egui::Id::new(TAB_HOPS), 0u32));
+    let done =
+        |ctx: &egui::Context| ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TAB_HOPS), 0u32));
     let Some(id) = ctx.memory(|m| m.focused()) else {
         // at the end of the whole order egui lets go of the focus for a frame before it starts again at the first control
         if pressed || skipping {
             let waited = ctx.data_mut(|d| {
-                let n = d.get_temp::<u32>(egui::Id::new(TAB_HOPS)).unwrap_or(0) + 1;
-                d.insert_temp(egui::Id::new(TAB_HOPS), n);
+                let n = d.get_temp::<u32>(egui::Id::unique(TAB_HOPS)).unwrap_or(0) + 1;
+                d.insert_temp(egui::Id::unique(TAB_HOPS), n);
                 n
             });
             if waited < 200 {
@@ -1271,8 +1307,8 @@ pub fn tab_skip(ctx: &egui::Context) {
         return;
     }
     let hops = ctx.data_mut(|d| {
-        let n = d.get_temp::<u32>(egui::Id::new(TAB_HOPS)).unwrap_or(0) + 1;
-        d.insert_temp(egui::Id::new(TAB_HOPS), n);
+        let n = d.get_temp::<u32>(egui::Id::unique(TAB_HOPS)).unwrap_or(0) + 1;
+        d.insert_temp(egui::Id::unique(TAB_HOPS), n);
         n
     });
     if hops > 200 {
@@ -1281,9 +1317,9 @@ pub fn tab_skip(ctx: &egui::Context) {
         return;
     }
     let shift = ctx
-        .data(|d| d.get_temp::<bool>(egui::Id::new(TAB_SHIFT)))
+        .data(|d| d.get_temp::<bool>(egui::Id::unique(TAB_SHIFT)))
         .unwrap_or(false);
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(TAB_PENDING), shift));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TAB_PENDING), shift));
     ctx.request_repaint();
 }
 
@@ -1297,7 +1333,7 @@ pub fn focus_ring(ctx: &egui::Context) {
     // of selected text (the light text on the accent), which does not show on a white field.
     let field = egui::text_edit::TextEditState::load(ctx, id).is_some();
     let keyboard = ctx
-        .data(|d| d.get_temp::<bool>(egui::Id::new(KEYBOARD_FOCUS)))
+        .data(|d| d.get_temp::<bool>(egui::Id::unique(KEYBOARD_FOCUS)))
         .unwrap_or(false);
     if !field && !(keyboard && tab_allowed(ctx, id)) {
         return;
@@ -1315,12 +1351,18 @@ pub fn focus_ring(ctx: &egui::Context) {
         // on the field's own outline, clipped to the part of it that is shown (a field in a scrolled list)
         ctx.layer_painter(r.layer_id)
             .with_clip_rect(rect.expand(ring.width))
-            .rect_stroke(r.rect, crate::theme::radius::M, ring);
+            .rect_stroke(
+                r.rect,
+                crate::theme::radius::M,
+                ring,
+                egui::StrokeKind::Middle,
+            );
     } else {
         ctx.layer_painter(r.layer_id).rect_stroke(
             rect.expand(2.0),
             crate::theme::radius::M,
             Stroke::new(2.0_f32, col),
+            egui::StrokeKind::Middle,
         );
     }
 }
@@ -1330,7 +1372,7 @@ pub fn focus_ring(ctx: &egui::Context) {
 pub fn follow_focus(ui: &Ui) {
     let ctx = ui.ctx();
     if !ctx
-        .data(|d| d.get_temp::<bool>(egui::Id::new(KEYBOARD_FOCUS)))
+        .data(|d| d.get_temp::<bool>(egui::Id::unique(KEYBOARD_FOCUS)))
         .unwrap_or(false)
     {
         return;
@@ -1338,7 +1380,7 @@ pub fn follow_focus(ui: &Ui) {
     let Some(id) = ctx.memory(|m| m.focused()) else {
         return;
     };
-    let seen = egui::Id::new("follow_focus_seen");
+    let seen = egui::Id::unique("follow_focus_seen");
     // only when the focus has just arrived: scrolling with the wheel afterwards must not be undone
     if ctx.data(|d| d.get_temp::<egui::Id>(seen)) == Some(id) {
         return;
@@ -1378,7 +1420,10 @@ impl ShowFollowing for egui::ScrollArea {
 /// Wraps a dialog's contents so that Tab and Shift+Tab stay inside it: `.show(ctx, trapped(|ui| { ... }))`.
 pub fn trapped<R>(f: impl FnOnce(&mut Ui) -> R) -> impl FnOnce(&mut Ui) -> R {
     move |ui| {
-        let (a, b) = (ui.id().with("trap_start"), ui.id().with("trap_end"));
+        let (a, b) = (
+            ui.scope_id().with("trap_start"),
+            ui.scope_id().with("trap_end"),
+        );
         let at = ui.min_rect().min;
         let start = tab_stop(ui, a, at);
         let r = f(ui);
@@ -1389,13 +1434,14 @@ pub fn trapped<R>(f: impl FnOnce(&mut Ui) -> R) -> impl FnOnce(&mut Ui) -> R {
                 .memory(|m| m.focused())
                 .and_then(|id| ctx.read_response(id))
                 .is_some_and(|r| r.layer_id == ui.layer_id());
-            let now = ctx.frame_nr();
+            let now = ctx.cumulative_frame_nr();
             let layer = ui.layer_id();
             ctx.data_mut(|d| {
-                d.insert_temp(egui::Id::new(OPEN_DIALOG), (now, a, inside));
-                if let Some(mut v) = d.get_temp::<Vec<egui::LayerId>>(egui::Id::new(TAB_DIALOGS)) {
+                d.insert_temp(egui::Id::unique(OPEN_DIALOG), (now, a, inside));
+                if let Some(mut v) = d.get_temp::<Vec<egui::LayerId>>(egui::Id::unique(TAB_DIALOGS))
+                {
                     v.push(layer);
-                    d.insert_temp(egui::Id::new(TAB_DIALOGS), v);
+                    d.insert_temp(egui::Id::unique(TAB_DIALOGS), v);
                 }
             });
         }
@@ -1414,8 +1460,8 @@ pub struct CardTrap {
     b: egui::Id,
     start: egui::Response,
 }
-pub fn card_begin(ui: &mut Ui, key: impl std::hash::Hash) -> CardTrap {
-    let base = ui.id().with(("card_trap", key));
+pub fn card_begin(ui: &mut Ui, key: impl std::hash::Hash + std::fmt::Debug) -> CardTrap {
+    let base = ui.scope_id().with(("card_trap", key));
     let (a, b) = (base.with("start"), base.with("end"));
     let at = ui.next_widget_position();
     CardTrap {
@@ -1436,26 +1482,22 @@ fn tab_stop(ui: &mut Ui, id: egui::Id, at: Pos2) -> egui::Response {
     ui.interact(
         Rect::from_min_size(at, egui::Vec2::ZERO),
         id,
-        Sense {
-            click: false,
-            drag: false,
-            focusable: true,
-        },
+        Sense::FOCUSABLE,
     )
 }
 
 fn tab_wrap(ctx: &egui::Context, start: egui::Id, end: egui::Id) {
     let shift = ctx
-        .data(|d| d.get_temp::<bool>(egui::Id::new(TAB_SHIFT)))
+        .data(|d| d.get_temp::<bool>(egui::Id::unique(TAB_SHIFT)))
         .unwrap_or(false);
-    let now = ctx.frame_nr();
+    let now = ctx.cumulative_frame_nr();
     // a dialog with nothing to focus would bounce between its stops for ever
     let spin = ctx.data_mut(|d| {
         let (last, n) = d
-            .get_temp::<(u64, u32)>(egui::Id::new(TAB_SPIN))
+            .get_temp::<(u64, u32)>(egui::Id::unique(TAB_SPIN))
             .unwrap_or((0, 0));
         let n = if now <= last + 3 { n + 1 } else { 0 };
-        d.insert_temp(egui::Id::new(TAB_SPIN), (now, n));
+        d.insert_temp(egui::Id::unique(TAB_SPIN), (now, n));
         n
     });
     if spin >= 4 {
@@ -1466,7 +1508,7 @@ fn tab_wrap(ctx: &egui::Context, start: egui::Id, end: egui::Id) {
         return;
     }
     ctx.memory_mut(|m| m.request_focus(if shift { end } else { start }));
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(TAB_PENDING), shift));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TAB_PENDING), shift));
     ctx.request_repaint();
 }
 
@@ -1480,6 +1522,8 @@ mod trap_tests {
         time: f64,
         ids: Vec<egui::Id>,
         rings: usize,
+        /// the dialog's middle button is greyed out
+        two_off: bool,
     }
     impl Rig {
         fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
@@ -1487,15 +1531,18 @@ mod trap_tests {
             let mut input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(500.0, 400.0))),
                 time: Some(self.time),
-                events,
-                modifiers,
+                events: std::iter::once(egui::Event::ModifiersChanged(modifiers))
+                    .chain(events)
+                    .collect(),
                 ..Default::default()
             };
             tab_hook(&self.ctx, &mut input);
             let ids = &mut self.ids;
-            let out = self.ctx.run(input, |ctx| {
+            let two_off = self.two_off;
+            let out = crate::headless::run_ui(&self.ctx, input, |root| {
+                let ctx = &root.ctx().clone();
                 ids.clear();
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show(root, |ui| {
                     let r = ui.button("before");
                     ids.push(r.id);
                 });
@@ -1503,12 +1550,12 @@ mod trap_tests {
                     ctx,
                     trapped(|ui| {
                         for n in ["one", "two", "three"] {
-                            let r = ui.button(n);
+                            let r = ui.add_enabled(!(two_off && n == "two"), egui::Button::new(n));
                             ids.push(r.id);
                         }
                     }),
                 );
-                egui::TopBottomPanel::bottom("p").show(ctx, |ui| {
+                egui::Panel::bottom("p").show(root, |ui| {
                     let r = ui.button("after");
                     ids.push(r.id);
                 });
@@ -1575,7 +1622,7 @@ mod trap_tests {
             };
             let mut at = Pos2::ZERO;
             for _ in 0..3 {
-                let _ = ctx.run(input.clone(), |ctx| {
+                let _ = crate::headless::run_pass(&ctx, input.clone(), |ctx| {
                     let p = spot(ctx, "Big dialog", Pos2::new(560.0, 120.0));
                     let r = egui::Window::new("Big dialog")
                         .title_bar(false)
@@ -1629,15 +1676,17 @@ mod trap_tests {
             let mut input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(500.0, 400.0))),
                 time: Some(time),
-                events,
-                modifiers: m,
+                events: std::iter::once(egui::Event::ModifiersChanged(m))
+                    .chain(events)
+                    .collect(),
                 ..Default::default()
             };
             tab_hook(&ctx, &mut input);
             let prev = ids.clone();
-            let _ = ctx.run(input, |ctx| {
+            let _ = crate::headless::run_ui(&ctx, input, |root| {
+                let ctx = &root.ctx().clone();
                 ids.clear();
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show(root, |ui| {
                     for card in 0..2 {
                         let t = card_begin(ui, card);
                         for n in 0..2 {
@@ -1692,6 +1741,7 @@ mod trap_tests {
             time: 0.0,
             ids: vec![],
             rings: 0,
+            two_off: false,
         };
         r.frame(vec![], Modifiers::NONE);
         r.ctx.memory_mut(|m| m.request_focus(r.ids[1]));
@@ -1717,6 +1767,26 @@ mod trap_tests {
         assert_eq!(r.at(), Some(2));
     }
 
+    /// egui 0.27 gave a greyed-out control the Tab focus for a frame and then dropped it, so Tab could not get past it; since 0.28
+    /// (`interested_in_focus` needs an enabled widget) Tab skips it.
+    #[test]
+    fn tab_skips_a_greyed_out_button() {
+        let mut r = Rig {
+            ctx: egui::Context::default(),
+            time: 0.0,
+            ids: vec![],
+            rings: 0,
+            two_off: true,
+        };
+        r.frame(vec![], Modifiers::NONE);
+        r.ctx.memory_mut(|m| m.request_focus(r.ids[1]));
+        r.frame(vec![], Modifiers::NONE);
+        r.tab(false);
+        assert_eq!(r.at(), Some(3), "Tab goes past the greyed-out button");
+        r.tab(true);
+        assert_eq!(r.at(), Some(1), "and Shift+Tab back past it");
+    }
+
     #[test]
     fn the_control_that_tab_reaches_gets_a_ring_and_a_click_takes_it_away() {
         let mut r = Rig {
@@ -1724,6 +1794,7 @@ mod trap_tests {
             time: 0.0,
             ids: vec![],
             rings: 0,
+            two_off: false,
         };
         r.frame(vec![], Modifiers::NONE);
         assert_eq!(r.rings, 0, "no ring before anything has focus");
@@ -1761,8 +1832,8 @@ mod trap_tests {
             };
             tab_hook(&ctx, &mut input);
             let mut off = 0.0;
-            let _ = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     ids.clear();
                     let o = egui::ScrollArea::vertical()
                         .max_height(100.0)
@@ -1773,7 +1844,7 @@ mod trap_tests {
                                 ids.push(r.id);
                             }
                         });
-                    off = o.state.offset.y;
+                    off = o.state.clamped_offset().y;
                 });
             });
             off
@@ -1816,18 +1887,18 @@ mod tests {
         let k = t.tokens();
         let ctx = egui::Context::default();
         crate::theme::apply_style(&ctx, &t);
-        let id = egui::Id::new("field");
+        let id = egui::Id::unique("field");
         let mut text = String::from("12");
         let mut run = || {
-            ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     crate::theme::components::field(
                         ui,
                         egui::TextEdit::singleline(&mut text).id(id),
                     );
                 });
                 ctx.memory_mut(|m| m.request_focus(id));
-                focus_ring(ctx);
+                focus_ring(&ctx);
             })
         };
         run();

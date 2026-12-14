@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 say() { printf 'agent-setup: %s\n' "$*"; }
 die() { printf 'agent-setup: error: %s\n' "$*" >&2; exit 1; }
 
-command -v cargo >/dev/null || die "cargo is not on PATH. Install Rust (https://rustup.rs, 1.89 or newer) and run this again."
+command -v cargo >/dev/null || die "cargo is not on PATH. Install Rust (https://rustup.rs, 1.95 or newer) and run this again."
 
 # What scripts/shot.sh needs to run the app, on top of the build libraries in .github/ci/install-linux-deps.sh.
 extra=(libxkbcommon-x11-0 xvfb imagemagick)

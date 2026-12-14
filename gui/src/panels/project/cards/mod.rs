@@ -133,10 +133,10 @@ pub(super) fn show_card_body(
         ui.push_id(("membership", id), |ui| { ui.horizontal(|ui| {
                         // as they are cut: every placement of a Part and every live-array copy counts
                         ui.weak(tr_n(op_count_total as u64, "{n} shape", "{n} shapes"));
-                        ui.menu_button(tr("Edit shapes…"), |ui| {
+                        crate::widgets::menu_button(ui, tr("Edit shapes…"), |ui| {
                             ui.set_width(270.0);
                             if ui.add_enabled(mine > 0, egui::Button::new(tr("Select operation shapes"))).on_disabled_hover_text(tr("This operation has no shapes yet")).clicked() {
-                                *sel = all().filter(|l| l.uses_operation(id)).map(|l| l.id.get()).chain(by_layer.iter().copied()).collect(); ui.close_menu();
+                                *sel = all().filter(|l| l.uses_operation(id)).map(|l| l.id.get()).chain(by_layer.iter().copied()).collect(); ui.close();
                             }
                             ui.separator();
                             for (label, enabled, action) in [
@@ -144,13 +144,13 @@ pub(super) fn show_card_body(
                                 (tr("Remove selected shapes"), to_remove, shapes::Membership::Remove),
                                 (tr("Replace with selection"), !sel.is_empty(), shapes::Membership::Replace),
                             ] {
-                                if ui.add_enabled(enabled, egui::Button::new(label)).on_disabled_hover_text(if matches!(action, shapes::Membership::Replace) { tr("Select shapes first") } else if matches!(action, shapes::Membership::Add) { tr("Select shapes that this operation does not cut yet") } else { tr("Select shapes that this operation cuts") }).clicked() { act_use = Some((id, action)); ui.close_menu(); }
+                                if ui.add_enabled(enabled, egui::Button::new(label)).on_disabled_hover_text(if matches!(action, shapes::Membership::Replace) { tr("Select shapes first") } else if matches!(action, shapes::Membership::Add) { tr("Select shapes that this operation does not cut yet") } else { tr("Select shapes that this operation cuts") }).clicked() { act_use = Some((id, action)); ui.close(); }
                             }
                             ui.weak(tr("Adding shapes keeps their links to other operations. Removing or replacing affects only this operation."));
                             ui.weak(tr("Shift-click shapes in the drawing to adjust the selection."));
                             ui.separator();
                             // operations by layer: everything on a ticked layer is cut too, also what is drawn on it later
-                            ui.menu_button(tr("Cut whole layers"), |ui| {
+                            crate::widgets::menu_button(ui, tr("Cut whole layers"), |ui| {
                                 for (lid, name) in layer_names {
                                     let mut on = p.layers.contains(lid);
                                     if crate::theme::components::field(ui, egui::Checkbox::new(&mut on, name.as_str())).on_hover_text(tr("Cut every shape on this layer, also the ones drawn on it later")).changed() {
@@ -177,7 +177,7 @@ pub(super) fn show_card_body(
     let sp = ui.spacing().item_spacing.x;
     let bf = egui::TextStyle::Body.resolve(ui.style());
     let tw_of = |ui: &Ui, s: &str| {
-        ui.fonts(|f| {
+        ui.fonts_mut(|f| {
             f.layout_no_wrap(s.to_string(), bf.clone(), Color32::WHITE)
                 .size()
                 .x
@@ -414,7 +414,7 @@ pub(super) fn show_card_body(
                                 let names = [tr("Automatic depth"), tr("Full depth at once"), tr("In steps of")];
                                 let cur = match p.f_pass { None => 0, Some(v) if v <= 1e-6 => 1, Some(_) => 2 };
                                 let mut pick = cur;
-                                egui::ComboBox::from_id_source(("fpass", id)).width(crate::widgets::combo_fit(ui, &names)).selected_text(names[cur]).show_ui(ui, |ui| {
+                                egui::ComboBox::from_id_salt(("fpass", id)).width(crate::widgets::combo_fit(ui, &names)).selected_text(names[cur]).show_ui(ui, |ui| {
                                     for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut pick, i, *n); }
                                 }).response.on_hover_text(tr("How deep each step of the finishing pass goes. It only takes the thin layer the depth passes left on the walls, so it can go much deeper than they did and save time. Automatic: the whole depth at once when the tool's cut length is set and reaches it, otherwise at the depths of the passes before it. Never deeper than the tool's cut length when that is set"));
                                 if pick != cur {
@@ -638,7 +638,7 @@ pub(super) fn show_card_body(
                     rec(Setting::PieceStock);
                     let mut moved = false;
                     ui.add_space(2.0);
-                    egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
+                    egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
                                     // the frame adds 12 px (its margins and outline) to the width set here
                                     ui.set_width(ui.available_width() - 12.0);
                                     ui.spacing_mut().item_spacing.x = sp;
@@ -958,7 +958,7 @@ pub(super) fn show_card_body(
                             if hr.changed() { p.tab_h = Some(h); changed = true; }
                             // the helical entry's Circle and Angle sit below as a grid with Width and Height: the right edges of the labels, the left
                             // edges and the widths of the fields
-                            ui.data_mut(|x| x.insert_temp(egui::Id::new(("tab_columns", id)), [(wl.rect.max.x, wr.rect.min.x, wr.rect.width()), (hl.rect.max.x, hr.rect.min.x, hr.rect.width())]));
+                            ui.data_mut(|x| x.insert_temp(egui::Id::unique(("tab_columns", id)), [(wl.rect.max.x, wr.rect.min.x, wr.rect.width()), (hl.rect.max.x, hr.rect.min.x, hr.rect.width())]));
                             ui.weak(crate::widgets::len_unit(ui));
                         });
                         if let Some(tp) = p.tab_pts.as_mut() {
@@ -1040,7 +1040,7 @@ pub(super) fn show_card_body(
     }
     // the generator's notes on this operation come last: they arrive with the toolpath, and nothing above moves then
     for (_, note) in op_notes.iter().filter(|(index, _)| *index == i) {
-        ui.add(egui::Label::new(egui::RichText::new(note).weak()).wrap(true));
+        ui.add(egui::Label::new(egui::RichText::new(note).weak()).wrap());
     }
     out.changed = changed;
     out.open_tools = open_tools;

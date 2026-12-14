@@ -17,7 +17,7 @@ use super::{CardCtx, CardLayout, CardOut};
 /// Spindle, Feed and Plunge (the stepover has its own field in the step). Returns true when something changed.
 fn relief_custom(
     ui: &mut Ui,
-    id: impl std::hash::Hash + Copy,
+    id: impl std::hash::Hash + std::fmt::Debug + Copy,
     cf: &mut Option<patiocnc_core::model::CustomFeeds>,
     t0: Option<&patiocnc_core::model::Tool>,
     l1: f32,
@@ -133,7 +133,7 @@ pub(super) fn show_picture(
                         rec(Setting::FinishLines);
                         let cur = p.f_dir.clone().unwrap_or_else(|| "x".into());
                         let name = |d: &str| match d { "y" => tr("Along Y"), "xy" => tr("Along X, then Y"), _ => tr("Along X") };
-                        egui::ComboBox::from_id_source(("pdir", id)).width(150.0).selected_text(name(&cur)).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt(("pdir", id)).width(150.0).selected_text(name(&cur)).show_ui(ui, |ui| {
                             for d in ["x", "y", "xy"] {
                                 if ui.selectable_label(cur == d, name(d)).clicked() && cur != d { p.f_dir = if d == "x" { None } else { Some(d.into()) }; changed = true; }
                             }
@@ -214,7 +214,7 @@ pub(super) fn show_relief(
         let name = elide(ui, &name, w - 30.0);
         let mut got = None;
         let mut keep = false;
-        let combo = egui::ComboBox::from_id_source(src)
+        let combo = egui::ComboBox::from_id_salt(src)
             .width(w)
             .height(420.0)
             .selected_text(name)
@@ -239,7 +239,7 @@ pub(super) fn show_relief(
                     }
                 }
                 if got.is_some() {
-                    ui.close_menu();
+                    ui.close();
                 } else if crate::widgets::click_inside_popup(ui) {
                     keep = true;
                 } // a click on tr("Metric") / tr("Imperial") leaves it open
@@ -342,7 +342,7 @@ pub(super) fn show_relief(
                                 rec(Setting::FinishLines);
                                 let cur = p.f_dir.clone().unwrap_or_else(|| "x".into());
                                 let name = |d: &str| match d { "y" => tr("Along Y"), "xy" => tr("Along X, then Y"), _ => tr("Along X") };
-                                egui::ComboBox::from_id_source(("fdir", id)).width(150.0).selected_text(name(&cur)).show_ui(ui, |ui| {
+                                egui::ComboBox::from_id_salt(("fdir", id)).width(150.0).selected_text(name(&cur)).show_ui(ui, |ui| {
                                     for d in ["x", "y", "xy"] {
                                         if ui.selectable_label(cur == d, name(d)).clicked() && cur != d { p.f_dir = if d == "x" { None } else { Some(d.into()) }; changed = true; }
                                     }

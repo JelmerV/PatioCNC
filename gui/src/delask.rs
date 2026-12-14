@@ -61,13 +61,13 @@ pub fn window(
     let (mut delete, mut keep) = (enter, esc);
     let n = patiocnc_core::selection::unit_count(doc.data(), &asked);
     egui::Window::new("Delete shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER).current_pos(ctx.screen_rect().center()).show(ctx, crate::csd::trapped(|ui| {
+        .pivot(egui::Align2::CENTER_CENTER).current_pos(ctx.content_rect().center()).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(440.0));
         if crate::csd::dialog_header(ui, &tr_n(n as u64, "Delete {n} object?", "Delete {n} objects?"), true) { keep = true; }
         // what is about to go, by name
         let rows: Vec<String> = patiocnc_core::objects::rows(doc.data()).into_iter().filter(|r| r.shapes.iter().any(|i| asked.contains(i))).map(|r| r.label).collect();
         let shown = if rows.len() > 4 { format!("{}, …", rows[..4].join(", ")) } else { rows.join(", ") };
-        ui.add(egui::Label::new(egui::RichText::new(shown).strong()).wrap(true));
+        ui.add(egui::Label::new(egui::RichText::new(shown).strong()).wrap());
         ui.add_space(4.0);
         if impacts.is_empty() && placed.is_empty() {
             ui.label(tr("No operation uses them any more."));
@@ -207,7 +207,8 @@ mod tests {
         let circle = a.doc.data().loops[1].id;
         a.doc.set_selection([circle.get()].into_iter().collect());
         a.request_delete();
-        let _ = ctx.run(
+        let _ = crate::headless::run_pass(
+            &ctx,
             egui::RawInput {
                 events: vec![key(egui::Key::Escape)],
                 ..Default::default()
@@ -229,7 +230,8 @@ mod tests {
             "Esc keeps the selection and every shape"
         );
         a.request_delete();
-        let _ = ctx.run(
+        let _ = crate::headless::run_pass(
+            &ctx,
             egui::RawInput {
                 events: vec![key(egui::Key::Enter)],
                 ..Default::default()

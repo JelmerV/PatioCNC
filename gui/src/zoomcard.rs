@@ -52,7 +52,7 @@ pub fn zoom_about(
 
 /// Plus, minus and 0 on the keyboard (not while a text field has the keyboard).
 pub fn keys(ctx: &egui::Context) -> Option<Act> {
-    if ctx.wants_keyboard_input() {
+    if ctx.egui_wants_keyboard_input() {
         return None;
     }
     ctx.input(|i| {
@@ -118,19 +118,24 @@ pub fn segmented_n(
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(half.x * n as f32, half.y), Sense::click());
     let v = ui.style().visuals.widgets.clone();
     let rad = 6.0;
-    ui.painter()
-        .rect(rect, rad, v.inactive.bg_fill, v.inactive.bg_stroke);
+    ui.painter().rect(
+        rect,
+        rad,
+        v.inactive.bg_fill,
+        v.inactive.bg_stroke,
+        egui::StrokeKind::Middle,
+    );
     let hot = resp
         .hover_pos()
         .map(|p| (((p.x - rect.min.x) / half.x).floor().max(0.0) as usize).min(n - 1));
     let mut clicked = None;
     for i in 0..n {
         let r = Rect::from_min_size(rect.min + Vec2::new(half.x * i as f32, 0.0), half);
-        let round = egui::Rounding {
-            nw: if i == 0 { rad } else { 0.0 },
-            sw: if i == 0 { rad } else { 0.0 },
-            ne: if i + 1 == n { rad } else { 0.0 },
-            se: if i + 1 == n { rad } else { 0.0 },
+        let round = egui::CornerRadius {
+            nw: if i == 0 { rad as u8 } else { 0 },
+            sw: if i == 0 { rad as u8 } else { 0 },
+            ne: if i + 1 == n { rad as u8 } else { 0 },
+            se: if i + 1 == n { rad as u8 } else { 0 },
         };
         if n > 2 && i > 0 && sel != i && sel + 1 != i {
             ui.painter().line_segment(
@@ -144,8 +149,8 @@ pub fn segmented_n(
         let on = sel == i;
         // the outline is centred on the edge of the pill: the chosen half is painted over its half of it, so it is as big as the other one
         if on {
-            let grow = |x: f32| if x > 0.0 { x + 0.5 } else { 0.0 };
-            let big = egui::Rounding {
+            let grow = |x: u8| if x > 0 { x + 1 } else { 0 };
+            let big = egui::CornerRadius {
                 nw: grow(round.nw),
                 ne: grow(round.ne),
                 sw: grow(round.sw),
@@ -183,7 +188,7 @@ pub fn seg2(
     let w = labels
         .iter()
         .map(|l| {
-            ui.fonts(|f| {
+            ui.fonts_mut(|f| {
                 f.layout_no_wrap(l.to_string(), font.clone(), Color32::WHITE)
                     .size()
                     .x
@@ -221,7 +226,7 @@ pub fn seg3(
     let w = labels
         .iter()
         .map(|l| {
-            ui.fonts(|f| {
+            ui.fonts_mut(|f| {
                 f.layout_no_wrap(l.to_string(), font.clone(), Color32::WHITE)
                     .size()
                     .x
@@ -266,8 +271,13 @@ pub fn button(
     } else {
         (v.bg_fill, v.fg_stroke.color)
     };
-    ui.painter()
-        .rect(rect, crate::theme::radius::M, fill, v.bg_stroke);
+    ui.painter().rect(
+        rect,
+        crate::theme::radius::M,
+        fill,
+        v.bg_stroke,
+        egui::StrokeKind::Middle,
+    );
     paint(ui.painter(), rect, fg);
     if tip.is_empty() {
         resp
@@ -295,9 +305,8 @@ pub fn row(
         let pr = button(ui, Vec2::new(pct_w, btn.y), false, if id == "zoomcard3d" { tr("Zoom level: 100% fits the stock in the 3D view. Click for sizes") } else { tr("Zoom level: 100% is actual size using Display DPI in Preferences. Click for sizes") }, |p, r, fg| {
             p.text(r.center(), egui::Align2::CENTER_CENTER, text, crate::theme::font(p.ctx(), crate::theme::type_scale::SMALL), fg);
         });
-        let pid = egui::Id::new((id, "menu"));
-        if pr.clicked() { ui.memory_mut(|m| m.toggle_popup(pid)); }
-        egui::popup::popup_below_widget(ui, pid, &pr, |ui| {
+        let pid = egui::Id::unique((id, "menu"));
+        crate::widgets::popup_below(&pr, pid, |ui| {
             ui.set_min_width(pct_w + 20.0);
             if ui.selectable_label(false, tr("Fit")).clicked() { act = Some(Act::Fit); }
             ui.separator();
@@ -320,7 +329,7 @@ pub fn show(
     frac: f32,
 ) -> (Option<Act>, Rect) {
     let mut act = None;
-    let r = egui::Area::new(egui::Id::new(id))
+    let r = egui::Area::new(egui::Id::unique(id))
         .order(order)
         .pivot(egui::Align2::RIGHT_TOP)
         .fixed_pos(pos)

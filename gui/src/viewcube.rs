@@ -204,8 +204,8 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let fit = fit_dist(app.ui.v3.yaw, app.ui.v3.pitch, &stk, asp, app.ui.v3.ortho);
     let mut zact = None;
     let mut fit_click = false;
-    let shown = egui::Area::new(egui::Id::new("viewcube")).order(egui::Order::Middle).pivot(egui::Align2::RIGHT_TOP).fixed_pos(rect.right_top() + Vec2::new(-10.0, 10.0)).show(ctx, |ui| {
-        egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(6.0, 6.0)).show(ui, |ui| {
+    let shown = egui::Area::new(egui::Id::unique("viewcube")).order(egui::Order::Middle).pivot(egui::Align2::RIGHT_TOP).fixed_pos(rect.right_top() + Vec2::new(-10.0, 10.0)).show(ctx, |ui| {
+        egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(6, 6)).show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
             ui.set_min_width(crate::zoomcard::ROW3_W);
             let (area, resp) = ui.horizontal(|ui| { ui.add_space((crate::zoomcard::ROW3_W - SIZE) / 2.0); ui.allocate_exact_size(Vec2::new(SIZE, SIZE), Sense::click_and_drag()) }).inner;
@@ -265,7 +265,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let mine = !app.ui.split_3d() || app.pointer_in_3d(ctx);
     let key_fit = mine
         && ctx.input(|i| i.key_pressed(egui::Key::F) && !i.modifiers.command && !i.modifiers.alt)
-        && !ctx.wants_keyboard_input();
+        && !ctx.egui_wants_keyboard_input();
     let act = zact
         .or_else(|| fit_click.then_some(crate::zoomcard::Act::Fit))
         .or_else(|| {
@@ -308,14 +308,14 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
         None => {}
     }
     if let Some(t) = tip {
-        egui::Area::new(egui::Id::new("viewcube_tip"))
+        egui::Area::new(egui::Id::unique("viewcube_tip"))
             .order(egui::Order::Tooltip)
             .pivot(egui::Align2::RIGHT_TOP)
             .fixed_pos(shown.response.rect.left_top() + Vec2::new(-8.0, 0.0))
             .interactable(false)
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style())
-                    .inner_margin(egui::Margin::symmetric(10.0, 7.0))
+                    .inner_margin(egui::Margin::symmetric(10, 7))
                     .show(ui, |ui| {
                         ui.set_max_width(210.0);
                         ui.label(t);

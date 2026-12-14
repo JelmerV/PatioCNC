@@ -2,7 +2,7 @@
 name = "patiocnc-gui"
 version = "0.8.0"
 edition = "2021"
-rust-version = "1.89"
+rust-version = "1.95"
 license = "GPL-3.0-or-later"
 description = "PatioCNC desktop app (egui)"
 
@@ -13,7 +13,9 @@ path = "src/main.rs"
 [dependencies]
 patiocnc-core = { path = ".." }
 rfd = "0.15"
-eframe = { version = "0.27", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "clipboard", "links", "x11", "wayland"] }
+# the symbol fonts (☐ ☑ ☰ ⚠ ✔) that egui bundled by default until 0.37
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 ureq = { version = "2", default-features = false, features = ["native-tls"] }
 native-tls = "0.2"
 open = "5"

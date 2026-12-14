@@ -264,7 +264,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.add_space(4.0);
             ui.label(tr("Leave a gap at least as wide as the cutter. Parts keep the gap's distance from the clamps. Parts that do not fit stay where they are. Finer turning steps fit better and take longer. Holes cut right through a part (an Inside profile as deep as the stock) can take other parts."));
         }) { close = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         ui.label(if n == 0 { tr("Select the shapes to nest first.").to_string() } else { tr_n(n as u64, "{n} part selected.", "{n} parts selected.") });
         ui.add_space(6.0);
         egui::Grid::new("nest_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
@@ -282,7 +282,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         ui.horizontal(|ui| {
             crate::widgets::check(ui, &mut app.tools.nest.turn, if app.tools.nest.shape { tr("Allow turning, in steps of") } else { tr("Allow turning by 90°") });
             if app.tools.nest.shape && app.tools.nest.turn {
-                egui::ComboBox::from_id_source("nest_step").width(60.0).selected_text(format!("{}°", app.tools.nest.step)).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("nest_step").width(60.0).selected_text(format!("{}°", app.tools.nest.step)).show_ui(ui, |ui| {
                     for v in [90.0, 45.0, 15.0] { ui.selectable_value(&mut app.tools.nest.step, v, format!("{v}°")); }
                 });
             }

@@ -460,16 +460,16 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     egui::Window::new("Import app setup").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Import app setup", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
+        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Import app setup", ctx.content_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         let w = crate::csd::dialog_w(520.0);
         ui.set_width(w);
         if crate::csd::dialog_header(ui, tr("Restore your app setup"), true) { cancel = true; }
         ui.add(egui::Label::new(egui::RichText::new(crate::widgets::elide_text(ui, &file, w - 8.0)).monospace().weak()));
         ui.add_space(6.0);
-        crate::csd::scroll(ui, 260.0, |ui| {
+        crate::csd::scroll(ui, 266.0, |ui| {
             egui::Grid::new("setup_import").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 ui.label(egui::RichText::new(tr("Made")).strong());
-                ui.add(egui::Label::new(&s.made).wrap(true));
+                ui.add(egui::Label::new(&s.made).wrap());
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Settings")).strong());
                 if s.settings { ui.label(tr("your preferences and your choices")); } else { ui.weak(tr("kept as is")); }
@@ -479,7 +479,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
                     ui.vertical(|ui| {
                         for (name, n) in &s.libs {
                             let tools = tr_n(*n as u64, "{n} tool", "{n} tools");
-                            ui.add(egui::Label::new(format!("{name} ({tools})")).wrap(true));
+                            ui.add(egui::Label::new(format!("{name} ({tools})")).wrap());
                         }
                     });
                 }
@@ -489,7 +489,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
                     ui.vertical(|ui| {
                         for (name, post, rack) in &s.machines {
                             let rack = if *rack == 0 { String::new() } else { format!(", {}", tr_n(*rack as u64, "{n} slot in its rack", "{n} slots in its rack")) };
-                            ui.add(egui::Label::new(format!("{name} ({post}{rack})")).wrap(true));
+                            ui.add(egui::Label::new(format!("{name} ({post}{rack})")).wrap());
                         }
                     });
                 }
@@ -500,7 +500,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
             });
             ui.add_space(8.0);
             let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Restoring replaces the included components and keeps the previous setup in the config folder. The open project keeps its tools and machine.")).color(col)).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("Restoring replaces the included components and keeps the previous setup in the config folder. The open project keeps its tools and machine.")).color(col)).wrap());
         });
         ui.add_space(8.0);
         ui.horizontal(|ui| {

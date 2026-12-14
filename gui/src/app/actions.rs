@@ -573,7 +573,7 @@ impl App {
             || self.ui.delete_ask.is_some()
             || self.ui.group_ask.is_some()
             || self.ui.layer_ask.is_some()
-            || ctx.wants_keyboard_input()
+            || ctx.egui_wants_keyboard_input()
             || crate::widgets::numeric_escape(ctx)
         {
             return;
@@ -643,7 +643,7 @@ impl App {
             None => r,
         };
         if r.clicked() {
-            ui.close_menu();
+            ui.close();
             let ctx = ui.ctx().clone();
             self.run_action(&ctx, id);
             return true;
@@ -773,17 +773,19 @@ mod tests {
         let mut a = App::new(None);
         let press = |a: &mut App, key: Key, mods: Modifiers| {
             let input = egui::RawInput {
-                events: vec![egui::Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers: mods,
-                }],
-                modifiers: mods,
+                events: vec![
+                    egui::Event::ModifiersChanged(mods),
+                    egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: mods,
+                    },
+                ],
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| a.action_keyboard(ctx));
+            let _ = crate::headless::run_pass(&ctx, input, |ctx| a.action_keyboard(ctx));
         };
         press(&mut a, Key::Num3, Modifiers::COMMAND);
         assert_eq!(a.ui.step, Step::Export);

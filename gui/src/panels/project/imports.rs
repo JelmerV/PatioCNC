@@ -97,7 +97,7 @@ pub(super) fn imports_section(
                     if patiocnc_core::parts::make_part(d, &sel, &name).is_some() { *changed = true; }
                 }
             });
-            if let Some(nb) = placement_fields(ui, egui::Id::new(("grp", g.id)), b, zero, false, lock_now) {
+            if let Some(nb) = placement_fields(ui, egui::Id::unique(("grp", g.id)), b, zero, false, lock_now) {
                 let new = [nb[0], nb[1], nb[0] + nb[2], nb[1] + nb[3]];
                 let mut refs: Vec<&mut patiocnc_core::model::LoopData> = d.loops.iter_mut().filter(|l| l.grp == Some(g.id)).collect();
                 shapes::fit_to_bbox(&mut refs, b, new);
@@ -130,7 +130,7 @@ pub(super) fn imports_section(
                 });
             });
             let b = [bd.x, bd.y, bd.x + bd.w, bd.y + bd.h()];
-            if let Some(nb) = placement_fields(ui, egui::Id::new("backdrop_box"), b, zero, true, false) {
+            if let Some(nb) = placement_fields(ui, egui::Id::unique("backdrop_box"), b, zero, true, false) {
                 bd.x = nb[0]; bd.y = nb[1]; bd.w = nb[2].max(0.1);
                 *changed = true;
             }
@@ -168,7 +168,7 @@ pub(super) fn imports_section(
             });
             let (w, h) = rel.size();
             let b = [rel.x, rel.y, rel.x + w, rel.y + h];
-            if let Some(nb) = placement_fields(ui, egui::Id::new("relief_box"), b, zero, true, false) {
+            if let Some(nb) = placement_fields(ui, egui::Id::unique("relief_box"), b, zero, true, false) {
                 rel.x = nb[0]; rel.y = nb[1];
                 rel.scale = (nb[2] / (rel.nx as f64 * rel.res)).max(0.001);
                 *changed = true;

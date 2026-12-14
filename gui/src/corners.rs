@@ -147,7 +147,7 @@ pub fn cutter_row(
             ui.horizontal(|ui| {
                 crate::widgets::len(ui, [70.0, 24.0], dia, 0.1, 50.0, 0.25, 3, "");
                 ui.weak(crate::widgets::len_unit(ui));
-                egui::ComboBox::from_id_source("dog_tool").selected_text(tr("from tool")).width(110.0).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("dog_tool").selected_text(tr("from tool")).width(110.0).show_ui(ui, |ui| {
                     for (n, d) in tools { if ui.selectable_label(false, format!("{n} ({})", crate::widgets::fmt_len(ui, *d))).clicked() { *dia = *d; } }
                 });
             });
@@ -319,7 +319,7 @@ fn fillet_base(ctx: &egui::Context, app: &App, node: bool) -> egui::Pos2 {
     if !node {
         return a;
     }
-    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new("Edit points"));
+    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("Edit points"));
     match ctx.memory(|m| m.area_rect(layer.id)) {
         Some(r) => egui::pos2(a.x, r.bottom() + 8.0),
         None => egui::pos2(a.x, a.y + 160.0),
@@ -444,7 +444,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.add_space(4.0);
             ui.label(tr("Dogbones here change the drawing itself (useful for a DXF sent elsewhere). For a non-destructive relief that follows the cutter, use the Corners option on a Profile or Pocket operation instead."));
         }) { close = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         let k = app.canvas.node_sel.len();
         ui.label(if node { if k == 0 { tr("Select points first: click one, Shift-click or drag a box for several.").to_string() } else { tr_n(k as u64, "{n} point selected.", "{n} points selected.") } }
                  else if n == 0 { tr("Select one or more shapes first.").to_string() } else { tr_n(n as u64, "{n} shape selected.", "{n} shapes selected.") });

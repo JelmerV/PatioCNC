@@ -113,10 +113,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
             let px = bm.luma.iter().map(|&v| Color32::from_gray(v)).collect();
             t.tex = Some(ctx.load_texture(
                 "trace_src",
-                egui::ColorImage {
-                    size: [bm.w, bm.h],
-                    pixels: px,
-                },
+                egui::ColorImage::new([bm.w, bm.h], px),
                 egui::TextureOptions::LINEAR,
             ));
         }
@@ -133,7 +130,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
     }
     // as large as the window allows: the picture is what the settings are judged by
     let (dw, ph) = {
-        let r = ctx.screen_rect();
+        let r = ctx.content_rect();
         (
             (r.width() - 140.0).clamp(380.0, 660.0),
             (r.height() - 90.0 - 370.0).clamp(160.0, 460.0),
@@ -143,7 +140,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
         .current_pos(crate::csd::spot(ctx, "Import bitmap", egui::pos2(560.0, 172.0))).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(dw);
         if crate::csd::dialog_header(ui, tr("Import bitmap"), true) { cancel = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         let (bw, bh) = t.bm.as_ref().map(|b| (b.w as f32, b.h as f32)).unwrap_or((1.0, 1.0));
         // the picture, dimmed, with the traced outlines on top
         let size = Vec2::new(dw, (dw * bh / bw).min(ph));
@@ -162,7 +159,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
                 Rect::from_min_max(img.min, Pos2::new(img.max.x, reg.min.y)), Rect::from_min_max(Pos2::new(img.min.x, reg.max.y), img.max),
                 Rect::from_min_max(Pos2::new(img.min.x, reg.min.y), Pos2::new(reg.min.x, reg.max.y)), Rect::from_min_max(Pos2::new(reg.max.x, reg.min.y), Pos2::new(img.max.x, reg.max.y)),
             ] { painter.rect_filled(r, 0.0, shade); }
-            painter.rect_stroke(reg, 0.0, Stroke::new(1.0_f32, Color32::from_rgb(0x30, 0x90, 0xe0)));
+            painter.rect_stroke(reg, 0.0, Stroke::new(1.0_f32, Color32::from_rgb(0x30, 0x90, 0xe0)), egui::StrokeKind::Middle);
         }
         if let Some(Ok(imp)) = &t.result {
             let k = reg.width() / imp.width_mm as f32;
@@ -180,7 +177,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
             let dark = ui.visuals().dark_mode;
             painter.rect_filled(rect, 4.0, Color32::from_black_alpha(if dark { 125 } else { 70 }));
             let pill = Rect::from_center_size(rect.center(), Vec2::new(170.0, 44.0));
-            painter.rect(pill, 12.0, ui.visuals().window_fill().gamma_multiply(0.95), ui.visuals().widgets.noninteractive.bg_stroke);
+            painter.rect(pill, 12.0, ui.visuals().window_fill().gamma_multiply(0.95), ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Middle);
             egui::Spinner::new().size(18.0).paint_at(ui, Rect::from_center_size(Pos2::new(pill.left() + 32.0, pill.center().y), Vec2::splat(18.0)));
             painter.text(Pos2::new(pill.left() + 55.0, pill.center().y), egui::Align2::LEFT_CENTER, tr("Tracing\u{2026}"), egui::TextStyle::Body.resolve(ui.style()), ui.visuals().text_color());
         }

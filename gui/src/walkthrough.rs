@@ -27,7 +27,7 @@ fn frames(a: &mut App, ctx: &egui::Context, n: usize) {
             time: Some(0.1 * (i + 1) as f64),
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
+        let _ = crate::headless::run_ui(ctx, input, |ui| a.ui_frame(ui));
     }
 }
 

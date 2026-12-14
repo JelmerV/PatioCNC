@@ -57,7 +57,7 @@ pub fn window(
         .movable(false)
         .resizable(false)
         .pivot(egui::Align2::CENTER_CENTER)
-        .current_pos(ctx.screen_rect().center())
+        .current_pos(ctx.content_rect().center())
         .show(ctx, crate::csd::trapped(|ui| {
             ui.set_width(crate::csd::dialog_w(400.0));
             if crate::csd::dialog_header(ui, tr("Group across layers"), true) { cancel = true; }
@@ -65,9 +65,9 @@ pub fn window(
             ui.add(egui::Label::new(tr_f(
                 "The selected objects are on different layers ({layers}). Choose which layer the group should belong to:",
                 &[("layers", &involved_names.join(", "))],
-            )).wrap(true));
+            )).wrap());
             ui.add_space(8.0);
-            egui::ScrollArea::vertical().id_source("group_layer_pick").max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("group_layer_pick").max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
                 for l in &all_layers {
                     ui.horizontal(|ui| {
                         let c = l.rgb().unwrap_or([0x80, 0x80, 0x80]);
@@ -159,7 +159,8 @@ mod tests {
         a.ui.group_ask.as_mut().unwrap().target = target;
         let ctx = egui::Context::default();
         let draw = |a: &mut App, events| {
-            ctx.run(
+            crate::headless::run_pass(
+                &ctx,
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -253,7 +254,8 @@ mod tests {
         }
         let ctx = egui::Context::default();
         let mut out = None;
-        let _ = ctx.run(
+        let _ = crate::headless::run_pass(
+            &ctx,
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,

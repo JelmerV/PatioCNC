@@ -42,16 +42,18 @@ mod cases {
         }
         fn frame(&mut self, events: Vec<egui::Event>, modifiers: Modifiers) {
             self.t += 0.1;
-            let _ = self.ctx.run(
+            let _ = crate::headless::run_ui(
+                &self.ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0))),
                     time: Some(self.t),
-                    events,
-                    modifiers,
+                    events: std::iter::once(egui::Event::ModifiersChanged(modifiers))
+                        .chain(events)
+                        .collect(),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| canvas(ui, &mut self.app));
+                |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| canvas(ui, &mut self.app));
                 },
             );
         }

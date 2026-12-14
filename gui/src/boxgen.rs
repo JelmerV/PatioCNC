@@ -219,7 +219,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.add_space(4.0);
             ui.label(tr("The material thickness is the stock's. Fingers alternate from plate to plate; each corner belongs to one plate."));
         }) { close = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         ui.weak(tr_f("Material {t} thick (the stock). Sizes are outside sizes.", &[("t", &crate::widgets::fmt_len(ui, thick))]));
         let (lw, gap, sp) = (lw_now(), 20.0_f32, 8.0_f32);
         let spacer = |ui: &mut egui::Ui| { ui.allocate_exact_size(egui::vec2(gap, 1.0), egui::Sense::hover()); };

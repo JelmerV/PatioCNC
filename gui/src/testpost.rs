@@ -12,13 +12,13 @@ fn code_view(ui: &mut Ui, id: &str, lines: &[String], h: f32) {
     let font = egui::TextStyle::Monospace.resolve(ui.style());
     let (col, weak) = (ui.visuals().text_color(), ui.visuals().weak_text_color());
     let digits = lines.len().max(1).to_string().len();
-    let gutter = ui.fonts(|f| {
+    let gutter = ui.fonts_mut(|f| {
         f.layout_no_wrap("0".repeat(digits), font.clone(), weak)
             .size()
             .x
     }) + 10.0;
     egui::ScrollArea::vertical()
-        .id_source(id)
+        .id_salt(id)
         .max_height(h)
         .min_scrolled_height(h)
         .auto_shrink([false, false])
@@ -73,7 +73,7 @@ pub fn window(ctx: &egui::Context, libs: &Libraries, open: &mut bool) {
         .unwrap_or_else(|| m.name.clone());
     let report = check_machine(&m, &label, units);
     let source = post_source(&m);
-    let scr = ctx.screen_rect();
+    let scr = ctx.content_rect();
     let w = (scr.width() - 60.0).min(1100.0);
     let pane_h = (scr.height() - 390.0).clamp(110.0, 520.0);
     let mut close = false;
@@ -82,16 +82,16 @@ pub fn window(ctx: &egui::Context, libs: &Libraries, open: &mut bool) {
         ui.set_width(w);
         if crate::csd::dialog_header(ui, &tr_f("Test post: {name}", &[("name", &m.name)]), true) { close = true; }
         let cmd = format!("patio-gcode --check-post {label}{}", if imperial { " --imperial" } else { "" });
-        ui.add(egui::Label::new(egui::RichText::new(tr_f("The test program as this machine's post writes it: what {command} prints.", &[("command", &cmd)])).weak()).wrap(true));
+        ui.add(egui::Label::new(egui::RichText::new(tr_f("The test program as this machine's post writes it: what {command} prints.", &[("command", &cmd)])).weak()).wrap());
         ui.add_space(4.0);
         // what the check found: the capabilities and settings, the notes, or the error
-        egui::ScrollArea::vertical().id_source("testpost_report").max_height(96.0).auto_shrink([false, true]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("testpost_report").max_height(96.0).auto_shrink([false, true]).show(ui, |ui| {
             match &report {
                 Ok(r) => {
-                    for l in &r.summary { ui.add(egui::Label::new(egui::RichText::new(l).monospace().small().weak()).wrap(true)); }
+                    for l in &r.summary { ui.add(egui::Label::new(egui::RichText::new(l).monospace().small().weak()).wrap()); }
                     for n in &r.notes { crate::msg::line(ui, crate::app::Level::Info, n); }
                 }
-                Err(e) => { ui.add(egui::Label::new(egui::RichText::new(e).color(crate::msg::colour(crate::app::Level::Error, ui.visuals().dark_mode))).wrap(true)); }
+                Err(e) => { ui.add(egui::Label::new(egui::RichText::new(e).color(crate::msg::colour(crate::app::Level::Error, ui.visuals().dark_mode))).wrap()); }
             }
         });
         ui.add_space(6.0);

@@ -2,7 +2,7 @@
 
 ## Build and test
 
-Needs Rust 1.89+ (`rust-version` in `Cargo.toml`). The core is pure Rust: no C or C++ compiler is needed.
+Needs Rust 1.95+ for the workspace (`rust-version` in `gui/Cargo.toml`; the core alone, 1.89+). The core is pure Rust: no C or C++ compiler is needed.
 On Linux the GUI also needs the window libraries CI installs:
 `libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev`,
 plus `libssl-dev` and `pkg-config` for OpenSSL, which `openssl-sys` builds because `gui/Cargo.toml` uses

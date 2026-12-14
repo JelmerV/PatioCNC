@@ -75,7 +75,7 @@ pub fn line(ui: &mut egui::Ui, level: Level, text: &str) -> egui::Response {
         sign(ui, level);
         ui.add(
             egui::Label::new(egui::RichText::new(crate::widgets::localize(ui, text)).color(col))
-                .wrap(true),
+                .wrap(),
         )
     })
     .inner

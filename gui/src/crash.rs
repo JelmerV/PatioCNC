@@ -183,7 +183,7 @@ pub fn bar(ui: &mut egui::Ui, crash_report: &mut Option<PathBuf>, dark: bool) {
                     ))
                     .color(col),
                 )
-                .wrap(true),
+                .wrap(),
             );
         });
     });
@@ -251,7 +251,8 @@ mod tests {
         let mut app = crate::app::App::new(None);
         app.ui.crash_report = Some(PathBuf::from("/tmp/crash-12345.txt"));
         let ctx = egui::Context::default();
-        let out = ctx.run(
+        let out = crate::headless::run_ui(
+            &ctx,
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -259,7 +260,7 @@ mod tests {
                 )),
                 ..Default::default()
             },
-            |ctx| app.ui_frame(ctx),
+            |ui| app.ui_frame(ui),
         );
         let mut texts = Vec::new();
         fn walk(s: &egui::Shape, out: &mut Vec<String>) {

@@ -292,7 +292,7 @@ fn ready_window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option
     let mut close = false;
     let mut pick: Option<usize> = None;
     egui::Window::new("Add a ready-made library").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Add a ready-made library", ctx.screen_rect().center()))
+        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Add a ready-made library", ctx.content_rect().center()))
         .show(ctx, crate::csd::trapped(|ui| {
             if crate::csd::dialog_header(ui, tr("Add a ready-made library"), true) { close = true; }
             ui.set_min_width(340.0);
@@ -306,7 +306,7 @@ fn ready_window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option
             ui.add_space(2.0);
             ui.weak(tr("\"added\" marks libraries you already have."));
             ui.add_space(4.0);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Brand names are trademarks of their owners; PatioCNC is not affiliated with or endorsed by them. Dimensions come from the makers' published catalogs; speeds and feeds are generic starting values, not the makers' recommendations.")).small().weak()).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("Brand names are trademarks of their owners; PatioCNC is not affiliated with or endorsed by them. Dimensions come from the makers' published catalogs; speeds and feeds are generic starting values, not the makers' recommendations.")).small().weak()).wrap());
         }));
     if pick.is_some() {
         close = true;
@@ -344,7 +344,7 @@ pub fn tool_manager(ctx: &egui::Context, app: &mut App) {
     .current_pos(crate::csd::spot(
         ctx,
         "Tool library",
-        ctx.screen_rect().center(),
+        ctx.content_rect().center(),
     ))
     .show(
         ctx,
@@ -398,10 +398,10 @@ fn body(ui: &mut Ui, app: &mut App) {
     // each side scrolls on its own: the list inside tool_list, the form in its own scroll area, so wheeling over one never moves the other
     // The panes take what the window leaves after the footer. The footer's real height is measured (last frame's), because a guess that is
     // too small makes the window taller every frame: it grows to fit the content and the panes then grow to fill the window.
-    let fkey = egui::Id::new("toolmgr_footer_h");
+    let fkey = egui::Id::unique("toolmgr_footer_h");
     let footer = ui.ctx().data(|d| d.get_temp::<f32>(fkey)).unwrap_or(110.0);
     let room = (ui.available_height() - footer)
-        .clamp(120.0, (ui.ctx().screen_rect().height() - 140.0).max(160.0));
+        .clamp(120.0, (ui.ctx().content_rect().height() - 140.0).max(160.0));
     let h = room.max(120.0);
     let y_start = ui.min_rect().max.y;
     ui.horizontal_top(|ui| {
@@ -420,7 +420,7 @@ fn body(ui: &mut Ui, app: &mut App) {
         let w = ui.available_width().max(380.0);
         ui.allocate_ui_with_layout(egui::vec2(w, h), Layout::top_down(Align::LEFT), |ui| {
             egui::ScrollArea::vertical()
-                .id_source("toolform")
+                .id_salt("toolform")
                 .max_height(h)
                 .min_scrolled_height(h)
                 .auto_shrink([false, false])
@@ -511,7 +511,7 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
     };
     let mut shown = 0usize;
     egui::ScrollArea::vertical()
-        .id_source("toollist")
+        .id_salt("toollist")
         .max_height(h - 44.0 - 30.0)
         .auto_shrink([false, false])
         .show_following(ui, |ui| {
@@ -538,7 +538,7 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
                 let ur = egui::CollapsingHeader::new(
                     egui::RichText::new(format!("{label}  ({})", g.len())).strong(),
                 )
-                .id_source(("tgrp", lib.id.clone(), sys))
+                .id_salt(("tgrp", lib.id.clone(), sys))
                 .open(Some(unit_open))
                 .show(ui, |ui| {
                     let mut kinds: Vec<(usize, &str)> =
@@ -567,7 +567,7 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
                                 .small()
                                 .weak(),
                         )
-                        .id_source(("tgrp", lib.id.clone(), sys, ko))
+                        .id_salt(("tgrp", lib.id.clone(), sys, ko))
                         .open(Some(type_open))
                         .show(ui, |ui| {
                             for t in g
@@ -816,7 +816,7 @@ fn units_row(
     ui.horizontal(|ui| {
         ui.set_max_width((ui.available_width() - 1.0).max(100.0));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            egui::ComboBox::from_id_source("tspd")
+            egui::ComboBox::from_id_salt("tspd")
                 .width(
                     crate::widgets::combo_fit(
                         ui,
@@ -853,7 +853,11 @@ fn lib_row(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct> {
         ui.available_rect_before_wrap().min,
         egui::vec2(avail + 8.0, h),
     );
-    let mut child = ui.child_ui(r, Layout::left_to_right(Align::Center));
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(r)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
     child.set_clip_rect(r.expand(1.0));
     let act = lib_row_inner(&mut child, libs);
     ui.allocate_space(egui::vec2(avail, h));
@@ -876,7 +880,7 @@ fn lib_row_inner(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct
             ),
             212.0,
         );
-        egui::ComboBox::from_id_source("libsel")
+        egui::ComboBox::from_id_salt("libsel")
             .width(212.0)
             .selected_text(shown)
             .show_ui(ui, |ui| {
@@ -1029,7 +1033,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                     ui.end_row();
                 }}; }
                 rlabel(ui, lw, tr("Shape"));
-                egui::ComboBox::from_id_source("tshape").width(fw - 4.0).selected_text(shape_label(&t.shape)).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("tshape").width(fw - 4.0).selected_text(shape_label(&t.shape)).show_ui(ui, |ui| {
                     for (key, lab) in SHAPES { if ui.selectable_label(t.shape == key, tr(lab)).clicked() {
                         t.shape = key.into();
                         // a tapered ball nose has a rounded tip by definition
@@ -1125,9 +1129,9 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                 if n % 2 == 1 { ui.end_row(); }
             });
             if pen {
-                ui.add(egui::Label::new(egui::RichText::new(tr("A pen has no spindle. Line width is how wide its line is; draw speed is how fast it moves on the paper and pen down is how fast it lowers.")).weak()).wrap(true));
+                ui.add(egui::Label::new(egui::RichText::new(tr("A pen has no spindle. Line width is how wide its line is; draw speed is how fast it moves on the paper and pen down is how fast it lowers.")).weak()).wrap());
             } else {
-            ui.add(egui::Label::new(egui::RichText::new(tr_f("Cut length is how deep the flutes reach and shank dia. the bit above them{stickout}; 0 means unknown and switches those checks off for this tool.", &[("stickout", &if app.doc.data().machine.as_ref().is_some_and(|m| m.holder_on) { tr(", stick-out how far the tip stands below the holder") } else { "" })])).small().weak()).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr_f("Cut length is how deep the flutes reach and shank dia. the bit above them{stickout}; 0 means unknown and switches those checks off for this tool.", &[("stickout", &if app.doc.data().machine.as_ref().is_some_and(|m| m.holder_on) { tr(", stick-out how far the tip stands below the holder") } else { "" })])).small().weak()).wrap());
             if let Some(m) = &app.doc.data().machine {
                 let warn = m.hold_text(&t);
                 if !warn.is_empty() {

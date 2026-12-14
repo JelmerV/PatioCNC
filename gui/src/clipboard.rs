@@ -9,12 +9,12 @@ thread_local! {
     static CLIPBOARD: RefCell<Option<ClipboardContext>> = const { RefCell::new(None) };
 }
 
-/// egui-winit 0.27 consumes the paste key press to emit a text-only Paste event.
+/// egui-winit (0.27 to 0.38) consumes the paste key press to emit a text-only Paste event.
 /// The release still arrives. A V release without a matching press covers releasing
 /// Ctrl/Cmd first. Keep egui's original text event for focused text fields.
 pub fn forward_shortcut(ctx: &egui::Context, raw: &mut egui::RawInput) {
     let (focused, mut v_pressed) = ctx.input(|i| (i.focused, i.key_down(Key::V)));
-    if !focused || !raw.focused || ctx.wants_keyboard_input() {
+    if !focused || !raw.focused || ctx.egui_wants_keyboard_input() {
         return;
     }
 
@@ -150,14 +150,14 @@ mod tests {
     #[test]
     fn paste_release_reaches_the_editor_even_if_ctrl_was_released_first() {
         let ctx = egui::Context::default();
-        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let _ = crate::headless::run_pass(&ctx, egui::RawInput::default(), |_| {});
         for modifiers in [Modifiers::COMMAND, Modifiers::NONE] {
             let mut input = egui::RawInput {
                 events: vec![v(false, modifiers)],
                 ..Default::default()
             };
             forward_shortcut(&ctx, &mut input);
-            let _ = ctx.run(input, |ctx| {
+            let _ = crate::headless::run_pass(&ctx, input, |ctx| {
                 assert!(ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::V)));
             });
         }
@@ -166,21 +166,21 @@ mod tests {
     #[test]
     fn plain_v_and_text_edit_paste_keep_their_existing_events() {
         let ctx = egui::Context::default();
-        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let _ = crate::headless::run_pass(&ctx, egui::RawInput::default(), |_| {});
         let input = egui::RawInput {
             events: vec![v(true, Modifiers::NONE)],
             ..Default::default()
         };
-        let _ = ctx.run(input, |_| {});
+        let _ = crate::headless::run_pass(&ctx, input, |_| {});
         let mut release = egui::RawInput {
             events: vec![v(false, Modifiers::NONE)],
             ..Default::default()
         };
         forward_shortcut(&ctx, &mut release);
         assert_eq!(release.events.len(), 1);
-        let _ = ctx.run(release, |_| {});
+        let _ = crate::headless::run_pass(&ctx, release, |_| {});
 
-        ctx.memory_mut(|m| m.request_focus(egui::Id::new("text field")));
+        ctx.memory_mut(|m| m.request_focus(egui::Id::unique("text field")));
         let paste = Event::Paste("example".into());
         let mut input = egui::RawInput {
             events: vec![paste.clone(), v(false, Modifiers::COMMAND)],

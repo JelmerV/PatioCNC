@@ -57,7 +57,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 }) {
                     close = true;
                 }
-                crate::csd::scroll(ui, 90.0, |ui| {
+                crate::csd::scroll(ui, 96.0, |ui| {
                     ui.label(if n == 0 {
                         tr("Select one or more shapes first.").to_string()
                     } else {

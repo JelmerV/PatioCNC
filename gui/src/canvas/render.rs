@@ -71,10 +71,7 @@ pub(super) fn sync_textures(ctx: &egui::Context, doc: &Document, canvas: &mut Ca
                     px[(hh - 1 - y) * w + x] = Color32::from_rgba_unmultiplied(v, v, v, 215);
                 }
             }
-            let img = egui::ColorImage {
-                size: [w, hh],
-                pixels: px,
-            };
+            let img = egui::ColorImage::new([w, hh], px);
             canvas.relief_tex = Some((
                 key,
                 ctx.load_texture("relief", img, egui::TextureOptions::LINEAR),
@@ -183,7 +180,12 @@ pub(super) fn paint(
     let sr = Rect::from_two_pos(to_s([0.0, 0.0]), to_s([sw, sh]));
     let mat = th.material(&d.stock.mat);
     painter.rect_filled(sr, 0.0, mat.fill);
-    painter.rect_stroke(sr, 0.0, Stroke::new(1.5_f32, mat.stroke));
+    painter.rect_stroke(
+        sr,
+        0.0,
+        Stroke::new(1.5_f32, mat.stroke),
+        egui::StrokeKind::Middle,
+    );
     // the Part editor: the rest of the drawing, the other instances of the Part among it, dimmed under the Part being edited
     if let Some(g) = &part_ghosts {
         painter.rect_filled(sr, 0.0, th.view().gamma_multiply(0.35));
@@ -220,13 +222,14 @@ pub(super) fn paint(
             // an unlocked backdrop shows its frame and corner handles (drag the picture to move it, a corner to resize it)
             if !bd.locked && app.canvas.mode == Mode::Select {
                 let c = Color32::from_rgb(90, 170, 255);
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, c));
+                painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, c), egui::StrokeKind::Middle);
                 for k in 0..4 {
                     painter.rect(
                         Rect::from_center_size(bd_corner(&view, bd, k), Vec2::splat(9.0)),
                         1.0,
                         c,
                         Stroke::new(1.0_f32, Color32::WHITE),
+                        egui::StrokeKind::Middle,
                     );
                 }
             }
@@ -245,7 +248,12 @@ pub(super) fn paint(
         let pm = th.material(&pc.mat);
         let r = Rect::from_two_pos(to_s([pc.x, pc.y]), to_s([pc.x + pc.w, pc.y + pc.h]));
         painter.rect_filled(r, 0.0, pm.fill);
-        painter.rect_stroke(r, 0.0, Stroke::new(1.5_f32, pm.stroke));
+        painter.rect_stroke(
+            r,
+            0.0,
+            Stroke::new(1.5_f32, pm.stroke),
+            egui::StrokeKind::Middle,
+        );
         painter.text(
             r.left_top() + egui::vec2(0.0, -3.0),
             egui::Align2::LEFT_BOTTOM,
@@ -299,6 +307,7 @@ pub(super) fn paint(
                 },
                 Color32::from_rgb(0xe0, 0x1b, 0x24),
             ),
+            egui::StrokeKind::Middle,
         );
         if hit {
             let ops: Vec<String> = hit_by.iter().map(|o| (o + 1).to_string()).collect();
@@ -311,9 +320,14 @@ pub(super) fn paint(
                 && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| {
                     (p.x - c0.x).abs() < 11.0 && p.y > c0.y - 21.0 && p.y < c0.y + 3.0
                 })
-                && !ui.memory(|m| m.any_popup_open())
+                && !crate::widgets::any_popup_open(ui.ctx())
             {
-                egui::show_tooltip_text(ui.ctx(), egui::Id::new(("clamp_hit", i)), tip);
+                crate::widgets::show_tooltip_text(
+                    ui.ctx(),
+                    ui.layer_id(),
+                    egui::Id::unique(("clamp_hit", i)),
+                    &tip,
+                );
             }
         }
         painter.line_segment(
@@ -351,7 +365,12 @@ pub(super) fn paint(
                 Color32::WHITE,
             );
         }
-        painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, mat.stroke));
+        painter.rect_stroke(
+            r,
+            0.0,
+            Stroke::new(1.0_f32, mat.stroke),
+            egui::StrokeKind::Middle,
+        );
     }
     let (zx, zy) = d.stock.work_zero_xy();
     let z = to_s([zx, zy]);
@@ -685,6 +704,7 @@ pub(super) fn paint(
                 r,
                 0.0,
                 Stroke::new(1.0_f32, th.shape_selected().gamma_multiply(0.3)),
+                egui::StrokeKind::Middle,
             );
         } else {
             let faint = Stroke::new(1.0_f32, th.shape_selected().gamma_multiply(0.6));
@@ -760,7 +780,12 @@ pub(super) fn paint(
             for h in 0..8 {
                 let hr = Rect::from_center_size(handle_screen(&view, b, h), Vec2::splat(9.0));
                 painter.rect_filled(hr, 2.0, th.view());
-                painter.rect_stroke(hr, 2.0, Stroke::new(1.5_f32, th.accent()));
+                painter.rect_stroke(
+                    hr,
+                    2.0,
+                    Stroke::new(1.5_f32, th.accent()),
+                    egui::StrokeKind::Middle,
+                );
             }
         }
     }
@@ -774,7 +799,12 @@ pub(super) fn paint(
             if let Some(cur) = pointer_w {
                 let r = Rect::from_two_pos(to_s(*start), to_s(cur));
                 painter.rect_filled(r, 0.0, th.accent().gamma_multiply(0.12));
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, th.accent()));
+                painter.rect_stroke(
+                    r,
+                    0.0,
+                    Stroke::new(1.0_f32, th.accent()),
+                    egui::StrokeKind::Middle,
+                );
             }
         }
         // where a click would add a point
@@ -807,7 +837,12 @@ pub(super) fn paint(
             }
             let r = Rect::from_center_size(s, Vec2::splat(if hot { 9.0 } else { 7.0 }));
             painter.rect_filled(r, 1.5, if sel { th.accent() } else { Color32::WHITE });
-            painter.rect_stroke(r, 1.5, Stroke::new(1.5_f32, th.accent()));
+            painter.rect_stroke(
+                r,
+                1.5,
+                Stroke::new(1.5_f32, th.accent()),
+                egui::StrokeKind::Middle,
+            );
         }
     }
 
@@ -1117,7 +1152,12 @@ pub(super) fn paint(
                     painter.line_segment([s - Vec2::new(0.0, 8.0), s + Vec2::new(0.0, 8.0)], st);
                 }
                 if e.kind == DrawKind::PointGrid {
-                    painter.rect_stroke(Rect::from_two_pos(to_s(a), to_s(b)), 0.0, faint);
+                    painter.rect_stroke(
+                        Rect::from_two_pos(to_s(a), to_s(b)),
+                        0.0,
+                        faint,
+                        egui::StrokeKind::Middle,
+                    );
                 } else {
                     painter.circle_stroke(
                         to_s(a),
@@ -1195,7 +1235,12 @@ pub(super) fn paint(
                     3.0,
                 ));
             } else {
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, color));
+                painter.rect_stroke(
+                    r,
+                    0.0,
+                    Stroke::new(1.0_f32, color),
+                    egui::StrokeKind::Middle,
+                );
             }
         }
     }
@@ -1276,7 +1321,12 @@ pub(super) fn paint(
         let st = Stroke::new(2.0_f32, th.shape_selected());
         match m.kind {
             crate::osnap::Kind::Corner | crate::osnap::Kind::Stock => {
-                painter.rect_stroke(Rect::from_center_size(c, Vec2::splat(11.0)), 0.0, st);
+                painter.rect_stroke(
+                    Rect::from_center_size(c, Vec2::splat(11.0)),
+                    0.0,
+                    st,
+                    egui::StrokeKind::Middle,
+                );
             }
             crate::osnap::Kind::Midpoint => {
                 painter.add(egui::Shape::closed_line(
@@ -1420,7 +1470,7 @@ pub(super) fn part_edit_bar(ctx: &egui::Context, app: &App, rect: Rect) -> bool 
     };
     let th = app.ui.theme;
     let mut done = false;
-    egui::Area::new(egui::Id::new("part_edit_bar"))
+    egui::Area::new(egui::Id::unique("part_edit_bar"))
         .order(egui::Order::Foreground)
         .pivot(egui::Align2::CENTER_TOP)
         .fixed_pos(Pos2::new(
@@ -1533,7 +1583,7 @@ fn draw_shapes_mesh(
         dark,
         accent: th.accent(),
     };
-    let cache_id = egui::Id::new("shapes_mesh_cache");
+    let cache_id = egui::Id::unique("shapes_mesh_cache");
     let build = || {
         let mut tess = egui::epaint::Tessellator::new(
             ppp,
@@ -1786,7 +1836,7 @@ fn draw_toolpath_runs(
         styles_hash: hash_styles(op_styles),
     };
     let base = view.w2s(shift);
-    let cache_id = egui::Id::new(("toolpath_mesh_cache", part_idx));
+    let cache_id = egui::Id::unique(("toolpath_mesh_cache", part_idx));
     let cached: std::sync::Arc<CachedMesh> = match ctx
         .data(|d| d.get_temp::<std::sync::Arc<CachedMesh>>(cache_id))
     {
@@ -1964,7 +2014,7 @@ fn updating_badge(
     if tp.jobs.gen_job.is_none() {
         return;
     }
-    let key = egui::Id::new("stale_since");
+    let key = egui::Id::unique("stale_since");
     let ctx = painter.ctx();
     let stale = stale_ops.filter(|s| !s.is_empty());
     let Some(stale) = stale else {
@@ -2010,8 +2060,9 @@ fn updating_badge(
     painter.rect(
         r,
         6.0,
-        ctx.style().visuals.window_fill,
+        ctx.global_style().visuals.window_fill,
         Stroke::new(1.0_f32, accent.gamma_multiply(0.6)),
+        egui::StrokeKind::Middle,
     );
     painter.galley(at, g, accent);
 }

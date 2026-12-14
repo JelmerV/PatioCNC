@@ -46,11 +46,11 @@ pub fn card(
         return;
     }
     let ids: Vec<OperationId> = op_sel.iter().copied().collect();
-    let editing_key = egui::Id::new("multiop_editing");
+    let editing_key = egui::Id::unique("multiop_editing");
     let mut editing: Vec<Field> = ui
         .data(|x| x.get_temp::<Vec<Field>>(editing_key))
         .unwrap_or_default();
-    egui::Frame::group(ui.style()).fill(ui.visuals().faint_bg_color).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
+    egui::Frame::group(ui.style()).fill(ui.visuals().faint_bg_color).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.strong(tr_f("{n} operations selected", &[("n", &ids.len())]));
@@ -59,7 +59,7 @@ pub fn card(
             });
         });
         let names: Vec<String> = d.ops.iter().filter(|o| ids.contains(&o.id)).map(objects::operation_name).collect();
-        ui.add(egui::Label::new(egui::RichText::new(names.join(" · ")).weak().small()).wrap(true));
+        ui.add(egui::Label::new(egui::RichText::new(names.join(" · ")).weak().small()).wrap());
         let fields = multiop::fields(d, &ids);
         if fields.is_empty() { ui.weak(tr("These operations have no settings in common.")); return; }
         ui.add_space(4.0);
@@ -76,7 +76,7 @@ pub fn card(
                         let tip = mixed_tip(d, &s, name_of);
                         let mut pick = None;
                         crate::widgets::why_ui(ui.add_enabled_ui(!tools.is_empty(), |ui| {
-                            egui::ComboBox::from_id_source("multiop_tool").width(200.0).selected_text(shown).show_ui(ui, |ui| {
+                            egui::ComboBox::from_id_salt("multiop_tool").width(200.0).selected_text(shown).show_ui(ui, |ui| {
                                 for (id, name) in &tools { if ui.selectable_label(!s.is_mixed() && s.first() == id, name).clicked() { pick = Some(id.clone()); } }
                             }).response.on_hover_text(tip)
                         }), tools.is_empty().then(|| multiop::tools_note(d, &ids).map(tr).unwrap_or(tr("No cutter in the tool list can do all of these operations"))));
@@ -107,7 +107,7 @@ pub fn card(
                         let shown = if s.is_mixed() { tr("Mixed").to_string() } else { label(s.first()) };
                         let tip = mixed_tip(d, &s, label);
                         let mut pick = None;
-                        egui::ComboBox::from_id_source("multiop_dir").width(140.0).selected_text(shown).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt("multiop_dir").width(140.0).selected_text(shown).show_ui(ui, |ui| {
                             for conv in [false, true] { if ui.selectable_label(!s.is_mixed() && *s.first() == conv, label(&conv)).clicked() { pick = Some(conv); } }
                         }).response.on_hover_text(tip);
                         if let Some(conv) = pick { *changed |= multiop::set(d, &ids, |p| p.dir = if conv { "conv".into() } else { "climb".into() }); }
@@ -165,7 +165,8 @@ mod tests {
         t: f64,
     ) -> (bool, Vec<(String, egui::Pos2)>) {
         let mut changed = false;
-        let out = ctx.run(
+        let out = crate::headless::run_ui(
+            ctx,
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -175,8 +176,8 @@ mod tests {
                 events,
                 ..Default::default()
             },
-            |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| card(ui, d, op_sel, &mut changed));
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| card(ui, d, op_sel, &mut changed));
             },
         );
         let mut text = Vec::new();

@@ -11,12 +11,12 @@ pub(super) fn tool_options_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     {
         return;
     }
-    let _bar = egui::Area::new(egui::Id::new("tool_options"))
+    let _bar = egui::Area::new(egui::Id::unique("tool_options"))
         .order(egui::Order::Middle)
         .fixed_pos(rect.min + Vec2::new(10.0, 62.0 + app.canvas.palette_extra))
         .show(ctx, |ui| {
             crate::theme::components::floating_bar(ui)
-                .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+                .inner_margin(egui::Margin::symmetric(8, 4))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
@@ -344,7 +344,7 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
     app.canvas.canvas_right = rect.right();
     app.canvas.canvas_left = rect.left();
     // tool palette
-    let pal = egui::Area::new(egui::Id::new("palette"))
+    let pal = egui::Area::new(egui::Id::unique("palette"))
         .order(egui::Order::Middle)
         .fixed_pos(rect.min + Vec2::new(10.0, 10.0))
         .show(ctx, |ui| {
@@ -482,7 +482,7 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
     if nav && dragging.is_none() && !app.ui.show_hints {
         return;
     }
-    egui::Area::new(egui::Id::new("hint"))
+    egui::Area::new(egui::Id::unique("hint"))
         .order(egui::Order::Middle)
         .pivot(egui::Align2::LEFT_BOTTOM)
         .fixed_pos(rect.left_bottom() + Vec2::new(12.0, -28.0))
@@ -490,7 +490,7 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         .show(ctx, |ui| {
             ui.set_max_width((rect.width() - 24.0).max(120.0));
             // wrapped onto more lines in a narrow window, as in the 3D view (it grows upwards from the bottom of the drawing)
-            ui.add(egui::Label::new(egui::RichText::new(hint).weak()).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(hint).weak()).wrap());
         });
 }
 
@@ -519,7 +519,7 @@ fn menu_pos(ctx: &egui::Context, id: egui::Id, at: Pos2, left_x: f32, up_y: f32)
     let Some(size) = ctx.memory(|m| m.area_rect(id)).map(|r| r.size()) else {
         return at;
     };
-    let screen = ctx.available_rect();
+    let screen = super::central_rect(ctx);
     let x = if at.x + size.x > screen.right() {
         left_x - size.x
     } else {
@@ -553,7 +553,7 @@ fn submenu(
         c,
         Stroke::NONE,
     ));
-    let sub_id = egui::Id::new(("sub_open", key));
+    let sub_id = egui::Id::unique(("sub_open", key));
     let mut open =
         ctx.data(|d| d.get_temp::<bool>(sub_id)).unwrap_or(false) || m.hovered() || m.clicked();
     if std::env::var("PATIOCNC_SUBMENU").is_ok_and(|v| v == key) {
@@ -566,7 +566,7 @@ fn submenu(
             .map(|s| crate::panels::tw(ui, s))
             .fold(0.0_f32, f32::max)
             + 28.0;
-        let sub_area = egui::Id::new(("sub_area", key));
+        let sub_area = egui::Id::unique(("sub_area", key));
         // on the right of its row, or on the left when the window has no room there; its last row level with this one when it would run
         // off the bottom
         let at = menu_pos(
@@ -582,7 +582,7 @@ fn submenu(
             .constrain(true)
             .show(ctx, |ui| {
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
-                    ui.style_mut().wrap = Some(false);
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                     {
                         let w = &mut ui.style_mut().visuals.widgets;
                         w.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
@@ -620,7 +620,7 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
     let locked = app.sel_locked();
     let mut close = false;
     // opened at the pointer, down and to the right; up and to the left of it where the window has no room
-    let menu_id = egui::Id::new("selection_menu");
+    let menu_id = egui::Id::unique("selection_menu");
     let at = menu_pos(ctx, menu_id, pos, pos.x, pos.y);
     let area = egui::Area::new(menu_id)
         .order(egui::Order::Foreground)
@@ -628,7 +628,7 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
         .constrain(true)
         .show(ctx, |ui| {
             egui::Frame::menu(ui.style()).show(ui, |ui| {
-                ui.style_mut().wrap = Some(false);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 ui.set_min_width(190.0);
                 // plain rows like the menu bar's menus: no frame, the whole row is the button
                 {
@@ -756,7 +756,7 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
     // a click anywhere else, or Esc, closes it
     let sub_rect = ["mirror", "layer"]
         .iter()
-        .filter_map(|k| ctx.memory(|m| m.area_rect(egui::Id::new(("sub_area", *k)))))
+        .filter_map(|k| ctx.memory(|m| m.area_rect(egui::Id::unique(("sub_area", *k)))))
         .reduce(|a, b| a.union(b));
     let outside = ctx.input(|i| i.pointer.any_pressed())
         && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| {

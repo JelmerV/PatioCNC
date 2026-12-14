@@ -9,11 +9,11 @@ pub fn menu_style(ui: &mut Ui) {
     st.spacing.button_padding = egui::vec2(12.0, 6.0);
     st.spacing.item_spacing.x = 4.0;
     st.spacing.interact_size.y = 32.0;
-    let r = egui::Rounding::same(crate::theme::radius::M);
-    st.visuals.widgets.hovered.rounding = r;
-    st.visuals.widgets.active.rounding = r;
-    st.visuals.widgets.open.rounding = r;
-    st.visuals.widgets.inactive.rounding = r;
+    let r = egui::CornerRadius::same(crate::theme::radius::M as u8);
+    st.visuals.widgets.hovered.corner_radius = r;
+    st.visuals.widgets.active.corner_radius = r;
+    st.visuals.widgets.open.corner_radius = r;
+    st.visuals.widgets.inactive.corner_radius = r;
 }
 
 /// A menu row that opens a submenu, greyed out (with why) when it does not apply. Only the greyed row is wrapped in a ui of its own:
@@ -22,8 +22,8 @@ pub fn menu_style(ui: &mut Ui) {
 fn sub(ui: &mut Ui, why: Option<String>, label: &str, add: impl FnOnce(&mut Ui)) {
     match why {
         None => {
-            ui.menu_button(label, |ui| {
-                ui.style_mut().wrap = Some(false);
+            crate::widgets::menu_button(ui, label, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 add(ui);
             });
         }
@@ -36,14 +36,14 @@ fn sub(ui: &mut Ui, why: Option<String>, label: &str, add: impl FnOnce(&mut Ui))
 }
 
 fn open(ui: &mut Ui, w: f32) {
-    ui.style_mut().wrap = Some(false);
+    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
     ui.set_min_width(w);
 }
 
 /// The seven menus in a row, or folded into one `☰` button on a narrow window. Returns where the last one ends.
 pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
     let menus = |ui: &mut Ui, app: &mut App| -> f32 {
-        ui.menu_button(tr("File"), |ui| {
+        crate::widgets::menu_button(ui, tr("File"), |ui| {
             open(ui, 200.0);
             app.menu_item(ui, A::New);
             app.menu_item(ui, A::Open);
@@ -71,13 +71,13 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                         .unwrap_or_default();
                     if ui.button(name).on_hover_text(dir).clicked() {
                         app.request(Action::Open(p.clone()));
-                        ui.close_menu();
+                        ui.close();
                     }
                 }
                 ui.separator();
                 if ui.button(tr("Clear list")).clicked() {
                     app.ui.prefs.recent.clear();
-                    ui.close_menu();
+                    ui.close();
                 }
             });
             ui.separator();
@@ -128,7 +128,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             ui.separator();
             app.menu_item(ui, A::Quit);
         });
-        ui.menu_button(tr("Edit"), |ui| {
+        crate::widgets::menu_button(ui, tr("Edit"), |ui| {
             open(ui, 200.0);
             for id in [A::Undo, A::Redo, A::History] {
                 app.menu_item(ui, id);
@@ -152,7 +152,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 app.menu_item(ui, id);
             }
         });
-        ui.menu_button(tr("Draw"), |ui| {
+        crate::widgets::menu_button(ui, tr("Draw"), |ui| {
             open(ui, 250.0);
             for id in [A::ToolSelect, A::ToolNode] {
                 app.menu_item(ui, id);
@@ -173,7 +173,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 app.menu_item(ui, id);
             }
         });
-        ui.menu_button(tr("Modify"), |ui| {
+        crate::widgets::menu_button(ui, tr("Modify"), |ui| {
             open(ui, 200.0);
             // move and copy
             let why = (crate::app::actions::action(A::MirrorX).why)(app);
@@ -205,14 +205,14 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 app.menu_item(ui, id);
             }
         });
-        ui.menu_button(tr("Generate"), |ui| {
+        crate::widgets::menu_button(ui, tr("Generate"), |ui| {
             open(ui, 200.0);
             for id in [A::GenBox, A::GenRelief, A::Surface] {
                 app.menu_item(ui, id);
             }
             ui.separator();
-            ui.menu_button(tr("Sample projects"), |ui| {
-                ui.style_mut().wrap = Some(false);
+            crate::widgets::menu_button(ui, tr("Sample projects"), |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 for id in [
                     A::SampleDiamondSign,
                     A::SampleNamePlate,
@@ -225,7 +225,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 }
             });
         });
-        ui.menu_button(tr("View"), |ui| {
+        crate::widgets::menu_button(ui, tr("View"), |ui| {
             // wide enough for the longest checkbox, so the shortcut of the action row sits at the real right edge
             open(ui, 236.0);
             for id in [A::StepDesign, A::StepOperations, A::StepExport] {
@@ -256,7 +256,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 app.menu_item(ui, id);
             }
         });
-        let help = ui.menu_button(tr("Help"), |ui| {
+        let help = crate::widgets::menu_button(ui, tr("Help"), |ui| {
             open(ui, 200.0);
             app.menu_item(ui, A::Palette);
             for id in [A::Tour, A::SetupAssistant] {
@@ -274,17 +274,18 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
     };
     if folded {
         menu_style(ui);
-        let r = ui
-            .menu_button("☰", |ui| {
-                menus(ui, app);
-            })
-            .response
-            .on_hover_text(tr("Menu"));
+        let r = crate::widgets::menu_button(ui, "☰", |ui| {
+            menus(ui, app);
+        })
+        .response
+        .on_hover_text(tr("Menu"));
         return r.rect.right();
     }
-    egui::menu::bar(ui, |ui| {
-        menu_style(ui);
-        menus(ui, app)
-    })
-    .inner
+    egui::MenuBar::new()
+        .config(crate::widgets::menu_config())
+        .ui(ui, |ui| {
+            menu_style(ui);
+            menus(ui, app)
+        })
+        .inner
 }

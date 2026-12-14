@@ -40,10 +40,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # objc2 0.4 (through eframe 0.27) does not compile with Rust 1.100 on macOS: stay on 1.99 there until eframe is updated.
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: ${{ matrix.name == 'macos' && '1.99.1' || 'stable' }}
+          toolchain: stable
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: gui-release

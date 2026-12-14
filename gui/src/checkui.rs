@@ -77,7 +77,7 @@ pub fn bar(ui: &mut egui::Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
                 egui::Label::new(
                     egui::RichText::new(crate::widgets::localize(ui, &text)).color(col),
                 )
-                .wrap(true),
+                .wrap(),
             );
         });
     });
@@ -180,22 +180,22 @@ pub fn window(
     let mut show: Option<usize> = None;
     let mut goto: Option<usize> = None;
     egui::Window::new("Toolpath warnings").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Toolpath warnings", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
+        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Toolpath warnings", ctx.content_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(520.0);
         if crate::csd::dialog_header(ui, tr("Toolpath warnings"), true) { close = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         ui.add_space(8.0);
         if tp.state.checks.is_empty() {
             ui.label(tr("Nothing found: no move goes deeper than the cutting length, through the stock at rapid speed, outside the machine or into a clamp."));
         } else {
-            ui.add(egui::Label::new(egui::RichText::new(tr("The G-code is still written. These are things to look at before cutting; the cutting length and shank of each tool are in the tool manager, clamps are under Stock.")).weak()).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("The G-code is still written. These are things to look at before cutting; the cutting length and shank of each tool are in the tool manager, clamps are under Stock.")).weak()).wrap());
             ui.add_space(6.0);
             egui::ScrollArea::vertical().max_height(360.0).auto_shrink([false, true]).show_following(ui, |ui| {
                 let list: Vec<(usize, Finding)> = tp.state.checks.rows().map(|(_, f)| f.clone()).enumerate().collect();
                 for (i, f) in list {
                     let sel = chrome.check_sel == Some(i);
-                    egui::Frame::none().fill(if sel { ui.visuals().selection.bg_fill.gamma_multiply(0.4) } else { Color32::TRANSPARENT })
-                        .inner_margin(egui::Margin::symmetric(6.0, 5.0)).rounding(4.0).show(ui, |ui| {
+                    egui::Frame::NONE.fill(if sel { ui.visuals().selection.bg_fill.gamma_multiply(0.4) } else { Color32::TRANSPARENT })
+                        .inner_margin(egui::Margin::symmetric(6, 5)).corner_radius(4.0).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             // a collision with a clamp is an error, as in its bar; the other findings are warnings
@@ -205,7 +205,7 @@ pub fn window(
                             if f.count > 1 { ui.weak(tr_f("({count} moves)", &[("count", &f.count)])); }
                         });
                         ui.add_space(2.0);
-                        ui.add(egui::Label::new(crate::widgets::localize(ui, &f.msg)).wrap(true));
+                        ui.add(egui::Label::new(crate::widgets::localize(ui, &f.msg)).wrap());
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
@@ -243,7 +243,7 @@ pub fn warn_line(ui: &mut egui::Ui, col: Color32, text: &str) -> egui::Response 
         crate::msg::sign(ui, crate::app::Level::Warning);
         ui.add(
             egui::Label::new(egui::RichText::new(crate::widgets::localize(ui, text)).color(col))
-                .wrap(true),
+                .wrap(),
         )
     })
     .inner
@@ -257,26 +257,26 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
     }
     let (mut close, mut review, mut go) = (false, false, false);
     egui::Window::new("Before you export").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Before you export", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
+        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Before you export", ctx.content_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Before you export"), true) { close = true; }
         ui.add_space(8.0);
         let n = app.tp.state.checks.len();
-        ui.add(egui::Label::new(if n == 1 { tr("The toolpath has a warning:").to_string() } else { tr_f("The toolpath has {n} warnings:", &[("n", &n)]) }).wrap(true));
+        ui.add(egui::Label::new(if n == 1 { tr("The toolpath has a warning:").to_string() } else { tr_f("The toolpath has {n} warnings:", &[("n", &n)]) }).wrap());
         ui.add_space(6.0);
         for f in app.tp.state.checks.findings().take(4) {
             ui.horizontal_top(|ui| {
                 crate::msg::sign(ui, if f.kind.about_clamps() { crate::app::Level::Error } else { crate::app::Level::Warning });
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new(f.kind.title()).strong());
-                    ui.add(egui::Label::new(egui::RichText::new(crate::widgets::localize(ui, &f.msg)).weak()).wrap(true));
+                    ui.add(egui::Label::new(egui::RichText::new(crate::widgets::localize(ui, &f.msg)).weak()).wrap());
                 });
             });
             ui.add_space(4.0);
         }
         if n > 4 { ui.weak(tr_f("…and {n} more", &[("n", &(n - 4))])); }
         ui.add_space(6.0);
-        ui.add(egui::Label::new(egui::RichText::new(tr("The G-code can still be written. You will not be asked again until the warnings change.")).weak()).wrap(true));
+        ui.add(egui::Label::new(egui::RichText::new(tr("The G-code can still be written. You will not be asked again until the warnings change.")).weak()).wrap());
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

@@ -54,16 +54,16 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     });
     let mut chosen = None;
     let mut close = false;
-    egui::Area::new(egui::Id::new("commands_shield"))
+    egui::Area::new(egui::Id::unique("commands_shield"))
         .order(egui::Order::Foreground)
-        .fixed_pos(ctx.screen_rect().min)
+        .fixed_pos(ctx.content_rect().min)
         .show(ctx, |ui| {
             let (r, _) =
-                ui.allocate_exact_size(ctx.screen_rect().size(), egui::Sense::click_and_drag());
+                ui.allocate_exact_size(ctx.content_rect().size(), egui::Sense::click_and_drag());
             ui.painter()
                 .rect_filled(r, 0.0, crate::theme::tokens(ctx).scrim);
         });
-    egui::Area::new(egui::Id::new("command_palette"))
+    egui::Area::new(egui::Id::unique("command_palette"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 90.0))
         .show(ctx, |ui| {
@@ -80,7 +80,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                             .hint_text(tr("Search commands…"))
                             .desired_width(f32::INFINITY),
                     );
-                    if app.ui.commands.focus || !ctx.wants_keyboard_input() {
+                    if app.ui.commands.focus || !ctx.egui_wants_keyboard_input() {
                         r.request_focus();
                         app.ui.commands.focus = false;
                     }
@@ -117,7 +117,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                                     let r = ui
                                         .add_enabled(
                                             why.is_none(),
-                                            egui::SelectableLabel::new(selected, text),
+                                            egui::Button::selectable(selected, text),
                                         )
                                         .on_disabled_hover_text(why.unwrap_or_default());
                                     if r.clicked() {
@@ -178,9 +178,11 @@ mod tests {
         app.doc.set_selection([first.get()].into_iter().collect());
         let count = app.doc.data().ops.len();
         for _ in 0..3 {
-            let _ = ctx.run(Default::default(), |ctx| window(ctx, &mut app));
+            let _ =
+                crate::headless::run_pass(&ctx, Default::default(), |ctx| window(ctx, &mut app));
         }
-        let _ = ctx.run(
+        let _ = crate::headless::run_pass(
+            &ctx,
             egui::RawInput {
                 events: vec![egui::Event::Key {
                     key: Key::Enter,

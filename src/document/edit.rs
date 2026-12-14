@@ -107,8 +107,9 @@ impl<'a, T: PartialEq> Slot<'a, T> {
 
 /// The shape list, edited in place: at 100k shapes a staged copy (and comparing it with the original) would cost more than
 /// the edit. Each list edit records whether it changed anything; on an error, or when the batch is only inspected, the
-/// batch's own inverse puts the list back ([`Staged::roll_back`]). A batch that moves a shape away and back reports a change
-/// (its inverse is a no-op); a replacement by an equal value does not.
+/// batch's own inverse puts the list back ([`Staged::roll_back`]). A batch whose edits cancel out (a shape moved away and back,
+/// inserted and removed, or replaced and restored) reports no change ([`Staged::settle_loops`]); nor does a replacement by an
+/// equal value.
 struct InPlace<'a, T> {
     items: &'a mut Vec<T>,
     dirty: bool,
@@ -405,10 +406,14 @@ impl Staged<'_> {
     /// Edit verdicts cannot see that, so compare the touched shapes' final positions and values with their originals; on
     /// a net-zero result the list is left as it was before the batch and its shape inverses are dropped.
     fn settle_loops(&mut self, inverse: &mut Vec<Change>) {
+        if !self.loops.changed() {
+            return;
+        }
         let structural = inverse
             .iter()
             .any(|c| matches!(c, Change::Shape(e) if !matches!(e, ListEdit::Replace { .. })));
-        if !self.loops.changed() || !structural {
+        if !structural {
+            self.settle_replacements(inverse);
             return;
         }
         let ids: BTreeSet<ObjectId> = inverse
@@ -450,6 +455,46 @@ impl Staged<'_> {
                     "loops",
                 );
             }
+        }
+    }
+}
+
+impl Staged<'_> {
+    /// A batch that only replaces shapes reports a change when one of its replacements did, which is exact unless it
+    /// replaced a shape more than once: then a later replacement can put back the value an earlier one took away (a shape
+    /// replaced and restored in one batch). Only in that case the replaced shapes' values are compared with their originals,
+    /// which the first inverse of each holds; positions cannot have changed. The cost is one pass over the shape list, as
+    /// for one more replacement, and nothing for the usual batch that replaces each shape once. On a net-zero result the
+    /// list is already as it was before the batch and its shape inverses are dropped.
+    fn settle_replacements(&mut self, inverse: &mut Vec<Change>) {
+        let mut originals: BTreeMap<ObjectId, &LoopData> = BTreeMap::new();
+        let mut repeated = false;
+        for change in inverse.iter() {
+            if let Change::Shape(ListEdit::Replace { id, value }) = change {
+                repeated |= originals.contains_key(id);
+                originals.entry(*id).or_insert(value);
+            }
+        }
+        if !repeated {
+            return;
+        }
+        let mut left = originals.len();
+        let mut same = true;
+        for shape in self.loops.get() {
+            if let Some(original) = originals.get(&shape.id) {
+                if *original != shape {
+                    same = false;
+                    break;
+                }
+                left -= 1;
+                if left == 0 {
+                    break;
+                }
+            }
+        }
+        if same {
+            self.loops.dirty = false;
+            inverse.retain(|c| !matches!(c, Change::Shape(_)));
         }
     }
 }

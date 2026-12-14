@@ -3,6 +3,8 @@ use crate::ids::EXPANDED_ID;
 use crate::model::{PartTabPt, TabPt};
 use crate::shapes::{blank_project, default_op_params, new_rect};
 
+mod net_zero;
+
 fn id(raw: u64) -> ObjectId {
     ObjectId::from_wire(raw)
 }

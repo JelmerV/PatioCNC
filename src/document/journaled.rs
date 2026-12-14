@@ -107,7 +107,9 @@ impl JournaledProject {
     ) -> Result<Changed, EditError> {
         let gesture = self.gesture.as_mut().ok_or(EditError::NoActiveGesture)?;
         let (changed, revised) =
-            gesture.update(&mut self.data, &mut self.selection, changes, select)?;
+            gesture.update(&mut self.data, &mut self.selection, changes, select, |_| {
+                Vec::new()
+            })?;
         if revised {
             self.bump();
         }

@@ -34,9 +34,15 @@ pub enum EditError {
     DuplicateId(&'static str),
     MissingId(&'static str),
     IdMismatch(&'static str),
-    InvalidPosition { collection: &'static str, at: usize },
+    InvalidPosition {
+        collection: &'static str,
+        at: usize,
+    },
     InvalidReference(&'static str),
     InvalidShapeCounter,
+    /// A writer that follows every step (the refresh of linked features) was refused this reason, so the step was
+    /// refused with it ([`crate::history::journal::Journal::record_followed`]).
+    FollowUp(Box<EditError>),
 }
 
 impl std::fmt::Display for EditError {
@@ -53,6 +59,10 @@ impl std::fmt::Display for EditError {
             }
             Self::InvalidReference(what) => write!(f, "a broken reference ({what})"),
             Self::InvalidShapeCounter => write!(f, "a shape id above the id counter"),
+            Self::FollowUp(e) => write!(
+                f,
+                "a linked shape behind its sources (its update was refused: {e})"
+            ),
         }
     }
 }

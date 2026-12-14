@@ -111,8 +111,26 @@ impl Journal {
         changes: Vec<Change>,
         select: Option<Selection>,
     ) -> Result<Changed, EditError> {
-        let forward = footprints(&changes);
-        let applied = apply_changes(data, changes)?;
+        self.record_followed(data, selection, label, changes, select, |_| Vec::new())
+    }
+
+    /// [`Journal::record_labelled`] for a step that a writer follows, such as the refresh of linked features: when the
+    /// step changed the drawing or the rest, `follow` is asked for the changes that bring the project up to date with
+    /// it, and those are applied and recorded as part of the same entry (their inverse first, so one undo takes back
+    /// both). Atomic: when the follow-up is refused the step is taken back too, the project, the selection and both
+    /// lists are left exactly as they were, and the error is [`EditError::FollowUp`] around the reason. The step's label
+    /// names the step itself, not what followed it.
+    pub(crate) fn record_followed(
+        &mut self,
+        data: &mut ProjectData,
+        selection: &mut Selection,
+        label: Option<String>,
+        changes: Vec<Change>,
+        select: Option<Selection>,
+        follow: impl FnOnce(&ProjectData) -> Vec<Change>,
+    ) -> Result<Changed, EditError> {
+        let mut forward = footprints(&changes);
+        let mut applied = apply_changes(data, changes)?;
         let label = label.unwrap_or_else(|| {
             if applied.changed.any() {
                 crate::document::label::of(data, &applied.inverse)
@@ -120,13 +138,52 @@ impl Journal {
                 String::new()
             }
         });
+        if applied.changed.any() {
+            let more = follow(data);
+            if !more.is_empty() {
+                let more_forward = footprints(&more);
+                match apply_changes(data, more) {
+                    Ok(followed) => {
+                        for (field, footprint) in more_forward {
+                            forward.entry(field).or_default().merge(footprint);
+                        }
+                        applied.changed = applied.changed.or(followed.changed);
+                        // replay takes the follow-up back first, then the step itself
+                        let mut inverse = followed.inverse;
+                        inverse.append(&mut applied.inverse);
+                        applied.inverse = inverse;
+                    }
+                    Err(e) => {
+                        // the step's inverse is exact (counters included): taking it back leaves no trace
+                        if edit::apply(data, applied.inverse.clone()).is_err() {
+                            // not expected for a state the step itself left; if it happens, the step stays undoable
+                            self.push_step(data, selection, label, applied, forward, select);
+                        }
+                        return Err(EditError::FollowUp(Box::new(e)));
+                    }
+                }
+            }
+        }
+        Ok(self.push_step(data, selection, label, applied, forward, select))
+    }
+
+    /// Records an applied step with the selection it leaves (`select`, or the current one pruned to what still exists).
+    fn push_step(
+        &mut self,
+        data: &ProjectData,
+        selection: &mut Selection,
+        label: String,
+        applied: Applied,
+        forward: HashMap<Discriminant<Change>, Footprint>,
+        select: Option<Selection>,
+    ) -> Changed {
         let mut next_selection = select.unwrap_or_else(|| selection.clone());
         prune_selection(data, &mut next_selection);
         let selection_change = selection_change(selection, &next_selection);
         *selection = next_selection;
         let changed = applied.changed;
         self.push(label, applied, forward, selection_change);
-        Ok(changed)
+        changed
     }
 
     fn push(
@@ -164,72 +221,6 @@ impl Journal {
             selection: selection_change,
         });
         self.enforce_budget(true);
-    }
-
-    /// Joins `changes` to the step just recorded, for a writer that follows every step, such as the refresh of linked
-    /// features: they are applied now and their inverse goes in front of the entry's, so the entry still takes the
-    /// project exactly from the state it leaves to the state it came from. The entry's scope and footprint grow with
-    /// what the batch changed, objects it removes leave the selection, and the redo steps the grown step conflicts with
-    /// are forgotten. On an error nothing changes; without such an entry (the step recorded nothing) the batch is not
-    /// applied.
-    pub(crate) fn amend(
-        &mut self,
-        data: &mut ProjectData,
-        selection: &mut Selection,
-        changes: Vec<Change>,
-    ) -> Result<Changed, EditError> {
-        let Some(mut entry) = self.undo.pop() else {
-            return Ok(Changed::default());
-        };
-        let mut forward = footprints(&changes);
-        let applied = match apply_changes(data, changes) {
-            Ok(applied) => applied,
-            Err(e) => {
-                self.undo.push(entry);
-                return Err(e);
-            }
-        };
-        let changed = applied.changed;
-        let mut inverse = applied.inverse;
-        inverse.retain(is_history_change);
-        for change in &inverse {
-            if let Some(field) = forward.remove(&discriminant(change)) {
-                entry.footprint.merge(field);
-            }
-            entry.footprint.add(change);
-        }
-        entry.kind = match (
-            entry.kind != Kind::Project || changed.drawing,
-            entry.kind != Kind::Drawing || changed.rest,
-        ) {
-            (true, false) => Kind::Drawing,
-            (false, true) => Kind::Project,
-            _ => Kind::Both,
-        };
-        // Replay takes the follow-up batch back first, then the step itself.
-        inverse.extend(std::mem::take(&mut entry.changes).into_vec());
-        entry.changes = inverse.into_boxed_slice();
-
-        let mut live = selection.clone();
-        prune_selection(data, &mut live);
-        if live != *selection {
-            match &mut entry.selection {
-                Some(change) => change.after = live.iter().copied().collect(),
-                None => {
-                    entry.selection = Some(SelectionChange {
-                        before: selection.iter().copied().collect(),
-                        after: live.iter().copied().collect(),
-                    });
-                    entry.footprint.write_selection();
-                }
-            }
-            *selection = live;
-        }
-        entry.footprint.finish();
-        self.invalidate_redo(entry.kind, &entry.footprint);
-        self.undo.push(entry);
-        self.enforce_budget(true);
-        Ok(changed)
     }
 
     pub fn undo(

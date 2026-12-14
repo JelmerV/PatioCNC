@@ -607,28 +607,37 @@ fn unchanged_fields_neither_drop_redo_nor_overwrite_replayed_values() {
     assert!(d.loops.is_empty());
 }
 
+/// [`Journal::record_followed`] with a fixed follow-up batch.
+fn followed(
+    h: &mut Journal,
+    data: &mut ProjectData,
+    sel: &mut Selection,
+    label: &str,
+    changes: Vec<Change>,
+    select: Option<Selection>,
+    more: Vec<Change>,
+) -> Result<Changed, EditError> {
+    h.record_followed(data, sel, Some(label.into()), changes, select, |_| more)
+}
+
 #[test]
-fn an_amended_step_takes_its_follow_up_back_and_forth_with_it() {
+fn a_followed_step_takes_its_follow_up_back_and_forth_with_it() {
     let mut data = shapes::blank_project().data;
     let (mut h, mut sel) = (Journal::default(), Selection::new());
-    h.record(
+    // a writer that follows the step (the refresh of linked features) adds a shape of its own
+    let changed = followed(
+        &mut h,
         &mut data,
         &mut sel,
         "Add shape",
         vec![shape(0, 1, None), Change::SetShapeCounter(1)],
         Some([id(1)].into()),
+        vec![shape(1, 2, None), Change::SetShapeCounter(2)],
     )
     .unwrap();
-    // a writer that follows the step (the refresh of linked features) adds a shape of its own
-    let changed = h
-        .amend(
-            &mut data,
-            &mut sel,
-            vec![shape(1, 2, None), Change::SetShapeCounter(2)],
-        )
-        .unwrap();
     assert!(changed.drawing && !changed.rest);
     assert_eq!((h.undo.len(), data.loops.len()), (1, 2));
+    assert_eq!(h.next_label(Scope::All, true), Some("Add shape"));
     let after = data.clone();
     h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
     assert!(data.loops.is_empty(), "one undo takes both back");
@@ -639,11 +648,13 @@ fn an_amended_step_takes_its_follow_up_back_and_forth_with_it() {
 
     // a step of the rest whose follow-up changes the drawing is a step of both, and its removal prunes the selection
     sel = [id(1), id(2)].into();
-    note(&mut h, &mut data, &mut sel, "x".into());
-    assert_eq!(h.undo_kinds().last(), Some(&Kind::Project));
-    h.amend(
+    followed(
+        &mut h,
         &mut data,
         &mut sel,
+        "Notes",
+        vec![Change::SetNotes("x".into())],
+        None,
         vec![Change::Shape(ListEdit::Remove { id: id(2) })],
     )
     .unwrap();
@@ -655,7 +666,7 @@ fn an_amended_step_takes_its_follow_up_back_and_forth_with_it() {
 }
 
 #[test]
-fn a_follow_up_forgets_the_redo_it_conflicts_with_and_a_refused_one_changes_nothing() {
+fn a_follow_up_forgets_the_redo_it_conflicts_with_and_a_refused_one_refuses_the_step() {
     let mut data = shapes::blank_project().data;
     let (mut h, mut sel) = (Journal::default(), Selection::new());
     h.record(
@@ -668,36 +679,67 @@ fn a_follow_up_forgets_the_redo_it_conflicts_with_and_a_refused_one_changes_noth
     .unwrap();
     note(&mut h, &mut data, &mut sel, "x".into());
     h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert_eq!((h.undo.len(), h.redo.len()), (1, 1));
+
+    // a refused follow-up refuses the step: the project (counters included), the selection and both lists stay as they
+    // were, even the redo step this one would have forgotten
+    let (before, bytes) = (data.clone(), h.retained_bytes());
+    sel = [id(1)].into();
+    let err = followed(
+        &mut h,
+        &mut data,
+        &mut sel,
+        "Notes",
+        vec![
+            Change::SetNotes("z".into()),
+            shape(1, 3, None),
+            Change::SetShapeCounter(3),
+        ],
+        Some(Selection::new()),
+        vec![shape(0, 1, None)],
+    )
+    .unwrap_err();
+    assert_eq!(
+        err,
+        EditError::FollowUp(Box::new(EditError::DuplicateId("loops")))
+    );
+    assert_eq!(data, before);
+    assert_eq!(sel, [id(1)].into());
+    assert_eq!((h.undo.len(), h.redo.len()), (1, 1));
+    assert_eq!(h.retained_bytes(), bytes);
 
     // a new drawing step keeps the redo of the rest it does not touch
-    h.record(
+    followed(
+        &mut h,
         &mut data,
         &mut sel,
         "Add shape",
         vec![shape(1, 2, None), Change::SetShapeCounter(2)],
         None,
+        Vec::new(),
     )
     .unwrap();
     assert_eq!((h.undo.len(), h.redo.len()), (2, 1));
-    // until its follow-up writes what that redo step would write
-    h.amend(&mut data, &mut sel, vec![Change::SetNotes("y".into())])
-        .unwrap();
-    assert_eq!((h.undo.len(), h.redo.len()), (2, 0));
+    // unless its follow-up writes what that redo step would write
+    followed(
+        &mut h,
+        &mut data,
+        &mut sel,
+        "Add shape",
+        vec![shape(2, 4, None), Change::SetShapeCounter(4)],
+        None,
+        vec![Change::SetNotes("y".into())],
+    )
+    .unwrap();
+    assert_eq!((h.undo.len(), h.redo.len()), (3, 0));
     assert_eq!(h.undo_kinds().last(), Some(&Kind::Both));
 
-    // a refused follow-up changes neither the project nor the entry
-    let (before, bytes) = (data.clone(), h.retained_bytes());
-    assert!(h
-        .amend(&mut data, &mut sel, vec![shape(0, 2, None)])
-        .is_err());
-    assert_eq!(data, before);
-    assert_eq!((h.undo.len(), h.redo.len()), (2, 0));
-    assert_eq!(h.retained_bytes(), bytes);
-
-    // with no step to join, the batch is not applied
-    let mut empty = Journal::default();
-    let changed = empty
-        .amend(&mut data, &mut sel, vec![Change::SetNotes("z".into())])
+    // a step that changes nothing asks for no follow-up
+    let before = data.clone();
+    let changed = h
+        .record_followed(&mut data, &mut sel, None, Vec::new(), None, |_| {
+            panic!("no follow-up for a step that changed nothing")
+        })
         .unwrap();
     assert!(!changed.any());
     assert_eq!(data, before);

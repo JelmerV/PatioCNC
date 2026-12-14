@@ -60,6 +60,26 @@ pub enum StepRefusal {
     Linked,
 }
 
+/// The typed changes that bring the results of the linked features (`shapes::linked`) up to date with `data`: empty when
+/// there is no linked feature or every result already follows its sources. The refresh runs on a private copy, which never
+/// reaches the journal; a refused refresh refuses the edit it follows ([`EditError::FollowUp`]), so every state an edit
+/// leaves has its results up to date.
+fn linked_changes(data: &ProjectData, memo: &mut shapes::linked::Memo) -> Vec<Change> {
+    #[cfg(test)]
+    if tests::fail_linked_refresh() {
+        // a refresh the journal refuses: the result names a shape that does not exist
+        return vec![Change::Shape(edit::ListEdit::Remove {
+            id: ObjectId::from_wire(999_999_999),
+        })];
+    }
+    if !shapes::linked::any(data) {
+        return Vec::new();
+    }
+    let mut refreshed = data.clone();
+    shapes::linked::refresh_with(&mut refreshed, memo);
+    derive_changes(data, &refreshed)
+}
+
 /// Edit versions of a scratch copy start here, so the memos of a preview never match a version the real project reaches later.
 const SCRATCH_VER: u64 = 1 << 63;
 
@@ -225,54 +245,24 @@ impl Document {
             self.working = None;
         }
         let mut sel = self.sel.clone();
-        let mut changed = self
+        let memo = &mut self.linked;
+        let changed = self
             .hist
-            .record_labelled(
+            .record_followed(
                 &mut self.file.data,
                 &mut sel,
                 label.map(str::to_string),
                 changes,
                 select,
+                |data| linked_changes(data, memo),
             )
             .inspect_err(|e| self.refused = Some(e.clone()))?;
         self.sel = sel;
         if changed.any() {
-            changed = changed.or(self.refresh_linked());
             self.bump();
             self.modified = true;
         }
         Ok(changed)
-    }
-
-    /// The typed changes that bring the results of the linked features (`shapes::linked`) up to date with the project as it
-    /// is now: empty when there is no linked feature or every result already follows its sources. The refresh runs on a
-    /// private copy, which never reaches the journal.
-    fn linked_changes(&mut self) -> Vec<Change> {
-        if !shapes::linked::any(&self.file.data) {
-            return Vec::new();
-        }
-        let mut refreshed = self.file.data.clone();
-        shapes::linked::refresh_with(&mut refreshed, &mut self.linked);
-        derive_changes(&self.file.data, &refreshed)
-    }
-
-    /// Brings the linked features up to date after the step just recorded, as part of that step: one undo takes back
-    /// the edit together with what the results did to follow it. Returns what the refresh changed. A refresh the journal
-    /// refuses is left out: the result keeps its outlines and generation refuses the outdated feature
-    /// (`linked::check_cutting`).
-    fn refresh_linked(&mut self) -> Changed {
-        let changes = self.linked_changes();
-        if changes.is_empty() {
-            return Changed::default();
-        }
-        let mut sel = self.sel.clone();
-        match self.hist.amend(&mut self.file.data, &mut sel, changes) {
-            Ok(changed) => {
-                self.sel = sel;
-                changed
-            }
-            Err(_) => Changed::default(),
-        }
     }
 
     /// True when the next undo (or redo) of `scope` would leave a linked result behind its sources. Every state an edit
@@ -315,19 +305,14 @@ impl Document {
         let (gesture, _) = self
             .gesture
             .get_or_insert_with(|| (Gesture::new(label.map(str::to_string), &sel), self.modified));
-        let (mut changed, mut revised) = gesture
-            .update(&mut self.file.data, &mut sel, changes, None)
+        // the linked results follow this frame inside the same gesture, so the whole drag stays one step; a refused
+        // refresh refuses the frame
+        let memo = &mut self.linked;
+        let (changed, revised) = gesture
+            .update(&mut self.file.data, &mut sel, changes, None, |data| {
+                linked_changes(data, memo)
+            })
             .inspect_err(|e| self.refused = Some(e.clone()))?;
-        if changed.any() {
-            // the linked results follow this frame inside the same gesture, so the whole drag stays one step
-            let refresh = self.linked_changes();
-            if let (false, Some((gesture, _))) = (refresh.is_empty(), self.gesture.as_mut()) {
-                if let Ok((more, again)) = gesture.follow(&mut self.file.data, &mut sel, refresh) {
-                    changed = changed.or(more);
-                    revised |= again;
-                }
-            }
-        }
         self.sel = sel;
         if revised {
             self.bump();

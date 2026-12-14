@@ -3,6 +3,25 @@ use crate::history;
 use crate::model::Operation;
 
 mod linked;
+mod stability;
+
+thread_local! {
+    /// Makes this thread's refreshes of linked features produce a batch the journal refuses ([`fail_linked_refresh`]).
+    static FAIL_LINKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// True while a test on this thread has asked the refresh of linked features to fail (`linked_changes`).
+pub(super) fn fail_linked_refresh() -> bool {
+    FAIL_LINKED.with(std::cell::Cell::get)
+}
+
+/// Runs `f` with every refresh of linked features on this thread refused by the journal.
+pub(super) fn with_failing_linked_refresh<T>(f: impl FnOnce() -> T) -> T {
+    FAIL_LINKED.with(|c| c.set(true));
+    let out = f();
+    FAIL_LINKED.with(|c| c.set(false));
+    out
+}
 
 fn doc() -> Document {
     let mut f = shapes::blank_project();

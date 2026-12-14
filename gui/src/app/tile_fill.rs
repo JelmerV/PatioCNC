@@ -273,4 +273,59 @@ mod tests {
         });
         assert!(app.export_blocked().unwrap().contains("Linked Offset"));
     }
+
+    #[test]
+    fn align_moves_a_linked_result_with_its_source_and_reshaping_tools_refuse_it() {
+        let mut app = App::new(None);
+        let (source, other) = app.edit(None, |project| {
+            let mut outline = shapes::new_rect([100.0, 100.0], [140.0, 130.0], 0.0, None);
+            outline.id = patiocnc_core::ids::fresh(project);
+            let mut other = shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None);
+            other.id = patiocnc_core::ids::fresh(project);
+            let ids = (outline.id, other.id);
+            project.loops = vec![outline, other];
+            ids
+        });
+        app.doc.set_selection([source.get()].into_iter().collect());
+        app.open_linked_outline(false);
+        let Feature::Offset { mut offset } = app.tools.tile_fill.feature() else {
+            panic!("an offset");
+        };
+        offset.side = patiocnc_core::shapes::OffsetSide::Outside;
+        offset.distance_mm = 5.0;
+        assert!(app
+            .apply_linked_feature(None, Feature::Offset { offset })
+            .is_none());
+        let mut all = app.doc.selection().clone();
+        all.extend([source.get(), other.get()]);
+        app.doc.set_selection(all.clone());
+        assert_eq!(crate::align::units(&app).len(), 2);
+        // left edges to each other: the result (the widest) leads and its source keeps 5 mm inside it
+        assert!(crate::align::align_selection(&mut app.doc, true, 0));
+        let left = |app: &App, id: u64| {
+            let l = app
+                .doc
+                .data()
+                .loops
+                .iter()
+                .find(|l| l.id.get() == id)
+                .unwrap();
+            shapes::bbox_many(std::iter::once(l)).unwrap()[0]
+        };
+        let result = *all
+            .iter()
+            .find(|&&id| id != source.get() && id != other.get())
+            .unwrap();
+        assert_eq!(left(&app, result), left(&app, other.get()));
+        assert_eq!(left(&app, source.get()), left(&app, result) + 5.0);
+
+        let before = app.doc.data().clone();
+        assert!(!app.run_tool("corners", |_| None));
+        assert!(app
+            .tools
+            .note_for("corners")
+            .unwrap()
+            .contains("Edit Feature"));
+        assert_eq!(*app.doc.data(), before);
+    }
 }

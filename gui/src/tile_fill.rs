@@ -415,6 +415,7 @@ fn geometry_dialog(
                     }
                     Feature::InlayPlug { center_mm, .. } => {
                         lengths(ui, tr("Plug center"), center_mm, -10000.0);
+                        ui.weak(tr("On its own blank: from the blank's lower-left corner. On the main stock: from the pocket's centre."));
                         ui.label(tr(
                             "Adjust the fit clearance under Gap on the plug operation.",
                         ));

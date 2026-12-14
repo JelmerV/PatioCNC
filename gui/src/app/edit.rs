@@ -410,15 +410,25 @@ impl App {
         matches!(tool, "corners" | "combine" | "offset" | "fingers" | "nest")
     }
 
+    /// Why tool `tool` leaves the selection alone: some of it is locked, or it holds the result of a linked feature that the
+    /// tool would move without its sources or reshape (Nest only moves, so it takes a result together with its sources).
+    pub fn tool_refused(&self, tool: &str) -> Option<&'static str> {
+        if !Self::changes_selection(tool) {
+            return None;
+        }
+        let (d, sel) = (self.doc.data(), self.doc.selection());
+        patiocnc_core::why::linked(d, sel)
+            .or_else(|| (tool != "nest").then(|| patiocnc_core::why::reshape_selection(d, sel)).flatten())
+            .or_else(|| self.sel_locked().then_some(patiocnc_core::i18n::n_("Some of the selected shapes are locked (their layer or drawing): unlock them first.")))
+    }
+
     pub fn run_tool(
         &mut self,
         tool: &'static str,
         f: impl FnOnce(&mut App) -> Option<String>,
     ) -> bool {
         self.tools.note = None;
-        if Self::changes_selection(tool) && self.sel_locked() {
-            let why = patiocnc_core::why::linked(self.doc.data(), self.doc.selection())
-                .unwrap_or(patiocnc_core::i18n::n_("Some of the selected shapes are locked (their layer or drawing): unlock them first."));
+        if let Some(why) = self.tool_refused(tool) {
             self.tools.note = Some((tool, tr(why).into()));
             return false;
         }

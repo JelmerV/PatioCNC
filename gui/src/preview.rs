@@ -52,8 +52,8 @@ impl App {
             self.canvas.ghost.clear_if(owner);
             return;
         }
-        // locked shapes are not changed, so there is nothing to show
-        if App::changes_selection(owner) && self.sel_locked() {
+        // locked shapes and linked results are not changed, so there is nothing to show
+        if self.tool_refused(owner).is_some() {
             self.canvas.ghost.clear_if(owner);
             return;
         }

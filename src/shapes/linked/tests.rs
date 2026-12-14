@@ -332,3 +332,74 @@ fn refresh_skips_an_unchanged_fill_but_never_keeps_a_stale_one() {
     doc.undo(Scope::All).unwrap();
     assert_eq!(outlines(doc.data()), expected);
 }
+
+#[test]
+fn a_plug_on_the_main_stock_moves_with_its_pocket() {
+    let (mut doc, ids) = doc_with(&[([10.0, 10.0], [40.0, 30.0])]);
+    let output = doc
+        .edit(None, |d| add_inlay(d, &wire(&ids), None))
+        .0
+        .unwrap();
+    let (group, _) = selected(doc.data(), &output).unwrap();
+    let (pocket, plug) = (doc.data().ops[0].id, doc.data().ops[1].id);
+    doc.edit(None, |d| shapes::put_plug_on_piece(d, pocket, plug, None));
+    let mut both = output.clone();
+    both.insert(ids[0].get());
+    assert!(crate::why::editable(doc.data(), &both).is_none());
+    doc.edit(None, |d| {
+        crate::parts::translate_selection(d, &both, 5.0, 2.0)
+    });
+    // the plug keeps its place beside the pocket: 10 mm to its right
+    assert_eq!(bounds(doc.data(), group), [55.0, 12.0, 85.0, 32.0]);
+    // on its own blank it stays on the blank wherever the pocket goes
+    let piece = crate::pieces::default_piece(&doc.data().stock);
+    doc.edit(None, |d| {
+        shapes::put_plug_on_piece(d, pocket, plug, Some(piece.clone()))
+    });
+    let on_blank = bounds(doc.data(), group);
+    doc.edit(None, |d| {
+        crate::parts::translate_selection(d, &both, 5.0, 0.0)
+    });
+    assert_eq!(bounds(doc.data(), group), on_blank);
+}
+
+#[test]
+fn a_linked_result_is_one_unit_and_moves_with_its_selected_sources() {
+    use crate::selection::{join_linked, unit_of};
+    use crate::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
+    let (mut doc, ids) = doc_with(&[([0.0, 0.0], [40.0, 40.0]), ([60.0, 0.0], [70.0, 10.0])]);
+    let fill = TileFill {
+        boundary: ids[0],
+        keep_outs: vec![],
+        pattern: Pattern::Preset {
+            shape: Preset::Square,
+            size_mm: 10.0,
+            coverage: 0.5,
+        },
+        repeat_origin_mm: [0.0; 2],
+        rotation_deg: 0.0,
+        edges: EdgeTreatment::WholeShapes,
+    };
+    let tiles = doc
+        .edit(None, |d| put(d, None, Feature::Tile { fill }, None))
+        .0
+        .unwrap();
+    assert!(tiles.len() > 1);
+    let first = *tiles.first().unwrap();
+    // a click on one tile takes the whole fill
+    assert_eq!(
+        unit_of(doc.data(), &[first]),
+        tiles.iter().copied().collect::<Vec<_>>()
+    );
+    let tiles: Vec<u64> = tiles.into_iter().collect();
+    let units = vec![vec![ids[0].get()], tiles.clone(), vec![ids[1].get()]];
+    let joined = join_linked(doc.data(), units);
+    assert_eq!(joined.len(), 2);
+    assert_eq!(joined[0].len(), tiles.len() + 1);
+    assert_eq!(joined[1], vec![ids[1].get()]);
+    // without its source in the selection, the fill stays a unit of its own
+    assert_eq!(
+        join_linked(doc.data(), vec![tiles.clone(), vec![ids[1].get()]]).len(),
+        2
+    );
+}

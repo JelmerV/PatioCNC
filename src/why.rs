@@ -89,6 +89,12 @@ pub fn linked(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
     ))
 }
 
+/// Fillet, Combine, Offset and Finger joint reshape every selected shape: not when one is the result of a linked feature,
+/// whose outlines come back from its sources at the next refresh (with its sources selected too, as for a move).
+pub fn reshape_selection(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+    picked(d, sel).find_map(|l| reshape(d, l))
+}
+
 /// Edit points, Trim and Clean up on one shape: not on the result of a linked feature.
 pub fn reshape(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
     crate::shapes::linked::is_result(d, l).then_some(n_(

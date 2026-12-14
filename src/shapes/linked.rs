@@ -19,7 +19,8 @@ pub enum Feature {
         pocket: OperationId,
         plug: OperationId,
         sources: Vec<ObjectId>,
-        /// Center in the plug blank's drawing coordinates relative to its lower-left corner.
+        /// On its own blank: the plug's centre relative to the blank's lower-left corner. On the main stock (no
+        /// blank): the offset of the plug's centre from the pocket's, so the plug moves with its pocket.
         center_mm: [f64; 2],
     },
     Tile {
@@ -95,7 +96,11 @@ impl Feature {
                 let [x0, y0, x1, y1] = super::bbox_many(outlines.iter().copied())
                     .ok_or_else(|| tr("The linked pocket has no outlines."))?;
                 let piece = piece.map(|p| p.effective(&d.stock));
-                let [cx, cy] = *center_mm;
+                let center = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
+                let [cx, cy] = match piece {
+                    Some(_) => *center_mm,
+                    None => [center[0] + center_mm[0], center[1] + center_mm[1]],
+                };
                 if !center_mm
                     .iter()
                     .all(|v| v.is_finite() && v.abs() <= 1_000_000.0)
@@ -119,7 +124,6 @@ impl Feature {
                         return Err(tr("The linked plug no longer fits on its blank."));
                     }
                 }
-                let center = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
                 // Mirror the same region, including its holes. The existing Plug strategy
                 // applies Gap once at the plug base, its reference contour at full cutting depth.
                 let paths: Vec<_> = outlines
@@ -252,8 +256,8 @@ pub fn held(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
 }
 
 /// Moves a linked plug between its blank and the main stock, as `put_plug_on_piece` does for an unlinked
-/// plug: off the blank it sits 10 mm to the right of the pocket; onto a blank it is centred on it.
-/// Returns false, changing nothing, when no linked feature holds this pocket and plug.
+/// plug: off the blank it sits 10 mm to the right of the pocket (and moves with it from then on); onto a blank
+/// it is centred on it. Returns false, changing nothing, when no linked feature holds this pocket and plug.
 pub(crate) fn move_plug(
     d: &mut ProjectData,
     pocket_id: OperationId,
@@ -268,21 +272,17 @@ pub(crate) fn move_plug(
     let Some(op) = d.ops.iter().position(|o| o.id == plug_id) else {
         return true;
     };
+    // the offset from the pocket's centre to the plug's, as the unlinked plug is mirrored and moved by its width + 10 mm
     let beside = pocket_outlines(d, pocket_id)
         .ok()
         .and_then(super::bbox_many)
-        .map(|[x0, y0, x1, y1]| [(x0 + x1) / 2.0 + (x1 - x0) + 10.0, (y0 + y1) / 2.0]);
+        .map_or([0.0, 0.0], |[x0, _, x1, _]| [(x1 - x0) + 10.0, 0.0]);
     let on_blank = piece.as_ref().map(|p| {
         let p = p.effective(&d.stock);
         [p.w / 2.0, p.h / 2.0]
     });
-    let center = match &d.groups[index].linked {
-        Some(Feature::InlayPlug { center_mm, .. }) => *center_mm,
-        _ => return false,
-    };
     let moved = match (&d.ops[op].p.piece, piece) {
-        // without outlines to stand beside, it stays where it was drawn
-        (Some(old), None) => Some(beside.unwrap_or([center[0] + old.x, center[1] + old.y])),
+        (Some(_), None) => Some(beside),
         (None, Some(_)) => on_blank,
         _ => None,
     };
@@ -293,6 +293,15 @@ pub(crate) fn move_plug(
     }
     d.ops[op].p.piece.clone_from(piece);
     true
+}
+
+/// The outlines linked feature `group` is made from, as it reads them now.
+pub fn sources_of(d: &ProjectData, group: i64) -> Vec<ObjectId> {
+    d.groups
+        .iter()
+        .find(|g| g.id == group)
+        .and_then(|g| g.linked.as_ref())
+        .map_or_else(Vec::new, |f| current(d, f).sources().collect())
 }
 
 pub fn selected<'a>(d: &'a ProjectData, selection: &BTreeSet<u64>) -> Option<(i64, &'a Feature)> {

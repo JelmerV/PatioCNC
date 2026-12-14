@@ -29,12 +29,14 @@
   see a Part or an array (`tests/independence.rs` checks this).
 - Each `LoopData` has `ops: Vec<OperationId>`: operation IDs referencing the same editable geometry. The scalar JSON `op` number is accepted (0 = none); shared geometry uses an array. Membership edits affect only the chosen operation. Split exports intersect memberships before generation, so a shared outline cannot leak another operation into a file.
 - Two kinds of group exist on a shape (`LoopData`): `grp` (a placed text, an import or a linked feature) and `ug` (made with Edit >
-  Group). They are selected, moved and copied as one unit; `selection::unit_of` is the single place that decides this.
+  Group). A placed text, a linked feature and a user group are selected, moved and copied as one unit; an import's shapes are not.
+  `selection::unit_of` is the single place that decides this. For Align, Distribute and Nest, `selection::join_linked` also puts a
+  linked result in one unit with its selected sources.
 - A linked feature (`shapes::linked`: Tile Fill, Linked Offset, Fillet and Inlay) is a `ShapeGroup` with `linked` set: its settings
   and the stable ids of its sources. Its shapes are ordinary outlines that operations cut. `Document` refreshes them after every edit,
   in the same undo step, in dependency order, and skips a feature whose inputs did not change (`linked::Memo`). An invalid or outdated
   feature keeps its last outlines; generation refuses it when an operation cuts them (`linked::check_cutting`). A result changes
-  only through its sources or its settings: `why::linked` and `why::reshape` refuse editing it alone. This refresh is a writer
+  only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone. This refresh is a writer
   outside the typed edits; Ext 2a must journal it like any other change.
 
 

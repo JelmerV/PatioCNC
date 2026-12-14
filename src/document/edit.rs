@@ -41,7 +41,7 @@ pub enum EditError {
     InvalidReference(&'static str),
     InvalidShapeCounter,
     /// A writer that follows every step (the refresh of linked features) was refused this reason, so the step was
-    /// refused with it ([`crate::history::journal::Journal::record_followed`]).
+    /// refused with it (`Journal::record_followed`).
     FollowUp(Box<EditError>),
 }
 

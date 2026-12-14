@@ -4,7 +4,8 @@
 //! [`Document::cancel_continuous`] takes back. Each batch is validated against the state it produces, its inverse is
 //! recorded, the edit version is bumped and the part of the project that changed is reported. Application commands
 //! (`crate::commands`) build the batches. The results of linked features (`shapes::linked`) follow every edit in the same
-//! journal entry (`Document::refresh_linked`); an undo or redo that would leave one behind is refused.
+//! journal entry (`Journal::record_followed`; an edit whose refresh is refused is refused); an undo or redo that would leave
+//! one behind is refused.
 //! There is no `&mut ProjectData` accessor and no mutation closure: view state (`act`, `hidden_ops`), the automatic
 //! syncs with the tool library and the machine list, and the scratch copies of tool previews each have a narrow method.
 //!

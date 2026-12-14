@@ -48,6 +48,8 @@ M4 uses exact drawing and project content equality. Selection, preview view fiel
 
 **Deferred with maintainer approval (PR #126 review): 2b-1's split of the project panel into intents.** Its cards still draw over a working copy through `commands::project::panel_frame`, as do `modify::selection_bar_frame` and `generate::drag_feature_start`. The document keeps that copy between frames, so an idle frame costs one comparison, not a clone ([memory and timing](#memory-and-timing)). The split is its own [roadmap](../../ROADMAP.md) item. Selection is typed (R2.1b-sel): `Document.sel` and every API that carries selected or picked shapes use `ObjectId`. Open: working-copy commands stay O(project) per changing call.
 
+**Stabilized (PR #126 review, verified on the PR head).** A shape replaced and restored in one batch is no change (no step, redo kept, flag and edit version untouched; one O(n) pass only when a batch replaces a shape twice). A refused linked refresh refuses its edit or gesture frame atomically (`EditError::FollowUp`, redo kept). A gesture that cannot be recorded is taken back; one that can be neither recorded nor taken back keeps its change, clears the history and is reported (`Document::take_gesture_failure`). `try_undo`/`try_redo` return `StepFailure` instead of `None`. Tests: `edit::tests::net_zero`, `document::tests::stability`, `journal::tests`. Fmt, strict Clippy, workspace nextest and shared-process `cargo test` (1794 passed each), release `history_props` stress, the 5000-shape drag gate and the GUI action fuzz (200 sequences) pass; goldens unchanged. Limitations: the rolled-back and kept gesture outcomes are defensive (the closing and the cancelling replay check the same state, so in practice both fail and the gesture strands), and their failures are reached in tests only by changing the project behind its history, the refused refresh only through a test switch. A stranded gesture loses the whole history.
+
 ### Phase 3 — Shared settings and tool registry pilot (M)
 
 - Introduce typed `FieldSpec`/values, context and validators alongside the existing `opkind::Setting` table. Build a common egui renderer for length/angle/count/bool/choice/tool/text controls using existing number fields, units and i18n.
@@ -137,23 +139,21 @@ Keep oldest inverse and newest value per key, with structural ordering preserved
 - Release-mode target: single-shape apply/undo/redo p95 ≤ 5 ms at 100k simple shapes, excluding CAM and rendering, and median/p95 benchmark at 1k/10k/100k. This is a proposed target to measure on a recorded host, not a demonstrated result. If not met, profile index lookup, normalization, reference validation, comparison and snapshot invalidation; fix before claiming completion or obtain explicit approval of a revised budget.
 - For fixed-size edits and fixed-size selections, retained journal bytes must be essentially independent of the number of untouched shapes; test 1k vs 100k and report the ratio (target ≤ 1.1×, excluding fixed project storage). Test 1,000 moves, bounded history, large shared blobs and large compound edits. Do not promise constant-time insert/delete in a `Vec`; measure and document separately.
 
-**Measured (Ext 2d)**, release, 4-core 2.1 GHz Xeon container, `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture --test-threads=1`; median / p95 in ms, one shape per step:
+**Measured (PR #126 stabilization; Ext 2d's run was within noise)**, release, 4-core 2.1 GHz Xeon container, `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture --test-threads=1`; median / p95 in ms, one shape per step:
 
 | shapes | `translate_selection` | undo | redo | drag frame | working-copy command | idle panel frame | retained after 60 steps |
 |---|---|---|---|---|---|---|---|
-| 1k | 0.023 / 0.043 | 0.002 / 0.004 | 0.002 / 0.005 | 0.004 / 0.004 | 0.29 / 0.39 | 0.11 / 0.15 | 0.03 MiB |
-| 10k | 0.12 / 0.18 | 0.015 / 0.017 | 0.015 / 0.016 | 0.028 / 0.038 | 3.5 / 4.3 | 1.1 / 1.2 | 0.03 MiB |
-| 100k | 3.1 / 3.5 | 0.65 / 0.67 | 0.65 / 0.69 | 1.4 / 1.6 | 44 / 58 | 12 / 13 | 0.01 MiB |
+| 1k | 0.030 / 0.061 | 0.004 / 0.009 | 0.003 / 0.007 | 0.005 / 0.005 | 0.38 / 0.49 | 0.13 / 0.14 | 0.03 MiB |
+| 10k | 0.13 / 0.19 | 0.020 / 0.028 | 0.020 / 0.026 | 0.038 / 0.047 | 4.2 / 5.3 | 1.7 / 2.2 | 0.03 MiB |
+| 100k | 2.4 / 2.8 | 0.43 / 0.48 | 0.44 / 0.51 | 1.1 / 1.2 | 45 / 59 | 13 / 14 | 0.01 MiB |
 
-The 20-entry journal holds 10,660 estimated bytes at 1k, 10k and 100k shapes (ratio 1.0). Before 2d the 100k step took 67 ms p95 (whole shape list cloned, compared and re-validated per batch). Now the shape list is edited in place with a rollback from the batch's own inverse (`InPlace`, `src/document/edit.rs`), net-zero batches are detected from the touched shapes, and a shapes-only batch is validated for what it touched (`validate::shapes`). What stays O(n): index lookup by id, the label and selection scans, and working-copy commands (`commands::derived`); the document keeps their copy between frames, so an idle panel frame only compares (column "idle panel frame", one later run; `main` before Ext 2 took 1.5 ms at 10k and 16 ms at 100k).
+The 20-entry journal holds 10,820 estimated bytes at 1k, 10k and 100k shapes (ratio 1.0); its own apply p95 is 1.2 ms at 100k. Before 2d the 100k step took 67 ms p95 (whole shape list cloned, compared and re-validated per batch). Now the shape list is edited in place with a rollback from the batch's own inverse (`InPlace`, `src/document/edit.rs`), net-zero batches are detected from the touched shapes, and a shapes-only batch is validated for what it touched (`validate::shapes`). What stays O(n): index lookup by id, the label and selection scans, and working-copy commands (`commands::derived`); the document keeps their copy between frames, so an idle panel frame only compares (column "idle panel frame", one later run; `main` before Ext 2 took 1.5 ms at 10k and 16 ms at 100k).
 
-The headless journal defaults to 60 entries across both stacks. It accepts a byte limit for measurement and policy testing. Eviction removes the farthest undo or redo before dropping any nearer step and retains the newest oversized entry alone. The estimate counts entries, labels, footprint and selection buffers, retained change payloads and their nested allocations. It counts each reachable relief or backdrop blob once across both stacks, including its reference counts. B-tree node storage is approximated. Allocator overhead, spare stack capacity, staging allocations, the pending gesture, saved and in-flight comparison data, and the current project are outside this metric. Run `cargo test --locked --release --test integration history_memory::journal_measurement -- --ignored --nocapture` in separate processes to measure the headless journal.
+The headless journal budget and what its byte estimate counts: [document architecture](../architecture/document.md#history-budget).
 
 ### Coexistence during migration (private delta adapter)
 
-Done and retired in Ext 2c: from 2a-0 the closure writers became a private adapter that diffed a transient copy into typed
-changes (`src/document/derive.rs`, matched by stable id), so there was never a second retained history; the adapter's call
-count reached 0 and `Document::edit`/`edit_continuous` were deleted. The same diff now serves working-copy commands.
+Retired in Ext 2c (call count 0, `Document::edit`/`edit_continuous` deleted); its diff (`src/document/derive.rs`) serves working-copy commands.
 
 ### Must not change
 

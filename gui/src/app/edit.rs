@@ -1,5 +1,6 @@
 //! Editing the drawing: history steps, delete, duplicate, offset, combine, nudge, snapping.
 use super::*;
+use patiocnc_core::document::GestureFailure;
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::selection::Selection;
 
@@ -343,6 +344,27 @@ impl App {
                 &[("why", &e)],
             );
             self.say(Level::Error, msg);
+        }
+        if let Some(failure) = self.doc.take_gesture_failure() {
+            let msg = match &failure {
+                GestureFailure::RolledBack { error } => tr_f(
+                    "That change was taken back: it would have left {why} in the project",
+                    &[("why", error)],
+                ),
+                GestureFailure::Kept { error } => tr_f(
+                    "That change could not be cancelled ({why}): it was kept as one undo step",
+                    &[("why", error)],
+                ),
+                GestureFailure::Stranded { error } => tr_f(
+                    "That change could neither be kept as an undo step nor taken back ({why}). It stays in the project, and the undo history was cleared.",
+                    &[("why", error)],
+                ),
+            };
+            self.say(Level::Error, msg);
+            self.after_edit(&Changed {
+                drawing: true,
+                rest: true,
+            });
         }
     }
 

@@ -84,6 +84,84 @@ fn a_mixed_step_with_a_restored_shape_is_a_step_of_the_rest_only() {
     assert!(d.data().notes.is_empty());
 }
 
+// --------------------------------------------------------------------------------- finding 2: gestures that cannot close
+
+/// A drag of the first shape, then that shape taken out of the project behind the history's back: the gesture's net
+/// change can be neither recorded nor taken back.
+fn stranded_drag() -> (Document, ObjectId) {
+    let mut d = doc();
+    d.apply(Some("Notes"), vec![Change::SetNotes("earlier".into())])
+        .unwrap();
+    let id = first_id(&d);
+    commands::drag_selection(&mut d, &[id].into(), 3.0, 0.0).unwrap();
+    d.file.data.loops.retain(|l| l.id != id);
+    (d, id)
+}
+
+#[test]
+fn a_gesture_that_can_be_neither_recorded_nor_taken_back_is_reported_and_clears_the_history() {
+    let (mut d, _) = stranded_drag();
+    let ver = d.edit_ver();
+    d.clear_dirty();
+    d.end_continuous();
+    assert!(!d.in_continuous());
+    assert_eq!(
+        d.take_gesture_failure(),
+        Some(GestureFailure::Stranded {
+            error: EditError::MissingId("loops")
+        })
+    );
+    assert!(d.take_gesture_failure().is_none(), "reported once");
+    assert!(d.dirty(), "the change stays and is unsaved");
+    assert!(d.edit_ver() > ver);
+    assert_eq!(
+        (d.history().undo_len(), d.history().redo_len()),
+        (0, 0),
+        "no step left that would replay over the change"
+    );
+}
+
+#[test]
+fn a_gesture_that_cannot_be_cancelled_is_reported_too() {
+    let (mut d, _) = stranded_drag();
+    let changed = d.cancel_continuous();
+    assert!(!changed.any());
+    assert!(!d.in_continuous());
+    assert!(matches!(
+        d.take_gesture_failure(),
+        Some(GestureFailure::Stranded { .. })
+    ));
+    assert_eq!(d.history().undo_len(), 0);
+    assert!(d.dirty());
+}
+
+#[test]
+fn a_step_that_closes_a_stranded_gesture_still_runs_and_is_undoable() {
+    let (mut d, id) = stranded_drag();
+    d.apply(Some("Notes"), vec![Change::SetNotes("after".into())])
+        .unwrap();
+    assert!(matches!(
+        d.take_gesture_failure(),
+        Some(GestureFailure::Stranded { .. })
+    ));
+    assert_eq!(d.history().undo_len(), 1);
+    assert!(d.undo(Scope::All).is_some());
+    assert_eq!(d.data().notes, "earlier");
+    assert!(d.data().loops.iter().all(|l| l.id != id));
+}
+
+#[test]
+fn a_gesture_that_closes_normally_reports_nothing() {
+    let mut d = doc();
+    let id = first_id(&d);
+    commands::drag_selection(&mut d, &[id].into(), 3.0, 0.0).unwrap();
+    d.end_continuous();
+    commands::drag_selection(&mut d, &[id].into(), 3.0, 0.0).unwrap();
+    d.cancel_continuous();
+    assert!(d.take_gesture_failure().is_none());
+    assert_eq!(d.history().undo_len(), 1);
+}
+
 // ------------------------------------------------------------------------------------ finding 3: linked refresh failures
 
 /// A rectangle with a linked inset offset of it, and an undone notes step to redo.
@@ -161,6 +239,7 @@ fn a_refused_refresh_refuses_the_gesture_frame_and_keeps_the_frames_before_it() 
     assert!(linked::check_cutting(d.data()).is_ok());
     commands::drag_selection(&mut d, &sel, 2.0, 0.0).unwrap();
     d.end_continuous();
+    assert!(d.take_gesture_failure().is_none());
     let undo = d.history().undo_len();
     assert!(d.undo(Scope::All).is_some());
     assert_eq!(d.history().undo_len(), undo - 1, "the drag is one step");

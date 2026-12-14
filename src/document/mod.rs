@@ -60,6 +60,23 @@ pub enum StepRefusal {
     Linked,
 }
 
+/// An open gesture that could not be closed the way it was asked to ([`Document::take_gesture_failure`]). Not expected:
+/// its net change, or the replay that takes it back, failed validation against the project, which only a project changed
+/// outside its history can cause. Never silent, and never a change left in the project that the history does not account
+/// for without saying so.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GestureFailure {
+    /// Its net change could not be recorded as one undo step, so it was taken back: the project, the selection and the
+    /// unsaved-changes flag are as they were before the gesture.
+    RolledBack { error: EditError },
+    /// Cancelled, but it could not be taken back, so its change was kept as one undo step.
+    Kept { error: EditError },
+    /// Neither recorded nor taken back (the replay that takes it back checks the same state, so the two usually fail
+    /// together). The change stays in the project, which is unsaved, and the undo and redo lists are cleared: their steps
+    /// were recorded against the project without the change and could no longer be replayed faithfully over it.
+    Stranded { error: EditError },
+}
+
 /// The typed changes that bring the results of the linked features (`shapes::linked`) up to date with `data`: empty when
 /// there is no linked feature or every result already follows its sources. The refresh runs on a private copy, which never
 /// reaches the journal; a refused refresh refuses the edit it follows ([`EditError::FollowUp`]), so every state an edit
@@ -100,6 +117,8 @@ pub struct Document {
     dropped: Vec<String>,
     /// The last batch refused since [`Document::take_refusal`] last asked.
     refused: Option<EditError>,
+    /// The last gesture that could not be closed as asked, since [`Document::take_gesture_failure`] last asked.
+    gesture_failure: Option<GestureFailure>,
     /// A copy equal to the project, kept between frames for the commands that run a project helper on a working copy
     /// (`commands::derived`): a panel drawn every frame then clones the project only after it changed, not every frame.
     /// Every write of the data drops it ([`Document::bump`]; the view setters keep it in step).
@@ -136,6 +155,7 @@ impl Document {
             deferred: Vec::new(),
             dropped: Vec::new(),
             refused: None,
+            gesture_failure: None,
             working: None,
             path,
             modified: false,
@@ -325,6 +345,8 @@ impl Document {
 
     /// Cancels the open continuous gesture (Esc during a drag): the content and selection from before it come back, with no
     /// step and the unsaved-changes flag as it was. Ids it handed out are not handed out again. What came back is returned.
+    /// A gesture that cannot be taken back is kept as one undo step if it can be recorded, and otherwise reported
+    /// ([`Document::take_gesture_failure`]).
     pub fn cancel_continuous(&mut self) -> Changed {
         let mut changed = Changed::default();
         if let Some((gesture, before_modified)) = self.gesture.take() {
@@ -333,21 +355,25 @@ impl Document {
             match gesture.cancel(&mut self.file.data, &mut sel) {
                 Ok((c, revised)) => {
                     changed = c;
+                    self.sel = sel;
                     if revised {
                         self.bump();
                     }
                     self.modified = before_modified;
                 }
-                // nothing came back: the gesture's change stays, so it is kept as one step if it can be
-                Err(_) => {
-                    self.sel = sel;
-                    self.gesture = Some((gesture, before_modified));
-                    self.commit_gesture();
-                    self.flush_syncs();
-                    return changed;
+                // nothing came back: keep the change as one step if it can be recorded
+                Err(error) => {
+                    match gesture.commit(&mut self.hist, &mut self.file.data, &self.sel) {
+                        Ok(true) => {
+                            self.modified = true;
+                            self.gesture_failure = Some(GestureFailure::Kept { error });
+                        }
+                        // it ended where it began: nothing to take back
+                        Ok(false) => self.modified = before_modified,
+                        Err(_) => self.strand_gesture(error),
+                    }
                 }
             }
-            self.sel = sel;
             self.flush_syncs();
         }
         changed
@@ -360,7 +386,9 @@ impl Document {
         }
     }
 
-    /// Commits the open typed gesture, if any, leaving the syncs that waited for it. True when one was open.
+    /// Commits the open typed gesture, if any, leaving the syncs that waited for it. True when one was open. A gesture
+    /// whose net change cannot be recorded is taken back if it can be, and otherwise reported
+    /// ([`Document::take_gesture_failure`]).
     fn commit_gesture(&mut self) -> bool {
         let Some((gesture, before_modified)) = self.gesture.take() else {
             return false;
@@ -371,10 +399,35 @@ impl Document {
             Ok(true) => {}
             // ended where it began: no step, and the unsaved-changes flag as it was
             Ok(false) => self.modified = before_modified,
-            // the net change could not be recorded: it stays in the project, which is still unsaved (never clean)
-            Err(_) => self.modified = true,
+            // the net change could not be recorded: take the gesture back rather than keep a change no undo reaches
+            Err(error) => {
+                let mut sel = self.sel.clone();
+                match gesture.cancel(&mut self.file.data, &mut sel) {
+                    Ok(_) => {
+                        self.sel = sel;
+                        self.bump();
+                        self.modified = before_modified;
+                        self.gesture_failure = Some(GestureFailure::RolledBack { error });
+                    }
+                    Err(_) => self.strand_gesture(error),
+                }
+            }
         }
         true
+    }
+
+    /// A gesture that could be neither recorded nor taken back ([`GestureFailure::Stranded`]).
+    fn strand_gesture(&mut self, error: EditError) {
+        self.hist.clear();
+        self.bump();
+        self.modified = true;
+        self.gesture_failure = Some(GestureFailure::Stranded { error });
+    }
+
+    /// The last gesture that could not be closed as asked since the last call, if any ([`GestureFailure`]): the app tells
+    /// the person, and treats the project as changed. Empties it.
+    pub fn take_gesture_failure(&mut self) -> Option<GestureFailure> {
+        self.gesture_failure.take()
     }
 
     fn flush_syncs(&mut self) {
@@ -535,6 +588,7 @@ impl Document {
             deferred: Vec::new(),
             dropped: Vec::new(),
             refused: None,
+            gesture_failure: None,
             working: None,
             path: self.path.clone(),
             modified: self.modified,

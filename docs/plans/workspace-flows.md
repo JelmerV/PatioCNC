@@ -1,0 +1,201 @@
+# Workspace user flows
+
+Eight flows through a job, written to guide the [target layout](workspace-layout.md) and to be the task list of the
+[workspace audit](workspace.md#roadmap) (U0). Each flow says what the person is trying to do, how it goes today, where it
+rubs, and what the layout must provide. The [research](workspace-research.md) supplies the pattern (P) and anti-pattern (A)
+numbers.
+
+**What is evidence and what is not.** "Seen" means visible in screenshots of commit `d8cfed2` taken with `scripts/shot.sh`;
+the commands are under [what the smallest window shows](#what-the-smallest-window-shows-today). Everything else is a hypothesis
+from reading the interface, the [feature reference](../features/interface.md) and the
+[walkthrough](../ux-followups.md). Nobody was timed and no user was observed: U0 does that.
+
+## Who the flows are for
+
+| Person | Uses PatioCNC | Needs from the layout |
+|---|---|---|
+| **First cut.** Owns a hobby router, has not used CAM before | First weeks | An obvious order of work, defaults that are safe, plain words for what the machine will do |
+| **Weekend maker.** Draws elsewhere (Inkscape, a CAD program), cuts a few times a month | Monthly | To find things again after weeks away: labels, not memory; the same place for the same thing |
+| **Small-shop regular.** Multi-tool jobs, a tool changer, presets | Weekly or daily | Speed: keyboard paths, multi-edit, no dialog in the way, trust that nothing is stale |
+
+A choice that helps the regular and costs the first-cut user a labelled, visible path is the wrong choice; the reverse is
+solved with shortcuts, the palette and presets, not with a second interface.
+
+## What the smallest window shows today
+
+1354 × 640 is the size the proposal must keep working ([goal 2](workspace.md#goals-and-non-goals)), and it is a common laptop
+size at 125 to 150 % scaling. Seen in the screenshots:
+
+| # | Seen | Where |
+|---|---|---|
+| S1 | In `Operations` the two side panels take about 830 of 1354 px (61 %); the drawing gets 521 | both panels |
+| S2 | The drawing toolbar wraps to three rows at that width, and the selection bar (X, Y, W, H, Name, Used by) is drawn below it: together they cover roughly the top half of the drawing while a shape is selected | canvas |
+| S3 | With a tool window open (Offset) on top of that, no part of the drawing is visible | canvas |
+| S4 | The operation-type buttons (nine kinds) and *Operation presets* use about 130 px above the first card; the open card shows Name, shapes, Type, Cut, Tool and Corners, and Depth, Pass, tabs and Advanced are below the fold | right panel |
+| S5 | In `Design`, Machine and Stock fill the left panel and the Objects list shows two of its seven rows | left panel |
+| S6 | In `Export`, *Export G-code…* is in the header and again at the bottom of the panel, and "What this will do" is cut off after three rows | right panel |
+| S7 | Undo and Redo are in the header and again in the drawing toolbar | header, canvas |
+| S8 | Two of the six status-bar segments are generator diagnostics ("5499 lines, generated in 48 ms"); the mouse hints are drawn over the drawing and wrap to two lines | status bar, canvas |
+| S9 | A new project opens on an empty stock with no first action offered on the canvas | canvas |
+
+```bash
+cargo build -p patiocnc-gui
+P=docs/screenshot-projects/sign-mm.project.json
+scripts/shot.sh -w 1354x640 -e PATIOCNC_STEP=design -e PATIOCNC_SELECT_ONE=1 -o design.png $P        # S5, S7, S8
+scripts/shot.sh -w 1354x640 -e PATIOCNC_STEP=operations -e PATIOCNC_OP=1 -o operations.png $P        # S1, S2, S4
+scripts/shot.sh -w 1354x640 -e PATIOCNC_STEP=operations -e PATIOCNC_SELECT_ONE=1 -e PATIOCNC_SHOW_OFFSET=1 -o offset.png $P   # S3
+scripts/shot.sh -w 1354x640 -e PATIOCNC_STEP=export -e PATIOCNC_PLAY=0.6 -o export.png $P            # S6
+scripts/shot.sh -w 1500x900 -e PATIOCNC_STEP=design -o new.png                                       # S9
+```
+
+The pictures also show a tooltip that belongs to the virtual screen's resting mouse position; ignore it.
+
+## The flows
+
+Each flow lists the steps as the person thinks of them, not as clicks. "Needs" is what the layout must provide whatever the
+final design is.
+
+### F1. First run to a first safe cut
+
+*First cut.* Just installed; wants to see the machine move without breaking a bit.
+
+1. Setup assistant: units, machine, starter tools. 2. Open the name-plate sample (offered at the end). 3. Look at what it will
+cut. 4. Read what the machine will do and where zero is. 5. Export. 6. Run it as an air cut.
+
+- **Today.** The assistant and the tour cover steps 1 and 2 well. For step 3 the person must know that the 3D preview is behind
+  the tab named `Export`, and for step 4 that "What this will do" is in that tab's panel (S6).
+- **Rubs.** The label `Export` names the last action, not the place where you check (hypothesis: a first-click test will show
+  hesitation). The air-cut advice lives in the sample's Notes tab.
+- **Needs.** Stage names that say what you see there (P1). The job summary beside the one export button (P9). An empty project
+  that offers *Draw*, *Import* and *Open a sample* on the canvas (P15, S9).
+- **Measure.** Time from first launch to a saved file; wrong first clicks on "where do you check the cut?".
+
+### F2. A sign from scratch
+
+*Weekend maker.* The benchmark task of the audit: stock, a rounded rectangle, a line of text, four holes, three operations,
+check, export.
+
+1. Set the stock size and zero. 2. Draw the outline, the text and the holes. 3. Select shapes, add Profile, Pocket and Drill.
+4. Set tool and depth for each. 5. Look at the 3D result and the time. 6. Export.
+
+- **Today.** Stock is in the left panel of `Design`; operations are added from the buttons at the top of the right panel in
+  `Operations`, or from *+ Add operation* in the selection bar; each operation is edited in its card, in place in the list.
+- **Rubs.** S2: the selection bar covers the shape just selected. S4: the fields that matter most (depth) need a scroll at this
+  height, and opening one card pushes the others away. The stock form and the Objects list compete for one panel (S5).
+- **Needs.** A drawing that nothing permanent covers (A1). A list that stays a list and a form that has the full panel height
+  (P3). Stock and zero one click away in every stage (P13). One *Add operation* entry that does not grow with the number of
+  kinds.
+- **Measure.** Time and clicks for the whole task; the share of the drawing visible while a shape is selected; scrolls needed to
+  set depth.
+
+### F3. Import a drawing and cut it
+
+*Weekend maker.* A DXF or SVG with layers from another program.
+
+1. Import the file. 2. Check scale and position on the stock; clean up open ends and duplicates. 3. Give each layer its
+operation (cut whole layers). 4. Set tools and depths, add tabs. 5. Check and export.
+
+- **Today.** File → Import vectors; Modify → Clean up; Nest or Align for placement; on a card, *Edit shapes… → Cut whole layers*.
+- **Rubs.** The steps are in three menus and a card sub-dialog; nothing after an import says what usually comes next
+  (hypothesis). Layers are in the Objects list on the left while the operations that cut them are on the right, so the link is
+  read across the whole window.
+- **Needs.** Import results as a short, dismissable summary with the likely next actions (scale, clean up, place). Layers and
+  operations close enough to connect: an operation row that names its layer, a layer row that names its operation (both exist
+  as text today; keep them). Drag and drop of a file onto the canvas.
+- **Measure.** Time from import to a first operation; whether *Cut whole layers* is found without help.
+
+### F4. Fix a warning
+
+*Any.* The checks found a cut deeper than the cutter, or a path through a clamp.
+
+1. Notice the warning. 2. Understand which operation and where. 3. Change the value or move the clamp. 4. See that it is gone.
+
+- **Today.** Warnings are a bar under the header, a centred *Toolpath warnings* window, markers in the 3D view, a section of the
+  `Export` panel and a line of the export review.
+- **Rubs.** Five surfaces for one list; the window is centred over the drawing it is about and cannot be moved (seen in the
+  code: `movable(false)`). Going from a finding to the field that fixes it is manual (hypothesis).
+- **Needs.** One Checks entry point that is in the same place in every stage, counts by severity, and opens one list (P12).
+  Each finding selects its operation, opens the section that holds the field, and shows the place in the drawing. The operation
+  row carries the same badge (P4).
+- **Measure.** Time from the warning appearing to the right field having focus; number of surfaces visited.
+
+### F5. Tune and reorder operations
+
+*Small-shop regular.* Ten operations, two cutters; change depth on several, move the drilling first, place tabs and a start
+point, save the result as a preset.
+
+- **Today.** Ctrl+click headers for a shared card with *Mixed* values; drag the type icon or use the arrows to reorder;
+  right-click a header for *Save as preset*; tabs and the start marker are edited on the drawing.
+- **Rubs.** With ten cards and one open, the list is mostly off screen at 640 px (follows from S4). Reordering by drag over an
+  expanded card is a long way. Tool changes between operations are not visible in the list (hypothesis).
+- **Needs.** Compact rows that show order, tool, depth, time and state at a glance; a visible break where the tool changes
+  (A13); multi-edit in the same inspector as single edit; reorder by drag and by keyboard; presets beside *Add operation*.
+- **Measure.** Time to reorder one operation from last to first among ten; time to change one depth on four operations.
+
+### F6. Change the stock or a cutter late
+
+*Any.* The board is 12 mm, not 18; or the 1/8 inch cutter broke and a 3 mm one goes in.
+
+1. Change the thickness or the tool. 2. See which operations are affected. 3. Check the result again.
+
+- **Today.** Stock is edited in `Design` (*Edit in Design* on the summary card in `Operations`); stale operations are drawn grey
+  with "Updating toolpath".
+- **Rubs.** A stage switch to change one number, then back. Which depths followed the thickness and which kept an absolute value
+  is not shown at a glance (hypothesis; Carbide Create users were bitten by exactly this).
+- **Needs.** Job setup editable from every stage without leaving it (P13). A depth that equals the stock thickness says so and
+  follows it; one that does not is marked after a thickness change. Row states for stale and updating (P4, A7).
+- **Measure.** Stage switches needed; whether a through-cut that no longer cuts through is noticed.
+
+### F7. Use a modify tool while drawing
+
+*Any.* Offset an outline by 3 mm, fillet its corners, array a hole.
+
+1. Select. 2. Start the tool. 3. Set values while watching the ghost preview. 4. Apply, perhaps again. 5. Close.
+
+- **Today.** Seventeen tool windows open over the canvas; some have OK and Cancel, some Apply and Close.
+- **Rubs.** S3: the window covers the preview it controls and has to be dragged away, every time, in a small window.
+- **Needs.** One host for tool forms with a fixed place beside the drawing, never over it, and one footer convention (P2, P8).
+  The [editing plan's tool host](editing.md#extension-registries-phases-36) owns the mechanics; the layout owns the place.
+- **Measure.** Window drags per tool use (target: none); share of the selection visible while the tool is open.
+
+### F8. Add a cutter or change the machine from inside a job
+
+*Any.* The right tool is not in the list.
+
+1. Open the tool list from the operation. 2. Find that the tool is missing. 3. Add it. 4. Come back with it selected.
+
+- **Today.** The tool picker has *Manage tools…*, which opens the tool library; the library is also in the File menu, as are
+  Machines.
+- **Rubs.** Libraries are under File, where a newcomer does not look for cutters (hypothesis). Whether the new tool is selected
+  in the operation on return needs checking in U0.
+- **Needs.** Libraries reachable from where they are used and from one fixed place in the frame; the picker filtered to tools
+  the operation kind can use, with the reason for the others; returning from the library selects what was added.
+- **Measure.** Time from "tool missing" to the operation using the new tool.
+
+## What the flows ask of the layout
+
+| Need | Flows | Target layout |
+|---|---|---|
+| Nothing permanent over the drawing | F2, F7 | [Frame](workspace-layout.md#the-frame), tools and context bar |
+| The operation list stays a list; the form gets the height | F2, F5 | [Operations stage](workspace-layout.md#operations) |
+| Job setup one click away everywhere | F2, F6 | Job card and [inspector](workspace-layout.md#what-the-inspector-shows) |
+| One Checks surface with links to the cause | F4, F1 | [Header](workspace-layout.md#the-frame) |
+| One export button, with the summary | F1, F2 | [Preview stage](workspace-layout.md#preview) |
+| Stage names that say what is there | F1 | [Decision D6](workspace-layout.md#decisions-for-the-maintainer) |
+| Tool forms in a fixed place | F7 | [Tasks](workspace-layout.md#what-the-inspector-shows) |
+| Libraries where they are used | F8 | [Rail](workspace-layout.md#the-frame) |
+| A first action on an empty project | F1 | [Empty states](workspace-layout.md#interaction-rules) |
+
+## Running the flows as the audit
+
+For U0, run F1 to F8 on the current build and again on each phase's build:
+
+- **Sizes.** 1354 × 640, 1354 × 820 and 1920 × 985; text scale 1 and 1.5 (`PATIOCNC_FONT_SIZE=22`); English, Italian and the
+  pseudo-locale; millimetres and fractional inches. The same matrix as the [acceptance checks](workspace.md#acceptance-checks).
+- **Per flow.** Time, pointer clicks, keystrokes, stage switches, scrolls inside a panel, windows dragged, and wrong turns. One
+  run by someone who knows the program and, where possible, one by someone who does not.
+- **Per screen.** The share of the canvas that is free of chrome, the number of rows of a list that are visible, and whether the
+  field the flow needs is above the fold.
+- **Rank** each friction by how many flows it is in and whether it risks a wrong cut (F4, F6) or only costs time.
+
+Record the numbers in the audit, not here: this page describes the tasks, and the audit owns the results.

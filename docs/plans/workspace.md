@@ -2,6 +2,12 @@
 
 Unapproved. Start only with maintainer agreement. Use the current brand and interaction walkthrough. Treat older layout sketches as hypotheses for the audit.
 
+Prepared for the audit, and unapproved like this page:
+
+- [Target layout](workspace-layout.md): the frame, what each stage shows, the wireframes, and the decisions the maintainer has to take before U1.
+- [User flows](workspace-flows.md): eight tasks to run in the audit, and what the smallest window shows today.
+- [Research](workspace-research.md): how comparable software lays out the same work, with the patterns and mistakes the layout cites.
+
 ## Goals and non-goals
 
 Goals:
@@ -27,6 +33,8 @@ Non-goals: a new UI framework, a docking system, themes beyond light/dark/deskto
 | U4: simulation and export | The 3D preview controls, the replay, checks and the export step in one order; one place for *Export G-code…* | export reachable in one obvious place; replay controls grouped | open |
 | U5: interaction consistency | Toggles, help text, keyboard paths, focus order and empty states across the workspaces, using the component variants; the gallery grows with any new variant | the gallery shows every variant used; the style lints cover the new ones | open |
 
+The [target layout](workspace-layout.md#how-this-fits-the-phases) says what each phase builds and which of its decisions the phase needs.
+
 Each phase lands on its own with light and dark screenshots of the windows it touches, `cargo nextest run --workspace` and
 Clippy clean, and `git diff -- tests/data tests/golden` empty.
 
@@ -37,8 +45,6 @@ Clippy clean, and `git diff -- tests/data tests/golden` empty.
 | Layout changes break the many GUI layout tests (panel widths, header fit) | Change the tests with the layout, phase by phase, saying why in each commit |
 | A workflow change surprises existing users | U0 measures first; each phase keeps the old path until the new one is reviewed |
 | The work grows into a framework | Non-goal above; new pieces go in `theme::components` and the gallery, nowhere else |
-
-## Form layout checks for the audit
 
 ## Form layout
 
@@ -67,4 +73,4 @@ Give a fact one primary location in each view. Shared findings can link to the s
 - At **1354 × 640**, **1354 × 820**, and a regular desktop viewport, fields, labels, units, and reset actions stay inside the card and avoid horizontal scrolling. Repeat at 125% UI scale. Test metric, decimal inch, and fractional inch display in English and Italian, with a long tool name. Use representative values `10.5 mm`, `0.2067 in`, and `15 31/32 in`, plus negatives where supported. Verify rendered numeric text and its bounds, including the text drawn inside the control. A test of the outer widget rectangle alone can miss the original defect.
 - Tab and Shift+Tab traverse each group in visual order before and after the layout stacks. Enter applies edits, Esc restores the starting value, stepper arrows retain their behavior, and closing a disclosure returns focus to its header if focus was inside. Verify help and long names with keyboard navigation.
 - With Advanced options collapsed, Wall stock stays behind the disclosure and its active count updates. The V-carve card has no tool-spec paragraphs in its default view. Test eligible clearing, wall stock and reversed order, an oversized end mill, a narrow carve that never reaches the floor, stale generation, and an export-blocking finding. Check that the warning and its action remain visible with explanatory help turned off.
-- Extend the focused assertions in `gui/src/audit.rs` and the existing widget tests. Start with one V-carve fixture, one two-tool operation, and one shared numeric widget test. Capture collapsed and expanded V-carve screenshots with `scripts/shot.sh` at minimum width. Use the broader operation-card and dialog audit when migrating a shared component or finishing a group of screens. Run the existing export safeguards and targeted V-carve goldens when wiring generated summaries. Screenshot and audit workflow
+- Extend the focused assertions in `gui/src/audit.rs` and the existing widget tests. Start with one V-carve fixture, one two-tool operation, and one shared numeric widget test. Capture collapsed and expanded V-carve screenshots with `scripts/shot.sh` at minimum width. Use the broader operation-card and dialog audit when migrating a shared component or finishing a group of screens. Run the existing export safeguards and targeted V-carve goldens when wiring generated summaries.

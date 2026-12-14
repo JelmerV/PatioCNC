@@ -1,9 +1,10 @@
 //! The Trim and Extend tool.
 use super::*;
+use patiocnc_core::ids::ObjectId;
 
 pub(super) enum TrimHover {
-    Trim(u64, patiocnc_core::trim::TrimPlan),
-    Extend(u64, patiocnc_core::trim::ExtendPlan),
+    Trim(ObjectId, patiocnc_core::trim::TrimPlan),
+    Extend(ObjectId, patiocnc_core::trim::ExtendPlan),
     Nothing,
 }
 
@@ -31,12 +32,12 @@ fn trim_hover_doc(
         .map(|(i, id, _)| (i, id))?;
     Some(if trim_extend {
         match patiocnc_core::trim::plan_extend(loops, t.0, w) {
-            Some(p) => TrimHover::Extend(t.1.get(), p),
+            Some(p) => TrimHover::Extend(t.1, p),
             None => TrimHover::Nothing,
         }
     } else {
         match patiocnc_core::trim::plan_trim(loops, t.0, w) {
-            Some(p) => TrimHover::Trim(t.1.get(), p),
+            Some(p) => TrimHover::Trim(t.1, p),
             None => TrimHover::Nothing,
         }
     })
@@ -55,7 +56,7 @@ pub(super) fn trim_click(
         _ => return false,
     };
     let Some(t) =
-        patiocnc_core::ids::positions(doc.data(), &std::collections::BTreeSet::from([id]))
+        patiocnc_core::ids::positions(doc.data(), &patiocnc_core::selection::Selection::from([id]))
             .first()
             .copied()
     else {

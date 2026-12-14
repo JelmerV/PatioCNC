@@ -1,7 +1,8 @@
 //! Generator and import commands (Ext 2b-3): placed text, imported drawings, boxes, finger joints and their refit,
 //! surfacing, the 3D model and start points. Each makes one step; the ones that add shapes select them.
 
-use std::collections::BTreeSet;
+use crate::ids::ObjectId;
+use crate::selection::Selection;
 
 use super::{edit_shapes, run, run_continuous, Outcome};
 use crate::document::edit::EditError;
@@ -22,7 +23,7 @@ pub fn place_text(
     layer: Option<LayerId>,
 ) -> Result<Outcome<()>, EditError> {
     let edit_gid = edit;
-    let o = run(doc, Some(tr("Place text")), |d| -> BTreeSet<u64> {
+    let o = run(doc, Some(tr("Place text")), |d| -> Selection {
         if let Some(gid) = edit_gid {
             let old: Vec<usize> = d
                 .loops
@@ -53,13 +54,11 @@ pub fn place_text(
                 crate::ids::normalize(d);
                 old.iter()
                     .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                    .map(|id| id.get())
                     .collect()
             } else {
-                let gone: Vec<u64> = old
+                let gone: Vec<ObjectId> = old
                     .iter()
                     .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                    .map(|id| id.get())
                     .collect();
                 shapes::tabs_drop(&mut d.ops, &gone);
                 for &i in old.iter().rev() {
@@ -69,7 +68,6 @@ pub fn place_text(
                 shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
                 (start..d.loops.len())
                     .filter_map(|i| d.loops.get(i).map(|l| l.id))
-                    .map(|id| id.get())
                     .collect()
             };
             if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) {
@@ -94,7 +92,6 @@ pub fn place_text(
             shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
             (start..d.loops.len())
                 .filter_map(|i| d.loops.get(i).map(|l| l.id))
-                .map(|id| id.get())
                 .collect()
         }
     })?;
@@ -117,7 +114,7 @@ pub fn place_import(
     oy: f64,
 ) -> Result<Outcome<()>, EditError> {
     let label = crate::i18n::tr_f("Import {name}", &[("name", &gname)]);
-    let o = run(doc, Some(&label), |d| -> BTreeSet<u64> {
+    let o = run(doc, Some(&label), |d| -> Selection {
         let start = d.loops.len();
         d.groups.push(crate::model::ShapeGroup {
             id: gid,
@@ -158,7 +155,7 @@ pub fn place_import(
             l.id = crate::ids::fresh(d);
             d.loops.push(l);
         }
-        d.loops[start..].iter().map(|l| l.id.get()).collect()
+        d.loops[start..].iter().map(|l| l.id).collect()
     })?;
     doc.set_selection(o.value);
     Ok(Outcome {
@@ -173,13 +170,12 @@ pub fn finger_joints(
     doc: &mut Document,
     made: Vec<(usize, Vec<LoopData>)>,
 ) -> Result<Outcome<()>, EditError> {
-    let o = run(doc, Some(tr("Finger joints")), |d| -> BTreeSet<u64> {
+    let o = run(doc, Some(tr("Finger joints")), |d| -> Selection {
         let removed: Vec<usize> = made.iter().map(|(i, _)| *i).collect();
         let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();
-        let gone: Vec<u64> = removed
+        let gone: Vec<ObjectId> = removed
             .iter()
             .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-            .map(|id| id.get())
             .collect();
         for &i in removed.iter().rev() {
             d.loops.remove(i);
@@ -188,7 +184,7 @@ pub fn finger_joints(
         let start = d.loops.len();
         d.loops.extend(new);
         crate::ids::normalize(d);
-        d.loops[start..].iter().map(|l| l.id.get()).collect()
+        d.loops[start..].iter().map(|l| l.id).collect()
     })?;
     doc.set_selection(o.value);
     Ok(Outcome {
@@ -221,7 +217,7 @@ pub fn add_box(
         let start = d.loops.len();
         d.loops.extend(made);
         crate::ids::normalize(d);
-        let sel: BTreeSet<u64> = d.loops[start..].iter().map(|l| l.id.get()).collect();
+        let sel: Selection = d.loops[start..].iter().map(|l| l.id).collect();
         let cut = match cut_depth {
             None => BoxCut::NotAsked,
             Some(_) if shapes::tool_missing(d, OpKind::Outside).is_some() => BoxCut::NoTool,
@@ -281,7 +277,7 @@ pub fn text_to_outlines(doc: &mut Document, gid: i64) -> Result<Outcome<()>, Edi
 }
 
 /// Edit > Group: the selected objects become one group, which becomes the selection.
-pub fn group(doc: &mut Document, sel: &BTreeSet<u64>) -> Result<Outcome<()>, EditError> {
+pub fn group(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, EditError> {
     let o = run(doc, None, |d| crate::selection::group(d, sel))?;
     if let Some(s) = o.value {
         doc.set_selection(s);
@@ -294,7 +290,7 @@ pub fn group(doc: &mut Document, sel: &BTreeSet<u64>) -> Result<Outcome<()>, Edi
 }
 
 /// Edit > Ungroup: the groups in the selection fall apart.
-pub fn ungroup(doc: &mut Document, sel: &BTreeSet<u64>) -> Result<Outcome<bool>, EditError> {
+pub fn ungroup(doc: &mut Document, sel: &Selection) -> Result<Outcome<bool>, EditError> {
     run(doc, None, |d| crate::selection::ungroup(d, sel))
 }
 
@@ -306,11 +302,11 @@ pub fn delete_group(doc: &mut Document, id: i64) -> Result<Outcome<()>, EditErro
 /// One frame of dragging the start of top-level shape `id` to fraction `f` of its outline.
 pub fn drag_start(
     doc: &mut Document,
-    id: u64,
+    id: ObjectId,
     f: Option<f64>,
     continuous: bool,
 ) -> Result<Outcome<()>, EditError> {
-    edit_shapes(doc, None, &BTreeSet::from([id]), continuous, |l| {
+    edit_shapes(doc, None, &Selection::from([id]), continuous, |l| {
         l.start = f
     })
 }
@@ -318,15 +314,18 @@ pub fn drag_start(
 /// One frame of dragging the start of Part shape `shape` on instance `inst` to `w`; the start is kept in the Part.
 pub fn drag_feature_start(
     doc: &mut Document,
-    shape: u64,
-    inst: u64,
+    shape: ObjectId,
+    inst: ObjectId,
     w: [f64; 2],
 ) -> Result<Outcome<bool>, EditError> {
     run_continuous(doc, None, |d| parts::set_feature_start(d, shape, inst, w))
 }
 
 /// Puts the start of Part shape `shape` back to automatic.
-pub fn reset_feature_start(doc: &mut Document, shape: u64) -> Result<Outcome<bool>, EditError> {
+pub fn reset_feature_start(
+    doc: &mut Document,
+    shape: ObjectId,
+) -> Result<Outcome<bool>, EditError> {
     run(doc, None, |d| parts::reset_feature_start(d, shape))
 }
 

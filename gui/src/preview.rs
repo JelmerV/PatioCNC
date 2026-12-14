@@ -63,7 +63,7 @@ impl App {
         self.doc.data().loops.len().hash(&mut h);
         self.doc.selection().hash(&mut h);
         for l in &self.doc.data().loops {
-            if self.doc.selection().contains(&l.id.get()) {
+            if self.doc.selection().contains(&l.id) {
                 l.id.hash(&mut h);
                 l.pts.hash(&mut h);
                 l.c.hash(&mut h);
@@ -156,7 +156,7 @@ mod tests {
             .unwrap()]
         });
         let first = a.doc.data().loops[0].id;
-        a.doc.set_selection([first.get()].into_iter().collect());
+        a.doc.set_selection([first].into_iter().collect());
         a.tools.array.cols = 3.0;
         let (before, undo, modified, edit_ver) = (
             a.doc.data().clone(),

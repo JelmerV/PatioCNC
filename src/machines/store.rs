@@ -950,7 +950,7 @@ mod folder_tests {
             d.loops
                 .push(crate::shapes::new_rect([5.0, 5.0], [20.0, 15.0], 0.0, None));
             crate::ids::normalize(&mut d);
-            let sel = [d.loops[0].id.get()].into_iter().collect();
+            let sel = [d.loops[0].id].into_iter().collect();
             crate::shapes::add_operation(&mut d, &sel, crate::opkind::OpKind::Outside);
             apply_to_project(&mut d, m);
             crate::generate(&d, crate::Units::Metric).unwrap().lines

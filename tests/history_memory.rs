@@ -14,7 +14,7 @@
 //! delta adapter still makes transiently per discrete edit.
 use patiocnc_core::document::edit::{Change, ListEdit};
 use patiocnc_core::document::Document;
-use patiocnc_core::history::journal::{Journal, Selection};
+use patiocnc_core::history::journal::Journal;
 use patiocnc_core::history::Scope;
 use patiocnc_core::model::{LoopData, ProjectData};
 use patiocnc_core::shapes;
@@ -109,7 +109,7 @@ fn history_baseline() {
         let (mut edits, mut undos, mut redos, mut frames, mut derived) =
             (vec![], vec![], vec![], vec![], vec![]);
         let one_shape = |doc: &patiocnc_core::document::Document, i: usize| {
-            std::collections::BTreeSet::from([doc.data().loops[i % n].id.get()])
+            std::collections::BTreeSet::from([doc.data().loops[i % n].id])
         };
         for i in 0..samples {
             let s = one_shape(&doc, i);
@@ -157,7 +157,12 @@ fn history_baseline() {
     }
 }
 
-fn journal_nudge(h: &mut Journal, d: &mut ProjectData, sel: &mut Selection, at: usize) {
+fn journal_nudge(
+    h: &mut Journal,
+    d: &mut ProjectData,
+    sel: &mut patiocnc_core::selection::Selection,
+    at: usize,
+) {
     let mut value = d.loops[at].clone();
     for x in value.pts.iter_mut().step_by(2) {
         *x += 1000;
@@ -173,7 +178,7 @@ fn journal_nudge(h: &mut Journal, d: &mut ProjectData, sel: &mut Selection, at: 
 fn journal_retained_memory_depends_on_edits_and_selection() {
     fn retained(shapes: usize, moves: usize) -> usize {
         let mut d = project_with(shapes).data().clone();
-        let mut sel = Selection::from([d.loops[0].id]);
+        let mut sel = patiocnc_core::selection::Selection::from([d.loops[0].id]);
         let mut h = Journal::default();
         for index in 0..moves {
             journal_nudge(&mut h, &mut d, &mut sel, index % shapes);
@@ -192,7 +197,7 @@ fn journal_measurement() {
     println!("|---|---|---|---|---|");
     for n in [1_000, 10_000, 100_000] {
         let mut d = project_with(n).data().clone();
-        let mut sel = Selection::from([d.loops[0].id]);
+        let mut sel = patiocnc_core::selection::Selection::from([d.loops[0].id]);
         let mut h = Journal::default();
         let (mut apply, mut undo, mut redo) = (Vec::new(), Vec::new(), Vec::new());
         for i in 0..20 {

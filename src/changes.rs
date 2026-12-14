@@ -184,14 +184,14 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                 ShapeEdit::Added,
                 tr_f(
                     "{shape} added",
-                    &[("shape", &objects::shape_label(after, j.get()))],
+                    &[("shape", &objects::shape_label(after, j))],
                 ),
             ),
             (Some(i), None) => push(
                 ShapeEdit::Removed,
                 tr_f(
                     "{shape} removed",
-                    &[("shape", &objects::shape_label(before, i.get()))],
+                    &[("shape", &objects::shape_label(before, i))],
                 ),
             ),
             (Some(i), Some(j)) => {
@@ -201,7 +201,7 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                 if b == a {
                     continue;
                 }
-                let name = objects::shape_label(after, j.get());
+                let name = objects::shape_label(after, j);
                 if b.pts != a.pts || b.c != a.c {
                     if let Some([dx, dy]) = translation(b, a).filter(|_| b.c == a.c) {
                         let (dx, dy) = (dx as f64 / 1000.0, dy as f64 / 1000.0);
@@ -258,7 +258,7 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                 }
                 if b.name.trim() != a.name.trim() {
                     let old = if b.name.trim().is_empty() {
-                        objects::shape_label(before, i.get())
+                        objects::shape_label(before, i)
                     } else {
                         b.name.trim().to_string()
                     };
@@ -955,7 +955,7 @@ fn what(after_or_before: &ProjectData, id: ObjectId) -> String {
     let Some(l) = after_or_before.loops.iter().find(|l| l.id == id) else {
         return String::new();
     };
-    let row = objects::shape_label(after_or_before, id.get());
+    let row = objects::shape_label(after_or_before, id);
     if l.name.trim().is_empty() && l.grp.is_none() && l.ug.is_none() {
         tr_dyn(objects::shape_kind(l)).to_lowercase()
     } else {
@@ -1114,7 +1114,7 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
     {
         let new = c
             .shape
-            .map(|i| objects::shape_label(after, i.get()))
+            .map(|i| objects::shape_label(after, i))
             .unwrap_or_default();
         return tr_f("Rename to {name}", &[("name", &new)]);
     }
@@ -1369,8 +1369,7 @@ mod tests {
     }
 
     fn with_pocket(d: &mut ProjectData, sel: &[usize]) -> OperationId {
-        let ids: std::collections::BTreeSet<u64> =
-            sel.iter().map(|&i| d.loops[i].id.get()).collect();
+        let ids: crate::selection::Selection = sel.iter().map(|&i| d.loops[i].id).collect();
         shapes::add_operation(d, &ids, crate::opkind::OpKind::Pocket);
         d.act.unwrap()
     }
@@ -1447,7 +1446,7 @@ mod tests {
         let second_id = f.loops[1].id;
         shapes::edit_operation_shapes(
             &mut f,
-            &[second_id.get()].into_iter().collect(),
+            &[second_id].into_iter().collect(),
             id,
             shapes::Membership::Remove,
         );
@@ -1482,7 +1481,7 @@ mod tests {
         let first_id = d.loops[0].id;
         shapes::add_operation(
             &mut d,
-            &[first_id.get()].into_iter().collect(),
+            &[first_id].into_iter().collect(),
             crate::opkind::OpKind::Outside,
         );
         let mut e = d.clone();

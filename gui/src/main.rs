@@ -854,7 +854,7 @@ mod layout_tests {
                     let ops: Vec<patiocnc_core::ids::OperationId> =
                         app.doc.data().ops.iter().map(|o| o.id).collect();
                     app.doc
-                        .set_selection(app.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                        .set_selection(app.doc.data().loops.iter().map(|l| l.id).collect());
                     use app::{ExportTab, Step};
                     for tab in [
                         (Step::Design, ExportTab::Export),

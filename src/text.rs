@@ -1379,7 +1379,7 @@ pub fn relay_group(
             d.loops[i] = l;
         }
     } else {
-        let gone: Vec<u64> = old.iter().map(|&i| d.loops[i].id.get()).collect();
+        let gone: Vec<crate::ids::ObjectId> = old.iter().map(|&i| d.loops[i].id).collect();
         crate::shapes::tabs_drop(&mut d.ops, &gone);
         for &i in old.iter().rev() {
             d.loops.remove(i);
@@ -1475,7 +1475,7 @@ mod relay_tests {
         assert!(new
             .iter()
             .all(|l| l.closed() && l.ops == ops && l.id != crate::ids::ObjectId::NONE));
-        let ids: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id.get()).collect();
+        let ids: crate::selection::Selection = d.loops.iter().map(|l| l.id).collect();
         assert_eq!(ids.len(), d.loops.len());
         // nothing else moved
         let kept: Vec<&LoopData> = d.loops.iter().filter(|l| l.grp != Some(gid)).collect();

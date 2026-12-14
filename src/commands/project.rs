@@ -1,7 +1,8 @@
 //! Project-level commands (Ext 2b-1, 2b-2): the machine and cutter choices, operation presets, layers, notes and the inlay
 //! pair. Each makes one step; the machine copy and cutter reassignment are typed changes of their own fields.
 
-use std::collections::BTreeSet;
+use crate::ids::ObjectId;
+use crate::selection::Selection;
 
 use super::{commit, run, update_operations, Outcome};
 use crate::document::edit::{Change, EditError};
@@ -63,7 +64,7 @@ pub fn reassign_missing_tools(
 pub fn apply_preset(
     doc: &mut Document,
     p: &crate::op_presets::Preset,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
 ) -> Result<Outcome<Option<OperationId>>, EditError> {
     run(doc, None, |d| p.apply(d, sel))
 }
@@ -71,7 +72,7 @@ pub fn apply_preset(
 /// Moves the objects `ids` to layer `target`; true when one moved.
 pub fn move_to_layer(
     doc: &mut Document,
-    ids: &[u64],
+    ids: &[ObjectId],
     target: LayerId,
 ) -> Result<Outcome<bool>, EditError> {
     run(doc, Some(tr("Move to layer")), |d| {
@@ -97,7 +98,7 @@ pub fn set_notes(doc: &mut Document, notes: String) -> Result<Outcome<()>, EditE
 }
 
 /// Adds the inlay pair (pocket and plug) for the selection.
-pub fn add_inlay(doc: &mut Document, sel: &BTreeSet<u64>) -> Result<Outcome<()>, EditError> {
+pub fn add_inlay(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, EditError> {
     run(doc, None, |d| {
         crate::shapes::add_inlay(d, sel);
     })

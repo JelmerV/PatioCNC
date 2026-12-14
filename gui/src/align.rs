@@ -4,20 +4,24 @@ use crate::app::App;
 use crate::icons::Icon;
 use eframe::egui::{self, Vec2};
 use patiocnc_core::i18n::tr;
+use patiocnc_core::ids::ObjectId;
+use patiocnc_core::selection::Selection;
 
 /// Aligns the selection. `each` = false: to the stock (0 left, 1 centre horizontally, 2 right, 3 top, 4 centre
 /// vertically, 5 bottom, 6 centre on both). `each` = true: to each other (0..5 the same edges), 6 and 7 distribute
 /// horizontally and vertically (three shapes or more).
 /// The selection as things that move as one: a placed text and a group are single things (their parts keep their places),
 /// anything else is one shape per entry.
-pub fn units_doc(doc: &crate::app::Document) -> Vec<Vec<u64>> {
+pub fn units_doc(doc: &crate::app::Document) -> Vec<Vec<ObjectId>> {
     let d = doc.data();
-    let mut out: Vec<Vec<u64>> = Vec::new();
-    let mut seen: std::collections::BTreeSet<u64> = Default::default();
+    let mut out: Vec<Vec<ObjectId>> = Vec::new();
+    let mut seen: Selection = Default::default();
     // a placed Part instance is a unit of its own
-    for id in doc.selection().iter().copied().filter(|&id| {
-        d.loops.iter().any(|l| l.id.get() == id) || d.instances.iter().any(|i| i.id.get() == id)
-    }) {
+    for id in
+        doc.selection().iter().copied().filter(|&id| {
+            d.loops.iter().any(|l| l.id == id) || d.instances.iter().any(|i| i.id == id)
+        })
+    {
         if seen.contains(&id) {
             continue;
         }
@@ -28,7 +32,7 @@ pub fn units_doc(doc: &crate::app::Document) -> Vec<Vec<u64>> {
     out
 }
 
-pub fn units(app: &App) -> Vec<Vec<u64>> {
+pub fn units(app: &App) -> Vec<Vec<ObjectId>> {
     units_doc(&app.doc)
 }
 
@@ -38,7 +42,7 @@ pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> boo
         return false;
     }
     let units = units_doc(doc);
-    let ubox = |d: &patiocnc_core::model::ProjectData, u: &[u64]| {
+    let ubox = |d: &patiocnc_core::model::ProjectData, u: &[ObjectId]| {
         patiocnc_core::parts::selection_bbox(d, &u.iter().copied().collect())
     };
     let Some(b) = patiocnc_core::parts::selection_bbox(doc.data(), doc.selection()) else {
@@ -52,9 +56,9 @@ pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> boo
     }
     let (sw, sh) = (doc.data().stock.w, doc.data().stock.h);
     let d = doc.data();
-    let mut moves: Vec<(std::collections::BTreeSet<u64>, f64, f64)> = Vec::new();
+    let mut moves: Vec<(Selection, f64, f64)> = Vec::new();
     {
-        let mut mv = |_: &patiocnc_core::model::ProjectData, u: &[u64], dx: f64, dy: f64| {
+        let mut mv = |_: &patiocnc_core::model::ProjectData, u: &[ObjectId], dx: f64, dy: f64| {
             moves.push((u.iter().copied().collect(), dx, dy));
         };
         if !each {
@@ -390,7 +394,8 @@ mod tests {
         a.edit(None, |d| {
             patiocnc_core::ids::normalize(d);
         });
-        a.doc.set_selection((1..=3).collect());
+        a.doc
+            .set_selection((1..=3).map(ObjectId::from_wire).collect());
         a
     }
 
@@ -430,7 +435,8 @@ mod tests {
         assert!((g1 - g2).abs() < 1e-6, "{g1} {g2}");
         // two shapes cannot be distributed, and nothing selected does nothing
         let mut a = app3();
-        a.doc.set_selection([1u64, 2].into_iter().collect());
+        a.doc
+            .set_selection([1, 2].into_iter().map(ObjectId::from_wire).collect());
         align_selection(&mut a.doc, true, 6);
         assert_eq!(boxes(&a)[0], [10.0, 10.0, 30.0, 20.0]);
         a.doc.sel_mut().clear();
@@ -471,7 +477,8 @@ mod tests {
                 }),
             })
         });
-        a.doc.set_selection((1..=3).collect());
+        a.doc
+            .set_selection((1..=3).map(ObjectId::from_wire).collect());
         assert_eq!(units(&a).len(), 2, "the two letters count as one");
         let before = boxes(&a);
         align_selection(&mut a.doc, true, 4);
@@ -488,15 +495,23 @@ mod tests {
     #[test]
     fn a_group_is_selected_aligned_and_copied_as_one_thing() {
         let mut a = app3();
-        a.doc.set_selection([1, 2].into_iter().collect());
+        a.doc
+            .set_selection([1, 2].into_iter().map(ObjectId::from_wire).collect());
         a.group_selection();
         let g = a.doc.data().loops[0].ug;
         assert!(g.is_some() && a.doc.data().loops[1].ug == g && a.doc.data().loops[2].ug.is_none());
         // picking one shape of the group takes the other along, and not the loose one
-        assert_eq!(a.text_siblings(1), vec![1, 2]);
-        assert_eq!(a.text_siblings(3), vec![3]);
+        assert_eq!(
+            a.text_siblings(ObjectId::from_wire(1)),
+            [1, 2].map(ObjectId::from_wire)
+        );
+        assert_eq!(
+            a.text_siblings(ObjectId::from_wire(3)),
+            [ObjectId::from_wire(3)]
+        );
         // aligning treats the group as one unit: the two keep their distance
-        a.doc.set_selection([1, 2].into_iter().collect());
+        a.doc
+            .set_selection([1, 2].into_iter().map(ObjectId::from_wire).collect());
         let gap = boxes(&a)[1][0] - boxes(&a)[0][0];
         align_selection(&mut a.doc, false, 0);
         assert!(
@@ -510,7 +525,8 @@ mod tests {
         assert!(copy.is_some() && copy != g && a.doc.data().loops[4].ug == copy);
         assert_eq!(a.doc.data().loops[0].ug, g);
         // grouping a group with another shape merges them into one group
-        a.doc.set_selection([1, 3].into_iter().collect());
+        a.doc
+            .set_selection([1, 3].into_iter().map(ObjectId::from_wire).collect());
         a.group_selection();
         let big = a.doc.data().loops[0].ug;
         assert!([0, 1, 2].iter().all(|&i| a.doc.data().loops[i].ug == big));
@@ -550,7 +566,8 @@ mod tests {
     #[test]
     fn a_single_shape_cannot_be_grouped() {
         let mut a = app3();
-        a.doc.set_selection([2].into_iter().collect());
+        a.doc
+            .set_selection([2].into_iter().map(ObjectId::from_wire).collect());
         a.group_selection();
         assert!(a.doc.data().loops.iter().all(|l| l.ug.is_none()));
     }

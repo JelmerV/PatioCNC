@@ -390,9 +390,17 @@ mod tests {
         d.loops.push(shapes::new_circle([200.0, 100.0], 5.0, None));
         crate::ids::normalize(&mut d);
         let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
-        add_operation(&mut d, &BTreeSet::from([a.get(), c.get()]), OpKind::Outside);
+        add_operation(
+            &mut d,
+            &crate::selection::Selection::from([a, c]),
+            OpKind::Outside,
+        );
         let prof = crate::ids::OperationId::from_wire(d.oid).unwrap();
-        add_operation(&mut d, &BTreeSet::from([b.get()]), OpKind::Pocket);
+        add_operation(
+            &mut d,
+            &crate::selection::Selection::from([b]),
+            OpKind::Pocket,
+        );
         let pocket = crate::ids::OperationId::from_wire(d.oid).unwrap();
         let o = d.ops.iter_mut().find(|o| o.id == prof).unwrap();
         o.p.tabs = true;
@@ -413,19 +421,12 @@ mod tests {
                 v: 0.5,
             },
         ]);
-        let i0 = parts::make_part(&mut d, &BTreeSet::from([a.get(), b.get()]), "Panel").unwrap();
+        let i0 =
+            parts::make_part(&mut d, &crate::selection::Selection::from([a, b]), "Panel").unwrap();
         let i1 = parts::duplicate_instance(&mut d, i0, 70.0, 0.0).unwrap();
-        d.instances
-            .iter_mut()
-            .find(|i| i.id.get() == i1)
-            .unwrap()
-            .rot_deg = 90.0;
+        d.instances.iter_mut().find(|i| i.id == i1).unwrap().rot_deg = 90.0;
         let i2 = parts::duplicate_instance(&mut d, i0, 140.0, 0.0).unwrap();
-        d.instances
-            .iter_mut()
-            .find(|i| i.id.get() == i2)
-            .unwrap()
-            .mirror = true;
+        d.instances.iter_mut().find(|i| i.id == i2).unwrap().mirror = true;
         (d, prof, pocket)
     }
 
@@ -738,7 +739,7 @@ mod tests {
         };
         let before = ids(&d);
         let i0 = d.instances[0].id;
-        parts::duplicate_instance(&mut d, i0.get(), 0.0, 60.0);
+        parts::duplicate_instance(&mut d, i0, 0.0, 60.0);
         d.instances[1].skip = true;
         let after = ids(&d);
         for (r, id) in &after {

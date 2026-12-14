@@ -65,8 +65,8 @@ fn file() -> crate::model::ProjectFile {
     f
 }
 
-fn sel(ids: &[u64]) -> BTreeSet<u64> {
-    ids.iter().copied().collect()
+fn sel(ids: &[u64]) -> Selection {
+    ids.iter().copied().map(ObjectId::from_wire).collect()
 }
 
 /// Runs `adapter` on one document and `typed` on another, with the same selection, and compares everything the user sees.

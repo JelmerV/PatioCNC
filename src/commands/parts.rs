@@ -1,7 +1,8 @@
 //! Linked-Part commands (Ext 2b-2): Make Part, Make unique, Break into shapes, Skip cutting and committing a Part editor
 //! session. Each makes one step.
 
-use std::collections::BTreeSet;
+use crate::ids::ObjectId;
+use crate::selection::Selection;
 
 use super::{run, Outcome};
 use crate::document::edit::EditError;
@@ -13,24 +14,24 @@ use crate::parts;
 /// Make Part: the selection becomes a Part with one instance in its place, which is returned.
 pub fn make_part(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
-) -> Result<Outcome<Option<u64>>, EditError> {
+    sel: &Selection,
+) -> Result<Outcome<Option<ObjectId>>, EditError> {
     run(doc, Some(tr("Make Part")), |d| parts::make_part(d, sel, ""))
 }
 
 /// Make unique: the instances `ids` get a copy of their Part of their own.
 pub fn make_unique(
     doc: &mut Document,
-    ids: &BTreeSet<u64>,
-) -> Result<Outcome<Option<u64>>, EditError> {
+    ids: &Selection,
+) -> Result<Outcome<Option<ObjectId>>, EditError> {
     run(doc, Some(tr("Make unique")), |d| parts::make_unique(d, ids))
 }
 
 /// Break into shapes: each instance in `ids` becomes shapes of its own, which are returned.
 pub fn break_into_shapes(
     doc: &mut Document,
-    ids: &BTreeSet<u64>,
-) -> Result<Outcome<BTreeSet<u64>>, EditError> {
+    ids: &Selection,
+) -> Result<Outcome<Selection>, EditError> {
     run(doc, Some(tr("Break into shapes")), |d| {
         ids.iter()
             .flat_map(|&i| parts::break_into_shapes(d, i))
@@ -41,7 +42,7 @@ pub fn break_into_shapes(
 /// Skip cutting: the instances `ids` are drawn but not cut (`skip`), or cut again.
 pub fn set_skip(
     doc: &mut Document,
-    ids: &BTreeSet<u64>,
+    ids: &Selection,
     skip: bool,
 ) -> Result<Outcome<bool>, EditError> {
     run(doc, None, |d| parts::set_skip(d, ids, skip))
@@ -51,7 +52,7 @@ pub fn set_skip(
 /// the Part.
 pub fn commit_session(
     doc: &mut Document,
-    instance: u64,
+    instance: ObjectId,
     name: &str,
     sub: &ProjectData,
 ) -> Result<Outcome<bool>, EditError> {

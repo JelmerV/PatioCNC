@@ -13,8 +13,8 @@ fn doc() -> Document {
     Document::new(f, String::new())
 }
 
-fn first_id(d: &Document) -> u64 {
-    d.data().loops[0].id.get()
+fn first_id(d: &Document) -> ObjectId {
+    d.data().loops[0].id
 }
 
 #[test]
@@ -405,16 +405,16 @@ fn tab_carrying_edits_undo_and_redo_whole_through_the_document_under_both_scopes
     type Edit = (&'static str, fn(&mut ProjectData));
     let edits: [Edit; 3] = [
         ("delete", |p| {
-            let sel: BTreeSet<u64> = [p.loops[1].id.get()].into_iter().collect();
+            let sel: Selection = [p.loops[1].id].into_iter().collect();
             shapes::delete_shapes(p, &sel);
         }),
         ("mirror", |p| {
-            let sel: BTreeSet<u64> = p.loops.iter().map(|l| l.id.get()).collect();
+            let sel: Selection = p.loops.iter().map(|l| l.id).collect();
             let tabs0 = shapes::tab_positions(&p.loops, &p.ops, &sel);
             shapes::mirror_selection(&mut p.loops, &mut p.ops, &sel, true, &tabs0);
         }),
         ("rotate", |p| {
-            let sel: BTreeSet<u64> = p.loops.iter().map(|l| l.id.get()).collect();
+            let sel: Selection = p.loops.iter().map(|l| l.id).collect();
             let tabs0 = shapes::tab_positions(&p.loops, &p.ops, &sel);
             shapes::rotate_selection(&mut p.loops, &mut p.ops, &sel, [55.0, 25.0], 90.0, &tabs0);
         }),
@@ -458,7 +458,7 @@ fn undo_and_redo_repair_references_and_prune_the_selection() {
     })
     .unwrap();
     let c = d.data().loops[2].id;
-    d.set_selection([a, b, c].into_iter().map(|id| id.get()).collect());
+    d.set_selection([a, b, c].into_iter().collect());
     d.set_active_op(OperationId::from_wire(1));
     d.set_hidden_ops(vec![OperationId::from_wire(1).unwrap()]);
     // then the operation goes (a rest step that also drops its links and tabs)
@@ -470,10 +470,10 @@ fn undo_and_redo_repair_references_and_prune_the_selection() {
     assert!(d.undo(Scope::Drawing).is_some());
     assert!(!d.data().loops.iter().any(|l| l.id == c));
     assert!(
-        !d.selection().contains(&c.get()),
+        !d.selection().contains(&c),
         "the selection is pruned to surviving shapes"
     );
-    assert!(d.selection().contains(&a.get()) && d.selection().contains(&b.get()));
+    assert!(d.selection().contains(&a) && d.selection().contains(&b));
     // redo the drawing step, then the deletion: references stay valid and the view fields follow the live operations
     assert!(d.redo(Scope::Drawing).is_some());
     assert!(d.redo(Scope::All).is_some());

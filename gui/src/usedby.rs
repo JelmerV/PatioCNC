@@ -1,12 +1,12 @@
 //! Selection-side links to every operation that uses the geometry.
 use eframe::egui;
 use patiocnc_core::ids::OperationId;
+use patiocnc_core::selection::Selection;
 use patiocnc_core::{
     i18n::{tr, tr_f},
     model::ProjectData,
     shapes::Membership,
 };
-use std::collections::BTreeSet;
 #[derive(Default)]
 pub struct Outcome {
     /// Attach the selected shapes to an operation or detach them from it: the caller applies it through the selection bar
@@ -15,7 +15,7 @@ pub struct Outcome {
     pub navigate: Option<OperationId>,
 }
 
-pub fn row(ui: &mut egui::Ui, d: &ProjectData, sel: &BTreeSet<u64>) -> Outcome {
+pub fn row(ui: &mut egui::Ui, d: &ProjectData, sel: &Selection) -> Outcome {
     let total = sel.len();
     // cut by the operation (linked, or on one of its layers), and linked to it by hand: only a link can be detached
     let entries: Vec<_> = d
@@ -25,12 +25,12 @@ pub fn row(ui: &mut egui::Ui, d: &ProjectData, sel: &BTreeSet<u64>) -> Outcome {
             let count = d
                 .loops
                 .iter()
-                .filter(|l| sel.contains(&l.id.get()) && d.op_cuts(op, l))
+                .filter(|l| sel.contains(&l.id) && d.op_cuts(op, l))
                 .count();
             let linked = d
                 .loops
                 .iter()
-                .filter(|l| sel.contains(&l.id.get()) && l.uses_operation(op.id))
+                .filter(|l| sel.contains(&l.id) && l.uses_operation(op.id))
                 .count();
             (op.id, crate::panels::operation_name(op), count, linked)
         })
@@ -65,7 +65,10 @@ mod tests {
         .unwrap();
         p.data.loops.truncate(1);
         patiocnc_core::ids::normalize(&mut p.data);
-        let sel = [1].into_iter().collect();
+        let sel = [1]
+            .into_iter()
+            .map(patiocnc_core::ids::ObjectId::from_wire)
+            .collect();
         let ctx = egui::Context::default();
         let mut text = Vec::new();
         let mut result = Outcome::default();

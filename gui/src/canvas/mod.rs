@@ -4,6 +4,7 @@ use crate::icons::{icon_button, Icon};
 use eframe::egui::{
     self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2,
 };
+use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes;
 mod backdrop;
 mod draw;
@@ -149,7 +150,7 @@ pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
     let on_shape = d.loops.iter().any(|l| shapes::dist_to_loop(l, w) <= tol)
         || d.loops
             .iter()
-            .any(|l| app.doc.selection().contains(&l.id.get()) && shapes::point_in_loop(l, w));
+            .any(|l| app.doc.selection().contains(&l.id) && shapes::point_in_loop(l, w));
     if on_shape {
         return None;
     }
@@ -329,7 +330,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
                 d.loops
                     .iter()
                     .chain(d.parts.iter().flat_map(|p| p.loops.iter()))
-                    .find(|l| l.id.get() == h)
+                    .find(|l| l.id == h)
             })
             .map(|l| l.ops.clone())
             .unwrap_or_default()
@@ -355,7 +356,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
             .data()
             .loops
             .iter()
-            .position(|l| l.id.get() == id)
+            .position(|l| l.id == id)
             .into_iter()
             .collect(),
         _ => Vec::new(),
@@ -564,7 +565,7 @@ mod interaction_tests {
         );
         assert_eq!(r.app.doc.data().loops.len(), 1, "nothing drawn");
         assert!(
-            r.app.doc.selection().contains(&id.get()),
+            r.app.doc.selection().contains(&id),
             "the press selected the shape"
         );
         assert_eq!(bb(&r), before, "and moved nothing");
@@ -601,9 +602,9 @@ mod interaction_tests {
         let (shape, instance) = r.app.edit(None, |d| {
             let mut l = shapes::new_rect([150.0, 150.0], [190.0, 190.0], 0.0, None);
             l.id = ids::fresh(d);
-            let shape = l.id.get();
+            let shape = l.id;
             d.loops.push(l);
-            let instance = parts::make_part(d, &BTreeSet::from([shape]), "Test Part").unwrap();
+            let instance = parts::make_part(d, &Selection::from([shape]), "Test Part").unwrap();
             d.arrays.push(GridArray {
                 id: 1,
                 cols: 2,
@@ -819,10 +820,7 @@ mod interaction_tests {
                 );
                 assert_eq!(
                     *r.app.doc.selection(),
-                    [expected]
-                        .into_iter()
-                        .map(|id| id.get())
-                        .collect::<std::collections::BTreeSet<u64>>()
+                    [expected].into_iter().collect::<Selection>()
                 );
                 assert!(
                     r.app.canvas.node_edit.is_none(),
@@ -851,10 +849,7 @@ mod interaction_tests {
         );
         assert_eq!(
             *r.app.doc.selection(),
-            [id0]
-                .into_iter()
-                .map(|id| id.get())
-                .collect::<std::collections::BTreeSet<u64>>()
+            [id0].into_iter().collect::<Selection>()
         );
         r.app.duplicate_selection();
         let id1 = r.app.doc.data().loops[1].id;
@@ -866,10 +861,7 @@ mod interaction_tests {
         );
         assert_eq!(
             *r.app.doc.selection(),
-            [id1]
-                .into_iter()
-                .map(|id| id.get())
-                .collect::<std::collections::BTreeSet<u64>>()
+            [id1].into_iter().collect::<Selection>()
         );
         assert_eq!(
             shapes::bbox(&r.app.doc.data().loops[0]).unwrap(),

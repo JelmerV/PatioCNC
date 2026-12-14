@@ -3,9 +3,10 @@ use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{GridArray, ProjectData};
+use patiocnc_core::selection::Selection;
 use patiocnc_core::{arrays, shapes};
-use std::collections::BTreeSet;
 
 /// Most copies one array may make (a guard against typing a huge count).
 const MAX_COPIES: usize = 500;
@@ -17,7 +18,7 @@ pub struct ArrayTool {
     /// Third mode: copies placed along another shape.
     pub along: bool,
     /// The shape the copies follow (by id), and whether the next canvas click chooses it.
-    pub path: Option<u64>,
+    pub path: Option<ObjectId>,
     pub picking: bool,
     /// Copies along the path (the original not counted).
     pub pcount: f64,
@@ -85,7 +86,7 @@ impl Default for ArrayTool {
 
 impl ArrayTool {
     /// Loads the settings of the live array the selection belongs to, if any.
-    pub fn load_from(&mut self, d: &ProjectData, sel: &BTreeSet<u64>) {
+    pub fn load_from(&mut self, d: &ProjectData, sel: &Selection) {
         if let Some(g) = arrays::array_of(d, sel.iter()) {
             self.editing = Some(g.id);
             self.circular = false;
@@ -163,7 +164,7 @@ impl App {
         }
         let a = self.tools.array.clone();
         let src: Vec<usize> = patiocnc_core::ids::positions(self.doc.data(), self.doc.selection());
-        let src_ids: Vec<u64> = self.doc.selection().iter().copied().collect();
+        let src_ids: Vec<ObjectId> = self.doc.selection().iter().copied().collect();
         let sel = self.doc.selection().clone();
         let insts = patiocnc_core::parts::selected_instances(self.doc.data(), &sel);
         let Some(b) = patiocnc_core::parts::selection_bbox(self.doc.data(), &sel) else {
@@ -249,15 +250,7 @@ impl App {
                 self.doc.sel_mut().extend(added);
                 return None;
             }
-            let cps = arrays::place(
-                &self.doc.data().loops,
-                &src_ids
-                    .iter()
-                    .copied()
-                    .map(patiocnc_core::ids::ObjectId::from_wire)
-                    .collect::<Vec<_>>(),
-                &g,
-            );
+            let cps = arrays::place(&self.doc.data().loops, &src_ids, &g);
             let r = patiocnc_core::commands::arrays::copy_grid(&mut self.doc, cps);
             let r = self.command(r).unwrap_or_default();
             self.doc
@@ -270,7 +263,7 @@ impl App {
         if a.along {
             let Some(pl) = a
                 .path
-                .and_then(|pid| self.doc.data().loops.iter().find(|l| l.id.get() == pid))
+                .and_then(|pid| self.doc.data().loops.iter().find(|l| l.id == pid))
             else {
                 return Some(
                     tr("Pick the path: click Pick path, then a shape in the drawing.").into(),
@@ -406,7 +399,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         let params = [
             a.circular as u64,
             a.along as u64,
-            a.path.unwrap_or(u64::MAX),
+            a.path.map_or(u64::MAX, |p| p.get()),
             a.pcount.to_bits(),
             a.cols.to_bits(),
             a.rows.to_bits(),
@@ -436,7 +429,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         .tools
         .array
         .path
-        .and_then(|pid| app.doc.data().loops.iter().position(|l| l.id.get() == pid));
+        .and_then(|pid| app.doc.data().loops.iter().position(|l| l.id == pid));
     let (mut apply, mut close, mut flatten, mut remove_id) = (false, false, None, None);
     egui::Window::new("Array and copy").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Array and copy", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -588,7 +581,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection([a.doc.data().loops[0].id.get()].into_iter().collect());
+            .set_selection([a.doc.data().loops[0].id].into_iter().collect());
         a
     }
 
@@ -670,7 +663,7 @@ mod tests {
             d.loops.push(l);
         });
         a.tools.array.along = true;
-        a.tools.array.path = Some(path_id.get());
+        a.tools.array.path = Some(path_id);
         a.tools.array.pcount = 3.0;
         a.tools.array.rotate = true;
         assert!(a.array_selection().is_none());
@@ -701,7 +694,7 @@ mod tests {
         let id = a.doc.data().loops[0].id;
         a.doc.sel_mut().clear();
         assert!(a.array_selection().is_some());
-        a.doc.set_selection([id.get()].into_iter().collect());
+        a.doc.set_selection([id].into_iter().collect());
         a.tools.array.cols = 100.0;
         a.tools.array.rows = 100.0;
         assert!(a.array_selection().unwrap().contains("limit"));

@@ -79,7 +79,7 @@ impl App {
                     let placed: Vec<patiocnc_core::model::LoopData> = d
                         .instances
                         .iter()
-                        .filter(|i| u.contains(&i.id.get()))
+                        .filter(|i| u.contains(&i.id))
                         .flat_map(|i| {
                             patiocnc_core::parts::part_of(d, i)
                                 .map(|p| {
@@ -94,7 +94,7 @@ impl App {
                     let ls: Vec<&patiocnc_core::model::LoopData> = d
                         .loops
                         .iter()
-                        .filter(|l| u.contains(&l.id.get()))
+                        .filter(|l| u.contains(&l.id))
                         .chain(placed.iter())
                         .collect();
                     let closed: Vec<usize> = (0..ls.len())
@@ -317,7 +317,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a
     }
 
@@ -371,7 +371,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a.tools.nest.turn = false;
         let msg = a.nest_selection().expect("a note");
         assert!(msg.contains("did not fit"), "{msg}");
@@ -394,7 +394,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a.tools.nest.margin = 0.0;
         a.tools.nest.turn = true;
         assert!(a.nest_selection().is_none());
@@ -475,7 +475,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a.tools.nest.gap = 4.0;
         a.tools.nest.margin = 0.0;
         a.tools.nest.turn = true;
@@ -527,7 +527,9 @@ mod tests {
         a.edit(None, |d| {
             shapes::add_operation(
                 d,
-                &[1].into_iter().collect(),
+                &[1].into_iter()
+                    .map(patiocnc_core::ids::ObjectId::from_wire)
+                    .collect(),
                 patiocnc_core::opkind::OpKind::Inside,
             );
         });
@@ -544,7 +546,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a.tools.nest.gap = 4.0;
         a.tools.nest.margin = 0.0;
         a.tools.nest.turn = false;
@@ -582,7 +584,7 @@ mod tests {
                 .push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, None))
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         let (before, undo) = (a.doc.data().clone(), a.doc.history().undo_len());
         a.preview("nest", &[1], |x| x.nest_selection());
         assert!(*a.doc.data() == before, "the drawing is untouched");

@@ -4,6 +4,7 @@ use crate::widgets::Tip;
 use eframe::egui;
 use patiocnc_core::cleanup::{self, Options};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::ids::ObjectId;
 
 #[derive(Clone)]
 pub struct CleanTool {
@@ -94,10 +95,9 @@ impl App {
             return tr("Nothing to clean up.").into();
         }
         // the shapes that went take their tabs and their place in the selection with them
-        let gone: Vec<u64> = removed
+        let gone: Vec<ObjectId> = removed
             .iter()
             .filter_map(|&i| self.doc.data().loops.get(i).map(|l| l.id))
-            .map(|id| id.get())
             .collect();
         for id in &gone {
             self.doc.sel_mut().remove(id);

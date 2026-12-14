@@ -1,6 +1,7 @@
 //! Modify-menu commands on the selected shapes and placed Parts (Ext 2a-2): duplicate, offset, combine, mirror, mirror-copy,
 //! rotate by an angle, and adding a drawn shape. Each makes one step; the ones that make new objects select them.
 
+use crate::selection::Selection;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::{run, Outcome};
@@ -12,10 +13,7 @@ use crate::model::{LoopData, Operation, ProjectData};
 use crate::{parts, shapes};
 
 /// Duplicate: copies of the selected shapes and instances in the same place; the copies become the selection.
-pub fn duplicate(
-    doc: &mut Document,
-    sel: &BTreeSet<u64>,
-) -> Result<Outcome<BTreeSet<u64>>, EditError> {
+pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selection>, EditError> {
     let o = run(doc, Some(tr("Duplicate")), |d| {
         let pos = ids::positions(d, sel);
         let mut new = Vec::with_capacity(pos.len());
@@ -35,7 +33,7 @@ pub fn duplicate(
             new.push((orig, l));
         }
         // a duplicated instance is a new placement of the same Part, in the same place, as a duplicated shape is
-        let mut fresh: BTreeSet<u64> = parts::duplicate_instances(d, sel, 0.0, 0.0)
+        let mut fresh: Selection = parts::duplicate_instances(d, sel, 0.0, 0.0)
             .into_iter()
             .collect();
         for (orig, mut l) in new {
@@ -43,7 +41,7 @@ pub fn duplicate(
             l.id = to;
             d.loops.push(l);
             shapes::tabs_copy(&mut d.ops, orig, to);
-            fresh.insert(to.get());
+            fresh.insert(to);
         }
         fresh
     })?;
@@ -62,15 +60,15 @@ pub struct OffsetSkips {
 /// otherwise a result replaces its original. The results become the selection.
 pub fn offset(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
     dist: f64,
     keep: bool,
 ) -> Result<Outcome<OffsetSkips>, EditError> {
     let o = run(doc, Some(tr("Offset")), |d| {
         let mut skips = OffsetSkips::default();
         let mut added: Vec<LoopData> = vec![];
-        let mut replaced: Vec<u64> = vec![];
-        let mut removed: Vec<u64> = vec![];
+        let mut replaced: Vec<ObjectId> = vec![];
+        let mut removed: Vec<ObjectId> = vec![];
         for pos in ids::positions(d, sel) {
             let l = d.loops[pos].clone();
             let id = l.id;
@@ -89,28 +87,24 @@ pub fn offset(
                 let mut nl = res.swap_remove(0);
                 nl.id = id;
                 d.loops[pos] = nl;
-                replaced.push(id.get());
+                replaced.push(id);
             } else {
-                removed.push(id.get());
+                removed.push(id);
                 added.extend(res);
             }
         }
         if !removed.is_empty() {
-            let rem_set: HashSet<u64> = removed.iter().copied().collect();
-            d.loops.retain(|l| !rem_set.contains(&l.id.get()));
+            let rem_set: HashSet<ObjectId> = removed.iter().copied().collect();
+            d.loops.retain(|l| !rem_set.contains(&l.id));
             shapes::tabs_drop(&mut d.ops, &removed);
         }
         let start = d.loops.len();
         d.loops.extend(added);
         ids::normalize(d);
-        let fresh = d.loops[start..].iter().map(|l| l.id.get());
+        let fresh = d.loops[start..].iter().map(|l| l.id);
         (
             skips,
-            replaced
-                .iter()
-                .copied()
-                .chain(fresh)
-                .collect::<BTreeSet<u64>>(),
+            replaced.iter().copied().chain(fresh).collect::<Selection>(),
         )
     })?;
     let (skips, new_sel) = o.value;
@@ -126,23 +120,20 @@ pub fn offset(
 /// false the shapes `ids` go. The results become the selection.
 pub fn combine(
     doc: &mut Document,
-    ids_in: &[u64],
+    ids_in: &[ObjectId],
     result: Vec<LoopData>,
     keep: bool,
 ) -> Result<Outcome<()>, EditError> {
     let o = run(doc, Some(tr("Combine shapes")), |d| {
         if !keep {
-            let idx_set: HashSet<u64> = ids_in.iter().copied().collect();
-            d.loops.retain(|l| !idx_set.contains(&l.id.get()));
+            let idx_set: HashSet<ObjectId> = ids_in.iter().copied().collect();
+            d.loops.retain(|l| !idx_set.contains(&l.id));
             shapes::tabs_drop(&mut d.ops, ids_in);
         }
         let start = d.loops.len();
         d.loops.extend(result);
         ids::normalize(d);
-        d.loops[start..]
-            .iter()
-            .map(|l| l.id.get())
-            .collect::<BTreeSet<u64>>()
+        d.loops[start..].iter().map(|l| l.id).collect::<Selection>()
     })?;
     doc.set_selection(o.value);
     Ok(Outcome {
@@ -155,7 +146,7 @@ pub fn combine(
 /// Mirrors the selection about its own centre, left to right or top to bottom; manual tabs follow their shapes.
 pub fn mirror(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
     left_right: bool,
 ) -> Result<Outcome<()>, EditError> {
     let label = if left_right {
@@ -174,7 +165,7 @@ pub fn mirror(
 /// copy becomes the selection.
 pub fn mirror_copy(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
     left_right: bool,
     gap: f64,
 ) -> Result<Outcome<()>, EditError> {
@@ -201,7 +192,7 @@ pub fn mirror_copy(
 /// Turns the selection by `deg` degrees (counter-clockwise is positive) about `c`; manual tabs follow their shapes.
 pub fn rotate(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
     c: [f64; 2],
     deg: f64,
 ) -> Result<Outcome<()>, EditError> {
@@ -221,7 +212,7 @@ pub fn add_shape(doc: &mut Document, mut l: LoopData) -> Result<Outcome<ObjectId
         d.loops.push(l);
         id
     })?;
-    doc.set_selection([o.value.get()].into_iter().collect());
+    doc.set_selection([o.value].into_iter().collect());
     Ok(o)
 }
 
@@ -230,34 +221,31 @@ pub fn add_shape(doc: &mut Document, mut l: LoopData) -> Result<Outcome<ObjectId
 /// selected shapes and the operations whose tabs move are replaced.
 fn rotate_changes(
     d: &ProjectData,
-    sel: &BTreeSet<u64>,
-    orig: &[(u64, LoopData)],
+    sel: &Selection,
+    orig: &[(ObjectId, LoopData)],
     pivot: [f64; 2],
     deg: f64,
     tabs0: &[(usize, usize, [f64; 2])],
 ) -> Vec<Change> {
-    let orig: HashMap<u64, &LoopData> = orig.iter().map(|(id, l)| (*id, l)).collect();
-    let cur: HashMap<u64, &LoopData> = d
+    let orig: HashMap<ObjectId, &LoopData> = orig.iter().map(|(id, l)| (*id, l)).collect();
+    let cur: HashMap<ObjectId, &LoopData> = d
         .loops
         .iter()
-        .filter(|l| sel.contains(&l.id.get()) || orig.contains_key(&l.id.get()))
-        .map(|l| (l.id.get(), l))
+        .filter(|l| sel.contains(&l.id) || orig.contains_key(&l.id))
+        .map(|l| (l.id, l))
         .collect();
     let mut loops: Vec<LoopData> = d
         .loops
         .iter()
-        .filter(|l| cur.contains_key(&l.id.get()))
-        .map(|l| {
-            orig.get(&l.id.get())
-                .map_or_else(|| l.clone(), |o| (*o).clone())
-        })
+        .filter(|l| cur.contains_key(&l.id))
+        .map(|l| orig.get(&l.id).map_or_else(|| l.clone(), |o| (*o).clone()))
         .collect();
     let touched: BTreeSet<usize> = tabs0.iter().map(|t| t.0).collect();
     let mut ops: Vec<Operation> = d.ops.clone();
     shapes::rotate_selection(&mut loops, &mut ops, sel, pivot, deg, tabs0);
     let mut out: Vec<Change> = loops
         .into_iter()
-        .filter(|l| cur.get(&l.id.get()).copied() != Some(l))
+        .filter(|l| cur.get(&l.id).copied() != Some(l))
         .map(|l| Change::Shape(ListEdit::Replace { id: l.id, value: l }))
         .collect();
     for i in touched {
@@ -277,7 +265,7 @@ fn rotate_changes(
 /// manual tabs follow their shapes.
 pub fn rotate_frame(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
     pivot: [f64; 2],
     deg: f64,
 ) -> Result<Outcome<()>, EditError> {
@@ -291,8 +279,8 @@ pub fn rotate_frame(
 /// turns `deg` degrees about `pivot` with the tabs `tabs0` taken then.
 pub fn rotate_drag(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
-    orig: &[(u64, LoopData)],
+    sel: &Selection,
+    orig: &[(ObjectId, LoopData)],
     pivot: [f64; 2],
     deg: f64,
     tabs0: &[(usize, usize, [f64; 2])],
@@ -305,22 +293,22 @@ pub fn rotate_drag(
 /// shapes are fitted from box `old` to box `new`.
 pub fn resize_drag(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
-    orig: &[(u64, LoopData)],
+    sel: &Selection,
+    orig: &[(ObjectId, LoopData)],
     old: [f64; 4],
     new: [f64; 4],
 ) -> Result<Outcome<()>, EditError> {
-    let orig_map: HashMap<u64, &LoopData> = orig.iter().map(|(id, l)| (*id, l)).collect();
-    let ids: BTreeSet<u64> = sel
+    let orig_map: HashMap<ObjectId, &LoopData> = orig.iter().map(|(id, l)| (*id, l)).collect();
+    let ids: Selection = sel
         .iter()
         .copied()
         .chain(orig_map.keys().copied())
         .collect();
     let changes = super::update_shapes(doc.data(), &ids, |l| {
-        if let Some(o) = orig_map.get(&l.id.get()) {
+        if let Some(o) = orig_map.get(&l.id) {
             *l = (*o).clone();
         }
-        if sel.contains(&l.id.get()) {
+        if sel.contains(&l.id) {
             shapes::fit_to_bbox(&mut [l], old, new);
         }
     });
@@ -333,7 +321,7 @@ pub struct BarEdit {
     /// Fit the selected shapes from their box (first) to a new box (second): the X, Y, width and height fields.
     pub fit: Option<([f64; 4], [f64; 4])>,
     /// A new name for the object made of these shapes.
-    pub name: Option<(Vec<u64>, String)>,
+    pub name: Option<(Vec<ObjectId>, String)>,
     /// Attach the selected shapes to an operation or detach them from it (the Used by chips).
     pub link: Option<(crate::ids::OperationId, shapes::Membership)>,
 }
@@ -341,16 +329,13 @@ pub struct BarEdit {
 /// One frame of the selection bar, joining the open gesture (typing a value, dragging a number).
 pub fn selection_bar(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
     e: BarEdit,
 ) -> Result<Outcome<()>, EditError> {
     super::run_continuous(doc, None, |d| {
         if let Some((old, new)) = e.fit {
-            let mut refs: Vec<&mut LoopData> = d
-                .loops
-                .iter_mut()
-                .filter(|l| sel.contains(&l.id.get()))
-                .collect();
+            let mut refs: Vec<&mut LoopData> =
+                d.loops.iter_mut().filter(|l| sel.contains(&l.id)).collect();
             shapes::fit_to_bbox(&mut refs, old, new);
         }
         if let Some((unit, name)) = &e.name {
@@ -365,7 +350,7 @@ pub fn selection_bar(
 /// One nested unit: its objects, its box before nesting, the turn it takes and where its box's lower-left corner goes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Placement {
-    pub unit: BTreeSet<u64>,
+    pub unit: Selection,
     pub bbox: [f64; 4],
     pub angle: f64,
     pub at: [f64; 2],

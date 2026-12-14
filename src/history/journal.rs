@@ -1,7 +1,7 @@
 //! Headless inverse history for typed transactions. Document adopts this storage in phase 2a.
 //! Run all content edits on the same detached project through the journal while it is in use.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::mem::{discriminant, Discriminant};
 use std::num::NonZeroUsize;
 
@@ -34,7 +34,7 @@ impl Default for Budget {
     }
 }
 
-pub type Selection = BTreeSet<ObjectId>;
+pub use crate::selection::Selection;
 
 struct SelectionChange {
     before: Box<[ObjectId]>,
@@ -459,7 +459,7 @@ fn is_history_change(change: &Change) -> bool {
 
 pub(crate) fn prune_selection(data: &ProjectData, selection: &mut Selection) {
     if selection.len() <= 16 {
-        selection.retain(|id| id.is_real() && crate::selection::item(data, id.get()).is_some());
+        selection.retain(|id| id.is_real() && crate::selection::item(data, *id).is_some());
     } else {
         let mut live = crate::ids::all_ids(data);
         for part in &data.parts {

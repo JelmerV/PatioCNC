@@ -4,48 +4,45 @@
 use crate::i18n::n_;
 use crate::model::ProjectData;
 use crate::opkind::OpKind;
-use std::collections::BTreeSet;
+use crate::selection::Selection;
 
 pub type Reason = Option<&'static str>;
 
 /// The selected shapes: top-level shapes and shapes of Parts (which share the id space).
 fn picked<'a>(
     d: &'a ProjectData,
-    sel: &'a BTreeSet<u64>,
+    sel: &'a Selection,
 ) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a {
     d.loops
         .iter()
         .chain(d.parts.iter().flat_map(|p| p.loops.iter()))
-        .filter(|l| sel.contains(&l.id.get()))
+        .filter(|l| sel.contains(&l.id))
 }
 
-fn locked(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
+fn locked(d: &ProjectData, sel: &Selection) -> bool {
     picked(d, sel).any(|l| {
         d.shape_locked(l)
             || l.grp
                 .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
-    }) || d
-        .instances
-        .iter()
-        .any(|i| sel.contains(&i.id.get()) && i.lock)
+    }) || d.instances.iter().any(|i| sel.contains(&i.id) && i.lock)
 }
 
-fn has_instance(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
-    d.instances.iter().any(|i| sel.contains(&i.id.get()))
+fn has_instance(d: &ProjectData, sel: &Selection) -> bool {
+    d.instances.iter().any(|i| sel.contains(&i.id))
 }
 
 /// The selection holds a placed Part instance (Make unique, Break into shapes, Skip cutting).
-pub fn instances(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+pub fn instances(d: &ProjectData, sel: &Selection) -> Reason {
     (!has_instance(d, sel)).then_some(n_("Select a placed part first"))
 }
 
 /// Edit part: exactly one instance.
-pub fn edit_part(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+pub fn edit_part(d: &ProjectData, sel: &Selection) -> Reason {
     instances(d, sel).or_else(|| (sel.len() != 1).then_some(n_("Select one placed part")))
 }
 
 /// Make Part: shapes, and no instance among them (a Part holds shapes, not other Parts).
-pub fn make_part(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+pub fn make_part(d: &ProjectData, sel: &Selection) -> Reason {
     if has_instance(d, sel) {
         return Some(n_("A part cannot hold another part: select shapes only"));
     }
@@ -53,7 +50,7 @@ pub fn make_part(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 }
 
 /// Something is selected.
-pub fn selection(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+pub fn selection(d: &ProjectData, sel: &Selection) -> Reason {
     if picked(d, sel).next().is_none() {
         Some(n_("Select one or more shapes first"))
     } else {
@@ -62,12 +59,12 @@ pub fn selection(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 }
 
 /// The selection can be changed (moved, resized, mirrored, aligned).
-pub fn editable(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+pub fn editable(d: &ProjectData, sel: &Selection) -> Reason {
     selection(d, sel).filter(|_| !has_instance(d, sel)).or_else(|| locked(d, sel).then_some(n_("The selection is locked: unlock it in the object list, its layer or its imported drawing")))
 }
 
 /// Offset: a closed outline or an open path to grow or shrink.
-pub fn offset(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+pub fn offset(d: &ProjectData, sel: &Selection) -> Reason {
     selection(d, sel).or_else(|| {
         picked(d, sel)
             .all(|l| l.pt.is_some())
@@ -76,7 +73,7 @@ pub fn offset(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 }
 
 /// Combine: two or more closed outlines.
-pub fn combine(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+pub fn combine(d: &ProjectData, sel: &Selection) -> Reason {
     let closed = picked(d, sel)
         .filter(|l| l.closed() && l.pt.is_none())
         .take(2)
@@ -91,7 +88,7 @@ pub fn combine(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 }
 
 /// Fillet and chamfer: an outline with corners.
-pub fn corners(d: &ProjectData, sel: &BTreeSet<u64>, has_corners: bool) -> Reason {
+pub fn corners(d: &ProjectData, sel: &Selection, has_corners: bool) -> Reason {
     selection(d, sel).or_else(|| {
         (!has_corners).then_some(n_(
             "Select an outline with sharp corners (a circle or an ellipse has none)",
@@ -100,7 +97,7 @@ pub fn corners(d: &ProjectData, sel: &BTreeSet<u64>, has_corners: bool) -> Reaso
 }
 
 /// Finger joints and other tools that need one closed outline.
-pub fn closed_outline(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+pub fn closed_outline(d: &ProjectData, sel: &Selection) -> Reason {
     if picked(d, sel).any(|l| l.closed() && l.pt.is_none()) {
         None
     } else {
@@ -109,7 +106,7 @@ pub fn closed_outline(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 }
 
 /// Group: two or more objects that are not one group already.
-pub fn group(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+pub fn group(d: &ProjectData, sel: &Selection) -> Reason {
     if crate::selection::can_group(d, sel) {
         None
     } else if crate::selection::is_whole_group(d, sel) {
@@ -120,7 +117,7 @@ pub fn group(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 }
 
 /// Ungroup: a group in the selection.
-pub fn ungroup(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+pub fn ungroup(d: &ProjectData, sel: &Selection) -> Reason {
     if crate::selection::in_group(d, sel) {
         None
     } else {
@@ -176,7 +173,7 @@ pub fn move_op(index: usize, count: usize, up: bool) -> Reason {
 }
 
 /// Adding an operation of `kind` to the selection: the shapes, a model or picture, and a cutter that can do it.
-pub fn add_operation(d: &ProjectData, sel: &BTreeSet<u64>, kind: OpKind) -> Reason {
+pub fn add_operation(d: &ProjectData, sel: &Selection, kind: OpKind) -> Reason {
     match kind {
         OpKind::Relief => {
             if d.relief.is_none() {
@@ -245,8 +242,7 @@ mod tests {
     #[test]
     fn every_reason_names_what_to_select_or_add() {
         let d = d();
-        let at =
-            |v: &[usize]| -> BTreeSet<u64> { v.iter().map(|&i| d.loops[i].id.get()).collect() };
+        let at = |v: &[usize]| -> Selection { v.iter().map(|&i| d.loops[i].id).collect() };
         assert_eq!(
             selection(&d, &at(&[])),
             Some("Select one or more shapes first")
@@ -292,8 +288,7 @@ mod tests {
     fn locked_shapes_and_missing_cutters_are_named() {
         let mut d = d();
         d.loops[0].lock = true;
-        let at =
-            |v: &[usize]| -> BTreeSet<u64> { v.iter().map(|&i| d.loops[i].id.get()).collect() };
+        let at = |v: &[usize]| -> Selection { v.iter().map(|&i| d.loops[i].id).collect() };
         assert!(editable(&d, &at(&[0, 1]))
             .unwrap()
             .starts_with("The selection is locked"));

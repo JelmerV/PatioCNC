@@ -2,7 +2,9 @@
 //! (a grid, round a circle, along a path). Each makes one step and returns the ids of the shapes or instances it made; the
 //! caller adds them to the selection.
 
-use std::collections::{BTreeSet, HashMap};
+use crate::ids::ObjectId;
+use crate::selection::Selection;
+use std::collections::HashMap;
 
 use super::{run, Outcome};
 use crate::arrays;
@@ -13,7 +15,7 @@ use crate::model::GridArray;
 use crate::shapes;
 
 /// Flattens live grid array `id` into shapes of their own; returns the copies made.
-pub fn flatten(doc: &mut Document, id: i64) -> Result<Outcome<Vec<u64>>, EditError> {
+pub fn flatten(doc: &mut Document, id: i64) -> Result<Outcome<Vec<ObjectId>>, EditError> {
     run(doc, Some(tr("Flatten grid array")), |d| {
         arrays::flatten(d, id)
     })
@@ -32,7 +34,7 @@ pub fn update(
     id: i64,
     g: GridArray,
     flatten: bool,
-) -> Result<Outcome<Vec<u64>>, EditError> {
+) -> Result<Outcome<Vec<ObjectId>>, EditError> {
     let label = if flatten {
         tr("Flatten grid array")
     } else {
@@ -54,10 +56,10 @@ pub fn update(
 /// into the drawing at once (Array and copy), and come back.
 pub fn create_for(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
     g: GridArray,
     flatten: bool,
-) -> Result<Outcome<Vec<u64>>, EditError> {
+) -> Result<Outcome<Vec<ObjectId>>, EditError> {
     let label = if flatten {
         tr("Array and copy")
     } else {
@@ -85,7 +87,7 @@ pub fn create(doc: &mut Document, src: &[usize], g: GridArray) -> Result<Outcome
 pub fn copy_grid(
     doc: &mut Document,
     mut cps: Vec<arrays::Copy>,
-) -> Result<Outcome<Vec<u64>>, EditError> {
+) -> Result<Outcome<Vec<ObjectId>>, EditError> {
     run(doc, Some(tr("Array and copy")), |d| {
         let mut gc = shapes::GroupCopies::new(&d.loops);
         let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
@@ -126,7 +128,7 @@ pub fn copy_steps(
     steps: &[Step],
     centre: [f64; 2],
     c0: [f64; 2],
-) -> Result<Outcome<Vec<u64>>, EditError> {
+) -> Result<Outcome<Vec<ObjectId>>, EditError> {
     run(doc, Some(tr("Array and copy")), |d| {
         let first_new = d.loops.len();
         let mut gc = shapes::GroupCopies::new(&d.loops);
@@ -154,7 +156,7 @@ pub fn copy_steps(
         for (b, copy) in d.loops[first_new..].iter().enumerate() {
             let from = d.loops[src[b % src.len()]].id;
             shapes::tabs_copy(&mut d.ops, from, copy.id);
-            made.push(copy.id.get());
+            made.push(copy.id);
         }
         made
     })

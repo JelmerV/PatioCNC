@@ -36,7 +36,7 @@ fn main() {
         (2, patiocnc_core::opkind::OpKind::Outside, &big_id),
     ] {
         patiocnc_core::ids::normalize(d);
-        let sel: std::collections::BTreeSet<u64> = [d.loops[i].id.get()].into_iter().collect();
+        let sel: patiocnc_core::selection::Selection = [d.loops[i].id].into_iter().collect();
         shapes::add_operation(d, &sel, kind);
         let o = d.ops.last_mut().unwrap();
         o.p.tool = tool.clone();

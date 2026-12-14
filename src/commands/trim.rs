@@ -1,6 +1,7 @@
 //! The Trim and Extend commands (Ext 2a-2): a trimmed shape is replaced by its pieces, which join the open ends they meet.
 
-use std::collections::BTreeSet;
+use crate::ids::ObjectId;
+use crate::selection::Selection;
 
 use super::{run, Outcome};
 use crate::document::edit::EditError;
@@ -10,8 +11,12 @@ use crate::shapes;
 
 /// Trim: shape `id` is replaced by `pieces` (none: it goes, with its manual tabs); pieces whose ends meet other open shapes'
 /// ends join them. The result becomes the selection.
-pub fn trim(doc: &mut Document, id: u64, pieces: Vec<LoopData>) -> Result<Outcome<()>, EditError> {
-    let Some(t) = crate::ids::positions(doc.data(), &BTreeSet::from([id]))
+pub fn trim(
+    doc: &mut Document,
+    id: ObjectId,
+    pieces: Vec<LoopData>,
+) -> Result<Outcome<()>, EditError> {
+    let Some(t) = crate::ids::positions(doc.data(), &Selection::from([id]))
         .first()
         .copied()
     else {
@@ -29,7 +34,7 @@ pub fn trim(doc: &mut Document, id: u64, pieces: Vec<LoopData>) -> Result<Outcom
             None => {
                 let gone = d.loops[t].id;
                 d.loops.remove(t);
-                shapes::tabs_drop(&mut d.ops, &[gone.get()]);
+                shapes::tabs_drop(&mut d.ops, &[gone]);
             }
         }
         join_after_trim(d, t, n_before)
@@ -43,19 +48,15 @@ pub fn trim(doc: &mut Document, id: u64, pieces: Vec<LoopData>) -> Result<Outcom
 }
 
 /// Extend: shape `id` is replaced by its extended version `r`; the selection is cleared.
-pub fn extend(doc: &mut Document, id: u64, r: LoopData) -> Result<Outcome<()>, EditError> {
-    let o = super::edit_shapes(doc, None, &BTreeSet::from([id]), false, |l| *l = r.clone())?;
+pub fn extend(doc: &mut Document, id: ObjectId, r: LoopData) -> Result<Outcome<()>, EditError> {
+    let o = super::edit_shapes(doc, None, &Selection::from([id]), false, |l| *l = r.clone())?;
     doc.sel_mut().clear();
     Ok(o)
 }
 
 /// After a trim, the pieces whose ends meet (the cut points of two shapes trimmed against each other)
 /// become one path, closed when it comes round, and the result is selected, so what you see is what you get.
-fn join_after_trim(
-    d: &mut crate::model::ProjectData,
-    t: usize,
-    n_before: usize,
-) -> std::collections::BTreeSet<u64> {
+fn join_after_trim(d: &mut crate::model::ProjectData, t: usize, n_before: usize) -> Selection {
     let n = d.loops.len();
     // the pieces made now: the one in the shape's place (if the shape is still there) and the appended ones
     let mut made: std::collections::BTreeSet<usize> = (n_before..n).collect();
@@ -106,10 +107,9 @@ fn join_after_trim(
         .map(|&i| remap(i))
         .collect();
     if res != d.loops {
-        let gone: Vec<u64> = removed
+        let gone: Vec<ObjectId> = removed
             .iter()
             .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-            .map(|id| id.get())
             .collect();
         shapes::tabs_drop(&mut d.ops, &gone);
         d.loops = res;
@@ -118,6 +118,5 @@ fn join_after_trim(
     sel_pos
         .iter()
         .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-        .map(|id| id.get())
         .collect()
 }

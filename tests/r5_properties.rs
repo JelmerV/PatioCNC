@@ -31,7 +31,6 @@ use patiocnc_core::shapes::{self, S};
 use patiocnc_core::svg;
 use patiocnc_core::toolpath::{self, Cache, Cancel, GenError};
 use patiocnc_core::{generate, load_project, replay, save_project, verify};
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -530,7 +529,7 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
             Some((rf.shape.get(), rf.instance?.get()))
         });
         assert_eq!(
-            parts::pick_feature(&d, p, tol),
+            pick_feature_wire(&d, p, tol),
             expected,
             "part probe {k} at {p:?}"
         );
@@ -703,7 +702,7 @@ fn malformed_json_and_duplicate_or_dangling_references_fail_safely() {
     });
     ids::normalize(&mut d);
     let all = ids::all_ids(&d);
-    let unique: BTreeSet<u64> = all.iter().copied().map(|id| id.get()).collect();
+    let unique: patiocnc_core::selection::Selection = all.iter().copied().collect();
     assert_eq!(
         all.len(),
         unique.len(),
@@ -1443,6 +1442,11 @@ fn shapes_pick_matches_pre_r5_reference_on_ties_and_tolerance_boundaries() {
 // 5. Parts hit-testing against the pre-R5 `expand::for_display` reference
 // -----------------------------------------------------------------------------
 
+/// `parts::pick_feature` as wire ids, to compare with the reference picker and literal fixture ids.
+fn pick_feature_wire(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<(u64, u64)> {
+    parts::pick_feature(d, p, tol).map(|(shape, inst)| (shape.get(), inst.get()))
+}
+
 /// The pre-R5 `parts::pick_feature`: pick on what the canvas draws (`expand::for_display`), with the
 /// reference (unpruned, allocating) geometry.
 fn reference_pick_feature(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<(u64, u64)> {
@@ -1600,7 +1604,7 @@ fn assert_pick_feature_matches_reference(
     for (k, &p) in probes.iter().enumerate() {
         let want = reference_pick_feature(d, p, tol);
         assert_eq!(
-            parts::pick_feature(d, p, tol),
+            pick_feature_wire(d, p, tol),
             want,
             "{label}: probe {k} at {p:?} tol={tol}"
         );
@@ -1672,7 +1676,7 @@ fn parts_pick_matches_reference_on_visible_mirrored_and_rotated_array_copies() {
             continue;
         }
         assert_eq!(
-            parts::pick_feature(&d, mid, 0.05),
+            pick_feature_wire(&d, mid, 0.05),
             Some((rf.shape.get(), inst_id.get())),
             "copy edge at {mid:?}"
         );
@@ -1721,23 +1725,20 @@ fn parts_pick_overlaps_hidden_skipped_and_tie_breaking_are_deterministic() {
 
     // edge tie and interior tie: the first instance
     let outline_vertex = parts::to_world(&d.instances[0], [-15.0, -10.0]);
-    assert_eq!(
-        parts::pick_feature(&d, outline_vertex, 0.1),
-        Some((101, 200))
-    );
+    assert_eq!(pick_feature_wire(&d, outline_vertex, 0.1), Some((101, 200)));
     let in_hole = parts::to_world(&d.instances[0], [-6.0, 0.0]);
     assert_eq!(
-        parts::pick_feature(&d, in_hole, 0.1),
+        pick_feature_wire(&d, in_hole, 0.1),
         Some((102, 200)),
         "smallest enclosing shape, first instance"
     );
     d.instances.swap(0, 1);
     assert_eq!(
-        parts::pick_feature(&d, outline_vertex, 0.1),
+        pick_feature_wire(&d, outline_vertex, 0.1),
         Some((101, 201)),
         "order decides, not the id"
     );
-    assert_eq!(parts::pick_feature(&d, in_hole, 0.1), Some((102, 201)));
+    assert_eq!(pick_feature_wire(&d, in_hole, 0.1), Some((102, 201)));
     assert_eq!(reference_pick_feature(&d, in_hole, 0.1), Some((102, 201)));
 
     // the hidden instance never picks; the skipped one on top of it does
@@ -1748,20 +1749,20 @@ fn parts_pick_overlaps_hidden_skipped_and_tie_breaking_are_deterministic() {
         .cloned()
         .expect("skipped instance");
     let on_skipped = parts::to_world(&sk, [-15.0, 0.0]);
-    assert_eq!(parts::pick_feature(&d, on_skipped, 0.1), Some((301, 203)));
+    assert_eq!(pick_feature_wire(&d, on_skipped, 0.1), Some((301, 203)));
     // hidden shape and hidden-layer shape: never picked, the enclosing outline is
     let in_hidden_shape = parts::to_world(&sk, [6.5, 0.0]);
     assert_eq!(
-        parts::pick_feature(&d, in_hidden_shape, 0.01),
+        pick_feature_wire(&d, in_hidden_shape, 0.01),
         Some((301, 203))
     );
     let hidden_edge = parts::to_world(&sk, [4.0, 0.0]);
-    assert_eq!(parts::pick_feature(&d, hidden_edge, 0.01), Some((301, 203)));
+    assert_eq!(pick_feature_wire(&d, hidden_edge, 0.01), Some((301, 203)));
     let layer_edge = parts::to_world(&sk, [-12.0, 6.5]);
-    assert_eq!(parts::pick_feature(&d, layer_edge, 0.01), Some((301, 203)));
+    assert_eq!(pick_feature_wire(&d, layer_edge, 0.01), Some((301, 203)));
     // unhiding the layer makes its shape pickable again, in both implementations
     d.layers[1].hidden = false;
-    assert_eq!(parts::pick_feature(&d, layer_edge, 0.01), Some((305, 203)));
+    assert_eq!(pick_feature_wire(&d, layer_edge, 0.01), Some((305, 203)));
     assert_eq!(
         reference_pick_feature(&d, layer_edge, 0.01),
         Some((305, 203))
@@ -1771,7 +1772,7 @@ fn parts_pick_overlaps_hidden_skipped_and_tie_breaking_are_deterministic() {
         .iter_mut()
         .filter(|i| i.id.get() == 203)
         .for_each(|i| i.hide = true);
-    assert_eq!(parts::pick_feature(&d, on_skipped, 0.1), None);
+    assert_eq!(pick_feature_wire(&d, on_skipped, 0.1), None);
     assert_eq!(reference_pick_feature(&d, on_skipped, 0.1), None);
 }
 
@@ -1859,7 +1860,7 @@ fn parts_pick_tolerance_boundary_and_rounded_world_aabb_pruning() {
             for (k, &p) in probes.iter().enumerate() {
                 let want = reference_pick_feature(&d, p, tol);
                 assert_eq!(
-                    parts::pick_feature(&d, p, tol),
+                    pick_feature_wire(&d, p, tol),
                     want,
                     "instance {} probe {k} at {p:?} tol={tol}",
                     i.id
@@ -1871,7 +1872,7 @@ fn parts_pick_tolerance_boundary_and_rounded_world_aabb_pruning() {
                 .find(|v| v[0] == wb[2] || v[0] == wb[0])
                 .expect("extreme vertex");
             assert_eq!(
-                parts::pick_feature(&d, v, tol).map(|h| h.1),
+                pick_feature_wire(&d, v, tol).map(|h| h.1),
                 Some(i.id.get()),
                 "extreme vertex of {}",
                 i.id

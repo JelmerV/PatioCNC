@@ -111,8 +111,7 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                             src_ids.push(id);
                         }
                     }
-                    let pos =
-                        ids::positions(&d, &src_ids.iter().copied().map(|id| id.get()).collect());
+                    let pos = ids::positions(&d, &src_ids.iter().copied().collect());
                     let copies: Vec<(ObjectId, LoopData)> = pos
                         .into_iter()
                         .map(|i| {
@@ -133,14 +132,14 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                 // Delete a random subset
                 4 if !d.loops.is_empty() => {
                     let id = d.loops[r.below(d.loops.len())].id;
-                    shapes::delete_shapes(&mut d, &BTreeSet::from([id.get()]));
+                    shapes::delete_shapes(&mut d, &patiocnc_core::selection::Selection::from([id]));
                 }
                 // Create an outside operation and place a manual tab on a shape
                 5 if !d.loops.is_empty() => {
                     let id = d.loops[r.below(d.loops.len())].id;
                     shapes::add_operation(
                         &mut d,
-                        &BTreeSet::from([id.get()]),
+                        &patiocnc_core::selection::Selection::from([id]),
                         patiocnc_core::opkind::OpKind::Outside,
                     );
                     if let Some(op) = d.ops.last_mut() {
@@ -157,7 +156,9 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                 6 if !d.loops.is_empty() => {
                     if let Some(arr) = d.arrays.first().map(|a| a.id) {
                         let added = arrays::flatten(&mut d, arr);
-                        assert!(added.iter().all(|&id| id > 0 && id < EXPANDED_ID));
+                        assert!(added
+                            .iter()
+                            .all(|&id| id.get() > 0 && id.get() < EXPANDED_ID));
                     } else {
                         let i = r.below(d.loops.len());
                         let g = GridArray {
@@ -173,7 +174,7 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                 // Mirror or rotate a selection
                 7 if !d.loops.is_empty() => {
                     let id = d.loops[r.below(d.loops.len())].id;
-                    let sel = BTreeSet::from([id.get()]);
+                    let sel = BTreeSet::from([id]);
                     let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
                     if r.below(2) == 0 {
                         shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, true, &tabs0);

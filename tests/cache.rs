@@ -7,7 +7,6 @@ use patiocnc_core::pieces::{default_piece, generate_parts, generate_parts_cached
 use patiocnc_core::sample::{fill_kind, Kind};
 use patiocnc_core::toolpath::{generate_cached, op_key, Cache, Cancel, GenError};
 use patiocnc_core::{generate, load_project, machines, shapes, stale};
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -159,7 +158,7 @@ fn cached_matches_uncached_across_samples_and_projects() {
     d.loops
         .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
     patiocnc_core::ids::normalize(d);
-    let sel: BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
     let plug_id = d.ops[1].id;
     let piece = PlugPiece {
@@ -273,7 +272,7 @@ fn only_the_edited_operation_is_prepared_again() {
     d.loops
         .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
     patiocnc_core::ids::normalize(d);
-    let sel: BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
     let plug_id = d.ops[1].id;
     let piece = PlugPiece {

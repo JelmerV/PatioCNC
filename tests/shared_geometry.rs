@@ -8,9 +8,11 @@ use patiocnc_core::{
     split::{self, Split},
     Units,
 };
-use std::collections::BTreeSet;
-fn selection(d: &patiocnc_core::model::ProjectData, idx: &[usize]) -> BTreeSet<u64> {
-    idx.iter().map(|&i| d.loops[i].id.get()).collect()
+fn selection(
+    d: &patiocnc_core::model::ProjectData,
+    idx: &[usize],
+) -> patiocnc_core::selection::Selection {
+    idx.iter().map(|&i| d.loops[i].id).collect()
 }
 fn project() -> ProjectFile {
     let mut p = load_project(include_str!("data/two_ops_toolchange.project.json")).unwrap();

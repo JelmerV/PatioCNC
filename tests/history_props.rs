@@ -1,7 +1,7 @@
 //! Deterministic phase 1b coverage. The legacy snapshot engine is the scoped
 //! oracle for commands whose drawing and project effects are independent.
 use patiocnc_core::document::edit::{self, Change, ListEdit};
-use patiocnc_core::history::journal::{Journal, Selection, StepError};
+use patiocnc_core::history::journal::{Journal, StepError};
 use patiocnc_core::history::{self, Kind, Scope};
 use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::{
@@ -174,7 +174,7 @@ fn linear_sequences(sequences: u64) {
     for seed in 0..sequences {
         let mut rng = Rng(seed);
         let mut data = fixture();
-        let mut selection = Selection::from([object(1)]);
+        let mut selection = patiocnc_core::selection::Selection::from([object(1)]);
         let mut journal = Journal::default();
         let mut states = vec![(data.clone(), selection.clone())];
         for tick in 0..12 {
@@ -184,15 +184,17 @@ fn linear_sequences(sequences: u64) {
                 .unwrap()
                 .changed
                 .any());
-            let expected_selection =
-                select.map_or_else(|| selection.clone(), |id| Selection::from([id]));
+            let expected_selection = select.map_or_else(
+                || selection.clone(),
+                |id| patiocnc_core::selection::Selection::from([id]),
+            );
             assert!(journal
                 .record(
                     &mut data,
                     &mut selection,
                     format!("Edit {tick}"),
                     batch,
-                    select.map(|id| Selection::from([id])),
+                    select.map(|id| patiocnc_core::selection::Selection::from([id])),
                 )
                 .unwrap()
                 .any());
@@ -236,7 +238,7 @@ fn scoped_sequences(sequences: u64) {
         let mut rng = Rng(seed);
         let mut data = fixture();
         let mut expected = data.clone();
-        let mut selection = Selection::from([object(1)]);
+        let mut selection = patiocnc_core::selection::Selection::from([object(1)]);
         let mut journal = Journal::default();
         let mut snapshots = oracle::Snapshots::default();
         for tick in 0..32 {
@@ -297,7 +299,10 @@ fn scoped_sequences(sequences: u64) {
             }
             compare_content(&data, &expected, seed, tick);
             assert_eq!((data.sid, data.oid), (expected.sid, expected.oid));
-            assert_eq!(selection, Selection::from([object(1)]));
+            assert_eq!(
+                selection,
+                patiocnc_core::selection::Selection::from([object(1)])
+            );
         }
     }
 }
@@ -329,12 +334,12 @@ fn scoped_round_trip_preserves_mixed_live_and_temporarily_removed_selections() {
             continue;
         };
         let mut journal = Journal::default();
-        let mut selection = Selection::new();
+        let mut selection = patiocnc_core::selection::Selection::new();
         journal
             .record(&mut data, &mut selection, "Insert", batch, None)
             .unwrap();
         let existing = object(1 + rng.next(2));
-        let selected = Selection::from([existing, inserted]);
+        let selected = patiocnc_core::selection::Selection::from([existing, inserted]);
         journal
             .record(
                 &mut data,
@@ -349,7 +354,11 @@ fn scoped_round_trip_preserves_mixed_live_and_temporarily_removed_selections() {
             .undo(&mut data, &mut selection, Scope::Drawing)
             .unwrap()
             .unwrap();
-        assert_eq!(selection, Selection::from([existing]), "seed {seed}");
+        assert_eq!(
+            selection,
+            patiocnc_core::selection::Selection::from([existing]),
+            "seed {seed}"
+        );
         journal
             .redo(&mut data, &mut selection, Scope::Drawing)
             .unwrap()

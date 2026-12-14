@@ -436,6 +436,7 @@ fn break_into_shapes_gives_placed_shapes_their_tabs_and_text_groups() {
         id: 3,
         name: "Text: ab".into(),
         locked: false,
+        linked: None,
         text: Some(spec),
     });
     d.loops[1].grp = Some(3);

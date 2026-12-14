@@ -10,6 +10,7 @@ pub mod toolpaths;
 pub use toolpaths::Toolpaths;
 pub mod libraries;
 pub use libraries::Libraries;
+mod tile_fill;
 pub mod tool_windows;
 pub use tool_windows::ToolWindows;
 pub mod canvas_state;
@@ -254,6 +255,7 @@ pub enum Level {
 pub enum ToolWin {
     Align,
     Offset,
+    TileFill,
     Array,
     Nest,
     Corners,

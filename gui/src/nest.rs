@@ -41,6 +41,9 @@ impl App {
         if self.doc.selection().is_empty() {
             return Some(tr("Select the shapes to nest first.").into());
         }
+        if let Some(why) = patiocnc_core::why::linked(self.doc.data(), self.doc.selection()) {
+            return Some(tr(why).into());
+        }
         if self.sel_locked() {
             return Some(tr("This drawing is locked.").into());
         }

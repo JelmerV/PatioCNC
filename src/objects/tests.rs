@@ -44,6 +44,7 @@ fn layer_move_refuses_locked_or_hidden_members_of_a_selection_unit() {
                     id: 8,
                     name: "Import".into(),
                     locked: true,
+                    linked: None,
                     text: None,
                 });
                 candidate.loops[1].grp = Some(8);
@@ -202,6 +203,7 @@ fn imported_svg_shapes_keep_geometry_kind_and_remain_searchable_by_filename() {
         id: 9,
         name: "bracket.svg".into(),
         locked: false,
+        linked: None,
         text: None,
     });
     d.loops[1].grp = Some(9);

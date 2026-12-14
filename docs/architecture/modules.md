@@ -30,6 +30,9 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | Module | Job |
 |---|---|
 | `clip` | Polygon booleans and offsets on integer points (`i_overlay`). |
+| `shapes::linked` | Saved linked features (Tile Fill, Linked Offset, Fillet and Inlay): resolving, refreshing after edits, refusing outdated ones at generation. |
+| `shapes::tile_fill` | Repeats a preset or custom master tile across a boundary minus keep-outs. |
+| `shapes::LinkedOffset` | Resolves an inset or outset from the current drawing by stable source ID. |
 | `arcs` | Fits runs of short cuts as arcs, on the numbers as the post writes them. |
 | `trim`, `cleanup` | Trim and Extend; Clean up for imported drawings. |
 | `svg`, `dxf`, `bitmap`, `text`, `linetext`, `backdrop` | Importers, font outlines, single-line text, the picture behind the drawing. |

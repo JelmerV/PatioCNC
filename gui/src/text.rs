@@ -673,6 +673,7 @@ pub fn place(app: &mut App) {
                     id: gid,
                     name,
                     locked: false,
+                    linked: None,
                     text: Some(spec),
                 });
                 for l in &mut loops {

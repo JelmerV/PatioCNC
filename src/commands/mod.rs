@@ -71,7 +71,12 @@ pub fn update_operations(d: &ProjectData, mut f: impl FnMut(&mut Operation)) -> 
 /// (`ids::normalize`, `shapes::repair_refs`), and the difference from `d` comes back as typed changes, matched by stable id.
 /// The working copy is local to the command and never reaches the journal: history stays typed inverses. Commands on a
 /// handful of entities (the hot paths: drags, nudges, property fields) build their changes directly instead.
-pub fn derived<R>(d: &ProjectData, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Vec<Change>) {
+///
+/// Crate-private: application code calls named commands; tests and benchmarks use [`scripted`].
+pub(crate) fn derived<R>(
+    d: &ProjectData,
+    f: impl FnOnce(&mut ProjectData) -> R,
+) -> (R, Vec<Change>) {
     let mut w = d.clone();
     let r = f(&mut w);
     crate::ids::normalize(&mut w);
@@ -79,26 +84,84 @@ pub fn derived<R>(d: &ProjectData, f: impl FnOnce(&mut ProjectData) -> R) -> (R,
     (r, crate::document::derive_changes(d, &w))
 }
 
-/// One step built by [`derived`]: `label` names it (`None`: named from the change).
-pub fn run<R>(
+/// Runs `f` on the document's kept working copy (`Document::take_working_copy`) and applies what it changed, after the
+/// reference repairs, as one step or (`continuous`) a frame of the open gesture. A frame that changes nothing costs one
+/// comparison with the project: no clone, no repair, no step. The copy is kept for the next call when it still equals the
+/// project.
+fn on_working_copy<R>(
     doc: &mut Document,
     label: Option<&str>,
+    continuous: bool,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> Result<Outcome<R>, EditError> {
-    let (r, changes) = derived(doc.data(), f);
-    let changed = doc.apply(label, changes)?;
+    let mut w = doc.take_working_copy();
+    let r = f(&mut w);
+    // `==` is the cheap test; data it calls different still goes through the repairs and the typed diff below
+    if continuous && w == *doc.data() {
+        doc.keep_equal_working_copy(w);
+        return Ok(outcome(doc, r, Changed::default()));
+    }
+    crate::ids::normalize(&mut w);
+    shapes::repair_refs(&mut w);
+    let changes = crate::document::derive_changes(doc.data(), &w);
+    let changed = if continuous {
+        doc.apply_continuous(label, changes)?
+    } else {
+        doc.apply(label, changes)?
+    };
+    doc.keep_working_copy(w);
     Ok(outcome(doc, r, changed))
 }
 
-/// One frame of a gesture built by [`derived`]: joins the open gesture, as [`Document::apply_continuous`].
-pub fn run_continuous<R>(
+/// One step built by [`derived`]: `label` names it (`None`: named from the change).
+pub(crate) fn run<R>(
     doc: &mut Document,
     label: Option<&str>,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> Result<Outcome<R>, EditError> {
-    let (r, changes) = derived(doc.data(), f);
-    let changed = doc.apply_continuous(label, changes)?;
-    Ok(outcome(doc, r, changed))
+    on_working_copy(doc, label, false, f)
+}
+
+/// One frame of a gesture built by [`derived`]: joins the open gesture, as [`Document::apply_continuous`].
+pub(crate) fn run_continuous<R>(
+    doc: &mut Document,
+    label: Option<&str>,
+    f: impl FnOnce(&mut ProjectData) -> R,
+) -> Result<Outcome<R>, EditError> {
+    on_working_copy(doc, label, true, f)
+}
+
+/// Closure edits over a whole project, for tests, benchmarks, fuzz runs and the scripted screenshot scenes only.
+/// Application code calls the named commands of this module; the GUI's source lint (`gui/src/lints/app.rs`) refuses
+/// this module anywhere else.
+pub mod scripted {
+    use super::{EditError, Outcome};
+    use crate::document::edit::Change;
+    use crate::document::Document;
+    use crate::model::ProjectData;
+
+    /// See [`super::derived`]: the typed changes `f` makes on a working copy of `d`, after the reference repairs.
+    pub fn derived<R>(d: &ProjectData, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Vec<Change>) {
+        super::derived(d, f)
+    }
+
+    /// One undo step made by `f` on a working copy (`None` label: named from the change).
+    pub fn run<R>(
+        doc: &mut Document,
+        label: Option<&str>,
+        f: impl FnOnce(&mut ProjectData) -> R,
+    ) -> Result<Outcome<R>, EditError> {
+        super::run(doc, label, f)
+    }
+
+    /// One frame of the open gesture made by `f` on a working copy.
+    pub fn run_continuous<R>(
+        doc: &mut Document,
+        label: Option<&str>,
+        f: impl FnOnce(&mut ProjectData) -> R,
+    ) -> Result<Outcome<R>, EditError> {
+        super::run_continuous(doc, label, f)
+    }
 }
 
 /// Applies `changes` as one step (`continuous` false) or as a frame of the open gesture (`continuous` true).
@@ -287,17 +350,52 @@ pub fn translate_changes(d: &ProjectData, sel: &BTreeSet<u64>, dx: f64, dy: f64)
     out
 }
 
-/// Moves each group of objects by its own offset, as one step (Align, Distribute). The groups must not share objects.
+/// The batch that moves each group of objects by its own offset. An object in several groups moves by the sum of their
+/// offsets, as when the moves are made one after another.
+pub fn translate_each_changes(d: &ProjectData, moves: &[(BTreeSet<u64>, f64, f64)]) -> Vec<Change> {
+    let mut seen = HashSet::new();
+    let shared = moves
+        .iter()
+        .flat_map(|(ids, _, _)| ids)
+        .any(|id| !seen.insert(*id));
+    if !shared {
+        return moves
+            .iter()
+            .flat_map(|(ids, dx, dy)| translate_changes(d, ids, *dx, *dy))
+            .collect();
+    }
+    // the total offset of each object, then one batch per distinct offset, so each object is replaced once
+    let mut total: std::collections::BTreeMap<u64, (f64, f64)> = std::collections::BTreeMap::new();
+    for (ids, dx, dy) in moves {
+        for id in ids {
+            let t = total.entry(*id).or_insert((0.0, 0.0));
+            t.0 += dx;
+            t.1 += dy;
+        }
+    }
+    let mut by_offset: std::collections::BTreeMap<(u64, u64), BTreeSet<u64>> =
+        std::collections::BTreeMap::new();
+    for (id, (dx, dy)) in total {
+        by_offset
+            .entry((dx.to_bits(), dy.to_bits()))
+            .or_default()
+            .insert(id);
+    }
+    by_offset
+        .into_iter()
+        .flat_map(|((dx, dy), ids)| {
+            translate_changes(d, &ids, f64::from_bits(dx), f64::from_bits(dy))
+        })
+        .collect()
+}
+
+/// Moves each group of objects by its own offset, as one step (Align, Distribute); see [`translate_each_changes`].
 pub fn translate_each(
     doc: &mut Document,
     label: Option<&str>,
     moves: &[(BTreeSet<u64>, f64, f64)],
 ) -> Result<Outcome<()>, EditError> {
-    let d = doc.data();
-    let changes = moves
-        .iter()
-        .flat_map(|(ids, dx, dy)| translate_changes(d, ids, *dx, *dy))
-        .collect();
+    let changes = translate_each_changes(doc.data(), moves);
     commit(doc, label, changes, false)
 }
 

@@ -207,7 +207,7 @@ impl App {
             )
             .collect();
         let r = patiocnc_core::commands::modify::nest(&mut self.doc, &moves);
-        self.command(r);
+        self.command(r)?;
         let k = left_out.len();
         (k > 0).then(|| tr_n(k as u64, "{n} shape did not fit and was left where it was: allow turning, or use a smaller gap or margin.", "{n} shapes did not fit and were left where they were: allow turning, or use a smaller gap or margin."))
     }

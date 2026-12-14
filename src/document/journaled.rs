@@ -20,7 +20,7 @@ pub use saved::SaveSnapshot;
 pub struct SyncReport {
     pub changed: bool,
     pub reassigned_operations: usize,
-    /// Labels of the undo or redo steps that may no longer be replayed safely.
+    /// Labels of the undo or redo steps that may no longer be replayed safely: undo steps newest first, then redo steps.
     pub invalidated_steps: Vec<String>,
 }
 

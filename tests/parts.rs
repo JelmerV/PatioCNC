@@ -249,14 +249,14 @@ fn make_part_and_break_into_shapes_undo_and_redo_as_one_step() {
         assert_eq!(tabs(&start), 2);
         let sel: BTreeSet<u64> = start.loops.iter().map(|l| l.id.get()).collect();
         let patiocnc_core::commands::Outcome { value: inst, .. } =
-            patiocnc_core::commands::run(&mut doc, Some("Make Part"), |d| {
+            patiocnc_core::commands::scripted::run(&mut doc, Some("Make Part"), |d| {
                 parts::make_part(d, &sel, "Bracket")
             })
             .unwrap();
         let inst = inst.unwrap();
         let made = doc.data().clone();
         assert_eq!((made.loops.len(), made.parts.len(), tabs(&made)), (0, 1, 2));
-        patiocnc_core::commands::run(&mut doc, Some("Break into shapes"), |d| {
+        patiocnc_core::commands::scripted::run(&mut doc, Some("Break into shapes"), |d| {
             parts::break_into_shapes(d, inst)
         })
         .unwrap();

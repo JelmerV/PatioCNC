@@ -18,7 +18,7 @@ impl App {
     /// reactions to an edit. A user action is a named core command; this is for tests that set a project up step by step.
     #[cfg(test)]
     pub fn edit<R>(&mut self, label: Option<&str>, f: impl FnOnce(&mut ProjectData) -> R) -> R {
-        let (r, changes) = patiocnc_core::commands::derived(self.doc.data(), f);
+        let (r, changes) = patiocnc_core::commands::scripted::derived(self.doc.data(), f);
         let c = self
             .doc
             .apply(label, changes)
@@ -30,15 +30,11 @@ impl App {
     }
 
     /// The reactions to a core command ([`patiocnc_core::commands`]): its value, or `None` when the core refused its batch.
+    /// A refusal changed nothing; the document keeps it and [`App::report_refusal`] tells the person at the end of the frame.
     pub fn command<T>(
         &mut self,
         r: Result<patiocnc_core::commands::Outcome<T>, patiocnc_core::document::edit::EditError>,
     ) -> Option<T> {
-        debug_assert!(
-            r.is_ok(),
-            "a command built an invalid batch: {:?}",
-            r.as_ref().err()
-        );
         let o = r.ok()?;
         if o.changed.any() {
             self.after_edit(&o.changed);
@@ -310,6 +306,36 @@ impl App {
     }
 
     /// Shows `msg` in the banner at the given level.
+    /// Tells the person when a tool library or machine sync dropped undo or redo steps whose replay would have overwritten it
+    /// (decision M16), naming the newest one.
+    pub fn report_dropped_steps(&mut self) {
+        let dropped = self.doc.take_dropped_steps();
+        // newest first (`SyncReport::invalidated_steps`): name the one the person most likely remembers
+        let Some(newest) = dropped.first() else {
+            return;
+        };
+        let n = dropped.len() as u64;
+        let msg = patiocnc_core::i18n::tr_nf(
+            n,
+            "The tool library or machine changed: undo step \"{step}\" was dropped",
+            "The tool library or machine changed: {n} undo steps were dropped, including \"{step}\"",
+            &[("n", &n), ("step", newest)],
+        );
+        self.say(Level::Info, msg);
+    }
+
+    /// Tells the person when the core refused a change this frame (it would have left the project inconsistent), from
+    /// whichever window or tool asked for it. Nothing changed.
+    pub fn report_refusal(&mut self) {
+        if let Some(e) = self.doc.take_refusal() {
+            let msg = tr_f(
+                "That change was not made: it would have left {why} in the project",
+                &[("why", &e)],
+            );
+            self.say(Level::Error, msg);
+        }
+    }
+
     pub fn say(&mut self, level: Level, msg: String) {
         self.ui.say(level, msg);
     }
@@ -459,7 +485,7 @@ impl App {
         let patiocnc_core::commands::modify::OffsetSkips {
             open: skipped,
             vanished,
-        } = self.command(r).unwrap_or_default();
+        } = self.command(r)?;
         let mut notes = vec![];
         if skipped > 0 {
             notes.push(patiocnc_core::i18n::tr_n(
@@ -516,7 +542,7 @@ impl App {
             return Some(tr("Nothing is left: the shapes do not overlap that way.").into());
         }
         let r = patiocnc_core::commands::modify::combine(&mut self.doc, &idx, result, keep);
-        self.command(r);
+        self.command(r)?;
         if open > 0 {
             Some(patiocnc_core::i18n::tr_n(
                 open as u64,
@@ -795,5 +821,77 @@ mod duplicate_tests {
         );
         a.run_action(&ctx, crate::app::actions::ActionId::MirrorCopyY);
         assert_eq!(a.doc.data().loops.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+    use patiocnc_core::document::edit::{Change, ListEdit};
+
+    #[test]
+    fn a_refused_command_changes_nothing_and_the_frame_says_why() {
+        let mut a = App::new(None);
+        a.edit(None, |d| {
+            d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
+        });
+        let before = a.doc.data().clone();
+        let v = a.doc.edit_ver();
+        // a shape on a layer that does not exist: the core refuses the batch
+        let mut l = before.loops[0].clone();
+        l.lay = Some(patiocnc_core::ids::LayerId::from_wire(99));
+        let r = a.doc.apply(
+            None,
+            vec![Change::Shape(ListEdit::Replace { id: l.id, value: l })],
+        );
+        assert!(r.is_err());
+        // as a command result: no panic, no value
+        let o = a.command(r.map(|changed| patiocnc_core::commands::Outcome {
+            value: (),
+            changed,
+            revision: 0,
+        }));
+        assert!(o.is_none());
+        assert_eq!(a.doc.data(), &before);
+        assert_eq!(a.doc.edit_ver(), v);
+        a.report_refusal();
+        assert_eq!(a.ui.banner_level_now(), Level::Error);
+        assert!(a
+            .ui
+            .error
+            .as_deref()
+            .is_some_and(|m| m.contains("shape layer")));
+        // reported once
+        a.ui.error = None;
+        a.report_refusal();
+        assert!(a.ui.error.is_none());
+    }
+
+    #[test]
+    fn a_tool_sync_that_drops_an_undo_step_says_so() {
+        let mut a = App::new(None);
+        a.edit(None, |d| {
+            d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)];
+            patiocnc_core::ids::normalize(d);
+            let sel = [d.loops[0].id.get()].into_iter().collect();
+            shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Outside);
+        });
+        a.edit(Some("Depth"), |d| d.ops[0].p.depth = 6.0);
+        let used = a.doc.data().ops[0].p.tool.clone();
+        let fewer: Vec<_> = a
+            .doc
+            .data()
+            .tools
+            .iter()
+            .filter(|t| t.id != used)
+            .cloned()
+            .collect();
+        a.doc.sync_tools(fewer, false);
+        a.report_dropped_steps();
+        assert!(
+            a.ui.error.as_deref().is_some_and(|m| m.contains("Depth")),
+            "{:?}",
+            a.ui.error
+        );
     }
 }

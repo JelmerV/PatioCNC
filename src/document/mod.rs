@@ -67,6 +67,14 @@ pub struct Document {
     gesture: Option<(Gesture, bool)>,
     /// Library syncs that arrived during a typed gesture: applied in order when it closes.
     deferred: Vec<LibrarySync>,
+    /// Labels of the undo and redo steps library syncs discarded since [`Document::take_dropped_steps`] last asked.
+    dropped: Vec<String>,
+    /// The last batch refused since [`Document::take_refusal`] last asked.
+    refused: Option<EditError>,
+    /// A copy equal to the project, kept between frames for the commands that run a project helper on a working copy
+    /// (`commands::derived`): a panel drawn every frame then clones the project only after it changed, not every frame.
+    /// Every write of the data drops it ([`Document::bump`]; the view setters keep it in step).
+    working: Option<ProjectData>,
     path: String,
     modified: bool,
     /// The project as it was when last opened or saved (the comparison window); `None` for one never saved.
@@ -93,6 +101,9 @@ impl Document {
             edit_snap: None,
             gesture: None,
             deferred: Vec::new(),
+            dropped: Vec::new(),
+            refused: None,
+            working: None,
             path,
             modified: false,
             saved: None,
@@ -130,6 +141,38 @@ impl Document {
     fn bump(&mut self) {
         self.edit_ver = self.edit_ver.wrapping_add(1);
         self.edit_snap = None;
+        self.working = None;
+    }
+
+    /// A copy equal to the project to run a helper on (`commands::derived`): the one kept from an earlier frame, or a new clone.
+    pub(crate) fn take_working_copy(&mut self) -> ProjectData {
+        match self.working.take() {
+            Some(w) => {
+                debug_assert!(
+                    w == self.file.data,
+                    "the kept working copy follows the project"
+                );
+                w
+            }
+            None => self.file.data.clone(),
+        }
+    }
+
+    /// Keeps `w` for the next working-copy command when it equals the project (after a command applied its changes, or
+    /// when it changed nothing); drops it otherwise.
+    pub(crate) fn keep_working_copy(&mut self, w: ProjectData) {
+        if w == self.file.data {
+            self.working = Some(w);
+        }
+    }
+
+    /// Keeps `w`, which the caller has just found equal to the project, without comparing again.
+    pub(crate) fn keep_equal_working_copy(&mut self, w: ProjectData) {
+        debug_assert!(
+            w == self.file.data,
+            "the kept working copy equals the project"
+        );
+        self.working = Some(w);
     }
 
     /// Whether a continuous gesture is open.
@@ -163,14 +206,21 @@ impl Document {
         select: Option<BTreeSet<u64>>,
     ) -> Result<Changed, EditError> {
         self.end_continuous();
+        // the kept working copy follows only the writes that report a change: drop it before any other
+        if !changes.is_empty() {
+            self.working = None;
+        }
         let mut sel = typed(&self.sel);
-        let changed = self.hist.record_labelled(
-            &mut self.file.data,
-            &mut sel,
-            label.map(str::to_string),
-            changes,
-            select.as_ref().map(typed),
-        )?;
+        let changed = self
+            .hist
+            .record_labelled(
+                &mut self.file.data,
+                &mut sel,
+                label.map(str::to_string),
+                changes,
+                select.as_ref().map(typed),
+            )
+            .inspect_err(|e| self.refused = Some(e.clone()))?;
         self.sel = untyped(sel);
         if changed.any() {
             self.bump();
@@ -192,11 +242,14 @@ impl Document {
         if changes.is_empty() {
             return Ok(Changed::default());
         }
+        self.working = None;
         let mut sel = typed(&self.sel);
         let (gesture, _) = self
             .gesture
             .get_or_insert_with(|| (Gesture::new(label.map(str::to_string), &sel), self.modified));
-        let (changed, revised) = gesture.update(&mut self.file.data, &mut sel, changes, None)?;
+        let (changed, revised) = gesture
+            .update(&mut self.file.data, &mut sel, changes, None)
+            .inspect_err(|e| self.refused = Some(e.clone()))?;
         self.sel = untyped(sel);
         if revised {
             self.bump();
@@ -212,15 +265,26 @@ impl Document {
     pub fn cancel_continuous(&mut self) -> Changed {
         let mut changed = Changed::default();
         if let Some((gesture, before_modified)) = self.gesture.take() {
+            self.working = None;
             let mut sel = typed(&self.sel);
-            if let Ok((c, revised)) = gesture.cancel(&mut self.file.data, &mut sel) {
-                changed = c;
-                if revised {
-                    self.bump();
+            match gesture.cancel(&mut self.file.data, &mut sel) {
+                Ok((c, revised)) => {
+                    changed = c;
+                    if revised {
+                        self.bump();
+                    }
+                    self.modified = before_modified;
+                }
+                // nothing came back: the gesture's change stays, so it is kept as one step if it can be
+                Err(_) => {
+                    self.sel = untyped(sel);
+                    self.gesture = Some((gesture, before_modified));
+                    self.commit_gesture();
+                    self.flush_syncs();
+                    return changed;
                 }
             }
             self.sel = untyped(sel);
-            self.modified = before_modified;
             self.flush_syncs();
         }
         changed
@@ -238,11 +302,14 @@ impl Document {
         let Some((gesture, before_modified)) = self.gesture.take() else {
             return false;
         };
+        self.working = None;
         let sel = typed(&self.sel);
         match gesture.commit(&mut self.hist, &mut self.file.data, &sel) {
             Ok(true) => {}
-            // ended where it began, or its net change could not be validated: no step
-            Ok(false) | Err(_) => self.modified = before_modified,
+            // ended where it began: no step, and the unsaved-changes flag as it was
+            Ok(false) => self.modified = before_modified,
+            // the net change could not be recorded: it stays in the project, which is still unsaved (never clean)
+            Err(_) => self.modified = true,
         }
         true
     }
@@ -291,9 +358,15 @@ impl Document {
     /// Chooses the operation the panels show. View state: no undo step, no edit version, no unsaved change.
     pub fn set_active_op(&mut self, id: Option<OperationId>) {
         self.file.data.act = id;
+        if let Some(w) = self.working.as_mut() {
+            w.act = id;
+        }
     }
     /// The operations hidden in the 3D view. View state, like [`Document::set_active_op`].
     pub fn set_hidden_ops(&mut self, ids: Vec<OperationId>) {
+        if let Some(w) = self.working.as_mut() {
+            w.hidden_ops.clone_from(&ids);
+        }
         self.file.data.hidden_ops = ids;
     }
     /// Hides or shows one operation in the 3D view. View state.
@@ -304,11 +377,14 @@ impl Document {
         } else {
             h.push(id);
         }
+        if let Some(w) = self.working.as_mut() {
+            w.hidden_ops.clone_from(h);
+        }
     }
 
     /// The automatic sync with the tool library: operations whose cutter is not in `tools` move to its first cutter
     /// (`toollib::reassign_missing`) and the project's cutter list becomes `tools`. Nothing else is touched and no undo step is
-    /// recorded; history steps whose replay would overwrite the synced values are discarded. Bumps the edit version when
+    /// recorded; history steps whose replay would overwrite the synced values are discarded ([`Document::take_dropped_steps`]). Bumps the edit version when
     /// anything changed; marks the project dirty only when `mark_dirty_if_changed`. Returns how many operations moved.
     pub fn sync_tools(&mut self, tools: Vec<Tool>, mark_dirty_if_changed: bool) -> usize {
         self.apply_sync(LibrarySync::tools(tools, mark_dirty_if_changed))
@@ -332,6 +408,19 @@ impl Document {
         .changed
     }
 
+    /// The labels of the undo and redo steps that library syncs discarded since the last call (M16): a step whose replay
+    /// would overwrite the synced cutters or machine, or put back a cutter that left the library, is dropped rather than
+    /// replayed. Newest first within each sync; the app tells the person. Empties the list.
+    pub fn take_dropped_steps(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.dropped)
+    }
+
+    /// The last batch [`Document::apply`], [`Document::apply_selecting`] or [`Document::apply_continuous`] refused since the
+    /// last call, if any: the app tells the person why nothing changed. Empties it.
+    pub fn take_refusal(&mut self) -> Option<EditError> {
+        self.refused.take()
+    }
+
     fn apply_sync(&mut self, sync: LibrarySync) -> journaled::SyncReport {
         if self.gesture.is_some() {
             // a typed gesture's inverse cannot be rebased: the sync waits until it closes (editing plan, phase 1c)
@@ -342,7 +431,10 @@ impl Document {
                 invalidated_steps: Vec::new(),
             };
         }
+        self.working = None;
         let report = sync.apply(&mut self.file.data, &mut self.hist);
+        self.dropped
+            .extend(report.invalidated_steps.iter().cloned());
         if report.changed {
             self.bump();
             if sync.mark_dirty_if_changed {
@@ -363,6 +455,9 @@ impl Document {
             edit_snap: None,
             gesture: None,
             deferred: Vec::new(),
+            dropped: Vec::new(),
+            refused: None,
+            working: None,
             path: self.path.clone(),
             modified: self.modified,
             saved: None,
@@ -372,7 +467,8 @@ impl Document {
 
     /// In-place Part editing: a document over `data` (`parts::edit_session`) with its own empty history and selection, the same path
     /// and save state, and an edit version past this one's, so memos keyed on it never mistake one project for the other. The real
-    /// document waits beside it and takes the result back with [`Document::follow`] and one `edit`.
+    /// document waits beside it and takes the result back with [`Document::follow`] and one step
+    /// (`commands::parts::commit_session`).
     pub fn session(&self, data: ProjectData) -> Document {
         let mut file = self.file.clone();
         file.data = data;

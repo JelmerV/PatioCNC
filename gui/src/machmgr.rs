@@ -315,6 +315,9 @@ impl App {
     /// Call after editing a machine in the manager: the project's copy follows the list machine (`machines::apply_to_project`), but keeps
     /// its own post while "Keep the project's post" holds.
     pub(crate) fn machine_edited(&mut self) {
+        // a sync waits for an open gesture (a panel field still being typed in) and then reports no change: close it first,
+        // so the units switch and the regeneration below follow this sync
+        self.doc.end_continuous();
         let cur = self
             .doc
             .data()

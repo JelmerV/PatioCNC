@@ -70,7 +70,7 @@ impl App {
         }
         // rounded letters are no longer what the font draws: a changed text becomes plain outlines
         let r = patiocnc_core::commands::drawing::replace_corners(&mut self.doc, changes);
-        let texts = self.command(r).unwrap_or_default();
+        let texts = self.command(r)?;
         let _ = corners;
         let mut note = String::new();
         if limited > 0 {
@@ -243,7 +243,7 @@ impl App {
             );
         };
         let r = patiocnc_core::commands::drawing::dogbones(&mut self.doc, &idx, result);
-        let texts = self.command(r).unwrap_or_default();
+        let texts = self.command(r)?;
         let mut note = if tbone {
             tr_n(n as u64, "{n} T-bone added.", "{n} T-bones added.")
         } else {

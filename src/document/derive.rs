@@ -1,7 +1,6 @@
-//! The private delta adapter of the writer migration (editing plan, "Coexistence during migration"): a writer that still
-//! mutates a transient copy of the project through [`super::Document::edit`] or [`super::Document::edit_continuous`] has its
-//! effect turned into typed [`Change`]s by comparing the state before and after it. Only the derived inverse is retained by the
-//! history; the `before` clone is dropped once the step is recorded.
+//! The difference between two projects as typed [`Change`]s. A command that still runs a project helper on a working copy
+//! (`commands::derived`, and the copy-on-write [`super::Draft`]) has its effect turned into typed changes by comparing the
+//! copy with the project; only the inverse of those changes reaches the history, never the copy.
 //!
 //! Collections are matched by their stable ids, so a shape that moved in its list is a `Move`, not a remove and an insert. The
 //! result applies in order to `before` and gives `after` exactly (`tests` checks this for every field).

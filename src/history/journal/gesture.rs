@@ -88,7 +88,9 @@ impl Gesture {
         data: &mut ProjectData,
         selection: &mut Selection,
     ) -> Result<(Changed, bool), EditError> {
-        let applied = edit::apply(data, self.inverse.iter().rev().cloned())?;
+        // replayed like an undo: view choices of operations the gesture added are repaired, not refused
+        let back: Vec<Change> = self.inverse.iter().rev().cloned().collect();
+        let applied = edit::replay(data, &back)?;
         let revised = !applied.inverse.is_empty() || *selection != self.before;
         selection.clone_from(&self.before);
         Ok((applied.changed, revised))

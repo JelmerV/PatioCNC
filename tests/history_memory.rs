@@ -10,8 +10,9 @@
 //!   `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture`.
 //!   It is a measurement, not a gate: it asserts nothing about time.
 //!
-//! `snapshot_bytes` estimates one whole-project copy (each shape's struct, point, operation-id and name buffers), which the
-//! delta adapter still makes transiently per discrete edit.
+//! `snapshot_bytes` estimates one whole-project copy (each shape's struct, point, operation-id and name buffers), which a
+//! working-copy command (`commands::scripted::run`, `commands::derived`) still makes transiently when the document has no
+//! kept copy.
 use patiocnc_core::document::edit::{Change, ListEdit};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::journal::{Journal, Selection};
@@ -60,7 +61,8 @@ fn document_history_is_capped_and_independent_of_project_size() {
     let n = 50;
     let mut doc = project_with(n);
     for i in 0..70 {
-        patiocnc_core::commands::run(&mut doc, Some("nudge"), |d| nudge(d, i % n, 1000)).unwrap();
+        patiocnc_core::commands::scripted::run(&mut doc, Some("nudge"), |d| nudge(d, i % n, 1000))
+            .unwrap();
     }
     let h = doc.history();
     assert_eq!(
@@ -72,13 +74,16 @@ fn document_history_is_capped_and_independent_of_project_size() {
     // whatever the size of the project.
     let mut big = project_with(n * 20);
     for i in 0..70 {
-        patiocnc_core::commands::run(&mut big, Some("nudge"), |d| nudge(d, i % n, 1000)).unwrap();
+        patiocnc_core::commands::scripted::run(&mut big, Some("nudge"), |d| nudge(d, i % n, 1000))
+            .unwrap();
     }
     assert_eq!(h.retained_bytes(), big.history().retained_bytes());
     // A continuous gesture is one step however many frames it has.
     for _ in 0..5 {
-        patiocnc_core::commands::run_continuous(&mut doc, Some("drag"), |d| nudge(d, 0, 10))
-            .unwrap();
+        patiocnc_core::commands::scripted::run_continuous(&mut doc, Some("drag"), |d| {
+            nudge(d, 0, 10)
+        })
+        .unwrap();
     }
     doc.end_continuous();
     assert_eq!(doc.history().undo_len(), 60);
@@ -100,14 +105,14 @@ fn stats(mut v: Vec<Duration>) -> (f64, f64) {
 fn history_baseline() {
     println!(
         "| shapes | typed edit median/p95 ms | undo median/p95 ms | redo median/p95 ms | drag frame median/p95 ms | \
-         working-copy command median/p95 ms | saved-copy ms | one snapshot (est. MiB) | retained after 60 edits (est. MiB) |"
+         working-copy command median/p95 ms | idle panel frame median/p95 ms | saved-copy ms | one snapshot (est. MiB) | retained after 60 edits (est. MiB) |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|");
     for &n in &[1_000usize, 10_000, 100_000] {
         let mut doc = project_with(n);
         let samples = if n >= 100_000 { 20 } else { 60 };
-        let (mut edits, mut undos, mut redos, mut frames, mut derived) =
-            (vec![], vec![], vec![], vec![], vec![]);
+        let (mut edits, mut undos, mut redos, mut frames, mut derived, mut idle) =
+            (vec![], vec![], vec![], vec![], vec![], vec![]);
         let one_shape = |doc: &patiocnc_core::document::Document, i: usize| {
             std::collections::BTreeSet::from([doc.data().loops[i % n].id.get()])
         };
@@ -137,9 +142,20 @@ fn history_baseline() {
         doc.end_continuous();
         for i in 0..samples.min(20) {
             let t = Instant::now();
-            patiocnc_core::commands::run(&mut doc, Some("nudge"), |d| nudge(d, i % n, 1000))
-                .unwrap();
+            patiocnc_core::commands::scripted::run(&mut doc, Some("nudge"), |d| {
+                nudge(d, i % n, 1000)
+            })
+            .unwrap();
             derived.push(t.elapsed());
+        }
+        // the project panel drawn with nothing typed: the kept working copy is compared, not cloned
+        for _ in 0..samples {
+            let t = Instant::now();
+            patiocnc_core::commands::project::panel_frame(&mut doc, |d| {
+                std::hint::black_box(d.loops.len());
+            })
+            .unwrap();
+            idle.push(t.elapsed());
         }
         let t = Instant::now();
         doc.capture_saved_data();
@@ -150,8 +166,9 @@ fn history_baseline() {
         let (rm, rp) = stats(redos);
         let (fm, fp) = stats(frames);
         let (dm, dp) = stats(derived);
+        let (im, ip) = stats(idle);
         println!(
-            "| {n} | {em:.3} / {ep:.3} | {um:.3} / {up:.3} | {rm:.3} / {rp:.3} | {fm:.3} / {fp:.3} | {dm:.3} / {dp:.3} | {saved:.3} | {one:.2} | {:.2} |",
+            "| {n} | {em:.3} / {ep:.3} | {um:.3} / {up:.3} | {rm:.3} / {rp:.3} | {fm:.3} / {fp:.3} | {dm:.3} / {dp:.3} | {im:.3} / {ip:.3} | {saved:.3} | {one:.2} | {:.2} |",
             retained as f64 / (1024.0 * 1024.0)
         );
     }

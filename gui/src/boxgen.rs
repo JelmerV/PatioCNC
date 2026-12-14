@@ -112,7 +112,8 @@ impl App {
             made,
             cut.then_some(b.t + 0.2),
         );
-        let cut_made = self.command(r);
+        // refused: the frame reports why (`App::report_refusal`), no note of plates that were not added
+        let cut_made = Some(self.command(r)?);
         let mut note = if dogs == 0 {
             tr_f("{n} plates added", &[("n", &n_panels)])
         } else if matches!(dogbone, Some((_, Relief::TBone))) {

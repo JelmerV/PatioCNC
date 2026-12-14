@@ -649,3 +649,47 @@ fn saving_keeps_the_path_clears_the_flag_and_takes_the_saved_copy() {
     assert_eq!(d.path(), "a.project.json");
     assert_eq!(d.saved_data(), Some(d.data()));
 }
+
+/// A gesture frame that adds an operation (a project-panel frame can), as the GUI writes it.
+fn gesture_adding_an_operation(d: &mut Document) -> OperationId {
+    let sel: BTreeSet<u64> = d.data().loops.iter().map(|l| l.id.get()).collect();
+    crate::commands::run_continuous(d, None, |p| {
+        shapes::add_operation(p, &sel, crate::opkind::OpKind::Pocket);
+    })
+    .unwrap();
+    d.data().ops.last().map(|o| o.id).unwrap()
+}
+
+#[test]
+fn a_gesture_that_adds_an_operation_hidden_meanwhile_is_still_one_unsaved_step() {
+    // regression (PR #126 review): the eye button changes `hidden_ops` outside the gesture; the commit used to refuse the
+    // net change, leaving the operation in the project with no undo step and the project marked clean
+    let mut d = doc();
+    let ops0 = d.data().ops.len();
+    let id = gesture_adding_an_operation(&mut d);
+    d.toggle_hidden_op(id);
+    d.set_active_op(Some(id));
+    d.end_continuous();
+    assert_eq!(d.data().ops.len(), ops0 + 1);
+    assert_eq!(d.history().undo_len(), 1, "one step");
+    assert!(d.dirty(), "unsaved");
+    d.undo(history::Scope::All).unwrap();
+    assert_eq!(d.data().ops.len(), ops0);
+    assert!(
+        !d.data().hidden_ops.contains(&id) && d.data().act != Some(id),
+        "the view choices of the removed operation are repaired"
+    );
+}
+
+#[test]
+fn cancelling_a_gesture_that_adds_an_operation_hidden_meanwhile_puts_everything_back() {
+    let mut d = doc();
+    let before = d.data().clone();
+    let id = gesture_adding_an_operation(&mut d);
+    d.toggle_hidden_op(id);
+    d.cancel_continuous();
+    assert_eq!(d.data().ops, before.ops);
+    assert!(d.data().hidden_ops.is_empty());
+    assert_eq!(d.history().undo_len(), 0);
+    assert!(!d.dirty() && !d.in_continuous());
+}

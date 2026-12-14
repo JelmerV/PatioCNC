@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 #[derive(Default)]
 pub struct Outcome {
     /// Attach the selected shapes to an operation or detach them from it: the caller applies it through the selection bar
-    /// command (`commands::modify::selection_bar`).
+    /// command (`commands::modify::selection_bar_frame`).
     pub action: Option<(OperationId, Membership)>,
     pub navigate: Option<OperationId>,
 }

@@ -337,7 +337,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
             name: new_name,
             link: action,
         };
-        let r = patiocnc_core::commands::modify::selection_bar(&mut app.doc, &sel, e);
+        let r = patiocnc_core::commands::modify::selection_bar_frame(&mut app.doc, &sel, e);
         app.command(r);
     }
 }

@@ -117,7 +117,7 @@ impl App {
             return None;
         }
         let r = patiocnc_core::commands::generate::finger_joints(&mut self.doc, made);
-        self.command(r);
+        self.command(r)?;
         Some(if dogs > 0 {
             tr_n(
                 dogs as u64,

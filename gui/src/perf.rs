@@ -376,7 +376,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
                 .exact_width(394.0)
                 .show(ctx, |ui| {
                     let (mut sel, ver) = (a.doc.selection().clone(), a.doc.edit_ver());
-                    patiocnc_core::commands::run_continuous(&mut a.doc, None, |d| {
+                    patiocnc_core::commands::scripted::run_continuous(&mut a.doc, None, |d| {
                         let _ = crate::objlist::section(ui, d, &mut sel, ver, &mut changed);
                     })
                     .unwrap();
@@ -662,7 +662,7 @@ fn undo_memory_with_relief_baseline() {
     file.data = d;
     let mut doc = patiocnc_core::document::Document::new(file, String::new());
     for _ in 0..60 {
-        patiocnc_core::commands::run(&mut doc, None, |d| {
+        patiocnc_core::commands::scripted::run(&mut doc, None, |d| {
             shapes::translate(&mut d.loops[0], 1.0, 0.0)
         })
         .unwrap();

@@ -956,14 +956,60 @@ fn menus_and_the_palette_are_built_from_actions() {
     );
 }
 
-/// Production code that may run a project helper on a private working copy (`commands::derived`, `commands::run`,
-/// `commands::run_continuous`) instead of calling a named command: the core's own command modules, and the scripted
-/// screenshot scenes. Everything else in the GUI calls named commands (editing plan, phase 2d).
-const DERIVED_ALLOWED: &[&str] = &["gui/src/scenes.rs"];
+/// The core's closure entry points over a whole project, and the GUI files allowed to name them. `scripted` (closure
+/// edits for tests, benchmarks and scenes) is for the scripted screenshot scenes only; each closure command is a frame of
+/// one panel or drag that still draws its widgets over a working copy (editing plan, 2b-1 deferral) and stays in its file.
+/// Everything else in the GUI calls named commands. A name is matched as a whole word anywhere in the code, so an import,
+/// an alias or a turbofish names it too.
+const CLOSURE_WRITERS: &[(&str, &[&str])] = &[
+    ("scripted", &["gui/src/scenes.rs"]),
+    ("panel_frame", &["gui/src/panels/project/mod.rs"]),
+    ("selection_bar_frame", &["gui/src/canvas/handles.rs"]),
+    ("drag_feature_start", &["gui/src/startpt.rs"]),
+];
+
+/// Whole-word occurrences of `word` in `clean` (code with comments and strings removed): the lines it is on.
+fn find_word(clean: &str, word: &str) -> Vec<usize> {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    clean
+        .match_indices(word)
+        .filter(|(at, _)| {
+            let before = clean[..*at].chars().next_back();
+            let after = clean[at + word.len()..].chars().next();
+            !before.is_some_and(ident) && !after.is_some_and(ident)
+        })
+        .map(|(at, _)| clean[..at].matches('\n').count() + 1)
+        .collect()
+}
+
+/// The closure entry points `path` names but may not ([`CLOSURE_WRITERS`]).
+fn closure_writers_in(path: &str, clean: &str) -> Vec<String> {
+    CLOSURE_WRITERS
+        .iter()
+        .filter(|(_, allowed)| !allowed.contains(&path))
+        .flat_map(|(name, _)| {
+            find_word(clean, name)
+                .into_iter()
+                .map(move |line| format!("{path}:{line}: `{name}`"))
+        })
+        .collect()
+}
+
+#[test]
+fn the_closure_writer_lint_sees_imports_aliases_and_turbofish() {
+    let src = "use patiocnc_core::commands::scripted::run as r;\nfn a() { patiocnc_core::commands::scripted::run::<()>(d, None, |_| ()); }\nuse patiocnc_core::commands::project::{panel_frame};\nfn unscripted_name() {}\n";
+    let hits = closure_writers_in("gui/src/x.rs", &prod_code(src));
+    assert_eq!(hits.len(), 3, "{hits:?}");
+    assert!(closure_writers_in(
+        "gui/src/scenes.rs",
+        &prod_code("use patiocnc_core::commands::scripted;")
+    )
+    .is_empty());
+}
 
 /// Ext 2d architecture lint. Production code has no closure writer over a project (`.edit(`/`.edit_continuous(` reached
-/// zero in Ext 2c and stays there), the GUI reaches the working-copy commands only from [`DERIVED_ALLOWED`], and the
-/// history stores no project snapshot.
+/// zero in Ext 2c and stays there), the GUI names the core's closure entry points only where [`CLOSURE_WRITERS`] allows,
+/// and the history stores no project snapshot.
 #[test]
 fn no_raw_project_mutation_and_no_snapshot_history() {
     let mut closures: Vec<String> = Vec::new();
@@ -991,15 +1037,8 @@ fn no_raw_project_mutation_and_no_snapshot_history() {
             {
                 closures.push(path.clone());
             }
-            let uses_derived = [
-                "commands::derived(",
-                "commands::run(",
-                "commands::run_continuous(",
-            ]
-            .iter()
-            .any(|p| !find_pattern(&clean, p).is_empty());
-            if prefix == "gui/src/" && uses_derived && !DERIVED_ALLOWED.contains(&path.as_str()) {
-                derived.push(path);
+            if prefix == "gui/src/" {
+                derived.extend(closure_writers_in(&path, &clean));
             }
         }
     }
@@ -1009,7 +1048,7 @@ fn no_raw_project_mutation_and_no_snapshot_history() {
     );
     assert!(
         derived.is_empty(),
-        "GUI code runs a working-copy command instead of a named one in core: {derived:?}"
+        "GUI code names a closure entry point of the core instead of a named command: {derived:?}"
     );
     let mut hist = Vec::new();
     collect_rs(&core_src().join("history"), &mut hist);

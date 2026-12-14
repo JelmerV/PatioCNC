@@ -206,7 +206,7 @@ fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_
         let before = d.data().clone();
         let patiocnc_core::commands::Outcome {
             value: _, changed, ..
-        } = patiocnc_core::commands::run(&mut d, None, edit).unwrap();
+        } = patiocnc_core::commands::scripted::run(&mut d, None, edit).unwrap();
         assert_ne!(d.data(), &before, "{name}: the edit changes the project");
         assert_eq!(
             changed,
@@ -260,10 +260,10 @@ fn set_view(d: &mut Document, name: &str) {
         "act" => d.set_active_op(OperationId::from_wire(7)),
         "hidden_ops" => d.set_hidden_ops(vec![OperationId::from_wire(7).unwrap()]),
         "oid" => {
-            patiocnc_core::commands::run(d, None, |p| p.oid += 1).unwrap();
+            patiocnc_core::commands::scripted::run(d, None, |p| p.oid += 1).unwrap();
         }
         _ => {
-            patiocnc_core::commands::run(d, None, |p| p.sid += 1).unwrap();
+            patiocnc_core::commands::scripted::run(d, None, |p| p.sid += 1).unwrap();
         }
     }
 }
@@ -287,7 +287,7 @@ fn drawing_and_rest_fields_go_back_together_but_a_view_field_is_not_a_step() {
         // A view change made next to a real one is not touched by that step's undo and redo.
         let mut d = doc();
         set_view(&mut d, name);
-        patiocnc_core::commands::run(&mut d, None, |p| {
+        patiocnc_core::commands::scripted::run(&mut d, None, |p| {
             p.loops.push(shapes::new_circle([60.0, 20.0], 3.0, None))
         })
         .unwrap();
@@ -340,7 +340,7 @@ fn undo_puts_back_exactly_the_fields_of_its_part() {
     for kind in [Kind::Drawing, Kind::Project] {
         let mut d = doc();
         let before = d.data().clone();
-        patiocnc_core::commands::run(&mut d, None, |p| {
+        patiocnc_core::commands::scripted::run(&mut d, None, |p| {
             for (_, part, edit) in one_field_edits() {
                 if part == kind {
                     edit(p);

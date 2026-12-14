@@ -118,7 +118,7 @@ fn a_kind_change_keeps_every_other_setting_and_a_save_keeps_them_too() {
     let f = profile_project();
     let tool2 = f.data.tools[1].id.clone();
     let mut doc = Document::new(f, String::new());
-    patiocnc_core::commands::run(&mut doc, None, |d| {
+    patiocnc_core::commands::scripted::run(&mut doc, None, |d| {
         with_foreign_settings(&mut d.ops[0].p, &tool2)
     })
     .unwrap();
@@ -130,7 +130,7 @@ fn a_kind_change_keeps_every_other_setting_and_a_save_keeps_them_too() {
         OpKind::Pocket,
         OpKind::Outside,
     ] {
-        patiocnc_core::commands::run(&mut doc, None, |d| d.ops[0].p.kind = k).unwrap();
+        patiocnc_core::commands::scripted::run(&mut doc, None, |d| d.ops[0].p.kind = k).unwrap();
         let mut want = before.clone();
         want.kind = k;
         assert_eq!(doc.data().ops[0].p, want, "{k:?}: only the kind changed");
@@ -516,7 +516,7 @@ fn removing_an_operation_directly_leaves_part_links_that_the_document_fix_up_rem
     f.data.act = OperationId::from_wire(2);
     let mut doc = Document::new(f, String::new());
     let before = doc.data().clone();
-    patiocnc_core::commands::run(&mut doc, Some("Delete operation"), |d| {
+    patiocnc_core::commands::scripted::run(&mut doc, Some("Delete operation"), |d| {
         shapes::remove_operation(d, op)
     })
     .unwrap();
@@ -587,7 +587,8 @@ fn deleting_a_shape_through_the_document_drops_its_tabs_and_undo_brings_both_bac
         let mut doc = Document::new(f.clone(), String::new());
         let before = doc.data().clone();
         let gone: BTreeSet<u64> = [2].into_iter().collect();
-        patiocnc_core::commands::run(&mut doc, None, |d| shapes::delete_shapes(d, &gone)).unwrap();
+        patiocnc_core::commands::scripted::run(&mut doc, None, |d| shapes::delete_shapes(d, &gone))
+            .unwrap();
         assert_eq!(
             doc.data().ops[0].p.tab_pts.as_deref(),
             Some(
@@ -616,7 +617,7 @@ fn removing_a_layer_unlinks_operations_and_moves_shapes_and_undo_reverts_it_whol
         value: _,
         changed: c,
         ..
-    } = patiocnc_core::commands::run(&mut doc, None, |d| d.remove_layer(lay)).unwrap();
+    } = patiocnc_core::commands::scripted::run(&mut doc, None, |d| d.remove_layer(lay)).unwrap();
     assert!(
         c.drawing && c.rest,
         "layers and shapes are drawing, the operation's layers are the rest"

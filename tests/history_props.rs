@@ -469,3 +469,146 @@ mod oracle {
         }
     }
 }
+
+/// H2 for the pilot commands P1–P5 through the production `Document`: seeded sequences of moves, deletions with their
+/// repairs, new operations, WCS choices and drags (committed or cancelled with Esc), with Edit-menu undo and redo. A linear
+/// stack of whole projects is the oracle for content; every step is named exactly as the full before/after comparison
+/// names it (`changes::label`); counters never go down and the selection only names objects that exist (M7).
+fn pilot_command_sequences(sequences: u64) {
+    use patiocnc_core::commands;
+    use patiocnc_core::document::Document;
+    use std::collections::BTreeSet;
+    for seed in 0..sequences {
+        let mut rng = Rng(seed);
+        let mut file = shapes::blank_project();
+        file.data = fixture();
+        let mut doc = Document::new(file, String::new());
+        let (mut undo, mut redo): (Vec<ProjectData>, Vec<ProjectData>) = (vec![], vec![]);
+        let mut counters = (doc.data().sid, doc.data().oid);
+        for tick in 0..24 {
+            let before = doc.data().clone();
+            let pick = |rng: &mut Rng, d: &ProjectData| -> BTreeSet<u64> {
+                if d.loops.is_empty() {
+                    return BTreeSet::new();
+                }
+                let i = rng.next(d.loops.len() as u64) as usize;
+                BTreeSet::from([d.loops[i].id.get()])
+            };
+            let changed = match rng.next(8) {
+                0 => {
+                    let s = pick(&mut rng, &before);
+                    commands::translate_selection(&mut doc, &s, 1.5, -0.5)
+                        .unwrap()
+                        .changed
+                }
+                1 if before.loops.len() > 1 => {
+                    let s = pick(&mut rng, &before);
+                    commands::delete_selection(&mut doc, &s).unwrap().changed
+                }
+                2 => {
+                    let s = pick(&mut rng, &before);
+                    commands::add_operation(&mut doc, &s, patiocnc_core::opkind::OpKind::Pocket)
+                        .unwrap()
+                        .changed
+                }
+                3 => {
+                    commands::set_job_wcs(&mut doc, rng.next(6) as u8)
+                        .unwrap()
+                        .changed
+                }
+                4 => {
+                    let s = pick(&mut rng, &before);
+                    let mut any = patiocnc_core::document::Changed::default();
+                    for _ in 0..1 + rng.next(4) {
+                        let c = commands::drag_selection(&mut doc, &s, 0.5, 0.25)
+                            .unwrap()
+                            .changed;
+                        any.drawing |= c.drawing;
+                        any.rest |= c.rest;
+                    }
+                    if rng.next(3) == 0 {
+                        doc.cancel_continuous();
+                        assert!(
+                            history::drawing_eq(doc.data(), &before)
+                                && history::rest_eq(doc.data(), &before),
+                            "seed {seed}, step {tick}: Esc puts the drag back"
+                        );
+                        any = patiocnc_core::document::Changed::default();
+                    } else {
+                        doc.end_continuous();
+                    }
+                    any
+                }
+                5 => {
+                    let n = doc.data().sid + 1;
+                    let mut c = circle(n, None);
+                    c.id = ObjectId::NONE;
+                    commands::add_shapes(&mut doc, None, vec![c])
+                        .unwrap()
+                        .changed
+                }
+                6 => {
+                    let stepped = doc.undo(Scope::All).is_some();
+                    assert_eq!(stepped, !undo.is_empty(), "seed {seed}, step {tick}: undo");
+                    if let Some(prev) = undo.pop() {
+                        redo.push(before.clone());
+                        same_content(doc.data(), &prev, seed, tick);
+                    }
+                    patiocnc_core::document::Changed::default()
+                }
+                _ => {
+                    if let Some(next) = redo.pop() {
+                        assert!(
+                            doc.redo(Scope::All).is_some(),
+                            "seed {seed}, step {tick}: redo"
+                        );
+                        undo.push(before.clone());
+                        same_content(doc.data(), &next, seed, tick);
+                    }
+                    patiocnc_core::document::Changed::default()
+                }
+            };
+            if changed.any() {
+                undo.push(before.clone());
+                redo.clear();
+                let i = doc.history().undo_len() - 1;
+                assert_eq!(
+                    doc.history().undo_label(i),
+                    patiocnc_core::changes::label(&before, doc.data()),
+                    "seed {seed}, step {tick}: label"
+                );
+            }
+            assert_eq!(
+                doc.history().undo_len(),
+                undo.len(),
+                "seed {seed}, step {tick}: one step per changing command"
+            );
+            assert!(doc.data().sid >= counters.0 && doc.data().oid >= counters.1);
+            counters = (doc.data().sid, doc.data().oid);
+            let live = patiocnc_core::ids::all_ids(doc.data());
+            assert!(
+                doc.selection()
+                    .iter()
+                    .all(|id| live.contains(&ObjectId::from_wire(*id))),
+                "seed {seed}, step {tick}: the selection names existing objects"
+            );
+        }
+    }
+}
+
+#[test]
+fn seeded_pilot_command_sequences_match_a_linear_snapshot_history() {
+    pilot_command_sequences(200);
+}
+
+/// Drawing and rest equal (view fields are never restored by undo or redo).
+fn same_content(actual: &ProjectData, expected: &ProjectData, seed: u64, tick: usize) {
+    assert!(
+        history::drawing_eq(actual, expected),
+        "drawing: seed {seed}, step {tick}"
+    );
+    assert!(
+        history::rest_eq(actual, expected),
+        "project: seed {seed}, step {tick}"
+    );
+}

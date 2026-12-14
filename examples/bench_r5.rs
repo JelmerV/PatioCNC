@@ -1010,7 +1010,7 @@ fn main() -> Result<(), String> {
         let mut doc = Document::new(file, String::new());
         let t0 = Instant::now();
         for _ in 0..60 {
-            patiocnc_core::commands::run(&mut doc, None, |d| {
+            patiocnc_core::commands::scripted::run(&mut doc, None, |d| {
                 shapes::translate(&mut d.loops[0], 1.0, 0.0)
             })
             .unwrap();

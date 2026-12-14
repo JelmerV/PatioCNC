@@ -339,7 +339,7 @@ pub struct BarEdit {
 }
 
 /// One frame of the selection bar, joining the open gesture (typing a value, dragging a number).
-pub fn selection_bar(
+pub fn selection_bar_frame(
     doc: &mut Document,
     sel: &BTreeSet<u64>,
     e: BarEdit,

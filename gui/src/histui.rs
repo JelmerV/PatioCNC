@@ -13,15 +13,39 @@ enum Go {
     Redo(usize),
 }
 
-/// The preview of undoing back to undo step `i`: (the changes, the shapes now that it would touch, the shapes it would bring back).
-pub fn preview(
-    app: &App,
-    i: usize,
-) -> (
+/// The preview of undoing back to a step: the changes, the shapes now that it would touch, the shapes it would bring back.
+type Preview = (
     Vec<changes::Change>,
     Vec<usize>,
     Vec<patiocnc_core::model::LoopData>,
-) {
+);
+
+/// The key of a cached [`Preview`]: edit version, number of undo steps, step.
+type PreviewKey = (u64, usize, usize);
+
+thread_local! {
+    /// The last preview with its key (edit version, number of undo steps, step): a hovered row is drawn every frame, and
+    /// rewinding the project through the journal costs a project copy and a replay of every later step.
+    static LAST: std::cell::RefCell<Option<(PreviewKey, Preview)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The preview of undoing back to undo step `i`: (the changes, the shapes now that it would touch, the shapes it would bring back).
+/// Worked out once per edit version and step.
+pub fn preview(app: &App, i: usize) -> Preview {
+    let key = (app.doc.edit_ver(), app.doc.history().undo_len(), i);
+    if let Some(p) = LAST.with_borrow(|l| {
+        l.as_ref()
+            .filter(|(k, _)| *k == key)
+            .map(|(_, p)| p.clone())
+    }) {
+        return p;
+    }
+    let p = rewound_preview(app, i);
+    LAST.with_borrow_mut(|l| *l = Some((key, p.clone())));
+    p
+}
+
+fn rewound_preview(app: &App, i: usize) -> Preview {
     let h = app.doc.history();
     let cur = app.doc.data();
     // going back from now to just before step i: a read-only copy rewound through the journal

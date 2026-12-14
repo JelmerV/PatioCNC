@@ -1022,7 +1022,7 @@ impl App {
         label: Option<&str>,
         f: impl FnOnce(&mut patiocnc_core::model::ProjectData) -> R,
     ) -> R {
-        let r = patiocnc_core::commands::run(&mut self.doc, label, f);
+        let r = patiocnc_core::commands::scripted::run(&mut self.doc, label, f);
         self.command(r).unwrap_or_default()
     }
 }

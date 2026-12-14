@@ -35,7 +35,7 @@ fn rect_at(x: f64) -> LoopData {
 #[test]
 fn the_shape_id_counter_survives_deletion_save_and_load_so_no_id_is_reused() {
     let mut doc = Document::new(shapes::blank_project(), String::new());
-    patiocnc_core::commands::run(&mut doc, None, |d| {
+    patiocnc_core::commands::scripted::run(&mut doc, None, |d| {
         shapes::with_fresh_ids(d, |d| {
             d.loops.extend([rect_at(0.0), rect_at(20.0), rect_at(40.0)])
         })
@@ -44,7 +44,8 @@ fn the_shape_id_counter_survives_deletion_save_and_load_so_no_id_is_reused() {
     let ids: Vec<u64> = doc.data().loops.iter().map(|l| l.id.get()).collect();
     assert_eq!(ids, vec![1, 2, 3]);
     let gone: BTreeSet<u64> = [2, 3].into_iter().collect();
-    patiocnc_core::commands::run(&mut doc, None, |d| shapes::delete_shapes(d, &gone)).unwrap();
+    patiocnc_core::commands::scripted::run(&mut doc, None, |d| shapes::delete_shapes(d, &gone))
+        .unwrap();
     assert_eq!(
         doc.data().sid,
         3,
@@ -66,11 +67,11 @@ fn the_shape_id_counter_survives_deletion_save_and_load_so_no_id_is_reused() {
 #[test]
 fn undo_keeps_the_counter_and_a_reopened_document_has_no_history() {
     let mut doc = Document::new(shapes::blank_project(), String::new());
-    patiocnc_core::commands::run(&mut doc, None, |d| {
+    patiocnc_core::commands::scripted::run(&mut doc, None, |d| {
         shapes::with_fresh_ids(d, |d| d.loops.push(rect_at(0.0)))
     })
     .unwrap();
-    patiocnc_core::commands::run(&mut doc, None, |d| {
+    patiocnc_core::commands::scripted::run(&mut doc, None, |d| {
         shapes::with_fresh_ids(d, |d| d.loops.push(rect_at(20.0)))
     })
     .unwrap();
@@ -435,7 +436,7 @@ fn expansion_allocates_no_id_and_leaves_the_project_alone() {
         String::new(),
     );
     let _ = expand::for_cutting(doc.data());
-    patiocnc_core::commands::run(&mut doc, None, |p| {
+    patiocnc_core::commands::scripted::run(&mut doc, None, |p| {
         shapes::with_fresh_ids(p, |p| p.loops.push(rect_at(200.0)))
     })
     .unwrap();
@@ -469,7 +470,7 @@ fn a_reserved_id_selected_from_the_canvas_selects_nothing_in_the_document() {
     );
     doc.sel_mut().insert(synthetic.get());
     // an undo step prunes the selection to ids that exist in the project; the synthetic one is not one of them
-    patiocnc_core::commands::run(&mut doc, None, |p| p.stock.w += 1.0).unwrap();
+    patiocnc_core::commands::scripted::run(&mut doc, None, |p| p.stock.w += 1.0).unwrap();
     doc.undo(Scope::All).unwrap();
     assert!(doc.selection().is_empty());
 }

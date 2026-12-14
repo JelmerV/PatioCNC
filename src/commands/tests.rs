@@ -1,5 +1,7 @@
 //! Pilot equivalence (Ext 2a-1): each command through the typed path gives the same data, history label, `Changed`, selection
-//! and undo/redo as the same edit through the delta adapter.
+//! and undo/redo as the same edit made by the old project helper on a working copy (`derived`, which runs the reference
+//! repairs the closure writers ran). Each step's label is also checked against the full before/after comparison
+//! (`changes::label`), which named the steps of the snapshot history.
 
 use super::*;
 use crate::document::Document;
@@ -78,6 +80,7 @@ fn equivalent(
     let (mut a, mut b) = (doc(), doc());
     a.set_selection(sel(selection));
     b.set_selection(sel(selection));
+    let before = a.data().clone();
     let ca = adapter(&mut a);
     let cb = typed(&mut b);
     assert!(ca.any(), "the pilot edit changes something");
@@ -94,6 +97,11 @@ fn equivalent(
         a.history().undo_label(0),
         b.history().undo_label(0),
         "label"
+    );
+    assert_eq!(
+        b.history().undo_label(0),
+        crate::changes::label(&before, b.data()),
+        "the label the snapshot history gave the same edit"
     );
     assert_eq!(a.history().undo_kinds(), b.history().undo_kinds(), "kind");
     assert_eq!((a.dirty(), b.dirty()), (true, true));
@@ -226,28 +234,34 @@ fn p5_a_drag_is_one_step_coalesced_net_zero_or_cancelled() {
         &[1, 12],
         |d| {
             let s = d.selection().clone();
+            let mut any = Changed::default();
             for _ in 0..3 {
-                crate::commands::run_continuous(d, None, |p| {
+                let c = crate::commands::run_continuous(d, None, |p| {
                     crate::parts::translate_selection(p, &s, 1.0, 0.5)
                 })
-                .unwrap();
-            }
-            let c = crate::commands::run_continuous(d, None, |_| ())
                 .unwrap()
                 .changed;
+                any.drawing |= c.drawing;
+                any.rest |= c.rest;
+            }
+            // a frame that changes nothing reports nothing and keeps the gesture open
+            let idle = crate::commands::run_continuous(d, None, |_| ())
+                .unwrap()
+                .changed;
+            assert!(!idle.any() && d.in_continuous());
             d.end_continuous();
-            Changed { drawing: true, ..c }
+            any
         },
         |d| {
             let s = d.selection().clone();
+            let mut any = Changed::default();
             for _ in 0..3 {
-                drag_selection(d, &s, 1.0, 0.5).unwrap();
+                let c = drag_selection(d, &s, 1.0, 0.5).unwrap().changed;
+                any.drawing |= c.drawing;
+                any.rest |= c.rest;
             }
             d.end_continuous();
-            Changed {
-                drawing: true,
-                rest: false,
-            }
+            any
         },
     );
     // a drag back to where it began: no step, the redo list and the clean flag kept
@@ -339,4 +353,308 @@ fn a_panel_frame_that_changes_nothing_keeps_a_typed_drag_open() {
     assert_eq!(d.data().notes, "");
     d.undo(Scope::All).unwrap();
     assert_eq!(d.data(), doc().data());
+}
+
+// ------------------------------------------------------------------------------------- later hand-built commands (2a-2..2b)
+// Each typed batch against the old project helper run on a working copy with the reference repairs (`run`/`run_continuous`).
+
+fn any(a: Changed, b: Changed) -> Changed {
+    Changed {
+        drawing: a.drawing || b.drawing,
+        rest: a.rest || b.rest,
+    }
+}
+
+#[test]
+fn rotate_frame_and_rotate_drag_match_rotating_the_selection_with_its_tabs() {
+    let (pivot, deg) = ([30.0, 25.0], 30.0);
+    equivalent(
+        &[1, 2],
+        |d| {
+            let s = d.selection().clone();
+            let c = run_continuous(d, None, |p| {
+                let tabs0 = shapes::tab_positions(&p.loops, &p.ops, &s);
+                shapes::rotate_selection(&mut p.loops, &mut p.ops, &s, pivot, deg, &tabs0);
+            })
+            .unwrap()
+            .changed;
+            d.end_continuous();
+            c
+        },
+        |d| {
+            let s = d.selection().clone();
+            let c = modify::rotate_frame(d, &s, pivot, deg).unwrap().changed;
+            d.end_continuous();
+            c
+        },
+    );
+    // a handle drag: every frame starts again from the shapes and tabs taken when it began
+    equivalent(
+        &[1],
+        |d| {
+            let s = d.selection().clone();
+            let c = run_continuous(d, None, |p| {
+                let tabs0 = shapes::tab_positions(&p.loops, &p.ops, &s);
+                shapes::rotate_selection(&mut p.loops, &mut p.ops, &s, pivot, 45.0, &tabs0);
+            })
+            .unwrap()
+            .changed;
+            d.end_continuous();
+            c
+        },
+        |d| {
+            let s = d.selection().clone();
+            let data = d.data();
+            let tabs0 = shapes::tab_positions(&data.loops, &data.ops, &s);
+            let orig: Vec<(u64, LoopData)> = data
+                .loops
+                .iter()
+                .filter(|l| s.contains(&l.id.get()))
+                .map(|l| (l.id.get(), l.clone()))
+                .collect();
+            let mut c = Changed::default();
+            for deg in [10.0, 30.0, 45.0] {
+                let f = modify::rotate_drag(d, &s, &orig, pivot, deg, &tabs0).unwrap();
+                c = any(c, f.changed);
+            }
+            d.end_continuous();
+            c
+        },
+    );
+}
+
+#[test]
+fn resize_drag_matches_fitting_the_selection_to_the_new_box() {
+    let (old, new) = ([10.0, 10.0, 85.0, 45.0], [0.0, 0.0, 150.0, 60.0]);
+    equivalent(
+        &[1, 2],
+        |d| {
+            let s = d.selection().clone();
+            let c = run_continuous(d, None, |p| {
+                let mut ls: Vec<&mut LoopData> = p
+                    .loops
+                    .iter_mut()
+                    .filter(|l| s.contains(&l.id.get()))
+                    .collect();
+                shapes::fit_to_bbox(&mut ls, old, new);
+            })
+            .unwrap()
+            .changed;
+            d.end_continuous();
+            c
+        },
+        |d| {
+            let s = d.selection().clone();
+            let orig: Vec<(u64, LoopData)> = d
+                .data()
+                .loops
+                .iter()
+                .filter(|l| s.contains(&l.id.get()))
+                .map(|l| (l.id.get(), l.clone()))
+                .collect();
+            let mut c = Changed::default();
+            for k in [0.25, 0.5, 1.0] {
+                let mid = [
+                    old[0] + (new[0] - old[0]) * k,
+                    old[1] + (new[1] - old[1]) * k,
+                    old[2] + (new[2] - old[2]) * k,
+                    old[3] + (new[3] - old[3]) * k,
+                ];
+                c = any(
+                    c,
+                    modify::resize_drag(d, &s, &orig, old, mid).unwrap().changed,
+                );
+            }
+            d.end_continuous();
+            c
+        },
+    );
+}
+
+#[test]
+fn translate_each_matches_moving_each_group_in_turn_even_when_groups_share_objects() {
+    let moves = vec![(sel(&[1, 2]), 5.0, 0.0), (sel(&[2, 12]), 0.0, -3.0)];
+    equivalent(
+        &[],
+        |d| {
+            run(d, None, |p| {
+                for (ids, dx, dy) in &moves {
+                    crate::parts::translate_selection(p, ids, *dx, *dy);
+                }
+            })
+            .unwrap()
+            .changed
+        },
+        |d| translate_each(d, None, &moves).unwrap().changed,
+    );
+}
+
+#[test]
+fn manual_tab_commands_match_editing_the_tab_list() {
+    let anchor = TabPt {
+        s: ObjectId::from_wire(1),
+        u: 0.25,
+        v: 0.0,
+    };
+    equivalent(
+        &[],
+        |d| {
+            run(d, None, |p| {
+                if let Some(v) = p.ops[0].p.tab_pts.as_mut() {
+                    v.push(anchor);
+                }
+            })
+            .unwrap()
+            .changed
+        },
+        |d| tabs::add(d, op1(), anchor).unwrap().changed,
+    );
+    equivalent(
+        &[],
+        |d| {
+            let c = run_continuous(d, None, |p| {
+                if let Some(t) = p.ops[0].p.tab_pts.as_mut().and_then(|v| v.get_mut(0)) {
+                    *t = anchor;
+                }
+            })
+            .unwrap()
+            .changed;
+            d.end_continuous();
+            c
+        },
+        |d| {
+            let mut c = Changed::default();
+            for u in [0.4, 0.3, 0.25] {
+                let a = TabPt { u, ..anchor };
+                c = any(c, tabs::drag(d, op1(), 0, a).unwrap().changed);
+            }
+            d.end_continuous();
+            c
+        },
+    );
+    equivalent(
+        &[],
+        |d| {
+            run(d, None, |p| {
+                if let Some(v) = p.ops[0].p.tab_pts.as_mut() {
+                    v.remove(0);
+                }
+            })
+            .unwrap()
+            .changed
+        },
+        |d| tabs::remove(d, op1(), 0).unwrap().changed,
+    );
+}
+
+#[test]
+fn reassign_missing_tools_and_set_machine_match_the_project_helpers() {
+    let tools: Vec<crate::model::Tool> = {
+        let d = doc();
+        let used = d.data().ops[0].p.tool.clone();
+        d.data()
+            .tools
+            .iter()
+            .filter(|t| t.id != used)
+            .cloned()
+            .collect()
+    };
+    assert!(!tools.is_empty(), "the fixture has a second cutter");
+    equivalent(
+        &[],
+        |d| {
+            run(d, None, |p| {
+                crate::toollib::reassign_missing(&mut p.ops, &tools);
+            })
+            .unwrap()
+            .changed
+        },
+        |d| {
+            let o = project::reassign_missing_tools(d, &tools).unwrap();
+            assert_eq!(o.value, 1);
+            o.changed
+        },
+    );
+    let m = crate::model::Machine {
+        id: "m".into(),
+        safe: Some(17.0),
+        ..crate::model::Machine::default()
+    };
+    equivalent(
+        &[],
+        |d| {
+            run(d, None, |p| crate::machines::apply_to_project(p, &m))
+                .unwrap()
+                .changed
+        },
+        |d| project::set_machine(d, &m).unwrap().changed,
+    );
+}
+
+/// The working copy kept between frames (`Document::take_working_copy`) is dropped by every write, including those that do
+/// not move the edit version (a view-only step, a gesture commit or cancel): the next command always starts from the project.
+#[test]
+fn the_kept_working_copy_follows_every_kind_of_write() {
+    fn sees_project(doc: &mut Document) {
+        let current = doc.data().clone();
+        let fresh = run_continuous(doc, None, |w| *w == current).expect("an idle frame is valid");
+        assert!(fresh.value, "the working copy is the project");
+    }
+    type Write = Box<dyn Fn(&mut Document)>;
+    let mut doc = doc();
+    let writes: Vec<(&str, Write)> = vec![
+        (
+            "view-only step",
+            Box::new(|d| {
+                d.apply(None, vec![Change::SetActiveOperation(None)])
+                    .expect("valid");
+            }),
+        ),
+        (
+            "view-only gesture frame",
+            Box::new(|d| {
+                d.apply_continuous(None, vec![Change::SetActiveOperation(Some(op1()))])
+                    .expect("valid");
+            }),
+        ),
+        (
+            "gesture commit",
+            Box::new(|d| {
+                run_continuous(d, None, |w| w.notes.push('x')).expect("valid");
+                d.end_continuous();
+            }),
+        ),
+        (
+            "gesture cancel",
+            Box::new(|d| {
+                run_continuous(d, None, |w| w.notes.push('y')).expect("valid");
+                d.cancel_continuous();
+            }),
+        ),
+        (
+            "undo",
+            Box::new(|d| {
+                d.undo(Scope::All);
+            }),
+        ),
+        ("active operation", Box::new(|d| d.set_active_op(None))),
+        (
+            "working-copy step",
+            Box::new(|d| {
+                run(d, None, |w| w.notes.push('z')).expect("valid");
+            }),
+        ),
+    ];
+    for (what, write) in &writes {
+        // keep a copy first: an idle frame keeps it
+        sees_project(&mut doc);
+        write(&mut doc);
+        doc.end_continuous();
+        let current = doc.data().clone();
+        let fresh = run(&mut doc, None, |w| *w == current).expect("valid");
+        assert!(
+            fresh.value,
+            "after a {what} the working copy is the project"
+        );
+    }
 }

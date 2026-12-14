@@ -1,5 +1,5 @@
-//! Headless typed transactions over detached project data. The live Document continues to
-//! use its existing edit entry points until the journal pilot.
+//! Typed transactions over project data: the changes `Document` applies through the journal, validated against the
+//! state they produce, each with its exact inverse.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,7 +27,7 @@ pub enum ListEdit<Id, T> {
     Move { id: Id, to: usize },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditError {
     NoActiveGesture,
     InvalidId(&'static str),
@@ -38,6 +38,26 @@ pub enum EditError {
     InvalidReference(&'static str),
     InvalidShapeCounter,
 }
+
+impl std::fmt::Display for EditError {
+    /// A short technical reason, for a message that says the change was refused.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoActiveGesture => write!(f, "no open gesture"),
+            Self::InvalidId(c) => write!(f, "an invalid id in {c}"),
+            Self::DuplicateId(c) => write!(f, "a repeated id in {c}"),
+            Self::MissingId(c) => write!(f, "a missing item in {c}"),
+            Self::IdMismatch(c) => write!(f, "a replacement with another id in {c}"),
+            Self::InvalidPosition { collection, at } => {
+                write!(f, "position {at} outside {collection}")
+            }
+            Self::InvalidReference(what) => write!(f, "a broken reference ({what})"),
+            Self::InvalidShapeCounter => write!(f, "a shape id above the id counter"),
+        }
+    }
+}
+
+impl std::error::Error for EditError {}
 
 /// The drawing/rest change and the inverse batch in application order.
 /// A net no-op returns an empty inverse. View and counter changes can have a nonempty
@@ -458,11 +478,14 @@ pub(crate) fn apply_unchecked(
 
 /// Stage a gesture's accumulated inverse without modifying the live state. The
 /// result describes the net effect and retains forward writes only for changed fields.
+/// Checked like a history replay: the view fields (`act`, `hidden_ops`) may have changed
+/// outside the gesture and are never restored, so a view choice of an operation the
+/// gesture added does not fail the check.
 pub(crate) fn inspect_inverse(
     data: &mut ProjectData,
     inverse: impl IntoIterator<Item = Change>,
 ) -> Result<Applied, EditError> {
-    apply_batch(data, inverse, false, false, true)
+    apply_batch(data, inverse, true, false, true)
 }
 
 fn apply_batch(

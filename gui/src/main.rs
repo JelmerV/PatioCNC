@@ -605,6 +605,8 @@ impl App {
         if !busy && !ctx.wants_keyboard_input() {
             self.doc.end_continuous();
         }
+        self.report_dropped_steps();
+        self.report_refusal();
         self.poll_checks();
         self.poll_generation();
         self.poll_export();

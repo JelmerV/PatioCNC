@@ -246,6 +246,7 @@ fn cutting_board(d: &mut ProjectData) {
         id: gid,
         name: format!("Text: {text}"),
         locked: false,
+        linked: None,
         text: Some(spec),
     });
     d.loops.extend(letters);

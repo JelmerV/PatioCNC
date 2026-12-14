@@ -606,3 +606,108 @@ fn unchanged_fields_neither_drop_redo_nor_overwrite_replayed_values() {
     assert_eq!(d.notes, "new");
     assert!(d.loops.is_empty());
 }
+
+#[test]
+fn an_amended_step_takes_its_follow_up_back_and_forth_with_it() {
+    let mut data = shapes::blank_project().data;
+    let (mut h, mut sel) = (Journal::default(), Selection::new());
+    h.record(
+        &mut data,
+        &mut sel,
+        "Add shape",
+        vec![shape(0, 1, None), Change::SetShapeCounter(1)],
+        Some([id(1)].into()),
+    )
+    .unwrap();
+    // a writer that follows the step (the refresh of linked features) adds a shape of its own
+    let changed = h
+        .amend(
+            &mut data,
+            &mut sel,
+            vec![shape(1, 2, None), Change::SetShapeCounter(2)],
+            Amended::Recorded,
+        )
+        .unwrap();
+    assert!(changed.drawing && !changed.rest);
+    assert_eq!((h.undo.len(), data.loops.len()), (1, 2));
+    let after = data.clone();
+    h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert!(data.loops.is_empty(), "one undo takes both back");
+    assert!(sel.is_empty());
+    h.redo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert_eq!(data, after);
+    assert_eq!(sel, [id(1)].into());
+
+    // a step of the rest whose follow-up changes the drawing is a step of both, and its removal prunes the selection
+    sel = [id(1), id(2)].into();
+    note(&mut h, &mut data, &mut sel, "x".into());
+    assert_eq!(h.undo_kinds().last(), Some(&Kind::Project));
+    h.amend(
+        &mut data,
+        &mut sel,
+        vec![Change::Shape(ListEdit::Remove { id: id(2) })],
+        Amended::Recorded,
+    )
+    .unwrap();
+    assert_eq!(h.undo_kinds().last(), Some(&Kind::Both));
+    assert_eq!(sel, [id(1)].into());
+    h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    assert_eq!(data, after);
+    assert_eq!(sel, [id(1), id(2)].into());
+}
+
+#[test]
+fn a_follow_up_to_an_undo_or_a_redo_joins_the_entry_that_moved() {
+    let mut data = shapes::blank_project().data;
+    let (mut h, mut sel) = (Journal::default(), Selection::new());
+    h.record(
+        &mut data,
+        &mut sel,
+        "Add shape",
+        vec![shape(0, 1, None), Change::SetShapeCounter(1)],
+        None,
+    )
+    .unwrap();
+    note(&mut h, &mut data, &mut sel, "x".into());
+    let done = data.clone();
+
+    // the toolbar takes the drawing step back past the note; the follow-up then changes the drawing again
+    h.undo(&mut data, &mut sel, Scope::Drawing)
+        .unwrap()
+        .unwrap();
+    h.amend(
+        &mut data,
+        &mut sel,
+        vec![shape(0, 3, None), Change::SetShapeCounter(3)],
+        Amended::Undone,
+    )
+    .unwrap();
+    let undone = data.clone();
+    assert_eq!((h.undo.len(), h.redo.len()), (1, 1));
+    assert_eq!(undone.loops.len(), 1);
+
+    h.redo(&mut data, &mut sel, Scope::Drawing)
+        .unwrap()
+        .unwrap();
+    let mut expected = done.clone();
+    expected.sid = data.sid; // the id counter never goes down
+    assert_eq!(data, expected, "redo takes the follow-up back first");
+    h.undo(&mut data, &mut sel, Scope::Drawing)
+        .unwrap()
+        .unwrap();
+    assert_eq!(data, undone, "and undo puts it back");
+
+    // a refused follow-up changes neither the project nor the entry
+    let bytes = h.retained_bytes();
+    assert!(h
+        .amend(
+            &mut data,
+            &mut sel,
+            vec![shape(0, 3, None)],
+            Amended::Undone
+        )
+        .is_err());
+    assert_eq!(data, undone);
+    assert_eq!((h.undo.len(), h.redo.len()), (1, 1));
+    assert_eq!(h.retained_bytes(), bytes);
+}

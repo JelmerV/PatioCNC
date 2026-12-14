@@ -12,7 +12,7 @@
   the machine list of those versions (`machines.json`) is not read. Another migration handles the project-wide air-cut switch, which
   goes onto each operation (dropping it would cut what was meant as an air cut).
 - Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
-- `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text and imports), `layers`, `arrays` (live grid
+- `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text, imports and linked features), `layers`, `arrays` (live grid
   arrays: only their originals are shapes in `loops`), `parts` and `instances` (linked Parts: a `PartDef` holds shapes in its own
   coordinates, each `PartInstance` places it, moved, turned, mirrored, skipped or hidden), `ops` (operations), `tools`, `clamps`, the
   optional `backdrop` picture and 3D `relief`, and the machine.
@@ -28,8 +28,16 @@
   pieces, the setup sheet and the stale-operation test all go through `for_cutting`, so the strategies, the posts and the readers never
   see a Part or an array (`tests/independence.rs` checks this).
 - Each `LoopData` has `ops: Vec<OperationId>`: operation IDs referencing the same editable geometry. The scalar JSON `op` number is accepted (0 = none); shared geometry uses an array. Membership edits affect only the chosen operation. Split exports intersect memberships before generation, so a shared outline cannot leak another operation into a file.
-- Two kinds of group exist on a shape (`LoopData`): `grp` (a placed text or an import) and `ug` (made with Edit > Group).
-  They are selected, moved and copied as one unit; `selection::unit_of` is the single place that decides this.
+- Two kinds of group exist on a shape (`LoopData`): `grp` (a placed text, an import or a linked feature) and `ug` (made with Edit >
+  Group). A placed text, a linked feature and a user group are selected, moved and copied as one unit; an import's shapes are not.
+  `selection::unit_of` is the single place that decides this. For Align, Distribute and Nest, `selection::join_linked` also puts a
+  linked result in one unit with its selected sources.
+- A linked feature (`shapes::linked`: Tile Fill, Linked Offset, Fillet and Inlay) is a `ShapeGroup` with `linked` set: its settings
+  and the stable ids of its sources. Its shapes are ordinary outlines that operations cut. `Document` refreshes them after every edit,
+  in the same undo step, in dependency order, and skips a feature whose inputs did not change (`linked::Memo`). An invalid or outdated
+  feature keeps its last outlines; generation refuses it when an operation cuts them (`linked::check_cutting`). A result changes
+  only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.
+  The refresh is journaled: see [editing and saved state](#editing-and-saved-state).
 
 
 ## Identity and durable state
@@ -56,7 +64,11 @@ difference into typed changes (`commands::derived`, matched by stable id). The w
 calls named commands only; closure edits live in `commands::scripted` for tests, benchmarks and the screenshot scenes, and
 `gui/src/lints/app.rs` keeps the rest of the GUI off them. The document keeps a working copy equal to the project between
 frames (`Document::take_working_copy`), so a panel drawn every frame through a working-copy command clones the project only
-after it changed. A refused batch changes nothing; the document keeps the reason (`Document::take_refusal`) and the app shows it. A scoped undo or redo refuses a step that would have to skip a later step it cannot commute with. The automatic
+after it changed. The refresh of linked features follows every batch, gesture frame, undo and redo that changed something: it runs
+on a private copy, and what it changed joins the same journal entry as typed changes (`Journal::amend`; a gesture takes it as part
+of the frame), so one undo takes back an edit together with what the results did to follow it, and a scoped undo that reaches a
+state no edit left is refreshed too. It costs a copy of the project per changing step while the project has a linked feature, and
+nothing otherwise. The headless `JournaledProject` does not refresh. A refused batch changes nothing; the document keeps the reason (`Document::take_refusal`) and the app shows it. A scoped undo or redo refuses a step that would have to skip a later step it cannot commute with. The automatic
 tool and machine syncs record no step and discard the steps whose replay would overwrite what they synced; the app says which
 (`Document::take_dropped_steps`, decision M16). The headless
 `document::journaled` coordinator combines the same journal with typed gestures and saved identity. The

@@ -236,10 +236,7 @@ impl App {
                             &[(
                                 "e",
                                 &self
-                                    .tp
-                                    .state
-                                    .gen_error
-                                    .clone()
+                                    .export_blocked()
                                     .unwrap_or_else(|| tr("there is no G-code.").into()),
                             )],
                         ),
@@ -704,8 +701,17 @@ impl App {
         Some(snap)
     }
 
+    /// Why nothing can be exported although generation has finished: generation was refused (its message), or a linked feature
+    /// became outdated after the toolpath was made.
+    pub fn export_blocked(&self) -> Option<String> {
+        patiocnc_core::shapes::linked::check_cutting(self.doc.data())
+            .err()
+            .or_else(|| self.tp.state.gen_error.clone())
+    }
+
     /// Freezes the current toolpath, plug pieces and project snapshot before the save dialog opens.
     fn capture_output_snapshot(&self) -> Option<ExportSnapshot> {
+        patiocnc_core::shapes::linked::check_cutting(self.doc.data()).ok()?;
         let output = self.tp.state.output.as_ref().map(std::sync::Arc::clone)?;
         let data = self
             .tp
@@ -924,10 +930,10 @@ impl App {
             return;
         }
         let Some(snap) = self.capture_output_snapshot() else {
-            self.say(
-                crate::app::Level::Warning,
-                tr("There is no toolpath yet: add an operation first.").into(),
-            );
+            let why = self
+                .export_blocked()
+                .unwrap_or_else(|| tr("There is no toolpath yet: add an operation first.").into());
+            self.say(crate::app::Level::Warning, why);
             return;
         };
         let name = self.file_stem("job");

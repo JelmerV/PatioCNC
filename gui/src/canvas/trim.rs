@@ -25,7 +25,11 @@ fn trim_hover_doc(
         .enumerate()
         .filter(|(_, l)| !shapes::is_point(l) && (!trim_extend || !l.closed()))
         // a hidden shape cannot be seen to be trimmed, and a locked one is not to be changed
-        .filter(|(_, l)| !doc.data().shape_hidden(l) && !doc.loop_locked_ref(l))
+        .filter(|(_, l)| {
+            !doc.data().shape_hidden(l)
+                && !doc.loop_locked_ref(l)
+                && patiocnc_core::why::reshape(doc.data(), l).is_none()
+        })
         .map(|(i, l)| (i, l.id, shapes::dist_to_loop(l, w)))
         .filter(|(_, _, d)| *d <= tol)
         .min_by(|a, b| a.2.total_cmp(&b.2))

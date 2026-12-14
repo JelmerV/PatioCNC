@@ -74,6 +74,11 @@ pub enum ActionId {
     Array,
     Nest,
     Offset,
+    TileFill,
+    LinkedOffset,
+    LinkedFillet,
+    LinkedInlay,
+    EditFeature,
     Corners,
     Combine,
     Fingers,
@@ -260,7 +265,10 @@ fn free_why(a: &App) -> Option<String> {
     if a.doc.selection().is_empty() {
         return Some(tr("Select a shape first").into());
     }
-    a.sel_locked().then(|| tr("The selection is locked: unlock it in the object list, its layer or its imported drawing").into())
+    some(patiocnc_core::why::linked(a.doc.data(), a.doc.selection())).or_else(|| {
+        a.sel_locked()
+            .then(|| tr(patiocnc_core::why::LOCKED).into())
+    })
 }
 fn editable_why(a: &App) -> Option<String> {
     some(patiocnc_core::why::editable(
@@ -414,6 +422,11 @@ pub static ACTIONS: &[Action] = &[
     act!(Array, n_("Array and copy…"), Modify, Any, keys: [], palette: Some("grid copies repeat"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Array)),
     act!(Nest, n_("Nest on the stock…"), Modify, Any, keys: [], palette: Some("pack layout"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Nest)),
     act!(Offset, n_("Offset…"), Modify, Design, keys: [], palette: Some("grow shrink outline"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Offset)),
+    act!(TileFill, n_("Tile Fill…"), Modify, Design, keys: [], palette: Some("repeat pattern tile boundary"), why: ok, run: |a, _| a.open_tool_window(ToolWin::TileFill)),
+    act!(LinkedOffset, n_("Linked Offset…"), Modify, Design, keys: [], palette: Some("parametric inset border"), why: |a| a.linked_outline_source().is_none().then(|| tr("Select one closed outline.").into()), run: |a, _| a.open_linked_outline(false)),
+    act!(LinkedFillet, n_("Linked Fillet…"), Modify, Design, keys: [], palette: Some("parametric round corner"), why: |a| a.linked_outline_source().is_none().then(|| tr("Select one closed outline.").into()), run: |a, _| a.open_linked_outline(true)),
+    act!(LinkedInlay, n_("Linked Inlay"), Modify, Design, keys: [], palette: Some("mirror pocket plug separate blank"), why: |a| a.doc.selection().is_empty().then(|| tr("Select closed outlines for the linked pocket.").into()), run: |a, _| a.add_linked_inlay()),
+    act!(EditFeature, n_("Edit Feature…"), Modify, Design, keys: [], palette: Some("linked tile settings"), why: |a| patiocnc_core::shapes::linked::selected(a.doc.data(), a.doc.selection()).is_none().then(|| tr("Select one linked feature.").into()), run: |a, _| a.edit_linked_feature()),
     act!(Corners, n_("Fillet and chamfer…"), Modify, Design, keys: [], palette: Some("round bevel corners"), why: |a| (!a.selection_has_corners()).then(|| tr("Select a shape with corners (not a circle or an ellipse)").into()), run: |a, _| a.open_tool_window(ToolWin::Corners)),
     act!(Combine, n_("Combine shapes…"), Modify, Design, keys: [], palette: Some("boolean union subtract intersect"), why: |a| if a.doc.selection().len() >= 2 { None } else { some(patiocnc_core::why::combine(a.doc.data(), a.doc.selection())).or_else(|| Some(tr("Select two or more closed shapes").into())) }, run: |a, _| a.open_tool_window(ToolWin::Combine)),
     act!(Fingers, n_("Finger joint…"), Modify, Design, keys: [], palette: Some("joinery box"), why: |a| (!a.selection_has_rect()).then(|| tr("Select a rectangle").into()), run: |a, _| a.open_tool_window(ToolWin::Fingers)),

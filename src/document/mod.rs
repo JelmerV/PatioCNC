@@ -3,12 +3,13 @@
 //! frame to the open gesture (a drag, a slider, typing), which [`Document::end_continuous`] closes into one step and
 //! [`Document::cancel_continuous`] takes back. Each batch is validated against the state it produces, its inverse is
 //! recorded, the edit version is bumped and the part of the project that changed is reported. Application commands
-//! (`crate::commands`) build the batches.
+//! (`crate::commands`) build the batches. The results of linked features (`shapes::linked`) follow every change in the same
+//! journal entry (`Document::refresh_linked`).
 //! There is no `&mut ProjectData` accessor and no mutation closure: view state (`act`, `hidden_ops`), the automatic
 //! syncs with the tool library and the machine list, and the scratch copies of tool previews each have a narrow method.
 //!
 //! The GUI, the CLI, tests and fuzz runs all edit a project through it (`docs/architecture/document.md`).
-use crate::history::journal::{Gesture, Selection};
+use crate::history::journal::{Amended, Gesture, Selection};
 use crate::history::{History, Scope};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Machine, ProjectData, ProjectFile, Tool};
@@ -41,6 +42,13 @@ impl Changed {
     pub fn any(self) -> bool {
         self.drawing || self.rest
     }
+    /// What changed in this or in `other`.
+    pub fn or(self, other: Changed) -> Changed {
+        Changed {
+            drawing: self.drawing || other.drawing,
+            rest: self.rest || other.rest,
+        }
+    }
 }
 
 /// Edit versions of a scratch copy start here, so the memos of a preview never match a version the real project reaches later.
@@ -71,6 +79,8 @@ pub struct Document {
     modified: bool,
     /// The project as it was when last opened or saved (the comparison window); `None` for one never saved.
     saved: Option<ProjectData>,
+    /// What the last refresh of the linked features found, so an edit that leaves a feature's inputs alone skips its geometry.
+    linked: shapes::linked::Memo,
 }
 
 impl Default for Document {
@@ -85,6 +95,8 @@ impl Document {
     pub fn new(mut file: ProjectFile, path: String) -> Document {
         ids::normalize(&mut file.data);
         shapes::repair_refs(&mut file.data);
+        let mut linked = shapes::linked::Memo::default();
+        shapes::linked::refresh_with(&mut file.data, &mut linked);
         Document {
             file,
             hist: History::default(),
@@ -99,6 +111,7 @@ impl Document {
             path,
             modified: false,
             saved: None,
+            linked,
         }
     }
 
@@ -203,7 +216,7 @@ impl Document {
             self.working = None;
         }
         let mut sel = self.sel.clone();
-        let changed = self
+        let mut changed = self
             .hist
             .record_labelled(
                 &mut self.file.data,
@@ -215,10 +228,46 @@ impl Document {
             .inspect_err(|e| self.refused = Some(e.clone()))?;
         self.sel = sel;
         if changed.any() {
+            changed = changed.or(self.refresh_linked(Amended::Recorded));
             self.bump();
             self.modified = true;
         }
         Ok(changed)
+    }
+
+    /// The typed changes that bring the results of the linked features (`shapes::linked`) up to date with the project as it
+    /// is now: empty when there is no linked feature or every result already follows its sources. The refresh runs on a
+    /// private copy, which never reaches the journal.
+    fn linked_changes(&mut self) -> Vec<Change> {
+        if !shapes::linked::any(&self.file.data) {
+            return Vec::new();
+        }
+        let mut refreshed = self.file.data.clone();
+        shapes::linked::refresh_with(&mut refreshed, &mut self.linked);
+        derive_changes(&self.file.data, &refreshed)
+    }
+
+    /// Brings the linked features up to date after the step just recorded, undone or redone, as part of that step: one undo
+    /// takes back the edit together with what the results did to follow it. A scoped undo or redo can reach a state no edit
+    /// left (it skipped a step of the rest that a result also reads), so the results are refreshed there too. Returns what
+    /// the refresh changed. A refresh the journal refuses is left out: the result keeps its outlines and generation refuses
+    /// the outdated feature (`linked::check_cutting`).
+    fn refresh_linked(&mut self, step: Amended) -> Changed {
+        let changes = self.linked_changes();
+        if changes.is_empty() {
+            return Changed::default();
+        }
+        let mut sel = self.sel.clone();
+        match self
+            .hist
+            .amend(&mut self.file.data, &mut sel, changes, step)
+        {
+            Ok(changed) => {
+                self.sel = sel;
+                changed
+            }
+            Err(_) => Changed::default(),
+        }
     }
 
     /// One frame of a typed continuous gesture (a drag, a slider): applies `changes` now and joins them to the open gesture,
@@ -239,9 +288,21 @@ impl Document {
         let (gesture, _) = self
             .gesture
             .get_or_insert_with(|| (Gesture::new(label.map(str::to_string), &sel), self.modified));
-        let (changed, revised) = gesture
+        let (mut changed, mut revised) = gesture
             .update(&mut self.file.data, &mut sel, changes, None)
             .inspect_err(|e| self.refused = Some(e.clone()))?;
+        if changed.any() {
+            // the linked results follow this frame inside the same gesture, so the whole drag stays one step
+            let refresh = self.linked_changes();
+            if let (false, Some((gesture, _))) = (refresh.is_empty(), self.gesture.as_mut()) {
+                if let Ok((more, again)) =
+                    gesture.update(&mut self.file.data, &mut sel, refresh, None)
+                {
+                    changed = changed.or(more);
+                    revised |= again;
+                }
+            }
+        }
         self.sel = sel;
         if revised {
             self.bump();
@@ -342,6 +403,11 @@ impl Document {
         };
         let changed = stepped.ok()??;
         self.sel = sel;
+        let changed = changed.or(self.refresh_linked(if undo {
+            Amended::Undone
+        } else {
+            Amended::Redone
+        }));
         self.bump();
         self.modified = true;
         Some(changed)
@@ -453,6 +519,7 @@ impl Document {
             path: self.path.clone(),
             modified: self.modified,
             saved: None,
+            linked: self.linked.clone(),
         };
         std::mem::replace(self, scratch)
     }
@@ -539,16 +606,18 @@ impl Document {
 
     // ----------------------------------------------------------------------------------------------------------- queries
 
-    /// True when a selected shape belongs to a locked imported drawing or is on a locked layer.
+    /// True when a selected shape belongs to a locked imported drawing or is on a locked layer, or the selection holds the result
+    /// of a linked feature without its sources (`why::linked`): moving, resizing or turning it would not stick.
     pub fn sel_locked(&self) -> bool {
         if self.sel.is_empty() {
             return false;
         }
         let d = &self.file.data;
-        d.loops
-            .iter()
-            .filter(|l| self.sel.contains(&l.id))
-            .any(|l| loop_locked_ref_in(d, l))
+        crate::shapes::linked::held(d, &self.sel)
+            || d.loops
+                .iter()
+                .filter(|l| self.sel.contains(&l.id))
+                .any(|l| loop_locked_ref_in(d, l))
             || d.instances
                 .iter()
                 .any(|i| self.sel.contains(&i.id) && i.lock)
@@ -637,5 +706,7 @@ pub fn stamp_layer_in(d: &ProjectData, ls: &mut [LoopData]) {
     }
 }
 
+#[cfg(test)]
+mod linked_tests;
 #[cfg(test)]
 mod tests;

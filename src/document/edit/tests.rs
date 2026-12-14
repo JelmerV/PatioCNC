@@ -64,6 +64,7 @@ fn all_persisted_data_fields_can_be_changed_and_inverted() {
                     id: 4,
                     name: "Import".into(),
                     locked: false,
+                    linked: None,
                     text: None,
                 },
             }),

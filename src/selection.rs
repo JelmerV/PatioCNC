@@ -1,5 +1,5 @@
-//! What a click or a command on a shape really applies to: a placed text and a user group (Edit > Group) are
-//! selected, moved and copied as one unit. Pure functions of the project, so the rules are tested here and the
+//! What a click or a command on a shape really applies to: a placed text, the outlines of a linked feature and a
+//! user group (Edit > Group) are selected, moved and copied as one unit. Pure functions of the project, so the rules are tested here and the
 //! window only calls them. Selections are sets of shape ids (`LoopData::id`), not list positions.
 use crate::ids::LayerId;
 use crate::ids::ObjectId;
@@ -78,7 +78,7 @@ impl Units {
         let texts: HashSet<_> = d
             .groups
             .iter()
-            .filter(|g| g.text.is_some())
+            .filter(|g| g.text.is_some() || g.linked.is_some())
             .map(|g| g.id)
             .collect();
         let mut units = Self {
@@ -121,19 +121,68 @@ impl Units {
     }
 }
 
-/// The shapes of `seed` plus everything that belongs with them (user groups and placed text).
+/// The shapes of `seed` plus everything that belongs with them (user groups, placed text and linked features).
 pub fn unit_of(d: &ProjectData, seed: &[ObjectId]) -> Vec<ObjectId> {
     if let [id] = seed {
         let grouped = d.loops.iter().find(|l| l.id == *id).is_some_and(|l| {
             l.ug.is_some()
-                || l.grp
-                    .is_some_and(|id| d.groups.iter().any(|g| g.id == id && g.text.is_some()))
+                || l.grp.is_some_and(|id| {
+                    d.groups
+                        .iter()
+                        .any(|g| g.id == id && (g.text.is_some() || g.linked.is_some()))
+                })
         });
         if !grouped {
             return vec![*id];
         }
     }
     Units::new(d).resolve(seed)
+}
+
+/// The units of a selection as they move (Align to each other, Distribute, Nest): a linked result goes in one unit
+/// with those of its sources that are in the selection, because it is made from them and follows where they go.
+/// Units keep the order of their first appearance in `units`.
+pub fn join_linked(d: &ProjectData, units: Vec<Vec<ObjectId>>) -> Vec<Vec<ObjectId>> {
+    let mut root: Vec<usize> = (0..units.len()).collect();
+    fn find(root: &mut [usize], mut i: usize) -> usize {
+        while root[i] != i {
+            root[i] = root[root[i]];
+            i = root[i];
+        }
+        i
+    }
+    let of: HashMap<ObjectId, usize> = units
+        .iter()
+        .enumerate()
+        .flat_map(|(i, u)| u.iter().map(move |&id| (id, i)))
+        .collect();
+    for g in d.groups.iter().filter(|g| g.linked.is_some()) {
+        let Some(result) = d
+            .loops
+            .iter()
+            .filter(|l| l.grp == Some(g.id))
+            .find_map(|l| of.get(&l.id).copied())
+        else {
+            continue;
+        };
+        for source in crate::shapes::linked::sources_of(d, g.id) {
+            if let Some(&unit) = of.get(&source) {
+                let (a, b) = (find(&mut root, result), find(&mut root, unit));
+                root[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let mut joined: Vec<Vec<ObjectId>> = Vec::new();
+    let mut slot: HashMap<usize, usize> = HashMap::new();
+    for (i, unit) in units.into_iter().enumerate() {
+        let r = find(&mut root, i);
+        let k = *slot.entry(r).or_insert_with(|| {
+            joined.push(Vec::new());
+            joined.len() - 1
+        });
+        joined[k].extend(unit);
+    }
+    joined
 }
 
 /// The selection is exactly one group already, so grouping it again would change nothing.
@@ -339,6 +388,7 @@ mod tests {
             id: 7,
             name: "Text".into(),
             locked: false,
+            linked: None,
             text: Some(spec),
         });
         d.loops[0].grp = Some(7);

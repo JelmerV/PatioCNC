@@ -130,6 +130,22 @@ pub fn generate_parts(data: &ProjectData, units: Units) -> Result<Vec<PartOutput
     })
 }
 
+/// Verify links before splitting drops sources that belong to a different job.
+pub(crate) fn split_for_generation(
+    data: &ProjectData,
+) -> Result<(ProjectData, Vec<PieceJob>), crate::toolpath::GenError> {
+    crate::shapes::linked::check_cutting(data).map_err(crate::toolpath::GenError::Failed)?;
+    let (mut main, mut pieces) = split(data);
+    for group in main
+        .groups
+        .iter_mut()
+        .chain(pieces.iter_mut().flat_map(|p| p.data.groups.iter_mut()))
+    {
+        group.linked = None;
+    }
+    Ok((main, pieces))
+}
+
 /// Like [`generate_parts`], passing `cache` and `cancel` through to the main job and every plug piece.
 pub fn generate_parts_cached(
     data: &ProjectData,
@@ -141,7 +157,7 @@ pub fn generate_parts_cached(
     if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() {
         return Err(crate::toolpath::GenError::Failed(e));
     }
-    let (main, pieces) = split(data);
+    let (main, pieces) = split_for_generation(data)?;
     let ids: Vec<usize> = pieces.iter().map(|p| p.op_index).collect();
     let mut out_main = crate::toolpath::generate_cached(&main, units, cache, cancel)?;
     // the plugs that have a piece are not in this part; drop the "no shapes" notes about them

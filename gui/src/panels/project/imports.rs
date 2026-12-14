@@ -37,14 +37,21 @@ pub(super) fn imports_section(
     if alive.len() != d.groups.len() {
         d.groups.retain(|g| alive.contains(&g.id));
     }
-    if d.groups.is_empty() && d.relief.is_none() && d.backdrop.is_none() {
+    // a linked feature is not an import: it is changed through its sources and Edit Feature
+    let shown: Vec<_> = d
+        .groups
+        .iter()
+        .filter(|g| g.linked.is_none())
+        .cloned()
+        .collect();
+    if shown.is_empty() && d.relief.is_none() && d.backdrop.is_none() {
         return;
     }
     ui.separator();
     // a 3D model counts as imported (with only a model and no drawings, "all groups are text" would be true of nothing and say Text)
-    let has_text = d.groups.iter().any(|g| g.text.is_some());
+    let has_text = shown.iter().any(|g| g.text.is_some());
     let has_import =
-        d.relief.is_some() || d.backdrop.is_some() || d.groups.iter().any(|g| g.text.is_none());
+        d.relief.is_some() || d.backdrop.is_some() || shown.iter().any(|g| g.text.is_none());
     if !crate::widgets::sidebar_header(
         ui,
         "imports",
@@ -58,8 +65,7 @@ pub(super) fn imports_section(
     }
     let (sw, sh) = (d.stock.w, d.stock.h);
     let zero = d.stock.work_zero_xy();
-    let groups = d.groups.clone();
-    for g in groups {
+    for g in shown {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width() - 4.0);
             let mut lock_now = g.locked;

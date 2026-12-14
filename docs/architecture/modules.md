@@ -11,8 +11,9 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 |---|---|
 | `model` | Project data structures and their serde defaults ([data](document.md#data)). |
 | `ids` | Shape id normalization on load and fresh ids. |
-| `document` | The open project and its only edit boundary: edits, undo/redo, selection, versions, save state, syncs. |
-| `history`, `fingerprint` | Undo/redo snapshots tagged Drawing / Project / Both; per-part fingerprints for continuous edits. |
+| `document` | The open project and its only edit boundary: typed batches, undo/redo, selection, versions, save state, syncs, the refresh of linked features ([editing](document.md#editing-and-saved-state)). |
+| `commands/` | The named application commands that build typed batches for `Document` (`linked`: placing and changing linked features). |
+| `history`, `fingerprint` | Undo/redo scopes (Drawing / Project / Both) and the inverse journal of typed changes; per-part fingerprints. |
 | `changes` | What changed between two project states, in words: history step names and the comparison with the saved file. |
 | `selection` | Selection units, group and ungroup, `SelItem` from an id. |
 | `expand` | The one expansion of arrays, Parts and layer operations: `for_cutting` for everything that cuts, `for_display` for the canvas. |
@@ -30,6 +31,9 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | Module | Job |
 |---|---|
 | `clip` | Polygon booleans and offsets on integer points (`i_overlay`). |
+| `shapes::linked` | Saved linked features (Tile Fill, Linked Offset, Fillet and Inlay): resolving, refreshing after edits, refusing outdated ones at generation. |
+| `shapes::tile_fill` | Repeats a preset or custom master tile across a boundary minus keep-outs. |
+| `shapes::LinkedOffset` | Resolves an inset or outset from the current drawing by stable source ID. |
 | `arcs` | Fits runs of short cuts as arcs, on the numbers as the post writes them. |
 | `trim`, `cleanup` | Trim and Extend; Clean up for imported drawings. |
 | `svg`, `dxf`, `bitmap`, `text`, `linetext`, `backdrop` | Importers, font outlines, single-line text, the picture behind the drawing. |

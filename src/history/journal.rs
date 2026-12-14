@@ -59,6 +59,17 @@ pub enum StepError {
     Invalid(EditError),
 }
 
+/// Which step [`Journal::amend`] joins a follow-up batch to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Amended {
+    /// The step [`Journal::record`] has just recorded.
+    Recorded,
+    /// The step an undo has just taken back.
+    Undone,
+    /// The step a redo has just put back.
+    Redone,
+}
+
 #[derive(Default)]
 pub struct Journal {
     undo: Vec<Entry>,
@@ -164,6 +175,92 @@ impl Journal {
             selection: selection_change,
         });
         self.enforce_budget(true);
+    }
+
+    /// Joins `changes` to the step just recorded, undone or redone (`step`), for a writer that follows every step, such
+    /// as the refresh of linked features: they are applied now and their inverse goes in front of the entry's, so the
+    /// entry still takes the project exactly from the state it leaves to the state it came from. The entry's scope and
+    /// footprint grow with what the batch changed, and objects it removes leave the selection. A recorded step that
+    /// grew forgets the redo steps it now conflicts with. On an error nothing changes; without such an entry (the
+    /// step recorded nothing) the batch is not applied.
+    pub(crate) fn amend(
+        &mut self,
+        data: &mut ProjectData,
+        selection: &mut Selection,
+        changes: Vec<Change>,
+        step: Amended,
+    ) -> Result<Changed, EditError> {
+        let undone = step == Amended::Undone;
+        let stack = if undone {
+            &mut self.redo
+        } else {
+            &mut self.undo
+        };
+        let Some(mut entry) = stack.pop() else {
+            return Ok(Changed::default());
+        };
+        let mut forward = footprints(&changes);
+        let applied = match apply_changes(data, changes) {
+            Ok(applied) => applied,
+            Err(e) => {
+                stack.push(entry);
+                return Err(e);
+            }
+        };
+        let changed = applied.changed;
+        let mut inverse = applied.inverse;
+        inverse.retain(is_history_change);
+        for change in &inverse {
+            if let Some(field) = forward.remove(&discriminant(change)) {
+                entry.footprint.merge(field);
+            }
+            entry.footprint.add(change);
+        }
+        entry.kind = match (
+            entry.kind != Kind::Project || changed.drawing,
+            entry.kind != Kind::Drawing || changed.rest,
+        ) {
+            (true, false) => Kind::Drawing,
+            (false, true) => Kind::Project,
+            _ => Kind::Both,
+        };
+        // Replay takes the follow-up batch back first, then the step itself.
+        inverse.extend(std::mem::take(&mut entry.changes).into_vec());
+        entry.changes = inverse.into_boxed_slice();
+
+        let mut live = selection.clone();
+        prune_selection(data, &mut live);
+        if live != *selection {
+            match &mut entry.selection {
+                // An undo puts `before` back and prunes it again, so only the state after the step is kept exact.
+                Some(change) if !undone => change.after = live.iter().copied().collect(),
+                Some(_) => {}
+                None => {
+                    let (before, after) = if undone {
+                        (&live, &*selection)
+                    } else {
+                        (&*selection, &live)
+                    };
+                    entry.selection = Some(SelectionChange {
+                        before: before.iter().copied().collect(),
+                        after: after.iter().copied().collect(),
+                    });
+                    entry.footprint.write_selection();
+                }
+            }
+            *selection = live;
+        }
+        entry.footprint.finish();
+        if step == Amended::Recorded {
+            self.invalidate_redo(entry.kind, &entry.footprint);
+        }
+        if undone {
+            self.redo.push(entry);
+        } else {
+            self.undo.push(entry);
+        }
+        self.enforce_budget(!undone);
+        Ok(changed)
     }
 
     pub fn undo(

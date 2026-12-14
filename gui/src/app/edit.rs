@@ -376,9 +376,10 @@ impl App {
 
     /// Safety net for any way of opening a tool window: when more than one is open, the one opened last stays.
     pub fn one_tool_window(&mut self) {
-        const ALL: [ToolWin; 11] = [
+        const ALL: [ToolWin; 12] = [
             ToolWin::Align,
             ToolWin::Offset,
+            ToolWin::TileFill,
             ToolWin::Array,
             ToolWin::Nest,
             ToolWin::Corners,
@@ -417,6 +418,7 @@ impl App {
         match w {
             ToolWin::Align => self.tools.align.open = true,
             ToolWin::Offset => self.tools.offset.open = true,
+            ToolWin::TileFill => self.open_tile_fill(),
             ToolWin::Array => {
                 self.array_load();
                 self.tools.array.open = true;
@@ -442,14 +444,26 @@ impl App {
         matches!(tool, "corners" | "combine" | "offset" | "fingers" | "nest")
     }
 
+    /// Why tool `tool` leaves the selection alone: some of it is locked, or it holds the result of a linked feature that the
+    /// tool would move without its sources or reshape (Nest only moves, so it takes a result together with its sources).
+    pub fn tool_refused(&self, tool: &str) -> Option<&'static str> {
+        if !Self::changes_selection(tool) {
+            return None;
+        }
+        let (d, sel) = (self.doc.data(), self.doc.selection());
+        patiocnc_core::why::linked(d, sel)
+            .or_else(|| (tool != "nest").then(|| patiocnc_core::why::reshape_selection(d, sel)).flatten())
+            .or_else(|| self.sel_locked().then_some(patiocnc_core::i18n::n_("Some of the selected shapes are locked (their layer or drawing): unlock them first.")))
+    }
+
     pub fn run_tool(
         &mut self,
         tool: &'static str,
         f: impl FnOnce(&mut App) -> Option<String>,
     ) -> bool {
         self.tools.note = None;
-        if Self::changes_selection(tool) && self.sel_locked() {
-            self.tools.note = Some((tool, tr("Some of the selected shapes are locked (their layer or drawing): unlock them first.").into()));
+        if let Some(why) = self.tool_refused(tool) {
+            self.tools.note = Some((tool, tr(why).into()));
             return false;
         }
         // the tool edits through `App::edit`, which bumps the edit version only when the project changed
@@ -652,6 +666,13 @@ impl App {
     /// The shape under a point of the drawing, hidden layers left out.
     /// The shape under `p`: in Operations (without Arrange) a placed Part gives its feature, elsewhere the whole instance.
     pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
+        if let Some((_, repeats)) =
+            crate::tile_fill::tile_scene(&self.tools.tile_fill, self.doc.data())
+        {
+            if let Some(index) = shapes::pick_where(&repeats, p, tol, |_| true) {
+                return Some(repeats[index].id);
+            }
+        }
         if self.ui.canvas_policy().features {
             self.doc.pick_feature(p, tol)
         } else {

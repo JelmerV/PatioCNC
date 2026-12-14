@@ -44,7 +44,11 @@ impl App {
             patiocnc_core::ids::positions(d, self.doc.selection())
         };
         all.into_iter()
-            .filter(|&i| !self.doc.loop_locked_ref(&d.loops[i]) && !d.shape_hidden(&d.loops[i]))
+            .filter(|&i| {
+                !self.doc.loop_locked_ref(&d.loops[i])
+                    && !d.shape_hidden(&d.loops[i])
+                    && patiocnc_core::why::reshape(d, &d.loops[i]).is_none()
+            })
             .collect()
     }
 

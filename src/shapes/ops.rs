@@ -621,6 +621,9 @@ pub fn put_plug_on_piece(
     plug_id: OperationId,
     piece: Option<crate::model::PlugPiece>,
 ) {
+    if super::linked::move_plug(d, pocket_id, plug_id, &piece) {
+        return;
+    }
     // by place in the list: shapes made in code can still share id 0, and an unrelated shape must not go with them
     let gone_pos: Vec<usize> = d
         .loops
@@ -940,12 +943,14 @@ mod group_copy_tests {
             id: 4,
             name: "Text: ab".into(),
             locked: true,
+            linked: None,
             text: Some(spec),
         });
         f.data.groups.push(crate::model::ShapeGroup {
             id: 5,
             name: "file.dxf".into(),
             locked: false,
+            linked: None,
             text: None,
         });
         let id = copy_text_group(&mut f.data, 4).unwrap();

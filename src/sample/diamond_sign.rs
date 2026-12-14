@@ -4,8 +4,9 @@ use crate::i18n::tr;
 use crate::ids::OperationId;
 use crate::model::{LoopData, Operation, PlugPiece, ProjectData};
 use crate::opkind::OpKind;
+use crate::shapes::tile_fill::{self, EdgeTreatment, Grid};
 use crate::toolpath::ToolGeo;
-use crate::{clip, pieces, shapes, svg};
+use crate::{pieces, shapes, svg};
 
 const STOCK_W: f64 = 250.0;
 const STOCK_H: f64 = 160.0;
@@ -80,7 +81,7 @@ pub(super) fn fill(d: &mut ProjectData) -> Result<(), String> {
         &vbit,
     )
     .id;
-    d.loops.extend(diamonds(pattern));
+    d.loops.extend(diamonds(pattern)?);
 
     let first_mark = d.loops.len();
     // Even-odd fill makes the colored artwork islands and the rounded white counter a pocket.
@@ -157,44 +158,31 @@ fn add_op<'a>(
     &mut d.ops[index]
 }
 
-fn diamonds(op: OperationId) -> Vec<LoopData> {
+fn diamonds(op: OperationId) -> Result<Vec<LoopData>, String> {
     // The reference uses 30 × 45 mm diamonds and pitches about 20% larger.
     // Scale both dimensions by 24% for the sign and stagger every other row.
-    const HALF_W_UM: i64 = 3_600;
-    const HALF_H_UM: i64 = 5_400;
-    const PITCH_X_UM: i64 = 8_640;
-    const ROW_PITCH_UM: i64 = 6_480;
-    let [cx, cy] = CENTER.map(|mm| (mm * 1_000.0) as i64);
-    let mut cells = Vec::new();
-    for row in -9_i64..=9 {
-        let y = cy + row * ROW_PITCH_UM;
-        let shift = row.rem_euclid(2) * PITCH_X_UM / 2;
-        for col in -12..=12 {
-            let x = cx + col * PITCH_X_UM + shift;
-            cells.push(vec![
-                [x + HALF_W_UM, y],
-                [x, y + HALF_H_UM],
-                [x - HALF_W_UM, y],
-                [x, y - HALF_H_UM],
-            ]);
-        }
-    }
+    let master = vec![[3600, 0], [0, 5400], [-3600, 0], [0, -5400]];
+    let grid = Grid {
+        origin: CENTER.map(|mm| (mm * shapes::S) as i64),
+        steps: [[8640, 0], [4320, 6480]],
+    };
     let field = shapes::new_rect([29.0, 26.0], [221.0, 134.0], 5.0, None);
     let keepout = shapes::new_ellipse([77.0, 38.0], [173.0, 122.0], None);
-    let field = clip::boolean(
-        clip::BoolKind::Difference,
-        &[field.path()],
+    let contours = tile_fill::fill(
+        &field.path(),
         &[keepout.path()],
-    );
-    clip::boolean(clip::BoolKind::Intersect, &cells, &field)
-        .iter()
-        .filter(|cell| clip::area(cell) > 3_000_000.0) // leave tiny edge slivers as stock
-        .filter_map(|cell| {
-            let points: Vec<_> = cell
-                .iter()
-                .map(|p| p.map(|um| um as f64 / 1_000.0))
-                .collect();
-            shapes::new_poly(&points, true, Some(op))
+        &[master],
+        grid,
+        EdgeTreatment::Trim { min_area_mm2: 3.0 },
+    )
+    .map_err(|_| tr("Could not fill the diamond field.").to_owned())?;
+    Ok(contours
+        .into_iter()
+        .map(|path| LoopData {
+            c: 1,
+            ops: vec![op],
+            pts: path.into_iter().flatten().collect(),
+            ..Default::default()
         })
-        .collect()
+        .collect())
 }

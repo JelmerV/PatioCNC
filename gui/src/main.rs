@@ -80,6 +80,7 @@ mod surface;
 mod testpost;
 mod text;
 mod theme;
+mod tile_fill;
 mod timeui;
 #[cfg(test)]
 mod tips;
@@ -488,6 +489,7 @@ impl App {
         update::window(ctx, &mut self.ui);
         self.one_tool_window();
         offset::dialog(ctx, self);
+        self.tile_fill_dialog(ctx);
         let anchor = csd::anchor(self);
         if align::popover(
             ctx,

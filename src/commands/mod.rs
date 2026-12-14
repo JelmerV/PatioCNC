@@ -580,6 +580,7 @@ pub fn drag_selection(
 pub mod arrays;
 pub mod drawing;
 pub mod generate;
+pub mod linked;
 pub mod modify;
 pub mod parts;
 pub mod project;

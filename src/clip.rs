@@ -105,10 +105,9 @@ fn raw_shapes<I: Engine>(shapes: Vec<Vec<Vec<IntPoint<I>>>>) -> Vec<Vec<Path>> {
 }
 
 /// [`raw_shapes`] as one flat list of rings, each from its canonical start, slivers left out.
-fn finish_shapes(shapes: Vec<Vec<Path>>) -> Vec<Path> {
-    shapes
+fn finish_rings(rings: impl IntoIterator<Item = Path>) -> Vec<Path> {
+    rings
         .into_iter()
-        .flatten()
         .filter(|c| c.len() > 2)
         .map(|mut p| {
             let first = (0..p.len())
@@ -119,6 +118,10 @@ fn finish_shapes(shapes: Vec<Vec<Path>>) -> Vec<Path> {
         })
         .filter(|p| area(p).abs() >= MIN_AREA)
         .collect()
+}
+
+fn finish_shapes(shapes: Vec<Vec<Path>>) -> Vec<Path> {
+    finish_rings(shapes.into_iter().flatten())
 }
 
 /// Union with the even-odd rule (what decides which loops are holes).
@@ -147,6 +150,24 @@ pub enum BoolKind {
 /// Boolean combination of two sets of closed paths. Both sets must be properly oriented regions
 /// (outer outlines counter-clockwise, holes clockwise, as `simplify_even_odd` returns them): they are filled with the non-zero rule.
 pub fn boolean(kind: BoolKind, subject: &[Path], clip: &[Path]) -> Vec<Path> {
+    finish_shapes(boolean_raw(kind, subject, clip))
+}
+
+/// A region keeps its outer ring and holes together for callers that filter by net area.
+pub(crate) fn boolean_regions(kind: BoolKind, subject: &[Path], clip: &[Path]) -> Vec<Vec<Path>> {
+    boolean_raw(kind, subject, clip)
+        .into_iter()
+        .filter_map(|rings| {
+            let outer = rings.first()?;
+            if outer.len() <= 2 || area(outer) < MIN_AREA {
+                return None;
+            }
+            Some(finish_rings(rings))
+        })
+        .collect()
+}
+
+fn boolean_raw(kind: BoolKind, subject: &[Path], clip: &[Path]) -> Vec<Vec<Path>> {
     if subject.is_empty() && clip.is_empty() {
         return vec![];
     }
@@ -160,8 +181,8 @@ pub fn boolean(kind: BoolKind, subject: &[Path], clip: &[Path]) -> Vec<Path> {
         BoolKind::Difference => OverlayRule::Difference,
         BoolKind::Xor => OverlayRule::Xor,
     };
-    fn run<I: Engine>(rule: OverlayRule, a: &[Path], b: &[Path]) -> Vec<Path> {
-        from_shapes(
+    fn run<I: Engine>(rule: OverlayRule, a: &[Path], b: &[Path]) -> Vec<Vec<Path>> {
+        raw_shapes(
             Overlay::from_subj_and_clip(&to_int::<I>(a), &to_int::<I>(b))
                 .overlay(rule, FillRule::NonZero),
         )
@@ -183,11 +204,14 @@ pub fn offset(paths: &[Path], delta: f64, arc_tolerance: f64) -> Vec<Path> {
     offset_with(paths, delta, arc_tolerance, true)
 }
 
+pub(crate) fn valid_offset_delta(delta: f64) -> bool {
+    delta.is_finite() && delta.abs() <= MAX_DELTA
+}
+
 /// [`offset`], with `split` false outlining every path in one call of the engine (what the split must equal).
 fn offset_with(paths: &[Path], delta: f64, arc_tolerance: f64, split: bool) -> Vec<Path> {
     if paths.is_empty()
-        || !delta.is_finite()
-        || delta.abs() > MAX_DELTA
+        || !valid_offset_delta(delta)
         || !arc_tolerance.is_finite()
         || arc_tolerance <= 0.0
     {

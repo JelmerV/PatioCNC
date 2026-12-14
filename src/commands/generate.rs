@@ -81,6 +81,7 @@ pub fn place_text(
                 id: gid,
                 name,
                 locked: false,
+                linked: None,
                 text: Some(spec),
             });
             for l in &mut loops {
@@ -120,6 +121,7 @@ pub fn place_import(
             id: gid,
             name: gname,
             locked: false,
+            linked: None,
             text: None,
         });
         // the layers of the file: a layer of the project with the same name takes the shapes, otherwise a new one is made

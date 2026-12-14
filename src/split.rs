@@ -223,7 +223,7 @@ pub fn generate_files_with(
     cancel: &Cancel,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Vec<SplitFile>, GenError> {
-    let (main, _) = pieces::split(data);
+    let (main, _) = pieces::split_for_generation(data)?;
     let gs = groups(data, mode);
     let n = gs.len();
     let mut files: Vec<SplitFile> = vec![];

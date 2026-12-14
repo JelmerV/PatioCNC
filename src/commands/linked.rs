@@ -22,8 +22,8 @@ fn place(
     let Ok(outlines) = placed else {
         return Ok(outcome(doc, placed, Changed::default()));
     };
-    let changed = doc.apply(Some(label), changes)?;
-    doc.set_selection(outlines.clone());
+    // the selection is part of the step: undoing the feature puts the earlier selection back
+    let changed = doc.apply_selecting(Some(label), changes, Some(outlines.clone()))?;
     Ok(outcome(doc, Ok(outlines), changed))
 }
 

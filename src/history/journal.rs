@@ -59,17 +59,6 @@ pub enum StepError {
     Invalid(EditError),
 }
 
-/// Which step [`Journal::amend`] joins a follow-up batch to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Amended {
-    /// The step [`Journal::record`] has just recorded.
-    Recorded,
-    /// The step an undo has just taken back.
-    Undone,
-    /// The step a redo has just put back.
-    Redone,
-}
-
 #[derive(Default)]
 pub struct Journal {
     undo: Vec<Entry>,
@@ -177,33 +166,26 @@ impl Journal {
         self.enforce_budget(true);
     }
 
-    /// Joins `changes` to the step just recorded, undone or redone (`step`), for a writer that follows every step, such
-    /// as the refresh of linked features: they are applied now and their inverse goes in front of the entry's, so the
-    /// entry still takes the project exactly from the state it leaves to the state it came from. The entry's scope and
-    /// footprint grow with what the batch changed, and objects it removes leave the selection. A recorded step that
-    /// grew forgets the redo steps it now conflicts with. On an error nothing changes; without such an entry (the
-    /// step recorded nothing) the batch is not applied.
+    /// Joins `changes` to the step just recorded, for a writer that follows every step, such as the refresh of linked
+    /// features: they are applied now and their inverse goes in front of the entry's, so the entry still takes the
+    /// project exactly from the state it leaves to the state it came from. The entry's scope and footprint grow with
+    /// what the batch changed, objects it removes leave the selection, and the redo steps the grown step conflicts with
+    /// are forgotten. On an error nothing changes; without such an entry (the step recorded nothing) the batch is not
+    /// applied.
     pub(crate) fn amend(
         &mut self,
         data: &mut ProjectData,
         selection: &mut Selection,
         changes: Vec<Change>,
-        step: Amended,
     ) -> Result<Changed, EditError> {
-        let undone = step == Amended::Undone;
-        let stack = if undone {
-            &mut self.redo
-        } else {
-            &mut self.undo
-        };
-        let Some(mut entry) = stack.pop() else {
+        let Some(mut entry) = self.undo.pop() else {
             return Ok(Changed::default());
         };
         let mut forward = footprints(&changes);
         let applied = match apply_changes(data, changes) {
             Ok(applied) => applied,
             Err(e) => {
-                stack.push(entry);
+                self.undo.push(entry);
                 return Err(e);
             }
         };
@@ -232,18 +214,11 @@ impl Journal {
         prune_selection(data, &mut live);
         if live != *selection {
             match &mut entry.selection {
-                // An undo puts `before` back and prunes it again, so only the state after the step is kept exact.
-                Some(change) if !undone => change.after = live.iter().copied().collect(),
-                Some(_) => {}
+                Some(change) => change.after = live.iter().copied().collect(),
                 None => {
-                    let (before, after) = if undone {
-                        (&live, &*selection)
-                    } else {
-                        (&*selection, &live)
-                    };
                     entry.selection = Some(SelectionChange {
-                        before: before.iter().copied().collect(),
-                        after: after.iter().copied().collect(),
+                        before: selection.iter().copied().collect(),
+                        after: live.iter().copied().collect(),
                     });
                     entry.footprint.write_selection();
                 }
@@ -251,15 +226,9 @@ impl Journal {
             *selection = live;
         }
         entry.footprint.finish();
-        if step == Amended::Recorded {
-            self.invalidate_redo(entry.kind, &entry.footprint);
-        }
-        if undone {
-            self.redo.push(entry);
-        } else {
-            self.undo.push(entry);
-        }
-        self.enforce_budget(!undone);
+        self.invalidate_redo(entry.kind, &entry.footprint);
+        self.undo.push(entry);
+        self.enforce_budget(true);
         Ok(changed)
     }
 
@@ -315,6 +284,46 @@ impl Journal {
     /// True when a step of `scope` is on the list but taking it is refused.
     pub fn blocked(&self, scope: Scope, undo: bool) -> bool {
         self.next(scope, undo).is_err()
+    }
+
+    /// Tries the next step of `scope` on a copy of `data` and asks `settled` about the state it leaves; for an undo that
+    /// skips later steps also about each state the Edit menu then passes while it takes those back in order, which no
+    /// edit left either. False when one of them is not settled; true otherwise, and when there is no such step, it is
+    /// refused anyway or a replay fails (the step itself reports that).
+    pub(crate) fn step_keeps(
+        &self,
+        data: &ProjectData,
+        scope: Scope,
+        undo: bool,
+        mut settled: impl FnMut(&ProjectData) -> bool,
+    ) -> bool {
+        let Ok(Some(index)) = self.next(scope, undo) else {
+            return true;
+        };
+        let from = if undo { &self.undo } else { &self.redo };
+        let mut d = data.clone();
+        let skipped = if undo { &from[index + 1..] } else { &[] };
+        for entry in std::iter::once(&from[index]).chain(skipped.iter().rev()) {
+            if edit::replay(&mut d, &entry.changes).is_err() {
+                return true;
+            }
+            if !settled(&d) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// True when the next step of `scope` writes the shape groups: the only way a step can bring a linked feature
+    /// (`shapes::linked`) into a project that has none.
+    pub(crate) fn next_writes_groups(&self, scope: Scope, undo: bool) -> bool {
+        let from = if undo { &self.undo } else { &self.redo };
+        self.next(scope, undo).ok().flatten().is_some_and(|index| {
+            from[index]
+                .changes
+                .iter()
+                .any(|change| matches!(change, Change::Group(_)))
+        })
     }
 
     /// The label of the step the next undo (or redo) of `scope` takes, when it may be taken.

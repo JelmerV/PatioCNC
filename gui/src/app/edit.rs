@@ -221,14 +221,18 @@ impl App {
             self.doc.redo(s)
         };
         let Some(c) = stepped else {
-            if self.doc.step_refused(s, undo) {
-                let msg = if undo {
-                    tr("This drawing change cannot be undone on its own: later changes to the operations depend on it. Use Undo in the Edit menu.")
-                } else {
-                    tr("This drawing change cannot be redone on its own: the operations have changed since. Use Redo in the Edit menu.")
-                };
-                self.say(crate::app::Level::Warning, msg.into());
-            }
+            use patiocnc_core::document::StepRefusal;
+            let scoped = s == Scope::Drawing;
+            let msg = match (self.doc.step_refusal(s, undo), undo) {
+                (None, _) => return,
+                (Some(StepRefusal::Skips), true) => tr("This drawing change cannot be undone on its own: later changes to the operations depend on it. Use Undo in the Edit menu."),
+                (Some(StepRefusal::Skips), false) => tr("This drawing change cannot be redone on its own: the operations have changed since. Use Redo in the Edit menu."),
+                (Some(StepRefusal::Linked), true) if scoped => tr("This drawing change cannot be undone on its own: a linked shape follows later changes to the operations. Use Undo in the Edit menu."),
+                (Some(StepRefusal::Linked), false) if scoped => tr("This drawing change cannot be redone on its own: a linked shape would no longer match its operation. Use Redo in the Edit menu."),
+                (Some(StepRefusal::Linked), true) => tr("This change cannot be undone now: a linked shape would no longer match what it follows."),
+                (Some(StepRefusal::Linked), false) => tr("This change cannot be redone now: the drawing has changed since, and a linked shape would no longer match it. Make the change again instead."),
+            };
+            self.say(crate::app::Level::Warning, msg.into());
             return;
         };
         self.doc.sel_mut().retain(|id| !group_selected.contains(id));

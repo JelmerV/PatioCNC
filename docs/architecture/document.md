@@ -64,11 +64,15 @@ difference into typed changes (`commands::derived`, matched by stable id). The w
 calls named commands only; closure edits live in `commands::scripted` for tests, benchmarks and the screenshot scenes, and
 `gui/src/lints/app.rs` keeps the rest of the GUI off them. The document keeps a working copy equal to the project between
 frames (`Document::take_working_copy`), so a panel drawn every frame through a working-copy command clones the project only
-after it changed. The refresh of linked features follows every batch, gesture frame, undo and redo that changed something: it runs
+after it changed. The refresh of linked features follows every batch and gesture frame that changed something: it runs
 on a private copy, and what it changed joins the same journal entry as typed changes (`Journal::amend`; a gesture takes it as part
-of the frame), so one undo takes back an edit together with what the results did to follow it, and a scoped undo that reaches a
-state no edit left is refreshed too. It costs a copy of the project per changing step while the project has a linked feature, and
-nothing otherwise. The headless `JournaledProject` does not refresh. A refused batch changes nothing; the document keeps the reason (`Document::take_refusal`) and the app shows it. A scoped undo or redo refuses a step that would have to skip a later step it cannot commute with. The automatic
+of the frame), so one undo takes back an edit together with what the results did to follow it. Undo and redo never refresh: every
+state an edit left is up to date, and a step that would reach one that is not is refused (`StepRefusal::Linked`), because the
+steps still on the lists name the result's outlines as they were recorded. That is a drawing step that skips a later step of the
+rest which a result reads too (the layers an inlay pocket cuts), or the redo of such a step after the drawing changed; a drawing
+undo is also checked along the way the Edit menu then takes the skipped steps back, so the Edit menu's undo is not the one
+refused (`Journal::step_keeps`). All of this costs copies of the project per step while the project has a linked feature, and
+nothing otherwise. The headless `JournaledProject` neither refreshes nor checks. A refused batch changes nothing; the document keeps the reason (`Document::take_refusal`) and the app shows it. A scoped undo or redo refuses a step that would have to skip a later step it cannot commute with (`StepRefusal::Skips`). The automatic
 tool and machine syncs record no step and discard the steps whose replay would overwrite what they synced; the app says which
 (`Document::take_dropped_steps`, decision M16). The headless
 `document::journaled` coordinator combines the same journal with typed gestures and saved identity. The

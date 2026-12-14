@@ -48,6 +48,23 @@ impl Gesture {
         Ok((changed, revised))
     }
 
+    /// Joins a follow-up batch (the refresh of linked features) to the frame just applied. A gesture with no name of
+    /// its own is named now, from the person's frames so far: named when it closes, it would be named after everything
+    /// that followed them ("Replace 7 shapes" for the drag of one rectangle).
+    pub(crate) fn follow(
+        &mut self,
+        data: &mut ProjectData,
+        selection: &mut Selection,
+        changes: Vec<Change>,
+    ) -> Result<(Changed, bool), EditError> {
+        if self.label.is_none() {
+            let own: Vec<Change> = self.inverse.iter().rev().cloned().collect();
+            let label = crate::document::label::of(data, &own);
+            self.label = (!label.is_empty()).then_some(label);
+        }
+        self.update(data, selection, changes, None)
+    }
+
     /// Records the gesture's net change as one step. False when it ended where it began (no step).
     pub(crate) fn commit(
         &self,

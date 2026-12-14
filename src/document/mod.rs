@@ -3,13 +3,13 @@
 //! frame to the open gesture (a drag, a slider, typing), which [`Document::end_continuous`] closes into one step and
 //! [`Document::cancel_continuous`] takes back. Each batch is validated against the state it produces, its inverse is
 //! recorded, the edit version is bumped and the part of the project that changed is reported. Application commands
-//! (`crate::commands`) build the batches. The results of linked features (`shapes::linked`) follow every change in the same
-//! journal entry (`Document::refresh_linked`).
+//! (`crate::commands`) build the batches. The results of linked features (`shapes::linked`) follow every edit in the same
+//! journal entry (`Document::refresh_linked`); an undo or redo that would leave one behind is refused.
 //! There is no `&mut ProjectData` accessor and no mutation closure: view state (`act`, `hidden_ops`), the automatic
 //! syncs with the tool library and the machine list, and the scratch copies of tool previews each have a narrow method.
 //!
 //! The GUI, the CLI, tests and fuzz runs all edit a project through it (`docs/architecture/document.md`).
-use crate::history::journal::{Amended, Gesture, Selection};
+use crate::history::journal::{Gesture, Selection};
 use crate::history::{History, Scope};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Machine, ProjectData, ProjectFile, Tool};
@@ -49,6 +49,15 @@ impl Changed {
             rest: self.rest || other.rest,
         }
     }
+}
+
+/// Why [`Document::undo`] or [`Document::redo`] refuses a step that is on the list ([`Document::step_refusal`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepRefusal {
+    /// The step would have to skip a later step it cannot commute with.
+    Skips,
+    /// The step would leave the result of a linked feature (`shapes::linked`) behind the shapes and operations it follows.
+    Linked,
 }
 
 /// Edit versions of a scratch copy start here, so the memos of a preview never match a version the real project reaches later.
@@ -228,7 +237,7 @@ impl Document {
             .inspect_err(|e| self.refused = Some(e.clone()))?;
         self.sel = sel;
         if changed.any() {
-            changed = changed.or(self.refresh_linked(Amended::Recorded));
+            changed = changed.or(self.refresh_linked());
             self.bump();
             self.modified = true;
         }
@@ -247,27 +256,45 @@ impl Document {
         derive_changes(&self.file.data, &refreshed)
     }
 
-    /// Brings the linked features up to date after the step just recorded, undone or redone, as part of that step: one undo
-    /// takes back the edit together with what the results did to follow it. A scoped undo or redo can reach a state no edit
-    /// left (it skipped a step of the rest that a result also reads), so the results are refreshed there too. Returns what
-    /// the refresh changed. A refresh the journal refuses is left out: the result keeps its outlines and generation refuses
-    /// the outdated feature (`linked::check_cutting`).
-    fn refresh_linked(&mut self, step: Amended) -> Changed {
+    /// Brings the linked features up to date after the step just recorded, as part of that step: one undo takes back
+    /// the edit together with what the results did to follow it. Returns what the refresh changed. A refresh the journal
+    /// refuses is left out: the result keeps its outlines and generation refuses the outdated feature
+    /// (`linked::check_cutting`).
+    fn refresh_linked(&mut self) -> Changed {
         let changes = self.linked_changes();
         if changes.is_empty() {
             return Changed::default();
         }
         let mut sel = self.sel.clone();
-        match self
-            .hist
-            .amend(&mut self.file.data, &mut sel, changes, step)
-        {
+        match self.hist.amend(&mut self.file.data, &mut sel, changes) {
             Ok(changed) => {
                 self.sel = sel;
                 changed
             }
             Err(_) => Changed::default(),
         }
+    }
+
+    /// True when the next undo (or redo) of `scope` would leave a linked result behind its sources. Every state an edit
+    /// left has its results up to date, so stepping back and forth in order never does. A step that reaches a state no
+    /// edit left can: a drawing step that skips a later step of the rest which a result reads too (the layers an inlay
+    /// pocket cuts), or the redo of such a step after the drawing changed. The results cannot follow there: the steps
+    /// still on the lists name the outlines as they were recorded, and a refreshed result has others. A drawing undo that
+    /// skips steps is checked along the way the Edit menu then takes them back as well, so the Edit menu's undo is never
+    /// the one refused. The step is tried on a copy; projects without linked features pay nothing.
+    fn step_strands_linked(&mut self, scope: Scope, undo: bool) -> bool {
+        if !shapes::linked::any(&self.file.data) && !self.hist.next_writes_groups(scope, undo) {
+            return false;
+        }
+        let memo = &mut self.linked;
+        !self.hist.step_keeps(&self.file.data, scope, undo, |after| {
+            if !shapes::linked::any(after) {
+                return true;
+            }
+            let mut refreshed = after.clone();
+            shapes::linked::refresh_with(&mut refreshed, memo);
+            refreshed == *after
+        })
     }
 
     /// One frame of a typed continuous gesture (a drag, a slider): applies `changes` now and joins them to the open gesture,
@@ -295,9 +322,7 @@ impl Document {
             // the linked results follow this frame inside the same gesture, so the whole drag stays one step
             let refresh = self.linked_changes();
             if let (false, Some((gesture, _))) = (refresh.is_empty(), self.gesture.as_mut()) {
-                if let Ok((more, again)) =
-                    gesture.update(&mut self.file.data, &mut sel, refresh, None)
-                {
+                if let Ok((more, again)) = gesture.follow(&mut self.file.data, &mut sel, refresh) {
                     changed = changed.or(more);
                     revised |= again;
                 }
@@ -384,17 +409,32 @@ impl Document {
         self.step(scope, false)
     }
 
-    /// True when a step of `scope` is on the list but [`Document::undo`] (or redo) refuses it: the step would have to skip a
-    /// later step it cannot commute with (`history::journal::StepError`). A drawing step that changed the rest too is refused
-    /// while a later step of the rest is there (M1), and so is a step whose replay overlaps what a skipped step wrote or reads,
-    /// such as taking away a shape a later manual tab points at. The Edit menu (`Scope::All`) takes such a step in order.
+    /// True when a step of `scope` is on the list but [`Document::undo`] (or redo) refuses it ([`Document::step_refusal`]).
     pub fn step_refused(&mut self, scope: Scope, undo: bool) -> bool {
+        self.step_refusal(scope, undo).is_some()
+    }
+
+    /// Why [`Document::undo`] (or redo) refuses the step of `scope` that is on the list, if it does. The step would have
+    /// to skip a later step it cannot commute with (`history::journal::StepError`): a drawing step that changed the rest
+    /// too is refused while a later step of the rest is there (M1), and so is a step whose replay overlaps what a skipped
+    /// step wrote or reads, such as taking away a shape a later manual tab points at. Or it would leave a linked result
+    /// behind its sources ([`StepRefusal::Linked`]). The Edit menu (`Scope::All`) takes a skipping step in order.
+    pub fn step_refusal(&mut self, scope: Scope, undo: bool) -> Option<StepRefusal> {
         self.end_continuous();
-        self.hist.blocked(scope, undo)
+        if self.hist.blocked(scope, undo) {
+            Some(StepRefusal::Skips)
+        } else if self.step_strands_linked(scope, undo) {
+            Some(StepRefusal::Linked)
+        } else {
+            None
+        }
     }
 
     fn step(&mut self, scope: Scope, undo: bool) -> Option<Changed> {
         self.end_continuous();
+        if self.step_strands_linked(scope, undo) {
+            return None;
+        }
         let mut sel = self.sel.clone();
         let stepped = if undo {
             self.hist.undo(&mut self.file.data, &mut sel, scope)
@@ -403,11 +443,6 @@ impl Document {
         };
         let changed = stepped.ok()??;
         self.sel = sel;
-        let changed = changed.or(self.refresh_linked(if undo {
-            Amended::Undone
-        } else {
-            Amended::Redone
-        }));
         self.bump();
         self.modified = true;
         Some(changed)

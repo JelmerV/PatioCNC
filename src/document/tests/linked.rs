@@ -1,5 +1,5 @@
 //! The refresh of linked features (`shapes::linked`) as part of the journal: whatever the results do to follow an edit is
-//! recorded in that edit's step, for typed batches, gestures and scoped undo alike.
+//! recorded in that edit's step, for typed batches and gestures; an undo or redo that would leave a result behind is refused.
 
 use super::super::*;
 use crate::commands;
@@ -141,6 +141,11 @@ fn a_drag_of_a_source_refreshes_every_frame_and_is_one_step_or_none() {
     );
     doc.end_continuous();
     assert_eq!(doc.history().undo_len(), 2);
+    assert_eq!(
+        doc.history().undo_label(1),
+        "Move rectangle",
+        "named after the drag, not after what the fill did"
+    );
     let after = doc.data().clone();
     assert_ne!(outlines(&after, 1), outlines(&before, 1));
 
@@ -166,58 +171,363 @@ fn a_drag_of_a_source_refreshes_every_frame_and_is_one_step_or_none() {
     );
 }
 
-/// The toolbar's undo skips a step of the rest. When a linked result also reads what that step wrote, the state the undo
-/// reaches was never refreshed: the refresh runs then and belongs to the undone step, so redo is exact.
-#[test]
-fn a_scoped_undo_refreshes_the_results_and_redo_takes_that_back() {
+/// `d` with the id counters and the view choices of `like`: history never lowers the former and never restores the
+/// latter, so states that undo and redo reach are compared without them.
+fn like(d: &ProjectData, like: &ProjectData) -> ProjectData {
+    let mut d = with_counter(d, like);
+    d.oid = like.oid;
+    d.act = like.act;
+    d.hidden_ops.clone_from(&like.hidden_ops);
+    d
+}
+
+/// A project with an "Islands" layer and one rectangle made a linked inlay: the document, the plug's group, the
+/// pocket operation and the layer.
+fn inlay_doc() -> (Document, i64, crate::ids::OperationId, LayerId) {
     let mut file = shapes::blank_project();
     let islands = file.data.add_layer("Islands");
-    let mut pocket_outline = new_rect([10.0, 10.0], [40.0, 30.0], 0.0, None);
-    let mut island = new_rect([15.0, 15.0], [20.0, 20.0], 0.0, None);
-    pocket_outline.id = crate::ids::fresh(&mut file.data);
-    island.id = crate::ids::fresh(&mut file.data);
-    island.lay = Some(islands);
-    let (outline_id, island_id) = (pocket_outline.id, island.id);
-    file.data.loops.extend([pocket_outline, island]);
+    let mut outline = new_rect([10.0, 10.0], [40.0, 30.0], 0.0, None);
+    outline.id = crate::ids::fresh(&mut file.data);
+    let outline_id = outline.id;
+    file.data.loops.push(outline);
     let mut doc = Document::new(file, String::new());
-
     let plug = commands::linked::add_inlay(&mut doc, &[outline_id].into(), None)
         .unwrap()
         .value
         .unwrap();
     let (group, _) = linked::selected(doc.data(), &plug).unwrap();
     let pocket = doc.data().ops[0].id;
-    assert_eq!(outlines(doc.data(), group).len(), 1);
+    (doc, group, pocket, islands)
+}
 
-    // a drawing step: the island goes; then a step of the rest: the pocket cuts the island's (now empty) layer
-    commands::delete_selection(&mut doc, &[island_id].into()).unwrap();
-    commands::edit_operation(&mut doc, None, pocket, false, |o| {
-        o.p.layers = vec![islands]
+fn island(islands: LayerId) -> LoopData {
+    let mut island = new_rect([15.0, 15.0], [20.0, 20.0], 0.0, None);
+    island.lay = Some(islands);
+    island
+}
+
+fn cut_layers(doc: &mut Document, pocket: crate::ids::OperationId, layers: Vec<LayerId>) {
+    commands::edit_operation(doc, None, pocket, false, |o| o.p.layers.clone_from(&layers)).unwrap();
+}
+
+/// Every linked result follows its sources: refreshing changes nothing.
+fn settled(d: &ProjectData) -> bool {
+    let mut fresh = d.clone();
+    linked::refresh(&mut fresh);
+    fresh == *d && linked::check_cutting(d).is_ok()
+}
+
+/// Undoes (or redoes) everything through the Edit menu and returns how many steps that took.
+fn all_steps(doc: &mut Document, undo: bool) -> usize {
+    let mut n = 0;
+    while (if undo {
+        doc.undo(Scope::All)
+    } else {
+        doc.redo(Scope::All)
     })
-    .unwrap();
+    .is_some()
+    {
+        assert!(settled(doc.data()), "after step {n}");
+        n += 1;
+    }
+    n
+}
+
+#[test]
+fn a_scoped_undo_that_would_strand_a_linked_result_is_refused() {
+    let (mut doc, group, pocket, islands) = inlay_doc();
+    // the pocket cuts the islands layer, an island comes and goes, and the pocket lets the layer go again
+    cut_layers(&mut doc, pocket, vec![islands]);
+    let island_id = commands::add_shapes(&mut doc, None, vec![island(islands)])
+        .unwrap()
+        .value[0];
+    assert_eq!(outlines(doc.data(), group).len(), 2);
+    commands::delete_selection(&mut doc, &[island_id].into()).unwrap();
+    assert_eq!(outlines(doc.data(), group).len(), 1);
+    cut_layers(&mut doc, pocket, vec![]);
     assert_eq!(
         doc.history().undo_kinds()[1..],
-        [Kind::Drawing, Kind::Project]
+        [Kind::Project, Kind::Drawing, Kind::Drawing, Kind::Project]
     );
+    let done = doc.data().clone();
+    let version = doc.edit_ver();
+
+    // the toolbar would bring the island and its plug outline back under a pocket that no longer cuts the layer: the
+    // plug would have to drop the outline again, and the steps below still name it
+    assert!(!doc.history().blocked(Scope::Drawing, true));
+    assert_eq!(
+        doc.step_refusal(Scope::Drawing, true),
+        Some(StepRefusal::Linked)
+    );
+    assert!(doc.undo(Scope::Drawing).is_none());
+    assert_eq!(*doc.data(), done);
+    assert_eq!(doc.edit_ver(), version);
+    assert_eq!((doc.history().undo_len(), doc.history().redo_len()), (5, 0));
+
+    // the Edit menu takes every step in order, and back
+    assert_eq!(doc.step_refusal(Scope::All, true), None);
+    assert_eq!(all_steps(&mut doc, true), 5);
+    assert!(doc.data().groups.is_empty() && doc.data().ops.is_empty());
+    assert_eq!(all_steps(&mut doc, false), 5);
+    assert_eq!(*doc.data(), like(&done, doc.data()));
+
+    // redo has the same rule: with everything undone, the toolbar may put the island back only once the pocket cuts
+    // its layer again
+    assert_eq!(all_steps(&mut doc, true), 5);
+    assert!(doc.redo(Scope::All).is_some(), "the inlay");
+    assert_eq!(
+        doc.step_refusal(Scope::Drawing, false),
+        Some(StepRefusal::Linked)
+    );
+    assert!(doc.redo(Scope::Drawing).is_none());
+    assert_eq!(all_steps(&mut doc, false), 4);
+    assert_eq!(*doc.data(), like(&done, doc.data()));
+}
+
+#[test]
+fn a_scoped_undo_is_refused_when_the_edit_menu_could_not_take_the_skipped_steps_back_after_it() {
+    let (mut doc, group, pocket, islands) = inlay_doc();
+    // an island comes and goes while the pocket does not cut its layer; then the pocket takes the layer and lets it go
+    let island_id = commands::add_shapes(&mut doc, None, vec![island(islands)])
+        .unwrap()
+        .value[0];
+    commands::delete_selection(&mut doc, &[island_id].into()).unwrap();
+    cut_layers(&mut doc, pocket, vec![islands]);
+    cut_layers(&mut doc, pocket, vec![]);
     assert_eq!(outlines(doc.data(), group).len(), 1);
+    assert_eq!(
+        doc.history().undo_kinds()[1..],
+        [Kind::Drawing, Kind::Drawing, Kind::Project, Kind::Project]
+    );
     let done = doc.data().clone();
 
-    // the toolbar brings the island back under a pocket that now cuts its layer: the plug takes it for an island
-    assert!(doc.undo(Scope::Drawing).is_some());
-    assert!(doc.data().loops.iter().any(|l| l.id == island_id));
-    assert_eq!(outlines(doc.data(), group).len(), 2);
-    assert!(linked::check_cutting(doc.data()).is_ok());
-    assert_eq!((doc.history().undo_len(), doc.history().redo_len()), (2, 1));
-    let undone = doc.data().clone();
+    // bringing the island back leaves the plug as it is (the pocket does not cut the layer now), but the next undo from
+    // the Edit menu would make the pocket cut a layer with an island the plug has no outline for
+    assert_eq!(
+        doc.step_refusal(Scope::Drawing, true),
+        Some(StepRefusal::Linked)
+    );
+    assert!(doc.undo(Scope::Drawing).is_none());
+    assert_eq!(*doc.data(), done);
+    assert_eq!(all_steps(&mut doc, true), 5);
+    assert_eq!(all_steps(&mut doc, false), 5);
+    assert_eq!(*doc.data(), like(&done, doc.data()));
+}
 
-    assert!(doc.redo(Scope::Drawing).is_some());
-    assert_eq!(*doc.data(), with_counter(&done, doc.data()));
-    assert!(doc.undo(Scope::Drawing).is_some());
-    assert_eq!(*doc.data(), undone);
-    // in order through the Edit menu: the layer choice goes first, and the plug lets the island go again
+#[test]
+fn a_redo_onto_a_drawing_that_changed_is_refused_when_a_linked_result_would_fall_behind() {
+    let (mut doc, group, pocket, islands) = inlay_doc();
+    cut_layers(&mut doc, pocket, vec![islands]);
     assert!(doc.undo(Scope::All).is_some());
+    // a new drawing step keeps the redo of the layer choice, which it does not touch
+    commands::add_shapes(&mut doc, None, vec![island(islands)]).unwrap();
+    assert_eq!((doc.history().undo_len(), doc.history().redo_len()), (2, 1));
     assert_eq!(outlines(doc.data(), group).len(), 1);
-    assert!(linked::check_cutting(doc.data()).is_ok());
+    let before = doc.data().clone();
+
+    // redoing it now would make the pocket cut the new island, which the recorded step knows nothing of
+    assert_eq!(
+        doc.step_refusal(Scope::All, false),
+        Some(StepRefusal::Linked)
+    );
+    assert!(doc.redo(Scope::All).is_none());
+    assert_eq!(*doc.data(), before);
+    assert_eq!((doc.history().undo_len(), doc.history().redo_len()), (2, 1));
+
+    // the same choice made anew is an ordinary step, and the plug follows
+    cut_layers(&mut doc, pocket, vec![islands]);
+    assert_eq!(outlines(doc.data(), group).len(), 2);
+    assert!(settled(doc.data()));
+    assert_eq!(all_steps(&mut doc, true), 3);
+    assert_eq!(all_steps(&mut doc, false), 3);
+    assert_eq!(outlines(doc.data(), group).len(), 2);
+}
+
+#[test]
+fn a_step_that_brings_a_linked_feature_back_is_checked_too() {
+    let mut file = shapes::blank_project();
+    let islands = file.data.add_layer("Islands");
+    let mut outline = new_rect([10.0, 10.0], [40.0, 30.0], 0.0, None);
+    outline.id = crate::ids::fresh(&mut file.data);
+    let mut inner = island(islands);
+    inner.id = crate::ids::fresh(&mut file.data);
+    let outline_id = outline.id;
+    file.data.loops.extend([outline, inner]);
+    let mut doc = Document::new(file, String::new());
+    let source: Selection = [outline_id].into();
+    doc.set_selection(source.clone());
+    let plug = commands::linked::add_inlay(&mut doc, &source, None)
+        .unwrap()
+        .value
+        .unwrap();
+    let pocket = doc.data().ops[0].id;
+
+    // the selection is part of the step
+    assert_eq!(doc.selection(), &plug);
+    assert!(doc.undo(Scope::All).is_some());
+    assert_eq!(doc.selection(), &source);
     assert!(doc.redo(Scope::All).is_some());
-    assert_eq!(*doc.data(), undone);
+    assert_eq!(doc.selection(), &plug);
+
+    // the plug is deleted (no linked feature is left), then the pocket takes the island's layer
+    commands::delete_selection(&mut doc, &plug).unwrap();
+    assert!(!linked::any(doc.data()));
+    cut_layers(&mut doc, pocket, vec![islands]);
+    let done = doc.data().clone();
+
+    // the toolbar would bring back a plug that knows nothing of the island
+    assert_eq!(
+        doc.step_refusal(Scope::Drawing, true),
+        Some(StepRefusal::Linked)
+    );
+    assert!(doc.undo(Scope::Drawing).is_none());
+    assert_eq!(*doc.data(), done);
+    assert_eq!(all_steps(&mut doc, true), 3);
+    assert_eq!(all_steps(&mut doc, false), 3);
+    assert_eq!(*doc.data(), like(&done, doc.data()));
+}
+
+fn free_islands(d: &ProjectData, islands: LayerId) -> Vec<ObjectId> {
+    d.loops
+        .iter()
+        .filter(|l| l.lay == Some(islands) && l.grp.is_none())
+        .map(|l| l.id)
+        .collect()
+}
+
+/// One undo or redo of the walk: a step that is not taken changes nothing and is either absent or refused with a
+/// reason; a step that is taken goes back and forth exactly.
+fn walk_step(doc: &mut Document, scope: Scope, undo: bool, log: &[String]) {
+    let step = |doc: &mut Document, undo: bool| {
+        if undo {
+            doc.undo(scope)
+        } else {
+            doc.redo(scope)
+        }
+    };
+    let before = doc.data().clone();
+    let kinds = if undo {
+        doc.history().undo_kinds()
+    } else {
+        doc.history().redo_kinds()
+    };
+    let waiting = kinds
+        .iter()
+        .any(|k| scope == Scope::All || *k != Kind::Project);
+    let refused = doc.step_refused(scope, undo);
+    if step(doc, undo).is_none() {
+        assert_eq!(*doc.data(), before, "{log:?}");
+        assert!(
+            !waiting || refused,
+            "a step that silently does nothing: {log:?}"
+        );
+        return;
+    }
+    assert!(!refused, "{log:?}");
+    let after = doc.data().clone();
+    assert!(step(doc, !undo).is_some(), "{log:?}");
+    assert_eq!(*doc.data(), like(&before, doc.data()), "{log:?}");
+    assert!(step(doc, undo).is_some(), "{log:?}");
+    assert_eq!(*doc.data(), like(&after, doc.data()), "{log:?}");
+}
+
+/// Moves, drags (ended and cancelled), islands that come and go, the pocket's layer choice, and undo and redo from the Edit
+/// menu and the toolbar, on a project with a linked inlay, tile fill and offset.
+fn walk(seed: u64, steps: usize) {
+    let mut file = shapes::blank_project();
+    let islands = file.data.add_layer("Islands");
+    let mut ids = vec![];
+    for (a, b) in [
+        ([10.0, 10.0], [40.0, 30.0]),
+        ([60.0, 10.0], [110.0, 50.0]),
+        ([10.0, 60.0], [50.0, 90.0]),
+    ] {
+        let mut outline = new_rect(a, b, 0.0, None);
+        outline.id = crate::ids::fresh(&mut file.data);
+        ids.push(outline.id);
+        file.data.loops.push(outline);
+    }
+    let mut doc = Document::new(file, String::new());
+    let offset = Feature::Offset {
+        offset: LinkedOffset {
+            source: ids[2],
+            distance_mm: 2.0,
+            side: OffsetSide::Inside,
+        },
+    };
+    commands::linked::add_inlay(&mut doc, &[ids[0]].into(), None).unwrap();
+    commands::linked::put(&mut doc, None, tile_fill(ids[1]), None).unwrap();
+    commands::linked::put(&mut doc, None, offset, None).unwrap();
+    let pocket = doc.data().ops[0].id;
+
+    let mut state = seed
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+    let mut next = |n: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 33) as usize % n
+    };
+    let mut log: Vec<String> = vec![];
+    for _ in 0..steps {
+        let action = next(12);
+        log.push(format!("{action}"));
+        match action {
+            0..=2 => {
+                let (dx, dy) = (next(7) as f64 - 3.0, next(5) as f64 - 2.0);
+                commands::translate_selection(&mut doc, &[ids[action]].into(), dx, dy).unwrap();
+            }
+            3 => {
+                for _ in 0..=next(4) {
+                    commands::drag_selection(&mut doc, &[ids[1]].into(), 1.3, -0.7).unwrap();
+                }
+                if next(3) == 0 {
+                    doc.cancel_continuous();
+                } else {
+                    doc.end_continuous();
+                }
+            }
+            4 => {
+                if let Some(op) = doc.data().ops.iter().find(|o| o.id == pocket) {
+                    let layers = if op.p.layers.is_empty() {
+                        vec![islands]
+                    } else {
+                        vec![]
+                    };
+                    cut_layers(&mut doc, pocket, layers);
+                }
+            }
+            5 => {
+                if free_islands(doc.data(), islands).len() < 3 {
+                    let mut new = island(islands);
+                    shapes::translate(&mut new, next(3) as f64 * 6.0, 0.0);
+                    commands::add_shapes(&mut doc, None, vec![new]).unwrap();
+                }
+            }
+            6 => {
+                let free = free_islands(doc.data(), islands);
+                if !free.is_empty() {
+                    let id = free[next(free.len())];
+                    commands::delete_selection(&mut doc, &[id].into()).unwrap();
+                }
+            }
+            7 => walk_step(&mut doc, Scope::All, true, &log),
+            8 => walk_step(&mut doc, Scope::All, false, &log),
+            9 => walk_step(&mut doc, Scope::Drawing, true, &log),
+            10 => walk_step(&mut doc, Scope::Drawing, false, &log),
+            _ => {}
+        }
+        assert!(settled(doc.data()), "seed {seed}: {log:?}");
+    }
+    // whatever happened, the Edit menu takes everything back
+    all_steps(&mut doc, true);
+    assert_eq!(doc.history().undo_len(), 0, "seed {seed}: {log:?}");
+}
+
+#[test]
+fn a_random_walk_with_scoped_steps_keeps_every_result_settled_and_the_history_whole() {
+    for seed in 0..24 {
+        walk(seed, 100);
+    }
 }

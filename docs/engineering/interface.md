@@ -1,0 +1,120 @@
+# Interface standards
+
+The rules every change to the desktop app follows, whatever plan it belongs to. They are permanent; a plan such as the
+[workspace proposal](../plans/workspace.md) says where things go, this page says what any of it must look and behave like.
+Shipped behaviour is in the [feature reference](../features/interface.md), the brand in
+[`assets/brand`](../../assets/brand/README.md).
+
+Most of this is already true of the app and kept so by tests. A rule marked **(lint)** fails a test when broken; the others
+are for the author and the reviewer. Where a rule and the code disagree, the finding goes to the maintainer: do not "fix" the
+app towards this page, or this page towards the app, inside an unrelated change.
+
+## Where the values live
+
+One source each. Use the name, never a number of your own.
+
+| What | Source | Kept by |
+|---|---|---|
+| Colour roles (surfaces, text, lines, accent, status, controls), per mode and colour choice | `gui/src/theme/tokens.rs` | `lints/colour.rs` **(lint)**; contrast tests in `tokens.rs` |
+| Functional colours of the drawing and the 3D view (operations, materials, rapids, grid) | `gui/src/theme/viewport.rs` | listed exceptions in `lints/colour.rs` |
+| Spacing, radii, line widths, icon tiers, button sizes, type scale, control height | `gui/src/theme/style.rs` | `lints/style.rs` **(lint)** for radii and icon sizes |
+| Shared controls (buttons, toggle, field, slider, badge, section header, empty state) | `gui/src/theme/components.rs`, number and length fields in `gui/src/widgets.rs` | the gallery (`PATIOCNC_COMPONENT_GALLERY=1`), `lints/style.rs` |
+| Actions, their names, shortcuts and stage | `gui/src/app/actions.rs` (`ACTIONS`) | the tests beside the list |
+| Why a control is unavailable | `why` in core | `lints/disabled.rs` **(lint)** |
+| Text | `tr`, `tr_f` | the source lints and the i18n tests |
+
+A new value is a change to the scale, reviewed as one, not a literal at the place of use. A new shared control goes in
+`theme::components` with every state in the gallery; make one when two places have the same job, not when they only look alike.
+
+## Visual rules
+
+1. **Neutral foundation.** Surfaces are the neutral greys and charcoals of the tokens. The accent (Petrol on light, Jade on
+   dark) marks only: the selection, keyboard focus, the one primary action, the active stage and tool, and links. It is never a
+   panel, header or row background, and never a tint over the whole window.
+2. **Surfaces before lines.** Group with a surface step, spacing, alignment and type weight. A line is allowed where it does a
+   job: the boundary of an input, one hairline between two slots of the frame, the focus ring, a table's header rule. A button
+   is a fill, not an outline. No card inside a card: inside a panel there is at most one raised level.
+3. **Colour means something.** Status uses the four status roles, each with its own sign, wherever it appears (`msg.rs`).
+   Operation and layer colours identify things in the drawing; in a panel they are a swatch or a small badge beside the name,
+   never a fill, a header band or coloured text. Nothing is told by colour alone: a state has a sign or a word as well.
+4. **One scale.** Spacing, radius, control height, icon and button sizes and type sizes come from `style.rs`. Type sizes are
+   relative to the body size so a larger desktop font scales everything; a fixed width multiplies by `text_scale`.
+5. **Compact.** This is engineering software on a desktop: the standard control height, single-line rows, no hero spacing.
+   Density never goes below the smallest button size of the scale, and a row's text is never shrunk to fit.
+6. **Quiet chrome.** What frames the work (bars, panel headers, list rows at rest) is lower in contrast than the work. One
+   filled button per screen. An icon-only control is for the tool column, a list row and a view control; anywhere else a
+   control has a word.
+7. **Both modes are designed.** Every role has a light and a dark value chosen for that mode, and every screenshot check runs
+   in both. The drawing and the 3D view keep their functional colours in both.
+8. **Plain.** Flat fills, radii from the scale, no gradient, no decorative shadow: a shadow only says "this lies over
+   something" (a menu, a popover, a panel opened over the canvas).
+9. **The brand stays small.** The mark in the header, the brand panel of the setup assistant, the accent. The user's drawing is
+   the most colourful thing on screen.
+
+## Layout rules
+
+1. **The canvas comes first.** Chrome is docked beside the drawing. Only what the user just asked for, or what belongs to the
+   view itself, is drawn over it: a menu, a tooltip, drag feedback, the typed value at the cursor, rulers, the view cube.
+2. **A thing has one place, and a place has one job.** A function has one control on a screen. Menus, the palette, shortcuts
+   and the right-click menu are other ways to the same action of `ACTIONS`, not copies; a second button for it is a copy.
+3. **Nothing moves by itself.** A control keeps its position when the selection or the tool changes: it is disabled with its
+   reason, not removed. Content that depends on the selection changes inside a slot whose frame stays put.
+4. **Common first, the rest one step away.** What most jobs need is visible; rare settings are behind one disclosure that
+   shows how many are in use; a setting that is on is always shown.
+5. **Every state is designed**: nothing there yet, nothing selected, one, several, mixed values, incomplete, working, failed.
+   An empty state says what to do next.
+6. **Sizes.** Every screen works at 1354 × 640 and at a 1.5 text scale, in the pseudo-locale, in millimetres and fractional
+   inches, without clipped text or a horizontal scroll bar. Below that the window degrades in a stated order down to
+   680 × 360.
+
+## Interaction rules
+
+1. **Known patterns before clever ones.** Select, then act. Enter confirms, Esc cancels and restores, Tab follows the visual
+   order, Shift adds to a selection, Ctrl toggles in it. A new tool uses these or says in its plan why not.
+2. **On the drawing and by number.** What can be dragged can also be typed, and the typed value shows its unit.
+3. **Say what is happening.** Hover, selection, snapping, a preview, an invalid entry and a running calculation are each
+   visible at the place they concern, within the same frame.
+4. **Show before commit.** A change with a result on the drawing is previewed there and applied exactly as shown
+   (`preview.rs`).
+5. **Keep the user's context.** Changing stage, opening a panel or finishing a tool keeps the selection, the zoom and pan, the
+   scroll position and which sections are open.
+6. **Do not interrupt.** A window that blocks the rest is for: losing data (confirm), the operating system's file dialogs, the
+   managers (tools, machines, preferences), first-run setup, and a failure that stops the program. Everything else is in place.
+   Warnings never block.
+7. **Everything can be undone.** A change to the project goes through `App::edit` or `App::edit_continuous`, so one user
+   action is one undo step with a name. View state is not in the undo history.
+8. **Reachable without memory, fast with it.** Every action is in a menu and in the palette with its shortcut shown; nothing
+   is reachable only by a shortcut or only by right-click.
+9. **Accessible.** Text reaches 4.5:1 and the parts of a control 3:1 on their surface; every control is reachable and usable
+   by keyboard with a visible focus ring; a greyed-out control gives its reason to the pointer and to the keyboard.
+
+## Rules for a CAM program
+
+1. **Never show an old result as current.** An operation whose inputs changed is marked until its toolpath is made again, and
+   export never uses an old one.
+2. **The order on screen is the order at the machine.** Reordering is explicit and is one undo step.
+3. **A number has a unit and a reference.** Lengths and speeds show their unit; a depth or a height says what it is measured
+   from; the zero in use is visible wherever a coordinate is.
+4. **A finding says what, why and what to do**, names the operation and shows the place. Wording is direct ("Depth 20 mm is
+   deeper than the 12 mm stock") and never blames.
+5. **Looking never changes what is cut.** Hiding, Solo and the view options are view state. What is not cut is said in words.
+6. **The simulation is a replay of the exported program, not proof the machine will do it.** No wording may suggest more.
+
+## Building it
+
+- **Decisions in core.** What an action does, whether it is available, what state an operation is in and which settings a kind
+  has are decided in `src/` with a test; the GUI draws the answer ([architecture](../architecture/README.md)).
+- **Register, do not wire.** A new action, tool, operation kind, setting or check enters through its list or registry
+  ([editing plan](../plans/editing.md#extension-registries-phases-36)); it does not add an `App` field, a hand-written menu
+  branch or a layout of its own.
+- **One system.** A change that replaces a control, a panel or a helper removes the old one in the same change. A helper that
+  takes a pixel width or a colour as an argument is legacy: do not add callers.
+- **Layout changes leave the project alone.** A change to where things are drawn does not touch the model, the toolpaths or a
+  golden file.
+
+## Checking it
+
+A change to the window is looked at, not only tested ([screenshots](../testing.md#looking-at-the-window-without-a-screen)):
+`scripts/shot.sh` for the state that changed, `scripts/shot-sweep.py` when several windows change, in light and dark, at the
+smallest window and at a 1.5 text scale, with the pseudo-locale when text or widths changed. A missing picture is a failure.
+A new shared control or variant appears in the gallery in the same change.

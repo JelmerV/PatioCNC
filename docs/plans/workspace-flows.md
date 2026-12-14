@@ -142,8 +142,10 @@ point, save the result as a preset.
   with "Updating toolpath".
 - **Rubs.** A stage switch to change one number, then back. Which depths followed the thickness and which kept an absolute value
   is not shown at a glance (hypothesis; Carbide Create users were bitten by exactly this).
-- **Needs.** Job setup editable from every stage without leaving it (P13). A depth that equals the stock thickness says so and
-  follows it; one that does not is marked after a thickness change. Row states for stale and updating (P4, A7).
+- **Needs.** Job setup editable from every stage without leaving it (P13). A depth that reaches the stock thickness says that
+  it cuts through; a through-cut that no longer does after a thickness change is visible on its row. (A depth that follows the
+  thickness would be a change to the project model: [Q2](workspace-layout.md#open-questions).) Row states for stale and
+  updating (P4, A7).
 - **Measure.** Stage switches needed; whether a through-cut that no longer cuts through is noticed.
 
 ### F7. Use a modify tool while drawing
@@ -168,7 +170,7 @@ point, save the result as a preset.
   Machines.
 - **Rubs.** Libraries are under File, where a newcomer does not look for cutters (hypothesis). Whether the new tool is selected
   in the operation on return needs checking in U0.
-- **Needs.** Libraries reachable from where they are used and from one fixed place in the frame; the picker filtered to tools
+- **Needs.** Libraries reachable from where they are used (the picker's *Manage tools…*), and from the menus and the palette; the picker filtered to tools
   the operation kind can use, with the reason for the others; returning from the library selects what was added.
 - **Measure.** Time from "tool missing" to the operation using the new tool.
 
@@ -181,17 +183,16 @@ point, save the result as a preset.
 | Job setup one click away everywhere | F2, F6 | Job card and [inspector](workspace-layout.md#what-the-inspector-shows) |
 | One Checks surface with links to the cause | F4, F1 | [Header](workspace-layout.md#the-frame) |
 | One export button, with the summary | F1, F2 | [Preview stage](workspace-layout.md#preview) |
-| Stage names that say what is there | F1 | [Decision D6](workspace-layout.md#decisions-for-the-maintainer) |
-| Tool forms in a fixed place | F7 | [Tasks](workspace-layout.md#what-the-inspector-shows) |
-| Libraries where they are used | F8 | [Rail](workspace-layout.md#the-frame) |
-| A first action on an empty project | F1 | [Empty states](workspace-layout.md#interaction-rules) |
+| Stage names that say what is there | F1 | [Decision W6](workspace-layout.md#decisions-for-the-maintainer) |
+| Tool forms in a fixed place | F7 | Later: [decision W5](workspace-layout.md#decisions-for-the-maintainer) |
+| Libraries where they are used | F8 | The tool and machine pickers, the menus and the palette; no place in the [frame](workspace-layout.md#the-frame) |
+| A first action on an empty project | F1 | [Design stage](workspace-layout.md#design) |
 
 ## Running the flows as the audit
 
-For U0, run F1 to F8 on the current build and again on each phase's build:
+For U0, run F1 to F8 on the current build, and again in U5 to [validate the whole](workspace.md#validating-the-whole):
 
-- **Sizes.** 1354 × 640, 1354 × 820 and 1920 × 985; text scale 1 and 1.5 (`PATIOCNC_FONT_SIZE=22`); English, Italian and the
-  pseudo-locale; millimetres and fractional inches. The same matrix as the [acceptance checks](workspace.md#acceptance-checks).
+- **Sizes.** [The matrix](workspace.md#the-matrix) of the proposal; text scale 1.5 is `PATIOCNC_FONT_SIZE=22`.
 - **Per flow.** Time, pointer clicks, keystrokes, stage switches, scrolls inside a panel, windows dragged, and wrong turns. One
   run by someone who knows the program and, where possible, one by someone who does not.
 - **Per screen.** The share of the canvas that is free of chrome, the number of rows of a list that are visible, and whether the

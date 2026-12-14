@@ -1,65 +1,71 @@
 # Workspace target layout
 
-A proposal for where things go, prepared for the [workspace work](workspace.md). **Not approved**: the
-[decisions](#decisions-for-the-maintainer) at the end are the maintainer's, and the audit (U0) tests them first. It builds on
-the [user flows](workspace-flows.md) (F1 to F8, and S1 to S9 for what the smallest window shows today) and the
-[research](workspace-research.md) (patterns P1 to P15, anti-patterns A1 to A13).
+The specification of where things go, for the [workspace proposal](workspace.md), which holds the scope, the work packages and
+how the result is validated. **Not approved**: the [decisions](#decisions-for-the-maintainer) and
+[open questions](#open-questions) are the maintainer's, and the audit (U0) measures before anything is built.
 
-The wireframes are drawn at 1354 × 640, the size that must keep working, in neutral boxes: they fix position and order, not
-colour, icons or wording. Those stay with the theme and the brand.
+It rests on three pages and does not repeat them: the [interface standards](../engineering/interface.md) (how anything must
+look and behave, in any plan), the [user flows](workspace-flows.md) (F1 to F8, and S1 to S9 for what the smallest window shows
+today) and the [research](workspace-research.md) (patterns P1 to P15, anti-patterns A1 to A13).
 
-## The idea in one paragraph
+**How to read it.** *Required* is part of a work package's gate. *Recommended* is the default: a change that departs from it
+says why in its PR. *Later* is outside this work and is written down only so the layout leaves room for it. The wireframes are
+drawn at 1354 × 640 and fix position and order only. They outline every control to show its extent; the real controls follow
+the standards (surfaces before lines, a button is a fill).
+
+## The idea
 
 One frame with fixed slots. **The stage decides what the slots hold, the selection decides what the inspector shows, and a
-feature registers into a slot instead of changing the layout.** The left side is what the job consists of (setup, objects,
-operations). The right side is the settings of whatever is selected. Nothing permanent floats over the drawing. One button
-exports, one place lists the checks, and the status bar says what the active tool expects next.
-
-## What the six words mean here
-
-| Goal | Rule the layout follows | Checked by |
-|---|---|---|
-| **Intuitive** | The same kind of thing is always in the same place: lists left, settings right, the next step top right. A selection is edited in one place | F2, F4: no surface hunt |
-| **Modern** | Docked, quiet chrome; an inspector that follows the selection; a command palette; no modal dialog for anything that has a preview | P7, P8, P11 |
-| **Clean** | Nothing permanent over the drawing; one primary button per screen; details behind a section with a one-line summary | canvas share in F2, F7 |
-| **Professional** | Dense but ordered forms with fixed section order; state shown on the row (stale, updating, warning); never a stale result shown as current | P4, P5, A7 |
-| **Feature rich** | Every command reachable from the menus and the palette; depth behind Advanced with a count of what is changed | P6, P11 |
-| **Extendable** | A new tool, operation kind, check or view is a registration into a slot that already has an overflow rule | [where a new feature goes](#where-a-new-feature-goes) |
+feature registers into a slot instead of changing the layout.** The left side is what the job consists of. The right side is
+the settings of the selected thing. Nothing permanent lies over the drawing. One button exports, one list holds the checks.
 
 ## The frame
 
-![The frame: eight fixed slots shared by every stage](../images/workspace/shell.svg)
+![The frame: seven fixed slots shared by every stage](../images/workspace/shell.svg)
 
-| # | Slot | Holds | Rule |
-|---|---|---|---|
-| 1 | **Header** | Menus, Undo and Redo, project name; the stage tabs; search, Checks, *Export G-code…*; window buttons | Undo, Redo and the tabs stay where they are today (A4). On a narrow window the menus fold into `☰` first, then search becomes an icon |
-| 2 | **Rail** | The navigator's views as labelled icons (Objects, Operations), and at the bottom the libraries (Tools, Machine) | Always visible. An icon has a label under it (A5). It is what remains of the navigator when that collapses |
-| 3 | **Navigator** | The job card (machine, stock, zero) pinned at the top; below it one view: the object and layer tree, or the operation list | Shows what exists. Holds no forms. One view at a time gets the full height (S5) |
-| 4 | **Context bar** | Options of the active drawing tool, or the actions that fit the selection (Combine, Align, Fillet, Offset, Array, *Add operation*); the zoom controls at its right end | Docked above the canvas. Overflows by priority into `⋯`, never wraps (S2) |
-| 5 | **Tools** | The drawing tools that are modes: Select, Edit points, Line, Rectangle, Ellipse, Polygon, Point, Text, Trim, Measure | Docked, one column: ten tools fit the 500 px the smallest window leaves. Not shown in Preview |
-| 6 | **Canvas footer** | View controls of the stage: grid and snap; 2D, split or 3D; the replay. *View ▾* lists the overlays (toolpaths, rapids, badges, guides, …) | View state only: nothing here changes the project |
-| 7 | **Inspector** | The settings of the selected thing, or a running task | One at a time, with a header that names it. See below |
-| 8 | **Status bar** | Left: what the active tool expects. Middle: selection count and cursor position. Right: toolpath state, estimated time, save state | Three zones that never move (P10). Generator diagnostics go to the tooltip of the state (S8) |
+| # | Slot | Its one job | Holds | Required rules |
+|---|---|---|---|---|
+| 1 | **Header** | The program and the job as a whole | Menus, Undo and Redo, project name; stage tabs; search, the two panel toggles, Checks, *Export G-code…*; window buttons | Undo, Redo, the tabs and the toggles stay where they are today (A4). Folding order when narrow: menus into `☰`, search to an icon, the name shortens; Checks and Export never fold |
+| 2 | **Navigator** | What the job consists of | The job card (machine, stock, zero) on top; under it one of two views, *Objects* (the layer and object tree) or *Operations* (the list), chosen with a two-way switch | No forms. The stage picks the view on entry (Design: Objects; Operations and Preview: Operations); a manual switch is remembered per stage with the project's layout |
+| 3 | **Context bar** | What can be done to the selection, or the options of the active tool | Left: what is selected. Middle: the stage's actions (Design: Combine, Align, Fillet, Offset, Array; Operations: Edit tabs, Start point; Preview: where the replay is). Right: zoom | Fixed height, one row. Actions keep their place and are greyed out with a reason; they overflow into `⋯` by priority and never wrap (S2). A canvas mode (placing tabs, rotating, editing points, editing a Part) shows its own bar here instead of floating |
+| 4 | **Tools** | Choosing a drawing mode | Select, Edit points, Line, Rectangle, Ellipse, Polygon, Point, Text, Trim, Measure | Docked, one column. Present in Design and Operations so the drawing does not move between them; in Operations a drawing tool switches to Design, as today. Absent in Preview |
+| 5 | **Canvas footer** | How the view is shown | Today's bottom bar, unchanged: grid and snap; Arrange and 2D + 3D; Toolpaths, Rapids, Guides; the replay in Preview | View state only |
+| 6 | **Inspector** | The settings of one thing | See [below](#what-the-inspector-shows) | One subject at a time, named in its header |
+| 7 | **Status bar** | What is going on | Left: what the active tool expects (the hints drawn over the canvas today). Middle: cursor position, or what the view is showing. Right: toolpath state, estimated time, save state | Three zones that never move. The time opens the existing breakdown; the state says "Updating…" and offers *Update now* where generation waits for idle; generator diagnostics (S8) go to its tooltip |
 
-The canvas itself keeps only what is part of the view: rulers, the view cube in 3D, and transient feedback such as menus, drag
-guides and the dynamic input beside the cursor.
+A rail of view icons was considered for slot 2 and dropped ([W7](#decisions-for-the-maintainer)): two views do not justify 56
+points of permanent width. It is the growth path if a third view arrives.
 
 ## What the inspector shows
 
-One rule decides it, in this order:
+*Required.* The subject is decided by the stage and the selection, in this order, and by nothing else:
 
-1. **A running task** (Offset, Array, Fillet, Text, Nest, a generator…): its form, the live ghost preview on the canvas, and its
-   buttons pinned at the bottom. Esc cancels. Closing it returns the inspector to what it showed before (F7).
-2. **A selected operation** (or several): its settings ([Operations](#operations)).
-3. **Selected shapes**: position and size, name and layer, the shape's own properties, and *Used by* with *Add operation*. This
-   replaces the selection bar that floats over the drawing today (S2).
-4. **A selected check**: what was found, where, and a button that goes to the setting that fixes it (F4).
-5. **Nothing selected, or the job card clicked**: Job setup (machine, stock size and thickness, XY and Z zero, material,
-   appearance, clamps). In Preview: the job summary.
+| Stage | First match wins |
+|---|---|
+| Design | selected shapes → **Shapes**; otherwise → **Job setup** |
+| Operations | active operation or operations → **Operation**; otherwise selected shapes → **Shapes**; otherwise → **Job setup** |
+| Preview | always → **Job summary** (tabs: Summary, G-code, Notes) |
 
-Rules that keep it calm (A2, A6): the header always says what is shown and for how many things; sections keep their order and
-are left out, not moved, when they do not apply; a section remembers whether it was open; a pin keeps the inspector on an
-operation while shapes are being picked for it; and a thing has one editor, so no setting is also editable in a dialog.
+An operation becomes active by a click on its row, by being added, or from a shape's *Used by*; Esc or a second click on the row
+clears it. While one is active, clicking shapes in the drawing changes the selection (shown in the context bar) and leaves the
+inspector on the operation, so tabs, start points and *Edit shapes…* are worked on without the panel jumping (F5).
+
+| Subject | Header | Body |
+|---|---|---|
+| Job setup | "Job setup" | Machine, stock size and thickness, XY and Z zero, material and appearance, clamps. Today's left-panel sections, moved |
+| Shapes, one | name · kind · layer | Position and size; name and layer; what only this kind has (a text: *Edit text*, *To outlines*; a Part: *Edit part*, *Make unique*; a linked feature: *Edit feature*); *Used by* |
+| Shapes, several | "N shapes" | The box's position and size; shared fields with *Mixed* where they differ; *Used by* with "(some)" |
+| Operation, one | number · name · [state](#operation-states) | The [sections](#operation-settings); result and findings pinned at the bottom |
+| Operation, several | "N operations" | Settings all of them have, *Mixed* where they differ; one undo step per change, as the shared card does today |
+| Operation with no shapes | state "Nothing to cut" | *Shapes* open, saying how to give it shapes |
+| Job summary | "Job summary" | *Checks*, *What this will do*, *Output* (work coordinates, split into files); *Setup sheet…* |
+
+Sections keep one order, are left out (not moved) when they do not apply, and remember whether they were open. A thing has one
+editor: no setting shown here is also editable in a dialog (A6).
+
+*Later (W5).* A tool such as Offset running here as a task with its buttons pinned at the bottom, instead of in a window over
+the drawing. It needs the [tool host](editing.md#extension-registries-phases-36). Until then tool windows stay as they are;
+*recommended*: they open beside the inspector, not over the selection.
 
 ## Stage by stage
 
@@ -67,161 +73,182 @@ operation while shapes are being picked for it; and a thing has one editor, so n
 
 ![Design at 1354 by 640 with one shape selected](../images/workspace/design.svg)
 
-1. The rail switches the navigator between Objects and Operations. Both are available in every stage; the stage only picks the
-   default.
-2. The job card. Clicking it shows Job setup in the inspector, in any stage (F6).
-3. The drawing tools, docked. The active one is filled.
-4. The context bar shows what can be done with this selection. With a drawing tool active it shows that tool's options instead.
-5. The inspector names what is selected. *Used by* is where a shape meets its operations.
-6. The stage tabs carry their number, which is also their shortcut (Ctrl+1, 2, 3).
-7. The status bar carries the mouse hints that are drawn over the canvas today.
+1. The switch between Objects and Operations.
+2. The job card; a click deselects and shows Job setup (F6).
+3. The drawing tools; the active one is filled.
+4. The context bar: the selection, then the actions. Undo and Redo are not repeated here (S7).
+5. The inspector with the Shapes subject. This replaces the selection bar drawn over the canvas (S2).
+6. The stage tabs with their number, which is their shortcut.
+7. The status bar with the tool's hints.
 
-An empty project shows three actions in the middle of the canvas (*Draw*, with the tool keys; *Import a file*, also by dropping
-it; *Open a sample*) and Job setup in the inspector (S9, P15).
+*Required.* An empty project shows three actions in the middle of the canvas (*Draw*, with the tool keys; *Import a file*, also
+by dropping one; *Open a sample*) and Job setup in the inspector (S9).
 
 ### Operations
 
 ![Operations at 1354 by 640 with one operation selected](../images/workspace/operations.svg)
 
-1. **Add operation** opens a gallery grouped by purpose (cut: Profile, Pocket, Drill; carve: V-carve, Inlay, Flute; relief: 3D
-   relief, Photo; pen: Draw) with a search field and the presets. A kind that cannot be used says why. This replaces the grid of
-   nine buttons (S4) and takes the same room however many kinds there are.
-2. **The list is the machine order** (P3). A row: colour and number, name, cutter and depth, time, state (up to date, updating,
-   stale, warning, error), cut on or off, shown or hidden. Drag or Alt+arrow reorders. A thin line marks where the cutter changes
-   (A13). Below the list: operation count, cutters and total time.
-3. **The inspector holds the settings in the same six sections for every kind** (P5): *Shapes* (what is cut, the side, whole
-   layers), *Tool* (the cutter and its resolved feeds), *Depth* (depth, pass depth, finishing), *Path* (direction, corners,
-   clearing, stepover), *Entry and holding* (ramp, lead-in, tabs, start point), *Advanced* (custom feeds, pause, air cut, with a
-   count of what is changed). A closed section shows its values in one line, so the whole operation reads without opening
-   anything. A value that differs from its default or preset carries a marker and a reset (P6).
-4. The operation's own warnings and its result are pinned at the bottom of the inspector, in view while values change.
-5. The footer switches the canvas between 2D, split and 3D.
-6. Checks is in the header in every stage.
+1. **Add operation** opens a gallery grouped by purpose with a search field; *Presets* beside it. A kind that cannot be used
+   says why. This replaces the grid of nine buttons (S4). *Required*: one button; *recommended*: groups Cut (Profile, Pocket,
+   Drill), Carve (V-carve, Inlay, Flute), Relief (3D relief, Photo), Pen (Draw).
+2. **The list is the machine order.** A row: number and colour swatch, name, cutter and depth; on the right the
+   [state](#operation-states), the time and the eye. Drag reorders, as today; the up and down buttons of today's card become
+   Alt+Up and Alt+Down and two menu entries. *Recommended*: a thin line where the cutter changes (A13). Under the list: count, cutters, total time.
+3. The inspector with the Operation subject.
+4. The operation's result and its findings, pinned so they stay in view while values change.
+5. The canvas footer.
+6. Checks, in the header in every stage.
 
-Several operations selected: the same inspector with *Mixed* where they differ, as today's shared card. A shape selected in the
-drawing selects its operation, as today.
+#### Operation states
+
+*Required.* One state per operation, decided in core with a test, shown with a sign and a word (never colour alone) on the row
+and in the inspector header. First match wins:
+
+| State | When | Shown as |
+|---|---|---|
+| Updating | Its inputs changed and the new toolpath is not there yet (`stale::stale_ops`) | The old path greyed, as today; findings of the old result are not shown as current |
+| Error | A finding that blocks export, or generation refused it | Error sign and count |
+| Warning | Other findings | Warning sign and count |
+| Nothing to cut | No shapes, every shape skipped, or no toolpath came out (with the reason the generator gives) | Sign and the reason |
+| Up to date | None of the above | A quiet tick |
+
+Hidden in the view (the eye) is not a state and never changes what is cut. PatioCNC has no "disabled" operation today; see
+[Q1](#open-questions).
+
+#### Operation settings
+
+*Required.* Every kind uses the same sections in the same order; a kind leaves out what it does not have. Which section a
+setting belongs to is a function in core beside `opkind::group`, with a test that every row of `Setting::ROWS` has exactly
+one. A closed section shows its values in one line. *Recommended* assignment:
+
+| Section | Settings (`opkind::Setting`) |
+|---|---|
+| **Shapes**: what is cut | `Shapes`, `Layers`, the side or type, `Piece`, `PieceStock` |
+| **Tool**: with what | `Tool`, `Tool2`, `Rest`, `Custom`, `Custom2` |
+| **Depth**: how deep | `Depth`, `PassDepth`, `Flat`, `FlatPass`, `Lift`; with the finishing pass: `FinishPass` |
+| **Path**: how the cutter moves | `Dir`, `Corners`, `WallLeave`, `Fit`, `FlatStock`, `FlatCusp`, `Join`, `Hatch`, `HatchLines`, `Repeat`, `Dwell`, the relief steps (`Rough…`, `Finish…`, `DetailStepover`), `FluteProfile`, `FlutePattern`, `Clearing`, `Adaptive`, `Trochoidal`, `CornerSlow` |
+| **Entry and holding** | `Ramp`, `Tabs`, `TabLayout`, `Helix`, `Lead` |
+| **At the machine** | `Air`, `Pause` (both advanced today, so the section shows only when one is in use or the filter is open) |
+
+`Preset` is in the header. The picture of a photo V-carve, the two steps of a relief and a flute's profile keep their own
+bodies inside *Path*.
+
+**Advanced is a filter, not a section** ([W12](#decisions-for-the-maintainer)). It is today's rule kept and not decided again
+here: one *Advanced options* switch for all operations, `opkind::group` says which settings are advanced, `opkind::folded` says
+which of those show anyway because they are in use, and the switch carries the count of `opkind::advanced_on`. Depth says what it is measured from ("from stock top")
+and, when it reaches the thickness, that it cuts through.
 
 ### Preview
 
 ![Preview at 1354 by 640](../images/workspace/preview.svg)
 
-1. The same operation list, now for looking: the eye hides an operation in the view, a click moves the replay to it.
-2. The replay controls are the canvas footer of this stage.
-3. The inspector has the job summary: *Checks* first, then *What this will do*, then *Output* (work coordinates, split into
-   files). G-code and Notes are tabs beside it, as today.
-4. **Export G-code… exists once**, in the header (S6, A6, P9). It is the filled button in Preview and a quiet one in the other
-   stages. It opens the review that exists today, and it says why when it cannot export.
+1. The same list, for looking: the eye hides an operation in the view; a click moves the replay to it. It replaces the
+   *Operations* section of today's Export panel.
+2. The replay, in the canvas footer as today.
+3. The Job summary. A finding in *Checks* says what, why and what to do, shows the place in the view, and its operation name
+   goes to that operation.
+4. ***Export G-code…* exists once**, in the header (S6). Filled in Preview, quiet in the other stages, where it switches to
+   Preview and opens today's review. It says why when it cannot export.
 
-## Small windows and large text
+*Required*: the stage's saved key stays `export`; only the label changes ([W6](#decisions-for-the-maintainer)).
 
-![A 900 point wide window: the navigator opens over the canvas](../images/workspace/narrow.svg)
+## Sizes
 
-1. The rail stays. A click on a view opens the navigator.
-2. The navigator lies **over** the canvas and closes with a click outside it. The inspector stays docked, because it is where
-   the work happens.
-3. The menus are in `☰`; the stage tabs sit beside the project name instead of in the centre.
+*Required.* Panel widths are fixed and multiply by `text_scale`, as today; nothing is resizable (see *Later*).
 
-| Width (points) | Rail | Navigator | Tools | Canvas | Inspector |
-|---|---|---|---|---|---|
-| 1354 and up | 56 | 264 docked (resizable, 240 to 420) | 40 | 654 and up | 340 (resizable, 320 to 440) |
-| about 900 to 1353 | 56 | over the canvas on demand | 40 | 464 and up | 340 |
-| 680 to about 900 | 56 | over the canvas on demand | 40 | the rest | over the canvas on demand, from a handle at the right edge |
+| Slot | Width (points at text scale 1) | Today |
+|---|---|---|
+| Navigator | 264 | 394 (left panel) |
+| Inspector | 360, to be proven ([Q3](#open-questions)) | 440 (right panel) |
+| Tools | 40 | floats over the canvas |
+| Canvas, at least | 520 | 520 |
 
-At 1354 × 640 that gives the drawing 654 × 500 points with nothing on top, against 521 wide today with about half covered while
-a shape is selected (S1, S2). At a 1.5 text scale, 1354 pixels behave like about 900 points, so the second row is what a laptop
-at large text gets: it is a first-class state, not a fallback.
+![A 960 point wide window: the navigator opens over the canvas](../images/workspace/narrow.svg)
 
-Today the operations panel hides first and the project panel second. This proposal reverses that order
-([D10](#decisions-for-the-maintainer)). The [form rules](workspace.md#form-layout) decide how rows reflow inside the inspector.
+1. The navigator's toggle in the header opens it **over** the canvas when it does not fit; 2. it closes with a click outside
+it or Esc; 3. the menus are in `☰` and the tabs sit beside the project name.
 
-## Interaction rules
+| Window width ÷ text scale | Navigator | Inspector |
+|---|---|---|
+| 1184 and up | docked | docked |
+| 920 to 1183 | over the canvas, on demand | docked |
+| 680 to 919 | over the canvas, on demand | over the canvas, on demand |
 
-- **Select, then act.** Geometry first, then the operation or the tool (P2). An action that needs a selection is greyed out and
-  says why, as now.
-- **One primary button per screen**, filled, in the header. Buttons inside the inspector are quiet, except a task's *Apply*.
-- **A task has one footer.** *Apply* and *Close* for tools that can be used again, *OK* and *Cancel* for those that finish, in
-  the same place, with Enter and Esc. No task covers the drawing it previews (F7).
-- **Managers stay windows.** The tool library, the machine manager and Preferences are centred windows over a dimmed program:
-  they are about the setup, not the job. They open from the rail, the menus, the palette and from the control that needs them
-  (*Manage tools…* in the tool picker), and they return to the control that opened them (F8).
-- **Checks never block and are never a dialog.** The header shows the worst level and the count, with one sign and colour per
-  level as [`msg`](../features/interface.md) defines. The banner under the header is kept for messages about the program (a file
-  that could not be opened), not for toolpath findings.
-- **State is on the thing.** Stale, updating, warning and error are drawn on the operation row and in the inspector header, and
-  the status bar says the same for the whole job (P4).
-- **Progressive disclosure, one form.** Everything a job usually needs is visible; the rest is in *Advanced* with a count. No
-  second "simple" interface (P6, A12).
-- **Empty states offer the next step**: an empty project, an empty operation list ("Select shapes, then Add operation"), no
-  clamps, no tools that fit.
-- **Keyboard.** Every slot is reachable by key (one key cycles navigator, canvas and inspector); the palette lists every action with
-  its shortcut; Tab order follows the visual order, as the [acceptance checks](workspace.md#acceptance-checks) require.
-- **Text.** Labels wrap or stack, names ellipsize with the full name on hover and focus, and a rail or tab label is a whole word
-  in every language. The pseudo-locale is part of every check.
+At 1354 × 640 and text scale 1 the drawing gets 690 × 500 points with nothing on it, against 521 wide today with about half
+covered while a shape is selected (S1, S2). At text scale 1.5 the same window is in the second row: the navigator is on demand
+and the inspector stays. Today that window loses the operations panel instead; the order is reversed on purpose
+([W10](#decisions-for-the-maintainer)). Inside the inspector the [form rules](workspace.md#form-layout) apply: one control per
+row unless two fit.
+
+*Later.* Resizable or dockable panels; a density setting.
+
+## Duplicates this removes
+
+*Required*: each line is closed by the work package that builds its replacement, in the same change.
+
+| Today | Twice or more because | After |
+|---|---|---|
+| Undo and Redo | header and drawing toolbar (S7) | header |
+| *Export G-code…* | header and the bottom of the Export panel (S6) | header |
+| The operation list | cards in Operations and rows in the Export panel | one list in the navigator |
+| Creating an operation | nine buttons and *Operation presets* above the cards | one gallery button; *Used by* keeps its own job, linking a shape to operations |
+| Toolpath findings | bar under the header, centred window, Export panel section, export review, markers | one Checks list, opened from the header; markers stay in the views; the review links to the list; the bar is for messages about the program |
+| Stock and zero | a form in Design and a summary card in Operations | the job card everywhere, one Job setup |
+| Mouse hints and selection count | over the canvas and in the status bar | hints in the status bar, the selection in the context bar |
+| Time | three status segments, the cards, the Export panel | one total in the status bar with the breakdown behind it; per operation on its row |
+
+Menus, the palette, shortcuts and right-click stay: they are ways to one action, not copies.
 
 ## Where a new feature goes
 
-The point of fixed slots: adding a feature is adding an entry. The registries are the
-[editing plan's](editing.md#extension-registries-phases-36); the layout gives each entry a home and an overflow rule.
+The registries belong to the [editing plan](editing.md#extension-registries-phases-36); the layout gives each entry a home and
+an overflow rule, so a feature adds an entry and no layout.
 
-| A new… | Registers as | Appears in | When there are many |
-|---|---|---|---|
-| Drawing tool (a mode) | tool descriptor | Tools column, Draw menu, palette, shortcut window | Related tools share a button with a flyout |
-| Modify tool or generator | tool descriptor with a selection rule | Context bar when the selection fits, Modify or Generate menu, right-click, palette; its form runs as a task | Context bar overflows into `⋯` by priority |
-| Operation kind | operation descriptor with settings | The *Add operation* gallery under its group; the six inspector sections filled from its settings; a row in the list | The gallery scrolls and searches; groups collapse |
-| Setting of an operation | setting definition | Its section of the inspector, with marker, reset and multi-edit | Goes to *Advanced* unless most jobs need it |
-| Check | check descriptor | The Checks list, the row badge, the export review | Grouped by operation and level |
-| Overlay or view option | overlay descriptor | *View ▾* in the canvas footer, View menu, palette | The list scrolls; the two most used stay as toggles |
-| Importer or exporter | format descriptor | One Import and one Export entry, drag and drop | Chosen by file type |
-| Navigator view | view descriptor | A rail icon with a label | The rail scrolls; rarely used views go behind `⋯` |
-| Machine, post, tool library | files, as today | The managers | Search and groups, as today |
+| A new… | Appears in | When there are many |
+|---|---|---|
+| Drawing tool (a mode) | Tools column, Draw menu, palette | Related tools share a button with a flyout |
+| Modify tool or generator | Context bar, Modify or Generate menu, right-click, palette | The bar overflows into `⋯` by priority |
+| Operation kind | Its group in the gallery; the five sections from its settings; a row | The gallery scrolls and searches |
+| Setting | Its section, with reset and multi-edit | Advanced unless most jobs need it |
+| Check | The Checks list, the row's state, the export review | Grouped by operation and level |
+| View option | The canvas footer's menu, View menu, palette | The menu scrolls |
+| Navigator view | A third position of the switch | From four, the switch becomes a rail (W7) |
 
-What a feature may not do: add a permanent control to the canvas, a button to the header, a new kind of window, or a section
-order of its own. That is the [extension proof](editing.md#phase-10--prove-extension-ergonomics-m) seen from the layout.
-
-## What does not change
-
-- The three stages, their shortcuts and the rule that an action switches to its stage.
-- One action list behind menus, palette, shortcuts and right-click; `tr` for every string; colours and sizes from the theme.
-- Undo and Redo in the header; the project name; light, dark and desktop colours; the brand.
-- Background generation, stale marking, the independent read-back checks, and every CAM result: no golden file changes.
-- The 2D and 3D views themselves, the view cube, rulers, snapping, the dynamic input, drag reorder, presets, multi-edit, Solo,
-  hover links between shapes, paths and operations. They move into a slot; they are not redesigned.
-- No docking system and no second layout to maintain ([non-goals](workspace.md#goals-and-non-goals)).
+A feature may not add a permanent control to the canvas or the header, a new kind of window, or a section order of its own
+([extension proof](editing.md#phase-10--prove-extension-ergonomics-m)).
 
 ## Decisions for the maintainer
 
-Each is a recommendation with the alternative that was weighed. U0 should produce the number that settles it.
+Recommendation, the alternative weighed, and what the audit should measure. Numbered W so they are not confused with the
+rebrand's D decisions.
 
-| # | Recommendation | Alternative | Why | U0 settles it with |
+| # | Recommendation | Alternative | Trade-off | Settled by |
 |---|---|---|---|---|
-| D1 | A right-hand inspector in every stage; the floating selection bar goes | Keep the bar and dock it in the context bar | One editing place; frees the drawing (S2, P7). Costs 340 points of width in Design, where there is room | Canvas share and time in F2 |
-| D2 | The operation list moves to the navigator; the selected operation's settings fill the inspector | (a) Keep the cards in place on the right and only fix widths and the button grid. (b) List above form in the right panel | The list stays readable and the form gets the full height at 640 px (S4, P3). The largest change to habits: (a) is the fallback if U0 shows little pain | Scrolls and time in F2 and F5 |
-| D3 | Job setup is edited in the inspector, from the job card or with nothing selected | Keep Machine and Stock as a form in the left panel | Reachable from every stage (F6); gives the Objects list its height back (S5). The card stays top left, where the form is today | Stage switches in F6 |
-| D4 | Drawing tools in a docked column, actions in a docked context bar | One docked horizontal strip with overflow | Ten modes fit the height and never wrap (S2); the bar changes with the selection, the column does not | Canvas share; tool-finding time |
-| D5 | Tool windows run as tasks in the inspector | Keep them floating, but opened beside the drawing | Never covers its own preview (S3, F7). Depends on the tool host of the editing plan, so it lands tool by tool | Window drags in F7 |
-| D6 | The third stage is called *Preview*; *Export G-code…* is one header button in all stages | Keep *Export* as the stage name | The stage is where you look and check; the button is the action (F1, P9). Only the label changes: the saved key stays `export` | First-click test in F1 |
-| D7 | A labelled rail switches navigator views and is the collapsed navigator | Stacked collapsible sections, as today | One view gets the height; translation-proof; the home for future views | Rows visible in S5 |
-| D8 | One Checks entry in the header; the banner is for program messages only | Keep the bar under the header for toolpath warnings | Five surfaces become one list with links (F4, P12) | Surfaces visited in F4 |
-| D9 | Status bar in three zones; hints move there from the canvas; diagnostics into a tooltip | Leave as is | Clears the canvas; says what matters at each step (S8, P10) | Review |
-| D10 | In a narrow window the navigator collapses first and the inspector stays | Today's order: operations panel first | The inspector is the working surface | Task success at 900 points |
-| D11 | *Add operation* is one button with a grouped gallery | Keep a button per kind | Nine kinds already wrap to three rows (S4) | Time to add an operation |
+| W1 | An inspector in every stage; the floating selection bar goes | Dock the bar in the context bar | One editing place and a clear drawing (S2), for 360 points of width in Design | Canvas share and time in F2 |
+| W2 | The operation list in the navigator, the active operation's settings in the inspector | (a) Keep today's cards and fix only widths and the button grid. (b) List above form on the right | List stays readable, form gets the height (S4). The largest change to habits; (a) is the fallback if U0 shows little pain | Scrolls and time in F2, F5 |
+| W3 | Job setup in the inspector when nothing is selected, from the job card in any stage | Keep Machine and Stock as a form on the left | Reachable everywhere (F6), Objects list gets its height (S5); the form leaves the side it is on today | Stage switches in F6 |
+| W4 | Drawing tools in a docked column, actions in a docked context bar | One docked horizontal strip with overflow | Never wraps (S2), costs 40 points of width | Canvas share |
+| W5 | *Later*: tool windows become tasks in the inspector | Keep floating windows for good | Never covers its preview (S3), but needs the tool host; not in this work | Window drags in F7 |
+| W6 | The third stage is labelled *Preview*; one *Export G-code…* in the header | Keep the label *Export* | The stage is where you look, the button is the act (F1); costs a renamed tab, new translations and a tour update | First-click test in F1 |
+| W7 | A two-way switch at the top of the navigator. **Changed**: the first draft had an icon rail | The rail | Canvas first: no permanent width for two views | Review |
+| W8 | One Checks list from the header | Keep the bar under the header for findings | Five surfaces become one (F4) | Surfaces visited in F4 |
+| W9 | Status bar in three zones | Leave as is | Hints leave the canvas (S8) | Review |
+| W10 | When narrow, the navigator gives way first | Today's order | The inspector is where the work is | Task success at 960 points |
+| W11 | One *Add operation* gallery | A button per kind | Nine already wrap to three rows (S4) | Time to add an operation |
+| W12 | Advanced stays a global filter inside the topic sections. **Changed**: the first draft had an *Advanced* section | A sixth section that collects rare settings | A setting keeps one place by topic; keeps today's rule | Review |
+| W13 | In Operations the active operation holds the inspector while shapes are clicked | The last click wins | No jumping panel while placing tabs (F5); a shape's size is one Esc away | F5 |
 
-Moving things people know is the main risk (A4). The answer is not a "classic layout" switch, which is a second layout to
-maintain, but order and restraint: ship a phase at a time, keep Undo, the tabs, the shortcuts and the job card where they are,
-update the tour and the walkthrough in the same change, and list what moved in the changelog.
+## Open questions
 
-## How this fits the phases
+Not decided here, because they change the project model or need a measurement.
 
-| Phase of the [proposal](workspace.md#roadmap) | Builds from this page | Decisions it needs |
-|---|---|---|
-| U0 audit | Runs the [flows](workspace-flows.md#running-the-flows-as-the-audit) and settles the table above | all |
-| U1 workspace shell | The frame: header with Checks and one export button, rail, navigator that collapses to the rail, the inspector slot with Job setup, the three status zones, the collapse order | D3, D6 to D10 |
-| U2 design workspace | Docked tools and context bar, shape inspector, the empty-project state | D1, D4 |
-| U3 operations workspace | Operation list in the navigator, the six-section inspector, the gallery, the [form rules](workspace.md#form-layout) | D2, D11 |
-| U4 simulation and export | The list reused in Preview, summary, replay in the footer | D6 |
-| U5 interaction consistency | Task footer convention, keyboard paths between slots, empty states, the gallery page of components | D5 |
-
-Coordination: the slots do not wait for the registries. Content can move into a slot hand-wired and be registered later, when
-[phase 3 and 4 of the editing plan](editing.md#phases) reach it; tasks in the inspector (D5) follow that plan's tool host, and
-generated inspector sections follow the typed settings of the [model plan](model.md#r23-settings-and-resolved-operations). None
-of this is ahead of the roadmap's [next change](../../ROADMAP.md#next-change).
+- **Q1. Switching an operation off.** Competing programs have a cut-or-skip toggle per operation beside the eye, and F5 would
+  use one. PatioCNC has it per shape instance only. It is a model and CAM change, so it is outside this work; if wanted it goes
+  to the [product plan](product.md). The row leaves room for it.
+- **Q2. A depth that follows the stock thickness.** Same: today a depth is a number. This work only shows when a depth reaches
+  the thickness (F6).
+- **Q3. Is 360 points enough for the inspector?** Today's cards are laid out for 440 with two controls on a row. The first
+  package of the operations work proves it on the widest card (V-carve, Italian, fractional inches, text scale 1.5) or picks
+  400; the canvas keeps 650 either way.
+- **Q4. Who runs the audit's flows.** One person who knows the program is the minimum; one who does not would make the
+  first-click and discovery measures mean something.

@@ -47,9 +47,14 @@ Unreadable settings and tool libraries are reported and moved aside by `persist:
 
 `Document` is the production project writer. Its history is the inverse journal (`history::journal`): each step keeps the
 typed `Change`s that undo it, its scope (drawing, project or both), a footprint of what it wrote and read, and the selection
-around it. No step holds a project snapshot. `Document::edit` and `edit_continuous` are the private delta adapter of the writer
-migration: they compare a transient copy of the state before the edit with the state after it (`document::derive`) and record
-only the inverse. A scoped undo or redo refuses a step that would have to skip a later step it cannot commute with. The automatic
+around it. No step holds a project snapshot. `Document` takes only typed batches: `apply` (one step), `apply_selecting`
+(one step that also sets the selection) and `apply_continuous` (a frame of the open gesture, closed by `end_continuous` and taken
+back by `cancel_continuous`, which Esc calls during a canvas drag). Application commands in `src/commands/` build the batches:
+hot paths (drags, nudges, node and tab edits, property values) build their replacements directly; structural commands (arrays,
+Parts, generators, imports, the project panel's cards) run the existing project helpers on a private working copy and turn the
+difference into typed changes (`commands::derived`, matched by stable id). The working copy never reaches the journal. The GUI
+calls named commands only; `App::edit` is a test fixture, and the screenshot scenes use a scene-only scripted helper.
+`gui/src/lints/app.rs` keeps production code off `Document`'s retired closure writers. A scoped undo or redo refuses a step that would have to skip a later step it cannot commute with. The automatic
 tool and machine syncs record no step and discard the steps whose replay would overwrite what they synced. The headless
 `document::journaled` coordinator combines the same journal with typed gestures and saved identity. The
 [editing plan](../plans/editing.md#migration-sequence-and-pilot) gives the order in which writers move to typed commands.

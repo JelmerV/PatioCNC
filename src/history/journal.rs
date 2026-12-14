@@ -276,25 +276,6 @@ impl Journal {
         Some(d)
     }
 
-    /// Record a step whose effect is already in `data`: `inverse` puts the state back, `forward` is the batch that made it.
-    /// Used by the delta adapter, which derives both from a transient copy of the state before the edit.
-    pub(crate) fn push_derived(
-        &mut self,
-        label: String,
-        changed: Changed,
-        inverse: Vec<Change>,
-        forward: &[Change],
-        before: &Selection,
-        after: &Selection,
-    ) {
-        self.push(
-            label,
-            Applied { changed, inverse },
-            footprints(forward),
-            selection_change(before, after),
-        );
-    }
-
     fn step(
         &mut self,
         data: &mut ProjectData,

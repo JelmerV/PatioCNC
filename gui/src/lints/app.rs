@@ -956,14 +956,18 @@ fn menus_and_the_palette_are_built_from_actions() {
     );
 }
 
-/// The production call sites of the delta adapter (`Document::edit`/`edit_continuous` and the `App` wrappers around them),
-/// per file, outside tests. The writer migration (editing plan, phase 2) ports them to typed commands; this list may only
-/// shrink, and every entry must match exactly so a port removes its line. It reaches zero when the adapter is deleted.
-const ADAPTER_CALLS: &[(&str, usize)] = &[];
+/// Production code that may run a project helper on a private working copy (`commands::derived`, `commands::run`,
+/// `commands::run_continuous`) instead of calling a named command: the core's own command modules, and the scripted
+/// screenshot scenes. Everything else in the GUI calls named commands (editing plan, phase 2d).
+const DERIVED_ALLOWED: &[&str] = &["gui/src/scenes.rs"];
 
+/// Ext 2d architecture lint. Production code has no closure writer over a project (`.edit(`/`.edit_continuous(` reached
+/// zero in Ext 2c and stays there), the GUI reaches the working-copy commands only from [`DERIVED_ALLOWED`], and the
+/// history stores no project snapshot.
 #[test]
-fn adapter_call_sites_only_shrink() {
-    let mut found: Vec<(String, usize)> = Vec::new();
+fn no_raw_project_mutation_and_no_snapshot_history() {
+    let mut closures: Vec<String> = Vec::new();
+    let mut derived: Vec<String> = Vec::new();
     for (root, prefix, test_only) in [
         (gui_src(), "gui/src/", GUI_TEST_ONLY),
         (core_src(), "src/", CORE_TEST_ONLY),
@@ -980,26 +984,50 @@ fn adapter_call_sites_only_shrink() {
             if is_test_only(test_only, &root, &rel) {
                 continue;
             }
+            let path = format!("{prefix}{rel}");
             let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
-            let n = find_pattern(&clean, ".edit(").len()
-                + find_pattern(&clean, ".edit_continuous(").len();
-            if n > 0 {
-                found.push((format!("{prefix}{rel}"), n));
+            if !find_pattern(&clean, ".edit(").is_empty()
+                || !find_pattern(&clean, ".edit_continuous(").is_empty()
+            {
+                closures.push(path.clone());
+            }
+            let uses_derived = [
+                "commands::derived(",
+                "commands::run(",
+                "commands::run_continuous(",
+            ]
+            .iter()
+            .any(|p| !find_pattern(&clean, p).is_empty());
+            if prefix == "gui/src/" && uses_derived && !DERIVED_ALLOWED.contains(&path.as_str()) {
+                derived.push(path);
             }
         }
     }
-    let want: Vec<(String, usize)> = ADAPTER_CALLS
-        .iter()
-        .map(|(f, n)| (f.to_string(), *n))
-        .collect();
-    assert_eq!(
-        found,
-        want,
-        "adapter call sites changed; a port removes or lowers its entry, and no new site may appear:\n{}",
-        found
-            .iter()
-            .map(|(f, n)| format!("    (\"{f}\", {n}),"))
-            .collect::<Vec<_>>()
-            .join("\n")
+    assert!(
+        closures.is_empty(),
+        "closure writers in production code: {closures:?}"
     );
+    assert!(
+        derived.is_empty(),
+        "GUI code runs a working-copy command instead of a named one in core: {derived:?}"
+    );
+    let mut hist = Vec::new();
+    collect_rs(&core_src().join("history"), &mut hist);
+    hist.push(core_src().join("history.rs"));
+    for f in hist {
+        let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
+        for pat in [
+            "Arc<ProjectData>",
+            "Vec<ProjectData>",
+            "Box<ProjectData>",
+            "before: ProjectData",
+            "snapshot: ProjectData",
+        ] {
+            assert!(
+                find_pattern(&clean, pat).is_empty(),
+                "{}: `{pat}`: history steps keep typed inverses, never a project snapshot",
+                f.display()
+            );
+        }
+    }
 }

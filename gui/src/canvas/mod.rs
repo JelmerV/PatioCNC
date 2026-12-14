@@ -107,7 +107,12 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         } else if !app.canvas.measure.is_empty() {
             app.canvas.measure.clear();
         } else if !matches!(app.canvas.drag, Drag::None) {
+            // M2: the drag's content and selection come back, with no step and no reused id
             app.canvas.drag = Drag::None;
+            let c = app.doc.cancel_continuous();
+            if c.any() {
+                app.after_edit(&c);
+            }
         } else if app.canvas.rotate_mode {
             app.canvas.rotate_mode = false;
             app.canvas.rot_pivot = None;
@@ -718,6 +723,54 @@ mod interaction_tests {
         r.frame(vec![egui::Event::PointerMoved(b)], Modifiers::NONE);
         assert!(matches!(r.app.canvas.drag, Drag::Move { .. }));
         assert!(shown(&mut r));
+    }
+    #[test]
+    fn esc_during_a_move_drag_puts_the_shape_back_with_no_step() {
+        // M2: Esc cancels the open gesture: content and selection as before it, no history entry
+        let mut r = Rig::new();
+        r.app.edit(None, |d| {
+            d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, None)]
+        });
+        let before = r.app.doc.data().clone();
+        let steps = r.app.doc.history().undo_len();
+        let (a, b) = (Pos2::new(308.0, 348.0), Pos2::new(368.0, 348.0));
+        r.frame(vec![egui::Event::PointerMoved(a)], Modifiers::NONE);
+        r.frame(
+            vec![egui::Event::PointerButton {
+                pos: a,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }],
+            Modifiers::NONE,
+        );
+        r.frame(vec![egui::Event::PointerMoved(b)], Modifiers::NONE);
+        assert!(matches!(r.app.canvas.drag, Drag::Move { .. }));
+        assert_ne!(
+            r.app.doc.data().loops,
+            before.loops,
+            "the drag moved the shape"
+        );
+        r.t += 0.1;
+        let _ = r.ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0))),
+                time: Some(r.t),
+                events: vec![egui::Event::Key {
+                    key: Key::Escape,
+                    physical_key: Some(Key::Escape),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ctx| handle_keys(ctx, &mut r.app),
+        );
+        assert!(matches!(r.app.canvas.drag, Drag::None));
+        assert_eq!(r.app.doc.data().loops, before.loops);
+        r.app.doc.end_continuous();
+        assert_eq!(r.app.doc.history().undo_len(), steps, "no step");
     }
     #[test]
     fn drawing_with_alt_and_shift_commits_a_centred_circle_even_if_keys_are_released_at_mouse_up() {

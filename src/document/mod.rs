@@ -1,15 +1,15 @@
-//! The open project: the only writer of its data. Every user edit goes through [`Document::edit`] (one undo step) or
-//! [`Document::edit_continuous`] (one undo step for a whole drag or typing session), which run `ids::normalize` and
-//! `shapes::repair_refs` after the change, record the step, bump the edit version and say which part of the project changed.
-//! The history is the inverse journal (`history::journal`): these two writers are the private delta adapter of the writer
-//! migration (`derive`), which compares a transient copy of the state before the edit with the state after it and keeps only
-//! the typed inverse.
-//! There is no `&mut ProjectData` accessor and no other mutation closure: view state (`act`, `hidden_ops`), the automatic
+//! The open project: the only writer of its data. Every edit is a batch of typed changes (`edit::Change`) applied through
+//! the inverse journal (`history::journal`): [`Document::apply`] makes one undo step, [`Document::apply_continuous`] joins a
+//! frame to the open gesture (a drag, a slider, typing), which [`Document::end_continuous`] closes into one step and
+//! [`Document::cancel_continuous`] takes back. Each batch is validated against the state it produces, its inverse is
+//! recorded, the edit version is bumped and the part of the project that changed is reported. Application commands
+//! (`crate::commands`) build the batches.
+//! There is no `&mut ProjectData` accessor and no mutation closure: view state (`act`, `hidden_ops`), the automatic
 //! syncs with the tool library and the machine list, and the scratch copies of tool previews each have a narrow method.
 //!
 //! The GUI, the CLI, tests and fuzz runs all edit a project through it (`docs/architecture/document.md`).
-use crate::history::journal::{prune_selection, Gesture, Selection};
-use crate::history::{self, History, Scope};
+use crate::history::journal::{Gesture, Selection};
+use crate::history::{History, Scope};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Machine, ProjectData, ProjectFile, Tool};
 use crate::{ids, shapes};
@@ -43,19 +43,6 @@ impl Changed {
     }
 }
 
-/// An open continuous gesture. Its transient copy of the state before it becomes one journal entry when it closes.
-struct ContinuousEdit {
-    /// The project before the gesture's first changing frame. Silent syncs during the gesture are applied to it too, so
-    /// they never become part of the step.
-    before: Arc<ProjectData>,
-    /// The selection before the gesture.
-    before_sel: Selection,
-    /// The label given by the frame that opened the gesture.
-    label: Option<String>,
-    /// Whether the project had unsaved changes before the gesture: a gesture that ends where it began puts this back.
-    before_modified: bool,
-}
-
 fn typed(sel: &BTreeSet<u64>) -> Selection {
     sel.iter().map(|id| ObjectId::from_wire(*id)).collect()
 }
@@ -69,16 +56,13 @@ const SCRATCH_VER: u64 = 1 << 63;
 
 /// The open project with its undo history, selection and save state.
 pub struct Document {
-    /// Private, with no `&mut` accessor and no unrestricted closure: [`Document::edit`] and [`Document::edit_continuous`] are the
-    /// way to change it (`tests/document_lint.rs` checks this file for others).
+    /// Private, with no `&mut` accessor and no closure over it: typed batches ([`Document::apply`],
+    /// [`Document::apply_continuous`]) are the way to change it (`tests/document_lint.rs` checks this file for others).
     file: ProjectFile,
     hist: History,
     sel: BTreeSet<u64>,
     edit_ver: u64,
     edit_snap: Option<(u64, Arc<ProjectData>)>,
-    /// `history::part_fingerprints` of the data at an edit version, so a continuous frame hashes the project once, not twice.
-    edit_fp: Option<(u64, (u64, u64))>,
-    continuous: Option<ContinuousEdit>,
     /// An open typed gesture ([`Document::apply_continuous`]) and whether the project was dirty before it.
     gesture: Option<(Gesture, bool)>,
     /// Library syncs that arrived during a typed gesture: applied in order when it closes.
@@ -107,8 +91,6 @@ impl Document {
             sel: BTreeSet::new(),
             edit_ver: 0,
             edit_snap: None,
-            edit_fp: None,
-            continuous: None,
             gesture: None,
             deferred: Vec::new(),
             path,
@@ -148,168 +130,17 @@ impl Document {
     fn bump(&mut self) {
         self.edit_ver = self.edit_ver.wrapping_add(1);
         self.edit_snap = None;
-        self.edit_fp = None;
-    }
-
-    /// The fingerprints of the data as it is now, worked out at most once per edit version (every change of the fingerprinted
-    /// data bumps the version, as the memos keyed on it rely on; view state is not fingerprinted).
-    fn fingerprints(&mut self) -> (u64, u64) {
-        match self.edit_fp {
-            Some((v, fp)) if v == self.edit_ver => fp,
-            _ => {
-                let fp = history::part_fingerprints(&self.file.data);
-                self.edit_fp = Some((self.edit_ver, fp));
-                fp
-            }
-        }
-    }
-
-    fn fix_up(d: &mut ProjectData) {
-        ids::normalize(d);
-        shapes::repair_refs(d);
-    }
-
-    fn changed_between(a: (u64, u64), b: (u64, u64)) -> Changed {
-        Changed {
-            drawing: a.0 != b.0,
-            rest: a.1 != b.1,
-        }
-    }
-
-    /// One discrete undo step named `label` (or, when `None`, by `changes::label`). Closes an open continuous step first.
-    /// When nothing changed there is no step, the edit version stays and `Changed::default()` comes back.
-    pub fn edit<R>(
-        &mut self,
-        label: Option<&str>,
-        f: impl FnOnce(&mut ProjectData) -> R,
-    ) -> (R, Changed) {
-        self.end_continuous();
-        let before = self.file.data.clone();
-        let r = f(&mut self.file.data);
-        Self::fix_up(&mut self.file.data);
-        let sel = typed(&self.sel);
-        let changed = self.record_since(&before, sel, label);
-        if changed.any() {
-            self.bump();
-            self.modified = true;
-        }
-        (r, changed)
-    }
-
-    /// The adapter: records the difference between `before` and the current data as one journal step (none when only view
-    /// fields or id counters changed) and prunes deleted objects from the selection (M7). `sel_before` is the selection
-    /// before the edit.
-    fn record_since(
-        &mut self,
-        before: &ProjectData,
-        sel_before: Selection,
-        label: Option<&str>,
-    ) -> Changed {
-        let forward = derive::changes(before, &self.file.data);
-        let changed = derive::changed(&forward);
-        if !changed.any() {
-            return changed;
-        }
-        let inverse = derive::changes(&self.file.data, before);
-        let label = label.map_or_else(
-            || crate::changes::label(before, &self.file.data),
-            str::to_string,
-        );
-        let mut sel = typed(&self.sel);
-        prune_selection(&self.file.data, &mut sel);
-        self.hist
-            .push_derived(label, changed, inverse, &forward, &sel_before, &sel);
-        self.sel = untyped(sel);
-        changed
-    }
-
-    /// One frame of a continuous edit (a drag, a slider, typing a value): joins the open gesture or opens one, which takes the
-    /// only undo snapshot of the gesture. `Changed` says what this frame changed (a frame that moves a shape back towards where it
-    /// started is a change too), and every frame that changed something bumps the edit version. [`Document::end_continuous`]
-    /// closes the gesture into one undo step, or none when it ended where it began.
-    ///
-    /// The gesture opens at its first frame that changes something, so a panel can run its widgets through this every frame: a
-    /// frame that changes nothing costs one fingerprint (the one from before the frame is kept per edit version), takes no
-    /// snapshot and opens no gesture. The snapshot of the state before the gesture is the shared [`Document::edit_snapshot`] when
-    /// it is current, so it is cloned at most once per edit version.
-    pub fn edit_continuous<R>(
-        &mut self,
-        label: Option<&str>,
-        f: impl FnOnce(&mut ProjectData) -> R,
-    ) -> (R, Changed) {
-        let ver = self.edit_ver;
-        // the state before this frame, kept only when this frame may open the gesture
-        let before = if self.continuous.is_none() {
-            Some(self.take_snapshot())
-        } else {
-            None
-        };
-        let fp0 = self.fingerprints();
-        let r = f(&mut self.file.data);
-        let mut fp1 = history::part_fingerprints(&self.file.data);
-        if fp1 != fp0 {
-            Self::fix_up(&mut self.file.data);
-            fp1 = history::part_fingerprints(&self.file.data);
-        }
-        let changed = Self::changed_between(fp0, fp1);
-        // A frame that changes something during a typed gesture starts a gesture of its own: the typed one ends at the
-        // state before this frame. Panels run their widgets through here every frame, so a frame that changes nothing
-        // leaves it open.
-        let typed_open = changed.any() && self.gesture.is_some();
-        if let (true, Some(snap)) = (typed_open, &before) {
-            let after = std::mem::replace(&mut self.file.data, (**snap).clone());
-            self.commit_gesture();
-            self.file.data = after;
-        }
-        match before {
-            Some(snap) if changed.any() => {
-                self.continuous = Some(ContinuousEdit {
-                    before: snap,
-                    before_sel: typed(&self.sel),
-                    label: label.map(str::to_string),
-                    before_modified: self.modified,
-                });
-            }
-            // nothing changed: the snapshot is still the current one
-            Some(snap) => self.edit_snap = Some((ver, snap)),
-            None => {}
-        }
-        if changed.any() {
-            self.bump();
-            self.modified = true;
-            self.edit_fp = Some((self.edit_ver, fp1));
-        }
-        if typed_open {
-            // syncs that waited for the typed gesture: applied now, and to the new gesture's starting copy
-            self.flush_syncs();
-        }
-        (r, changed)
-    }
-
-    /// The current snapshot, taken out of the cache (cloned from the data when the cache is stale).
-    fn take_snapshot(&mut self) -> Arc<ProjectData> {
-        match self.edit_snap.take() {
-            Some((v, snap)) if v == self.edit_ver => snap,
-            _ => Arc::new(self.file.data.clone()),
-        }
     }
 
     /// Whether a continuous gesture is open.
     pub fn in_continuous(&self) -> bool {
-        self.continuous.is_some() || self.gesture.is_some()
+        self.gesture.is_some()
     }
 
     /// Closes the open continuous gesture, if any. One that ended exactly where it began leaves no undo step, keeps the redo list
     /// and puts the unsaved-changes flag back as it was; any other becomes one classified undo step.
     pub fn end_continuous(&mut self) {
         self.close_gesture();
-        let Some(c) = self.continuous.take() else {
-            return;
-        };
-        let changed = self.record_since(&c.before, c.before_sel, c.label.as_deref());
-        if !changed.any() {
-            self.modified = c.before_modified;
-        }
     }
 
     /// One discrete typed step: applies `changes` atomically through the journal, validated against the final state, and
@@ -361,9 +192,6 @@ impl Document {
         if changes.is_empty() {
             return Ok(Changed::default());
         }
-        if self.continuous.is_some() {
-            self.end_continuous();
-        }
         let mut sel = typed(&self.sel);
         let (gesture, _) = self
             .gesture
@@ -394,20 +222,6 @@ impl Document {
             self.sel = untyped(sel);
             self.modified = before_modified;
             self.flush_syncs();
-        }
-        if let Some(c) = self.continuous.take() {
-            let back: Vec<Change> = derive::changes(&self.file.data, &c.before)
-                .into_iter()
-                .filter(|c| !matches!(c, Change::SetShapeCounter(_) | Change::SetOpCounter(_)))
-                .collect();
-            if let Ok(applied) = edit::apply(&mut self.file.data, back) {
-                changed = applied.changed;
-                if !applied.inverse.is_empty() {
-                    self.bump();
-                }
-            }
-            self.sel = untyped(c.before_sel);
-            self.modified = c.before_modified;
         }
         changed
     }
@@ -530,9 +344,6 @@ impl Document {
         }
         let report = sync.apply(&mut self.file.data, &mut self.hist);
         if report.changed {
-            if let Some(c) = &mut self.continuous {
-                sync.rebase(Arc::make_mut(&mut c.before));
-            }
             self.bump();
             if sync.mark_dirty_if_changed {
                 self.modified = true;
@@ -550,8 +361,6 @@ impl Document {
             sel: self.sel.clone(),
             edit_ver: self.edit_ver | SCRATCH_VER,
             edit_snap: None,
-            edit_fp: None,
-            continuous: None,
             gesture: None,
             deferred: Vec::new(),
             path: self.path.clone(),

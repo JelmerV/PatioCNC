@@ -111,7 +111,11 @@ fn equivalent(
 fn p1_set_job_wcs_matches_the_adapter() {
     equivalent(
         &[],
-        |d| d.edit(None, |p| p.job.wcs = 2).1,
+        |d| {
+            crate::commands::run(d, None, |p| p.job.wcs = 2)
+                .unwrap()
+                .changed
+        },
         |d| set_job_wcs(d, 2).map(|o| o.changed).unwrap_or_default(),
     );
     let mut d = doc();
@@ -125,10 +129,11 @@ fn p2_translate_selection_matches_the_adapter() {
         &[1, 3, 12],
         |d| {
             let s = d.selection().clone();
-            d.edit(None, |p| {
+            crate::commands::run(d, None, |p| {
                 crate::parts::translate_selection(p, &s, 3.0, -2.0)
             })
-            .1
+            .unwrap()
+            .changed
         },
         |d| {
             let s = d.selection().clone();
@@ -144,11 +149,12 @@ fn p3_delete_selection_matches_the_adapter_with_every_repair() {
         &[1, 3, 12],
         |d| {
             let s = d.selection().clone();
-            d.edit(None, |p| {
+            crate::commands::run(d, None, |p| {
                 shapes::delete_shapes(p, &s);
                 crate::parts::delete_instances(p, &s);
             })
-            .1
+            .unwrap()
+            .changed
         },
         |d| {
             let s = d.selection().clone();
@@ -187,7 +193,9 @@ fn p4_add_operation_matches_the_adapter_and_never_reuses_an_id() {
             &[2, 12],
             |d| {
                 let s = d.selection().clone();
-                d.edit(None, |p| shapes::add_operation(p, &s, kind)).1
+                crate::commands::run(d, None, |p| shapes::add_operation(p, &s, kind))
+                    .unwrap()
+                    .changed
             },
             |d| {
                 let s = d.selection().clone();
@@ -219,9 +227,14 @@ fn p5_a_drag_is_one_step_coalesced_net_zero_or_cancelled() {
         |d| {
             let s = d.selection().clone();
             for _ in 0..3 {
-                d.edit_continuous(None, |p| crate::parts::translate_selection(p, &s, 1.0, 0.5));
+                crate::commands::run_continuous(d, None, |p| {
+                    crate::parts::translate_selection(p, &s, 1.0, 0.5)
+                })
+                .unwrap();
             }
-            let c = d.edit_continuous(None, |_| ()).1;
+            let c = crate::commands::run_continuous(d, None, |_| ())
+                .unwrap()
+                .changed;
             d.end_continuous();
             Changed { drawing: true, ..c }
         },
@@ -309,21 +322,21 @@ fn a_panel_frame_that_changes_nothing_keeps_a_typed_drag_open() {
     let s = sel(&[2]);
     drag_selection(&mut d, &s, 1.0, 0.0).unwrap();
     // a panel runs its widgets every frame: nothing typed, nothing changed
-    d.edit_continuous(None, |p| {
+    crate::commands::run_continuous(&mut d, None, |p| {
         let _ = p.loops.len();
-    });
+    })
+    .unwrap();
     d.apply_continuous(None, Vec::new()).unwrap();
     drag_selection(&mut d, &s, 1.0, 0.0).unwrap();
     d.end_continuous();
     assert_eq!(d.history().undo_len(), 1, "one drag, one step");
-    // a frame that does change something during the drag starts its own step
+    // a panel frame that does change something during the drag joins the open gesture: one step for both
     drag_selection(&mut d, &s, 1.0, 0.0).unwrap();
-    d.edit_continuous(None, |p| p.notes = "typed".into());
+    crate::commands::run_continuous(&mut d, None, |p| p.notes = "typed".into()).unwrap();
     d.end_continuous();
-    assert_eq!(d.history().undo_len(), 3);
+    assert_eq!(d.history().undo_len(), 2);
     d.undo(Scope::All).unwrap();
     assert_eq!(d.data().notes, "");
-    d.undo(Scope::All).unwrap();
     d.undo(Scope::All).unwrap();
     assert_eq!(d.data(), doc().data());
 }

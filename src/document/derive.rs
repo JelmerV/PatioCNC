@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use std::hash::Hash;
 
 use super::edit::{Change, ListEdit};
-use super::Changed;
 use crate::model::ProjectData;
 
 /// The changes that turn `before` into `after`, in an order [`super::edit::apply`] accepts. Empty when they are equal.
@@ -99,36 +98,6 @@ pub(crate) fn changes(before: &ProjectData, after: &ProjectData) -> Vec<Change> 
         out.push(Change::SetOpCounter(*oid));
     }
     out
-}
-
-/// Which history part a batch touches. View fields and id counters are in neither.
-pub(crate) fn changed(changes: &[Change]) -> Changed {
-    let mut c = Changed::default();
-    for change in changes {
-        match change {
-            Change::Shape(_)
-            | Change::Group(_)
-            | Change::Layer(_)
-            | Change::SetActiveLayer(_)
-            | Change::Array(_)
-            | Change::Part(_)
-            | Change::Instance(_)
-            | Change::SetBackdrop(_)
-            | Change::SetRelief(_) => c.drawing = true,
-            Change::SetStock(_)
-            | Change::SetJob(_)
-            | Change::SetMachine(_)
-            | Change::Operation(_)
-            | Change::SetTools(_)
-            | Change::SetClamps(_)
-            | Change::SetNotes(_) => c.rest = true,
-            Change::SetActiveOperation(_)
-            | Change::SetHiddenOperations(_)
-            | Change::SetShapeCounter(_)
-            | Change::SetOpCounter(_) => {}
-        }
-    }
-    c
 }
 
 /// The list edits that turn `before` into `after`: removals, then replacements, then inserts and moves walking `after` from
@@ -272,16 +241,15 @@ mod tests {
         a.oid = 1;
         a.act = OperationId::from_wire(1);
         round_trip(&b, &a);
-        let c = changed(&changes(&b, &a));
+        let c = crate::document::edit::apply(&mut b.clone(), changes(&b, &a))
+            .unwrap()
+            .changed;
         assert!(c.rest && !c.drawing);
         let mut m = b.clone();
         m.loops[0].pts[0] += 1000;
-        assert_eq!(
-            changed(&changes(&b, &m)),
-            Changed {
-                drawing: true,
-                rest: false
-            }
-        );
+        let c = crate::document::edit::apply(&mut b.clone(), changes(&b, &m))
+            .unwrap()
+            .changed;
+        assert!(c.drawing && !c.rest);
     }
 }

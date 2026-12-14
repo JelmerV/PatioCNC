@@ -1010,7 +1010,10 @@ fn main() -> Result<(), String> {
         let mut doc = Document::new(file, String::new());
         let t0 = Instant::now();
         for _ in 0..60 {
-            doc.edit(None, |d| shapes::translate(&mut d.loops[0], 1.0, 0.0));
+            patiocnc_core::commands::run(&mut doc, None, |d| {
+                shapes::translate(&mut d.loops[0], 1.0, 0.0)
+            })
+            .unwrap();
         }
         let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let rss_after = proc_status_kib("VmRSS:").unwrap_or(0);

@@ -60,7 +60,7 @@ fn document_history_is_capped_and_independent_of_project_size() {
     let n = 50;
     let mut doc = project_with(n);
     for i in 0..70 {
-        doc.edit(Some("nudge"), |d| nudge(d, i % n, 1000));
+        patiocnc_core::commands::run(&mut doc, Some("nudge"), |d| nudge(d, i % n, 1000)).unwrap();
     }
     let h = doc.history();
     assert_eq!(
@@ -72,12 +72,13 @@ fn document_history_is_capped_and_independent_of_project_size() {
     // whatever the size of the project.
     let mut big = project_with(n * 20);
     for i in 0..70 {
-        big.edit(Some("nudge"), |d| nudge(d, i % n, 1000));
+        patiocnc_core::commands::run(&mut big, Some("nudge"), |d| nudge(d, i % n, 1000)).unwrap();
     }
     assert_eq!(h.retained_bytes(), big.history().retained_bytes());
     // A continuous gesture is one step however many frames it has.
     for _ in 0..5 {
-        doc.edit_continuous(Some("drag"), |d| nudge(d, 0, 10));
+        patiocnc_core::commands::run_continuous(&mut doc, Some("drag"), |d| nudge(d, 0, 10))
+            .unwrap();
     }
     doc.end_continuous();
     assert_eq!(doc.history().undo_len(), 60);
@@ -108,7 +109,8 @@ fn history_baseline() {
         let (mut edits, mut undos, mut redos, mut frames) = (vec![], vec![], vec![], vec![]);
         for i in 0..samples {
             let t = Instant::now();
-            doc.edit(Some("nudge"), |d| nudge(d, i % n, 1000));
+            patiocnc_core::commands::run(&mut doc, Some("nudge"), |d| nudge(d, i % n, 1000))
+                .unwrap();
             edits.push(t.elapsed());
         }
         let retained = retained_history_bytes(&doc);
@@ -124,7 +126,8 @@ fn history_baseline() {
         }
         for _ in 0..samples {
             let t = Instant::now();
-            doc.edit_continuous(Some("drag"), |d| nudge(d, 0, 10));
+            patiocnc_core::commands::run_continuous(&mut doc, Some("drag"), |d| nudge(d, 0, 10))
+                .unwrap();
             frames.push(t.elapsed());
         }
         doc.end_continuous();

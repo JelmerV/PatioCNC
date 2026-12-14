@@ -1,4 +1,5 @@
 use super::*;
+use crate::history;
 use crate::model::Operation;
 
 fn doc() -> Document {
@@ -26,34 +27,25 @@ fn a_5000_shape_drag_is_one_snapshot_and_one_undo_step() {
     let mut d = Document::new(file, String::new());
     let original = d.data().clone();
     let started = std::time::Instant::now();
-    let mut snapshot = std::ptr::null();
-    for frame in 0..20 {
-        let (_, changed) = d.edit_continuous(Some("Move"), |data| {
+    for _ in 0..20 {
+        let crate::commands::Outcome {
+            value: _, changed, ..
+        } = crate::commands::run_continuous(&mut d, Some("Move"), |data| {
             for shape in &mut data.loops {
                 shapes::translate(shape, 1.0, 0.0);
             }
-        });
+        })
+        .unwrap();
         assert!(changed.drawing && !changed.rest);
         assert_eq!(
             d.history().undo_len(),
             0,
             "the step is recorded when the gesture closes"
         );
-        let current = d
-            .continuous
-            .as_ref()
-            .map_or(std::ptr::null(), |c| c.before.loops.as_ptr());
-        if frame == 0 {
-            snapshot = current;
-        }
-        assert_eq!(
-            snapshot, current,
-            "the gesture retains its original transient copy"
-        );
     }
     d.end_continuous();
     eprintln!(
-        "5000 shapes, 20 continuous frames: {:.2} ms total; one retained snapshot",
+        "5000 shapes, 20 continuous frames: {:.2} ms total",
         started.elapsed().as_secs_f64() * 1000.0
     );
     assert_eq!(d.history().undo_len(), 1);
@@ -72,9 +64,14 @@ fn a_continuous_frame_that_changes_nothing_opens_no_gesture() {
     let snap = d.edit_snapshot();
     // a panel drawn every frame: nothing typed, nothing dragged
     for _ in 0..3 {
-        let (_, c) = d.edit_continuous(None, |p| {
+        let crate::commands::Outcome {
+            value: _,
+            changed: c,
+            ..
+        } = crate::commands::run_continuous(&mut d, None, |p| {
             let _ = p.loops.len();
-        });
+        })
+        .unwrap();
         assert!(!c.any());
     }
     assert!(!d.in_continuous() && d.history().undo_len() == 0 && !d.dirty() && d.edit_ver() == ver);
@@ -84,11 +81,19 @@ fn a_continuous_frame_that_changes_nothing_opens_no_gesture() {
     );
     drop(snap);
     // the first frame that changes something opens the gesture, with the state from before it as its undo step
-    let (_, c) = d.edit_continuous(Some("Move"), |p| {
+    let crate::commands::Outcome {
+        value: _,
+        changed: c,
+        ..
+    } = crate::commands::run_continuous(&mut d, Some("Move"), |p| {
         shapes::translate(&mut p.loops[0], 5.0, 0.0)
-    });
+    })
+    .unwrap();
     assert!(c.drawing && d.in_continuous());
-    d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], 5.0, 0.0));
+    crate::commands::run_continuous(&mut d, None, |p| {
+        shapes::translate(&mut p.loops[0], 5.0, 0.0)
+    })
+    .unwrap();
     d.end_continuous();
     assert_eq!(d.history().undo_len(), 1);
     assert_eq!(d.history().undo_step(0).map(|s| s.0), Some("Move"));
@@ -101,7 +106,11 @@ fn the_kept_fingerprint_follows_every_kind_of_change() {
     // after any write, a continuous frame must still see exactly what it changed (the kept fingerprint is never stale)
     fn frame_sees(d: &mut Document, f: impl FnOnce(&mut ProjectData)) -> Changed {
         let before = d.data().clone();
-        let (_, c) = d.edit_continuous(None, f);
+        let crate::commands::Outcome {
+            value: _,
+            changed: c,
+            ..
+        } = crate::commands::run_continuous(d, None, f).unwrap();
         assert_eq!(
             c.drawing,
             !history::drawing_eq(&before, d.data()),
@@ -115,7 +124,7 @@ fn the_kept_fingerprint_follows_every_kind_of_change() {
     let mut d = doc();
     assert!(!frame_sees(&mut d, |_| {}).any());
     assert!(frame_sees(&mut d, nudge).drawing);
-    d.edit(None, |p| p.stock.t += 1.0);
+    crate::commands::run(&mut d, None, |p| p.stock.t += 1.0).unwrap();
     assert!(frame_sees(&mut d, |p| p.stock.t -= 1.0).rest);
     d.undo(Scope::All);
     assert!(!frame_sees(&mut d, |_| {}).any());
@@ -158,16 +167,25 @@ fn a_new_document_is_normalized_clean_and_has_no_history() {
 fn an_edit_that_changes_nothing_records_no_step_and_keeps_the_version() {
     let mut d = doc();
     let v = d.edit_ver();
-    let (_, c) = d.edit(None, |_| ());
+    let crate::commands::Outcome {
+        value: _,
+        changed: c,
+        ..
+    } = crate::commands::run(&mut d, None, |_| ()).unwrap();
     assert_eq!(c, Changed::default());
     assert_eq!(d.edit_ver(), v);
     assert!(!d.dirty());
     assert!(d.history().undo_len() == 0);
     // a change put straight back is no change either
-    let (_, c) = d.edit(None, |p| {
+    let crate::commands::Outcome {
+        value: _,
+        changed: c,
+        ..
+    } = crate::commands::run(&mut d, None, |p| {
         p.stock.w += 1.0;
         p.stock.w -= 1.0;
-    });
+    })
+    .unwrap();
     assert!(!c.any());
     assert!(d.history().undo_len() == 0);
 }
@@ -176,7 +194,11 @@ fn an_edit_that_changes_nothing_records_no_step_and_keeps_the_version() {
 fn an_edit_is_one_named_step_and_says_what_changed() {
     let mut d = doc();
     let v = d.edit_ver();
-    let (_, c) = d.edit(Some("Widen stock"), |p| p.stock.w += 10.0);
+    let crate::commands::Outcome {
+        value: _,
+        changed: c,
+        ..
+    } = crate::commands::run(&mut d, Some("Widen stock"), |p| p.stock.w += 10.0).unwrap();
     assert_eq!(
         c,
         Changed {
@@ -187,7 +209,14 @@ fn an_edit_is_one_named_step_and_says_what_changed() {
     assert!(d.edit_ver() > v && d.dirty());
     assert_eq!(d.history().undo_len(), 1);
     assert_eq!(d.history().undo_label(0), "Widen stock");
-    let (_, c) = d.edit(None, |p| shapes::translate(&mut p.loops[0], 5.0, 0.0));
+    let crate::commands::Outcome {
+        value: _,
+        changed: c,
+        ..
+    } = crate::commands::run(&mut d, None, |p| {
+        shapes::translate(&mut p.loops[0], 5.0, 0.0)
+    })
+    .unwrap();
     assert_eq!(
         c,
         Changed {
@@ -210,10 +239,11 @@ fn an_edit_is_one_named_step_and_says_what_changed() {
 #[test]
 fn edits_normalize_ids_and_repair_references() {
     let mut d = doc();
-    d.edit(None, |p| {
+    crate::commands::run(&mut d, None, |p| {
         p.loops.push(shapes::new_circle([80.0, 20.0], 3.0, None));
         p.loops[0].ops.push(OperationId::from_wire(99).unwrap()); // no such operation
-    });
+    })
+    .unwrap();
     let ls = &d.data().loops;
     assert!(ls[2].id > crate::ids::ObjectId::NONE && ls[2].id != ls[0].id && ls[2].id != ls[1].id);
     assert!(
@@ -227,7 +257,14 @@ fn a_drag_that_ends_moved_is_one_step() {
     let mut d = doc();
     let orig = d.data().clone();
     for _ in 0..5 {
-        let (_, c) = d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], 1.0, 0.0));
+        let crate::commands::Outcome {
+            value: _,
+            changed: c,
+            ..
+        } = crate::commands::run_continuous(&mut d, None, |p| {
+            shapes::translate(&mut p.loops[0], 1.0, 0.0)
+        })
+        .unwrap();
         assert!(c.drawing && !c.rest);
     }
     d.end_continuous();
@@ -241,13 +278,20 @@ fn a_drag_that_ends_moved_is_one_step() {
 fn a_drag_away_and_back_leaves_no_step_keeps_redo_and_restores_the_flag() {
     let mut d = doc();
     // a redo entry that must survive
-    d.edit(None, |p| p.stock.w += 10.0);
+    crate::commands::run(&mut d, None, |p| p.stock.w += 10.0).unwrap();
     d.undo(Scope::All);
     d.clear_dirty();
     assert_eq!(d.history().redo_len(), 1);
     let mut vers = vec![d.edit_ver()];
     for dx in [3.0, 3.0, -3.0, -3.0] {
-        let (_, c) = d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], dx, 0.0));
+        let crate::commands::Outcome {
+            value: _,
+            changed: c,
+            ..
+        } = crate::commands::run_continuous(&mut d, None, |p| {
+            shapes::translate(&mut p.loops[0], dx, 0.0)
+        })
+        .unwrap();
         assert!(
             c.drawing,
             "every frame that moves the shape is a change, the way back too"
@@ -276,7 +320,11 @@ fn a_drag_away_and_back_leaves_no_step_keeps_redo_and_restores_the_flag() {
 fn a_frame_that_changes_nothing_says_so() {
     let mut d = doc();
     let v = d.edit_ver();
-    let (_, c) = d.edit_continuous(None, |_| ());
+    let crate::commands::Outcome {
+        value: _,
+        changed: c,
+        ..
+    } = crate::commands::run_continuous(&mut d, None, |_| ()).unwrap();
     assert!(!c.any());
     assert_eq!(d.edit_ver(), v);
     d.end_continuous();
@@ -286,8 +334,11 @@ fn a_frame_that_changes_nothing_says_so() {
 #[test]
 fn a_discrete_edit_or_undo_closes_an_open_gesture_first() {
     let mut d = doc();
-    d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], 2.0, 0.0));
-    d.edit(None, |p| p.stock.w += 1.0);
+    crate::commands::run_continuous(&mut d, None, |p| {
+        shapes::translate(&mut p.loops[0], 2.0, 0.0)
+    })
+    .unwrap();
+    crate::commands::run(&mut d, None, |p| p.stock.w += 1.0).unwrap();
     assert!(!d.in_continuous());
     assert_eq!(
         d.history().undo_len(),
@@ -297,7 +348,10 @@ fn a_discrete_edit_or_undo_closes_an_open_gesture_first() {
 
     let mut d = doc();
     let orig = d.data().clone();
-    d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], 2.0, 0.0));
+    crate::commands::run_continuous(&mut d, None, |p| {
+        shapes::translate(&mut p.loops[0], 2.0, 0.0)
+    })
+    .unwrap();
     assert!(d.undo(Scope::All).is_some());
     assert!(!d.in_continuous());
     assert_eq!(d.data(), &orig, "undo takes back the gesture it closed");
@@ -306,7 +360,7 @@ fn a_discrete_edit_or_undo_closes_an_open_gesture_first() {
 /// Two shapes, each with a manual tab, used by one profile operation.
 fn doc_with_manual_tabs() -> Document {
     let mut d = doc();
-    d.edit(None, |p| {
+    crate::commands::run(&mut d, None, |p| {
         let o = shapes::default_op_params(&p.tools[0].id);
         p.ops.push(Operation {
             id: OperationId::from_wire(1).unwrap(),
@@ -326,8 +380,9 @@ fn doc_with_manual_tabs() -> Document {
             0.0,
             OperationId::from_wire(1),
         ));
-    });
-    d.edit(None, |p| {
+    })
+    .unwrap();
+    crate::commands::run(&mut d, None, |p| {
         let mut tabs = vec![];
         for (i, along) in [(0usize, 0.25), (1, 0.75)] {
             let b = shapes::bbox(&p.loops[i]).unwrap_or([0.0; 4]);
@@ -339,7 +394,8 @@ fn doc_with_manual_tabs() -> Document {
             ));
         }
         p.ops[0].p.tab_pts = Some(tabs);
-    });
+    })
+    .unwrap();
     assert_eq!(d.data().ops[0].p.tab_pts.as_ref().map(Vec::len), Some(2));
     d
 }
@@ -367,7 +423,7 @@ fn tab_carrying_edits_undo_and_redo_whole_through_the_document_under_both_scopes
         for scope in [Scope::Drawing, Scope::All] {
             let mut d = doc_with_manual_tabs();
             let old = d.data().clone();
-            d.edit(None, edit);
+            crate::commands::run(&mut d, None, edit).unwrap();
             let new = d.data().clone();
             assert!(d.undo(scope).is_some(), "{name}/{scope:?}");
             assert_eq!(
@@ -395,17 +451,18 @@ fn undo_and_redo_repair_references_and_prune_the_selection() {
     let mut d = doc_with_manual_tabs();
     let (a, b) = (d.data().loops[0].id, d.data().loops[1].id);
     // a drawing step: a third shape on the operation
-    d.edit(None, |p| {
+    crate::commands::run(&mut d, None, |p| {
         let mut l = shapes::new_circle([120.0, 20.0], 4.0, None);
         l.ops = vec![OperationId::from_wire(1).unwrap()];
         p.loops.push(l);
-    });
+    })
+    .unwrap();
     let c = d.data().loops[2].id;
     d.set_selection([a, b, c].into_iter().map(|id| id.get()).collect());
     d.set_active_op(OperationId::from_wire(1));
     d.set_hidden_ops(vec![OperationId::from_wire(1).unwrap()]);
     // then the operation goes (a rest step that also drops its links and tabs)
-    d.edit(None, |p| p.ops.clear());
+    crate::commands::run(&mut d, None, |p| p.ops.clear()).unwrap();
     assert!(d.data().loops.iter().all(|l| l.ops.is_empty()));
     // the drawing undo skips nothing it may not: the op deletion is Kind::Both (links on shapes changed), so take it back,
     // then undo the drawing step: shape c goes and leaves the selection
@@ -435,7 +492,10 @@ fn undo_and_redo_repair_references_and_prune_the_selection() {
 #[test]
 fn a_drawing_undo_keeps_the_view_fields() {
     let mut d = doc_with_manual_tabs();
-    d.edit(None, |p| shapes::translate(&mut p.loops[0], 5.0, 0.0));
+    crate::commands::run(&mut d, None, |p| {
+        shapes::translate(&mut p.loops[0], 5.0, 0.0)
+    })
+    .unwrap();
     d.set_active_op(OperationId::from_wire(1));
     d.set_hidden_ops(vec![OperationId::from_wire(1).unwrap()]);
     d.undo(Scope::Drawing);
@@ -451,15 +511,17 @@ fn a_drawing_undo_keeps_the_view_fields() {
 #[test]
 fn the_shape_id_counter_is_never_lowered() {
     let mut d = doc();
-    d.edit(None, |p| {
+    crate::commands::run(&mut d, None, |p| {
         p.loops.push(shapes::new_circle([80.0, 20.0], 3.0, None))
-    });
+    })
+    .unwrap();
     let sid = d.data().sid;
     d.undo(Scope::All);
     assert!(d.data().sid >= sid);
-    d.edit(None, |p| {
+    crate::commands::run(&mut d, None, |p| {
         p.loops.push(shapes::new_circle([90.0, 20.0], 3.0, None))
-    });
+    })
+    .unwrap();
     assert!(
         d.data().loops.last().is_some_and(|l| l.id.get() > sid),
         "an id is never handed out twice"
@@ -535,7 +597,7 @@ fn tool_and_machine_syncs_bump_only_when_changed_and_record_no_step() {
 #[test]
 fn a_scratch_run_leaves_the_document_untouched() {
     let mut d = doc_with_manual_tabs();
-    d.edit(None, |p| p.stock.w += 1.0);
+    crate::commands::run(&mut d, None, |p| p.stock.w += 1.0).unwrap();
     d.set_selection([first_id(&d)].into_iter().collect());
     let (data, sel, v, dirty, n) = (
         d.data().clone(),
@@ -549,7 +611,7 @@ fn a_scratch_run_leaves_the_document_untouched() {
         d.history().undo_len() == 0,
         "the scratch copy has no history"
     );
-    d.edit(None, |p| p.loops.clear());
+    crate::commands::run(&mut d, None, |p| p.loops.clear()).unwrap();
     d.set_selection(BTreeSet::new());
     let previewed = d.restore_scratch(orig);
     assert!(
@@ -571,7 +633,7 @@ fn a_scratch_run_leaves_the_document_untouched() {
 #[test]
 fn replacing_the_document_never_lowers_the_version() {
     let mut d = doc();
-    d.edit(None, |p| p.stock.w += 1.0);
+    crate::commands::run(&mut d, None, |p| p.stock.w += 1.0).unwrap();
     let v = d.edit_ver();
     d.replace(shapes::blank_project(), "x.json".into());
     assert!(d.edit_ver() > v);
@@ -581,7 +643,7 @@ fn replacing_the_document_never_lowers_the_version() {
 #[test]
 fn saving_keeps_the_path_clears_the_flag_and_takes_the_saved_copy() {
     let mut d = doc();
-    d.edit(None, |p| p.stock.w += 1.0);
+    crate::commands::run(&mut d, None, |p| p.stock.w += 1.0).unwrap();
     d.mark_saved("a.project.json");
     assert!(!d.dirty());
     assert_eq!(d.path(), "a.project.json");

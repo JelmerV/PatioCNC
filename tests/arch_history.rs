@@ -47,12 +47,13 @@ fn a_drawing_undo_refuses_a_mixed_step_while_a_later_project_step_is_there() {
     let w0 = d.data().stock.w;
     let depth0 = d.data().ops[0].p.depth;
     // step 1: both parts at once (a shape and the stock width)
-    d.edit(Some("Mixed"), |p| {
+    patiocnc_core::commands::run(&mut d, Some("Mixed"), |p| {
         p.loops.push(circle(2, 0));
         p.stock.w += 10.0;
-    });
+    })
+    .unwrap();
     // step 2: the rest only
-    d.edit(Some("Depth"), |p| p.ops[0].p.depth = 7.0);
+    patiocnc_core::commands::run(&mut d, Some("Depth"), |p| p.ops[0].p.depth = 7.0).unwrap();
     assert_eq!(kinds(&d), vec![Kind::Both, Kind::Project]);
     // fixed (phase-0 baseline F3, decision M1): putting back step 1's rest would revert the later depth too, so the drawing
     // scope refuses the step and says why; nothing changes
@@ -93,14 +94,18 @@ fn a_drawing_undo_refuses_a_mixed_step_while_a_later_project_step_is_there() {
 fn a_drawing_undo_that_would_drop_a_later_tab_is_refused() {
     let mut d = doc();
     // step 1, drawing: a new circle already cut by the profile
-    d.edit(Some("Add circle"), |p| p.loops.push(circle(2, 1)));
+    patiocnc_core::commands::run(&mut d, Some("Add circle"), |p| p.loops.push(circle(2, 1)))
+        .unwrap();
     // step 2, rest: a manual tab on that circle
     let tab = vec![TabPt {
         s: ObjectId::from_wire(2),
         u: 0.5,
         v: 0.0,
     }];
-    d.edit(Some("Tab"), |p| p.ops[0].p.tab_pts = Some(tab.clone()));
+    patiocnc_core::commands::run(&mut d, Some("Tab"), |p| {
+        p.ops[0].p.tab_pts = Some(tab.clone())
+    })
+    .unwrap();
     assert_eq!(kinds(&d), vec![Kind::Drawing, Kind::Project]);
     // fixed (phase-0 baseline F3): the reference repair after the step would drop the tab, and a drawing redo would not bring
     // it back, so the step is refused and nothing changes
@@ -117,7 +122,10 @@ fn a_drawing_undo_that_would_drop_a_later_tab_is_refused() {
     d.redo(Scope::All).unwrap();
     assert_eq!(d.data().ops[0].p.tab_pts.as_ref(), Some(&tab));
     // a drawing step that leaves the rest alone is still taken
-    d.edit(Some("Another circle"), |p| p.loops.push(circle(3, 0)));
+    patiocnc_core::commands::run(&mut d, Some("Another circle"), |p| {
+        p.loops.push(circle(3, 0))
+    })
+    .unwrap();
     assert!(!d.step_refused(Scope::Drawing, true));
     assert!(d.undo(Scope::Drawing).is_some());
     assert_eq!(d.data().loops.len(), 2);
@@ -127,12 +135,12 @@ fn a_drawing_undo_that_would_drop_a_later_tab_is_refused() {
 fn a_new_edit_forgets_the_redo_steps_of_its_own_part_only() {
     // drawing-only redo survives a rest edit, rest-only redo survives a drawing edit, a mixed edit forgets every redo step
     let mut d = doc();
-    d.edit(None, |p| p.loops.push(circle(2, 0)));
-    d.edit(None, |p| p.stock.w += 5.0);
+    patiocnc_core::commands::run(&mut d, None, |p| p.loops.push(circle(2, 0))).unwrap();
+    patiocnc_core::commands::run(&mut d, None, |p| p.stock.w += 5.0).unwrap();
     d.undo(Scope::All).unwrap();
     d.undo(Scope::All).unwrap();
     assert_eq!(d.history().redo_len(), 2);
-    d.edit(None, |p| p.notes = "n".into());
+    patiocnc_core::commands::run(&mut d, None, |p| p.notes = "n".into()).unwrap();
     let left: Vec<Kind> = d.history().redo_kinds().into_iter().collect();
     assert_eq!(
         left,
@@ -143,11 +151,11 @@ fn a_new_edit_forgets_the_redo_steps_of_its_own_part_only() {
     assert_eq!(d.data().loops.len(), 2);
 
     let mut d = doc();
-    d.edit(None, |p| p.loops.push(circle(2, 0)));
-    d.edit(None, |p| p.stock.w += 5.0);
+    patiocnc_core::commands::run(&mut d, None, |p| p.loops.push(circle(2, 0))).unwrap();
+    patiocnc_core::commands::run(&mut d, None, |p| p.stock.w += 5.0).unwrap();
     d.undo(Scope::All).unwrap();
     d.undo(Scope::All).unwrap();
-    d.edit(None, |p| p.loops[0].name = "Edge".into());
+    patiocnc_core::commands::run(&mut d, None, |p| p.loops[0].name = "Edge".into()).unwrap();
     let left: Vec<Kind> = d.history().redo_kinds().into_iter().collect();
     assert_eq!(
         left,
@@ -156,14 +164,15 @@ fn a_new_edit_forgets_the_redo_steps_of_its_own_part_only() {
     );
 
     let mut d = doc();
-    d.edit(None, |p| p.loops.push(circle(2, 0)));
-    d.edit(None, |p| p.stock.w += 5.0);
+    patiocnc_core::commands::run(&mut d, None, |p| p.loops.push(circle(2, 0))).unwrap();
+    patiocnc_core::commands::run(&mut d, None, |p| p.stock.w += 5.0).unwrap();
     d.undo(Scope::All).unwrap();
     d.undo(Scope::All).unwrap();
-    d.edit(None, |p| {
+    patiocnc_core::commands::run(&mut d, None, |p| {
         p.loops[0].name = "Edge".into();
         p.notes = "n".into();
-    });
+    })
+    .unwrap();
     assert!(
         d.history().redo_len() == 0,
         "a mixed edit forgets every redo step"
@@ -174,9 +183,9 @@ fn a_new_edit_forgets_the_redo_steps_of_its_own_part_only() {
 #[test]
 fn a_kept_drawing_redo_after_a_rest_edit_restores_only_the_drawing() {
     let mut d = doc();
-    d.edit(None, |p| p.loops.push(circle(2, 0)));
+    patiocnc_core::commands::run(&mut d, None, |p| p.loops.push(circle(2, 0))).unwrap();
     d.undo(Scope::All).unwrap();
-    d.edit(None, |p| p.stock.w = 321.0);
+    patiocnc_core::commands::run(&mut d, None, |p| p.stock.w = 321.0).unwrap();
     d.redo(Scope::All).unwrap();
     assert_eq!(
         (d.data().loops.len(), d.data().stock.w),
@@ -193,7 +202,7 @@ fn nothing_to_step_returns_none_and_changes_nothing() {
     assert!(d.redo(Scope::All).is_none());
     assert_eq!((d.edit_ver(), d.dirty()), (v, false));
     // a rest-only history has nothing for the drawing scope
-    d.edit(None, |p| p.stock.w += 1.0);
+    patiocnc_core::commands::run(&mut d, None, |p| p.stock.w += 1.0).unwrap();
     d.clear_dirty();
     let v = d.edit_ver();
     assert!(d.undo(Scope::Drawing).is_none());
@@ -206,7 +215,7 @@ fn undo_back_to_the_saved_state_is_still_dirty() {
     let mut d = doc();
     let saved = d.data().clone();
     assert!(!d.dirty());
-    d.edit(None, |p| p.stock.w += 1.0);
+    patiocnc_core::commands::run(&mut d, None, |p| p.stock.w += 1.0).unwrap();
     assert!(d.dirty());
     d.undo(Scope::All).unwrap();
     assert_eq!(d.data(), &saved);
@@ -230,10 +239,10 @@ fn undo_back_to_the_saved_state_is_still_dirty() {
 fn an_edit_that_ends_where_the_document_was_saved_is_dirty_and_one_step() {
     let mut d = doc();
     let w = d.data().stock.w;
-    d.edit(None, |p| p.stock.w += 1.0);
+    patiocnc_core::commands::run(&mut d, None, |p| p.stock.w += 1.0).unwrap();
     d.mark_saved("a.project.json");
-    d.edit(None, |p| p.stock.w = w);
-    d.edit(None, |p| p.stock.w = w + 1.0);
+    patiocnc_core::commands::run(&mut d, None, |p| p.stock.w = w).unwrap();
+    patiocnc_core::commands::run(&mut d, None, |p| p.stock.w = w + 1.0).unwrap();
     // characterization: current behaviour, see `Document::edit`: the flag is set by any change, not by a comparison with the
     // saved copy.
     assert!(d.dirty());
@@ -244,8 +253,8 @@ fn an_edit_that_ends_where_the_document_was_saved_is_dirty_and_one_step() {
 #[test]
 fn a_tool_sync_records_no_step_and_discards_a_step_that_would_revert_it() {
     let mut d = doc();
-    d.edit(Some("Depth"), |p| p.ops[0].p.depth = 6.0);
-    d.edit(Some("Notes"), |p| p.notes = "n".into());
+    patiocnc_core::commands::run(&mut d, Some("Depth"), |p| p.ops[0].p.depth = 6.0).unwrap();
+    patiocnc_core::commands::run(&mut d, Some("Notes"), |p| p.notes = "n".into()).unwrap();
     let mut fewer = d.data().tools.clone();
     let used = d.data().ops[0].p.tool.clone();
     fewer.retain(|t| t.id != used);
@@ -270,7 +279,7 @@ fn a_tool_sync_records_no_step_and_discards_a_step_that_would_revert_it() {
 #[test]
 fn a_drawing_undo_leaves_a_tool_sync_alone() {
     let mut d = doc();
-    d.edit(None, |p| p.loops.push(circle(2, 0)));
+    patiocnc_core::commands::run(&mut d, None, |p| p.loops.push(circle(2, 0))).unwrap();
     let mut fewer = d.data().tools.clone();
     fewer.truncate(1);
     d.sync_tools(fewer.clone(), false);
@@ -282,7 +291,7 @@ fn a_drawing_undo_leaves_a_tool_sync_alone() {
 fn a_machine_sync_records_no_step_follows_the_dirty_flag_it_is_given_and_survives_an_undo() {
     let mut d = doc();
     let safe0 = d.data().job.safe;
-    d.edit(Some("Width"), |p| p.stock.w += 1.0);
+    patiocnc_core::commands::run(&mut d, Some("Width"), |p| p.stock.w += 1.0).unwrap();
     d.clear_dirty();
     let n = d.history().undo_len();
     let v = d.edit_ver();
@@ -310,8 +319,8 @@ fn a_machine_sync_records_no_step_follows_the_dirty_flag_it_is_given_and_survive
 fn a_compound_edit_of_drawing_and_operations_is_one_step_under_either_scope() {
     for scope in [Scope::Drawing, Scope::All] {
         let mut d = doc();
-        d.edit(None, |p| p.loops.push(circle(2, 1)));
-        d.edit(None, |p| {
+        patiocnc_core::commands::run(&mut d, None, |p| p.loops.push(circle(2, 1))).unwrap();
+        patiocnc_core::commands::run(&mut d, None, |p| {
             p.ops[0].p.tab_pts = Some(vec![
                 TabPt {
                     s: ObjectId::from_wire(1),
@@ -324,15 +333,21 @@ fn a_compound_edit_of_drawing_and_operations_is_one_step_under_either_scope() {
                     v: 0.0,
                 },
             ])
-        });
+        })
+        .unwrap();
         let before = d.data().clone();
         let gone: BTreeSet<u64> = [2].into_iter().collect();
-        let (_, c) = d.edit(Some("Delete and retune"), |p| {
+        let patiocnc_core::commands::Outcome {
+            value: _,
+            changed: c,
+            ..
+        } = patiocnc_core::commands::run(&mut d, Some("Delete and retune"), |p| {
             shapes::delete_shapes(p, &gone);
             p.ops[0].p.depth = 9.0;
             let l = p.add_layer("Cut");
             p.ops[0].p.layers = vec![l];
-        });
+        })
+        .unwrap();
         assert_eq!(
             c,
             Changed {
@@ -358,13 +373,15 @@ fn a_compound_edit_of_drawing_and_operations_is_one_step_under_either_scope() {
 fn a_gesture_over_both_parts_is_one_mixed_step() {
     let mut d = doc();
     let before = d.data().clone();
-    d.edit_continuous(Some("Drag"), |p| {
+    patiocnc_core::commands::run_continuous(&mut d, Some("Drag"), |p| {
         shapes::translate(&mut p.loops[0], 1.0, 0.0)
-    });
-    d.edit_continuous(Some("Drag"), |p| p.stock.w += 2.0);
-    d.edit_continuous(Some("Drag"), |p| {
+    })
+    .unwrap();
+    patiocnc_core::commands::run_continuous(&mut d, Some("Drag"), |p| p.stock.w += 2.0).unwrap();
+    patiocnc_core::commands::run_continuous(&mut d, Some("Drag"), |p| {
         shapes::translate(&mut p.loops[0], 1.0, 0.0)
-    });
+    })
+    .unwrap();
     assert!(d.in_continuous());
     assert_eq!(
         kinds(&d),
@@ -385,7 +402,10 @@ fn a_gesture_over_both_parts_is_one_mixed_step() {
 #[test]
 fn a_gesture_open_during_a_view_change_or_selection_stays_open() {
     let mut d = doc();
-    d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], 1.0, 0.0));
+    patiocnc_core::commands::run_continuous(&mut d, None, |p| {
+        shapes::translate(&mut p.loops[0], 1.0, 0.0)
+    })
+    .unwrap();
     d.set_active_op(OperationId::from_wire(1));
     d.toggle_hidden_op(OperationId::from_wire(1).unwrap());
     d.set_selection([1].into_iter().collect());
@@ -406,7 +426,10 @@ fn a_gesture_open_during_a_view_change_or_selection_stays_open() {
 fn a_tool_sync_inside_a_gesture_stays_out_of_the_gesture_step() {
     let mut d = doc();
     let tools0 = d.data().tools.clone();
-    d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], 1.0, 0.0));
+    patiocnc_core::commands::run_continuous(&mut d, None, |p| {
+        shapes::translate(&mut p.loops[0], 1.0, 0.0)
+    })
+    .unwrap();
     let mut fewer = tools0.clone();
     fewer.truncate(1);
     d.sync_tools(fewer.clone(), false);
@@ -423,7 +446,7 @@ fn a_tool_sync_inside_a_gesture_stays_out_of_the_gesture_step() {
 fn edit_versions_only_grow_and_steps_bump_them() {
     let mut d = doc();
     let mut vs = vec![d.edit_ver()];
-    d.edit(None, |p| p.stock.w += 1.0);
+    patiocnc_core::commands::run(&mut d, None, |p| p.stock.w += 1.0).unwrap();
     vs.push(d.edit_ver());
     d.undo(Scope::All).unwrap();
     vs.push(d.edit_ver());
@@ -442,11 +465,12 @@ fn edit_versions_only_grow_and_steps_bump_them() {
 #[test]
 fn undo_labels_travel_and_a_mixed_drawing_undo_reports_its_label() {
     let mut d = doc();
-    d.edit(Some("Mixed"), |p| {
+    patiocnc_core::commands::run(&mut d, Some("Mixed"), |p| {
         p.loops.push(circle(2, 0));
         p.notes = "x".into();
-    });
-    d.edit(Some("Width"), |p| p.stock.w += 1.0);
+    })
+    .unwrap();
+    patiocnc_core::commands::run(&mut d, Some("Width"), |p| p.stock.w += 1.0).unwrap();
     let h = d.history();
     // the drawing scope refuses the mixed step under the later width step (phase-0 baseline F3), so it names no step
     assert_eq!(h.next_label(Scope::Drawing, true), None);
@@ -460,7 +484,11 @@ fn undo_labels_travel_and_a_mixed_drawing_undo_reports_its_label() {
 #[test]
 fn every_edit_runs_the_load_fix_ups() {
     let mut d = doc();
-    let (_, c) = d.edit(None, |p: &mut ProjectData| {
+    let patiocnc_core::commands::Outcome {
+        value: _,
+        changed: c,
+        ..
+    } = patiocnc_core::commands::run(&mut d, None, |p: &mut ProjectData| {
         let mut a = circle(0, 1);
         a.ops = vec![
             OperationId::from_wire(1).unwrap(),
@@ -469,7 +497,8 @@ fn every_edit_runs_the_load_fix_ups() {
         ];
         p.loops.push(a);
         p.act = OperationId::from_wire(99);
-    });
+    })
+    .unwrap();
     assert!(c.drawing);
     let l = d.data().loops.last().unwrap();
     assert_eq!(
@@ -495,17 +524,19 @@ fn undo_never_lowers_the_operation_counter_so_an_undone_operation_id_is_not_hand
     let mut d = doc();
     let sel: BTreeSet<u64> = [1].into_iter().collect();
     let new_op = |d: &Document| d.data().ops.last().map(|o| o.id);
-    d.edit(Some("add"), |p| {
+    patiocnc_core::commands::run(&mut d, Some("add"), |p| {
         shapes::add_operation(p, &sel, patiocnc_core::opkind::OpKind::Pocket)
-    });
+    })
+    .unwrap();
     let first = new_op(&d);
     assert_eq!((first, d.data().oid), (OperationId::from_wire(2), 2));
     d.undo(Scope::All);
     // fixed (phase-0 baseline F4, decision M3): `history::restore` keeps the larger `oid`, like `sid`
     assert_eq!(d.data().oid, 2);
-    d.edit(Some("add"), |p| {
+    patiocnc_core::commands::run(&mut d, Some("add"), |p| {
         shapes::add_operation(p, &sel, patiocnc_core::opkind::OpKind::Drill)
-    });
+    })
+    .unwrap();
     assert_eq!(
         new_op(&d),
         OperationId::from_wire(3),

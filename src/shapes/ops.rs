@@ -600,28 +600,7 @@ pub fn put_plug_on_piece(
     plug_id: OperationId,
     piece: Option<crate::model::PlugPiece>,
 ) {
-    if let Some(center) = d
-        .groups
-        .iter_mut()
-        .filter_map(|g| g.linked.as_mut())
-        .find_map(|feature| match feature {
-            super::linked::Feature::InlayPlug {
-                pocket,
-                plug,
-                center_mm,
-                ..
-            } if *pocket == pocket_id && *plug == plug_id => Some(center_mm),
-            _ => None,
-        })
-    {
-        if let Some(op) = d.ops.iter_mut().find(|o| o.id == plug_id) {
-            match (&op.p.piece, &piece) {
-                (Some(old), None) => *center = [center[0] + old.x, center[1] + old.y],
-                (None, Some(new)) => *center = [new.w / 2.0, new.h / 2.0],
-                _ => {}
-            }
-            op.p.piece = piece;
-        }
+    if super::linked::move_plug(d, pocket_id, plug_id, &piece) {
         return;
     }
     // by place in the list: shapes made in code can still share id 0, and an unrelated shape must not go with them

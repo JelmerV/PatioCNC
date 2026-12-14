@@ -71,7 +71,29 @@ pub fn selection(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 
 /// The selection can be changed (moved, resized, mirrored, aligned).
 pub fn editable(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
-    selection(d, sel).filter(|_| !has_instance(d, sel)).or_else(|| locked(d, sel).then_some(n_("The selection is locked: unlock it in the object list, its layer or its imported drawing")))
+    selection(d, sel)
+        .filter(|_| !has_instance(d, sel))
+        .or_else(|| locked(d, sel).then_some(LOCKED))
+        .or_else(|| linked(d, sel))
+}
+
+/// What a locked selection says.
+pub const LOCKED: &str =
+    n_("The selection is locked: unlock it in the object list, its layer or its imported drawing");
+
+/// The selection holds the result of a linked feature without its sources: the result follows them, so it is changed
+/// through them or with Edit Feature, not on its own.
+pub fn linked(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+    crate::shapes::linked::held(d, sel).then_some(n_(
+        "A linked result follows its sources: select them too, or use Edit Feature.",
+    ))
+}
+
+/// Edit points, Trim and Clean up on one shape: not on the result of a linked feature.
+pub fn reshape(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
+    crate::shapes::linked::is_result(d, l).then_some(n_(
+        "A linked result follows its sources: use Edit Feature to change it.",
+    ))
 }
 
 /// Offset: a closed outline or an open path to grow or shrink.

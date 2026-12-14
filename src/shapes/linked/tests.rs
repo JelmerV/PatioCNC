@@ -1,0 +1,334 @@
+use super::*;
+use crate::document::Document;
+use crate::history::Scope;
+use crate::shapes::{self, blank_project, new_rect, OffsetSide};
+
+#[test]
+fn saved_feature_chain_updates_in_one_undo_step_and_refuses_a_lost_source() {
+    let mut file = blank_project();
+    let source_id = crate::ids::fresh(&mut file.data);
+    let mut source = new_rect([0.0, 0.0], [60.0, 40.0], 0.0, None);
+    source.id = source_id;
+    file.data.loops.push(source);
+    let mut doc = Document::new(file, String::new());
+    let fillet = doc
+        .edit(None, |d| {
+            put(
+                d,
+                None,
+                Feature::Fillet {
+                    source: source_id,
+                    radius_mm: 6.0,
+                    corners: None,
+                    point_count: None,
+                },
+                None,
+            )
+        })
+        .0
+        .unwrap();
+    let fillet_id = ObjectId::from_wire(*fillet.first().unwrap());
+    let offset = doc
+        .edit(None, |d| {
+            put(
+                d,
+                None,
+                Feature::Offset {
+                    offset: LinkedOffset {
+                        source: fillet_id,
+                        distance_mm: 2.0,
+                        side: OffsetSide::Inside,
+                    },
+                },
+                None,
+            )
+        })
+        .0
+        .unwrap();
+    let id = ObjectId::from_wire(*offset.first().unwrap());
+    doc.edit(None, |d| {
+        shapes::add_operation(d, &offset, crate::opkind::OpKind::Pocket)
+    });
+    let result = |d: &ProjectData| d.loops.iter().find(|l| l.id == id).unwrap().clone();
+    let before = result(doc.data());
+    doc.edit(None, |d| shapes::translate(&mut d.loops[0], 5.0, 0.0));
+    let after = result(doc.data());
+    assert_ne!(before.pts, after.pts);
+    assert_eq!(before.ops, after.ops);
+    assert!(check_cutting(doc.data()).is_ok());
+    let saved = serde_json::to_string(doc.file()).unwrap();
+    assert_eq!(crate::load_project(&saved).unwrap().data, *doc.data());
+    doc.undo(Scope::All).unwrap();
+    assert_eq!(result(doc.data()), before);
+
+    doc.edit(None, |d| {
+        shapes::delete_shapes(d, &[source_id.get()].into_iter().collect());
+    });
+    assert_eq!(result(doc.data()), before);
+    assert!(check_cutting(doc.data())
+        .unwrap_err()
+        .contains("Linked Offset"));
+    assert!(crate::pieces::generate_parts(doc.data(), crate::Units::Metric).is_err());
+}
+
+#[test]
+fn inlay_keeps_the_plug_center_on_its_blank_and_applies_gap_in_cam_only() {
+    let mut file = blank_project();
+    let data = &mut file.data;
+    let mut boundary = new_rect([10.0, 10.0], [40.0, 30.0], 0.0, None);
+    let mut island = new_rect([15.0, 16.0], [20.0, 22.0], 0.0, None);
+    boundary.id = crate::ids::fresh(data);
+    island.id = crate::ids::fresh(data);
+    let sources = [boundary.id.get(), island.id.get()].into_iter().collect();
+    data.loops.extend([boundary, island]);
+    let mut doc = Document::new(file, String::new());
+    let output = doc.edit(None, |d| add_inlay(d, &sources, None)).0.unwrap();
+    let (group, _) = selected(doc.data(), &output).unwrap();
+    let before: Vec<_> = members(doc.data(), group).map(LoopData::path).collect();
+    assert_eq!(before.len(), 2);
+    assert!(before.iter().any(|ring| crate::clip::area(ring) < 0.0));
+    doc.edit(None, |d| {
+        d.ops[1].p.fit = Some(0.2);
+        let one = &mut d.loops[1];
+        super::super::translate(one, 3.0, 0.0);
+    });
+    let after: Vec<_> = members(doc.data(), group).map(LoopData::path).collect();
+    assert_ne!(before, after);
+    assert_eq!(before[0], after[0]);
+    doc.edit(None, |d| d.ops[1].p.fit = Some(0.25));
+    assert_eq!(
+        after,
+        members(doc.data(), group)
+            .map(LoopData::path)
+            .collect::<Vec<_>>()
+    );
+
+    let (main, pieces) = crate::pieces::split_for_generation(doc.data()).unwrap();
+    assert_eq!(main.loops.len(), 2);
+    assert_eq!(pieces.len(), 1);
+    assert_eq!(pieces[0].data.loops.len(), 2);
+    let [x0, y0, x1, y1] = super::super::bbox_many(pieces[0].data.loops.iter()).unwrap();
+    assert_eq!([(x0 + x1) / 2.0, (y0 + y1) / 2.0], [100.0, 75.0]);
+}
+
+#[test]
+fn importing_does_not_assign_a_missing_source_id_to_legacy_geometry() {
+    let mut file = blank_project();
+    let data = &mut file.data;
+    let mut source = new_rect([0.0, 0.0], [30.0, 30.0], 0.0, None);
+    source.id = ObjectId::from_wire(2);
+    data.loops.push(source);
+    let result = put(
+        data,
+        None,
+        Feature::Offset {
+            offset: LinkedOffset {
+                source: ObjectId::from_wire(2),
+                distance_mm: 2.0,
+                side: OffsetSide::Inside,
+            },
+        },
+        None,
+    )
+    .unwrap();
+    shapes::add_operation(data, &result, crate::opkind::OpKind::Pocket);
+    // Keep a saved output with ID 2 and point its link at the missing ID 3.
+    // On import, a shape without an ID used to receive 3 and become the new source.
+    let Feature::Offset { offset } = data.groups[0].linked.as_mut().unwrap() else {
+        panic!()
+    };
+    offset.source = ObjectId::from_wire(3);
+    data.loops.remove(0);
+    data.loops[0].id = ObjectId::from_wire(2);
+    data.loops
+        .push(new_rect([10.0, 10.0], [50.0, 50.0], 0.0, None));
+    data.sid = 0;
+    let json = serde_json::to_string(&file).unwrap();
+    let loaded = crate::load_project(&json).unwrap();
+    assert_ne!(loaded.data.loops[1].id, ObjectId::from_wire(3));
+    assert!(check_cutting(&loaded.data).is_err());
+}
+
+fn doc_with(rects: &[([f64; 2], [f64; 2])]) -> (Document, Vec<ObjectId>) {
+    let mut file = blank_project();
+    let mut ids = vec![];
+    for &(a, b) in rects {
+        let mut outline = new_rect(a, b, 0.0, None);
+        outline.id = crate::ids::fresh(&mut file.data);
+        ids.push(outline.id);
+        file.data.loops.push(outline);
+    }
+    (Document::new(file, String::new()), ids)
+}
+
+fn wire(ids: &[ObjectId]) -> BTreeSet<u64> {
+    ids.iter().map(|id| id.get()).collect()
+}
+
+fn bounds(d: &ProjectData, group: i64) -> [f64; 4] {
+    super::super::bbox_many(members(d, group)).unwrap()
+}
+
+#[test]
+fn a_linked_plug_off_its_blank_goes_beside_the_pocket_and_back_on_is_centred() {
+    let (mut doc, ids) = doc_with(&[([10.0, 10.0], [40.0, 30.0])]);
+    let output = doc
+        .edit(None, |d| add_inlay(d, &wire(&ids), None))
+        .0
+        .unwrap();
+    let (group, _) = selected(doc.data(), &output).unwrap();
+    let (pocket, plug) = (doc.data().ops[0].id, doc.data().ops[1].id);
+    doc.edit(None, |d| shapes::put_plug_on_piece(d, pocket, plug, None));
+    // as an unlinked plug: mirrored 10 mm to the right of the pocket, on the main stock
+    assert_eq!(bounds(doc.data(), group), [50.0, 10.0, 80.0, 30.0]);
+    assert!(doc.data().ops[1].p.piece.is_none());
+    let generated = crate::pieces::generate_parts(doc.data(), crate::Units::Metric).unwrap();
+    assert!(generated[0]
+        .out
+        .notes
+        .iter()
+        .all(|n| n.code != crate::toolpath::NoteCode::OutsideStock));
+
+    // a blank the size of the stock, its size read from the stock
+    let mut piece = crate::pieces::default_piece(&doc.data().stock);
+    piece.same = true;
+    piece.w = 1.0;
+    doc.edit(None, |d| {
+        shapes::put_plug_on_piece(d, pocket, plug, Some(piece.clone()))
+    });
+    let [x0, y0, x1, y1] = bounds(doc.data(), group);
+    let stock = &doc.data().stock;
+    assert_eq!(
+        [(x0 + x1) / 2.0, (y0 + y1) / 2.0],
+        [piece.x + stock.w / 2.0, piece.y + stock.h / 2.0]
+    );
+    assert!(check_cutting(doc.data()).is_ok());
+}
+
+#[test]
+fn a_linked_plug_follows_islands_added_to_and_removed_from_its_pocket() {
+    let (mut doc, ids) = doc_with(&[([10.0, 10.0], [40.0, 30.0])]);
+    let output = doc
+        .edit(None, |d| add_inlay(d, &wire(&ids), None))
+        .0
+        .unwrap();
+    let (group, _) = selected(doc.data(), &output).unwrap();
+    let pocket = doc.data().ops[0].id;
+    let island = doc
+        .edit(None, |d| {
+            let mut island = new_rect([15.0, 15.0], [20.0, 20.0], 0.0, Some(pocket));
+            island.id = crate::ids::fresh(d);
+            let id = island.id;
+            d.loops.push(island);
+            id
+        })
+        .0;
+    assert_eq!(members(doc.data(), group).count(), 2);
+    let Some(Feature::InlayPlug { sources, .. }) = &doc.data().groups[0].linked else {
+        panic!("the inlay is kept");
+    };
+    assert_eq!(sources, &vec![ids[0], island]);
+    assert!(check_cutting(doc.data()).is_ok());
+
+    // a pocket that cuts a whole layer does not take its own plug (on the same layer) for an island
+    doc.edit(None, |d| {
+        d.ops[0].p.layers = vec![crate::ids::LayerId::FIRST];
+    });
+    assert_eq!(members(doc.data(), group).count(), 2);
+    assert!(check_cutting(doc.data()).is_ok());
+    doc.edit(None, |d| {
+        d.ops[0].p.layers.clear();
+        shapes::delete_shapes(d, &wire(&[island]));
+    });
+    assert_eq!(members(doc.data(), group).count(), 1);
+    assert!(check_cutting(doc.data()).is_ok());
+}
+
+#[test]
+fn a_linked_result_changes_only_with_its_sources() {
+    let (mut doc, ids) = doc_with(&[([0.0, 0.0], [60.0, 40.0])]);
+    let output = doc
+        .edit(None, |d| {
+            put(
+                d,
+                None,
+                Feature::Offset {
+                    offset: LinkedOffset {
+                        source: ids[0],
+                        distance_mm: 2.0,
+                        side: OffsetSide::Inside,
+                    },
+                },
+                None,
+            )
+        })
+        .0
+        .unwrap();
+    let d = doc.data();
+    let result = d
+        .loops
+        .iter()
+        .find(|l| output.contains(&l.id.get()))
+        .unwrap();
+    assert!(crate::why::editable(d, &output).is_some());
+    assert!(crate::why::reshape(d, result).is_some());
+    assert!(crate::why::reshape(d, &d.loops[0]).is_none());
+    doc.set_selection(output.clone());
+    assert!(doc.sel_locked());
+
+    let mut both = output.clone();
+    both.insert(ids[0].get());
+    assert!(crate::why::editable(doc.data(), &both).is_none());
+    doc.set_selection(both.clone());
+    assert!(!doc.sel_locked());
+    let before = bounds(doc.data(), 1);
+    doc.edit(None, |d| {
+        crate::parts::translate_selection(d, &both, 5.0, 0.0)
+    });
+    let after = bounds(doc.data(), 1);
+    assert_eq!(
+        after,
+        [before[0] + 5.0, before[1], before[2] + 5.0, before[3]]
+    );
+}
+
+#[test]
+fn refresh_skips_an_unchanged_fill_but_never_keeps_a_stale_one() {
+    use crate::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
+    let (mut doc, ids) = doc_with(&[([0.0, 0.0], [60.0, 40.0]), ([80.0, 0.0], [90.0, 10.0])]);
+    let fill = TileFill {
+        boundary: ids[0],
+        keep_outs: vec![],
+        pattern: Pattern::Preset {
+            shape: Preset::Diamond,
+            size_mm: 6.0,
+            coverage: 0.8,
+        },
+        repeat_origin_mm: [0.0; 2],
+        rotation_deg: 0.0,
+        edges: EdgeTreatment::Trim { min_area_mm2: 0.0 },
+    };
+    doc.edit(None, |d| {
+        put(d, None, Feature::Tile { fill: fill.clone() }, None)
+    })
+    .0
+    .unwrap();
+    let outlines = |d: &ProjectData| members(d, 1).map(LoopData::path).collect::<Vec<_>>();
+    let expected = fill.resolve(doc.data()).unwrap();
+    assert_eq!(outlines(doc.data()), expected);
+    // an unrelated edit leaves the fill as it is
+    doc.edit(None, |d| shapes::translate(&mut d.loops[1], 1.0, 0.0));
+    assert_eq!(outlines(doc.data()), expected);
+    // a result changed behind the feature's back is put back, although its inputs did not change
+    doc.edit(None, |d| {
+        let l = d.loops.iter_mut().find(|l| l.grp == Some(1)).unwrap();
+        shapes::translate(l, 1.0, 0.0);
+    });
+    assert_eq!(outlines(doc.data()), expected);
+    // the boundary changes: so does the fill; undo brings both back
+    doc.edit(None, |d| shapes::translate(&mut d.loops[0], 3.0, 0.0));
+    assert_eq!(outlines(doc.data()), fill.resolve(doc.data()).unwrap());
+    assert_ne!(outlines(doc.data()), expected);
+    doc.undo(Scope::All).unwrap();
+    assert_eq!(outlines(doc.data()), expected);
+}

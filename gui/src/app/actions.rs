@@ -265,7 +265,10 @@ fn free_why(a: &App) -> Option<String> {
     if a.doc.selection().is_empty() {
         return Some(tr("Select a shape first").into());
     }
-    a.sel_locked().then(|| tr("The selection is locked: unlock it in the object list, its layer or its imported drawing").into())
+    some(patiocnc_core::why::linked(a.doc.data(), a.doc.selection())).or_else(|| {
+        a.sel_locked()
+            .then(|| tr(patiocnc_core::why::LOCKED).into())
+    })
 }
 fn editable_why(a: &App) -> Option<String> {
     some(patiocnc_core::why::editable(

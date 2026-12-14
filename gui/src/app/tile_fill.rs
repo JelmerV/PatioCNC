@@ -242,4 +242,35 @@ mod tests {
         assert_eq!(app.doc.data().loops.len(), 1);
         assert_eq!(app.doc.data().loops[0].id, boundary);
     }
+
+    #[test]
+    fn a_linked_result_alone_is_not_moved_and_says_why() {
+        use crate::app::actions::{action, ActionId};
+        let mut app = App::new(None);
+        let source = app.edit(None, |project| {
+            let mut outline = shapes::new_rect([0.0, 0.0], [40.0, 30.0], 0.0, None);
+            outline.id = patiocnc_core::ids::fresh(project);
+            let id = outline.id;
+            project.loops = vec![outline];
+            id
+        });
+        app.doc.set_selection([source.get()].into_iter().collect());
+        app.open_linked_outline(false);
+        assert!(app
+            .apply_linked_feature(None, app.tools.tile_fill.feature())
+            .is_none());
+        let result = app.doc.selection().clone();
+        let before = app.doc.data().clone();
+        app.nudge(5.0, 0.0);
+        assert_eq!(*app.doc.data(), before);
+        let why = (action(ActionId::MirrorX).why)(&app).unwrap();
+        assert!(why.contains("Edit Feature"), "{why}");
+
+        // generation refuses the result once its source is gone, and export says so
+        app.edit(None, |d| shapes::add_operation(d, &result, OpKind::Pocket));
+        app.edit(None, |d| {
+            shapes::delete_shapes(d, &[source.get()].into_iter().collect());
+        });
+        assert!(app.export_blocked().unwrap().contains("Linked Offset"));
+    }
 }

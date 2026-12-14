@@ -74,8 +74,8 @@ impl Feature {
             Self::InlayPlug {
                 pocket,
                 plug,
-                sources,
                 center_mm,
+                ..
             } => {
                 let piece = d
                     .ops
@@ -85,25 +85,13 @@ impl Feature {
                     .p
                     .piece
                     .as_ref();
-                let pocket_op = d
-                    .ops
-                    .iter()
-                    .find(|op| op.id == *pocket && op.p.kind == crate::opkind::OpKind::Inlay)
-                    .ok_or_else(|| tr("The linked pocket operation is missing."))?;
-                let expected: HashSet<_> = sources.iter().copied().collect();
-                let mut outlines: Vec<_> =
-                    d.loops.iter().filter(|l| d.op_cuts(pocket_op, l)).collect();
-                if outlines.len() != expected.len()
-                    || outlines
-                        .iter()
-                        .any(|l| !l.closed() || l.arr.is_some() || !expected.contains(&l.id))
-                {
+                // The plug follows the pocket as it is cut now: added or removed islands included.
+                let outlines = pocket_outlines(d, *pocket)?;
+                if outlines.iter().any(|l| !l.closed() || l.arr.is_some()) {
                     return Err(tr(
-                        "The linked pocket needs its original set of closed outlines.",
+                        "The linked pocket can only cut closed outlines without a live array.",
                     ));
                 }
-                // Independent of drawing list order.
-                outlines.sort_by_key(|l| l.id);
                 let [x0, y0, x1, y1] = super::bbox_many(outlines.iter().copied())
                     .ok_or_else(|| tr("The linked pocket has no outlines."))?;
                 let piece = piece.map(|p| p.effective(&d.stock));
@@ -203,6 +191,110 @@ fn members(d: &ProjectData, group: i64) -> impl Iterator<Item = &LoopData> {
     d.loops.iter().filter(move |l| l.grp == Some(group))
 }
 
+/// The groups holding the plugs of the inlay pocket `pocket`.
+fn plug_groups(d: &ProjectData, pocket: OperationId) -> HashSet<i64> {
+    d.groups
+        .iter()
+        .filter(|g| matches!(&g.linked, Some(Feature::InlayPlug { pocket: p, .. }) if *p == pocket))
+        .map(|g| g.id)
+        .collect()
+}
+
+/// The outlines the inlay pocket `pocket` cuts now, ordered by ID so the drawing order does not matter.
+/// Its own plugs never count, even when they sit on a layer the pocket cuts.
+fn pocket_outlines(d: &ProjectData, pocket: OperationId) -> Result<Vec<&LoopData>, &'static str> {
+    let op = d
+        .ops
+        .iter()
+        .find(|op| op.id == pocket && op.p.kind == crate::opkind::OpKind::Inlay)
+        .ok_or_else(|| tr("The linked pocket operation is missing."))?;
+    let plugs = plug_groups(d, pocket);
+    let mut outlines: Vec<_> = d
+        .loops
+        .iter()
+        .filter(|l| d.op_cuts(op, l) && !l.grp.is_some_and(|g| plugs.contains(&g)))
+        .collect();
+    outlines.sort_by_key(|l| l.id);
+    Ok(outlines)
+}
+
+/// The feature with an inlay's sources read from the pocket as it is cut now, so dependency order,
+/// ID reservation and the saved file all name the outlines the plug is made from.
+fn current(d: &ProjectData, feature: &Feature) -> Feature {
+    let mut feature = feature.clone();
+    if let Feature::InlayPlug {
+        pocket, sources, ..
+    } = &mut feature
+    {
+        if let Ok(outlines) = pocket_outlines(d, *pocket) {
+            *sources = outlines.iter().map(|l| l.id).collect();
+        }
+    }
+    feature
+}
+
+/// Whether `l` is an outline a linked feature derives: it changes through the feature, not by hand.
+pub fn is_result(d: &ProjectData, l: &LoopData) -> bool {
+    l.grp
+        .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.linked.is_some()))
+}
+
+/// True when the selection holds a linked result without every source it follows. Moving, resizing or
+/// reshaping only the result would be undone by the next refresh, so such an edit is refused instead.
+/// With its sources selected too, the result follows them.
+pub fn held(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
+    d.groups.iter().any(|g| {
+        g.linked.as_ref().is_some_and(|f| {
+            members(d, g.id).any(|l| sel.contains(&l.id.get()))
+                && current(d, f).sources().any(|s| !sel.contains(&s.get()))
+        })
+    })
+}
+
+/// Moves a linked plug between its blank and the main stock, as `put_plug_on_piece` does for an unlinked
+/// plug: off the blank it sits 10 mm to the right of the pocket; onto a blank it is centred on it.
+/// Returns false, changing nothing, when no linked feature holds this pocket and plug.
+pub(crate) fn move_plug(
+    d: &mut ProjectData,
+    pocket_id: OperationId,
+    plug_id: OperationId,
+    piece: &Option<crate::model::PlugPiece>,
+) -> bool {
+    let Some(index) = d.groups.iter().position(|g| {
+        matches!(&g.linked, Some(Feature::InlayPlug { pocket, plug, .. }) if *pocket == pocket_id && *plug == plug_id)
+    }) else {
+        return false;
+    };
+    let Some(op) = d.ops.iter().position(|o| o.id == plug_id) else {
+        return true;
+    };
+    let beside = pocket_outlines(d, pocket_id)
+        .ok()
+        .and_then(super::bbox_many)
+        .map(|[x0, y0, x1, y1]| [(x0 + x1) / 2.0 + (x1 - x0) + 10.0, (y0 + y1) / 2.0]);
+    let on_blank = piece.as_ref().map(|p| {
+        let p = p.effective(&d.stock);
+        [p.w / 2.0, p.h / 2.0]
+    });
+    let center = match &d.groups[index].linked {
+        Some(Feature::InlayPlug { center_mm, .. }) => *center_mm,
+        _ => return false,
+    };
+    let moved = match (&d.ops[op].p.piece, piece) {
+        // without outlines to stand beside, it stays where it was drawn
+        (Some(old), None) => Some(beside.unwrap_or([center[0] + old.x, center[1] + old.y])),
+        (None, Some(_)) => on_blank,
+        _ => None,
+    };
+    if let (Some(to), Some(Feature::InlayPlug { center_mm, .. })) =
+        (moved, d.groups[index].linked.as_mut())
+    {
+        *center_mm = to;
+    }
+    d.ops[op].p.piece.clone_from(piece);
+    true
+}
+
 pub fn selected<'a>(d: &'a ProjectData, selection: &BTreeSet<u64>) -> Option<(i64, &'a Feature)> {
     let first = ObjectId::from_wire(*selection.first()?);
     let id = d.loops.iter().find(|l| l.id == first)?.grp?;
@@ -297,6 +389,7 @@ pub fn put(
     feature: Feature,
     layer: Option<LayerId>,
 ) -> Result<BTreeSet<u64>, &'static str> {
+    let feature = current(d, &feature);
     let paths = feature.contours(d)?;
     let links = links(d);
     let owners = owners(d, &links);
@@ -385,7 +478,7 @@ pub fn add_inlay(
 fn links(d: &ProjectData) -> Vec<(i64, Feature)> {
     d.groups
         .iter()
-        .filter_map(|g| Some((g.id, g.linked.clone()?)))
+        .filter_map(|g| Some((g.id, current(d, g.linked.as_ref()?))))
         .collect()
 }
 
@@ -473,12 +566,69 @@ fn sources_valid(
         .all(|id| !invalid.contains(id) && members(d, *id).count() == 1)
 }
 
+/// What the last refresh found for each feature (group ID → hashes of its inputs and of its outlines), so an
+/// edit that leaves a feature's inputs and outlines alone does not resolve its geometry again. Not saved:
+/// a stale entry only costs a recomputation, because both hashes are checked against the drawing as it is.
+#[derive(Clone, Debug, Default)]
+pub struct Memo(HashMap<i64, (u64, u64)>);
+
+/// The settings and source outlines a feature's geometry depends on. `None` for an inlay, which also reads
+/// its operations and the stock and is cheap to mirror again.
+fn inputs_hash(d: &ProjectData, feature: &Feature) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    if matches!(feature, Feature::InlayPlug { .. }) {
+        return None;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_string(feature).ok()?.hash(&mut h);
+    for source in feature.sources() {
+        for l in d.loops.iter().filter(|l| l.id == source) {
+            serde_json::to_string(l).ok()?.hash(&mut h);
+        }
+    }
+    Some(h.finish())
+}
+
+/// The outlines of a feature, with everything [`matches`] compares.
+fn members_hash(d: &ProjectData, group: i64) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for l in members(d, group) {
+        (
+            l.id,
+            l.closed(),
+            l.pt.is_some(),
+            l.cr.is_some(),
+            l.el.is_some(),
+        )
+            .hash(&mut h);
+        (l.rc.is_some(), l.fj.is_some(), &l.pts).hash(&mut h);
+    }
+    h.finish()
+}
+
 /// Refresh derived geometry inside the same document transaction as the source edit.
 /// Invalid features retain their last drawing outlines so they can be picked and repaired.
 pub(crate) fn refresh(d: &mut ProjectData) {
+    refresh_with(d, &mut Memo::default());
+}
+
+/// [`refresh`], skipping each feature whose inputs and outlines are as `memo` last saw them.
+pub(crate) fn refresh_with(d: &mut ProjectData, memo: &mut Memo) {
     let links = links(d);
+    memo.0.retain(|id, _| links.iter().any(|(g, _)| g == id));
     if links.is_empty() {
         return;
+    }
+    // an inlay's sources are the outlines its pocket cuts now
+    for g in &mut d.groups {
+        if let Some(stored @ Feature::InlayPlug { .. }) = &mut g.linked {
+            if let Some((_, now)) = links.iter().find(|(id, _)| *id == g.id) {
+                if stored != now {
+                    *stored = now.clone();
+                }
+            }
+        }
     }
     let owners = owners(d, &links);
     let occupied: HashSet<_> = owners.values().copied().collect();
@@ -490,16 +640,27 @@ pub(crate) fn refresh(d: &mut ProjectData) {
             continue;
         }
         if sources_valid(d, def, &owners, &invalid) {
+            let inputs = inputs_hash(d, def);
+            if inputs.is_some()
+                && memo.0.get(id) == inputs.map(|i| (i, members_hash(d, *id))).as_ref()
+            {
+                continue;
+            }
             if let Ok(paths) = def.contours(d) {
-                if matches(&paths, members(d, *id)) {
-                    continue;
-                }
-                if can_replace(d, *id) {
-                    materialize(d, *id, paths, None);
+                let unchanged = matches(&paths, members(d, *id));
+                if unchanged || can_replace(d, *id) {
+                    if !unchanged {
+                        materialize(d, *id, paths, None);
+                    }
+                    match inputs {
+                        Some(i) => memo.0.insert(*id, (i, members_hash(d, *id))),
+                        None => memo.0.remove(id),
+                    };
                     continue;
                 }
             }
         }
+        memo.0.remove(id);
         invalid.insert(*id);
     }
 }
@@ -528,155 +689,4 @@ pub fn check_cutting(d: &ProjectData) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::document::Document;
-    use crate::history::Scope;
-    use crate::shapes::{self, blank_project, new_rect, OffsetSide};
-
-    #[test]
-    fn saved_feature_chain_updates_in_one_undo_step_and_refuses_a_lost_source() {
-        let mut file = blank_project();
-        let source_id = crate::ids::fresh(&mut file.data);
-        let mut source = new_rect([0.0, 0.0], [60.0, 40.0], 0.0, None);
-        source.id = source_id;
-        file.data.loops.push(source);
-        let mut doc = Document::new(file, String::new());
-        let fillet = doc
-            .edit(None, |d| {
-                put(
-                    d,
-                    None,
-                    Feature::Fillet {
-                        source: source_id,
-                        radius_mm: 6.0,
-                        corners: None,
-                        point_count: None,
-                    },
-                    None,
-                )
-            })
-            .0
-            .unwrap();
-        let fillet_id = ObjectId::from_wire(*fillet.first().unwrap());
-        let offset = doc
-            .edit(None, |d| {
-                put(
-                    d,
-                    None,
-                    Feature::Offset {
-                        offset: LinkedOffset {
-                            source: fillet_id,
-                            distance_mm: 2.0,
-                            side: OffsetSide::Inside,
-                        },
-                    },
-                    None,
-                )
-            })
-            .0
-            .unwrap();
-        let id = ObjectId::from_wire(*offset.first().unwrap());
-        doc.edit(None, |d| {
-            shapes::add_operation(d, &offset, crate::opkind::OpKind::Pocket)
-        });
-        let result = |d: &ProjectData| d.loops.iter().find(|l| l.id == id).unwrap().clone();
-        let before = result(doc.data());
-        doc.edit(None, |d| shapes::translate(&mut d.loops[0], 5.0, 0.0));
-        let after = result(doc.data());
-        assert_ne!(before.pts, after.pts);
-        assert_eq!(before.ops, after.ops);
-        assert!(check_cutting(doc.data()).is_ok());
-        let saved = serde_json::to_string(doc.file()).unwrap();
-        assert_eq!(crate::load_project(&saved).unwrap().data, *doc.data());
-        doc.undo(Scope::All).unwrap();
-        assert_eq!(result(doc.data()), before);
-
-        doc.edit(None, |d| {
-            shapes::delete_shapes(d, &[source_id.get()].into_iter().collect());
-        });
-        assert_eq!(result(doc.data()), before);
-        assert!(check_cutting(doc.data())
-            .unwrap_err()
-            .contains("Linked Offset"));
-        assert!(crate::pieces::generate_parts(doc.data(), crate::Units::Metric).is_err());
-    }
-
-    #[test]
-    fn inlay_keeps_the_plug_center_on_its_blank_and_applies_gap_in_cam_only() {
-        let mut file = blank_project();
-        let data = &mut file.data;
-        let mut boundary = new_rect([10.0, 10.0], [40.0, 30.0], 0.0, None);
-        let mut island = new_rect([15.0, 16.0], [20.0, 22.0], 0.0, None);
-        boundary.id = crate::ids::fresh(data);
-        island.id = crate::ids::fresh(data);
-        let sources = [boundary.id.get(), island.id.get()].into_iter().collect();
-        data.loops.extend([boundary, island]);
-        let mut doc = Document::new(file, String::new());
-        let output = doc.edit(None, |d| add_inlay(d, &sources, None)).0.unwrap();
-        let (group, _) = selected(doc.data(), &output).unwrap();
-        let before: Vec<_> = members(doc.data(), group).map(LoopData::path).collect();
-        assert_eq!(before.len(), 2);
-        assert!(before.iter().any(|ring| crate::clip::area(ring) < 0.0));
-        doc.edit(None, |d| {
-            d.ops[1].p.fit = Some(0.2);
-            let one = &mut d.loops[1];
-            super::super::translate(one, 3.0, 0.0);
-        });
-        let after: Vec<_> = members(doc.data(), group).map(LoopData::path).collect();
-        assert_ne!(before, after);
-        assert_eq!(before[0], after[0]);
-        doc.edit(None, |d| d.ops[1].p.fit = Some(0.25));
-        assert_eq!(
-            after,
-            members(doc.data(), group)
-                .map(LoopData::path)
-                .collect::<Vec<_>>()
-        );
-
-        let (main, pieces) = crate::pieces::split_for_generation(doc.data()).unwrap();
-        assert_eq!(main.loops.len(), 2);
-        assert_eq!(pieces.len(), 1);
-        assert_eq!(pieces[0].data.loops.len(), 2);
-        let [x0, y0, x1, y1] = super::super::bbox_many(pieces[0].data.loops.iter()).unwrap();
-        assert_eq!([(x0 + x1) / 2.0, (y0 + y1) / 2.0], [100.0, 75.0]);
-    }
-
-    #[test]
-    fn importing_does_not_assign_a_missing_source_id_to_legacy_geometry() {
-        let mut file = blank_project();
-        let data = &mut file.data;
-        let mut source = new_rect([0.0, 0.0], [30.0, 30.0], 0.0, None);
-        source.id = ObjectId::from_wire(2);
-        data.loops.push(source);
-        let result = put(
-            data,
-            None,
-            Feature::Offset {
-                offset: LinkedOffset {
-                    source: ObjectId::from_wire(2),
-                    distance_mm: 2.0,
-                    side: OffsetSide::Inside,
-                },
-            },
-            None,
-        )
-        .unwrap();
-        shapes::add_operation(data, &result, crate::opkind::OpKind::Pocket);
-        // Keep a saved output with ID 2 and point its link at the missing ID 3.
-        // On import, a shape without an ID used to receive 3 and become the new source.
-        let Feature::Offset { offset } = data.groups[0].linked.as_mut().unwrap() else {
-            panic!()
-        };
-        offset.source = ObjectId::from_wire(3);
-        data.loops.remove(0);
-        data.loops[0].id = ObjectId::from_wire(2);
-        data.loops
-            .push(new_rect([10.0, 10.0], [50.0, 50.0], 0.0, None));
-        data.sid = 0;
-        let json = serde_json::to_string(&file).unwrap();
-        let loaded = crate::load_project(&json).unwrap();
-        assert_ne!(loaded.data.loops[1].id, ObjectId::from_wire(3));
-        assert!(check_cutting(&loaded.data).is_err());
-    }
-}
+mod tests;

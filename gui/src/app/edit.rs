@@ -417,7 +417,9 @@ impl App {
     ) -> bool {
         self.tools.note = None;
         if Self::changes_selection(tool) && self.sel_locked() {
-            self.tools.note = Some((tool, tr("Some of the selected shapes are locked (their layer or drawing): unlock them first.").into()));
+            let why = patiocnc_core::why::linked(self.doc.data(), self.doc.selection())
+                .unwrap_or(patiocnc_core::i18n::n_("Some of the selected shapes are locked (their layer or drawing): unlock them first."));
+            self.tools.note = Some((tool, tr(why).into()));
             return false;
         }
         // the tool edits through `App::edit`, which bumps the edit version only when the project changed

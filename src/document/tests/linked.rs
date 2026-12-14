@@ -7,7 +7,7 @@ use crate::history::Kind;
 use crate::ids::LayerId;
 use crate::shapes::linked::{self, Feature};
 use crate::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
-use crate::shapes::{new_rect, LinkedOffset, OffsetSide};
+use crate::shapes::{new_poly, new_rect, LinkedOffset, OffsetSide};
 
 fn doc_with(rects: &[([f64; 2], [f64; 2], Option<LayerId>)]) -> (Document, Vec<ObjectId>) {
     let mut file = shapes::blank_project();
@@ -212,9 +212,14 @@ fn cut_layers(doc: &mut Document, pocket: crate::ids::OperationId, layers: Vec<L
 
 /// Every linked result follows its sources: refreshing changes nothing.
 fn settled(d: &ProjectData) -> bool {
+    fixed(d) && linked::check_cutting(d).is_ok()
+}
+
+/// Refreshing changes nothing (an invalid feature keeps its last outlines, and that is stable too).
+fn fixed(d: &ProjectData) -> bool {
     let mut fresh = d.clone();
     linked::refresh(&mut fresh);
-    fresh == *d && linked::check_cutting(d).is_ok()
+    fresh == *d
 }
 
 /// Undoes (or redoes) everything through the Edit menu and returns how many steps that took.
@@ -385,6 +390,104 @@ fn a_step_that_brings_a_linked_feature_back_is_checked_too() {
     assert_eq!(all_steps(&mut doc, true), 3);
     assert_eq!(all_steps(&mut doc, false), 3);
     assert_eq!(*doc.data(), like(&done, doc.data()));
+}
+
+/// Two 20 mm squares joined by a neck `neck` mm wide.
+fn dumbbell(neck: f64) -> LoopData {
+    let (lo, hi) = (10.0 - neck / 2.0, 10.0 + neck / 2.0);
+    let corners = [
+        [0.0, 0.0],
+        [20.0, 0.0],
+        [20.0, lo],
+        [30.0, lo],
+        [30.0, 0.0],
+        [50.0, 0.0],
+        [50.0, 20.0],
+        [30.0, 20.0],
+        [30.0, hi],
+        [20.0, hi],
+        [20.0, 20.0],
+        [0.0, 20.0],
+    ];
+    new_poly(&corners, true, None).unwrap()
+}
+
+/// An unrelated edit and its undo from the Edit menu: the state the edit before it left must be one undo may return to.
+fn edit_and_undo(doc: &mut Document, other: ObjectId) {
+    assert!(fixed(doc.data()));
+    let before = doc.data().clone();
+    commands::translate_selection(doc, &[other].into(), 1.0, 0.0).unwrap();
+    assert_eq!(doc.step_refusal(Scope::All, true), None);
+    assert!(doc.undo(Scope::All).is_some());
+    assert_eq!(*doc.data(), like(&before, doc.data()));
+}
+
+#[test]
+fn an_inlay_of_a_linked_result_is_settled_by_the_edit_that_changes_that_result() {
+    // the inlay of a linked offset: narrowing the neck splits the inset in two, and the inlay's sources follow at once
+    // (they used to follow one refresh late, so the next edit's undo led to a state no edit had left)
+    let mut file = shapes::blank_project();
+    let mut bell = dumbbell(6.0);
+    bell.id = crate::ids::fresh(&mut file.data);
+    let mut other = new_rect([0.0, 40.0], [20.0, 60.0], 0.0, None);
+    other.id = crate::ids::fresh(&mut file.data);
+    let other_id = other.id;
+    file.data.loops.extend([bell.clone(), other]);
+    let mut doc = Document::new(file, String::new());
+    let inset = Feature::Offset {
+        offset: LinkedOffset {
+            source: bell.id,
+            distance_mm: 2.0,
+            side: OffsetSide::Inside,
+        },
+    };
+    let inset = commands::linked::put(&mut doc, None, inset, None)
+        .unwrap()
+        .value
+        .unwrap();
+    let (inset_group, _) = linked::selected(doc.data(), &inset).unwrap();
+    let plug = commands::linked::add_inlay(&mut doc, &inset, None)
+        .unwrap()
+        .value
+        .unwrap();
+    let (plug_group, _) = linked::selected(doc.data(), &plug).unwrap();
+    let mut narrow = bell.clone();
+    narrow.pts = dumbbell(2.0).pts;
+    commands::drawing::replace_shape(&mut doc, narrow).unwrap();
+    assert_eq!(outlines(doc.data(), inset_group).len(), 2);
+    // an inlay follows single outlines only: it keeps its plug and is refused at generation, and that state is stable
+    assert_eq!(outlines(doc.data(), plug_group).len(), 1);
+    assert!(linked::check_cutting(doc.data()).is_err());
+    edit_and_undo(&mut doc, other_id);
+    while doc.undo(Scope::All).is_some() {
+        assert!(fixed(doc.data()));
+    }
+    assert_eq!(doc.history().undo_len(), 0);
+
+    // a tile fill on a layer the inlay pocket cuts: the number of tiles changes as the boundary moves
+    let (mut doc, _, pocket, islands) = inlay_doc();
+    let boundary = new_rect([60.0, 10.0], [110.0, 50.0], 0.0, None);
+    let boundary = commands::add_shapes(&mut doc, None, vec![boundary])
+        .unwrap()
+        .value[0];
+    let other = doc.data().loops[0].id;
+    cut_layers(&mut doc, pocket, vec![islands]);
+    let tiles = commands::linked::put(&mut doc, None, tile_fill(boundary), Some(islands))
+        .unwrap()
+        .value
+        .unwrap();
+    let (tile_group, _) = linked::selected(doc.data(), &tiles).unwrap();
+    let mut counts = vec![tiles.len()];
+    for _ in 0..8 {
+        commands::translate_selection(&mut doc, &[boundary].into(), 1.7, 0.9).unwrap();
+        counts.push(outlines(doc.data(), tile_group).len());
+        edit_and_undo(&mut doc, other);
+    }
+    assert!(counts.iter().any(|n| *n != counts[0]), "{counts:?}");
+    while doc.undo(Scope::All).is_some() {
+        assert!(fixed(doc.data()));
+    }
+    assert_eq!(doc.history().undo_len(), 0);
 }
 
 fn free_islands(d: &ProjectData, islands: LayerId) -> Vec<ObjectId> {

@@ -34,7 +34,9 @@
   linked result in one unit with its selected sources.
 - A linked feature (`shapes::linked`: Tile Fill, Linked Offset, Fillet and Inlay) is a `ShapeGroup` with `linked` set: its settings
   and the stable ids of its sources. Its shapes are ordinary outlines that operations cut. `Document` refreshes them after every edit,
-  in the same undo step, in dependency order, and skips a feature whose inputs did not change (`linked::Memo`). An invalid or outdated
+  in the same undo step, in dependency order, and skips a feature whose inputs did not change (`linked::Memo`). The refresh repeats
+  until a pass changes nothing (an inlay follows whatever its pocket cuts, which can be another feature's result), so a refreshed
+  project is one a further refresh leaves alone. An invalid or outdated
   feature keeps its last outlines; generation refuses it when an operation cuts them (`linked::check_cutting`). A result changes
   only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.
   The refresh is journaled: see [editing and saved state](#editing-and-saved-state).

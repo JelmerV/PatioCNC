@@ -222,15 +222,19 @@ impl App {
         };
         let Some(c) = stepped else {
             use patiocnc_core::document::StepRefusal;
-            let scoped = s == Scope::Drawing;
-            let msg = match (self.doc.step_refusal(s, undo), undo) {
-                (None, _) => return,
-                (Some(StepRefusal::Skips), true) => tr("This drawing change cannot be undone on its own: later changes to the operations depend on it. Use Undo in the Edit menu."),
-                (Some(StepRefusal::Skips), false) => tr("This drawing change cannot be redone on its own: the operations have changed since. Use Redo in the Edit menu."),
-                (Some(StepRefusal::Linked), true) if scoped => tr("This drawing change cannot be undone on its own: a linked shape follows later changes to the operations. Use Undo in the Edit menu."),
-                (Some(StepRefusal::Linked), false) if scoped => tr("This drawing change cannot be redone on its own: a linked shape would no longer match its operation. Use Redo in the Edit menu."),
-                (Some(StepRefusal::Linked), true) => tr("This change cannot be undone now: a linked shape would no longer match what it follows."),
-                (Some(StepRefusal::Linked), false) => tr("This change cannot be redone now: the drawing has changed since, and a linked shape would no longer match it. Make the change again instead."),
+            let Some(refusal) = self.doc.step_refusal(s, undo) else {
+                return;
+            };
+            // "use the Edit menu" only when the Edit menu would take the step
+            let edit_menu_helps =
+                s == Scope::Drawing && self.doc.step_refusal(Scope::All, undo).is_none();
+            let msg = match (refusal, undo, edit_menu_helps) {
+                (StepRefusal::Skips, true, _) => tr("This drawing change cannot be undone on its own: later changes to the operations depend on it. Use Undo in the Edit menu."),
+                (StepRefusal::Skips, false, _) => tr("This drawing change cannot be redone on its own: the operations have changed since. Use Redo in the Edit menu."),
+                (StepRefusal::Linked, true, true) => tr("This drawing change cannot be undone on its own: a linked shape follows later changes to the operations. Use Undo in the Edit menu."),
+                (StepRefusal::Linked, false, true) => tr("This drawing change cannot be redone on its own: a linked shape would no longer match its operation. Use Redo in the Edit menu."),
+                (StepRefusal::Linked, true, false) => tr("This change cannot be undone now: a linked shape would no longer match what it follows."),
+                (StepRefusal::Linked, false, false) => tr("This change cannot be redone now: the project has changed since, and a linked shape would no longer match it. Make the change again instead."),
             };
             self.say(crate::app::Level::Warning, msg.into());
             return;

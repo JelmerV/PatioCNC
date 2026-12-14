@@ -628,26 +628,46 @@ pub(crate) fn refresh(d: &mut ProjectData) {
 }
 
 /// [`refresh`], skipping each feature whose inputs and outlines are as `memo` last saw them.
+///
+/// A pass resolves the features in the dependency order it finds when it starts. What an inlay follows is not fixed,
+/// though: its sources are whatever its pocket cuts, and that can be the result of another feature, which the same pass
+/// replaces. So passes repeat until one changes nothing, and a refreshed project is always one that a further refresh
+/// leaves alone (`Document` refuses an undo that would reach any other state). Each pass settles at least one more
+/// level of features, hence the bound.
 pub(crate) fn refresh_with(d: &mut ProjectData, memo: &mut Memo) {
+    let features = d.groups.iter().filter(|g| g.linked.is_some()).count();
+    for _ in 0..=features {
+        if !refresh_pass(d, memo) {
+            break;
+        }
+    }
+}
+
+/// One pass of [`refresh_with`]; true when it changed the project.
+fn refresh_pass(d: &mut ProjectData, memo: &mut Memo) -> bool {
     let links = links(d);
     memo.0.retain(|id, _| links.iter().any(|(g, _)| g == id));
     if links.is_empty() {
-        return;
+        return false;
     }
+    let mut changed = false;
     // an inlay's sources are the outlines its pocket cuts now
     for g in &mut d.groups {
         if let Some(stored @ Feature::InlayPlug { .. }) = &mut g.linked {
             if let Some((_, now)) = links.iter().find(|(id, _)| *id == g.id) {
                 if stored != now {
                     *stored = now.clone();
+                    changed = true;
                 }
             }
         }
     }
     let owners = owners(d, &links);
     let occupied: HashSet<_> = owners.values().copied().collect();
+    let groups = d.groups.len();
     d.groups
         .retain(|g| g.linked.is_none() || occupied.contains(&g.id));
+    changed |= d.groups.len() != groups;
     let (ready, mut invalid) = ordered(&links, &owners);
     for (id, def) in ready {
         if !occupied.contains(id) {
@@ -665,6 +685,7 @@ pub(crate) fn refresh_with(d: &mut ProjectData, memo: &mut Memo) {
                 if unchanged || can_replace(d, *id) {
                     if !unchanged {
                         materialize(d, *id, paths, None);
+                        changed = true;
                     }
                     match inputs {
                         Some(i) => memo.0.insert(*id, (i, members_hash(d, *id))),
@@ -677,6 +698,7 @@ pub(crate) fn refresh_with(d: &mut ProjectData, memo: &mut Memo) {
         memo.0.remove(id);
         invalid.insert(*id);
     }
+    changed
 }
 
 /// Refuse generation if an assigned feature depends on invalid or outdated outlines.

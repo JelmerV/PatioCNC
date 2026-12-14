@@ -664,7 +664,12 @@ pub(super) fn paint(
                 inside.add(egui::Shape::line(points, Stroke::new(1.6_f32, th.accent())));
             }
         }
-        painter.rect_stroke(cell, 0.0, Stroke::new(1.0_f32, th.accent()));
+        painter.rect_stroke(
+            cell,
+            0.0,
+            Stroke::new(1.0_f32, th.accent()),
+            egui::StrokeKind::Middle,
+        );
     }
     // the preview of the tool whose dialog is open: what it would add or change
     for l in &app.canvas.ghost.loops {

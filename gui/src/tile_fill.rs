@@ -209,7 +209,7 @@ pub fn draw(
             close |= crate::csd::dialog_header_help(ui, tr("Tile Fill"), true, |ui| {
                 ui.label(tr("Select closed outlines on the canvas, then use them as the boundary, keep-outs, or custom master."));
             });
-            crate::csd::scroll(ui, 90.0, |ui| {
+            crate::csd::scroll(ui, 96.0, |ui| {
                 let single = selected.and_then(|ids| match ids {
                     [id] => Some(*id),
                     _ => None,
@@ -259,7 +259,7 @@ pub fn draw(
                     ui.toggle_value(&mut tool.edit_tile, tr("Edit Tile"));
                 } else {
                     tool.edit_tile = false;
-                    egui::ComboBox::from_id_source("tile_preset")
+                    egui::ComboBox::from_id_salt("tile_preset")
                         .selected_text(preset_name(tool.preset))
                         .show_ui(ui, |ui| {
                             for shape in [Preset::Square, Preset::Diamond, Preset::Triangle, Preset::Hexagon] {

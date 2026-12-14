@@ -8,8 +8,8 @@ use patiocnc_core::i18n::tr;
 /// Aligns the selection. `each` = false: to the stock (0 left, 1 centre horizontally, 2 right, 3 top, 4 centre
 /// vertically, 5 bottom, 6 centre on both). `each` = true: to each other (0..5 the same edges), 6 and 7 distribute
 /// horizontally and vertically (three shapes or more).
-/// The selection as things that move as one: a placed text and a group are single things (their parts keep their places),
-/// anything else is one shape per entry.
+/// The selection as things that move as one: a placed text, a linked feature and a group are single things (their parts keep
+/// their places), a linked result goes with its selected sources (`selection::join_linked`), anything else is one shape per entry.
 pub fn units_doc(doc: &crate::app::Document) -> Vec<Vec<u64>> {
     let d = doc.data();
     let mut out: Vec<Vec<u64>> = Vec::new();
@@ -25,7 +25,7 @@ pub fn units_doc(doc: &crate::app::Document) -> Vec<Vec<u64>> {
         seen.extend(u.iter().copied());
         out.push(u);
     }
-    out
+    patiocnc_core::selection::join_linked(d, out)
 }
 
 pub fn units(app: &App) -> Vec<Vec<u64>> {
@@ -447,6 +447,7 @@ mod tests {
                 id: 1,
                 name: "Text: AB".into(),
                 locked: false,
+                linked: None,
                 text: Some(TextSpec {
                     content: "AB".into(),
                     font: "Hack".into(),

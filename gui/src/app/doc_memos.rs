@@ -67,7 +67,9 @@ fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
         .count();
     let valid_sel_count = picked.len() + insts.len() + features;
     let bbox = patiocnc_core::parts::selection_bbox(data, sel);
-    let locked = picked.iter().any(|l| loop_locked_ref_in(data, l)) || insts.iter().any(|i| i.lock);
+    let locked = picked.iter().any(|l| loop_locked_ref_in(data, l))
+        || insts.iter().any(|i| i.lock)
+        || patiocnc_core::shapes::linked::held(data, sel);
     let handles_apply = !locked && insts.is_empty() && picked.iter().any(|l| !shapes::is_point(l));
     let hidden: Vec<u64> = picked
         .iter()

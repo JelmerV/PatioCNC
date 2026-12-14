@@ -49,6 +49,14 @@ pub fn make_part(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
     if has_instance(d, sel) {
         return Some(n_("A part cannot hold another part: select shapes only"));
     }
+    if d.loops.iter().any(|l| {
+        sel.contains(&l.id.get())
+            && d.groups
+                .iter()
+                .any(|g| Some(g.id) == l.grp && g.linked.is_some())
+    }) {
+        return Some(n_("A linked feature cannot be moved into a Part."));
+    }
     editable(d, sel)
 }
 
@@ -63,7 +71,35 @@ pub fn selection(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 
 /// The selection can be changed (moved, resized, mirrored, aligned).
 pub fn editable(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
-    selection(d, sel).filter(|_| !has_instance(d, sel)).or_else(|| locked(d, sel).then_some(n_("The selection is locked: unlock it in the object list, its layer or its imported drawing")))
+    selection(d, sel)
+        .filter(|_| !has_instance(d, sel))
+        .or_else(|| locked(d, sel).then_some(LOCKED))
+        .or_else(|| linked(d, sel))
+}
+
+/// What a locked selection says.
+pub const LOCKED: &str =
+    n_("The selection is locked: unlock it in the object list, its layer or its imported drawing");
+
+/// The selection holds the result of a linked feature without its sources: the result follows them, so it is changed
+/// through them or with Edit Feature, not on its own.
+pub fn linked(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+    crate::shapes::linked::held(d, sel).then_some(n_(
+        "A linked result follows its sources: select them too, or use Edit Feature.",
+    ))
+}
+
+/// Fillet, Combine, Offset and Finger joint reshape every selected shape: not when one is the result of a linked feature,
+/// whose outlines come back from its sources at the next refresh (with its sources selected too, as for a move).
+pub fn reshape_selection(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+    picked(d, sel).find_map(|l| reshape(d, l))
+}
+
+/// Edit points, Trim and Clean up on one shape: not on the result of a linked feature.
+pub fn reshape(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
+    crate::shapes::linked::is_result(d, l).then_some(n_(
+        "A linked result follows its sources: use Edit Feature to change it.",
+    ))
 }
 
 /// Offset: a closed outline or an open path to grow or shrink.

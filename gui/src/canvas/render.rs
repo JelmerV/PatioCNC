@@ -649,6 +649,23 @@ pub(super) fn paint(
             }
         }
     }
+    if let Some(([x0, y0, x1, y1], copies)) = crate::tile_fill::tile_scene(&app.tools.tile_fill, d)
+    {
+        let cell = Rect::from_two_pos(to_s([x0, y0]), to_s([x1, y1]));
+        let inside = painter.with_clip_rect(cell.intersect(painter.clip_rect()));
+        for outline in &copies {
+            let mut points: Vec<_> = shapes::iter_points(outline).map(to_s).collect();
+            if let Some(first) = points.first().copied() {
+                points.push(first);
+                painter.add(egui::Shape::line(
+                    points.clone(),
+                    Stroke::new(1.0_f32, th.accent().gamma_multiply(0.35)),
+                ));
+                inside.add(egui::Shape::line(points, Stroke::new(1.6_f32, th.accent())));
+            }
+        }
+        painter.rect_stroke(cell, 0.0, Stroke::new(1.0_f32, th.accent()));
+    }
     // the preview of the tool whose dialog is open: what it would add or change
     for l in &app.canvas.ghost.loops {
         if shapes::is_point(l) {

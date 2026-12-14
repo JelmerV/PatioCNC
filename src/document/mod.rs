@@ -56,6 +56,8 @@ pub struct Document {
     modified: bool,
     /// The project as it was when last opened or saved (the comparison window); `None` for one never saved.
     saved: Option<ProjectData>,
+    /// What the last refresh of the linked features found, so an edit that leaves a feature's inputs alone skips its geometry.
+    linked: shapes::linked::Memo,
 }
 
 impl Default for Document {
@@ -68,8 +70,8 @@ impl Document {
     /// A document for a project just opened, made, recovered or loaded as a sample: ids normalized, references repaired, empty
     /// history, nothing selected, no unsaved changes.
     pub fn new(mut file: ProjectFile, path: String) -> Document {
-        ids::normalize(&mut file.data);
-        shapes::repair_refs(&mut file.data);
+        let mut linked = shapes::linked::Memo::default();
+        Self::fix_up(&mut file.data, &mut linked);
         Document {
             file,
             hist: History::default(),
@@ -81,6 +83,7 @@ impl Document {
             path,
             modified: false,
             saved: None,
+            linked,
         }
     }
 
@@ -131,9 +134,10 @@ impl Document {
         }
     }
 
-    fn fix_up(d: &mut ProjectData) {
+    fn fix_up(d: &mut ProjectData, linked: &mut shapes::linked::Memo) {
         ids::normalize(d);
         shapes::repair_refs(d);
+        shapes::linked::refresh_with(d, linked);
     }
 
     fn changed_between(a: (u64, u64), b: (u64, u64)) -> Changed {
@@ -153,7 +157,7 @@ impl Document {
         self.end_continuous();
         let before = self.file.data.clone();
         let r = f(&mut self.file.data);
-        Self::fix_up(&mut self.file.data);
+        Self::fix_up(&mut self.file.data, &mut self.linked);
         let changed = Changed {
             drawing: !history::drawing_eq(&before, &self.file.data),
             rest: !history::rest_eq(&before, &self.file.data),
@@ -195,7 +199,7 @@ impl Document {
         let r = f(&mut self.file.data);
         let mut fp1 = history::part_fingerprints(&self.file.data);
         if fp1 != fp0 {
-            Self::fix_up(&mut self.file.data);
+            Self::fix_up(&mut self.file.data, &mut self.linked);
             fp1 = history::part_fingerprints(&self.file.data);
         }
         let changed = Self::changed_between(fp0, fp1);
@@ -284,7 +288,7 @@ impl Document {
             return false;
         };
         let mut repaired = stepped.clone();
-        Self::fix_up(&mut repaired);
+        Self::fix_up(&mut repaired, &mut self.linked);
         !history::rest_eq(&repaired, &stepped)
     }
 
@@ -297,7 +301,7 @@ impl Document {
         if !self.hist.step(&mut self.file.data, scope, undo) {
             return None;
         }
-        Self::fix_up(&mut self.file.data);
+        Self::fix_up(&mut self.file.data, &mut self.linked);
         // shapes, Part shapes and instances share one id space, so a selection of any of them survives while it exists
         let live = crate::ids::all_ids(&self.file.data);
         self.sel
@@ -385,6 +389,7 @@ impl Document {
             path: self.path.clone(),
             modified: self.modified,
             saved: None,
+            linked: self.linked.clone(),
         };
         std::mem::replace(self, scratch)
     }
@@ -470,16 +475,18 @@ impl Document {
 
     // ----------------------------------------------------------------------------------------------------------- queries
 
-    /// True when a selected shape belongs to a locked imported drawing or is on a locked layer.
+    /// True when a selected shape belongs to a locked imported drawing or is on a locked layer, or the selection holds the result
+    /// of a linked feature without its sources (`why::linked`): moving, resizing or turning it would not stick.
     pub fn sel_locked(&self) -> bool {
         if self.sel.is_empty() {
             return false;
         }
         let d = &self.file.data;
-        d.loops
-            .iter()
-            .filter(|l| self.sel.contains(&l.id.get()))
-            .any(|l| loop_locked_ref_in(d, l))
+        crate::shapes::linked::held(d, &self.sel)
+            || d.loops
+                .iter()
+                .filter(|l| self.sel.contains(&l.id.get()))
+                .any(|l| loop_locked_ref_in(d, l))
             || d.instances
                 .iter()
                 .any(|i| self.sel.contains(&i.id.get()) && i.lock)

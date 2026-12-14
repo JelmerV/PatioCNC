@@ -288,18 +288,20 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         let exporting = app.tp.export.export_job.is_some();
         let ready = app.tp.state.output.is_some() && !waiting && !exporting;
         let why_not = if exporting {
-            tr("An export is still being written")
+            tr("An export is still being written").to_owned()
         } else if app.gen_stale() {
-            tr("The toolpath is still being worked out")
+            tr("The toolpath is still being worked out").to_owned()
         } else if checks_pending {
-            tr("Toolpath checks are still running")
+            tr("Toolpath checks are still running").to_owned()
         } else {
-            tr("There is no toolpath to export")
+            // a refused generation (an outdated linked feature, say) says what to fix
+            app.export_blocked()
+                .unwrap_or_else(|| tr("There is no toolpath to export").to_owned())
         };
         ui.horizontal(|ui| {
             if waiting {
                 ui.add(egui::Spinner::new().size(14.0));
-                ui.weak(why_not);
+                ui.weak(&why_not);
                 // On-screen spinner animation while Export waits for generation or checks.
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
             }

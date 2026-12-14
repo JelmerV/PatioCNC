@@ -753,6 +753,7 @@ fn long_names_do_not_run_out_of_the_panels() {
                     id: 77,
                     name: long.clone(),
                     locked: false,
+                    linked: None,
                     text: None,
                 });
             });

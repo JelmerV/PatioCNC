@@ -472,6 +472,7 @@ mod tests {
                     id: 1,
                     name: "logo.svg".into(),
                     locked: false,
+                    linked: None,
                     text: None,
                 })
             }),

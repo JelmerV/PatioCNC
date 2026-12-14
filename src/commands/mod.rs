@@ -481,8 +481,12 @@ pub fn drag_selection(
     Ok(outcome(doc, (), changed))
 }
 
+pub mod arrays;
 pub mod drawing;
+pub mod generate;
 pub mod modify;
+pub mod parts;
+pub mod project;
 pub mod tabs;
 pub mod trim;
 

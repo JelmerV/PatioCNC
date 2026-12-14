@@ -57,7 +57,8 @@ impl App {
         if d.relief.is_some() {
             note += tr(" It replaced the relief the project had.");
         }
-        self.edit(None, |d| d.relief = Some(rel));
+        let r = patiocnc_core::commands::set_relief(&mut self.doc, None, Some(rel));
+        self.command(r);
         Ok(note)
     }
 }

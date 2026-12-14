@@ -24,6 +24,17 @@ pub enum LayerEdit {
 }
 
 impl LayerEdit {
+    /// Makes the change as one step.
+    fn run(&self, doc: &mut crate::app::Document) -> Option<patiocnc_core::document::Changed> {
+        let r = match self {
+            Self::Move(ids, target) => {
+                patiocnc_core::commands::project::move_to_layer(doc, ids, *target)
+            }
+            Self::Delete(id) => patiocnc_core::commands::project::delete_layer(doc, *id),
+        };
+        r.ok().map(|o| o.changed)
+    }
+
     fn apply(&self, d: &mut ProjectData) -> bool {
         match self {
             Self::Move(ids, target) => objects::move_to_layer(d, ids, *target),
@@ -93,7 +104,9 @@ impl crate::app::App {
     pub fn edit_layer(&mut self, edit: LayerEdit) {
         let before = self.doc.data();
         if before.ops.iter().all(|o| o.p.layers.is_empty()) {
-            self.edit(Some(edit.label()), |d| edit.apply(d));
+            if let Some(c) = edit.run(&mut self.doc) {
+                self.after_edit(&c);
+            }
             return;
         }
         let mut after = before.clone();
@@ -102,7 +115,9 @@ impl crate::app::App {
         }
         let changes = objects::assignment_changes(before, &after);
         if changes.is_empty() {
-            self.edit(Some(edit.label()), |d| edit.apply(d));
+            if let Some(c) = edit.run(&mut self.doc) {
+                self.after_edit(&c);
+            }
         } else {
             self.ui.layer_ask = Some(LayerAsk {
                 edit,
@@ -143,7 +158,9 @@ impl crate::app::App {
                 }),
             );
         if accept && !cancel {
-            self.edit(Some(ask.edit.label()), |d| ask.edit.apply(d));
+            if let Some(c) = ask.edit.run(&mut self.doc) {
+                self.after_edit(&c);
+            }
         } else if !cancel {
             self.ui.layer_ask = Some(ask);
         }

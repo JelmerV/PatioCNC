@@ -7,7 +7,7 @@
 //! follow every change. *Done* (or Esc, or leaving Design, saving, opening) writes the Part back as one undo step,
 //! "Edit part <name>".
 use super::{App, Document, Step};
-use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::i18n::{tr_f, tr_n};
 use patiocnc_core::model::LoopData;
 use patiocnc_core::parts;
 use std::collections::BTreeSet;
@@ -108,10 +108,13 @@ impl App {
         self.doc.follow(&session);
         if session.history().undo_len() != 0 {
             let sub = session.data().clone();
-            let label = tr_f("Edit part {name}", &[("name", &name)]);
-            self.edit(Some(&label), |d| {
-                parts::commit_session(d, instance, &sub);
-            });
+            let r = patiocnc_core::commands::parts::commit_session(
+                &mut self.doc,
+                instance,
+                &name,
+                &sub,
+            );
+            self.command(r);
         }
         let keep = self
             .doc
@@ -154,7 +157,8 @@ impl App {
         if patiocnc_core::why::editable(self.doc.data(), &sel).is_some() {
             return;
         }
-        let inst = self.edit(Some(tr("Make Part")), |d| parts::make_part(d, &sel, ""));
+        let r = patiocnc_core::commands::parts::make_part(&mut self.doc, &sel);
+        let inst = self.command(r).flatten();
         if let Some(i) = inst {
             self.doc.set_selection(BTreeSet::from([i]));
         }
@@ -166,9 +170,8 @@ impl App {
         if ids.is_empty() {
             return;
         }
-        self.edit(Some(tr("Make unique")), |d| {
-            parts::make_unique(d, &ids);
-        });
+        let r = patiocnc_core::commands::parts::make_unique(&mut self.doc, &ids);
+        self.command(r);
     }
 
     /// Break into shapes: each selected instance becomes shapes of its own, which are then selected.
@@ -177,11 +180,8 @@ impl App {
         if ids.is_empty() {
             return;
         }
-        let fresh: BTreeSet<u64> = self.edit(Some(tr("Break into shapes")), |d| {
-            ids.iter()
-                .flat_map(|&i| parts::break_into_shapes(d, i))
-                .collect()
-        });
+        let r = patiocnc_core::commands::parts::break_into_shapes(&mut self.doc, &ids);
+        let fresh: BTreeSet<u64> = self.command(r).unwrap_or_default();
         self.doc.set_selection(fresh);
     }
 
@@ -197,9 +197,8 @@ impl App {
             .iter()
             .filter(|i| ids.contains(&i.id.get()))
             .all(|i| i.skip);
-        self.edit(None, |d| {
-            parts::set_skip(d, &ids, skip);
-        });
+        let r = patiocnc_core::commands::parts::set_skip(&mut self.doc, &ids, skip);
+        self.command(r);
     }
 
     /// The selection is all instances, all skipped (the menus' check mark).

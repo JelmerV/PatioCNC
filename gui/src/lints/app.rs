@@ -959,29 +959,7 @@ fn menus_and_the_palette_are_built_from_actions() {
 /// The production call sites of the delta adapter (`Document::edit`/`edit_continuous` and the `App` wrappers around them),
 /// per file, outside tests. The writer migration (editing plan, phase 2) ports them to typed commands; this list may only
 /// shrink, and every entry must match exactly so a port removes its line. It reaches zero when the adapter is deleted.
-const ADAPTER_CALLS: &[(&str, usize)] = &[
-    ("gui/src/app/actions.rs", 1),
-    ("gui/src/app/edit.rs", 2),
-    ("gui/src/app/files.rs", 3),
-    ("gui/src/app/generate.rs", 1),
-    ("gui/src/app/part_edit.rs", 5),
-    ("gui/src/array.rs", 13),
-    ("gui/src/boxgen.rs", 1),
-    ("gui/src/fingers.rs", 3),
-    ("gui/src/layers.rs", 3),
-    ("gui/src/machmgr.rs", 2),
-    ("gui/src/main.rs", 1),
-    ("gui/src/nest.rs", 1),
-    ("gui/src/panels/mod.rs", 1),
-    ("gui/src/panels/project/mod.rs", 6),
-    ("gui/src/presetui.rs", 1),
-    ("gui/src/reliefgen.rs", 1),
-    ("gui/src/scenes.rs", 12),
-    ("gui/src/startpt.rs", 4),
-    ("gui/src/surface.rs", 1),
-    ("gui/src/text.rs", 4),
-    ("gui/src/toolmgr.rs", 2),
-];
+const ADAPTER_CALLS: &[(&str, usize)] = &[];
 
 #[test]
 fn adapter_call_sites_only_shrink() {

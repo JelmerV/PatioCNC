@@ -1,0 +1,161 @@
+//! Array and copy commands (Ext 2b-2): live grid arrays (create, update, remove, flatten) and copies baked into the drawing
+//! (a grid, round a circle, along a path). Each makes one step and returns the ids of the shapes or instances it made; the
+//! caller adds them to the selection.
+
+use std::collections::{BTreeSet, HashMap};
+
+use super::{run, Outcome};
+use crate::arrays;
+use crate::document::edit::EditError;
+use crate::document::Document;
+use crate::i18n::tr;
+use crate::model::GridArray;
+use crate::shapes;
+
+/// Flattens live grid array `id` into shapes of their own; returns the copies made.
+pub fn flatten(doc: &mut Document, id: i64) -> Result<Outcome<Vec<u64>>, EditError> {
+    run(doc, Some(tr("Flatten grid array")), |d| {
+        arrays::flatten(d, id)
+    })
+}
+
+/// Ends live grid array `id`, keeping only its originals.
+pub fn remove(doc: &mut Document, id: i64) -> Result<Outcome<()>, EditError> {
+    run(doc, Some(tr("Remove grid array")), |d| {
+        arrays::remove(d, id)
+    })
+}
+
+/// Gives live grid array `id` the layout `g`; with `flatten` it is flattened in the same step, and the copies come back.
+pub fn update(
+    doc: &mut Document,
+    id: i64,
+    g: GridArray,
+    flatten: bool,
+) -> Result<Outcome<Vec<u64>>, EditError> {
+    let label = if flatten {
+        tr("Flatten grid array")
+    } else {
+        tr("Grid array")
+    };
+    run(doc, Some(label), |d| {
+        if let Some(slot) = d.arrays.iter_mut().find(|x| x.id == id) {
+            *slot = GridArray { id, ..g };
+        }
+        if flatten {
+            arrays::flatten(d, id)
+        } else {
+            vec![]
+        }
+    })
+}
+
+/// Makes the selected objects the originals of a new live grid array laid out as `g`; with `flatten` its copies are baked
+/// into the drawing at once (Array and copy), and come back.
+pub fn create_for(
+    doc: &mut Document,
+    sel: &BTreeSet<u64>,
+    g: GridArray,
+    flatten: bool,
+) -> Result<Outcome<Vec<u64>>, EditError> {
+    let label = if flatten {
+        tr("Array and copy")
+    } else {
+        tr("Grid array")
+    };
+    run(doc, Some(label), |d| {
+        let id = arrays::create_for(d, sel, g);
+        if flatten {
+            arrays::flatten(d, id)
+        } else {
+            vec![]
+        }
+    })
+}
+
+/// Makes the shapes at positions `src` the originals of a new live grid array laid out as `g`.
+pub fn create(doc: &mut Document, src: &[usize], g: GridArray) -> Result<Outcome<()>, EditError> {
+    run(doc, Some(tr("Grid array")), |d| {
+        arrays::create(d, src, g);
+    })
+}
+
+/// Array and copy as a grid: adds the copies `cps` (`arrays::place`) as shapes of their own; a copied group or text is a
+/// group or text of its own in each cell. Returns the new shapes.
+pub fn copy_grid(
+    doc: &mut Document,
+    mut cps: Vec<arrays::Copy>,
+) -> Result<Outcome<Vec<u64>>, EditError> {
+    run(doc, Some(tr("Array and copy")), |d| {
+        let mut gc = shapes::GroupCopies::new(&d.loops);
+        let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
+        let mut at = None;
+        for cp in cps.iter_mut() {
+            if at != Some((cp.cell.col, cp.cell.row)) {
+                gc.next_batch();
+                texts.clear();
+                at = Some((cp.cell.col, cp.cell.row));
+            }
+            gc.apply(&mut cp.shape);
+            cp.shape.grp = cp.shape.grp.and_then(|k| {
+                *texts
+                    .entry(k)
+                    .or_insert_with(|| shapes::copy_text_group(d, k))
+            });
+        }
+        arrays::push_copies(d, cps)
+    })
+}
+
+/// Where one copy of a circular or along-a-path array goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Step {
+    /// Turned by this many degrees about the array's centre.
+    Turn(f64),
+    /// Moved by `(dx, dy)` mm.
+    Shift(f64, f64),
+    /// Turned by the last value about the selection's centre, then moved by `(dx, dy)` mm.
+    Place(f64, f64, f64),
+}
+
+/// Array and copy round a circle or along a path: one copy of the shapes at positions `src` per step, turning about `centre`
+/// (the array's) or `c0` (the selection's). Manual tabs are copied with their shapes. Returns the new shapes.
+pub fn copy_steps(
+    doc: &mut Document,
+    src: &[usize],
+    steps: &[Step],
+    centre: [f64; 2],
+    c0: [f64; 2],
+) -> Result<Outcome<Vec<u64>>, EditError> {
+    run(doc, Some(tr("Array and copy")), |d| {
+        let first_new = d.loops.len();
+        let mut gc = shapes::GroupCopies::new(&d.loops);
+        for st in steps {
+            gc.next_batch();
+            for &i in src {
+                let mut l = d.loops[i].clone();
+                gc.apply(&mut l);
+                match *st {
+                    Step::Shift(dx, dy) => shapes::translate(&mut l, dx, dy),
+                    Step::Turn(th) => shapes::rotate_about(&mut l, centre[0], centre[1], th),
+                    Step::Place(dx, dy, th) => {
+                        if th.abs() > 1e-9 {
+                            shapes::rotate_about(&mut l, c0[0], c0[1], th);
+                        }
+                        shapes::translate(&mut l, dx, dy)
+                    }
+                }
+                d.loops.push(l);
+            }
+        }
+        // the copies came in with their originals' ids: give them fresh ones, then carry their tabs over
+        crate::ids::normalize(d);
+        let mut made = Vec::with_capacity(d.loops.len() - first_new);
+        for (b, copy) in d.loops[first_new..].iter().enumerate() {
+            let from = d.loops[src[b % src.len()]].id;
+            shapes::tabs_copy(&mut d.ops, from, copy.id);
+            made.push(copy.id.get());
+        }
+        made
+    })
+}

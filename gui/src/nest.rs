@@ -195,33 +195,19 @@ impl App {
         if moves.is_empty() {
             return Some(tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning.").into());
         }
-        self.edit(Some(patiocnc_core::i18n::tr("Nest shapes")), |d| {
-            for &(item, angle, x, y) in &moves {
-                let unit: std::collections::BTreeSet<u64> = units[item].iter().copied().collect();
-                let b = boxes[item];
-                if angle != 0.0 {
-                    let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &unit);
-                    shapes::rotate_selection(
-                        &mut d.loops,
-                        &mut d.ops,
-                        &unit,
-                        [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0],
-                        angle,
-                        &tabs0,
-                    );
-                    patiocnc_core::parts::rotate_instances(
-                        d,
-                        &unit,
-                        [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0],
-                        angle,
-                    );
-                }
-                let Some(nb) = patiocnc_core::parts::selection_bbox(d, &unit) else {
-                    continue;
-                };
-                patiocnc_core::parts::translate_selection(d, &unit, x - nb[0], y - nb[1]);
-            }
-        });
+        let moves: Vec<patiocnc_core::commands::modify::Placement> = moves
+            .iter()
+            .map(
+                |&(item, angle, x, y)| patiocnc_core::commands::modify::Placement {
+                    unit: units[item].iter().copied().collect(),
+                    bbox: boxes[item],
+                    angle,
+                    at: [x, y],
+                },
+            )
+            .collect();
+        let r = patiocnc_core::commands::modify::nest(&mut self.doc, &moves);
+        self.command(r);
         let k = left_out.len();
         (k > 0).then(|| tr_n(k as u64, "{n} shape did not fit and was left where it was: allow turning, or use a smaller gap or margin.", "{n} shapes did not fit and were left where they were: allow turning, or use a smaller gap or margin."))
     }

@@ -14,24 +14,15 @@ impl App {
         self.after_doc_edit();
     }
 
-    /// One undo step: runs `f` on the project through [`Document::edit`] and, when it changed something, the reactions to an
-    /// edit ([`App::after_edit`]). `label` names the step in the History window (`None`: named from the change itself).
+    /// Test fixtures: one undo step built from `f`, which runs on a private working copy (`commands::derived`), then the
+    /// reactions to an edit. A user action is a named core command; this is for tests that set a project up step by step.
+    #[cfg(test)]
     pub fn edit<R>(&mut self, label: Option<&str>, f: impl FnOnce(&mut ProjectData) -> R) -> R {
-        let (r, c) = self.doc.edit(label, f);
-        if c.any() {
-            self.after_edit(&c);
-        }
-        r
-    }
-
-    /// One frame of a continuous edit (a drag, a slider, typing a value): every frame joins one undo step, closed by
-    /// `doc.end_continuous()` when the pointer is released and no field has the keyboard.
-    pub fn edit_continuous<R>(
-        &mut self,
-        label: Option<&str>,
-        f: impl FnOnce(&mut ProjectData) -> R,
-    ) -> R {
-        let (r, c) = self.doc.edit_continuous(label, f);
+        let (r, changes) = patiocnc_core::commands::derived(self.doc.data(), f);
+        let c = self
+            .doc
+            .apply(label, changes)
+            .unwrap_or_else(|e| panic!("a test edit built an invalid batch: {e:?}"));
         if c.any() {
             self.after_edit(&c);
         }

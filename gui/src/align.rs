@@ -448,8 +448,6 @@ mod tests {
             for i in [0, 1] {
                 d.loops[i].grp = Some(1);
             }
-        });
-        a.edit(None, |d| {
             d.groups.push(ShapeGroup {
                 id: 1,
                 name: "Text: AB".into(),

@@ -561,7 +561,7 @@ pub fn shape_path(d: &patiocnc_core::ProjectData, id: impl TryInto<u64>) -> Opti
 pub fn place(app: &mut App) {
     app.tools.text.key.clear();
     app.tools.text.refresh();
-    let mut loops = std::mem::take(&mut app.tools.text.preview);
+    let loops = std::mem::take(&mut app.tools.text.preview);
     if loops.is_empty() {
         return;
     }
@@ -611,84 +611,17 @@ pub fn place(app: &mut App) {
     let name = format!("Text: {first}");
     let edit_gid = app.tools.text.edit;
     let layer = app.new_shape_layer();
-    let new_sel: std::collections::BTreeSet<u64> =
-        app.edit(Some(patiocnc_core::i18n::tr("Place text")), |d| {
-            if let Some(gid) = edit_gid {
-                let old: Vec<usize> = d
-                    .loops
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, l)| l.grp == Some(gid))
-                    .map(|(i, _)| i)
-                    .collect();
-                let first_ops = old
-                    .first()
-                    .map(|&i| d.loops[i].ops.clone())
-                    .unwrap_or_default();
-                let same = old.len() == loops.len();
-                for (k, l) in loops.iter_mut().enumerate() {
-                    l.grp = Some(gid);
-                    l.ops = if same {
-                        d.loops[old[k]].ops.clone()
-                    } else {
-                        first_ops.clone()
-                    };
-                }
-                let sel = if same {
-                    // the same number of letters: they take each other's place, keeping their ids, so tabs and order stay as they are
-                    for (k, mut l) in loops.into_iter().enumerate() {
-                        l.id = d.loops[old[k]].id;
-                        d.loops[old[k]] = l;
-                    }
-                    patiocnc_core::ids::normalize(d);
-                    old.iter()
-                        .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                        .map(|id| id.get())
-                        .collect()
-                } else {
-                    let gone: Vec<u64> = old
-                        .iter()
-                        .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                        .map(|id| id.get())
-                        .collect();
-                    shapes::tabs_drop(&mut d.ops, &gone);
-                    for &i in old.iter().rev() {
-                        d.loops.remove(i);
-                    }
-                    let start = d.loops.len();
-                    shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
-                    (start..d.loops.len())
-                        .filter_map(|i| d.loops.get(i).map(|l| l.id))
-                        .map(|id| id.get())
-                        .collect()
-                };
-                if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) {
-                    g.text = Some(spec);
-                    g.name = name;
-                }
-                sel
-            } else {
-                let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
-                d.groups.push(patiocnc_core::model::ShapeGroup {
-                    id: gid,
-                    name,
-                    locked: false,
-                    text: Some(spec),
-                });
-                for l in &mut loops {
-                    l.set_operation(None);
-                    l.grp = Some(gid);
-                    l.lay = layer;
-                }
-                let start = d.loops.len();
-                shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
-                (start..d.loops.len())
-                    .filter_map(|i| d.loops.get(i).map(|l| l.id))
-                    .map(|id| id.get())
-                    .collect()
-            }
-        });
-    app.doc.set_selection(new_sel);
+    {
+        let r = patiocnc_core::commands::generate::place_text(
+            &mut app.doc,
+            loops,
+            spec,
+            name,
+            edit_gid,
+            layer,
+        );
+        app.command(r);
+    }
     app.tools.text.open = false;
     app.tools.text.content.clear();
     app.tools.text.key.clear();
@@ -737,15 +670,8 @@ impl App {
 
     /// Drops the link to the settings: the letters stay as they are, as plain outlines.
     pub fn text_to_outlines(&mut self, gid: i64) {
-        self.edit(
-            Some(patiocnc_core::i18n::tr("Convert text to outlines")),
-            |d| {
-                for l in d.loops.iter_mut().filter(|l| l.grp == Some(gid)) {
-                    l.grp = None;
-                }
-                d.groups.retain(|g| g.id != gid);
-            },
-        );
+        let r = patiocnc_core::commands::generate::text_to_outlines(&mut self.doc, gid);
+        self.command(r);
     }
 
     /// Everything that is selected together with the shape with id `i`: all the letters of a placed text, and all the shapes of a group
@@ -778,9 +704,8 @@ impl App {
             });
             return;
         }
-        if let Some(sel) = self.edit(None, |d| patiocnc_core::selection::group(d, &sel)) {
-            self.doc.set_selection(sel);
-        }
+        let r = patiocnc_core::commands::generate::group(&mut self.doc, &sel);
+        self.command(r);
     }
 
     /// Edit > Ungroup: the groups in the selection fall apart; the shapes stay selected.
@@ -789,7 +714,8 @@ impl App {
             return;
         }
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| patiocnc_core::selection::ungroup(d, &sel));
+        let r = patiocnc_core::commands::generate::ungroup(&mut self.doc, &sel);
+        self.command(r);
     }
 
     /// The selection is exactly one group already, so grouping it again would change nothing.

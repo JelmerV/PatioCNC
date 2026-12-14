@@ -505,7 +505,7 @@ impl App {
             a.tools.trace.opts.mode = patiocnc_core::bitmap::Mode::Centerline;
         }
         if s.relief && a.doc.data().relief.is_some() {
-            a.edit(None, |d| {
+            a.script(None, |d| {
                 let mut p = shapes::default_op_params(&d.tools[0].id);
                 p.kind = patiocnc_core::opkind::OpKind::Relief;
                 if let Some(t) = d.tools.iter().find(|t| t.shape == "ball") {
@@ -535,12 +535,12 @@ impl App {
             && !a.doc.data().loops.is_empty()
         {
             let id0 = a.doc.data().loops[0].id;
-            a.edit(None, |d| {
+            a.script(None, |d| {
                 patiocnc_core::objects::set_name(d, &[id0.get()], "Outer edge")
             });
-            a.edit(None, |d| shapes::translate(&mut d.loops[0], 12.0, 0.0));
+            a.script(None, |d| shapes::translate(&mut d.loops[0], 12.0, 0.0));
             if let Some(&op) = a.doc.data().loops[0].ops.first() {
-                a.edit(None, |d| {
+                a.script(None, |d| {
                     shapes::edit_operation_shapes(
                         d,
                         &[id0.get()].into_iter().collect(),
@@ -692,7 +692,7 @@ impl App {
                     vec![shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, None)]
                 }
             };
-            a.edit(None, |d| d.loops = loops);
+            a.script(None, |d| d.loops = loops);
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
             a.canvas.preview_on = false;
@@ -747,7 +747,7 @@ impl App {
                 a.add_loop(l);
             }
             if kind == "ring" {
-                a.edit(None, |d| {
+                a.script(None, |d| {
                     d.loops.extend(shapes::bolt_circle(
                         [100.0, 60.0],
                         30.0,
@@ -762,7 +762,7 @@ impl App {
                 a.canvas.mode = Mode::Point;
                 a.canvas.shapes.point_grid = true;
             } else if kind == "point" {
-                a.edit(None, |d| {
+                a.script(None, |d| {
                     for x in [30.0, 60.0, 90.0] {
                         d.loops.push(shapes::new_point([x, 30.0], None));
                     }
@@ -845,7 +845,7 @@ impl App {
             a.canvas.node_sel.extend([0usize, 1]);
         }
         if s.tab_edit {
-            let tabbed = a.edit(None, |d| {
+            let tabbed = a.script(None, |d| {
                 let loops = d.loops.clone();
                 d.ops.iter_mut().find(|o| o.p.tabs).map(|o| {
                     o.p.tab_pts = Some(patiocnc_core::shapes::auto_tabs(&loops, o.id, 4));
@@ -870,7 +870,7 @@ impl App {
             }
         }
         if s.tab_edit {
-            let first = a.edit(None, |d| {
+            let first = a.script(None, |d| {
                 d.ops.first_mut().map(|o| {
                     o.p.tabs = true;
                     o.p.tab_pts = Some(vec![]);
@@ -944,7 +944,7 @@ impl App {
             });
             s.apply_step(&mut a.ui);
             if s.air {
-                a.edit(None, |d| {
+                a.script(None, |d| {
                     for o in &mut d.ops {
                         o.p.air = true;
                     }
@@ -974,7 +974,7 @@ impl App {
                 if narrow {
                     p.rest = None;
                 }
-                a.edit(None, |d| {
+                a.script(None, |d| {
                     d.stock.w = 100.0;
                     d.stock.h = 80.0;
                     d.stock.t = 10.0;
@@ -999,7 +999,7 @@ impl App {
             if v == "add" {
                 if let Some(t) = patiocnc_core::surface::suggest_tool(&a.doc.data().tools).cloned()
                 {
-                    a.edit(None, |d| {
+                    a.script(None, |d| {
                         let _ = patiocnc_core::surface::add_surfacing(
                             d,
                             &patiocnc_core::surface::defaults(&t, false),
@@ -1011,6 +1011,19 @@ impl App {
                 a.open_tool_window(ToolWin::Surface);
             }
         }
+    }
+}
+
+impl App {
+    /// A scripted edit of a screenshot or demo scene: one step built by `commands::run` from `f`, which runs on a private
+    /// working copy. Only these start-up hooks use it; a user action is a named core command.
+    fn script<R: Default>(
+        &mut self,
+        label: Option<&str>,
+        f: impl FnOnce(&mut patiocnc_core::model::ProjectData) -> R,
+    ) -> R {
+        let r = patiocnc_core::commands::run(&mut self.doc, label, f);
+        self.command(r).unwrap_or_default()
     }
 }
 

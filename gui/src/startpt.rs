@@ -112,12 +112,8 @@ pub fn hit(app: &App, view: &View, p: Pos2) -> Option<u64> {
 pub fn drag_to(doc: &mut crate::app::Document, id: u64, inst: Option<u64>, w: [f64; 2]) -> bool {
     let Some(i) = doc.data().loops.iter().position(|l| l.id.get() == id) else {
         let Some(inst) = inst else { return false };
-        return doc
-            .edit_continuous(None, |d| {
-                parts::set_feature_start(d, id, inst, w);
-            })
-            .1
-            .any();
+        return patiocnc_core::commands::generate::drag_feature_start(doc, id, inst, w)
+            .is_ok_and(|o| o.changed.any());
     };
     let Some((f, _)) = shapes::fraction_at(&doc.data().loops[i], w) else {
         return false;
@@ -128,9 +124,8 @@ pub fn drag_to(doc: &mut crate::app::Document, id: u64, inst: Option<u64>, w: [f
     {
         return false;
     }
-    doc.edit_continuous(None, |d| d.loops[i].start = Some(f))
-        .1
-        .any()
+    patiocnc_core::commands::generate::drag_start(doc, id, Some(f), true)
+        .is_ok_and(|o| o.changed.any())
 }
 
 /// Puts the start of shape `id` (top-level or a Part's) back to automatic. Returns `true` when changed.
@@ -140,7 +135,8 @@ pub fn reset(doc: &mut crate::app::Document, id: u64) -> bool {
             if doc.data().loops[i].start.is_none() {
                 return false;
             }
-            doc.edit(None, |d| d.loops[i].start = None).1.any()
+            patiocnc_core::commands::generate::drag_start(doc, id, None, false)
+                .is_ok_and(|o| o.changed.any())
         }
         None => {
             let set = doc
@@ -149,12 +145,8 @@ pub fn reset(doc: &mut crate::app::Document, id: u64) -> bool {
                 .iter()
                 .flat_map(|p| p.loops.iter())
                 .any(|l| l.id.get() == id && l.start.is_some());
-            set && doc
-                .edit(None, |d| {
-                    parts::reset_feature_start(d, id);
-                })
-                .1
-                .any()
+            set && patiocnc_core::commands::generate::reset_feature_start(doc, id)
+                .is_ok_and(|o| o.changed.any())
         }
     }
 }

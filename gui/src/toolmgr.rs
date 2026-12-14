@@ -260,7 +260,8 @@ impl App {
         let tools = self.libs.tool_libs.current().tools.clone();
         // operations whose cutter is not in the new library move to its first one: the person's choice, so an undoable edit;
         // the cutter list itself follows the library without a step
-        let n = self.edit(None, |d| toollib::reassign_missing(&mut d.ops, &tools));
+        let r = patiocnc_core::commands::project::reassign_missing_tools(&mut self.doc, &tools);
+        let n = self.command(r).unwrap_or(0);
         self.doc.sync_tools(tools.clone(), false);
         let first = tools[0].name.clone();
         self.libs.tool_msg = if n > 0 {
@@ -738,7 +739,11 @@ fn tool_buttons(ui: &mut Ui, app: &mut App) {
                         .retain(|t| t.id != id);
                     let tools = app.libs.tool_libs.current().tools.clone();
                     // operations that used the deleted cutter move to the first one: an undoable edit
-                    let n = app.edit(None, |d| toollib::reassign_missing(&mut d.ops, &tools));
+                    let r = patiocnc_core::commands::project::reassign_missing_tools(
+                        &mut app.doc,
+                        &tools,
+                    );
+                    let n = app.command(r).unwrap_or(0);
                     app.libs.tool_sel = tools[0].id.clone();
                     app.tools_edited();
                     if n > 0 {

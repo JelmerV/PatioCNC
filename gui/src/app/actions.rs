@@ -307,7 +307,8 @@ impl App {
         }
         let sel = self.doc.selection().clone();
         if kind == patiocnc_core::opkind::OpKind::Inlay {
-            self.edit(None, |d| patiocnc_core::shapes::add_inlay(d, &sel));
+            let r = patiocnc_core::commands::project::add_inlay(&mut self.doc, &sel);
+            self.command(r);
         } else {
             let r = patiocnc_core::commands::add_operation(&mut self.doc, &sel, kind);
             self.command(r);

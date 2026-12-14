@@ -230,6 +230,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let mut sel_copy = app.doc.selection().clone();
     let mut panel_changed = crate::app::Changed::default();
     let mut eye_out: Option<(patiocnc_core::ids::OperationId, bool)> = None;
+    let mut fingers_note: Option<String> = None;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show_following(ui, |ui| {
@@ -290,7 +291,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 });
                 ui.weak(&mach_area);
             }
-            let (_, c) = doc.edit_continuous(None, |d| {
+            let r = patiocnc_core::commands::project::panel_frame(doc, |d| {
                 if !ops && !in_ops {
                     let _ = stock_card(ui, d, &mut changed);
                 }
@@ -335,7 +336,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     }
                 }
             });
-            panel_changed = c;
+            if let Ok(o) = r {
+                panel_changed = o.changed;
+                fingers_note = o.value.1;
+            }
         });
     if edit_in_design {
         // the stock card unfolds, so the click lands on what it named
@@ -348,6 +352,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let _ = changed;
     if panel_changed.any() {
         app.after_edit(&panel_changed);
+    }
+    if let Some(m) = fingers_note {
+        if app.ui.error.is_none() {
+            app.say(crate::app::Level::Warning, m);
+        }
     }
     if sel_copy != *app.doc.selection() {
         app.doc.set_selection(sel_copy);
@@ -383,11 +392,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             Some(x) => *x = p,
             None => app.ui.prefs.operation_presets.push(p),
         }
-        app.edit(None, |d| {
-            if let Some(o) = d.ops.iter_mut().find(|o| o.id == id) {
-                o.p.preset = Some(name);
-            }
-        });
+        let r = patiocnc_core::commands::project::link_preset(&mut app.doc, id, name);
+        app.command(r);
     }
     if let Some(op) = preset_update {
         patiocnc_core::op_presets::update_from(
@@ -397,9 +403,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         );
     }
     if let Some((pocket, plug, pc)) = piece_act {
-        app.edit(None, |d| {
-            patiocnc_core::shapes::put_plug_on_piece(d, pocket, plug, pc)
-        });
+        let r = patiocnc_core::commands::project::put_plug_on_piece(&mut app.doc, pocket, plug, pc);
+        app.command(r);
         app.doc.sel_mut().clear();
     }
     if let Some(act) = obj_action {
@@ -422,7 +427,12 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 app.choose_tool(crate::app::Mode::Measure);
             }
             (Some(-1), GroupAct::Delete) => {
-                app.edit(Some(tr("Delete backdrop")), |d| d.backdrop = None);
+                let r = patiocnc_core::commands::set_backdrop(
+                    &mut app.doc,
+                    Some(tr("Delete backdrop")),
+                    None,
+                );
+                app.command(r);
                 app.canvas.backdrop_tex = None;
             }
             (Some(id), GroupAct::Delete) => {
@@ -437,14 +447,20 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 );
                 app.delete_selection();
                 if app.doc.data().groups.iter().any(|x| x.id == id) {
-                    app.edit(None, |d| d.groups.retain(|x| x.id != id));
+                    let r = patiocnc_core::commands::generate::delete_group(&mut app.doc, id);
+                    app.command(r);
                 }
             }
             (Some(id), GroupAct::EditText) => app.edit_text(id),
             (Some(id), GroupAct::ToOutlines) => app.text_to_outlines(id),
             (Some(_), GroupAct::SetScale) => {}
             (None, GroupAct::Delete) => {
-                app.edit(Some(tr("Delete 3D model")), |d| d.relief = None);
+                let r = patiocnc_core::commands::set_relief(
+                    &mut app.doc,
+                    Some(tr("Delete 3D model")),
+                    None,
+                );
+                app.command(r);
             }
             (None, _) => {}
         }

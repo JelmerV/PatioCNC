@@ -1,5 +1,6 @@
 //! Export the editor's 2D contours in millimetres.
 use crate::model::{LoopData, ProjectData};
+use crate::selection::Selection;
 use crate::shapes::{bbox_many, S};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -19,16 +20,16 @@ impl Format {
     }
 }
 
-fn includes(project: &ProjectData, selection: Option<&BTreeSet<u64>>, shape: &LoopData) -> bool {
+fn includes(project: &ProjectData, selection: Option<&Selection>, shape: &LoopData) -> bool {
     let min_points = if shape.closed() { 3 } else { 2 };
     shape.pts.len() / 2 >= min_points
         && selection.map_or_else(
             || !project.shape_hidden(shape),
-            |ids| ids.contains(&shape.id.get()),
+            |ids| ids.contains(&shape.id),
         )
 }
 
-pub fn can_export(project: &ProjectData, selection: Option<&BTreeSet<u64>>) -> bool {
+pub fn can_export(project: &ProjectData, selection: Option<&Selection>) -> bool {
     project
         .loops
         .iter()
@@ -39,7 +40,7 @@ pub fn can_export(project: &ProjectData, selection: Option<&BTreeSet<u64>>) -> b
 /// Returns no file when the requested scope has no exportable geometry.
 pub fn encode(
     project: &ProjectData,
-    selection: Option<&BTreeSet<u64>>,
+    selection: Option<&Selection>,
     format: Format,
 ) -> Option<String> {
     let included = |shape: &LoopData| includes(project, selection, shape);
@@ -152,7 +153,7 @@ mod tests {
             rows: 1,
             ..Default::default()
         }];
-        let selected = BTreeSet::from([1]);
+        let selected = crate::selection::Selection::from([crate::ids::ObjectId::from_wire(1)]);
 
         for (format, read) in [
             (Format::Svg, crate::svg::import as fn(&[u8]) -> _),
@@ -173,7 +174,14 @@ mod tests {
             assert!((x1 - x0 - 25.0).abs() < 0.002);
             assert!((y1 - y0 - 15.0).abs() < 0.002);
             assert!(encode(&project, Some(&BTreeSet::new()), format).is_none());
-            assert!(encode(&project, Some(&BTreeSet::from([99])), format).is_none());
+            assert!(encode(
+                &project,
+                Some(&crate::selection::Selection::from([
+                    crate::ids::ObjectId::from_wire(99)
+                ])),
+                format
+            )
+            .is_none());
         }
 
         let dxf = encode(&project, Some(&selected), Format::Dxf).unwrap();

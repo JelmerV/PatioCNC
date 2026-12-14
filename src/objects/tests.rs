@@ -5,11 +5,11 @@ use crate::shapes;
 fn layer_edits_report_membership_per_shape_even_when_the_same_operation_still_cuts() {
     let mut d = project();
     let target = d.add_layer("Cut");
-    let selected = [d.loops[0].id.get()].into_iter().collect();
+    let selected = [d.loops[0].id].into_iter().collect();
     crate::shapes::add_operation(&mut d, &selected, OpKind::Outside);
     let id = d.ops[0].id;
     d.ops[0].p.layers = vec![target];
-    let ids = [d.loops[0].id.get(), d.loops[1].id.get()];
+    let ids = [d.loops[0].id, d.loops[1].id];
     let mut moved = d.clone();
     assert!(move_to_layer(&mut moved, &ids, target));
     assert_eq!(assignment_changes(&d, &moved), [(id, 1, 0)]);
@@ -49,10 +49,7 @@ fn layer_move_refuses_locked_or_hidden_members_of_a_selection_unit() {
                 candidate.loops[1].grp = Some(8);
             }
         }
-        assert!(
-            !move_to_layer(&mut candidate, &[id.get()], target),
-            "case {case}"
-        );
+        assert!(!move_to_layer(&mut candidate, &[id], target), "case {case}");
         assert_eq!(
             candidate.loops,
             d.loops
@@ -71,7 +68,7 @@ fn layer_move_refuses_locked_or_hidden_members_of_a_selection_unit() {
 #[test]
 fn instance_search_keeps_the_parent_without_matching_sibling_instances() {
     let mut d = project();
-    let selected = [d.loops[0].id.get()].into_iter().collect();
+    let selected = [d.loops[0].id].into_iter().collect();
     let a = crate::parts::make_part(&mut d, &selected, "Bracket").unwrap();
     let b = crate::parts::duplicate_instance(&mut d, a, 120.0, 0.0).unwrap();
     set_name(&mut d, &[b], "Spare");
@@ -93,9 +90,7 @@ fn instance_search_keeps_the_parent_without_matching_sibling_instances() {
 #[test]
 fn parts_are_listed_with_their_instances_under_them() {
     let mut d = project();
-    let sel = [d.loops[1].id.get(), d.loops[2].id.get()]
-        .into_iter()
-        .collect();
+    let sel = [d.loops[1].id, d.loops[2].id].into_iter().collect();
     let a = crate::parts::make_part(&mut d, &sel, "Holes").unwrap();
     let b = crate::parts::duplicate_instance(&mut d, a, 0.0, 30.0).unwrap();
     let r = rows(&d);
@@ -107,7 +102,7 @@ fn parts_are_listed_with_their_instances_under_them() {
     assert_eq!(
         (r[2].part, r[2].kind.as_str(), r[2].shapes.clone()),
         (
-            d.parts.first().map(|p| p.id.get()),
+            d.parts.first().map(|p| p.id),
             "Part · 2 instances",
             vec![a, b]
         )
@@ -127,7 +122,7 @@ fn parts_are_listed_with_their_instances_under_them() {
     assert!(set_name(&mut d, &[b], "Spare"));
     assert_eq!(rows(&d)[4].label, "Spare");
     let part = d.parts[0].id;
-    assert!(rename_part(&mut d, part.get(), "Bracket") && !rename_part(&mut d, part.get(), " "));
+    assert!(rename_part(&mut d, part, "Bracket") && !rename_part(&mut d, part, " "));
     assert_eq!(rows(&d)[3].label, "Bracket #1");
 }
 
@@ -161,7 +156,7 @@ fn unnamed_shapes_are_called_by_kind_and_number_and_names_replace_that() {
         ]
     );
     assert!(r.iter().all(|r| !r.named));
-    let first = vec![d.loops[0].id.get()];
+    let first = vec![d.loops[0].id];
     assert!(set_name(&mut d, &first, "Outer edge "));
     assert!(
         !set_name(&mut d, &first, "Outer edge "),
@@ -180,7 +175,7 @@ fn unnamed_shapes_are_called_by_kind_and_number_and_names_replace_that() {
 #[test]
 fn a_group_is_one_row_and_its_name_sits_on_its_first_shape() {
     let mut d = project();
-    let pair = vec![d.loops[1].id.get(), d.loops[2].id.get()];
+    let pair = vec![d.loops[1].id, d.loops[2].id];
     crate::selection::group(&mut d, &pair.iter().copied().collect()).unwrap();
     let r = rows(&d);
     assert_eq!(r.len(), 3);
@@ -217,7 +212,7 @@ fn imported_svg_shapes_keep_geometry_kind_and_remain_searchable_by_filename() {
 #[test]
 fn search_finds_names_kinds_operations_and_layers() {
     let mut d = project();
-    let first = vec![d.loops[0].id.get()];
+    let first = vec![d.loops[0].id];
     set_name(&mut d, &first, "Outer edge");
     crate::shapes::add_operation(&mut d, &[first[0]].into_iter().collect(), OpKind::Outside);
     let id = d.act.unwrap();
@@ -247,7 +242,7 @@ fn search_finds_names_kinds_operations_and_layers() {
 #[test]
 fn hiding_and_locking_a_row_reach_the_canvas_rules() {
     let mut d = project();
-    let (h, l) = (vec![d.loops[1].id.get()], vec![d.loops[2].id.get()]);
+    let (h, l) = (vec![d.loops[1].id], vec![d.loops[2].id]);
     assert!(set_hidden(&mut d, &h, true));
     assert!(set_locked(&mut d, &l, true));
     assert!(d.shape_hidden(&d.loops[1]) && !d.shape_hidden(&d.loops[2]));
@@ -332,7 +327,7 @@ fn mixed_layer_legacy_groups_are_not_silently_assigned_and_move_whole_unit() {
 
     // Moving any member moves the whole group onto one layer, removing the mixed bucket
     let id1 = d.loops[1].id;
-    assert!(move_to_layer(&mut d, &[id1.get()], lay));
+    assert!(move_to_layer(&mut d, &[id1], lay));
     assert_eq!(d.loops[1].lay, Some(lay));
     assert_eq!(d.loops[2].lay, Some(lay));
     let t2 = tree(&d, "", &HashSet::new());
@@ -348,16 +343,16 @@ fn select_layer_and_delete_layer_preserve_units_and_skip_hidden() {
     let mut d = project();
     let lay = d.add_layer("Parts");
     let pair = vec![d.loops[1].id, d.loops[2].id];
-    crate::selection::group(&mut d, &pair.iter().copied().map(|id| id.get()).collect()).unwrap();
+    crate::selection::group(&mut d, &pair.iter().copied().collect()).unwrap();
     let id1 = d.loops[1].id;
-    assert!(move_to_layer(&mut d, &[id1.get()], lay));
+    assert!(move_to_layer(&mut d, &[id1], lay));
     d.loops[3].lay = Some(lay);
     d.loops[3].hide = true;
 
     let sel = select_layer(&d, lay);
     assert_eq!(
         sel,
-        pair.into_iter().map(|id| id.get()).collect(),
+        pair.into_iter().collect(),
         "selects visible group unit and skips hidden shape"
     );
 

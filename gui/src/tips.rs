@@ -145,7 +145,7 @@ fn open_last_op(a: &mut App) {
                 .loops
                 .iter()
                 .filter(|l| l.uses_operation(id))
-                .map(|l| l.id.get())
+                .map(|l| l.id)
                 .collect(),
         );
         a.ui.collapsed = a
@@ -719,13 +719,13 @@ fn the_small_dialogs_show_help_on_labels_and_fields() {
             (|a: &mut App| {
                 a.tools.array.open = true;
                 a.doc
-                    .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                    .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
             }) as fn(&mut App),
         ),
         ("corners", |a: &mut App| {
             a.tools.corners.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }),
         ("clean", |a: &mut App| {
             a.tools.clean.open = true;
@@ -733,7 +733,7 @@ fn the_small_dialogs_show_help_on_labels_and_fields() {
         ("offset", |a: &mut App| {
             a.tools.offset.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }),
     ] {
         let mut a = project();
@@ -757,7 +757,7 @@ fn every_operation_card_shows_help_on_labels_and_fields() {
     ] {
         let mut a = project();
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         let sel = a.doc.selection().clone();
         let _ = a.edit(None, |d| shapes::add_operation(d, &sel, kind));
         open_last_op(&mut a);
@@ -774,7 +774,7 @@ fn the_operation_card_with_its_options_open() {
     ] {
         let mut a = project();
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         let sel = a.doc.selection().clone();
         let _ = a.edit(None, |d| shapes::add_operation(d, &sel, kind));
         a.edit(None, |d| {
@@ -812,7 +812,7 @@ fn the_pass_depth_has_help_on_its_label_and_its_field() {
         (patiocnc_core::opkind::OpKind::Drill, "Peck", "Depth of one peck: the drill goes this deep, lifts to clear the chips and goes in again until the full depth is reached"),
     ] {
         let mut a = project();
-        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         let sel = a.doc.selection().clone();
         let _ = a.edit(None, |d| shapes::add_operation(d, &sel, kind));
         open_last_op(&mut a);
@@ -885,7 +885,7 @@ fn a_long_name_is_cut_to_fit_its_row() {
 fn advanced_options_hide_until_asked_but_one_that_is_on_stays() {
     let mut a = project();
     a.doc
-        .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+        .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
     let sel = a.doc.selection().clone();
     let _ = a.edit(None, |d| {
         shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Pocket)

@@ -1,6 +1,7 @@
 //! Editing the drawing: history steps, delete, duplicate, offset, combine, nudge, snapping.
 use super::*;
 use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::selection::Selection;
 
 impl App {
     /// Test fixtures: the project `f` makes from the current one, loaded as a file is (no undo step, nothing unsaved), then the
@@ -191,9 +192,10 @@ impl App {
             |d: &ProjectData, g: i64| d.groups.iter().any(|x| x.id == g && x.text.is_some());
         let mut texts: Vec<i64> = Vec::new();
         let mut ugs: Vec<i64> = Vec::new();
-        let mut group_selected: std::collections::HashSet<u64> = std::collections::HashSet::new();
+        let mut group_selected: std::collections::HashSet<ObjectId> =
+            std::collections::HashSet::new();
         for l in &before.loops {
-            if !self.doc.selection().contains(&l.id.get()) {
+            if !self.doc.selection().contains(&l.id) {
                 continue;
             }
             let in_text = l.grp.is_some_and(|g| is_text(before, g));
@@ -206,7 +208,7 @@ impl App {
                 ugs.push(g);
             }
             if in_text || l.ug.is_some() {
-                group_selected.insert(l.id.get());
+                group_selected.insert(l.id);
             }
         }
         texts.sort_unstable();
@@ -232,13 +234,13 @@ impl App {
         self.doc.sel_mut().retain(|id| !group_selected.contains(id));
         self.after_history(&c);
         let d = self.doc.data();
-        let add: Vec<u64> = d
+        let add: Vec<ObjectId> = d
             .loops
             .iter()
             .filter(|l| {
                 l.grp.is_some_and(|g| texts.contains(&g)) || l.ug.is_some_and(|g| ugs.contains(&g))
             })
-            .map(|l| l.id.get())
+            .map(|l| l.id)
             .collect();
         self.doc.sel_mut().extend(add);
     }
@@ -271,11 +273,11 @@ impl App {
         }
         // shapes on a locked layer stay: say so, and delete the rest of the selection
         let d = self.doc.data();
-        let kept: Vec<u64> = d
+        let kept: Vec<ObjectId> = d
             .loops
             .iter()
-            .filter(|l| self.doc.selection().contains(&l.id.get()) && d.shape_locked(l))
-            .map(|l| l.id.get())
+            .filter(|l| self.doc.selection().contains(&l.id) && d.shape_locked(l))
+            .map(|l| l.id)
             .collect();
         if !kept.is_empty() {
             self.doc.sel_mut().retain(|id| !kept.contains(id));
@@ -526,10 +528,9 @@ impl App {
         if closed_pos.len() < 2 {
             return Some(tr("Select at least two closed shapes.").into());
         }
-        let idx: Vec<u64> = closed_pos
+        let idx: Vec<ObjectId> = closed_pos
             .iter()
             .map(|&i| self.doc.data().loops[i].id)
-            .map(|id| id.get())
             .collect();
         let result = {
             let refs: Vec<&patiocnc_core::model::LoopData> = closed_pos
@@ -567,7 +568,7 @@ impl App {
     }
 
     /// True when this shape belongs to a locked imported drawing or is on a locked layer.
-    pub fn loop_locked(&self, id: u64) -> bool {
+    pub fn loop_locked(&self, id: ObjectId) -> bool {
         self.doc.loop_locked(id)
     }
 
@@ -645,12 +646,12 @@ impl App {
         self.doc.stamp_layer(ls);
     }
     /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
-    pub fn loop_hidden(&self, id: u64) -> bool {
+    pub fn loop_hidden(&self, id: ObjectId) -> bool {
         self.doc.loop_hidden(id)
     }
     /// The shape under a point of the drawing, hidden layers left out.
     /// The shape under `p`: in Operations (without Arrange) a placed Part gives its feature, elsewhere the whole instance.
-    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> {
+    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
         if self.ui.canvas_policy().features {
             self.doc.pick_feature(p, tol)
         } else {
@@ -690,14 +691,11 @@ impl App {
     }
 
     /// The shapes of the visible placed Parts in the drawing's coordinates, leaving out the instances in `skip` (being moved).
-    pub fn instance_snap_shapes(
-        &self,
-        skip: &std::collections::BTreeSet<u64>,
-    ) -> Vec<patiocnc_core::model::LoopData> {
+    pub fn instance_snap_shapes(&self, skip: &Selection) -> Vec<patiocnc_core::model::LoopData> {
         let d = self.doc.data();
         d.instances
             .iter()
-            .filter(|i| !i.hide && !skip.contains(&i.id.get()))
+            .filter(|i| !i.hide && !skip.contains(&i.id))
             .filter_map(|i| patiocnc_core::parts::part_of(d, i).map(|p| (i, p)))
             .flat_map(|(i, p)| {
                 p.loops
@@ -777,12 +775,12 @@ mod duplicate_tests {
             d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
         });
         let orig = a.doc.data().loops[0].id;
-        a.doc.set_selection([orig.get()].into_iter().collect());
+        a.doc.set_selection([orig].into_iter().collect());
         a.duplicate_selection();
         let copy = a.doc.data().loops[1].id;
         assert_ne!(orig, copy);
         assert_eq!(a.doc.data().loops[0].pts, a.doc.data().loops[1].pts);
-        assert_eq!(a.doc.selection(), &[copy.get()].into_iter().collect());
+        assert_eq!(a.doc.selection(), &[copy].into_iter().collect());
         a.nudge(5.0, 0.0);
         assert_eq!(shapes::bbox(&a.doc.data().loops[0]).unwrap()[0], 10.0);
         assert_eq!(shapes::bbox(&a.doc.data().loops[1]).unwrap()[0], 15.0);
@@ -796,12 +794,12 @@ mod duplicate_tests {
             d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
         });
         let orig = a.doc.data().loops[0].id;
-        a.doc.set_selection([orig.get()].into_iter().collect());
+        a.doc.set_selection([orig].into_iter().collect());
         a.tools.array.gap_x = 7.0;
         a.run_action(&ctx, crate::app::actions::ActionId::MirrorCopyX);
         assert_eq!(a.doc.data().loops.len(), 2);
         let copy = a.doc.data().loops[1].id;
-        assert_eq!(a.doc.selection(), &[copy.get()].into_iter().collect());
+        assert_eq!(a.doc.selection(), &[copy].into_iter().collect());
         assert_eq!(
             shapes::bbox(&a.doc.data().loops[1]).unwrap(),
             [37.0, 20.0, 57.0, 60.0]
@@ -814,7 +812,7 @@ mod duplicate_tests {
         );
         // a locked selection: the action is greyed out and makes nothing
         a.edit(None, |d| d.loops[0].lock = true);
-        a.doc.set_selection([orig.get()].into_iter().collect());
+        a.doc.set_selection([orig].into_iter().collect());
         assert!(
             (crate::app::actions::action(crate::app::actions::ActionId::MirrorCopyY).why)(&a)
                 .is_some()
@@ -873,7 +871,7 @@ mod refusal_tests {
         a.edit(None, |d| {
             d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)];
             patiocnc_core::ids::normalize(d);
-            let sel = [d.loops[0].id.get()].into_iter().collect();
+            let sel = [d.loops[0].id].into_iter().collect();
             shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Outside);
         });
         a.edit(Some("Depth"), |d| d.ops[0].p.depth = 6.0);

@@ -311,7 +311,7 @@ fn applying_a_preset_makes_a_new_named_operation_on_the_selection() {
         &d,
     )
     .unwrap();
-    let sel: BTreeSet<u64> = [d.loops[1].id.get()].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection = [d.loops[1].id].into_iter().collect();
     let tools = d.tools.len();
     let new = pr.apply(&mut d, &sel).unwrap();
     let o = d.ops.last().unwrap();
@@ -329,7 +329,12 @@ fn applying_a_preset_makes_a_new_named_operation_on_the_selection() {
     assert_eq!(d.tools.len(), tools, "equal cutters are reused");
     // nothing selected, or a selection of no shape: no operation
     assert!(pr.apply(&mut d, &BTreeSet::new()).is_none());
-    assert!(pr.apply(&mut d, &[999].into_iter().collect()).is_none());
+    assert!(pr
+        .apply(
+            &mut d,
+            &[999].into_iter().map(ObjectId::from_wire).collect()
+        )
+        .is_none());
 }
 
 #[test]
@@ -343,7 +348,7 @@ fn a_preset_cutter_whose_id_is_taken_by_another_cutter_comes_in_under_a_numbered
     .unwrap();
     let tid = pr.params.tool.clone();
     d.tools.iter_mut().find(|t| t.id == tid).unwrap().dia += 1.0;
-    let sel: BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
     pr.apply(&mut d, &sel).unwrap();
     assert_eq!(d.ops.last().unwrap().p.tool, format!("{tid}-preset-1"));
     // the second time the imported cutter is equal, so it is reused
@@ -374,7 +379,7 @@ fn a_preset_that_lacks_a_cutter_it_names_does_nothing() {
     .unwrap();
     pr.tools.clear();
     let before = d.clone();
-    let sel: BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
     assert!(pr.apply(&mut d, &sel).is_none());
     assert!(!pr.reapply(&mut d, id));
     assert_eq!(d, before);
@@ -468,7 +473,7 @@ fn a_new_operation_inherits_the_last_ones_settings_but_not_its_project_links() {
     let i = d.ops.iter().position(|o| o.id == id).unwrap();
     let last = d.ops.remove(i);
     d.ops.push(last.clone());
-    let sel: BTreeSet<u64> = [d.loops[1].id.get()].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection = [d.loops[1].id].into_iter().collect();
     let from = shapes::add_operation(&mut d, &sel, OpKind::Inside).unwrap();
     let o = d.ops.last().unwrap();
     // characterization: current behaviour, see `shapes::add_operation`: asking for a profile side keeps the last operation's
@@ -586,7 +591,8 @@ fn deleting_a_shape_through_the_document_drops_its_tabs_and_undo_brings_both_bac
     for scope in [Scope::Drawing, Scope::All] {
         let mut doc = Document::new(f.clone(), String::new());
         let before = doc.data().clone();
-        let gone: BTreeSet<u64> = [2].into_iter().collect();
+        let gone: patiocnc_core::selection::Selection =
+            [2].into_iter().map(ObjectId::from_wire).collect();
         patiocnc_core::commands::scripted::run(&mut doc, None, |d| shapes::delete_shapes(d, &gone))
             .unwrap();
         assert_eq!(
@@ -664,7 +670,8 @@ fn edit_operation_shapes_replace_unlinks_part_shapes_outside_the_selection() {
     c.id = ObjectId::from_wire(9);
     d.loops.push(c);
     d.sid = 9;
-    let sel: BTreeSet<u64> = [9].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection =
+        [9].into_iter().map(ObjectId::from_wire).collect();
     assert!(shapes::edit_operation_shapes(
         &mut d,
         &sel,

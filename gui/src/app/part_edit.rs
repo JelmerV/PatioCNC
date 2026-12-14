@@ -8,16 +8,18 @@
 //! "Edit part <name>".
 use super::{App, Document, Step};
 use patiocnc_core::i18n::{tr_f, tr_n};
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::LoopData;
 use patiocnc_core::parts;
+use patiocnc_core::selection::Selection;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// The open Part editor: which instance of which Part, the project waiting beside it, and the drawing around it (worked out once
 /// per edit of the Part).
 pub struct PartEditCtx {
-    pub part: u64,
-    pub instance: u64,
+    pub part: ObjectId,
+    pub instance: ObjectId,
     pub name: String,
     pub main: Document,
     pub ghosts: Option<(u64, Arc<Vec<LoopData>>)>,
@@ -37,7 +39,7 @@ impl App {
             .data()
             .instances
             .iter()
-            .filter(|i| i.part.get() == c.part)
+            .filter(|i| i.part == c.part)
             .count();
         Some(tr_f(
             "Editing part: {name} ({count})",
@@ -49,7 +51,7 @@ impl App {
     }
 
     /// The single instance of the selection, if that is all it holds.
-    pub fn selected_instance(&self) -> Option<u64> {
+    pub fn selected_instance(&self) -> Option<ObjectId> {
         let sel = self.doc.selection();
         let insts = parts::selected_instances(self.doc.data(), sel);
         (insts.len() == 1 && sel.len() == 1)
@@ -58,7 +60,7 @@ impl App {
     }
 
     /// Opens instance `inst` in the Part editor (double click, Edit part, Enter). Design only; nothing happens while it is open.
-    pub fn enter_part_edit(&mut self, inst: u64) {
+    pub fn enter_part_edit(&mut self, inst: ObjectId) {
         if self.part_editing() {
             return;
         }
@@ -82,7 +84,7 @@ impl App {
         let session = self.doc.session(sub);
         let main = std::mem::replace(&mut self.doc, session);
         self.canvas.part_edit = Some(Box::new(PartEditCtx {
-            part: part.get(),
+            part,
             instance: inst,
             name,
             main,
@@ -116,16 +118,11 @@ impl App {
             );
             self.command(r);
         }
-        let keep = self
-            .doc
-            .data()
-            .instances
-            .iter()
-            .any(|i| i.id.get() == instance);
+        let keep = self.doc.data().instances.iter().any(|i| i.id == instance);
         self.doc.set_selection(if keep {
-            BTreeSet::from([instance])
+            Selection::from([instance])
         } else {
-            BTreeSet::new()
+            Selection::new()
         });
     }
 
@@ -181,7 +178,7 @@ impl App {
             return;
         }
         let r = patiocnc_core::commands::parts::break_into_shapes(&mut self.doc, &ids);
-        let fresh: BTreeSet<u64> = self.command(r).unwrap_or_default();
+        let fresh: Selection = self.command(r).unwrap_or_default();
         self.doc.set_selection(fresh);
     }
 
@@ -195,7 +192,7 @@ impl App {
         let skip = !d
             .instances
             .iter()
-            .filter(|i| ids.contains(&i.id.get()))
+            .filter(|i| ids.contains(&i.id))
             .all(|i| i.skip);
         let r = patiocnc_core::commands::parts::set_skip(&mut self.doc, &ids, skip);
         self.command(r);
@@ -208,7 +205,7 @@ impl App {
         !ids.is_empty()
             && d.instances
                 .iter()
-                .filter(|i| ids.contains(&i.id.get()))
+                .filter(|i| ids.contains(&i.id))
                 .all(|i| i.skip)
     }
 }
@@ -216,11 +213,12 @@ impl App {
 #[cfg(test)]
 mod tests {
     use crate::app::{App, Step};
+    use patiocnc_core::ids::ObjectId;
+    use patiocnc_core::selection::Selection;
     use patiocnc_core::shapes;
-    use std::collections::BTreeSet;
 
     /// An app with a rectangle and a hole, made into a Part, and a second instance of it.
-    fn app_with_part() -> (App, u64, u64) {
+    fn app_with_part() -> (App, ObjectId, ObjectId) {
         let mut a = App::new(None);
         a.ui.step = Step::Design;
         a.edit(None, |d| {
@@ -230,7 +228,7 @@ mod tests {
             d.loops.push(shapes::new_circle([20.0, 20.0], 2.0, None));
             patiocnc_core::ids::normalize(d);
         });
-        let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id.get()).collect();
+        let all: Selection = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc.set_selection(all);
         a.make_part_from_selection();
         let first = a.selected_instance().unwrap();
@@ -247,7 +245,7 @@ mod tests {
         let (mut a, first, _) = app_with_part();
         assert_eq!(a.doc.data().loops.len(), 0);
         assert_eq!(a.doc.data().parts.len(), 1);
-        assert!(a.doc.data().instances.iter().any(|i| i.id.get() == first));
+        assert!(a.doc.data().instances.iter().any(|i| i.id == first));
         a.do_undo_drawing();
         a.do_undo_drawing();
         assert_eq!((a.doc.data().loops.len(), a.doc.data().parts.len()), (2, 0));
@@ -270,7 +268,7 @@ mod tests {
         assert_eq!(ghosts.len(), 2, "the second instance, dimmed around it");
         // move the hole 5 mm right, in the editor, with the ordinary tools
         let hole = a.doc.data().loops[1].id;
-        a.doc.set_selection(BTreeSet::from([hole.get()]));
+        a.doc.set_selection(Selection::from([hole]));
         a.nudge(5.0, 0.0);
         let ghosts = a.part_edit_ghosts().unwrap();
         let moved = ghosts
@@ -286,7 +284,7 @@ mod tests {
         a.ui.step = Step::Operations;
         a.part_edit_guard();
         assert!(!a.part_editing());
-        assert_eq!(a.doc.selection(), &BTreeSet::from([first]));
+        assert_eq!(a.doc.selection(), &Selection::from([first]));
         let after = patiocnc_core::expand::cutting(a.doc.data()).into_owned();
         let hole_x = |d: &patiocnc_core::model::ProjectData| {
             d.loops
@@ -325,7 +323,7 @@ mod tests {
     #[test]
     fn skip_unique_and_break_on_the_selected_instance() {
         let (mut a, first, second) = app_with_part();
-        a.doc.set_selection(BTreeSet::from([second]));
+        a.doc.set_selection(Selection::from([second]));
         a.toggle_skip_selection();
         assert!(a.selection_skipped());
         assert_eq!(
@@ -337,7 +335,7 @@ mod tests {
         assert!(!a.selection_skipped());
         a.make_unique_selection();
         assert_eq!(a.doc.data().parts.len(), 2);
-        a.doc.set_selection(BTreeSet::from([first]));
+        a.doc.set_selection(Selection::from([first]));
         a.break_selection();
         assert_eq!(a.doc.data().loops.len(), 2);
         assert_eq!(a.doc.selection().len(), 2, "the new shapes are selected");
@@ -352,11 +350,12 @@ mod tests {
 #[cfg(test)]
 mod tools_tests {
     use crate::app::{App, Step};
+    use patiocnc_core::ids::ObjectId;
+    use patiocnc_core::selection::Selection;
     use patiocnc_core::shapes;
-    use std::collections::BTreeSet;
 
     /// A Part of one 20 x 10 mm rectangle with its corner at (10, 10), one instance, selected.
-    fn app() -> (App, u64) {
+    fn app() -> (App, ObjectId) {
         let mut a = App::new(None);
         a.ui.step = Step::Design;
         a.edit(None, |d| {
@@ -365,7 +364,7 @@ mod tools_tests {
                 .push(shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None));
             patiocnc_core::ids::normalize(d);
         });
-        let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id.get()).collect();
+        let all: Selection = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc.set_selection(all);
         a.make_part_from_selection();
         let i = a.selected_instance().unwrap();
@@ -394,11 +393,11 @@ mod tools_tests {
             "a new placement of the Part"
         );
         assert_ne!(a.selected_instance(), Some(i));
-        a.doc.set_selection(BTreeSet::from([i]));
+        a.doc.set_selection(Selection::from([i]));
         a.mirror_copy_selection(true);
         assert_eq!(a.doc.data().instances.len(), 3);
         assert!(a.doc.data().instances[2].mirror);
-        a.doc.set_selection(BTreeSet::from([i]));
+        a.doc.set_selection(Selection::from([i]));
         a.rotate_selection_by(90.0);
         assert_eq!(a.doc.data().instances[0].rot_deg, 90.0);
         assert_eq!(
@@ -437,7 +436,7 @@ mod tools_tests {
             vec![0.0, 25.0, 50.0],
             "the instance and two live copies of it"
         );
-        a.doc.set_selection(BTreeSet::from([i]));
+        a.doc.set_selection(Selection::from([i]));
         a.tools.array.circular = true;
         assert!(
             a.array_selection().is_some(),

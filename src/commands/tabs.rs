@@ -3,6 +3,7 @@
 use super::{edit_operation, run, run_continuous, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
+use crate::ids::ObjectId;
 use crate::ids::OperationId;
 use crate::model::TabPt;
 use crate::parts;
@@ -45,8 +46,8 @@ pub fn remove(doc: &mut Document, op: OperationId, i: usize) -> Result<Outcome<(
 pub fn add_part_tab(
     doc: &mut Document,
     op: OperationId,
-    shape: u64,
-    inst: u64,
+    shape: ObjectId,
+    inst: ObjectId,
     w: [f64; 2],
 ) -> Result<Outcome<bool>, EditError> {
     run(doc, None, |d| parts::add_part_tab(d, op, shape, inst, w))
@@ -55,10 +56,10 @@ pub fn add_part_tab(
 /// One frame of dragging tab `index` of Part `part` to where `w` meets Part shape `shape` on instance `inst`.
 pub fn drag_part_tab(
     doc: &mut Document,
-    part: u64,
+    part: ObjectId,
     index: usize,
-    shape: u64,
-    inst: u64,
+    shape: ObjectId,
+    inst: ObjectId,
     w: [f64; 2],
 ) -> Result<Outcome<bool>, EditError> {
     run_continuous(doc, None, |d| {
@@ -69,7 +70,7 @@ pub fn drag_part_tab(
 /// Removes tab `index` of Part `part`.
 pub fn remove_part_tab(
     doc: &mut Document,
-    part: u64,
+    part: ObjectId,
     index: usize,
 ) -> Result<Outcome<bool>, EditError> {
     run(doc, None, |d| parts::remove_part_tab(d, part, index))

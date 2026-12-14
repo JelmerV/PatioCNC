@@ -43,14 +43,6 @@ impl Changed {
     }
 }
 
-fn typed(sel: &BTreeSet<u64>) -> Selection {
-    sel.iter().map(|id| ObjectId::from_wire(*id)).collect()
-}
-
-fn untyped(sel: Selection) -> BTreeSet<u64> {
-    sel.into_iter().map(ObjectId::get).collect()
-}
-
 /// Edit versions of a scratch copy start here, so the memos of a preview never match a version the real project reaches later.
 const SCRATCH_VER: u64 = 1 << 63;
 
@@ -60,7 +52,7 @@ pub struct Document {
     /// [`Document::apply_continuous`]) are the way to change it (`tests/document_lint.rs` checks this file for others).
     file: ProjectFile,
     hist: History,
-    sel: BTreeSet<u64>,
+    sel: Selection,
     edit_ver: u64,
     edit_snap: Option<(u64, Arc<ProjectData>)>,
     /// An open typed gesture ([`Document::apply_continuous`]) and whether the project was dirty before it.
@@ -203,14 +195,14 @@ impl Document {
         &mut self,
         label: Option<&str>,
         changes: Vec<Change>,
-        select: Option<BTreeSet<u64>>,
+        select: Option<Selection>,
     ) -> Result<Changed, EditError> {
         self.end_continuous();
         // the kept working copy follows only the writes that report a change: drop it before any other
         if !changes.is_empty() {
             self.working = None;
         }
-        let mut sel = typed(&self.sel);
+        let mut sel = self.sel.clone();
         let changed = self
             .hist
             .record_labelled(
@@ -218,10 +210,10 @@ impl Document {
                 &mut sel,
                 label.map(str::to_string),
                 changes,
-                select.as_ref().map(typed),
+                select,
             )
             .inspect_err(|e| self.refused = Some(e.clone()))?;
-        self.sel = untyped(sel);
+        self.sel = sel;
         if changed.any() {
             self.bump();
             self.modified = true;
@@ -243,14 +235,14 @@ impl Document {
             return Ok(Changed::default());
         }
         self.working = None;
-        let mut sel = typed(&self.sel);
+        let mut sel = self.sel.clone();
         let (gesture, _) = self
             .gesture
             .get_or_insert_with(|| (Gesture::new(label.map(str::to_string), &sel), self.modified));
         let (changed, revised) = gesture
             .update(&mut self.file.data, &mut sel, changes, None)
             .inspect_err(|e| self.refused = Some(e.clone()))?;
-        self.sel = untyped(sel);
+        self.sel = sel;
         if revised {
             self.bump();
         }
@@ -266,7 +258,7 @@ impl Document {
         let mut changed = Changed::default();
         if let Some((gesture, before_modified)) = self.gesture.take() {
             self.working = None;
-            let mut sel = typed(&self.sel);
+            let mut sel = self.sel.clone();
             match gesture.cancel(&mut self.file.data, &mut sel) {
                 Ok((c, revised)) => {
                     changed = c;
@@ -277,14 +269,14 @@ impl Document {
                 }
                 // nothing came back: the gesture's change stays, so it is kept as one step if it can be
                 Err(_) => {
-                    self.sel = untyped(sel);
+                    self.sel = sel;
                     self.gesture = Some((gesture, before_modified));
                     self.commit_gesture();
                     self.flush_syncs();
                     return changed;
                 }
             }
-            self.sel = untyped(sel);
+            self.sel = sel;
             self.flush_syncs();
         }
         changed
@@ -303,7 +295,7 @@ impl Document {
             return false;
         };
         self.working = None;
-        let sel = typed(&self.sel);
+        let sel = self.sel.clone();
         match gesture.commit(&mut self.hist, &mut self.file.data, &sel) {
             Ok(true) => {}
             // ended where it began: no step, and the unsaved-changes flag as it was
@@ -342,14 +334,14 @@ impl Document {
 
     fn step(&mut self, scope: Scope, undo: bool) -> Option<Changed> {
         self.end_continuous();
-        let mut sel = typed(&self.sel);
+        let mut sel = self.sel.clone();
         let stepped = if undo {
             self.hist.undo(&mut self.file.data, &mut sel, scope)
         } else {
             self.hist.redo(&mut self.file.data, &mut sel, scope)
         };
         let changed = stepped.ok()??;
-        self.sel = untyped(sel);
+        self.sel = sel;
         self.bump();
         self.modified = true;
         Some(changed)
@@ -496,15 +488,15 @@ impl Document {
         &self.hist
     }
     /// The selected shapes, by id.
-    pub fn selection(&self) -> &BTreeSet<u64> {
+    pub fn selection(&self) -> &Selection {
         &self.sel
     }
-    pub fn set_selection(&mut self, mut sel: BTreeSet<u64>) {
-        sel.retain(|&id| id < crate::ids::EXPANDED_ID);
+    pub fn set_selection(&mut self, mut sel: Selection) {
+        sel.retain(|id| id.get() < crate::ids::EXPANDED_ID);
         self.sel = sel;
     }
     /// The selection to change in place (it is not project data: no undo step).
-    pub fn sel_mut(&mut self) -> &mut BTreeSet<u64> {
+    pub fn sel_mut(&mut self) -> &mut Selection {
         &mut self.sel
     }
     /// Counts up whenever the data changes: edits, undo/redo, open, new, syncs.
@@ -555,19 +547,19 @@ impl Document {
         let d = &self.file.data;
         d.loops
             .iter()
-            .filter(|l| self.sel.contains(&l.id.get()))
+            .filter(|l| self.sel.contains(&l.id))
             .any(|l| loop_locked_ref_in(d, l))
             || d.instances
                 .iter()
-                .any(|i| self.sel.contains(&i.id.get()) && i.lock)
+                .any(|i| self.sel.contains(&i.id) && i.lock)
     }
 
     /// True when shape `id` belongs to a locked imported drawing or is on a locked layer.
-    pub fn loop_locked(&self, id: u64) -> bool {
+    pub fn loop_locked(&self, id: ObjectId) -> bool {
         let d = &self.file.data;
         d.loops
             .iter()
-            .find(|l| l.id.get() == id)
+            .find(|l| l.id == id)
             .is_some_and(|l| loop_locked_ref_in(d, l))
     }
 
@@ -577,11 +569,11 @@ impl Document {
     }
 
     /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
-    pub fn loop_hidden(&self, id: u64) -> bool {
+    pub fn loop_hidden(&self, id: ObjectId) -> bool {
         let d = &self.file.data;
         d.loops
             .iter()
-            .find(|l| l.id.get() == id)
+            .find(|l| l.id == id)
             .is_some_and(|l| d.shape_hidden(l))
     }
 
@@ -596,30 +588,30 @@ impl Document {
     }
 
     /// The shape under a point of the drawing, hidden layers left out; else the placed Part instance there.
-    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> {
+    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
         let d = &self.file.data;
         shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
             .and_then(|i| d.loops.get(i))
-            .map(|l| l.id.get())
+            .map(|l| l.id)
             .or_else(|| crate::parts::pick_instance(d, p, tol))
     }
 
     /// The shape under `p` in Operations: a top-level shape, else a feature of a placed Part (its Part shape's id).
-    pub fn pick_feature(&self, p: [f64; 2], tol: f64) -> Option<u64> {
+    pub fn pick_feature(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
         let d = &self.file.data;
         shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
             .and_then(|i| d.loops.get(i))
-            .map(|l| l.id.get())
+            .map(|l| l.id)
             .or_else(|| crate::parts::pick_feature(d, p, tol).map(|(s, _)| s))
     }
 
     /// Shape ids belonging to the same text or user group as `seed`.
-    pub fn unit_of(&self, seed: &[u64]) -> Vec<u64> {
+    pub fn unit_of(&self, seed: &[ObjectId]) -> Vec<ObjectId> {
         crate::selection::unit_of(&self.file.data, seed)
     }
 
     /// All shapes belonging to the same unit (text or group) as shape `id`.
-    pub fn text_siblings(&self, id: u64) -> Vec<u64> {
+    pub fn text_siblings(&self, id: ObjectId) -> Vec<ObjectId> {
         self.unit_of(&[id])
     }
 }

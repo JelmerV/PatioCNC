@@ -694,7 +694,7 @@ mod tests {
         check(&d, "Hidden layers");
         d.layer_mut(layer).unwrap().hidden = false;
         d.loops[0].hide = false;
-        let sel = d.loops.iter().map(|l| l.id.get()).collect();
+        let sel = d.loops.iter().map(|l| l.id).collect();
         crate::parts::make_part(&mut d, &sel, "Bracket").unwrap();
         d.instances[0].hide = true;
         check(&d, "Hidden objects");

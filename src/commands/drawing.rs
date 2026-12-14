@@ -1,20 +1,21 @@
 //! Drawing clean-up commands (Ext 2a-2): Clean up, fillet and chamfer, dog-bones, detaching shapes from an operation and
 //! grouping. The GUI works out the new geometry (it shows it first); the command makes the step.
 
-use std::collections::{BTreeSet, HashMap};
+use crate::selection::Selection;
+use std::collections::HashMap;
 
 use super::{edit_shapes, run, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::i18n::tr;
-use crate::ids::{LayerId, OperationId};
+use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData};
 use crate::shapes;
 
 /// Clean up: the shapes become `res` (the result of `cleanup::clean`); the shapes `gone` take their tabs with them.
 pub fn clean_up(
     doc: &mut Document,
-    gone: &[u64],
+    gone: &[ObjectId],
     res: Vec<LoopData>,
 ) -> Result<Outcome<()>, EditError> {
     run(doc, Some(tr("Clean up drawing")), |d| {
@@ -48,19 +49,19 @@ fn unmake_texts(d: &mut ProjectData, texts: &[i64]) {
 /// groups of those texts come back.
 pub fn replace_corners(
     doc: &mut Document,
-    changes: Vec<(u64, LoopData)>,
+    changes: Vec<(ObjectId, LoopData)>,
 ) -> Result<Outcome<Vec<i64>>, EditError> {
     run(doc, Some(tr("Fillet and chamfer")), |d| {
-        let mut by_id: HashMap<u64, LoopData> = changes.into_iter().collect();
+        let mut by_id: HashMap<ObjectId, LoopData> = changes.into_iter().collect();
         let texts = text_groups(
             d,
             d.loops
                 .iter()
-                .filter(|l| by_id.contains_key(&l.id.get()))
+                .filter(|l| by_id.contains_key(&l.id))
                 .map(|l| l.grp),
         );
         for l in &mut d.loops {
-            if let Some(r) = by_id.remove(&l.id.get()) {
+            if let Some(r) = by_id.remove(&l.id) {
                 *l = r;
             }
         }
@@ -78,10 +79,10 @@ pub fn dogbones(
 ) -> Result<Outcome<Vec<i64>>, EditError> {
     let o = run(doc, Some(tr("Dog-bone corners")), |d| {
         let texts = text_groups(d, idx.iter().filter_map(|&i| d.loops.get(i)).map(|l| l.grp));
-        let gone: Vec<u64> = idx
+        let gone: Vec<ObjectId> = idx
             .iter()
             .filter_map(|&i| d.loops.get(i))
-            .map(|l| l.id.get())
+            .map(|l| l.id)
             .collect();
         for &i in idx.iter().rev() {
             d.loops.remove(i);
@@ -92,10 +93,7 @@ pub fn dogbones(
         d.loops.extend(result);
         crate::ids::normalize(d);
         (
-            d.loops[start..]
-                .iter()
-                .map(|l| l.id.get())
-                .collect::<BTreeSet<u64>>(),
+            d.loops[start..].iter().map(|l| l.id).collect::<Selection>(),
             texts,
         )
     })?;
@@ -110,14 +108,14 @@ pub fn dogbones(
 
 /// Replaces one shape by `l` (Simplify, rounding the selected points of the shape being edited).
 pub fn replace_shape(doc: &mut Document, l: LoopData) -> Result<Outcome<()>, EditError> {
-    let ids = BTreeSet::from([l.id.get()]);
+    let ids = Selection::from([l.id]);
     edit_shapes(doc, None, &ids, false, |s| *s = l.clone())
 }
 
 /// Detaches the top-level shapes `ids` from operation `op` (the delete question's Detach); true when one was attached.
 pub fn detach(
     doc: &mut Document,
-    ids: &BTreeSet<u64>,
+    ids: &Selection,
     op: OperationId,
 ) -> Result<Outcome<bool>, EditError> {
     run(doc, None, |d| crate::deps::detach(d, ids, op))
@@ -126,9 +124,9 @@ pub fn detach(
 /// Group: the objects `ids` become one group on layer `target`; see `selection::group_on_layer`.
 pub fn group_on_layer(
     doc: &mut Document,
-    ids: &BTreeSet<u64>,
+    ids: &Selection,
     target: LayerId,
-) -> Result<Outcome<Option<BTreeSet<u64>>>, EditError> {
+) -> Result<Outcome<Option<Selection>>, EditError> {
     run(doc, Some(tr("Group")), |d| {
         crate::selection::group_on_layer(d, ids, target)
     })

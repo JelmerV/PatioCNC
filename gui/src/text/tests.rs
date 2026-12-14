@@ -1,4 +1,5 @@
 use super::*;
+use patiocnc_core::selection::Selection;
 
 fn placed(content: &str) -> App {
     let mut a = App::new(None);
@@ -169,20 +170,18 @@ fn to_outlines_keeps_the_letters() {
 fn clicking_a_letter_selects_the_whole_text() {
     let a = placed("Hi");
     let gid = a.doc.data().groups[0].id;
-    let letters: std::collections::BTreeSet<u64> = a
+    let letters: Selection = a
         .doc
         .data()
         .loops
         .iter()
         .filter(|l| l.grp == Some(gid))
-        .map(|l| l.id.get())
+        .map(|l| l.id)
         .collect();
     assert_eq!(letters.len(), a.doc.data().loops.len());
     for l in &a.doc.data().loops {
         assert_eq!(
-            a.text_siblings(l.id.get())
-                .into_iter()
-                .collect::<std::collections::BTreeSet<u64>>(),
+            a.text_siblings(l.id).into_iter().collect::<Selection>(),
             letters,
             "every letter brings the whole text"
         );
@@ -199,8 +198,8 @@ fn undo_and_redo_of_a_text_edit_keep_the_whole_text_selected() {
             .loops
             .iter()
             .filter(|l| l.grp == Some(gid))
-            .map(|l| l.id.get())
-            .collect::<std::collections::BTreeSet<u64>>()
+            .map(|l| l.id)
+            .collect::<Selection>()
     };
     let short = letters(&a);
     // edit it to a longer text
@@ -377,7 +376,7 @@ fn oval_app() -> App {
         d.loops = vec![shapes::new_ellipse([10.0, 10.0], [210.0, 130.0], None)];
     });
     let first = a.doc.data().loops[0].id;
-    a.doc.set_selection([first.get()].into_iter().collect());
+    a.doc.set_selection([first].into_iter().collect());
     a.tools.text.sel = a
         .tools
         .text
@@ -490,17 +489,42 @@ fn the_bottom_of_the_shape_reads_left_to_right_facing_the_middle() {
 #[test]
 fn a_closed_shape_can_be_taken_as_the_path_but_a_line_or_a_letter_cannot() {
     let mut a = oval_app();
-    let oval = a.doc.data().loops[0].id.get();
+    let oval = a.doc.data().loops[0].id;
     assert!(shape_path(a.doc.data(), oval).is_some_and(|p| p.len() > 50));
-    assert!(shape_path(a.doc.data(), oval + 5).is_none());
+    assert!(shape_path(a.doc.data(), ObjectId::from_wire(oval.get() + 5)).is_none());
     let mut ln = a.doc.data().loops[0].clone();
     ln.id = patiocnc_core::ids::ObjectId::NONE;
     ln.c = 0;
     ln.pts = vec![0, 0, 10000, 10000];
     a.edit(None, |d| d.loops.push(ln));
-    let line = a.doc.data().loops[1].id.get();
+    let line = a.doc.data().loops[1].id;
     assert!(
         shape_path(a.doc.data(), line).is_none(),
+        "an open line has no inside"
+    );
+}
+
+/// The selected shape is found by its id, not by its place in the drawing list: with an open line
+/// listed first, selecting the oval (third in the list) still offers the oval as the path.
+#[test]
+fn the_selected_shape_is_found_by_id_not_by_list_position() {
+    let mut a = oval_app();
+    let mut ln = a.doc.data().loops[0].clone();
+    ln.id = patiocnc_core::ids::ObjectId::NONE;
+    ln.c = 0;
+    ln.pts = vec![0, 0, 10000, 10000];
+    a.edit(None, |d| d.loops.insert(0, ln.clone()));
+    a.edit(None, |d| d.loops.insert(0, ln));
+    // the oval is third in the list; the id 2 belongs to a line, which an index lookup would take
+    let oval = a.doc.data().loops[2].id;
+    assert_ne!(oval.get(), 2);
+    a.doc.set_selection([oval].into_iter().collect());
+    let p = selected_shape_path(&a).expect("the selected oval is a path");
+    assert!(p.len() > 50);
+    let line = a.doc.data().loops[0].id;
+    a.doc.set_selection([line].into_iter().collect());
+    assert!(
+        selected_shape_path(&a).is_none(),
         "an open line has no inside"
     );
 }

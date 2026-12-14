@@ -87,7 +87,7 @@ fn inlay() -> ProjectData {
     d.loops
         .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
     patiocnc_core::ids::normalize(d);
-    let sel: std::collections::BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
     f.data
 }

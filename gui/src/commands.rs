@@ -175,7 +175,7 @@ mod tests {
         );
         // the selection names shape ids: pick the loaded rectangle so "Add pocket operation" can run
         let first = app.doc.data().loops[0].id;
-        app.doc.set_selection([first.get()].into_iter().collect());
+        app.doc.set_selection([first].into_iter().collect());
         let count = app.doc.data().ops.len();
         for _ in 0..3 {
             let _ = ctx.run(Default::default(), |ctx| window(ctx, &mut app));
@@ -209,8 +209,8 @@ mod tests {
     fn drawing_command_leaves_node_edit_and_selection_tools() {
         let ctx = egui::Context::default();
         let mut app = App::new(None);
-        app.canvas.node_edit = Some(0);
-        app.doc.sel_mut().insert(0);
+        app.canvas.node_edit = Some(patiocnc_core::ids::ObjectId::NONE);
+        app.doc.sel_mut().insert(patiocnc_core::ids::ObjectId::NONE);
         app.tools.offset.open = true;
         app.run_action(&ctx, ActionId::ToolRect);
         assert_eq!(app.canvas.mode, Mode::Rect);

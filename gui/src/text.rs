@@ -4,6 +4,7 @@ use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::linetext::line_text_loops;
 use patiocnc_core::model::LoopData;
 use patiocnc_core::shapes;
@@ -537,10 +538,18 @@ impl TextTool {
     }
 }
 
+/// The path of the one selected shape, when exactly one shape is selected and `shape_path` takes it.
+pub fn selected_shape_path(app: &App) -> Option<Vec<[f64; 2]>> {
+    let mut it = app.doc.selection().iter();
+    match (it.next(), it.next()) {
+        (Some(&id), None) => shape_path(app.doc.data(), id),
+        _ => None,
+    }
+}
+
 /// The outline of the shape with id `id` as a path to set text along: one closed outline that is not a point or a letter.
-pub fn shape_path(d: &patiocnc_core::ProjectData, id: impl TryInto<u64>) -> Option<Vec<[f64; 2]>> {
-    let id = id.try_into().ok()?;
-    let l = d.loops.iter().find(|l| l.id.get() == id)?;
+pub fn shape_path(d: &patiocnc_core::ProjectData, id: ObjectId) -> Option<Vec<[f64; 2]>> {
+    let l = d.loops.iter().find(|l| l.id == id)?;
     if !l.closed()
         || shapes::is_point(l)
         || l.grp
@@ -676,7 +685,7 @@ impl App {
 
     /// Everything that is selected together with the shape with id `i`: all the letters of a placed text, and all the shapes of a group
     /// made with Edit > Group (and so on, when a text is part of a group or a group holds a text). Just `i` for any other shape.
-    pub fn text_siblings(&self, id: u64) -> Vec<u64> {
+    pub fn text_siblings(&self, id: ObjectId) -> Vec<ObjectId> {
         self.doc.text_siblings(id)
     }
 
@@ -728,7 +737,7 @@ impl App {
     }
 
     pub fn expand_text_selection(&mut self) {
-        let seed: Vec<u64> = self.doc.selection().iter().copied().collect();
+        let seed: Vec<ObjectId> = self.doc.selection().iter().copied().collect();
         let all = self.doc.unit_of(&seed);
         self.doc.sel_mut().extend(all);
     }
@@ -742,7 +751,7 @@ impl App {
         let mut gid = None;
         let mut matched = 0usize;
         for l in &d.loops {
-            if !self.doc.selection().contains(&l.id.get()) {
+            if !self.doc.selection().contains(&l.id) {
                 continue;
             }
             matched += 1;
@@ -1016,19 +1025,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let (mut do_place, mut cancel) = (false, false);
     let editing = app.tools.text.edit.is_some();
     // along a shape: the shape selected in the drawing (one closed outline that is not a letter) can be taken as the one to follow
-    let pick_shape: Option<Vec<[f64; 2]>> = {
-        let mut it = app.doc.selection().iter();
-        match (it.next(), it.next()) {
-            (Some(&id), None) => app
-                .doc
-                .data()
-                .loops
-                .iter()
-                .position(|l| l.id.get() == id)
-                .and_then(|i| shape_path(app.doc.data(), i)),
-            _ => None,
-        }
-    };
+    let pick_shape = selected_shape_path(app);
     egui::Window::new("Text").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Text", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(376.0));

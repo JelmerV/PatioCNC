@@ -2,7 +2,9 @@
 //! snap/grid toggles, view overlays, and 2D preview textures.
 use crate::app::{Drag, Mode, NodeDrag};
 use eframe::egui::Vec2;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
+use patiocnc_core::selection::Selection;
 use std::collections::BTreeSet;
 
 /// The 2D view's overlays: what is drawn on top of the design. Grouped so that the workspace round-trip can copy them
@@ -146,7 +148,7 @@ impl Default for ShapeOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabRef {
     Own(usize),
-    Part { part: u64, index: usize },
+    Part { part: ObjectId, index: usize },
 }
 
 pub struct CanvasState {
@@ -179,7 +181,7 @@ pub struct CanvasState {
     /// Centre of rotation while in rotate mode (the selection's centre when entering it).
     pub rot_pivot: Option<[f64; 2]>,
     /// The selection the rotate mode belongs to: it ends when the selection changes.
-    pub rot_sel: BTreeSet<u64>,
+    pub rot_sel: Selection,
     pub poly: Vec<[f64; 2]>,
     /// The Measure tool: the first point, then the second (a finished measurement stays until the next click or Esc). Never saved.
     pub measure: Vec<[f64; 2]>,
@@ -187,11 +189,11 @@ pub struct CanvasState {
     pub tab_edit: Option<OperationId>,
     pub tab_drag: Option<TabRef>,
     /// Shape whose points are being edited, the selected points, the running drag and the simplify settings.
-    pub node_edit: Option<u64>,
+    pub node_edit: Option<ObjectId>,
     pub node_sel: BTreeSet<usize>,
     pub node_drag: NodeDrag,
     pub node_tol: f64,
-    pub pick_cycle: Option<([f64; 2], Vec<u64>, usize)>,
+    pub pick_cycle: Option<([f64; 2], Vec<ObjectId>, usize)>,
     pub solo_op: Option<OperationId>,
     /// The preview of the tool whose dialog is open, and whether previews are wanted.
     pub ghost: crate::preview::Ghost,
@@ -223,7 +225,7 @@ pub struct CanvasState {
     /// The in-place Part editor, when it is open (`app::part_edit`).
     pub part_edit: Option<Box<super::part_edit::PartEditCtx>>,
     /// The instance a Part feature was last picked on in Operations: its start marker and tabs are dragged there.
-    pub feature_inst: Option<u64>,
+    pub feature_inst: Option<ObjectId>,
 }
 
 impl Default for CanvasState {

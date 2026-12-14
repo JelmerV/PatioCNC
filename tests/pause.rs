@@ -128,7 +128,7 @@ fn the_summary_mentions_the_pause_and_every_variant_stays_clean() {
 fn a_new_operation_does_not_inherit_the_pause() {
     let mut f = project();
     f.data.ops[1].p.pause = Some("Flip".into());
-    let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id.get()].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection = [f.data.loops[0].id].into_iter().collect();
     patiocnc_core::shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Pocket);
     assert!(f.data.ops.last().unwrap().p.pause.is_none());
 }

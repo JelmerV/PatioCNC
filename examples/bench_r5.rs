@@ -4,7 +4,7 @@
 //! - Project loading & serialization (`load_project`, `save_project`) across small/medium/large projects
 //! - Shape iteration, bounding boxes, corners, and transforms (`translate`, `rotate_about`, `mirror_x`)
 //! - Geometry expansion for live arrays & linked Parts (`expand::for_cutting`, `expand::for_display`, `parts::part_bbox`)
-//! - Selection & hit testing (`shapes::pick`, `shapes::touches_box`, `shapes::inside_box`, `shapes::nearest_on_loop`, `parts::pick_instance`)
+//! - patiocnc_core::selection::Selection & hit testing (`shapes::pick`, `shapes::touches_box`, `shapes::inside_box`, `shapes::nearest_on_loop`, `parts::pick_instance`)
 //! - Vector import & cleanup (`svg::import`, `dxf::import`, `cleanup::loose_ends`, `cleanup::clean`)
 //! - Independent verification, crosscheck, replay, heightmap simulation, and toolpath checks at scale
 //! - Undo history memory footprint and `Arc<str>` relief sharing
@@ -610,7 +610,7 @@ fn main() -> Result<(), String> {
         },
     );
 
-    // --- 3. Selection & hit testing (5,000 mixed shapes) ---
+    // --- 3. patiocnc_core::selection::Selection & hit testing (5,000 mixed shapes) ---
     let probes: Vec<[f64; 2]> = (0..50usize)
         .map(|k| {
             let idx = (k * 97) % 5000;
@@ -761,7 +761,7 @@ fn main() -> Result<(), String> {
             let mut acc = 0u64;
             for &p in &part_probes {
                 if let Some(id) = parts::pick_instance(&large_parts, p, 1.0) {
-                    acc = acc.wrapping_add(id);
+                    acc = acc.wrapping_add(id.get());
                 }
             }
             acc

@@ -3,6 +3,7 @@ use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_n};
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::shapes::{self, CornerKind};
 
 pub struct CornerTool {
@@ -40,13 +41,13 @@ impl App {
             .data()
             .loops
             .iter()
-            .any(|l| self.doc.selection().contains(&l.id.get()) && shapes::has_corners(l))
+            .any(|l| self.doc.selection().contains(&l.id) && shapes::has_corners(l))
     }
 
     /// Rounds or bevels every sharp corner of the selected shapes. Returns a message when nothing was done
     /// or some corners had to be made smaller than asked.
     pub fn corner_selection(&mut self, kind: CornerKind, size: f64) -> Option<String> {
-        let mut changes: Vec<(u64, patiocnc_core::model::LoopData)> = Vec::new();
+        let mut changes: Vec<(ObjectId, patiocnc_core::model::LoopData)> = Vec::new();
         let (mut limited, mut corners) = (0, 0);
         for idx in patiocnc_core::ids::positions(self.doc.data(), self.doc.selection()) {
             let l = &self.doc.data().loops[idx];
@@ -58,11 +59,11 @@ impl App {
                     limited += 4;
                 }
                 corners += 4;
-                changes.push((l.id.get(), r));
+                changes.push((l.id, r));
             } else if let Some((r, n, lim)) = shapes::round_corners(l, kind, size) {
                 corners += n;
                 limited += lim;
-                changes.push((l.id.get(), r));
+                changes.push((l.id, r));
             }
         }
         if changes.is_empty() {
@@ -287,7 +288,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let node = app
         .canvas
         .node_edit
-        .is_some_and(|id| app.doc.data().loops.iter().any(|l| l.id.get() == id));
+        .is_some_and(|id| app.doc.data().loops.iter().any(|l| l.id == id));
     if node {
         app.tools.corners.dog = false;
     }
@@ -353,7 +354,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         };
         app.canvas
             .node_edit
-            .and_then(|id| app.doc.data().loops.iter().find(|l| l.id.get() == id))
+            .and_then(|id| app.doc.data().loops.iter().find(|l| l.id == id))
             .is_some_and(|l| {
                 shapes::round_corners_at(
                     l,
@@ -371,7 +372,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     .data()
                     .loops
                     .iter()
-                    .any(|l| app.doc.selection().contains(&l.id.get()) && l.closed()))
+                    .any(|l| app.doc.selection().contains(&l.id) && l.closed()))
     };
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Fillet and chamfer").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -506,7 +507,7 @@ mod tests {
             d.loops = loops;
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a
     }
 

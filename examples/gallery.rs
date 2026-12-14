@@ -91,7 +91,7 @@ fn coaster(d: &mut ProjectData) {
     .unwrap();
     d.loops.push(star);
     patiocnc_core::ids::normalize(d);
-    let sel: std::collections::BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
     shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
     for o in d.ops.iter_mut() {

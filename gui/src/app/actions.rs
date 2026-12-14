@@ -244,7 +244,7 @@ fn sel_why(a: &App) -> Option<String> {
     let d = a.doc.data();
     if d.instances
         .iter()
-        .any(|i| a.doc.selection().contains(&i.id.get()))
+        .any(|i| a.doc.selection().contains(&i.id))
     {
         return None;
     }
@@ -368,7 +368,7 @@ pub static ACTIONS: &[Action] = &[
     act!(History, n_("History…"), Edit, Any, keys: [cmd(Key::H)], palette: Some("undo redo steps changes"), why: ok, run: |a, _| a.ui.win.history = !a.ui.win.history),
     act!(SelectAll, n_("Select all"), Edit, Any, keys: [cmd(Key::A)], palette: Some("everything"), why: ok, run: |a, _| {
         let d = a.doc.data();
-        let all = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).chain(d.instances.iter().filter(|i| !i.hide).map(|i| i.id)).map(|id| id.get()).collect();
+        let all = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).chain(d.instances.iter().filter(|i| !i.hide).map(|i| i.id)).collect();
         a.doc.set_selection(all);
     }),
     act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: sel_why, run: |a, _| a.duplicate_selection()),

@@ -5,7 +5,8 @@
 //! Commands never take a closure over the project. A batch includes its own reference repairs (manual tabs on a deleted
 //! shape, an array or Part left without users), so its inverse puts them back.
 
-use std::collections::{BTreeSet, HashSet};
+use crate::selection::Selection;
+use std::collections::HashSet;
 
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::{Changed, Document};
@@ -34,7 +35,7 @@ fn outcome<T>(doc: &Document, value: T, changed: Changed) -> Outcome<T> {
 /// Replacements for the top-level shapes whose id is in `ids`, each changed by `f`; shapes `f` leaves equal are left out.
 pub fn update_shapes(
     d: &ProjectData,
-    ids: &BTreeSet<u64>,
+    ids: &Selection,
     mut f: impl FnMut(&mut LoopData),
 ) -> Vec<Change> {
     if ids.is_empty() {
@@ -42,7 +43,7 @@ pub fn update_shapes(
     }
     d.loops
         .iter()
-        .filter(|l| ids.contains(&l.id.get()))
+        .filter(|l| ids.contains(&l.id))
         .filter_map(|l| {
             let mut v = l.clone();
             f(&mut v);
@@ -184,7 +185,7 @@ fn commit(
 pub fn edit_shapes(
     doc: &mut Document,
     label: Option<&str>,
-    ids: &BTreeSet<u64>,
+    ids: &Selection,
     continuous: bool,
     f: impl FnMut(&mut LoopData),
 ) -> Result<Outcome<()>, EditError> {
@@ -302,12 +303,12 @@ pub fn add_shapes(
     doc: &mut Document,
     label: Option<&str>,
     new: Vec<LoopData>,
-) -> Result<Outcome<Vec<u64>>, EditError> {
+) -> Result<Outcome<Vec<ObjectId>>, EditError> {
     run(doc, label, |d| {
         let start = d.loops.len();
         d.loops.extend(new);
         crate::ids::normalize(d);
-        d.loops[start..].iter().map(|l| l.id.get()).collect()
+        d.loops[start..].iter().map(|l| l.id).collect()
     })
 }
 
@@ -334,12 +335,12 @@ pub fn set_job_wcs(doc: &mut Document, wcs: u8) -> Result<Outcome<bool>, EditErr
 
 /// The batch that moves the selection by `(dx, dy)` mm: its shapes and its unlocked Part instances (as
 /// `parts::translate_selection`).
-pub fn translate_changes(d: &ProjectData, sel: &BTreeSet<u64>, dx: f64, dy: f64) -> Vec<Change> {
+pub fn translate_changes(d: &ProjectData, sel: &Selection, dx: f64, dy: f64) -> Vec<Change> {
     let mut out = update_shapes(d, sel, |l| shapes::translate(l, dx, dy));
     out.extend(
         d.instances
             .iter()
-            .filter(|i| sel.contains(&i.id.get()) && !i.lock)
+            .filter(|i| sel.contains(&i.id) && !i.lock)
             .filter_map(|i| {
                 let mut v = i.clone();
                 v.x += dx;
@@ -352,7 +353,7 @@ pub fn translate_changes(d: &ProjectData, sel: &BTreeSet<u64>, dx: f64, dy: f64)
 
 /// The batch that moves each group of objects by its own offset. An object in several groups moves by the sum of their
 /// offsets, as when the moves are made one after another.
-pub fn translate_each_changes(d: &ProjectData, moves: &[(BTreeSet<u64>, f64, f64)]) -> Vec<Change> {
+pub fn translate_each_changes(d: &ProjectData, moves: &[(Selection, f64, f64)]) -> Vec<Change> {
     let mut seen = HashSet::new();
     let shared = moves
         .iter()
@@ -365,7 +366,8 @@ pub fn translate_each_changes(d: &ProjectData, moves: &[(BTreeSet<u64>, f64, f64
             .collect();
     }
     // the total offset of each object, then one batch per distinct offset, so each object is replaced once
-    let mut total: std::collections::BTreeMap<u64, (f64, f64)> = std::collections::BTreeMap::new();
+    let mut total: std::collections::BTreeMap<ObjectId, (f64, f64)> =
+        std::collections::BTreeMap::new();
     for (ids, dx, dy) in moves {
         for id in ids {
             let t = total.entry(*id).or_insert((0.0, 0.0));
@@ -373,7 +375,7 @@ pub fn translate_each_changes(d: &ProjectData, moves: &[(BTreeSet<u64>, f64, f64
             t.1 += dy;
         }
     }
-    let mut by_offset: std::collections::BTreeMap<(u64, u64), BTreeSet<u64>> =
+    let mut by_offset: std::collections::BTreeMap<(u64, u64), Selection> =
         std::collections::BTreeMap::new();
     for (id, (dx, dy)) in total {
         by_offset
@@ -393,7 +395,7 @@ pub fn translate_each_changes(d: &ProjectData, moves: &[(BTreeSet<u64>, f64, f64
 pub fn translate_each(
     doc: &mut Document,
     label: Option<&str>,
-    moves: &[(BTreeSet<u64>, f64, f64)],
+    moves: &[(Selection, f64, f64)],
 ) -> Result<Outcome<()>, EditError> {
     let changes = translate_each_changes(doc.data(), moves);
     commit(doc, label, changes, false)
@@ -402,7 +404,7 @@ pub fn translate_each(
 /// P2: moves the selection by `(dx, dy)` mm as one step. The selection is kept.
 pub fn translate_selection(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
     dx: f64,
     dy: f64,
 ) -> Result<Outcome<()>, EditError> {
@@ -416,17 +418,17 @@ pub fn translate_selection(
 /// The batch that deletes the selected top-level shapes and Part instances with the repairs the deletion needs: manual tabs on
 /// a deleted shape, a Part left without instances and a live array left without its original go too (as
 /// `shapes::delete_shapes` and `parts::delete_instances`, then the reference repair of an edit).
-pub fn delete_changes(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<Change> {
+pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
     let gone: HashSet<ObjectId> = d
         .loops
         .iter()
-        .filter(|l| sel.contains(&l.id.get()))
+        .filter(|l| sel.contains(&l.id))
         .map(|l| l.id)
         .collect();
     let gone_inst: HashSet<ObjectId> = d
         .instances
         .iter()
-        .filter(|i| sel.contains(&i.id.get()))
+        .filter(|i| sel.contains(&i.id))
         .map(|i| i.id)
         .collect();
     if gone.is_empty() && gone_inst.is_empty() {
@@ -487,7 +489,7 @@ pub fn delete_changes(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<Change> {
 
 /// P3: deletes the selected shapes and instances as one step, with their repairs (see [`delete_changes`]). The deleted
 /// objects leave the selection; undo brings them back selected.
-pub fn delete_selection(doc: &mut Document, sel: &BTreeSet<u64>) -> Result<Outcome<()>, EditError> {
+pub fn delete_selection(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, EditError> {
     let changes = delete_changes(doc.data(), sel);
     let changed = doc.apply(None, changes)?;
     Ok(outcome(doc, (), changed))
@@ -500,7 +502,7 @@ pub fn delete_selection(doc: &mut Document, sel: &BTreeSet<u64>) -> Result<Outco
 /// the new id and the operations the shapes were already cut by.
 pub fn add_operation_changes(
     d: &ProjectData,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
     kind: OpKind,
 ) -> Option<(Vec<Change>, OperationId, Vec<OperationId>)> {
     if kind == OpKind::Inlay {
@@ -510,7 +512,7 @@ pub fn add_operation_changes(
     let members = kind != OpKind::Relief && kind != OpKind::Photo;
     // manual tabs copied from the last operation stay only on shapes the new one cuts (the reference repair of an edit)
     if let Some(v) = p.tab_pts.as_mut() {
-        v.retain(|t| members && sel.contains(&t.s.get()) && d.loops.iter().any(|l| l.id == t.s));
+        v.retain(|t| members && sel.contains(&t.s) && d.loops.iter().any(|l| l.id == t.s));
     }
     let highest = d.ops.iter().map(|o| o.id.get()).max().unwrap_or(0);
     let counter = d.oid.max(highest).saturating_add(1);
@@ -534,11 +536,7 @@ pub fn add_operation_changes(
         let features = crate::parts::feature_ids(d, sel);
         out.extend(d.parts.iter().filter_map(|p| {
             let mut v = p.clone();
-            for l in v
-                .loops
-                .iter_mut()
-                .filter(|l| features.contains(&l.id.get()))
-            {
+            for l in v.loops.iter_mut().filter(|l| features.contains(&l.id)) {
                 l.add_operation(id);
             }
             (v != *p).then_some(Change::Part(ListEdit::Replace { id: v.id, value: v }))
@@ -554,7 +552,7 @@ pub type NewOperation = (OperationId, Vec<OperationId>);
 /// P4: adds an operation of `kind` for the selection as one step and shows it. `None` for Inlay, which has its own command.
 pub fn add_operation(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
     kind: OpKind,
 ) -> Result<Outcome<Option<NewOperation>>, EditError> {
     let Some((changes, id, from)) = add_operation_changes(doc.data(), sel, kind) else {
@@ -570,7 +568,7 @@ pub fn add_operation(
 /// step and `Document::cancel_continuous` puts everything back.
 pub fn drag_selection(
     doc: &mut Document,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
     dx: f64,
     dy: f64,
 ) -> Result<Outcome<()>, EditError> {

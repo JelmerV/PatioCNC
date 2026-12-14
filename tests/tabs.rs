@@ -149,7 +149,7 @@ fn deleting_and_duplicating_shapes_keeps_tab_anchors_right() {
             v: 0.5,
         },
     ]);
-    shapes::tabs_drop(&mut p.data.ops, &[b.get()]);
+    shapes::tabs_drop(&mut p.data.ops, &[b]);
     let v = p.data.ops[0].p.tab_pts.clone().unwrap();
     assert_eq!(
         v.iter().map(|t| t.s).collect::<Vec<_>>(),

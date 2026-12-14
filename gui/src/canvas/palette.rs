@@ -680,7 +680,7 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                                 let current = data
                                     .loops
                                     .iter()
-                                    .filter(|l| unit.contains(&l.id.get()))
+                                    .filter(|l| unit.contains(&l.id))
                                     .map(|l| data.layer_of(l));
                                 let mut current = current.peekable();
                                 let first = current.peek().copied();

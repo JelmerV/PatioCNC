@@ -67,8 +67,8 @@ fn file() -> crate::model::ProjectFile {
     f
 }
 
-fn sel(ids: &[u64]) -> BTreeSet<u64> {
-    ids.iter().copied().collect()
+fn sel(ids: &[u64]) -> Selection {
+    ids.iter().copied().map(ObjectId::from_wire).collect()
 }
 
 /// Runs `adapter` on one document and `typed` on another, with the same selection, and compares everything the user sees.
@@ -406,11 +406,11 @@ fn rotate_frame_and_rotate_drag_match_rotating_the_selection_with_its_tabs() {
             let s = d.selection().clone();
             let data = d.data();
             let tabs0 = shapes::tab_positions(&data.loops, &data.ops, &s);
-            let orig: Vec<(u64, LoopData)> = data
+            let orig: Vec<(ObjectId, LoopData)> = data
                 .loops
                 .iter()
-                .filter(|l| s.contains(&l.id.get()))
-                .map(|l| (l.id.get(), l.clone()))
+                .filter(|l| s.contains(&l.id))
+                .map(|l| (l.id, l.clone()))
                 .collect();
             let mut c = Changed::default();
             for deg in [10.0, 30.0, 45.0] {
@@ -431,11 +431,8 @@ fn resize_drag_matches_fitting_the_selection_to_the_new_box() {
         |d| {
             let s = d.selection().clone();
             let c = run_continuous(d, None, |p| {
-                let mut ls: Vec<&mut LoopData> = p
-                    .loops
-                    .iter_mut()
-                    .filter(|l| s.contains(&l.id.get()))
-                    .collect();
+                let mut ls: Vec<&mut LoopData> =
+                    p.loops.iter_mut().filter(|l| s.contains(&l.id)).collect();
                 shapes::fit_to_bbox(&mut ls, old, new);
             })
             .unwrap()
@@ -445,12 +442,12 @@ fn resize_drag_matches_fitting_the_selection_to_the_new_box() {
         },
         |d| {
             let s = d.selection().clone();
-            let orig: Vec<(u64, LoopData)> = d
+            let orig: Vec<(ObjectId, LoopData)> = d
                 .data()
                 .loops
                 .iter()
-                .filter(|l| s.contains(&l.id.get()))
-                .map(|l| (l.id.get(), l.clone()))
+                .filter(|l| s.contains(&l.id))
+                .map(|l| (l.id, l.clone()))
                 .collect();
             let mut c = Changed::default();
             for k in [0.25, 0.5, 1.0] {

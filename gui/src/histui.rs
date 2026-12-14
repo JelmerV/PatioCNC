@@ -54,7 +54,7 @@ fn rewound_preview(app: &App, i: usize) -> Preview {
     };
     let ch = changes::diff(cur, &snap);
     let (now, back) = changes::affected(&snap, cur);
-    let now = patiocnc_core::ids::positions(cur, &now.into_iter().map(|id| id.get()).collect());
+    let now = patiocnc_core::ids::positions(cur, &now.into_iter().collect());
     (
         ch,
         now,
@@ -259,29 +259,21 @@ mod tests {
         // back to before the move: the point goes and the circle moves back
         let (ch, now, back) = preview(&a, 0);
         assert_eq!(ch.len(), 2, "{ch:?}");
-        let touched: std::collections::BTreeSet<u64> = ch
+        let touched: patiocnc_core::selection::Selection = ch
             .iter()
             .flat_map(|c| c.shape.into_iter().chain(c.was))
-            .map(|id| id.get())
             .collect();
         assert_eq!(
             touched,
             [circle, point]
                 .into_iter()
-                .map(|id| id.get())
-                .collect::<std::collections::BTreeSet<u64>>(),
+                .collect::<patiocnc_core::selection::Selection>(),
             "{ch:?}"
         );
-        assert!(
-            !touched.contains(&rect.get()),
-            "the rectangle did not change"
-        );
+        assert!(!touched.contains(&rect), "the rectangle did not change");
         assert_eq!(
             now,
-            patiocnc_core::ids::positions(
-                a.doc.data(),
-                &[circle, point].into_iter().map(|id| id.get()).collect()
-            )
+            patiocnc_core::ids::positions(a.doc.data(), &[circle, point].into_iter().collect())
         );
         assert_eq!(back.len(), 1);
         assert_eq!(

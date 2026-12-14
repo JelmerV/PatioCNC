@@ -422,7 +422,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
 
     // all shapes selected
     a.doc
-        .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+        .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
     let all_sel: Vec<f64> = (0..frames)
         .map(|_| frame(&ctx, &mut a, &mut clock))
         .collect();

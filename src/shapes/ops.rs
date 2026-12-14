@@ -4,6 +4,7 @@ use crate::i18n::tr;
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::*;
 use crate::opkind::OpKind;
+use crate::selection::Selection;
 
 use super::edit::{mirror_x, translate};
 use super::query::{bbox, bbox_many, nearest_on_loop};
@@ -37,13 +38,13 @@ pub fn tab_resolve(loops: &[LoopData], op: OperationId, t: &TabPt) -> Option<([f
 pub fn tab_positions(
     loops: &[LoopData],
     ops: &[Operation],
-    sel: &std::collections::BTreeSet<u64>,
+    sel: &Selection,
 ) -> Vec<(usize, usize, [f64; 2])> {
     let mut v = vec![];
     for (oi, o) in ops.iter().enumerate() {
         let Some(tp) = &o.p.tab_pts else { continue };
         for (ti, t) in tp.iter().enumerate() {
-            if !sel.contains(&t.s.get()) {
+            if !sel.contains(&t.s) {
                 continue;
             }
             if let Some((p, _)) = tab_resolve(loops, o.id, t) {
@@ -108,7 +109,7 @@ fn repair_layer_refs(d: &mut ProjectData) {
 
 /// Removes the shapes whose ids are in `sel` and the manual tabs anchored to them (a tab names its shape, so there is nothing to
 /// renumber); returns the removed shapes' ids. Live arrays whose originals are all gone are forgotten with them.
-pub fn delete_shapes(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) -> Vec<u64> {
+pub fn delete_shapes(d: &mut ProjectData, sel: &Selection) -> Vec<ObjectId> {
     // a selection names ids, so shapes sharing an id (or still at 0) must get unique ids first: otherwise removing by id
     // would take a shape nobody selected with it
     let repeat = d
@@ -120,7 +121,7 @@ pub fn delete_shapes(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>)
         crate::ids::normalize(d);
     }
     let pos = crate::ids::positions(d, sel);
-    let gone: Vec<u64> = pos.iter().map(|&i| d.loops[i].id.get()).collect();
+    let gone: Vec<ObjectId> = pos.iter().map(|&i| d.loops[i].id).collect();
     for &i in pos.iter().rev() {
         d.loops.remove(i);
     }
@@ -133,7 +134,6 @@ pub fn delete_shapes(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>)
 mod delete_tests {
     use super::*;
     use crate::shapes::*;
-    use std::collections::BTreeSet;
 
     fn two_rects(first_id: u64, second_id: u64) -> ProjectData {
         let mut d = blank_project().data;
@@ -150,8 +150,8 @@ mod delete_tests {
     #[test]
     fn deleting_by_id_leaves_shapes_with_another_id() {
         let mut d = two_rects(7, 9);
-        let gone = delete_shapes(&mut d, &[7].into_iter().collect());
-        assert_eq!(gone, vec![7]);
+        let gone = delete_shapes(&mut d, &[7].into_iter().map(ObjectId::from_wire).collect());
+        assert_eq!(gone, vec![ObjectId::from_wire(7)]);
         assert_eq!(
             d.loops.iter().map(|l| l.id.get()).collect::<Vec<_>>(),
             vec![9],
@@ -162,11 +162,11 @@ mod delete_tests {
     #[test]
     fn deleting_by_a_shared_id_removes_only_the_first_shape() {
         let mut d = two_rects(5, 5);
-        let sel: BTreeSet<u64> = [5].into_iter().collect();
+        let sel: Selection = [5].into_iter().map(ObjectId::from_wire).collect();
         let gone = delete_shapes(&mut d, &sel);
         assert_eq!(
             gone,
-            vec![5],
+            vec![ObjectId::from_wire(5)],
             "exactly the first shape, which keeps the shared id"
         );
         assert_eq!(d.loops.len(), 1, "the second shape is left");
@@ -180,10 +180,10 @@ mod delete_tests {
 }
 
 /// Drops the manual tabs anchored to any of the shapes with the ids in `gone`.
-pub fn tabs_drop(ops: &mut [Operation], gone: &[u64]) {
+pub fn tabs_drop(ops: &mut [Operation], gone: &[ObjectId]) {
     for o in ops.iter_mut() {
         if let Some(v) = o.p.tab_pts.as_mut() {
-            v.retain(|t| !gone.contains(&t.s.get()));
+            v.retain(|t| !gone.contains(&t.s));
         }
     }
 }
@@ -350,7 +350,7 @@ pub fn photo_tool(tools: &[Tool]) -> Option<&Tool> {
 
 pub fn add_operation(
     d: &mut ProjectData,
-    sel: &std::collections::BTreeSet<u64>,
+    sel: &Selection,
     kind: OpKind,
 ) -> Option<Vec<OperationId>> {
     if kind == OpKind::Inlay {
@@ -374,7 +374,7 @@ pub fn add_operation(
             .parts
             .iter_mut()
             .flat_map(|p| p.loops.iter_mut())
-            .filter(|l| features.contains(&l.id.get()))
+            .filter(|l| features.contains(&l.id))
         {
             l.add_operation(id);
         }
@@ -387,7 +387,7 @@ pub fn add_operation(
 /// Photo, which cut no shapes). What [`add_operation`] returns.
 pub fn link_new_operation(
     d: &ProjectData,
-    sel: &std::collections::BTreeSet<u64>,
+    sel: &Selection,
     id: OperationId,
     kind: OpKind,
 ) -> Vec<OperationId> {
@@ -403,7 +403,7 @@ pub fn link_new_operation(
             d.parts
                 .iter()
                 .flat_map(|p| p.loops.iter())
-                .filter(|l| features.contains(&l.id.get())),
+                .filter(|l| features.contains(&l.id)),
         )
         .flat_map(|l| l.ops.iter().copied())
         .filter(|&o| o != id)
@@ -532,7 +532,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
 
 /// The Inlay button: a pocket operation for the selected shapes and a plug operation for a mirrored copy
 /// of them, placed to the right of the selection.
-pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
+pub fn add_inlay(d: &mut ProjectData, sel: &Selection) {
     let is_cone = |t: &&Tool| ["vbit", "engrave", "taper"].contains(&t.shape.as_str());
     let vbit = d
         .tools
@@ -577,7 +577,7 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
         .parts
         .iter_mut()
         .flat_map(|p| p.loops.iter_mut())
-        .filter(|l| sel.contains(&l.id.get()))
+        .filter(|l| sel.contains(&l.id))
     {
         l.add_operation(first);
     }
@@ -667,15 +667,11 @@ pub fn put_plug_on_piece(
 }
 
 /// Adds references from operation `op` to selected geometry. None clears all references. Returns how many shapes changed.
-pub fn assign_to_op(
-    loops: &mut [LoopData],
-    sel: &std::collections::BTreeSet<u64>,
-    op: Option<OperationId>,
-) -> usize {
+pub fn assign_to_op(loops: &mut [LoopData], sel: &Selection, op: Option<OperationId>) -> usize {
     let picked: Vec<usize> = loops
         .iter()
         .enumerate()
-        .filter(|(_, l)| sel.contains(&l.id.get()))
+        .filter(|(_, l)| sel.contains(&l.id))
         .map(|(i, _)| i)
         .collect();
     let mut n = 0;
@@ -757,7 +753,7 @@ pub enum Membership {
 /// Change only this operation's references to shared geometry; other operations are untouched.
 pub fn edit_operation_shapes(
     d: &mut crate::model::ProjectData,
-    sel: &std::collections::BTreeSet<u64>,
+    sel: &Selection,
     op: OperationId,
     how: Membership,
 ) -> bool {
@@ -780,9 +776,9 @@ pub fn edit_operation_shapes(
     let features = crate::parts::feature_ids(d, sel);
     for l in d.parts.iter_mut().flat_map(|p| p.loops.iter_mut()) {
         changed |= match how {
-            Membership::Add if features.contains(&l.id.get()) => l.add_operation(op),
-            Membership::Remove if features.contains(&l.id.get()) => l.remove_operation(op),
-            Membership::Replace if features.contains(&l.id.get()) => l.add_operation(op),
+            Membership::Add if features.contains(&l.id) => l.add_operation(op),
+            Membership::Remove if features.contains(&l.id) => l.remove_operation(op),
+            Membership::Replace if features.contains(&l.id) => l.add_operation(op),
             Membership::Replace => l.remove_operation(op),
             _ => false,
         };
@@ -908,7 +904,7 @@ mod group_copy_tests {
         a.id = ObjectId::from_wire(1);
         b.id = ObjectId::from_wire(2);
         let mut v = vec![a, b];
-        let sel: std::collections::BTreeSet<u64> = [1, 2].into_iter().collect();
+        let sel: Selection = [1, 2].into_iter().map(ObjectId::from_wire).collect();
         assert_eq!(assign_to_op(&mut v, &sel, OperationId::from_wire(7)), 2);
         assert!(v
             .iter()
@@ -925,7 +921,7 @@ mod group_copy_tests {
         assert_eq!(
             assign_to_op(
                 &mut v,
-                &[9].into_iter().collect(),
+                &[9].into_iter().map(ObjectId::from_wire).collect(),
                 OperationId::from_wire(7)
             ),
             0,
@@ -1014,14 +1010,14 @@ mod add_operation_tests {
         f
     }
 
-    fn ids(f: &ProjectFile) -> std::collections::BTreeSet<u64> {
-        f.data.loops.iter().map(|l| l.id.get()).collect()
+    fn ids(f: &ProjectFile) -> Selection {
+        f.data.loops.iter().map(|l| l.id).collect()
     }
 
     #[test]
     fn a_new_operation_references_the_selected_shapes() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id.get()].into_iter().collect();
+        let sel: Selection = [f.data.loops[0].id].into_iter().collect();
         let from = add_operation(&mut f.data, &sel, OpKind::Pocket).unwrap();
         assert!(from.is_empty()); // the shape had no operation before
         let op = f.data.ops.last().unwrap();
@@ -1034,7 +1030,7 @@ mod add_operation_tests {
     #[test]
     fn existing_operation_references_are_reported_when_reusing_shapes() {
         let mut f = two_shapes();
-        let all: std::collections::BTreeSet<u64> = ids(&f);
+        let all: Selection = ids(&f);
         add_operation(&mut f.data, &all, OpKind::Outside);
         let first = f.data.ops[0].id;
         let from = add_operation(&mut f.data, &all, OpKind::Pocket).unwrap();
@@ -1048,7 +1044,7 @@ mod add_operation_tests {
     #[test]
     fn operation_ids_never_repeat() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id.get()].into_iter().collect();
+        let sel: Selection = [f.data.loops[0].id].into_iter().collect();
         for _ in 0..3 {
             add_operation(&mut f.data, &sel, OpKind::Outside);
         }
@@ -1061,7 +1057,7 @@ mod add_operation_tests {
     #[test]
     fn a_relief_operation_leaves_the_shapes_alone_and_picks_a_ball_nose() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id.get()].into_iter().collect();
+        let sel: Selection = [f.data.loops[0].id].into_iter().collect();
         let from = add_operation(&mut f.data, &sel, OpKind::Relief).unwrap();
         assert!(from.is_empty());
         assert_eq!(f.data.loops[0].first_operation(), None);
@@ -1081,7 +1077,7 @@ mod add_operation_tests {
     #[test]
     fn a_vcarve_operation_picks_a_cone_tool() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id.get()].into_iter().collect();
+        let sel: Selection = [f.data.loops[0].id].into_iter().collect();
         add_operation(&mut f.data, &sel, OpKind::VCarve);
         let op = f.data.ops.last().unwrap();
         assert!(f
@@ -1095,7 +1091,7 @@ mod add_operation_tests {
     #[test]
     fn the_inlay_button_makes_a_pocket_and_a_mirrored_plug_beside_it() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<u64> = ids(&f);
+        let sel: Selection = ids(&f);
         let d = &mut f.data;
         assert!(add_operation(d, &sel, OpKind::Inlay).is_none());
         assert_eq!(d.ops.len(), 2);
@@ -1184,27 +1180,27 @@ mod membership_tests {
             .collect();
         crate::ids::normalize(&mut d);
         let (id0, id1, id2) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
-        add_operation(&mut d, &[id0.get()].into_iter().collect(), OpKind::Pocket);
+        add_operation(&mut d, &[id0].into_iter().collect(), OpKind::Pocket);
         let first = d.ops.last().unwrap().id;
-        add_operation(&mut d, &[id1.get()].into_iter().collect(), OpKind::Inside);
+        add_operation(&mut d, &[id1].into_iter().collect(), OpKind::Inside);
         let second = d.ops.last().unwrap().id;
         assert!(edit_operation_shapes(
             &mut d,
-            &[id1, id2].into_iter().map(|id| id.get()).collect(),
+            &[id1, id2].into_iter().collect(),
             first,
             Membership::Add
         ));
         assert!(d.loops.iter().all(|l| l.first_operation() == Some(first)));
         assert!(edit_operation_shapes(
             &mut d,
-            &[id1.get()].into_iter().collect(),
+            &[id1].into_iter().collect(),
             first,
             Membership::Remove
         ));
         assert_eq!(d.loops[1].ops, vec![second]);
         assert!(edit_operation_shapes(
             &mut d,
-            &[id2.get()].into_iter().collect(),
+            &[id2].into_iter().collect(),
             first,
             Membership::Replace
         ));
@@ -1214,7 +1210,7 @@ mod membership_tests {
         );
         assert!(edit_operation_shapes(
             &mut d,
-            &[id2.get()].into_iter().collect(),
+            &[id2].into_iter().collect(),
             second,
             Membership::Add
         ));

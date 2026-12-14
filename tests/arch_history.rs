@@ -10,7 +10,6 @@ use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{LoopData, Machine, Operation, ProjectData, TabPt};
 use patiocnc_core::shapes;
-use std::collections::BTreeSet;
 
 /// A project with one closed rectangle (id 1) cut by one outside profile (id 1), saved and clean.
 fn doc() -> Document {
@@ -349,7 +348,8 @@ fn a_compound_edit_of_drawing_and_operations_is_one_step_under_either_scope() {
         })
         .unwrap();
         let before = d.data().clone();
-        let gone: BTreeSet<u64> = [2].into_iter().collect();
+        let gone: patiocnc_core::selection::Selection =
+            [2].into_iter().map(ObjectId::from_wire).collect();
         let patiocnc_core::commands::Outcome {
             value: _,
             changed: c,
@@ -422,7 +422,7 @@ fn a_gesture_open_during_a_view_change_or_selection_stays_open() {
     .unwrap();
     d.set_active_op(OperationId::from_wire(1));
     d.toggle_hidden_op(OperationId::from_wire(1).unwrap());
-    d.set_selection([1].into_iter().collect());
+    d.set_selection([1].into_iter().map(ObjectId::from_wire).collect());
     assert!(
         d.in_continuous(),
         "view state and the selection do not close a gesture"
@@ -536,7 +536,8 @@ fn every_edit_runs_the_load_fix_ups() {
 #[test]
 fn undo_never_lowers_the_operation_counter_so_an_undone_operation_id_is_not_handed_out_again() {
     let mut d = doc();
-    let sel: BTreeSet<u64> = [1].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection =
+        [1].into_iter().map(ObjectId::from_wire).collect();
     let new_op = |d: &Document| d.data().ops.last().map(|o| o.id);
     patiocnc_core::commands::scripted::run(&mut d, Some("add"), |p| {
         shapes::add_operation(p, &sel, patiocnc_core::opkind::OpKind::Pocket)

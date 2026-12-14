@@ -8,6 +8,7 @@
 //! shows faded, and [`flatten`] turns the copies into shapes (and instances) of their own.
 use crate::ids::ObjectId;
 use crate::model::{GridArray, LoopData, ProjectData, TabPt};
+use crate::selection::Selection;
 use crate::shapes;
 use std::collections::{BTreeSet, HashMap};
 
@@ -99,7 +100,7 @@ pub fn originals(d: &ProjectData, id: i64) -> Vec<ObjectId> {
 /// The live array the shapes `sel` belong to (the first one, when they belong to several).
 pub fn array_of<'a>(
     d: &'a ProjectData,
-    sel: impl IntoIterator<Item = &'a u64>,
+    sel: impl IntoIterator<Item = &'a ObjectId>,
 ) -> Option<&'a GridArray> {
     if d.arrays.is_empty() {
         return None;
@@ -111,7 +112,7 @@ pub fn array_of<'a>(
         .chain(d.instances.iter().map(|i| (i.id, i.arr)))
         .collect();
     sel.into_iter()
-        .filter_map(|id| *by_id.get(&ObjectId::from_wire(*id))?)
+        .filter_map(|id| *by_id.get(id)?)
         .find_map(|id| d.arrays.iter().find(|g| g.id == id))
 }
 
@@ -190,12 +191,12 @@ pub(crate) fn add_copy(d: &mut ProjectData, mut cp: Copy, id: ObjectId) {
 
 /// Adds `copies` to the project's shapes as shapes of their own (fresh ids, `ids::fresh`), with the manual tabs of their originals
 /// (mirrored with them), and returns their new ids.
-pub fn push_copies(d: &mut ProjectData, copies: Vec<Copy>) -> Vec<u64> {
+pub fn push_copies(d: &mut ProjectData, copies: Vec<Copy>) -> Vec<ObjectId> {
     let mut ids = Vec::with_capacity(copies.len());
     for cp in copies {
         let id = crate::ids::fresh(d);
         add_copy(d, cp, id);
-        ids.push(id.get());
+        ids.push(id);
     }
     ids
 }
@@ -268,13 +269,13 @@ pub fn create(d: &mut ProjectData, src: &[usize], mut g: GridArray) -> i64 {
 
 /// Like [`create`], with the originals given by id: the shapes and the placed Part instances of `sel` (a grid of instances is a grid
 /// of placements of their Parts).
-pub fn create_for(d: &mut ProjectData, sel: &BTreeSet<u64>, mut g: GridArray) -> i64 {
+pub fn create_for(d: &mut ProjectData, sel: &Selection, mut g: GridArray) -> i64 {
     let id = d.arrays.iter().map(|a| a.id).max().unwrap_or(0) + 1;
     g.id = id;
-    for l in d.loops.iter_mut().filter(|l| sel.contains(&l.id.get())) {
+    for l in d.loops.iter_mut().filter(|l| sel.contains(&l.id)) {
         l.arr = Some(id);
     }
-    for i in d.instances.iter_mut().filter(|i| sel.contains(&i.id.get())) {
+    for i in d.instances.iter_mut().filter(|i| sel.contains(&i.id)) {
         i.arr = Some(id);
     }
     d.arrays.push(g);
@@ -295,7 +296,7 @@ pub fn remove(d: &mut ProjectData, id: i64) {
 
 /// Turns the copies of live array `id` into shapes of their own and ends the array; returns the new shapes' ids. Each cell's copy of
 /// a group is a group of its own, and a copy of a placed text a text of its own (as Duplicate makes them).
-pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<u64> {
+pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<ObjectId> {
     let Some(g) = d.arrays.iter().find(|g| g.id == id).cloned() else {
         return vec![];
     };
@@ -336,7 +337,7 @@ pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<u64> {
                 if let Some(i) = d.instances.last_mut() {
                     i.id = n;
                 }
-                r.push(n.get());
+                r.push(n);
             }
         }
     }
@@ -396,7 +397,7 @@ mod tests {
             .loops
             .push(new_rect([10.0, 10.0], [20.0, 14.0], 0.0, None));
         crate::ids::normalize(&mut f.data);
-        let sel: BTreeSet<u64> = [f.data.loops[0].id.get()].into_iter().collect();
+        let sel: Selection = [f.data.loops[0].id].into_iter().collect();
         assert!(add_operation(&mut f.data, &sel, crate::opkind::OpKind::Outside).is_some());
         f.data
     }
@@ -645,10 +646,12 @@ mod tests {
         assert_eq!(r.len(), 3);
         assert_eq!(
             r,
-            f.loops[1..].iter().map(|l| l.id.get()).collect::<Vec<_>>(),
+            f.loops[1..].iter().map(|l| l.id).collect::<Vec<_>>(),
             "the new shapes' ids are real, fresh ids"
         );
-        assert!(r.iter().all(|&id| id > 0 && id < crate::ids::EXPANDED_ID));
+        assert!(r
+            .iter()
+            .all(|&id| id.get() > 0 && id.get() < crate::ids::EXPANDED_ID));
         assert!(f.arrays.is_empty() && f.loops.iter().all(|l| l.arr.is_none()));
         assert_eq!(crate::expand::cutting(&f).loops.len(), 4);
         let groups: BTreeSet<i64> = f.loops.iter().filter_map(|l| l.ug).collect();

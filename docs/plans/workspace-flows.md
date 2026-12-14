@@ -99,7 +99,7 @@ operation (cut whole layers). 4. Set tools and depths, add tabs. 5. Check and ex
 - **Rubs.** The steps are in three menus and a card sub-dialog; nothing after an import says what usually comes next
   (hypothesis). Layers are in the Objects list on the left while the operations that cut them are on the right, so the link is
   read across the whole window.
-- **Needs.** Import results as a short, dismissable summary with the likely next actions (scale, clean up, place). Layers and
+- **Needs.** A short, dismissable import summary with likely next actions (scale, clean up, place) is a follow-up candidate, not required by this sprint. Layers and
   operations close enough to connect: an operation row that names its layer, a layer row that names its operation (both exist
   as text today; keep them). Drag and drop of a file onto the canvas.
 - **Measure.** Time from import to a first operation; whether *Cut whole layers* is found without help.
@@ -143,10 +143,10 @@ point, save the result as a preset.
 - **Rubs.** A stage switch to change one number, then back. Which depths followed the thickness and which kept an absolute value
   is not shown at a glance (hypothesis; Carbide Create users were bitten by exactly this).
 - **Needs.** Job setup editable from every stage without leaving it (P13). A depth that reaches the stock thickness says that
-  it cuts through; a through-cut that no longer does after a thickness change is visible on its row. (A depth that follows the
+  it cuts through; the current depth and whether it reaches the current stock thickness are visible without assuming historical intent. (A depth that follows the
   thickness would be a change to the project model: [Q2](workspace-layout.md#open-questions).) Row states for stale and
   updating (P4, A7).
-- **Measure.** Stage switches needed; whether a through-cut that no longer cuts through is noticed.
+- **Measure.** Stage switches needed; whether the user notices that the current depth no longer reaches the stock bottom.
 
 ### F7. Use a modify tool while drawing
 
@@ -158,7 +158,7 @@ point, save the result as a preset.
 - **Rubs.** S3: the window covers the preview it controls and has to be dragged away, every time, in a small window.
 - **Needs.** One host for tool forms with a fixed place beside the drawing, never over it, and one footer convention (P2, P8).
   The [editing plan's tool host](editing.md#extension-registries-phases-36) owns the mechanics; the layout owns the place.
-- **Measure.** Window drags per tool use (target: none); share of the selection visible while the tool is open.
+- **Measure.** Window drags per tool use (target: none after W5; no regression in this sprint); share of the selection visible while the tool is open.
 
 ### F8. Add a cutter or change the machine from inside a job
 
@@ -171,7 +171,7 @@ point, save the result as a preset.
 - **Rubs.** Libraries are under File, where a newcomer does not look for cutters (hypothesis). Whether the new tool is selected
   in the operation on return needs checking in U0.
 - **Needs.** Libraries reachable from where they are used (the picker's *Manage tools…*), and from the menus and the palette; the picker filtered to tools
-  the operation kind can use, with the reason for the others; returning from the library selects what was added.
+  the operation kind can use, with the reason for the others; verify whether returning from the library selects what was added; preserve existing behavior and record any missing behavior for follow-up.
 - **Measure.** Time from "tool missing" to the operation using the new tool.
 
 ## What the flows ask of the layout
@@ -199,4 +199,6 @@ For U0, run F1 to F8 on the current build, and again in U5 to [validate the whol
   field the flow needs is above the fold.
 - **Rank** each friction by how many flows it is in and whether it risks a wrong cut (F4, F6) or only costs time.
 
-Record the numbers in the audit, not here: this page describes the tasks, and the audit owns the results.
+Record the numbers in the U0 audit section added to this page, with build, participant experience and test conditions; do not
+replace the task descriptions. In U5 compare completion, safety and interaction cost and record approved trade-offs. Deferred
+needs are measured for baseline/no regression, not treated as delivered features.

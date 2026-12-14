@@ -29,11 +29,10 @@ A new value is a change to the scale, reviewed as one, not a literal at the plac
 ## Visual rules
 
 1. **Neutral foundation.** Surfaces are the neutral greys and charcoals of the tokens. The accent (Petrol on light, Jade on
-   dark) marks only: the selection, keyboard focus, the one primary action, the active stage and tool, and links. It is never a
-   panel, header or row background, and never a tint over the whole window.
+   dark) marks only: the selection, keyboard focus, the one primary action, the active stage and tool, and links. Never tint the whole window or use accent as the resting background of a panel, header or row. A subtle,
+   semantic selection fill is allowed; it must not compete with the drawing.
 2. **Surfaces before lines.** Group with a surface step, spacing, alignment and type weight. A line is allowed where it does a
-   job: the boundary of an input, one hairline between two slots of the frame, the focus ring, a table's header rule. A button
-   is a fill, not an outline. No card inside a card: inside a panel there is at most one raised level.
+   job: the boundary of an input, one hairline between two slots of the frame, the focus ring, a table's header rule. Prefer quiet text or low-contrast filled buttons over repeated outlines; reserve a prominent fill for primary actions. No card inside a card: inside a panel there is at most one raised level.
 3. **Colour means something.** Status uses the four status roles, each with its own sign, wherever it appears (`msg.rs`).
    Operation and layer colours identify things in the drawing; in a panel they are a swatch or a small badge beside the name,
    never a fill, a header band or coloured text. Nothing is told by colour alone: a state has a sign or a word as well.
@@ -41,8 +40,8 @@ A new value is a change to the scale, reviewed as one, not a literal at the plac
    relative to the body size so a larger desktop font scales everything; a fixed width multiplies by `text_scale`.
 5. **Compact.** This is engineering software on a desktop: the standard control height, single-line rows, no hero spacing.
    Density never goes below the smallest button size of the scale, and a row's text is never shrunk to fit.
-6. **Quiet chrome.** What frames the work (bars, panel headers, list rows at rest) is lower in contrast than the work. One
-   filled button per screen. An icon-only control is for the tool column, a list row and a view control; anywhere else a
+6. **Quiet chrome.** What frames the work (bars, panel headers, list rows at rest) is lower in contrast than the work. Use at most one visually dominant primary action per interaction context; quiet filled controls and active tool/stage
+   indicators are not competing primary actions. An icon-only control is for the tool column, a list row and a view control; anywhere else a
    control has a word.
 7. **Both modes are designed.** Every role has a light and a dark value chosen for that mode, and every screenshot check runs
    in both. The drawing and the 3D view keep their functional colours in both.
@@ -55,10 +54,11 @@ A new value is a change to the scale, reviewed as one, not a literal at the plac
 
 1. **The canvas comes first.** Chrome is docked beside the drawing. Only what the user just asked for, or what belongs to the
    view itself, is drawn over it: a menu, a tooltip, drag feedback, the typed value at the cursor, rulers, the view cube.
-2. **A thing has one place, and a place has one job.** A function has one control on a screen. Menus, the palette, shortcuts
-   and the right-click menu are other ways to the same action of `ACTIONS`, not copies; a second button for it is a copy.
-3. **Nothing moves by itself.** A control keeps its position when the selection or the tool changes: it is disabled with its
-   reason, not removed. Content that depends on the selection changes inside a slot whose frame stays put.
+2. **A thing has one place, and a place has one job.** Give each function a primary home in the current context. Menus, the palette, shortcuts
+   and the right-click menu invoke the same action of `ACTIONS`. A second visible entry needs a distinct workflow benefit
+   and a shared action/state; do not repeat entire editors or lists.
+3. **Nothing moves by itself.** Keep common controls in predictable positions; disable temporarily unavailable actions with a reason. Context-specific
+   controls can appear or disappear within a stable slot when irrelevant; reserve space only where it avoids disruptive shifts.
 4. **Common first, the rest one step away.** What most jobs need is visible; rare settings are behind one disclosure that
    shows how many are in use; a setting that is on is always shown.
 5. **Every state is designed**: nothing there yet, nothing selected, one, several, mixed values, incomplete, working, failed.
@@ -71,21 +71,25 @@ A new value is a change to the scale, reviewed as one, not a literal at the plac
 
 1. **Known patterns before clever ones.** Select, then act. Enter confirms, Esc cancels and restores, Tab follows the visual
    order, Shift adds to a selection, Ctrl toggles in it. A new tool uses these or says in its plan why not.
-2. **On the drawing and by number.** What can be dragged can also be typed, and the typed value shows its unit.
-3. **Say what is happening.** Hover, selection, snapping, a preview, an invalid entry and a running calculation are each
+2. **Shared gestures.** Reuse the canvas snapping and modifier policy, not tool-local key handling. Shift constrains a move;
+   Alt or Ctrl/Cmd suspends snapping for ordinary movement. For centered resizing (`snap::Policy::CentreBox`), Alt sets the
+   center anchor and Ctrl/Cmd bypasses snapping. Preserve the existing selection, placement and transform conventions and
+   their tests (`gui/src/canvas/handles.rs`, `gui/src/canvas/interact.rs`); any change is an explicit interaction decision.
+3. **On the drawing and by number.** What can be dragged can also be typed, and the typed value shows its unit.
+4. **Say what is happening.** Hover, selection, snapping, a preview, an invalid entry and a running calculation are each
    visible at the place they concern, within the same frame.
-4. **Show before commit.** A change with a result on the drawing is previewed there and applied exactly as shown
+5. **Show before commit.** A change with a result on the drawing is previewed there and applied exactly as shown
    (`preview.rs`).
-5. **Keep the user's context.** Changing stage, opening a panel or finishing a tool keeps the selection, the zoom and pan, the
+6. **Keep the user's context.** Changing stage, opening a panel or finishing a tool keeps the selection, the zoom and pan, the
    scroll position and which sections are open.
-6. **Do not interrupt.** A window that blocks the rest is for: losing data (confirm), the operating system's file dialogs, the
+7. **Do not interrupt.** A window that blocks the rest is for: losing data (confirm), the operating system's file dialogs, the
    managers (tools, machines, preferences), first-run setup, and a failure that stops the program. Everything else is in place.
-   Warnings never block.
-7. **Everything can be undone.** A change to the project goes through `App::edit` or `App::edit_continuous`, so one user
-   action is one undo step with a name. View state is not in the undo history.
-8. **Reachable without memory, fast with it.** Every action is in a menu and in the palette with its shortcut shown; nothing
+   Warnings alone do not block; existing core export-blocking findings and safety confirmations remain enforced.
+8. **Everything can be undone.** A change to the project uses the shared document edit/history API (currently `App::edit` or `App::edit_continuous`,
+   subject to the [editing plan](../plans/editing.md)), so one user action is one undo step with a name. View state is not in the undo history.
+9. **Reachable without memory, fast with it.** Every action is in a menu and in the palette with its shortcut shown; nothing
    is reachable only by a shortcut or only by right-click.
-9. **Accessible.** Text reaches 4.5:1 and the parts of a control 3:1 on their surface; every control is reachable and usable
+10. **Accessible.** Text reaches 4.5:1 and the parts of a control 3:1 on their surface; every control is reachable and usable
    by keyboard with a visible focus ring; a greyed-out control gives its reason to the pointer and to the keyboard.
 
 ## Rules for a CAM program
@@ -116,5 +120,7 @@ A new value is a change to the scale, reviewed as one, not a literal at the plac
 
 A change to the window is looked at, not only tested ([screenshots](../testing.md#looking-at-the-window-without-a-screen)):
 `scripts/shot.sh` for the state that changed, `scripts/shot-sweep.py` when several windows change, in light and dark, at the
-smallest window and at a 1.5 text scale, with the pseudo-locale when text or widths changed. A missing picture is a failure.
+smallest window and at a 1.5 text scale, with the pseudo-locale when text or widths changed. A missing picture is a failure. Review complete affected workflows as well as individual widgets; check that a user
+can find the next action and retain context. An exception to a design rule must state the workflow benefit and evidence in the
+PR; it is not permission to bypass safety, accessibility or existing lint gates.
 A new shared control or variant appears in the gallery in the same change.

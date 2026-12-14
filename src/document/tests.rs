@@ -2,6 +2,8 @@ use super::*;
 use crate::history;
 use crate::model::Operation;
 
+mod linked;
+
 fn doc() -> Document {
     let mut f = shapes::blank_project();
     f.data

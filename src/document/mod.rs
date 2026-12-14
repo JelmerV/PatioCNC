@@ -707,6 +707,4 @@ pub fn stamp_layer_in(d: &ProjectData, ls: &mut [LoopData]) {
 }
 
 #[cfg(test)]
-mod linked_tests;
-#[cfg(test)]
 mod tests;

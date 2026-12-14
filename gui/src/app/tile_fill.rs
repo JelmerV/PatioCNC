@@ -87,7 +87,7 @@ impl App {
         };
         let feature = feature.clone();
         self.open_tool_window(super::ToolWin::TileFill);
-        self.tools.tile_fill.edit(id, feature);
+        self.tools.tile_fill.edit_feature(id, feature);
     }
 
     pub fn tile_fill_dialog(&mut self, ctx: &egui::Context) {

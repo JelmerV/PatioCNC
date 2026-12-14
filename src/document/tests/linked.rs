@@ -1,7 +1,7 @@
 //! The refresh of linked features (`shapes::linked`) as part of the journal: whatever the results do to follow an edit is
 //! recorded in that edit's step, for typed batches, gestures and scoped undo alike.
 
-use super::*;
+use super::super::*;
 use crate::commands;
 use crate::history::Kind;
 use crate::ids::LayerId;

@@ -9,7 +9,7 @@
 //! syncs with the tool library and the machine list, and the scratch copies of tool previews each have a narrow method.
 //!
 //! The GUI, the CLI, tests and fuzz runs all edit a project through it (`docs/architecture/document.md`).
-use crate::history::journal::{Gesture, Selection};
+use crate::history::journal::{Gesture, Selection, StepError};
 use crate::history::{History, Scope};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Machine, ProjectData, ProjectFile, Tool};
@@ -58,6 +58,16 @@ pub enum StepRefusal {
     Skips,
     /// The step would leave the result of a linked feature (`shapes::linked`) behind the shapes and operations it follows.
     Linked,
+}
+
+/// Why [`Document::try_undo`] or [`Document::try_redo`] took no step although one is on the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StepFailure {
+    /// The step is refused ([`Document::step_refusal`]); nothing changed.
+    Refused(StepRefusal),
+    /// The step's replay failed validation: nothing changed and the step stays on its list. Not expected; a project
+    /// changed outside its history can cause it.
+    Invalid(EditError),
 }
 
 /// An open gesture that could not be closed the way it was asked to ([`Document::take_gesture_failure`]). Not expected:
@@ -436,14 +446,23 @@ impl Document {
         }
     }
 
-    /// One undo step of `scope`. Closes an open continuous step first; afterwards ids are normalized (the id counters are
-    /// never lowered), dangling references repaired and the selection pruned to shapes that still exist. `None` when there is
-    /// nothing to undo and when the step is refused ([`Document::step_refused`]).
+    /// One undo step of `scope`. Closes an open continuous step first; afterwards the selection is pruned to shapes that
+    /// still exist. `None` when there is nothing to undo and when no step was taken: [`Document::try_undo`] says why.
     pub fn undo(&mut self, scope: Scope) -> Option<Changed> {
-        self.step(scope, true)
+        self.try_undo(scope).ok().flatten()
     }
     /// One redo step of `scope`, like [`Document::undo`].
     pub fn redo(&mut self, scope: Scope) -> Option<Changed> {
+        self.try_redo(scope).ok().flatten()
+    }
+
+    /// [`Document::undo`] that tells an empty list (`Ok(None)`) from a step that was refused or whose replay failed. On an
+    /// error nothing changed and the step stays on its list.
+    pub fn try_undo(&mut self, scope: Scope) -> Result<Option<Changed>, StepFailure> {
+        self.step(scope, true)
+    }
+    /// [`Document::redo`] like [`Document::try_undo`].
+    pub fn try_redo(&mut self, scope: Scope) -> Result<Option<Changed>, StepFailure> {
         self.step(scope, false)
     }
 
@@ -468,10 +487,13 @@ impl Document {
         }
     }
 
-    fn step(&mut self, scope: Scope, undo: bool) -> Option<Changed> {
+    fn step(&mut self, scope: Scope, undo: bool) -> Result<Option<Changed>, StepFailure> {
         self.end_continuous();
+        if self.hist.blocked(scope, undo) {
+            return Err(StepFailure::Refused(StepRefusal::Skips));
+        }
         if self.step_strands_linked(scope, undo) {
-            return None;
+            return Err(StepFailure::Refused(StepRefusal::Linked));
         }
         let mut sel = self.sel.clone();
         let stepped = if undo {
@@ -479,11 +501,18 @@ impl Document {
         } else {
             self.hist.redo(&mut self.file.data, &mut sel, scope)
         };
-        let changed = stepped.ok()??;
+        let changed = match stepped {
+            Ok(Some(changed)) => changed,
+            Ok(None) => return Ok(None),
+            Err(StepError::Invalid(e)) => return Err(StepFailure::Invalid(e)),
+            Err(StepError::MixedScope { .. } | StepError::Conflict { .. }) => {
+                return Err(StepFailure::Refused(StepRefusal::Skips))
+            }
+        };
         self.sel = sel;
         self.bump();
         self.modified = true;
-        Some(changed)
+        Ok(Some(changed))
     }
 
     /// Chooses the operation the panels show. View state: no undo step, no edit version, no unsaved change.

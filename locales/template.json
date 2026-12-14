@@ -1911,6 +1911,8 @@
   "That change was not made: it would have left {why} in the project": "",
   "That change was taken back: it would have left {why} in the project": "",
   "That shape has no length to follow.": "",
+  "That step could not be redone: it would have left {why} in the project. Nothing changed.": "",
+  "That step could not be undone: it would have left {why} in the project. Nothing changed.": "",
   "That would make {n} shapes; the limit is {max}.": "",
   "That's it": "",
   "The G-code can still be written. You will not be asked again until the warnings change.": "",

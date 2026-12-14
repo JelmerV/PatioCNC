@@ -162,6 +162,77 @@ fn a_gesture_that_closes_normally_reports_nothing() {
     assert_eq!(d.history().undo_len(), 1);
 }
 
+// --------------------------------------------------------------------------------------- finding 4: replay errors
+
+#[test]
+fn an_undo_whose_replay_fails_says_why_and_changes_nothing() {
+    let mut d = doc();
+    let id = first_id(&d);
+    assert_eq!(
+        d.try_undo(Scope::All),
+        Ok(None),
+        "an empty list is not an error"
+    );
+    commands::translate_selection(&mut d, &[id].into(), 2.0, 0.0).unwrap();
+    let shape = d.file.data.loops.remove(0);
+    d.clear_dirty();
+    let (ver, before) = (d.edit_ver(), d.data().clone());
+    assert_eq!(
+        d.try_undo(Scope::All),
+        Err(StepFailure::Invalid(EditError::MissingId("loops")))
+    );
+    assert_eq!(*d.data(), before);
+    assert_eq!(d.history().undo_len(), 1, "the step stays on its list");
+    assert_eq!(d.edit_ver(), ver);
+    assert!(!d.dirty());
+    assert!(d.undo(Scope::All).is_none());
+
+    // recoverable: with the shape back the same step replays
+    d.file.data.loops.insert(0, shape);
+    assert!(d.try_undo(Scope::All).unwrap().is_some_and(|c| c.drawing));
+    assert_eq!(d.history().redo_len(), 1);
+}
+
+#[test]
+fn a_redo_whose_replay_fails_says_why_and_changes_nothing() {
+    let mut d = doc();
+    let id = first_id(&d);
+    commands::translate_selection(&mut d, &[id].into(), 2.0, 0.0).unwrap();
+    d.undo(Scope::All).unwrap();
+    let shape = d.file.data.loops.remove(0);
+    let before = d.data().clone();
+    assert_eq!(
+        d.try_redo(Scope::All),
+        Err(StepFailure::Invalid(EditError::MissingId("loops")))
+    );
+    assert_eq!(*d.data(), before);
+    assert_eq!(d.history().redo_len(), 1);
+    d.file.data.loops.insert(0, shape);
+    assert!(d.try_redo(Scope::All).unwrap().is_some());
+}
+
+#[test]
+fn a_refused_step_is_an_error_too() {
+    let mut d = doc();
+    let id = first_id(&d);
+    // a drawing step that changed the rest as well, then a step of the rest: the drawing undo would have to skip it (M1)
+    d.apply(
+        None,
+        vec![
+            replace(shifted(&d, id, 1000)),
+            Change::SetNotes("both".into()),
+        ],
+    )
+    .unwrap();
+    d.apply(None, vec![Change::SetNotes("rest".into())])
+        .unwrap();
+    assert_eq!(
+        d.try_undo(Scope::Drawing),
+        Err(StepFailure::Refused(StepRefusal::Skips))
+    );
+    assert_eq!(d.history().undo_len(), 2);
+}
+
 // ------------------------------------------------------------------------------------ finding 3: linked refresh failures
 
 /// A rectangle with a linked inset offset of it, and an undone notes step to redo.

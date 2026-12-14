@@ -1,6 +1,6 @@
 //! Editing the drawing: history steps, delete, duplicate, offset, combine, nudge, snapping.
 use super::*;
-use patiocnc_core::document::GestureFailure;
+use patiocnc_core::document::{GestureFailure, StepFailure, StepRefusal};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::selection::Selection;
 
@@ -217,28 +217,32 @@ impl App {
         ugs.sort_unstable();
         ugs.dedup();
         let stepped = if undo {
-            self.doc.undo(s)
+            self.doc.try_undo(s)
         } else {
-            self.doc.redo(s)
+            self.doc.try_redo(s)
         };
-        let Some(c) = stepped else {
-            use patiocnc_core::document::StepRefusal;
-            let Some(refusal) = self.doc.step_refusal(s, undo) else {
+        let c = match stepped {
+            Ok(Some(c)) => c,
+            Ok(None) => return,
+            Err(StepFailure::Invalid(e)) => {
+                let msg = if undo {
+                    tr_f(
+                        "That step could not be undone: it would have left {why} in the project. Nothing changed.",
+                        &[("why", &e)],
+                    )
+                } else {
+                    tr_f(
+                        "That step could not be redone: it would have left {why} in the project. Nothing changed.",
+                        &[("why", &e)],
+                    )
+                };
+                self.say(crate::app::Level::Error, msg);
                 return;
-            };
-            // "use the Edit menu" only when the Edit menu would take the step
-            let edit_menu_helps =
-                s == Scope::Drawing && self.doc.step_refusal(Scope::All, undo).is_none();
-            let msg = match (refusal, undo, edit_menu_helps) {
-                (StepRefusal::Skips, true, _) => tr("This drawing change cannot be undone on its own: later changes to the operations depend on it. Use Undo in the Edit menu."),
-                (StepRefusal::Skips, false, _) => tr("This drawing change cannot be redone on its own: the operations have changed since. Use Redo in the Edit menu."),
-                (StepRefusal::Linked, true, true) => tr("This drawing change cannot be undone on its own: a linked shape follows later changes to the operations. Use Undo in the Edit menu."),
-                (StepRefusal::Linked, false, true) => tr("This drawing change cannot be redone on its own: a linked shape would no longer match its operation. Use Redo in the Edit menu."),
-                (StepRefusal::Linked, true, false) => tr("This change cannot be undone now: a linked shape would no longer match what it follows."),
-                (StepRefusal::Linked, false, false) => tr("This change cannot be redone now: the project has changed since, and a linked shape would no longer match it. Make the change again instead."),
-            };
-            self.say(crate::app::Level::Warning, msg.into());
-            return;
+            }
+            Err(StepFailure::Refused(refusal)) => {
+                self.report_step_refusal(s, undo, refusal);
+                return;
+            }
         };
         self.doc.sel_mut().retain(|id| !group_selected.contains(id));
         self.after_history(&c);
@@ -252,6 +256,22 @@ impl App {
             .map(|l| l.id)
             .collect();
         self.doc.sel_mut().extend(add);
+    }
+
+    /// Tells the person why an undo or redo of `s` was refused.
+    fn report_step_refusal(&mut self, s: Scope, undo: bool, refusal: StepRefusal) {
+        // "use the Edit menu" only when the Edit menu would take the step
+        let edit_menu_helps =
+            s == Scope::Drawing && self.doc.step_refusal(Scope::All, undo).is_none();
+        let msg = match (refusal, undo, edit_menu_helps) {
+            (StepRefusal::Skips, true, _) => tr("This drawing change cannot be undone on its own: later changes to the operations depend on it. Use Undo in the Edit menu."),
+            (StepRefusal::Skips, false, _) => tr("This drawing change cannot be redone on its own: the operations have changed since. Use Redo in the Edit menu."),
+            (StepRefusal::Linked, true, true) => tr("This drawing change cannot be undone on its own: a linked shape follows later changes to the operations. Use Undo in the Edit menu."),
+            (StepRefusal::Linked, false, true) => tr("This drawing change cannot be redone on its own: a linked shape would no longer match its operation. Use Redo in the Edit menu."),
+            (StepRefusal::Linked, true, false) => tr("This change cannot be undone now: a linked shape would no longer match what it follows."),
+            (StepRefusal::Linked, false, false) => tr("This change cannot be redone now: the project has changed since, and a linked shape would no longer match it. Make the change again instead."),
+        };
+        self.say(crate::app::Level::Warning, msg.into());
     }
 
     /// After an undo or redo: the tool library and the machine list stay the masters of the project's cutters and machine

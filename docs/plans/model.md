@@ -66,6 +66,7 @@ Already covered by arch_history, arch_settings, arch_ids and arch_persistence ar
 | M13 | A new operation of a different kind inherits shared settings only. Characterize existing kind-exclusive inheritance before changing it, including fields that currently affect output. | Ext 7a characterization, then 7b |
 | M14 | Refuse newer project format versions. Continue reading supported older versions per [compatibility policy](../legacy.md). | Ext 8.3 |
 | M15 | Keep flat `OpParams` while porting the remaining operation kinds. Decide whether to retain it or move to a tagged payload after 7c using round-trip evidence, including inactive settings. | Ext 7e |
+| M16 | The automatic tool library and machine syncs record no undo step and are never reverted by undo or redo. A step whose replay would overwrite a synced value (the cutter list, a reassigned operation, the machine copy, safe Z) or put back a cutter that left the library is dropped from both lists instead, and the app tells the person (`Document::take_dropped_steps`). A sync that arrives during a gesture waits until the gesture closes. Pinned by `tests/arch_history.rs` (re-pinned at Ext 2a-0). | Ext 2a |
 
 ## R2.1c — Synthetic expansion identity
 

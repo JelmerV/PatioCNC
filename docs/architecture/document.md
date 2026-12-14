@@ -53,8 +53,11 @@ back by `cancel_continuous`, which Esc calls during a canvas drag). Application 
 hot paths (drags, nudges, node and tab edits, property values) build their replacements directly; structural commands (arrays,
 Parts, generators, imports, the project panel's cards) run the existing project helpers on a private working copy and turn the
 difference into typed changes (`commands::derived`, matched by stable id). The working copy never reaches the journal. The GUI
-calls named commands only; `App::edit` is a test fixture, and the screenshot scenes use a scene-only scripted helper.
-`gui/src/lints/app.rs` keeps production code off `Document`'s retired closure writers. A scoped undo or redo refuses a step that would have to skip a later step it cannot commute with. The automatic
-tool and machine syncs record no step and discard the steps whose replay would overwrite what they synced. The headless
+calls named commands only; closure edits live in `commands::scripted` for tests, benchmarks and the screenshot scenes, and
+`gui/src/lints/app.rs` keeps the rest of the GUI off them. The document keeps a working copy equal to the project between
+frames (`Document::take_working_copy`), so a panel drawn every frame through a working-copy command clones the project only
+after it changed. A refused batch changes nothing; the document keeps the reason (`Document::take_refusal`) and the app shows it. A scoped undo or redo refuses a step that would have to skip a later step it cannot commute with. The automatic
+tool and machine syncs record no step and discard the steps whose replay would overwrite what they synced; the app says which
+(`Document::take_dropped_steps`, decision M16). The headless
 `document::journaled` coordinator combines the same journal with typed gestures and saved identity. The
 [editing plan](../plans/editing.md#migration-sequence-and-pilot) gives the order in which writers move to typed commands.

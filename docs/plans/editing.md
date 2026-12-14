@@ -44,7 +44,9 @@ M4 uses exact drawing and project content equality. Selection, preview view fiel
 
 **Gate:** existing scope tests, random sequences, gesture tests, full GUI tests, and G-code goldens pass. Release measurements satisfy [memory and timing](#memory-and-timing) or explicitly revised approved budget. No whole-project snapshots in history; no unported adapter calls. Keep read-only worker/export and saved comparison snapshots. Verify UI undo/redo via screenshots and real project CLI output.
 
-**Status (Ext 2a–2d done).** Every production writer is a named command in `src/commands/` (typed batches through `Document::apply`, `apply_selecting` or the typed gesture). Structural commands that still run a legacy `&mut ProjectData` helper go through `commands::derived`, which diffs a private working copy into typed changes; `Document::edit`, `edit_continuous`, the delta adapter and retained snapshots are gone, and `tests/document_lint.rs` and `gui/src/lints/app.rs` keep them out. Esc cancels a canvas drag (M2). The [memory and timing](#memory-and-timing) target is met (results there). Open: typed selection (R2.1b-sel, the document still converts at its boundary); working-copy commands stay O(project) per call (44 ms median at 100k shapes); a panel-frame gesture clones the project per frame.
+**Status (Ext 2a–2d done, except 2b-1's panel intents).** Every production writer is a named command in `src/commands/` (typed batches through `Document::apply`, `apply_selecting` or the typed gesture); commands that still run a `&mut ProjectData` helper diff a working copy into typed changes (crate-private `commands::derived`). `Document::edit`, `edit_continuous`, the delta adapter and retained snapshots are gone; `tests/document_lint.rs` and `gui/src/lints/app.rs` keep them out and keep the GUI off `commands::scripted` (closure edits for tests and scenes) and the per-frame closure commands, each allowed in one file. Esc cancels a canvas drag (M2); syncs drop the steps that would overwrite them and say so (M16). The [memory and timing](#memory-and-timing) target is met.
+
+**Deferred with maintainer approval (PR #126 review): 2b-1's split of the project panel into intents.** Its cards still draw over a working copy through `commands::project::panel_frame`, as do `modify::selection_bar_frame` and `generate::drag_feature_start`. The document keeps that copy between frames, so an idle frame costs one comparison, not a clone ([memory and timing](#memory-and-timing)). The split is its own [roadmap](../../ROADMAP.md) item. Also open: typed selection (R2.1b-sel); working-copy commands stay O(project) per changing call.
 
 ### Phase 3 — Shared settings and tool registry pilot (M)
 
@@ -137,31 +139,21 @@ Keep oldest inverse and newest value per key, with structural ordering preserved
 
 **Measured (Ext 2d)**, release, 4-core 2.1 GHz Xeon container, `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture --test-threads=1`; median / p95 in ms, one shape per step:
 
-| shapes | `translate_selection` | undo | redo | drag frame | working-copy command | retained after 60 steps |
-|---|---|---|---|---|---|---|
-| 1k | 0.023 / 0.043 | 0.002 / 0.004 | 0.002 / 0.005 | 0.004 / 0.004 | 0.29 / 0.39 | 0.03 MiB |
-| 10k | 0.12 / 0.18 | 0.015 / 0.017 | 0.015 / 0.016 | 0.028 / 0.038 | 3.5 / 4.3 | 0.03 MiB |
-| 100k | 3.1 / 3.5 | 0.65 / 0.67 | 0.65 / 0.69 | 1.4 / 1.6 | 44 / 58 | 0.01 MiB |
+| shapes | `translate_selection` | undo | redo | drag frame | working-copy command | idle panel frame | retained after 60 steps |
+|---|---|---|---|---|---|---|---|
+| 1k | 0.023 / 0.043 | 0.002 / 0.004 | 0.002 / 0.005 | 0.004 / 0.004 | 0.29 / 0.39 | 0.11 / 0.15 | 0.03 MiB |
+| 10k | 0.12 / 0.18 | 0.015 / 0.017 | 0.015 / 0.016 | 0.028 / 0.038 | 3.5 / 4.3 | 1.1 / 1.2 | 0.03 MiB |
+| 100k | 3.1 / 3.5 | 0.65 / 0.67 | 0.65 / 0.69 | 1.4 / 1.6 | 44 / 58 | 12 / 13 | 0.01 MiB |
 
-The 20-entry journal holds 10,660 estimated bytes at 1k, 10k and 100k shapes (ratio 1.0). Before 2d the 100k step took 67 ms p95: the engine cloned and compared the whole shape list per batch and re-validated the project. Now the shape list is edited in place with a rollback from the batch's own inverse (`InPlace` in `src/document/edit.rs`), net-zero structural batches are detected from the touched shapes alone, and a batch that changes only shapes and counters is validated for the shapes it touched (`validate::shapes`). The remaining O(n) cost is index lookup by id and the label and selection scans; working-copy commands (`commands::derived`) remain O(project).
+The 20-entry journal holds 10,660 estimated bytes at 1k, 10k and 100k shapes (ratio 1.0). Before 2d the 100k step took 67 ms p95 (whole shape list cloned, compared and re-validated per batch). Now the shape list is edited in place with a rollback from the batch's own inverse (`InPlace`, `src/document/edit.rs`), net-zero batches are detected from the touched shapes, and a shapes-only batch is validated for what it touched (`validate::shapes`). What stays O(n): index lookup by id, the label and selection scans, and working-copy commands (`commands::derived`); the document keeps their copy between frames, so an idle panel frame only compares (column "idle panel frame", one later run; `main` before Ext 2 took 1.5 ms at 10k and 16 ms at 100k).
 
 The headless journal defaults to 60 entries across both stacks. It accepts a byte limit for measurement and policy testing. Eviction removes the farthest undo or redo before dropping any nearer step and retains the newest oversized entry alone. The estimate counts entries, labels, footprint and selection buffers, retained change payloads and their nested allocations. It counts each reachable relief or backdrop blob once across both stacks, including its reference counts. B-tree node storage is approximated. Allocator overhead, spare stack capacity, staging allocations, the pending gesture, saved and in-flight comparison data, and the current project are outside this metric. Run `cargo test --locked --release --test integration history_memory::journal_measurement -- --ignored --nocapture` in separate processes to measure the headless journal.
 
 ### Coexistence during migration (private delta adapter)
 
-Recommended shape (single history system from phase 2a on):
-1. Phase 1: engine (`Change` apply/inverse/validate, journal, footprints, gestures, saved identity) built and tested headless;
-   `History` untouched in production.
-2. Phase 2a: `History` storage switches to `JournalEntry` only. `Document::edit`/`edit_continuous` keep their signatures but
-   become the **private adapter**: the existing `before` clone (`src/document/mod.rs`, `take_snapshot`) is diffed against the
-   post-`fix_up` state into `Vec<Change>` (match by stable id; reuse `changes::match_shapes` `changes.rs:82` idea), and the
-   *derived inverse* is retained — the snapshot is transient. So there is never a second retained history; the adapter is
-   `fn derive(before: &ProjectData, after: &ProjectData) -> Vec<Change>` with `pub(crate)` or private visibility (no `edit_raw`).
-3. Ported writers call `apply`/gesture API directly; adapter call count is tracked by a lint (count of `edit(`/`edit_continuous(`
-   call sites, shrinking allowlist like `gui/src/lints/app.rs`), reaching 0 at end of phase 2 when `edit`/`edit_continuous` are deleted
-   and `document_lint.rs:53` is updated.
-Risk: `diff`-derived changes are only as good as id-matching; clamps/tools are whole-collection; ProjectData whole replacements
-(`surface.rs:30`) are fine under diff but should be ported early.
+Done and retired in Ext 2c: from 2a-0 the closure writers became a private adapter that diffed a transient copy into typed
+changes (`src/document/derive.rs`, matched by stable id), so there was never a second retained history; the adapter's call
+count reached 0 and `Document::edit`/`edit_continuous` were deleted. The same diff now serves working-copy commands.
 
 ### Must not change
 

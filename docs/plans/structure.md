@@ -50,7 +50,8 @@ rule. `gui/src/lints/` and `tests/persist_lint.rs` do; before moving tests under
 give the same rule to the `toolpath::tests` scanners (`strategies_read_only_their_resolved_inputs`, `no_prepare_reads_the_planning_inputs`, the
 dressup and strategy walks). `tests/independence.rs` reads a reader's module folder with its file (`src/verify.rs` with
 `src/verify/`), tests included, so the readers' tests stay under the independence rule. Gate: per-file test counts equal before
-and after; lints green.
+and after; lints green. In the moved file, `include_str!`/`include_bytes!` paths are relative to it and gain one `../`, and
+`cargo fmt` rewraps lines after the dedent: commit that rewrap separately.
 
 Done since: `src/verify.rs` (tests in `src/verify/tests.rs`).
 

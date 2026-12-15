@@ -131,7 +131,7 @@ pub(super) fn mk_jobs_cancel(
             // by the loop radius so the loops just reach the wall); the rings inside it are plain, as they only take a light stepover. A plain ring
             // along the wall goes last, for the scallops the loops leave and the corners. A pocket too narrow for the loops is cut with plain rings.
             if let Some((rl, _)) = c.troch {
-                let first = off_raw(&cur, -rl * S);
+                let first = off_lean(&cur, -rl * S);
                 if !first.is_empty() {
                     for p in clean_paths(&cur) {
                         jb.push(Job {
@@ -161,7 +161,8 @@ pub(super) fn mk_jobs_cancel(
                             relief_r: 0.0,
                         });
                     }
-                    let mut ring = off_raw(&first, -st2);
+                    // like the plain rings below, each ring is offset from the thinned one before (`off_lean`)
+                    let mut ring = off_lean(&first, -st2);
                     let mut gen = 2usize;
                     while !ring.is_empty() && gen < 500 {
                         if cancel.is_cancelled() {
@@ -186,7 +187,7 @@ pub(super) fn mk_jobs_cancel(
                             });
                         }
                         gen += 1;
-                        ring = off_raw(&ring, -st2);
+                        ring = off_lean(&ring, -st2);
                     }
                     return Ok(jb);
                 }

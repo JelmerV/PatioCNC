@@ -4,7 +4,17 @@
 use super::*;
 use crate::toolpath::oppath::Cancel;
 
-fn ctx(dia: f64, so: f64, adapt: bool) -> OpCtx {
+/// How a pocket is cleared.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+    Plain,
+    Adaptive,
+    /// Trochoidal loops along the wall, with the loop radius the strategy gives them (a fifth of the cutter).
+    Trochoidal,
+}
+
+fn ctx(dia: f64, so: f64, mode: Mode) -> OpCtx {
+    let adapt = mode == Mode::Adaptive;
     OpCtx {
         kind: OpKind::Pocket,
         dia,
@@ -24,7 +34,7 @@ fn ctx(dia: f64, so: f64, adapt: bool) -> OpCtx {
         tab_n: 4.0,
         lead: 0.0,
         slow: 0.0,
-        troch: None,
+        troch: (mode == Mode::Trochoidal).then_some((dia * 0.2, dia * 0.2)),
         corners: None,
     }
 }
@@ -42,8 +52,10 @@ fn to_seg(q: [f64; 2], a: [i64; 2], b: [i64; 2]) -> f64 {
 }
 
 /// The closest any ring of each generation comes to the region's edges, less the distance it should keep (integer units).
-fn worst_intrusion(region: &[Path], dia: f64, so: f64, adapt: bool) -> (f64, usize, usize) {
-    let c = ctx(dia, so, adapt);
+/// With trochoidal loops, generation 0 is the wall pass, 1 the loop ring a loop radius inside it, and the rings after it a
+/// stepover apart.
+fn worst_intrusion(region: &[Path], dia: f64, so: f64, mode: Mode) -> (f64, usize, usize) {
+    let c = ctx(dia, so, mode);
     let rm = dia / 2.0;
     let st2 = c.dia * c.so / 100.0 * S;
     let jobs =
@@ -54,7 +66,10 @@ fn worst_intrusion(region: &[Path], dia: f64, so: f64, adapt: bool) -> (f64, usi
             continue;
         };
         gens = gens.max(gen + 1);
-        let keep = rm * S + gen as f64 * st2;
+        let keep = match c.troch {
+            Some((rl, _)) if gen > 0 => (rm + rl) * S + (gen - 1) as f64 * st2,
+            _ => rm * S + gen as f64 * st2,
+        };
         let n = j.p.len();
         for i in 0..n {
             let (a, b) = (j.p[i], j.p[(i + 1) % n]);
@@ -106,13 +121,13 @@ fn pocket_rings_keep_their_distance_from_the_walls() {
         rect([30_000, 23_000], [44_000, 35_000]),
     ]);
     let ellipse = ring(&ellipse.pts.iter().map(|&v| v as f64).collect::<Vec<_>>());
-    for (name, region, dia, so, adapt, min_gens) in [
+    for (name, region, dia, so, mode, min_gens) in [
         (
             "adaptive ellipse 6 mm",
             vec![ellipse.clone()],
             6.0,
             12.0,
-            true,
+            Mode::Adaptive,
             50,
         ),
         (
@@ -120,16 +135,69 @@ fn pocket_rings_keep_their_distance_from_the_walls() {
             vec![star.clone()],
             3.0,
             12.0,
-            true,
+            Mode::Adaptive,
             20,
         ),
-        ("adaptive island 6 mm", island.clone(), 6.0, 18.0, true, 5),
-        ("ellipse 6 mm", vec![ellipse.clone()], 6.0, 40.0, false, 15),
-        ("ellipse 6 mm, 10 %", vec![ellipse], 6.0, 10.0, false, 60),
-        ("star 3 mm", vec![star], 3.0, 40.0, false, 8),
-        ("island 6 mm", island, 6.0, 40.0, false, 3),
+        (
+            "adaptive island 6 mm",
+            island.clone(),
+            6.0,
+            18.0,
+            Mode::Adaptive,
+            5,
+        ),
+        (
+            "ellipse 6 mm",
+            vec![ellipse.clone()],
+            6.0,
+            40.0,
+            Mode::Plain,
+            15,
+        ),
+        (
+            "ellipse 6 mm, 10 %",
+            vec![ellipse.clone()],
+            6.0,
+            10.0,
+            Mode::Plain,
+            60,
+        ),
+        ("star 3 mm", vec![star.clone()], 3.0, 40.0, Mode::Plain, 8),
+        ("island 6 mm", island.clone(), 6.0, 40.0, Mode::Plain, 3),
+        (
+            "trochoidal ellipse 6 mm",
+            vec![ellipse.clone()],
+            6.0,
+            40.0,
+            Mode::Trochoidal,
+            15,
+        ),
+        (
+            "trochoidal ellipse 6 mm, 10 %",
+            vec![ellipse],
+            6.0,
+            10.0,
+            Mode::Trochoidal,
+            60,
+        ),
+        (
+            "trochoidal star 3 mm",
+            vec![star],
+            3.0,
+            40.0,
+            Mode::Trochoidal,
+            8,
+        ),
+        (
+            "trochoidal island 6 mm",
+            island,
+            6.0,
+            40.0,
+            Mode::Trochoidal,
+            3,
+        ),
     ] {
-        let (worst, gen, gens) = worst_intrusion(&region, dia, so, adapt);
+        let (worst, gen, gens) = worst_intrusion(&region, dia, so, mode);
         assert!(gens >= min_gens, "{name}: only {gens} generations of rings");
         assert!(
             worst <= 30.0,
@@ -161,7 +229,8 @@ fn reach(a: &[Path], b: &[Path]) -> f64 {
 }
 
 /// The `pocket_island` snapshot and the `opt-corner-slow` golden: a 70 x 50 mm pocket around a round island, both centred on
-/// y = 45. Every generation holds rings that are the mirror images of each other, plain and adaptive, within the 0.03 mm above.
+/// y = 45. Every generation holds rings that are the mirror images of each other, plain, adaptive and trochoidal, within the
+/// 0.03 mm above.
 /// (Which ring a lobe is cut after is a near tie between mirror images; `ring_order` settles it by distance, so it can differ.)
 #[test]
 fn a_symmetric_pocket_gets_symmetric_rings() {
@@ -170,8 +239,12 @@ fn a_symmetric_pocket_gets_symmetric_rings() {
         rect([20_000, 20_000], [90_000, 70_000]),
         ring(&circle.pts.iter().map(|&v| v as f64).collect::<Vec<_>>()),
     ]);
-    for (adapt, so) in [(false, 40.0), (true, 12.0)] {
-        let c = ctx(6.0, so, adapt);
+    for (mode, so) in [
+        (Mode::Plain, 40.0),
+        (Mode::Adaptive, 12.0),
+        (Mode::Trochoidal, 40.0),
+    ] {
+        let c = ctx(6.0, so, mode);
         let jobs = mk_jobs_cancel(&c, &region, &region, &[], 3.0, &Cancel::never())
             .expect("not cancelled");
         let gens = jobs
@@ -182,7 +255,7 @@ fn a_symmetric_pocket_gets_symmetric_rings() {
             })
             .max()
             .unwrap_or(0);
-        assert!(gens >= 3, "adaptive {adapt}: only {gens} generations");
+        assert!(gens >= 3, "{mode:?}: only {gens} generations");
         for g in 0..gens {
             let rings: Vec<Path> = jobs
                 .iter()
@@ -196,7 +269,7 @@ fn a_symmetric_pocket_gets_symmetric_rings() {
             let worst = reach(&rings, &mirrored).max(reach(&mirrored, &rings));
             assert!(
                 worst <= 30.0,
-                "adaptive {adapt}, generation {g} ({} rings): {:.3} mm from its mirror image",
+                "{mode:?}, generation {g} ({} rings): {:.3} mm from its mirror image",
                 rings.len(),
                 worst / S
             );

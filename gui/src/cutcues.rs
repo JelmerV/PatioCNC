@@ -61,10 +61,10 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App) {
             painter.circle_filled(p, 5.0, Color32::WHITE);
             painter.circle_stroke(p, 5.0, Stroke::new(2.0_f32, color));
             let kind = op.p.kind.label();
-            let direction = if op.p.dir == "climb" {
-                tr("Climb")
-            } else {
-                tr("Conventional")
+            // the direction the generator cuts: an unknown value climbs
+            let direction = match op.p.cut_dir() {
+                patiocnc_core::modes::CutDir::Climb => tr("Climb"),
+                patiocnc_core::modes::CutDir::Conventional => tr("Conventional"),
             };
             let label = tr_f(
                 "Start {n} · {kind} · {direction}",

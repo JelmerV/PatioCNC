@@ -3,6 +3,7 @@
 //! It is a self-contained HTML page (no outside files) laid out for A4 or Letter paper: open it in a browser and print it or save it as PDF.
 use crate::i18n::{tr, tr_f};
 use crate::model::ProjectData;
+use crate::modes::{XyZero, ZZero};
 use crate::pieces::PartOutput;
 use crate::program::{NumberFrom, ToolUse};
 use crate::shapes;
@@ -37,13 +38,13 @@ fn shape_name(s: &str) -> &str {
         .map_or(s, |(_, n)| tr(n))
 }
 
-fn zero_name(zr: &str) -> &'static str {
-    match zr {
-        "lr" => tr("lower-right corner"),
-        "ul" => tr("upper-left corner"),
-        "ur" => tr("upper-right corner"),
-        "c" => tr("center"),
-        _ => tr("lower-left corner"),
+fn zero_name(zero: XyZero) -> &'static str {
+    match zero {
+        XyZero::LowerRight => tr("lower-right corner"),
+        XyZero::UpperLeft => tr("upper-left corner"),
+        XyZero::UpperRight => tr("upper-right corner"),
+        XyZero::Center => tr("center"),
+        XyZero::LowerLeft => tr("lower-left corner"),
     }
 }
 
@@ -142,16 +143,15 @@ fn diagram(data: &ProjectData) -> String {
     s + "</svg>"
 }
 
-/// Where Z0 is, in the words of the setup sheet. Decided like the G-code (`Stock::top_z`): `"top"` is the top surface and any other
-/// value, unknown ones included, is `zh` above the bottom.
+/// Where Z0 is, in the words of the setup sheet. Decided like the G-code (`Stock::z_zero`, which `Stock::top_z` reads): `"top"` is
+/// the top surface and any other value, unknown ones included, is `zh` above the bottom.
 fn z_zero(st: &crate::model::Stock, units: Units) -> String {
-    if st.zm != "top" {
-        tr_f(
+    match st.z_zero() {
+        ZZero::Height => tr_f(
             "{h} above the bottom of the stock",
             &[("h", &len(st.zh, units))],
-        )
-    } else {
-        tr("the top surface of the stock").into()
+        ),
+        ZZero::Top => tr("the top surface of the stock").into(),
     }
 }
 
@@ -247,7 +247,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
                 .map_or(st.cut.clone(), |m| crate::i18n::tr_dyn(m.label)),
         );
     }
-    dl("X0 Y0", zero_name(&st.zr).to_string());
+    dl("X0 Y0", zero_name(st.xy_zero()).to_string());
     dl("Z0", z_zero(st, units));
     dl(tr("Estimated time"), duration(total_min));
     dl(
@@ -372,7 +372,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
         "<h2>{}</h2><ul class=\"check\">",
         esc(tr("Before you start"))
     );
-    let corner = zero_name(&st.zr);
+    let corner = zero_name(st.xy_zero());
     h += &format!(
         "<li>{}</li>",
         esc(tr(
@@ -437,7 +437,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
             None => continue,
         };
         h += &format!("<div class=\"piece\"><h2>{}</h2><div class=\"top\"><dl><dt>{}</dt><dd>{} \u{d7} {} \u{d7} {}</dd><dt>X0 Y0</dt><dd>{}</dd><dt>Z0</dt><dd>{}</dd><dt>{}</dt><dd>{}</dd></dl>{}</div></div>",
-            esc(&tr_f("Separate piece {n}", &[("n", &i)])), esc(tr("Stock")), len(d.stock.w, units), len(d.stock.h, units), len(d.stock.t, units), esc(zero_name(&d.stock.zr)), esc(&z_zero(&d.stock, units)), esc(tr("Time")), duration(p.out.time_min), diagram(d));
+            esc(&tr_f("Separate piece {n}", &[("n", &i)])), esc(tr("Stock")), len(d.stock.w, units), len(d.stock.h, units), len(d.stock.t, units), esc(zero_name(d.stock.xy_zero())), esc(&z_zero(&d.stock, units)), esc(tr("Time")), duration(p.out.time_min), diagram(d));
     }
 
     if !data.notes.trim().is_empty() {

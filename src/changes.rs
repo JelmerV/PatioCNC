@@ -453,13 +453,10 @@ fn value_text(d: &ProjectData, how: Val, v: Option<&serde_json::Value>) -> Strin
             }
         }
         (Val::Kind, Value::String(s)) => objects::op_kind_label(s),
-        (Val::Dir, Value::String(s)) => {
-            if s == "conv" {
-                tr("conventional").to_string()
-            } else {
-                tr("climb").to_string()
-            }
-        }
+        (Val::Dir, Value::String(s)) => match crate::modes::CutDir::of(s) {
+            crate::modes::CutDir::Conventional => tr("conventional").to_string(),
+            crate::modes::CutDir::Climb => tr("climb").to_string(),
+        },
         (Val::Cutter, Value::String(s)) => d
             .tools
             .iter()

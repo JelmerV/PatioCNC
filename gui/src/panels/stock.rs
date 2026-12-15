@@ -80,7 +80,7 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) ->
                     let zm_w = (crate::widgets::combo_fit(ui, &ZMODES.iter().map(|(_, l)| *l).collect::<Vec<_>>()) + 10.0).min((stock_w - 34.0 - (ui.next_widget_position().x - ui.min_rect().left()) - l3 - 24.0).max(60.0));
                     combo_w2(ui, zm_w, "zm", &mut stock.zm, ZMODES, "", tr("Where Z0 is measured from"));
                     ui.end_row();
-                    if stock.zm != "top" {
+                    if stock.z_zero() == patiocnc_core::modes::ZZero::Height {
                         rlabel(ui, lz, "Z0");
                         ui.horizontal(|ui| {
                             dl_w(ui, fw, &mut stock.zh, 0.0, 1000.0, "");

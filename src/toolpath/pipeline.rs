@@ -101,7 +101,7 @@ pub(super) fn new_emitter(
     // air cut is per operation; an old project-level flag still applies to every operation
     let sz_init = data.job.safe + if data.job.air { 10.0 } else { 0.0 };
     let (ox, oy) = zero_offsets(st);
-    let zt = if st.zm == "top" { 0.0 } else { st.t - st.zh };
+    let zt = st.top_z();
     // what the controller can do decides what is emitted; the post writes the text at the end
     let caps = post.caps();
     let manual_spindle = caps.spindle == SpindleCtl::Manual;
@@ -545,7 +545,7 @@ pub(super) fn render(
         // the same work offsets the emitter wrote the program in (`new_emitter`)
         let st = &job.data.stock;
         let (ox, oy) = zero_offsets(st);
-        let zt = if st.zm == "top" { 0.0 } else { st.t - st.zh };
+        let zt = st.top_z();
         let mut guard = strategy::vcarve::VCarveArcGuard::new(ox, oy, zt, arc_ctxs);
         post.render_guarded(program, &ctx, &mut guard)
     } else {

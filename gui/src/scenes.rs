@@ -483,7 +483,7 @@ impl App {
             a.read_mach_import(std::path::PathBuf::from(p));
         }
         if s.show_nest {
-            a.tools.nest.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::nest::ID);
         }
         if s.show_update {
             a.ui.updater.open = true;
@@ -637,11 +637,14 @@ impl App {
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if let Some(v) = &s.show_box {
-            a.tools.boxgen.open = true;
-            a.tools.boxgen.dogbone = v == "dogbone";
+            use patiocnc_core::tools::boxes;
+            a.tools.host.open = Some(boxes::ID);
+            let fctx = patiocnc_core::settings::FieldContext::default();
+            let dog = patiocnc_core::settings::FieldValue::Bool(v == "dogbone");
+            a.tools.host.set(boxes::ID, boxes::DOGBONE, dog, &fctx);
         }
         if s.show_fingers {
-            a.tools.fingers.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::fingers::ID);
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }

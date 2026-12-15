@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 4b, port the remaining tool windows** (array and nest, fingers and box, text, surface and relief, as appropriate) follows Ext 4a, which made the tool host the common dialog shell and moved Combine, Align, Fillet and chamfer and Clean up into it ([status](docs/plans/editing.md#phase-4--tool-host-canvas-tools-overlays-l)). Keep custom interactive windows and background jobs; port the special dialogs through registered adapters or record why they stay. See its [ownership and acceptance row](docs/plans/model.md#owners-and-order). Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Ext 4c, canvas tools** define the canvas event and tool registry and move select, draw, measure, node edit, trim and tabs into it in small PRs, keeping hit precedence, hover and cancel and the current stage restrictions ([status](docs/plans/editing.md#phase-4--tool-host-canvas-tools-overlays-l)). Ext 4b put Nest, Finger joint and Box in the tool host and made the windows that stay (Tile Fill, Array, Surface, Relief) registered adapters; Array and Tile Fill wait for canvas tools to pick in the drawing. See its [ownership and acceptance row](docs/plans/model.md#owners-and-order). Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

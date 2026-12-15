@@ -392,26 +392,32 @@ pub fn text_loops(
             }
         }
     }
-    if style.shadow != [0.0, 0.0] {
-        let (dx, dy) = (
-            (style.shadow[0] * S).round() as i64,
-            (style.shadow[1] * S).round() as i64,
-        );
-        let mut sh: Vec<LoopData> = out
-            .iter()
-            .map(|l| LoopData {
-                pts: l
-                    .pts
-                    .chunks(2)
-                    .flat_map(|p| [p[0] + dx, p[1] + dy])
-                    .collect(),
-                ..l.clone()
-            })
-            .collect();
-        sh.extend(out);
-        out = sh;
+    Ok(with_shadow(out, style.shadow))
+}
+
+/// `out` with a shadow: a copy moved by `shadow` (mm, x and y) goes before the letters, so it is cut first. Unchanged when the
+/// shadow is (0, 0). Every way of setting text (outline and single-line fonts, straight, on an arc or along a shape) adds it here.
+pub fn with_shadow(out: Vec<LoopData>, shadow: [f64; 2]) -> Vec<LoopData> {
+    if shadow == [0.0, 0.0] {
+        return out;
     }
-    Ok(out)
+    let (dx, dy) = (
+        (shadow[0] * S).round() as i64,
+        (shadow[1] * S).round() as i64,
+    );
+    let mut sh: Vec<LoopData> = out
+        .iter()
+        .map(|l| LoopData {
+            pts: l
+                .pts
+                .chunks(2)
+                .flat_map(|p| [p[0] + dx, p[1] + dy])
+                .collect(),
+            ..l.clone()
+        })
+        .collect();
+    sh.extend(out);
+    sh
 }
 
 /// A small grey-scale picture of `text` set in the font, for showing a font's name in its own letters. Returns (width, height,
@@ -1233,7 +1239,7 @@ impl RelayFont<'_> {
             shadow: [0.0, 0.0],
             ..style
         })?;
-        let mut out = along_shape(
+        let out = along_shape(
             &flat,
             path,
             style.size_mm,
@@ -1242,26 +1248,7 @@ impl RelayFont<'_> {
             style.arc_in,
             outside,
         )?;
-        if style.shadow != [0.0, 0.0] {
-            let (dx, dy) = (
-                (style.shadow[0] * S).round() as i64,
-                (style.shadow[1] * S).round() as i64,
-            );
-            let mut sh: Vec<LoopData> = out
-                .iter()
-                .map(|l| LoopData {
-                    pts: l
-                        .pts
-                        .chunks(2)
-                        .flat_map(|p| [p[0] + dx, p[1] + dy])
-                        .collect(),
-                    ..l.clone()
-                })
-                .collect();
-            sh.extend(out);
-            out = sh;
-        }
-        Ok(out)
+        Ok(with_shadow(out, style.shadow))
     }
 }
 

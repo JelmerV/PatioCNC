@@ -399,15 +399,19 @@ impl Values {
         changed
     }
 
-    /// True when field `key` applies with the current values (its [`When`] holds); false for a key the form lacks.
+    /// True when field `key` applies with the current values: its [`When`] holds and the field it depends on applies too (a
+    /// field under a hidden field is hidden, whatever that field's value). False for a key the form lacks.
     pub fn shown(&self, key: &str) -> bool {
         let Some(f) = self.form.iter().find(|f| f.key == key) else {
             return false;
         };
+        // a condition names an earlier field (`check_form`), so this ends
         match f.when {
             When::Always => true,
-            When::Choice { key, any } => self.choice(key).is_some_and(|k| any.contains(&k)),
-            When::Flag { key, is } => self.flag(key) == Some(is),
+            When::Choice { key, any } => {
+                self.choice(key).is_some_and(|k| any.contains(&k)) && self.shown(key)
+            }
+            When::Flag { key, is } => self.flag(key) == Some(is) && self.shown(key),
         }
     }
 

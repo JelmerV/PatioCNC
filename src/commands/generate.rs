@@ -4,7 +4,7 @@
 use crate::ids::ObjectId;
 use crate::selection::Selection;
 
-use super::{edit_shapes, run, Outcome};
+use super::{edit_shapes, run, run_selecting, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
 use crate::i18n::tr;
@@ -23,80 +23,84 @@ pub fn place_text(
     layer: Option<LayerId>,
 ) -> Result<Outcome<()>, EditError> {
     let edit_gid = edit;
-    let o = run(doc, Some(tr("Place text")), |d| -> Selection {
-        if let Some(gid) = edit_gid {
-            let old: Vec<usize> = d
-                .loops
-                .iter()
-                .enumerate()
-                .filter(|(_, l)| l.grp == Some(gid))
-                .map(|(i, _)| i)
-                .collect();
-            let first_ops = old
-                .first()
-                .map(|&i| d.loops[i].ops.clone())
-                .unwrap_or_default();
-            let same = old.len() == loops.len();
-            for (k, l) in loops.iter_mut().enumerate() {
-                l.grp = Some(gid);
-                l.ops = if same {
-                    d.loops[old[k]].ops.clone()
-                } else {
-                    first_ops.clone()
-                };
-            }
-            let sel = if same {
-                // the same number of letters: they take each other's place, keeping their ids, so tabs and order stay as they are
-                for (k, mut l) in loops.into_iter().enumerate() {
-                    l.id = d.loops[old[k]].id;
-                    d.loops[old[k]] = l;
-                }
-                crate::ids::normalize(d);
-                old.iter()
-                    .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                    .collect()
-            } else {
-                let gone: Vec<ObjectId> = old
+    let o = run_selecting(
+        doc,
+        Some(tr("Place text")),
+        |d| -> Selection {
+            if let Some(gid) = edit_gid {
+                let old: Vec<usize> = d
+                    .loops
                     .iter()
-                    .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+                    .enumerate()
+                    .filter(|(_, l)| l.grp == Some(gid))
+                    .map(|(i, _)| i)
                     .collect();
-                shapes::tabs_drop(&mut d.ops, &gone);
-                for &i in old.iter().rev() {
-                    d.loops.remove(i);
+                let first_ops = old
+                    .first()
+                    .map(|&i| d.loops[i].ops.clone())
+                    .unwrap_or_default();
+                let same = old.len() == loops.len();
+                for (k, l) in loops.iter_mut().enumerate() {
+                    l.grp = Some(gid);
+                    l.ops = if same {
+                        d.loops[old[k]].ops.clone()
+                    } else {
+                        first_ops.clone()
+                    };
+                }
+                let sel = if same {
+                    // the same number of letters: they take each other's place, keeping their ids, so tabs and order stay as they are
+                    for (k, mut l) in loops.into_iter().enumerate() {
+                        l.id = d.loops[old[k]].id;
+                        d.loops[old[k]] = l;
+                    }
+                    crate::ids::normalize(d);
+                    old.iter()
+                        .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+                        .collect()
+                } else {
+                    let gone: Vec<ObjectId> = old
+                        .iter()
+                        .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+                        .collect();
+                    shapes::tabs_drop(&mut d.ops, &gone);
+                    for &i in old.iter().rev() {
+                        d.loops.remove(i);
+                    }
+                    let start = d.loops.len();
+                    shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
+                    (start..d.loops.len())
+                        .filter_map(|i| d.loops.get(i).map(|l| l.id))
+                        .collect()
+                };
+                if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) {
+                    g.text = Some(spec);
+                    g.name = name;
+                }
+                sel
+            } else {
+                let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+                d.groups.push(crate::model::ShapeGroup {
+                    id: gid,
+                    name,
+                    locked: false,
+                    linked: None,
+                    text: Some(spec),
+                });
+                for l in &mut loops {
+                    l.set_operation(None);
+                    l.grp = Some(gid);
+                    l.lay = layer;
                 }
                 let start = d.loops.len();
                 shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
                 (start..d.loops.len())
                     .filter_map(|i| d.loops.get(i).map(|l| l.id))
                     .collect()
-            };
-            if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) {
-                g.text = Some(spec);
-                g.name = name;
             }
-            sel
-        } else {
-            let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
-            d.groups.push(crate::model::ShapeGroup {
-                id: gid,
-                name,
-                locked: false,
-                linked: None,
-                text: Some(spec),
-            });
-            for l in &mut loops {
-                l.set_operation(None);
-                l.grp = Some(gid);
-                l.lay = layer;
-            }
-            let start = d.loops.len();
-            shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
-            (start..d.loops.len())
-                .filter_map(|i| d.loops.get(i).map(|l| l.id))
-                .collect()
-        }
-    })?;
-    doc.set_selection(o.value);
+        },
+        |sel: &Selection| Some(sel.clone()),
+    )?;
     Ok(Outcome {
         value: (),
         changed: o.changed,
@@ -115,51 +119,55 @@ pub fn place_import(
     oy: f64,
 ) -> Result<Outcome<()>, EditError> {
     let label = crate::i18n::tr_f("Import {name}", &[("name", &gname)]);
-    let o = run(doc, Some(&label), |d| -> Selection {
-        let start = d.loops.len();
-        d.groups.push(crate::model::ShapeGroup {
-            id: gid,
-            name: gname,
-            locked: false,
-            linked: None,
-            text: None,
-        });
-        // the layers of the file: a layer of the project with the same name takes the shapes, otherwise a new one is made
-        // (with the file's colour, and hidden or locked as the file has it); shapes on no layer go on the active one
-        let ids: Vec<LayerId> = imp
-            .layers
-            .iter()
-            .map(|il| {
-                if let Some(l) = d.all_layers().into_iter().find(|l| l.name == il.name) {
-                    return l.id;
-                }
-                let id = d.add_layer(&il.name);
-                if let Some(l) = d.layer_mut(id) {
-                    if let Some(c) = il.color {
-                        l.color = crate::model::hex_rgb(c);
+    let o = run_selecting(
+        doc,
+        Some(&label),
+        |d| -> Selection {
+            let start = d.loops.len();
+            d.groups.push(crate::model::ShapeGroup {
+                id: gid,
+                name: gname,
+                locked: false,
+                linked: None,
+                text: None,
+            });
+            // the layers of the file: a layer of the project with the same name takes the shapes, otherwise a new one is made
+            // (with the file's colour, and hidden or locked as the file has it); shapes on no layer go on the active one
+            let ids: Vec<LayerId> = imp
+                .layers
+                .iter()
+                .map(|il| {
+                    if let Some(l) = d.all_layers().into_iter().find(|l| l.name == il.name) {
+                        return l.id;
                     }
-                    l.hidden = il.hidden;
-                    l.locked = il.locked;
-                }
-                id
-            })
-            .collect();
-        let active = crate::document::new_shape_layer_in(d);
-        for mut l in imp.loops {
-            shapes::translate(&mut l, ox, oy);
-            l.set_operation(None);
-            l.grp = Some(gid);
-            l.lay = match l.lay.and_then(|n| ids.get((n.get() - 1) as usize).copied()) {
-                Some(LayerId::FIRST) => None,
-                Some(id) => Some(id),
-                None => active,
-            };
-            l.id = crate::ids::fresh(d);
-            d.loops.push(l);
-        }
-        d.loops[start..].iter().map(|l| l.id).collect()
-    })?;
-    doc.set_selection(o.value);
+                    let id = d.add_layer(&il.name);
+                    if let Some(l) = d.layer_mut(id) {
+                        if let Some(c) = il.color {
+                            l.color = crate::model::hex_rgb(c);
+                        }
+                        l.hidden = il.hidden;
+                        l.locked = il.locked;
+                    }
+                    id
+                })
+                .collect();
+            let active = crate::document::new_shape_layer_in(d);
+            for mut l in imp.loops {
+                shapes::translate(&mut l, ox, oy);
+                l.set_operation(None);
+                l.grp = Some(gid);
+                l.lay = match l.lay.and_then(|n| ids.get((n.get() - 1) as usize).copied()) {
+                    Some(LayerId::FIRST) => None,
+                    Some(id) => Some(id),
+                    None => active,
+                };
+                l.id = crate::ids::fresh(d);
+                d.loops.push(l);
+            }
+            d.loops[start..].iter().map(|l| l.id).collect()
+        },
+        |sel: &Selection| Some(sel.clone()),
+    )?;
     Ok(Outcome {
         value: (),
         changed: o.changed,
@@ -172,23 +180,27 @@ pub fn finger_joints(
     doc: &mut Document,
     made: Vec<(usize, Vec<LoopData>)>,
 ) -> Result<Outcome<()>, EditError> {
-    let o = run(doc, Some(tr("Finger joints")), |d| -> Selection {
-        let removed: Vec<usize> = made.iter().map(|(i, _)| *i).collect();
-        let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();
-        let gone: Vec<ObjectId> = removed
-            .iter()
-            .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-            .collect();
-        for &i in removed.iter().rev() {
-            d.loops.remove(i);
-        }
-        shapes::tabs_drop(&mut d.ops, &gone);
-        let start = d.loops.len();
-        d.loops.extend(new);
-        crate::ids::normalize(d);
-        d.loops[start..].iter().map(|l| l.id).collect()
-    })?;
-    doc.set_selection(o.value);
+    let o = run_selecting(
+        doc,
+        Some(tr("Finger joints")),
+        |d| -> Selection {
+            let removed: Vec<usize> = made.iter().map(|(i, _)| *i).collect();
+            let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();
+            let gone: Vec<ObjectId> = removed
+                .iter()
+                .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+                .collect();
+            for &i in removed.iter().rev() {
+                d.loops.remove(i);
+            }
+            shapes::tabs_drop(&mut d.ops, &gone);
+            let start = d.loops.len();
+            d.loops.extend(new);
+            crate::ids::normalize(d);
+            d.loops[start..].iter().map(|l| l.id).collect()
+        },
+        |sel: &Selection| Some(sel.clone()),
+    )?;
     Ok(Outcome {
         value: (),
         changed: o.changed,
@@ -215,27 +227,31 @@ pub fn add_box(
     cut_depth: Option<f64>,
 ) -> Result<Outcome<BoxCut>, EditError> {
     use crate::opkind::OpKind;
-    let o = run(doc, Some(tr("Add box")), |d| {
-        let start = d.loops.len();
-        d.loops.extend(made);
-        crate::ids::normalize(d);
-        let sel: Selection = d.loops[start..].iter().map(|l| l.id).collect();
-        let cut = match cut_depth {
-            None => BoxCut::NotAsked,
-            Some(_) if shapes::tool_missing(d, OpKind::Outside).is_some() => BoxCut::NoTool,
-            Some(depth) => {
-                shapes::add_operation(d, &sel, OpKind::Outside);
-                if let Some(o) = d.ops.last_mut() {
-                    o.p.kind = OpKind::Outside;
-                    o.p.depth = depth;
+    let o = run_selecting(
+        doc,
+        Some(tr("Add box")),
+        |d| {
+            let start = d.loops.len();
+            d.loops.extend(made);
+            crate::ids::normalize(d);
+            let sel: Selection = d.loops[start..].iter().map(|l| l.id).collect();
+            let cut = match cut_depth {
+                None => BoxCut::NotAsked,
+                Some(_) if shapes::tool_missing(d, OpKind::Outside).is_some() => BoxCut::NoTool,
+                Some(depth) => {
+                    shapes::add_operation(d, &sel, OpKind::Outside);
+                    if let Some(o) = d.ops.last_mut() {
+                        o.p.kind = OpKind::Outside;
+                        o.p.depth = depth;
+                    }
+                    BoxCut::Added
                 }
-                BoxCut::Added
-            }
-        };
-        (sel, cut)
-    })?;
-    let (sel, cut) = o.value;
-    doc.set_selection(sel);
+            };
+            (sel, cut)
+        },
+        |(sel, _): &(Selection, _)| Some(sel.clone()),
+    )?;
+    let (_, cut) = o.value;
     Ok(Outcome {
         value: cut,
         changed: o.changed,
@@ -280,10 +296,7 @@ pub fn text_to_outlines(doc: &mut Document, gid: i64) -> Result<Outcome<()>, Edi
 
 /// Edit > Group: the selected objects become one group, which becomes the selection.
 pub fn group(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, EditError> {
-    let o = run(doc, None, |d| crate::selection::group(d, sel))?;
-    if let Some(s) = o.value {
-        doc.set_selection(s);
-    }
+    let o = run_selecting(doc, None, |d| crate::selection::group(d, sel), Clone::clone)?;
     Ok(Outcome {
         value: (),
         changed: o.changed,

@@ -4,7 +4,7 @@
 use crate::selection::Selection;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::{run, Outcome};
+use super::{run, run_selecting, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
 use crate::i18n::{tr, tr_f};
@@ -14,38 +14,42 @@ use crate::{parts, shapes};
 
 /// Duplicate: copies of the selected shapes and instances in the same place; the copies become the selection.
 pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selection>, EditError> {
-    let o = run(doc, Some(tr("Duplicate")), |d| {
-        let pos = ids::positions(d, sel);
-        let mut new = Vec::with_capacity(pos.len());
-        let mut gc = shapes::GroupCopies::new(&d.loops);
-        let mut text_copies: HashMap<i64, Option<i64>> = HashMap::new();
-        for i in pos {
-            let orig = d.loops[i].id;
-            let mut l = d.loops[i].clone();
-            gc.apply(&mut l); // a copy of a group is a group of its own (and gets id = 0)
-                              // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's
-                              // shape is loose
-            l.grp = l.grp.and_then(|g| {
-                *text_copies
-                    .entry(g)
-                    .or_insert_with(|| shapes::copy_text_group(d, g))
-            });
-            new.push((orig, l));
-        }
-        // a duplicated instance is a new placement of the same Part, in the same place, as a duplicated shape is
-        let mut fresh: Selection = parts::duplicate_instances(d, sel, 0.0, 0.0)
-            .into_iter()
-            .collect();
-        for (orig, mut l) in new {
-            let to = ids::fresh(d);
-            l.id = to;
-            d.loops.push(l);
-            shapes::tabs_copy(&mut d.ops, orig, to);
-            fresh.insert(to);
-        }
-        fresh
-    })?;
-    doc.set_selection(o.value.clone());
+    let o = run_selecting(
+        doc,
+        Some(tr("Duplicate")),
+        |d| {
+            let pos = ids::positions(d, sel);
+            let mut new = Vec::with_capacity(pos.len());
+            let mut gc = shapes::GroupCopies::new(&d.loops);
+            let mut text_copies: HashMap<i64, Option<i64>> = HashMap::new();
+            for i in pos {
+                let orig = d.loops[i].id;
+                let mut l = d.loops[i].clone();
+                gc.apply(&mut l); // a copy of a group is a group of its own (and gets id = 0)
+                                  // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's
+                                  // shape is loose
+                l.grp = l.grp.and_then(|g| {
+                    *text_copies
+                        .entry(g)
+                        .or_insert_with(|| shapes::copy_text_group(d, g))
+                });
+                new.push((orig, l));
+            }
+            // a duplicated instance is a new placement of the same Part, in the same place, as a duplicated shape is
+            let mut fresh: Selection = parts::duplicate_instances(d, sel, 0.0, 0.0)
+                .into_iter()
+                .collect();
+            for (orig, mut l) in new {
+                let to = ids::fresh(d);
+                l.id = to;
+                d.loops.push(l);
+                shapes::tabs_copy(&mut d.ops, orig, to);
+                fresh.insert(to);
+            }
+            fresh
+        },
+        |fresh| Some(fresh.clone()),
+    )?;
     Ok(o)
 }
 
@@ -82,8 +86,12 @@ pub fn offset(
         notes: vec![],
         select: crate::tools::AfterSelect::Results,
     };
-    let o = run(doc, Some(tr(plan.label)), |d| plan.apply_to(d))?;
-    doc.set_selection(o.value);
+    let o = run_selecting(
+        doc,
+        Some(tr(plan.label)),
+        |d| plan.apply_to(d),
+        |sel| Some(sel.clone()),
+    )?;
     Ok(Outcome {
         value: skips,
         changed: o.changed,
@@ -99,18 +107,22 @@ pub fn combine(
     result: Vec<LoopData>,
     keep: bool,
 ) -> Result<Outcome<()>, EditError> {
-    let o = run(doc, Some(tr("Combine shapes")), |d| {
-        if !keep {
-            let idx_set: HashSet<ObjectId> = ids_in.iter().copied().collect();
-            d.loops.retain(|l| !idx_set.contains(&l.id));
-            shapes::tabs_drop(&mut d.ops, ids_in);
-        }
-        let start = d.loops.len();
-        d.loops.extend(result);
-        ids::normalize(d);
-        d.loops[start..].iter().map(|l| l.id).collect::<Selection>()
-    })?;
-    doc.set_selection(o.value);
+    let o = run_selecting(
+        doc,
+        Some(tr("Combine shapes")),
+        |d| {
+            if !keep {
+                let idx_set: HashSet<ObjectId> = ids_in.iter().copied().collect();
+                d.loops.retain(|l| !idx_set.contains(&l.id));
+                shapes::tabs_drop(&mut d.ops, ids_in);
+            }
+            let start = d.loops.len();
+            d.loops.extend(result);
+            ids::normalize(d);
+            d.loops[start..].iter().map(|l| l.id).collect::<Selection>()
+        },
+        |made| Some(made.clone()),
+    )?;
     Ok(Outcome {
         value: (),
         changed: o.changed,
@@ -151,14 +163,16 @@ pub fn mirror_copy(
     } else {
         tr("Mirror-copy top to bottom")
     };
-    let o = run(doc, Some(label), |d| {
-        let mut f = shapes::mirror_copy_selection(d, sel, left_right, gap);
-        f.extend(parts::mirror_copy_instances(d, sel, left_right, gap));
-        f
-    })?;
-    if !o.value.is_empty() {
-        doc.set_selection(o.value.into_iter().collect());
-    }
+    let o = run_selecting(
+        doc,
+        Some(label),
+        |d| {
+            let mut f = shapes::mirror_copy_selection(d, sel, left_right, gap);
+            f.extend(parts::mirror_copy_instances(d, sel, left_right, gap));
+            f
+        },
+        |made| (!made.is_empty()).then(|| made.iter().copied().collect()),
+    )?;
     Ok(Outcome {
         value: (),
         changed: o.changed,
@@ -183,13 +197,17 @@ pub fn rotate(
 
 /// Adds a drawn shape with a new id, which becomes the selection.
 pub fn add_shape(doc: &mut Document, mut l: LoopData) -> Result<Outcome<ObjectId>, EditError> {
-    let o = run(doc, None, |d| {
-        l.id = ids::fresh(d);
-        let id = l.id;
-        d.loops.push(l);
-        id
-    })?;
-    doc.set_selection([o.value].into_iter().collect());
+    let o = run_selecting(
+        doc,
+        None,
+        |d| {
+            l.id = ids::fresh(d);
+            let id = l.id;
+            d.loops.push(l);
+            id
+        },
+        |id| Some([*id].into_iter().collect()),
+    )?;
     Ok(o)
 }
 

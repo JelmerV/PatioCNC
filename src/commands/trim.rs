@@ -3,7 +3,7 @@
 use crate::ids::ObjectId;
 use crate::selection::Selection;
 
-use super::{run, Outcome};
+use super::{run, run_selecting, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::model::LoopData;
@@ -22,24 +22,28 @@ pub fn trim(
     else {
         return run(doc, None, |_| ());
     };
-    let o = run(doc, None, |d| {
-        let n_before = d.loops.len();
-        let mut it = pieces.into_iter();
-        match it.next() {
-            // the first piece takes the shape's place, so every other shape keeps its position
-            Some(first) => {
-                d.loops[t] = first;
-                d.loops.extend(it);
+    let o = run_selecting(
+        doc,
+        None,
+        |d| {
+            let n_before = d.loops.len();
+            let mut it = pieces.into_iter();
+            match it.next() {
+                // the first piece takes the shape's place, so every other shape keeps its position
+                Some(first) => {
+                    d.loops[t] = first;
+                    d.loops.extend(it);
+                }
+                None => {
+                    let gone = d.loops[t].id;
+                    d.loops.remove(t);
+                    shapes::tabs_drop(&mut d.ops, &[gone]);
+                }
             }
-            None => {
-                let gone = d.loops[t].id;
-                d.loops.remove(t);
-                shapes::tabs_drop(&mut d.ops, &[gone]);
-            }
-        }
-        join_after_trim(d, t, n_before)
-    })?;
-    doc.set_selection(o.value);
+            join_after_trim(d, t, n_before)
+        },
+        |sel| Some(sel.clone()),
+    )?;
     Ok(Outcome {
         value: (),
         changed: o.changed,

@@ -4,7 +4,7 @@
 use crate::selection::Selection;
 use std::collections::HashMap;
 
-use super::{edit_shapes, run, Outcome};
+use super::{edit_shapes, run, run_selecting, Outcome};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::i18n::tr;
@@ -77,28 +77,32 @@ pub fn dogbones(
     idx: &[usize],
     result: Vec<LoopData>,
 ) -> Result<Outcome<Vec<i64>>, EditError> {
-    let o = run(doc, Some(tr("Dog-bone corners")), |d| {
-        let texts = text_groups(d, idx.iter().filter_map(|&i| d.loops.get(i)).map(|l| l.grp));
-        let gone: Vec<ObjectId> = idx
-            .iter()
-            .filter_map(|&i| d.loops.get(i))
-            .map(|l| l.id)
-            .collect();
-        for &i in idx.iter().rev() {
-            d.loops.remove(i);
-        }
-        shapes::tabs_drop(&mut d.ops, &gone);
-        unmake_texts(d, &texts);
-        let start = d.loops.len();
-        d.loops.extend(result);
-        crate::ids::normalize(d);
-        (
-            d.loops[start..].iter().map(|l| l.id).collect::<Selection>(),
-            texts,
-        )
-    })?;
-    let (sel, texts) = o.value;
-    doc.set_selection(sel);
+    let o = run_selecting(
+        doc,
+        Some(tr("Dog-bone corners")),
+        |d| {
+            let texts = text_groups(d, idx.iter().filter_map(|&i| d.loops.get(i)).map(|l| l.grp));
+            let gone: Vec<ObjectId> = idx
+                .iter()
+                .filter_map(|&i| d.loops.get(i))
+                .map(|l| l.id)
+                .collect();
+            for &i in idx.iter().rev() {
+                d.loops.remove(i);
+            }
+            shapes::tabs_drop(&mut d.ops, &gone);
+            unmake_texts(d, &texts);
+            let start = d.loops.len();
+            d.loops.extend(result);
+            crate::ids::normalize(d);
+            (
+                d.loops[start..].iter().map(|l| l.id).collect::<Selection>(),
+                texts,
+            )
+        },
+        |(sel, _): &(Selection, _)| Some(sel.clone()),
+    )?;
+    let (_, texts) = o.value;
     Ok(Outcome {
         value: texts,
         changed: o.changed,

@@ -657,3 +657,19 @@ fn the_kept_working_copy_follows_every_kind_of_write() {
         );
     }
 }
+
+#[test]
+fn a_command_that_selects_its_results_puts_the_earlier_selection_back_on_undo() {
+    // the selection is part of the step: after Duplicate and Undo the originals are selected again, not nothing
+    let mut d = doc();
+    let picked = sel(&[1, 2]);
+    d.set_selection(picked.clone());
+    let copies = modify::duplicate(&mut d, &picked).unwrap().value;
+    assert_eq!(copies.len(), 2);
+    assert_eq!(d.selection(), &copies);
+    assert_eq!(d.history().undo_len(), 1);
+    assert!(d.undo(Scope::All).is_some());
+    assert_eq!(d.selection(), &picked);
+    assert!(d.redo(Scope::All).is_some());
+    assert_eq!(d.selection(), &copies);
+}

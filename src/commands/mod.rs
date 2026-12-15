@@ -124,6 +124,28 @@ pub(crate) fn run<R>(
     on_working_copy(doc, label, false, f)
 }
 
+/// [`run`] for a command whose results become the selection: `pick` reads it from what `f` returned (`None`: the
+/// selection stays), and it is part of the step, so undo puts the earlier selection back with the content and redo the
+/// new one. A step that changed nothing only sets the selection.
+pub(crate) fn run_selecting<R>(
+    doc: &mut Document,
+    label: Option<&str>,
+    f: impl FnOnce(&mut ProjectData) -> R,
+    pick: impl FnOnce(&R) -> Option<Selection>,
+) -> Result<Outcome<R>, EditError> {
+    let (r, changes) = derived(doc.data(), f);
+    let select = pick(&r);
+    let changed = if changes.is_empty() {
+        if let Some(s) = select {
+            doc.set_selection(s);
+        }
+        Changed::default()
+    } else {
+        doc.apply_selecting(label, changes, select)?
+    };
+    Ok(outcome(doc, r, changed))
+}
+
 /// One frame of a gesture built by [`derived`]: joins the open gesture, as [`Document::apply_continuous`].
 pub(crate) fn run_continuous<R>(
     doc: &mut Document,

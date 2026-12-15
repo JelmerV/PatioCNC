@@ -270,13 +270,13 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
         if crate::icons::icon_button_why(
             ui,
             Icon::Offset,
-            app.tools.offset.open,
+            app.tools.host.is_open(patiocnc_core::tools::offset::ID),
             patiocnc_core::why::offset(app.doc.data(), app.doc.selection()).map(tr),
             tr("Offset: a copy of the selection grown or shrunk by a distance"),
         )
         .clicked()
         {
-            app.toggle_tool_window(crate::app::ToolWin::Offset);
+            app.toggle_tool_window(crate::app::ToolWin::Shape(patiocnc_core::tools::offset::ID));
         }
         if crate::icons::icon_button_why(
             ui,

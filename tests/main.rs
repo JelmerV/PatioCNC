@@ -72,6 +72,7 @@ mod tabs;
 mod test_registration;
 mod timing;
 mod tool_rack;
+mod tools;
 mod trochoidal;
 mod tx35;
 mod vcarve_flat;

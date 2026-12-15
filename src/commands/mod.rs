@@ -585,6 +585,7 @@ pub mod modify;
 pub mod parts;
 pub mod project;
 pub mod tabs;
+pub mod tools;
 pub mod trim;
 
 #[cfg(test)]

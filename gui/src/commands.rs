@@ -213,11 +213,11 @@ mod tests {
         let mut app = App::new(None);
         app.canvas.node_edit = Some(patiocnc_core::ids::ObjectId::NONE);
         app.doc.sel_mut().insert(patiocnc_core::ids::ObjectId::NONE);
-        app.tools.offset.open = true;
+        app.open_tool_window(crate::app::ToolWin::Shape(patiocnc_core::tools::offset::ID));
         app.run_action(&ctx, ActionId::ToolRect);
         assert_eq!(app.canvas.mode, Mode::Rect);
         assert!(app.canvas.node_edit.is_none() && app.doc.selection().is_empty());
-        assert!(!app.tools.offset.open);
+        assert!(app.tools.host.open.is_none());
     }
 
     #[test]

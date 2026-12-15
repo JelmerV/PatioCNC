@@ -1,0 +1,196 @@
+use super::*;
+use crate::i18n::n_;
+
+const CHOICES: &[Choice] = &[
+    Choice {
+        key: "a",
+        label: n_("Outward"),
+        tip: None,
+    },
+    Choice {
+        key: "b",
+        label: n_("Inward"),
+        tip: None,
+    },
+];
+
+/// One field of every kind.
+const FORM: &[FieldSpec] = &[
+    FieldSpec {
+        key: "len",
+        label: n_("Distance"),
+        tip: None,
+        kind: FieldKind::Length {
+            min: 0.5,
+            max: 10.0,
+            speed: 0.1,
+            decimals: 2,
+        },
+        default: DefaultValue::Length(1.0),
+    },
+    FieldSpec {
+        key: "ang",
+        label: n_("Angle"),
+        tip: None,
+        kind: FieldKind::Angle {
+            min: -90.0,
+            max: 90.0,
+        },
+        default: DefaultValue::Angle(0.0),
+    },
+    FieldSpec {
+        key: "count",
+        label: n_("Copies"),
+        tip: None,
+        kind: FieldKind::Count { min: 1, max: 5 },
+        default: DefaultValue::Count(2),
+    },
+    FieldSpec {
+        key: "flag",
+        label: n_("Keep the original shapes"),
+        tip: None,
+        kind: FieldKind::Bool,
+        default: DefaultValue::Bool(true),
+    },
+    FieldSpec {
+        key: "pick",
+        label: n_("Direction"),
+        tip: None,
+        kind: FieldKind::Choice(CHOICES),
+        default: DefaultValue::Choice("a"),
+    },
+    FieldSpec {
+        key: "cutter",
+        label: n_("Tool"),
+        tip: None,
+        kind: FieldKind::Tool,
+        default: DefaultValue::NoTool,
+    },
+    FieldSpec {
+        key: "name",
+        label: n_("Name"),
+        tip: None,
+        kind: FieldKind::Text { max_chars: 4 },
+        default: DefaultValue::Text("ab"),
+    },
+];
+
+fn ctx_tools() -> Vec<Tool> {
+    crate::shapes::blank_project().data.tools
+}
+
+#[test]
+fn a_form_starts_at_its_defaults_in_its_order() {
+    check_form(FORM).unwrap();
+    let v = Values::defaults(FORM);
+    let keys: Vec<&str> = v.iter().map(|(f, _)| f.key).collect();
+    assert_eq!(
+        keys,
+        ["len", "ang", "count", "flag", "pick", "cutter", "name"]
+    );
+    assert_eq!(v.length("len"), Some(1.0));
+    assert_eq!(v.get("ang"), Some(&FieldValue::Angle(0.0)));
+    assert_eq!(v.get("count"), Some(&FieldValue::Count(2)));
+    assert_eq!(v.flag("flag"), Some(true));
+    assert_eq!(v.choice("pick"), Some("a"));
+    assert_eq!(v.get("cutter"), Some(&FieldValue::Tool(None)));
+    assert_eq!(v.get("name"), Some(&FieldValue::Text("ab".into())));
+    // a typed getter of another kind finds nothing
+    assert_eq!(v.length("flag"), None);
+    assert_eq!(v.get("nope"), None);
+}
+
+#[test]
+fn values_are_finite_in_range_and_of_their_kind() {
+    let tools = ctx_tools();
+    let ctx = FieldContext { tools: &tools };
+    let mut v = Values::defaults(FORM);
+    let before = v.clone();
+    let refused = [
+        ("len", FieldValue::Length(f64::NAN)),
+        ("len", FieldValue::Length(f64::INFINITY)),
+        ("len", FieldValue::Length(0.49)),
+        ("len", FieldValue::Length(10.01)),
+        ("len", FieldValue::Angle(1.0)),
+        ("ang", FieldValue::Angle(-90.5)),
+        ("count", FieldValue::Count(0)),
+        ("count", FieldValue::Count(6)),
+        ("flag", FieldValue::Count(1)),
+        ("pick", FieldValue::Choice("c")),
+        ("cutter", FieldValue::Tool(Some("no such tool".into()))),
+        ("name", FieldValue::Text("abcde".into())),
+        ("nope", FieldValue::Bool(true)),
+    ];
+    for (k, x) in refused {
+        let e = v.set(k, x.clone(), &ctx).unwrap_err();
+        assert!(!e.message().is_empty(), "{k} {x:?}");
+        assert_eq!(v, before, "a refused value changes nothing ({k} {x:?})");
+    }
+    // the limits themselves are in range; nothing is clamped
+    v.set("len", FieldValue::Length(0.5), &ctx).unwrap();
+    v.set("len", FieldValue::Length(10.0), &ctx).unwrap();
+    v.set("ang", FieldValue::Angle(-90.0), &ctx).unwrap();
+    v.set("count", FieldValue::Count(5), &ctx).unwrap();
+    v.set("pick", FieldValue::Choice("b"), &ctx).unwrap();
+    v.set("cutter", FieldValue::Tool(Some(tools[0].id.clone())), &ctx)
+        .unwrap();
+    v.set("name", FieldValue::Text("äöüß".into()), &ctx)
+        .unwrap();
+    assert_eq!(v.length("len"), Some(10.0));
+    assert_eq!(v.choice("pick"), Some("b"));
+    assert_ne!(v.fingerprint(), before.fingerprint());
+}
+
+#[test]
+fn errors_name_the_field_and_the_limits() {
+    let e = validate(&FORM[0], FieldValue::Length(20.0), &FieldContext::default()).unwrap_err();
+    assert_eq!(
+        e,
+        FieldError::OutOfRange {
+            field: "Distance",
+            min: 0.5,
+            max: 10.0
+        }
+    );
+    assert_eq!(e.message(), "“Distance” must be between 0.5 and 10.");
+}
+
+#[test]
+fn the_fingerprint_follows_the_values() {
+    let ctx = FieldContext::default();
+    let (mut a, b) = (Values::defaults(FORM), Values::defaults(FORM));
+    assert_eq!(a.fingerprint(), b.fingerprint());
+    a.set("flag", FieldValue::Bool(false), &ctx).unwrap();
+    assert_ne!(a.fingerprint(), b.fingerprint());
+    a.set("flag", FieldValue::Bool(true), &ctx).unwrap();
+    assert_eq!(a.fingerprint(), b.fingerprint());
+}
+
+#[test]
+fn malformed_forms_are_caught() {
+    let mut dup = FORM.to_vec();
+    dup[1].key = "len";
+    let dup: &'static [FieldSpec] = Box::leak(dup.into_boxed_slice());
+    assert_eq!(check_form(dup), Err(FormError::DuplicateKey("len")));
+    let mut bad = FORM.to_vec();
+    bad[0].key = "Len";
+    assert_eq!(check_form(&bad), Err(FormError::BadKey("Len")));
+    let mut bad = FORM.to_vec();
+    bad[0].default = DefaultValue::Length(0.0);
+    assert!(matches!(
+        check_form(&bad),
+        Err(FormError::BadDefault("len", FieldError::OutOfRange { .. }))
+    ));
+    let mut bad = FORM.to_vec();
+    bad[0].default = DefaultValue::Bool(true);
+    assert!(matches!(
+        check_form(&bad),
+        Err(FormError::BadDefault("len", FieldError::WrongKind { .. }))
+    ));
+    let mut bad = FORM.to_vec();
+    bad[2].kind = FieldKind::Count { min: 3, max: 1 };
+    assert_eq!(check_form(&bad), Err(FormError::BadLimits("count")));
+    let mut bad = FORM.to_vec();
+    bad[4].kind = FieldKind::Choice(&[]);
+    assert_eq!(check_form(&bad), Err(FormError::BadLimits("pick")));
+}

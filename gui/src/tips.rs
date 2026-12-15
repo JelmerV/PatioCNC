@@ -761,7 +761,7 @@ fn the_small_dialogs_show_help_on_labels_and_fields() {
             a.tools.clean.open = true;
         }),
         ("offset", |a: &mut App| {
-            a.tools.offset.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::offset::ID);
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }),

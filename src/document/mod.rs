@@ -713,18 +713,7 @@ impl Document {
     /// True when a selected shape belongs to a locked imported drawing or is on a locked layer, or the selection holds the result
     /// of a linked feature without its sources (`why::linked`): moving, resizing or turning it would not stick.
     pub fn sel_locked(&self) -> bool {
-        if self.sel.is_empty() {
-            return false;
-        }
-        let d = &self.file.data;
-        crate::shapes::linked::held(d, &self.sel)
-            || d.loops
-                .iter()
-                .filter(|l| self.sel.contains(&l.id))
-                .any(|l| loop_locked_ref_in(d, l))
-            || d.instances
-                .iter()
-                .any(|i| self.sel.contains(&i.id) && i.lock)
+        sel_locked_in(&self.file.data, &self.sel)
     }
 
     /// True when shape `id` belongs to a locked imported drawing or is on a locked layer.
@@ -790,6 +779,19 @@ impl Document {
 }
 
 /// Whether `l` is locked, by its own flag or by its group's.
+/// [`Document::sel_locked`] for selection `sel` of project `d`.
+pub fn sel_locked_in(d: &ProjectData, sel: &Selection) -> bool {
+    if sel.is_empty() {
+        return false;
+    }
+    crate::shapes::linked::held(d, sel)
+        || d.loops
+            .iter()
+            .filter(|l| sel.contains(&l.id))
+            .any(|l| loop_locked_ref_in(d, l))
+        || d.instances.iter().any(|i| sel.contains(&i.id) && i.lock)
+}
+
 pub fn loop_locked_ref_in(d: &ProjectData, l: &LoopData) -> bool {
     d.shape_locked(l)
         || l.grp

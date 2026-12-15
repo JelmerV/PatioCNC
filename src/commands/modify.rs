@@ -57,58 +57,38 @@ pub struct OffsetSkips {
 }
 
 /// Grows (or shrinks) the selected closed shapes by `dist` mm. With `keep` the originals stay and the results are added;
-/// otherwise a result replaces its original. The results become the selection.
+/// otherwise a result replaces its original. The results become the selection. The registered Offset tool
+/// (`tools::offset`) plans the same edits and commits them through `commands::tools::commit`.
 pub fn offset(
     doc: &mut Document,
     sel: &Selection,
     dist: f64,
     keep: bool,
 ) -> Result<Outcome<OffsetSkips>, EditError> {
-    let o = run(doc, Some(tr("Offset")), |d| {
-        let mut skips = OffsetSkips::default();
-        let mut added: Vec<LoopData> = vec![];
-        let mut replaced: Vec<ObjectId> = vec![];
-        let mut removed: Vec<ObjectId> = vec![];
-        for pos in ids::positions(d, sel) {
-            let l = d.loops[pos].clone();
-            let id = l.id;
-            if !l.closed() {
-                skips.open += 1;
-                continue;
-            }
-            let mut res = shapes::offset_loop(&l, dist);
-            if res.is_empty() {
-                skips.vanished += 1;
-                continue;
-            }
-            if keep {
-                added.extend(res);
-            } else if res.len() == 1 {
-                let mut nl = res.swap_remove(0);
-                nl.id = id;
-                d.loops[pos] = nl;
-                replaced.push(id);
-            } else {
-                removed.push(id);
-                added.extend(res);
-            }
+    let ctx = crate::tools::ToolContext {
+        data: doc.data(),
+        selection: sel,
+        revision: doc.edit_ver(),
+    };
+    let (edits, notes) = crate::tools::offset::edits(&ctx, dist, keep);
+    let plan = crate::tools::ToolPlan {
+        key: ctx.key(
+            crate::tools::offset::ID,
+            &crate::settings::Values::defaults(crate::tools::offset::DESCRIPTOR.fields),
+        ),
+        label: crate::tools::offset::DESCRIPTOR.title,
+        edits,
+        notes,
+    };
+    let mut skips = OffsetSkips::default();
+    for n in &plan.notes {
+        match *n {
+            crate::tools::ToolNote::OpenSkipped(k) => skips.open = k,
+            crate::tools::ToolNote::TooSmall { count, .. } => skips.vanished = count,
         }
-        if !removed.is_empty() {
-            let rem_set: HashSet<ObjectId> = removed.iter().copied().collect();
-            d.loops.retain(|l| !rem_set.contains(&l.id));
-            shapes::tabs_drop(&mut d.ops, &removed);
-        }
-        let start = d.loops.len();
-        d.loops.extend(added);
-        ids::normalize(d);
-        let fresh = d.loops[start..].iter().map(|l| l.id);
-        (
-            skips,
-            replaced.iter().copied().chain(fresh).collect::<Selection>(),
-        )
-    })?;
-    let (skips, new_sel) = o.value;
-    doc.set_selection(new_sel);
+    }
+    let o = run(doc, Some(tr(plan.label)), |d| plan.apply_to(d))?;
+    doc.set_selection(o.value);
     Ok(Outcome {
         value: skips,
         changed: o.changed,

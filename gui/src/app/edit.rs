@@ -426,9 +426,8 @@ impl App {
 
     /// Safety net for any way of opening a tool window: when more than one is open, the one opened last stays.
     pub fn one_tool_window(&mut self) {
-        const ALL: [ToolWin; 12] = [
+        const FIXED: [ToolWin; 11] = [
             ToolWin::Align,
-            ToolWin::Offset,
             ToolWin::TileFill,
             ToolWin::Array,
             ToolWin::Nest,
@@ -440,10 +439,13 @@ impl App {
             ToolWin::Surface,
             ToolWin::Relief,
         ];
-        let open: Vec<ToolWin> = ALL
-            .into_iter()
-            .filter(|w| self.tool_window_open(*w))
-            .collect();
+        let all = || {
+            patiocnc_core::tools::REGISTRY
+                .iter()
+                .map(|t| ToolWin::Shape(t.descriptor().id))
+                .chain(FIXED)
+        };
+        let open: Vec<ToolWin> = all().filter(|w| self.tool_window_open(*w)).collect();
         if open.len() > 1 {
             let newest = open
                 .iter()
@@ -452,10 +454,7 @@ impl App {
                 .unwrap_or(open[open.len() - 1]);
             self.open_tool_window(newest);
         }
-        self.tools.seen = ALL
-            .into_iter()
-            .filter(|w| self.tool_window_open(*w))
-            .collect();
+        self.tools.seen = all().filter(|w| self.tool_window_open(*w)).collect();
     }
 
     /// Opens the window of a selection tool. Only one tool is active at a time, so every other tool window closes, the Text tool too.
@@ -467,7 +466,7 @@ impl App {
         self.close_text_window();
         match w {
             ToolWin::Align => self.tools.align.open = true,
-            ToolWin::Offset => self.tools.offset.open = true,
+            ToolWin::Shape(id) => self.tools.host.open = Some(id),
             ToolWin::TileFill => self.open_tile_fill(),
             ToolWin::Array => {
                 self.array_load();
@@ -491,7 +490,7 @@ impl App {
     /// tool's window can close; when nothing happened it stays open for new values.
     /// The tools that change or replace the selected shapes: they leave locked ones alone.
     pub fn changes_selection(tool: &str) -> bool {
-        matches!(tool, "corners" | "combine" | "offset" | "fingers" | "nest")
+        matches!(tool, "corners" | "combine" | "fingers" | "nest")
     }
 
     /// Why tool `tool` leaves the selection alone: some of it is locked, or it holds the result of a linked feature that the
@@ -541,7 +540,9 @@ impl App {
     }
 
     /// Grows (or shrinks) the selected closed shapes by `dist` mm. With `keep` the originals stay and the
-    /// results are added; otherwise a result replaces its original. Returns a note when something was skipped.
+    /// results are added; otherwise a result replaces its original. Returns a note when something was skipped. For tests and the
+    /// action fuzz: the Offset window applies through the tool host (`toolhost`), with the same plan and commit.
+    #[cfg(test)]
     pub fn offset_selection(&mut self, dist: f64, keep: bool) -> Option<String> {
         if self.doc.selection().is_empty() || dist.abs() < 1e-9 {
             return None;
@@ -552,22 +553,18 @@ impl App {
             open: skipped,
             vanished,
         } = self.command(r)?;
-        let mut notes = vec![];
-        if skipped > 0 {
-            notes.push(patiocnc_core::i18n::tr_n(
-                skipped as u64,
-                "{n} open shape cannot be offset",
-                "{n} open shapes cannot be offset",
-            ));
-        }
-        if vanished > 0 {
-            notes.push(patiocnc_core::i18n::tr_nf(
-                vanished as u64,
-                "{n} shape is too small to shrink by {d} mm",
-                "{n} shapes are too small to shrink by {d} mm",
-                &[("d", &dist.abs())],
-            ));
-        }
+        use patiocnc_core::tools::ToolNote;
+        let notes: Vec<String> = [
+            (skipped > 0).then_some(ToolNote::OpenSkipped(skipped)),
+            (vanished > 0).then_some(ToolNote::TooSmall {
+                count: vanished,
+                distance_mm: dist.abs(),
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .map(ToolNote::message)
+        .collect();
         if notes.is_empty() {
             None
         } else {

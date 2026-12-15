@@ -1,0 +1,138 @@
+//! The shared renderer draws every field kind, changes nothing on its own and shows lengths in the display units.
+use super::*;
+use eframe::egui::{Pos2, Rect};
+use patiocnc_core::i18n::n_;
+use patiocnc_core::settings::{Choice, DefaultValue};
+
+const THREE: &[Choice] = &[
+    Choice {
+        key: "a",
+        label: n_("Outward"),
+        tip: None,
+    },
+    Choice {
+        key: "b",
+        label: n_("Inward"),
+        tip: None,
+    },
+    Choice {
+        key: "c",
+        label: n_("Direction"),
+        tip: None,
+    },
+];
+const TWO: &[Choice] = &[THREE[0], THREE[1]];
+
+const EVERY_KIND: &[FieldSpec] = &[
+    FieldSpec {
+        key: "len",
+        label: n_("Distance"),
+        tip: Some(n_("Grow the shapes")),
+        kind: FieldKind::Length {
+            min: 0.01,
+            max: 500.0,
+            speed: 0.05,
+            decimals: 2,
+        },
+        default: DefaultValue::Length(12.7),
+    },
+    FieldSpec {
+        key: "ang",
+        label: n_("Angle"),
+        tip: None,
+        kind: FieldKind::Angle {
+            min: 0.0,
+            max: 90.0,
+        },
+        default: DefaultValue::Angle(45.0),
+    },
+    FieldSpec {
+        key: "n",
+        label: n_("Copies"),
+        tip: None,
+        kind: FieldKind::Count { min: 1, max: 9 },
+        default: DefaultValue::Count(3),
+    },
+    FieldSpec {
+        key: "two",
+        label: n_("Direction"),
+        tip: None,
+        kind: FieldKind::Choice(TWO),
+        default: DefaultValue::Choice("b"),
+    },
+    FieldSpec {
+        key: "three",
+        label: n_("Direction"),
+        tip: None,
+        kind: FieldKind::Choice(THREE),
+        default: DefaultValue::Choice("c"),
+    },
+    FieldSpec {
+        key: "tool",
+        label: n_("Tool"),
+        tip: None,
+        kind: FieldKind::Tool,
+        default: DefaultValue::NoTool,
+    },
+    FieldSpec {
+        key: "text",
+        label: n_("Name"),
+        tip: None,
+        kind: FieldKind::Text { max_chars: 20 },
+        default: DefaultValue::Text("plate"),
+    },
+    FieldSpec {
+        key: "flag",
+        label: n_("Keep the original shapes"),
+        tip: None,
+        kind: FieldKind::Bool,
+        default: DefaultValue::Bool(true),
+    },
+];
+
+/// Draws the form a few frames; returns whether any frame changed a value and the length fields' (inches, at) records.
+fn draw(values: &mut Values, inches: bool) -> (bool, Vec<bool>) {
+    let ctx = egui::Context::default();
+    crate::widgets::set_inches(&ctx, inches);
+    let tools = patiocnc_core::shapes::blank_project().data.tools;
+    let fctx = FieldContext { tools: &tools };
+    let mut changed = false;
+    let mut log = vec![];
+    for i in 0..3 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0))),
+            time: Some(0.1 * (i + 1) as f64),
+            ..Default::default()
+        };
+        let _ = crate::headless::run_ui(&ctx, input, |ui| {
+            changed |= form(ui, "every_kind", values, &fctx);
+        });
+        log = crate::widgets::numlog::take(&ctx);
+    }
+    (changed, log.into_iter().map(|e| e.inches).collect())
+}
+
+#[test]
+fn every_kind_draws_and_changes_nothing_by_itself() {
+    patiocnc_core::settings::check_form(EVERY_KIND).unwrap();
+    let mut v = Values::defaults(EVERY_KIND);
+    let before = v.clone();
+    let (changed, nums) = draw(&mut v, false);
+    assert!(!changed);
+    assert_eq!(v, before);
+    // length, angle and count are number fields
+    assert_eq!(nums.len(), 3, "{nums:?}");
+}
+
+#[test]
+fn lengths_follow_the_display_units_and_stay_in_mm() {
+    let mut v = Values::defaults(EVERY_KIND);
+    let (_, metric) = draw(&mut v, false);
+    let (changed, imperial) = draw(&mut v, true);
+    assert!(!changed, "showing inches changes no value");
+    // the length field is the first number field: in inches when the display units are, the angle and count never
+    assert!(!metric[0]);
+    assert!(imperial[0]);
+    assert!(!imperial[1] && !imperial[2]);
+    assert_eq!(v.length("len"), Some(12.7));
+}

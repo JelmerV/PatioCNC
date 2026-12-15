@@ -561,7 +561,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("offset", |a| {
             all_sel(a);
-            a.tools.offset.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::offset::ID);
         }),
         ("shortcuts", |a| a.ui.win.shortcuts = true),
         ("time", |a| a.ui.win.time = true),

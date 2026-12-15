@@ -2,25 +2,6 @@
 use crate::app::ToolWin;
 use patiocnc_core::shapes;
 
-/// Offset dialog state: open, distance (mm), direction, and whether the original shapes stay.
-pub struct OffsetTool {
-    pub open: bool,
-    pub mm: f64,
-    pub inward: bool,
-    pub keep: bool,
-}
-
-impl Default for OffsetTool {
-    fn default() -> Self {
-        Self {
-            open: false,
-            mm: 1.0,
-            inward: false,
-            keep: true,
-        }
-    }
-}
-
 /// Combine dialog state: open, boolean op, whether the originals stay, and whether the last shape is the base.
 pub struct CombineTool {
     pub open: bool,
@@ -50,7 +31,8 @@ pub struct AlignTool {
 /// All floating tool dialogs and generators owned by `App`.
 #[derive(Default)]
 pub struct ToolWindows {
-    pub offset: OffsetTool,
+    /// The registered shape tools' window (`toolhost`): Offset, and every tool `patiocnc_core::tools::REGISTRY` adds.
+    pub host: crate::toolhost::ToolHost,
     pub tile_fill: crate::tile_fill::TileFillTool,
     pub combine: CombineTool,
     pub align: AlignTool,
@@ -83,7 +65,7 @@ impl ToolWindows {
         self.combine.open = false;
         self.array.open = false;
         self.nest.open = false;
-        self.offset.open = false;
+        self.host.close();
         self.tile_fill.open = false;
         self.corners.open = false;
         self.clean.open = false;
@@ -108,7 +90,7 @@ impl ToolWindows {
     pub fn is_open(&self, w: ToolWin) -> bool {
         match w {
             ToolWin::Align => self.align.open,
-            ToolWin::Offset => self.offset.open,
+            ToolWin::Shape(id) => self.host.is_open(id),
             ToolWin::TileFill => self.tile_fill.open,
             ToolWin::Array => self.array.open,
             ToolWin::Nest => self.nest.open,

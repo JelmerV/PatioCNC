@@ -1,0 +1,389 @@
+//! Typed settings fields: what a value is ([`FieldKind`]), what a form asks ([`FieldSpec`]), the value itself ([`FieldValue`]) and
+//! the check every value passes before a tool sees it ([`validate`]).
+//!
+//! One vocabulary for every form (model plan K5): the registered shape tools ([`crate::tools`]) describe their parameters with
+//! it now; the operation cards' `opkind::Setting` rows will describe theirs with the same kinds when Ext 7d gives them a spec.
+//! A form is a `&'static [FieldSpec]`: the order is the order on screen, the keys are stable (tests and scripts name a field by
+//! its key) and every label is a translation key. Lengths are millimetres and angles degrees, whatever the display units are:
+//! the GUI renderer (`gui/src/fields.rs`) converts at the field, as every other length field does.
+//!
+//! [`Values`] holds one value per field of a form, in the form's order. It is built from the defaults and changed only through
+//! [`Values::set`], which validates, so a tool reading [`Values`] reads finite, in-range values of the right kind.
+use crate::i18n::{tr, tr_f};
+use crate::model::Tool;
+
+/// One option of a [`FieldKind::Choice`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Choice {
+    /// The stable key a value holds (never translated, never changed once released).
+    pub key: &'static str,
+    /// What the form shows (a translation key).
+    pub label: &'static str,
+    /// What hovering the option says (a translation key).
+    pub tip: Option<&'static str>,
+}
+
+/// What kind of value a field holds, with its limits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FieldKind {
+    /// A length in mm, `min..=max`; `speed` is the drag step and `decimals` the places shown (in mm; the renderer adapts both to
+    /// inches).
+    Length {
+        min: f64,
+        max: f64,
+        speed: f64,
+        decimals: usize,
+    },
+    /// An angle in degrees, `min..=max`.
+    Angle { min: f64, max: f64 },
+    /// A whole number, `min..=max`.
+    Count { min: i64, max: i64 },
+    /// On or off.
+    Bool,
+    /// One of a fixed list, by key.
+    Choice(&'static [Choice]),
+    /// A cutter of the project's tool list, by its id; `None` is "no tool".
+    Tool,
+    /// Free text of at most `max_chars` characters.
+    Text { max_chars: usize },
+}
+
+/// A field's value. Its variant always matches the field's [`FieldKind`] (see [`validate`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum FieldValue {
+    /// mm
+    Length(f64),
+    /// degrees
+    Angle(f64),
+    Count(i64),
+    Bool(bool),
+    /// The key of a [`Choice`].
+    Choice(&'static str),
+    /// The id of a project tool, or none.
+    Tool(Option<String>),
+    Text(String),
+}
+
+/// One field of a form.
+#[derive(Clone, Copy, Debug)]
+pub struct FieldSpec {
+    /// Stable key, unique within its form.
+    pub key: &'static str,
+    /// The label (a translation key).
+    pub label: &'static str,
+    /// What hovering the field says (a translation key).
+    pub tip: Option<&'static str>,
+    pub kind: FieldKind,
+    /// The value a new form starts with. Must pass [`validate`] (checked by [`check_form`]).
+    pub default: DefaultValue,
+}
+
+/// A default that can live in a `const` (a [`FieldValue`] holds a `String` for text and tools).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DefaultValue {
+    Length(f64),
+    Angle(f64),
+    Count(i64),
+    Bool(bool),
+    Choice(&'static str),
+    /// No tool chosen.
+    NoTool,
+    Text(&'static str),
+}
+
+impl DefaultValue {
+    pub fn value(self) -> FieldValue {
+        match self {
+            DefaultValue::Length(v) => FieldValue::Length(v),
+            DefaultValue::Angle(v) => FieldValue::Angle(v),
+            DefaultValue::Count(v) => FieldValue::Count(v),
+            DefaultValue::Bool(v) => FieldValue::Bool(v),
+            DefaultValue::Choice(k) => FieldValue::Choice(k),
+            DefaultValue::NoTool => FieldValue::Tool(None),
+            DefaultValue::Text(s) => FieldValue::Text(s.to_string()),
+        }
+    }
+}
+
+/// What a validation needs to know besides the field: the cutters a [`FieldKind::Tool`] may name.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FieldContext<'a> {
+    pub tools: &'a [Tool],
+}
+
+/// Why a value was refused.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FieldError {
+    /// The form has no field with this key.
+    UnknownField(String),
+    /// The value is of another kind than the field (a text for a length...).
+    WrongKind { field: &'static str },
+    /// Not a number (NaN or infinite).
+    NotFinite { field: &'static str },
+    /// Outside the field's limits.
+    OutOfRange {
+        field: &'static str,
+        min: f64,
+        max: f64,
+    },
+    /// Not one of the field's choices.
+    UnknownChoice { field: &'static str, key: String },
+    /// No tool of the project has this id.
+    UnknownTool { field: &'static str, id: String },
+    /// Longer than the field allows.
+    TooLong { field: &'static str, max: usize },
+}
+
+impl FieldError {
+    /// The message for the user, translated.
+    pub fn message(&self) -> String {
+        match self {
+            FieldError::UnknownField(k) => tr_f("There is no setting “{key}”.", &[("key", k)]),
+            FieldError::WrongKind { field } => tr_f(
+                "“{field}” cannot take that kind of value.",
+                &[("field", &tr(field))],
+            ),
+            FieldError::NotFinite { field } => {
+                tr_f("“{field}” needs a number.", &[("field", &tr(field))])
+            }
+            FieldError::OutOfRange { field, min, max } => tr_f(
+                "“{field}” must be between {min} and {max}.",
+                &[("field", &tr(field)), ("min", min), ("max", max)],
+            ),
+            FieldError::UnknownChoice { field, key } => tr_f(
+                "“{field}” has no option “{key}”.",
+                &[("field", &tr(field)), ("key", key)],
+            ),
+            FieldError::UnknownTool { field, id } => tr_f(
+                "“{field}”: the project has no tool “{id}”.",
+                &[("field", &tr(field)), ("id", id)],
+            ),
+            FieldError::TooLong { field, max } => tr_f(
+                "“{field}” takes at most {max} characters.",
+                &[("field", &tr(field)), ("max", max)],
+            ),
+        }
+    }
+}
+
+impl std::fmt::Display for FieldError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message())
+    }
+}
+
+impl std::error::Error for FieldError {}
+
+/// Checks `v` against field `spec`: the kind matches, numbers are finite and within the limits, a choice is one of the options,
+/// a tool is one of `ctx.tools` and a text is short enough. Returns the value to store (unchanged: nothing is clamped, so a
+/// value never silently becomes another one).
+pub fn validate(
+    spec: &FieldSpec,
+    v: FieldValue,
+    ctx: &FieldContext,
+) -> Result<FieldValue, FieldError> {
+    let field = spec.label;
+    let range = |x: f64, min: f64, max: f64| {
+        if !x.is_finite() {
+            Err(FieldError::NotFinite { field })
+        } else if x < min || x > max {
+            Err(FieldError::OutOfRange { field, min, max })
+        } else {
+            Ok(())
+        }
+    };
+    match (spec.kind, &v) {
+        (FieldKind::Length { min, max, .. }, FieldValue::Length(x))
+        | (FieldKind::Angle { min, max }, FieldValue::Angle(x)) => range(*x, min, max)?,
+        (FieldKind::Count { min, max }, FieldValue::Count(x)) => {
+            if *x < min || *x > max {
+                return Err(FieldError::OutOfRange {
+                    field,
+                    min: min as f64,
+                    max: max as f64,
+                });
+            }
+        }
+        (FieldKind::Bool, FieldValue::Bool(_)) => {}
+        (FieldKind::Choice(opts), FieldValue::Choice(k)) => {
+            if !opts.iter().any(|o| o.key == *k) {
+                return Err(FieldError::UnknownChoice {
+                    field,
+                    key: k.to_string(),
+                });
+            }
+        }
+        (FieldKind::Tool, FieldValue::Tool(id)) => {
+            if let Some(id) = id {
+                if !ctx.tools.iter().any(|t| &t.id == id) {
+                    return Err(FieldError::UnknownTool {
+                        field,
+                        id: id.clone(),
+                    });
+                }
+            }
+        }
+        (FieldKind::Text { max_chars }, FieldValue::Text(s)) => {
+            if s.chars().count() > max_chars {
+                return Err(FieldError::TooLong {
+                    field,
+                    max: max_chars,
+                });
+            }
+        }
+        _ => return Err(FieldError::WrongKind { field }),
+    }
+    Ok(v)
+}
+
+/// Why a form's declaration is wrong (a programming error the registry tests catch).
+#[derive(Clone, Debug, PartialEq)]
+pub enum FormError {
+    /// Two fields share a key.
+    DuplicateKey(&'static str),
+    /// A key is empty or not lower-case ASCII letters, digits and `_`.
+    BadKey(&'static str),
+    /// A field's limits are empty or not finite, or a choice has no options or repeats a key.
+    BadLimits(&'static str),
+    /// A field's default does not pass its own validation.
+    BadDefault(&'static str, FieldError),
+}
+
+/// Checks a form's declaration: unique, well-formed keys, sound limits and valid defaults.
+pub fn check_form(form: &[FieldSpec]) -> Result<(), FormError> {
+    for (i, f) in form.iter().enumerate() {
+        if f.key.is_empty()
+            || !f
+                .key
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        {
+            return Err(FormError::BadKey(f.key));
+        }
+        if form[..i].iter().any(|g| g.key == f.key) {
+            return Err(FormError::DuplicateKey(f.key));
+        }
+        let sound = match f.kind {
+            FieldKind::Length {
+                min, max, speed, ..
+            } => min.is_finite() && max.is_finite() && min <= max && speed > 0.0,
+            FieldKind::Angle { min, max } => min.is_finite() && max.is_finite() && min <= max,
+            FieldKind::Count { min, max } => min <= max,
+            FieldKind::Choice(opts) => {
+                !opts.is_empty()
+                    && opts.iter().enumerate().all(|(j, o)| {
+                        !o.key.is_empty() && !opts[..j].iter().any(|p| p.key == o.key)
+                    })
+            }
+            FieldKind::Bool | FieldKind::Tool | FieldKind::Text { .. } => true,
+        };
+        if !sound {
+            return Err(FormError::BadLimits(f.key));
+        }
+        validate(f, f.default.value(), &FieldContext::default())
+            .map_err(|e| FormError::BadDefault(f.key, e))?;
+    }
+    Ok(())
+}
+
+/// True when `a` and `b` are the same form: the same keys in the same order (a `const` form may sit at more than one address).
+pub fn same_form(a: &[FieldSpec], b: &[FieldSpec]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.key == y.key)
+}
+
+/// One validated value per field of a form, in the form's order.
+#[derive(Clone, Debug)]
+pub struct Values {
+    form: &'static [FieldSpec],
+    vals: Vec<FieldValue>,
+}
+
+impl PartialEq for Values {
+    /// Same form (the same declaration) and equal values.
+    fn eq(&self, other: &Values) -> bool {
+        same_form(self.form, other.form) && self.vals == other.vals
+    }
+}
+
+impl Values {
+    /// The form's defaults.
+    pub fn defaults(form: &'static [FieldSpec]) -> Values {
+        Values {
+            form,
+            vals: form.iter().map(|f| f.default.value()).collect(),
+        }
+    }
+
+    pub fn form(&self) -> &'static [FieldSpec] {
+        self.form
+    }
+
+    /// The value of field `key`.
+    pub fn get(&self, key: &str) -> Option<&FieldValue> {
+        self.form
+            .iter()
+            .position(|f| f.key == key)
+            .map(|i| &self.vals[i])
+    }
+
+    /// The fields with their values, in the form's order.
+    pub fn iter(&self) -> impl Iterator<Item = (&'static FieldSpec, &FieldValue)> {
+        self.form.iter().zip(&self.vals)
+    }
+
+    /// Sets field `key` to `v` when [`validate`] accepts it; otherwise nothing changes.
+    pub fn set(&mut self, key: &str, v: FieldValue, ctx: &FieldContext) -> Result<(), FieldError> {
+        let i = self
+            .form
+            .iter()
+            .position(|f| f.key == key)
+            .ok_or_else(|| FieldError::UnknownField(key.to_string()))?;
+        self.vals[i] = validate(&self.form[i], v, ctx)?;
+        Ok(())
+    }
+
+    /// The length (mm) of field `key`; `None` when the form has no such length field.
+    pub fn length(&self, key: &str) -> Option<f64> {
+        match self.get(key) {
+            Some(FieldValue::Length(v)) => Some(*v),
+            _ => None,
+        }
+    }
+
+    /// The on/off value of field `key`.
+    pub fn flag(&self, key: &str) -> Option<bool> {
+        match self.get(key) {
+            Some(FieldValue::Bool(v)) => Some(*v),
+            _ => None,
+        }
+    }
+
+    /// The choice key of field `key`.
+    pub fn choice(&self, key: &str) -> Option<&'static str> {
+        match self.get(key) {
+            Some(FieldValue::Choice(k)) => Some(k),
+            _ => None,
+        }
+    }
+
+    /// A stable hash of the values, for preview caches: equal values hash equal (lengths and angles by their bits).
+    pub fn fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for (f, v) in self.iter() {
+            f.key.hash(&mut h);
+            match v {
+                FieldValue::Length(x) | FieldValue::Angle(x) => x.to_bits().hash(&mut h),
+                FieldValue::Count(x) => x.hash(&mut h),
+                FieldValue::Bool(x) => x.hash(&mut h),
+                FieldValue::Choice(k) => k.hash(&mut h),
+                FieldValue::Tool(t) => t.hash(&mut h),
+                FieldValue::Text(s) => s.hash(&mut h),
+            }
+        }
+        h.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests;

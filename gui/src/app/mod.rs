@@ -255,7 +255,8 @@ pub enum Level {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ToolWin {
     Align,
-    Offset,
+    /// A registered shape tool (`patiocnc_core::tools::REGISTRY`), drawn by `toolhost`.
+    Shape(patiocnc_core::tools::ToolId),
     TileFill,
     Array,
     Nest,
@@ -290,7 +291,7 @@ pub struct App {
     pub tp: Toolpaths,
     /// Tool libraries, machines, and their stores.
     pub libs: Libraries,
-    /// Floating tool windows (Offset, Combine, Align, Text, Trace, Array, Nest, Corners, Fingers, Clean, Surface, Relief, Box, 3D import, Picture).
+    /// Floating tool windows (the registered shape tools, Combine, Align, Text, Trace, Array, Nest, Corners, Fingers, Clean, Surface, Relief, Box, 3D import, Picture).
     pub tools: ToolWindows,
     /// 2D canvas camera, active drawing/editing mode, snapping, display toggles, and preview textures.
     pub canvas: CanvasState,

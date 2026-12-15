@@ -72,11 +72,10 @@ type Section = (String, Vec<(String, String)>);
 fn section(title: &'static str, groups: &[Group], extra: HandRows) -> Section {
     let mut rows: Vec<(String, String)> = ACTIONS
         .iter()
-        .filter(|a| groups.contains(&a.group) && !a.keys.is_empty())
+        .filter(|a| groups.contains(&a.group) && a.shortcuts().next().is_some())
         .map(|a| {
             (
-                a.keys
-                    .iter()
+                a.shortcuts()
                     .map(|k| k.text())
                     .collect::<Vec<_>>()
                     .join(" / "),
@@ -245,7 +244,7 @@ mod tests {
             .collect();
         let missing: Vec<&str> = ACTIONS
             .iter()
-            .filter(|a| !a.keys.is_empty() && !shown.contains(&tr(a.label).to_string()))
+            .filter(|a| a.shortcuts().next().is_some() && !shown.contains(&tr(a.label).to_string()))
             .map(|a| a.label)
             .collect();
         assert!(

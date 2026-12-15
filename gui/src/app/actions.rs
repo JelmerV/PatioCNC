@@ -6,6 +6,7 @@ use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
 use eframe::egui::{self, Key, Modifiers, Ui};
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{n_, tr, tr_f};
+use patiocnc_core::tools::{Chord, ToolDescriptor};
 use patiocnc_core::workflow::{self, StepOf};
 
 /// One action. The order of the variants is the order of [`ACTIONS`].
@@ -236,6 +237,32 @@ pub struct Action {
     pub run: fn(&mut App, &egui::Context),
     /// For a toggle: whether it is on (the menus show a check box).
     pub checked: Option<fn(&App) -> bool>,
+    /// The registered shape tool this action opens: its key, if it has one, comes from the descriptor.
+    pub tool: Option<&'static ToolDescriptor>,
+}
+
+impl Action {
+    /// Every key of the action: its own and its tool's. The first one is shown in the menus.
+    pub fn shortcuts(&self) -> impl Iterator<Item = Shortcut> + '_ {
+        self.keys
+            .iter()
+            .copied()
+            .chain(self.tool.and_then(|d| d.shortcut).and_then(chord))
+    }
+}
+
+/// A tool descriptor's key combination as a [`Shortcut`] (`None` for a key egui does not name).
+pub(crate) fn chord(c: Chord) -> Option<Shortcut> {
+    Key::from_name(&c.key.to_string()).map(|key| Shortcut {
+        mods: Modifiers {
+            alt: false,
+            ctrl: false,
+            shift: c.shift,
+            mac_cmd: false,
+            command: c.command,
+        },
+        key,
+    })
 }
 
 fn ok(_: &App) -> Option<String> {
@@ -330,12 +357,34 @@ macro_rules! act {
         Action {
             id: ActionId::$id, label: $label, short: act!(@opt $($short)?), tip: act!(@opt $($tip)?), keys: &[$($k),*],
             step: StepOf::$step, group: Group::$group, palette: $pal, why: $why, run: $run, checked: act!(@optf $($checked)?),
+            tool: None,
         }
     };
     (@opt) => { None };
     (@opt $v:expr) => { Some($v) };
     (@optf) => { None };
     (@optf $v:expr) => { Some($v) };
+}
+
+/// The action of a registered shape tool: label, palette words, step and key come from its descriptor (`patiocnc_core::tools`),
+/// so no metadata is written twice; it opens the tool's window in the tool host.
+macro_rules! tool_act {
+    ($id:ident, $desc:path, $group:ident) => {
+        Action {
+            id: ActionId::$id,
+            label: $desc.name,
+            short: None,
+            tip: None,
+            keys: &[],
+            step: $desc.step,
+            group: Group::$group,
+            palette: Some($desc.palette),
+            why: |a| a.shape_tool_why(&$desc),
+            run: |a, _| a.open_tool_window(ToolWin::Shape($desc.id)),
+            checked: None,
+            tool: Some(&$desc),
+        }
+    };
 }
 
 macro_rules! toggle {
@@ -421,7 +470,7 @@ pub static ACTIONS: &[Action] = &[
     act!(Align, n_("Align…"), Modify, Any, keys: [], palette: Some("centre distribute"), why: |a| if a.doc.selection().is_empty() { Some(tr("Select a shape first").into()) } else if a.sel_locked() { Some(tr("This drawing is locked").into()) } else { None }, run: |a, _| a.open_tool_window(ToolWin::Align)),
     act!(Array, n_("Array and copy…"), Modify, Any, keys: [], palette: Some("grid copies repeat"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Array)),
     act!(Nest, n_("Nest on the stock…"), Modify, Any, keys: [], palette: Some("pack layout"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Nest)),
-    act!(Offset, n_("Offset…"), Modify, Design, keys: [], palette: Some("grow shrink outline"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Offset)),
+    tool_act!(Offset, patiocnc_core::tools::offset::DESCRIPTOR, Modify),
     act!(TileFill, n_("Tile Fill…"), Modify, Design, keys: [], palette: Some("repeat pattern tile boundary"), why: ok, run: |a, _| a.open_tool_window(ToolWin::TileFill)),
     act!(LinkedOffset, n_("Linked Offset…"), Modify, Design, keys: [], palette: Some("parametric inset border"), why: |a| a.linked_outline_source().is_none().then(|| tr("Select one closed outline.").into()), run: |a, _| a.open_linked_outline(false)),
     act!(LinkedFillet, n_("Linked Fillet…"), Modify, Design, keys: [], palette: Some("parametric round corner"), why: |a| a.linked_outline_source().is_none().then(|| tr("Select one closed outline.").into()), run: |a, _| a.open_linked_outline(true)),
@@ -554,7 +603,7 @@ pub fn label(app: &App, a: &Action) -> String {
 
 /// The first key of `a`, as the menus show it ("" when it has none).
 pub fn key_text(a: &Action) -> String {
-    a.keys.first().map(|k| k.text()).unwrap_or_default()
+    a.shortcuts().next().map(|k| k.text()).unwrap_or_default()
 }
 
 impl App {
@@ -576,8 +625,7 @@ impl App {
     pub fn action_keyboard(&mut self, ctx: &egui::Context) {
         let palette = action(ActionId::Palette);
         if palette
-            .keys
-            .iter()
+            .shortcuts()
             .any(|k| ctx.input_mut(|i| i.consume_key(k.mods, k.key)))
         {
             self.run_action(ctx, ActionId::Palette);
@@ -595,7 +643,7 @@ impl App {
         let mut keys: Vec<(Shortcut, ActionId)> = ACTIONS
             .iter()
             .filter(|a| a.id != ActionId::Palette)
-            .flat_map(|a| a.keys.iter().map(move |k| (*k, a.id)))
+            .flat_map(|a| a.shortcuts().map(move |k| (k, a.id)))
             .collect();
         keys.sort_by_key(|(k, _)| {
             std::cmp::Reverse(k.mods.command as u8 + k.mods.shift as u8 + k.mods.alt as u8)
@@ -729,7 +777,7 @@ mod tests {
     fn no_two_actions_share_a_key() {
         let mut seen: std::collections::BTreeMap<String, ActionId> = Default::default();
         for a in ACTIONS {
-            for k in a.keys {
+            for k in a.shortcuts() {
                 if let Some(other) = seen.insert(k.text(), a.id) {
                     panic!("{} is the key of both {other:?} and {:?}", k.text(), a.id);
                 }

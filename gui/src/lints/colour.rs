@@ -8,7 +8,7 @@
 const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "canvas/render.rs",
-        24,
+        21,
         "the drawing's functional colours: cut sides, lead-ins, tabs, warnings on the sheet",
     ),
     (
@@ -17,7 +17,12 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "the 3D preview's functional colours: cuts, rapids, the tool, markers and their white outlines",
     ),
     ("canvas/rulers.rs", 2, "the guide lines on the drawing"),
-    ("canvas/measure.rs", 2, "the measuring tape on the drawing"),
+    ("canvas/tools/measure.rs", 2, "the measuring tape on the drawing"),
+    (
+        "canvas/tools/trim.rs",
+        3,
+        "the trim and extend preview on the drawing: the piece that goes, the run-on",
+    ),
     (
         "checkui.rs",
         7,

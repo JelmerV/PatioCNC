@@ -1,15 +1,85 @@
-//! The Trim and Extend tool.
-use super::*;
+//! The Trim and Extend tool: a click removes the part of a shape up to the nearest crossings, or runs an open end on to the next
+//! shape (Extend, in the options bar).
+use super::{CanvasEvent, Hooks, ToolFrame};
+use crate::app::App;
+use eframe::egui::{self, Color32, Stroke, Vec2};
+use patiocnc_core::i18n::tr;
 use patiocnc_core::ids::ObjectId;
+use patiocnc_core::shapes;
 
-pub(super) enum TrimHover {
+pub(super) const HOOKS: Hooks = Hooks {
+    event,
+    hover: |_, _, _, _| None,
+    cursor: |_, _| None,
+    cancel: |_| false,
+    paint,
+    hint: |app| {
+        if app.canvas.shapes.trim_extend {
+            tr("Click near an open end to run it on to the next shape")
+        } else {
+            tr("Click the part to remove, up to the nearest crossings")
+        }
+    },
+};
+
+/// The reach of a click, 8 pixels.
+fn reach(app: &App) -> f64 {
+    8.0 / app.canvas.scale as f64
+}
+
+fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
+    if let (CanvasEvent::Click { .. }, Some(w)) = (e, f.hover) {
+        let tol = reach(app);
+        if trim_click(&mut app.doc, app.canvas.shapes.trim_extend, w, tol) {
+            app.after_doc_edit();
+        }
+    }
+}
+
+/// What a click here would do: the piece that goes in red, the run-on in green, or why nothing would happen.
+fn paint(app: &App, painter: &egui::Painter, f: &ToolFrame, _: Option<[f64; 2]>) {
+    let Some(w) = f.hover else { return };
+    let to_s = |p: [f64; 2]| f.view.w2s(p);
+    match trim_hover(app, w, reach(app)) {
+        Some(TrimHover::Trim(_, plan)) => {
+            painter.add(egui::Shape::line(
+                plan.remove.iter().map(|q| to_s(*q)).collect(),
+                Stroke::new(4.0_f32, Color32::from_rgb(220, 50, 47)),
+            ));
+        }
+        Some(TrimHover::Extend(_, plan)) => {
+            painter.line_segment(
+                [to_s(plan.from), to_s(plan.to)],
+                Stroke::new(3.0_f32, Color32::from_rgb(40, 160, 90)),
+            );
+            painter.circle_filled(to_s(plan.to), 4.0, Color32::from_rgb(40, 160, 90));
+        }
+        Some(TrimHover::Nothing) => {
+            let m = if app.canvas.shapes.trim_extend {
+                "nothing to run on to"
+            } else {
+                "nothing crosses here"
+            };
+            painter.text(
+                to_s(w) + Vec2::new(12.0, 14.0),
+                egui::Align2::LEFT_TOP,
+                m,
+                egui::FontId::proportional(12.0),
+                app.ui.theme.hud(),
+            );
+        }
+        None => {}
+    }
+}
+
+enum TrimHover {
     Trim(ObjectId, patiocnc_core::trim::TrimPlan),
     Extend(ObjectId, patiocnc_core::trim::ExtendPlan),
     Nothing,
 }
 
 /// What a click at `w` would trim or extend: the shape nearest the pointer (open ones only when extending).
-pub(super) fn trim_hover(app: &App, w: [f64; 2], tol: f64) -> Option<TrimHover> {
+fn trim_hover(app: &App, w: [f64; 2], tol: f64) -> Option<TrimHover> {
     trim_hover_doc(&app.doc, app.canvas.shapes.trim_extend, w, tol)
 }
 
@@ -48,7 +118,7 @@ fn trim_hover_doc(
 }
 
 /// Applies a Trim or Extend click directly to `doc`; returns `true` when the document changed.
-pub(super) fn trim_click(
+fn trim_click(
     doc: &mut crate::app::Document,
     trim_extend: bool,
     w: [f64; 2],

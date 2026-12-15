@@ -8,7 +8,7 @@ use patiocnc_core::shapes;
 
 use super::backdrop::{backdrop_resize, bd_press};
 use super::draw::{
-    commit_draw, draw_anchor, draw_kind, evaluate, hover_target, line_point, measure_point,
+    commit_draw, draw_anchor, draw_kind, evaluate, hover_target, line_point,
     move_target, DrawEval,
 };
 use super::handles::{handle_cursor, handle_world, hit_handle, resized_bbox};
@@ -16,7 +16,6 @@ use super::nodes::{enter_node_edit, node_interaction};
 use super::palette::selection_menu;
 use super::snap::{resolve_point, resolve_translation, same_point, FrameInput, Resolved};
 use super::tabs::tab_interaction;
-use super::trim::trim_click;
 use super::{clamp_at, finish_poly};
 
 /// Read-only outputs of the interaction phase consumed by the render phase in the same frame.
@@ -42,6 +41,18 @@ pub(super) struct CanvasFrame {
     pub tol: f64,
     pub hover_ops: Vec<OperationId>,
     pub hover_op: Option<OperationId>,
+}
+
+impl CanvasFrame {
+    /// What the canvas tools read of this frame.
+    pub fn tool_frame(&self) -> super::tools::ToolFrame<'_> {
+        super::tools::ToolFrame {
+            view: &self.view,
+            hover: self.hover_w,
+            pointer: self.input.pointer,
+            keys: self.input.keys,
+        }
+    }
 }
 
 impl App {
@@ -139,7 +150,12 @@ impl App {
                 app.canvas.drag = Drag::None;
             }
         }
-        match interaction_mode {
+        // the tools in the registry answer the frame's typed events; the others are still matched below
+        let routed = interaction_mode.is_some() && {
+            let events = super::tools::events(resp, || input.drag_origin(ctx, &view));
+            super::tools::dispatch(ctx, app, &frame.tool_frame(), &events)
+        };
+        match interaction_mode.filter(|_| !routed) {
             None => {}
             Some(Mode::Select) => {
                 if resp.drag_started_by(prim) {
@@ -719,32 +735,8 @@ impl App {
                     ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
             }
-            Some(Mode::Measure) => {
-                if resp.clicked_by(prim) {
-                    if let Some(w) = pointer_w {
-                        let q = measure_point(app, w, keys).p;
-                        if app.canvas.measure.len() >= 2 {
-                            app.canvas.measure.clear();
-                        }
-                        app.canvas.measure.push(q);
-                    }
-                }
-                ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
-            }
-            Some(Mode::Trim) => {
-                if resp.clicked_by(prim) {
-                    if let Some(w) = hover_w {
-                        if trim_click(
-                            &mut app.doc,
-                            app.canvas.shapes.trim_extend,
-                            w,
-                            8.0 / app.canvas.scale as f64,
-                        ) {
-                            app.after_doc_edit();
-                        }
-                    }
-                }
-            }
+            // answered by the registry above
+            Some(Mode::Measure | Mode::Trim) => {}
             Some(Mode::Text) => {
                 if resp.clicked_by(prim)
                     && app.tools.text.open

@@ -78,7 +78,7 @@ core; it decides nothing that changes the project.
 |---|---|
 | `app/` | `App` and its tests; session, files, background generation, edits; `actions.rs` is the one action list (`ACTIONS`) for menus, palette and shortcuts; `part_edit.rs` the in-place Part editor. |
 | `scenes.rs` | Every `PATIOCNC_*` start-up and screenshot variable (kept in step with [testing](../testing.md) by a test). |
-| `canvas/` | The 2D drawing: `interact.rs` routes tools and drags, `render.rs` paints, plus snap, handles, tabs, nodes, trim, rulers, measure. |
+| `canvas/` | The 2D drawing: `tools/` is the canvas tool registry (`TOOLS`: id, step rule, typed `CanvasEvent`s and hooks; Measure and Trim so far), `interact.rs` routes sessions, drags and the tools not yet in it, `render.rs` paints, plus snap, handles, tabs, nodes, rulers. |
 | `panels/` | Menu, bottom bar, dialogs, the project sidebar and its operation cards (`project/cards/`, read from `opkind`), stock and clamps. |
 | `view3d.rs`, `viewcube.rs`, `zoomcard.rs` | The 3D preview and its cards. |
 | `jobs.rs`, `memo.rs` | Background jobs that wake the UI; single-entry memo cache for derived UI state. |

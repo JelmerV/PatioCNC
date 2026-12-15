@@ -240,14 +240,12 @@ pub(super) fn palette_divider(ui: &mut Ui) {
 
 /// One group of palette buttons: 0 Select and Edit points, 1 the drawing tools, 2 modify the selection, 3 undo and redo.
 pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize) {
-    let tools: &[(Mode, Icon, &str)] = match g {
-        0 => &[(Mode::Select, Icon::Select, tr("Select / move (V)")), (Mode::Node, Icon::Node, tr("Edit points (N)"))],
-        1 => &[(Mode::Line, Icon::Line, tr("Line / polyline (L)")), (Mode::Rect, Icon::Rect, tr("Rectangle (R, Shift = square, Alt = from centre)")), (Mode::Ellipse, Icon::Ellipse, tr("Ellipse / circle (E, Shift = circle, Alt = from centre)")), (Mode::Polygon, Icon::Polygon, tr("Polygon or star (P)")), (Mode::Point, Icon::Point, tr("Drill point (D): click to place, use with a Drill operation")), (Mode::Text, Icon::Text, tr("Text (T)")), (Mode::Measure, Icon::Measure, tr("Measure (M): click two points to see the distance and angle")), (Mode::Trim, Icon::Trim, tr("Trim and extend (X): click the part of a line to remove, or switch to Extend to run a line out to the next shape"))],
-        _ => &[],
-    };
-    for &(m, icon, tip) in tools {
-        if icon_button(ui, icon, app.canvas.mode == m, true, tip).clicked() {
-            set_mode(app, m);
+    for t in super::tools::TOOLS.iter().filter(|t| t.group == g) {
+        let r = ui.push_id(t.id, |ui| {
+            icon_button(ui, t.icon, app.canvas.mode == t.mode, true, tr(t.tip))
+        });
+        if r.inner.clicked() {
+            set_mode(app, t.mode);
         }
     }
     if g == 2 {
@@ -409,6 +407,8 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         tr("Drag a point \u{b7} click an edge to add one \u{b7} Del removes")
     } else if app.canvas.tab_edit.is_some() {
         tr("Click an outline to add a tab \u{b7} right-click removes one")
+    } else if let Some(h) = super::tools::hooks(app.canvas.mode) {
+        (h.hint)(app)
     } else {
         match app.canvas.mode {
         Mode::Select if app.selected_text().is_some() => tr("Double-click: edit the text \u{b7} drag to move \u{b7} Right-drag: pan"),
@@ -417,8 +417,8 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         Mode::Line => tr("Click points \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
         Mode::Rect | Mode::Ellipse | Mode::Point | Mode::Polygon => draw_hint(app),
         Mode::Text => tr("Type the text, then click where it starts \u{b7} Alt or Ctrl: no snapping"),
-        Mode::Measure => tr("Click two points \u{b7} Shift locks to X or Y \u{b7} Alt or Ctrl: no snapping \u{b7} Esc clears"),
-        Mode::Trim => if app.canvas.shapes.trim_extend { tr("Click near an open end to run it on to the next shape") } else { tr("Click the part to remove, up to the nearest crossings") },
+        // in the registry (`tools`)
+        Mode::Measure | Mode::Trim => "",
     }
     };
     // while something is dragged, the keys that change the drag

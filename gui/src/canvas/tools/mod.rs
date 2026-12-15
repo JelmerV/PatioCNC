@@ -1,0 +1,266 @@
+//! Canvas tools (editing plan step 4c): what a click, a drag, a key or the hovering pointer does on the drawing, one registered
+//! entry per tool of the palette.
+//!
+//! [`TOOLS`] lists every tool in palette order with its stable id, the step rule that allows it and whether picking it starts
+//! from an empty selection; the canvas, `set_mode` and the Esc chain read it. A tool that has moved here also has [`Hooks`]:
+//! the frame's typed [`CanvasEvent`]s, its hover target, cursor, pending input that Esc drops, its paint and its hint line. A
+//! tool with `hooks: None` is still handled by the interaction match in `canvas::interact` until its own small PR moves it.
+//!
+//! Precedence is unchanged: tab placement and point editing are sessions that take the pointer before any tool, then the
+//! Array window's path pick, then the active tool. Hooks only read the view and the pointer; edits go through the document's
+//! commands, as before.
+use super::snap::{Keys, Resolved, Sample};
+use crate::app::{App, Mode, View};
+use crate::icons::Icon;
+use eframe::egui::{self, PointerButton, Response};
+use patiocnc_core::i18n::n_;
+use patiocnc_core::workflow::CanvasPolicy;
+
+mod measure;
+mod trim;
+
+/// One frame's pointer input on the drawing, typed. [`events`] reads them from egui once per frame, in this order.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum CanvasEvent {
+    /// The primary button went down and the pointer moved far enough to be a drag: where and with which keys it went down.
+    DragStart(Option<Sample>),
+    /// The primary drag moved; sent once more on the frame it ends, where the button came up.
+    Drag,
+    /// The primary drag ended.
+    DragEnd,
+    /// A primary click; `double` when it is the second click of a double click.
+    Click { double: bool },
+    /// A secondary click (a secondary drag pans the view and is no event).
+    SecondaryClick,
+}
+
+/// Reads the frame's events from the canvas response, in [`CanvasEvent`] order.
+pub(super) fn events(resp: &Response, origin: impl FnOnce() -> Option<Sample>) -> Vec<CanvasEvent> {
+    let prim = PointerButton::Primary;
+    let mut out = Vec::new();
+    if resp.drag_started_by(prim) {
+        out.push(CanvasEvent::DragStart(origin()));
+    }
+    if resp.dragged_by(prim) || resp.drag_stopped_by(prim) {
+        out.push(CanvasEvent::Drag);
+    }
+    if resp.drag_stopped_by(prim) {
+        out.push(CanvasEvent::DragEnd);
+    }
+    if resp.clicked_by(prim) {
+        out.push(CanvasEvent::Click {
+            double: resp.double_clicked(),
+        });
+    }
+    if resp.clicked_by(PointerButton::Secondary) {
+        out.push(CanvasEvent::SecondaryClick);
+    }
+    out
+}
+
+/// What a tool reads in a frame: the view, the pointer and the keys. Nothing in it can be written.
+pub(crate) struct ToolFrame<'a> {
+    pub view: &'a View,
+    /// The pointer over the drawing, in mm (`None` when it is elsewhere).
+    pub hover: Option<[f64; 2]>,
+    /// Where the pointer is, or where the button came up on a release frame, in mm.
+    pub pointer: Option<[f64; 2]>,
+    /// The keys of the frame's button event, else the keys held now.
+    pub keys: Keys,
+}
+
+/// The parts of a tool that has moved into the registry.
+pub(crate) struct Hooks {
+    /// Answers one of the frame's events.
+    pub event: fn(&mut App, &ToolFrame, CanvasEvent),
+    /// Where a click would put a point now (marker, coordinates, typed values), when the tool places points.
+    pub hover: fn(&App, &View, [f64; 2], Keys) -> Option<Resolved>,
+    /// The pointer's shape over the drawing.
+    pub cursor: fn(&App, &ToolFrame) -> Option<egui::CursorIcon>,
+    /// Drops the tool's pending input for Esc; `true` when there was some. Asked in registry order whichever tool is active,
+    /// because a tool's input can outlive picking another tool.
+    pub cancel: fn(&mut App) -> bool,
+    /// Draws the tool's preview over the drawing. `next` is [`Hooks::hover`]'s point this frame.
+    pub paint: fn(&App, &egui::Painter, &ToolFrame, Option<[f64; 2]>),
+    /// The hint line under the drawing.
+    pub hint: fn(&App) -> &'static str,
+}
+
+/// A tool of the palette.
+pub(crate) struct CanvasTool {
+    /// Stable id: never shown, never translated (the palette button's widget id).
+    pub id: &'static str,
+    pub mode: Mode,
+    /// The palette button's icon and tooltip (translated where it is shown).
+    pub icon: Icon,
+    pub tip: &'static str,
+    /// The palette group: 0 selecting and editing points, 1 drawing and measuring.
+    pub group: usize,
+    /// Whether the step allows the tool; when it does not, the canvas goes back to Select.
+    pub allowed: fn(&CanvasPolicy) -> bool,
+    /// Picking the tool empties the selection, so nothing stays selected behind what it makes.
+    pub clears_selection: bool,
+    /// `None` while the tool is still handled in `canvas::interact`.
+    pub hooks: Option<Hooks>,
+}
+
+fn always(_: &CanvasPolicy) -> bool {
+    true
+}
+fn drawing(p: &CanvasPolicy) -> bool {
+    p.draw
+}
+
+/// Every canvas tool, in palette order.
+pub(crate) static TOOLS: &[CanvasTool] = &[
+    CanvasTool {
+        id: "select",
+        mode: Mode::Select,
+        icon: Icon::Select,
+        tip: n_("Select / move (V)"),
+        group: 0,
+        allowed: always,
+        clears_selection: false,
+        hooks: None,
+    },
+    CanvasTool {
+        id: "node",
+        mode: Mode::Node,
+        icon: Icon::Node,
+        tip: n_("Edit points (N)"),
+        group: 0,
+        allowed: drawing,
+        clears_selection: false,
+        hooks: None,
+    },
+    CanvasTool {
+        id: "line",
+        mode: Mode::Line,
+        icon: Icon::Line,
+        tip: n_("Line / polyline (L)"),
+        group: 1,
+        allowed: drawing,
+        clears_selection: true,
+        hooks: None,
+    },
+    CanvasTool {
+        id: "rect",
+        mode: Mode::Rect,
+        icon: Icon::Rect,
+        tip: n_("Rectangle (R, Shift = square, Alt = from centre)"),
+        group: 1,
+        allowed: drawing,
+        clears_selection: true,
+        hooks: None,
+    },
+    CanvasTool {
+        id: "ellipse",
+        mode: Mode::Ellipse,
+        icon: Icon::Ellipse,
+        tip: n_("Ellipse / circle (E, Shift = circle, Alt = from centre)"),
+        group: 1,
+        allowed: drawing,
+        clears_selection: true,
+        hooks: None,
+    },
+    CanvasTool {
+        id: "polygon",
+        mode: Mode::Polygon,
+        icon: Icon::Polygon,
+        tip: n_("Polygon or star (P)"),
+        group: 1,
+        allowed: drawing,
+        clears_selection: true,
+        hooks: None,
+    },
+    CanvasTool {
+        id: "point",
+        mode: Mode::Point,
+        icon: Icon::Point,
+        tip: n_("Drill point (D): click to place, use with a Drill operation"),
+        group: 1,
+        allowed: drawing,
+        clears_selection: true,
+        hooks: None,
+    },
+    CanvasTool {
+        id: "text",
+        mode: Mode::Text,
+        icon: Icon::Text,
+        tip: n_("Text (T)"),
+        group: 1,
+        allowed: drawing,
+        clears_selection: true,
+        hooks: None,
+    },
+    CanvasTool {
+        id: "measure",
+        mode: Mode::Measure,
+        icon: Icon::Measure,
+        tip: n_("Measure (M): click two points to see the distance and angle"),
+        group: 1,
+        allowed: always,
+        clears_selection: true,
+        hooks: Some(measure::HOOKS),
+    },
+    CanvasTool {
+        id: "trim",
+        mode: Mode::Trim,
+        icon: Icon::Trim,
+        tip: n_("Trim and extend (X): click the part of a line to remove, or switch to Extend to run a line out to the next shape"),
+        group: 1,
+        allowed: drawing,
+        clears_selection: true,
+        hooks: Some(trim::HOOKS),
+    },
+];
+
+/// The entry of `mode`.
+pub(crate) fn of(mode: Mode) -> &'static CanvasTool {
+    TOOLS
+        .iter()
+        .find(|t| t.mode == mode)
+        .expect("every mode has a canvas tool (tested)")
+}
+
+/// The hooks of `mode`'s tool, once it has moved into the registry.
+pub(crate) fn hooks(mode: Mode) -> Option<&'static Hooks> {
+    of(mode).hooks.as_ref()
+}
+
+/// Esc: drops the first pending input of a registered tool, in registry order; `true` when there was some.
+pub(super) fn cancel_pending(app: &mut App) -> bool {
+    TOOLS
+        .iter()
+        .filter_map(|t| t.hooks.as_ref())
+        .any(|h| (h.cancel)(app))
+}
+
+/// Answers the frame's events with the active tool, and sets its cursor; `false` when the tool is not in the registry yet.
+pub(super) fn dispatch(
+    ctx: &egui::Context,
+    app: &mut App,
+    f: &ToolFrame,
+    events: &[CanvasEvent],
+) -> bool {
+    let Some(h) = hooks(app.canvas.mode) else {
+        return false;
+    };
+    for &e in events {
+        (h.event)(app, f, e);
+    }
+    if let Some(c) = (h.cursor)(app, f) {
+        ctx.set_cursor_icon(c);
+    }
+    true
+}
+
+/// Paints the active tool's preview.
+pub(super) fn paint(app: &App, painter: &egui::Painter, f: &ToolFrame, next: Option<[f64; 2]>) {
+    if let Some(h) = hooks(app.canvas.mode) {
+        (h.paint)(app, painter, f, next);
+    }
+}
+
+#[cfg(test)]
+mod tests;

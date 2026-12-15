@@ -32,6 +32,7 @@ OUT = os.path.join(ROOT, "shot-sweep")
 STATES = [
     ("design", "outside_holes", {}, 4),
     ("design-selected", "outside_holes", {"PATIOCNC_SELECT_ALL": "1"}, 4),
+    ("design-measure", "outside_holes", {"PATIOCNC_MEASURE": "20,20,140,90"}, 4),
     ("ops-folded", "two_ops_toolchange", {"PATIOCNC_STEP": "operations", "PATIOCNC_COLLAPSE": "1,2"}, 4),
     ("ops-pocket-island", "pocket_island", {"PATIOCNC_STEP": "operations", "PATIOCNC_OP": "1"}, 4),
     ("ops-tabs", "tabs", {"PATIOCNC_STEP": "operations", "PATIOCNC_TAB_EDIT": "1"}, 4),

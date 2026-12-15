@@ -168,6 +168,7 @@ fn the_frame_s_events_go_to_the_tool_it_started_with() {
         pointer: Some([10.0, 20.0]),
         keys: Keys::default(),
         press: None,
+        press_at: None,
         tol: 3.0,
     };
     let ctx = egui::Context::default();
@@ -754,4 +755,98 @@ fn operations_ends_point_editing() {
     r.frame(vec![]);
     assert_eq!(r.app.canvas.node_edit, None);
     assert_eq!(r.app.canvas.mode, Mode::Select);
+}
+
+/// A project with a profile on a closed shape that places its tabs by hand, in Operations, the tab session running: the rig,
+/// the operation and the shape's box.
+fn placing_tabs() -> (Rig, patiocnc_core::ids::OperationId, [f64; 4]) {
+    let mut r = Rig::new();
+    let id = r.rect([20.0, 20.0], [120.0, 80.0]);
+    r.app.doc.set_selection([id].into_iter().collect());
+    let sel = r.app.doc.selection().clone();
+    let res = patiocnc_core::commands::add_operation(
+        &mut r.app.doc,
+        &sel,
+        patiocnc_core::opkind::OpKind::Outside,
+    );
+    r.app.command(res);
+    let op = r.app.doc.data().ops.last().expect("the profile").id;
+    r.app.edit(None, |d| {
+        if let Some(o) = d.ops.iter_mut().find(|o| o.id == op) {
+            o.p.tabs = true;
+            o.p.tab_pts = Some(vec![]);
+        }
+    });
+    r.app.ui.step = Step::Operations;
+    r.app.canvas.tab_edit = Some(op);
+    r.frame(vec![]);
+    assert_eq!(session(&r.app).map(|s| (s.active)(&r.app)), Some(true));
+    (r, op, [20.0, 20.0, 120.0, 80.0])
+}
+
+fn tab_count(r: &Rig, op: patiocnc_core::ids::OperationId) -> usize {
+    let o = r.app.doc.data().ops.iter().find(|o| o.id == op);
+    o.and_then(|o| o.p.tab_pts.as_ref()).map_or(0, Vec::len)
+}
+
+/// Tab placement: a click on the outline adds a tab, a drag moves it along the outline, a right-click on it removes it, and a
+/// right-click anywhere else (or Esc) ends the session. The tool under it does not see the clicks.
+#[test]
+fn placing_tabs_adds_drags_and_removes_them_before_the_tool_sees_the_clicks() {
+    let (mut r, op, _) = placing_tabs();
+    r.app.choose_tool(Mode::Measure);
+    r.app.canvas.tab_edit = Some(op);
+    r.click(at(70.0, 20.0));
+    assert_eq!(tab_count(&r, op), 1);
+    assert!(r.app.canvas.measure.is_empty(), "the tool did not see it");
+    assert_eq!(
+        (session(&r.app).expect("running").hooks.hint)(&r.app),
+        patiocnc_core::i18n::tr("Click an outline to add a tab \u{b7} right-click removes one")
+    );
+
+    // dragged along the bottom edge: still one tab, now further right
+    let before = r.app.doc.data().ops.iter().find(|o| o.id == op).cloned();
+    r.drag_to(at(70.0, 20.0), at(90.0, 22.0));
+    r.release(at(90.0, 22.0));
+    r.app.doc.end_continuous();
+    assert_eq!(tab_count(&r, op), 1);
+    let after = r.app.doc.data().ops.iter().find(|o| o.id == op).cloned();
+    assert_ne!(
+        format!("{:?}", before.map(|o| o.p.tab_pts)),
+        format!("{:?}", after.map(|o| o.p.tab_pts)),
+        "the tab moved"
+    );
+    assert_eq!(r.app.canvas.tab_drag, None);
+
+    // a right-click on the tab removes it, and the session goes on; one elsewhere ends it
+    r.right_click(at(90.0, 20.0));
+    assert_eq!(tab_count(&r, op), 0);
+    assert_eq!(r.app.canvas.tab_edit, Some(op));
+    r.right_click(at(70.0, 50.0));
+    assert_eq!(r.app.canvas.tab_edit, None);
+    assert_eq!(r.app.canvas.mode, Mode::Measure, "the tool stays");
+}
+
+/// Esc ends tab placement (the tool and the selection stay), and so does Design, which places no tabs. Placing tabs ends point
+/// editing.
+#[test]
+fn esc_and_design_end_tab_placement_which_ends_point_editing() {
+    let (mut r, op, _) = placing_tabs();
+    let sel = r.app.doc.selection().clone();
+    r.esc();
+    assert_eq!(r.app.canvas.tab_edit, None);
+    assert_eq!(r.app.doc.selection(), &sel);
+
+    r.app.canvas.tab_edit = Some(op);
+    r.app.ui.step = Step::Design;
+    r.frame(vec![]);
+    assert_eq!(r.app.canvas.tab_edit, None);
+
+    let id = *sel.iter().next().expect("the shape");
+    r.app.canvas.node_edit = Some(id);
+    r.app.ui.step = Step::Operations;
+    r.app.canvas.tab_edit = Some(op);
+    r.frame(vec![]);
+    assert_eq!(r.app.canvas.tab_edit, Some(op));
+    assert_eq!(r.app.canvas.node_edit, None);
 }

@@ -405,8 +405,6 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
     // hint line
     let hint = if let Some(s) = super::tools::session(app) {
         (s.hooks.hint)(app)
-    } else if app.canvas.tab_edit.is_some() {
-        tr("Click an outline to add a tab \u{b7} right-click removes one")
     } else if let Some(h) = super::tools::hooks(app.canvas.mode) {
         (h.hint)(app)
     } else {

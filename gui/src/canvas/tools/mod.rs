@@ -8,7 +8,7 @@
 //! until its own small PR moves it.
 //!
 //! Precedence is unchanged: tab placement and point editing are sessions that take the pointer and the keys before any tool
-//! ([`SESSIONS`]: point editing so far), then the Array window's path pick, then the active tool. Hooks only read the view
+//! ([`SESSIONS`]), then the Array window's path pick, then the active tool. Hooks only read the view
 //! and the pointer; edits go through the document's commands, as before.
 use super::draw::DrawEval;
 use super::snap::{Keys, Resolved, Sample};
@@ -23,6 +23,7 @@ mod line;
 mod measure;
 mod node;
 mod shape;
+mod tabs;
 mod text;
 mod trim;
 
@@ -141,6 +142,8 @@ pub(crate) struct ToolFrame<'a> {
     pub keys: Keys,
     /// Where a drag that starts this frame went down, with the keys held then (`FrameInput::drag_origin`).
     pub press: Option<Sample>,
+    /// Where egui saw the primary button go down, on the screen (its press origin).
+    pub press_at: Option<egui::Pos2>,
     /// How far from a shape a click still picks it, in mm (6 pixels).
     pub tol: f64,
 }
@@ -346,9 +349,8 @@ pub(crate) struct Session {
     pub hooks: Hooks,
 }
 
-/// Every session, in precedence order: when one runs, the ones after it do not (tab placement, still in `canvas::interact`,
-/// comes before them all).
-pub(crate) static SESSIONS: &[Session] = &[node::SESSION];
+/// Every session, in precedence order: when one runs, the ones after it do not (placing tabs ends point editing).
+pub(crate) static SESSIONS: &[Session] = &[tabs::SESSION, node::SESSION];
 
 /// The session that runs, if any.
 pub(crate) fn session(app: &App) -> Option<&'static Session> {

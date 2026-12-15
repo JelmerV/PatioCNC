@@ -50,17 +50,11 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         return;
     }
     // the shortcuts of the action list (`app::actions`, run by `App::action_keyboard`) are taken before this; what is left here
-    // are the keys that mean something only inside a mode or a drag: Esc, Enter and C while drawing a line, the arrows
-    // while tabs are being placed the other shortcuts (and Del) are off; Esc ends the mode
-    if app.canvas.tab_edit.is_some() {
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            app.canvas.tab_edit = None;
-        }
-        return;
-    }
+    // are the keys that mean something only inside a mode or a drag: Esc, Enter and C while drawing a line, the arrows.
+    // While a session runs the action list's plain keys are off, and the session has the keys to itself.
     let esc = ctx.input(|i| i.key_pressed(Key::Escape));
     let keys = tools::keys(ctx);
-    // a session (point editing) has the keys to itself: Esc goes one step back in it
+    // a session (placing tabs, editing points) has the keys to itself: Esc goes one step back in it
     if let Some(s) = tools::session(app) {
         if esc {
             (s.hooks.cancel)(app);
@@ -219,9 +213,6 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         app.choose_tool(Mode::Select);
     }
     tools::end_disallowed(app, &policy);
-    if !policy.tabs && app.canvas.tab_edit.is_some() {
-        app.canvas.tab_edit = None;
-    }
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = resp.rect;
     let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
@@ -376,6 +367,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         hover_ops,
         hover_op,
         drag_origin: input.drag_origin(&ctx, &view),
+        press_at: ctx.input(|i| i.pointer.press_origin()),
     };
 
     // ---------------------------------------------------------------- interaction

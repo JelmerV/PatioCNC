@@ -66,7 +66,7 @@ difference into typed changes (`commands::derived`, matched by stable id). The w
 calls named commands only and never holds a project it can write to: the project panel's cards draw from the project as it
 is and return what was asked for (`commands::panel::Intent`), which the panel makes after drawing, each as a frame of the
 open gesture. Closure edits live in `commands::scripted` for tests, benchmarks and the screenshot scenes;
-`gui/src/lints/app.rs` keeps the rest of the GUI off them and off `&mut ProjectData`. The document keeps a working copy equal
+`gui/src/lints/writers.rs` keeps the rest of the GUI off them and off `&mut ProjectData` (the layer dialog's scratch copy aside). The document keeps a working copy equal
 to the project between calls (`Document::take_working_copy`), so a gesture of working-copy frames clones the project only
 after it changed. The refresh of linked features follows every batch and gesture frame that changed something: it runs
 on a private copy, and what it changed joins the same journal entry as typed changes (`Journal::record_followed`; a gesture takes

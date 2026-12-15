@@ -445,3 +445,198 @@ fn an_operation_card_keeps_only_tabs_on_shapes_it_cuts_and_layers_that_exist() {
         .changed
         .any());
 }
+
+fn order(doc: &Document) -> Vec<OperationId> {
+    doc.data().ops.iter().map(|o| o.id).collect()
+}
+
+#[test]
+fn structural_intents_change_what_they_name() {
+    let mut doc = panel_doc();
+    // one place down, back up, then dropped into the slot after the last
+    for (intent, want) in [
+        (Intent::ShiftOperation(op1(), 1), [op2(), op1()]),
+        (Intent::ShiftOperation(op1(), -1), [op1(), op2()]),
+        (Intent::ReorderOperation(op1(), 2), [op2(), op1()]),
+        (Intent::ReorderOperation(op1(), 0), [op1(), op2()]),
+    ] {
+        assert!(apply(&mut doc, &intent).unwrap().changed.rest, "{intent:?}");
+        assert_eq!(order(&doc), want, "{intent:?}");
+    }
+    // a Used by chip: the circle is cut by the second operation too, then not any more
+    let circle = |doc: &Document| doc.data().loops[1].clone();
+    apply(
+        &mut doc,
+        &Intent::UseShapes(sel(&[2]), op2(), Membership::Add),
+    )
+    .unwrap();
+    assert!(circle(&doc).uses_operation(op2()) && !circle(&doc).uses_operation(op1()));
+    apply(
+        &mut doc,
+        &Intent::UseShapes(sel(&[2]), op2(), Membership::Remove),
+    )
+    .unwrap();
+    assert!(!circle(&doc).uses_operation(op2()));
+    // the multi-operation card: a cutter and the switches, on every operation it names
+    let other = doc.data().tools[1].id.clone();
+    for edit in [
+        Edit::Tool(other.clone()),
+        Edit::Flag(Field::Ramp, false),
+        Edit::Flag(Field::Helix, true),
+        Edit::Flag(Field::Air, true),
+        Edit::PassDepth(0.5),
+    ] {
+        let intent = Intent::Operations(vec![op1(), op2()], edit);
+        assert!(apply(&mut doc, &intent).unwrap().changed.rest, "{intent:?}");
+    }
+    for o in &doc.data().ops {
+        let p = &o.p;
+        assert_eq!(
+            (p.tool.as_str(), p.ramp, p.helix, p.air, p.pass_depth),
+            (other.as_str(), false, true, true, Some(0.5))
+        );
+    }
+    doc.end_continuous();
+    assert_eq!(doc.history().undo_len(), 1);
+    assert!(doc.undo(Scope::All).is_some_and(Changed::any));
+    // everything is back but which operation is the current one: that is not part of a step
+    let left = crate::document::derive_changes(panel_doc().data(), doc.data());
+    assert!(
+        matches!(left[..], [Change::SetActiveOperation(Some(id))] if id == op2()),
+        "{left:?}"
+    );
+}
+
+#[test]
+fn part_tabs_and_presets_go_through_their_helpers() {
+    let mut f = file();
+    f.data.parts[0].loops[0].add_operation(op1());
+    let mut doc = Document::new(f, String::new());
+    // tabs on the Part's shape: four, then started again with two, then none
+    for (seed, want) in [(Some(4), 4), (Some(2), 2), (None, 0)] {
+        apply(&mut doc, &Intent::PartTabs(op1(), seed)).unwrap();
+        assert_eq!(crate::parts::part_tab_count(doc.data(), op1()), want);
+    }
+    // a preset put back on the operation: its settings, the operation's own tab positions kept
+    let op = doc.data().ops[0].clone();
+    let mut params = op.p.clone();
+    params.depth = 7.5;
+    params.tab_pts = None;
+    let preset = crate::op_presets::Preset {
+        name: "Deep".into(),
+        tools: doc.data().tools.clone(),
+        params,
+    };
+    let o = apply(
+        &mut doc,
+        &Intent::ReapplyPreset(op1(), Box::new(preset.clone())),
+    )
+    .unwrap();
+    assert!(o.changed.rest);
+    let p = &doc.data().ops[0].p;
+    assert_eq!((p.depth, &p.tab_pts), (7.5, &op.p.tab_pts));
+    assert!(
+        !apply(&mut doc, &Intent::ReapplyPreset(op1(), Box::new(preset)))
+            .unwrap()
+            .changed
+            .any()
+    );
+}
+
+#[test]
+fn a_new_thickness_refits_the_fingers_in_the_same_step_or_says_why_not() {
+    let spec = crate::model::FingerSpec {
+        id: 1,
+        edges: [2, 0, 0, 0],
+        width: 10.0,
+        clearance: 0.0,
+        depth: 12.0,
+        dog: None,
+        undercut: None,
+    };
+    let (plate, _) = crate::joints::make_fingers([0.0, 0.0, 100.0, 50.0], &spec, None).unwrap();
+    let mut f = file();
+    f.data.loops.extend(plate);
+    crate::ids::normalize(&mut f.data);
+    let mut doc = Document::new(f, String::new());
+    let before = doc.data().clone();
+    let depths = |doc: &Document| -> Vec<f64> {
+        let fj = doc.data().loops.iter().filter_map(|l| l.fj.as_ref());
+        fj.map(|s| s.depth).collect()
+    };
+    assert_eq!(depths(&doc), [12.0]);
+    let mut stock = before.stock.clone();
+    stock.t = 9.0;
+    let o = apply(&mut doc, &Intent::Stock(stock.clone())).unwrap();
+    assert_eq!((o.value, depths(&doc)), (None, vec![9.0]));
+    // fingers deeper than the plate is high do not fit: the thickness is set and the note says so
+    stock.t = 80.0;
+    let o = apply(&mut doc, &Intent::Stock(stock)).unwrap();
+    assert!(matches!(o.value, Some(Note::Fingers(_))), "{:?}", o.value);
+    assert_eq!(doc.data().stock.t, 80.0);
+    doc.end_continuous();
+    assert!(doc.undo(Scope::All).is_some_and(Changed::any));
+    assert_eq!(
+        *doc.data(),
+        before,
+        "thickness and fingers come back together"
+    );
+}
+
+#[test]
+fn a_card_of_something_that_is_gone_asks_for_nothing() {
+    // no backdrop, no 3D model and no cutter for the operation: nothing to change
+    let mut doc = doc();
+    let (backdrop, relief) = {
+        let d = panel_doc();
+        (
+            d.data().backdrop.clone().unwrap(),
+            d.data().relief.clone().unwrap(),
+        )
+    };
+    for intent in [Intent::Backdrop(backdrop), Intent::Relief(relief)] {
+        assert!(
+            !apply(&mut doc, &intent).unwrap().changed.any(),
+            "{intent:?}"
+        );
+    }
+    assert!(doc.data().backdrop.is_none() && doc.data().relief.is_none());
+    // a pen-only project cannot add a pocket: the button is greyed out, and a stray intent adds nothing
+    let mut f = file();
+    f.data.tools.clear();
+    let mut bare = Document::new(f, String::new());
+    let intent = Intent::AddOperation(sel(&[2]), OpKind::Pocket);
+    assert_eq!(
+        intent.changes(bare.data()).map(|(c, _)| c.len()),
+        Some(0),
+        "no cutter"
+    );
+    assert!(!apply(&mut bare, &intent).unwrap().changed.any());
+    assert_eq!(bare.data().ops.len(), 1);
+}
+
+#[test]
+fn the_selection_bar_takes_a_name_away_when_only_spaces_are_typed() {
+    let unit = vec![ObjectId::from_wire(1), ObjectId::from_wire(2)];
+    let mut doc = doc();
+    let named = |doc: &mut Document, name: &str| {
+        let e = modify::BarEdit {
+            fit: None,
+            name: Some((unit.clone(), name.into())),
+            link: None,
+        };
+        modify::selection_bar_frame(doc, &sel(&[1, 2]), e).unwrap()
+    };
+    assert!(named(&mut doc, "Front ").changed.any());
+    let names = |doc: &Document| -> Vec<String> {
+        doc.data().loops.iter().map(|l| l.name.clone()).collect()
+    };
+    assert_eq!(
+        names(&doc),
+        ["Front ", "", ""],
+        "kept as typed, on the first"
+    );
+    assert!(named(&mut doc, "   ").changed.any());
+    assert_eq!(names(&doc), ["", "", ""]);
+    assert!(!named(&mut doc, "").changed.any());
+}

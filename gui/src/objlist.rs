@@ -109,6 +109,27 @@ fn object_item(tree: &Tree, matches: impl Fn(&Row) -> bool) -> Option<usize> {
     })
 }
 
+/// Asks for a change to layer `id`: `f` edits the layer as this frame has asked for it so far, so two controls of one
+/// row used in the same frame both count.
+fn ask_layer(
+    d: &ProjectData,
+    out: &mut Vec<Intent>,
+    id: LayerId,
+    f: impl FnOnce(&mut patiocnc_core::model::Layer),
+) {
+    let asked = out.iter_mut().rev().find_map(|i| match i {
+        Intent::Layer(l) if l.id == id => Some(l),
+        _ => None,
+    });
+    if let Some(l) = asked {
+        return f(l);
+    }
+    if let Some(mut layer) = d.all_layers().into_iter().find(|l| l.id == id) {
+        f(&mut layer);
+        out.push(Intent::Layer(layer));
+    }
+}
+
 /// Asks for layer `id` to be hidden or shown; what hiding it hides leaves the selection.
 fn set_layer_hidden(
     d: &ProjectData,
@@ -117,11 +138,7 @@ fn set_layer_hidden(
     id: LayerId,
     hidden: bool,
 ) {
-    let Some(mut layer) = d.all_layers().into_iter().find(|l| l.id == id) else {
-        return;
-    };
-    layer.hidden = hidden;
-    out.push(Intent::Layer(layer));
+    ask_layer(d, out, id, |l| l.hidden = hidden);
     if hidden {
         let on_layer: Vec<_> = d
             .loops
@@ -702,7 +719,7 @@ impl TreeRows<'_> {
                     // Compact layer colour dot
                     let mut rgb = layer.rgb().unwrap_or([0x80, 0x80, 0x80]);
                     if crate::colorpick::swatch(ui, layer_id, &mut rgb, tr("The colour of this layer's shapes while they are not in an operation")).changed() {
-                        self.out.push(Intent::Layer(patiocnc_core::model::Layer { color: patiocnc_core::model::hex_rgb(rgb), ..layer.clone() }));
+                        ask_layer(d, self.out, layer_id, |l| l.color = patiocnc_core::model::hex_rgb(rgb));
                     }
 
                     // Right-aligned controls: Lock, Eye, subtle count, active pen indicator
@@ -716,7 +733,7 @@ impl TreeRows<'_> {
                             false,
                             if layer.locked { tr("Unlock this layer") } else { tr("Lock this layer: its shapes cannot be moved or changed") },
                         ).clicked() {
-                            self.out.push(Intent::Layer(patiocnc_core::model::Layer { locked: !layer.locked, ..layer.clone() }));
+                            ask_layer(d, self.out, layer_id, |l| l.locked = !layer.locked);
                         }
                         if row_toggle_button(
                             ui,
@@ -772,7 +789,7 @@ impl TreeRows<'_> {
                                 } else if r.lost_focus() || away {
                                     let trimmed = buf.trim();
                                     if !trimmed.is_empty() && layer.name != trimmed {
-                                        self.out.push(Intent::Layer(patiocnc_core::model::Layer { name: trimmed.to_string(), ..layer.clone() }));
+                                        ask_layer(d, self.out, layer_id, |l| l.name = trimmed.to_string());
                                     }
                                     self.rename = None;
                                 }
@@ -843,7 +860,7 @@ impl TreeRows<'_> {
                                         ui.close();
                                     }
                                     if ui.button(if layer.locked { tr("Unlock layer") } else { tr("Lock layer") }).clicked() {
-                                        self.out.push(Intent::Layer(patiocnc_core::model::Layer { locked: !layer.locked, ..layer.clone() }));
+                                        ask_layer(d, self.out, layer_id, |l| l.locked = !layer.locked);
                                         ui.close();
                                     }
                                     ui.separator();
@@ -1431,6 +1448,31 @@ mod tests {
             }
         }
         changed
+    }
+
+    #[test]
+    fn two_controls_of_one_layer_row_in_a_frame_both_count() {
+        let mut d = shapes::blank_project().data;
+        let id = d.add_layer("Layer 2");
+        let mut out = vec![Intent::AddLayer];
+        ask_layer(&d, &mut out, id, |l| l.locked = true);
+        ask_layer(&d, &mut out, LayerId::FIRST, |l| l.hidden = true);
+        ask_layer(&d, &mut out, id, |l| l.name = "Holes".into());
+        ask_layer(&d, &mut out, LayerId::from_wire(9), |l| l.hidden = true);
+        assert_eq!(
+            out.len(),
+            3,
+            "one intent a layer, none for a layer that is gone"
+        );
+        for intent in &out[1..] {
+            intent.apply_to(&mut d);
+        }
+        let l = d.layers.iter().find(|l| l.id == id).unwrap();
+        assert_eq!(
+            (l.name.as_str(), l.locked, l.hidden),
+            ("Holes", true, false)
+        );
+        assert!(d.layers[0].hidden);
     }
 
     #[test]

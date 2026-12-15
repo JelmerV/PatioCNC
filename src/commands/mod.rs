@@ -134,7 +134,7 @@ pub(crate) fn run_continuous<R>(
 }
 
 /// Closure edits over a whole project, for tests, benchmarks, fuzz runs and the scripted screenshot scenes only.
-/// Application code calls the named commands of this module; the GUI's source lint (`gui/src/lints/app.rs`) refuses
+/// Application code calls the named commands of this module; the GUI's source lint (`gui/src/lints/writers.rs`) refuses
 /// this module anywhere else.
 pub mod scripted {
     use super::{EditError, Outcome};

@@ -89,4 +89,4 @@ core; it decides nothing that changes the project.
 | Questions | `delask`, `groupask`, `compareui`, `wsui`, `setup`, `tour`, `exportui`, `timeui`, `units`. |
 | Shell | `icons`, `theme`, `widgets`, `csd`, `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
 | Tests only | `audit` (every dialog in every size and unit, machine-manager walk-through), `fuzz`, `perf`, `walkthrough`, `tips`, `gallery` (component gallery page). |
-| `lints/` | Source lints run as tests: `app` (`App` architecture, no `.unwrap()`/`.expect()` outside tests), `colour` and `style` (from the theme), `disabled` (a greyed-out control says why). |
+| `lints/` | Source lints run as tests: `app` (`App` architecture, no `.unwrap()`/`.expect()` outside tests), `colour` and `style` (from the theme), `disabled` (a greyed-out control says why), `writers` (who may write a project). |

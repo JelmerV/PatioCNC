@@ -765,7 +765,12 @@ pub(super) fn operations_section(
             }
             crate::presetui::Act::Unlink => out.push(Intent::UnlinkPreset(id)),
             crate::presetui::Act::Update => {
-                preset_update = d.ops.iter().find(|o| o.id == id).cloned();
+                // the operation as its card leaves it this frame
+                let edited = out.iter().rev().find_map(|i| match i {
+                    Intent::Operation(o) if o.id == id => Some((**o).clone()),
+                    _ => None,
+                });
+                preset_update = edited.or_else(|| d.ops.iter().find(|o| o.id == id).cloned());
             }
         }
     }

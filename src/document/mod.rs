@@ -131,7 +131,7 @@ pub struct Document {
     /// The last gesture that could not be closed as asked, since [`Document::take_gesture_failure`] last asked.
     gesture_failure: Option<GestureFailure>,
     /// A copy equal to the project, kept between frames for the commands that run a project helper on a working copy
-    /// (`commands::derived`): a panel drawn every frame then clones the project only after it changed, not every frame.
+    /// (`commands::derived`): a gesture of such frames then clones the project only after it changed, not every frame.
     /// Every write of the data drops it ([`Document::bump`]; the view setters keep it in step).
     working: Option<ProjectData>,
     path: String,

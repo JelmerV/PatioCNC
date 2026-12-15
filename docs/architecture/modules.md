@@ -21,7 +21,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `arrays`, `parts` | Live grid arrays; linked Parts and their instances, transforms and in-place edit session. |
 | `deps` | What deleting shapes or instances takes from each operation. |
 | `workflow` | The three steps (Design, Operations, Export) and what each allows. |
-| `opkind` | Operation kinds and the settings table the operation card reads. |
+| `opkind` | Operation kinds and the settings table the operation card reads; `opkind::fields` maps every project-file key of an operation to its owner and setting (a new `OpParams` field needs a row there). |
 | `settings`, `tools` | Typed settings fields (`FieldKind`, `FieldSpec` with `When` conditions, validated `Values`); the shape tool registry (`ShapeTool`, `REGISTRY`, pure plans that `commands::tools::commit` writes): `tools/` holds Combine, Align, Fillet and chamfer (`corners`), Offset, Clean up (`clean`), Nest, Finger joint (`fingers`) and Box (`boxes`), each with its own notes. |
 | `multiop`, `op_presets` | Editing several operations at once; operation presets. |
 | `objects`, `why`, `number`, `workspace` | Object list names and rows; why an action is unavailable; arithmetic in number fields; per-project window layout. |

@@ -70,6 +70,35 @@ impl App {
             }
         }
         let key = h.finish();
+        self.ghost_for(owner, key, |a| {
+            // run the tool on a scratch copy of the document (same project and selection, empty history) and put the real one
+            // back untouched: its data, history, selection, edit version and unsaved-changes flag
+            let (gen_pending, note, error) = (
+                a.tp.state.gen_pending,
+                a.ui.note.clone(),
+                (a.ui.error.clone(), a.ui.banner_level.clone()),
+            );
+            let orig = a.doc.take_scratch();
+            a.canvas.previewing = true;
+            let msg = run(a);
+            a.canvas.previewing = false;
+            let after = a.doc.restore_scratch(orig);
+            a.tp.state.gen_pending = gen_pending;
+            a.ui.note = note;
+            (a.ui.error, a.ui.banner_level) = error;
+            Some((after, msg))
+        });
+    }
+
+    /// Sets the ghost of `owner` for inputs `key` (left alone when it already shows them): `after` gives the project as the tool
+    /// would leave it and what the tool says, or `None` for no ghost. The registered tools' host (`toolhost`) and [`App::preview`]
+    /// share it.
+    pub fn ghost_for(
+        &mut self,
+        owner: &'static str,
+        key: u64,
+        after: impl FnOnce(&mut App) -> Option<(patiocnc_core::model::ProjectData, Option<String>)>,
+    ) {
         if self.canvas.ghost.owner == owner && self.canvas.ghost.key == key {
             return;
         }
@@ -82,21 +111,10 @@ impl App {
             };
             return;
         }
-        // run the tool on a scratch copy of the document (same project and selection, empty history) and put the real one back
-        // untouched: its data, history, selection, edit version and unsaved-changes flag
-        let (gen_pending, note, error) = (
-            self.tp.state.gen_pending,
-            self.ui.note.clone(),
-            (self.ui.error.clone(), self.ui.banner_level.clone()),
-        );
-        let orig = self.doc.take_scratch();
-        self.canvas.previewing = true;
-        let msg = run(self);
-        self.canvas.previewing = false;
-        let after = self.doc.restore_scratch(orig);
-        self.tp.state.gen_pending = gen_pending;
-        self.ui.note = note;
-        (self.ui.error, self.ui.banner_level) = error;
+        let Some((after, msg)) = after(self) else {
+            self.canvas.ghost.clear_if(owner);
+            return;
+        };
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
         let orig_len = self.doc.data().loops.len();
         let before_exp = patiocnc_core::expand::cutting(self.doc.data());

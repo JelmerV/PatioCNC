@@ -54,6 +54,7 @@ pub mod replay;
 pub mod rest;
 pub mod sample;
 pub mod selection;
+pub mod settings;
 pub mod setup;
 pub mod setupsheet;
 pub mod sha256;
@@ -66,6 +67,7 @@ pub mod svg;
 pub mod text;
 pub mod toollib;
 pub mod toolnum;
+pub mod tools;
 pub mod verify;
 // Only `unwrap_used` is exempted: `expect_used` is enforced here too, because a panic in the G-code pipeline costs the
 // user their program.

@@ -1,0 +1,170 @@
+//! The registered tools in the app (Ext 3, E1/E2): the action list reads the registry, the host's preview is the applied
+//! result, Apply never writes a stale plan, and the window keeps its values.
+use super::*;
+use crate::app::actions::{action, ActionId, ACTIONS};
+use crate::app::ToolWin;
+use eframe::egui::{Pos2, Rect};
+use patiocnc_core::settings::FieldValue;
+use patiocnc_core::shapes;
+use patiocnc_core::tools::offset;
+
+/// A rectangle 20 × 10 and a circle r = 4, both selected, and the Offset window open.
+fn app() -> App {
+    let mut a = App::new(None);
+    a.edit(None, |d| {
+        d.loops = vec![
+            shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, None),
+            shapes::new_circle([50.0, 5.0], 4.0, None),
+        ];
+    });
+    a.doc
+        .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+    a.open_tool_window(ToolWin::Shape(offset::ID));
+    a
+}
+
+fn frame(a: &mut App) {
+    let ctx = egui::Context::default();
+    for i in 0..2 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 800.0))),
+            time: Some(0.1 * (i + 1) as f64),
+            ..Default::default()
+        };
+        let _ = crate::headless::run_pass(&ctx, input, |ctx| dialog(ctx, a));
+    }
+}
+
+fn set(a: &mut App, key: &str, v: FieldValue) {
+    let t = tools::find(offset::ID).expect("registered");
+    a.tools
+        .host
+        .values(t)
+        .set(key, v, &FieldContext::default())
+        .unwrap();
+}
+
+#[test]
+fn every_registered_tool_has_one_action_built_from_its_descriptor() {
+    for t in tools::REGISTRY {
+        let d = t.descriptor();
+        let acts: Vec<_> = ACTIONS
+            .iter()
+            .filter(|a| a.tool.is_some_and(|x| x.id == d.id))
+            .collect();
+        assert_eq!(acts.len(), 1, "{:?}", d.id);
+        let a = acts[0];
+        assert_eq!(a.label, d.name);
+        assert_eq!(a.palette, Some(d.palette));
+        assert_eq!(a.step, d.step);
+    }
+    // and no action names a tool the registry lacks
+    for a in ACTIONS.iter().filter_map(|a| a.tool) {
+        assert!(tools::find(a.id).is_some(), "{:?}", a.id);
+    }
+    let off = action(ActionId::Offset);
+    assert_eq!(off.tool.map(|d| d.id), Some(offset::ID));
+}
+
+#[test]
+fn the_offset_action_needs_a_selection_and_opens_the_host() {
+    let ctx = egui::Context::default();
+    let mut a = app();
+    a.tools.host.close();
+    a.doc.set_selection(Default::default());
+    assert!((action(ActionId::Offset).why)(&a).is_some());
+    a.run_action(&ctx, ActionId::Offset);
+    assert!(a.tools.host.open.is_none());
+    let first = a.doc.data().loops[0].id;
+    a.doc.set_selection([first].into_iter().collect());
+    assert!((action(ActionId::Offset).why)(&a).is_none());
+    a.run_action(&ctx, ActionId::Offset);
+    assert!(a.tool_window_open(ToolWin::Shape(offset::ID)));
+    // another tool's window closes it: one tool at a time
+    a.open_tool_window(ToolWin::Array);
+    assert!(a.tools.host.open.is_none());
+}
+
+#[test]
+fn the_preview_is_what_apply_writes() {
+    let mut a = app();
+    set(&mut a, offset::KEEP, FieldValue::Bool(true));
+    frame(&mut a);
+    assert_eq!(a.canvas.ghost.owner, "offset");
+    let ghost = a.canvas.ghost.loops.clone();
+    assert_eq!(ghost.len(), 2, "one result per shape");
+    let before = a.doc.data().loops.len();
+    assert!(a.apply_shape_tool(offset::ID));
+    let added: Vec<_> = a.doc.data().loops[before..].to_vec();
+    let strip = |v: &[patiocnc_core::model::LoopData]| -> Vec<Vec<i64>> {
+        v.iter().map(|l| l.pts.clone()).collect()
+    };
+    assert_eq!(strip(&added), strip(&ghost));
+    assert_eq!(
+        a.doc.history().undo_label(a.doc.history().undo_len() - 1),
+        "Offset"
+    );
+    // the result is selected, and one undo takes it back
+    assert_eq!(a.doc.selection().len(), 2);
+    a.do_undo();
+    assert_eq!(a.doc.data().loops.len(), before);
+}
+
+#[test]
+fn apply_after_a_change_writes_a_fresh_plan_not_the_shown_one() {
+    let mut a = app();
+    frame(&mut a);
+    let shown = a.tools.host.plan.clone().expect("a plan for the preview");
+    // the selection changes after the preview: Apply plans again for the circle alone
+    let circle = a.doc.data().loops[1].id;
+    a.doc.set_selection([circle].into_iter().collect());
+    assert!(!patiocnc_core::commands::tools::is_current(&a.doc, &shown));
+    let before = a.doc.data().loops.len();
+    assert!(a.apply_shape_tool(offset::ID));
+    assert_eq!(
+        a.doc.data().loops.len(),
+        before + 1,
+        "only the circle was offset"
+    );
+    // a changed setting is a new plan too
+    let mut a = app();
+    frame(&mut a);
+    let k1 = a.tools.host.plan.as_ref().map(|p| p.key.clone());
+    set(&mut a, offset::DISTANCE, FieldValue::Length(2.5));
+    frame(&mut a);
+    let k2 = a.tools.host.plan.as_ref().map(|p| p.key.clone());
+    assert_ne!(k1, k2);
+}
+
+#[test]
+fn notes_stay_in_the_window_when_nothing_changed_and_values_are_kept() {
+    let mut a = app();
+    set(
+        &mut a,
+        offset::DIRECTION,
+        FieldValue::Choice(offset::INWARD),
+    );
+    set(&mut a, offset::DISTANCE, FieldValue::Length(50.0));
+    set(&mut a, offset::KEEP, FieldValue::Bool(false));
+    let before = a.doc.data().clone();
+    assert!(!a.apply_shape_tool(offset::ID));
+    assert_eq!(a.doc.data(), &before);
+    let note = a.tools.note_for("offset").expect("a note").clone();
+    assert!(note.contains("too small"), "{note}");
+    // closing and opening again keeps the values
+    a.tools.host.close();
+    a.open_tool_window(ToolWin::Shape(offset::ID));
+    let t = tools::find(offset::ID).expect("registered");
+    assert_eq!(a.tools.host.values(t).length(offset::DISTANCE), Some(50.0));
+}
+
+#[test]
+fn a_tool_key_reads_as_a_shortcut() {
+    let c = patiocnc_core::tools::Chord {
+        command: true,
+        shift: true,
+        key: 'Q',
+    };
+    let s = crate::app::actions::chord(c).expect("a key");
+    assert_eq!(s.text(), "Ctrl+Shift+Q");
+}

@@ -394,7 +394,7 @@ mod tests {
             !a.run_tool("corners", |a| a.corner_selection(CornerKind::Fillet, 2.0)),
             "no fillet on a locked shape"
         );
-        assert!(!a.run_tool("offset", |a| a.offset_selection(2.0, false)));
+        assert!(!a.apply_shape_tool(patiocnc_core::tools::offset::ID));
         assert!(a.doc.data().loops == before);
         assert!(a
             .tools

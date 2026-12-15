@@ -664,7 +664,7 @@ impl App {
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.show_offset {
-            a.tools.offset.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::offset::ID);
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }

@@ -37,6 +37,7 @@ mod display_dpi;
 mod dynin;
 mod editpoints;
 mod exportui;
+mod fields;
 mod fingers;
 #[cfg(test)]
 mod fuzz;
@@ -60,7 +61,6 @@ mod msg;
 mod multiopui;
 mod nest;
 mod objlist;
-mod offset;
 mod osnap;
 mod panels;
 #[cfg(test)]
@@ -86,6 +86,7 @@ mod tile_fill;
 mod timeui;
 #[cfg(test)]
 mod tips;
+mod toolhost;
 mod toolmgr;
 mod toolpick;
 mod tour;
@@ -500,7 +501,7 @@ impl App {
         self.sync_prefs(ctx);
         update::window(ctx, &mut self.ui);
         self.one_tool_window();
-        offset::dialog(ctx, self);
+        toolhost::dialog(ctx, self);
         self.tile_fill_dialog(ctx);
         let anchor = csd::anchor(self);
         if align::popover(

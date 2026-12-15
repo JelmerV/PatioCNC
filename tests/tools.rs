@@ -1,0 +1,362 @@
+//! The registry's contract (E1) and the Offset pilot (E2): deterministic plans, preview equal to commit, stale plans refused,
+//! one undo step, typed reasons, and the same result as the offset command had before the registry.
+use patiocnc_core::commands::tools::{commit, CommitError};
+use patiocnc_core::document::Document;
+use patiocnc_core::history::Scope;
+use patiocnc_core::i18n::tr;
+use patiocnc_core::ids::{self, ObjectId};
+use patiocnc_core::model::LoopData;
+use patiocnc_core::selection::Selection;
+use patiocnc_core::settings::{FieldContext, FieldValue, Values};
+use patiocnc_core::shapes;
+use patiocnc_core::tools::offset::{self, DIRECTION, DISTANCE, INWARD, KEEP};
+use patiocnc_core::tools::{
+    check_registry, find, Chord, PlanEdit, RegistryError, ShapeTool, ToolContext, ToolDescriptor,
+    ToolError, ToolId, ToolNote, ToolPlan, Unavailable, REGISTRY,
+};
+
+/// A rectangle (with a manual tab of operation 1), an L-shaped outline that splits when shrunk, a small circle that vanishes
+/// when shrunk by 3 mm and an open line.
+fn doc() -> Document {
+    static FILE: std::sync::OnceLock<patiocnc_core::model::ProjectFile> =
+        std::sync::OnceLock::new();
+    let mut doc = Document::new(FILE.get_or_init(file).clone(), String::new());
+    doc.set_selection((1..=4).map(ObjectId::from_wire).collect());
+    doc
+}
+
+fn file() -> patiocnc_core::model::ProjectFile {
+    let mut f = shapes::blank_project();
+    let d = &mut f.data;
+    let tool = d.tools[0].id.clone();
+    let op = patiocnc_core::ids::OperationId::from_wire(1).expect("non-zero");
+    let mut r = shapes::new_rect([10.0, 10.0], [40.0, 30.0], 0.0, Some(op));
+    r.id = ObjectId::from_wire(1);
+    // two 10 mm squares joined by a 2 mm neck: shrinking by 1.5 mm leaves two pieces
+    let mut dumbbell = shapes::new_poly(
+        &[
+            [100.0, 0.0],
+            [110.0, 0.0],
+            [110.0, 4.0],
+            [120.0, 4.0],
+            [120.0, 0.0],
+            [130.0, 0.0],
+            [130.0, 10.0],
+            [120.0, 10.0],
+            [120.0, 6.0],
+            [110.0, 6.0],
+            [110.0, 10.0],
+            [100.0, 10.0],
+        ],
+        true,
+        None,
+    )
+    .expect("a polygon");
+    dumbbell.id = ObjectId::from_wire(2);
+    let mut small = shapes::new_circle([80.0, 40.0], 2.0, None);
+    small.id = ObjectId::from_wire(3);
+    let mut line = shapes::new_poly(&[[0.0, 60.0], [20.0, 61.0]], false, None).expect("a line");
+    line.id = ObjectId::from_wire(4);
+    d.loops = vec![r, dumbbell, small, line];
+    let mut p = shapes::default_op_params(&tool);
+    p.tab_pts = Some(vec![patiocnc_core::model::TabPt {
+        s: ObjectId::from_wire(1),
+        u: 0.5,
+        v: 0.0,
+    }]);
+    d.ops.push(patiocnc_core::model::Operation {
+        id: op,
+        name: String::new(),
+        p,
+    });
+    d.oid = 1;
+    f
+}
+
+fn values(mm: f64, inward: bool, keep: bool) -> Values {
+    let ctx = FieldContext::default();
+    let mut v = Values::defaults(offset::DESCRIPTOR.fields);
+    v.set(DISTANCE, FieldValue::Length(mm), &ctx).unwrap();
+    v.set(
+        DIRECTION,
+        FieldValue::Choice(if inward { INWARD } else { offset::OUTWARD }),
+        &ctx,
+    )
+    .unwrap();
+    v.set(KEEP, FieldValue::Bool(keep), &ctx).unwrap();
+    v
+}
+
+fn plan(doc: &Document, v: &Values) -> ToolPlan {
+    offset::OFFSET.plan(&ToolContext::of(doc), v).unwrap()
+}
+
+/// The offset command as it was before the registry (Ext 2), on a working copy: the reference for "no new behaviour".
+fn old_offset(doc: &mut Document, dist: f64, keep: bool) -> (usize, usize) {
+    let sel = doc.selection().clone();
+    let o = patiocnc_core::commands::scripted::run(doc, Some(tr("Offset")), |d| {
+        let (mut open, mut vanished) = (0, 0);
+        let mut added: Vec<LoopData> = vec![];
+        let mut replaced: Vec<ObjectId> = vec![];
+        let mut removed: Vec<ObjectId> = vec![];
+        for pos in ids::positions(d, &sel) {
+            let l = d.loops[pos].clone();
+            let id = l.id;
+            if !l.closed() {
+                open += 1;
+                continue;
+            }
+            let mut res = shapes::offset_loop(&l, dist);
+            if res.is_empty() {
+                vanished += 1;
+                continue;
+            }
+            if keep {
+                added.extend(res);
+            } else if res.len() == 1 {
+                let mut nl = res.swap_remove(0);
+                nl.id = id;
+                d.loops[pos] = nl;
+                replaced.push(id);
+            } else {
+                removed.push(id);
+                added.extend(res);
+            }
+        }
+        if !removed.is_empty() {
+            let rem: std::collections::HashSet<ObjectId> = removed.iter().copied().collect();
+            d.loops.retain(|l| !rem.contains(&l.id));
+            shapes::tabs_drop(&mut d.ops, &removed);
+        }
+        let start = d.loops.len();
+        d.loops.extend(added);
+        ids::normalize(d);
+        let fresh = d.loops[start..].iter().map(|l| l.id);
+        let s: Selection = replaced.iter().copied().chain(fresh).collect();
+        (open, vanished, s)
+    })
+    .unwrap();
+    let (open, vanished, s) = o.value;
+    doc.set_selection(s);
+    (open, vanished)
+}
+
+#[test]
+fn the_registry_is_sound() {
+    check_registry(REGISTRY).unwrap();
+    assert_eq!(REGISTRY[0].descriptor().id, offset::ID);
+    assert!(find(offset::ID).is_some());
+    assert!(find(ToolId("nope")).is_none());
+}
+
+struct Fake(&'static ToolDescriptor);
+impl ShapeTool for Fake {
+    fn descriptor(&self) -> &'static ToolDescriptor {
+        self.0
+    }
+    fn available(&self, _: &ToolContext) -> Result<(), Unavailable> {
+        Ok(())
+    }
+    fn plan(&self, _: &ToolContext, _: &Values) -> Result<ToolPlan, ToolError> {
+        Err(ToolError::WrongForm)
+    }
+}
+
+fn fake(id: &'static str, order: u16, key: Option<char>) -> Fake {
+    Fake(Box::leak(Box::new(ToolDescriptor {
+        id: ToolId(id),
+        order,
+        shortcut: key.map(|key| Chord {
+            command: true,
+            shift: false,
+            key,
+        }),
+        ..offset::DESCRIPTOR
+    })))
+}
+
+#[test]
+fn duplicate_ids_shortcut_clashes_and_disorder_are_refused() {
+    let (a, b) = (fake("a", 1, Some('Q')), fake("b", 2, Some('Q')));
+    assert_eq!(
+        check_registry(&[&a, &b]),
+        Err(RegistryError::ShortcutClash(ToolId("a"), ToolId("b")))
+    );
+    let (a, b) = (fake("a", 1, None), fake("a", 2, None));
+    assert_eq!(
+        check_registry(&[&a, &b]),
+        Err(RegistryError::DuplicateId(ToolId("a")))
+    );
+    let (a, b) = (fake("a", 2, None), fake("b", 1, None));
+    assert_eq!(
+        check_registry(&[&a, &b]),
+        Err(RegistryError::Order(ToolId("b")))
+    );
+    let a = fake("a", 1, Some('q'));
+    assert_eq!(
+        check_registry(&[&a]),
+        Err(RegistryError::BadShortcut(ToolId("a")))
+    );
+    // same key with other modifiers is no clash
+    let a = fake("a", 1, Some('Q'));
+    let mut db = *fake("b", 2, Some('Q')).0;
+    db.shortcut = Some(Chord {
+        command: true,
+        shift: true,
+        key: 'Q',
+    });
+    let b = Fake(Box::leak(Box::new(db)));
+    check_registry(&[&a, &b]).unwrap();
+}
+
+#[test]
+fn offset_plans_the_same_result_as_the_command_before_the_registry() {
+    for (mm, inward, keep) in [
+        (1.0, false, true),
+        (1.0, false, false),
+        (1.5, true, false),
+        (3.0, true, false),
+        (3.0, true, true),
+    ] {
+        let mut old = doc();
+        let dist = if inward { -mm } else { mm };
+        let skips = old_offset(&mut old, dist, keep);
+        let mut new = doc();
+        let p = plan(&new, &values(mm, inward, keep));
+        commit(&mut new, &p).unwrap();
+        assert_eq!(new.data(), old.data(), "{mm} {inward} {keep}");
+        assert_eq!(new.selection(), old.selection());
+        assert_eq!(new.history().undo_len(), 1);
+        assert_eq!(new.history().undo_label(0), old.history().undo_label(0));
+        let open = p.notes.contains(&ToolNote::OpenSkipped(skips.0));
+        assert!(open, "{:?}", p.notes);
+        assert_eq!(
+            p.notes
+                .iter()
+                .any(|n| matches!(n, ToolNote::TooSmall { count, .. } if *count == skips.1)),
+            skips.1 > 0
+        );
+        // and through the command the GUI and tests call
+        let mut cmd = doc();
+        let sel = cmd.selection().clone();
+        let o = patiocnc_core::commands::modify::offset(&mut cmd, &sel, dist, keep).unwrap();
+        assert_eq!(cmd.data(), old.data());
+        assert_eq!(cmd.selection(), old.selection());
+        assert_eq!((o.value.open, o.value.vanished), skips);
+    }
+}
+
+#[test]
+fn shrinking_splits_and_drops_the_tabs_of_a_removed_shape() {
+    let mut d = doc();
+    d.set_selection([ObjectId::from_wire(2)].into_iter().collect());
+    let p = plan(&d, &values(1.5, true, false));
+    assert!(matches!(p.edits[0], PlanEdit::Remove { .. }));
+    assert_eq!(p.edits.len(), 3, "{:?}", p.edits);
+    let o = commit(&mut d, &p).unwrap();
+    assert_eq!(o.value.len(), 2);
+    assert!(!d
+        .data()
+        .loops
+        .iter()
+        .any(|l| l.id == ObjectId::from_wire(2)));
+}
+
+#[test]
+fn plans_are_deterministic_and_preview_equals_commit() {
+    let mut d = doc();
+    let v = values(1.5, true, false);
+    let (a, b) = (plan(&d, &v), plan(&d, &v));
+    assert_eq!(a, b);
+    let sid = d.data().sid;
+    let (after, sel) = a.preview(d.data());
+    // the preview consumed no document id
+    assert_eq!(d.data().sid, sid);
+    let before = d.data().clone();
+    commit(&mut d, &a).unwrap();
+    assert_eq!(d.data(), &after);
+    assert_eq!(d.selection(), &sel);
+    // one undo step puts everything back
+    assert_eq!(d.history().undo_len(), 1);
+    assert_eq!(d.history().undo_label(0), "Offset");
+    d.undo(Scope::All).unwrap();
+    // the id counter stays at its high-water mark (history design); the content is back
+    assert_eq!(d.data().loops, before.loops);
+    assert_eq!(d.data().ops, before.ops);
+    d.redo(Scope::All).unwrap();
+    assert_eq!(d.data(), &after);
+}
+
+#[test]
+fn a_stale_plan_is_refused() {
+    let v = values(1.0, false, true);
+    // the document changed
+    let mut d = doc();
+    let p = plan(&d, &v);
+    let sel = d.selection().clone();
+    patiocnc_core::commands::modify::offset(&mut d, &sel, 2.0, true).unwrap();
+    let before = d.data().clone();
+    assert_eq!(commit(&mut d, &p), Err(CommitError::Stale));
+    assert_eq!(d.data(), &before);
+    // the selection changed
+    let mut d = doc();
+    let p = plan(&d, &v);
+    d.set_selection([ObjectId::from_wire(1)].into_iter().collect());
+    assert_eq!(commit(&mut d, &p), Err(CommitError::Stale));
+    // a fresh plan commits
+    let p = plan(&d, &v);
+    assert!(commit(&mut d, &p).is_ok());
+    // other settings make another key, the same settings the same one
+    let d = doc();
+    assert_ne!(plan(&d, &v).key, plan(&d, &values(2.0, false, true)).key);
+    assert_eq!(plan(&d, &v).key, plan(&d, &values(1.0, false, true)).key);
+}
+
+#[test]
+fn unavailable_states_have_typed_reasons() {
+    let mut d = doc();
+    d.set_selection(Selection::new());
+    let v = values(1.0, false, true);
+    assert_eq!(
+        offset::OFFSET.available(&ToolContext::of(&d)),
+        Err(Unavailable::NoSelection)
+    );
+    assert_eq!(
+        offset::OFFSET.plan(&ToolContext::of(&d), &v),
+        Err(ToolError::Unavailable(Unavailable::NoSelection))
+    );
+    // a shape on a locked layer
+    let mut f = d.file().clone();
+    f.data.layers = vec![patiocnc_core::model::Layer {
+        id: patiocnc_core::ids::LayerId::FIRST,
+        name: "Layer 1".into(),
+        color: String::new(),
+        hidden: false,
+        locked: true,
+    }];
+    let mut d = Document::new(f, String::new());
+    d.set_selection([ObjectId::from_wire(1)].into_iter().collect());
+    let why = offset::OFFSET.available(&ToolContext::of(&d)).unwrap_err();
+    assert!(
+        matches!(why, Unavailable::Refused(k) if k.contains("locked")),
+        "{why:?}"
+    );
+    // values of another form
+    let other = Values::defaults(&[]);
+    let mut d = doc();
+    d.set_selection([ObjectId::from_wire(1)].into_iter().collect());
+    assert_eq!(
+        offset::OFFSET.plan(&ToolContext::of(&d), &other),
+        Err(ToolError::WrongForm)
+    );
+}
+
+#[test]
+fn notes_read_as_before() {
+    let d = doc();
+    let p = plan(&d, &values(3.0, true, false));
+    assert_eq!(
+        p.message().as_deref(),
+        Some("1 open shape cannot be offset; 1 shape is too small to shrink by 3 mm.")
+    );
+}

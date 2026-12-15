@@ -325,7 +325,7 @@ mod tool_window_tests {
             a.tools.align.open,
             a.tools.combine.open,
             a.tools.array.open,
-            a.tools.offset.open,
+            a.tools.host.is_open(patiocnc_core::tools::offset::ID),
             a.tools.corners.open,
             a.tools.clean.open,
         ]
@@ -347,9 +347,12 @@ mod tool_window_tests {
     #[test]
     fn a_drawing_tool_closes_the_selection_tool_windows_but_select_does_not() {
         let mut a = App::new(None);
-        a.open_tool_window(ToolWin::Offset);
+        a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::offset::ID));
         set_mode(&mut a, Mode::Select);
-        assert!(a.tools.offset.open, "Select is how the shapes are picked");
+        assert!(
+            a.tools.host.is_open(patiocnc_core::tools::offset::ID),
+            "Select is how the shapes are picked"
+        );
         set_mode(&mut a, Mode::Rect);
         assert_eq!(open_count(&a), 0);
         assert_eq!(a.canvas.mode, Mode::Rect);
@@ -376,21 +379,29 @@ mod tool_window_tests {
     fn the_toolbar_buttons_toggle_one_window_at_a_time() {
         let mut a = App::new(None);
         a.toggle_tool_window(ToolWin::Corners);
-        a.toggle_tool_window(ToolWin::Offset);
-        assert!(a.tools.offset.open && !a.tools.corners.open && open_count(&a) == 1);
-        a.toggle_tool_window(ToolWin::Offset);
+        a.toggle_tool_window(ToolWin::Shape(patiocnc_core::tools::offset::ID));
+        assert!(
+            a.tools.host.is_open(patiocnc_core::tools::offset::ID)
+                && !a.tools.corners.open
+                && open_count(&a) == 1
+        );
+        a.toggle_tool_window(ToolWin::Shape(patiocnc_core::tools::offset::ID));
         assert_eq!(open_count(&a), 0);
     }
 
     #[test]
     fn any_other_way_of_opening_a_second_window_leaves_only_the_newest() {
         let mut a = App::new(None);
-        a.tools.offset.open = true;
+        a.tools.host.open = Some(patiocnc_core::tools::offset::ID);
         a.one_tool_window();
         // a window opened by a path that does not know the rule
         a.tools.array.open = true;
         a.one_tool_window();
-        assert!(a.tools.array.open && !a.tools.offset.open && open_count(&a) == 1);
+        assert!(
+            a.tools.array.open
+                && !a.tools.host.is_open(patiocnc_core::tools::offset::ID)
+                && open_count(&a) == 1
+        );
         a.tools.corners.open = true;
         a.one_tool_window();
         assert!(a.tools.corners.open && open_count(&a) == 1);

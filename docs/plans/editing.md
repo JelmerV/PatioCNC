@@ -52,12 +52,7 @@ M4 uses exact drawing and project content equality. Selection, preview view fiel
 
 ### Phase 3 — Shared settings and tool registry pilot (M)
 
-- Introduce typed `FieldSpec`/values, context and validators alongside the existing `opkind::Setting` table. Build a common egui renderer for length/angle/count/bool/choice/tool/text controls using existing number fields, units and i18n.
-- Define object-safe core tool contract and typed adapter, ordered registry, stable IDs and availability reasons. Integrate with the action list (`ACTIONS` in `gui/src/app/actions.rs`) without duplicated shortcuts or menu metadata.
-- Port Offset as pilot: `available`, typed params, pure plan, preview/commit, undo. Use existing geometry implementation; add no new behavior.
-- Add tests for schema keys/defaults, finite/range validation, deterministic plans, stale previews, selection, metric/imperial controls, duplicate IDs and shortcut conflicts.
-
-**Gate:** Offset behaves identically in GUI and headless tests; adding a pilot tool does not add fields to `App` or new frame/menu dispatch branches; preview and applied geometry match. Existing tool UI remains functional.
+**Done (Ext 3).** `src/settings.rs`: `FieldKind` (length, angle, count, bool, choice, tool, text), `FieldSpec`, `validate`, `check_form` and `Values` (changed only through a validating `set`); `opkind::Setting` gets `spec()` in 7a and the renderer in 7d. `src/tools.rs`: object-safe `ShapeTool` (descriptor, `available` with a typed reason, pure `plan`), the `TypedTool` adapter, `REGISTRY` and `check_registry` (ids, shortcuts, order, forms). A `ToolPlan` holds the exact edits with id-0 handles; its preview and `commands::tools::commit` share one applier, and commit refuses a stale `PlanKey`. Offset is the pilot; `commands::modify::offset` commits the same plan. GUI: `toolhost.rs` draws every registered tool with the `fields.rs` renderer; `tool_act!` builds its action. Tests: `tests/tools.rs` (E1, E2, equal to the pre-registry command), `settings`, `fields` and `toolhost` tests. For Ext 4: the palette's Offset button and the menu still name the action.
 
 ### Phase 4 — Tool host, canvas tools, overlays (L)
 

@@ -536,7 +536,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                     a.toggle_tool_window(
                         [
                             ToolWin::Align,
-                            ToolWin::Offset,
+                            ToolWin::Shape(patiocnc_core::tools::offset::ID),
                             ToolWin::Array,
                             ToolWin::Corners,
                             ToolWin::Combine,

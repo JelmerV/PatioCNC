@@ -6,14 +6,15 @@
 //! clamps applied, the operation's custom feeds applied to its tool, every kind-exclusive value under its own [`KindSettings`]. It
 //! is never stored and never written back.
 //!
-//! Ported so far (Ext 7b): Draw ([`DrawSettings`]). The other kinds are resolved to their [`CommonSettings`]; their strategies
-//! still read the rest from `OpInput::params` until they are ported.
+//! Ported so far (Ext 7b): Draw ([`DrawSettings`]) and Drill ([`CommonCutSettings`], the values `prepare_cut` reads for every
+//! cutting kind, plus [`DrillSettings`]). The other kinds are resolved to their [`CommonSettings`] (and the cutting ones to their
+//! [`CommonCutSettings`]); their strategies still read the rest from `OpInput::params` until Ext 7c ports them.
 //!
 //! [`resolve`] is a function of its three arguments only, all of which are in the operation's prepare key
 //! (`toolpath::cache::prep_key`), so the resolved settings are covered by that key without being hashed again. It is called only
-//! by `toolpath::input::resolve`, once per operation and generation (`toolpath::tests::settings_are_resolved_once`).
+//! by `toolpath::input::resolve`, once per operation and generation (`toolpath::settings_checks::settings_are_resolved_once`).
 use crate::i18n::tr_f;
-use crate::model::{OpParams, Tool};
+use crate::model::{CustomFeeds, Limits, OpParams, Tool};
 use crate::opkind::OpKind;
 use crate::toolpath::input::{OpEnv, OpTools};
 
@@ -21,6 +22,13 @@ use crate::toolpath::input::{OpEnv, OpTools};
 /// stays 2 mm above the stock.
 pub fn air_lift(depth: f64) -> f64 {
     10.0_f64.max(depth + 2.0)
+}
+
+/// `tool` with an operation's custom feeds and speeds, held to the machine's limits, and what the limits held of them (empty when
+/// nothing; the strategy words the note).
+pub fn custom_feeds(cf: &CustomFeeds, tool: &Tool, limits: &Limits) -> (Tool, String) {
+    let asked = cf.apply(tool);
+    (limits.hold(&asked), limits.hold_text(&asked))
 }
 
 /// An operation's settings as a cut uses them.
@@ -46,8 +54,28 @@ pub struct CommonSettings {
 #[derive(Debug, Clone, PartialEq)]
 pub enum KindSettings {
     Draw(Box<DrawSettings>),
-    /// A kind not ported yet: its strategy reads `OpInput::params`.
+    Drill(Box<CommonCutSettings>, DrillSettings),
+    /// A cutting kind Ext 7c has not ported yet (Profile, Pocket, V-carve, Bore, Inlay, Plug): only what `prepare_cut` reads for
+    /// every cutting kind is resolved; its strategy reads the rest from `OpInput::params`.
+    Cut(Box<CommonCutSettings>),
+    /// Relief, Photo and Flute, not ported yet: their strategies read `OpInput::params`.
     Unported,
+}
+
+/// What `prepare_cut` reads for every cutting kind.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CommonCutSettings {
+    /// The main tool, held to the machine's limits, with the operation's custom feeds and speeds applied and held again.
+    pub tool: Tool,
+    /// What the machine's limits held of the custom feeds and speeds, as words; empty when nothing was held.
+    pub held: String,
+    /// The top of the stock as the cut sees it: 0, or [`air_lift`] above it for an air cut, mm.
+    pub z0: f64,
+    /// The operation's safe height: the job's, above `z0`, mm.
+    pub safe_z: f64,
+    /// The depth per pass asked for (a drill's peck): the operation's own when positive, else the tool's, mm. A V-carve takes no
+    /// more than its tool allows (`prepare_cut`).
+    pub pass: f64,
 }
 
 /// A Draw operation's settings, effective values only (the user-authored `Option`s stay in [`OpParams`]).
@@ -86,6 +114,13 @@ pub struct HatchSettings {
     pub outline: bool,
 }
 
+/// A Drill operation's own settings beside its [`CommonCutSettings`] (whose `pass` is the peck).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrillSettings {
+    /// How far above `z0` the drill lifts to move between holes: the job's safe height, at most 1 mm.
+    pub hop: f64,
+}
+
 /// Why an operation's settings cannot be cut. The strategy reports the first one, after its own checks of the shapes (an operation
 /// without shapes is a note, not an error).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +131,12 @@ pub enum Diag {
     NotAPen,
     /// A pen without a draw speed or a pen-down speed.
     PenSpeeds,
+    /// A cutting operation without a tool.
+    NoTool,
+    /// A cutting operation with a pen.
+    PenCannotCut,
+    /// A cutting tool, depth or feed that is not a positive number.
+    CutValues,
 }
 
 impl Diag {
@@ -112,6 +153,12 @@ impl Diag {
                 "Operation {n}: check the pen's draw speed and pen-down speed",
                 &n,
             ),
+            Diag::NoTool => tr_f("Operation {n}: choose a tool (Manage… to create one)", &n),
+            Diag::PenCannotCut => tr_f(
+                "Operation {n}: a pen only draws; use a Draw operation for it, or choose a cutting tool",
+                &n,
+            ),
+            Diag::CutValues => tr_f("Operation {n}: check tool, depth and feed values", &n),
         }
     }
 }
@@ -128,18 +175,21 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
     let z0 = if common.air { air_lift(p.depth) } else { 0.0 };
     let kind = match p.kind {
         OpKind::Draw => KindSettings::Draw(Box::new(draw(p, tools, env, z0)?)),
+        OpKind::Drill => KindSettings::Drill(
+            Box::new(cut(p, tools, env, z0)?),
+            DrillSettings {
+                hop: env.safe.min(1.0),
+            },
+        ),
         OpKind::Outside
         | OpKind::Inside
         | OpKind::Online
         | OpKind::Pocket
         | OpKind::VCarve
-        | OpKind::Drill
         | OpKind::Bore
         | OpKind::Inlay
-        | OpKind::Plug
-        | OpKind::Relief
-        | OpKind::Photo
-        | OpKind::Flute => KindSettings::Unported,
+        | OpKind::Plug => KindSettings::Cut(Box::new(cut(p, tools, env, z0)?)),
+        OpKind::Relief | OpKind::Photo | OpKind::Flute => KindSettings::Unported,
     };
     Ok(ResolvedOp { common, kind })
 }
@@ -178,10 +228,51 @@ fn draw(p: &OpParams, tools: &OpTools, env: &OpEnv, z0: f64) -> Result<DrawSetti
     })
 }
 
+fn cut(
+    p: &OpParams,
+    tools: &OpTools,
+    env: &OpEnv,
+    z0: f64,
+) -> Result<CommonCutSettings, Vec<Diag>> {
+    let main = tools.main.as_ref().ok_or_else(|| vec![Diag::NoTool])?;
+    if main.shape == "pen" {
+        return Err(vec![Diag::PenCannotCut]);
+    }
+    let (tool, held) = match &p.custom {
+        Some(cf) => custom_feeds(cf, main, &env.limits),
+        None => (main.clone(), String::new()),
+    };
+    let t = &tool;
+    if !(t.dia > 0.0 && p.depth > 0.0 && t.pd > 0.0 && t.so > 0.0 && t.feed > 0.0 && t.plunge > 0.0)
+    {
+        return Err(vec![Diag::CutValues]);
+    }
+    Ok(CommonCutSettings {
+        pass: p.pass_depth.filter(|v| *v > 0.0).unwrap_or(tool.pd),
+        tool,
+        held,
+        z0,
+        safe_z: env.safe + z0,
+    })
+}
+
 impl ResolvedOp {
+    /// The common cutting settings, for every kind `prepare_cut` serves.
+    pub fn cut(&self) -> Option<&CommonCutSettings> {
+        match &self.kind {
+            KindSettings::Drill(c, _) | KindSettings::Cut(c) => Some(c.as_ref()),
+            KindSettings::Draw(_) | KindSettings::Unported => None,
+        }
+    }
     pub fn draw(&self) -> Option<&DrawSettings> {
         match &self.kind {
             KindSettings::Draw(d) => Some(d.as_ref()),
+            _ => None,
+        }
+    }
+    pub fn drill(&self) -> Option<(&CommonCutSettings, &DrillSettings)> {
+        match &self.kind {
+            KindSettings::Drill(c, d) => Some((c.as_ref(), d)),
             _ => None,
         }
     }

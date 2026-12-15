@@ -3,8 +3,9 @@ use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::ToolGeo;
 use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, Strategy};
 use crate::i18n::tr_f;
-use crate::model::*;
+use crate::model::Tool;
 use crate::opkind::OpKind;
+use crate::opsettings::{CommonSettings, DrillSettings, ResolvedOp};
 
 pub(in crate::toolpath) struct Drill;
 
@@ -29,12 +30,13 @@ impl Strategy for Drill {
     }
 
     fn prepare(&self, input: &OpInput, _cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (env, k) = (&input.env, input.k);
+        let k = input.k;
         let pre = format!("Op {}: ", k + 1);
         let mut notes = Vec::new();
         let Some(setup) = prepare_cut(input, OpKind::Drill, "", &mut notes)? else {
             return Ok(Prepared::new(notes, DrillPrep::Empty, 0));
         };
+        let (_, drill) = settings(input.resolved()?)?;
         let mut holes: Vec<[f64; 2]> = Vec::new();
         let (mut wide, mut odd) = (0, 0);
         for l in setup
@@ -84,7 +86,7 @@ impl Strategy for Drill {
                 zs: setup.zs,
                 z0: setup.z0,
                 sz: setup.sz,
-                hop: env.safe.min(1.0),
+                hop: drill.hop,
             })),
             bytes,
         ))
@@ -105,7 +107,8 @@ impl Strategy for Drill {
         let DrillPrep::Ready(ready) = dp else {
             return Ok(Planned::empty(from));
         };
-        let (o, k) = (&input.params, input.k);
+        let k = input.k;
+        let (common, _) = settings(input.resolved()?)?;
         // visit the holes in a short order: always the nearest one next, starting from where the tool is
         let mut cur = [from[0], from[1]];
         let mut left = ready.holes.clone();
@@ -165,7 +168,7 @@ impl Strategy for Drill {
             b.rapid(None, None, Some(ready.z0 + ready.hop), MoveKind::Retract);
         }
         b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
-        b.pause(o.pause.as_deref(), k, ready.sz);
+        b.pause(common.pause.as_deref(), k, ready.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,
@@ -177,4 +180,15 @@ impl Strategy for Drill {
             produced: true,
         })
     }
+}
+
+/// The common and Drill settings of a resolved Drill operation (its cutting settings are `prepare_cut`'s).
+fn settings(op: &ResolvedOp) -> Result<(&CommonSettings, &DrillSettings), GenError> {
+    let (_, d) = op.drill().ok_or_else(|| {
+        GenError::Failed(format!(
+            "internal: no Drill settings for {}",
+            op.common.op_kind
+        ))
+    })?;
+    Ok((&op.common, d))
 }

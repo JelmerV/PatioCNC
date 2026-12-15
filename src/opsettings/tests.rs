@@ -69,6 +69,7 @@ fn a_new_draw_operation_resolves_to_the_defaults() {
             dwell: None,
         }))
     );
+    assert!(op.cut().is_none() && op.drill().is_none());
 }
 
 #[test]
@@ -144,6 +145,72 @@ fn draw_refuses_what_it_cannot_draw_with() {
     );
 }
 
+#[test]
+fn drill_settings_hold_the_common_cut_and_the_hop() {
+    let mut p = new_op(OpKind::Drill);
+    let op = resolve(&p, &with(Some(tool("flat"))), &env(5.0)).unwrap();
+    let (cut, drill) = op.drill().unwrap();
+    assert_eq!(op.cut(), Some(cut));
+    assert_eq!(
+        *cut,
+        CommonCutSettings {
+            tool: tool("flat"),
+            held: String::new(),
+            z0: 0.0,
+            safe_z: 5.0,
+            pass: 1.5,
+        },
+        "no peck: the tool's depth per pass"
+    );
+    assert_eq!(drill.hop, 1.0);
+    assert_eq!(
+        resolve(&p, &with(Some(tool("flat"))), &env(0.4))
+            .unwrap()
+            .drill()
+            .unwrap()
+            .1
+            .hop,
+        0.4
+    );
+
+    p.pass_depth = Some(0.7);
+    p.air = true;
+    p.custom = Some(CustomFeeds {
+        feed: Some(4000.0),
+        plunge: Some(-1.0),
+        ..Default::default()
+    });
+    let mut e = env(5.0);
+    e.limits.feed_max = Some(2500.0);
+    let op = resolve(&p, &with(Some(tool("flat"))), &e).unwrap();
+    let cut = op.cut().unwrap();
+    assert_eq!((cut.pass, cut.z0, cut.safe_z), (0.7, 10.0, 15.0));
+    assert_eq!((cut.tool.feed, cut.tool.plunge), (2500.0, 300.0));
+    assert!(cut.held.contains("feed"), "{}", cut.held);
+}
+
+#[test]
+fn cutting_kinds_refuse_what_they_cannot_cut_with() {
+    let e = env(5.0);
+    for kind in [OpKind::Drill, OpKind::Outside, OpKind::Pocket, OpKind::Bore] {
+        let mut p = new_op(kind);
+        assert_eq!(resolve(&p, &with(None), &e), Err(vec![Diag::NoTool]));
+        assert_eq!(
+            resolve(&p, &with(Some(tool("pen"))), &e),
+            Err(vec![Diag::PenCannotCut])
+        );
+        p.depth = 0.0;
+        assert_eq!(
+            resolve(&p, &with(Some(tool("flat"))), &e),
+            Err(vec![Diag::CutValues])
+        );
+    }
+    for kind in [OpKind::Relief, OpKind::Photo, OpKind::Flute] {
+        let op = resolve(&new_op(kind), &with(None), &e).unwrap();
+        assert_eq!(op.kind, KindSettings::Unported);
+    }
+}
+
 /// A Draw operation keeps its pen settings through a change of kind and back, and through a save and load: `OpParams` keeps what
 /// was typed and resolving never writes it.
 #[test]
@@ -159,12 +226,10 @@ fn draw_settings_survive_a_kind_change_and_a_round_trip() {
     let want = draw_of(&p, 5.0);
     assert_eq!(p, before, "resolving leaves the settings as typed");
     p.kind = OpKind::Outside;
-    assert_eq!(
-        resolve(&p, &with(Some(tool("flat"))), &env(5.0))
-            .unwrap()
-            .kind,
-        KindSettings::Unported
-    );
+    assert!(resolve(&p, &with(Some(tool("flat"))), &env(5.0))
+        .unwrap()
+        .draw()
+        .is_none());
     p.kind = OpKind::Draw;
     assert_eq!(draw_of(&p, 5.0), want);
     let json = serde_json::to_string(&p).unwrap();

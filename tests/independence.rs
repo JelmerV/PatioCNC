@@ -278,7 +278,10 @@ fn the_readers_reach_neither_the_generator_nor_the_posts() {
     let mut bad = Vec::new();
     for reader in READERS {
         let path = root().join(reader);
-        assert!(path.is_file(), "{reader}: not found (renamed? update READERS)");
+        assert!(
+            path.is_file(),
+            "{reader}: not found (renamed? update READERS)"
+        );
         for f in rust_files(&path) {
             let file = f.strip_prefix(root()).unwrap().display().to_string();
             let src = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("{file}: {e}"));
@@ -408,7 +411,10 @@ fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 fn a_readers_module_folder_is_read_with_its_file() {
     let files = rust_files(&root().join("src/verify.rs"));
     assert!(files.contains(&root().join("src/verify.rs")), "{files:?}");
-    assert!(files.contains(&root().join("src/verify/tests.rs")), "{files:?}");
+    assert!(
+        files.contains(&root().join("src/verify/tests.rs")),
+        "{files:?}"
+    );
 }
 
 /// Linked Parts and live arrays are expanded once, before generation (`expand::for_cutting`): the strategies, the posts and the readers

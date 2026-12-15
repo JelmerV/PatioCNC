@@ -337,8 +337,7 @@ fn the_spindle_must_run_for_every_cutting_move_unless_a_pen_draws() {
     )
     .unwrap_err();
     assert!(e.contains("line 14") && e.contains("spindle is off"), "{e}");
-    let pen =
-        "G21 G90\nT5 M6\nG43 H5\n(Pen: the spindle stays off)\nG0 Z5\nG1 Z0 F300\nG1 X5\nM30";
+    let pen = "G21 G90\nT5 M6\nG43 H5\n(Pen: the spindle stays off)\nG0 Z5\nG1 Z0 F300\nG1 X5\nM30";
     assert_eq!(atc(pen, exp(true, true, &[(5, 5)])), Ok(()));
 }
 
@@ -354,9 +353,8 @@ fn failures(text: &str, exp: AtcExpect) -> Vec<String> {
 #[test]
 fn a_tool_changers_m6_leaves_the_tool_at_a_known_height() {
     // after M6 the changer has the tool clear above the work: a sideways move then is not a move at an unknown height
-    let text = l(
-        "G21 G90\nG53 G0 Z0\nT1 M6\nG43 H1\nM3 S1000\nG0 X5 Y5\nG0 Z5\nG1 Z-1 F100\nM5\nM30",
-    );
+    let text =
+        l("G21 G90\nG53 G0 Z0\nT1 M6\nG43 H1\nM3 S1000\nG0 X5 Y5\nG0 Z5\nG1 Z-1 F100\nM5\nM30");
     assert!(
         trace(&text)
             .hazards
@@ -465,8 +463,7 @@ fn one_m5_per_tool_change_when_the_property_is_on_and_none_when_it_is_off() {
     // two M5: the second stops a spindle that is stopped
     let e = atc(&GOOD.replace("M5\nT7", "M5\nM5\nT7"), exp(true, true, x)).unwrap_err();
     assert!(
-        e.contains("line 12")
-            && e.contains("M5 on line 11 stops a spindle that is not running"),
+        e.contains("line 12") && e.contains("M5 on line 11 stops a spindle that is not running"),
         "{e}"
     );
     // an M5 before the first M6, when the spindle never ran

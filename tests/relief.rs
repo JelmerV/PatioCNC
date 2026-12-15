@@ -371,6 +371,7 @@ fn every_tool_role_is_marked_read_back_and_names_its_tool() {
     d.ops[0].p.tool2 = flat.clone();
     let out = generate(&d, Units::Metric).unwrap();
     let r = patiocnc_core::replay::replay(&out.lines, &d);
+    let sim = Sim::new(&d, 10_000);
     let ids = [Some("big_ball"), flat.as_deref(), Some("small_ball")];
     for role in ToolRole::ALL {
         let cuts = |moves: &[patiocnc_core::toolpath::Move]| {
@@ -382,9 +383,10 @@ fn every_tool_role_is_marked_read_back_and_names_its_tool() {
             tool_of(&d, 0, role).map(|t| t.id.as_str()),
             ids[role.index()]
         );
-        // the simulation's slot for the move is its operation's slot for the role
+        // the simulation cuts the move with the tool its role names: its slot holds that tool's radius
         let m = out.moves.iter().find(|m| m.role == role).unwrap();
-        assert_eq!(m.slot(), m.op * 3 + role.index());
+        let t = tool_of(&d, m.op, role).unwrap();
+        assert_eq!(sim.tool_radius(m.slot()), t.dia / 2.0, "{role:?} slot");
     }
 }
 

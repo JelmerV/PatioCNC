@@ -117,7 +117,8 @@ impl App {
         if let Some(li) = editing_nodes {
             node_interaction(ctx, app, resp, &view, li, hover_w, input, tol);
         }
-        // a right-click (not a right-drag, which pans) is Esc; the line tool and tab placement have their own use of it, handled where they are
+        // a right-click (not a right-drag, which pans) is Esc; tab placement and the tools whose entry says so (Line) have their own use of
+        // it, handled where they are
         // in the Select tool a right-click on a shape opens the menu of the selection (selecting the shape first if it is not selected)
         let on_shape = if resp.clicked_by(PointerButton::Secondary)
             && app.canvas.mode == Mode::Select
@@ -137,7 +138,7 @@ impl App {
             app.canvas.ctx_menu = resp.interact_pointer_pos();
         } else if resp.clicked_by(PointerButton::Secondary)
             && editing_tabs.is_none()
-            && app.canvas.mode != Mode::Line
+            && super::tools::of(app.canvas.mode).right_click_is_esc
         {
             app.canvas.ctx_menu = None;
             app.ui.esc_request = true;
@@ -150,10 +151,10 @@ impl App {
             }
         }
         // the tools in the registry answer the frame's typed events; the others are still matched below
-        let routed = interaction_mode.is_some() && {
+        let routed = interaction_mode.is_some_and(|mode| {
             let events = super::tools::events(resp);
-            super::tools::dispatch(ctx, app, &frame.tool_frame(), &events)
-        };
+            super::tools::dispatch(ctx, app, mode, &frame.tool_frame(), &events)
+        });
         match interaction_mode.filter(|_| !routed) {
             None => {}
             Some(Mode::Select) => {
@@ -734,7 +735,7 @@ impl App {
                     ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
             }
-            // answered by the registry above
+            // answered by the registry above (`tools::tests::the_tools_the_match_leaves_out_have_hooks`)
             Some(Mode::Measure | Mode::Trim) => {}
             Some(Mode::Text) => {
                 if resp.clicked_by(prim)

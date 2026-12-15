@@ -21,7 +21,7 @@ The [project page](https://jelmerv.github.io/PatioCNC/) shows what it does; this
 - **Design.** Draw shapes, text and layers with snapping, typed values and node editing, or import SVG, DXF, bitmaps and STL / OBJ
   models. Edit with booleans, offsets, fillets, trim and extend, arrays and nesting on the stock. Text stays editable and can
   follow an arc or the edge of a shape; a built-in single-line font draws with a pen or an engraving bit.
-- **Toolpaths.** Profile, pocket, V-carve, drill, inlay, 3D relief, pen drawing and photo V-carve, each with its own tool, depths
+- **Toolpaths.** Profile, pocket, V-carve, drill, helical bore, inlay, 3D relief, pen drawing and photo V-carve, each with its own tool, depths
   and passes; rest machining, finishing passes, adaptive and trochoidal clearing, ramps, helical entry, tabs and lead-ins.
 - **Simulation.** A 2D canvas and a simulated 3D view of the machined stock that replays the job, with background
   checks for cuts too deep, into the table or the clamps, outside the machine area, and rapids through material.
@@ -133,7 +133,7 @@ golden files and read back by an independent G-code verifier. How the parts fit:
 |---|---|
 | `src/model.rs` | Data model (serde). Reads and writes the project files (`"app": "patio-cnc"`). |
 | `src/clip.rs` | Polygon geometry on `i_overlay` (pure Rust): even-odd union, booleans, round-join offset, thinning, area. |
-| `src/toolpath/` | Profile (outside / inside / on line), pocket, V-carve, drill, inlay pocket and plug, 3D relief, rest machining, tabs, ramping, tool shapes, tool changes, units, work zero / Z zero, time estimate. |
+| `src/toolpath/` | Profile (outside / inside / on line), pocket, V-carve, drill, bore, inlay pocket and plug, 3D relief, rest machining, tabs, ramping, tool shapes, tool changes, units, work zero / Z zero, time estimate. |
 | `src/svg.rs` | SVG import into closed and open shapes. |
 | `src/bitmap.rs` | Bitmap import: threshold, trace outlines and holes into closed shapes. |
 | `src/dxf.rs` | ASCII DXF import (lines, arcs, circles, polylines, splines, blocks). |

@@ -1,7 +1,79 @@
 //! The emitter (`Em`), tool selection (`select_tool`, `select_pen`), operator pauses and work-zero formatting.
+use super::oppath::{arc_point, arc_points, arc_sweep, ArcSeg};
 use super::{num, to_fixed, tool_label, Move};
 use crate::model::*;
-use crate::program::{CommentKind, DwellWhy, Event, NumberFrom, ToolRef, Xyz};
+use crate::post::{ArcSupport, Post, PropValue};
+use crate::program::{ArcTo, CommentKind, DwellWhy, Event, NumberFrom, ToolRef, Xyz};
+
+/// How the post may write a planned arc (`oppath::ArcSeg`): what [`Em::arc`] goes by, so that no strategy reads a post.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct ArcOut {
+    /// The post may write `G2`/`G3` (`caps.arcs` is not `none`) and its well-known `arcs` property is on. Off: every arc is short
+    /// straight cuts, like the rest of the post's program.
+    pub(super) xy: bool,
+    /// An arc may also move Z (`caps.arcs = "helical"`); else a helix is short straight cuts.
+    pub(super) helical: bool,
+    /// The largest sweep of one arc, radians (`caps.max_arc_sweep`, half a circle at most).
+    pub(super) max_sweep: f64,
+    /// One unit of the last decimal the post writes for X, Y and for I and J, mm (`None`: not rounded).
+    pub(super) unit: [Option<f64>; 2],
+    pub(super) unit_ij: Option<f64>,
+}
+
+impl ArcOut {
+    /// No arcs at all: every planned arc is short straight cuts.
+    #[cfg(test)]
+    pub(super) const LINES: ArcOut = ArcOut {
+        xy: false,
+        helical: false,
+        max_sweep: std::f64::consts::PI,
+        unit: [None; 2],
+        unit_ij: None,
+    };
+
+    /// What `post` with the machine's property values writes, in `units`.
+    pub(super) fn of(
+        post: &dyn Post,
+        props: &std::collections::BTreeMap<String, PropValue>,
+        units: Units,
+    ) -> Self {
+        let caps = post.caps();
+        let rb = post.read_back(units);
+        let unit = |d: Option<u32>| d.map(|d| 10f64.powi(-(d as i32)) * units.factor());
+        let on = caps.arcs != ArcSupport::None
+            && crate::post::bool_prop_of(post, props, crate::post::ARCS) == Some(true);
+        Self {
+            xy: on,
+            helical: on && caps.arcs == ArcSupport::Helical,
+            max_sweep: crate::arcs::max_sweep(caps.max_arc_sweep),
+            unit: [unit(rb.decimals[0]), unit(rb.decimals[1])],
+            unit_ij: unit(rb.ij_decimals),
+        }
+    }
+
+    /// Whether one arc from `from` around `center` to `to` (work mm, at most `max_sweep`) is safe to write as `G2`/`G3`: on the
+    /// numbers as the post rounds them, the radius at the end is the radius at the start within what a Grbl-type controller accepts
+    /// (the arc fitter's own limit), the radius is one the fitter would write, and the rounded ends differ (the same start and end
+    /// would read as a full circle).
+    fn writes(&self, from: [f64; 2], center: [f64; 2], to: [f64; 2]) -> bool {
+        // the arc fitter's limits (`arcs`): the radius gap a controller accepts, and the radii it writes
+        const MAX_RADIUS_GAP: f64 = 0.004;
+        const RADII: std::ops::RangeInclusive<f64> = 0.05..=1000.0;
+        let rd = |v: f64, u: Option<f64>| u.map_or(v, |u| (v / u).round() * u);
+        let (s, e) = (
+            [rd(from[0], self.unit[0]), rd(from[1], self.unit[1])],
+            [rd(to[0], self.unit[0]), rd(to[1], self.unit[1])],
+        );
+        // I and J are written from the exact start (the post engine keeps the program's position), each rounded on its own
+        let ij = [
+            rd(center[0] - from[0], self.unit_ij),
+            rd(center[1] - from[1], self.unit_ij),
+        ];
+        let r0 = ij[0].hypot(ij[1]);
+        let r1 = (e[0] - s[0] - ij[0]).hypot(e[1] - s[1] - ij[1]);
+        RADII.contains(&r0) && (r1 - r0).abs() <= MAX_RADIUS_GAP && s != e
+    }
+}
 
 /// The emitter: walks the toolpath and pushes events (`program.rs`). It decides which axes a move writes, when the feed is written,
 /// and keeps the move list and the time estimate; the post writes the text afterwards. What it emits depends on the post's
@@ -52,6 +124,8 @@ pub(super) struct Em {
     /// X and Y have been written: until then the machine's position on that axis is not known (`cur` only assumes the work origin, for
     /// the time estimate), so a move that gives the axis writes it even when it is where `cur` says.
     pub(super) known: [bool; 2],
+    /// How the post may write a planned arc.
+    pub(super) arcs: ArcOut,
 }
 
 impl Em {
@@ -96,22 +170,7 @@ impl Em {
             return;
         }
         if self.rearm {
-            self.rearm = false;
-            let [ax, ay, az] = if is_cut { self.cur } else { [x, y, z] };
-            self.put(
-                false,
-                Xyz::new(Some(ax - self.ox), Some(ay - self.oy), None),
-                [ax, ay, self.cur[2]],
-                0.0,
-                false,
-            );
-            self.put(
-                false,
-                Xyz::new(None, None, Some(az + self.zt)),
-                [ax, ay, az],
-                0.0,
-                false,
-            );
+            self.settle(if is_cut { self.cur } else { [x, y, z] });
             if !is_cut {
                 return;
             }
@@ -121,8 +180,27 @@ impl Em {
         }
         self.put(is_cut, to, [x, y, z], fd, write_feed);
     }
-    /// One move event to `[x, y, z]` (`to`: the axes it gives, in work coordinates), with its `Move`, time and pass comment.
-    fn put(&mut self, is_cut: bool, to: Xyz, [x, y, z]: [f64; 3], fd: f64, write_feed: bool) {
+    /// After a tool change with length offsets (`rearm`): across at the changer's height to X and Y of `[ax, ay, az]`, then down on Z
+    /// alone to its height.
+    fn settle(&mut self, [ax, ay, az]: [f64; 3]) {
+        self.rearm = false;
+        self.put(
+            false,
+            Xyz::new(Some(ax - self.ox), Some(ay - self.oy), None),
+            [ax, ay, self.cur[2]],
+            0.0,
+            false,
+        );
+        self.put(
+            false,
+            Xyz::new(None, None, Some(az + self.zt)),
+            [ax, ay, az],
+            0.0,
+            false,
+        );
+    }
+    /// Before a move event: the pass comment a cut needs, and whether the machine stood still since the last move.
+    fn before_move(&mut self, is_cut: bool) -> bool {
         // the text says which pass a move belongs to, so what reads the text (the 3D replay) can label it
         // (a rapid ends the pass for the reader, so the next cut says its pass again)
         if !is_cut {
@@ -140,25 +218,12 @@ impl Em {
             self.pw = Some((self.oi, self.pn, self.lap));
         }
         // the machine stops where, since the last move, the spindle starts or stops, it waits, pauses, or changes the tool itself
-        let stop = self.ev[self.last_ev.min(self.ev.len())..]
+        self.ev[self.last_ev.min(self.ev.len())..]
             .iter()
-            .any(|e| e.halts(self.atc));
-        if to.get(0).is_some() {
-            self.known[0] = true;
-        }
-        if to.get(1).is_some() {
-            self.known[1] = true;
-        }
-        self.ev.push(if is_cut {
-            Event::Feed {
-                to,
-                feed: fd,
-                write_feed,
-            }
-        } else {
-            Event::Rapid { to }
-        });
-        self.last_ev = self.ev.len();
+            .any(|e| e.halts(self.atc))
+    }
+    /// One straight piece of the machine's path to `[x, y, z]`: its `Move` and its time. `stop`: the machine starts it from rest.
+    fn track(&mut self, is_cut: bool, [x, y, z]: [f64; 3], fd: f64, stop: bool) {
         let dist =
             ((x - self.cur[0]).powi(2) + (y - self.cur[1]).powi(2) + (z - self.cur[2]).powi(2))
                 .sqrt();
@@ -186,6 +251,87 @@ impl Em {
             self.tc += dt;
         }
         self.cur = [x, y, z];
+    }
+    /// One move event to `[x, y, z]` (`to`: the axes it gives, in work coordinates), with its `Move`, time and pass comment.
+    fn put(&mut self, is_cut: bool, to: Xyz, [x, y, z]: [f64; 3], fd: f64, write_feed: bool) {
+        let stop = self.before_move(is_cut);
+        if to.get(0).is_some() {
+            self.known[0] = true;
+        }
+        if to.get(1).is_some() {
+            self.known[1] = true;
+        }
+        self.ev.push(if is_cut {
+            Event::Feed {
+                to,
+                feed: fd,
+                write_feed,
+            }
+        } else {
+            Event::Rapid { to }
+        });
+        self.last_ev = self.ev.len();
+        self.track(is_cut, [x, y, z], fd, stop);
+    }
+    /// A planned arc (`oppath::ArcSeg`) from where the tool is. Written as `Event::Arc`s of at most the post's largest sweep when
+    /// the post may write them ([`ArcOut`]: arcs on, a helix only on a post with helical arcs, X and Y known, and each arc's numbers
+    /// passing [`ArcOut::writes`]); otherwise, arc by arc, as straight cuts along its chords (`oppath::arc_points`), which a post
+    /// writes like any other cut. Either way the move list and the time come from those same chords.
+    pub(super) fn arc(&mut self, a: &ArcSeg) {
+        let from = self.cur;
+        let to = [a.to[0], a.to[1], a.z.unwrap_or(from[2])];
+        let r = (from[0] - a.center[0]).hypot(from[1] - a.center[1]);
+        if !r.is_finite() || r < 1e-6 {
+            // no circle to follow: the tool stands on the centre
+            return self.feed(Some(to[0]), Some(to[1]), a.z, a.feed);
+        }
+        if self.rearm {
+            self.settle(from);
+        }
+        let sweep = arc_sweep([from[0], from[1]], a.center, a.to, a.ccw);
+        let helix = to[2] != from[2];
+        let native = self.arcs.xy && self.known == [true; 2] && (!helix || self.arcs.helical);
+        let n = ((sweep.abs() / self.arcs.max_sweep - 1e-9).ceil() as usize).max(1);
+        let (o, c) = ([self.ox, self.oy], a.center);
+        for k in 1..=n {
+            let p0 = self.cur;
+            let p1 = if k == n {
+                to
+            } else {
+                arc_point(from, c, sweep, to[2], k as f64 / n as f64)
+            };
+            let part = sweep / n as f64;
+            let chords = arc_points(p0, c, part, p1);
+            let work = |p: [f64; 3]| [p[0] - o[0], p[1] - o[1]];
+            if native
+                && self
+                    .arcs
+                    .writes(work(p0), [c[0] - o[0], c[1] - o[1]], work(p1))
+            {
+                let stop = self.before_move(true);
+                let write_feed = Some(a.feed) != self.lf;
+                self.lf = Some(a.feed);
+                self.ev.push(Event::Arc(Box::new(ArcTo {
+                    to: Xyz::new(
+                        Some(p1[0] - o[0]),
+                        Some(p1[1] - o[1]),
+                        (p1[2] != p0[2]).then_some(p1[2] + self.zt),
+                    ),
+                    center: [c[0] - o[0], c[1] - o[1]],
+                    cw: !a.ccw,
+                    feed: a.feed,
+                    write_feed,
+                })));
+                self.last_ev = self.ev.len();
+                for (i, q) in chords.into_iter().enumerate() {
+                    self.track(true, q, a.feed, stop && i == 0);
+                }
+            } else {
+                for q in chords {
+                    self.feed(Some(q[0]), Some(q[1]), helix.then_some(q[2]), a.feed);
+                }
+            }
+        }
     }
     /// A comment line (`text` without its brackets).
     pub(super) fn comment(&mut self, kind: CommentKind, text: String) {
@@ -331,6 +477,11 @@ impl Em {
                     } else {
                         self.feed(seg.x(), seg.y(), seg.z(), seg.feed);
                     }
+                }
+                Item::Arc(a) => {
+                    self.pn = a.pass as usize;
+                    self.lap = false;
+                    self.arc(a);
                 }
                 Item::Comment { kind, text } => self.comment(*kind, text.clone()),
                 Item::Tool { which, safe_z } => {

@@ -54,6 +54,8 @@ pub struct OpPath {
 #[derive(Debug, Clone)]
 pub enum Item {
     Move(Seg),
+    /// An exact circular cut. Boxed, so that `Item` stays compact: only a strategy that plans true circles makes these (Bore).
+    Arc(Box<ArcSeg>),
     Comment {
         kind: CommentKind,
         text: String,
@@ -127,6 +129,93 @@ impl Seg {
     pub fn z(&self) -> Option<f64> {
         (self.mask & 4 != 0).then_some(self.to[2])
     }
+}
+
+/// One circular cut in the XY plane, from where the tool is: around `center` to `to`, counter-clockwise or clockwise, at most one
+/// full turn (an end on the start is a full circle, as in G-code). With `z` the height changes evenly along it (a helix).
+///
+/// The strategy plans the exact curve; the emitter alone decides how it is written (`Em::arc`): as `Event::Arc` when the post may
+/// write that arc, else as short straight cuts within [`ARC_CHORD_TOL`] of it. The move list and the time estimate always come from
+/// the same chords ([`arc_points`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ArcSeg {
+    /// The centre, X and Y (stock coordinates, mm).
+    pub center: [f64; 2],
+    /// The end point, X and Y.
+    pub to: [f64; 2],
+    /// The height at the end, when it changes (a helix).
+    pub z: Option<f64>,
+    /// Counter-clockwise (`G3`); else clockwise (`G2`).
+    pub ccw: bool,
+    /// mm/min.
+    pub feed: f64,
+    pub pass: u32,
+    pub kind: MoveKind,
+}
+
+/// The largest gap between a chord and the arc it stands for, mm (the replay cuts an arc it reads into chords this fine too).
+pub const ARC_CHORD_TOL: f64 = 0.01;
+
+/// Points per turn of a circle of radius `r` mm, so the chords stay within [`ARC_CHORD_TOL`] of it (at least 13: steps of half a
+/// radian at most). Unlike the helical entry's own count (`dressup::entry`), the step has no lower limit, so a wide ring holds the
+/// tolerance too: these chords are a hole's finished wall.
+pub fn arc_steps(r: f64) -> usize {
+    let step = if r > ARC_CHORD_TOL {
+        (2.0 * (1.0 - ARC_CHORD_TOL / r).acos()).min(0.5)
+    } else {
+        0.5
+    };
+    (std::f64::consts::TAU / step).ceil() as usize
+}
+
+/// The signed sweep of an arc from `from` around `center` to `to`, radians: positive counter-clockwise, never zero. An end on the
+/// start (within a nanometre) is a full turn.
+pub fn arc_sweep(from: [f64; 2], center: [f64; 2], to: [f64; 2], ccw: bool) -> f64 {
+    let tau = std::f64::consts::TAU;
+    if (to[0] - from[0]).hypot(to[1] - from[1]) < 1e-9 {
+        return if ccw { tau } else { -tau };
+    }
+    let a0 = (from[1] - center[1]).atan2(from[0] - center[0]);
+    let a1 = (to[1] - center[1]).atan2(to[0] - center[0]);
+    let mut sweep = a1 - a0;
+    if ccw {
+        while sweep <= 0.0 {
+            sweep += tau;
+        }
+    } else {
+        while sweep >= 0.0 {
+            sweep -= tau;
+        }
+    }
+    sweep
+}
+
+/// The point at fraction `t` (0 to 1) of an arc from `from` around `center` through `sweep` radians, the height going evenly from
+/// `from[2]` to `z_end`.
+pub fn arc_point(from: [f64; 3], center: [f64; 2], sweep: f64, z_end: f64, t: f64) -> [f64; 3] {
+    let r = (from[0] - center[0]).hypot(from[1] - center[1]);
+    let a = (from[1] - center[1]).atan2(from[0] - center[0]) + sweep * t;
+    [
+        center[0] + r * a.cos(),
+        center[1] + r * a.sin(),
+        from[2] + (z_end - from[2]) * t,
+    ]
+}
+
+/// The chord ends of an arc from `from` around `center` through `sweep` radians to exactly `to` (`to[2]` the height at the end):
+/// evenly spaced, each chord within [`ARC_CHORD_TOL`] of the arc, the last point `to` itself. Never empty.
+pub fn arc_points(from: [f64; 3], center: [f64; 2], sweep: f64, to: [f64; 3]) -> Vec<[f64; 3]> {
+    let r = (from[0] - center[0]).hypot(from[1] - center[1]);
+    let n = ((arc_steps(r) as f64 * sweep.abs() / std::f64::consts::TAU).ceil() as usize).max(1);
+    (1..=n)
+        .map(|k| {
+            if k == n {
+                to
+            } else {
+                arc_point(from, center, sweep, to[2], k as f64 / n as f64)
+            }
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -224,6 +313,28 @@ impl PathBuilder {
         )));
     }
 
+    /// A circular cut from where the tool is, around `center` to `to` (see [`ArcSeg`]); `z`: the height at the end, for a helix.
+    pub(super) fn arc(
+        &mut self,
+        center: [f64; 2],
+        to: [f64; 2],
+        z: Option<f64>,
+        ccw: bool,
+        fd: f64,
+        kind: MoveKind,
+    ) {
+        self.cur = [to[0], to[1], z.unwrap_or(self.cur[2])];
+        self.items.push(Item::Arc(Box::new(ArcSeg {
+            center,
+            to,
+            z,
+            ccw,
+            feed: fd,
+            pass: self.pn,
+            kind,
+        })));
+    }
+
     pub(super) fn op_comment(&mut self, text: String) {
         self.items.push(Item::Comment {
             kind: CommentKind::Operation,
@@ -291,5 +402,44 @@ mod tests {
             "Item is {} bytes",
             std::mem::size_of::<Item>()
         );
+    }
+
+    #[test]
+    fn an_arc_sweeps_the_way_it_is_told() {
+        use std::f64::consts::{FRAC_PI_2, PI, TAU};
+        let c = [10.0, 5.0];
+        let (e, n, w) = ([12.0, 5.0], [10.0, 7.0], [8.0, 5.0]);
+        assert!((arc_sweep(e, c, n, true) - FRAC_PI_2).abs() < 1e-12);
+        assert!((arc_sweep(e, c, n, false) + 3.0 * FRAC_PI_2).abs() < 1e-12);
+        assert!((arc_sweep(e, c, w, true) - PI).abs() < 1e-12);
+        assert!((arc_sweep(e, c, w, false) + PI).abs() < 1e-12);
+        // an end on the start is a full turn, never no move
+        assert_eq!(arc_sweep(e, c, e, true), TAU);
+        assert_eq!(arc_sweep(e, c, e, false), -TAU);
+    }
+
+    #[test]
+    fn arc_chords_stay_within_the_tolerance_and_end_on_the_end() {
+        for r in [0.005, 0.05, 0.6, 2.7, 9.0, 80.0, 900.0] {
+            let c = [3.0, -4.0];
+            let from = [c[0] + r, c[1], 1.0];
+            let to = [c[0] - r, c[1], -2.0];
+            let pts = arc_points(from, c, std::f64::consts::PI, to);
+            assert_eq!(*pts.last().unwrap(), to, "the last point is the end itself");
+            let mut prev = from;
+            for (i, q) in pts.iter().enumerate() {
+                // on the circle, the height rising evenly, the chord's middle within the tolerance of the arc
+                assert!(((q[0] - c[0]).hypot(q[1] - c[1]) - r).abs() < 1e-9);
+                let t = (i + 1) as f64 / pts.len() as f64;
+                assert!((q[2] - (1.0 - 3.0 * t)).abs() < 1e-9);
+                let mid = [(prev[0] + q[0]) / 2.0, (prev[1] + q[1]) / 2.0];
+                let sag = r - (mid[0] - c[0]).hypot(mid[1] - c[1]);
+                assert!(sag <= ARC_CHORD_TOL + 1e-9, "r {r}: sagitta {sag}");
+                prev = *q;
+            }
+        }
+        // a sliver of an arc is still one move
+        let p = arc_points([1.0, 0.0, 0.0], [0.0, 0.0], 1e-6, [1.0, 1e-6, 0.0]);
+        assert_eq!(p.len(), 1);
     }
 }

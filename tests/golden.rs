@@ -880,6 +880,14 @@ mod matrix {
                 posts: ALL,
             },
             Case {
+                slug: "opt-bore",
+                make: bore_holes,
+                opts: PLAIN,
+                units: METRIC,
+                arcs: &[false, true],
+                posts: ALL,
+            },
+            Case {
                 slug: "opt-vcarve-flat",
                 make: vcarve_flat,
                 opts: PLAIN,
@@ -1082,6 +1090,10 @@ mod matrix {
     #[test]
     fn golden_opt_drill_peck() {
         check_case("opt-drill-peck");
+    }
+    #[test]
+    fn golden_opt_bore() {
+        check_case("opt-bore");
     }
     #[test]
     fn golden_opt_vcarve_flat() {
@@ -1799,6 +1811,45 @@ mod matrix {
         ));
         d.oid = 1;
         d.act = OperationId::from_wire(1);
+        d
+    }
+
+    /// Bored holes on a 100 x 60 x 6 mm stock: a 4 mm cutter through a 7 mm hole (one helix) and a 20 mm hole (helix and rings,
+    /// 3 mm a pass), then a 6 mm cutter 3 mm into a 10 mm and a 24 mm hole, conventional, with a 10 degree helix.
+    fn bore_holes(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 100.0;
+        d.stock.h = 60.0;
+        d.stock.t = 6.0;
+        let op = |tool: &str, depth: f64, pass: f64| {
+            let mut p = shapes::default_op_params(tool);
+            p.kind = patiocnc_core::opkind::OpKind::Bore;
+            p.depth = depth;
+            p.pass_depth = Some(pass);
+            p
+        };
+        let through = op(&tool_id(&d, "4 mm flat end mill"), 6.0, 3.0);
+        let mut blind = op(&tool_id(&d, "6 mm flat end mill"), 3.0, 1.5);
+        blind.dir = "conv".into();
+        blind.helix_a = Some(10.0);
+        for (n, p) in [(1, through), (2, blind)] {
+            d.ops.push(Operation {
+                name: String::new(),
+                id: OperationId::from_wire(n).unwrap(),
+                p,
+            });
+        }
+        for (c, r, n) in [
+            ([15.0, 15.0], 3.5, 1),
+            ([45.0, 40.0], 10.0, 1),
+            ([15.0, 42.0], 5.0, 2),
+            ([80.0, 22.0], 12.0, 2),
+        ] {
+            d.loops
+                .push(shapes::new_circle(c, r, OperationId::from_wire(n)));
+        }
+        d.oid = 2;
+        d.act = OperationId::from_wire(2);
         d
     }
 

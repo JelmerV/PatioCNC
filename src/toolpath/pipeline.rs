@@ -148,6 +148,7 @@ pub(super) fn new_emitter(
             .map(|pz| pz - zt),
         used: vec![],
         known: [false; 2],
+        arcs: super::emit::ArcOut::of(post, props, units),
     }
 }
 

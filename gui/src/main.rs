@@ -26,12 +26,11 @@ mod checkui;
 mod cleanup;
 mod clipboard;
 mod colorpick;
-mod combine;
 mod compareui;
-mod corners;
 mod crash;
 mod csd;
 mod cutcues;
+mod cutter;
 mod delask;
 mod display_dpi;
 mod dynin;
@@ -504,16 +503,6 @@ impl App {
         toolhost::dialog(ctx, self);
         self.tile_fill_dialog(ctx);
         let anchor = csd::anchor(self);
-        if align::popover(
-            ctx,
-            &mut self.doc,
-            &mut self.tools.align,
-            anchor,
-            self.canvas.canvas_right,
-        ) {
-            self.after_doc_edit();
-        }
-        cleanup::dialog(ctx, self);
         shortcuts::window(ctx, &mut self.ui.win.shortcuts);
         about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);
         setup::window(ctx, self);
@@ -542,11 +531,9 @@ impl App {
         self.layer_edit_window(ctx);
         compareui::window(ctx, self);
         exportui::window(ctx, self);
-        combine::dialog(ctx, self);
         array::dialog(ctx, self);
         nest::dialog(ctx, self);
         editpoints::dialog(ctx, self);
-        corners::dialog(ctx, self);
         fingers::dialog(ctx, self);
         if let Some((spec, fill)) = surface::dialog(
             ctx,
@@ -768,7 +755,7 @@ mod layout_tests {
     use patiocnc_core::model::{Clamp, Operation};
 
     /// Every kind of operation, the Inlay plug included.
-    const KINDS: [patiocnc_core::opkind::OpKind; 12] = patiocnc_core::opkind::OpKind::ALL;
+    const KINDS: [patiocnc_core::opkind::OpKind; 13] = patiocnc_core::opkind::OpKind::ALL;
 
     /// Runs a few frames (layouts settle over two) and returns the panel and content widths of the last one.
     fn widths(ctx: &egui::Context, app: &mut App) -> [f32; 4] {

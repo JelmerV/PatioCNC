@@ -1295,8 +1295,10 @@ pub(super) fn paint(
         }
     }
     // loose ends of open contours: red where nothing meets them, amber where another end is within the cleanup tolerance
-    if app.canvas.overlays.open_ends || app.tools.clean.open {
-        let ends = patiocnc_core::cleanup::loose_ends(&app.doc.data().loops, app.tools.clean.tol);
+    let cleaning = app.tools.host.is_open(patiocnc_core::tools::clean::ID);
+    let (clean_tol, simplify_tol) = crate::cleanup::tolerances(app);
+    if app.canvas.overlays.open_ends || cleaning {
+        let ends = patiocnc_core::cleanup::loose_ends(&app.doc.data().loops, clean_tol);
         for (_, _, p, joinable) in ends.into_iter().take(4000) {
             let col = if joinable {
                 Color32::from_rgb(235, 150, 20)
@@ -1307,19 +1309,15 @@ pub(super) fn paint(
         }
     }
     // Clean up's Simplify preview: red dots on the points that would go, green on the ones that stay
-    if app.tools.clean.open && app.tools.clean.simplify {
-        let scope = app.simplify_scope();
+    if let Some(simplify_tol) = simplify_tol.filter(|_| cleaning) {
+        let scope = crate::cleanup::simplify_scope(app);
         let total: usize = scope
             .iter()
             .map(|&i| app.doc.data().loops[i].pts.len() / 2)
             .sum();
         if total <= 60_000 {
             let mut after = app.doc.data().loops.clone();
-            patiocnc_core::cleanup::simplify(
-                &mut after,
-                &scope,
-                app.tools.clean.simp_tol.max(1e-4),
-            );
+            patiocnc_core::cleanup::simplify(&mut after, &scope, simplify_tol.max(1e-4));
             for &i in &scope {
                 let kept: std::collections::HashSet<(i64, i64)> =
                     after[i].pts.chunks(2).map(|c| (c[0], c[1])).collect();

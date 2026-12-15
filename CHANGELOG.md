@@ -93,6 +93,19 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   layer is cut, also what is drawn on it later, Part shapes and hidden layers included, and a shape that is also linked by hand is
   cut once. The Layers list says which operations cut each layer.
 
+### Operations
+
+- **Bore (helical)**: a new operation that mills circles to size with a cutter smaller than the hole. The cutter spirals down
+  inside the circle (3° by default, set under *Helix angle*, and never more than the pass depth in one turn), goes once round at
+  the bottom and leaves by the centre. A hole wider than 1.9 cutter diameters is cleared at every depth pass with rings from
+  the middle outwards, so no core is left to come loose at breakthrough. It takes a flat or bull nose end mill and cuts climb
+  or conventional. Circles no wider than the cutter are left out with a note to use Drill; shapes that are not circles are left
+  out too. With *Arcs (G2/G3)* on, the rings and the flat turns are written as arcs (two a turn with the built-in posts) and the
+  helix as short lines; a post that declares helical arcs gets the helix as arcs with Z. With arcs off, or on a machine without
+  them, everything is short lines within 0.01 mm of the circle. A project with a Bore operation is saved with the new type
+  `"bore"`: an older version refuses that file as an unknown operation type. The paths are checked by replaying the written
+  G-code against the hole's size; they have not been cut on a machine yet, so run an air cut and a piece of scrap first.
+
 ### App setup backups
 
 - **Export and import app setup** from File or Preferences. A `.putiabackup` carries settings, tool libraries, machines with their
@@ -101,6 +114,8 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ### Changed
 
+- **Drill points a hole wider than the tool to Bore.** The note for such a hole now reads "use Bore to cut them to size" (it
+  named Pocket or Profile inside before).
 - **A project with an inlay on a live array no longer exports until the array is flattened** (Array → Flatten). A plug is made for
   one placement of its pocket, so the copies cannot share it. The same holds for an inlay on a Part placed more than once. The
   message names the operation and the way out.

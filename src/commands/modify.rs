@@ -69,8 +69,9 @@ pub fn offset(
         data: doc.data(),
         selection: sel,
         revision: doc.edit_ver(),
+        points: None,
     };
-    let (edits, notes) = crate::tools::offset::edits(&ctx, dist, keep);
+    let (edits, skips) = crate::tools::offset::edits(&ctx, dist, keep);
     let plan = crate::tools::ToolPlan {
         key: ctx.key(
             crate::tools::offset::ID,
@@ -78,15 +79,9 @@ pub fn offset(
         ),
         label: crate::tools::offset::DESCRIPTOR.title,
         edits,
-        notes,
+        notes: vec![],
+        select: crate::tools::AfterSelect::Results,
     };
-    let mut skips = OffsetSkips::default();
-    for n in &plan.notes {
-        match *n {
-            crate::tools::ToolNote::OpenSkipped(k) => skips.open = k,
-            crate::tools::ToolNote::TooSmall { count, .. } => skips.vanished = count,
-        }
-    }
     let o = run(doc, Some(tr(plan.label)), |d| plan.apply_to(d))?;
     doc.set_selection(o.value);
     Ok(Outcome {

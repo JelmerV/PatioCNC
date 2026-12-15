@@ -20,6 +20,7 @@ use patiocnc_core::shapes;
 use super::{dflt, label_for, rec, rec_off, reset_button, tip_of};
 
 mod advanced;
+mod bore;
 mod picture_relief;
 
 pub(super) struct CardCtx<'a> {
@@ -195,6 +196,8 @@ pub(super) fn show_card_body(
         .max(tw_of(ui, tr("Corners")))
         .max(if opkind::shows(p.kind, Setting::Flat, p) {
             tw_of(ui, tr("Flat depth")).max(tw_of(ui, tr("Clear with")))
+        } else if opkind::shows(p.kind, Setting::BoreAngle, p) {
+            tw_of(ui, tr("Helix angle"))
         } else {
             0.0
         });
@@ -825,6 +828,9 @@ pub(super) fn show_card_body(
                     },
                 );
             });
+        }
+        if opkind::shows(k, Setting::BoreAngle, p) {
+            changed |= bore::angle_row(ui, p, l1, sp);
         }
     }
     if opkind::shows(k, Setting::Flat, p) {

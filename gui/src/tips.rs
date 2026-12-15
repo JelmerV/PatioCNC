@@ -753,12 +753,12 @@ fn the_small_dialogs_show_help_on_labels_and_fields() {
             }) as fn(&mut App),
         ),
         ("corners", |a: &mut App| {
-            a.tools.corners.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::corners::ID);
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }),
         ("clean", |a: &mut App| {
-            a.tools.clean.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::clean::ID);
         }),
         ("offset", |a: &mut App| {
             a.tools.host.open = Some(patiocnc_core::tools::offset::ID);
@@ -781,6 +781,7 @@ fn every_operation_card_shows_help_on_labels_and_fields() {
         patiocnc_core::opkind::OpKind::Pocket,
         patiocnc_core::opkind::OpKind::VCarve,
         patiocnc_core::opkind::OpKind::Drill,
+        patiocnc_core::opkind::OpKind::Bore,
         patiocnc_core::opkind::OpKind::Inlay,
         patiocnc_core::opkind::OpKind::Plug,
         patiocnc_core::opkind::OpKind::Draw,

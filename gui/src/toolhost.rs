@@ -1,22 +1,32 @@
-//! The host window of the registered shape tools (`patiocnc_core::tools::REGISTRY`, Ext 3): one window for whichever tool is
-//! open, drawn from its descriptor and settings form. The host keeps each tool's values between openings and the last plan; the
-//! ghost on the canvas is that plan's preview, and Apply commits that same plan when it is still current (otherwise it plans
-//! again first: a stale plan is never written). A tool added to the registry needs no field on `App` and no branch here.
+//! The host of the registered shape tools (`patiocnc_core::tools::REGISTRY`): one window for whichever tool is open, drawn from
+//! its descriptor and settings form, and the common lifecycle every tool shares. The host keeps each tool's values between
+//! openings and the last plan; the window shows the plan's notes, the ghost on the canvas is its preview, and Apply (or OK)
+//! commits that same plan when it is still current (otherwise it plans again first: a stale plan is never written). A
+//! [`Finish::Repeat`] tool keeps its window open after Apply; a [`Finish::Once`] tool closes it once it changed something. Esc
+//! closes the window (the canvas's Esc handler), as Close and Cancel do.
+//!
+//! A tool added to the registry needs no field on `App` and no branch here. Two small adapters cover what a form cannot say:
+//! [`extras`] adds a tool's own lines under its form (Clean up's loose ends), and [`face`] gives a tool another face than the
+//! window (Align's row of buttons under the palette, which commits a plan per button).
 use crate::app::{App, Level};
 use crate::widgets::Tip;
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_n};
-use patiocnc_core::settings::{FieldContext, Values};
+use patiocnc_core::ids::ObjectId;
+use patiocnc_core::settings::{FieldContext, FieldValue, Values};
 use patiocnc_core::tools::{
-    self, ShapeTool, ToolContext, ToolDescriptor, ToolId, ToolPlan, Unavailable,
+    self, Finish, Points, Scope, ShapeTool, ToolContext, ToolDescriptor, ToolId, ToolPlan,
+    Unavailable,
 };
 
-/// The open tool, every tool's values and the last plan.
+/// The open tool, every tool's values, the last plan and the palette button that opened a tool.
 #[derive(Default)]
 pub struct ToolHost {
     pub open: Option<ToolId>,
     values: Vec<(ToolId, Values)>,
     plan: Option<ToolPlan>,
+    /// Where the palette button of the open tool is: Align's buttons hang under it.
+    pub anchor: Option<egui::Rect>,
 }
 
 impl ToolHost {
@@ -34,6 +44,23 @@ impl ToolHost {
         &mut self.values[i].1
     }
 
+    /// The values of the registered tool `id` (its defaults when it was never opened).
+    pub fn values_of(&self, id: ToolId) -> Option<Values> {
+        let t = tools::find(id)?;
+        Some(self.values.iter().find(|(k, _)| *k == id).map_or_else(
+            || Values::defaults(t.descriptor().fields),
+            |(_, v)| v.clone(),
+        ))
+    }
+
+    /// Sets field `key` of tool `id`; false when the tool or the value is refused.
+    pub fn set(&mut self, id: ToolId, key: &str, v: FieldValue, ctx: &FieldContext) -> bool {
+        match tools::find(id) {
+            Some(t) => self.values(t).set(key, v, ctx).is_ok(),
+            None => false,
+        }
+    }
+
     pub fn is_open(&self, id: ToolId) -> bool {
         self.open == Some(id)
     }
@@ -49,21 +76,72 @@ fn open_tool(app: &App) -> Option<&'static dyn ShapeTool> {
     app.tools.host.open.and_then(tools::find)
 }
 
+/// A tool's own lines under its form: what a settings form cannot show.
+fn extras(id: ToolId) -> Option<fn(&mut egui::Ui, &mut App)> {
+    match id {
+        tools::clean::ID => Some(crate::cleanup::extras),
+        _ => None,
+    }
+}
+
+/// A tool whose face is not the window.
+fn face(id: ToolId) -> Option<fn(&egui::Context, &mut App)> {
+    match id {
+        tools::align::ID => Some(crate::align::popover),
+        _ => None,
+    }
+}
+
 impl App {
-    /// Why the action of tool `d` cannot start now: only an empty selection keeps its window shut (a locked or linked selection
-    /// is explained in the window).
+    /// The shape whose points are being edited and its picked points, for a tool that works on picked points.
+    fn tool_points(&self, d: &ToolDescriptor) -> Option<ObjectId> {
+        if !d.points {
+            return None;
+        }
+        self.canvas
+            .node_edit
+            .filter(|id| self.doc.data().loops.iter().any(|l| l.id == *id))
+    }
+
+    /// What tool `d` reads: the document, and the picked points when it works on them.
+    pub fn tool_ctx(&self, d: &ToolDescriptor) -> ToolContext<'_> {
+        let ctx = ToolContext::of(&self.doc);
+        match self.tool_points(d) {
+            Some(shape) => ctx.with_points(Some(Points {
+                shape,
+                picked: &self.canvas.node_sel,
+            })),
+            None => ctx,
+        }
+    }
+
+    /// Why the action of tool `d` cannot start now: an empty selection or one without what the tool works on keeps its window
+    /// shut (a locked or linked selection is explained in the window).
     pub fn shape_tool_why(&self, d: &ToolDescriptor) -> Option<String> {
         let t = tools::find(d.id)?;
-        match t.available(&ToolContext::of(&self.doc)) {
-            Err(Unavailable::NoSelection) => Some(Unavailable::NoSelection.message().into()),
+        match t.available(&self.tool_ctx(d)) {
+            Err(why @ (Unavailable::NoSelection | Unavailable::Needs(_))) => {
+                Some(why.message().into())
+            }
             _ => None,
         }
     }
 
+    /// The values of tool `t`, first put right for this project: a cutter the project does not have goes back to the field's
+    /// default (the values outlive the project they were set in).
+    fn tool_values(&mut self, t: &'static dyn ShapeTool) -> Values {
+        let fctx = FieldContext {
+            tools: &self.doc.data().tools,
+        };
+        let v = self.tools.host.values(t);
+        v.refresh(&fctx);
+        v.clone()
+    }
+
     /// The plan of tool `t` with its current values: the cached one while it is current, else a new one.
     fn shape_tool_plan(&mut self, t: &'static dyn ShapeTool) -> Option<ToolPlan> {
-        let ctx = ToolContext::of(&self.doc);
-        let values = self.tools.host.values(t).clone();
+        let values = self.tool_values(t);
+        let ctx = self.tool_ctx(t.descriptor());
         let key = ctx.key(t.descriptor().id, &values);
         if let Some(p) = self.tools.host.plan.as_ref().filter(|p| p.key == key) {
             return Some(p.clone());
@@ -73,17 +151,19 @@ impl App {
         Some(p)
     }
 
-    /// Apply in a tool's window: commits the current plan as one step. A note about what was done goes to the banner; one that
-    /// comes with no change stays in the window. True when the drawing changed.
+    /// Apply (or OK) in a tool's window: commits the current plan as one step. A note about what was done goes to the banner;
+    /// one that comes with no change stays in the window. A [`Finish::Once`] tool's window closes once something changed, and
+    /// picked points are let go (their numbers changed). True when the drawing changed.
     pub fn apply_shape_tool(&mut self, id: ToolId) -> bool {
         let Some(t) = tools::find(id) else {
             return false;
         };
-        let owner = t.descriptor().id.0;
+        let d = t.descriptor();
+        let owner = d.id.0;
         self.tools.note = None;
-        match t.available(&ToolContext::of(&self.doc)) {
+        match t.available(&self.tool_ctx(d)) {
             Ok(()) => {}
-            Err(Unavailable::NoSelection) => return false,
+            Err(Unavailable::NoSelection | Unavailable::Needs(_)) => return false,
             Err(why @ Unavailable::Refused(_)) => {
                 self.tools.note = Some((owner, why.message().into()));
                 return false;
@@ -93,14 +173,22 @@ impl App {
             return false;
         };
         let ver = self.doc.edit_ver();
+        let shape = self.tool_points(d);
+        let points = shape.map(|shape| Points {
+            shape,
+            picked: &self.canvas.node_sel,
+        });
         // planned from the current document just above, so never stale; a refused edit changes nothing, as `App::command` does
-        match patiocnc_core::commands::tools::commit(&mut self.doc, &plan) {
+        match patiocnc_core::commands::tools::commit_at(&mut self.doc, &plan, points) {
             Ok(o) => {
                 self.command(Ok(o));
             }
             Err(_) => return false,
         }
         let changed = self.doc.edit_ver() != ver;
+        if changed && shape.is_some() {
+            self.canvas.node_sel.clear();
+        }
         if let Some(m) = plan.message() {
             if changed {
                 self.say(Level::Info, m);
@@ -108,22 +196,39 @@ impl App {
                 self.tools.note = Some((owner, m));
             }
         }
+        if changed && d.finish == Finish::Once {
+            self.tools.host.close();
+        }
         changed
     }
 
+    /// Commits tool `id` with field `key` set to `v` first (Align's buttons). True when the drawing changed.
+    pub fn apply_shape_tool_with(&mut self, id: ToolId, set: &[(&str, FieldValue)]) -> bool {
+        let fctx = FieldContext {
+            tools: &self.doc.data().tools,
+        };
+        for (k, v) in set {
+            if !self.tools.host.set(id, k, v.clone(), &fctx) {
+                return false;
+            }
+        }
+        self.apply_shape_tool(id)
+    }
+
     /// The ghost of the open tool's plan.
-    fn shape_tool_preview(&mut self, t: &'static dyn ShapeTool) {
+    pub(crate) fn shape_tool_preview(&mut self, t: &'static dyn ShapeTool) {
         let owner = t.descriptor().id.0;
-        if !self.canvas.preview_on || t.available(&ToolContext::of(&self.doc)).is_err() {
+        if !self.canvas.preview_on || t.available(&self.tool_ctx(t.descriptor())).is_err() {
             self.canvas.ghost.clear_if(owner);
             return;
         }
         let key = {
             use std::hash::{Hash, Hasher};
-            let ctx = ToolContext::of(&self.doc);
-            let values = self.tools.host.values(t).clone();
+            let values = self.tool_values(t);
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            ctx.key(t.descriptor().id, &values).hash(&mut h);
+            self.tool_ctx(t.descriptor())
+                .key(t.descriptor().id, &values)
+                .hash(&mut h);
             h.finish()
         };
         self.ghost_for(owner, key, |a| {
@@ -134,7 +239,67 @@ impl App {
     }
 }
 
-/// The window of the open registered tool.
+#[cfg(test)]
+impl App {
+    /// For tests: commits tool `id` with the fields `set` changed first, and returns what it said: why it could not run, or its
+    /// plan's notes.
+    pub fn try_tool(&mut self, id: ToolId, set: &[(&str, FieldValue)]) -> Option<String> {
+        let t = tools::find(id)?;
+        let fctx = FieldContext {
+            tools: &self.doc.data().tools,
+        };
+        for (k, v) in set {
+            assert!(self.tools.host.set(id, k, v.clone(), &fctx), "{k}");
+        }
+        if let Err(why) = t.available(&self.tool_ctx(t.descriptor())) {
+            return Some(why.message().into());
+        }
+        let msg = self.shape_tool_plan(t)?.message();
+        self.apply_shape_tool(id);
+        msg
+    }
+}
+
+/// Where a window starts: under the option bars, or, while points are being edited, under the Edit points window.
+fn base(ctx: &egui::Context, app: &App, points: bool) -> egui::Pos2 {
+    let a = crate::csd::anchor(app);
+    if !points {
+        return a;
+    }
+    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("Edit points"));
+    match ctx.memory(|m| m.area_rect(layer.id)) {
+        Some(r) => egui::pos2(a.x, r.bottom() + 8.0),
+        None => egui::pos2(a.x, a.y + 160.0),
+    }
+}
+
+/// The first line of a window: what the tool will work on, or what it needs.
+fn status(app: &App, d: &ToolDescriptor, avail: &Result<(), Unavailable>) -> String {
+    if app.tool_points(d).is_some() {
+        let k = app.canvas.node_sel.len();
+        return if k == 0 {
+            tr("Select points first: click one, Shift-click or drag a box for several.").into()
+        } else {
+            tr_n(k as u64, "{n} point selected.", "{n} points selected.")
+        };
+    }
+    let n = app.doc.selection().len();
+    match (avail, d.scope) {
+        (Err(Unavailable::Needs(why)), _) if n > 0 => tr(why).into(),
+        (_, Scope::SelectionOrAll) if n == 0 => {
+            tr("Working on the whole drawing (select shapes to limit it).").into()
+        }
+        (_, Scope::SelectionOrAll) => tr_n(
+            n as u64,
+            "Working on the {n} selected shape.",
+            "Working on the {n} selected shapes.",
+        ),
+        _ if n == 0 => tr("Select one or more shapes first.").into(),
+        _ => tr_n(n as u64, "{n} shape selected.", "{n} shapes selected."),
+    }
+}
+
+/// The window (or other face) of the open registered tool.
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let Some(t) = open_tool(app) else {
         for t in tools::REGISTRY {
@@ -145,15 +310,41 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         return;
     };
     let d = t.descriptor();
+    if let Some(f) = face(d.id) {
+        f(ctx, app);
+        return;
+    }
     let owner = d.id.0;
+    app.tool_values(t);
     app.shape_tool_preview(t);
-    let pnote = app
-        .canvas
-        .ghost
-        .note_of(owner)
-        .filter(|_| !app.doc.selection().is_empty())
-        .map(String::from);
-    let n = app.doc.selection().len();
+    let avail = t.available(&app.tool_ctx(d));
+    let line = status(app, d, &avail);
+    let note: Option<(Level, String)> = match avail {
+        Err(why @ Unavailable::Refused(_)) => Some((Level::Warning, why.message().into())),
+        Err(_) => None,
+        Ok(()) => app.shape_tool_plan(t).and_then(|p| {
+            let level = if p.warns() {
+                Level::Warning
+            } else {
+                Level::Info
+            };
+            p.message().map(|m| (level, m))
+        }),
+    }
+    .or_else(|| {
+        app.tools
+            .note_for(owner)
+            .map(|m| (Level::Warning, m.clone()))
+    });
+    let points = app.tool_points(d).is_some();
+    let ready = avail.is_ok();
+    let (cancel, apply_tip) = match d.finish {
+        Finish::Repeat => (
+            tr("Close"),
+            tr("Do it and keep the window open, to go again"),
+        ),
+        Finish::Once => (tr("Cancel"), tr("Do it and close the window")),
+    };
     let mut apply = false;
     let mut close = false;
     egui::Window::new(d.title)
@@ -163,7 +354,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         .collapsible(false)
         .movable(false)
         .resizable(false)
-        .current_pos(crate::csd::spot(ctx, d.title, crate::csd::anchor(app)))
+        .current_pos(crate::csd::spot(ctx, d.title, base(ctx, app, points)))
         .show(
             ctx,
             crate::csd::trapped(|ui| {
@@ -174,29 +365,29 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     close = true;
                 }
                 crate::csd::scroll(ui, 96.0, |ui| {
-                    ui.label(if n == 0 {
-                        tr("Select one or more shapes first.").to_string()
-                    } else {
-                        tr_n(n as u64, "{n} shape selected.", "{n} shapes selected.")
-                    });
+                    ui.label(&line);
                     ui.add_space(6.0);
-                    let tools_list = app.doc.data().tools.clone();
-                    let fctx = FieldContext { tools: &tools_list };
+                    let fctx = FieldContext {
+                        tools: &app.doc.data().tools,
+                    };
                     crate::fields::form(ui, owner, app.tools.host.values(t), &fctx);
-                    if let Some(n) = pnote.as_ref().or(app.tools.note_for(owner)) {
-                        crate::msg::line(ui, Level::Warning, n);
+                    if let Some(f) = extras(d.id) {
+                        f(ui, app);
+                    }
+                    if let Some((level, n)) = &note {
+                        crate::msg::line(ui, *level, n);
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui
-                            .add_enabled(n > 0, egui::Button::new(tr("Apply")))
+                            .add_enabled(ready, egui::Button::new(tr(d.apply)))
                             .on_disabled_hover_text(tr(d.needs))
-                            .on_hover_text(tr("Do it and keep the window open, to go again"))
+                            .on_hover_text(apply_tip)
                             .clicked()
                         {
                             apply = true;
                         }
-                        if ui.button(tr("Close")).clicked() {
+                        if ui.button(cancel).clicked() {
                             close = true;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

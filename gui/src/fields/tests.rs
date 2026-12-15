@@ -35,6 +35,7 @@ const EVERY_KIND: &[FieldSpec] = &[
             decimals: 2,
         },
         default: DefaultValue::Length(12.7),
+        when: patiocnc_core::settings::When::Always,
     },
     FieldSpec {
         key: "ang",
@@ -45,6 +46,7 @@ const EVERY_KIND: &[FieldSpec] = &[
             max: 90.0,
         },
         default: DefaultValue::Angle(45.0),
+        when: patiocnc_core::settings::When::Always,
     },
     FieldSpec {
         key: "n",
@@ -52,6 +54,7 @@ const EVERY_KIND: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Count { min: 1, max: 9 },
         default: DefaultValue::Count(3),
+        when: patiocnc_core::settings::When::Always,
     },
     FieldSpec {
         key: "two",
@@ -59,6 +62,7 @@ const EVERY_KIND: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Choice(TWO),
         default: DefaultValue::Choice("b"),
+        when: patiocnc_core::settings::When::Always,
     },
     FieldSpec {
         key: "three",
@@ -66,6 +70,7 @@ const EVERY_KIND: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Choice(THREE),
         default: DefaultValue::Choice("c"),
+        when: patiocnc_core::settings::When::Always,
     },
     FieldSpec {
         key: "tool",
@@ -73,6 +78,7 @@ const EVERY_KIND: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Tool,
         default: DefaultValue::NoTool,
+        when: patiocnc_core::settings::When::Always,
     },
     FieldSpec {
         key: "text",
@@ -80,6 +86,7 @@ const EVERY_KIND: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Text { max_chars: 20 },
         default: DefaultValue::Text("plate"),
+        when: patiocnc_core::settings::When::Always,
     },
     FieldSpec {
         key: "flag",
@@ -87,6 +94,7 @@ const EVERY_KIND: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Bool,
         default: DefaultValue::Bool(true),
+        when: patiocnc_core::settings::When::Always,
     },
 ];
 
@@ -135,4 +143,31 @@ fn lengths_follow_the_display_units_and_stay_in_mm() {
     assert!(imperial[0]);
     assert!(!imperial[1] && !imperial[2]);
     assert_eq!(v.length("len"), Some(12.7));
+}
+
+#[test]
+fn a_field_whose_condition_does_not_hold_is_not_drawn() {
+    const FORM: &[FieldSpec] = &[
+        EVERY_KIND[7],
+        FieldSpec {
+            key: "depth",
+            when: patiocnc_core::settings::When::Flag {
+                key: EVERY_KIND[7].key,
+                is: false,
+            },
+            ..EVERY_KIND[0]
+        },
+    ];
+    patiocnc_core::settings::check_form(FORM).unwrap();
+    let mut v = Values::defaults(FORM);
+    let (_, nums) = draw(&mut v, false);
+    assert!(nums.is_empty(), "the length is hidden while the flag is on");
+    v.set(
+        EVERY_KIND[7].key,
+        FieldValue::Bool(false),
+        &FieldContext::default(),
+    )
+    .unwrap();
+    let (_, nums) = draw(&mut v, false);
+    assert_eq!(nums.len(), 1);
 }

@@ -29,6 +29,8 @@ pub enum OpKind {
     Pocket,
     VCarve,
     Drill,
+    /// Bores a circle to size with a cutter smaller than the hole: a helix down, then rings out to the wall.
+    Bore,
     /// The pocket of an inlay.
     Inlay,
     /// The plug of an inlay.
@@ -45,7 +47,7 @@ pub enum OpKind {
 
 impl OpKind {
     /// Every kind, in the order of the lists the user sees.
-    pub const ALL: [OpKind; 12] = [
+    pub const ALL: [OpKind; 13] = [
         OpKind::Outside,
         OpKind::Inside,
         OpKind::Online,
@@ -53,6 +55,7 @@ impl OpKind {
         OpKind::VCarve,
         OpKind::Flute,
         OpKind::Drill,
+        OpKind::Bore,
         OpKind::Inlay,
         OpKind::Plug,
         OpKind::Relief,
@@ -69,6 +72,7 @@ impl OpKind {
             OpKind::Pocket => "pocket",
             OpKind::VCarve => "vcarve",
             OpKind::Drill => "drill",
+            OpKind::Bore => "bore",
             OpKind::Inlay => "inlay",
             OpKind::Plug => "plug",
             OpKind::Relief => "relief",
@@ -92,6 +96,7 @@ impl OpKind {
             OpKind::Pocket => n_("Pocket"),
             OpKind::VCarve => n_("V-carve"),
             OpKind::Drill => n_("Drill"),
+            OpKind::Bore => n_("Bore (helical)"),
             OpKind::Inlay => n_("Inlay pocket"),
             OpKind::Plug => n_("Inlay plug"),
             OpKind::Relief => n_("3D relief"),
@@ -130,6 +135,7 @@ impl OpKind {
                 OpKind::Pocket => &OpKind::Pocket,
                 OpKind::VCarve => &OpKind::VCarve,
                 OpKind::Drill => &OpKind::Drill,
+                OpKind::Bore => &OpKind::Bore,
                 OpKind::Inlay => &OpKind::Inlay,
                 OpKind::Plug => &OpKind::Plug,
                 OpKind::Relief => &OpKind::Relief,
@@ -161,11 +167,13 @@ impl OpKind {
     }
 
     /// Whether `tool` may be the operation's (main) tool: a pen for Draw and only there; a V-bit, engraving bit or tapered ball nose
-    /// for a photo V-carve.
+    /// for a photo V-carve; a flat or bull nose end mill for Bore.
     pub fn tool_fits(self, tool: &Tool) -> bool {
         match self {
             OpKind::Draw => tool.shape == "pen",
             OpKind::Photo => matches!(tool.shape.as_str(), "vbit" | "engrave" | "taper"),
+            // the hole comes out to size only with a cutter that is its full diameter at the tip
+            OpKind::Bore => matches!(tool.shape.as_str(), "flat" | "bull"),
             _ => tool.shape != "pen",
         }
     }
@@ -343,6 +351,8 @@ pub enum Setting {
     Depth,
     /// Depth per pass (*Peck* for a drill).
     PassDepth,
+    /// Bore: the steepest angle of the helix down (`OpParams.helix_a`).
+    BoreAngle,
     /// Draw: pen up height.
     Lift,
     /// Draw: how many times the drawing is gone over.
@@ -431,7 +441,7 @@ pub enum Setting {
 
 impl Setting {
     /// The rows of a card (every setting but the fields within a row).
-    pub const ROWS: [Setting; 47] = [
+    pub const ROWS: [Setting; 48] = [
         Setting::Shapes,
         Setting::Layers,
         Setting::Preset,
@@ -444,6 +454,7 @@ impl Setting {
         Setting::FinishPass,
         Setting::Depth,
         Setting::PassDepth,
+        Setting::BoreAngle,
         Setting::Lift,
         Setting::Repeat,
         Setting::Dwell,
@@ -533,6 +544,7 @@ pub fn shows(kind: OpKind, s: Setting, p: &OpParams) -> bool {
         S::Corners | S::WallLeave | S::Helix | S::CornerSlow => walls(kind),
         S::FinishPass => walls(kind) && p.w_leave.is_some(),
         S::PassDepth => !matches!(kind, K::Draw | K::Photo) && (kind != K::Relief || !p.r_off),
+        S::BoreAngle => kind == K::Bore,
         S::Lift | S::Repeat | S::Dwell | S::Join | S::Hatch => kind == K::Draw,
         S::HatchLines => kind == K::Draw && p.hatch.is_some(),
         S::Tool2 => {
@@ -709,7 +721,7 @@ pub fn range(kind: OpKind, s: Setting) -> (f64, f64) {
         S::TabWidth => (0.5, 100.0),
         S::TabHeight => (0.2, 100.0),
         S::HelixCircle => (20.0, 400.0),
-        S::HelixAngle => (0.5, 45.0),
+        S::HelixAngle | S::BoreAngle => (0.5, 45.0),
         S::Adaptive => (2.0, 40.0),
         S::Trochoidal => (3.0, 60.0),
         S::CornerSlow => (10.0, 95.0),
@@ -732,7 +744,7 @@ pub fn default(kind: OpKind, s: Setting) -> Option<f64> {
         S::WallLeave => 0.2,
         S::CornerSlow => 60.0,
         S::HelixCircle => 100.0,
-        S::HelixAngle => 3.0,
+        S::HelixAngle | S::BoreAngle => 3.0,
         S::Adaptive => 12.0,
         S::Trochoidal => 20.0,
         S::TabCount => 4.0,
@@ -774,6 +786,7 @@ pub fn label(kind: OpKind, s: Setting) -> Option<&'static str> {
         (S::Tool2, _) => n_("Flat"),
         (S::PassDepth, K::Drill) => n_("Peck"),
         (S::PassDepth, _) => n_("Pass"),
+        (S::BoreAngle, _) => n_("Helix angle"),
         (S::Air, K::Draw) => n_("Air run (pen 10 mm above the paper)"),
         (S::Air, _) => n_("Air cut (run without cutting)"),
         _ => return None,
@@ -791,6 +804,7 @@ pub fn tip(kind: OpKind, s: Setting) -> Option<&'static str> {
         (S::Tool2, K::Inlay) => n_("Flat end mill that clears the pocket floor"),
         (S::Tool2, K::Relief) => n_("Flat end mill that removes the bulk before the finishing pass (leave empty to finish only)"),
         (S::Tool2, _) => n_("Flat end mill that cuts the plug out of the stock"),
+        (S::BoreAngle, _) => n_("How steeply the tool spirals down into the hole. A lower angle is gentler on the cutter and takes more turns; one turn never goes down more than the pass depth"),
         (S::PassDepth, K::Drill) => n_("Depth of one peck: the drill goes this deep, lifts to clear the chips and goes in again until the full depth is reached"),
         (S::PassDepth, _) => n_("Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached"),
         (S::Helix, K::Pocket) => n_("Enters the first ring of the pocket in a spiral down instead of ramping along it or plunging: a smoother entry for an end mill that does not cut at its centre. It takes priority over Ramp in on that ring; Ramp in still applies to the rings inside it, and where the spiral does not fit"),
@@ -896,163 +910,4 @@ pub fn depth_follows_model(p: &OpParams) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn params(kind: OpKind) -> OpParams {
-        let mut p = crate::shapes::default_op_params("t");
-        p.kind = kind;
-        p
-    }
-
-    #[test]
-    fn kinds_round_trip_through_their_strings() {
-        for k in OpKind::ALL {
-            assert_eq!(OpKind::parse(k.as_str()), Some(k));
-            let json = serde_json::to_string(&k).unwrap();
-            assert_eq!(json, format!("\"{}\"", k.as_str()));
-            assert_eq!(serde_json::from_str::<OpKind>(&json).unwrap(), k);
-        }
-        assert_eq!(
-            OpKind::parse("Pocket"),
-            None,
-            "the strings are case-sensitive"
-        );
-    }
-
-    #[test]
-    fn an_unknown_kind_names_the_string() {
-        let e = serde_json::from_str::<OpKind>("\"foo\"")
-            .unwrap_err()
-            .to_string();
-        assert!(e.contains("unknown type \"foo\""), "{e}");
-    }
-
-    #[test]
-    fn choosing_a_clearing_tool_gives_a_v_carve_its_flat_floor() {
-        let mut p = params(K::VCarve);
-        p.depth = 4.0;
-        p.tool2 = Some("f3".into());
-        on_change(K::VCarve, S::Tool2, &mut p);
-        assert_eq!(p.flat, Some(2.0));
-        // a floor already set stays
-        p.flat = Some(1.0);
-        on_change(K::VCarve, S::Tool2, &mut p);
-        assert_eq!(p.flat, Some(1.0));
-        // cleared: nothing follows
-        let mut q = params(K::VCarve);
-        on_change(K::VCarve, S::Tool2, &mut q);
-        assert_eq!(q.flat, None);
-        // an inlay's flat end mill sets no floor
-        let mut r = params(K::Inlay);
-        r.tool2 = Some("f3".into());
-        on_change(K::Inlay, S::Tool2, &mut r);
-        assert_eq!(r.flat, None);
-    }
-
-    #[test]
-    fn typing_a_relief_depth_stops_it_following_the_model() {
-        let mut p = params(K::Relief);
-        assert!(depth_follows_model(&p));
-        on_change(K::Relief, S::Depth, &mut p);
-        assert!(p.d_man && !depth_follows_model(&p));
-        let mut q = params(K::Pocket);
-        on_change(K::Pocket, S::Depth, &mut q);
-        assert!(!q.d_man);
-    }
-
-    #[test]
-    fn custom_feeds_of_the_second_tool_follow_the_toggle() {
-        let mut p = params(K::Inlay);
-        p.custom = Some(CustomFeeds::default());
-        on_change(K::Inlay, S::Custom, &mut p);
-        assert!(p.custom2.is_some(), "an inlay has two tools");
-        p.custom = None;
-        on_change(K::Inlay, S::Custom, &mut p);
-        assert!(p.custom2.is_none());
-        let mut q = params(K::Pocket);
-        q.custom = Some(CustomFeeds::default());
-        on_change(K::Pocket, S::Custom, &mut q);
-        assert!(q.custom2.is_none(), "a pocket has one tool");
-        let mut v = params(K::VCarve);
-        v.tool2 = Some("f3".into());
-        v.flat = Some(1.0);
-        v.custom = Some(CustomFeeds::default());
-        on_change(K::VCarve, S::Custom, &mut v);
-        assert!(
-            v.custom2.is_some(),
-            "a V-carve with a floor-clearing end mill has two tools"
-        );
-    }
-
-    #[test]
-    fn default_values_are_stored_as_not_set() {
-        let mut p = params(K::Draw);
-        p.repeat = Some(1);
-        p.dwell = Some(0.0);
-        on_change(K::Draw, S::Repeat, &mut p);
-        on_change(K::Draw, S::Dwell, &mut p);
-        assert_eq!((p.repeat, p.dwell), (None, None));
-        p.repeat = Some(3);
-        on_change(K::Draw, S::Repeat, &mut p);
-        assert_eq!(p.repeat, Some(3));
-        let mut v = params(K::VCarve);
-        v.flat_stock = Some(0.0);
-        on_change(K::VCarve, S::FlatStock, &mut v);
-        assert_eq!(v.flat_stock, None);
-        let mut ph = params(K::Photo);
-        ph.f_so = Some(100.0);
-        on_change(K::Photo, S::FinishStepover, &mut ph);
-        assert_eq!(ph.f_so, None);
-        // a relief's finishing stepover of 100 % is a value of its own
-        let mut r = params(K::Relief);
-        r.f_so = Some(100.0);
-        on_change(K::Relief, S::FinishStepover, &mut r);
-        assert_eq!(r.f_so, Some(100.0));
-    }
-
-    #[test]
-    fn defaults_lie_in_their_ranges() {
-        for k in OpKind::ALL {
-            for s in [
-                S::Lift,
-                S::Repeat,
-                S::Dwell,
-                S::Join,
-                S::WallLeave,
-                S::CornerSlow,
-                S::HelixCircle,
-                S::HelixAngle,
-                S::Adaptive,
-                S::Trochoidal,
-                S::TabCount,
-                S::TabWidth,
-                S::TabHeight,
-                S::HatchAngle,
-                S::Fit,
-                S::RoughLeave,
-                S::PassDepth,
-                S::RoughStepover,
-                S::FinishStepover,
-            ] {
-                let (lo, hi) = range(k, s);
-                let d = default(k, s).unwrap();
-                assert!(lo <= d && d <= hi, "{k:?} {s:?}: {d} outside {lo}..{hi}");
-            }
-        }
-        assert_eq!(default_lead(None), 3.0);
-        assert_eq!(default_lead(Some(0.5)), 1.0);
-        assert_eq!(default_lead(Some(6.0)), 6.0);
-    }
-
-    #[test]
-    fn every_kind_shows_depth_and_tool_and_a_profile_offers_the_three_sides() {
-        for k in OpKind::ALL {
-            let p = params(k);
-            assert!(shows(k, S::Depth, &p) && shows(k, S::Tool, &p), "{k:?}");
-            assert!(k.choices().contains(&k), "{k:?}");
-            assert_eq!(k.choices().len(), if k.is_profile() { 3 } else { 1 });
-            assert!(!settings(k).is_empty());
-        }
-    }
-}
+mod tests;

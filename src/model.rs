@@ -1097,6 +1097,7 @@ pub struct OpParams {
     /// The helix circle the tool centre follows, as a percentage of the tool diameter (`None` = 100), and the steepest angle of the spiral in degrees (`None` = 3).
     #[serde(default, rename = "helixD", skip_serializing_if = "Option::is_none")]
     pub helix_d: Option<f64>,
+    /// The helix angle in degrees: of the helical entry, and of a Bore operation's way down (`None` = the kind's default).
     #[serde(default, rename = "helixA", skip_serializing_if = "Option::is_none")]
     pub helix_a: Option<f64>,
     /// Pocket: adaptive clearing: a light stepover (`adaptive_so` % of the tool, `None` = 12) and the corners of the inner rings rounded, so the tool

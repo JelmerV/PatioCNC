@@ -118,7 +118,9 @@ fn apply_after_a_change_writes_a_fresh_plan_not_the_shown_one() {
     // the selection changes after the preview: Apply plans again for the circle alone
     let circle = a.doc.data().loops[1].id;
     a.doc.set_selection([circle].into_iter().collect());
-    assert!(!patiocnc_core::commands::tools::is_current(&a.doc, &shown));
+    assert!(!patiocnc_core::commands::tools::is_current(
+        &a.doc, &shown, None
+    ));
     let before = a.doc.data().loops.len();
     assert!(a.apply_shape_tool(offset::ID));
     assert_eq!(
@@ -167,4 +169,167 @@ fn a_tool_key_reads_as_a_shortcut() {
     };
     let s = crate::app::actions::chord(c).expect("a key");
     assert_eq!(s.text(), "Ctrl+Shift+Q");
+}
+
+/// Two overlapping rectangles and a far circle, all selected.
+fn three() -> App {
+    let mut a = App::new(None);
+    a.edit(None, |d| {
+        d.loops = vec![
+            shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, None),
+            shapes::new_rect([10.0, 0.0], [30.0, 10.0], 0.0, None),
+            shapes::new_circle([80.0, 40.0], 4.0, None),
+        ];
+    });
+    a.edit(None, |d| {
+        patiocnc_core::ids::normalize(d);
+    });
+    a.doc
+        .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+    a
+}
+
+#[test]
+fn ok_closes_a_once_tool_after_a_change_and_keeps_it_open_with_a_note_otherwise() {
+    use patiocnc_core::tools::combine;
+    let mut a = three();
+    let ids: Vec<_> = a.doc.data().loops.iter().map(|l| l.id).collect();
+    // the two rectangles do not meet the circle: no intersection, the window stays with the note
+    a.open_tool_window(ToolWin::Shape(combine::ID));
+    a.tools.host.set(
+        combine::ID,
+        combine::OP,
+        FieldValue::Choice(combine::INTERSECT),
+        &FieldContext::default(),
+    );
+    frame(&mut a);
+    assert!(!a.apply_shape_tool(combine::ID));
+    assert!(a.tools.host.is_open(combine::ID));
+    assert!(a
+        .tools
+        .note_for("combine")
+        .is_some_and(|n| n.contains("overlap")));
+    // the two rectangles do: OK makes one step and closes the window
+    a.doc.set_selection([ids[0], ids[1]].into_iter().collect());
+    assert!(a.apply_shape_tool(combine::ID));
+    assert!(a.tools.host.open.is_none());
+    assert_eq!(
+        a.doc.history().undo_label(a.doc.history().undo_len() - 1),
+        "Combine shapes"
+    );
+    // a Repeat tool stays open after Apply
+    let mut a = app();
+    assert!(a.apply_shape_tool(offset::ID));
+    assert!(a.tools.host.is_open(offset::ID));
+}
+
+#[test]
+fn a_tool_without_what_it_needs_keeps_its_action_greyed_and_its_window_shut() {
+    use patiocnc_core::tools::{combine, corners};
+    let ctx = egui::Context::default();
+    let mut a = three();
+    let circle = a.doc.data().loops[2].id;
+    a.doc.set_selection([circle].into_iter().collect());
+    assert!((action(ActionId::Combine).why)(&a).is_some());
+    assert!(
+        (action(ActionId::Corners).why)(&a).is_some(),
+        "a circle has no corner"
+    );
+    a.run_action(&ctx, ActionId::Combine);
+    assert!(a.tools.host.open.is_none());
+    // two rectangles: both open
+    let rect = a.doc.data().loops[0].id;
+    let rect2 = a.doc.data().loops[1].id;
+    a.doc.set_selection([rect, rect2].into_iter().collect());
+    a.run_action(&ctx, ActionId::Corners);
+    assert!(a.tools.host.is_open(corners::ID));
+    a.run_action(&ctx, ActionId::Combine);
+    assert!(a.tools.host.is_open(combine::ID), "one tool at a time");
+}
+
+#[test]
+fn esc_closes_the_open_tool_window() {
+    let mut a = app();
+    let ctx = egui::Context::default();
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 800.0))),
+        events: vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let _ = crate::headless::run_pass(&ctx, input, |ctx| crate::canvas::handle_keys(ctx, &mut a));
+    assert!(a.tools.host.open.is_none());
+}
+
+#[test]
+fn clean_up_works_on_the_whole_drawing_and_its_message_goes_to_the_banner() {
+    use patiocnc_core::tools::clean;
+    let mut a = three();
+    // a copy of the first rectangle: a duplicate
+    a.edit(None, |d| {
+        let mut c = d.loops[0].clone();
+        c.id = patiocnc_core::ids::ObjectId::NONE;
+        d.loops.push(c);
+    });
+    a.edit(None, |d| {
+        patiocnc_core::ids::normalize(d);
+    });
+    a.doc.sel_mut().clear();
+    a.open_tool_window(ToolWin::Shape(clean::ID));
+    frame(&mut a);
+    assert!(a.apply_shape_tool(clean::ID));
+    assert_eq!(a.doc.data().loops.len(), 3);
+    let banner = a.ui.error.clone().unwrap_or_default();
+    assert!(banner.contains("duplicate"), "{banner}");
+    assert!(
+        a.tools.host.is_open(clean::ID),
+        "Clean up stays open, to go again"
+    );
+}
+
+#[test]
+fn align_buttons_commit_one_step_each_and_keep_the_selection() {
+    let mut a = three();
+    let sel = a.doc.selection().clone();
+    let before = a.doc.history().undo_len();
+    assert!(
+        crate::align::align_selection(&mut a, false, 2),
+        "to the stock's right edge"
+    );
+    assert!(
+        crate::align::align_selection(&mut a, true, 5),
+        "bottoms to each other"
+    );
+    assert!(crate::align::align_selection(&mut a, true, 6), "equal gaps");
+    assert_eq!(a.doc.history().undo_len(), before + 3);
+    assert_eq!(a.doc.selection(), &sel);
+    assert_eq!(
+        a.doc.history().undo_label(a.doc.history().undo_len() - 1),
+        "Align"
+    );
+}
+
+#[test]
+fn a_kept_cutter_the_project_no_longer_has_goes_back_to_none() {
+    use patiocnc_core::tools::corners;
+    let mut a = three();
+    let id = a.doc.data().tools[0].id.clone();
+    let tools = a.doc.data().tools.clone();
+    a.open_tool_window(ToolWin::Shape(corners::ID));
+    assert!(a.tools.host.set(
+        corners::ID,
+        corners::TOOL,
+        FieldValue::Tool(Some(id.clone())),
+        &FieldContext { tools: &tools },
+    ));
+    // the cutter leaves the project (another project is opened, or it is deleted)
+    a.edit(None, |d| d.tools.retain(|t| t.id != id));
+    frame(&mut a);
+    let v = a.tools.host.values_of(corners::ID).unwrap();
+    assert_eq!(v.get(corners::TOOL), Some(&FieldValue::Tool(None)));
 }

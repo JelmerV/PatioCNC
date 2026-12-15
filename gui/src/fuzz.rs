@@ -11,6 +11,7 @@
 use crate::app::*;
 use eframe::egui;
 use patiocnc_core::ids::OperationId;
+use patiocnc_core::settings::FieldValue;
 use patiocnc_core::{history::Kind, model::LoopData, shapes};
 
 struct Rng(u64);
@@ -346,14 +347,17 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                 "offset"
             }
             10 => {
-                let op = [
-                    shapes::BoolOp::Union,
-                    shapes::BoolOp::Subtract,
-                    shapes::BoolOp::Intersect,
-                    shapes::BoolOp::Exclude,
-                ][r.below(4)];
+                use patiocnc_core::tools::combine as c;
+                let op = [c::UNION, c::SUBTRACT, c::INTERSECT, c::EXCLUDE][r.below(4)];
                 let (k, s) = (r.below(2) == 0, r.below(2) == 0);
-                let _ = a.combine_selection(op, k, s);
+                a.apply_shape_tool_with(
+                    c::ID,
+                    &[
+                        (c::OP, FieldValue::Choice(op)),
+                        (c::KEEP, FieldValue::Bool(k)),
+                        (c::SWAP, FieldValue::Bool(s)),
+                    ],
+                );
                 "combine"
             }
             11 => {
@@ -462,22 +466,22 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                 "array"
             }
             27 => {
-                let k = if r.below(2) == 0 {
-                    shapes::CornerKind::Fillet
-                } else {
-                    shapes::CornerKind::Chamfer
-                };
-                let size = r.f(0.2, 12.0);
-                let _ = a.corner_selection(k, size);
+                use patiocnc_core::tools::corners as c;
+                let size = FieldValue::Length(r.f(0.2, 12.0));
+                let (kind, field) = [(c::FILLET, c::RADIUS), (c::CHAMFER, c::DISTANCE)][r.below(2)];
+                a.apply_shape_tool_with(
+                    c::ID,
+                    &[(c::CORNER, FieldValue::Choice(kind)), (field, size)],
+                );
                 "round or bevel corners"
             }
             28 => {
-                let _ = a.clean_drawing();
+                a.apply_shape_tool(patiocnc_core::tools::clean::ID);
                 "clean up the drawing"
             }
             29 => {
                 let (each, k) = (r.below(2) == 0, r.below(9) as u8);
-                if crate::align::align_selection(&mut a.doc, each, k) {
+                if crate::align::align_selection(&mut a, each, k) {
                     a.after_doc_edit();
                 }
                 "align"
@@ -535,12 +539,12 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                 if r.below(2) == 0 {
                     a.toggle_tool_window(
                         [
-                            ToolWin::Align,
+                            ToolWin::Shape(patiocnc_core::tools::align::ID),
                             ToolWin::Shape(patiocnc_core::tools::offset::ID),
                             ToolWin::Array,
-                            ToolWin::Corners,
-                            ToolWin::Combine,
-                            ToolWin::Clean,
+                            ToolWin::Shape(patiocnc_core::tools::corners::ID),
+                            ToolWin::Shape(patiocnc_core::tools::combine::ID),
+                            ToolWin::Shape(patiocnc_core::tools::clean::ID),
                         ][r.below(6)],
                     );
                 }

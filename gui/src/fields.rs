@@ -1,7 +1,8 @@
 //! The one renderer for typed settings forms (`patiocnc_core::settings`): a two-column grid of labelled controls, then the
 //! on/off fields as check boxes under it. Lengths use the length field (mm or inches as the display units say), angles and
-//! counts the number field, a two-option choice the segmented switch and a longer one a drop-down, a tool the project's
-//! cutters. Every change goes through `Values::set`, so a form never holds a value its field refuses.
+//! counts the number field, a choice of two or three options the segmented switch and a longer one a drop-down, a tool the
+//! project's cutters. A field whose condition (`settings::When`) does not hold is left out. Every change goes through
+//! `Values::set`, so a form never holds a value its field refuses.
 use eframe::egui::{self, Ui};
 use patiocnc_core::i18n::tr;
 use patiocnc_core::settings::{FieldContext, FieldKind, FieldSpec, FieldValue, Values};
@@ -11,7 +12,11 @@ use crate::widgets::FIELD_W;
 /// Draws the fields of `values` and applies the user's changes. True when a value changed.
 pub fn form(ui: &mut Ui, id: &str, values: &mut Values, ctx: &FieldContext) -> bool {
     let form = values.form();
-    let rows: Vec<&'static FieldSpec> = form.iter().filter(|f| f.kind != FieldKind::Bool).collect();
+    // a field whose condition does not hold is not shown (it keeps its value)
+    let rows: Vec<&'static FieldSpec> = form
+        .iter()
+        .filter(|f| f.kind != FieldKind::Bool && values.shown(f.key))
+        .collect();
     let mut changes: Vec<(&'static str, FieldValue)> = vec![];
     if !rows.is_empty() {
         let lw = rows
@@ -37,8 +42,10 @@ pub fn form(ui: &mut Ui, id: &str, values: &mut Values, ctx: &FieldContext) -> b
                 }
             });
     }
-    let checks: Vec<&'static FieldSpec> =
-        form.iter().filter(|f| f.kind == FieldKind::Bool).collect();
+    let checks: Vec<&'static FieldSpec> = form
+        .iter()
+        .filter(|f| f.kind == FieldKind::Bool && values.shown(f.key))
+        .collect();
     if !checks.is_empty() {
         ui.add_space(4.0);
         for f in checks {
@@ -103,6 +110,19 @@ fn control(
                     ui,
                     [tr(a.label), tr(b.label)],
                     [a.tip.map_or("", tr), b.tip.map_or("", tr)],
+                    sel,
+                );
+                c.filter(|i| *i != sel)
+                    .map(|i| FieldValue::Choice(opts[i].key))
+            } else if let [a, b, c3] = opts {
+                let (c, _) = crate::zoomcard::seg3(
+                    ui,
+                    [tr(a.label), tr(b.label), tr(c3.label)],
+                    [
+                        a.tip.map_or("", tr),
+                        b.tip.map_or("", tr),
+                        c3.tip.map_or("", tr),
+                    ],
                     sel,
                 );
                 c.filter(|i| *i != sel)

@@ -429,6 +429,8 @@ fn the_document_lives_in_the_core() {
 #[test]
 fn mut_app_functions_allowlist() {
     const ALLOWED: &[(&str, &str)] = &[
+        ("align.rs", "align_selection"),
+        ("align.rs", "popover"),
         ("app/edit.rs", "run_tool"),
         ("array.rs", "dialog"),
         ("backup.rs", "window"),
@@ -453,11 +455,9 @@ fn mut_app_functions_allowlist() {
         ("canvas/tabs.rs", "tab_bar"),
         ("canvas/tabs.rs", "tab_interaction"),
         ("checkui.rs", "export_gate"),
-        ("cleanup.rs", "dialog"),
-        ("combine.rs", "dialog"),
+        ("cleanup.rs", "extras"),
         ("commands.rs", "window"),
         ("compareui.rs", "window"),
-        ("corners.rs", "dialog"),
         ("csd.rs", "header"),
         ("dynin.rs", "add_points"),
         ("dynin.rs", "drive"),

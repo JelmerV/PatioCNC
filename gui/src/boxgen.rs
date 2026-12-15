@@ -167,7 +167,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         div_w: a.tools.boxgen.div_w,
         div_d: a.tools.boxgen.div_d,
     };
-    let dia = crate::corners::cutter_dia(
+    let dia = crate::cutter::cutter_dia(
         app.tools.boxgen.auto,
         app.inherited_cutter_dia(),
         app.tools.boxgen.dia,
@@ -267,7 +267,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.end_row();
                 let (od, tools) = (app.inherited_cutter_dia(), app.cutter_choices());
                 let c = &mut app.tools.boxgen;
-                crate::corners::cutter_row(ui, lw, &mut c.dia, &mut c.auto, od, &tools);
+                crate::cutter::cutter_row(ui, lw, &mut c.dia, &mut c.auto, od, &tools);
             });
         }
         ui.add_space(2.0);
@@ -284,7 +284,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if apply {
-        let dia = crate::corners::cutter_dia(
+        let dia = crate::cutter::cutter_dia(
             app.tools.boxgen.auto,
             app.inherited_cutter_dia(),
             app.tools.boxgen.dia,

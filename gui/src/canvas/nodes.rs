@@ -322,12 +322,12 @@ mod tool_window_tests {
 
     fn open_count(a: &App) -> usize {
         [
-            a.tools.align.open,
-            a.tools.combine.open,
+            a.tools.host.is_open(patiocnc_core::tools::align::ID),
+            a.tools.host.is_open(patiocnc_core::tools::combine::ID),
             a.tools.array.open,
             a.tools.host.is_open(patiocnc_core::tools::offset::ID),
-            a.tools.corners.open,
-            a.tools.clean.open,
+            a.tools.host.is_open(patiocnc_core::tools::corners::ID),
+            a.tools.host.is_open(patiocnc_core::tools::clean::ID),
         ]
         .iter()
         .filter(|o| **o)
@@ -337,11 +337,15 @@ mod tool_window_tests {
     #[test]
     fn opening_a_tool_window_closes_the_others() {
         let mut a = App::new(None);
-        a.open_tool_window(ToolWin::Combine);
+        a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::combine::ID));
         a.open_tool_window(ToolWin::Array);
-        assert!(a.tools.array.open && !a.tools.combine.open && open_count(&a) == 1);
-        a.open_tool_window(ToolWin::Clean);
-        assert!(a.tools.clean.open && open_count(&a) == 1);
+        assert!(
+            a.tools.array.open
+                && !a.tools.host.is_open(patiocnc_core::tools::combine::ID)
+                && open_count(&a) == 1
+        );
+        a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::clean::ID));
+        assert!(a.tools.host.is_open(patiocnc_core::tools::clean::ID) && open_count(&a) == 1);
     }
 
     #[test]
@@ -363,10 +367,14 @@ mod tool_window_tests {
         let mut a = App::new(None);
         set_mode(&mut a, Mode::Text);
         assert!(a.tools.text.open && a.canvas.mode == Mode::Text);
-        a.open_tool_window(ToolWin::Combine);
-        assert!(!a.tools.text.open && a.canvas.mode == Mode::Select && a.tools.combine.open);
+        a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::combine::ID));
+        assert!(
+            !a.tools.text.open
+                && a.canvas.mode == Mode::Select
+                && a.tools.host.is_open(patiocnc_core::tools::combine::ID)
+        );
         set_mode(&mut a, Mode::Text);
-        assert!(a.tools.text.open && !a.tools.combine.open);
+        assert!(a.tools.text.open && !a.tools.host.is_open(patiocnc_core::tools::combine::ID));
         set_mode(&mut a, Mode::Line);
         assert!(!a.tools.text.open);
         // leaving Text for Select closes the Text window as well
@@ -378,11 +386,11 @@ mod tool_window_tests {
     #[test]
     fn the_toolbar_buttons_toggle_one_window_at_a_time() {
         let mut a = App::new(None);
-        a.toggle_tool_window(ToolWin::Corners);
+        a.toggle_tool_window(ToolWin::Shape(patiocnc_core::tools::corners::ID));
         a.toggle_tool_window(ToolWin::Shape(patiocnc_core::tools::offset::ID));
         assert!(
             a.tools.host.is_open(patiocnc_core::tools::offset::ID)
-                && !a.tools.corners.open
+                && !a.tools.host.is_open(patiocnc_core::tools::corners::ID)
                 && open_count(&a) == 1
         );
         a.toggle_tool_window(ToolWin::Shape(patiocnc_core::tools::offset::ID));
@@ -402,8 +410,8 @@ mod tool_window_tests {
                 && !a.tools.host.is_open(patiocnc_core::tools::offset::ID)
                 && open_count(&a) == 1
         );
-        a.tools.corners.open = true;
+        a.tools.host.open = Some(patiocnc_core::tools::corners::ID);
         a.one_tool_window();
-        assert!(a.tools.corners.open && open_count(&a) == 1);
+        assert!(a.tools.host.is_open(patiocnc_core::tools::corners::ID) && open_count(&a) == 1);
     }
 }

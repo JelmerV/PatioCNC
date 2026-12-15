@@ -707,7 +707,8 @@ pub(super) fn estimate_items_time(items: &[Item], start: [f64; 3], machine: &Mot
             Item::Tool { .. } | Item::Stop { .. } | Item::Dwell { .. } => {
                 halted = true;
             }
-            Item::Comment { .. } => {}
+            // a V-carve plans no arcs
+            Item::Comment { .. } | Item::Arc(_) => {}
         }
     }
     if let Some(m) = machine.motion() {

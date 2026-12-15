@@ -27,6 +27,7 @@ const FORM: &[FieldSpec] = &[
             decimals: 2,
         },
         default: DefaultValue::Length(1.0),
+        when: When::Always,
     },
     FieldSpec {
         key: "ang",
@@ -37,6 +38,7 @@ const FORM: &[FieldSpec] = &[
             max: 90.0,
         },
         default: DefaultValue::Angle(0.0),
+        when: When::Always,
     },
     FieldSpec {
         key: "count",
@@ -44,6 +46,7 @@ const FORM: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Count { min: 1, max: 5 },
         default: DefaultValue::Count(2),
+        when: When::Always,
     },
     FieldSpec {
         key: "flag",
@@ -51,6 +54,7 @@ const FORM: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Bool,
         default: DefaultValue::Bool(true),
+        when: When::Always,
     },
     FieldSpec {
         key: "pick",
@@ -58,6 +62,7 @@ const FORM: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Choice(CHOICES),
         default: DefaultValue::Choice("a"),
+        when: When::Always,
     },
     FieldSpec {
         key: "cutter",
@@ -65,6 +70,7 @@ const FORM: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Tool,
         default: DefaultValue::NoTool,
+        when: When::Always,
     },
     FieldSpec {
         key: "name",
@@ -72,6 +78,7 @@ const FORM: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Text { max_chars: 4 },
         default: DefaultValue::Text("ab"),
+        when: When::Always,
     },
 ];
 
@@ -193,4 +200,74 @@ fn malformed_forms_are_caught() {
     let mut bad = FORM.to_vec();
     bad[4].kind = FieldKind::Choice(&[]);
     assert_eq!(check_form(&bad), Err(FormError::BadLimits("pick")));
+}
+
+#[test]
+fn a_field_applies_while_its_condition_holds() {
+    const SHOWN: &[FieldSpec] = &[
+        FORM[3],
+        FORM[4],
+        FieldSpec {
+            key: "when_flag",
+            when: When::Flag {
+                key: "flag",
+                is: false,
+            },
+            ..FORM[0]
+        },
+        FieldSpec {
+            key: "when_pick",
+            when: When::Choice {
+                key: "pick",
+                any: &["b"],
+            },
+            ..FORM[0]
+        },
+    ];
+    check_form(SHOWN).unwrap();
+    let mut v = Values::defaults(SHOWN);
+    let ctx = FieldContext::default();
+    assert!(v.shown("flag") && !v.shown("when_flag") && !v.shown("when_pick"));
+    assert!(!v.shown("nope"));
+    v.set("flag", FieldValue::Bool(false), &ctx).unwrap();
+    v.set("pick", FieldValue::Choice("b"), &ctx).unwrap();
+    assert!(v.shown("when_flag") && v.shown("when_pick"));
+    // an inactive field keeps its value
+    assert_eq!(v.length("when_flag"), Some(1.0));
+    // a condition must name an earlier field of the right kind, and choices that field has
+    let mut bad = SHOWN.to_vec();
+    bad[2].when = When::Flag {
+        key: "pick",
+        is: true,
+    };
+    assert_eq!(check_form(&bad), Err(FormError::BadCondition("when_flag")));
+    let mut bad = SHOWN.to_vec();
+    bad[3].when = When::Choice {
+        key: "pick",
+        any: &["zz"],
+    };
+    assert_eq!(check_form(&bad), Err(FormError::BadCondition("when_pick")));
+    let mut bad = SHOWN.to_vec();
+    bad.swap(0, 2);
+    assert_eq!(check_form(&bad), Err(FormError::BadCondition("when_flag")));
+}
+
+#[test]
+fn a_tool_that_left_the_project_is_refused_and_refreshed_to_none() {
+    let tools = ctx_tools();
+    let ctx = FieldContext { tools: &tools };
+    let mut v = Values::defaults(FORM);
+    v.set("cutter", FieldValue::Tool(Some(tools[0].id.clone())), &ctx)
+        .unwrap();
+    assert_eq!(v.check(&ctx), Ok(()));
+    // another project: the id names nothing
+    let other = FieldContext::default();
+    assert!(matches!(
+        v.check(&other),
+        Err(FieldError::UnknownTool { .. })
+    ));
+    assert!(v.refresh(&other));
+    assert_eq!(v.get("cutter"), Some(&FieldValue::Tool(None)));
+    assert!(!v.refresh(&other), "nothing left to refresh");
+    assert_eq!(v.check(&other), Ok(()));
 }

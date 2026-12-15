@@ -234,6 +234,35 @@ fn a_field_applies_while_its_condition_holds() {
     assert!(v.shown("when_flag") && v.shown("when_pick"));
     // an inactive field keeps its value
     assert_eq!(v.length("when_flag"), Some(1.0));
+    // a field under a hidden field is hidden with it, whatever that field still holds
+    const NESTED: &[FieldSpec] = &[
+        SHOWN[0],
+        SHOWN[1],
+        SHOWN[3],
+        FieldSpec {
+            key: "under_pick",
+            kind: FieldKind::Bool,
+            default: DefaultValue::Bool(true),
+            when: When::Flag {
+                key: "flag",
+                is: false,
+            },
+            ..FORM[0]
+        },
+        FieldSpec {
+            key: "deepest",
+            when: When::Flag {
+                key: "under_pick",
+                is: true,
+            },
+            ..FORM[0]
+        },
+    ];
+    check_form(NESTED).unwrap();
+    let mut n = Values::defaults(NESTED);
+    assert!(!n.shown("under_pick") && !n.shown("deepest"));
+    n.set("flag", FieldValue::Bool(false), &ctx).unwrap();
+    assert!(n.shown("under_pick") && n.shown("deepest"));
     // a condition must name an earlier field of the right kind, and choices that field has
     let mut bad = SHOWN.to_vec();
     bad[2].when = When::Flag {
@@ -270,4 +299,23 @@ fn a_tool_that_left_the_project_is_refused_and_refreshed_to_none() {
     assert_eq!(v.get("cutter"), Some(&FieldValue::Tool(None)));
     assert!(!v.refresh(&other), "nothing left to refresh");
     assert_eq!(v.check(&other), Ok(()));
+    // a field that does not apply is not checked: the tool ignores it
+    const HIDDEN: &[FieldSpec] = &[
+        FORM[3],
+        FieldSpec {
+            when: When::Flag {
+                key: "flag",
+                is: false,
+            },
+            ..FORM[5]
+        },
+    ];
+    check_form(HIDDEN).unwrap();
+    let mut h = Values::defaults(HIDDEN);
+    h.set("flag", FieldValue::Bool(false), &ctx).unwrap();
+    h.set("cutter", FieldValue::Tool(Some(tools[0].id.clone())), &ctx)
+        .unwrap();
+    assert!(h.check(&other).is_err());
+    h.set("flag", FieldValue::Bool(true), &ctx).unwrap();
+    assert_eq!(h.check(&other), Ok(()));
 }

@@ -376,11 +376,14 @@ impl Values {
         Ok(())
     }
 
-    /// Checks every value again with `ctx`: a value was valid when it was set, but the project's tool list may have changed
-    /// since (another project, a deleted cutter). The first refusal, in form order.
+    /// Checks the values of the fields that apply ([`Values::shown`]) again with `ctx`: a value was valid when it was set, but
+    /// the project's tool list may have changed since (another project, a deleted cutter). The first refusal, in form order.
+    /// A field that does not apply is not checked: the tool ignores it.
     pub fn check(&self, ctx: &FieldContext) -> Result<(), FieldError> {
         for (f, v) in self.iter() {
-            validate(f, v.clone(), ctx)?;
+            if self.shown(f.key) {
+                validate(f, v.clone(), ctx)?;
+            }
         }
         Ok(())
     }
@@ -398,15 +401,19 @@ impl Values {
         changed
     }
 
-    /// True when field `key` applies with the current values (its [`When`] holds); false for a key the form lacks.
+    /// True when field `key` applies with the current values: its [`When`] holds and the field it looks at applies too (a
+    /// field under a hidden choice is hidden with it). False for a key the form lacks.
     pub fn shown(&self, key: &str) -> bool {
         let Some(f) = self.form.iter().find(|f| f.key == key) else {
             return false;
         };
+        // a condition names an earlier field (`check_form`), so this ends
         match f.when {
             When::Always => true,
-            When::Choice { key, any } => self.choice(key).is_some_and(|k| any.contains(&k)),
-            When::Flag { key, is } => self.flag(key) == Some(is),
+            When::Choice { key, any } => {
+                self.choice(key).is_some_and(|k| any.contains(&k)) && self.shown(key)
+            }
+            When::Flag { key, is } => self.flag(key) == Some(is) && self.shown(key),
         }
     }
 

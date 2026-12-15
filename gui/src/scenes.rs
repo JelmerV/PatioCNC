@@ -265,14 +265,7 @@ impl Scenes {
             .unwrap_or_default();
         let select =
             var("PATIOCNC_SELECT").map(|v| v.split(',').filter_map(|s| s.parse().ok()).collect());
-        let place_at = var("PATIOCNC_PLACE_AT")
-            .map(|s| {
-                s.split(',')
-                    .filter_map(|t| t.parse::<f64>().ok())
-                    .collect::<Vec<_>>()
-            })
-            .filter(|v| v.len() == 2)
-            .map(|v| [v[0], v[1]]);
+        let place_at = var("PATIOCNC_PLACE_AT").and_then(|s| finite_numbers::<2>(&s));
         let collapse = var("PATIOCNC_COLLAPSE")
             .map(|v| v.split(',').filter_map(|s| s.parse().ok()).collect())
             .unwrap_or_default();
@@ -351,13 +344,8 @@ impl Scenes {
             polygon: var("PATIOCNC_POLYGON"),
             show_text: var("PATIOCNC_SHOW_TEXT"),
             measure: var("PATIOCNC_MEASURE")
-                .map(|s| {
-                    s.split(',')
-                        .filter_map(|t| t.trim().parse::<f64>().ok())
-                        .collect::<Vec<_>>()
-                })
-                .filter(|v| v.len() == 4)
-                .map(|v| [[v[0], v[1]], [v[2], v[3]]]),
+                .and_then(|s| finite_numbers::<4>(&s))
+                .map(|[x1, y1, x2, y2]| [[x1, y1], [x2, y2]]),
             text_font: var("PATIOCNC_TEXT_FONT"),
             text_shape: var("PATIOCNC_TEXT_SHAPE"),
             text_deg: parse("PATIOCNC_TEXT_DEG"),
@@ -1042,9 +1030,46 @@ impl App {
     }
 }
 
+/// Exactly `N` finite numbers separated by commas (spaces around them allowed), or `None`: a scene variable with a typo, too few or
+/// too many values, or a NaN or infinite one sets nothing rather than a point no one asked for.
+fn finite_numbers<const N: usize>(s: &str) -> Option<[f64; N]> {
+    let mut out = [0.0; N];
+    let mut parts = s.split(',');
+    for v in &mut out {
+        *v = parts
+            .next()?
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())?;
+    }
+    parts.next().is_none().then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn point_variables_take_exactly_their_finite_numbers() {
+        assert_eq!(
+            finite_numbers::<4>("1,2,3.5,-4"),
+            Some([1.0, 2.0, 3.5, -4.0])
+        );
+        assert_eq!(finite_numbers::<2>(" 10 , 20 "), Some([10.0, 20.0]));
+        for bad in [
+            "1,x,2,3,4",
+            "1,2,3",
+            "1,2,3,4,5",
+            "1,2,3,",
+            "nan,1,2,3",
+            "1,inf,2,3",
+            "",
+            "1;2;3;4",
+        ] {
+            assert_eq!(finite_numbers::<4>(bad), None, "{bad:?}");
+        }
+    }
     use std::collections::BTreeSet;
     use std::path::PathBuf;
 

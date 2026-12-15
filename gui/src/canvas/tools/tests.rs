@@ -75,17 +75,110 @@ fn the_steps_allow_the_tools_they_allowed_before() {
     }
 }
 
-/// The drawing tools start from an empty selection; Select and Edit points keep it (Edit points edits the selected shape).
+/// The drawing tools start from an empty selection; Select and Edit points keep it (Edit points edits the selected shape). The
+/// list is the one `set_mode` had before the registry, so a changed `clears_selection` flag fails here.
 #[test]
 fn picking_a_placing_tool_clears_the_selection() {
-    for t in TOOLS {
+    let clearing = [
+        Mode::Line,
+        Mode::Rect,
+        Mode::Ellipse,
+        Mode::Polygon,
+        Mode::Point,
+        Mode::Text,
+        Mode::Trim,
+        Mode::Measure,
+    ];
+    for m in all_modes() {
         let mut r = Rig::new();
         let id = r.line([10.0, 10.0], [60.0, 10.0]);
         r.app.doc.set_selection([id].into_iter().collect());
-        r.app.choose_tool(t.mode);
-        let kept = !r.app.doc.selection().is_empty();
-        assert_eq!(kept, !t.clears_selection, "{}", t.id);
+        r.app.choose_tool(m);
+        let cleared = r.app.doc.selection().is_empty();
+        assert_eq!(cleared, clearing.contains(&m), "{m:?}");
     }
+}
+
+/// The modes the canvas's interaction match, `hover_target` and the hint line leave to the registry (an empty arm each) are
+/// answered only through their hooks: without them the tool would do nothing and say nothing.
+#[test]
+fn the_tools_the_match_leaves_out_have_hooks() {
+    for m in [Mode::Measure, Mode::Trim] {
+        assert!(hooks(m).is_some(), "{m:?}");
+    }
+}
+
+/// A right-click is Esc in every tool but Line, which ends or drops the line with it.
+#[test]
+fn a_right_click_is_esc_except_where_the_tool_uses_it() {
+    let own: Vec<_> = TOOLS
+        .iter()
+        .filter(|t| !t.right_click_is_esc)
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(own, ["line"]);
+
+    // Measure: Esc drops the measured points, and the tool stays
+    let mut r = Rig::new();
+    r.app.choose_tool(Mode::Measure);
+    r.click(at(10.0, 20.0));
+    r.click(at(40.0, 20.0));
+    r.right_click(at(70.0, 20.0));
+    assert!(r.app.canvas.measure.is_empty());
+    assert_eq!(r.app.canvas.mode, Mode::Measure);
+
+    // Line: the right-click drops the point it has placed, and nothing more (an Esc after it would leave the tool)
+    let mut r = Rig::new();
+    r.app.choose_tool(Mode::Line);
+    r.click(at(10.0, 20.0));
+    assert_eq!(r.app.canvas.poly.len(), 1);
+    r.right_click(at(70.0, 20.0));
+    assert!(r.app.canvas.poly.is_empty());
+    assert_eq!(r.app.canvas.mode, Mode::Line);
+    // with two points it makes the line (and making a shape goes back to Select, as Enter does)
+    r.click(at(10.0, 20.0));
+    r.click(at(40.0, 20.0));
+    r.right_click(at(70.0, 20.0));
+    assert_eq!(r.app.doc.data().loops.len(), 1, "the line is made");
+    assert!(r.app.canvas.poly.is_empty());
+}
+
+/// `dispatch` answers with the tool the frame started with, not one picked during the frame.
+#[test]
+fn the_frame_s_events_go_to_the_tool_it_started_with() {
+    let mut r = Rig::new();
+    let view = crate::app::View {
+        scale: 2.0,
+        offset: Vec2::new(0.0, 700.0),
+        origin: Pos2::new(8.0, 8.0),
+    };
+    let f = ToolFrame {
+        view: &view,
+        hover: Some([10.0, 20.0]),
+        pointer: Some([10.0, 20.0]),
+        keys: Keys::default(),
+    };
+    let ctx = egui::Context::default();
+    // picked during the frame, after a frame that started in Select: not routed, nothing measured
+    r.app.canvas.mode = Mode::Measure;
+    assert!(!dispatch(
+        &ctx,
+        &mut r.app,
+        Mode::Select,
+        &f,
+        &[CanvasEvent::Click]
+    ));
+    assert!(r.app.canvas.measure.is_empty());
+    // the frame started in Measure: its click is a point even when the mode has changed since
+    r.app.canvas.mode = Mode::Select;
+    assert!(dispatch(
+        &ctx,
+        &mut r.app,
+        Mode::Measure,
+        &f,
+        &[CanvasEvent::Click]
+    ));
+    assert_eq!(r.app.canvas.measure, vec![[10.0, 20.0]]);
 }
 
 struct Rig {
@@ -149,6 +242,19 @@ impl Rig {
             }]);
         }
         // past the double-click time, so the next click is a click of its own
+        self.t += 1.0;
+    }
+    fn right_click(&mut self, p: Pos2) {
+        self.frame(vec![Event::PointerMoved(p)]);
+        for pressed in [true, false] {
+            self.frame(vec![Event::PointerButton {
+                pos: p,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        self.frame(vec![]);
         self.t += 1.0;
     }
     fn esc(&mut self) {

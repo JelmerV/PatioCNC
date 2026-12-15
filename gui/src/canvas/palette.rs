@@ -417,7 +417,7 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         Mode::Line => tr("Click points \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
         Mode::Rect | Mode::Ellipse | Mode::Point | Mode::Polygon => draw_hint(app),
         Mode::Text => tr("Type the text, then click where it starts \u{b7} Alt or Ctrl: no snapping"),
-        // in the registry (`tools`)
+        // in the registry (`tools`; `tools::tests::the_tools_the_match_leaves_out_have_hooks`)
         Mode::Measure | Mode::Trim => "",
     }
     };

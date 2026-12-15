@@ -98,6 +98,9 @@ pub(crate) struct CanvasTool {
     pub allowed: fn(&CanvasPolicy) -> bool,
     /// Picking the tool empties the selection, so nothing stays selected behind what it makes.
     pub clears_selection: bool,
+    /// A right-click on the drawing is Esc while the tool is active. `false` for a tool that gives the right-click a meaning of
+    /// its own and answers [`CanvasEvent::SecondaryClick`] itself (Line: it ends or drops the line).
+    pub right_click_is_esc: bool,
     /// `None` while the tool is still handled in `canvas::interact`.
     pub hooks: Option<Hooks>,
 }
@@ -119,6 +122,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         group: 0,
         allowed: always,
         clears_selection: false,
+        right_click_is_esc: true,
         hooks: None,
     },
     CanvasTool {
@@ -129,6 +133,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         group: 0,
         allowed: drawing,
         clears_selection: false,
+        right_click_is_esc: true,
         hooks: None,
     },
     CanvasTool {
@@ -139,6 +144,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         group: 1,
         allowed: drawing,
         clears_selection: true,
+        right_click_is_esc: false,
         hooks: None,
     },
     CanvasTool {
@@ -149,6 +155,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         group: 1,
         allowed: drawing,
         clears_selection: true,
+        right_click_is_esc: true,
         hooks: None,
     },
     CanvasTool {
@@ -159,6 +166,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         group: 1,
         allowed: drawing,
         clears_selection: true,
+        right_click_is_esc: true,
         hooks: None,
     },
     CanvasTool {
@@ -169,6 +177,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         group: 1,
         allowed: drawing,
         clears_selection: true,
+        right_click_is_esc: true,
         hooks: None,
     },
     CanvasTool {
@@ -179,6 +188,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         group: 1,
         allowed: drawing,
         clears_selection: true,
+        right_click_is_esc: true,
         hooks: None,
     },
     CanvasTool {
@@ -189,6 +199,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         group: 1,
         allowed: drawing,
         clears_selection: true,
+        right_click_is_esc: true,
         hooks: None,
     },
     CanvasTool {
@@ -199,6 +210,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         group: 1,
         allowed: always,
         clears_selection: true,
+        right_click_is_esc: true,
         hooks: Some(measure::HOOKS),
     },
     CanvasTool {
@@ -209,6 +221,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         group: 1,
         allowed: drawing,
         clears_selection: true,
+        right_click_is_esc: true,
         hooks: Some(trim::HOOKS),
     },
 ];
@@ -231,14 +244,19 @@ pub(super) fn cancel_pending(app: &mut App) -> bool {
         .any(|h| (h.cancel)(app))
 }
 
-/// Answers the frame's events with the active tool, and sets its cursor; `false` when the tool is not in the registry yet.
+/// Answers the frame's events with `mode`'s tool, and sets its cursor; `false` when the tool is not in the registry yet.
+///
+/// `mode` is the tool the frame started with (`canvas::interact` takes it before the sessions and the selection menu run), not
+/// `app.canvas.mode`: a tool picked during the frame gets the pointer from the next frame on, never the events of the frame
+/// that picked it.
 pub(super) fn dispatch(
     ctx: &egui::Context,
     app: &mut App,
+    mode: Mode,
     f: &ToolFrame,
     events: &[CanvasEvent],
 ) -> bool {
-    let Some(h) = hooks(app.canvas.mode) else {
+    let Some(h) = hooks(mode) else {
         return false;
     };
     for &e in events {

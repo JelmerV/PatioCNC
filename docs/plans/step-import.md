@@ -7,9 +7,9 @@ Cabinets and furniture are designed as 3D assemblies in SolidWorks or Fusion, an
 ## Scope
 
 - Read STEP (ISO 10303-21 text; AP203, AP214 and AP242 exact B-rep) from SolidWorks and Fusion.
-- For every solid, decide whether it is a 2.5D part, find its thickness and the side to machine, and derive the outline, through-cuts, pockets with their depths, and holes.
+- For every solid, decide whether it is a 2.5D part, find its thickness and the side to machine, and derive the outline and every hole, slot, pocket and cut-out, through or to a partial depth, with that depth.
 - Place the chosen parts in the project: one linked Part per distinct solid, one instance per occurrence in the assembly, shapes on layers named by what they are and how deep.
-- Optionally make one operation per layer, with the detected depth.
+- Suggest an operation kind, depth and fitting tool for every feature, and link the operations the user accepts.
 
 ## Exclusions
 
@@ -58,7 +58,12 @@ For a direction `n`, a face is **horizontal** when it is a plane with normal `±
 3. **Thickness** is the distance between the outermost horizontal planes.
 4. Each horizontal face becomes a 2D region (its bounds flattened, outer and inner decided by containment, not by the file's `FACE_OUTER_BOUND` flag). Regions of the same height and side are united, so faces a CAD program split come back as one.
 5. The **footprint** is the union of all regions; its outer boundary is the outline and its holes are through-cuts.
-6. Seen from the machining side, an up-facing region below the top plane is a **pocket** at depth `top − height`. A region whose boundary is one full circle is a **hole**, through or blind.
+6. Seen from the machining side, an up-facing region below the top plane is a recess at depth `top − height`; a hole of the footprint is a recess of full depth. Each recess is named by its boundary:
+   - **hole**: one full circle. Diameter, centre, depth or through.
+   - **slot**: two equal parallel straight sides closed by two half circles, or by two straight ends when the slot runs out of the part's edge (a dado, groove or rebate). Width, centre line, depth or through.
+   - **pocket** (partial depth) or **cut-out** (through): any other closed boundary. Its smallest inside corner radius and narrowest width are measured, because they limit the tool.
+
+   Recesses nest: a hole in the floor of a pocket is a hole whose depth counts from the top face, and a pocket floor keeps its islands.
 7. The **machining side** is the one with pockets. Features on both sides: the side with more pocket area is machined, and the other side's features are returned separately as back-side features.
 8. The 2D frame is right-handed seen from the machining side, so a part is never mirrored. The longest footprint edge is turned along X.
 
@@ -77,9 +82,13 @@ Tolerances: directions equal within 0.01°, heights within 0.01 mm, curves flatt
 ```text
 StepParts { parts: Vec<FlatPart>, skipped: Vec<Skipped { name, reason }>, warnings }
 FlatPart  { name, count, thickness_mm, size_mm,
-            outline, through_cuts, pockets: [(depth_mm, regions)],
-            holes: [(centre, diameter_mm, depth_mm | through)],
+            outline,
+            holes:   [(centre, diameter_mm, depth)],
+            slots:   [(centre_line, width_mm, open_ends, depth, boundary)],
+            pockets: [(depth_mm, regions, min_corner_radius_mm, min_width_mm)],
+            cutouts: [(region, min_corner_radius_mm, min_width_mm)],
             back: same features for the other side, notes }
+depth = Through | Blind(mm from the top face)
 ```
 
 Order is deterministic: parts by first appearance in the file, features by depth then position.
@@ -89,10 +98,28 @@ Order is deterministic: parts by first appearance in the file, features by depth
 `commands::generate::place_panels(doc, parts, choices)` writes one undo step through `Document`:
 
 - One `PartDef` per chosen `FlatPart`, named after the product; `count` instances, laid out in a row for Nest to pack. Parts are never placed over each other.
-- Layers, found by name or made: `Outline`, `Cut-outs`, `Pocket 6 mm`, `Holes ⌀5 through`, `Holes ⌀8 × 12 mm`, one per distinct depth and hole size. Back-side features go on hidden `Back …` layers that no operation cuts.
-- Circles stay circles. Holes up to the chosen "drill up to" diameter become drill points.
-- With "make operations" on: one operation per layer through `shapes::add_operation` defaults, depth set from the layer, in the order holes, pockets, cut-outs, outline. A through cut uses the operation's existing way of cutting through the stock. The tool is whatever the default gives; no tool is invented or matched to a hole size.
+- Layers, found by name or made, one per feature kind, size and depth: `Outline`, `Cut-outs`, `Pocket 6 mm`, `Slot 8 × 6 mm`, `Holes ⌀5 through`, `Holes ⌀8 × 12 mm`. Back-side features go on hidden `Back …` layers that no operation cuts.
+- Circles stay circles; a hole that will be drilled becomes a drill point.
+- The operations the user accepted from the [suggestions](#suggested-operations), each cutting its layer.
 - The stock is not changed. When the chosen thickness differs from `stock.t`, the dialog says so and offers to set it, as a separate visible choice.
+
+### Suggested operations
+
+`step::suggest(parts, tools, stock) -> Vec<Suggestion>` is a pure core function: for each layer-to-be it gives the operation kind, the depth, the tool and a reason, or says why it has no tool. The dialog shows the list; nothing is linked until the user applies it.
+
+| Feature | Kind | Depth | Tool from the project's tools |
+|---|---|---|---|
+| Hole, a drill of its diameter exists | Drill | blind depth, or through | that drill |
+| Hole, no such drill | Bore | blind depth, or through | the largest end mill smaller than the hole |
+| Slot | Pocket; Profile on the line when a tool is exactly as wide | blind depth, or through | the largest end mill not wider than the slot |
+| Pocket | Pocket | its depth | the largest end mill that fits the narrowest width |
+| Cut-out | Profile inside | through | as for a pocket |
+| Outline | Profile outside, tabs on | through | the project's default profile tool |
+
+- **Depth** is always the detected one, written to the operation: a blind feature gets its depth from the top face, a through feature the operation's existing way of cutting through the stock. This is never left at the default.
+- **Tool** is a hint that fits, never an invention: only tools already in the project are offered. When none fits (a 4 mm slot and a 6 mm smallest end mill), the suggestion is listed with "no tool fits: needs 4 mm or smaller", and that operation is not made. A tool whose radius exceeds an inside corner radius is still offered, with the note that the corners stay rounder than drawn.
+- **Order**: holes, slots, pockets, cut-outs, outline last.
+- Applying with every suggestion accepted is the default; each can be unticked or have its tool changed in the dialog. The layers are made either way, so an operation can be added later by hand.
 
 A wrong depth is the safety risk of this feature. The depths are shown in the import dialog and on the operations, the existing checks for cuts beyond the stock apply, and the G-code read-back is unchanged. Nothing here is machine validation.
 
@@ -102,7 +129,7 @@ A wrong depth is the safety risk of this feature. The depths are shown in the im
 |---|---|---|
 | D1 | Own narrow reader, or a crate | **Own reader in `src/step/`.** `opencascade` (LGPL-2.1) needs a C++ build, against the pure-Rust core and the Flatpak's offline build. `truck-stepio` and `ruststep` (Apache-2.0, last released 2024-09) bring a kernel this plan does not use; their coverage of SolidWorks and Fusion exports was not evaluated. The detection needs face bounds only, which is a few thousand lines with no new dependency. |
 | D2 | Panel as a linked Part, or a plain group | **Always a Part**, also for a single occurrence, so quantity is one rule and a correction reaches every copy. |
-| D3 | How depths reach operations | **Layers per depth, operations optional**, as above. |
+| D3 | How depths reach operations | **Layers per feature and depth, with suggested operations linked by default**: kind and depth are set from the detection, the tool is the fitting one from the project, and a feature without a fitting tool gets no operation and says why. |
 | D4 | Parts of several thicknesses in one file | **One thickness per import**: the dialog groups parts by thickness and one group is chosen, because a project has one stock. |
 | D5 | Parts with roundovers, chamfers or countersinks | **Import with a note**, not refuse: most furniture parts have them, and they are cut by the tool's shape or by hand. |
 | D6 | Back-side features | **Import on hidden layers with a note**; cutting them waits for double-sided work. |
@@ -154,29 +181,29 @@ Scope:       FlatPart detection and step::import; no project or GUI code.
 Owns:        src/step/, tests/step_flat.rs, tests/data/step/, examples/step_parts.rs, the module map row; overlap with open PRs: none
 Depends on:  S2; D5 and D6 approved
 Plan:        docs/plans/step-import.md#what-counts-as-a-flat-part
-Acceptance:  tests/step_flat.rs: a plate with a pocket, a through slot and through and blind holes gives exact thickness, depths, diameters and centres; the same part turned to an arbitrary orientation gives the same result; an L-shaped part is not mirrored; split coplanar faces unite; a T-slot is refused; a roundover gives a note and the full footprint; a sphere and a wedge are "not flat"; features on both sides separate into machining side and back; every D7 file imports with the part count and thicknesses the maintainer states; order is stable across runs; golden drift: none
+Acceptance:  tests/step_flat.rs: a plate with a pocket, a through slot, a blind slot, a dado open at both edges, a hole in a pocket floor and through and blind holes gives exact thickness, kinds, depths, widths, diameters and centres; the same part turned to an arbitrary orientation gives the same result; an L-shaped part is not mirrored; split coplanar faces unite; a T-slot is refused; a roundover gives a note and the full footprint; a sphere and a wedge are "not flat"; features on both sides separate into machining side and back; every D7 file imports with the part count and thicknesses the maintainer states; order is stable across runs; golden drift: none
 Verify:      leaf
 Evidence:    <at the end>
 ```
 
 ### S4 — Placing panels in the project
 
-`commands::generate::place_panels` as [above](#what-reaches-the-project).
+`step::suggest` and `commands::generate::place_panels` as [above](#what-reaches-the-project).
 
 ```text
 Base:        <origin/main SHA at claim>
-Scope:       A core command that places chosen FlatParts as Parts, layers and optional operations; no GUI, no model or file-format change.
-Owns:        src/commands/generate.rs (the new command), tests/step_place.rs, one fixture project under tests/data; overlap with open PRs: check at claim
+Scope:       Operation suggestions and a core command that places chosen FlatParts as Parts, layers and the accepted operations; no GUI, no model or file-format change.
+Owns:        src/commands/generate.rs (the new command), src/step/suggest.rs, tests/step_place.rs, one fixture project under tests/data; overlap with open PRs: check at claim
 Depends on:  S3; D2, D3 and D4 approved
 Plan:        docs/plans/step-import.md#what-reaches-the-project
-Acceptance:  tests/step_place.rs: one undo step takes the whole import back and redo restores it; a part with count 4 is one Part with four instances; layers are reused by name on a second import; the saved project reloads equal; Nest packs the placed parts; with operations on, the generated G-code of the plate fixture passes verify and its deepest Z per operation equals the detected depths; a refused batch changes nothing; golden drift: one new snapshot, explained in the commit
+Acceptance:  tests/step_place.rs: one undo step takes the whole import back and redo restores it; a part with count 4 is one Part with four instances; layers are reused by name on a second import; the saved project reloads equal; Nest packs the placed parts; each row of the suggestion table, the no-tool-fits case (no operation, a reason) and the corner-radius note; with the suggestions applied, the generated G-code of the plate fixture passes verify and its deepest Z per operation equals the detected depth of every blind hole, slot and pocket; a refused batch changes nothing; golden drift: one new snapshot, explained in the commit
 Verify:      shared contract
 Evidence:    <at the end>
 ```
 
 ### S5 — Import dialog and documentation
 
-`.step` / `.stp` in the file dialog, drop and start-up paths; a dialog that lists the parts grouped by thickness with count, size, features and notes, the skipped solids with their reasons, "drill up to", "make operations" and the stock-thickness offer; reading and detection on a background job (`jobs`).
+`.step` / `.stp` in the file dialog, drop and start-up paths; a dialog that lists the parts grouped by thickness with count, size, features and notes, the skipped solids with their reasons, the suggested operations with kind, depth, tool and reason (each can be unticked or given another tool), and the stock-thickness offer; reading and detection on a background job (`jobs`).
 
 ```text
 Base:        <origin/main SHA at claim>

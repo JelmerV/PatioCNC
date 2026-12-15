@@ -55,11 +55,9 @@ enum PocketPrep {
 }
 
 /// Prepares the rest-machining cleanup pass for a pocket, pushing any skip notes into `notes`.
-#[allow(clippy::too_many_arguments)]
 fn prepare_rest(
     input: &OpInput,
-    cut: &CommonCutSettings,
-    depth: f64,
+    op: &ResolvedOp,
     rest: &RestTool,
     main: &OpCtx,
     region: &[Path],
@@ -67,7 +65,8 @@ fn prepare_rest(
     cancel: &Cancel,
 ) -> Result<Option<RestPlan>, GenError> {
     let k = input.k;
-    let tool = &cut.tool;
+    let (cut, _) = settings(op)?;
+    let (tool, depth) = (&cut.tool, op.common.depth);
     let pre = format!("Op {}: ", k + 1);
     let ku = input.units.factor();
     let un = input.units.name();
@@ -198,7 +197,7 @@ impl Strategy for Pocket {
             return Ok(Prepared::new(notes, PocketPrep::Empty, 0));
         };
         let op = input.resolved()?;
-        let (cut, ps) = settings(op)?;
+        let (_, ps) = settings(op)?;
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
@@ -242,8 +241,7 @@ impl Strategy for Pocket {
             if let Some(rest) = &ps.rest {
                 if let Some(rp) = prepare_rest(
                     input,
-                    cut,
-                    op.common.depth,
+                    op,
                     rest,
                     &setup.ctx,
                     &setup.region,
@@ -280,8 +278,7 @@ impl Strategy for Pocket {
                 }
                 prepare_rest(
                     input,
-                    cut,
-                    op.common.depth,
+                    op,
                     rest,
                     &setup.ctx,
                     &setup.region,

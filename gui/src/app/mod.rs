@@ -254,14 +254,10 @@ pub enum Level {
 /// The windows of the tools that work on the selection. Only one tool is active at a time: starting another closes the first.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ToolWin {
-    /// A registered shape tool (`patiocnc_core::tools::REGISTRY`): Combine, Align, Fillet and chamfer, Offset, Clean up, drawn
-    /// by `toolhost`.
+    /// A registered shape tool (`patiocnc_core::tools::REGISTRY`), drawn by `toolhost`.
     Shape(patiocnc_core::tools::ToolId),
     TileFill,
     Array,
-    Nest,
-    Fingers,
-    Box,
     Surface,
     Relief,
 }

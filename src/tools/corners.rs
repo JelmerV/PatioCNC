@@ -76,7 +76,8 @@ const CORNERS: &[Choice] = &[
     },
 ];
 
-const CUTTERS: &[Choice] = &[
+/// The cutter choices (Finger joint shares them).
+pub(super) const CUTTERS: &[Choice] = &[
     Choice {
         key: FROM_OPERATION,
         label: n_("Operation"),
@@ -111,7 +112,8 @@ const CUTS: &[Choice] = &[
     },
 ];
 
-const RELIEFS: &[Choice] = &[
+/// The relief choices (Box shares them).
+pub(super) const RELIEFS: &[Choice] = &[
     Choice {
         key: DIAGONAL,
         label: n_("Dogbone"),
@@ -297,14 +299,7 @@ impl TypedTool for Corners {
         let pick = |k: &str| v.choice(k).ok_or_else(|| missing(k));
         Ok(match pick(CORNER)? {
             DOGBONE => Params::Dogbones {
-                cutter: match pick(CUTTER)? {
-                    FROM_TOOL => CutterFrom::Tool(match v.get(TOOL) {
-                        Some(crate::settings::FieldValue::Tool(t)) => t.clone(),
-                        _ => return Err(missing(TOOL)),
-                    }),
-                    FROM_SIZE => CutterFrom::Size,
-                    _ => CutterFrom::Operation,
-                },
+                cutter: cutter_from(v)?,
                 diameter: len(DIAMETER)?,
                 cut: if pick(CUT)? == AROUND {
                     Cut::Outside
@@ -385,6 +380,51 @@ pub fn has_corners(d: &ProjectData, sel: &Selection) -> bool {
         .any(|l| sel.contains(&l.id) && shapes::has_corners(l))
 }
 
+/// Where the cutter of a form's [`CUTTER`] and [`TOOL`] fields comes from (Finger joint and Box use the same keys).
+pub(super) fn cutter_from(v: &Values) -> Result<CutterFrom, FieldError> {
+    let missing = |k: &str| FieldError::UnknownField(k.to_string());
+    Ok(match v.choice(CUTTER).ok_or_else(|| missing(CUTTER))? {
+        FROM_TOOL => CutterFrom::Tool(match v.get(TOOL) {
+            Some(crate::settings::FieldValue::Tool(t)) => t.clone(),
+            _ => return Err(missing(TOOL)),
+        }),
+        FROM_SIZE => CutterFrom::Size,
+        _ => CutterFrom::Operation,
+    })
+}
+
+/// The diameter `from` gives, with `operation` the diameter its [`CutterFrom::Operation`] stands for; `typed` when it is
+/// [`CutterFrom::Size`], or when the source has no cutter (then the flag is true, for a note).
+pub(super) fn diameter(
+    d: &ProjectData,
+    from: &CutterFrom,
+    typed: f64,
+    operation: Option<f64>,
+) -> (f64, bool) {
+    let found = match from {
+        CutterFrom::Size => return (typed, false),
+        CutterFrom::Operation => operation,
+        CutterFrom::Tool(id) => id.as_deref().and_then(|id| tool_dia(d, id)),
+    };
+    match found {
+        Some(dia) => (dia, false),
+        None => (typed, true),
+    }
+}
+
+/// The cutter diameter a new operation would start with: the last operation's tool, else the first cutter of the list.
+pub fn new_operation_dia(d: &ProjectData) -> Option<f64> {
+    d.ops
+        .last()
+        .and_then(|o| tool_dia(d, &o.p.tool))
+        .or_else(|| {
+            d.tools
+                .iter()
+                .find(|t| t.shape != "pen" && t.dia > 0.0)
+                .map(|t| t.dia)
+        })
+}
+
 /// The diameter (mm) of project tool `id`, when it is a cutter.
 fn tool_dia(d: &ProjectData, id: &str) -> Option<f64> {
     d.tools
@@ -407,25 +447,23 @@ pub fn operation_dia(d: &ProjectData, sel: &Selection) -> Option<f64> {
 }
 
 /// The diameter the reliefs are cut for, and a note when the source has none and the typed size stands in.
-fn cutter_dia(ctx: &ToolContext, from: &CutterFrom, typed: f64) -> (f64, Vec<ToolNote>) {
-    let found = match from {
-        CutterFrom::Size => return (typed, vec![]),
-        CutterFrom::Operation => operation_dia(ctx.data, ctx.selection),
-        CutterFrom::Tool(id) => id.as_deref().and_then(|id| tool_dia(ctx.data, id)),
-    };
-    let note = match (found, from) {
-        (Some(d), _) => return (d, vec![]),
-        (None, CutterFrom::Tool(_)) => ToolNote::warning(
-            NO_TOOL,
-            tr_f("No cutter is chosen: using {d} mm.", &[("d", &typed)]),
-        ),
-        (None, _) => ToolNote::warning(
-            NO_CUTTER,
-            tr_f(
-                "Not in an operation with a cutter yet: using {d} mm.",
-                &[("d", &typed)],
+pub(super) fn cutter_dia(ctx: &ToolContext, from: &CutterFrom, typed: f64) -> (f64, Vec<ToolNote>) {
+    let operation = operation_dia(ctx.data, ctx.selection);
+    let note = match diameter(ctx.data, from, typed, operation) {
+        (d, false) => return (d, vec![]),
+        (d, true) => match from {
+            CutterFrom::Tool(_) => ToolNote::warning(
+                NO_TOOL,
+                tr_f("No cutter is chosen: using {d} mm.", &[("d", &d)]),
             ),
-        ),
+            _ => ToolNote::warning(
+                NO_CUTTER,
+                tr_f(
+                    "Not in an operation with a cutter yet: using {d} mm.",
+                    &[("d", &d)],
+                ),
+            ),
+        },
     };
     (typed, vec![note])
 }

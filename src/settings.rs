@@ -2,7 +2,8 @@
 //! the check every value passes before a tool sees it ([`validate`]).
 //!
 //! One vocabulary for every form (model plan K5): the registered shape tools ([`crate::tools`]) describe their parameters with
-//! it now; the operation cards' `opkind::Setting` rows will describe theirs with the same kinds when Ext 7d gives them a spec.
+//! it now; the operation cards' `opkind::Setting` rows describe theirs with the same kinds (`Setting::spec`, Ext 7a), which the
+//! cards read once Ext 7d gives them the renderer.
 //! A form is a `&'static [FieldSpec]`: the order is the order on screen, the keys are stable (tests and scripts name a field by
 //! its key) and every label is a translation key. Lengths are millimetres and angles degrees, whatever the display units are:
 //! the GUI renderer (`gui/src/fields.rs`) converts at the field, as every other length field does.
@@ -401,8 +402,8 @@ impl Values {
         changed
     }
 
-    /// True when field `key` applies with the current values: its [`When`] holds and the field it looks at applies too (a
-    /// field under a hidden choice is hidden with it). False for a key the form lacks.
+    /// True when field `key` applies with the current values: its [`When`] holds and the field it depends on applies too (a
+    /// field under a hidden field is hidden, whatever that field's value). False for a key the form lacks.
     pub fn shown(&self, key: &str) -> bool {
         let Some(f) = self.form.iter().find(|f| f.key == key) else {
             return false;

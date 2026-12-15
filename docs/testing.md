@@ -56,6 +56,14 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   20 seeds run with the normal tests; `cargo test --release --test integration random_projects:: -- --ignored --nocapture`
   runs 5000 (`COUNT=n` to change). A failure prints its seed and writes the project to the temp folder; `SEED=n` with
   the `one_seed` test (ignored) shows it in detail.
+- **Step-down** (`tests/step_down.rs`): one profile (outside, inside, on the line, open or closed) or pocket (plain,
+  adaptive, trochoidal) per seeded project, with ramps, helices, leads, tabs, corner relief, a finishing pass and arcs at
+  random, in mm and inches. Its own small reader of the text holds every feed move to at most one pass depth (`passD`, or
+  the tool's) below the deepest Z reached before it, nothing below the depth, and a flat cut at the depth. It sees Z only:
+  a ramp that spirals down along a closed path is held to its per-move drop and its levelling lap. Two fixed cases pin the
+  levels (6 mm in 2 mm passes; 5 mm in three even passes of 1.667 mm, not 2 + 2 + 1), and a hand-written program shows
+  the check can fail. 40 seeds run with the normal tests; `COUNT=n cargo test --release --test integration step_down:: --
+  --ignored --nocapture` runs more (2000 by default).
 - **Feature tests** in `tests/`: `air.rs` (air cuts), `arcs.rs`, `bore.rs` (bored holes measured on the replayed G-code: size at the top and the bottom, flat floor, no core; arcs by post capability), `checks_*.rs` (the toolpath checks), `lead.rs`,
   `limits.rs`, `relief.rs`, `tabs.rs`.
 - Frame time of the 3D preview (`gui/src/perf.rs`): opens the preview of a pocket of many circles (a lot of short moves), and times each frame of the window on the CPU (building the interface, drawing every move, advancing the cut simulation, and egui's tessellation; the GPU drawing of the wood is recorded but not run, so a slow graphics card is not measured) while the simulation catches up, when nothing moves, and while playing at 200x. In a release build it checks limits about four times what a laptop-class CPU measured: no frame over 400 ms while catching up (it works in slices so the window keeps answering), idle median under 150 ms, playing 95th percentile under 120 ms. A debug build runs a small project and checks nothing about time. `cargo test --release frame_times_for -- --ignored --nocapture` prints four sizes; `PERF_COUNT=1` also prints how many paths and points egui gets per frame. Measured, per frame, idle: 44,000 moves 3 ms, 142,000 moves 31 to 38 ms, 384,000 moves 64 ms, 771,000 moves 115 ms. The cost is the length of line drawn (every pass of every ring is drawn, though they overlap in the top view), not the number of moves: thinning points shorter than a few pixels took 384,000 moves down to 236,000 points and changed the frame time by nothing worth keeping, so it was left out.
@@ -211,7 +219,7 @@ On the machine: put no paper under the pen for the first run, start, and watch t
 
 ## Setup assistant
 
-`PATIOCNC_SHOW_SAMPLE[=box]` loads a sample project (with `PATIOCNC_STEP=export`, `PATIOCNC_AIR`, `PATIOCNC_NO_PATHS`). `PATIOCNC_SHOW_SURFACE` opens the Surface window; `=add` adds the surfacing to the project. `PATIOCNC_SHOW_REST` makes a pocket with a 6 mm cutter and a 2 mm Corners cutter (`=narrow`: a 4 mm wide pocket with no Corners cutter, for the no-toolpath message). `PATIOCNC_SHOW_FINGERS=1` opens the Finger joint window with every shape selected. `PATIOCNC_SHOW_BOX=1` opens the Box window (`=dogbone` with the dogbone options on).
+`PATIOCNC_SHOW_SAMPLE[=box]` loads a sample project (with `PATIOCNC_STEP=export`, `PATIOCNC_AIR`, `PATIOCNC_NO_PATHS`). `PATIOCNC_SHOW_SURFACE` opens the Surface window; `=add` adds the surfacing to the project. `PATIOCNC_SHOW_REST` makes a pocket with a 6 mm cutter and a 2 mm Corners cutter (`=narrow`: a 4 mm wide pocket with no Corners cutter, for the no-toolpath message). `PATIOCNC_SHOW_FINGERS=1` opens the Finger joint window with every shape selected. `PATIOCNC_SHOW_NEST=1` opens the Nest window (with `PATIOCNC_SELECT_ALL` to nest every shape). `PATIOCNC_SHOW_BOX=1` opens the Box window (`=dogbone` with the dogbone options on).
 
 `PATIOCNC_SHOW_SETUP=1` opens the assistant as on a first run (`=again` as when run from the Help menu), `PATIOCNC_SETUP_STEP=n` starts at step n (0–3), `PATIOCNC_SETUP_INCHES=1` with inches chosen, `PATIOCNC_SETUP_PICK=n` with the n-th machine of the catalogue picked. `PATIOCNC_SKIP_SETUP=1` keeps it from opening on a fresh config folder; `scripts/shot.sh` sets it by default.
 

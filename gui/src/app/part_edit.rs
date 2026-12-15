@@ -443,7 +443,7 @@ mod tools_tests {
             "a circle of placed parts is refused with a note"
         );
         a.tools.array.circular = false;
-        assert!(a.nest_selection().is_none());
+        assert!(a.try_tool(patiocnc_core::tools::nest::ID, &[]).is_none());
         assert_eq!(
             a.doc.data().instances.len(),
             1,

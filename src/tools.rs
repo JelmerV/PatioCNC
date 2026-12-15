@@ -28,9 +28,12 @@ use crate::shapes;
 use crate::workflow::StepOf;
 
 pub mod align;
+pub mod boxes;
 pub mod clean;
 pub mod combine;
 pub mod corners;
+pub mod fingers;
+pub mod nest;
 pub mod offset;
 
 /// A tool's stable id: never translated, never reused.
@@ -94,6 +97,8 @@ pub enum Scope {
     Selection,
     /// The selected shapes, or every shape when nothing is selected.
     SelectionOrAll,
+    /// Nothing: the tool adds new shapes (Box), whatever is selected.
+    Adds,
 }
 
 /// The points picked in the shape whose points are being edited: a tool may work on those instead of on whole shapes.
@@ -131,10 +136,12 @@ impl<'a> ToolContext<'a> {
 
     /// The shapes a tool of scope `scope` works on, as list positions in order.
     pub fn positions(&self, scope: Scope) -> Vec<usize> {
-        if scope == Scope::SelectionOrAll && self.selection.is_empty() {
-            (0..self.data.loops.len()).collect()
-        } else {
-            ids::positions(self.data, self.selection)
+        match scope {
+            Scope::Adds => vec![],
+            Scope::SelectionOrAll if self.selection.is_empty() => {
+                (0..self.data.loops.len()).collect()
+            }
+            _ => ids::positions(self.data, self.selection),
         }
     }
 
@@ -283,6 +290,12 @@ pub enum PlanEdit {
     Move { ids: Selection, dx: f64, dy: f64 },
     /// The placed text of group `group` becomes plain outlines: its shapes leave the group and the group goes.
     PlainText { group: i64 },
+    /// A unit of objects turns about the centre of its box and moves so its box starts at a place, as
+    /// `commands::modify::nest` places it.
+    Place(crate::commands::modify::Placement),
+    /// One outside cut `depth` mm deep round the shapes the plan adds, as `commands::generate::add_box` makes it (none when
+    /// the tool list has only pens).
+    OutsideCut { depth: f64 },
 }
 
 /// What is selected after a plan is applied.
@@ -352,6 +365,8 @@ impl ToolPlan {
         let mut added: Vec<LoopData> = vec![];
         let mut texts: Vec<i64> = vec![];
         let mut moves: Vec<(Selection, f64, f64)> = vec![];
+        let mut places: Vec<crate::commands::modify::Placement> = vec![];
+        let mut cut: Option<f64> = None;
         for e in &self.edits {
             match e {
                 PlanEdit::Replace { id, shape } => {
@@ -365,6 +380,8 @@ impl ToolPlan {
                 PlanEdit::Add { shape } => added.push(shape.clone()),
                 PlanEdit::Move { ids, dx, dy } => moves.push((ids.clone(), *dx, *dy)),
                 PlanEdit::PlainText { group } => texts.push(*group),
+                PlanEdit::Place(p) => places.push(p.clone()),
+                PlanEdit::OutsideCut { depth } => cut = Some(*depth),
             }
         }
         if !moves.is_empty() {
@@ -374,6 +391,7 @@ impl ToolPlan {
                 return self.key.doc.selection.clone();
             }
         }
+        crate::commands::modify::place(d, &places);
         if !removed.is_empty() {
             let gone: std::collections::HashSet<ObjectId> = removed.iter().copied().collect();
             d.loops.retain(|l| !gone.contains(&l.id));
@@ -383,6 +401,10 @@ impl ToolPlan {
         let start = d.loops.len();
         d.loops.extend(added);
         ids::normalize(d);
+        if let Some(depth) = cut {
+            let new: Selection = d.loops[start..].iter().map(|l| l.id).collect();
+            crate::commands::generate::outside_cut(d, &new, depth);
+        }
         match self.select {
             AfterSelect::Results => replaced
                 .into_iter()
@@ -522,6 +544,9 @@ pub static REGISTRY: &[&dyn ShapeTool] = &[
     &corners::CORNERS_TOOL,
     &offset::OFFSET,
     &clean::CLEAN,
+    &nest::NEST,
+    &fingers::FINGERS,
+    &boxes::BOX,
 ];
 
 /// The registered tool with id `id`.

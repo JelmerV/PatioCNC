@@ -346,19 +346,22 @@ pub struct Placement {
 
 /// Nest shapes: each unit turns about the centre of its box and moves so its box starts at its place, as one step.
 pub fn nest(doc: &mut Document, moves: &[Placement]) -> Result<Outcome<()>, EditError> {
-    run(doc, Some(tr("Nest shapes")), |d| {
-        for m in moves {
-            let b = m.bbox;
-            let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-            if m.angle != 0.0 {
-                let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &m.unit);
-                shapes::rotate_selection(&mut d.loops, &mut d.ops, &m.unit, c, m.angle, &tabs0);
-                parts::rotate_instances(d, &m.unit, c, m.angle);
-            }
-            let Some(nb) = parts::selection_bbox(d, &m.unit) else {
-                continue;
-            };
-            parts::translate_selection(d, &m.unit, m.at[0] - nb[0], m.at[1] - nb[1]);
+    run(doc, Some(tr("Nest shapes")), |d| place(d, moves))
+}
+
+/// The placements of [`nest`], on a working copy (shared with the Nest tool's plan, `crate::tools::nest`).
+pub(crate) fn place(d: &mut ProjectData, moves: &[Placement]) {
+    for m in moves {
+        let b = m.bbox;
+        let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+        if m.angle != 0.0 {
+            let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &m.unit);
+            shapes::rotate_selection(&mut d.loops, &mut d.ops, &m.unit, c, m.angle, &tabs0);
+            parts::rotate_instances(d, &m.unit, c, m.angle);
         }
-    })
+        let Some(nb) = parts::selection_bbox(d, &m.unit) else {
+            continue;
+        };
+        parts::translate_selection(d, &m.unit, m.at[0] - nb[0], m.at[1] - nb[1]);
+    }
 }

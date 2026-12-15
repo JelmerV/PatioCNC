@@ -282,6 +282,40 @@ fn a_field_applies_while_its_condition_holds() {
 }
 
 #[test]
+fn a_field_under_a_hidden_field_is_hidden() {
+    // as Fillet and chamfer's form: the cutter applies to dogbones only, the tool only when the cutter is a tool
+    const CHAIN: &[FieldSpec] = &[
+        FORM[3],
+        FieldSpec {
+            key: "middle",
+            when: When::Flag {
+                key: "flag",
+                is: true,
+            },
+            ..FORM[4]
+        },
+        FieldSpec {
+            key: "last",
+            when: When::Choice {
+                key: "middle",
+                any: &["b"],
+            },
+            ..FORM[0]
+        },
+    ];
+    check_form(CHAIN).unwrap();
+    let mut v = Values::defaults(CHAIN);
+    let ctx = FieldContext::default();
+    v.set("flag", FieldValue::Bool(true), &ctx).unwrap();
+    v.set("middle", FieldValue::Choice("b"), &ctx).unwrap();
+    assert!(v.shown("middle") && v.shown("last"));
+    v.set("flag", FieldValue::Bool(false), &ctx).unwrap();
+    assert!(!v.shown("middle") && !v.shown("last"));
+    // the value under it is kept
+    assert_eq!(v.choice("middle"), Some("b"));
+}
+
+#[test]
 fn a_tool_that_left_the_project_is_refused_and_refreshed_to_none() {
     let tools = ctx_tools();
     let ctx = FieldContext { tools: &tools };

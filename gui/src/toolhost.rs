@@ -285,6 +285,7 @@ fn status(app: &App, d: &ToolDescriptor, avail: &Result<(), Unavailable>) -> Str
     }
     let n = app.doc.selection().len();
     match (avail, d.scope) {
+        (_, Scope::Adds) => tr("Adds new shapes to the drawing.").into(),
         (Err(Unavailable::Needs(why)), _) if n > 0 => tr(why).into(),
         (_, Scope::SelectionOrAll) if n == 0 => {
             tr("Working on the whole drawing (select shapes to limit it).").into()

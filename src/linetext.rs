@@ -393,26 +393,7 @@ pub fn line_text_loops(
     for s in strokes {
         out.extend(s);
     }
-    if style.shadow != [0.0, 0.0] {
-        let (dx, dy) = (
-            (style.shadow[0] * S).round() as i64,
-            (style.shadow[1] * S).round() as i64,
-        );
-        let mut sh: Vec<LoopData> = out
-            .iter()
-            .map(|l| LoopData {
-                pts: l
-                    .pts
-                    .chunks(2)
-                    .flat_map(|p| [p[0] + dx, p[1] + dy])
-                    .collect(),
-                ..l.clone()
-            })
-            .collect();
-        sh.extend(out);
-        out = sh;
-    }
-    Ok(out)
+    Ok(crate::text::with_shadow(out, style.shadow))
 }
 
 #[cfg(test)]

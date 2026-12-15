@@ -299,6 +299,62 @@ fn build_array_parts_fixture() -> Fixture {
     }
 }
 
+/// A pocket on a smooth ellipse (`shapes::new_ellipse`, about 1,500 points) with a 6 mm end mill, 3 mm deep in two passes:
+/// adaptive (12 % stepover, rounded inner rings) or plain. Its rings are each offset from the one before, so this measures how
+/// the offsets cope with a dense outline over many rings.
+fn build_ellipse_pocket_fixture(adaptive: bool) -> Fixture {
+    let mut f = shapes::blank_project();
+    for (i, t) in f.data.tools.iter_mut().enumerate() {
+        t.id = format!("t{:02}", i + 1);
+    }
+    let d = &mut f.data;
+    d.stock.w = 150.0;
+    d.stock.h = 120.0;
+    d.stock.t = 12.0;
+    d.job.safe = 5.0;
+    d.machine = Some(golden_machine());
+    let tool = d
+        .tools
+        .iter()
+        .find(|t| t.shape == "flat" && (t.dia - 6.0).abs() < 1e-9)
+        .map(|t| t.id.clone())
+        .unwrap_or_default();
+    let mut p = shapes::default_op_params(&tool);
+    p.kind = OpKind::Pocket;
+    p.depth = 3.0;
+    p.pass_depth = Some(1.5);
+    p.adaptive = adaptive;
+    d.ops.push(Operation {
+        name: "Ellipse pocket".into(),
+        id: OperationId::from_wire(1).unwrap(),
+        p,
+    });
+    d.loops.push(shapes::new_ellipse(
+        [20.0, 20.0],
+        [130.0, 100.0],
+        OperationId::from_wire(1),
+    ));
+    let digest = fixture_digest(d);
+    Fixture {
+        name: if adaptive {
+            "adaptive-ellipse"
+        } else {
+            "pocket-ellipse"
+        },
+        description: if adaptive {
+            "Adaptive pocket (12 %) on a 110 x 80 mm ellipse of about 1,500 points, 6 mm end mill"
+        } else {
+            "Plain pocket on the same ellipse, 6 mm end mill"
+        },
+        data: f.data,
+        units: Units::Metric,
+        fixture_sha256: digest,
+        runs_override: None,
+        measure_readback: true,
+        measure_single_op_edit: false,
+    }
+}
+
 fn build_fixtures() -> Result<Vec<Fixture>, String> {
     let mut out = Vec::new();
 
@@ -367,6 +423,8 @@ fn build_fixtures() -> Result<Vec<Fixture>, String> {
     )?);
 
     out.push(build_array_parts_fixture());
+    out.push(build_ellipse_pocket_fixture(true));
+    out.push(build_ellipse_pocket_fixture(false));
 
     out.push(build_grid_fixture(
         5000,

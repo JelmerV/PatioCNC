@@ -346,7 +346,7 @@ impl Strategy for Profile {
                 k,
             );
         }
-        b.pause(o, k, ready.ctx.sz);
+        b.pause(o.pause.as_deref(), k, ready.ctx.sz);
         let (mut path, marks, lead_skipped, helix_skipped) = b.finish();
         corner_slow::apply(&mut path, ready.ctx.dia * 0.75, ready.ctx.slow);
         Ok(Planned {

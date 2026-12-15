@@ -165,7 +165,7 @@ impl Strategy for Drill {
             b.rapid(None, None, Some(ready.z0 + ready.hop), MoveKind::Retract);
         }
         b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
-        b.pause(o, k, ready.sz);
+        b.pause(o.pause.as_deref(), k, ready.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,

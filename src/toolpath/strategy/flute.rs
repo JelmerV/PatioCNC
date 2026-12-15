@@ -289,7 +289,7 @@ impl Strategy for Flute {
             here = [at[0], at[1]];
         }
         b.pn = 0;
-        b.pause(o, k, sz);
+        b.pause(o.pause.as_deref(), k, sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,

@@ -201,6 +201,8 @@ pub mod objects;
 
 pub mod opkind;
 
+pub mod opsettings;
+
 pub mod changes;
 
 pub mod multiop;

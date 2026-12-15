@@ -259,7 +259,7 @@ impl Strategy for Photo {
             }
         }
         b.rapid(None, None, Some(pp.sz), MoveKind::Retract);
-        b.pause(o, k, pp.sz);
+        b.pause(o.pause.as_deref(), k, pp.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,

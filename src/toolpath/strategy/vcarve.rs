@@ -681,7 +681,7 @@ impl Strategy for VCarve {
         })?;
         b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
 
-        b.pause(o, k, ready.sz);
+        b.pause(o.pause.as_deref(), k, ready.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         let mut notes = Vec::new();
         if let stock::MachineKnowledge::Unknown(why) = obs.knowledge() {

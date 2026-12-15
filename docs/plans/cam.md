@@ -103,6 +103,20 @@ their own code, with a test.
 
 Keep Drill separate. Add a translated operation card, check its screenshot and run air and scrap checks with the maintainer before claiming physical validation. Preserve existing goldens.
 
+## Chamfer (a new strategy through the registry)
+
+**Status: proposal.** **Size:** M. **Depends on:** nothing open. **Owns:** `src/toolpath/strategy/chamfer.rs` (new), its line in `STRATEGIES`, the kind `"chamfer"` in `src/opkind.rs` (a shared contract: full gate), its operation card and `locales/`, a `opt-chamfer` golden case, `tests/chamfer.rs`. Same boundaries as [Bore](#bore-a-new-strategy-through-the-registry): not the pipeline root, and older versions refuse the new kind (CHANGELOG entry).
+
+Breaks the edge of a shape with a V-bit: the outside of a part, or the inside of a cut-out or pocket. It is the profile of that edge, slightly offset and deeper, so the flank of the bit cuts the chamfer and the tip stays clear of it.
+
+- **Settings:** width of the chamfer (its height follows from the bit's angle), side (outside or inside, as Profile), and overrun.
+- **Geometry.** With half angle `α` from the axis and chamfer height `h`, the tip runs on the edge offset away from the material by the overrun `e`, at depth `h + e / tan α` below the surface the edge is on. A tip radius is corrected as V-carve does. `e = 0` puts the sharp tip on the chamfer's lower edge, where a V-bit cuts worst.
+- **"Deeper if possible".** The overrun defaults to automatic: the largest value up to a limit (proposed 1 mm) for which the depth stays inside the stock and the bit's cutting length, the needed width stays inside the bit's diameter, and the offset path keeps clear of other cut shapes and the clamps. When that is 0 the operation still cuts and a note says the tip forms the edge. A chamfer wider than the bit can cut is refused, not narrowed.
+- **Order.** It must run before the profile that frees the part. The default order puts it there; a Chamfer placed after that profile gets a warning.
+- **Acceptance:** analytic tests of tip path and depth for a sharp and a round-tipped bit, outside and inside, and for each cause that reduces the overrun; the simulated stock has the chamfer's upper edge at the set width; the G-code read back independently passes `verify`; refusals for a non-V tool and a too-wide chamfer. An air and scrap check with the maintainer is owed before anything claims a clean edge on a machine.
+
+[STEP import](step-import.md#suggested-operations) suggests this operation for the chamfers it detects.
+
 ## Curve proposal
 
 Requires the [R2.2 geometry vocabulary](model.md#r22--geometry-vocabulary-not-a-second-geometry-kernel). Coordinate import and editing with Document and Parts. Bore must land before CV3. Model and kernel decisions come first, then phases CV1–CV4. The kernel evaluation and any additional medial provider remain optional.

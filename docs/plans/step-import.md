@@ -60,12 +60,12 @@ For a direction `n`, a face is **horizontal** when it is a plane with normal `±
 5. The **footprint** is the union of all regions; its outer boundary is the outline and its holes are through-cuts.
 6. Seen from the machining side, an up-facing region below the top plane is a recess at depth `top − height`; a hole of the footprint is a recess of full depth. Each recess is named by its boundary:
    - **bore**: one full circle, to a partial depth or through. Diameter, centre, depth.
-   - **pocket**: any other recess to a partial depth, whatever its shape: a slot, a dado, a groove and a rebate are pockets. Its narrowest width and smallest inside corner radius are measured, because they limit the tool.
+   - **pocket**: any other recess to a partial depth, whatever its shape: a slot, a dado, a groove and a rebate are pockets. Its narrowest width and smallest inside corner radius are measured, because they limit the tool. A pocket of one constant width (a slot) also carries that width and its centre line.
    - **cut-out**: any other opening that goes through.
 
-   Features are named after the operation that cuts them, and no finer.
+   Features are named after the operation that usually cuts them, and no finer; the [suggestion](#suggested-operations) may still pick another operation when a tool matches exactly.
 
-   A sloped face that joins a horizontal face along its upper edge is a **chamfer**; a full cone around a bore is a **countersink**. Both carry the angle to `n`, the height, and the path of their lower edge. A chamfer has its side too: on the outline, in a cut-out, or on a pocket edge. Chamfers of one angle and height along connected edges are one feature.
+   A sloped face that joins a horizontal face along its upper edge is a **chamfer**; a full cone around a bore is a **countersink**. Both carry the angle to `n` and the height; a chamfer also the path of its upper edge. A chamfer has its side too: on the outline, in a cut-out, or on a pocket edge. Chamfers of one angle and height along connected edges are one feature.
 
    Recesses nest: a bore in the floor of a pocket is a bore whose depth counts from the top face, and a pocket floor keeps its islands.
 7. The **machining side** is the one with pockets. Features on both sides: the side with more pocket area is machined, and the other side's features are returned separately as back-side features.
@@ -88,9 +88,9 @@ StepParts { parts: Vec<FlatPart>, skipped: Vec<Skipped { name, reason }>, warnin
 FlatPart  { name, count, thickness_mm, size_mm,
             outline,
             bores:   [(centre, diameter_mm, depth)],
-            pockets: [(depth_mm, regions, min_corner_radius_mm, min_width_mm)],
+            pockets: [(depth_mm, regions, min_corner_radius_mm, min_width_mm, slot: (width_mm, centre_line)?)],
             cutouts: [(region, min_corner_radius_mm, min_width_mm)],
-            chamfers:     [(lower_edge_path, side, angle_deg, height_mm, top_depth_mm)],
+            chamfers:     [(upper_edge_path, side, angle_deg, height_mm, top_depth_mm)],
             countersinks: [(centre, top_diameter_mm, angle_deg, bore_diameter_mm)],
             back: same features for the other side, notes }
 depth = Through | Blind(mm from the top face)
@@ -103,8 +103,8 @@ Order is deterministic: parts by first appearance in the file, features by depth
 `commands::generate::place_panels(doc, parts, choices)` writes one undo step through `Document`:
 
 - One `PartDef` per chosen `FlatPart`, named after the product; `count` instances, laid out in a row for Nest to pack. Parts are never placed over each other.
-- Layers, found by name or made, one per feature kind, size and depth: `Outline`, `Cut-outs`, `Pocket 6 mm`, `Bore ⌀5 through`, `Bore ⌀8 × 12 mm`, `Countersink ⌀10 × 90°`, `Chamfer 2 mm × 45°`. Back-side features go on hidden `Back …` layers that no operation cuts.
-- Circles stay circles; a countersink becomes a drill point. A chamfer's shape is the path the V-bit's tip follows (below), not the edge itself.
+- Layers, found by name or made, one per feature kind, size and depth: `Outline`, `Cut-outs`, `Pocket 6 mm`, `Slot 8 × 6 mm` (only when a tool of that width is used on its centre line), `Bore ⌀5 through`, `Bore ⌀8 × 12 mm`, `Countersink ⌀10 × 90°`, `Chamfer 2 mm × 45°`. Back-side features go on hidden `Back …` layers that no operation cuts.
+- Circles stay circles; a bore that is drilled, and a countersink, become drill points. A slot cut on the line is its centre line, an open shape. A chamfer's shape is the edge it breaks.
 - The operations the user accepted from the [suggestions](#suggested-operations), each cutting its layer.
 - The stock is not changed. When the chosen thickness differs from `stock.t`, the dialog says so and offers to set it, as a separate visible choice.
 
@@ -114,15 +114,18 @@ Order is deterministic: parts by first appearance in the file, features by depth
 
 | Feature | Kind | Depth | Tool from the project's tools |
 |---|---|---|---|
-| Bore | Bore | its depth, or through | the largest end mill smaller than the circle |
-| Pocket | Pocket | its depth | the largest end mill that fits the narrowest width |
+| Bore, a drill bit of its diameter is in the project | Drill | its depth, or through | that drill bit |
+| Bore, otherwise | Bore | its depth, or through | the largest end mill smaller than the circle |
+| Pocket that is a slot, an end mill of its width is in the project | Profile on the line, along the centre line | its depth | that end mill |
+| Pocket, otherwise | Pocket | its depth | the largest end mill that fits the narrowest width |
 | Cut-out | Profile inside | through | as for a pocket |
 | Outline | Profile outside, tabs on | through | the project's default profile tool |
 | Countersink | Drill | where the V-bit's flank reaches the top diameter | a V-bit whose angle is the cone's |
-| Chamfer | Profile on the line | below the chamfer's lower edge by the overrun | a V-bit whose angle is the chamfer's |
+| Chamfer | [Chamfer](cam.md#chamfer-a-new-strategy-through-the-registry) | set by that operation from the chamfer's height | a V-bit whose angle is the chamfer's |
 
-**V-bit geometry.** With half angle `α` (measured from the axis) and a sharp tip, a countersink of top diameter `D` is drilled to `D / (2 tan α)`. A chamfer of height `h` is cut with the tip on a path offset from the chamfer's lower edge, away from the material, by an overrun `e` (proposed 0.5 mm, so the tip's zero cutting speed never forms the edge), at depth `h + e / tan α` below the chamfer's upper face. A tip radius shifts both depths by the tool's own correction, which `suggest` takes from the tool. The suggestion is refused with its reason when the bit is too small for the chamfer, when the depth would pass the bottom of the stock, or when the overrun path would cut another feature of the same part. A chamfer on the outline puts the tip outside the part, so the dialog states the gap Nest needs.
-
+- **A match** is a diameter equal within 0.05 mm (proposed). A drill bit is a tool the library marks as one; S4 settles how, since `toollib::SHAPES` has no drill shape today (a name or note is not enough to decide a cut).
+- **Countersink depth**: with half angle `α` from the axis and a sharp tip, a top diameter `D` is drilled to `D / (2 tan α)`; a tip radius shifts it by the tool's own correction.
+- **Chamfers** need the Chamfer operation of the CAM plan, which owns the offset and the extra depth. Until it has landed, a chamfer's layer is made with no operation and the dialog says why.
 - **Depth** is always the detected one, written to the operation: a blind feature gets its depth from the top face, a through feature the operation's existing way of cutting through the stock. This is never left at the default.
 - **Tool** is a hint that fits, never an invention: only tools already in the project are offered. When none fits (a pocket 4 mm wide and a 6 mm smallest end mill), the suggestion is listed with "no tool fits: needs 4 mm or smaller", and that operation is not made. A tool whose radius exceeds an inside corner radius is still offered, with the note that the corners stay rounder than drawn.
 - **Angle** must match within 0.5°: a 90° countersink is not offered a 60° bit. No matching V-bit: no operation, and the reason names the angle needed.
@@ -189,7 +192,7 @@ Scope:       FlatPart detection and step::import; no project or GUI code.
 Owns:        src/step/, tests/step_flat.rs, tests/data/step/, examples/step_parts.rs, the module map row; overlap with open PRs: none
 Depends on:  S2; D5 and D6 approved
 Plan:        docs/plans/step-import.md#what-counts-as-a-flat-part
-Acceptance:  tests/step_flat.rs: a plate with a pocket, a slot to a partial depth, a dado open at both edges, a through slot, a bore in a pocket floor and through and partial-depth bores gives exact thickness, depths, diameters and centres, with the slot and the dado as pockets and the through slot as a cut-out; the same part turned to an arbitrary orientation gives the same result; an L-shaped part is not mirrored; split coplanar faces unite; a T-slot is refused; a 45° and a 30° chamfer on an outline, in a cut-out and on a pocket edge, and a 90° countersink, give exact angle, height, diameter and lower-edge path; a chamfer round a rounded corner (a cone segment) joins its straight neighbours as one feature; a roundover and a full-thickness bevel give a note and the full footprint; a sphere and a wedge are "not flat"; features on both sides separate into machining side and back; every D7 file imports with the part count and thicknesses the maintainer states; order is stable across runs; golden drift: none
+Acceptance:  tests/step_flat.rs: a plate with a pocket, a slot to a partial depth, a dado open at both edges, a through slot, a bore in a pocket floor and through and partial-depth bores gives exact thickness, depths, diameters and centres, with the slot and the dado as pockets and the through slot as a cut-out; the same part turned to an arbitrary orientation gives the same result; an L-shaped part is not mirrored; split coplanar faces unite; a T-slot is refused; a 45° and a 30° chamfer on an outline, in a cut-out and on a pocket edge, and a 90° countersink, give exact angle, height, diameter and edge path; a chamfer round a rounded corner (a cone segment) joins its straight neighbours as one feature; a roundover and a full-thickness bevel give a note and the full footprint; a sphere and a wedge are "not flat"; features on both sides separate into machining side and back; every D7 file imports with the part count and thicknesses the maintainer states; order is stable across runs; golden drift: none
 Verify:      leaf
 Evidence:    <at the end>
 ```
@@ -202,9 +205,9 @@ Evidence:    <at the end>
 Base:        <origin/main SHA at claim>
 Scope:       Operation suggestions and a core command that places chosen FlatParts as Parts, layers and the accepted operations; no GUI, no model or file-format change.
 Owns:        src/commands/generate.rs (the new command), src/step/suggest.rs, tests/step_place.rs, one fixture project under tests/data; overlap with open PRs: check at claim
-Depends on:  S3; D2, D3 and D4 approved
+Depends on:  S3; D2, D3 and D4 approved; the Chamfer operation for the chamfer row only (without it that row makes a layer and a note)
 Plan:        docs/plans/step-import.md#what-reaches-the-project
-Acceptance:  tests/step_place.rs: one undo step takes the whole import back and redo restores it; a part with count 4 is one Part with four instances; layers are reused by name on a second import; the saved project reloads equal; Nest packs the placed parts; each row of the suggestion table, the no-tool-fits case (no operation, a reason), the wrong-angle V-bit case and the corner-radius note; the countersink and chamfer G-code read back gives the analytic tip depth and path for a sharp and a round-tipped V-bit, and the simulated stock shows the chamfer's upper edge where the model has it; with the suggestions applied, the generated G-code of the plate fixture passes verify and its deepest Z per operation equals the detected depth of every bore and pocket; a refused batch changes nothing; golden drift: one new snapshot, explained in the commit
+Acceptance:  tests/step_place.rs: one undo step takes the whole import back and redo restores it; a part with count 4 is one Part with four instances; layers are reused by name on a second import; the saved project reloads equal; Nest packs the placed parts; each row of the suggestion table, the no-tool-fits case (no operation, a reason), the wrong-angle V-bit case and the corner-radius note; a matching drill bit gives Drill and none gives Bore; a slot with an end mill of its width gives Profile on the line along its centre line and otherwise Pocket; the countersink G-code read back gives the analytic tip depth for a sharp and a round-tipped V-bit; a chamfer gets a Chamfer operation with the detected angle and height; with the suggestions applied, the generated G-code of the plate fixture passes verify and its deepest Z per operation equals the detected depth of every bore and pocket; a refused batch changes nothing; golden drift: one new snapshot, explained in the commit
 Verify:      shared contract
 Evidence:    <at the end>
 ```

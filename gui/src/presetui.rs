@@ -38,7 +38,8 @@ pub fn panel(ui: &mut egui::Ui, app: &mut App) {
     }
     if let Some(p) = apply {
         let sel = app.doc.selection().clone();
-        if let Some(id) = app.edit(None, |d| p.apply(d, &sel)) {
+        let r = patiocnc_core::commands::project::apply_preset(&mut app.doc, &p, &sel);
+        if let Some(id) = app.command(r).flatten() {
             app.ui.collapsed.remove(&id);
             ui.data_mut(|d| d.insert_temp(egui::Id::new("op_scroll_target"), id));
         }

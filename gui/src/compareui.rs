@@ -7,6 +7,8 @@ use crate::app::App;
 use eframe::egui;
 use patiocnc_core::changes::{self, Area};
 use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::ids::ObjectId;
+use patiocnc_core::selection::Selection;
 
 /// Why the comparison cannot be opened, if it cannot.
 pub fn why_not(app: &App) -> Option<&'static str> {
@@ -36,9 +38,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     };
     let all = changes::diff(saved, app.doc.data());
     let mut close = false;
-    let mut pick: Option<u64> = None;
+    let mut pick: Option<ObjectId> = None;
     let mut open_op: Option<patiocnc_core::ids::OperationId> = None;
-    let mut hover: Option<(Option<u64>, Option<u64>)> = None;
+    let mut hover: Option<(Option<ObjectId>, Option<ObjectId>)> = None;
     // at the left of the drawing, so it does not cover the History window at the right
     let at = egui::pos2(app.canvas.canvas_left + 12.0, app.canvas.bars_bottom + 12.0);
     egui::Window::new("Compare with saved")
@@ -109,14 +111,11 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                                             r
                                         };
                                         if r.hovered() && (c.shape.is_some() || c.was.is_some()) {
-                                            hover = Some((
-                                                c.shape.map(|id| id.get()),
-                                                c.was.map(|id| id.get()),
-                                            ));
+                                            hover = Some((c.shape, c.was));
                                         }
                                         if r.clicked() {
                                             if let Some(id) = c.shape {
-                                                pick = Some(id.get());
+                                                pick = Some(id);
                                             } else if let Some(id) = c.op.filter(|id| {
                                                 app.doc.data().ops.iter().any(|o| o.id == *id)
                                             }) {
@@ -131,11 +130,11 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             }),
         );
     if let Some((now, was)) = hover {
-        let now_ids: std::collections::BTreeSet<u64> = now.into_iter().collect();
+        let now_ids: Selection = now.into_iter().collect();
         crate::hoverlink::loops(ctx, patiocnc_core::ids::positions(app.doc.data(), &now_ids));
         crate::hoverlink::ghosts(
             ctx,
-            was.and_then(|k| saved.loops.iter().find(|l| l.id.get() == k).cloned())
+            was.and_then(|k| saved.loops.iter().find(|l| l.id == k).cloned())
                 .into_iter()
                 .collect(),
         );

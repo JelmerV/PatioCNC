@@ -19,7 +19,7 @@ impl App {
 
     pub fn linked_outline_source(&self) -> Option<ObjectId> {
         let source = if let Some(id) = self.canvas.node_edit {
-            ObjectId::from_wire(id)
+            id
         } else {
             let ids = selected_outlines(self)?;
             let [source] = ids.as_slice() else {
@@ -72,14 +72,12 @@ impl App {
     pub fn add_linked_inlay(&mut self) {
         let selection = self.doc.selection().clone();
         let layer = self.new_shape_layer();
-        match self.edit(Some(patiocnc_core::i18n::tr("Linked Inlay")), |d| {
-            linked::add_inlay(d, &selection, layer)
-        }) {
-            Ok(plug) => {
-                self.doc.set_selection(plug);
-                self.ui.show_operations();
-            }
-            Err(error) => self.say(super::Level::Warning, error.to_owned()),
+        let r = patiocnc_core::commands::linked::add_inlay(&mut self.doc, &selection, layer);
+        match self.command(r) {
+            Some(Ok(_)) => self.ui.show_operations(),
+            Some(Err(error)) => self.say(super::Level::Warning, error.to_owned()),
+            // the core refused the batch: `App::report_refusal` says so
+            None => {}
         }
     }
 
@@ -89,7 +87,7 @@ impl App {
         };
         let feature = feature.clone();
         self.open_tool_window(super::ToolWin::TileFill);
-        self.tools.tile_fill.edit(id, feature);
+        self.tools.tile_fill.edit_feature(id, feature);
     }
 
     pub fn tile_fill_dialog(&mut self, ctx: &egui::Context) {
@@ -104,7 +102,7 @@ impl App {
                 .data()
                 .loops
                 .iter()
-                .filter(|l| app.doc.selection().contains(&l.id.get())),
+                .filter(|l| app.doc.selection().contains(&l.id)),
         );
         let note = app
             .canvas
@@ -121,7 +119,7 @@ impl App {
                     .data()
                     .loops
                     .iter()
-                    .find(|l| l.id.get() == id && l.closed())
+                    .find(|l| l.id == id && l.closed())
             })
             .map(|l| tile_fill::PickedCorners {
                 source: l.id,
@@ -178,14 +176,13 @@ impl App {
     }
 
     fn apply_linked_feature(&mut self, editing: Option<i64>, feature: Feature) -> Option<String> {
-        let label = feature.label();
         let layer = self.new_shape_layer();
-        match self.edit(Some(label), |d| linked::put(d, editing, feature, layer)) {
-            Ok(selection) => {
-                self.doc.set_selection(selection);
-                None
-            }
-            Err(error) => Some(error.to_owned()),
+        let r = patiocnc_core::commands::linked::put(&mut self.doc, editing, feature, layer);
+        match self.command(r) {
+            Some(Ok(_)) => None,
+            Some(Err(error)) => Some(error.to_owned()),
+            // the core refused the batch: `App::report_refusal` says so
+            None => None,
         }
     }
 }
@@ -197,7 +194,7 @@ fn selected_outlines(app: &App) -> Option<Vec<ObjectId>> {
         .data()
         .loops
         .iter()
-        .filter(|l| selection.contains(&l.id.get()) && l.closed() && l.pt.is_none())
+        .filter(|l| selection.contains(&l.id) && l.closed() && l.pt.is_none())
         .map(|l| l.id)
         .collect();
     (outlines.len() == selection.len()).then_some(outlines)
@@ -218,8 +215,7 @@ mod tests {
             project.loops = vec![outline];
             id
         });
-        app.doc
-            .set_selection([boundary.get()].into_iter().collect());
+        app.doc.set_selection([boundary].into_iter().collect());
         app.open_tile_fill();
         let fill = app.tools.tile_fill.fill.clone();
         let expected = fill.resolve(app.doc.data()).unwrap();
@@ -254,7 +250,7 @@ mod tests {
             project.loops = vec![outline];
             id
         });
-        app.doc.set_selection([source.get()].into_iter().collect());
+        app.doc.set_selection([source].into_iter().collect());
         app.open_linked_outline(false);
         assert!(app
             .apply_linked_feature(None, app.tools.tile_fill.feature())
@@ -269,7 +265,7 @@ mod tests {
         // generation refuses the result once its source is gone, and export says so
         app.edit(None, |d| shapes::add_operation(d, &result, OpKind::Pocket));
         app.edit(None, |d| {
-            shapes::delete_shapes(d, &[source.get()].into_iter().collect());
+            shapes::delete_shapes(d, &[source].into_iter().collect());
         });
         assert!(app.export_blocked().unwrap().contains("Linked Offset"));
     }
@@ -286,7 +282,7 @@ mod tests {
             project.loops = vec![outline, other];
             ids
         });
-        app.doc.set_selection([source.get()].into_iter().collect());
+        app.doc.set_selection([source].into_iter().collect());
         app.open_linked_outline(false);
         let Feature::Offset { mut offset } = app.tools.tile_fill.feature() else {
             panic!("an offset");
@@ -297,27 +293,18 @@ mod tests {
             .apply_linked_feature(None, Feature::Offset { offset })
             .is_none());
         let mut all = app.doc.selection().clone();
-        all.extend([source.get(), other.get()]);
+        all.extend([source, other]);
         app.doc.set_selection(all.clone());
         assert_eq!(crate::align::units(&app).len(), 2);
         // left edges to each other: the result (the widest) leads and its source keeps 5 mm inside it
         assert!(crate::align::align_selection(&mut app.doc, true, 0));
-        let left = |app: &App, id: u64| {
-            let l = app
-                .doc
-                .data()
-                .loops
-                .iter()
-                .find(|l| l.id.get() == id)
-                .unwrap();
+        let left = |app: &App, id: ObjectId| {
+            let l = app.doc.data().loops.iter().find(|l| l.id == id).unwrap();
             shapes::bbox_many(std::iter::once(l)).unwrap()[0]
         };
-        let result = *all
-            .iter()
-            .find(|&&id| id != source.get() && id != other.get())
-            .unwrap();
-        assert_eq!(left(&app, result), left(&app, other.get()));
-        assert_eq!(left(&app, source.get()), left(&app, result) + 5.0);
+        let result = *all.iter().find(|&&id| id != source && id != other).unwrap();
+        assert_eq!(left(&app, result), left(&app, other));
+        assert_eq!(left(&app, source), left(&app, result) + 5.0);
 
         let before = app.doc.data().clone();
         assert!(!app.run_tool("corners", |_| None));

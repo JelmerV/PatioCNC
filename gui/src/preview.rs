@@ -63,7 +63,7 @@ impl App {
         self.doc.data().loops.len().hash(&mut h);
         self.doc.selection().hash(&mut h);
         for l in &self.doc.data().loops {
-            if self.doc.selection().contains(&l.id.get()) {
+            if self.doc.selection().contains(&l.id) {
                 l.id.hash(&mut h);
                 l.pts.hash(&mut h);
                 l.c.hash(&mut h);
@@ -156,11 +156,11 @@ mod tests {
             .unwrap()]
         });
         let first = a.doc.data().loops[0].id;
-        a.doc.set_selection([first.get()].into_iter().collect());
+        a.doc.set_selection([first].into_iter().collect());
         a.tools.array.cols = 3.0;
         let (before, undo, modified, edit_ver) = (
             a.doc.data().clone(),
-            a.doc.history().undo.len(),
+            a.doc.history().undo_len(),
             a.doc.dirty(),
             a.doc.edit_ver(),
         );
@@ -171,7 +171,7 @@ mod tests {
             "an array keeps its originals"
         );
         assert!(*a.doc.data() == before, "the drawing is untouched");
-        assert_eq!(a.doc.history().undo.len(), undo, "nothing to undo");
+        assert_eq!(a.doc.history().undo_len(), undo, "nothing to undo");
         assert_eq!(a.doc.dirty(), modified);
         assert_eq!(
             a.doc.edit_ver(),

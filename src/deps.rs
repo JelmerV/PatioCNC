@@ -2,7 +2,7 @@
 //! shapes", "Profile outside loses its only shape". Detaching the shapes from one operation instead keeps them for the others.
 use crate::ids::OperationId;
 use crate::model::ProjectData;
-use std::collections::BTreeSet;
+use crate::selection::Selection;
 
 /// One operation that uses some of the shapes about to be deleted.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,7 +47,7 @@ impl Impact {
 }
 
 /// The operations that would lose shapes if `sel` were deleted, in the order of the operation list.
-pub fn impact(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<Impact> {
+pub fn impact(d: &ProjectData, sel: &Selection) -> Vec<Impact> {
     d.ops
         .iter()
         .filter_map(|o| {
@@ -55,7 +55,7 @@ pub fn impact(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<Impact> {
             let losing = d.unit_count_of(
                 d.loops
                     .iter()
-                    .filter(|l| sel.contains(&l.id.get()))
+                    .filter(|l| sel.contains(&l.id))
                     .filter(|l| d.op_cuts(o, l)),
             );
             (losing > 0).then(|| Impact {
@@ -70,7 +70,7 @@ pub fn impact(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<Impact> {
 
 /// What deleting the Part instances `insts` takes from the operations, one sentence per operation that cuts their Part: "Pocket
 /// loses 1 instance (2 remain)", or, for the last instances, that the operation loses the Part (which goes with them).
-pub fn instance_impact(d: &ProjectData, insts: &BTreeSet<u64>) -> Vec<String> {
+pub fn instance_impact(d: &ProjectData, insts: &Selection) -> Vec<String> {
     use crate::i18n::{tr_f, tr_nf};
     let mut out = Vec::new();
     for o in &d.ops {
@@ -83,7 +83,7 @@ pub fn instance_impact(d: &ProjectData, insts: &BTreeSet<u64>) -> Vec<String> {
             let losing = d
                 .instances
                 .iter()
-                .filter(|i| i.part == p.id && insts.contains(&i.id.get()))
+                .filter(|i| i.part == p.id && insts.contains(&i.id))
                 .count();
             if losing == 0 {
                 continue;
@@ -109,7 +109,7 @@ pub fn instance_impact(d: &ProjectData, insts: &BTreeSet<u64>) -> Vec<String> {
 
 /// Takes the shapes of `sel` out of operation `op` only: the shapes stay, and so do the other operations' links to them. True when
 /// something changed.
-pub fn detach(d: &mut ProjectData, sel: &BTreeSet<u64>, op: OperationId) -> bool {
+pub fn detach(d: &mut ProjectData, sel: &Selection, op: OperationId) -> bool {
     crate::shapes::edit_operation_shapes(d, sel, op, crate::shapes::Membership::Remove)
 }
 
@@ -127,7 +127,7 @@ mod tests {
             shapes::new_circle([90.0, 10.0], 2.0, None),
         ];
         crate::ids::normalize(&mut d);
-        let ids: Vec<u64> = d.loops.iter().map(|l| l.id.get()).collect();
+        let ids: Vec<crate::ids::ObjectId> = d.loops.iter().map(|l| l.id).collect();
         shapes::add_operation(
             &mut d,
             &[ids[0]].into_iter().collect(),
@@ -147,7 +147,7 @@ mod tests {
             profile,
             shapes::Membership::Add,
         );
-        let sel: BTreeSet<u64> = [ids[1]].into_iter().collect();
+        let sel: Selection = [ids[1]].into_iter().collect();
         let im = impact(&d, &sel);
         assert_eq!(
             im.iter()
@@ -169,6 +169,6 @@ mod tests {
         assert!(impact(&d, &[ids[0]].into_iter().collect())[0]
             .text()
             .contains("its only shape"));
-        assert!(impact(&d, &BTreeSet::new()).is_empty());
+        assert!(impact(&d, &Selection::new()).is_empty());
     }
 }

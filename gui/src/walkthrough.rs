@@ -7,6 +7,7 @@ use eframe::egui::{self, Pos2, Rect};
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::machines::{self as machs, Store};
 use patiocnc_core::post::{props, PropValue};
+use patiocnc_core::selection::Selection;
 use std::path::{Path, PathBuf};
 
 #[path = "../../tests/common/vcarve_clamps.rs"]
@@ -359,7 +360,6 @@ fn assert_clamp_export_is_blocked(
 #[test]
 fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_shapes() {
     use crate::app::Step;
-    use std::collections::BTreeSet;
     let tmp =
         std::env::temp_dir().join(format!("patiocnc-walkthrough-parts-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
@@ -377,7 +377,7 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     let shapes = a.doc.data().loops.len();
 
     // 1. select everything and Make part (Ctrl+Shift+P): one instance, selected, where the shapes were
-    let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id.get()).collect();
+    let all: Selection = a.doc.data().loops.iter().map(|l| l.id).collect();
     a.doc.set_selection(all);
     a.make_part_from_selection();
     let first = a.selected_instance().expect("the new instance is selected");
@@ -396,19 +396,22 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     assert!(a.part_editing());
     frames(&mut a, &ctx, 3);
     let one = a.doc.data().loops[0].id;
-    a.doc.set_selection(BTreeSet::from([one.get()]));
+    a.doc.set_selection(Selection::from([one]));
     a.nudge(1.0, 0.0);
     frames(&mut a, &ctx, 2);
     a.finish_part_edit();
     assert!(!a.part_editing());
     assert_eq!(
-        a.doc.history().undo.last().and_then(|s| s.label.clone()),
+        a.doc
+            .history()
+            .undo_step(a.doc.history().undo_len().wrapping_sub(1))
+            .map(|s| s.0.to_string()),
         Some(format!("Edit part {}", a.doc.data().parts[0].name))
     );
     frames(&mut a, &ctx, 2);
 
     // 4. Skip cutting on the copy: it is left out of the cut, then put back
-    a.doc.set_selection(BTreeSet::from([second]));
+    a.doc.set_selection(Selection::from([second]));
     a.toggle_skip_selection();
     assert_eq!(
         patiocnc_core::expand::cutting(a.doc.data()).loops.len(),
@@ -434,7 +437,7 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     let with_parts = export_bytes(&mut a, &tmp.join("parts.nc"));
     a.ui.step = Step::Design;
     for i in [first, second] {
-        a.doc.set_selection(BTreeSet::from([i]));
+        a.doc.set_selection(Selection::from([i]));
         a.break_selection();
     }
     assert!(a.doc.data().parts.is_empty() && a.doc.data().loops.len() == 2 * shapes);
@@ -453,7 +456,6 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
 fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_every_instance() {
     use crate::app::Step;
     use patiocnc_core::{parts, shapes};
-    use std::collections::BTreeSet;
     let ctx = egui::Context::default();
     let mut a = App::new(None);
     a.open(
@@ -469,7 +471,7 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
         a.finish_generation();
         a.tp.state.output.clone().expect("a toolpath")
     };
-    let outline = 1u64;
+    let outline = patiocnc_core::ids::ObjectId::from_wire(1);
     let cut_out = a
         .doc
         .data()
@@ -489,7 +491,7 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     assert_eq!(placed(&a).len(), 4);
 
     // 1. a click on the turned instance's outline picks the feature, not the instance; it is lit on every instance
-    let turned = 7u64;
+    let turned = patiocnc_core::ids::ObjectId::from_wire(7);
     let w = shapes::point_at_fraction(
         &parts::feature_world(a.doc.data(), outline, turned).unwrap(),
         0.3,
@@ -497,7 +499,7 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     .unwrap();
     let tol = 6.0 / a.canvas.scale as f64;
     assert_eq!(a.pick_shape(w, tol), Some(outline));
-    a.doc.set_selection(BTreeSet::from([outline]));
+    a.doc.set_selection(Selection::from([outline]));
     a.canvas.feature_inst = Some(turned);
     assert_eq!(
         parts::feature_label(a.doc.data(), a.doc.selection()).as_deref(),
@@ -592,22 +594,22 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     );
 
     // 4. the pocket feature, picked on the mirrored instance and detached from its operation: no instance pockets it any more
-    let mirrored = 8u64;
-    let pocket = 2u64;
+    let mirrored = patiocnc_core::ids::ObjectId::from_wire(8);
+    let pocket = patiocnc_core::ids::ObjectId::from_wire(2);
     let wp = shapes::point_at_fraction(
         &parts::feature_world(a.doc.data(), pocket, mirrored).unwrap(),
         0.5,
     )
     .unwrap();
     assert_eq!(a.pick_shape(wp, tol), Some(pocket));
-    a.doc.set_selection(BTreeSet::from([pocket]));
-    let steps = a.doc.history().undo.len();
+    a.doc.set_selection(Selection::from([pocket]));
+    let steps = a.doc.history().undo_len();
     assert!(a.edit(None, |d| patiocnc_core::deps::detach(
         d,
-        &BTreeSet::from([pocket]),
+        &Selection::from([pocket]),
         OperationId::from_wire(2).unwrap()
     )));
-    assert_eq!(a.doc.history().undo.len(), steps + 1);
+    assert_eq!(a.doc.history().undo_len(), steps + 1);
     let out = generate(&mut a);
     let pocket_op = a
         .doc

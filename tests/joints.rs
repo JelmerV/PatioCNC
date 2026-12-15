@@ -45,8 +45,7 @@ fn a_pocket_of_a_dogboned_shape_takes_the_cutter_into_the_corner() {
         f.data.loops = ls;
         f.data.ops.clear();
         patiocnc_core::ids::normalize(&mut f.data);
-        let sel: std::collections::BTreeSet<u64> =
-            f.data.loops.iter().map(|l| l.id.get()).collect();
+        let sel: patiocnc_core::selection::Selection = f.data.loops.iter().map(|l| l.id).collect();
         shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Pocket);
         f.data.ops[0].p.tool = tool.id.clone();
         generate(&f.data, Units::Metric).unwrap().lines
@@ -94,7 +93,7 @@ fn a_profile_cut_around_a_notched_part_reaches_the_notch_corners() {
     assert_eq!(n, 2);
     f.data.loops = ls;
     patiocnc_core::ids::normalize(&mut f.data);
-    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id.get()).collect();
+    let sel: patiocnc_core::selection::Selection = f.data.loops.iter().map(|l| l.id).collect();
     shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Outside);
     f.data.ops[0].p.tool = tool.id.clone();
     f.data.ops[0].p.depth = 2.0;

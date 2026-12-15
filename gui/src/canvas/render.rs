@@ -1,6 +1,8 @@
 //! Pure render-only 2D canvas painting phase (takes immutable `&App`, enforcing no Document mutation).
 
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
+use patiocnc_core::selection::Selection;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -368,13 +370,12 @@ pub(super) fn paint(
     // the rows of the object list the pointer is over
     let hovered: std::collections::BTreeSet<usize> =
         crate::hoverlink::hovered_loops(&ctx).into_iter().collect();
-    let listed: Vec<u64> = d
+    let listed: Vec<ObjectId> = d
         .loops
         .iter()
         .enumerate()
         .filter(|(i, _)| hovered.contains(i))
         .map(|(_, l)| l.id)
-        .map(|id| id.get())
         .collect();
     draw_shapes_mesh(
         painter,
@@ -417,11 +418,11 @@ pub(super) fn paint(
     }
     // a hidden object the pointer is over in the object list is suggested, dashed, so it can still be found
     if !listed.is_empty() {
-        let listed_set: std::collections::HashSet<u64> = listed.iter().copied().collect();
+        let listed_set: std::collections::HashSet<ObjectId> = listed.iter().copied().collect();
         for l in d
             .loops
             .iter()
-            .filter(|l| listed_set.contains(&l.id.get()) && d.shape_hidden(l))
+            .filter(|l| listed_set.contains(&l.id) && d.shape_hidden(l))
         {
             let mut pts: Vec<Pos2> = l
                 .pts
@@ -556,9 +557,8 @@ pub(super) fn paint(
             } else {
                 None
             };
-            let base = if app.doc.selection().contains(&r.shape.get())
-                || r.instance
-                    .is_some_and(|i| app.doc.selection().contains(&i.get()))
+            let base = if app.doc.selection().contains(&r.shape)
+                || r.instance.is_some_and(|i| app.doc.selection().contains(&i))
             {
                 th.shape_selected()
             } else {
@@ -670,7 +670,7 @@ pub(super) fn paint(
         let mut ids: Vec<i64> = d
             .loops
             .iter()
-            .filter(|l| app.doc.selection().contains(&l.id.get()))
+            .filter(|l| app.doc.selection().contains(&l.id))
             .filter_map(|l| l.ug)
             .collect();
         ids.sort_unstable();
@@ -713,9 +713,9 @@ pub(super) fn paint(
                 r.left_top(),
             ];
             painter.extend(egui::Shape::dashed_line(&corners, faint, 4.0, 4.0));
-            let hidden_set: std::collections::HashSet<u64> =
+            let hidden_set: std::collections::HashSet<ObjectId> =
                 sel_info.hidden.iter().copied().collect();
-            for l in d.loops.iter().filter(|l| hidden_set.contains(&l.id.get())) {
+            for l in d.loops.iter().filter(|l| hidden_set.contains(&l.id)) {
                 let mut pts: Vec<Pos2> = l
                     .pts
                     .chunks_exact(2)
@@ -783,8 +783,7 @@ pub(super) fn paint(
     }
 
     // points of the shape being edited
-    if let Some(node_shape) = editing_nodes.and_then(|id| d.loops.iter().find(|l| l.id.get() == id))
-    {
+    if let Some(node_shape) = editing_nodes.and_then(|id| d.loops.iter().find(|l| l.id == id)) {
         let pts = shapes::points(node_shape);
         let hov = hover_w.and_then(|w| node_at(app, &pts, w));
         if let NodeDrag::Box { start } = &app.canvas.node_drag {
@@ -1478,7 +1477,7 @@ struct ShapesMeshKey {
     hover_op: Option<OperationId>,
     hover_ops_hash: u64,
     listed_hash: u64,
-    editing_nodes: Option<u64>,
+    editing_nodes: Option<ObjectId>,
     scale_bits: u32,
     ppp_bits: u32,
     dark: bool,
@@ -1502,7 +1501,7 @@ fn hash_slice<T: std::hash::Hash>(items: &[T]) -> u64 {
     h.finish()
 }
 
-fn hash_set(set: &std::collections::BTreeSet<u64>) -> u64 {
+fn hash_set(set: &Selection) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     set.len().hash(&mut h);
@@ -1522,8 +1521,8 @@ fn draw_shapes_mesh(
     dark: bool,
     hover_op: Option<OperationId>,
     hover_ops: &[OperationId],
-    listed: &[u64],
-    editing_nodes: Option<u64>,
+    listed: &[ObjectId],
+    editing_nodes: Option<ObjectId>,
 ) {
     if d.loops.is_empty() {
         return;
@@ -1573,7 +1572,7 @@ fn draw_shapes_mesh(
                 .iter()
                 .position(|o| Some(o.id) == preferred && d.op_cuts(o, l))
                 .or_else(|| d.ops.iter().position(|o| d.op_cuts(o, l)));
-            let selected = app.doc.selection().contains(&l.id.get());
+            let selected = app.doc.selection().contains(&l.id);
             let layer_col = if opi.is_none() {
                 d.layers
                     .iter()
@@ -1607,7 +1606,7 @@ fn draw_shapes_mesh(
                         .iter()
                         .position(|o| hover_ops.contains(&o.id) && d.op_cuts(o, l))
                 });
-            let hot = hot_op.is_some() || listed.contains(&l.id.get());
+            let hot = hot_op.is_some() || listed.contains(&l.id);
             let col = if let Some(k) = hot_op {
                 op_color(k, dark)
             } else if hot {
@@ -1657,14 +1656,14 @@ fn draw_shapes_mesh(
                     3.0_f32
                 } else if faded {
                     1.2_f32
-                } else if editing_nodes == Some(l.id.get()) {
+                } else if editing_nodes == Some(l.id) {
                     3.0_f32
                 } else if selected {
                     2.5_f32
                 } else {
                     1.8_f32
                 },
-                if editing_nodes == Some(l.id.get()) {
+                if editing_nodes == Some(l.id) {
                     th.accent()
                 } else {
                     col

@@ -1,21 +1,21 @@
-//! Baseline of today's snapshot undo history (extensible-architecture phase 0, acceptance row H4).
+//! Document history memory and timing (acceptance row H4, then the editing plan's "Memory and timing").
 //!
-//! `History` keeps a whole `ProjectData` clone per undo step (`src/history.rs`), capped at 60 steps. The typed edit
-//! journal (extensible-architecture phases 1-2, R3.1) must beat this on retained memory for fixed-size edits and must not
-//! regress single-edit latency. This file pins the two facts the journal replaces and, when asked, measures them:
+//! Since Ext 2a-0 the `Document` history is the inverse journal: a step keeps typed changes, not a whole-project copy, capped
+//! at 60 steps across undo and redo.
 //!
-//! - `snapshot_history_is_capped_and_whole_project` (runs in CI): the cap and the whole-project snapshot.
-//! - `history_baseline` (`#[ignore]`, release only): apply/undo/redo/continuous-frame latency and estimated retained
-//!   bytes at 1k, 10k and 100k simple shapes. Run it with
-//!   `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture`
-//!   and copy the table into the phase log. It is a measurement, not a gate: it asserts nothing about time.
+//! - `document_history_is_capped_and_independent_of_project_size` (runs in CI): the cap, and equal retained bytes for the
+//!   same edits on projects of different sizes.
+//! - `history_baseline` (`#[ignore]`, release only): apply/undo/redo/continuous-frame latency and the journal's estimated
+//!   retained bytes at 1k, 10k and 100k simple shapes. Run it with
+//!   `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture`.
+//!   It is a measurement, not a gate: it asserts nothing about time.
 //!
-//! The byte estimate counts what a snapshot copies: each shape's struct, its point, operation-id and name buffers.
-//! It omits allocator overhead and the small fixed fields (stock, job, tools, operations), so it is a lower bound.
-//! Shared pictures (`Relief::hm`, `Backdrop::img`) are `Arc<str>` and are not copied by a snapshot.
+//! `snapshot_bytes` estimates one whole-project copy (each shape's struct, point, operation-id and name buffers), which a
+//! working-copy command (`commands::scripted::run`, `commands::derived`) still makes transiently when the document has no
+//! kept copy.
 use patiocnc_core::document::edit::{Change, ListEdit};
 use patiocnc_core::document::Document;
-use patiocnc_core::history::journal::{Journal, Selection};
+use patiocnc_core::history::journal::Journal;
 use patiocnc_core::history::Scope;
 use patiocnc_core::model::{LoopData, ProjectData};
 use patiocnc_core::shapes;
@@ -46,12 +46,7 @@ fn snapshot_bytes(d: &ProjectData) -> usize {
 }
 
 fn retained_history_bytes(doc: &Document) -> usize {
-    let h = doc.history();
-    h.undo
-        .iter()
-        .chain(h.redo.iter())
-        .map(|e| snapshot_bytes(&e.snap))
-        .sum()
+    doc.history().retained_bytes()
 }
 
 fn nudge(d: &mut ProjectData, k: usize, dx: i64) {
@@ -62,32 +57,37 @@ fn nudge(d: &mut ProjectData, k: usize, dx: i64) {
 }
 
 #[test]
-fn snapshot_history_is_capped_and_whole_project() {
+fn document_history_is_capped_and_independent_of_project_size() {
     let n = 50;
     let mut doc = project_with(n);
     for i in 0..70 {
-        doc.edit(Some("nudge"), |d| nudge(d, i % n, 1000));
+        patiocnc_core::commands::scripted::run(&mut doc, Some("nudge"), |d| nudge(d, i % n, 1000))
+            .unwrap();
     }
     let h = doc.history();
     assert_eq!(
-        h.undo.len(),
+        h.undo_len(),
         60,
-        "characterization: the snapshot history keeps at most 60 undo steps"
+        "the history keeps at most 60 steps across undo and redo"
     );
-    assert!(
-        h.undo.iter().all(|e| e.snap.loops.len() == n),
-        "characterization: every undo step holds a whole-project snapshot"
-    );
+    // Ext 2a-0: steps hold typed inverses, not whole-project snapshots, so a fixed-size edit retains the same bytes
+    // whatever the size of the project.
+    let mut big = project_with(n * 20);
+    for i in 0..70 {
+        patiocnc_core::commands::scripted::run(&mut big, Some("nudge"), |d| nudge(d, i % n, 1000))
+            .unwrap();
+    }
+    assert_eq!(h.retained_bytes(), big.history().retained_bytes());
     // A continuous gesture is one step however many frames it has.
     for _ in 0..5 {
-        doc.edit_continuous(Some("drag"), |d| nudge(d, 0, 10));
+        patiocnc_core::commands::scripted::run_continuous(&mut doc, Some("drag"), |d| {
+            nudge(d, 0, 10)
+        })
+        .unwrap();
     }
     doc.end_continuous();
-    assert_eq!(doc.history().undo.len(), 60);
-    assert_eq!(
-        doc.history().undo.last().and_then(|e| e.label.as_deref()),
-        Some("drag")
-    );
+    assert_eq!(doc.history().undo_len(), 60);
+    assert_eq!(doc.history().undo_step(59).map(|s| s.0), Some("drag"));
 }
 
 fn stats(mut v: Vec<Duration>) -> (f64, f64) {
@@ -104,17 +104,22 @@ fn stats(mut v: Vec<Duration>) -> (f64, f64) {
 #[ignore = "measurement: run in release with --ignored --nocapture"]
 fn history_baseline() {
     println!(
-        "| shapes | edit median/p95 ms | undo median/p95 ms | redo median/p95 ms | continuous frame median/p95 ms | \
-         saved-copy ms | one snapshot (est. MiB) | retained after 60 edits (est. MiB) |"
+        "| shapes | typed edit median/p95 ms | undo median/p95 ms | redo median/p95 ms | drag frame median/p95 ms | \
+         working-copy command median/p95 ms | idle panel frame median/p95 ms | saved-copy ms | one snapshot (est. MiB) | retained after 60 edits (est. MiB) |"
     );
-    println!("|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|");
     for &n in &[1_000usize, 10_000, 100_000] {
         let mut doc = project_with(n);
         let samples = if n >= 100_000 { 20 } else { 60 };
-        let (mut edits, mut undos, mut redos, mut frames) = (vec![], vec![], vec![], vec![]);
+        let (mut edits, mut undos, mut redos, mut frames, mut derived, mut idle) =
+            (vec![], vec![], vec![], vec![], vec![], vec![]);
+        let one_shape = |doc: &patiocnc_core::document::Document, i: usize| {
+            std::collections::BTreeSet::from([doc.data().loops[i % n].id])
+        };
         for i in 0..samples {
+            let s = one_shape(&doc, i);
             let t = Instant::now();
-            doc.edit(Some("nudge"), |d| nudge(d, i % n, 1000));
+            patiocnc_core::commands::translate_selection(&mut doc, &s, 1.0, 0.0).unwrap();
             edits.push(t.elapsed());
         }
         let retained = retained_history_bytes(&doc);
@@ -128,12 +133,30 @@ fn history_baseline() {
             doc.redo(Scope::All);
             redos.push(t.elapsed());
         }
+        let s0 = one_shape(&doc, 0);
         for _ in 0..samples {
             let t = Instant::now();
-            doc.edit_continuous(Some("drag"), |d| nudge(d, 0, 10));
+            patiocnc_core::commands::drag_selection(&mut doc, &s0, 0.01, 0.0).unwrap();
             frames.push(t.elapsed());
         }
         doc.end_continuous();
+        for i in 0..samples.min(20) {
+            let t = Instant::now();
+            patiocnc_core::commands::scripted::run(&mut doc, Some("nudge"), |d| {
+                nudge(d, i % n, 1000)
+            })
+            .unwrap();
+            derived.push(t.elapsed());
+        }
+        // the project panel drawn with nothing typed: the kept working copy is compared, not cloned
+        for _ in 0..samples {
+            let t = Instant::now();
+            patiocnc_core::commands::project::panel_frame(&mut doc, |d| {
+                std::hint::black_box(d.loops.len());
+            })
+            .unwrap();
+            idle.push(t.elapsed());
+        }
         let t = Instant::now();
         doc.capture_saved_data();
         let saved = t.elapsed().as_secs_f64() * 1e3;
@@ -142,14 +165,21 @@ fn history_baseline() {
         let (um, up) = stats(undos);
         let (rm, rp) = stats(redos);
         let (fm, fp) = stats(frames);
+        let (dm, dp) = stats(derived);
+        let (im, ip) = stats(idle);
         println!(
-            "| {n} | {em:.3} / {ep:.3} | {um:.3} / {up:.3} | {rm:.3} / {rp:.3} | {fm:.3} / {fp:.3} | {saved:.3} | {one:.2} | {:.2} |",
+            "| {n} | {em:.3} / {ep:.3} | {um:.3} / {up:.3} | {rm:.3} / {rp:.3} | {fm:.3} / {fp:.3} | {dm:.3} / {dp:.3} | {im:.3} / {ip:.3} | {saved:.3} | {one:.2} | {:.2} |",
             retained as f64 / (1024.0 * 1024.0)
         );
     }
 }
 
-fn journal_nudge(h: &mut Journal, d: &mut ProjectData, sel: &mut Selection, at: usize) {
+fn journal_nudge(
+    h: &mut Journal,
+    d: &mut ProjectData,
+    sel: &mut patiocnc_core::selection::Selection,
+    at: usize,
+) {
     let mut value = d.loops[at].clone();
     for x in value.pts.iter_mut().step_by(2) {
         *x += 1000;
@@ -165,7 +195,7 @@ fn journal_nudge(h: &mut Journal, d: &mut ProjectData, sel: &mut Selection, at: 
 fn journal_retained_memory_depends_on_edits_and_selection() {
     fn retained(shapes: usize, moves: usize) -> usize {
         let mut d = project_with(shapes).data().clone();
-        let mut sel = Selection::from([d.loops[0].id]);
+        let mut sel = patiocnc_core::selection::Selection::from([d.loops[0].id]);
         let mut h = Journal::default();
         for index in 0..moves {
             journal_nudge(&mut h, &mut d, &mut sel, index % shapes);
@@ -184,7 +214,7 @@ fn journal_measurement() {
     println!("|---|---|---|---|---|");
     for n in [1_000, 10_000, 100_000] {
         let mut d = project_with(n).data().clone();
-        let mut sel = Selection::from([d.loops[0].id]);
+        let mut sel = patiocnc_core::selection::Selection::from([d.loops[0].id]);
         let mut h = Journal::default();
         let (mut apply, mut undo, mut redo) = (Vec::new(), Vec::new(), Vec::new());
         for i in 0..20 {

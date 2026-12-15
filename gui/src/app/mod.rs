@@ -1,5 +1,6 @@
 //! Application state shared by the panels and the canvas.
 use eframe::egui::{Pos2, Vec2};
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::shapes;
 use patiocnc_core::{load_project, save_project, Output, ProjectData, Units};
 pub mod actions;
@@ -133,13 +134,13 @@ pub enum Drag {
         handle: usize,
         start_bbox: [f64; 4],
         grab: [f64; 2],
-        orig: Vec<(u64, patiocnc_core::model::LoopData)>,
+        orig: Vec<(ObjectId, patiocnc_core::model::LoopData)>,
     },
     /// Turning the selection about `pivot`: `a0` is the pointer's angle (radians) when the drag started.
     Rotate {
         pivot: [f64; 2],
         a0: f64,
-        orig: Vec<(u64, patiocnc_core::model::LoopData)>,
+        orig: Vec<(ObjectId, patiocnc_core::model::LoopData)>,
         tabs0: Vec<(usize, usize, [f64; 2])>,
         total: f64,
     },
@@ -150,7 +151,7 @@ pub enum Drag {
     },
     /// Sliding the start marker of shape `id` along its outline.
     Start {
-        id: u64,
+        id: ObjectId,
     },
     /// Moving clamp `idx`: where the pointer and the clamp's lower-left corner were at the start.
     Clamp {
@@ -428,7 +429,7 @@ mod offset_tests {
         a.ui.note = None;
         let first = a.doc.data().loops[0].id;
         let second = a.doc.data().loops[1].id;
-        a.doc.set_selection([first.get()].into_iter().collect());
+        a.doc.set_selection([first].into_iter().collect());
         a.delete_selection();
         assert_eq!(
             a.doc.data().ops.len(),
@@ -436,7 +437,7 @@ mod offset_tests {
             "one shape is left: the operation stays"
         );
         assert!(a.ui.note.is_none());
-        a.doc.set_selection([second.get()].into_iter().collect());
+        a.doc.set_selection([second].into_iter().collect());
         a.delete_selection();
         assert_eq!(
             a.doc.data().ops.len(),
@@ -458,14 +459,11 @@ mod offset_tests {
     fn keep_originals_adds_the_results_and_selects_them() {
         let mut a = app_with_shapes();
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         let note = a.offset_selection(2.0, true).unwrap();
         assert!(note.contains("open shape"));
         assert_eq!(a.doc.data().loops.len(), 5);
-        let expected: Vec<u64> = a.doc.data().loops[3..5]
-            .iter()
-            .map(|l| l.id.get())
-            .collect();
+        let expected: Vec<ObjectId> = a.doc.data().loops[3..5].iter().map(|l| l.id).collect();
         assert_eq!(
             a.doc.selection().iter().copied().collect::<Vec<_>>(),
             expected
@@ -478,21 +476,20 @@ mod offset_tests {
     fn replacing_keeps_indices_and_leaves_vanishing_shapes_alone() {
         let mut a = app_with_shapes();
         let (id0, id1) = (a.doc.data().loops[0].id, a.doc.data().loops[1].id);
-        a.doc
-            .set_selection([id0, id1].into_iter().map(|id| id.get()).collect());
+        a.doc.set_selection([id0, id1].into_iter().collect());
         // neither the circle (r = 4) nor the rectangle (10 high) can shrink by 5.5: both stay as they were
         let note = a.offset_selection(-5.5, false).unwrap();
         assert!(note.contains("too small"), "{note}");
         assert_eq!(a.doc.data().loops.len(), 3);
         assert!(a.doc.data().loops[0].rc.is_some(), "untouched original");
         // shrink the rectangle by 1: replaced in place with the same id
-        a.doc.set_selection([id0.get()].into_iter().collect());
+        a.doc.set_selection([id0].into_iter().collect());
         assert!(a.offset_selection(-1.0, false).is_none());
         let b = shapes::bbox(&a.doc.data().loops[0]).unwrap();
         assert!((b[0] - 1.0).abs() < 0.02 && (b[2] - 19.0).abs() < 0.02);
         assert_eq!(
             a.doc.selection().iter().copied().collect::<Vec<_>>(),
-            vec![id0.get()]
+            vec![id0]
         );
     }
 }
@@ -543,7 +540,7 @@ mod combine_app_tests {
         a.edit(None, |d| {
             patiocnc_core::ids::normalize(d);
         });
-        let ids: Vec<u64> = a.doc.data().loops.iter().map(|l| l.id.get()).collect();
+        let ids: Vec<ObjectId> = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc
             .set_selection([ids[0], ids[1], ids[3]].into_iter().collect());
         let note = a
@@ -555,7 +552,7 @@ mod combine_app_tests {
         let combined = a.doc.data().loops[2].id;
         assert_eq!(
             a.doc.selection().iter().copied().collect::<Vec<_>>(),
-            vec![combined.get()]
+            vec![combined]
         );
         let b = shapes::bbox(&a.doc.data().loops[2]).unwrap();
         assert!((b[2] - b[0] - 15.0).abs() < 0.01);
@@ -664,7 +661,7 @@ mod history_tests {
         let w0 = a.doc.data().stock.w;
         let id = a.doc.data().loops[0].id;
         a.edit(None, |d| d.stock.w = w0 + 20.0); // pure project step
-        a.doc.set_selection([id.get()].into_iter().collect());
+        a.doc.set_selection([id].into_iter().collect());
         let sel = a.doc.selection().clone();
         a.edit(None, |d| {
             shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Outside);
@@ -762,9 +759,9 @@ mod history_tests {
         assert_eq!(a.doc.data().stock.w, w0 + 10.0);
         assert_eq!(a.doc.data().loops.len(), 1);
         // an edit that changes nothing leaves no step behind
-        let n = a.doc.history().undo.len();
+        let n = a.doc.history().undo_len();
         a.edit(None, |d| d.stock.w += 0.0);
-        assert_eq!(a.doc.history().undo.len(), n);
+        assert_eq!(a.doc.history().undo_len(), n);
     }
 }
 
@@ -864,7 +861,7 @@ mod gen_tests {
             d.ops[0].p.depth = 7.5;
         });
         let first = a.doc.data().loops[0].id;
-        a.doc.set_selection([first.get()].into_iter().collect());
+        a.doc.set_selection([first].into_iter().collect());
         a.delete_selection();
         assert_eq!(a.doc.data().ops.len(), 1, "the operation stays");
         assert_eq!(a.doc.data().ops[0].p.depth, 7.5);
@@ -894,7 +891,7 @@ mod gen_tests {
         assert_eq!(
             a.edit(None, |d| shapes::assign_to_op(
                 &mut d.loops,
-                &[redrawn.get()].into_iter().collect(),
+                &[redrawn].into_iter().collect(),
                 Some(id)
             )),
             1
@@ -913,7 +910,7 @@ mod gen_tests {
         );
         assert_eq!(a.doc.data().ops[0].p.depth, 7.5);
         // and an operation emptied again is mentioned again
-        a.doc.set_selection([redrawn.get()].into_iter().collect());
+        a.doc.set_selection([redrawn].into_iter().collect());
         a.delete_selection();
         assert!(a.ui.note.is_some());
     }
@@ -923,7 +920,7 @@ mod gen_tests {
         let mut a = app_with_job();
         let shape = a.doc.data().loops[0].id;
         a.edit(None, |d| {
-            shapes::add_inlay(d, &[shape.get()].into_iter().collect());
+            shapes::add_inlay(d, &[shape].into_iter().collect());
         });
         a.after_doc_edit();
         settle(&mut a);
@@ -972,7 +969,7 @@ mod gen_tests {
         let mut a = app_with_job();
         let shape = a.doc.data().loops[0].id;
         a.edit(None, |d| {
-            shapes::add_inlay(d, &[shape.get()].into_iter().collect());
+            shapes::add_inlay(d, &[shape].into_iter().collect());
         });
         let (pocket, plug) = {
             let o = &a.doc.data().ops;
@@ -1015,7 +1012,7 @@ mod gen_tests {
         let mut a = app_with_job();
         let shape = a.doc.data().loops[0].id;
         a.edit(None, |d| {
-            shapes::add_inlay(d, &[shape.get()].into_iter().collect());
+            shapes::add_inlay(d, &[shape].into_iter().collect());
         });
         let (pocket, plug) = {
             let o = &a.doc.data().ops;
@@ -1062,7 +1059,7 @@ mod gen_tests {
         let mut a = app_with_job();
         let shape = a.doc.data().loops[0].id;
         a.edit(None, |d| {
-            shapes::add_inlay(d, &[shape.get()].into_iter().collect());
+            shapes::add_inlay(d, &[shape].into_iter().collect());
         });
         let (pocket, plug) = {
             let o = &a.doc.data().ops;

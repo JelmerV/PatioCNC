@@ -273,11 +273,16 @@ impl App {
             Ok(parts) => {
                 self.tp.state.out_from = self.tp.state.gen_from.take();
                 if let Some(k) = self.scenes.stale_demo {
-                    self.edit(None, |d| {
-                        if let Some(o) = d.ops.get_mut(k) {
-                            o.p.depth = (o.p.depth - 1.0).max(0.5);
-                        }
-                    });
+                    if let Some(id) = self.doc.data().ops.get(k).map(|o| o.id) {
+                        let r = patiocnc_core::commands::edit_operation(
+                            &mut self.doc,
+                            None,
+                            id,
+                            false,
+                            |o| o.p.depth = (o.p.depth - 1.0).max(0.5),
+                        );
+                        self.command(r);
+                    }
                 }
                 let mut parts = parts.into_iter();
                 self.tp.state.output = parts.next().map(|p| std::sync::Arc::new(p.out));

@@ -13,28 +13,53 @@ enum Go {
     Redo(usize),
 }
 
-/// The preview of undoing back to undo step `i`: (the changes, the shapes now that it would touch, the shapes it would bring back).
-pub fn preview(
-    app: &App,
-    i: usize,
-) -> (
+/// The preview of undoing back to a step: the changes, the shapes now that it would touch, the shapes it would bring back.
+type Preview = (
     Vec<changes::Change>,
     Vec<usize>,
     Vec<patiocnc_core::model::LoopData>,
-) {
-    let Some(e) = app.doc.history().undo.get(i) else {
+);
+
+/// The key of a cached [`Preview`]: edit version, number of undo steps, step.
+type PreviewKey = (u64, usize, usize);
+
+thread_local! {
+    /// The last preview with its key (edit version, number of undo steps, step): a hovered row is drawn every frame, and
+    /// rewinding the project through the journal costs a project copy and a replay of every later step.
+    static LAST: std::cell::RefCell<Option<(PreviewKey, Preview)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The preview of undoing back to undo step `i`: (the changes, the shapes now that it would touch, the shapes it would bring back).
+/// Worked out once per edit version and step.
+pub fn preview(app: &App, i: usize) -> Preview {
+    let key = (app.doc.edit_ver(), app.doc.history().undo_len(), i);
+    if let Some(p) = LAST.with_borrow(|l| {
+        l.as_ref()
+            .filter(|(k, _)| *k == key)
+            .map(|(_, p)| p.clone())
+    }) {
+        return p;
+    }
+    let p = rewound_preview(app, i);
+    LAST.with_borrow_mut(|l| *l = Some((key, p.clone())));
+    p
+}
+
+fn rewound_preview(app: &App, i: usize) -> Preview {
+    let h = app.doc.history();
+    let cur = app.doc.data();
+    // going back from now to just before step i: a read-only copy rewound through the journal
+    let Some(snap) = h.undo_len().checked_sub(i).and_then(|n| h.rewound(cur, n)) else {
         return (vec![], vec![], vec![]);
     };
-    let cur = app.doc.data();
-    // going back from now to just before step i
-    let ch = changes::diff(cur, &e.snap);
-    let (now, back) = changes::affected(&e.snap, cur);
-    let now = patiocnc_core::ids::positions(cur, &now.into_iter().map(|id| id.get()).collect());
+    let ch = changes::diff(cur, &snap);
+    let (now, back) = changes::affected(&snap, cur);
+    let now = patiocnc_core::ids::positions(cur, &now.into_iter().collect());
     (
         ch,
         now,
         back.into_iter()
-            .filter_map(|k| e.snap.loops.iter().find(|l| l.id == k).cloned())
+            .filter_map(|k| snap.loops.iter().find(|l| l.id == k).cloned())
             .collect(),
     )
 }
@@ -52,7 +77,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         Vec<patiocnc_core::model::LoopData>,
     );
     let mut hover: Option<HistoryHover> = None;
-    let n_undo = app.doc.history().undo.len();
+    let n_undo = app.doc.history().undo_len();
     let at = egui::pos2(
         app.canvas.canvas_right - 12.0,
         app.canvas.bars_bottom + 12.0,
@@ -72,7 +97,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 if crate::csd::dialog_header(ui, tr("History"), true) {
                     close = true;
                 }
-                if n_undo == 0 && app.doc.history().redo.is_empty() {
+                if n_undo == 0 && app.doc.history().redo_len() == 0 {
                     ui.weak(tr(
                         "Nothing to undo yet. Each change you make is listed here by name.",
                     ));
@@ -88,7 +113,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                     .show(ui, |ui| {
                         ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
                             // redo steps above, greyed: the newest state is at the top, as the list reads from now backwards
-                            for k in 0..app.doc.history().redo.len() {
+                            for k in 0..app.doc.history().redo_len() {
                                 let label = app.doc.history().redo_label(k);
                                 let r = ui
                                     .add(
@@ -112,7 +137,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                             );
                             now.on_hover_text(tr("The project as it is"));
                             for i in (0..n_undo).rev() {
-                                let label = app.doc.history().undo_label(i, app.doc.data());
+                                let label = app.doc.history().undo_label(i);
                                 let steps = n_undo - i;
                                 let r =
                                     ui.add(egui::Button::new(format!("↶ {label}")).frame(false));
@@ -142,7 +167,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                         .filter(|k| (1..=n_undo).contains(k))
                     {
                         let i = n_undo - k;
-                        let label = app.doc.history().undo_label(i, app.doc.data());
+                        let label = app.doc.history().undo_label(i);
                         let (ch, now, back) = preview(app, i);
                         let title = if k == 1 {
                             tr_f("Undo {step}", &[("step", &label)])
@@ -176,16 +201,10 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                         }
                     }
                     None => {
-                        ui.weak(
-                            match app
-                                .doc
-                                .history()
-                                .next_label(app.doc.data(), Scope::All, true)
-                            {
-                                Some(l) => tr_f("Ctrl+Z undoes: {step}", &[("step", &l)]),
-                                None => tr("Nothing left to undo").to_string(),
-                            },
-                        );
+                        ui.weak(match app.doc.history().next_label(Scope::All, true) {
+                            Some(l) => tr_f("Ctrl+Z undoes: {step}", &[("step", &l)]),
+                            None => tr("Nothing left to undo").to_string(),
+                        });
                     }
                 }
             }),
@@ -204,7 +223,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             }
         }
         Some(Go::Redo(k)) => {
-            let n = app.doc.history().redo.len() - k;
+            let n = app.doc.history().redo_len() - k;
             for _ in 0..n {
                 app.do_redo();
             }
@@ -235,34 +254,26 @@ mod tests {
             d.loops.push(shapes::new_point([5.0, 5.0], None));
         });
         let point = a.doc.data().loops[2].id;
-        assert_eq!(a.doc.history().undo_label(0, a.doc.data()), "Move circle");
-        assert_eq!(a.doc.history().undo_label(1, a.doc.data()), "Add point");
+        assert_eq!(a.doc.history().undo_label(0), "Move circle");
+        assert_eq!(a.doc.history().undo_label(1), "Add point");
         // back to before the move: the point goes and the circle moves back
         let (ch, now, back) = preview(&a, 0);
         assert_eq!(ch.len(), 2, "{ch:?}");
-        let touched: std::collections::BTreeSet<u64> = ch
+        let touched: patiocnc_core::selection::Selection = ch
             .iter()
             .flat_map(|c| c.shape.into_iter().chain(c.was))
-            .map(|id| id.get())
             .collect();
         assert_eq!(
             touched,
             [circle, point]
                 .into_iter()
-                .map(|id| id.get())
-                .collect::<std::collections::BTreeSet<u64>>(),
+                .collect::<patiocnc_core::selection::Selection>(),
             "{ch:?}"
         );
-        assert!(
-            !touched.contains(&rect.get()),
-            "the rectangle did not change"
-        );
+        assert!(!touched.contains(&rect), "the rectangle did not change");
         assert_eq!(
             now,
-            patiocnc_core::ids::positions(
-                a.doc.data(),
-                &[circle, point].into_iter().map(|id| id.get()).collect()
-            )
+            patiocnc_core::ids::positions(a.doc.data(), &[circle, point].into_iter().collect())
         );
         assert_eq!(back.len(), 1);
         assert_eq!(
@@ -282,10 +293,7 @@ mod tests {
             "the top of the redo list is the newest state"
         );
         assert_eq!(
-            a.doc
-                .history()
-                .next_label(a.doc.data(), Scope::All, false)
-                .as_deref(),
+            a.doc.history().next_label(Scope::All, false),
             Some("Move circle"),
             "the next redo"
         );

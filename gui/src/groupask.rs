@@ -4,13 +4,13 @@
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::ids::LayerId;
+use patiocnc_core::selection::Selection;
 use patiocnc_core::{objects, selection};
-use std::collections::BTreeSet;
 
 /// Pending cross-layer grouping request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupAsk {
-    pub shapes: BTreeSet<u64>,
+    pub shapes: Selection,
     pub target: LayerId,
 }
 
@@ -19,7 +19,7 @@ pub fn window(
     ctx: &egui::Context,
     doc: &mut crate::app::Document,
     ask: &mut Option<GroupAsk>,
-) -> Option<BTreeSet<u64>> {
+) -> Option<Selection> {
     let mut current = ask.clone()?;
     if &current.shapes != doc.selection() || !selection::can_group(doc.data(), &current.shapes) {
         *ask = None;
@@ -117,10 +117,8 @@ pub fn window(
         let shapes = current.shapes.clone();
         let target = current.target;
         *ask = None;
-        let (grouped, _) = doc.edit(Some(tr("Group")), |d| {
-            selection::group_on_layer(d, &shapes, target)
-        });
-        return grouped;
+        let r = patiocnc_core::commands::drawing::group_on_layer(doc, &shapes, target);
+        return r.ok().and_then(|o| o.value);
     }
     if cancel {
         *ask = None;
@@ -147,13 +145,13 @@ mod tests {
             patiocnc_core::ids::normalize(d);
             let target = d.add_layer("Cut");
             d.loops[1].lay = Some(target);
-            let selected = [d.loops[1].id.get()].into_iter().collect();
+            let selected = [d.loops[1].id].into_iter().collect();
             shapes::add_operation(d, &selected, patiocnc_core::opkind::OpKind::Outside);
             d.loops[1].ops.clear();
             d.ops[0].p.layers = vec![target];
             target
         });
-        let ids = a.doc.data().loops.iter().map(|l| l.id.get()).collect();
+        let ids = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc.set_selection(ids);
         a.group_selection();
         a.ui.group_ask.as_mut().unwrap().target = target;
@@ -231,7 +229,7 @@ mod tests {
         a.edit(None, |d| {
             d.loops[1].lay = Some(lay2);
         });
-        let ids: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id.get()).collect();
+        let ids: Selection = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc.set_selection(ids.clone());
 
         a.group_selection();

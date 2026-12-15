@@ -107,42 +107,36 @@ impl App {
         }
         self.stamp_layer(&mut made);
         let n_panels = panels.len();
-        let (new_sel, note) = self.edit(Some(patiocnc_core::i18n::tr("Add box")), |d| {
-            let start = d.loops.len();
-            d.loops.extend(made);
-            patiocnc_core::ids::normalize(d);
-            let sel: std::collections::BTreeSet<u64> =
-                d.loops[start..].iter().map(|l| l.id.get()).collect();
-            let mut note = if dogs == 0 {
-                tr_f("{n} plates added", &[("n", &n_panels)])
-            } else if matches!(dogbone, Some((_, Relief::TBone))) {
-                tr_f(
-                    "{n} plates added, with {dogs} T-bones",
-                    &[("n", &n_panels), ("dogs", &dogs)],
-                )
-            } else {
-                tr_f(
-                    "{n} plates added, with {dogs} dogbones",
-                    &[("n", &n_panels), ("dogs", &dogs)],
-                )
-            };
-            if cut && shapes::tool_missing(d, patiocnc_core::opkind::OpKind::Outside).is_some() {
-                note.push_str(tr(", but no outside cut: the tool list has only pens"));
-            } else if cut {
-                // one operation round the outside of every plate, as deep as the material is thick and a little more so it cuts through
-                shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Outside);
-                if let Some(o) = d.ops.last_mut() {
-                    o.p.kind = patiocnc_core::opkind::OpKind::Outside;
-                    o.p.depth = b.t + 0.2;
-                }
-                note.push_str(&tr_f(
-                    " and an outside cut {depth} mm deep",
-                    &[("depth", &(b.t + 0.2))],
-                ));
+        let r = patiocnc_core::commands::generate::add_box(
+            &mut self.doc,
+            made,
+            cut.then_some(b.t + 0.2),
+        );
+        // refused: the frame reports why (`App::report_refusal`), no note of plates that were not added
+        let cut_made = Some(self.command(r)?);
+        let mut note = if dogs == 0 {
+            tr_f("{n} plates added", &[("n", &n_panels)])
+        } else if matches!(dogbone, Some((_, Relief::TBone))) {
+            tr_f(
+                "{n} plates added, with {dogs} T-bones",
+                &[("n", &n_panels), ("dogs", &dogs)],
+            )
+        } else {
+            tr_f(
+                "{n} plates added, with {dogs} dogbones",
+                &[("n", &n_panels), ("dogs", &dogs)],
+            )
+        };
+        match cut_made {
+            Some(patiocnc_core::commands::generate::BoxCut::NoTool) => {
+                note.push_str(tr(", but no outside cut: the tool list has only pens"))
             }
-            (sel, note)
-        });
-        self.doc.set_selection(new_sel);
+            Some(patiocnc_core::commands::generate::BoxCut::Added) => note.push_str(&tr_f(
+                " and an outside cut {depth} mm deep",
+                &[("depth", &(b.t + 0.2))],
+            )),
+            _ => {}
+        }
         Some(note + ".")
     }
 }

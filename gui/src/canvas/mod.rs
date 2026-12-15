@@ -4,6 +4,7 @@ use crate::icons::{icon_button, Icon};
 use eframe::egui::{
     self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2,
 };
+use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes;
 mod backdrop;
 mod draw;
@@ -109,7 +110,12 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         } else if !app.canvas.measure.is_empty() {
             app.canvas.measure.clear();
         } else if !matches!(app.canvas.drag, Drag::None) {
+            // M2: the drag's content and selection come back, with no step and no reused id
             app.canvas.drag = Drag::None;
+            let c = app.doc.cancel_continuous();
+            if c.any() {
+                app.after_edit(&c);
+            }
         } else if app.canvas.rotate_mode {
             app.canvas.rotate_mode = false;
             app.canvas.rot_pivot = None;
@@ -146,7 +152,7 @@ pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
     let on_shape = d.loops.iter().any(|l| shapes::dist_to_loop(l, w) <= tol)
         || d.loops
             .iter()
-            .any(|l| app.doc.selection().contains(&l.id.get()) && shapes::point_in_loop(l, w));
+            .any(|l| app.doc.selection().contains(&l.id) && shapes::point_in_loop(l, w));
     if on_shape {
         return None;
     }
@@ -326,7 +332,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
                 d.loops
                     .iter()
                     .chain(d.parts.iter().flat_map(|p| p.loops.iter()))
-                    .find(|l| l.id.get() == h)
+                    .find(|l| l.id == h)
             })
             .map(|l| l.ops.clone())
             .unwrap_or_default()
@@ -352,7 +358,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
             .data()
             .loops
             .iter()
-            .position(|l| l.id.get() == id)
+            .position(|l| l.id == id)
             .into_iter()
             .collect(),
         _ => Vec::new(),
@@ -561,7 +567,7 @@ mod interaction_tests {
         );
         assert_eq!(r.app.doc.data().loops.len(), 1, "nothing drawn");
         assert!(
-            r.app.doc.selection().contains(&id.get()),
+            r.app.doc.selection().contains(&id),
             "the press selected the shape"
         );
         assert_eq!(bb(&r), before, "and moved nothing");
@@ -598,9 +604,9 @@ mod interaction_tests {
         let (shape, instance) = r.app.edit(None, |d| {
             let mut l = shapes::new_rect([150.0, 150.0], [190.0, 190.0], 0.0, None);
             l.id = ids::fresh(d);
-            let shape = l.id.get();
+            let shape = l.id;
             d.loops.push(l);
-            let instance = parts::make_part(d, &BTreeSet::from([shape]), "Test Part").unwrap();
+            let instance = parts::make_part(d, &Selection::from([shape]), "Test Part").unwrap();
             d.arrays.push(GridArray {
                 id: 1,
                 cols: 2,
@@ -722,6 +728,54 @@ mod interaction_tests {
         assert!(shown(&mut r));
     }
     #[test]
+    fn esc_during_a_move_drag_puts_the_shape_back_with_no_step() {
+        // M2: Esc cancels the open gesture: content and selection as before it, no history entry
+        let mut r = Rig::new();
+        r.app.edit(None, |d| {
+            d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, None)]
+        });
+        let before = r.app.doc.data().clone();
+        let steps = r.app.doc.history().undo_len();
+        let (a, b) = (Pos2::new(308.0, 348.0), Pos2::new(368.0, 348.0));
+        r.frame(vec![egui::Event::PointerMoved(a)], Modifiers::NONE);
+        r.frame(
+            vec![egui::Event::PointerButton {
+                pos: a,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }],
+            Modifiers::NONE,
+        );
+        r.frame(vec![egui::Event::PointerMoved(b)], Modifiers::NONE);
+        assert!(matches!(r.app.canvas.drag, Drag::Move { .. }));
+        assert_ne!(
+            r.app.doc.data().loops,
+            before.loops,
+            "the drag moved the shape"
+        );
+        r.t += 0.1;
+        let _ = r.ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0))),
+                time: Some(r.t),
+                events: vec![egui::Event::Key {
+                    key: Key::Escape,
+                    physical_key: Some(Key::Escape),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ctx| handle_keys(ctx, &mut r.app),
+        );
+        assert!(matches!(r.app.canvas.drag, Drag::None));
+        assert_eq!(r.app.doc.data().loops, before.loops);
+        r.app.doc.end_continuous();
+        assert_eq!(r.app.doc.history().undo_len(), steps, "no step");
+    }
+    #[test]
     fn drawing_with_alt_and_shift_commits_a_centred_circle_even_if_keys_are_released_at_mouse_up() {
         let mut r = Rig::new();
         r.app.canvas.mode = Mode::Ellipse;
@@ -768,10 +822,7 @@ mod interaction_tests {
                 );
                 assert_eq!(
                     *r.app.doc.selection(),
-                    [expected]
-                        .into_iter()
-                        .map(|id| id.get())
-                        .collect::<std::collections::BTreeSet<u64>>()
+                    [expected].into_iter().collect::<Selection>()
                 );
                 assert!(
                     r.app.canvas.node_edit.is_none(),
@@ -800,10 +851,7 @@ mod interaction_tests {
         );
         assert_eq!(
             *r.app.doc.selection(),
-            [id0]
-                .into_iter()
-                .map(|id| id.get())
-                .collect::<std::collections::BTreeSet<u64>>()
+            [id0].into_iter().collect::<Selection>()
         );
         r.app.duplicate_selection();
         let id1 = r.app.doc.data().loops[1].id;
@@ -815,10 +863,7 @@ mod interaction_tests {
         );
         assert_eq!(
             *r.app.doc.selection(),
-            [id1]
-                .into_iter()
-                .map(|id| id.get())
-                .collect::<std::collections::BTreeSet<u64>>()
+            [id1].into_iter().collect::<Selection>()
         );
         assert_eq!(
             shapes::bbox(&r.app.doc.data().loops[0]).unwrap(),
@@ -866,7 +911,7 @@ mod interaction_tests {
 
         let b0 = shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
         let ver0 = r.app.doc.edit_ver();
-        let undo0 = r.app.doc.history().undo.len();
+        let undo0 = r.app.doc.history().undo_len();
         let mid_y = (b0[1] + b0[3]) / 2.0;
 
         // First multi-frame drag (+20 mm in X across 4 pointer updates), finalized by production ui_frame.
@@ -893,7 +938,7 @@ mod interaction_tests {
             "toolpath must transition from current to stale via production invalidation"
         );
         assert_eq!(
-            r.app.doc.history().undo.len(),
+            r.app.doc.history().undo_len(),
             undo0 + 1,
             "first multi-frame drag must finalize into exactly one undo entry without manual end_continuous()"
         );
@@ -916,7 +961,7 @@ mod interaction_tests {
             "expected +15mm Y move from {b1:?}, got {b2:?}"
         );
         assert_eq!(
-            r.app.doc.history().undo.len(),
+            r.app.doc.history().undo_len(),
             undo0 + 2,
             "two consecutive independent drags must produce one undo entry each"
         );
@@ -928,7 +973,7 @@ mod interaction_tests {
             b1,
             "first undo must restore exact post-drag-1 bbox"
         );
-        assert_eq!(r.app.doc.history().undo.len(), undo0 + 1);
+        assert_eq!(r.app.doc.history().undo_len(), undo0 + 1);
 
         r.app.do_undo();
         assert_eq!(
@@ -936,7 +981,7 @@ mod interaction_tests {
             b0,
             "second undo must restore exact initial bbox"
         );
-        assert_eq!(r.app.doc.history().undo.len(), undo0);
+        assert_eq!(r.app.doc.history().undo_len(), undo0);
 
         r.app.do_redo();
         assert_eq!(
@@ -950,7 +995,7 @@ mod interaction_tests {
             b2,
             "second redo must restore exact post-drag-2 bbox"
         );
-        assert_eq!(r.app.doc.history().undo.len(), undo0 + 2);
+        assert_eq!(r.app.doc.history().undo_len(), undo0 + 2);
     }
 
     #[test]
@@ -959,7 +1004,7 @@ mod interaction_tests {
         r.app.ui.step = crate::app::Step::Design;
         r.app.canvas.mode = Mode::Rect;
         let rect = r.app_frame(vec![], Modifiers::NONE);
-        let undo_before = r.app.doc.history().undo.len();
+        let undo_before = r.app.doc.history().undo_len();
         let loops_before = r.app.doc.data().loops.len();
         let start = rect.center();
         let mid = start + Vec2::new(80.0, -60.0);
@@ -1010,7 +1055,7 @@ mod interaction_tests {
             "cancelled draw must add no shape"
         );
         assert_eq!(
-            r.app.doc.history().undo.len(),
+            r.app.doc.history().undo_len(),
             undo_before,
             "cancelled draw must add no undo entry"
         );

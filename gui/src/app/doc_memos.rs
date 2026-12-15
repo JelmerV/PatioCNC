@@ -3,9 +3,10 @@
 
 use super::App;
 use patiocnc_core::document::loop_locked_ref_in;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{LoopData, ProjectData};
+use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes;
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// Cached summary of the current selection, keyed by `(edit_ver, sel)`.
@@ -14,22 +15,22 @@ pub struct SelInfo {
     pub bbox: Option<[f64; 4]>,
     pub handles_apply: bool,
     pub locked: bool,
-    pub hidden: Vec<u64>,
+    pub hidden: Vec<ObjectId>,
     pub obj_count: usize,
     pub valid_sel_count: usize,
     /// When the selection is a single object, its shape ids and fallback display label.
-    pub single_unit: Option<(Vec<u64>, String)>,
+    pub single_unit: Option<(Vec<ObjectId>, String)>,
 }
 
 /// Key for `sel_memo`: compares `(edit_ver, sel)` by borrowing without allocating on cache hits.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SelKey {
     pub edit_ver: u64,
-    pub sel: BTreeSet<u64>,
+    pub sel: Selection,
 }
 
-impl PartialEq<(u64, &BTreeSet<u64>)> for SelKey {
-    fn eq(&self, other: &(u64, &BTreeSet<u64>)) -> bool {
+impl PartialEq<(u64, &Selection)> for SelKey {
+    fn eq(&self, other: &(u64, &Selection)) -> bool {
         self.edit_ver == other.0 && &self.sel == other.1
     }
 }
@@ -43,27 +44,23 @@ pub struct DocMemos {
     pub drawing_checks_memo: crate::memo::Memo<u64, Arc<Vec<patiocnc_core::checks::Finding>>>,
 }
 
-fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
+fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
     if sel.is_empty() {
         return SelInfo::default();
     }
-    let picked: Vec<&LoopData> = data
-        .loops
-        .iter()
-        .filter(|l| sel.contains(&l.id.get()))
-        .collect();
+    let picked: Vec<&LoopData> = data.loops.iter().filter(|l| sel.contains(&l.id)).collect();
     // a placed Part instance moves and turns as a whole, but is not resized (its Part is edited in the Part editor)
     let insts: Vec<&patiocnc_core::model::PartInstance> = data
         .instances
         .iter()
-        .filter(|i| sel.contains(&i.id.get()))
+        .filter(|i| sel.contains(&i.id))
         .collect();
     // the features of Parts (picked in Operations): selected, but they have no box of their own, and are not moved here
     let features = data
         .parts
         .iter()
         .flat_map(|p| p.loops.iter())
-        .filter(|l| sel.contains(&l.id.get()))
+        .filter(|l| sel.contains(&l.id))
         .count();
     let valid_sel_count = picked.len() + insts.len() + features;
     let bbox = patiocnc_core::parts::selection_bbox(data, sel);
@@ -71,16 +68,15 @@ fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
         || insts.iter().any(|i| i.lock)
         || patiocnc_core::shapes::linked::held(data, sel);
     let handles_apply = !locked && insts.is_empty() && picked.iter().any(|l| !shapes::is_point(l));
-    let hidden: Vec<u64> = picked
+    let hidden: Vec<ObjectId> = picked
         .iter()
         .filter(|l| data.shape_hidden(l))
         .map(|l| l.id)
         .chain(insts.iter().filter(|i| i.hide).map(|i| i.id))
-        .map(|id| id.get())
         .collect();
     let obj_count = data.unit_count_of(picked.iter().copied()) + insts.len() + features;
     let single_unit = if obj_count == 1 {
-        let sel_vec: Vec<u64> = sel.iter().copied().collect();
+        let sel_vec: Vec<ObjectId> = sel.iter().copied().collect();
         let unit = patiocnc_core::selection::unit_of(data, &sel_vec);
         if unit.len() == sel.len() && patiocnc_core::selection::unit_count(data, sel) == 1 {
             let row = patiocnc_core::objects::rows(data)
@@ -156,7 +152,7 @@ mod tests {
             env!("CARGO_MANIFEST_DIR")
         ));
         let first_id = a.doc.data().loops[0].id;
-        a.doc.set_selection([first_id.get()].into_iter().collect());
+        a.doc.set_selection([first_id].into_iter().collect());
 
         let first = a.sel_info();
         let again = a.sel_info();

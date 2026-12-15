@@ -2,6 +2,7 @@
 //! banners/notes, display units, open modal windows, and lifecycle flags.
 use crate::app::{session, Action, Dlg, ExportTab, Level, NoteUntil, Step};
 use patiocnc_core::ids::OperationId;
+use patiocnc_core::selection::Selection;
 use std::collections::BTreeSet;
 
 /// Which of the app's own windows are open. Every field is a window (or the confirmation before one), and they are
@@ -132,7 +133,7 @@ pub struct Chrome {
     /// The warning picked in the list: drawn larger in the 3D preview.
     pub check_sel: Option<usize>,
     /// The question before deleting shapes that operations cut (the selection it is about), see `delask.rs`.
-    pub delete_ask: Option<BTreeSet<u64>>,
+    pub delete_ask: Option<Selection>,
     /// The question before grouping shapes across multiple layers (see `groupask.rs`).
     pub layer_ask: Option<crate::layers::LayerAsk>,
     pub group_ask: Option<crate::groupask::GroupAsk>,

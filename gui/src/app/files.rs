@@ -4,7 +4,6 @@ use crate::clipboard::{read_artwork, Artwork};
 use crate::imagechoice::{Pick, Picture};
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{tr, tr_f};
-use patiocnc_core::ids::LayerId;
 use patiocnc_core::toolpath::GenError;
 use std::path::Path;
 
@@ -502,9 +501,12 @@ impl App {
         bd.w = (st.w.min(st.h / bd.aspect) * 10.0).floor() / 10.0;
         bd.x = ((st.w - bd.w) / 2.0 * 10.0).round() / 10.0;
         bd.y = ((st.h - bd.h()) / 2.0 * 10.0).round() / 10.0;
-        self.edit(Some(tr("Place backdrop picture")), |d| {
-            d.backdrop = Some(bd)
-        });
+        let r = patiocnc_core::commands::set_backdrop(
+            &mut self.doc,
+            Some(tr("Place backdrop picture")),
+            Some(bd),
+        );
+        self.command(r);
         Ok(())
     }
 
@@ -545,7 +547,12 @@ impl App {
         let (mw, mh) = rel.size();
         rel.x = (st.w - mw) / 2.0;
         rel.y = (st.h - mh) / 2.0;
-        self.edit(Some(tr("Import 3D model")), |d| d.relief = Some(rel));
+        let r = patiocnc_core::commands::set_relief(
+            &mut self.doc,
+            Some(tr("Import 3D model")),
+            Some(rel),
+        );
+        self.command(r);
         self.say(Level::Info, note.join(" "));
     }
 
@@ -634,52 +641,9 @@ impl App {
                 note.last().cloned().unwrap_or_default(),
             ));
         }
-        let label = patiocnc_core::i18n::tr_f("Import {name}", &[("name", &gname)]);
-        let new_sel = self.edit(Some(&label), |d| {
-            let start = d.loops.len();
-            d.groups.push(patiocnc_core::model::ShapeGroup {
-                id: gid,
-                name: gname,
-                locked: false,
-                linked: None,
-                text: None,
-            });
-            // the layers of the file: a layer of the project with the same name takes the shapes, otherwise a new one is made
-            // (with the file's colour, and hidden or locked as the file has it); shapes on no layer go on the active one
-            let ids: Vec<LayerId> = imp
-                .layers
-                .iter()
-                .map(|il| {
-                    if let Some(l) = d.all_layers().into_iter().find(|l| l.name == il.name) {
-                        return l.id;
-                    }
-                    let id = d.add_layer(&il.name);
-                    if let Some(l) = d.layer_mut(id) {
-                        if let Some(c) = il.color {
-                            l.color = patiocnc_core::model::hex_rgb(c);
-                        }
-                        l.hidden = il.hidden;
-                        l.locked = il.locked;
-                    }
-                    id
-                })
-                .collect();
-            let active = patiocnc_core::document::new_shape_layer_in(d);
-            for mut l in imp.loops {
-                shapes::translate(&mut l, ox, oy);
-                l.set_operation(None);
-                l.grp = Some(gid);
-                l.lay = match l.lay.and_then(|n| ids.get((n.get() - 1) as usize).copied()) {
-                    Some(LayerId::FIRST) => None,
-                    Some(id) => Some(id),
-                    None => active,
-                };
-                l.id = patiocnc_core::ids::fresh(d);
-                d.loops.push(l);
-            }
-            d.loops[start..].iter().map(|l| l.id.get()).collect()
-        });
-        self.doc.set_selection(new_sel);
+        let r =
+            patiocnc_core::commands::generate::place_import(&mut self.doc, imp, gid, gname, ox, oy);
+        self.command(r);
         self.canvas.mode = Mode::Select;
         if note.is_empty() {
             self.ui.error = None;

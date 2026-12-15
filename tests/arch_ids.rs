@@ -15,7 +15,7 @@ use patiocnc_core::model::{
 };
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::{load_project, save_project, shapes};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 fn fixture(name: &str) -> ProjectFile {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -35,15 +35,18 @@ fn rect_at(x: f64) -> LoopData {
 #[test]
 fn the_shape_id_counter_survives_deletion_save_and_load_so_no_id_is_reused() {
     let mut doc = Document::new(shapes::blank_project(), String::new());
-    doc.edit(None, |d| {
+    patiocnc_core::commands::scripted::run(&mut doc, None, |d| {
         shapes::with_fresh_ids(d, |d| {
             d.loops.extend([rect_at(0.0), rect_at(20.0), rect_at(40.0)])
         })
-    });
+    })
+    .unwrap();
     let ids: Vec<u64> = doc.data().loops.iter().map(|l| l.id.get()).collect();
     assert_eq!(ids, vec![1, 2, 3]);
-    let gone: BTreeSet<u64> = [2, 3].into_iter().collect();
-    doc.edit(None, |d| shapes::delete_shapes(d, &gone));
+    let gone: patiocnc_core::selection::Selection =
+        [2, 3].into_iter().map(ObjectId::from_wire).collect();
+    patiocnc_core::commands::scripted::run(&mut doc, None, |d| shapes::delete_shapes(d, &gone))
+        .unwrap();
     assert_eq!(
         doc.data().sid,
         3,
@@ -65,12 +68,14 @@ fn the_shape_id_counter_survives_deletion_save_and_load_so_no_id_is_reused() {
 #[test]
 fn undo_keeps_the_counter_and_a_reopened_document_has_no_history() {
     let mut doc = Document::new(shapes::blank_project(), String::new());
-    doc.edit(None, |d| {
+    patiocnc_core::commands::scripted::run(&mut doc, None, |d| {
         shapes::with_fresh_ids(d, |d| d.loops.push(rect_at(0.0)))
-    });
-    doc.edit(None, |d| {
+    })
+    .unwrap();
+    patiocnc_core::commands::scripted::run(&mut doc, None, |d| {
         shapes::with_fresh_ids(d, |d| d.loops.push(rect_at(20.0)))
-    });
+    })
+    .unwrap();
     assert_eq!(doc.data().sid, 2);
     doc.undo(Scope::All).unwrap();
     doc.undo(Scope::All).unwrap();
@@ -432,9 +437,10 @@ fn expansion_allocates_no_id_and_leaves_the_project_alone() {
         String::new(),
     );
     let _ = expand::for_cutting(doc.data());
-    doc.edit(None, |p| {
+    patiocnc_core::commands::scripted::run(&mut doc, None, |p| {
         shapes::with_fresh_ids(p, |p| p.loops.push(rect_at(200.0)))
-    });
+    })
+    .unwrap();
     assert_eq!(doc.data().loops.last().map(|l| l.id.get()), Some(d.sid + 1));
 }
 
@@ -449,7 +455,7 @@ fn a_reserved_id_selected_from_the_canvas_selects_nothing_in_the_document() {
         .find(|l| l.id.get() >= EXPANDED_ID)
         .unwrap()
         .id;
-    let sel: BTreeSet<u64> = [synthetic.get()].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection = [synthetic].into_iter().collect();
     assert!(ids::positions(&d, &sel).is_empty());
     let mut doc = Document::new(
         ProjectFile {
@@ -463,9 +469,9 @@ fn a_reserved_id_selected_from_the_canvas_selects_nothing_in_the_document() {
         doc.selection().is_empty(),
         "a display copy cannot be selected"
     );
-    doc.sel_mut().insert(synthetic.get());
+    doc.sel_mut().insert(synthetic);
     // an undo step prunes the selection to ids that exist in the project; the synthetic one is not one of them
-    doc.edit(None, |p| p.stock.w += 1.0);
+    patiocnc_core::commands::scripted::run(&mut doc, None, |p| p.stock.w += 1.0).unwrap();
     doc.undo(Scope::All).unwrap();
     assert!(doc.selection().is_empty());
 }
@@ -474,7 +480,7 @@ fn a_reserved_id_selected_from_the_canvas_selects_nothing_in_the_document() {
 fn add_operation_on_a_part_shape_links_the_part_shape_not_a_synthetic_one() {
     let mut d = fixture("parts.project.json").data;
     let shape = d.parts[0].loops[1].id;
-    let sel: BTreeSet<u64> = [shape.get()].into_iter().collect();
+    let sel: patiocnc_core::selection::Selection = [shape].into_iter().collect();
     shapes::add_operation(&mut d, &sel, OpKind::Pocket);
     let id = OperationId::from_wire(d.oid).unwrap();
     assert!(d.parts[0].loops[1].uses_operation(id));

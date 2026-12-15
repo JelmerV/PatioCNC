@@ -254,7 +254,7 @@ mod tests {
         d.loops
             .push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
         crate::ids::normalize(d);
-        let sel: std::collections::BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
+        let sel: crate::selection::Selection = [d.loops[0].id].into_iter().collect();
         assert!(add_operation(d, &sel, OpKind::Inlay).is_none());
         let plug_id = d.ops[1].id;
         let piece = PlugPiece {
@@ -273,7 +273,7 @@ mod tests {
         d.loops
             .push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
         crate::ids::normalize(d);
-        let sel: std::collections::BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
+        let sel: crate::selection::Selection = [d.loops[0].id].into_iter().collect();
         add_operation(d, &sel, OpKind::Inlay);
         let parts = generate_parts(d, Units::Metric).unwrap();
         assert_eq!(parts.len(), 1);

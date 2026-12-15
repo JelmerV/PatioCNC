@@ -25,10 +25,10 @@ pub use edit::{
 pub use linked_offset::{LinkedOffset, LinkedOffsetError, OffsetSide};
 pub use ops::{
     add_inlay, add_operation, assign_to_op, auto_tab_points, auto_tabs, copy_text_group,
-    default_op_params, delete_shapes, edit_operation_shapes, photo_tool, put_plug_on_piece,
-    remove_operation, reorder_operation, repair_refs, retain_operation_geometry, tab_anchor,
-    tab_positions, tab_resolve, tabs_copy, tabs_drop, tool_missing, with_fresh_ids, GroupCopies,
-    Membership,
+    default_op_params, delete_shapes, edit_operation_shapes, link_new_operation, new_op_params,
+    photo_tool, put_plug_on_piece, remove_operation, reorder_operation, repair_refs,
+    retain_operation_geometry, tab_anchor, tab_positions, tab_resolve, tabs_copy, tabs_drop,
+    tool_missing, with_fresh_ids, GroupCopies, Membership,
 };
 pub use query::{
     bbox, bbox_many, corner_count, dist_to_loop, fraction_at, has_corners, inside_box, iter_points,

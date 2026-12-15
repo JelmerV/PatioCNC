@@ -63,8 +63,7 @@ fn broken(a: &App) -> Vec<String> {
     let mut bad = vec![];
     let n = d.loops.len();
     if let Some(id) = a.doc.selection().iter().find(|id| {
-        !d.loops.iter().any(|l| l.id.get() == **id)
-            && !d.instances.iter().any(|i| i.id.get() == **id)
+        !d.loops.iter().any(|l| l.id == **id) && !d.instances.iter().any(|i| i.id == **id)
     }) {
         bad.push(format!(
             "the selection holds shape {id} which does not exist, and there are {n} shapes"
@@ -323,7 +322,6 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                         .filter_map(|_| {
                             a.doc.data().loops.get(r.below(nloops.max(1))).map(|l| l.id)
                         })
-                        .map(|id| id.get())
                         .collect(),
                 );
                 "select some shapes"
@@ -448,7 +446,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             }
             24 => {
                 a.doc
-                    .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                    .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
                 "select all"
             }
             26 => {
@@ -495,7 +493,6 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                 a.doc.set_selection(
                     (0..1 + r.below(2))
                         .filter_map(|_| a.doc.data().instances.get(r.below(n.max(1))).map(|i| i.id))
-                        .map(|id| id.get())
                         .collect(),
                 );
                 "select instances"
@@ -512,7 +509,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                     .map(|i| i.id)
                 {
                     a.ui.step = crate::app::Step::Design;
-                    a.enter_part_edit(i.get());
+                    a.enter_part_edit(i);
                     "open the part editor"
                 } else {
                     "open the part editor (no part)"
@@ -554,23 +551,23 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             "{step}: {desc} [undo {:?} redo {:?}]",
             a.doc
                 .history()
-                .undo
-                .iter()
-                .map(|e| e.kind.map_or('?', |k| match k {
+                .undo_kinds()
+                .into_iter()
+                .map(|k| match k {
                     Kind::Drawing => 'D',
                     Kind::Project => 'P',
                     Kind::Both => 'B',
-                }))
+                })
                 .collect::<String>(),
             a.doc
                 .history()
-                .redo
-                .iter()
-                .map(|e| e.kind.map_or('?', |k| match k {
+                .redo_kinds()
+                .into_iter()
+                .map(|k| match k {
                     Kind::Drawing => 'D',
                     Kind::Project => 'P',
                     Kind::Both => 'B',
-                }))
+                })
                 .collect::<String>()
         ));
         let _ = undoing;

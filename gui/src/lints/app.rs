@@ -955,3 +955,118 @@ fn menus_and_the_palette_are_built_from_actions() {
         "commands.rs reads the action list"
     );
 }
+
+/// The core's closure entry points over a whole project, and the GUI files allowed to name them. `scripted` (closure
+/// edits for tests, benchmarks and scenes) is for the scripted screenshot scenes only; each closure command is a frame of
+/// one panel or drag that still draws its widgets over a working copy (editing plan, 2b-1 deferral) and stays in its file.
+/// Everything else in the GUI calls named commands. A name is matched as a whole word anywhere in the code, so an import,
+/// an alias or a turbofish names it too.
+const CLOSURE_WRITERS: &[(&str, &[&str])] = &[
+    ("scripted", &["gui/src/scenes.rs"]),
+    ("panel_frame", &["gui/src/panels/project/mod.rs"]),
+    ("selection_bar_frame", &["gui/src/canvas/handles.rs"]),
+    ("drag_feature_start", &["gui/src/startpt.rs"]),
+];
+
+/// Whole-word occurrences of `word` in `clean` (code with comments and strings removed): the lines it is on.
+fn find_word(clean: &str, word: &str) -> Vec<usize> {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    clean
+        .match_indices(word)
+        .filter(|(at, _)| {
+            let before = clean[..*at].chars().next_back();
+            let after = clean[at + word.len()..].chars().next();
+            !before.is_some_and(ident) && !after.is_some_and(ident)
+        })
+        .map(|(at, _)| clean[..at].matches('\n').count() + 1)
+        .collect()
+}
+
+/// The closure entry points `path` names but may not ([`CLOSURE_WRITERS`]).
+fn closure_writers_in(path: &str, clean: &str) -> Vec<String> {
+    CLOSURE_WRITERS
+        .iter()
+        .filter(|(_, allowed)| !allowed.contains(&path))
+        .flat_map(|(name, _)| {
+            find_word(clean, name)
+                .into_iter()
+                .map(move |line| format!("{path}:{line}: `{name}`"))
+        })
+        .collect()
+}
+
+#[test]
+fn the_closure_writer_lint_sees_imports_aliases_and_turbofish() {
+    let src = "use patiocnc_core::commands::scripted::run as r;\nfn a() { patiocnc_core::commands::scripted::run::<()>(d, None, |_| ()); }\nuse patiocnc_core::commands::project::{panel_frame};\nfn unscripted_name() {}\n";
+    let hits = closure_writers_in("gui/src/x.rs", &prod_code(src));
+    assert_eq!(hits.len(), 3, "{hits:?}");
+    assert!(closure_writers_in(
+        "gui/src/scenes.rs",
+        &prod_code("use patiocnc_core::commands::scripted;")
+    )
+    .is_empty());
+}
+
+/// Ext 2d architecture lint. Production code has no closure writer over a project (`.edit(`/`.edit_continuous(` reached
+/// zero in Ext 2c and stays there), the GUI names the core's closure entry points only where [`CLOSURE_WRITERS`] allows,
+/// and the history stores no project snapshot.
+#[test]
+fn no_raw_project_mutation_and_no_snapshot_history() {
+    let mut closures: Vec<String> = Vec::new();
+    let mut derived: Vec<String> = Vec::new();
+    for (root, prefix, test_only) in [
+        (gui_src(), "gui/src/", GUI_TEST_ONLY),
+        (core_src(), "src/", CORE_TEST_ONLY),
+    ] {
+        let mut files = Vec::new();
+        collect_rs(&root, &mut files);
+        files.sort();
+        for f in files {
+            let rel = f
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if is_test_only(test_only, &root, &rel) {
+                continue;
+            }
+            let path = format!("{prefix}{rel}");
+            let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
+            if !find_pattern(&clean, ".edit(").is_empty()
+                || !find_pattern(&clean, ".edit_continuous(").is_empty()
+            {
+                closures.push(path.clone());
+            }
+            if prefix == "gui/src/" {
+                derived.extend(closure_writers_in(&path, &clean));
+            }
+        }
+    }
+    assert!(
+        closures.is_empty(),
+        "closure writers in production code: {closures:?}"
+    );
+    assert!(
+        derived.is_empty(),
+        "GUI code names a closure entry point of the core instead of a named command: {derived:?}"
+    );
+    let mut hist = Vec::new();
+    collect_rs(&core_src().join("history"), &mut hist);
+    hist.push(core_src().join("history.rs"));
+    for f in hist {
+        let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
+        for pat in [
+            "Arc<ProjectData>",
+            "Vec<ProjectData>",
+            "Box<ProjectData>",
+            "before: ProjectData",
+            "snapshot: ProjectData",
+        ] {
+            assert!(
+                find_pattern(&clean, pat).is_empty(),
+                "{}: `{pat}`: history steps keep typed inverses, never a project snapshot",
+                f.display()
+            );
+        }
+    }
+}

@@ -43,7 +43,7 @@ impl App {
             .data()
             .loops
             .iter()
-            .any(|l| self.doc.selection().contains(&l.id.get()) && l.rc.is_some() && l.closed())
+            .any(|l| self.doc.selection().contains(&l.id) && l.rc.is_some() && l.closed())
     }
 
     /// Cuts fingers into the edges of every selected rectangle. The thickness of the material is the stock's.
@@ -116,24 +116,8 @@ impl App {
         if made.is_empty() {
             return None;
         }
-        let new_sel = self.edit(Some(patiocnc_core::i18n::tr("Finger joints")), |d| {
-            let removed: Vec<usize> = made.iter().map(|(i, _)| *i).collect();
-            let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();
-            let gone: Vec<u64> = removed
-                .iter()
-                .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                .map(|id| id.get())
-                .collect();
-            for &i in removed.iter().rev() {
-                d.loops.remove(i);
-            }
-            shapes::tabs_drop(&mut d.ops, &gone);
-            let start = d.loops.len();
-            d.loops.extend(new);
-            patiocnc_core::ids::normalize(d);
-            d.loops[start..].iter().map(|l| l.id.get()).collect()
-        });
-        self.doc.set_selection(new_sel);
+        let r = patiocnc_core::commands::generate::finger_joints(&mut self.doc, made);
+        self.command(r)?;
         Some(if dogs > 0 {
             tr_n(
                 dogs as u64,
@@ -143,68 +127,6 @@ impl App {
         } else {
             tr("Fingers cut.").into()
         })
-    }
-}
-
-impl App {
-    /// Cuts the fingers again for the stock's thickness, in every set of shapes made by the Fingers tool that was cut for another one.
-    /// Shapes that were changed since (resized, turned, edited) stay as they are and forget their fingers.
-    pub fn refit_fingers(&mut self) {
-        let t = self.doc.data().stock.t;
-        let d = self.doc.data();
-        let mut ids: Vec<i64> = d
-            .loops
-            .iter()
-            .filter_map(|l| {
-                l.fj.as_ref()
-                    .filter(|s| (s.depth - t).abs() > 1e-9)
-                    .map(|s| s.id)
-            })
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        if ids.is_empty() {
-            return;
-        }
-        // an automatic follow-up of a thickness change: it joins the step of that change when it is still open (typing the
-        // thickness), otherwise it is a step of its own
-        let refit = |d: &mut patiocnc_core::model::ProjectData| {
-            let mut msg = None;
-            for id in ids {
-                let idx: Vec<usize> = (0..d.loops.len())
-                    .filter(|&i| d.loops[i].fj.as_ref().is_some_and(|s| s.id == id))
-                    .collect();
-                let group: Vec<&patiocnc_core::model::LoopData> =
-                    idx.iter().map(|&i| &d.loops[i]).collect();
-                match joints::refit(&group, t) {
-                    joints::Refit::Done(ls) if ls.len() == idx.len() => {
-                        for (&i, l) in idx.iter().zip(ls) {
-                            let (sid, ops) = (d.loops[i].id, d.loops[i].ops.clone());
-                            d.loops[i] = patiocnc_core::model::LoopData { id: sid, ops, ..l };
-                        }
-                    }
-                    joints::Refit::Done(_) | joints::Refit::Stale => {
-                        for &i in &idx {
-                            d.loops[i].fj = None;
-                        }
-                    }
-                    joints::Refit::Unfit => {
-                        msg = Some(tr_f("The fingers do not fit a material {t} mm thick: they stay as they were.", &[("t", &t)]));
-                    }
-                }
-            }
-            msg
-        };
-        let msg = if self.doc.in_continuous() {
-            self.edit_continuous(None, refit)
-        } else {
-            self.edit(None, refit)
-        };
-        if let Some(m) = msg {
-            if self.ui.error.is_none() {
-                self.say(crate::app::Level::Warning, m);
-            }
-        }
     }
 }
 
@@ -345,7 +267,7 @@ mod tests {
             d.oid = 1;
         });
         let id = a.doc.data().loops[0].id;
-        a.doc.set_selection([id.get()].into_iter().collect());
+        a.doc.set_selection([id].into_iter().collect());
         assert!(a.selection_has_rect());
         let n0 = a.doc.data().loops[0].pts.len();
         let msg = a
@@ -366,7 +288,7 @@ mod tests {
         assert_eq!(a.doc.data().loops[0].pts.len(), n0);
         assert_eq!(a.doc.data().loops[0].id, id);
         // slots with dogbones add reliefs
-        a.doc.set_selection([id.get()].into_iter().collect());
+        a.doc.set_selection([id].into_iter().collect());
         let msg = a
             .finger_selection(
                 [Edge::Slots, Edge::Flat, Edge::Flat, Edge::Flat],
@@ -394,13 +316,13 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         let (r_id, c_id) = (a.doc.data().loops[0].id, a.doc.data().loops[1].id);
-        a.doc.set_selection([c_id.get()].into_iter().collect());
+        a.doc.set_selection([c_id].into_iter().collect());
         assert!(!a.selection_has_rect());
         assert!(a
             .finger_selection([Edge::Tabs; 4], 10.0, 0.0, None)
             .unwrap()
             .contains("Select a rectangle"));
-        a.doc.set_selection([r_id.get()].into_iter().collect());
+        a.doc.set_selection([r_id].into_iter().collect());
         assert!(a
             .finger_selection([Edge::Flat; 4], 10.0, 0.0, None)
             .unwrap()
@@ -414,6 +336,16 @@ mod tests {
             )
             .unwrap()
             .contains("do not fit"));
+    }
+
+    impl App {
+        /// The stock thickness becomes `t`, as the stock card sets it (finger joints follow in the same step).
+        fn set_thickness(&mut self, t: f64) {
+            let mut s = self.doc.data().stock.clone();
+            s.t = t;
+            let r = patiocnc_core::commands::project::set_stock(&mut self.doc, s, false);
+            self.command(r);
+        }
     }
 
     fn depth_of(a: &App) -> f64 {
@@ -440,7 +372,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection([a.doc.data().loops[0].id.get()].into_iter().collect());
+            .set_selection([a.doc.data().loops[0].id].into_iter().collect());
         a.finger_selection(
             [Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat],
             10.0,
@@ -449,11 +381,14 @@ mod tests {
         );
         let finger_id = a.doc.data().loops[0].id;
         assert!((depth_of(&a) - 3.0).abs() < 1e-6);
-        a.edit(None, |d| {
-            d.stock.t = 6.0;
-        });
-        a.refit_fingers();
+        a.set_thickness(6.0);
         assert_eq!(a.doc.data().loops[0].id, finger_id, "refit keeps shape id");
+        assert!((depth_of(&a) - 6.0).abs() < 1e-6, "{}", depth_of(&a));
+        // one undo puts the thickness and the fingers back together, and nothing re-applies the refit afterwards
+        a.doc.undo(patiocnc_core::history::Scope::All);
+        assert_eq!(a.doc.data().stock.t, 3.0);
+        assert!((depth_of(&a) - 3.0).abs() < 1e-6, "{}", depth_of(&a));
+        a.doc.redo(patiocnc_core::history::Scope::All);
         assert!((depth_of(&a) - 6.0).abs() < 1e-6, "{}", depth_of(&a));
         // the same as cutting them for 6 mm in the first place
         let mut b = App::new(None);
@@ -472,7 +407,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         b.doc
-            .set_selection([b.doc.data().loops[0].id.get()].into_iter().collect());
+            .set_selection([b.doc.data().loops[0].id].into_iter().collect());
         b.finger_selection(
             [Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat],
             10.0,
@@ -495,9 +430,8 @@ mod tests {
                     c[0] += 5000;
                 }
             }
-            d.stock.t = 4.0;
         });
-        a.refit_fingers();
+        a.set_thickness(4.0);
         assert!((depth_of(&a) - 4.0).abs() < 1e-6);
         a.edit(None, |d| {
             for l in d.loops.iter_mut() {
@@ -507,10 +441,7 @@ mod tests {
             }
         });
         let before = a.doc.data().loops.clone();
-        a.edit(None, |d| {
-            d.stock.t = 5.0;
-        });
-        a.refit_fingers();
+        a.set_thickness(5.0);
         assert_eq!(
             a.doc
                 .data()

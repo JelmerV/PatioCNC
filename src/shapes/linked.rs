@@ -8,6 +8,7 @@ use crate::clip::Path;
 use crate::i18n::{tr, tr_f};
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData, ShapeGroup};
+use crate::selection::Selection;
 
 use super::tile_fill::{Pattern, TileFill};
 use super::{round_corners_at, CornerKind, LinkedOffset};
@@ -237,6 +238,11 @@ fn current(d: &ProjectData, feature: &Feature) -> Feature {
     feature
 }
 
+/// Whether the project has a linked feature for [`refresh`] to look at.
+pub(crate) fn any(d: &ProjectData) -> bool {
+    d.groups.iter().any(|g| g.linked.is_some())
+}
+
 /// Whether `l` is an outline a linked feature derives: it changes through the feature, not by hand.
 pub fn is_result(d: &ProjectData, l: &LoopData) -> bool {
     l.grp
@@ -246,11 +252,11 @@ pub fn is_result(d: &ProjectData, l: &LoopData) -> bool {
 /// True when the selection holds a linked result without every source it follows. Moving, resizing or
 /// reshaping only the result would be undone by the next refresh, so such an edit is refused instead.
 /// With its sources selected too, the result follows them.
-pub fn held(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
+pub fn held(d: &ProjectData, sel: &Selection) -> bool {
     d.groups.iter().any(|g| {
         g.linked.as_ref().is_some_and(|f| {
-            members(d, g.id).any(|l| sel.contains(&l.id.get()))
-                && current(d, f).sources().any(|s| !sel.contains(&s.get()))
+            members(d, g.id).any(|l| sel.contains(&l.id))
+                && current(d, f).sources().any(|s| !sel.contains(&s))
         })
     })
 }
@@ -304,14 +310,13 @@ pub fn sources_of(d: &ProjectData, group: i64) -> Vec<ObjectId> {
         .map_or_else(Vec::new, |f| current(d, f).sources().collect())
 }
 
-pub fn selected<'a>(d: &'a ProjectData, selection: &BTreeSet<u64>) -> Option<(i64, &'a Feature)> {
-    let first = ObjectId::from_wire(*selection.first()?);
+pub fn selected<'a>(d: &'a ProjectData, selection: &Selection) -> Option<(i64, &'a Feature)> {
+    let first = *selection.first()?;
     let id = d.loops.iter().find(|l| l.id == first)?.grp?;
     let group = d.groups.iter().find(|g| g.id == id)?;
     let link = group.linked.as_ref()?;
-    (members(d, id).count() == selection.len()
-        && members(d, id).all(|l| selection.contains(&l.id.get())))
-    .then_some((id, link))
+    (members(d, id).count() == selection.len() && members(d, id).all(|l| selection.contains(&l.id)))
+        .then_some((id, link))
 }
 
 fn matches<'a>(paths: &[Path], mut shapes: impl Iterator<Item = &'a LoopData>) -> bool {
@@ -397,7 +402,7 @@ pub fn put(
     editing: Option<i64>,
     feature: Feature,
     layer: Option<LayerId>,
-) -> Result<BTreeSet<u64>, &'static str> {
+) -> Result<Selection, &'static str> {
     let feature = current(d, &feature);
     let paths = feature.contours(d)?;
     let links = links(d);
@@ -444,19 +449,19 @@ pub fn put(
         id
     };
     materialize(d, id, paths, layer);
-    Ok(members(d, id).map(|l| l.id.get()).collect())
+    Ok(members(d, id).map(|l| l.id).collect())
 }
 
 /// Create the existing pocket and plug operations, then retain the mirror as a saved feature.
 pub fn add_inlay(
     d: &mut ProjectData,
-    selection: &BTreeSet<u64>,
+    selection: &Selection,
     layer: Option<LayerId>,
-) -> Result<BTreeSet<u64>, &'static str> {
+) -> Result<Selection, &'static str> {
     let sources: Vec<_> = d
         .loops
         .iter()
-        .filter(|l| l.closed() && l.arr.is_none() && selection.contains(&l.id.get()))
+        .filter(|l| l.closed() && l.arr.is_none() && selection.contains(&l.id))
         .map(|l| l.id)
         .collect();
     if sources.is_empty() || sources.len() != selection.len() {
@@ -623,26 +628,46 @@ pub(crate) fn refresh(d: &mut ProjectData) {
 }
 
 /// [`refresh`], skipping each feature whose inputs and outlines are as `memo` last saw them.
+///
+/// A pass resolves the features in the dependency order it finds when it starts. What an inlay follows is not fixed,
+/// though: its sources are whatever its pocket cuts, and that can be the result of another feature, which the same pass
+/// replaces. So passes repeat until one changes nothing, and a refreshed project is always one that a further refresh
+/// leaves alone (`Document` refuses an undo that would reach any other state). Each pass settles at least one more
+/// level of features, hence the bound.
 pub(crate) fn refresh_with(d: &mut ProjectData, memo: &mut Memo) {
+    let features = d.groups.iter().filter(|g| g.linked.is_some()).count();
+    for _ in 0..=features {
+        if !refresh_pass(d, memo) {
+            break;
+        }
+    }
+}
+
+/// One pass of [`refresh_with`]; true when it changed the project.
+fn refresh_pass(d: &mut ProjectData, memo: &mut Memo) -> bool {
     let links = links(d);
     memo.0.retain(|id, _| links.iter().any(|(g, _)| g == id));
     if links.is_empty() {
-        return;
+        return false;
     }
+    let mut changed = false;
     // an inlay's sources are the outlines its pocket cuts now
     for g in &mut d.groups {
         if let Some(stored @ Feature::InlayPlug { .. }) = &mut g.linked {
             if let Some((_, now)) = links.iter().find(|(id, _)| *id == g.id) {
                 if stored != now {
                     *stored = now.clone();
+                    changed = true;
                 }
             }
         }
     }
     let owners = owners(d, &links);
     let occupied: HashSet<_> = owners.values().copied().collect();
+    let groups = d.groups.len();
     d.groups
         .retain(|g| g.linked.is_none() || occupied.contains(&g.id));
+    changed |= d.groups.len() != groups;
     let (ready, mut invalid) = ordered(&links, &owners);
     for (id, def) in ready {
         if !occupied.contains(id) {
@@ -660,6 +685,7 @@ pub(crate) fn refresh_with(d: &mut ProjectData, memo: &mut Memo) {
                 if unchanged || can_replace(d, *id) {
                     if !unchanged {
                         materialize(d, *id, paths, None);
+                        changed = true;
                     }
                     match inputs {
                         Some(i) => memo.0.insert(*id, (i, members_hash(d, *id))),
@@ -672,6 +698,7 @@ pub(crate) fn refresh_with(d: &mut ProjectData, memo: &mut Memo) {
         memo.0.remove(id);
         invalid.insert(*id);
     }
+    changed
 }
 
 /// Refuse generation if an assigned feature depends on invalid or outdated outlines.

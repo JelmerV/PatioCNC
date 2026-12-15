@@ -10,7 +10,6 @@ use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{CustomFeeds, LoopData, Machine, Operation, ProjectFile, Tool};
 use patiocnc_core::verify::trace;
 use patiocnc_core::{generate, shapes, Output, Units};
-use std::collections::BTreeSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 struct Rng(u64);
@@ -294,9 +293,10 @@ fn random_project(seed: u64) -> ProjectFile {
             }
         }
         if kind == patiocnc_core::opkind::OpKind::Inlay {
-            let sel: BTreeSet<u64> = d.loops[first..].iter().map(|l| l.id.get()).collect();
+            let sel: patiocnc_core::selection::Selection =
+                d.loops[first..].iter().map(|l| l.id).collect();
             for i in &sel {
-                let k = d.loops.iter().position(|l| l.id.get() == *i).unwrap();
+                let k = d.loops.iter().position(|l| l.id == *i).unwrap();
                 d.loops[k].set_operation(None);
             }
             shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay);

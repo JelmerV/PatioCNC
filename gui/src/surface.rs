@@ -28,25 +28,15 @@ impl Default for SurfaceTool {
 impl App {
     /// Adds the surfacing operation, as the dialog set it. With `fill_area` the stock becomes the size of the machine's work area first.
     pub fn add_surface(&mut self, spec: &SurfaceSpec, fill_area: bool) -> Option<String> {
-        let mut d = self.doc.data().clone();
-        if fill_area {
-            if let Some(m) = d.machine.clone() {
-                d.stock.w = m.x;
-                d.stock.h = m.y;
-            }
-        }
-        match surface::add_surfacing(&mut d, spec) {
-            Ok(_) => {
-                self.edit(Some(patiocnc_core::i18n::tr("Surface the stock")), |p| {
-                    *p = d
-                });
-                Some(if spec.first {
-                    tr("Surfacing added: it runs first.").into()
-                } else {
-                    tr("Surfacing added: it runs last.").into()
-                })
-            }
-            Err(e) => Some(e),
+        let r = patiocnc_core::commands::generate::add_surfacing(&mut self.doc, spec, fill_area);
+        match self.command(r) {
+            Some(Ok(())) => Some(if spec.first {
+                tr("Surfacing added: it runs first.").into()
+            } else {
+                tr("Surfacing added: it runs last.").into()
+            }),
+            Some(Err(e)) => Some(e),
+            None => None,
         }
     }
 }

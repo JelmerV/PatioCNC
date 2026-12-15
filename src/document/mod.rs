@@ -1,19 +1,33 @@
-//! The open project: the only writer of its data. Every user edit goes through [`Document::edit`] (one undo step) or
-//! [`Document::edit_continuous`] (one undo step for a whole drag or typing session), which run `ids::normalize` and
-//! `shapes::repair_refs` after the change, record the step, bump the edit version and say which part of the project changed.
-//! There is no `&mut ProjectData` accessor and no other mutation closure: view state (`act`, `hidden_ops`), the automatic
+//! The open project: the only writer of its data. Every edit is a batch of typed changes (`edit::Change`) applied through
+//! the inverse journal (`history::journal`): [`Document::apply`] makes one undo step, [`Document::apply_continuous`] joins a
+//! frame to the open gesture (a drag, a slider, typing), which [`Document::end_continuous`] closes into one step and
+//! [`Document::cancel_continuous`] takes back. Each batch is validated against the state it produces, its inverse is
+//! recorded, the edit version is bumped and the part of the project that changed is reported. Application commands
+//! (`crate::commands`) build the batches. The results of linked features (`shapes::linked`) follow every edit in the same
+//! journal entry (`Journal::record_followed`; an edit whose refresh is refused is refused); an undo or redo that would leave
+//! one behind is refused.
+//! There is no `&mut ProjectData` accessor and no mutation closure: view state (`act`, `hidden_ops`), the automatic
 //! syncs with the tool library and the machine list, and the scratch copies of tool previews each have a narrow method.
 //!
 //! The GUI, the CLI, tests and fuzz runs all edit a project through it (`docs/architecture/document.md`).
-use crate::history::{self, History, Scope};
-use crate::ids::OperationId;
+use crate::history::journal::{Gesture, Selection, StepError};
+use crate::history::{History, Scope};
+use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Machine, ProjectData, ProjectFile, Tool};
-use crate::{ids, machines, shapes, toollib};
+use crate::{ids, shapes};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+mod derive;
+mod draft;
 pub mod edit;
 pub mod journaled;
+pub(crate) mod label;
+
+pub(crate) use derive::changes as derive_changes;
+pub use draft::Draft;
+use edit::{Change, EditError};
+use journaled::LibrarySync;
 
 /// Which part of the project an edit (or an undo/redo step) changed ("Drawing, rest and view" in the spec).
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,12 +43,69 @@ impl Changed {
     pub fn any(self) -> bool {
         self.drawing || self.rest
     }
+    /// What changed in this or in `other`.
+    pub fn or(self, other: Changed) -> Changed {
+        Changed {
+            drawing: self.drawing || other.drawing,
+            rest: self.rest || other.rest,
+        }
+    }
 }
 
-/// An open continuous gesture: its undo snapshot is the open entry on top of `hist.undo`.
-struct ContinuousEdit {
-    /// Whether the project had unsaved changes before the gesture: a gesture that ends where it began puts this back.
-    before_modified: bool,
+/// Why [`Document::undo`] or [`Document::redo`] refuses a step that is on the list ([`Document::step_refusal`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepRefusal {
+    /// The step would have to skip a later step it cannot commute with.
+    Skips,
+    /// The step would leave the result of a linked feature (`shapes::linked`) behind the shapes and operations it follows.
+    Linked,
+}
+
+/// Why [`Document::try_undo`] or [`Document::try_redo`] took no step although one is on the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StepFailure {
+    /// The step is refused ([`Document::step_refusal`]); nothing changed.
+    Refused(StepRefusal),
+    /// The step's replay failed validation: nothing changed and the step stays on its list. Not expected; a project
+    /// changed outside its history can cause it.
+    Invalid(EditError),
+}
+
+/// An open gesture that could not be closed the way it was asked to ([`Document::take_gesture_failure`]). Not expected:
+/// its net change, or the replay that takes it back, failed validation against the project, which only a project changed
+/// outside its history can cause. Never silent, and never a change left in the project that the history does not account
+/// for without saying so.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GestureFailure {
+    /// Its net change could not be recorded as one undo step, so it was taken back: the project, the selection and the
+    /// unsaved-changes flag are as they were before the gesture.
+    RolledBack { error: EditError },
+    /// Cancelled, but it could not be taken back, so its change was kept as one undo step.
+    Kept { error: EditError },
+    /// Neither recorded nor taken back (the replay that takes it back checks the same state, so the two usually fail
+    /// together). The change stays in the project, which is unsaved, and the undo and redo lists are cleared: their steps
+    /// were recorded against the project without the change and could no longer be replayed faithfully over it.
+    Stranded { error: EditError },
+}
+
+/// The typed changes that bring the results of the linked features (`shapes::linked`) up to date with `data`: empty when
+/// there is no linked feature or every result already follows its sources. The refresh runs on a private copy, which never
+/// reaches the journal; a refused refresh refuses the edit it follows ([`EditError::FollowUp`]), so every state an edit
+/// leaves has its results up to date.
+fn linked_changes(data: &ProjectData, memo: &mut shapes::linked::Memo) -> Vec<Change> {
+    #[cfg(test)]
+    if tests::fail_linked_refresh() {
+        // a refresh the journal refuses: the result names a shape that does not exist
+        return vec![Change::Shape(edit::ListEdit::Remove {
+            id: ObjectId::from_wire(999_999_999),
+        })];
+    }
+    if !shapes::linked::any(data) {
+        return Vec::new();
+    }
+    let mut refreshed = data.clone();
+    shapes::linked::refresh_with(&mut refreshed, memo);
+    derive_changes(data, &refreshed)
 }
 
 /// Edit versions of a scratch copy start here, so the memos of a preview never match a version the real project reaches later.
@@ -42,16 +113,27 @@ const SCRATCH_VER: u64 = 1 << 63;
 
 /// The open project with its undo history, selection and save state.
 pub struct Document {
-    /// Private, with no `&mut` accessor and no unrestricted closure: [`Document::edit`] and [`Document::edit_continuous`] are the
-    /// way to change it (`tests/document_lint.rs` checks this file for others).
+    /// Private, with no `&mut` accessor and no closure over it: typed batches ([`Document::apply`],
+    /// [`Document::apply_continuous`]) are the way to change it (`tests/document_lint.rs` checks this file for others).
     file: ProjectFile,
     hist: History,
-    sel: BTreeSet<u64>,
+    sel: Selection,
     edit_ver: u64,
     edit_snap: Option<(u64, Arc<ProjectData>)>,
-    /// `history::part_fingerprints` of the data at an edit version, so a continuous frame hashes the project once, not twice.
-    edit_fp: Option<(u64, (u64, u64))>,
-    continuous: Option<ContinuousEdit>,
+    /// An open typed gesture ([`Document::apply_continuous`]) and whether the project was dirty before it.
+    gesture: Option<(Gesture, bool)>,
+    /// Library syncs that arrived during a typed gesture: applied in order when it closes.
+    deferred: Vec<LibrarySync>,
+    /// Labels of the undo and redo steps library syncs discarded since [`Document::take_dropped_steps`] last asked.
+    dropped: Vec<String>,
+    /// The last batch refused since [`Document::take_refusal`] last asked.
+    refused: Option<EditError>,
+    /// The last gesture that could not be closed as asked, since [`Document::take_gesture_failure`] last asked.
+    gesture_failure: Option<GestureFailure>,
+    /// A copy equal to the project, kept between frames for the commands that run a project helper on a working copy
+    /// (`commands::derived`): a panel drawn every frame then clones the project only after it changed, not every frame.
+    /// Every write of the data drops it ([`Document::bump`]; the view setters keep it in step).
+    working: Option<ProjectData>,
     path: String,
     modified: bool,
     /// The project as it was when last opened or saved (the comparison window); `None` for one never saved.
@@ -70,16 +152,22 @@ impl Document {
     /// A document for a project just opened, made, recovered or loaded as a sample: ids normalized, references repaired, empty
     /// history, nothing selected, no unsaved changes.
     pub fn new(mut file: ProjectFile, path: String) -> Document {
+        ids::normalize(&mut file.data);
+        shapes::repair_refs(&mut file.data);
         let mut linked = shapes::linked::Memo::default();
-        Self::fix_up(&mut file.data, &mut linked);
+        shapes::linked::refresh_with(&mut file.data, &mut linked);
         Document {
             file,
             hist: History::default(),
             sel: BTreeSet::new(),
             edit_ver: 0,
             edit_snap: None,
-            edit_fp: None,
-            continuous: None,
+            gesture: None,
+            deferred: Vec::new(),
+            dropped: Vec::new(),
+            refused: None,
+            gesture_failure: None,
+            working: None,
             path,
             modified: false,
             saved: None,
@@ -118,206 +206,328 @@ impl Document {
     fn bump(&mut self) {
         self.edit_ver = self.edit_ver.wrapping_add(1);
         self.edit_snap = None;
-        self.edit_fp = None;
+        self.working = None;
     }
 
-    /// The fingerprints of the data as it is now, worked out at most once per edit version (every change of the fingerprinted
-    /// data bumps the version, as the memos keyed on it rely on; view state is not fingerprinted).
-    fn fingerprints(&mut self) -> (u64, u64) {
-        match self.edit_fp {
-            Some((v, fp)) if v == self.edit_ver => fp,
-            _ => {
-                let fp = history::part_fingerprints(&self.file.data);
-                self.edit_fp = Some((self.edit_ver, fp));
-                fp
+    /// A copy equal to the project to run a helper on (`commands::derived`): the one kept from an earlier frame, or a new clone.
+    pub(crate) fn take_working_copy(&mut self) -> ProjectData {
+        match self.working.take() {
+            Some(w) => {
+                debug_assert!(
+                    w == self.file.data,
+                    "the kept working copy follows the project"
+                );
+                w
             }
+            None => self.file.data.clone(),
         }
     }
 
-    fn fix_up(d: &mut ProjectData, linked: &mut shapes::linked::Memo) {
-        ids::normalize(d);
-        shapes::repair_refs(d);
-        shapes::linked::refresh_with(d, linked);
-    }
-
-    fn changed_between(a: (u64, u64), b: (u64, u64)) -> Changed {
-        Changed {
-            drawing: a.0 != b.0,
-            rest: a.1 != b.1,
+    /// Keeps `w` for the next working-copy command when it equals the project (after a command applied its changes, or
+    /// when it changed nothing); drops it otherwise.
+    pub(crate) fn keep_working_copy(&mut self, w: ProjectData) {
+        if w == self.file.data {
+            self.working = Some(w);
         }
     }
 
-    /// One discrete undo step named `label` (or, when `None`, by `changes::label`). Closes an open continuous step first.
-    /// When nothing changed there is no step, the edit version stays and `Changed::default()` comes back.
-    pub fn edit<R>(
-        &mut self,
-        label: Option<&str>,
-        f: impl FnOnce(&mut ProjectData) -> R,
-    ) -> (R, Changed) {
-        self.end_continuous();
-        let before = self.file.data.clone();
-        let r = f(&mut self.file.data);
-        Self::fix_up(&mut self.file.data, &mut self.linked);
-        let changed = Changed {
-            drawing: !history::drawing_eq(&before, &self.file.data),
-            rest: !history::rest_eq(&before, &self.file.data),
-        };
-        if changed.any() {
-            self.hist.push(before);
-            if let (Some(l), Some(e)) = (label, self.hist.undo.last_mut()) {
-                e.label = Some(l.to_string());
-            }
-            self.hist.classify(&self.file.data);
-            self.bump();
-            self.modified = true;
-        }
-        (r, changed)
-    }
-
-    /// One frame of a continuous edit (a drag, a slider, typing a value): joins the open gesture or opens one, which takes the
-    /// only undo snapshot of the gesture. `Changed` says what this frame changed (a frame that moves a shape back towards where it
-    /// started is a change too), and every frame that changed something bumps the edit version. [`Document::end_continuous`]
-    /// closes the gesture into one undo step, or none when it ended where it began.
-    ///
-    /// The gesture opens at its first frame that changes something, so a panel can run its widgets through this every frame: a
-    /// frame that changes nothing costs one fingerprint (the one from before the frame is kept per edit version), takes no
-    /// snapshot and opens no gesture. The snapshot of the state before the gesture is the shared [`Document::edit_snapshot`] when
-    /// it is current, so it is cloned at most once per edit version.
-    pub fn edit_continuous<R>(
-        &mut self,
-        label: Option<&str>,
-        f: impl FnOnce(&mut ProjectData) -> R,
-    ) -> (R, Changed) {
-        let ver = self.edit_ver;
-        // the state before this frame, kept only when this frame may open the gesture
-        let before = if self.continuous.is_none() {
-            Some(self.take_snapshot())
-        } else {
-            None
-        };
-        let fp0 = self.fingerprints();
-        let r = f(&mut self.file.data);
-        let mut fp1 = history::part_fingerprints(&self.file.data);
-        if fp1 != fp0 {
-            Self::fix_up(&mut self.file.data, &mut self.linked);
-            fp1 = history::part_fingerprints(&self.file.data);
-        }
-        let changed = Self::changed_between(fp0, fp1);
-        match before {
-            Some(snap) if changed.any() => {
-                self.hist
-                    .push(Arc::try_unwrap(snap).unwrap_or_else(|a| (*a).clone()));
-                if let (Some(l), Some(e)) = (label, self.hist.undo.last_mut()) {
-                    e.label = Some(l.to_string());
-                }
-                self.hist.open = true;
-                self.continuous = Some(ContinuousEdit {
-                    before_modified: self.modified,
-                });
-            }
-            // nothing changed: the snapshot is still the current one
-            Some(snap) => self.edit_snap = Some((ver, snap)),
-            None => {}
-        }
-        if changed.any() {
-            self.bump();
-            self.modified = true;
-            self.edit_fp = Some((self.edit_ver, fp1));
-        }
-        (r, changed)
-    }
-
-    /// The current snapshot, taken out of the cache (cloned from the data when the cache is stale).
-    fn take_snapshot(&mut self) -> Arc<ProjectData> {
-        match self.edit_snap.take() {
-            Some((v, snap)) if v == self.edit_ver => snap,
-            _ => Arc::new(self.file.data.clone()),
-        }
+    /// Keeps `w`, which the caller has just found equal to the project, without comparing again.
+    pub(crate) fn keep_equal_working_copy(&mut self, w: ProjectData) {
+        debug_assert!(
+            w == self.file.data,
+            "the kept working copy equals the project"
+        );
+        self.working = Some(w);
     }
 
     /// Whether a continuous gesture is open.
     pub fn in_continuous(&self) -> bool {
-        self.continuous.is_some()
+        self.gesture.is_some()
     }
 
     /// Closes the open continuous gesture, if any. One that ended exactly where it began leaves no undo step, keeps the redo list
     /// and puts the unsaved-changes flag back as it was; any other becomes one classified undo step.
     pub fn end_continuous(&mut self) {
-        let Some(c) = self.continuous.take() else {
-            return;
-        };
-        self.hist.open = false;
-        let same = self.hist.undo.last().is_some_and(|e| {
-            e.kind.is_none()
-                && history::drawing_eq(&e.snap, &self.file.data)
-                && history::rest_eq(&e.snap, &self.file.data)
-        });
-        if same {
-            self.hist.undo.pop();
-            self.modified = c.before_modified;
-        } else {
-            self.hist.classify(&self.file.data);
+        self.close_gesture();
+    }
+
+    /// One discrete typed step: applies `changes` atomically through the journal, validated against the final state, and
+    /// records their inverse (none when nothing in the drawing or the rest changed). `label` names the step; `None` names it
+    /// from the change (`changes::label`). Closes an open continuous step first. Objects the step deletes leave the selection
+    /// (M7). On an error nothing changes.
+    pub fn apply(
+        &mut self,
+        label: Option<&str>,
+        changes: Vec<Change>,
+    ) -> Result<Changed, EditError> {
+        self.apply_selecting(label, changes, None)
+    }
+
+    /// [`Document::apply`] that also makes `select` the selection, as part of the step (undo puts the earlier one back).
+    pub fn apply_selecting(
+        &mut self,
+        label: Option<&str>,
+        changes: Vec<Change>,
+        select: Option<Selection>,
+    ) -> Result<Changed, EditError> {
+        self.end_continuous();
+        // the kept working copy follows only the writes that report a change: drop it before any other
+        if !changes.is_empty() {
+            self.working = None;
+        }
+        let mut sel = self.sel.clone();
+        let memo = &mut self.linked;
+        let changed = self
+            .hist
+            .record_followed(
+                &mut self.file.data,
+                &mut sel,
+                label.map(str::to_string),
+                changes,
+                select,
+                |data| linked_changes(data, memo),
+            )
+            .inspect_err(|e| self.refused = Some(e.clone()))?;
+        self.sel = sel;
+        if changed.any() {
+            self.bump();
+            self.modified = true;
+        }
+        Ok(changed)
+    }
+
+    /// True when the next undo (or redo) of `scope` would leave a linked result behind its sources. Every state an edit
+    /// left has its results up to date, so stepping back and forth in order never does. A step that reaches a state no
+    /// edit left can: a drawing step that skips a later step of the rest which a result reads too (the layers an inlay
+    /// pocket cuts), or the redo of such a step after the drawing changed. The results cannot follow there: the steps
+    /// still on the lists name the outlines as they were recorded, and a refreshed result has others. A drawing undo that
+    /// skips steps is checked along the way the Edit menu then takes them back as well, so the Edit menu's undo is never
+    /// the one refused. The step is tried on a copy; projects without linked features pay nothing.
+    fn step_strands_linked(&mut self, scope: Scope, undo: bool) -> bool {
+        if !shapes::linked::any(&self.file.data) && !self.hist.next_writes_groups(scope, undo) {
+            return false;
+        }
+        let memo = &mut self.linked;
+        !self.hist.step_keeps(&self.file.data, scope, undo, |after| {
+            if !shapes::linked::any(after) {
+                return true;
+            }
+            let mut refreshed = after.clone();
+            shapes::linked::refresh_with(&mut refreshed, memo);
+            refreshed == *after
+        })
+    }
+
+    /// One frame of a typed continuous gesture (a drag, a slider): applies `changes` now and joins them to the open gesture,
+    /// opening one named `label` (`None`: named from its net change) when none is open. [`Document::end_continuous`] records
+    /// the net change as one step, none when it ended where it began; [`Document::cancel_continuous`] puts back the state from
+    /// before it. Library syncs that arrive meanwhile wait until it closes. On an error this frame changes nothing.
+    pub fn apply_continuous(
+        &mut self,
+        label: Option<&str>,
+        changes: Vec<Change>,
+    ) -> Result<Changed, EditError> {
+        // a widget drawn every frame passes an empty batch when nothing moved: it must not close a drag
+        if changes.is_empty() {
+            return Ok(Changed::default());
+        }
+        self.working = None;
+        let mut sel = self.sel.clone();
+        let (gesture, _) = self
+            .gesture
+            .get_or_insert_with(|| (Gesture::new(label.map(str::to_string), &sel), self.modified));
+        // the linked results follow this frame inside the same gesture, so the whole drag stays one step; a refused
+        // refresh refuses the frame
+        let memo = &mut self.linked;
+        let (changed, revised) = gesture
+            .update(&mut self.file.data, &mut sel, changes, None, |data| {
+                linked_changes(data, memo)
+            })
+            .inspect_err(|e| self.refused = Some(e.clone()))?;
+        self.sel = sel;
+        if revised {
+            self.bump();
+        }
+        if changed.any() {
+            self.modified = true;
+        }
+        Ok(changed)
+    }
+
+    /// Cancels the open continuous gesture (Esc during a drag): the content and selection from before it come back, with no
+    /// step and the unsaved-changes flag as it was. Ids it handed out are not handed out again. What came back is returned.
+    /// A gesture that cannot be taken back is kept as one undo step if it can be recorded, and otherwise reported
+    /// ([`Document::take_gesture_failure`]).
+    pub fn cancel_continuous(&mut self) -> Changed {
+        let mut changed = Changed::default();
+        if let Some((gesture, before_modified)) = self.gesture.take() {
+            self.working = None;
+            let mut sel = self.sel.clone();
+            match gesture.cancel(&mut self.file.data, &mut sel) {
+                Ok((c, revised)) => {
+                    changed = c;
+                    self.sel = sel;
+                    if revised {
+                        self.bump();
+                    }
+                    self.modified = before_modified;
+                }
+                // nothing came back: keep the change as one step if it can be recorded
+                Err(error) => {
+                    match gesture.commit(&mut self.hist, &mut self.file.data, &self.sel) {
+                        Ok(true) => {
+                            self.modified = true;
+                            self.gesture_failure = Some(GestureFailure::Kept { error });
+                        }
+                        // it ended where it began: nothing to take back
+                        Ok(false) => self.modified = before_modified,
+                        Err(_) => self.strand_gesture(error),
+                    }
+                }
+            }
+            self.flush_syncs();
+        }
+        changed
+    }
+
+    /// Commits the open typed gesture, if any, then applies the syncs that waited for it.
+    fn close_gesture(&mut self) {
+        if self.commit_gesture() {
+            self.flush_syncs();
         }
     }
 
-    /// One undo step of `scope`. Closes an open continuous step first; afterwards ids are normalized (the id counters are
-    /// never lowered), dangling references repaired and the selection pruned to shapes that still exist. `None` when there is
-    /// nothing to undo and when the step is refused ([`Document::step_refused`]).
+    /// Commits the open typed gesture, if any, leaving the syncs that waited for it. True when one was open. A gesture
+    /// whose net change cannot be recorded is taken back if it can be, and otherwise reported
+    /// ([`Document::take_gesture_failure`]).
+    fn commit_gesture(&mut self) -> bool {
+        let Some((gesture, before_modified)) = self.gesture.take() else {
+            return false;
+        };
+        self.working = None;
+        let sel = self.sel.clone();
+        match gesture.commit(&mut self.hist, &mut self.file.data, &sel) {
+            Ok(true) => {}
+            // ended where it began: no step, and the unsaved-changes flag as it was
+            Ok(false) => self.modified = before_modified,
+            // the net change could not be recorded: take the gesture back rather than keep a change no undo reaches
+            Err(error) => {
+                let mut sel = self.sel.clone();
+                match gesture.cancel(&mut self.file.data, &mut sel) {
+                    Ok(_) => {
+                        self.sel = sel;
+                        self.bump();
+                        self.modified = before_modified;
+                        self.gesture_failure = Some(GestureFailure::RolledBack { error });
+                    }
+                    Err(_) => self.strand_gesture(error),
+                }
+            }
+        }
+        true
+    }
+
+    /// A gesture that could be neither recorded nor taken back ([`GestureFailure::Stranded`]).
+    fn strand_gesture(&mut self, error: EditError) {
+        self.hist.clear();
+        self.bump();
+        self.modified = true;
+        self.gesture_failure = Some(GestureFailure::Stranded { error });
+    }
+
+    /// The last gesture that could not be closed as asked since the last call, if any ([`GestureFailure`]): the app tells
+    /// the person, and treats the project as changed. Empties it.
+    pub fn take_gesture_failure(&mut self) -> Option<GestureFailure> {
+        self.gesture_failure.take()
+    }
+
+    fn flush_syncs(&mut self) {
+        for sync in std::mem::take(&mut self.deferred) {
+            self.apply_sync(sync);
+        }
+    }
+
+    /// One undo step of `scope`. Closes an open continuous step first; afterwards the selection is pruned to shapes that
+    /// still exist. `None` when there is nothing to undo and when no step was taken: [`Document::try_undo`] says why.
     pub fn undo(&mut self, scope: Scope) -> Option<Changed> {
-        self.step(scope, true)
+        self.try_undo(scope).ok().flatten()
     }
     /// One redo step of `scope`, like [`Document::undo`].
     pub fn redo(&mut self, scope: Scope) -> Option<Changed> {
+        self.try_redo(scope).ok().flatten()
+    }
+
+    /// [`Document::undo`] that tells an empty list (`Ok(None)`) from a step that was refused or whose replay failed. On an
+    /// error nothing changed and the step stays on its list.
+    pub fn try_undo(&mut self, scope: Scope) -> Result<Option<Changed>, StepFailure> {
+        self.step(scope, true)
+    }
+    /// [`Document::redo`] like [`Document::try_undo`].
+    pub fn try_redo(&mut self, scope: Scope) -> Result<Option<Changed>, StepFailure> {
         self.step(scope, false)
     }
 
-    /// True when a step of `scope` is on the list but [`Document::undo`] (or redo) refuses it: [`History::next`] refuses it, or it
-    /// is a drawing step after which the reference repair would change the rest. Such a step takes away a shape that a manual tab
-    /// or another reference of the rest points at; the repair would drop that reference, and since a drawing redo puts back only
-    /// the drawing, it would not come back. The Edit menu (`Scope::All`) takes such a step back together with the rest.
+    /// True when a step of `scope` is on the list but [`Document::undo`] (or redo) refuses it ([`Document::step_refusal`]).
     pub fn step_refused(&mut self, scope: Scope, undo: bool) -> bool {
-        self.end_continuous();
-        self.hist.blocked(scope, undo) || self.repair_touches_rest(scope, undo)
+        self.step_refusal(scope, undo).is_some()
     }
 
-    fn repair_touches_rest(&mut self, scope: Scope, undo: bool) -> bool {
-        if scope != Scope::Drawing {
-            return false;
+    /// Why [`Document::undo`] (or redo) refuses the step of `scope` that is on the list, if it does. The step would have
+    /// to skip a later step it cannot commute with (`history::journal::StepError`): a drawing step that changed the rest
+    /// too is refused while a later step of the rest is there (M1), and so is a step whose replay overlaps what a skipped
+    /// step wrote or reads, such as taking away a shape a later manual tab points at. Or it would leave a linked result
+    /// behind its sources ([`StepRefusal::Linked`]). The Edit menu (`Scope::All`) takes a skipping step in order.
+    pub fn step_refusal(&mut self, scope: Scope, undo: bool) -> Option<StepRefusal> {
+        self.end_continuous();
+        if self.hist.blocked(scope, undo) {
+            Some(StepRefusal::Skips)
+        } else if self.step_strands_linked(scope, undo) {
+            Some(StepRefusal::Linked)
+        } else {
+            None
         }
-        let Some(stepped) = self.hist.preview(&self.file.data, scope, undo) else {
-            return false;
+    }
+
+    fn step(&mut self, scope: Scope, undo: bool) -> Result<Option<Changed>, StepFailure> {
+        self.end_continuous();
+        if self.hist.blocked(scope, undo) {
+            return Err(StepFailure::Refused(StepRefusal::Skips));
+        }
+        if self.step_strands_linked(scope, undo) {
+            return Err(StepFailure::Refused(StepRefusal::Linked));
+        }
+        let mut sel = self.sel.clone();
+        let stepped = if undo {
+            self.hist.undo(&mut self.file.data, &mut sel, scope)
+        } else {
+            self.hist.redo(&mut self.file.data, &mut sel, scope)
         };
-        let mut repaired = stepped.clone();
-        Self::fix_up(&mut repaired, &mut self.linked);
-        !history::rest_eq(&repaired, &stepped)
-    }
-
-    fn step(&mut self, scope: Scope, undo: bool) -> Option<Changed> {
-        self.end_continuous();
-        if self.repair_touches_rest(scope, undo) {
-            return None;
-        }
-        let fp0 = self.fingerprints();
-        if !self.hist.step(&mut self.file.data, scope, undo) {
-            return None;
-        }
-        Self::fix_up(&mut self.file.data, &mut self.linked);
-        // shapes, Part shapes and instances share one id space, so a selection of any of them survives while it exists
-        let live = crate::ids::all_ids(&self.file.data);
-        self.sel
-            .retain(|id| live.contains(&crate::ids::ObjectId::from_wire(*id)));
+        let changed = match stepped {
+            Ok(Some(changed)) => changed,
+            Ok(None) => return Ok(None),
+            Err(StepError::Invalid(e)) => return Err(StepFailure::Invalid(e)),
+            Err(StepError::MixedScope { .. } | StepError::Conflict { .. }) => {
+                return Err(StepFailure::Refused(StepRefusal::Skips))
+            }
+        };
+        self.sel = sel;
         self.bump();
         self.modified = true;
-        let fp1 = self.fingerprints();
-        Some(Self::changed_between(fp0, fp1))
+        Ok(Some(changed))
     }
 
     /// Chooses the operation the panels show. View state: no undo step, no edit version, no unsaved change.
     pub fn set_active_op(&mut self, id: Option<OperationId>) {
         self.file.data.act = id;
+        if let Some(w) = self.working.as_mut() {
+            w.act = id;
+        }
     }
     /// The operations hidden in the 3D view. View state, like [`Document::set_active_op`].
     pub fn set_hidden_ops(&mut self, ids: Vec<OperationId>) {
+        if let Some(w) = self.working.as_mut() {
+            w.hidden_ops.clone_from(&ids);
+        }
         self.file.data.hidden_ops = ids;
     }
     /// Hides or shows one operation in the 3D view. View state.
@@ -328,51 +538,71 @@ impl Document {
         } else {
             h.push(id);
         }
+        if let Some(w) = self.working.as_mut() {
+            w.hidden_ops.clone_from(h);
+        }
     }
 
     /// The automatic sync with the tool library: operations whose cutter is not in `tools` move to its first cutter
     /// (`toollib::reassign_missing`) and the project's cutter list becomes `tools`. Nothing else is touched and no undo step is
-    /// recorded. Bumps the edit version when anything changed; marks the project dirty only when `mark_dirty_if_changed`.
-    /// Returns how many operations moved.
+    /// recorded; history steps whose replay would overwrite the synced values are discarded ([`Document::take_dropped_steps`]). Bumps the edit version when
+    /// anything changed; marks the project dirty only when `mark_dirty_if_changed`. Returns how many operations moved.
     pub fn sync_tools(&mut self, tools: Vec<Tool>, mark_dirty_if_changed: bool) -> usize {
-        let d = &mut self.file.data;
-        let n = toollib::reassign_missing(&mut d.ops, &tools);
-        let changed = n > 0 || d.tools != tools;
-        d.tools = tools;
-        if changed {
-            self.bump();
-            if mark_dirty_if_changed {
-                self.modified = true;
-            }
-        }
-        n
+        self.apply_sync(LibrarySync::tools(tools, mark_dirty_if_changed))
+            .reassigned_operations
     }
 
     /// The automatic sync with the machine list: the project's machine copy and safe Z follow `machine`
     /// (`machines::apply_to_project`), keeping the post of `keep_post` when given (`machines::apply_keeping_post`). Nothing else is
-    /// touched and no undo step is recorded. Bumps the edit version when anything changed; marks the project dirty only when
-    /// `mark_dirty_if_changed`. True when anything changed.
+    /// touched and no undo step is recorded, as for [`Document::sync_tools`]. True when anything changed.
     pub fn sync_machine(
         &mut self,
         machine: &Machine,
         keep_post: Option<&Machine>,
         mark_dirty_if_changed: bool,
     ) -> bool {
-        let d = &mut self.file.data;
-        let before = (d.machine.clone(), d.job.safe);
-        match keep_post {
-            Some(k) => machines::apply_keeping_post(d, machine, k),
-            None => machines::apply_to_project(d, machine),
+        self.apply_sync(LibrarySync::machine(
+            machine,
+            keep_post,
+            mark_dirty_if_changed,
+        ))
+        .changed
+    }
+
+    /// The labels of the undo and redo steps that library syncs discarded since the last call (M16): a step whose replay
+    /// would overwrite the synced cutters or machine, or put back a cutter that left the library, is dropped rather than
+    /// replayed. Newest first within each sync; the app tells the person. Empties the list.
+    pub fn take_dropped_steps(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.dropped)
+    }
+
+    /// The last batch [`Document::apply`], [`Document::apply_selecting`] or [`Document::apply_continuous`] refused since the
+    /// last call, if any: the app tells the person why nothing changed. Empties it.
+    pub fn take_refusal(&mut self) -> Option<EditError> {
+        self.refused.take()
+    }
+
+    fn apply_sync(&mut self, sync: LibrarySync) -> journaled::SyncReport {
+        if self.gesture.is_some() {
+            // a typed gesture's inverse cannot be rebased: the sync waits until it closes (editing plan, phase 1c)
+            self.deferred.push(sync);
+            return journaled::SyncReport {
+                changed: false,
+                reassigned_operations: 0,
+                invalidated_steps: Vec::new(),
+            };
         }
-        let changed =
-            (d.machine.as_ref(), d.job.safe.to_bits()) != (before.0.as_ref(), before.1.to_bits());
-        if changed {
+        self.working = None;
+        let report = sync.apply(&mut self.file.data, &mut self.hist);
+        self.dropped
+            .extend(report.invalidated_steps.iter().cloned());
+        if report.changed {
             self.bump();
-            if mark_dirty_if_changed {
+            if sync.mark_dirty_if_changed {
                 self.modified = true;
             }
         }
-        changed
+        report
     }
 
     /// Swaps in a scratch copy (the same project and selection, an empty history) for a tool preview and returns the real
@@ -384,8 +614,12 @@ impl Document {
             sel: self.sel.clone(),
             edit_ver: self.edit_ver | SCRATCH_VER,
             edit_snap: None,
-            edit_fp: None,
-            continuous: None,
+            gesture: None,
+            deferred: Vec::new(),
+            dropped: Vec::new(),
+            refused: None,
+            gesture_failure: None,
+            working: None,
             path: self.path.clone(),
             modified: self.modified,
             saved: None,
@@ -396,7 +630,8 @@ impl Document {
 
     /// In-place Part editing: a document over `data` (`parts::edit_session`) with its own empty history and selection, the same path
     /// and save state, and an edit version past this one's, so memos keyed on it never mistake one project for the other. The real
-    /// document waits beside it and takes the result back with [`Document::follow`] and one `edit`.
+    /// document waits beside it and takes the result back with [`Document::follow`] and one step
+    /// (`commands::parts::commit_session`).
     pub fn session(&self, data: ProjectData) -> Document {
         let mut file = self.file.clone();
         file.data = data;
@@ -424,15 +659,15 @@ impl Document {
         &self.hist
     }
     /// The selected shapes, by id.
-    pub fn selection(&self) -> &BTreeSet<u64> {
+    pub fn selection(&self) -> &Selection {
         &self.sel
     }
-    pub fn set_selection(&mut self, mut sel: BTreeSet<u64>) {
-        sel.retain(|&id| id < crate::ids::EXPANDED_ID);
+    pub fn set_selection(&mut self, mut sel: Selection) {
+        sel.retain(|id| id.get() < crate::ids::EXPANDED_ID);
         self.sel = sel;
     }
     /// The selection to change in place (it is not project data: no undo step).
-    pub fn sel_mut(&mut self) -> &mut BTreeSet<u64> {
+    pub fn sel_mut(&mut self) -> &mut Selection {
         &mut self.sel
     }
     /// Counts up whenever the data changes: edits, undo/redo, open, new, syncs.
@@ -485,19 +720,19 @@ impl Document {
         crate::shapes::linked::held(d, &self.sel)
             || d.loops
                 .iter()
-                .filter(|l| self.sel.contains(&l.id.get()))
+                .filter(|l| self.sel.contains(&l.id))
                 .any(|l| loop_locked_ref_in(d, l))
             || d.instances
                 .iter()
-                .any(|i| self.sel.contains(&i.id.get()) && i.lock)
+                .any(|i| self.sel.contains(&i.id) && i.lock)
     }
 
     /// True when shape `id` belongs to a locked imported drawing or is on a locked layer.
-    pub fn loop_locked(&self, id: u64) -> bool {
+    pub fn loop_locked(&self, id: ObjectId) -> bool {
         let d = &self.file.data;
         d.loops
             .iter()
-            .find(|l| l.id.get() == id)
+            .find(|l| l.id == id)
             .is_some_and(|l| loop_locked_ref_in(d, l))
     }
 
@@ -507,11 +742,11 @@ impl Document {
     }
 
     /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
-    pub fn loop_hidden(&self, id: u64) -> bool {
+    pub fn loop_hidden(&self, id: ObjectId) -> bool {
         let d = &self.file.data;
         d.loops
             .iter()
-            .find(|l| l.id.get() == id)
+            .find(|l| l.id == id)
             .is_some_and(|l| d.shape_hidden(l))
     }
 
@@ -526,30 +761,30 @@ impl Document {
     }
 
     /// The shape under a point of the drawing, hidden layers left out; else the placed Part instance there.
-    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> {
+    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
         let d = &self.file.data;
         shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
             .and_then(|i| d.loops.get(i))
-            .map(|l| l.id.get())
+            .map(|l| l.id)
             .or_else(|| crate::parts::pick_instance(d, p, tol))
     }
 
     /// The shape under `p` in Operations: a top-level shape, else a feature of a placed Part (its Part shape's id).
-    pub fn pick_feature(&self, p: [f64; 2], tol: f64) -> Option<u64> {
+    pub fn pick_feature(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
         let d = &self.file.data;
         shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
             .and_then(|i| d.loops.get(i))
-            .map(|l| l.id.get())
+            .map(|l| l.id)
             .or_else(|| crate::parts::pick_feature(d, p, tol).map(|(s, _)| s))
     }
 
     /// Shape ids belonging to the same text or user group as `seed`.
-    pub fn unit_of(&self, seed: &[u64]) -> Vec<u64> {
+    pub fn unit_of(&self, seed: &[ObjectId]) -> Vec<ObjectId> {
         crate::selection::unit_of(&self.file.data, seed)
     }
 
     /// All shapes belonging to the same unit (text or group) as shape `id`.
-    pub fn text_siblings(&self, id: u64) -> Vec<u64> {
+    pub fn text_siblings(&self, id: ObjectId) -> Vec<ObjectId> {
         self.unit_of(&[id])
     }
 }

@@ -16,7 +16,7 @@ Follow a change through [document and geometry](document.md), [planning and inde
 
 ## How a change reaches the machine
 
-1. `App::edit` or `App::edit_continuous` sends the change through the core `Document`, which repairs references, updates history and the edit version, and returns drawing/rest `Changed` flags.
+1. A core command (`patiocnc_core::commands`) builds a typed batch and applies it through the `Document`, which validates it, records its inverse in the journal, bumps the edit version and returns drawing/rest `Changed` flags; `App::command` runs the GUI's reactions.
 2. `App::after_edit` marks the toolpath stale when those flags report a change. `generate.rs` cancels any running worker (`Cancel`), shares the toolpath state's `Cache` (disabled with `PATIOCNC_NO_CACHE=1`), and starts `pieces::generate_parts_cached` on a shared document snapshot so only edited operations are prepared again.
 3. When the result arrives, `checks::run` is started in another thread on the same data.
 4. The G-code panel, the 3D preview and Export all use that `Output`. Saving or exporting never uses an old one.

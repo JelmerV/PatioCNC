@@ -4,6 +4,7 @@ use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::linetext::line_text_loops;
 use patiocnc_core::model::LoopData;
 use patiocnc_core::shapes;
@@ -537,10 +538,18 @@ impl TextTool {
     }
 }
 
+/// The path of the one selected shape, when exactly one shape is selected and `shape_path` takes it.
+pub fn selected_shape_path(app: &App) -> Option<Vec<[f64; 2]>> {
+    let mut it = app.doc.selection().iter();
+    match (it.next(), it.next()) {
+        (Some(&id), None) => shape_path(app.doc.data(), id),
+        _ => None,
+    }
+}
+
 /// The outline of the shape with id `id` as a path to set text along: one closed outline that is not a point or a letter.
-pub fn shape_path(d: &patiocnc_core::ProjectData, id: impl TryInto<u64>) -> Option<Vec<[f64; 2]>> {
-    let id = id.try_into().ok()?;
-    let l = d.loops.iter().find(|l| l.id.get() == id)?;
+pub fn shape_path(d: &patiocnc_core::ProjectData, id: ObjectId) -> Option<Vec<[f64; 2]>> {
+    let l = d.loops.iter().find(|l| l.id == id)?;
     if !l.closed()
         || shapes::is_point(l)
         || l.grp
@@ -561,7 +570,7 @@ pub fn shape_path(d: &patiocnc_core::ProjectData, id: impl TryInto<u64>) -> Opti
 pub fn place(app: &mut App) {
     app.tools.text.key.clear();
     app.tools.text.refresh();
-    let mut loops = std::mem::take(&mut app.tools.text.preview);
+    let loops = std::mem::take(&mut app.tools.text.preview);
     if loops.is_empty() {
         return;
     }
@@ -611,85 +620,17 @@ pub fn place(app: &mut App) {
     let name = format!("Text: {first}");
     let edit_gid = app.tools.text.edit;
     let layer = app.new_shape_layer();
-    let new_sel: std::collections::BTreeSet<u64> =
-        app.edit(Some(patiocnc_core::i18n::tr("Place text")), |d| {
-            if let Some(gid) = edit_gid {
-                let old: Vec<usize> = d
-                    .loops
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, l)| l.grp == Some(gid))
-                    .map(|(i, _)| i)
-                    .collect();
-                let first_ops = old
-                    .first()
-                    .map(|&i| d.loops[i].ops.clone())
-                    .unwrap_or_default();
-                let same = old.len() == loops.len();
-                for (k, l) in loops.iter_mut().enumerate() {
-                    l.grp = Some(gid);
-                    l.ops = if same {
-                        d.loops[old[k]].ops.clone()
-                    } else {
-                        first_ops.clone()
-                    };
-                }
-                let sel = if same {
-                    // the same number of letters: they take each other's place, keeping their ids, so tabs and order stay as they are
-                    for (k, mut l) in loops.into_iter().enumerate() {
-                        l.id = d.loops[old[k]].id;
-                        d.loops[old[k]] = l;
-                    }
-                    patiocnc_core::ids::normalize(d);
-                    old.iter()
-                        .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                        .map(|id| id.get())
-                        .collect()
-                } else {
-                    let gone: Vec<u64> = old
-                        .iter()
-                        .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                        .map(|id| id.get())
-                        .collect();
-                    shapes::tabs_drop(&mut d.ops, &gone);
-                    for &i in old.iter().rev() {
-                        d.loops.remove(i);
-                    }
-                    let start = d.loops.len();
-                    shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
-                    (start..d.loops.len())
-                        .filter_map(|i| d.loops.get(i).map(|l| l.id))
-                        .map(|id| id.get())
-                        .collect()
-                };
-                if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) {
-                    g.text = Some(spec);
-                    g.name = name;
-                }
-                sel
-            } else {
-                let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
-                d.groups.push(patiocnc_core::model::ShapeGroup {
-                    id: gid,
-                    name,
-                    locked: false,
-                    linked: None,
-                    text: Some(spec),
-                });
-                for l in &mut loops {
-                    l.set_operation(None);
-                    l.grp = Some(gid);
-                    l.lay = layer;
-                }
-                let start = d.loops.len();
-                shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
-                (start..d.loops.len())
-                    .filter_map(|i| d.loops.get(i).map(|l| l.id))
-                    .map(|id| id.get())
-                    .collect()
-            }
-        });
-    app.doc.set_selection(new_sel);
+    {
+        let r = patiocnc_core::commands::generate::place_text(
+            &mut app.doc,
+            loops,
+            spec,
+            name,
+            edit_gid,
+            layer,
+        );
+        app.command(r);
+    }
     app.tools.text.open = false;
     app.tools.text.content.clear();
     app.tools.text.key.clear();
@@ -738,20 +679,13 @@ impl App {
 
     /// Drops the link to the settings: the letters stay as they are, as plain outlines.
     pub fn text_to_outlines(&mut self, gid: i64) {
-        self.edit(
-            Some(patiocnc_core::i18n::tr("Convert text to outlines")),
-            |d| {
-                for l in d.loops.iter_mut().filter(|l| l.grp == Some(gid)) {
-                    l.grp = None;
-                }
-                d.groups.retain(|g| g.id != gid);
-            },
-        );
+        let r = patiocnc_core::commands::generate::text_to_outlines(&mut self.doc, gid);
+        self.command(r);
     }
 
     /// Everything that is selected together with the shape with id `i`: all the letters of a placed text, and all the shapes of a group
     /// made with Edit > Group (and so on, when a text is part of a group or a group holds a text). Just `i` for any other shape.
-    pub fn text_siblings(&self, id: u64) -> Vec<u64> {
+    pub fn text_siblings(&self, id: ObjectId) -> Vec<ObjectId> {
         self.doc.text_siblings(id)
     }
 
@@ -779,9 +713,8 @@ impl App {
             });
             return;
         }
-        if let Some(sel) = self.edit(None, |d| patiocnc_core::selection::group(d, &sel)) {
-            self.doc.set_selection(sel);
-        }
+        let r = patiocnc_core::commands::generate::group(&mut self.doc, &sel);
+        self.command(r);
     }
 
     /// Edit > Ungroup: the groups in the selection fall apart; the shapes stay selected.
@@ -790,7 +723,8 @@ impl App {
             return;
         }
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| patiocnc_core::selection::ungroup(d, &sel));
+        let r = patiocnc_core::commands::generate::ungroup(&mut self.doc, &sel);
+        self.command(r);
     }
 
     /// The selection is exactly one group already, so grouping it again would change nothing.
@@ -803,7 +737,7 @@ impl App {
     }
 
     pub fn expand_text_selection(&mut self) {
-        let seed: Vec<u64> = self.doc.selection().iter().copied().collect();
+        let seed: Vec<ObjectId> = self.doc.selection().iter().copied().collect();
         let all = self.doc.unit_of(&seed);
         self.doc.sel_mut().extend(all);
     }
@@ -817,7 +751,7 @@ impl App {
         let mut gid = None;
         let mut matched = 0usize;
         for l in &d.loops {
-            if !self.doc.selection().contains(&l.id.get()) {
+            if !self.doc.selection().contains(&l.id) {
                 continue;
             }
             matched += 1;
@@ -1091,19 +1025,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let (mut do_place, mut cancel) = (false, false);
     let editing = app.tools.text.edit.is_some();
     // along a shape: the shape selected in the drawing (one closed outline that is not a letter) can be taken as the one to follow
-    let pick_shape: Option<Vec<[f64; 2]>> = {
-        let mut it = app.doc.selection().iter();
-        match (it.next(), it.next()) {
-            (Some(&id), None) => app
-                .doc
-                .data()
-                .loops
-                .iter()
-                .position(|l| l.id.get() == id)
-                .and_then(|i| shape_path(app.doc.data(), i)),
-            _ => None,
-        }
-    };
+    let pick_shape = selected_shape_path(app);
     egui::Window::new("Text").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Text", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(376.0));

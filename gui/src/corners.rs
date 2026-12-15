@@ -3,6 +3,7 @@ use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_n};
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::shapes::{self, CornerKind};
 
 pub struct CornerTool {
@@ -40,13 +41,13 @@ impl App {
             .data()
             .loops
             .iter()
-            .any(|l| self.doc.selection().contains(&l.id.get()) && shapes::has_corners(l))
+            .any(|l| self.doc.selection().contains(&l.id) && shapes::has_corners(l))
     }
 
     /// Rounds or bevels every sharp corner of the selected shapes. Returns a message when nothing was done
     /// or some corners had to be made smaller than asked.
     pub fn corner_selection(&mut self, kind: CornerKind, size: f64) -> Option<String> {
-        let mut changes: Vec<(u64, patiocnc_core::model::LoopData)> = Vec::new();
+        let mut changes: Vec<(ObjectId, patiocnc_core::model::LoopData)> = Vec::new();
         let (mut limited, mut corners) = (0, 0);
         for idx in patiocnc_core::ids::positions(self.doc.data(), self.doc.selection()) {
             let l = &self.doc.data().loops[idx];
@@ -58,42 +59,19 @@ impl App {
                     limited += 4;
                 }
                 corners += 4;
-                changes.push((l.id.get(), r));
+                changes.push((l.id, r));
             } else if let Some((r, n, lim)) = shapes::round_corners(l, kind, size) {
                 corners += n;
                 limited += lim;
-                changes.push((l.id.get(), r));
+                changes.push((l.id, r));
             }
         }
         if changes.is_empty() {
             return Some(tr("There are no sharp corners in the selection.").into());
         }
         // rounded letters are no longer what the font draws: a changed text becomes plain outlines
-        let texts = self.edit(Some(patiocnc_core::i18n::tr("Fillet and chamfer")), |d| {
-            let mut by_id: std::collections::HashMap<u64, patiocnc_core::model::LoopData> =
-                changes.into_iter().collect();
-            let mut texts: Vec<i64> = Vec::new();
-            for l in &mut d.loops {
-                if let Some(r) = by_id.remove(&l.id.get()) {
-                    if let Some(g) = l
-                        .grp
-                        .filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some()))
-                    {
-                        texts.push(g);
-                    }
-                    *l = r;
-                }
-            }
-            texts.sort_unstable();
-            texts.dedup();
-            for g in &texts {
-                for l in d.loops.iter_mut().filter(|l| l.grp == Some(*g)) {
-                    l.grp = None;
-                }
-                d.groups.retain(|x| x.id != *g);
-            }
-            texts
-        });
+        let r = patiocnc_core::commands::drawing::replace_corners(&mut self.doc, changes);
+        let texts = self.command(r)?;
         let _ = corners;
         let mut note = String::new();
         if limited > 0 {
@@ -265,41 +243,8 @@ impl App {
                 tr("There are no sharp inside corners that need a relief for this cutter.").into(),
             );
         };
-        let (new_sel, texts) = self.edit(Some(patiocnc_core::i18n::tr("Dog-bone corners")), |d| {
-            let mut texts: Vec<i64> = idx
-                .iter()
-                .filter_map(|&i| d.loops[i].grp)
-                .filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some()))
-                .collect();
-            texts.sort_unstable();
-            texts.dedup();
-            let gone: Vec<u64> = idx
-                .iter()
-                .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                .map(|id| id.get())
-                .collect();
-            for &i in idx.iter().rev() {
-                d.loops.remove(i);
-            }
-            shapes::tabs_drop(&mut d.ops, &gone);
-            for g in &texts {
-                for l in d.loops.iter_mut().filter(|l| l.grp == Some(*g)) {
-                    l.grp = None;
-                }
-                d.groups.retain(|x| x.id != *g);
-            }
-            let start = d.loops.len();
-            d.loops.extend(result);
-            patiocnc_core::ids::normalize(d);
-            (
-                d.loops[start..]
-                    .iter()
-                    .map(|l| l.id.get())
-                    .collect::<std::collections::BTreeSet<u64>>(),
-                texts,
-            )
-        });
-        self.doc.set_selection(new_sel);
+        let r = patiocnc_core::commands::drawing::dogbones(&mut self.doc, &idx, result);
+        let texts = self.command(r)?;
         let mut note = if tbone {
             tr_n(n as u64, "{n} T-bone added.", "{n} T-bones added.")
         } else {
@@ -343,7 +288,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let node = app
         .canvas
         .node_edit
-        .is_some_and(|id| app.doc.data().loops.iter().any(|l| l.id.get() == id));
+        .is_some_and(|id| app.doc.data().loops.iter().any(|l| l.id == id));
     if node {
         app.tools.corners.dog = false;
     }
@@ -409,7 +354,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         };
         app.canvas
             .node_edit
-            .and_then(|id| app.doc.data().loops.iter().find(|l| l.id.get() == id))
+            .and_then(|id| app.doc.data().loops.iter().find(|l| l.id == id))
             .is_some_and(|l| {
                 shapes::round_corners_at(
                     l,
@@ -427,7 +372,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     .data()
                     .loops
                     .iter()
-                    .any(|l| app.doc.selection().contains(&l.id.get()) && l.closed()))
+                    .any(|l| app.doc.selection().contains(&l.id) && l.closed()))
     };
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Fillet and chamfer").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -562,7 +507,7 @@ mod tests {
             d.loops = loops;
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a
     }
 

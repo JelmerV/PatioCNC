@@ -170,13 +170,17 @@ pub fn scale_dialog(ctx: &egui::Context, app: &mut App) {
     app.canvas.bd_scale = Some(real);
     if apply {
         let f = real / dist;
-        app.edit(Some(tr("Scale backdrop")), |d| {
-            if let Some(bd) = d.backdrop.as_mut() {
+        let r = patiocnc_core::commands::edit_backdrop(
+            &mut app.doc,
+            Some(tr("Scale backdrop")),
+            false,
+            |bd| {
                 bd.x = a[0] + (bd.x - a[0]) * f;
                 bd.y = a[1] + (bd.y - a[1]) * f;
                 bd.w *= f;
-            }
-        });
+            },
+        );
+        app.command(r);
     }
     if apply || cancel {
         app.canvas.bd_scale = None;

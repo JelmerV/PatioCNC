@@ -1,8 +1,8 @@
 //! Deterministic phase 1b coverage. The legacy snapshot engine is the scoped
 //! oracle for commands whose drawing and project effects are independent.
 use patiocnc_core::document::edit::{self, Change, ListEdit};
-use patiocnc_core::history::journal::{Journal, Selection, StepError};
-use patiocnc_core::history::{self, History, Kind, Scope};
+use patiocnc_core::history::journal::{Journal, StepError};
+use patiocnc_core::history::{self, Kind, Scope};
 use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::{
     GridArray, LoopData, Operation, PartDef, PartInstance, PartTabPt, ProjectData, TabPt,
@@ -174,7 +174,7 @@ fn linear_sequences(sequences: u64) {
     for seed in 0..sequences {
         let mut rng = Rng(seed);
         let mut data = fixture();
-        let mut selection = Selection::from([object(1)]);
+        let mut selection = patiocnc_core::selection::Selection::from([object(1)]);
         let mut journal = Journal::default();
         let mut states = vec![(data.clone(), selection.clone())];
         for tick in 0..12 {
@@ -184,15 +184,17 @@ fn linear_sequences(sequences: u64) {
                 .unwrap()
                 .changed
                 .any());
-            let expected_selection =
-                select.map_or_else(|| selection.clone(), |id| Selection::from([id]));
+            let expected_selection = select.map_or_else(
+                || selection.clone(),
+                |id| patiocnc_core::selection::Selection::from([id]),
+            );
             assert!(journal
                 .record(
                     &mut data,
                     &mut selection,
                     format!("Edit {tick}"),
                     batch,
-                    select.map(|id| Selection::from([id])),
+                    select.map(|id| patiocnc_core::selection::Selection::from([id])),
                 )
                 .unwrap()
                 .any());
@@ -236,9 +238,9 @@ fn scoped_sequences(sequences: u64) {
         let mut rng = Rng(seed);
         let mut data = fixture();
         let mut expected = data.clone();
-        let mut selection = Selection::from([object(1)]);
+        let mut selection = patiocnc_core::selection::Selection::from([object(1)]);
         let mut journal = Journal::default();
-        let mut snapshots = History::default();
+        let mut snapshots = oracle::Snapshots::default();
         for tick in 0..32 {
             match rng.next(8) {
                 0..=3 => {
@@ -297,7 +299,10 @@ fn scoped_sequences(sequences: u64) {
             }
             compare_content(&data, &expected, seed, tick);
             assert_eq!((data.sid, data.oid), (expected.sid, expected.oid));
-            assert_eq!(selection, Selection::from([object(1)]));
+            assert_eq!(
+                selection,
+                patiocnc_core::selection::Selection::from([object(1)])
+            );
         }
     }
 }
@@ -329,12 +334,12 @@ fn scoped_round_trip_preserves_mixed_live_and_temporarily_removed_selections() {
             continue;
         };
         let mut journal = Journal::default();
-        let mut selection = Selection::new();
+        let mut selection = patiocnc_core::selection::Selection::new();
         journal
             .record(&mut data, &mut selection, "Insert", batch, None)
             .unwrap();
         let existing = object(1 + rng.next(2));
-        let selected = Selection::from([existing, inserted]);
+        let selected = patiocnc_core::selection::Selection::from([existing, inserted]);
         journal
             .record(
                 &mut data,
@@ -349,7 +354,11 @@ fn scoped_round_trip_preserves_mixed_live_and_temporarily_removed_selections() {
             .undo(&mut data, &mut selection, Scope::Drawing)
             .unwrap()
             .unwrap();
-        assert_eq!(selection, Selection::from([existing]), "seed {seed}");
+        assert_eq!(
+            selection,
+            patiocnc_core::selection::Selection::from([existing]),
+            "seed {seed}"
+        );
         journal
             .redo(&mut data, &mut selection, Scope::Drawing)
             .unwrap()
@@ -357,4 +366,256 @@ fn scoped_round_trip_preserves_mixed_live_and_temporarily_removed_selections() {
         assert_eq!(selection, selected, "seed {seed}");
         assert_eq!(data, expected, "seed {seed}");
     }
+}
+
+/// The snapshot history production used before the journal (whole-project copies, restored by part), kept here as the
+/// reference model for commands whose drawing and project effects are independent.
+mod oracle {
+    use patiocnc_core::history::{drawing_eq, rest_eq, Kind, Scope};
+    use patiocnc_core::model::ProjectData;
+
+    pub struct Entry {
+        snap: ProjectData,
+        pub kind: Option<Kind>,
+    }
+
+    #[derive(Default)]
+    pub struct Snapshots {
+        undo: Vec<Entry>,
+        pub redo: Vec<Entry>,
+    }
+
+    fn matches(kind: Option<Kind>, s: Scope) -> bool {
+        s == Scope::All || kind != Some(Kind::Project)
+    }
+
+    fn restore(cur: &mut ProjectData, snap: ProjectData, kind: Kind) {
+        let (sid, oid, act, hidden) = (cur.sid, cur.oid, cur.act, cur.hidden_ops.clone());
+        let mut out = snap;
+        if kind == Kind::Project {
+            out.loops = std::mem::take(&mut cur.loops);
+            out.groups = std::mem::take(&mut cur.groups);
+            out.layers = std::mem::take(&mut cur.layers);
+            out.active_layer = cur.active_layer;
+            out.arrays = std::mem::take(&mut cur.arrays);
+            out.parts = std::mem::take(&mut cur.parts);
+            out.instances = std::mem::take(&mut cur.instances);
+            out.backdrop = cur.backdrop.take();
+            out.relief = cur.relief.take();
+        }
+        if kind == Kind::Drawing {
+            out.stock = cur.stock.clone();
+            out.job = cur.job.clone();
+            out.machine = cur.machine.take();
+            out.ops = std::mem::take(&mut cur.ops);
+            out.tools = std::mem::take(&mut cur.tools);
+            out.clamps = std::mem::take(&mut cur.clamps);
+            out.notes = std::mem::take(&mut cur.notes);
+        }
+        out.sid = sid.max(out.sid);
+        out.oid = oid.max(out.oid);
+        out.act = act;
+        out.hidden_ops = hidden;
+        *cur = out;
+    }
+
+    impl Snapshots {
+        pub fn record(&mut self, d: &ProjectData) {
+            self.undo.push(Entry {
+                snap: d.clone(),
+                kind: None,
+            });
+        }
+
+        pub fn classify(&mut self, cur: &ProjectData) {
+            let Some(e) = self.undo.last_mut().filter(|e| e.kind.is_none()) else {
+                return;
+            };
+            let kind = match (!drawing_eq(&e.snap, cur), !rest_eq(&e.snap, cur)) {
+                (false, false) => {
+                    self.undo.pop();
+                    return;
+                }
+                (true, false) => Kind::Drawing,
+                (false, true) => Kind::Project,
+                (true, true) => Kind::Both,
+            };
+            e.kind = Some(kind);
+            self.redo.retain(|r| match kind {
+                Kind::Both => false,
+                Kind::Drawing => r.kind == Some(Kind::Project),
+                Kind::Project => r.kind == Some(Kind::Drawing),
+            });
+        }
+
+        fn next(list: &[Entry], s: Scope) -> Option<usize> {
+            let i = list.iter().rposition(|e| matches(e.kind, s))?;
+            let both = list[i].kind == Some(Kind::Both);
+            let later_rest = list[i + 1..].iter().any(|e| e.kind != Some(Kind::Drawing));
+            (s == Scope::All || !(both && later_rest)).then_some(i)
+        }
+
+        pub fn blocked(&self, s: Scope, undo: bool) -> bool {
+            let list = if undo { &self.undo } else { &self.redo };
+            list.iter().any(|e| matches(e.kind, s)) && Self::next(list, s).is_none()
+        }
+
+        pub fn step(&mut self, cur: &mut ProjectData, s: Scope, undo: bool) -> bool {
+            let list = if undo { &mut self.undo } else { &mut self.redo };
+            let Some(i) = Self::next(list, s) else {
+                return false;
+            };
+            let e = list.remove(i);
+            let kind = e.kind.unwrap_or(Kind::Both);
+            let before = cur.clone();
+            restore(cur, e.snap, kind);
+            let other = if undo { &mut self.redo } else { &mut self.undo };
+            other.push(Entry {
+                snap: before,
+                kind: Some(kind),
+            });
+            true
+        }
+    }
+}
+
+/// H2 for the pilot commands P1–P5 through the production `Document`: seeded sequences of moves, deletions with their
+/// repairs, new operations, WCS choices and drags (committed or cancelled with Esc), with Edit-menu undo and redo. A linear
+/// stack of whole projects is the oracle for content; every step is named exactly as the full before/after comparison
+/// names it (`changes::label`); counters never go down and the selection only names objects that exist (M7).
+fn pilot_command_sequences(sequences: u64) {
+    use patiocnc_core::commands;
+    use patiocnc_core::document::Document;
+    use std::collections::BTreeSet;
+    for seed in 0..sequences {
+        let mut rng = Rng(seed);
+        let mut file = shapes::blank_project();
+        file.data = fixture();
+        let mut doc = Document::new(file, String::new());
+        let (mut undo, mut redo): (Vec<ProjectData>, Vec<ProjectData>) = (vec![], vec![]);
+        let mut counters = (doc.data().sid, doc.data().oid);
+        for tick in 0..24 {
+            let before = doc.data().clone();
+            let pick = |rng: &mut Rng, d: &ProjectData| -> BTreeSet<ObjectId> {
+                if d.loops.is_empty() {
+                    return BTreeSet::new();
+                }
+                let i = rng.next(d.loops.len() as u64) as usize;
+                BTreeSet::from([d.loops[i].id])
+            };
+            let changed = match rng.next(8) {
+                0 => {
+                    let s = pick(&mut rng, &before);
+                    commands::translate_selection(&mut doc, &s, 1.5, -0.5)
+                        .unwrap()
+                        .changed
+                }
+                1 if before.loops.len() > 1 => {
+                    let s = pick(&mut rng, &before);
+                    commands::delete_selection(&mut doc, &s).unwrap().changed
+                }
+                2 => {
+                    let s = pick(&mut rng, &before);
+                    commands::add_operation(&mut doc, &s, patiocnc_core::opkind::OpKind::Pocket)
+                        .unwrap()
+                        .changed
+                }
+                3 => {
+                    commands::set_job_wcs(&mut doc, rng.next(6) as u8)
+                        .unwrap()
+                        .changed
+                }
+                4 => {
+                    let s = pick(&mut rng, &before);
+                    let mut any = patiocnc_core::document::Changed::default();
+                    for _ in 0..1 + rng.next(4) {
+                        let c = commands::drag_selection(&mut doc, &s, 0.5, 0.25)
+                            .unwrap()
+                            .changed;
+                        any.drawing |= c.drawing;
+                        any.rest |= c.rest;
+                    }
+                    if rng.next(3) == 0 {
+                        doc.cancel_continuous();
+                        assert!(
+                            history::drawing_eq(doc.data(), &before)
+                                && history::rest_eq(doc.data(), &before),
+                            "seed {seed}, step {tick}: Esc puts the drag back"
+                        );
+                        any = patiocnc_core::document::Changed::default();
+                    } else {
+                        doc.end_continuous();
+                    }
+                    any
+                }
+                5 => {
+                    let n = doc.data().sid + 1;
+                    let mut c = circle(n, None);
+                    c.id = ObjectId::NONE;
+                    commands::add_shapes(&mut doc, None, vec![c])
+                        .unwrap()
+                        .changed
+                }
+                6 => {
+                    let stepped = doc.undo(Scope::All).is_some();
+                    assert_eq!(stepped, !undo.is_empty(), "seed {seed}, step {tick}: undo");
+                    if let Some(prev) = undo.pop() {
+                        redo.push(before.clone());
+                        same_content(doc.data(), &prev, seed, tick);
+                    }
+                    patiocnc_core::document::Changed::default()
+                }
+                _ => {
+                    if let Some(next) = redo.pop() {
+                        assert!(
+                            doc.redo(Scope::All).is_some(),
+                            "seed {seed}, step {tick}: redo"
+                        );
+                        undo.push(before.clone());
+                        same_content(doc.data(), &next, seed, tick);
+                    }
+                    patiocnc_core::document::Changed::default()
+                }
+            };
+            if changed.any() {
+                undo.push(before.clone());
+                redo.clear();
+                let i = doc.history().undo_len() - 1;
+                assert_eq!(
+                    doc.history().undo_label(i),
+                    patiocnc_core::changes::label(&before, doc.data()),
+                    "seed {seed}, step {tick}: label"
+                );
+            }
+            assert_eq!(
+                doc.history().undo_len(),
+                undo.len(),
+                "seed {seed}, step {tick}: one step per changing command"
+            );
+            assert!(doc.data().sid >= counters.0 && doc.data().oid >= counters.1);
+            counters = (doc.data().sid, doc.data().oid);
+            let live = patiocnc_core::ids::all_ids(doc.data());
+            assert!(
+                doc.selection().iter().all(|id| live.contains(id)),
+                "seed {seed}, step {tick}: the selection names existing objects"
+            );
+        }
+    }
+}
+
+#[test]
+fn seeded_pilot_command_sequences_match_a_linear_snapshot_history() {
+    pilot_command_sequences(200);
+}
+
+/// Drawing and rest equal (view fields are never restored by undo or redo).
+fn same_content(actual: &ProjectData, expected: &ProjectData, seed: u64, tick: usize) {
+    assert!(
+        history::drawing_eq(actual, expected),
+        "drawing: seed {seed}, step {tick}"
+    );
+    assert!(
+        history::rest_eq(actual, expected),
+        "project: seed {seed}, step {tick}"
+    );
 }

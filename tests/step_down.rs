@@ -358,8 +358,7 @@ fn random_project(seed: u64) -> ProjectFile {
     }
     if kind == OpKind::Pocket {
         match r.pick(&[0, 1, 2]) {
-            // adaptive clearing of a smooth ellipse (about 1500 points) takes seconds per program: only fewer points here
-            1 if f.data.loops[0].pts.len() / 2 < 400 => p.adaptive = true,
+            1 => p.adaptive = true,
             2 => p.troch = true,
             _ => {}
         }

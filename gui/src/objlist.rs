@@ -771,10 +771,8 @@ impl TreeRows<'_> {
                                     self.rename = None;
                                 } else if r.lost_focus() || away {
                                     let trimmed = buf.trim();
-                                    if !trimmed.is_empty() {
-                                        if layer.name != trimmed {
-                                            self.out.push(Intent::Layer(patiocnc_core::model::Layer { name: trimmed.to_string(), ..layer.clone() }));
-                                        }
+                                    if !trimmed.is_empty() && layer.name != trimmed {
+                                        self.out.push(Intent::Layer(patiocnc_core::model::Layer { name: trimmed.to_string(), ..layer.clone() }));
                                     }
                                     self.rename = None;
                                 }

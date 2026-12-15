@@ -144,7 +144,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         return;
     }
     let ft = &app.tools.fingers;
-    let dia = crate::corners::cutter_dia(ft.auto, app.sel_cutter_dia(), ft.dia);
+    let dia = crate::cutter::cutter_dia(ft.auto, app.sel_cutter_dia(), ft.dia);
     let (edges, width, clearance, dog, under) = (
         ft.edges,
         ft.width,
@@ -204,9 +204,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             if app.tools.fingers.dogbone {
                 let (od, tools) = (app.sel_cutter_dia(), app.cutter_choices());
                 let c = &mut app.tools.fingers;
-                crate::corners::cutter_row(ui, lw, &mut c.dia, &mut c.auto, od, &tools);
-                let dia = crate::corners::cutter_dia(c.auto, od, c.dia);
-                crate::corners::undercut_row(ui, lw, &mut c.undercut, dia);
+                crate::cutter::cutter_row(ui, lw, &mut c.dia, &mut c.auto, od, &tools);
+                let dia = crate::cutter::cutter_dia(c.auto, od, c.dia);
+                crate::cutter::undercut_row(ui, lw, &mut c.undercut, dia);
             }
         });
         crate::widgets::check(ui, &mut app.tools.fingers.dogbone, tr("Dogbones in the slots")).tip(tr("A small round relief in each slot corner so a round cutter leaves room for the square tab"));
@@ -224,7 +224,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     }));
     if apply {
         let ft = &app.tools.fingers;
-        let dia = crate::corners::cutter_dia(ft.auto, app.sel_cutter_dia(), ft.dia);
+        let dia = crate::cutter::cutter_dia(ft.auto, app.sel_cutter_dia(), ft.dia);
         let (edges, width, clearance, dog, under) = (
             ft.edges,
             ft.width,

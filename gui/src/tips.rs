@@ -753,12 +753,12 @@ fn the_small_dialogs_show_help_on_labels_and_fields() {
             }) as fn(&mut App),
         ),
         ("corners", |a: &mut App| {
-            a.tools.corners.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::corners::ID);
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }),
         ("clean", |a: &mut App| {
-            a.tools.clean.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::clean::ID);
         }),
         ("offset", |a: &mut App| {
             a.tools.host.open = Some(patiocnc_core::tools::offset::ID);

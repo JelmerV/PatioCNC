@@ -81,6 +81,9 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     apply: n_("Apply"),
     scope: Scope::Selection,
     points: false,
+    button: Some(n_(
+        "Offset: a copy of the selection grown or shrunk by a distance",
+    )),
 };
 
 /// Typed parameters: the signed distance (negative shrinks) and whether the originals stay.

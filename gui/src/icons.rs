@@ -766,6 +766,18 @@ fn tip_why(tip: &str, why: Option<&str>) -> String {
     }
 }
 /// `icon_button`, greyed out with its reason when `why` gives one.
+/// The palette icon of registered shape tool `id`, if it has one.
+pub fn of_tool(id: patiocnc_core::tools::ToolId) -> Option<Icon> {
+    use patiocnc_core::tools;
+    match id {
+        tools::combine::ID => Some(Icon::Combine),
+        tools::align::ID => Some(Icon::AlignMenu),
+        tools::corners::ID => Some(Icon::Fillet),
+        tools::offset::ID => Some(Icon::Offset),
+        _ => None,
+    }
+}
+
 pub fn icon_button_why(
     ui: &mut Ui,
     icon: Icon,

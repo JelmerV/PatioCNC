@@ -297,7 +297,7 @@ mod tests {
         app.doc.set_selection(all.clone());
         assert_eq!(crate::align::units(&app).len(), 2);
         // left edges to each other: the result (the widest) leads and its source keeps 5 mm inside it
-        assert!(crate::align::align_selection(&mut app.doc, true, 0));
+        assert!(crate::align::align_selection(&mut app, true, 0));
         let left = |app: &App, id: ObjectId| {
             let l = app.doc.data().loops.iter().find(|l| l.id == id).unwrap();
             shapes::bbox_many(std::iter::once(l)).unwrap()[0]
@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(left(&app, source), left(&app, result) + 5.0);
 
         let before = app.doc.data().clone();
-        assert!(!app.run_tool("corners", |_| None));
+        assert!(!app.apply_shape_tool(patiocnc_core::tools::corners::ID));
         assert!(app
             .tools
             .note_for("corners")

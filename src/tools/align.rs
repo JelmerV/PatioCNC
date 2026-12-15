@@ -128,6 +128,9 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     apply: n_("Apply"),
     scope: Scope::Selection,
     points: false,
+    button: Some(n_(
+        "Align the selection to the stock or to each other, or distribute shapes evenly",
+    )),
 };
 
 /// Typed parameters: to the stock or to each other (`each`), and how.

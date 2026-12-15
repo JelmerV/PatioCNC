@@ -239,6 +239,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     apply: n_("Apply"),
     scope: Scope::Selection,
     points: true,
+    button: Some(n_("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")),
 };
 
 /// Where the dogbones' cutter diameter comes from.

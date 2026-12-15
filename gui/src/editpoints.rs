@@ -1,9 +1,9 @@
 //! The Edit points window: the points of one shape are dragged, added and removed on the canvas; this window says what is being edited and
-//! simplifies the shape. CornerRadius or bevelling the selected points is the Fillet and chamfer window (it works on the selected points while
+//! simplifies the shape. Rounding or bevelling the selected points is the Fillet and chamfer tool (it works on the selected points while
 //! points are being edited).
 use crate::app::{App, Level, Mode};
 use eframe::egui;
-use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::shapes;
 
 impl App {
@@ -23,40 +23,6 @@ impl App {
             &[("before", &before), ("after", &after)],
         ))
     }
-
-    /// Rounds or bevels the selected points of the shape being edited (only sharp corners count).
-    pub fn corner_points(&mut self, kind: shapes::CornerKind, size: f64) -> Option<String> {
-        let id = self.canvas.node_edit?;
-        let li = self.doc.data().loops.iter().position(|l| l.id == id)?;
-        let l = self.doc.data().loops.get(li)?;
-        let Some((r, n, lim)) =
-            shapes::round_corners_at(l, kind, size, Some(&self.canvas.node_sel))
-        else {
-            return Some(tr("The selected points are not sharp corners.").into());
-        };
-        let r = patiocnc_core::commands::drawing::replace_shape(&mut self.doc, r);
-        self.command(r);
-        let what = if kind == shapes::CornerKind::Chamfer {
-            tr_n(n as u64, "Chamfered {n} corner", "Chamfered {n} corners")
-        } else {
-            tr_n(n as u64, "Rounded {n} corner", "Rounded {n} corners")
-        };
-        Some(format!(
-            "{what}{}.",
-            if lim > 0 {
-                tr_f(" ({n} too tight, made as large as fits)", &[("n", &lim)])
-            } else {
-                String::new()
-            }
-        ))
-    }
-}
-
-/// A number for the preview's settings that changes whenever the selected points do.
-pub fn points_key(app: &App) -> u64 {
-    app.canvas.node_sel.iter().fold(1u64, |h, &i| {
-        h.wrapping_mul(1_000_003).wrapping_add(i as u64 + 1)
-    })
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
@@ -136,7 +102,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use patiocnc_core::shapes::{self, CornerKind};
+    use patiocnc_core::settings::FieldValue;
+    use patiocnc_core::shapes;
+    use patiocnc_core::tools::corners;
 
     fn polygon_app() -> App {
         let mut a = App::new(None);
@@ -164,14 +132,26 @@ mod tests {
         let mut a = polygon_app();
         let before = a.doc.data().loops[0].pts.len();
         a.canvas.node_sel = [0].into_iter().collect();
-        a.corner_points(CornerKind::Fillet, 3.0);
+        let r3 = [(corners::RADIUS, FieldValue::Length(3.0))];
+        let note = a.try_tool(corners::ID, &r3).unwrap_or_default();
+        assert!(note.starts_with("Rounded 1 corner"), "{note}");
         let after = a.doc.data().loops[0].pts.len();
         assert!(after > before, "one corner rounded adds points");
+        // the picked points are let go: their numbers changed
+        assert!(a.canvas.node_sel.is_empty());
         // the three other corners stay sharp: far fewer points than rounding all four
         let mut b = polygon_app();
         b.canvas.node_sel = (0..4).collect();
-        b.corner_points(CornerKind::Fillet, 3.0);
+        b.try_tool(corners::ID, &r3);
         assert!(b.doc.data().loops[0].pts.len() > after);
+        // the same window makes no dogbones on picked points
+        let mut c = polygon_app();
+        c.canvas.node_sel = [0].into_iter().collect();
+        let dog = [(corners::CORNER, FieldValue::Choice(corners::DOGBONE))];
+        assert!(c
+            .try_tool(corners::ID, &dog)
+            .unwrap_or_default()
+            .contains("stop editing points"));
     }
 
     #[test]
@@ -180,15 +160,5 @@ mod tests {
         let n = a.doc.data().loops[0].pts.len();
         a.simplify_points(0.1);
         assert!(a.doc.data().loops[0].pts.len() <= n);
-    }
-
-    #[test]
-    fn the_point_selection_gives_a_stable_preview_key() {
-        let mut a = polygon_app();
-        a.canvas.node_sel = [1, 2].into_iter().collect();
-        let k = points_key(&a);
-        assert_eq!(k, points_key(&a));
-        a.canvas.node_sel.insert(3);
-        assert_ne!(k, points_key(&a));
     }
 }

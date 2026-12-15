@@ -106,6 +106,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     apply: n_("Clean up"),
     scope: Scope::SelectionOrAll,
     points: false,
+    button: None,
 };
 
 /// Typed parameters: what to clean, and the simplify tolerance when simplifying (mm).

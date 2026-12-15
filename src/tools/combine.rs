@@ -96,6 +96,9 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     apply: n_("OK"),
     scope: Scope::Selection,
     points: false,
+    button: Some(n_(
+        "Combine the selected shapes: union, subtract, intersect, exclude",
+    )),
 };
 
 /// Typed parameters.

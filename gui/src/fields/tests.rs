@@ -144,3 +144,30 @@ fn lengths_follow_the_display_units_and_stay_in_mm() {
     assert!(!imperial[1] && !imperial[2]);
     assert_eq!(v.length("len"), Some(12.7));
 }
+
+#[test]
+fn a_field_whose_condition_does_not_hold_is_not_drawn() {
+    const FORM: &[FieldSpec] = &[
+        EVERY_KIND[7],
+        FieldSpec {
+            key: "depth",
+            when: patiocnc_core::settings::When::Flag {
+                key: EVERY_KIND[7].key,
+                is: false,
+            },
+            ..EVERY_KIND[0]
+        },
+    ];
+    patiocnc_core::settings::check_form(FORM).unwrap();
+    let mut v = Values::defaults(FORM);
+    let (_, nums) = draw(&mut v, false);
+    assert!(nums.is_empty(), "the length is hidden while the flag is on");
+    v.set(
+        EVERY_KIND[7].key,
+        FieldValue::Bool(false),
+        &FieldContext::default(),
+    )
+    .unwrap();
+    let (_, nums) = draw(&mut v, false);
+    assert_eq!(nums.len(), 1);
+}

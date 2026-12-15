@@ -377,7 +377,6 @@ mod tests {
 
     #[test]
     fn the_tools_leave_the_shapes_of_a_locked_layer_alone() {
-        use patiocnc_core::shapes::CornerKind;
         let mut a = app();
         let b = a.edit(None, |d| d.add_layer("Box"));
         a.edit(None, |d| {
@@ -391,7 +390,7 @@ mod tests {
         a.doc.set_selection([sid1].into_iter().collect());
         let before = a.doc.data().loops.clone();
         assert!(
-            !a.run_tool("corners", |a| a.corner_selection(CornerKind::Fillet, 2.0)),
+            !a.apply_shape_tool(patiocnc_core::tools::corners::ID),
             "no fillet on a locked shape"
         );
         assert!(!a.apply_shape_tool(patiocnc_core::tools::offset::ID));
@@ -402,9 +401,7 @@ mod tests {
             .as_ref()
             .is_some_and(|(k, m)| *k == "corners" || m.contains("locked")));
         // a preview shows nothing either
-        a.preview("corners", &[sid1.get()], |x| {
-            x.corner_selection(CornerKind::Fillet, 2.0)
-        });
+        a.shape_tool_preview(&patiocnc_core::tools::corners::CORNERS_TOOL);
         assert!(a.canvas.ghost.loops.is_empty());
         // nudging does nothing; the unlocked shape still can be changed
         a.nudge(5.0, 0.0);
@@ -433,7 +430,7 @@ mod tests {
         a.edit(None, |d| {
             d.loops.insert(0, fresh);
         });
-        assert!(a.run_tool("corners", |a| a.corner_selection(CornerKind::Fillet, 2.0)));
+        assert!(a.apply_shape_tool(patiocnc_core::tools::corners::ID));
     }
 
     #[test]
@@ -458,8 +455,7 @@ mod tests {
             d.layer_mut(b).unwrap().locked = true;
         });
         a.doc.sel_mut().clear();
-        a.tools.clean.dups = true;
-        a.clean_drawing();
+        a.apply_shape_tool(patiocnc_core::tools::clean::ID);
         assert_eq!(
             a.doc.data().loops.len(),
             2,
@@ -482,7 +478,7 @@ mod tests {
             d.layer_mut(b).unwrap().hidden = true;
         });
         let n = a.doc.data().loops.len();
-        a.clean_drawing();
+        a.apply_shape_tool(patiocnc_core::tools::clean::ID);
         assert_eq!(a.doc.data().loops.len(), n);
     }
 
@@ -516,12 +512,20 @@ mod tests {
             d.loops = vec![noisy, rect];
         });
         a.doc.sel_mut().clear();
-        a.tools.clean.dups = false;
-        a.tools.clean.join = false;
-        a.tools.clean.tiny = false;
-        a.tools.clean.simplify = true;
-        a.tools.clean.simp_tol = 0.02;
-        let msg = a.clean_drawing();
+        use patiocnc_core::settings::FieldValue;
+        use patiocnc_core::tools::clean;
+        let msg = a
+            .try_tool(
+                clean::ID,
+                &[
+                    (clean::DUPLICATES, FieldValue::Bool(false)),
+                    (clean::JOIN, FieldValue::Bool(false)),
+                    (clean::TINY, FieldValue::Bool(false)),
+                    (clean::SIMPLIFY, FieldValue::Bool(true)),
+                    (clean::SIMPLIFY_TOLERANCE, FieldValue::Length(0.02)),
+                ],
+            )
+            .unwrap_or_default();
         assert!(msg.to_lowercase().contains("simplified"), "{msg}");
         assert_eq!(
             a.doc.data().loops[0].pts.len() / 2,

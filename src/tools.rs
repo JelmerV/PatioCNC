@@ -72,6 +72,8 @@ pub struct ToolDescriptor {
     pub scope: Scope,
     /// True when it works on the picked points while a shape's points are edited ([`ToolContext::points`]).
     pub points: bool,
+    /// What its button in the drawing palette says on hover (a translation key); `None` for a tool without one.
+    pub button: Option<&'static str>,
 }
 
 /// The window's lifecycle after a commit.

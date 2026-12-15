@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1354 640" width="1354" height="640" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Target layout, Operations stage, 1354 by 640, one operation selected">
+<title>Target layout, Operations stage, 1354 by 640, one operation selected</title>
+<rect x="0" y="0" width="1354" height="640" fill="#eef1f0"/>
+<rect x="0" y="0" width="1354" height="44" fill="#f6f8f7" stroke="#c9d1ce" stroke-width="1"/>
+<rect x="10" y="10" width="24" height="24" fill="#205c4e" rx="5"/>
+<text x="22" y="27" font-size="13" fill="#fff" font-weight="700" text-anchor="middle">P</text>
+<text x="48" y="27" font-size="12" fill="#182321" font-weight="400" text-anchor="start">File</text>
+<text x="90.4" y="27" font-size="12" fill="#182321" font-weight="400" text-anchor="start">Edit</text>
+<text x="132.8" y="27" font-size="12" fill="#182321" font-weight="400" text-anchor="start">Draw</text>
+<text x="175.20000000000002" y="27" font-size="12" fill="#182321" font-weight="400" text-anchor="start">Modify</text>
+<text x="230.8" y="27" font-size="12" fill="#182321" font-weight="400" text-anchor="start">Generate</text>
+<text x="299.6" y="27" font-size="12" fill="#182321" font-weight="400" text-anchor="start">View</text>
+<text x="342.0" y="27" font-size="12" fill="#182321" font-weight="400" text-anchor="start">Help</text>
+<text x="388.4" y="27" font-size="14" fill="#5d6b67" font-weight="400" text-anchor="start">↶  ↷</text>
+<text x="436.4" y="27" font-size="12" fill="#182321" font-weight="600" text-anchor="start">sign-mm</text>
+<rect x="518.0" y="7" width="318" height="30" fill="#fbfcfc" rx="8" stroke="#c9d1ce" stroke-width="1"/>
+<text x="573.0" y="27" font-size="12" fill="#182321" font-weight="400" text-anchor="middle">1  Design</text>
+<rect x="625.0" y="10" width="104" height="24" fill="#205c4e" rx="6"/>
+<text x="677.0" y="27" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">2  Operations</text>
+<text x="781.0" y="27" font-size="12" fill="#182321" font-weight="400" text-anchor="middle">3  Preview</text>
+<text x="1274" y="28" font-size="14" fill="#5d6b67" font-weight="400" text-anchor="middle">–</text>
+<text x="1304" y="28" font-size="14" fill="#5d6b67" font-weight="400" text-anchor="middle">□</text>
+<text x="1334" y="28" font-size="14" fill="#5d6b67" font-weight="400" text-anchor="middle">×</text>
+<text x="870" y="27" font-size="14" fill="#205c4e" font-weight="400" text-anchor="middle">◧</text>
+<rect x="1126" y="10" width="122" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="1187.0" y="26.0" font-size="12" fill="#182321" font-weight="400" text-anchor="middle">Export G-code…</text>
+<rect x="1030" y="10" width="88" height="24" fill="#ffffff" rx="12" stroke="#c9d1ce" stroke-width="1"/>
+<text x="1074" y="27" font-size="11" fill="#205c4e" font-weight="600" text-anchor="middle">✓ Checks</text>
+<rect x="902" y="10" width="120" height="24" fill="#fbfcfc" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="910" y="27" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="start">Search   Ctrl+K</text>
+<rect x="0" y="44" width="264" height="570" fill="#f6f8f7" stroke="#c9d1ce" stroke-width="1"/>
+<rect x="8" y="52" width="248" height="46" fill="#ffffff" rx="5"/>
+<text x="18" y="70" font-size="11" fill="#182321" font-weight="600" text-anchor="start">My CNC machine</text>
+<text x="246" y="70" font-size="11" fill="#205c4e" font-weight="600" text-anchor="end">Job setup</text>
+<text x="18" y="87" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">240 × 160 × 18 mm · Z0 stock top</text>
+<rect x="8" y="106" width="248" height="24" fill="#fbfcfc" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="70.0" y="122" font-size="11" fill="#182321" font-weight="400" text-anchor="middle">Objects</text>
+<rect x="132.0" y="106" width="124.0" height="24" fill="#dcebe6" rx="5" stroke="#205c4e" stroke-width="1"/>
+<text x="194.0" y="122" font-size="11" fill="#182321" font-weight="600" text-anchor="middle">Operations</text>
+<rect x="8" y="138" width="146" height="24" fill="#dcebe6" rx="5" stroke="#205c4e" stroke-width="1"/>
+<text x="81.0" y="154.0" font-size="11" fill="#182321" font-weight="400" text-anchor="middle">+ Add operation ▾</text>
+<rect x="160" y="138" width="96" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="208.0" y="154.0" font-size="11" fill="#182321" font-weight="400" text-anchor="middle">Presets ▾</text>
+<rect x="6" y="170" width="252" height="40" fill="#dcebe6" rx="4"/>
+<rect x="14" y="179" width="8" height="8" fill="#3b82c4" rx="2"/>
+<text x="30" y="187" font-size="11" fill="#182321" font-weight="600" text-anchor="start">1  Profile outside</text>
+<text x="30" y="202" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">1/8″ flat · 18 mm</text>
+<text x="248" y="187" font-size="9" fill="#5d6b67" font-weight="400" text-anchor="end">✓ Up to date</text>
+<text x="248" y="202" font-size="9" fill="#5d6b67" font-weight="400" text-anchor="end">18:27   eye</text>
+<rect x="14" y="221" width="8" height="8" fill="#d9764a" rx="2"/>
+<text x="30" y="229" font-size="11" fill="#182321" font-weight="600" text-anchor="start">2  Pocket</text>
+<text x="30" y="244" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">1/8″ flat · 3 mm</text>
+<text x="248" y="229" font-size="9" fill="#5d6b67" font-weight="400" text-anchor="end">✓ Up to date</text>
+<text x="248" y="244" font-size="9" fill="#5d6b67" font-weight="400" text-anchor="end">5:09   eye</text>
+<rect x="14" y="263" width="8" height="8" fill="#4f9d55" rx="2"/>
+<text x="30" y="271" font-size="11" fill="#182321" font-weight="600" text-anchor="start">3  Drill</text>
+<text x="30" y="286" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">1/8″ flat · 18 mm</text>
+<text x="248" y="271" font-size="9" fill="#5d6b67" font-weight="400" text-anchor="end">✓ Up to date</text>
+<text x="248" y="286" font-size="9" fill="#5d6b67" font-weight="400" text-anchor="end">1:34   eye</text>
+<line x1="8" y1="302" x2="256" y2="302" stroke="#c9d1ce" stroke-width="1"/>
+<text x="12" y="318" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">3 operations · 1 cutter · 25 min 12 s</text>
+<rect x="264" y="44" width="730" height="570" fill="#fbfcfc" stroke="#c9d1ce" stroke-width="1"/>
+<rect x="264" y="44" width="730" height="36" fill="#f6f8f7" stroke="#c9d1ce" stroke-width="1"/>
+<text x="274" y="67" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="start">1 shape · in Profile outside</text>
+<line x1="458.0" y1="52" x2="458.0" y2="72" stroke="#c9d1ce" stroke-width="1"/>
+<rect x="468.0" y="50" width="75.6" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="505.8" y="66.0" font-size="11" fill="#182321" font-weight="400" text-anchor="middle">Edit tabs</text>
+<rect x="549.6" y="50" width="88.4" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="593.8000000000001" y="66.0" font-size="11" fill="#182321" font-weight="400" text-anchor="middle">Start point</text>
+<rect x="844" y="50" width="24" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="856.0" y="66.0" font-size="11" fill="#182321" font-weight="400" text-anchor="middle">–</text>
+<rect x="872" y="50" width="50" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="897.0" y="66.0" font-size="11" fill="#182321" font-weight="400" text-anchor="middle">64%</text>
+<rect x="926" y="50" width="24" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="938.0" y="66.0" font-size="11" fill="#182321" font-weight="400" text-anchor="middle">+</text>
+<rect x="954" y="50" width="32" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="970.0" y="66.0" font-size="11" fill="#182321" font-weight="400" text-anchor="middle">Fit</text>
+<rect x="264" y="80" width="40" height="500" fill="#f6f8f7" stroke="#c9d1ce" stroke-width="1"/>
+<rect x="272" y="88" width="24" height="24" fill="#205c4e" rx="5" stroke="#205c4e" stroke-width="1"/>
+<text x="284.0" y="104.0" font-size="11" fill="#ffffff" font-weight="600" text-anchor="middle">↖</text>
+<rect x="272" y="118" width="24" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="284.0" y="134.0" font-size="11" fill="#5d6b67" font-weight="600" text-anchor="middle">◇</text>
+<rect x="272" y="156" width="24" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="284.0" y="172.0" font-size="11" fill="#5d6b67" font-weight="600" text-anchor="middle">╱</text>
+<rect x="272" y="186" width="24" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="284.0" y="202.0" font-size="11" fill="#5d6b67" font-weight="600" text-anchor="middle">▭</text>
+<rect x="272" y="216" width="24" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="284.0" y="232.0" font-size="11" fill="#5d6b67" font-weight="600" text-anchor="middle">◯</text>
+<rect x="272" y="246" width="24" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="284.0" y="262.0" font-size="11" fill="#5d6b67" font-weight="600" text-anchor="middle">⬡</text>
+<rect x="272" y="276" width="24" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="284.0" y="292.0" font-size="11" fill="#5d6b67" font-weight="600" text-anchor="middle">⌖</text>
+<rect x="272" y="306" width="24" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="284.0" y="322.0" font-size="11" fill="#5d6b67" font-weight="600" text-anchor="middle">T</text>
+<rect x="272" y="336" width="24" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="284.0" y="352.0" font-size="11" fill="#5d6b67" font-weight="600" text-anchor="middle">✂</text>
+<rect x="272" y="366" width="24" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="284.0" y="382.0" font-size="11" fill="#5d6b67" font-weight="600" text-anchor="middle">↔</text>
+<rect x="264" y="580" width="730" height="34" fill="#f6f8f7" stroke="#c9d1ce" stroke-width="1"/>
+<text x="276" y="601" font-size="11" fill="#182321" font-weight="400" text-anchor="start">2D  |  Split  |  3D   ·   Arrange</text>
+<rect x="918" y="585" width="66" height="24" fill="#ffffff" rx="5" stroke="#c9d1ce" stroke-width="1"/>
+<text x="951.0" y="601.0" font-size="11" fill="#182321" font-weight="400" text-anchor="middle">View ▾</text>
+<rect x="344.0" y="126.66666666666666" width="610" height="406.6666666666667" fill="#e9e2d6" stroke="#b9ad98" stroke-width="1"/>
+<rect x="392.8" y="167.33333333333331" width="512.4" height="325.33333333333337" fill="none" rx="48.8" stroke="#205c4e" stroke-width="2"/>
+<text x="649.0" y="358.4666666666667" font-size="81.33333333333334" fill="#d9764a" font-weight="700" text-anchor="middle">PatioCNC</text>
+<circle cx="436" cy="208" r="4" fill="none" stroke="#4f9d55" stroke-width="1.5"/>
+<circle cx="862" cy="208" r="4" fill="none" stroke="#4f9d55" stroke-width="1.5"/>
+<circle cx="436" cy="452" r="4" fill="none" stroke="#4f9d55" stroke-width="1.5"/>
+<circle cx="862" cy="452" r="4" fill="none" stroke="#4f9d55" stroke-width="1.5"/>
+<rect x="389.8" y="164.33333333333331" width="6" height="6" fill="#ffffff" stroke="#205c4e" stroke-width="1"/>
+<rect x="902.2" y="164.33333333333331" width="6" height="6" fill="#ffffff" stroke="#205c4e" stroke-width="1"/>
+<rect x="389.8" y="489.66666666666663" width="6" height="6" fill="#ffffff" stroke="#205c4e" stroke-width="1"/>
+<rect x="902.2" y="489.66666666666663" width="6" height="6" fill="#ffffff" stroke="#205c4e" stroke-width="1"/>
+<rect x="381" y="155" width="537" height="350" rx="57" fill="none" stroke="#3b82c4" stroke-width="1.5" stroke-dasharray="5 3"/>
+<rect x="994" y="44" width="360" height="570" fill="#f6f8f7" stroke="#c9d1ce" stroke-width="1"/>
+<text x="1008" y="68" font-size="13" fill="#182321" font-weight="600" text-anchor="start">1 · Profile outside</text>
+<text x="1008" y="85" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">Operation · up to date</text>
+<text x="1340" y="68" font-size="14" fill="#5d6b67" font-weight="400" text-anchor="end">⋯</text>
+<line x1="994" y1="96" x2="1354" y2="96" stroke="#c9d1ce" stroke-width="1"/>
+<text x="1008" y="115" font-size="11" fill="#182321" font-weight="600" text-anchor="start">▸ Shapes</text>
+<text x="1340" y="115" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="end">1 shape · outside</text>
+<text x="1008" y="143" font-size="11" fill="#182321" font-weight="600" text-anchor="start">▾ Tool</text>
+<text x="1096" y="167" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="end">Tool</text>
+<rect x="1104" y="152" width="236" height="22" fill="#ffffff" rx="4" stroke="#c9d1ce" stroke-width="1"/>
+<text x="1112" y="167" font-size="11" fill="#182321" font-weight="400" text-anchor="start">1/8″ flat end mill</text>
+<text x="1332" y="167" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="end">▾</text>
+<text x="1104" y="190" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">12000 rpm · feed 800 · plunge 250 mm/min</text>
+<text x="1008" y="221" font-size="11" fill="#182321" font-weight="600" text-anchor="start">▾ Depth</text>
+<text x="1096" y="245" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="end">Depth</text>
+<rect x="1104" y="230" width="70" height="22" fill="#fbfcfc" rx="4" stroke="#c9d1ce" stroke-width="1"/>
+<text x="1168" y="245.0" font-size="11" fill="#182321" font-weight="400" text-anchor="end">18</text>
+<text x="1180" y="245" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">mm</text>
+<text x="1340" y="245" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="end">from stock top · through</text>
+<text x="1096" y="273" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="end">Pass depth</text>
+<rect x="1104" y="258" width="70" height="22" fill="#fbfcfc" rx="4" stroke="#c9d1ce" stroke-width="1"/>
+<text x="1168" y="273.0" font-size="11" fill="#182321" font-weight="400" text-anchor="end">1</text>
+<text x="1180" y="273" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="start">mm</text>
+<text x="1340" y="273" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="end">18 passes</text>
+<rect x="1104" y="289" width="14" height="14" fill="#ffffff" rx="3" stroke="#c9d1ce" stroke-width="1"/>
+<text x="1126" y="301" font-size="11" fill="#182321" font-weight="400" text-anchor="start">Finishing pass</text>
+<text x="1008" y="333" font-size="11" fill="#182321" font-weight="600" text-anchor="start">▸ Path</text>
+<text x="1340" y="333" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="end">Climb · round corners</text>
+<text x="1008" y="361" font-size="11" fill="#182321" font-weight="600" text-anchor="start">▸ Entry and holding</text>
+<text x="1340" y="361" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="end">Ramp in · no tabs</text>
+<rect x="1008" y="380" width="14" height="14" fill="#ffffff" rx="3" stroke="#c9d1ce" stroke-width="1"/>
+<text x="1030" y="392" font-size="11" fill="#182321" font-weight="400" text-anchor="start">Advanced options</text>
+<text x="1340" y="392" font-size="10" fill="#5d6b67" font-weight="400" text-anchor="end">none in use</text>
+<rect x="994" y="574" width="360" height="40" fill="#ffffff"/>
+<line x1="994" y1="574" x2="1354" y2="574" stroke="#c9d1ce" stroke-width="1"/>
+<text x="1008" y="598" font-size="11" fill="#182321" font-weight="400" text-anchor="start">✓ No warnings · 18 passes · 18 min 27 s</text>
+<rect x="0" y="614" width="1354" height="26" fill="#f6f8f7" stroke="#c9d1ce" stroke-width="1"/>
+<text x="10" y="631" font-size="11" fill="#5d6b67" font-weight="400" text-anchor="start">Click a shape to pick its operation · Drag S to move the start point</text>
+<text x="737.0" y="631" font-size="11" fill="#182321" font-weight="400" text-anchor="middle">X 120.0  Y 80.0 mm</text>
+<text x="1344" y="631" font-size="11" fill="#182321" font-weight="400" text-anchor="end">Toolpaths up to date · 25 min 12 s · Saved</text>
+<circle cx="8" cy="138" r="9" fill="#b45309"/>
+<text x="8" y="142" font-size="11" fill="#ffffff" font-weight="700" text-anchor="middle">1</text>
+<circle cx="8" cy="172" r="9" fill="#b45309"/>
+<text x="8" y="176" font-size="11" fill="#ffffff" font-weight="700" text-anchor="middle">2</text>
+<circle cx="996" cy="106" r="9" fill="#b45309"/>
+<text x="996" y="110" font-size="11" fill="#ffffff" font-weight="700" text-anchor="middle">3</text>
+<circle cx="996" cy="574" r="9" fill="#b45309"/>
+<text x="996" y="578" font-size="11" fill="#ffffff" font-weight="700" text-anchor="middle">4</text>
+<circle cx="514" cy="597" r="9" fill="#b45309"/>
+<text x="514" y="601" font-size="11" fill="#ffffff" font-weight="700" text-anchor="middle">5</text>
+<circle cx="1026" cy="10" r="9" fill="#b45309"/>
+<text x="1026" y="14" font-size="11" fill="#ffffff" font-weight="700" text-anchor="middle">6</text>
+</svg>

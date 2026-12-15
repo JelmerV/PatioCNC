@@ -1,0 +1,518 @@
+//! Fillet, chamfer and dogbone: rounds or bevels every sharp corner of the selected shapes, or cuts a relief into each inside
+//! corner for a round cutter (`joints::reliefs_with_undercut`). While the points of a shape are being edited
+//! ([`ToolContext::points`]) a fillet or chamfer touches only the picked points. A rectangle keeps being a rectangle under a
+//! fillet: only its corner radius changes. A placed text whose letters change becomes plain outlines.
+use super::{
+    reshape_refusal, AfterSelect, Finish, PlanEdit, Planned, Points, Scope, ToolContext,
+    ToolDescriptor, ToolId, ToolNote, Typed, TypedTool, Unavailable,
+};
+use crate::i18n::n_;
+use crate::ids;
+use crate::joints::{self, Cut, Relief};
+use crate::model::{LoopData, ProjectData};
+use crate::selection::Selection;
+use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
+use crate::shapes::{self, CornerKind};
+use crate::workflow::StepOf;
+
+pub const ID: ToolId = ToolId("corners");
+
+/// Field keys of the form.
+pub const CORNER: &str = "corner";
+pub const RADIUS: &str = "radius";
+pub const DISTANCE: &str = "distance";
+pub const CUTTER: &str = "cutter";
+pub const TOOL: &str = "tool";
+pub const DIAMETER: &str = "diameter";
+pub const CUT: &str = "cut";
+pub const RELIEF: &str = "relief";
+pub const UNDERCUT: &str = "undercut";
+/// [`CORNER`] choices.
+pub const FILLET: &str = "fillet";
+pub const CHAMFER: &str = "chamfer";
+pub const DOGBONE: &str = "dogbone";
+/// [`CUTTER`] choices: the tool of the operation the shapes are cut in, a tool of the project, or a typed diameter.
+pub const FROM_OPERATION: &str = "operation";
+pub const FROM_TOOL: &str = "tool";
+pub const FROM_SIZE: &str = "size";
+/// [`CUT`] choices.
+pub const INSIDE: &str = "inside";
+pub const AROUND: &str = "around";
+/// [`RELIEF`] choices.
+pub const DIAGONAL: &str = "dogbone";
+pub const TBONE: &str = "tbone";
+
+const CORNERS: &[Choice] = &[
+    Choice {
+        key: FILLET,
+        label: n_("Fillet"),
+        tip: Some(n_("Round the corners")),
+    },
+    Choice {
+        key: CHAMFER,
+        label: n_("Chamfer"),
+        tip: Some(n_("Cut the corners off with a straight bevel")),
+    },
+    Choice {
+        key: DOGBONE,
+        label: n_("Dogbone"),
+        tip: Some(n_(
+            "Cut a small round relief into each inside corner so a square part fits a pocket the round cutter made",
+        )),
+    },
+];
+
+const CUTTERS: &[Choice] = &[
+    Choice {
+        key: FROM_OPERATION,
+        label: n_("Operation"),
+        tip: Some(n_(
+            "Take the diameter from the tool of the operation these shapes are cut in, so the reliefs always match the cutter",
+        )),
+    },
+    Choice {
+        key: FROM_TOOL,
+        label: n_("Tool"),
+        tip: Some(n_("The diameter of one of the project's tools")),
+    },
+    Choice {
+        key: FROM_SIZE,
+        label: n_("Size"),
+        tip: Some(n_("A diameter you type")),
+    },
+];
+
+const CUTS: &[Choice] = &[
+    Choice {
+        key: INSIDE,
+        label: n_("Inside"),
+        tip: Some(n_("For pockets and cut-outs: the shape is the hole")),
+    },
+    Choice {
+        key: AROUND,
+        label: n_("Around"),
+        tip: Some(n_(
+            "For parts cut out around the outside, with a notch in them",
+        )),
+    },
+];
+
+const RELIEFS: &[Choice] = &[
+    Choice {
+        key: DIAGONAL,
+        label: n_("Dogbone"),
+        tip: Some(n_("Along the diagonal, into both walls")),
+    },
+    Choice {
+        key: TBONE,
+        label: n_("T-bone"),
+        tip: Some(n_("Straight into the longer wall only")),
+    },
+];
+
+const SIZE: FieldKind = FieldKind::Length {
+    min: 0.01,
+    max: 1000.0,
+    speed: 0.25,
+    decimals: 2,
+};
+const DOG: When = When::Choice {
+    key: CORNER,
+    any: &[DOGBONE],
+};
+
+const FIELDS: &[FieldSpec] = &[
+    FieldSpec {
+        key: CORNER,
+        label: n_("Corner"),
+        tip: None,
+        kind: FieldKind::Choice(CORNERS),
+        default: DefaultValue::Choice(FILLET),
+        when: When::Always,
+    },
+    FieldSpec {
+        key: RADIUS,
+        label: n_("Radius"),
+        tip: None,
+        kind: SIZE,
+        default: DefaultValue::Length(2.0),
+        when: When::Choice {
+            key: CORNER,
+            any: &[FILLET],
+        },
+    },
+    FieldSpec {
+        key: DISTANCE,
+        label: n_("Distance"),
+        tip: Some(n_(
+            "A chamfer is measured as a distance along each edge from the corner.",
+        )),
+        kind: SIZE,
+        default: DefaultValue::Length(2.0),
+        when: When::Choice {
+            key: CORNER,
+            any: &[CHAMFER],
+        },
+    },
+    FieldSpec {
+        key: CUTTER,
+        label: n_("Cutter"),
+        tip: None,
+        kind: FieldKind::Choice(CUTTERS),
+        default: DefaultValue::Choice(FROM_OPERATION),
+        when: DOG,
+    },
+    FieldSpec {
+        key: TOOL,
+        label: n_("Tool"),
+        tip: None,
+        kind: FieldKind::Tool,
+        default: DefaultValue::NoTool,
+        when: When::Choice {
+            key: CUTTER,
+            any: &[FROM_TOOL],
+        },
+    },
+    FieldSpec {
+        key: DIAMETER,
+        label: n_("Diameter"),
+        tip: Some(n_(
+            "Also used when the shapes are in no operation with a cutter, or no tool is chosen",
+        )),
+        kind: FieldKind::Length {
+            min: 0.1,
+            max: 50.0,
+            speed: 0.25,
+            decimals: 3,
+        },
+        default: DefaultValue::Length(3.175),
+        when: When::Choice {
+            key: CUTTER,
+            any: &[FROM_SIZE],
+        },
+    },
+    FieldSpec {
+        key: CUT,
+        label: n_("Cut"),
+        tip: None,
+        kind: FieldKind::Choice(CUTS),
+        default: DefaultValue::Choice(INSIDE),
+        when: DOG,
+    },
+    FieldSpec {
+        key: RELIEF,
+        label: n_("Relief"),
+        tip: None,
+        kind: FieldKind::Choice(RELIEFS),
+        default: DefaultValue::Choice(DIAGONAL),
+        when: DOG,
+    },
+    FieldSpec {
+        key: UNDERCUT,
+        label: n_("Undercut"),
+        tip: Some(n_(
+            "How far the relief stops short of the corner. 0: a full relief, the square corner fits with room. A few tenths of a mm leave a little material in the corner for the part to press into: a tight press fit and much smaller gaps beside the joint",
+        )),
+        kind: FieldKind::Length {
+            min: 0.0,
+            max: 5.0,
+            speed: 0.05,
+            decimals: 2,
+        },
+        default: DefaultValue::Length(0.0),
+        when: DOG,
+    },
+];
+
+pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
+    id: ID,
+    name: n_("Fillet and chamfer…"),
+    title: n_("Fillet and chamfer"),
+    help: n_("Smooth curves, circles and ellipses are left alone. While you are editing the points of a shape, it rounds or bevels only the corners you selected. A dogbone is a small round notch in each inside corner, as wide as the cutter, so a square corner can fit. Dogbones here change the drawing itself (useful for a DXF sent elsewhere). For a non-destructive relief that follows the cutter, use the Corners option on a Profile or Pocket operation instead."),
+    needs: n_("Select an outline with sharp corners (a circle or an ellipse has none)"),
+    palette: "round bevel corners dogbone",
+    order: 30,
+    step: StepOf::Design,
+    shortcut: None,
+    fields: FIELDS,
+    finish: Finish::Repeat,
+    apply: n_("Apply"),
+    scope: Scope::Selection,
+    points: true,
+};
+
+/// Where the dogbones' cutter diameter comes from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CutterFrom {
+    /// The tool of the operation the shapes are cut in.
+    Operation,
+    /// The project tool with this id.
+    Tool(Option<String>),
+    /// A typed diameter, mm.
+    Size,
+}
+
+/// Typed parameters.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Params {
+    /// Round (fillet) or bevel (chamfer) the corners by `size` mm.
+    Corners { kind: CornerKind, size: f64 },
+    /// Reliefs for a cutter; `diameter` is the typed size, the fallback of the other sources.
+    Dogbones {
+        cutter: CutterFrom,
+        diameter: f64,
+        cut: Cut,
+        relief: Relief,
+        undercut: f64,
+    },
+}
+
+pub struct Corners;
+
+pub static CORNERS_TOOL: Typed<Corners> = Typed::new();
+
+impl TypedTool for Corners {
+    type Params = Params;
+
+    fn descriptor() -> &'static ToolDescriptor {
+        &DESCRIPTOR
+    }
+
+    fn params(v: &Values) -> Result<Params, FieldError> {
+        let missing = |k: &str| FieldError::UnknownField(k.to_string());
+        let len = |k: &str| v.length(k).ok_or_else(|| missing(k));
+        let pick = |k: &str| v.choice(k).ok_or_else(|| missing(k));
+        Ok(match pick(CORNER)? {
+            DOGBONE => Params::Dogbones {
+                cutter: match pick(CUTTER)? {
+                    FROM_TOOL => CutterFrom::Tool(match v.get(TOOL) {
+                        Some(crate::settings::FieldValue::Tool(t)) => t.clone(),
+                        _ => return Err(missing(TOOL)),
+                    }),
+                    FROM_SIZE => CutterFrom::Size,
+                    _ => CutterFrom::Operation,
+                },
+                diameter: len(DIAMETER)?,
+                cut: if pick(CUT)? == AROUND {
+                    Cut::Outside
+                } else {
+                    Cut::Inside
+                },
+                relief: if pick(RELIEF)? == TBONE {
+                    Relief::TBone
+                } else {
+                    Relief::Dogbone
+                },
+                undercut: len(UNDERCUT)?,
+            },
+            CHAMFER => Params::Corners {
+                kind: CornerKind::Chamfer,
+                size: len(DISTANCE)?,
+            },
+            _ => Params::Corners {
+                kind: CornerKind::Fillet,
+                size: len(RADIUS)?,
+            },
+        })
+    }
+
+    fn available(ctx: &ToolContext) -> Result<(), Unavailable> {
+        if let Some(p) = ctx.points {
+            if !ctx.data.loops.iter().any(|l| l.id == p.shape) {
+                return Err(Unavailable::NoSelection);
+            }
+            return match reshape_refusal(ctx.data, &Selection::from([p.shape])) {
+                Some(why) => Err(Unavailable::Refused(why)),
+                None => Ok(()),
+            };
+        }
+        if ctx.selection.is_empty() {
+            return Err(Unavailable::NoSelection);
+        }
+        if !has_corners(ctx.data, ctx.selection) {
+            return Err(Unavailable::Needs(DESCRIPTOR.needs));
+        }
+        match reshape_refusal(ctx.data, ctx.selection) {
+            Some(why) => Err(Unavailable::Refused(why)),
+            None => Ok(()),
+        }
+    }
+
+    fn edits(ctx: &ToolContext, p: &Params) -> Planned {
+        match (p, ctx.points) {
+            (Params::Corners { kind, size }, Some(pts)) => points(ctx.data, pts, *kind, *size),
+            (Params::Dogbones { .. }, Some(_)) => Planned::nothing(ToolNote::DogbonePoints),
+            (Params::Corners { kind, size }, None) => corners(ctx, *kind, *size),
+            (
+                Params::Dogbones {
+                    cutter,
+                    diameter,
+                    cut,
+                    relief,
+                    undercut,
+                },
+                None,
+            ) => {
+                let (dia, notes) = cutter_dia(ctx, cutter, *diameter);
+                let mut p = dogbones(ctx, dia, *cut, *relief, *undercut);
+                p.notes.extend(notes);
+                p
+            }
+        }
+    }
+}
+
+/// True when a selected shape has a corner to round (circles and ellipses do not).
+pub fn has_corners(d: &ProjectData, sel: &Selection) -> bool {
+    d.loops
+        .iter()
+        .any(|l| sel.contains(&l.id) && shapes::has_corners(l))
+}
+
+/// The diameter (mm) of project tool `id`, when it is a cutter.
+fn tool_dia(d: &ProjectData, id: &str) -> Option<f64> {
+    d.tools
+        .iter()
+        .find(|t| t.id == id && t.shape != "pen" && t.dia > 0.0)
+        .map(|t| t.dia)
+}
+
+/// The cutter diameter of the operation the selected shapes are in (the first shape that is in one with a cutter).
+pub fn operation_dia(d: &ProjectData, sel: &Selection) -> Option<f64> {
+    ids::positions(d, sel)
+        .into_iter()
+        .filter_map(|i| d.loops.get(i))
+        .find_map(|l| {
+            d.ops
+                .iter()
+                .find(|o| l.uses_operation(o.id))
+                .and_then(|o| tool_dia(d, &o.p.tool))
+        })
+}
+
+/// The diameter the reliefs are cut for, and a note when the source has none and the typed size stands in.
+fn cutter_dia(ctx: &ToolContext, from: &CutterFrom, typed: f64) -> (f64, Vec<ToolNote>) {
+    let found = match from {
+        CutterFrom::Size => return (typed, vec![]),
+        CutterFrom::Operation => operation_dia(ctx.data, ctx.selection),
+        CutterFrom::Tool(id) => id.as_deref().and_then(|id| tool_dia(ctx.data, id)),
+    };
+    match found {
+        Some(d) => (d, vec![]),
+        None => (typed, vec![ToolNote::NoOperationTool { dia_mm: typed }]),
+    }
+}
+
+/// The groups of placed texts among `shapes`.
+fn texts<'a>(d: &ProjectData, shapes: impl Iterator<Item = &'a LoopData>) -> Vec<PlanEdit> {
+    let mut g: Vec<i64> = shapes
+        .filter_map(|l| l.grp)
+        .filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some()))
+        .collect();
+    g.sort_unstable();
+    g.dedup();
+    g.into_iter()
+        .map(|group| PlanEdit::PlainText { group })
+        .collect()
+}
+
+/// Fillet or chamfer every sharp corner of the selected shapes by `size` mm.
+pub fn corners(ctx: &ToolContext, kind: CornerKind, size: f64) -> Planned {
+    let d = ctx.data;
+    let mut changed: Vec<(usize, LoopData)> = vec![];
+    let mut limited = 0;
+    for idx in ids::positions(d, ctx.selection) {
+        let l = &d.loops[idx];
+        // a plain rectangle keeps being a rectangle: only its corner radius changes
+        if kind == CornerKind::Fillet && l.rc.is_some_and(|r| r < 1e-9) {
+            let mut r = l.clone();
+            shapes::set_corner_radius(&mut r, size);
+            if r.rc.is_some_and(|v| v < size - 1e-9) {
+                limited += 4;
+            }
+            changed.push((idx, r));
+        } else if let Some((r, _, lim)) = shapes::round_corners(l, kind, size) {
+            limited += lim;
+            changed.push((idx, r));
+        }
+    }
+    if changed.is_empty() {
+        return Planned::nothing(ToolNote::NoCorners);
+    }
+    // rounded letters are no longer what the font draws: a changed text becomes plain outlines
+    let plain = texts(d, changed.iter().map(|(i, _)| &d.loops[*i]));
+    let mut notes = vec![];
+    if limited > 0 {
+        notes.push(ToolNote::CornersLimited(limited));
+    }
+    if !plain.is_empty() {
+        notes.push(ToolNote::TextOutlines);
+    }
+    let edits = changed
+        .into_iter()
+        .map(|(i, shape)| PlanEdit::Replace {
+            id: d.loops[i].id,
+            shape,
+        })
+        .chain(plain)
+        .collect();
+    Planned::keep(edits, notes)
+}
+
+/// Fillet or chamfer the picked points of the shape being edited.
+pub fn points(d: &ProjectData, p: Points, kind: CornerKind, size: f64) -> Planned {
+    let Some(l) = d.loops.iter().find(|l| l.id == p.shape) else {
+        return Planned::nothing(ToolNote::PointsNotCorners);
+    };
+    let Some((r, count, limited)) = shapes::round_corners_at(l, kind, size, Some(p.picked)) else {
+        return Planned::nothing(ToolNote::PointsNotCorners);
+    };
+    Planned::keep(
+        vec![PlanEdit::Replace { id: l.id, shape: r }],
+        vec![ToolNote::PointsDone {
+            count,
+            chamfer: kind == CornerKind::Chamfer,
+            limited,
+        }],
+    )
+}
+
+/// A relief in each inside corner of the selected closed shapes, for a cutter of diameter `dia` mm. The shapes are replaced by
+/// the results, which become the selection.
+pub fn dogbones(ctx: &ToolContext, dia: f64, cut: Cut, relief: Relief, undercut: f64) -> Planned {
+    let d = ctx.data;
+    let idx: Vec<usize> = ids::positions(d, ctx.selection)
+        .into_iter()
+        .filter(|&i| d.loops[i].closed())
+        .collect();
+    if idx.is_empty() {
+        return Planned::nothing(ToolNote::NoClosed);
+    }
+    let op = d.loops[idx[0]].first_operation();
+    let refs: Vec<&LoopData> = idx.iter().map(|&i| &d.loops[i]).collect();
+    let Some((result, count)) =
+        joints::reliefs_with_undercut(&refs, dia, cut, op, relief, undercut)
+    else {
+        return Planned::nothing(ToolNote::NoReliefCorners);
+    };
+    let plain = texts(d, refs.iter().copied());
+    let mut notes = vec![ToolNote::Reliefs {
+        count,
+        tbone: relief == Relief::TBone,
+    }];
+    if !plain.is_empty() {
+        notes.push(ToolNote::TextOutlines);
+    }
+    let edits = idx
+        .iter()
+        .map(|&i| PlanEdit::Remove { id: d.loops[i].id })
+        .chain(plain)
+        .chain(result.into_iter().map(|shape| PlanEdit::Add { shape }))
+        .collect();
+    Planned {
+        edits,
+        notes,
+        label: Some(n_("Dog-bone corners")),
+        select: AfterSelect::Results,
+    }
+}

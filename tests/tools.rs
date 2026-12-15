@@ -144,7 +144,8 @@ fn old_offset(doc: &mut Document, dist: f64, keep: bool) -> (usize, usize) {
 #[test]
 fn the_registry_is_sound() {
     check_registry(REGISTRY).unwrap();
-    assert_eq!(REGISTRY[0].descriptor().id, offset::ID);
+    let ids: Vec<&str> = REGISTRY.iter().map(|t| t.descriptor().id.0).collect();
+    assert_eq!(ids, ["combine", "align", "corners", "offset", "clean"]);
     assert!(find(offset::ID).is_some());
     assert!(find(ToolId("nope")).is_none());
 }

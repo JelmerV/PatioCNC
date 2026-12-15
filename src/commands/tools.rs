@@ -6,7 +6,7 @@ use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::i18n::tr;
 use crate::selection::Selection;
-use crate::tools::{ToolContext, ToolPlan};
+use crate::tools::{Points, ToolContext, ToolPlan};
 
 /// Why a plan was not committed.
 #[derive(Clone, Debug, PartialEq)]
@@ -22,14 +22,23 @@ impl From<EditError> for CommitError {
     }
 }
 
-/// True when `plan` was made from the document's current state.
-pub fn is_current(doc: &Document, plan: &ToolPlan) -> bool {
-    ToolContext::of(doc).state() == plan.key.doc
+/// True when `plan` was made from the document's current state, with the points `points` picked.
+pub fn is_current(doc: &Document, plan: &ToolPlan, points: Option<Points>) -> bool {
+    ToolContext::of(doc).with_points(points).state() == plan.key.doc
 }
 
-/// Writes `plan` as one step and selects what it replaced and added. Its notes are the caller's to show.
+/// Writes `plan` as one step and selects what its [`crate::tools::AfterSelect`] says. Its notes are the caller's to show.
 pub fn commit(doc: &mut Document, plan: &ToolPlan) -> Result<Outcome<Selection>, CommitError> {
-    if !is_current(doc, plan) {
+    commit_at(doc, plan, None)
+}
+
+/// [`commit`] for a plan made while the points `points` of a shape were picked ([`ToolContext::points`]).
+pub fn commit_at(
+    doc: &mut Document,
+    plan: &ToolPlan,
+    points: Option<Points>,
+) -> Result<Outcome<Selection>, CommitError> {
+    if !is_current(doc, plan, points) {
         return Err(CommitError::Stale);
     }
     let o = run(doc, Some(tr(plan.label)), |d| plan.apply_to(d))?;

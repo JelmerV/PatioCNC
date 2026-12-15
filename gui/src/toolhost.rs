@@ -55,7 +55,9 @@ impl App {
     pub fn shape_tool_why(&self, d: &ToolDescriptor) -> Option<String> {
         let t = tools::find(d.id)?;
         match t.available(&ToolContext::of(&self.doc)) {
-            Err(Unavailable::NoSelection) => Some(Unavailable::NoSelection.message().into()),
+            Err(why @ (Unavailable::NoSelection | Unavailable::Needs(_))) => {
+                Some(why.message().into())
+            }
             _ => None,
         }
     }
@@ -83,7 +85,7 @@ impl App {
         self.tools.note = None;
         match t.available(&ToolContext::of(&self.doc)) {
             Ok(()) => {}
-            Err(Unavailable::NoSelection) => return false,
+            Err(Unavailable::NoSelection | Unavailable::Needs(_)) => return false,
             Err(why @ Unavailable::Refused(_)) => {
                 self.tools.note = Some((owner, why.message().into()));
                 return false;

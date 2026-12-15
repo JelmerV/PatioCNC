@@ -2,12 +2,12 @@
 //! *Keep the original shapes* the results are added; otherwise a result replaces its original. Open shapes are skipped, and a
 //! shape that vanishes when shrunk is left alone; both are reported as [`ToolNote`]s. The geometry is `shapes::offset_loop`.
 use super::{
-    reshape_refusal, PlanEdit, ToolContext, ToolDescriptor, ToolId, ToolNote, Typed, TypedTool,
-    Unavailable,
+    reshape_refusal, Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId,
+    ToolNote, Typed, TypedTool, Unavailable,
 };
 use crate::i18n::n_;
 use crate::ids;
-use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values};
+use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
 use crate::shapes;
 use crate::workflow::StepOf;
 
@@ -41,6 +41,7 @@ const FIELDS: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Choice(DIRECTIONS),
         default: DefaultValue::Choice(OUTWARD),
+        when: When::Always,
     },
     FieldSpec {
         key: DISTANCE,
@@ -53,6 +54,7 @@ const FIELDS: &[FieldSpec] = &[
             decimals: 2,
         },
         default: DefaultValue::Length(1.0),
+        when: When::Always,
     },
     FieldSpec {
         key: KEEP,
@@ -60,6 +62,7 @@ const FIELDS: &[FieldSpec] = &[
         tip: None,
         kind: FieldKind::Bool,
         default: DefaultValue::Bool(true),
+        when: When::Always,
     },
 ];
 
@@ -70,10 +73,14 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     help: n_("Open shapes are skipped. Outer corners come out rounded."),
     needs: n_("Select the shapes to offset first"),
     palette: "grow shrink outline",
-    order: 10,
+    order: 40,
     step: StepOf::Design,
     shortcut: None,
     fields: FIELDS,
+    finish: Finish::Repeat,
+    apply: n_("Apply"),
+    scope: Scope::Selection,
+    points: false,
 };
 
 /// Typed parameters: the signed distance (negative shrinks) and whether the originals stay.
@@ -110,14 +117,18 @@ impl TypedTool for Offset {
         if ctx.selection.is_empty() {
             return Err(Unavailable::NoSelection);
         }
+        if let Some(why) = crate::why::offset(ctx.data, ctx.selection) {
+            return Err(Unavailable::Needs(why));
+        }
         match reshape_refusal(ctx.data, ctx.selection) {
             Some(why) => Err(Unavailable::Refused(why)),
             None => Ok(()),
         }
     }
 
-    fn edits(ctx: &ToolContext, p: &Params) -> (Vec<PlanEdit>, Vec<ToolNote>) {
-        edits(ctx, p.distance_mm, p.keep)
+    fn edits(ctx: &ToolContext, p: &Params) -> Planned {
+        let (edits, notes) = edits(ctx, p.distance_mm, p.keep);
+        Planned::results(edits, notes)
     }
 }
 

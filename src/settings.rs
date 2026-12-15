@@ -76,6 +76,24 @@ pub struct FieldSpec {
     pub kind: FieldKind,
     /// The value a new form starts with. Must pass [`validate`] (checked by [`check_form`]).
     pub default: DefaultValue,
+    /// When the field applies: an inactive field keeps its value but is not shown, and the tool ignores it.
+    pub when: When,
+}
+
+/// When a field applies, by the value of an earlier field of the same form (checked by [`check_form`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+    Always,
+    /// While choice field `key` holds one of `any`.
+    Choice {
+        key: &'static str,
+        any: &'static [&'static str],
+    },
+    /// While on/off field `key` is `is`.
+    Flag {
+        key: &'static str,
+        is: bool,
+    },
 }
 
 /// A default that can live in a `const` (a [`FieldValue`] holds a `String` for text and tools).
@@ -247,6 +265,8 @@ pub enum FormError {
     BadLimits(&'static str),
     /// A field's default does not pass its own validation.
     BadDefault(&'static str, FieldError),
+    /// A field's [`When`] names no earlier field of the right kind, or a choice that field does not have.
+    BadCondition(&'static str),
 }
 
 /// Checks a form's declaration: unique, well-formed keys, sound limits and valid defaults.
@@ -282,6 +302,20 @@ pub fn check_form(form: &[FieldSpec]) -> Result<(), FormError> {
         }
         validate(f, f.default.value(), &FieldContext::default())
             .map_err(|e| FormError::BadDefault(f.key, e))?;
+        let earlier = |k: &str| form[..i].iter().find(|g| g.key == k);
+        let sound = match f.when {
+            When::Always => true,
+            When::Choice { key, any } => match earlier(key).map(|g| g.kind) {
+                Some(FieldKind::Choice(opts)) => {
+                    !any.is_empty() && any.iter().all(|a| opts.iter().any(|o| o.key == *a))
+                }
+                _ => false,
+            },
+            When::Flag { key, .. } => earlier(key).is_some_and(|g| g.kind == FieldKind::Bool),
+        };
+        if !sound {
+            return Err(FormError::BadCondition(f.key));
+        }
     }
     Ok(())
 }
@@ -340,6 +374,18 @@ impl Values {
             .ok_or_else(|| FieldError::UnknownField(key.to_string()))?;
         self.vals[i] = validate(&self.form[i], v, ctx)?;
         Ok(())
+    }
+
+    /// True when field `key` applies with the current values (its [`When`] holds); false for a key the form lacks.
+    pub fn shown(&self, key: &str) -> bool {
+        let Some(f) = self.form.iter().find(|f| f.key == key) else {
+            return false;
+        };
+        match f.when {
+            When::Always => true,
+            When::Choice { key, any } => self.choice(key).is_some_and(|k| any.contains(&k)),
+            When::Flag { key, is } => self.flag(key) == Some(is),
+        }
     }
 
     /// The length (mm) of field `key`; `None` when the form has no such length field.

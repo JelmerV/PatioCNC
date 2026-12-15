@@ -118,7 +118,9 @@ fn apply_after_a_change_writes_a_fresh_plan_not_the_shown_one() {
     // the selection changes after the preview: Apply plans again for the circle alone
     let circle = a.doc.data().loops[1].id;
     a.doc.set_selection([circle].into_iter().collect());
-    assert!(!patiocnc_core::commands::tools::is_current(&a.doc, &shown));
+    assert!(!patiocnc_core::commands::tools::is_current(
+        &a.doc, &shown, None
+    ));
     let before = a.doc.data().loops.len();
     assert!(a.apply_shape_tool(offset::ID));
     assert_eq!(

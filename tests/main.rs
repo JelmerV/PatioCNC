@@ -74,6 +74,7 @@ mod tabs;
 mod test_registration;
 mod timing;
 mod tool_ports;
+mod tool_ports_layout;
 mod tool_rack;
 mod tools;
 mod trochoidal;

@@ -321,7 +321,7 @@ impl TextTool {
                 text_loops(&data, idx, text, flat, [0.0, 0.0], None)
             };
             return Some(r.and_then(|l| {
-                let mut out = patiocnc_core::text::along_shape(
+                let out = patiocnc_core::text::along_shape(
                     &l,
                     &self.path,
                     style.size_mm,
@@ -330,26 +330,7 @@ impl TextTool {
                     style.arc_in,
                     self.outside,
                 )?;
-                if style.shadow != [0.0, 0.0] {
-                    let (dx, dy) = (
-                        (style.shadow[0] * shapes::S).round() as i64,
-                        (style.shadow[1] * shapes::S).round() as i64,
-                    );
-                    let mut sh: Vec<LoopData> = out
-                        .iter()
-                        .map(|l| LoopData {
-                            pts: l
-                                .pts
-                                .chunks(2)
-                                .flat_map(|p| [p[0] + dx, p[1] + dy])
-                                .collect(),
-                            ..l.clone()
-                        })
-                        .collect();
-                    sh.extend(out);
-                    out = sh;
-                }
-                Ok(out)
+                Ok(patiocnc_core::text::with_shadow(out, style.shadow))
             }));
         }
         if let Some(id) = self.fonts.get(self.sel).and_then(|f| f.line) {

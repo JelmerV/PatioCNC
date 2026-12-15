@@ -371,3 +371,20 @@ fn word_spacing_widens_only_the_gaps_between_words() {
     assert!((ink_width(&f, "A B", wide) - ink_width(&f, "A B", ST) - 4.0).abs() < 0.05);
     assert!((ink_width(&f, "AB", wide) - ink_width(&f, "AB", ST)).abs() < 1e-6);
 }
+
+#[test]
+fn a_shadow_is_a_moved_copy_before_the_letters() {
+    let letter = shapes::new_rect([0.0, 0.0], [2.0, 3.0], 0.0, None);
+    assert_eq!(
+        with_shadow(vec![letter.clone()], [0.0, 0.0]),
+        vec![letter.clone()]
+    );
+    let out = with_shadow(vec![letter.clone()], [1.0, -0.5]);
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[1], letter);
+    let b = shapes::bbox(&out[0]).unwrap();
+    assert!(
+        (b[0] - 1.0).abs() < 1e-9 && (b[1] + 0.5).abs() < 1e-9,
+        "{b:?}"
+    );
+}

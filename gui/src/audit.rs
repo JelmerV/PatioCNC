@@ -414,7 +414,9 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             a.tools.array.open = true;
             a.tools.array.circular = true;
         }),
-        ("box", |a| a.tools.boxgen.open = true),
+        ("box", |a| {
+            a.tools.host.open = Some(patiocnc_core::tools::boxes::ID)
+        }),
         ("surface", |a| a.tools.surface.open = true),
         ("relief from shapes", |a| {
             all_sel(a);
@@ -425,8 +427,11 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             a.tools.surface.spoil = true;
         }),
         ("box dogbones", |a| {
-            a.tools.boxgen.open = true;
-            a.tools.boxgen.dogbone = true;
+            use patiocnc_core::tools::boxes;
+            a.tools.host.open = Some(boxes::ID);
+            let fctx = patiocnc_core::settings::FieldContext::default();
+            let on = patiocnc_core::settings::FieldValue::Bool(true);
+            a.tools.host.set(boxes::ID, boxes::DOGBONE, on, &fctx);
         }),
         ("combine", |a| {
             all_sel(a);
@@ -447,7 +452,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("export", |a| a.ui.win.export = true),
         ("fingers", |a| {
             all_sel(a);
-            a.tools.fingers.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::fingers::ID);
         }),
         ("machines", |a| a.ui.win.machines = true),
         // the machine manager's posts: the Post tab (a built-in with its settings, the TX-35's own post, a post that does not load), Test post, the Tool rack

@@ -214,7 +214,6 @@ pub fn add_box(
     made: Vec<LoopData>,
     cut_depth: Option<f64>,
 ) -> Result<Outcome<BoxCut>, EditError> {
-    use crate::opkind::OpKind;
     let o = run(doc, Some(tr("Add box")), |d| {
         let start = d.loops.len();
         d.loops.extend(made);
@@ -222,15 +221,7 @@ pub fn add_box(
         let sel: Selection = d.loops[start..].iter().map(|l| l.id).collect();
         let cut = match cut_depth {
             None => BoxCut::NotAsked,
-            Some(_) if shapes::tool_missing(d, OpKind::Outside).is_some() => BoxCut::NoTool,
-            Some(depth) => {
-                shapes::add_operation(d, &sel, OpKind::Outside);
-                if let Some(o) = d.ops.last_mut() {
-                    o.p.kind = OpKind::Outside;
-                    o.p.depth = depth;
-                }
-                BoxCut::Added
-            }
+            Some(depth) => outside_cut(d, &sel, depth),
         };
         (sel, cut)
     })?;
@@ -241,6 +232,21 @@ pub fn add_box(
         changed: o.changed,
         revision: o.revision,
     })
+}
+
+/// One outside cut `depth` mm deep round the shapes `sel`, as [`add_box`] adds it (shared with the Box tool's plan,
+/// `crate::tools::boxes`): none when the tool list has only pens.
+pub(crate) fn outside_cut(d: &mut ProjectData, sel: &Selection, depth: f64) -> BoxCut {
+    use crate::opkind::OpKind;
+    if shapes::tool_missing(d, OpKind::Outside).is_some() {
+        return BoxCut::NoTool;
+    }
+    shapes::add_operation(d, sel, OpKind::Outside);
+    if let Some(o) = d.ops.last_mut() {
+        o.p.kind = OpKind::Outside;
+        o.p.depth = depth;
+    }
+    BoxCut::Added
 }
 
 /// Surface the stock: a surfacing operation as `spec` asks; with `fill_area` the stock first takes the machine's whole area.

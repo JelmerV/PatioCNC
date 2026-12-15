@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 3, settings field kinds and the tool registry** (Offset pilot) follows Ext 2a–2d, which moved every writer to typed commands, typed the selection and retired snapshot history ([status](docs/plans/editing.md#phase-2--migrate-document-writers-and-retire-snapshots-l)). See [phase 3](docs/plans/editing.md#phase-3--shared-settings-and-tool-registry-pilot-m) and its [ownership and acceptance row](docs/plans/model.md#owners-and-order).
+**Ext 4a, the tool host and common dialog shell** (port Combine, Align, Clean up and Corners) follows Ext 3, which landed the typed settings fields, the shape tool registry and the shared tool window with Offset as the pilot ([status](docs/plans/editing.md#phase-3--shared-settings-and-tool-registry-pilot-m)). See [phase 4](docs/plans/editing.md#phase-4--tool-host-canvas-tools-overlays-l) and its [ownership and acceptance row](docs/plans/model.md#owners-and-order). Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

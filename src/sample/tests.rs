@@ -490,3 +490,88 @@ fn sample_projects_json_round_trip_and_share_relief_hm() {
         }
     }
 }
+
+#[test]
+fn diamond_sign_keeps_linked_offsets_tile_and_circular_plug_editable() {
+    use crate::document::edit::{Change, ListEdit};
+    use crate::ids::ObjectId;
+    use crate::shapes::linked::{self, Feature};
+
+    let mut file = shapes::blank_project();
+    fill_kind(&mut file.data, false, Kind::DiamondSign).unwrap();
+    let saved = crate::save_project(&file).unwrap();
+    let mut doc =
+        crate::document::Document::new(crate::load_project(&saved).unwrap(), String::new());
+
+    fn bounds(d: &ProjectData, id: ObjectId) -> [f64; 4] {
+        shapes::bbox(d.loops.iter().find(|l| l.id == id).unwrap()).unwrap()
+    }
+
+    fn close(actual: [f64; 4], expected: [f64; 4]) {
+        for (a, e) in actual.into_iter().zip(expected) {
+            assert!((a - e).abs() < 0.02, "{actual:?} != {expected:?}");
+        }
+    }
+
+    let d = doc.data();
+    let outline = d
+        .loops
+        .iter()
+        .find(|l| l.uses_operation(d.ops[4].id))
+        .unwrap()
+        .id;
+    close(bounds(d, outline), [23.0, 20.0, 227.0, 140.0]);
+    let (tile_group, tile) = d
+        .groups
+        .iter()
+        .find_map(|g| match &g.linked {
+            Some(Feature::Tile { fill }) => Some((g.id, fill.clone())),
+            _ => None,
+        })
+        .unwrap();
+    close(bounds(d, tile.boundary), [29.0, 26.0, 221.0, 134.0]);
+    close(bounds(d, tile.keep_outs[0]), [80.0, 35.0, 170.0, 125.0]);
+    let (plug_group, medallion) = d
+        .groups
+        .iter()
+        .find_map(|g| match &g.linked {
+            Some(Feature::InlayPlug { sources, .. }) => Some((g.id, sources[0])),
+            _ => None,
+        })
+        .unwrap();
+    close(bounds(d, medallion), [86.0, 41.0, 164.0, 119.0]);
+    assert!(shapes::is_circle(
+        d.loops.iter().find(|l| l.id == medallion).unwrap()
+    ));
+    let plug_bounds = |d: &ProjectData| {
+        shapes::bbox_many(d.loops.iter().filter(|l| l.grp == Some(plug_group))).unwrap()
+    };
+    close(plug_bounds(d), [278.0, 12.0, 356.0, 90.0]);
+    let original_tile = tile.resolve(d).unwrap();
+
+    let mut source = d.loops.iter().find(|l| l.id == medallion).unwrap().clone();
+    shapes::scale_about(&mut source, 125.0, 80.0, 40.0 / 39.0, 40.0 / 39.0);
+    doc.apply(
+        None,
+        vec![Change::Shape(ListEdit::Replace {
+            id: medallion,
+            value: source,
+        })],
+    )
+    .unwrap();
+    let d = doc.data();
+    close(bounds(d, tile.keep_outs[0]), [79.0, 34.0, 171.0, 126.0]);
+    close(plug_bounds(d), [277.0, 11.0, 357.0, 91.0]);
+    assert_ne!(tile.resolve(d).unwrap(), original_tile);
+    assert!(d
+        .loops
+        .iter()
+        .filter(|l| l.grp == Some(tile_group))
+        .all(|l| l.uses_operation(d.ops[1].id)));
+    assert!(d
+        .loops
+        .iter()
+        .filter(|l| l.grp == Some(plug_group))
+        .all(|l| l.uses_operation(d.ops[3].id)));
+    linked::check_cutting(d).unwrap();
+}

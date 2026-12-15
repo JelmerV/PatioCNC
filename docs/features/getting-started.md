@@ -40,7 +40,7 @@ is outlined. Next/Back, Enter/arrow keys, Esc or "Skip tour" to leave.
 
 ## Sample projects
 
-Open **Diamond inlay sign** from Generate → Sample projects to see a framed field of recessed, V-carved diamonds around a light wood inlay that fills the white areas of the PatioCNC mark. The 220 × 130 mm sign uses a V-bit, a flat end mill up to 6 mm, and a 250 × 160 mm work area. The Notes tab walks through the operations, separate plug export and assembly.
+Open **Diamond inlay sign** from Generate → Sample projects to see a framed field of recessed, V-carved diamonds around a light wood inlay that fills the white areas of the PatioCNC mark. The 204 × 120 mm sign uses a V-bit, a flat end mill up to 6 mm, and a 250 × 160 mm work area. Linked offsets set the borders of the Tile Fill, and the mirrored inlay follows the circular pocket. The Notes tab walks through the operations, separate plug export and assembly.
 
 The setup assistant also offers the name plate. The **name plate** is a small plate (cut-out with tabs, a shallow recess and engraved lettering) made to fit the machine and tools in use: the stock and the plate are sized to the work area, the depths stay inside the Z travel, the cutters come from your tool library (a V-bit or engraving bit for the lettering when there is one), and the sizes are round numbers in your units. The Notes tab explains the sample and how to try it as an air cut first.
 

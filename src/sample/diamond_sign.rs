@@ -1,10 +1,13 @@
 //! The showcase sign, with carved diamond recesses and a negative-space PatioCNC inlay.
 
 use crate::i18n::tr;
-use crate::ids::OperationId;
+use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Operation, PlugPiece, ProjectData};
 use crate::opkind::OpKind;
-use crate::shapes::tile_fill::{self, EdgeTreatment, Grid};
+use crate::selection::Selection;
+use crate::shapes::linked::{self, Feature};
+use crate::shapes::tile_fill::{EdgeTreatment, Pattern, TileFill};
+use crate::shapes::{LinkedOffset, OffsetSide};
 use crate::toolpath::ToolGeo;
 use crate::{pieces, shapes, svg};
 
@@ -61,18 +64,13 @@ pub(super) fn fill(d: &mut ProjectData) -> Result<(), String> {
     d.groups.clear();
     d.oid = 0;
 
+    let cutout = add_shape(d, shapes::new_rect([23.0, 20.0], [227.0, 140.0], 7.0, None));
+    let medallion = add_shape(d, shapes::new_circle(CENTER, 39.0, None));
     let border = add_op(d, tr("Border and medallion"), OpKind::Online, 0.75, &vbit).id;
-    d.loops.push(shapes::new_rect(
-        [22.0, 22.0],
-        [228.0, 138.0],
-        9.0,
-        Some(border),
-    ));
-    d.loops.push(shapes::new_ellipse(
-        [80.0, 41.0],
-        [170.0, 119.0],
-        Some(border),
-    ));
+    let frame = offset(d, cutout, OffsetSide::Inside, 3.0, Some(border))?;
+    let ring = offset(d, medallion, OffsetSide::Outside, 3.0, Some(border))?;
+    let field = offset(d, frame, OffsetSide::Inside, 3.0, None)?;
+    let keepout = offset(d, ring, OffsetSide::Outside, 3.0, None)?;
     let pattern = add_op(
         d,
         tr("Diamond recesses"),
@@ -81,19 +79,15 @@ pub(super) fn fill(d: &mut ProjectData) -> Result<(), String> {
         &vbit,
     )
     .id;
-    d.loops.extend(diamonds(pattern)?);
+    let tile = diamond_tile(d, field, keepout)?;
+    shapes::assign_to_op(&mut d.loops, &tile, Some(pattern));
 
-    let first_mark = d.loops.len();
     // Even-odd fill makes the colored artwork islands and the rounded white counter a pocket.
-    d.loops
-        .push(shapes::new_ellipse([83.0, 44.0], [167.0, 116.0], None));
-    d.loops.extend(mark);
-    crate::ids::normalize(d);
-    let selected = d.loops[first_mark..].iter().map(|l| l.id).collect();
+    let selection = std::iter::once(medallion)
+        .chain(mark.into_iter().map(|outline| add_shape(d, outline)))
+        .collect();
     let first_inlay_op = d.ops.len();
-    shapes::add_inlay(d, &selected);
-    let pocket = d.ops[first_inlay_op].id;
-    let plug = d.ops[first_inlay_op + 1].id;
+    let plug_shapes = linked::add_inlay(d, &selection, None)?;
     for (op, name) in d.ops[first_inlay_op..]
         .iter_mut()
         .zip([tr("Logo inlay pocket"), tr("Mirrored logo plugs")])
@@ -109,29 +103,27 @@ pub(super) fn fill(d: &mut ProjectData) -> Result<(), String> {
         t: 6.0,
         ..pieces::default_piece(&d.stock)
     };
-    let [dx, dy] = [piece.w / 2.0 - CENTER[0], piece.h / 2.0 - CENTER[1]];
-    shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
-    for outline in d.loops.iter_mut().filter(|l| l.uses_operation(plug)) {
-        shapes::translate(outline, dx, dy);
+    let (group, feature) =
+        linked::selected(d, &plug_shapes).ok_or(tr("The linked feature no longer exists."))?;
+    let mut feature = feature.clone();
+    if let Feature::InlayPlug { center_mm, .. } = &mut feature {
+        *center_mm = [piece.w / 2.0, piece.h / 2.0];
     }
+    d.ops[first_inlay_op + 1].p.piece = Some(piece);
+    linked::put(d, Some(group), feature, None)?;
 
     let profile = add_op(d, tr("Sign cutout"), OpKind::Outside, STOCK_T, &flat);
     profile.p.tabs = true;
     let profile = profile.id;
-    d.loops.push(shapes::new_rect(
-        [15.0, 15.0],
-        [235.0, 145.0],
-        16.0,
-        Some(profile),
-    ));
+    shapes::assign_to_op(&mut d.loops, &[cutout].into_iter().collect(), Some(profile));
     d.act = Some(pattern);
     d.notes = tr("DIAMOND INLAY SIGN
-A 220 × 130 mm sign in dark wood, with a light wood inlay that fills the white areas of the PatioCNC medallion.
+A 204 × 120 mm sign in dark wood, with a light wood inlay that fills the white areas of the PatioCNC medallion.
 
-1. Border and medallion: a V-bit traces the narrow frame and the oval around the logo.
-2. Diamond recesses: the V-bit carves inside closed diamonds that deepen toward their centers. Narrow ribs separate the facets, and the pattern is clipped around the oval.
-3. Logo inlay pocket: the oval background and the rounded counter inside the P receive the light wood. The P and triangular accent stay in the dark stock. The flat end mill clears the wider areas.
-4. Mirrored logo plugs: cut these from the separate 6 mm light wood blank. Export produces a main program and a plug program.
+1. Border and medallion: a V-bit traces the frame 3 mm inside the cutout and the ring 3 mm outside the circular logo pocket.
+2. Diamond recesses: the V-bit carves inside closed diamonds that deepen toward their centers. Narrow ribs separate the facets, and the live Tile Fill stops 3 mm inside the frame and 3 mm outside the ring. Select a diamond and use Edit Feature to see the tile settings.
+3. Logo inlay pocket: the circular background and the rounded counter inside the P receive the light wood. The P and triangular accent stay in the dark stock. The flat end mill clears the wider areas.
+4. Mirrored logo plugs: the linked plugs update with the pocket. Cut them from the separate 6 mm light wood blank. Export produces a main program and a plug program.
 5. Sign cutout: the flat end mill profiles the outside, leaving four holding tabs.
 
 Set XY zero at the lower-left corner and Z zero on top of each blank. Secure the light blank so both plugs stay held when cut free. Flip and dry-fit the plugs, then glue them into the pocket and sand the inlay flush before freeing the sign from its tabs.").into();
@@ -158,31 +150,64 @@ fn add_op<'a>(
     &mut d.ops[index]
 }
 
-fn diamonds(op: OperationId) -> Result<Vec<LoopData>, String> {
-    // The reference uses 30 × 45 mm diamonds and pitches about 20% larger.
-    // Scale both dimensions by 24% for the sign and stagger every other row.
-    let master = vec![[3600, 0], [0, 5400], [-3600, 0], [0, -5400]];
-    let grid = Grid {
-        origin: CENTER.map(|mm| (mm * shapes::S) as i64),
-        steps: [[8640, 0], [4320, 6480]],
+fn add_shape(d: &mut ProjectData, mut outline: LoopData) -> ObjectId {
+    let id = crate::ids::fresh(d);
+    outline.id = id;
+    d.loops.push(outline);
+    id
+}
+
+fn offset(
+    d: &mut ProjectData,
+    source: ObjectId,
+    side: OffsetSide,
+    distance_mm: f64,
+    op: Option<OperationId>,
+) -> Result<ObjectId, String> {
+    let feature = Feature::Offset {
+        offset: LinkedOffset {
+            source,
+            distance_mm,
+            side,
+        },
     };
-    let field = shapes::new_rect([29.0, 26.0], [221.0, 134.0], 5.0, None);
-    let keepout = shapes::new_ellipse([77.0, 38.0], [173.0, 122.0], None);
-    let contours = tile_fill::fill(
-        &field.path(),
-        &[keepout.path()],
-        &[master],
-        grid,
-        EdgeTreatment::Trim { min_area_mm2: 3.0 },
-    )
-    .map_err(|_| tr("Could not fill the diamond field.").to_owned())?;
-    Ok(contours
+    let result = linked::put(d, None, feature, None)?;
+    shapes::assign_to_op(&mut d.loops, &result, op);
+    result
+        .first()
+        .copied()
+        .ok_or_else(|| tr("The linked feature has no resulting outlines.").into())
+}
+
+fn diamond_tile(
+    d: &mut ProjectData,
+    boundary: ObjectId,
+    keepout: ObjectId,
+) -> Result<Selection, String> {
+    // Two staggered 7.2 × 10.8 mm diamonds reproduce the reference's 2:3 proportions.
+    // Keep the editable master in the scrap beside the sign and anchor its repeats at the medallion center.
+    let origin = [10.0, 80.0];
+    let diamonds = [origin, [14.32, 86.48]];
+    let sources = diamonds
         .into_iter()
-        .map(|path| LoopData {
-            c: 1,
-            ops: vec![op],
-            pts: path.into_iter().flatten().collect(),
-            ..Default::default()
+        .map(|[x, y]| {
+            let points = [[x + 3.6, y], [x, y + 5.4], [x - 3.6, y], [x, y - 5.4]];
+            shapes::new_poly(&points, true, None)
+                .map(|outline| add_shape(d, outline))
+                .ok_or(tr("Could not fill the diamond field."))
         })
-        .collect())
+        .collect::<Result<Vec<_>, _>>()?;
+    let fill = TileFill {
+        boundary,
+        keep_outs: vec![keepout],
+        pattern: Pattern::Custom {
+            shapes: sources,
+            origin_mm: origin,
+            size_mm: [8.64, 12.96],
+        },
+        repeat_origin_mm: CENTER,
+        rotation_deg: 0.0,
+        edges: EdgeTreatment::Trim { min_area_mm2: 3.0 },
+    };
+    Ok(linked::put(d, None, Feature::Tile { fill }, None)?)
 }

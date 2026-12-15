@@ -17,7 +17,7 @@ Cabinets and furniture are designed as 3D assemblies in SolidWorks or Fusion, an
 - No 3D toolpaths. A sculpted part is reported as not flat and skipped; the STL / OBJ relief import is unchanged.
 - No link back to the CAD file: a changed design is imported again. Re-import that keeps operations is a later idea, not designed here.
 - No tessellated AP242, no surface-only models, no compressed `.stpZ`, no PMI, colours or materials.
-- Not in the first five increments, each its own later decision: [double-sided work](product.md#deferred-interaction-and-design-ideas) for back-side features, nesting over several sheets, grain direction, part labels, edge-treatment operations (roundover and chamfer bits), merging solids that are equal in shape but modelled separately.
+- Not in the first five increments, each its own later decision: roundovers cut with a matching concave arc bit, [double-sided work](product.md#deferred-interaction-and-design-ideas) for back-side features, nesting over several sheets, grain direction, part labels, merging solids that are equal in shape but modelled separately.
 - No change to the project file format, `model`, `ids`, `document`, `history` or `expand`.
 
 ## Existing owners this plan reuses
@@ -42,8 +42,8 @@ A Part 21 file is a table of numbered entities. The reader resolves only what fl
 - **Units**: the length unit of each representation context, converted to millimetres. A file without a resolvable length unit is refused.
 - **Structure**: products and their names, the shape representation of each, and assembly occurrences (`NEXT_ASSEMBLY_USAGE_OCCURRENCE`, mapped items), used only to name parts and count them. Placement in the assembly is not needed: each solid is analysed in its own coordinates.
 - **Topology**: `MANIFOLD_SOLID_BREP` and `BREP_WITH_VOIDS`, their shells, faces, bounds, loops, oriented edges, edge curves and vertices, with every sense flag applied.
-- **Surfaces**, to classify a face: `PLANE`, `CYLINDRICAL_SURFACE`, `SURFACE_OF_LINEAR_EXTRUSION`; every other surface type is "other".
-- **Curves**, to flatten the bounds of horizontal faces: `LINE`, `CIRCLE`, `ELLIPSE`, `B_SPLINE_CURVE_WITH_KNOTS` (rational included), `POLYLINE`, and the `SURFACE_CURVE` / `SEAM_CURVE` wrappers through their 3D curve.
+- **Surfaces**, to classify a face: `PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SURFACE_OF_LINEAR_EXTRUSION`; every other surface type is "other".
+- **Curves**, to flatten the bounds of horizontal and sloped faces: `LINE`, `CIRCLE`, `ELLIPSE`, `B_SPLINE_CURVE_WITH_KNOTS` (rational included), `POLYLINE`, and the `SURFACE_CURVE` / `SEAM_CURVE` wrappers through their 3D curve.
 
 Fail closed: an entity the detection needs but the reader does not support refuses that solid by name and type ("Side panel: edge curve OFFSET_CURVE_3D is not supported"); other solids of the file still import. Nothing is approximated silently.
 
@@ -51,7 +51,7 @@ Limits, as proposals to measure in S1: 64 MB of input, 2 million entities, refer
 
 ### What counts as a flat part
 
-For a direction `n`, a face is **horizontal** when it is a plane with normal `±n`, **vertical** when its surface normal is perpendicular to `n` everywhere (a plane, a cylinder whose axis is `n`, an extrusion along `n`), and **other** otherwise.
+For a direction `n`, a face is **horizontal** when it is a plane with normal `±n`, **vertical** when its surface normal is perpendicular to `n` everywhere (a plane, a cylinder whose axis is `n`, an extrusion along `n`), **sloped** when its normal keeps one constant angle to `n` (a plane at an angle, a cone whose axis is `n`), and **other** otherwise.
 
 1. Candidate directions are the normals of the solid's planar faces. A candidate is valid when the solid has horizontal faces on both sides.
 2. The thickness direction is the valid candidate with the smallest extent of the solid along it; ties go to the larger horizontal area. No valid candidate: "not flat".
@@ -63,6 +63,8 @@ For a direction `n`, a face is **horizontal** when it is a plane with normal `±
    - **slot**: two equal parallel straight sides closed by two half circles, or by two straight ends when the slot runs out of the part's edge (a dado, groove or rebate). Width, centre line, depth or through.
    - **pocket** (partial depth) or **cut-out** (through): any other closed boundary. Its smallest inside corner radius and narrowest width are measured, because they limit the tool.
 
+   A sloped face that joins a horizontal face along its upper edge is a **chamfer**; a full cone around a hole is a **countersink**. Both carry the angle to `n`, the height, and the path of their lower edge. A chamfer has its side too: on the outline, in a cut-out, or on a pocket or slot edge. Chamfers of one angle and height along connected edges are one feature.
+
    Recesses nest: a hole in the floor of a pocket is a hole whose depth counts from the top face, and a pocket floor keeps its islands.
 7. The **machining side** is the one with pockets. Features on both sides: the side with more pocket area is machined, and the other side's features are returned separately as back-side features.
 8. The 2D frame is right-handed seen from the machining side, so a part is never mirrored. The longest footprint edge is turned along X.
@@ -70,8 +72,8 @@ For a direction `n`, a face is **horizontal** when it is a plane with normal `±
 Checks that refuse or annotate a part:
 
 - **Undercut**: up-facing regions that overlap in projection (a T-slot). Refused.
-- **Edge treatment**: "other" faces present (roundover, chamfer, countersink, bevel). The part imports with its footprint, and a note counts the faces that will not be machined. See decision D5.
-- **Area check**: without "other" faces, the up-facing regions must tile the footprint within tolerance. A failure refuses the part: something was misread.
+- **Unmachined faces**: "other" faces (a roundover), and sloped faces that are neither chamfer nor countersink (a bevel through the whole thickness, a draft). The part imports with its footprint, and a note counts the faces that will not be machined. See decision D5.
+- **Area check**: the up-facing regions, together with the projections of chamfers and countersinks, must tile the footprint within tolerance when the part has no unmachined faces. A failure refuses the part: something was misread.
 
 Tolerances: directions equal within 0.01°, heights within 0.01 mm, curves flattened to 0.02 mm, points snapped to the project's 1/1000 mm.
 
@@ -87,6 +89,8 @@ FlatPart  { name, count, thickness_mm, size_mm,
             slots:   [(centre_line, width_mm, open_ends, depth, boundary)],
             pockets: [(depth_mm, regions, min_corner_radius_mm, min_width_mm)],
             cutouts: [(region, min_corner_radius_mm, min_width_mm)],
+            chamfers:     [(lower_edge_path, side, angle_deg, height_mm, top_depth_mm)],
+            countersinks: [(centre, top_diameter_mm, angle_deg, hole_diameter_mm)],
             back: same features for the other side, notes }
 depth = Through | Blind(mm from the top face)
 ```
@@ -98,8 +102,8 @@ Order is deterministic: parts by first appearance in the file, features by depth
 `commands::generate::place_panels(doc, parts, choices)` writes one undo step through `Document`:
 
 - One `PartDef` per chosen `FlatPart`, named after the product; `count` instances, laid out in a row for Nest to pack. Parts are never placed over each other.
-- Layers, found by name or made, one per feature kind, size and depth: `Outline`, `Cut-outs`, `Pocket 6 mm`, `Slot 8 × 6 mm`, `Holes ⌀5 through`, `Holes ⌀8 × 12 mm`. Back-side features go on hidden `Back …` layers that no operation cuts.
-- Circles stay circles; a hole that will be drilled becomes a drill point.
+- Layers, found by name or made, one per feature kind, size and depth: `Outline`, `Cut-outs`, `Pocket 6 mm`, `Slot 8 × 6 mm`, `Holes ⌀5 through`, `Holes ⌀8 × 12 mm`, `Countersink ⌀10 × 90°`, `Chamfer 2 mm × 45°`. Back-side features go on hidden `Back …` layers that no operation cuts.
+- Circles stay circles; a hole that will be drilled becomes a drill point, and so does a countersink. A chamfer's shape is the path the V-bit's tip follows (below), not the edge itself.
 - The operations the user accepted from the [suggestions](#suggested-operations), each cutting its layer.
 - The stock is not changed. When the chosen thickness differs from `stock.t`, the dialog says so and offers to set it, as a separate visible choice.
 
@@ -115,10 +119,15 @@ Order is deterministic: parts by first appearance in the file, features by depth
 | Pocket | Pocket | its depth | the largest end mill that fits the narrowest width |
 | Cut-out | Profile inside | through | as for a pocket |
 | Outline | Profile outside, tabs on | through | the project's default profile tool |
+| Countersink | Drill | where the V-bit's flank reaches the top diameter | a V-bit whose angle is the cone's |
+| Chamfer | Profile on the line | below the chamfer's lower edge by the overrun | a V-bit whose angle is the chamfer's |
+
+**V-bit geometry.** With half angle `α` (measured from the axis) and a sharp tip, a countersink of top diameter `D` is drilled to `D / (2 tan α)`. A chamfer of height `h` is cut with the tip on a path offset from the chamfer's lower edge, away from the material, by an overrun `e` (proposed 0.5 mm, so the tip's zero cutting speed never forms the edge), at depth `h + e / tan α` below the chamfer's upper face. A tip radius shifts both depths by the tool's own correction, which `suggest` takes from the tool. The suggestion is refused with its reason when the bit is too small for the chamfer, when the depth would pass the bottom of the stock, or when the overrun path would cut another feature of the same part. A chamfer on the outline puts the tip outside the part, so the dialog states the gap Nest needs.
 
 - **Depth** is always the detected one, written to the operation: a blind feature gets its depth from the top face, a through feature the operation's existing way of cutting through the stock. This is never left at the default.
 - **Tool** is a hint that fits, never an invention: only tools already in the project are offered. When none fits (a 4 mm slot and a 6 mm smallest end mill), the suggestion is listed with "no tool fits: needs 4 mm or smaller", and that operation is not made. A tool whose radius exceeds an inside corner radius is still offered, with the note that the corners stay rounder than drawn.
-- **Order**: holes, slots, pockets, cut-outs, outline last.
+- **Angle** must match within 0.5°: a 90° countersink is not offered a 60° bit. No matching V-bit: no operation, and the reason names the angle needed.
+- **Order**: holes, countersinks, slots, pockets, chamfers, cut-outs, outline last, so every chamfer is cut while the part is still held.
 - Applying with every suggestion accepted is the default; each can be unticked or have its tool changed in the dialog. The layers are made either way, so an operation can be added later by hand.
 
 A wrong depth is the safety risk of this feature. The depths are shown in the import dialog and on the operations, the existing checks for cuts beyond the stock apply, and the G-code read-back is unchanged. Nothing here is machine validation.
@@ -131,7 +140,7 @@ A wrong depth is the safety risk of this feature. The depths are shown in the im
 | D2 | Panel as a linked Part, or a plain group | **Always a Part**, also for a single occurrence, so quantity is one rule and a correction reaches every copy. |
 | D3 | How depths reach operations | **Layers per feature and depth, with suggested operations linked by default**: kind and depth are set from the detection, the tool is the fitting one from the project, and a feature without a fitting tool gets no operation and says why. |
 | D4 | Parts of several thicknesses in one file | **One thickness per import**: the dialog groups parts by thickness and one group is chosen, because a project has one stock. |
-| D5 | Parts with roundovers, chamfers or countersinks | **Import with a note**, not refuse: most furniture parts have them, and they are cut by the tool's shape or by hand. |
+| D5 | Edge treatments | **Chamfers and countersinks are features** with a V-bit operation suggested. **Roundovers and bevels import with a note**, not refuse: they are cut by a profile bit or by hand, and a roundover suggestion for a concave arc bit can follow later. |
 | D6 | Back-side features | **Import on hidden layers with a note**; cutting them waits for double-sided work. |
 | D7 | Real fixtures | The maintainer supplies a few SolidWorks and Fusion exports of their own designs that may be published under the repository's licence: a cabinet carcass, a panel with pockets and shelf-pin holes, a multibody part, an inch-unit file. Synthetic fixtures are written by hand or generated once with an OpenCascade-based tool, with the script kept beside them. |
 
@@ -181,7 +190,7 @@ Scope:       FlatPart detection and step::import; no project or GUI code.
 Owns:        src/step/, tests/step_flat.rs, tests/data/step/, examples/step_parts.rs, the module map row; overlap with open PRs: none
 Depends on:  S2; D5 and D6 approved
 Plan:        docs/plans/step-import.md#what-counts-as-a-flat-part
-Acceptance:  tests/step_flat.rs: a plate with a pocket, a through slot, a blind slot, a dado open at both edges, a hole in a pocket floor and through and blind holes gives exact thickness, kinds, depths, widths, diameters and centres; the same part turned to an arbitrary orientation gives the same result; an L-shaped part is not mirrored; split coplanar faces unite; a T-slot is refused; a roundover gives a note and the full footprint; a sphere and a wedge are "not flat"; features on both sides separate into machining side and back; every D7 file imports with the part count and thicknesses the maintainer states; order is stable across runs; golden drift: none
+Acceptance:  tests/step_flat.rs: a plate with a pocket, a through slot, a blind slot, a dado open at both edges, a hole in a pocket floor and through and blind holes gives exact thickness, kinds, depths, widths, diameters and centres; the same part turned to an arbitrary orientation gives the same result; an L-shaped part is not mirrored; split coplanar faces unite; a T-slot is refused; a 45° and a 30° chamfer on an outline, in a cut-out and on a pocket edge, and a 90° countersink, give exact angle, height, diameter and lower-edge path; a chamfer round a rounded corner (a cone segment) joins its straight neighbours as one feature; a roundover and a full-thickness bevel give a note and the full footprint; a sphere and a wedge are "not flat"; features on both sides separate into machining side and back; every D7 file imports with the part count and thicknesses the maintainer states; order is stable across runs; golden drift: none
 Verify:      leaf
 Evidence:    <at the end>
 ```
@@ -196,7 +205,7 @@ Scope:       Operation suggestions and a core command that places chosen FlatPar
 Owns:        src/commands/generate.rs (the new command), src/step/suggest.rs, tests/step_place.rs, one fixture project under tests/data; overlap with open PRs: check at claim
 Depends on:  S3; D2, D3 and D4 approved
 Plan:        docs/plans/step-import.md#what-reaches-the-project
-Acceptance:  tests/step_place.rs: one undo step takes the whole import back and redo restores it; a part with count 4 is one Part with four instances; layers are reused by name on a second import; the saved project reloads equal; Nest packs the placed parts; each row of the suggestion table, the no-tool-fits case (no operation, a reason) and the corner-radius note; with the suggestions applied, the generated G-code of the plate fixture passes verify and its deepest Z per operation equals the detected depth of every blind hole, slot and pocket; a refused batch changes nothing; golden drift: one new snapshot, explained in the commit
+Acceptance:  tests/step_place.rs: one undo step takes the whole import back and redo restores it; a part with count 4 is one Part with four instances; layers are reused by name on a second import; the saved project reloads equal; Nest packs the placed parts; each row of the suggestion table, the no-tool-fits case (no operation, a reason), the wrong-angle V-bit case and the corner-radius note; the countersink and chamfer G-code read back gives the analytic tip depth and path for a sharp and a round-tipped V-bit, and the simulated stock shows the chamfer's upper edge where the model has it; with the suggestions applied, the generated G-code of the plate fixture passes verify and its deepest Z per operation equals the detected depth of every blind hole, slot and pocket; a refused batch changes nothing; golden drift: one new snapshot, explained in the commit
 Verify:      shared contract
 Evidence:    <at the end>
 ```

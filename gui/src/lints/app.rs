@@ -21,6 +21,7 @@ const GUI_TEST_ONLY: &[&str] = &[
     "perf.rs",
     "tips.rs",
     "walkthrough.rs",
+    "walkthrough/panel_intents.rs",
 ];
 
 const CORE_TEST_ONLY: &[&str] = &[];
@@ -956,17 +957,15 @@ fn menus_and_the_palette_are_built_from_actions() {
     );
 }
 
-/// The core's closure entry points over a whole project, and the GUI files allowed to name them. `scripted` (closure
-/// edits for tests, benchmarks and scenes) is for the scripted screenshot scenes only; each closure command is a frame of
-/// one panel or drag that still draws its widgets over a working copy (editing plan, 2b-1 deferral) and stays in its file.
-/// Everything else in the GUI calls named commands. A name is matched as a whole word anywhere in the code, so an import,
-/// an alias or a turbofish names it too.
-const CLOSURE_WRITERS: &[(&str, &[&str])] = &[
-    ("scripted", &["gui/src/scenes.rs"]),
-    ("panel_frame", &["gui/src/panels/project/mod.rs"]),
-    ("selection_bar_frame", &["gui/src/canvas/handles.rs"]),
-    ("drag_feature_start", &["gui/src/startpt.rs"]),
-];
+/// The core's closure entry points over a whole project, and the GUI files allowed to name them: `scripted` (closure
+/// edits for tests, benchmarks and scenes) is for the scripted screenshot scenes only. Everything else in the GUI calls
+/// named commands; the project panel's cards return intents (`commands::panel`). A name is matched as a whole word
+/// anywhere in the code, so an import, an alias or a turbofish names it too.
+const CLOSURE_WRITERS: &[(&str, &[&str])] = &[("scripted", &["gui/src/scenes.rs"])];
+
+/// GUI production files that may name `&mut ProjectData`: the layer dialog tries a change on a scratch copy to say
+/// what it would do to the machining. Nothing else in the GUI gets a project to write to (Ext 2b-1).
+const SCRATCH_PROJECT_WRITERS: &[&str] = &["gui/src/layers.rs"];
 
 /// Whole-word occurrences of `word` in `clean` (code with comments and strings removed): the lines it is on.
 fn find_word(clean: &str, word: &str) -> Vec<usize> {
@@ -997,7 +996,7 @@ fn closure_writers_in(path: &str, clean: &str) -> Vec<String> {
 
 #[test]
 fn the_closure_writer_lint_sees_imports_aliases_and_turbofish() {
-    let src = "use patiocnc_core::commands::scripted::run as r;\nfn a() { patiocnc_core::commands::scripted::run::<()>(d, None, |_| ()); }\nuse patiocnc_core::commands::project::{panel_frame};\nfn unscripted_name() {}\n";
+    let src = "use patiocnc_core::commands::scripted::run as r;\nfn a() { patiocnc_core::commands::scripted::run::<()>(d, None, |_| ()); }\nuse patiocnc_core::commands::{scripted};\nfn unscripted_name() {}\n";
     let hits = closure_writers_in("gui/src/x.rs", &prod_code(src));
     assert_eq!(hits.len(), 3, "{hits:?}");
     assert!(closure_writers_in(
@@ -1008,12 +1007,13 @@ fn the_closure_writer_lint_sees_imports_aliases_and_turbofish() {
 }
 
 /// Ext 2d architecture lint. Production code has no closure writer over a project (`.edit(`/`.edit_continuous(` reached
-/// zero in Ext 2c and stays there), the GUI names the core's closure entry points only where [`CLOSURE_WRITERS`] allows,
-/// and the history stores no project snapshot.
+/// zero in Ext 2c and stays there), the GUI names the core's closure entry points only where [`CLOSURE_WRITERS`] allows
+/// and takes no project to write to (Ext 2b-1, [`SCRATCH_PROJECT_WRITERS`]), and the history stores no project snapshot.
 #[test]
 fn no_raw_project_mutation_and_no_snapshot_history() {
     let mut closures: Vec<String> = Vec::new();
     let mut derived: Vec<String> = Vec::new();
+    let mut writable: Vec<String> = Vec::new();
     for (root, prefix, test_only) in [
         (gui_src(), "gui/src/", GUI_TEST_ONLY),
         (core_src(), "src/", CORE_TEST_ONLY),
@@ -1039,6 +1039,13 @@ fn no_raw_project_mutation_and_no_snapshot_history() {
             }
             if prefix == "gui/src/" {
                 derived.extend(closure_writers_in(&path, &clean));
+                if !SCRATCH_PROJECT_WRITERS.contains(&path.as_str()) {
+                    writable.extend(
+                        find_pattern(&clean, "&mut ProjectData")
+                            .into_iter()
+                            .map(|line| format!("{path}:{line}")),
+                    );
+                }
             }
         }
     }
@@ -1049,6 +1056,11 @@ fn no_raw_project_mutation_and_no_snapshot_history() {
     assert!(
         derived.is_empty(),
         "GUI code names a closure entry point of the core instead of a named command: {derived:?}"
+    );
+    assert!(
+        writable.is_empty(),
+        "GUI code takes a project to write to: draw from `&ProjectData` and return what was asked for (an intent or a \
+         named command): {writable:?}"
     );
     let mut hist = Vec::new();
     collect_rs(&core_src().join("history"), &mut hist);

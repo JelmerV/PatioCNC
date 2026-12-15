@@ -2,6 +2,7 @@
 
 use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
+use patiocnc_core::commands::panel::{Intent, Note};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::model::OpParams;
 use patiocnc_core::opkind::{self, OpKind, Setting};
@@ -172,7 +173,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let mut saved_preset = None;
     let mut preset_update: Option<patiocnc_core::model::Operation> = None;
     let edit_ver = app.doc.edit_ver();
-    let mut changed = false;
+    // what the cards ask for, in the order it happened: made below, when they are all drawn
+    let mut asked: Vec<Intent> = Vec::new();
     let mut open_tools = false;
     let spd = app.tool_speed();
     let mach_names: Vec<(String, String)> = app
@@ -228,9 +230,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     };
 
     let mut sel_copy = app.doc.selection().clone();
-    let mut panel_changed = crate::app::Changed::default();
     let mut eye_out: Option<(patiocnc_core::ids::OperationId, bool)> = None;
-    let mut fingers_note: Option<String> = None;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show_following(ui, |ui| {
@@ -291,54 +291,50 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 });
                 ui.weak(&mach_area);
             }
-            let r = patiocnc_core::commands::project::panel_frame(doc, |d| {
-                if !ops && !in_ops {
-                    let _ = stock_card(ui, d, &mut changed);
+            let d = doc.data();
+            let out = &mut asked;
+            if !ops && !in_ops {
+                let _ = stock_card(ui, d, out);
+            }
+            if in_ops {
+                let aw = ui.available_width();
+                clamps_card(ui, d, show_clamps, aw - 12.0, aw, out);
+            }
+            if ops {
+                let res = operations_section(
+                    ui,
+                    d,
+                    OpListState {
+                        sel,
+                        collapsed,
+                        op_sel,
+                        tab_edit,
+                        solo_op,
+                    },
+                    OpListCtx {
+                        edit_ver,
+                        dark,
+                        in3d,
+                        timings_ready,
+                        op_times: &op_times,
+                        op_notes: &op_notes,
+                        presets: &presets,
+                        spd,
+                        add_kind,
+                    },
+                    out,
+                );
+                open_tools |= res.open_tools;
+                eye_out = res.eye_out;
+                saved_preset = res.saved_preset;
+                preset_update = res.preset_update;
+                piece_act = res.piece_act;
+            }
+            if !ops {
+                obj_action = crate::objlist::section(ui, d, sel, edit_ver, out);
+                if !in_ops {
+                    imports_section(ui, d, &mut group_act, out);
                 }
-                if in_ops {
-                    let aw = ui.available_width();
-                    clamps_card(ui, d, show_clamps, aw - 12.0, aw, &mut changed);
-                }
-                if ops {
-                    let res = operations_section(
-                        ui,
-                        d,
-                        OpListState {
-                            sel,
-                            collapsed,
-                            op_sel,
-                            tab_edit,
-                            solo_op,
-                        },
-                        OpListCtx {
-                            edit_ver,
-                            dark,
-                            in3d,
-                            timings_ready,
-                            op_times: &op_times,
-                            op_notes: &op_notes,
-                            presets: &presets,
-                            spd,
-                            add_kind,
-                        },
-                    );
-                    changed |= res.changed;
-                    open_tools |= res.open_tools;
-                    eye_out = res.eye_out;
-                    saved_preset = res.saved_preset;
-                    preset_update = res.preset_update;
-                    piece_act = res.piece_act;
-                }
-                if !ops {
-                    obj_action = crate::objlist::section(ui, d, sel, edit_ver, &mut changed);
-                    if !in_ops {
-                        imports_section(ui, d, sel, &mut group_act, &mut changed);
-                    }
-                }
-            });
-            if let Ok(o) = r {
-                panel_changed = o.changed;
-                fingers_note = o.value.1;
             }
         });
     if edit_in_design {
@@ -349,13 +345,32 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let ctx = ui.ctx().clone();
         app.run_action(&ctx, crate::app::actions::ActionId::StepDesign);
     }
-    let _ = changed;
-    if panel_changed.any() {
-        app.after_edit(&panel_changed);
+    if !asked.is_empty() {
+        // the cards drew the project as it was: draw it again as it is now
+        ui.ctx().request_repaint();
     }
-    if let Some(m) = fingers_note {
-        if app.ui.error.is_none() {
-            app.say(crate::app::Level::Warning, m);
+    for intent in &asked {
+        let r = patiocnc_core::commands::panel::apply(&mut app.doc, intent);
+        match app.command(r).flatten() {
+            Some(Note::Fingers(m)) => {
+                if app.ui.error.is_none() {
+                    app.say(crate::app::Level::Warning, m);
+                }
+            }
+            // Existing references survive: the new operation reuses the selected geometry.
+            Some(Note::GeometryReused) => {
+                let now = ui.input(|i| i.time);
+                ui.ctx().data_mut(|x| {
+                    x.insert_temp(
+                        egui::Id::unique("status_note"),
+                        (
+                            tr("Geometry reused: existing operations keep their links").to_string(),
+                            now,
+                        ),
+                    )
+                });
+            }
+            None => {}
         }
     }
     if sel_copy != *app.doc.selection() {

@@ -4,8 +4,8 @@
 use crate::ids::ObjectId;
 use crate::selection::Selection;
 
-use super::{edit_shapes, run, run_continuous, Outcome};
-use crate::document::edit::EditError;
+use super::{edit_shapes, run, Outcome};
+use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
 use crate::i18n::tr;
 use crate::ids::LayerId;
@@ -320,7 +320,27 @@ pub fn drag_feature_start(
     inst: ObjectId,
     w: [f64; 2],
 ) -> Result<Outcome<bool>, EditError> {
-    run_continuous(doc, None, |d| parts::set_feature_start(d, shape, inst, w))
+    let d = doc.data();
+    let changes = parts::feature_start_at(d, shape, inst, w)
+        .and_then(|(part, f)| d.parts.iter().find(|p| p.id == part).map(|p| (p, f)))
+        .map(|(p, f)| {
+            let mut value = p.clone();
+            for l in value.loops.iter_mut().filter(|l| l.id == shape) {
+                l.start = Some(f);
+            }
+            Change::Part(ListEdit::Replace {
+                id: value.id,
+                value,
+            })
+        })
+        .into_iter()
+        .collect();
+    let o = super::commit(doc, None, changes, true)?;
+    Ok(Outcome {
+        value: o.changed.any(),
+        changed: o.changed,
+        revision: o.revision,
+    })
 }
 
 /// Puts the start of Part shape `shape` back to automatic.

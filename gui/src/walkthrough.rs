@@ -10,6 +10,7 @@ use patiocnc_core::post::{props, PropValue};
 use patiocnc_core::selection::Selection;
 use std::path::{Path, PathBuf};
 
+mod panel_intents;
 #[path = "../../tests/common/vcarve_clamps.rs"]
 mod vcarve_clamps;
 

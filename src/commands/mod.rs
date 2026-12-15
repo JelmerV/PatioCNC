@@ -2,7 +2,8 @@
 //! [`Change`]s from the current project and apply it through the journal, returning an [`Outcome`]. Each has a pure builder
 //! beside it (`&ProjectData` in, `Vec<Change>` out) so the GUI, the CLI and headless tests run the same decision.
 //!
-//! Commands never take a closure over the project. A batch includes its own reference repairs (manual tabs on a deleted
+//! Commands never take a closure over the project. The project panel, whose cards are drawn every frame, asks for its
+//! edits as [`panel::Intent`]s. A batch includes its own reference repairs (manual tabs on a deleted
 //! shape, an array or Part left without users), so its inverse puts them back.
 
 use crate::selection::Selection;
@@ -582,6 +583,7 @@ pub mod drawing;
 pub mod generate;
 pub mod linked;
 pub mod modify;
+pub mod panel;
 pub mod parts;
 pub mod project;
 pub mod tabs;

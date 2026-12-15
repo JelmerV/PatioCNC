@@ -1,0 +1,103 @@
+//! The project panel through the whole window (Ext 2b-1): its cards draw from the project and ask for their edits, the
+//! panel makes them after drawing. Drawn with nothing typed it never calls the document; a click is one undo step.
+
+use super::*;
+use crate::app::Step;
+
+/// One frame of the whole window with these events; the text it drew, with where each piece is.
+fn frame(
+    a: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+    t: &mut f64,
+) -> Vec<(String, Pos2)> {
+    *t += 0.05;
+    a.libs.libs_dirty = false;
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1500.0, 1000.0))),
+        time: Some(*t),
+        events,
+        ..Default::default()
+    };
+    let out = crate::headless::run_ui(ctx, input, |ui| a.ui_frame(ui));
+    out.shapes
+        .into_iter()
+        .filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => Some((
+                t.galley.text().to_string(),
+                t.pos + egui::vec2(6.0, t.galley.size().y / 2.0),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A click on the topmost piece of text that reads `label`.
+fn click(a: &mut App, ctx: &egui::Context, label: &str, t: &mut f64) {
+    let text = frame(a, ctx, vec![], t);
+    let pos = text
+        .iter()
+        .filter(|(s, _)| s == label)
+        .map(|(_, p)| *p)
+        .min_by(|p, q| p.y.total_cmp(&q.y))
+        .unwrap_or_else(|| panic!("no `{label}` in {text:?}"));
+    frame(a, ctx, vec![egui::Event::PointerMoved(pos)], t);
+    for pressed in [true, false] {
+        frame(
+            a,
+            ctx,
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            t,
+        );
+    }
+}
+
+#[test]
+fn the_panel_asks_for_nothing_until_a_click_and_a_click_is_one_undo_step() {
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    a.open(
+        root()
+            .join("tests/data/outside_holes.project.json")
+            .to_str()
+            .unwrap(),
+    );
+    let mut t = 0.0;
+    // every card drawn in both steps: the document is not written to and no gesture opens
+    let before = (a.doc.edit_ver(), a.doc.history().undo_len());
+    for step in [Step::Design, Step::Operations] {
+        a.ui.step = step;
+        for _ in 0..4 {
+            frame(&mut a, &ctx, vec![], &mut t);
+            assert!(!a.doc.in_continuous(), "{step:?}: a gesture without input");
+        }
+    }
+    assert_eq!((a.doc.edit_ver(), a.doc.history().undo_len()), before);
+    assert!(!a.doc.dirty());
+
+    // a new operation for the selected shape, asked for by its button
+    let project = a.doc.data().clone();
+    let shape = project.loops[0].id;
+    a.doc.set_selection(Selection::from([shape]));
+    click(&mut a, &ctx, "Pocket", &mut t);
+    frame(&mut a, &ctx, vec![], &mut t);
+    let d = a.doc.data();
+    assert_eq!(d.ops.len(), project.ops.len() + 1);
+    let new = d.ops.last().unwrap();
+    assert_eq!(new.p.kind, patiocnc_core::opkind::OpKind::Pocket);
+    assert_eq!(d.act, Some(new.id));
+    assert!(d.loops[0].uses_operation(new.id));
+    assert!(!a.doc.in_continuous(), "the click's gesture is closed");
+    assert_eq!(a.doc.history().undo_len(), before.1 + 1);
+    assert!(a.doc.undo(patiocnc_core::history::Scope::All).is_some());
+    // everything is back but the operation counter: an id is never used twice
+    let mut back = a.doc.data().clone();
+    assert_eq!(back.oid, project.oid + 1);
+    back.oid = project.oid;
+    assert_eq!(back, project);
+}

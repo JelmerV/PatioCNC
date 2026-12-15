@@ -1,11 +1,13 @@
 //! The Stock and Clamps cards of the project panel.
 use super::*;
 use crate::widgets::Tip;
+use patiocnc_core::commands::panel::Intent;
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::model::ProjectData;
 
-/// The Stock card. Returns the width it was laid out in and the width of its frame, which the Clamps card matches.
-pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -> (f32, f32) {
+/// The Stock card. Returns the width it was laid out in and the width of its frame, which the Clamps card matches. What the
+/// person changed is asked for in `out` as the stock's new value.
+pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) -> (f32, f32) {
     // ---- stock -------------------------------------------------------------------
     ui.separator();
     let stock_w = ui.available_width();
@@ -23,6 +25,7 @@ pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -
     };
     let stock_w = ui.available_width();
     let _ = (&text_w, sp);
+    let mut stock = d.stock.clone();
     let stock_frame = egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
             ui.set_max_width(stock_w - 34.0);
             let l1 = tw(ui, tr("Thickness")).max(tw(ui, tr("XY zero"))).max(tw(ui, tr("Appearance"))).max(tw(ui, tr("Material")));
@@ -48,22 +51,22 @@ pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -
                 ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
                 ui.horizontal(|ui| {
                     rlabel(ui, l1, tr("Width"));
-                    *changed |= dl_w(ui, fw, &mut d.stock.w, 1.0, 10000.0, ""); unit_cell(ui);
+                    dl_w(ui, fw, &mut stock.w, 1.0, 10000.0, ""); unit_cell(ui);
                     ui.add_space(spare);
                     col4_x = ui.next_widget_position().x;
                     let lh = l3 + (nat - (col4_x - left0)).max(0.0);
                     rlabel(ui, lh, tr("Height"));
-                    *changed |= dl_w(ui, fw, &mut d.stock.h, 1.0, 10000.0, ""); unit_cell(ui);
+                    dl_w(ui, fw, &mut stock.h, 1.0, 10000.0, ""); unit_cell(ui);
                 });
                 ui.horizontal(|ui| {
                     rlabel(ui, l1, tr("Thickness"));
-                    *changed |= dl_w(ui, fw, &mut d.stock.t, 0.1, 1000.0, ""); unit_cell(ui);
+                    dl_w(ui, fw, &mut stock.t, 0.1, 1000.0, ""); unit_cell(ui);
                 });
             });
             ui.add_space(12.0);
             ui.horizontal_top(|ui| {
                 rlabel(ui, l1, tr("XY zero"));
-                *changed |= xy_picker(ui, &mut d.stock.zr);
+                xy_picker(ui, &mut stock.zr);
                 // the Z block lines up with the Height / Safe Z column above
                 let gap = col4_x - ui.next_widget_position().x - 3.0 * ui.spacing().item_spacing.x;
                 ui.add_space(gap.max(6.0));
@@ -75,12 +78,12 @@ pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -
                     let lz = l3;
                     rlabel(ui, lz, tr("Z zero"));
                     let zm_w = (crate::widgets::combo_fit(ui, &ZMODES.iter().map(|(_, l)| *l).collect::<Vec<_>>()) + 10.0).min((stock_w - 34.0 - (ui.next_widget_position().x - ui.min_rect().left()) - l3 - 24.0).max(60.0));
-                    let (c, _) = combo_w2(ui, zm_w, "zm", &mut d.stock.zm, ZMODES, "", tr("Where Z0 is measured from"));
-                    *changed |= c; ui.end_row();
-                    if d.stock.zm != "top" {
+                    combo_w2(ui, zm_w, "zm", &mut stock.zm, ZMODES, "", tr("Where Z0 is measured from"));
+                    ui.end_row();
+                    if stock.zm != "top" {
                         rlabel(ui, lz, "Z0");
                         ui.horizontal(|ui| {
-                            *changed |= dl_w(ui, fw, &mut d.stock.zh, 0.0, 1000.0, "");
+                            dl_w(ui, fw, &mut stock.zh, 0.0, 1000.0, "");
                             ui.weak(crate::widgets::len_unit(ui));
                         });
                         ui.end_row();
@@ -90,38 +93,41 @@ pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 rlabel(ui, l1, tr("Appearance"));
-                if !MATERIALS.iter().any(|(k, _)| *k == d.stock.mat) { d.stock.mat = "wood".into(); }
+                if !MATERIALS.iter().any(|(k, _)| *k == stock.mat) { stock.mat = "wood".into(); }
                 // as wide as the longest name, so the box does not change size with the choice
                 let mat_w = (crate::widgets::combo_fit(ui, &MATERIALS.iter().map(|(_, l)| *l).collect::<Vec<_>>()) + 10.0).min(ui.available_width() - 4.0);
-                let (c, _) = combo_w2(ui, mat_w, "stock_mat", &mut d.stock.mat, MATERIALS, "", tr("How the stock looks in the drawing and the 3D preview"));
-                *changed |= c;
+                combo_w2(ui, mat_w, "stock_mat", &mut stock.mat, MATERIALS, "", tr("How the stock looks in the drawing and the 3D preview"));
             });
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 rlabel(ui, l1, tr("Material"));
                 let mut opts: Vec<(&str, &str)> = vec![("", tr("Not set"))];
                 opts.extend(patiocnc_core::feeds::MATERIALS.iter().map(|m| (m.id, m.label)));
-                if !opts.iter().any(|(k, _)| *k == d.stock.cut) { d.stock.cut.clear(); }
+                if !opts.iter().any(|(k, _)| *k == stock.cut) { stock.cut.clear(); }
                 let w = (crate::widgets::combo_fit(ui, &opts.iter().map(|(_, l)| *l).collect::<Vec<_>>()) + 10.0).min(ui.available_width() - 4.0);
-                let (c, _) = combo_w2(ui, w, "stock_cut", &mut d.stock.cut, &opts, "", tr("What you are cutting. An operation's Suggest button uses it to fill in spindle speed, feeds, stepover and depth per pass. The stock's look changes to match; change Appearance afterwards if you like"));
+                let (c, _) = combo_w2(ui, w, "stock_cut", &mut stock.cut, &opts, "", tr("What you are cutting. An operation's Suggest button uses it to fill in spindle speed, feeds, stepover and depth per pass. The stock's look changes to match; change Appearance afterwards if you like"));
                 // choosing a material gives the stock the matching look
-                if c { if let Some(m) = patiocnc_core::feeds::material(&d.stock.cut) { d.stock.mat = m.look.into(); } }
-                *changed |= c;
+                if c { if let Some(m) = patiocnc_core::feeds::material(&stock.cut) { stock.mat = m.look.into(); } }
             });
         });
 
+    if stock != d.stock {
+        out.push(Intent::Stock(stock));
+    }
     (stock_w, stock_frame.response.rect.width())
 }
 
 /// The Clamps card: keep-out zones on the table. `stock_w` and `frame_w` come from `stock_card`, so both cards line up.
+/// What the person changed is asked for in `out` as the new clamp list.
 pub(super) fn clamps_card(
     ui: &mut Ui,
-    d: &mut ProjectData,
+    d: &ProjectData,
     show_clamps: &mut bool,
     stock_w: f32,
     frame_w: f32,
-    changed: &mut bool,
+    out: &mut Vec<Intent>,
 ) {
+    let mut clamps = d.clamps.clone();
     // ---- clamps ------------------------------------------------------------------
     ui.add_space(6.0);
     let mut open = true;
@@ -146,8 +152,8 @@ pub(super) fn clamps_card(
             ui.set_max_width(stock_w - 34.0);
             ui.set_min_width(clamp_inner_w);
             let mut del = None;
-            if d.clamps.is_empty() && crate::widgets::card_notes(ui) { crate::theme::components::empty_state(ui, tr("None. Add one for each clamp or screw on the table.")); }
-            let n_clamps = d.clamps.len();
+            if clamps.is_empty() && crate::widgets::card_notes(ui) { crate::theme::components::empty_state(ui, tr("None. Add one for each clamp or screw on the table.")); }
+            let n_clamps = clamps.len();
             let (lc1, lc2) = (tw(ui, tr("Width")).max(tw(ui, tr("Rise"))).max(tw(ui, "X")), tw(ui, tr("Length")).max(tw(ui, "Y")));
             let (sp, uw, h) = (8.0_f32, tw(ui, crate::widgets::len_unit(ui)), ui.spacing().interact_size.y);
             let fw = ((stock_w - 34.0 - lc1 - lc2 - 2.0 * uw - 5.0 * sp) / 2.0).max(30.0);
@@ -158,7 +164,7 @@ pub(super) fn clamps_card(
             let fold_key = egui::Id::unique("clamp_folded");
             let mut folded: Vec<bool> = ui.data(|x| x.get_temp(fold_key)).unwrap_or_default();
             folded.resize(n_clamps, false);
-            for (i, c) in d.clamps.iter_mut().enumerate() {
+            for (i, c) in clamps.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
                     if small_icon_button(ui, if folded[i] { Icon::ChevR } else { Icon::ChevD }, true, if folded[i] { tr("Show this clamp's settings") } else { tr("Hide this clamp's settings") }).clicked() { folded[i] = !folded[i]; }
                     ui.label(egui::RichText::new(tr_f("Clamp {n}", &[("n", &(i + 1))])).strong());
@@ -173,15 +179,15 @@ pub(super) fn clamps_card(
                 ui.spacing_mut().item_spacing = egui::vec2(sp, 8.0);
                 let unit_cell = |ui: &mut Ui| { ui.allocate_ui_with_layout(egui::vec2(uw, h), egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.weak(crate::widgets::len_unit(ui)); }); };
                 ui.horizontal(|ui| {
-                    rlabel(ui, lc1, "X"); *changed |= dl_w(ui, fw, &mut c.x, -10000.0, 10000.0, ""); unit_cell(ui);
-                    rlabel(ui, lc2, "Y"); *changed |= dl_w(ui, fw, &mut c.y, -10000.0, 10000.0, ""); unit_cell(ui);
+                    rlabel(ui, lc1, "X"); dl_w(ui, fw, &mut c.x, -10000.0, 10000.0, ""); unit_cell(ui);
+                    rlabel(ui, lc2, "Y"); dl_w(ui, fw, &mut c.y, -10000.0, 10000.0, ""); unit_cell(ui);
                 });
                 ui.horizontal(|ui| {
-                    rlabel(ui, lc1, tr("Width")); *changed |= dl_w(ui, fw, &mut c.w, 0.1, 10000.0, ""); unit_cell(ui);
-                    rlabel(ui, lc2, tr("Length")); *changed |= dl_w(ui, fw, &mut c.h, 0.1, 10000.0, ""); unit_cell(ui);
+                    rlabel(ui, lc1, tr("Width")); dl_w(ui, fw, &mut c.w, 0.1, 10000.0, ""); unit_cell(ui);
+                    rlabel(ui, lc2, tr("Length")); dl_w(ui, fw, &mut c.h, 0.1, 10000.0, ""); unit_cell(ui);
                 });
                 ui.horizontal(|ui| {
-                    rlabel(ui, lc1, tr("Rise")); *changed |= dl_w(ui, fw, &mut c.height, 0.1, 10000.0, ""); unit_cell(ui);
+                    rlabel(ui, lc1, tr("Rise")); dl_w(ui, fw, &mut c.height, 0.1, 10000.0, ""); unit_cell(ui);
                 });
                 }
                 if i + 1 < n_clamps { ui.add_space(4.0); ui.separator(); ui.add_space(4.0); }
@@ -189,14 +195,16 @@ pub(super) fn clamps_card(
             if let Some(i) = del { if i < folded.len() { folded.remove(i); } }
             ui.data_mut(|x| x.insert_temp(fold_key, folded));
             ui.add_space(if n_clamps > 0 { 8.0 } else { 4.0 });
-            if let Some(i) = del { d.clamps.remove(i); *changed = true; }
+            if let Some(i) = del { clamps.remove(i); }
             ui.horizontal(|ui| {
                 if icon_text_button(ui, Icon::Add, tr("Add clamp"), tr("A clamp on the left edge, 20 mm tall; edit X, Y, width (X size), length (Y size) and rise (how far it stands above the stock top), in the shown unit"), None).clicked() {
-                    d.clamps.push(patiocnc_core::model::Clamp { x: -30.0, y: d.stock.h / 2.0 - 15.0, w: 30.0, h: 30.0, height: 20.0 });
-                    *changed = true;
+                    clamps.push(patiocnc_core::model::Clamp { x: -30.0, y: d.stock.h / 2.0 - 15.0, w: 30.0, h: 30.0, height: 20.0 });
                 }
             });
         });
+    if clamps != d.clamps {
+        out.push(Intent::Clamps(clamps));
+    }
 }
 
 #[cfg(test)]

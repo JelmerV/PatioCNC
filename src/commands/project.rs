@@ -106,7 +106,7 @@ pub fn add_inlay(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, Edi
 
 /// Refits finger joints when `f` changed the stock thickness, in the same working copy: one undo puts the thickness and
 /// the fingers back together (2b-3).
-fn with_refit<R>(
+pub(super) fn with_refit<R>(
     d: &mut crate::model::ProjectData,
     f: impl FnOnce(&mut crate::model::ProjectData) -> R,
 ) -> (R, Option<String>) {
@@ -133,16 +133,6 @@ pub fn set_stock(
     } else {
         run(doc, None, f)
     }
-}
-
-/// One frame of the project panel's cards (stock, clamps, operations, objects, imports): `f` draws them over a working
-/// copy, and what they changed joins the open gesture (a field being typed in, a number being dragged), so one editing
-/// session is one step. A new stock thickness refits finger joints in the same step; the note comes back with `f`'s value.
-pub fn panel_frame<R>(
-    doc: &mut Document,
-    f: impl FnOnce(&mut crate::model::ProjectData) -> R,
-) -> Result<Outcome<(R, Option<String>)>, EditError> {
-    super::run_continuous(doc, None, |d| with_refit(d, f))
 }
 
 /// Links operation `id` to preset `name` (the preset was just saved from it).

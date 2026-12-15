@@ -61,11 +61,13 @@ around it. No step holds a project snapshot. `Document` takes only typed batches
 (one step that also sets the selection) and `apply_continuous` (a frame of the open gesture, closed by `end_continuous` and taken
 back by `cancel_continuous`, which Esc calls during a canvas drag). Application commands in `src/commands/` build the batches:
 hot paths (drags, nudges, node and tab edits, property values) build their replacements directly; structural commands (arrays,
-Parts, generators, imports, the project panel's cards) run the existing project helpers on a private working copy and turn the
+Parts, generators, imports) run the existing project helpers on a private working copy and turn the
 difference into typed changes (`commands::derived`, matched by stable id). The working copy never reaches the journal. The GUI
-calls named commands only; closure edits live in `commands::scripted` for tests, benchmarks and the screenshot scenes, and
-`gui/src/lints/app.rs` keeps the rest of the GUI off them. The document keeps a working copy equal to the project between
-frames (`Document::take_working_copy`), so a panel drawn every frame through a working-copy command clones the project only
+calls named commands only and never holds a project it can write to: the project panel's cards draw from the project as it
+is and return what was asked for (`commands::panel::Intent`), which the panel makes after drawing, each as a frame of the
+open gesture. Closure edits live in `commands::scripted` for tests, benchmarks and the screenshot scenes;
+`gui/src/lints/app.rs` keeps the rest of the GUI off them and off `&mut ProjectData`. The document keeps a working copy equal
+to the project between calls (`Document::take_working_copy`), so a gesture of working-copy frames clones the project only
 after it changed. The refresh of linked features follows every batch and gesture frame that changed something: it runs
 on a private copy, and what it changed joins the same journal entry as typed changes (`Journal::record_followed`; a gesture takes
 it as part of the frame), so one undo takes back an edit together with what the results did to follow it. The pair is atomic: a

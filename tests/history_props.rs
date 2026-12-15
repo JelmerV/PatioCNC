@@ -480,8 +480,8 @@ mod oracle {
 }
 
 /// H2 for the pilot commands P1–P5 through the production `Document`: seeded sequences of moves, deletions with their
-/// repairs, new operations, WCS choices and drags (committed or cancelled with Esc), sessions of project-panel intents in
-/// one gesture (operations added, removed and reordered, layers, stock, shared settings) and working-copy commands that
+/// repairs, new operations, WCS choices and drags (committed or cancelled with Esc), values typed in the project panel as one
+/// gesture, its buttons as steps of their own (operations added, removed and reordered, layers) and working-copy commands that
 /// select their results (Duplicate, Mirror), with Edit-menu undo and redo. A linear
 /// stack of whole projects is the oracle for content; every step is named exactly as the full before/after comparison
 /// names it (`changes::label`); counters never go down and the selection only names objects that exist (M7).
@@ -507,7 +507,7 @@ fn pilot_command_sequences(sequences: u64) {
             };
             // whether the step is named from its change (`changes::label`) rather than by its command
             let mut named_from_change = true;
-            let changed = match rng.next(12) {
+            let changed = match rng.next(13) {
                 0 => {
                     let s = pick(&mut rng, &before);
                     commands::translate_selection(&mut doc, &s, 1.5, -0.5)
@@ -569,31 +569,22 @@ fn pilot_command_sequences(sequences: u64) {
                     }
                     patiocnc_core::document::Changed::default()
                 }
-                // a session in the project panel: intents of every sort in one gesture, committed or cancelled
+                // a value typed in the project panel: several frames of one gesture, committed or cancelled
                 8 => {
                     use commands::panel::{apply, Intent};
                     for _ in 0..1 + rng.next(5) {
                         let d = doc.data();
-                        let intent = match rng.next(6) {
-                            0 => Intent::AddOperation(
-                                pick(&mut rng, d),
-                                patiocnc_core::opkind::OpKind::Pocket,
-                            ),
-                            1 if d.ops.len() > 1 => {
-                                Intent::RemoveOperation(d.ops[d.ops.len() - 1].id)
-                            }
-                            2 => Intent::ShiftOperation(d.ops[0].id, 1),
-                            3 => Intent::AddLayer,
-                            4 => {
-                                let mut stock = d.stock.clone();
-                                stock.w += 1.0;
-                                Intent::Stock(stock)
-                            }
-                            _ => Intent::Operations(
+                        let intent = if rng.next(2) == 0 {
+                            let mut stock = d.stock.clone();
+                            stock.w += 1.0;
+                            Intent::Stock(stock)
+                        } else {
+                            Intent::Operations(
                                 vec![d.ops[0].id],
                                 patiocnc_core::multiop::Edit::PassDepth(0.5 + rng.next(4) as f64),
-                            ),
+                            )
                         };
+                        assert!(intent.is_gesture());
                         apply(&mut doc, &intent).unwrap();
                     }
                     if rng.next(3) == 0 {
@@ -601,6 +592,28 @@ fn pilot_command_sequences(sequences: u64) {
                     } else {
                         doc.end_continuous();
                     }
+                    let same = history::drawing_eq(doc.data(), &before)
+                        && history::rest_eq(doc.data(), &before);
+                    patiocnc_core::document::Changed {
+                        drawing: !same,
+                        rest: false,
+                    }
+                }
+                // a button of the project panel: a step of its own, also when a typed value is still open before it
+                11 => {
+                    use commands::panel::{apply, Intent};
+                    let d = doc.data();
+                    let intent = match rng.next(4) {
+                        0 => Intent::AddOperation(
+                            pick(&mut rng, d),
+                            patiocnc_core::opkind::OpKind::Pocket,
+                        ),
+                        1 if d.ops.len() > 1 => Intent::RemoveOperation(d.ops[d.ops.len() - 1].id),
+                        2 => Intent::ShiftOperation(d.ops[0].id, 1),
+                        _ => Intent::AddLayer,
+                    };
+                    assert!(!intent.is_gesture());
+                    apply(&mut doc, &intent).unwrap();
                     assert!(!doc.in_continuous());
                     let same = history::drawing_eq(doc.data(), &before)
                         && history::rest_eq(doc.data(), &before);

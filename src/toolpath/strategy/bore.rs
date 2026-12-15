@@ -10,10 +10,10 @@
 //! straight cuts) is the emitter's decision from the post's capabilities, never this module's.
 use super::super::geom::nearest_order;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
-use super::super::{num, to_fixed, ToolGeo};
+use super::super::ToolGeo;
 use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, Strategy};
 use crate::i18n::tr_f;
-use crate::model::{Tool, Units};
+use crate::model::Tool;
 use crate::opkind::OpKind;
 
 pub(in crate::toolpath) struct Bore;
@@ -98,47 +98,6 @@ fn ring_radii(inner: f64, outer: f64, step: f64) -> Vec<f64> {
         .collect()
 }
 
-/// The circle through the points of an outline (x, y pairs in µm): its centre and radius in mm, by a least-squares fit, so the
-/// result does not depend on where the outline's points happen to sit. `None` when the points are not on one circle within
-/// [`ROUND_TOL`].
-fn fit_circle(pts: &[i64]) -> Option<([f64; 2], f64)> {
-    let n = pts.len() / 2;
-    if n < 3 {
-        return None;
-    }
-    let p: Vec<[f64; 2]> = pts
-        .chunks_exact(2)
-        .map(|q| [q[0] as f64 / 1000.0, q[1] as f64 / 1000.0])
-        .collect();
-    // about the mean, so the sums stay small far from the origin
-    let m = p.iter().fold([0.0, 0.0], |a, q| [a[0] + q[0], a[1] + q[1]]);
-    let m = [m[0] / n as f64, m[1] / n as f64];
-    let (mut suu, mut suv, mut svv, mut suuu, mut svvv, mut suvv, mut svuu) =
-        (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    for q in &p {
-        let (u, v) = (q[0] - m[0], q[1] - m[1]);
-        suu += u * u;
-        suv += u * v;
-        svv += v * v;
-        suuu += u * u * u;
-        svvv += v * v * v;
-        suvv += u * v * v;
-        svuu += v * u * u;
-    }
-    let det = suu * svv - suv * suv;
-    if !(det.abs() > 1e-12) {
-        return None;
-    }
-    let (bu, bv) = ((suuu + suvv) / 2.0, (svvv + svuu) / 2.0);
-    let (uc, vc) = ((bu * svv - bv * suv) / det, (bv * suu - bu * suv) / det);
-    let r = (uc * uc + vc * vc + (suu + svv) / n as f64).sqrt();
-    let c = [m[0] + uc, m[1] + vc];
-    let round = p
-        .iter()
-        .all(|q| ((q[0] - c[0]).hypot(q[1] - c[1]) - r).abs() <= ROUND_TOL);
-    (r.is_finite() && round).then_some((c, r))
-}
-
 /// One hole as it is bored.
 #[derive(Debug, Clone, PartialEq)]
 struct Hole {
@@ -205,7 +164,7 @@ impl Strategy for Bore {
         {
             let Some((c, r)) = l
                 .is_circle()
-                .then(|| fit_circle(l.pts()))
+                .then(|| crate::shapes::fit_circle(l.pts(), ROUND_TOL))
                 .flatten()
                 .filter(|(_, r)| *r > 0.0)
             else {
@@ -237,9 +196,7 @@ impl Strategy for Bore {
             let drop = setup.depth + START_ABOVE;
             let n = turns(drop, pitch(pass, helix_r, angle));
             if n > MAX_TURNS {
-                let ku = input.units.factor();
-                let dec = if input.units == Units::Imperial { 4 } else { 3 };
-                return Err(tr_f("Operation {n}: a hole only {v} {un} wider than the tool would take {turns} turns of the helix; use Drill for it, or raise the helix angle.", &[("n", &(k + 1)), ("v", &num(to_fixed((hole - dia) / ku, dec))), ("un", &input.units.name()), ("turns", &n)]).into());
+                return Err(tr_f("Operation {n}: the helix into a hole would take {turns} turns. Raise the helix angle or the depth per pass; a hole barely wider than the tool is one for Drill.", &[("n", &(k + 1)), ("turns", &n)]).into());
             }
             holes.push(Hole { c, helix_r, rings });
         }
@@ -255,11 +212,10 @@ impl Strategy for Bore {
                 &[("pre", &pre), ("n", &tight)],
             ));
         }
+        // a hole the cutter does not fit in cannot be made to size by any operation with this tool: leaving it out with a
+        // note would read as "use Drill", which cuts it oversize, so the operation is refused until it is settled
         if narrow > 0 {
-            notes.push(tr_f(
-                "{pre}{n} hole(s) are smaller than the tool; skipped (choose a smaller tool for them).",
-                &[("pre", &pre), ("n", &narrow)],
-            ));
+            return Err(tr_f("Operation {n}: {k} hole(s) are smaller than the tool. Choose a smaller tool, or take them out of the operation.", &[("n", &(k + 1)), ("k", &narrow)]).into());
         }
         if holes.is_empty() {
             // every shape left out has its note above
@@ -473,13 +429,14 @@ mod tests {
             ([7.0, 9.0], 15.0, 471, 1.1),
             ([3.0, 3.0], 0.6, 32, 0.05),
         ] {
-            let (fc, fr) = fit_circle(&circle_pts(c, r, n, turn)).expect("a circle");
+            let (fc, fr) =
+                crate::shapes::fit_circle(&circle_pts(c, r, n, turn), ROUND_TOL).expect("a circle");
             assert!((fc[0] - c[0]).abs() < 1e-3 && (fc[1] - c[1]).abs() < 1e-3);
             assert!((fr - r).abs() < 1e-3, "radius {fr} for {r}");
         }
         // half the points left out: still the same circle
         let half: Vec<i64> = circle_pts([10.0, 10.0], 4.0, 100, 0.0)[..100].to_vec();
-        let (fc, fr) = fit_circle(&half).expect("an arc of a circle");
+        let (fc, fr) = crate::shapes::fit_circle(&half, ROUND_TOL).expect("an arc of a circle");
         assert!(
             (fc[0] - 10.0).abs() < 2e-3 && (fc[1] - 10.0).abs() < 2e-3 && (fr - 4.0).abs() < 2e-3
         );
@@ -492,9 +449,13 @@ mod tests {
         for q in oval.chunks_exact_mut(2) {
             q[0] = 10_000 + ((q[0] - 10_000) as f64 * 1.02).round() as i64;
         }
-        assert!(fit_circle(&oval).is_none());
-        assert!(fit_circle(&[0, 0, 10_000, 0, 10_000, 10_000, 0, 10_000, 5_000, 0]).is_none());
-        assert!(fit_circle(&[0, 0, 5_000, 0, 10_000, 0]).is_none());
-        assert!(fit_circle(&[0, 0, 5_000, 0]).is_none());
+        assert!(crate::shapes::fit_circle(&oval, ROUND_TOL).is_none());
+        assert!(crate::shapes::fit_circle(
+            &[0, 0, 10_000, 0, 10_000, 10_000, 0, 10_000, 5_000, 0],
+            ROUND_TOL
+        )
+        .is_none());
+        assert!(crate::shapes::fit_circle(&[0, 0, 5_000, 0, 10_000, 0], ROUND_TOL).is_none());
+        assert!(crate::shapes::fit_circle(&[0, 0, 5_000, 0], ROUND_TOL).is_none());
     }
 }

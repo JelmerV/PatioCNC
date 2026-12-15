@@ -3,7 +3,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::model::{Job, LoopData, ProjectData, ProjectFile, Stock, Tool};
 
-use super::loop_from;
+use super::{loop_from, to_i};
 
 /// Rounded rectangle outline. Returns the points and the corner radius that was actually used
 /// (clamped to half the shorter side).
@@ -181,6 +181,73 @@ pub fn new_poly(pts: &[[f64; 2]], closed: bool, op: Option<OperationId>) -> Opti
     }
     let closed = closed && v.len() > 2;
     Some(loop_from(&v, closed, op))
+}
+
+/// The circle through the points of an outline (x, y pairs in µm): its centre and radius in mm, by a least-squares fit, so the
+/// result does not depend on where the outline's points happen to sit. `None` when the points are not on one circle within
+/// `tol` mm.
+pub fn fit_circle(pts: &[i64], tol: f64) -> Option<([f64; 2], f64)> {
+    let n = pts.len() / 2;
+    if n < 3 {
+        return None;
+    }
+    let p: Vec<[f64; 2]> = pts
+        .chunks_exact(2)
+        .map(|q| [q[0] as f64 / 1000.0, q[1] as f64 / 1000.0])
+        .collect();
+    // about the mean, so the sums stay small far from the origin
+    let m = p.iter().fold([0.0, 0.0], |a, q| [a[0] + q[0], a[1] + q[1]]);
+    let m = [m[0] / n as f64, m[1] / n as f64];
+    let (mut suu, mut suv, mut svv, mut suuu, mut svvv, mut suvv, mut svuu) =
+        (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    for q in &p {
+        let (u, v) = (q[0] - m[0], q[1] - m[1]);
+        suu += u * u;
+        suv += u * v;
+        svv += v * v;
+        suuu += u * u * u;
+        svvv += v * v * v;
+        suvv += u * v * v;
+        svuu += v * u * u;
+    }
+    let det = suu * svv - suv * suv;
+    if !(det.abs() > 1e-12) {
+        return None;
+    }
+    let (bu, bv) = ((suuu + suvv) / 2.0, (svvv + svuu) / 2.0);
+    let (uc, vc) = ((bu * svv - bv * suv) / det, (bv * suu - bu * suv) / det);
+    let r = (uc * uc + vc * vc + (suu + svv) / n as f64).sqrt();
+    let c = [m[0] + uc, m[1] + vc];
+    let round = p
+        .iter()
+        .all(|q| ((q[0] - c[0]).hypot(q[1] - c[1]) - r).abs() <= tol);
+    (r.is_finite() && round).then_some((c, r))
+}
+
+/// The circle an imported closed outline (points in mm) draws, if it draws one: at least 16 points that go round its
+/// centre once, no two further apart than half the radius, all on one circle within half a thousandth of the radius (a
+/// circle written as four Bézier curves is that round) and no less than 5 µm. A polygon with few corners is not a circle.
+pub fn drawn_circle(pts: &[[f64; 2]]) -> Option<([f64; 2], f64)> {
+    if pts.len() < 16 {
+        return None;
+    }
+    let flat: Vec<i64> = pts.iter().flat_map(|p| [to_i(p[0]), to_i(p[1])]).collect();
+    // a loose first fit finds the radius the tolerance depends on
+    let (_, r0) = fit_circle(&flat, f64::INFINITY)?;
+    let (c, r) = fit_circle(&flat, (5e-4 * r0).max(0.005))?;
+    if !(r > 0.0) {
+        return None;
+    }
+    let mut turn = 0.0;
+    for (i, p) in pts.iter().enumerate() {
+        let q = pts[(i + 1) % pts.len()];
+        if (q[0] - p[0]).hypot(q[1] - p[1]) > 0.5 * r {
+            return None;
+        }
+        let (a, b) = ([p[0] - c[0], p[1] - c[1]], [q[0] - c[0], q[1] - c[1]]);
+        turn += (a[0] * b[1] - a[1] * b[0]).atan2(a[0] * b[0] + a[1] * b[1]);
+    }
+    ((turn.abs() - TAU).abs() < 0.01).then_some((c, r))
 }
 
 pub fn is_circle(l: &LoopData) -> bool {

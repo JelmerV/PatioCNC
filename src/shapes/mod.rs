@@ -13,8 +13,9 @@ mod query;
 pub mod tile_fill;
 
 pub use construct::{
-    blank_project, bolt_circle, drag_corners, is_circle, is_point, is_rect, new_circle,
-    new_ellipse, new_point, new_poly, new_polygon, new_rect, point_grid, rounded_rect, seed_tools,
+    blank_project, bolt_circle, drag_corners, drawn_circle, fit_circle, is_circle, is_point,
+    is_rect, new_circle, new_ellipse, new_point, new_poly, new_polygon, new_rect, point_grid,
+    rounded_rect, seed_tools,
 };
 pub use edit::{
     combine, delete_points, fit_to_bbox, insert_point, make_polygon, min_points,

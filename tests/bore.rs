@@ -501,6 +501,14 @@ fn shapes_bore_cannot_cut_are_left_out_with_a_note() {
         .push(shapes::new_ellipse([60.0, 50.0], [90.0, 70.0], id));
     // the same circle drawn twice is bored once
     d.loops.push(shapes::new_circle([20.0, 20.0], 5.0, id));
+    // a hole the cutter does not fit in stops the job: Drill would make the 4 mm hole 6 mm wide
+    let e = generate(&d, Units::Metric).unwrap_err();
+    assert!(
+        e.contains("Operation 1: 1 hole(s) are smaller than the tool. Choose a smaller tool"),
+        "{e}"
+    );
+    d.loops
+        .retain(|l| l.pts.first() != shapes::new_circle([80.0, 20.0], 2.0, None).pts.first());
     let out = generate(&d, Units::Metric).unwrap();
     let note = |s: &str| out.notes.iter().any(|n| n.contains(s));
     assert!(
@@ -510,14 +518,6 @@ fn shapes_bore_cannot_cut_are_left_out_with_a_note() {
     );
     assert!(
         note("Op 1: 1 hole(s) are no wider than the tool; skipped (use Drill for them)."),
-        "{:?}",
-        out.notes
-    );
-    // Drill would make the 4 mm hole 6 mm wide: the note does not point there
-    assert!(
-        note(
-            "Op 1: 1 hole(s) are smaller than the tool; skipped (choose a smaller tool for them)."
-        ),
         "{:?}",
         out.notes
     );
@@ -594,7 +594,7 @@ fn a_cutter_that_cannot_bore_to_size_is_refused() {
     );
     d.ops[0].p.helix_a = Some(0.5);
     let e = generate(&d, Units::Metric).unwrap_err();
-    assert!(e.contains("turns of the helix; use Drill"), "{e}");
+    assert!(e.contains("turns. Raise the helix angle"), "{e}");
     d.ops[0].p.helix_a = Some(20.0);
     assert!(generate(&d, Units::Metric).is_ok());
 }

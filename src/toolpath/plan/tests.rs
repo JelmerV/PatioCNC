@@ -1,10 +1,10 @@
-//! Adaptive pocket rings against an exact oracle: an inward offset of a polygon by `D` is the set of its points at least `D`
-//! from its edges, so a ring of generation `g` may come no closer to the shape's own edges than the cutter radius plus `g`
-//! stepovers. The rounding of adaptive rings only ever moves them inward.
+//! Pocket rings against an exact oracle: an inward offset of a polygon by `D` is the set of its points at least `D` from its
+//! edges, so a ring of generation `g` may come no closer to the shape's own edges than the cutter radius plus `g` stepovers.
+//! The rounding of adaptive rings only ever moves them inward. And a pocket symmetric about a line gets rings symmetric about it.
 use super::*;
 use crate::toolpath::oppath::Cancel;
 
-fn ctx(dia: f64, so: f64) -> OpCtx {
+fn ctx(dia: f64, so: f64, adapt: bool) -> OpCtx {
     OpCtx {
         kind: OpKind::Pocket,
         dia,
@@ -14,7 +14,7 @@ fn ctx(dia: f64, so: f64) -> OpCtx {
         ramp: false,
         rev: false,
         helix: None,
-        adapt: true,
+        adapt,
         z0: 0.0,
         sz: 5.0,
         zs: vec![-1.0],
@@ -42,8 +42,8 @@ fn to_seg(q: [f64; 2], a: [i64; 2], b: [i64; 2]) -> f64 {
 }
 
 /// The closest any ring of each generation comes to the region's edges, less the distance it should keep (integer units).
-fn worst_intrusion(region: &[Path], dia: f64, so: f64) -> (f64, usize, usize) {
-    let c = ctx(dia, so);
+fn worst_intrusion(region: &[Path], dia: f64, so: f64, adapt: bool) -> (f64, usize, usize) {
+    let c = ctx(dia, so, adapt);
     let rm = dia / 2.0;
     let st2 = c.dia * c.so / 100.0 * S;
     let jobs =
@@ -81,11 +81,16 @@ fn ring(pts: &[f64]) -> Path {
     pts.chunks(2).map(|c| [c[0] as i64, c[1] as i64]).collect()
 }
 
-/// A raw offset chained ring after ring over a smooth 1500-point ellipse piled up near-collinear points until a rounded ring
-/// bulged 1.5 mm outward at generation 14 (and the pocket took 8 s). Each ring keeps its distance within the 0.02 mm the rings
-/// are thinned to, plus the integer rounding of the offsets (0.03 mm in all).
+fn rect(a: [i64; 2], b: [i64; 2]) -> Path {
+    vec![a, [b[0], a[1]], b, [a[0], b[1]]]
+}
+
+/// A raw offset chained ring after ring over a smooth 1500-point ellipse piled up near-collinear points: an adaptive ring
+/// bulged 1.5 mm outward at generation 14 (and the pocket took 8 s), and a plain pocket (40 %) got two zero-area sliver rings at
+/// generation 10, a stepover out of place. Each ring keeps its distance within the 0.02 mm the rings are thinned to, plus the
+/// integer rounding of the offsets (0.03 mm in all).
 #[test]
-fn adaptive_rings_keep_their_distance_from_the_walls() {
+fn pocket_rings_keep_their_distance_from_the_walls() {
     let ellipse = crate::shapes::new_ellipse([20.0, 20.0], [130.0, 100.0], None);
     // a star: sharp reflex corners, where the rounding of adaptive rings does the most
     let star: Path = (0..14)
@@ -95,24 +100,106 @@ fn adaptive_rings_keep_their_distance_from_the_walls() {
             [70_000 + (r * a.cos()) as i64, 60_000 + (r * a.sin()) as i64]
         })
         .collect();
-    let rect = |a: [i64; 2], b: [i64; 2]| -> Path { vec![a, [b[0], a[1]], b, [a[0], b[1]]] };
-    // the golden case `opt-adaptive`: a 55 x 38 mm pocket around a 14 x 12 mm island, 18 % stepover
+    // the golden case `opt-adaptive`: a 55 x 38 mm pocket around a 14 x 12 mm island
     let island = clip::simplify_even_odd(&[
         rect([10_000, 10_000], [65_000, 48_000]),
         rect([30_000, 23_000], [44_000, 35_000]),
     ]);
     let ellipse = ring(&ellipse.pts.iter().map(|&v| v as f64).collect::<Vec<_>>());
-    for (name, region, dia, so, min_gens) in [
-        ("ellipse 6 mm", vec![ellipse], 6.0, 12.0, 50),
-        ("star 3 mm", vec![star], 3.0, 12.0, 20),
-        ("island 6 mm", island, 6.0, 18.0, 5),
+    for (name, region, dia, so, adapt, min_gens) in [
+        (
+            "adaptive ellipse 6 mm",
+            vec![ellipse.clone()],
+            6.0,
+            12.0,
+            true,
+            50,
+        ),
+        (
+            "adaptive star 3 mm",
+            vec![star.clone()],
+            3.0,
+            12.0,
+            true,
+            20,
+        ),
+        ("adaptive island 6 mm", island.clone(), 6.0, 18.0, true, 5),
+        ("ellipse 6 mm", vec![ellipse.clone()], 6.0, 40.0, false, 15),
+        ("ellipse 6 mm, 10 %", vec![ellipse], 6.0, 10.0, false, 60),
+        ("star 3 mm", vec![star], 3.0, 40.0, false, 8),
+        ("island 6 mm", island, 6.0, 40.0, false, 3),
     ] {
-        let (worst, gen, gens) = worst_intrusion(&region, dia, so);
+        let (worst, gen, gens) = worst_intrusion(&region, dia, so, adapt);
         assert!(gens >= min_gens, "{name}: only {gens} generations of rings");
         assert!(
             worst <= 30.0,
             "{name}: generation {gen} comes {:.3} mm closer to the wall than it should",
             worst / S
         );
+    }
+}
+
+/// The farthest any point of `a` (its vertices and the middles of its edges) lies from the edges of `b`, in integer units.
+fn reach(a: &[Path], b: &[Path]) -> f64 {
+    let mut worst: f64 = 0.0;
+    for p in a {
+        for i in 0..p.len() {
+            let (u, v) = (p[i], p[(i + 1) % p.len()]);
+            for q in [
+                [u[0] as f64, u[1] as f64],
+                [(u[0] + v[0]) as f64 / 2.0, (u[1] + v[1]) as f64 / 2.0],
+            ] {
+                let d = b
+                    .iter()
+                    .flat_map(|r| (0..r.len()).map(move |k| to_seg(q, r[k], r[(k + 1) % r.len()])))
+                    .fold(f64::MAX, f64::min);
+                worst = worst.max(d);
+            }
+        }
+    }
+    worst
+}
+
+/// The `pocket_island` snapshot and the `opt-corner-slow` golden: a 70 x 50 mm pocket around a round island, both centred on
+/// y = 45. Every generation holds rings that are the mirror images of each other, plain and adaptive, within the 0.03 mm above.
+/// (Which ring a lobe is cut after is a near tie between mirror images; `ring_order` settles it by distance, so it can differ.)
+#[test]
+fn a_symmetric_pocket_gets_symmetric_rings() {
+    let circle = crate::shapes::new_circle([55.0, 45.0], 10.0, None);
+    let region = clip::simplify_even_odd(&[
+        rect([20_000, 20_000], [90_000, 70_000]),
+        ring(&circle.pts.iter().map(|&v| v as f64).collect::<Vec<_>>()),
+    ]);
+    for (adapt, so) in [(false, 40.0), (true, 12.0)] {
+        let c = ctx(6.0, so, adapt);
+        let jobs = mk_jobs_cancel(&c, &region, &region, &[], 3.0, &Cancel::never())
+            .expect("not cancelled");
+        let gens = jobs
+            .iter()
+            .filter_map(|j| match j.role {
+                Role::PocketRing { gen, .. } => Some(gen + 1),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        assert!(gens >= 3, "adaptive {adapt}: only {gens} generations");
+        for g in 0..gens {
+            let rings: Vec<Path> = jobs
+                .iter()
+                .filter(|j| matches!(j.role, Role::PocketRing { gen, .. } if gen == g))
+                .map(|j| j.p.clone())
+                .collect();
+            let mirrored: Vec<Path> = rings
+                .iter()
+                .map(|p| p.iter().map(|q| [q[0], 90_000 - q[1]]).collect())
+                .collect();
+            let worst = reach(&rings, &mirrored).max(reach(&mirrored, &rings));
+            assert!(
+                worst <= 30.0,
+                "adaptive {adapt}, generation {g} ({} rings): {:.3} mm from its mirror image",
+                rings.len(),
+                worst / S
+            );
+        }
     }
 }

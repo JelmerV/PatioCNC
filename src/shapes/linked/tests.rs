@@ -233,6 +233,17 @@ fn a_linked_plug_follows_islands_added_to_and_removed_from_its_pocket() {
     });
     assert_eq!(members(doc.data(), group).count(), 2);
     assert!(check_cutting(doc.data()).is_ok());
+    // and the job does not pocket the plug's outlines either: as it is cut, the plug belongs to the plug operation only
+    let pocket = doc.data().ops[0].id;
+    let cut = crate::expand::cutting(doc.data());
+    let plug: Vec<_> = cut.loops.iter().filter(|l| l.grp == Some(group)).collect();
+    assert_eq!(plug.len(), 2);
+    assert!(plug.iter().all(|l| !l.uses_operation(pocket)), "{plug:?}");
+    assert!(cut
+        .loops
+        .iter()
+        .filter(|l| l.grp != Some(group))
+        .all(|l| l.uses_operation(pocket)));
     edit(&mut doc, |d| {
         d.ops[0].p.layers.clear();
         shapes::delete_shapes(d, &wire(&[island]));
@@ -388,4 +399,93 @@ fn a_linked_result_is_one_unit_and_moves_with_its_selected_sources() {
         join_linked(doc.data(), vec![tiles.clone(), vec![ids[1]]]).len(),
         2
     );
+}
+
+/// The points of the one result of group `group`, sorted, so two outlines compare whatever their start or direction.
+fn result_points(d: &ProjectData, group: i64) -> Vec<[i64; 2]> {
+    let mut v: Vec<[i64; 2]> = members(d, group)
+        .flat_map(|l| l.pts.chunks_exact(2).map(|c| [c[0], c[1]]))
+        .collect();
+    v.sort_unstable();
+    v
+}
+
+#[test]
+fn a_fillet_on_picked_corners_keeps_those_corners_when_its_source_is_mirrored() {
+    // regression: the corners are kept by point number, and a mirror lists a closed outline's points the other way
+    // round without changing their count, so the fillet moved to other corners with no message
+    for left_right in [true, false] {
+        let (mut doc, ids) = doc_with(&[([0.0, 0.0], [60.0, 40.0])]);
+        let output = edit(&mut doc, |d| {
+            put(
+                d,
+                None,
+                Feature::Fillet {
+                    source: ids[0],
+                    radius_mm: 6.0,
+                    corners: Some(BTreeSet::from([0])),
+                    point_count: Some(4),
+                },
+                None,
+            )
+        })
+        .unwrap();
+        let group = doc
+            .data()
+            .loops
+            .iter()
+            .find(|l| output.contains(&l.id))
+            .and_then(|l| l.grp)
+            .unwrap();
+        // what the rounded outline looks like mirrored about the source's centre
+        let mut want = result_points(doc.data(), group);
+        for p in &mut want {
+            if left_right {
+                p[0] = 60_000 - p[0];
+            } else {
+                p[1] = 40_000 - p[1];
+            }
+        }
+        want.sort_unstable();
+        let mut both = output.clone();
+        both.insert(ids[0]);
+        crate::commands::modify::mirror(&mut doc, &both, left_right).unwrap();
+        assert_eq!(
+            result_points(doc.data(), group),
+            want,
+            "left_right {left_right}"
+        );
+        assert!(check_cutting(doc.data()).is_ok());
+        // one step: undo puts the source, the corners and the result back
+        assert!(doc.undo(Scope::All).is_some());
+        assert!(matches!(
+            &doc.data().groups.iter().find(|g| g.id == group).unwrap().linked,
+            Some(Feature::Fillet { corners: Some(c), .. }) if *c == BTreeSet::from([0])
+        ));
+    }
+}
+
+#[test]
+fn nest_does_not_turn_a_tile_fill_or_a_linked_inlay() {
+    use crate::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
+    let (mut doc, ids) = doc_with(&[([0.0, 0.0], [40.0, 40.0]), ([60.0, 0.0], [70.0, 10.0])]);
+    let fill = TileFill {
+        boundary: ids[0],
+        keep_outs: vec![],
+        pattern: Pattern::Preset {
+            shape: Preset::Square,
+            size_mm: 10.0,
+            coverage: 0.5,
+        },
+        repeat_origin_mm: [0.0; 2],
+        rotation_deg: 0.0,
+        edges: EdgeTreatment::WholeShapes,
+    };
+    let tiles = edit(&mut doc, |d| put(d, None, Feature::Tile { fill }, None)).unwrap();
+    let mut unit = tiles.clone();
+    unit.insert(ids[0]);
+    assert!(crate::why::nest_turning(doc.data(), &unit).is_some());
+    // a plain shape, or the fill's boundary alone, turns as before
+    assert!(crate::why::nest_turning(doc.data(), &wire(&[ids[1]])).is_none());
+    assert!(crate::why::nest_turning(doc.data(), &wire(&[ids[0]])).is_none());
 }

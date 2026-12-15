@@ -131,7 +131,9 @@ pub fn mirror(
     };
     run(doc, Some(label), |d| {
         let tabs0 = shapes::tab_positions(&d.loops, &d.ops, sel);
-        shapes::mirror_selection(&mut d.loops, &mut d.ops, sel, left_right, &tabs0);
+        if shapes::mirror_selection(&mut d.loops, &mut d.ops, sel, left_right, &tabs0) {
+            shapes::linked::follow_mirror(d, sel);
+        }
         parts::mirror_instances(d, sel, left_right);
     })
 }

@@ -86,6 +86,14 @@ pub fn linked(d: &ProjectData, sel: &Selection) -> Reason {
     ))
 }
 
+/// Nest with turning on: not with a tile fill or a linked inlay plug in the selection. Their results are made again from
+/// the turned sources without turning themselves, so they would not land where Nest planned them.
+pub fn nest_turning(d: &ProjectData, sel: &Selection) -> Reason {
+    crate::shapes::linked::keeps_bearings(d, sel).then_some(n_(
+        "A tile fill or a linked inlay does not turn with its sources: nest it with turning off.",
+    ))
+}
+
 /// Fillet, Combine, Offset and Finger joint reshape every selected shape: not when one is the result of a linked feature,
 /// whose outlines come back from its sources at the next refresh (with its sources selected too, as for a move).
 pub fn reshape_selection(d: &ProjectData, sel: &Selection) -> Reason {

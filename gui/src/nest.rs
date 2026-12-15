@@ -47,6 +47,13 @@ impl App {
         if self.sel_locked() {
             return Some(tr("This drawing is locked.").into());
         }
+        if self.tools.nest.turn {
+            if let Some(why) =
+                patiocnc_core::why::nest_turning(self.doc.data(), self.doc.selection())
+            {
+                return Some(tr(why).into());
+            }
+        }
         let units = crate::align::units(self);
         // a placed Part instance is one rigid unit: it moves and turns as a whole, its Part stays as it is
         let boxes: Vec<[f64; 4]> = units

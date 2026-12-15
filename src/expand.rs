@@ -290,9 +290,14 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
     // it, once, as if it were linked; the copy then holds the links only, so expanding it again changes nothing
     if by_layer(d) {
         for l in e.loops.iter_mut() {
-            let layer = d.layer_of(l);
-            for o in d.ops.iter().filter(|o| o.p.layers.contains(&layer)) {
-                l.add_operation(o.id);
+            let by: Vec<crate::ids::OperationId> = d
+                .ops
+                .iter()
+                .filter(|o| d.op_cuts_by_layer(o, l))
+                .map(|o| o.id)
+                .collect();
+            for id in by {
+                l.add_operation(id);
             }
         }
         for o in e.ops.iter_mut() {

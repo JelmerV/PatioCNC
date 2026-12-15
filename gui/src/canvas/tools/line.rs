@@ -70,6 +70,7 @@ fn key(app: &mut App, k: CanvasKey) {
     match k {
         CanvasKey::Enter => finish(app, false),
         CanvasKey::C => finish(app, true),
+        _ => {}
     }
 }
 

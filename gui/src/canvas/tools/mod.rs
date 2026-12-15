@@ -7,11 +7,12 @@
 //! and paint and its hint line. A tool with `hooks: None` is still handled by the interaction match in `canvas::interact`
 //! until its own small PR moves it.
 //!
-//! Precedence is unchanged: tab placement and point editing are sessions that take the pointer before any tool, then the
-//! Array window's path pick, then the active tool. Hooks only read the view and the pointer; edits go through the document's
-//! commands, as before.
+//! Precedence is unchanged: tab placement and point editing are sessions that take the pointer and the keys before any tool
+//! ([`SESSIONS`]: point editing so far), then the Array window's path pick, then the active tool. Hooks only read the view
+//! and the pointer; edits go through the document's commands, as before.
 use super::draw::DrawEval;
 use super::snap::{Keys, Resolved, Sample};
+use crate::app::actions::{ActionId, ACTIONS};
 use crate::app::{App, Mode, View};
 use crate::icons::Icon;
 use eframe::egui::{self, Color32, Key, PointerButton, Response};
@@ -20,6 +21,7 @@ use patiocnc_core::workflow::CanvasPolicy;
 
 mod line;
 mod measure;
+mod node;
 mod shape;
 mod text;
 mod trim;
@@ -67,14 +69,34 @@ pub(super) fn events(resp: &Response) -> Vec<CanvasEvent> {
 
 /// A key the canvas hands to the active tool, once the action list's shortcuts have had their turn and no text field has the
 /// keyboard. Esc is not one: it is the cancel chain ([`Hooks::cancel`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum CanvasKey {
     Enter,
     /// The C key without Ctrl (Cmd) or Alt.
     C,
+    /// A tool's own key (its action's plain shortcut), without Ctrl (Cmd) or Alt. The action list takes these first, except
+    /// while a session runs.
+    Tool(Mode),
+    /// Delete or Backspace, without Ctrl (Cmd) or Alt.
+    Delete,
+    /// The arrow keys: the steps right and up (-1, 0 or 1), and whether Shift is held (ten times as far).
+    Arrows {
+        x: i8,
+        y: i8,
+        shift: bool,
+    },
 }
 
-/// Reads the frame's [`CanvasKey`]s, in declaration order.
+/// The plain key of a tool's action (V for Select, N for Edit points, ...).
+pub(crate) fn tool_key(t: &CanvasTool) -> Option<Key> {
+    ACTIONS
+        .iter()
+        .find(|a| a.id == t.action)
+        .and_then(|a| a.shortcuts().find(|k| k.mods.is_none()))
+        .map(|k| k.key)
+}
+
+/// Reads the frame's [`CanvasKey`]s, in declaration order (tools in registry order).
 pub(super) fn keys(ctx: &egui::Context) -> Vec<CanvasKey> {
     ctx.input(|i| {
         let free = !i.modifiers.command && !i.modifiers.alt;
@@ -84,6 +106,25 @@ pub(super) fn keys(ctx: &egui::Context) -> Vec<CanvasKey> {
         }
         if free && i.key_pressed(Key::C) {
             out.push(CanvasKey::C);
+        }
+        for t in TOOLS {
+            if free && tool_key(t).is_some_and(|k| i.key_pressed(k)) {
+                out.push(CanvasKey::Tool(t.mode));
+            }
+        }
+        if free && (i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)) {
+            out.push(CanvasKey::Delete);
+        }
+        let (x, y) = (
+            i.key_pressed(Key::ArrowRight) as i8 - i.key_pressed(Key::ArrowLeft) as i8,
+            i.key_pressed(Key::ArrowUp) as i8 - i.key_pressed(Key::ArrowDown) as i8,
+        );
+        if x != 0 || y != 0 {
+            out.push(CanvasKey::Arrows {
+                x,
+                y,
+                shift: i.modifiers.shift,
+            });
         }
         out
     })
@@ -145,6 +186,8 @@ pub(crate) struct CanvasTool {
     pub tip: &'static str,
     /// The palette group: 0 selecting and editing points, 1 drawing and measuring.
     pub group: usize,
+    /// The action that picks the tool: menus, the palette search and its key.
+    pub action: ActionId,
     /// Whether the step allows the tool; when it does not, the canvas goes back to Select.
     pub allowed: fn(&CanvasPolicy) -> bool,
     /// Picking the tool empties the selection, so nothing stays selected behind what it makes.
@@ -171,6 +214,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         icon: Icon::Select,
         tip: n_("Select / move (V)"),
         group: 0,
+        action: ActionId::ToolSelect,
         allowed: always,
         clears_selection: false,
         right_click_is_esc: true,
@@ -182,10 +226,11 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         icon: Icon::Node,
         tip: n_("Edit points (N)"),
         group: 0,
+        action: ActionId::ToolNode,
         allowed: drawing,
         clears_selection: false,
         right_click_is_esc: true,
-        hooks: None,
+        hooks: Some(node::TOOL),
     },
     CanvasTool {
         id: "line",
@@ -193,6 +238,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         icon: Icon::Line,
         tip: n_("Line / polyline (L)"),
         group: 1,
+        action: ActionId::ToolLine,
         allowed: drawing,
         clears_selection: true,
         right_click_is_esc: false,
@@ -204,6 +250,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         icon: Icon::Rect,
         tip: n_("Rectangle (R, Shift = square, Alt = from centre)"),
         group: 1,
+        action: ActionId::ToolRect,
         allowed: drawing,
         clears_selection: true,
         right_click_is_esc: true,
@@ -215,6 +262,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         icon: Icon::Ellipse,
         tip: n_("Ellipse / circle (E, Shift = circle, Alt = from centre)"),
         group: 1,
+        action: ActionId::ToolEllipse,
         allowed: drawing,
         clears_selection: true,
         right_click_is_esc: true,
@@ -226,6 +274,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         icon: Icon::Polygon,
         tip: n_("Polygon or star (P)"),
         group: 1,
+        action: ActionId::ToolPolygon,
         allowed: drawing,
         clears_selection: true,
         right_click_is_esc: true,
@@ -237,6 +286,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         icon: Icon::Point,
         tip: n_("Drill point (D): click to place, use with a Drill operation"),
         group: 1,
+        action: ActionId::ToolPoint,
         allowed: drawing,
         clears_selection: true,
         right_click_is_esc: true,
@@ -248,6 +298,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         icon: Icon::Text,
         tip: n_("Text (T)"),
         group: 1,
+        action: ActionId::ToolText,
         allowed: drawing,
         clears_selection: true,
         right_click_is_esc: true,
@@ -259,6 +310,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         icon: Icon::Measure,
         tip: n_("Measure (M): click two points to see the distance and angle"),
         group: 1,
+        action: ActionId::ToolMeasure,
         allowed: always,
         clears_selection: true,
         right_click_is_esc: true,
@@ -270,12 +322,90 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         icon: Icon::Trim,
         tip: n_("Trim and extend (X): click the part of a line to remove, or switch to Extend to run a line out to the next shape"),
         group: 1,
+        action: ActionId::ToolTrim,
         allowed: drawing,
         clears_selection: true,
         right_click_is_esc: true,
         hooks: Some(trim::HOOKS),
     },
 ];
+
+/// A session: while it runs it takes the pointer and the keys before any tool, the Array window's path pick and the action
+/// list's plain keys. Its [`Hooks`] are those of a tool, with `cancel` as its Esc (one step back per press).
+pub(crate) struct Session {
+    /// Whether the session runs.
+    pub active: fn(&App) -> bool,
+    /// Once per frame, before the events, while it runs: ends it when what it edits is gone, and tidies its state.
+    pub begin: fn(&mut App),
+    /// Ends the session.
+    pub end: fn(&mut App),
+    /// Whether the step allows it; when it does not, the canvas ends it.
+    pub allowed: fn(&CanvasPolicy) -> bool,
+    /// A right-click on the drawing is Esc while it runs.
+    pub right_click_is_esc: bool,
+    pub hooks: Hooks,
+}
+
+/// Every session, in precedence order: when one runs, the ones after it do not (tab placement, still in `canvas::interact`,
+/// comes before them all).
+pub(crate) static SESSIONS: &[Session] = &[node::SESSION];
+
+/// The session that runs, if any.
+pub(crate) fn session(app: &App) -> Option<&'static Session> {
+    SESSIONS.iter().find(|s| (s.active)(app))
+}
+
+/// Ends the sessions the step does not allow.
+pub(super) fn end_disallowed(app: &mut App, p: &CanvasPolicy) {
+    for s in SESSIONS {
+        if (s.active)(app) && !(s.allowed)(p) {
+            (s.end)(app);
+        }
+    }
+}
+
+/// Starts the frame of the sessions: each that runs checks itself, and one that still runs ends the ones after it. The session
+/// that runs now, if any.
+pub(super) fn begin_sessions(app: &mut App) -> Option<&'static Session> {
+    let mut running = None;
+    for s in SESSIONS {
+        if !(s.active)(app) {
+            continue;
+        }
+        if running.is_some() {
+            (s.end)(app);
+            continue;
+        }
+        (s.begin)(app);
+        if (s.active)(app) {
+            running = Some(s);
+        }
+    }
+    running
+}
+
+/// Answers the frame's events with a session, and sets its cursor.
+pub(super) fn dispatch_session(
+    ctx: &egui::Context,
+    app: &mut App,
+    s: &Session,
+    f: &ToolFrame,
+    events: &[CanvasEvent],
+) {
+    for &e in events {
+        (s.hooks.event)(app, f, e);
+    }
+    if let Some(c) = (s.hooks.cursor)(app, f) {
+        ctx.set_cursor_icon(c);
+    }
+}
+
+/// Paints the marks of the session that runs (point editing: the points), where the canvas draws them.
+pub(super) fn paint_session(app: &App, painter: &egui::Painter, f: &ToolFrame) {
+    if let Some(s) = session(app) {
+        (s.hooks.paint)(app, painter, f, None);
+    }
+}
 
 /// The entry of `mode` (every mode has one: tested; Select otherwise).
 pub(crate) fn of(mode: Mode) -> &'static CanvasTool {

@@ -6,7 +6,7 @@ use patiocnc_core::selection::Selection;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::app::{App, CanvasState, Document, Drag, Mode, NodeDrag, Toolpaths, View};
+use crate::app::{App, CanvasState, Document, Drag, Mode, Toolpaths, View};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Pos2, Rect, Response, Stroke, Ui, Vec2};
 use patiocnc_core::shapes;
@@ -15,7 +15,6 @@ use super::backdrop::bd_corner;
 use super::draw::paint_alignment;
 use super::handles::handle_screen;
 use super::interact::{CanvasFrame, InteractOut};
-use super::nodes::node_at;
 use super::rulers::{draw_axes, draw_rulers, RULER};
 use super::tabs::{self, hovered_tab, nearest_outline, TAB_REACH_PX};
 
@@ -100,7 +99,6 @@ pub(super) fn paint(
     let hover_w = frame.hover_w;
     let pointer_w = frame.input.pointer;
     let keys = frame.input.keys;
-    let tol = frame.tol;
     let hover_ops = &frame.hover_ops;
     let hover_op = frame.hover_op;
 
@@ -810,60 +808,8 @@ pub(super) fn paint(
         }
     }
 
-    // points of the shape being edited
-    if let Some(node_shape) = editing_nodes.and_then(|id| d.loops.iter().find(|l| l.id == id)) {
-        let pts = shapes::points(node_shape);
-        let hov = hover_w.and_then(|w| node_at(app, &pts, w));
-        if let NodeDrag::Box { start } = &app.canvas.node_drag {
-            if let Some(cur) = pointer_w {
-                let r = Rect::from_two_pos(to_s(*start), to_s(cur));
-                painter.rect_filled(r, 0.0, th.accent().gamma_multiply(0.12));
-                painter.rect_stroke(
-                    r,
-                    0.0,
-                    Stroke::new(1.0_f32, th.accent()),
-                    egui::StrokeKind::Middle,
-                );
-            }
-        }
-        // where a click would add a point
-        if hov.is_none() && matches!(app.canvas.node_drag, NodeDrag::None) {
-            if let Some(w) = hover_w {
-                let mut probe = node_shape.clone();
-                if let Some(i) = shapes::insert_point(&mut probe, w, tol) {
-                    let q = shapes::points(&probe)[i];
-                    painter.circle(
-                        to_s(q),
-                        4.5,
-                        th.accent().gamma_multiply(0.35),
-                        Stroke::new(1.0_f32, th.accent()),
-                    );
-                }
-            }
-        }
-        // very dense shapes (a flattened circle): small dots instead of handles that would merge into a blob
-        let per: f32 = pts
-            .windows(2)
-            .map(|w| to_s(w[0]).distance(to_s(w[1])))
-            .sum();
-        let dense = per / (pts.len().max(1) as f32) < 8.0;
-        for (k, p) in pts.iter().enumerate() {
-            let s = to_s(*p);
-            let (sel, hot) = (app.canvas.node_sel.contains(&k), hov == Some(k));
-            if dense && !sel && !hot {
-                painter.circle_filled(s, 1.6, th.accent());
-                continue;
-            }
-            let r = Rect::from_center_size(s, Vec2::splat(if hot { 9.0 } else { 7.0 }));
-            painter.rect_filled(r, 1.5, if sel { th.accent() } else { Color32::WHITE });
-            painter.rect_stroke(
-                r,
-                1.5,
-                Stroke::new(1.5_f32, th.accent()),
-                egui::StrokeKind::Middle,
-            );
-        }
-    }
+    // points of the shape being edited (the point-editing session's marks)
+    super::tools::paint_session(app, painter, &frame.tool_frame());
 
     // holding tabs (automatic and manual)
     {

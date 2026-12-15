@@ -104,6 +104,7 @@ fn picking_a_placing_tool_clears_the_selection() {
 #[test]
 fn the_tools_the_match_leaves_out_have_hooks() {
     for m in [
+        Mode::Node,
         Mode::Line,
         Mode::Rect,
         Mode::Ellipse,
@@ -316,6 +317,17 @@ impl Rig {
         }]);
         self.frame(vec![Event::PointerMoved(a + (b - a) * 0.5)]);
         self.frame_out(vec![Event::PointerMoved(b)])
+    }
+    /// A rectangle drawn through the document's own command; its id.
+    fn rect(&mut self, a: [f64; 2], b: [f64; 2]) -> patiocnc_core::ids::ObjectId {
+        self.app
+            .add_loop(patiocnc_core::shapes::new_rect(a, b, 0.0, None));
+        self.app.doc.data().loops.last().expect("added").id
+    }
+    /// The points of shape `id`.
+    fn points(&self, id: patiocnc_core::ids::ObjectId) -> Vec<[f64; 2]> {
+        let l = self.app.doc.data().loops.iter().find(|l| l.id == id);
+        patiocnc_core::shapes::points(l.expect("the shape"))
     }
     fn release(&mut self, p: Pos2) {
         self.frame(vec![Event::PointerButton {
@@ -602,4 +614,144 @@ fn the_drawing_tools_leave_for_select_outside_design() {
         assert_eq!(r.app.canvas.mode, Mode::Select, "{m:?}");
         assert!(r.app.doc.data().loops.is_empty(), "{m:?}");
     }
+}
+
+/// Every tool is picked by an action with a plain key of its own (the keys a session hands on as `CanvasKey::Tool`).
+#[test]
+fn every_tool_has_an_action_with_a_key_of_its_own() {
+    let mut keys: Vec<_> = TOOLS.iter().map(|t| tool_key(t).expect(t.id)).collect();
+    keys.sort_unstable_by_key(|k| format!("{k:?}"));
+    keys.dedup();
+    assert_eq!(keys.len(), TOOLS.len(), "two tools share a key");
+    assert_eq!(tool_key(of(Mode::Node)), Some(Key::N));
+    assert_eq!(tool_key(of(Mode::Line)), Some(Key::L));
+}
+
+/// Edit points: a click on a shape starts editing it; dragging a point moves it (one step), a click on an edge adds a point,
+/// and a click on another shape edits that one.
+#[test]
+fn edit_points_picks_a_shape_drags_a_point_and_adds_one_on_an_edge() {
+    let mut r = Rig::new();
+    let a = r.rect([10.0, 10.0], [60.0, 40.0]);
+    let b = r.rect([80.0, 10.0], [120.0, 40.0]);
+    r.app.doc.set_selection(Default::default());
+    r.app.choose_tool(Mode::Node);
+    assert_eq!(r.app.canvas.node_edit, None);
+    r.click(at(35.0, 10.0));
+    assert_eq!(r.app.canvas.node_edit, Some(a));
+    assert_eq!(
+        (session(&r.app).expect("running").hooks.hint)(&r.app),
+        patiocnc_core::i18n::tr("Drag a point \u{b7} click an edge to add one \u{b7} Del removes")
+    );
+
+    let n = r.points(a).len();
+    let corner = *r
+        .points(a)
+        .iter()
+        .find(|p| (p[0] - 60.0).abs() < 1e-6 && (p[1] - 40.0).abs() < 1e-6)
+        .expect("the corner");
+    let steps = r.app.doc.history().undo_len();
+    r.drag_to(at(corner[0], corner[1]), at(70.0, 50.0));
+    r.release(at(70.0, 50.0));
+    // the app's frame closes the gesture (`main`); this rig runs only the canvas
+    r.app.doc.end_continuous();
+    assert!(r
+        .points(a)
+        .iter()
+        .any(|p| (p[0] - 70.0).abs() < 1e-6 && (p[1] - 50.0).abs() < 1e-6));
+    assert_eq!(r.app.doc.history().undo_len(), steps + 1, "one step");
+    assert_eq!(r.app.canvas.node_sel.len(), 1);
+
+    // an edge: a new point there, selected
+    r.click(at(10.0, 25.0));
+    assert_eq!(r.points(a).len(), n + 1);
+    // another shape: edit that one
+    r.click(at(100.0, 10.0));
+    assert_eq!(r.app.canvas.node_edit, Some(b));
+    assert!(r.app.canvas.node_sel.is_empty());
+}
+
+/// The session's keys: Delete removes the selected points, the arrows move them a millimetre (ten with Shift), another tool's
+/// key leaves for that tool, and Esc drops the point selection and then ends the session (a right-click as well).
+#[test]
+fn edit_points_keys_delete_move_switch_tools_and_go_back_with_esc() {
+    let mut r = Rig::new();
+    let id = r.rect([10.0, 10.0], [60.0, 40.0]);
+    r.app.doc.set_selection([id].into_iter().collect());
+    r.app.choose_tool(Mode::Node);
+    assert_eq!(
+        r.app.canvas.node_edit,
+        Some(id),
+        "starts on the selected shape"
+    );
+    let n = r.points(id).len();
+    r.click(at(60.0, 40.0));
+    assert_eq!(r.app.canvas.node_sel.len(), 1);
+    let k = *r.app.canvas.node_sel.iter().next().expect("one");
+    r.key(Key::ArrowRight);
+    assert!(
+        (r.points(id)[k][0] - 61.0).abs() < 1e-6,
+        "{:?}",
+        r.points(id)[k]
+    );
+    r.frame(vec![
+        Event::ModifiersChanged(Modifiers::SHIFT),
+        Event::Key {
+            key: Key::ArrowUp,
+            physical_key: Some(Key::ArrowUp),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::SHIFT,
+        },
+    ]);
+    r.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    assert!(
+        (r.points(id)[k][1] - 50.0).abs() < 1e-6,
+        "{:?}",
+        r.points(id)[k]
+    );
+    r.key(Key::Delete);
+    assert_eq!(r.points(id).len(), n - 1);
+    assert!(r.app.canvas.node_sel.is_empty());
+
+    // its own key does nothing; another tool's leaves
+    r.key(Key::N);
+    assert_eq!(r.app.canvas.node_edit, Some(id));
+    r.key(Key::L);
+    assert_eq!(
+        (r.app.canvas.mode, r.app.canvas.node_edit),
+        (Mode::Line, None)
+    );
+
+    // Esc: the selected points, then the session (the tool stays), then the selection, then the tool
+    r.app.doc.set_selection([id].into_iter().collect());
+    r.app.choose_tool(Mode::Node);
+    r.click(at(10.0, 10.0));
+    assert_eq!(r.app.canvas.node_sel.len(), 1);
+    r.esc();
+    assert!(r.app.canvas.node_sel.is_empty());
+    assert_eq!(r.app.canvas.node_edit, Some(id));
+    r.right_click(at(200.0, 200.0));
+    assert_eq!(r.app.canvas.node_edit, None);
+    assert_eq!(r.app.canvas.mode, Mode::Node);
+    // the shape stays selected, so the next Esc is the selection's, and the one after leaves the tool
+    r.esc();
+    assert!(r.app.doc.selection().is_empty());
+    assert_eq!(r.app.canvas.mode, Mode::Node);
+    r.esc();
+    assert_eq!(r.app.canvas.mode, Mode::Select);
+}
+
+/// Operations does not edit points: a session that runs ends, and the tool goes back to Select.
+#[test]
+fn operations_ends_point_editing() {
+    let mut r = Rig::new();
+    let id = r.rect([10.0, 10.0], [60.0, 40.0]);
+    r.app.doc.set_selection([id].into_iter().collect());
+    r.app.choose_tool(Mode::Node);
+    assert_eq!(r.app.canvas.node_edit, Some(id));
+    r.app.ui.step = Step::Operations;
+    r.frame(vec![]);
+    assert_eq!(r.app.canvas.node_edit, None);
+    assert_eq!(r.app.canvas.mode, Mode::Select);
 }

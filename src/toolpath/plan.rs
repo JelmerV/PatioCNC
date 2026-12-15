@@ -6,7 +6,7 @@ use super::dressup::{
 };
 use super::geom::{
     clean_paths, component_of, dist2, group_by_component, inside_eo, narrowest_width,
-    nearest_on_ring, nearest_order, off, off_raw, path_f, S,
+    nearest_on_ring, nearest_order, off, off_lean, off_raw, path_f, S,
 };
 use super::oppath::{MoveKind, PathBuilder};
 use super::{num, to_fixed, tool_label};
@@ -202,10 +202,10 @@ pub(super) fn mk_jobs_cancel(
                 // does not meet a sudden wedge of material where a ring turns sharply; the ring is never moved by more than a little
                 let shown = if c.adapt && gen > 0 {
                     let k = (c.dia * S * 0.25).min(st2 * 4.0);
-                    let opened = off_raw(&off_raw(&cur, -k), k);
+                    let opened = off_lean(&off_lean(&cur, -k), k);
                     // a part too thin to survive the rounding (a narrow finger of the pocket) keeps its own ring, so nothing is left uncut:
                     // the corners' slivers are within 0.42 k of the rounded outline, anything farther out is such a part
-                    let grown = off_raw(&opened, 0.5 * k);
+                    let grown = off_lean(&opened, 0.5 * k);
                     let mut all = opened;
                     all.extend(clip::boolean(
                         clip::BoolKind::Difference,
@@ -234,7 +234,13 @@ pub(super) fn mk_jobs_cancel(
                         relief_r: 0.0,
                     });
                 }
-                cur = off_raw(&cur, -st2);
+                // adaptive takes three or four times the rings of a normal stepover, each offset from the one before: thinned, or
+                // the points pile up and the offsets slow down (`off_lean`); other pockets keep their rings as they were
+                cur = if c.adapt {
+                    off_lean(&cur, -st2)
+                } else {
+                    off_raw(&cur, -st2)
+                };
             }
         }
         _ => {
@@ -816,3 +822,6 @@ pub(super) fn no_toolpath_reason(
     };
     Some(format!("{pre}{kname}: the {tname} is {} {un} wide, but the shape is only about {} {un} wide at its narrowest, so the tool does not fit inside. {advice}", fl(tool.dia), fl(width)))
 }
+
+#[cfg(test)]
+mod tests;

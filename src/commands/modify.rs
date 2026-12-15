@@ -2,7 +2,7 @@
 //! rotate by an angle, and adding a drawn shape. Each makes one step; the ones that make new objects select them.
 
 use crate::selection::Selection;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use super::{run, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
@@ -86,33 +86,6 @@ pub fn offset(
     doc.set_selection(o.value);
     Ok(Outcome {
         value: skips,
-        changed: o.changed,
-        revision: o.revision,
-    })
-}
-
-/// Combine: `result` (the union, difference, intersection or exclusion of the shapes `ids`) is added, and with `keep`
-/// false the shapes `ids` go. The results become the selection.
-pub fn combine(
-    doc: &mut Document,
-    ids_in: &[ObjectId],
-    result: Vec<LoopData>,
-    keep: bool,
-) -> Result<Outcome<()>, EditError> {
-    let o = run(doc, Some(tr("Combine shapes")), |d| {
-        if !keep {
-            let idx_set: HashSet<ObjectId> = ids_in.iter().copied().collect();
-            d.loops.retain(|l| !idx_set.contains(&l.id));
-            shapes::tabs_drop(&mut d.ops, ids_in);
-        }
-        let start = d.loops.len();
-        d.loops.extend(result);
-        ids::normalize(d);
-        d.loops[start..].iter().map(|l| l.id).collect::<Selection>()
-    })?;
-    doc.set_selection(o.value);
-    Ok(Outcome {
-        value: (),
         changed: o.changed,
         revision: o.revision,
     })

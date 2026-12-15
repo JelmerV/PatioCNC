@@ -377,11 +377,14 @@ impl Values {
         Ok(())
     }
 
-    /// Checks every value again with `ctx`: a value was valid when it was set, but the project's tool list may have changed
-    /// since (another project, a deleted cutter). The first refusal, in form order.
+    /// Checks the values of the fields that apply ([`Values::shown`]) again with `ctx`: a value was valid when it was set, but
+    /// the project's tool list may have changed since (another project, a deleted cutter). The first refusal, in form order.
+    /// A field that does not apply is not checked: the tool ignores it.
     pub fn check(&self, ctx: &FieldContext) -> Result<(), FieldError> {
         for (f, v) in self.iter() {
-            validate(f, v.clone(), ctx)?;
+            if self.shown(f.key) {
+                validate(f, v.clone(), ctx)?;
+            }
         }
         Ok(())
     }

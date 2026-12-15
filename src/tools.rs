@@ -328,6 +328,18 @@ impl ToolPlan {
         Some(texts.join(" "))
     }
 
+    /// The warnings as one text: what a window says about a plan before it is applied (an info note tells what the tool did,
+    /// which is only true afterwards). `None` when there are none.
+    pub fn warning(&self) -> Option<String> {
+        let texts: Vec<&str> = self
+            .notes
+            .iter()
+            .filter(|n| n.level == NoteLevel::Warning)
+            .map(|n| n.text.as_str())
+            .collect();
+        (!texts.is_empty()).then(|| texts.join(" "))
+    }
+
     /// True when a note tells what went wrong or was left out.
     pub fn warns(&self) -> bool {
         self.notes.iter().any(|n| n.level == NoteLevel::Warning)

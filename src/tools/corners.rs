@@ -25,6 +25,8 @@ pub const NO_CLOSED: &str = "corners.no_closed";
 pub const NO_RELIEF_CORNERS: &str = "corners.no_relief_corners";
 pub const MADE: &str = "corners.made";
 pub const NO_CUTTER: &str = "corners.no_cutter";
+pub const NO_TOOL: &str = "corners.no_tool";
+pub const UNDERCUT_LIMITED: &str = "corners.undercut_limited";
 pub const DOGBONE_POINTS: &str = "corners.dogbone_points";
 pub const POINTS_NOT_CORNERS: &str = "corners.points_not_corners";
 pub const POINTS_DONE: &str = "corners.points_done";
@@ -191,7 +193,7 @@ const FIELDS: &[FieldSpec] = &[
         key: DIAMETER,
         label: n_("Diameter"),
         tip: Some(n_(
-            "Also used when the shapes are in no operation with a cutter, or no tool is chosen",
+            "The size you type. Operation and Tool use it too while the shapes are in no operation with a cutter, or no tool is chosen",
         )),
         kind: FieldKind::Length {
             min: 0.1,
@@ -200,10 +202,8 @@ const FIELDS: &[FieldSpec] = &[
             decimals: 3,
         },
         default: DefaultValue::Length(3.175),
-        when: When::Choice {
-            key: CUTTER,
-            any: &[FROM_SIZE],
-        },
+        // every source falls back on it, so it is always there to see and change
+        when: DOG,
     },
     FieldSpec {
         key: CUT,
@@ -449,19 +449,23 @@ pub fn operation_dia(d: &ProjectData, sel: &Selection) -> Option<f64> {
 /// The diameter the reliefs are cut for, and a note when the source has none and the typed size stands in.
 pub(super) fn cutter_dia(ctx: &ToolContext, from: &CutterFrom, typed: f64) -> (f64, Vec<ToolNote>) {
     let operation = operation_dia(ctx.data, ctx.selection);
-    match diameter(ctx.data, from, typed, operation) {
-        (d, false) => (d, vec![]),
-        (d, true) => (
-            d,
-            vec![ToolNote::warning(
+    let note = match diameter(ctx.data, from, typed, operation) {
+        (d, false) => return (d, vec![]),
+        (d, true) => match from {
+            CutterFrom::Tool(_) => ToolNote::warning(
+                NO_TOOL,
+                tr_f("No cutter is chosen: using {d} mm.", &[("d", &d)]),
+            ),
+            _ => ToolNote::warning(
                 NO_CUTTER,
                 tr_f(
                     "Not in an operation with a cutter yet: using {d} mm.",
                     &[("d", &d)],
                 ),
-            )],
-        ),
-    }
+            ),
+        },
+    };
+    (typed, vec![note])
 }
 
 /// The groups of placed texts among `shapes`.
@@ -579,6 +583,21 @@ pub fn dogbones(ctx: &ToolContext, dia: f64, cut: Cut, relief: Relief, undercut:
         tr_n(count as u64, "{n} dogbone added.", "{n} dogbones added.")
     };
     let mut notes = vec![ToolNote::info(MADE, made)];
+    // the form takes any undercut up to its own limit; what a cutter allows depends on its size (`joints` holds it to that)
+    let most = if tbone {
+        0.8 * dia / 2.0
+    } else {
+        joints::max_undercut(dia)
+    };
+    if undercut > most + 1e-9 {
+        notes.push(ToolNote::warning(
+            UNDERCUT_LIMITED,
+            tr_f(
+                "A {d} mm cutter allows an undercut of about {m} mm at a square corner: a larger one does no more.",
+                &[("d", &dia), ("m", &((most * 100.0).round() / 100.0))],
+            ),
+        ));
+    }
     if !plain.is_empty() {
         notes.push(text_outlines());
     }

@@ -137,6 +137,105 @@ fn run(d: &mut Document, t: &dyn ShapeTool, v: &Values) -> ToolPlan {
     p
 }
 
+/// The commands the GUI ran before the registry, kept word for word as the reference the ported tools are compared with
+/// (they left `patiocnc_core::commands` when their last caller did).
+mod reference {
+    use std::collections::{HashMap, HashSet};
+
+    use patiocnc_core::commands::scripted::run;
+    use patiocnc_core::document::Document;
+    use patiocnc_core::i18n::tr;
+    use patiocnc_core::ids::{self, ObjectId};
+    use patiocnc_core::model::{LoopData, ProjectData};
+    use patiocnc_core::selection::Selection;
+    use patiocnc_core::shapes;
+
+    fn text_groups(d: &ProjectData, ids: impl Iterator<Item = Option<i64>>) -> Vec<i64> {
+        let mut texts: Vec<i64> = ids
+            .flatten()
+            .filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some()))
+            .collect();
+        texts.sort_unstable();
+        texts.dedup();
+        texts
+    }
+
+    fn unmake_texts(d: &mut ProjectData, texts: &[i64]) {
+        for g in texts {
+            for l in d.loops.iter_mut().filter(|l| l.grp == Some(*g)) {
+                l.grp = None;
+            }
+            d.groups.retain(|x| x.id != *g);
+        }
+    }
+
+    pub fn combine(doc: &mut Document, ids_in: &[ObjectId], result: Vec<LoopData>, keep: bool) {
+        let o = run(doc, Some(tr("Combine shapes")), |d| {
+            if !keep {
+                let idx_set: HashSet<ObjectId> = ids_in.iter().copied().collect();
+                d.loops.retain(|l| !idx_set.contains(&l.id));
+                shapes::tabs_drop(&mut d.ops, ids_in);
+            }
+            let start = d.loops.len();
+            d.loops.extend(result);
+            ids::normalize(d);
+            d.loops[start..].iter().map(|l| l.id).collect::<Selection>()
+        })
+        .unwrap();
+        doc.set_selection(o.value);
+    }
+
+    pub fn replace_corners(doc: &mut Document, changes: Vec<(ObjectId, LoopData)>) {
+        run(doc, Some(tr("Fillet and chamfer")), |d| {
+            let mut by_id: HashMap<ObjectId, LoopData> = changes.into_iter().collect();
+            let texts = text_groups(
+                d,
+                d.loops
+                    .iter()
+                    .filter(|l| by_id.contains_key(&l.id))
+                    .map(|l| l.grp),
+            );
+            for l in &mut d.loops {
+                if let Some(r) = by_id.remove(&l.id) {
+                    *l = r;
+                }
+            }
+            unmake_texts(d, &texts);
+        })
+        .unwrap();
+    }
+
+    pub fn dogbones(doc: &mut Document, idx: &[usize], result: Vec<LoopData>) {
+        let o = run(doc, Some(tr("Dog-bone corners")), |d| {
+            let texts = text_groups(d, idx.iter().filter_map(|&i| d.loops.get(i)).map(|l| l.grp));
+            let gone: Vec<ObjectId> = idx
+                .iter()
+                .filter_map(|&i| d.loops.get(i))
+                .map(|l| l.id)
+                .collect();
+            for &i in idx.iter().rev() {
+                d.loops.remove(i);
+            }
+            shapes::tabs_drop(&mut d.ops, &gone);
+            unmake_texts(d, &texts);
+            let start = d.loops.len();
+            d.loops.extend(result);
+            ids::normalize(d);
+            d.loops[start..].iter().map(|l| l.id).collect::<Selection>()
+        })
+        .unwrap();
+        doc.set_selection(o.value);
+    }
+
+    pub fn clean_up(doc: &mut Document, gone: &[ObjectId], res: Vec<LoopData>) {
+        run(doc, Some(tr("Clean up drawing")), |d| {
+            shapes::tabs_drop(&mut d.ops, gone);
+            d.loops = res;
+        })
+        .unwrap();
+    }
+}
+
 /// The project, selection and last undo label of two documents agree.
 fn same(a: &Document, b: &Document) {
     assert_eq!(a.data(), b.data());
@@ -167,7 +266,7 @@ fn old_combine(d: &mut Document, op: BoolOp, keep: bool, swap: bool) -> Option<S
     if result.is_empty() {
         return Some(tr("Nothing is left: the shapes do not overlap that way.").into());
     }
-    patiocnc_core::commands::modify::combine(d, &ids, result, keep).unwrap();
+    reference::combine(d, &ids, result, keep);
     (open > 0).then(|| {
         patiocnc_core::i18n::tr_n(
             open as u64,
@@ -250,7 +349,7 @@ fn old_corners(d: &mut Document, kind: CornerKind, size: f64) {
         }
     }
     if !changes.is_empty() {
-        patiocnc_core::commands::drawing::replace_corners(d, changes).unwrap();
+        reference::replace_corners(d, changes);
     }
 }
 
@@ -317,7 +416,7 @@ fn old_dogbones(d: &mut Document, dia: f64, cut: Cut, relief: Relief, undercut: 
     else {
         return;
     };
-    patiocnc_core::commands::drawing::dogbones(d, &idx, result).unwrap();
+    reference::dogbones(d, &idx, result);
 }
 
 #[test]
@@ -403,10 +502,68 @@ fn the_dogbone_cutter_follows_the_operation_or_a_tool() {
         .unwrap();
     assert!(p.note_ids().contains(&corners::NO_CUTTER));
     assert!(p.message().unwrap_or_default().contains("using 1 mm"));
-    // the dogbone fields show only for dogbones
-    assert!(dog(corners::FROM_SIZE).shown(corners::DIAMETER));
-    assert!(!dog(corners::FROM_OPERATION).shown(corners::DIAMETER));
+    // the warning is what the window shows before Apply; "1 dogbone added." is for after
+    let before = p.warning().unwrap_or_default();
+    assert!(
+        before.contains("using 1 mm") && !before.contains("added"),
+        "{before}"
+    );
+    // Tool with no tool chosen says that, not that the shapes are in no operation
+    let p = corners::CORNERS_TOOL
+        .plan(&ToolContext::of(&d), &dog(corners::FROM_TOOL))
+        .unwrap();
+    assert!(p.note_ids().contains(&corners::NO_TOOL));
+    assert!(!p.note_ids().contains(&corners::NO_CUTTER));
+    assert!(p
+        .message()
+        .unwrap_or_default()
+        .contains("No cutter is chosen: using 1 mm"));
+    // an undercut beyond what the cutter allows does no more than the most it allows, and the plan says so
+    let under = |u: f64| {
+        let mut v = dog(corners::FROM_SIZE);
+        v.set(
+            corners::DIAMETER,
+            FieldValue::Length(6.0),
+            &FieldContext::default(),
+        )
+        .unwrap();
+        v.set(
+            corners::UNDERCUT,
+            FieldValue::Length(u),
+            &FieldContext::default(),
+        )
+        .unwrap();
+        corners::CORNERS_TOOL
+            .plan(&ToolContext::of(&d), &v)
+            .unwrap()
+    };
+    let most = patiocnc_core::joints::max_undercut(6.0);
+    assert!(!under(most - 0.01)
+        .note_ids()
+        .contains(&corners::UNDERCUT_LIMITED));
+    let over = under(4.0);
+    assert!(over.note_ids().contains(&corners::UNDERCUT_LIMITED));
+    assert_eq!(over.edits, under(most).edits);
+    // the dogbone fields show only for dogbones; the typed size shows for every source, which all fall back on it
+    for from in [
+        corners::FROM_SIZE,
+        corners::FROM_OPERATION,
+        corners::FROM_TOOL,
+    ] {
+        assert!(dog(from).shown(corners::DIAMETER), "{from}");
+    }
+    assert!(dog(corners::FROM_TOOL).shown(corners::TOOL));
     assert!(!values(&corners::CORNERS_TOOL, &[]).shown(corners::UNDERCUT));
+    // back on Fillet the cutter rows go too, though the cutter choice still holds Tool
+    let mut fillet = dog(corners::FROM_TOOL);
+    fillet
+        .set(
+            corners::CORNER,
+            choice(corners::FILLET),
+            &FieldContext::default(),
+        )
+        .unwrap();
+    assert!(!fillet.shown(corners::TOOL) && !fillet.shown(corners::DIAMETER));
 }
 
 #[test]
@@ -507,7 +664,7 @@ fn old_clean(d: &mut Document, simplify: Option<f64>) {
     for id in &gone {
         d.sel_mut().remove(id);
     }
-    patiocnc_core::commands::drawing::clean_up(d, &gone, res).unwrap();
+    reference::clean_up(d, &gone, res);
 }
 
 #[test]
@@ -537,6 +694,7 @@ fn clean_up_equals_the_command_before_the_registry() {
                     "Joined 1 piece, closed 1 outline, removed 1 duplicate."
                 );
                 assert!(!p.warns(), "it only says what it does");
+                assert_eq!(p.warning(), None, "so the window says nothing before Apply");
             }
         }
     }
@@ -743,4 +901,15 @@ fn a_cutter_from_another_project_is_refused_not_used() {
             patiocnc_core::settings::FieldError::UnknownTool { .. }
         ))
     ));
+    // a fillet does not read the cutter: the hidden field's stale id does not stand in its way
+    v.set(
+        corners::CORNER,
+        choice(corners::FILLET),
+        &FieldContext::default(),
+    )
+    .unwrap();
+    let p = corners::CORNERS_TOOL
+        .plan(&ToolContext::of(&other), &v)
+        .unwrap();
+    assert!(!p.edits.is_empty());
 }

@@ -323,14 +323,10 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let note: Option<(Level, String)> = match avail {
         Err(why @ Unavailable::Refused(_)) => Some((Level::Warning, why.message().into())),
         Err(_) => None,
-        Ok(()) => app.shape_tool_plan(t).and_then(|p| {
-            let level = if p.warns() {
-                Level::Warning
-            } else {
-                Level::Info
-            };
-            p.message().map(|m| (level, m))
-        }),
+        // only what the plan warns of: a note that tells what the tool did is true after Apply, and goes to the banner then
+        Ok(()) => app
+            .shape_tool_plan(t)
+            .and_then(|p| p.warning().map(|m| (Level::Warning, m))),
     }
     .or_else(|| {
         app.tools

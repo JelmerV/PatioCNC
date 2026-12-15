@@ -1026,6 +1026,8 @@ impl App {
     }
 
     fn write_project(&mut self, path: &str) -> bool {
+        // a value still being typed or dragged is written too: it becomes its undo step first
+        self.doc.end_continuous();
         // the name follows the file name, and the file carries only the tools its operations reference (decided in core)
         let stem = Path::new(path)
             .file_stem()

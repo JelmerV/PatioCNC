@@ -101,3 +101,51 @@ fn the_panel_asks_for_nothing_until_a_click_and_a_click_is_one_undo_step() {
     back.oid = project.oid;
     assert_eq!(back, project);
 }
+
+#[test]
+fn undo_after_deleting_a_whole_imported_drawing_brings_it_back() {
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    a.open(
+        root()
+            .join("tests/data/outside_holes.project.json")
+            .to_str()
+            .unwrap(),
+    );
+    a.ui.step = Step::Design;
+    let mut t = 0.0;
+    a.edit(None, |d| {
+        d.groups.push(patiocnc_core::model::ShapeGroup {
+            id: 77,
+            name: "logo.svg".into(),
+            locked: false,
+            linked: None,
+            text: None,
+        });
+        for l in &mut d.loops {
+            l.grp = Some(77);
+        }
+    });
+    for _ in 0..3 {
+        frame(&mut a, &ctx, vec![], &mut t);
+    }
+    let before = (a.doc.data().clone(), a.doc.history().undo_len());
+    let all: Selection = a.doc.data().loops.iter().map(|l| l.id).collect();
+    a.doc.set_selection(all);
+    a.delete_selection();
+    // the panel drawn afterwards adds no step of its own: the delete forgot the drawing itself
+    for _ in 0..3 {
+        frame(&mut a, &ctx, vec![], &mut t);
+    }
+    assert!(a.doc.data().loops.is_empty() && a.doc.data().groups.is_empty());
+    assert_eq!(a.doc.history().undo_len(), before.1 + 1);
+    a.do_undo();
+    for _ in 0..3 {
+        frame(&mut a, &ctx, vec![], &mut t);
+    }
+    assert_eq!(
+        *a.doc.data(),
+        before.0,
+        "one undo brings the shapes and their drawing back"
+    );
+}

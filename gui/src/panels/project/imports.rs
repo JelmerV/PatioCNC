@@ -27,11 +27,8 @@ pub(super) fn imports_section(
     act: &mut Option<(Option<i64>, GroupAct)>,
     out: &mut Vec<Intent>,
 ) {
-    // forget drawings whose shapes are all gone
+    // a drawing whose shapes are all gone is not listed; the step that removed the last one forgot it (`delete_changes`)
     let used: std::collections::HashSet<i64> = d.loops.iter().filter_map(|l| l.grp).collect();
-    if d.groups.iter().any(|g| !used.contains(&g.id)) {
-        out.push(Intent::ForgetEmptyGroups);
-    }
     // a linked feature is not an import: it is changed through its sources and Edit Feature
     let shown: Vec<_> = d
         .groups

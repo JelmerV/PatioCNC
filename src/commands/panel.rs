@@ -63,8 +63,6 @@ pub enum Intent {
     /// Name the object made of these shapes.
     Name(Vec<ObjectId>, String),
     RenamePart(ObjectId, String),
-    /// Forget the imported drawings and texts whose shapes are all gone.
-    ForgetEmptyGroups,
     /// Lock (or unlock) an imported drawing or a text.
     LockGroup(i64, bool),
     /// An imported drawing becomes a Part named after its file, with one instance where it is.
@@ -92,16 +90,6 @@ fn group_shapes(d: &ProjectData, gid: i64) -> Selection {
         .iter()
         .filter(|l| l.grp == Some(gid))
         .map(|l| l.id)
-        .collect()
-}
-
-/// The groups no shape is in.
-fn empty_groups(d: &ProjectData) -> Vec<i64> {
-    let used: std::collections::HashSet<i64> = d.loops.iter().filter_map(|l| l.grp).collect();
-    d.groups
-        .iter()
-        .map(|g| g.id)
-        .filter(|id| !used.contains(id))
         .collect()
 }
 
@@ -225,10 +213,6 @@ impl Intent {
             Intent::RenamePart(id, name) => {
                 crate::objects::rename_part(d, *id, name);
             }
-            Intent::ForgetEmptyGroups => {
-                let gone = empty_groups(d);
-                d.groups.retain(|g| !gone.contains(&g.id));
-            }
             Intent::LockGroup(gid, locked) => {
                 if let Some(g) = d.groups.iter_mut().find(|g| g.id == *gid) {
                     g.locked = *locked;
@@ -325,10 +309,6 @@ impl Intent {
                 layer_exists(d, *id) && d.active_layer != *id,
                 Change::SetActiveLayer(*id),
             ),
-            Intent::ForgetEmptyGroups => empty_groups(d)
-                .into_iter()
-                .map(|id| Change::Group(ListEdit::Remove { id }))
-                .collect(),
             Intent::LockGroup(gid, locked) => d
                 .groups
                 .iter()

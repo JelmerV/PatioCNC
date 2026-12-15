@@ -29,6 +29,8 @@ const START_ABOVE: f64 = 0.5;
 const ROUND_TOL: f64 = 0.02;
 /// The most turns one helix may take: a hole barely wider than the cutter, bored at a flat angle, would write turns without end.
 const MAX_TURNS: usize = 2000;
+/// The most rings one depth pass of a hole may take: a stepover of next to nothing would write rings without end.
+const MAX_RINGS: usize = 2000;
 
 /// The radius the tool centre runs on to cut a hole of diameter `hole` with a cutter of diameter `dia`, mm.
 fn centre_radius(hole: f64, dia: f64) -> f64 {
@@ -66,10 +68,25 @@ fn turns(drop: f64, pitch: f64) -> usize {
     ((drop / pitch - 1e-9).ceil() as usize).max(1)
 }
 
+/// The feed for a helix on `radius` that goes down `drop` mm a turn, mm/min: `feed`, or less where its part straight down would be
+/// faster than `plunge` (a steep helix on a small circle is nearly a plunge).
+fn helix_feed(feed: f64, plunge: f64, radius: f64, drop: f64) -> f64 {
+    let along = std::f64::consts::TAU * radius;
+    if drop <= 0.0 || plunge <= 0.0 {
+        return feed;
+    }
+    feed.min(plunge * along.hypot(drop) / drop)
+}
+
+/// How many rings [`ring_radii`] makes.
+fn ring_count(inner: f64, outer: f64, step: f64) -> usize {
+    (((outer - inner) / step - 1e-9).ceil().max(1.0)).min(usize::MAX as f64) as usize
+}
+
 /// The radii of the rings from the helix on `inner` out to the wall on `outer`, evenly spaced no more than `step` apart; the last
 /// one is `outer` itself.
 fn ring_radii(inner: f64, outer: f64, step: f64) -> Vec<f64> {
-    let n = (((outer - inner) / step - 1e-9).ceil() as usize).max(1);
+    let n = ring_count(inner, outer, step);
     (1..=n)
         .map(|k| {
             if k == n {
@@ -177,7 +194,7 @@ impl Strategy for Bore {
         let step = (dia * setup.tool.so / 100.0).min(0.9 * dia);
         let pass = -setup.zs.first().copied().unwrap_or(-setup.depth);
         let mut holes = Vec::new();
-        let (mut odd, mut tight) = (0, 0);
+        let (mut odd, mut tight, mut narrow) = (0, 0, 0);
         // an identical circle drawn twice is one hole
         let mut seen = std::collections::HashSet::new();
         for l in setup
@@ -198,6 +215,11 @@ impl Strategy for Bore {
             let hole = 2.0 * r;
             let rho = centre_radius(hole, dia);
             let (helix_r, rings) = match size(hole, dia) {
+                // Drill makes a hole of the cutter's own size; one smaller than the cutter no operation with this tool can make
+                Size::Cutter if hole < dia / MIN_HOLE_RATIO => {
+                    narrow += 1;
+                    continue;
+                }
                 Size::Cutter => {
                     tight += 1;
                     continue;
@@ -205,6 +227,10 @@ impl Strategy for Bore {
                 Size::Small => (rho, Vec::new()),
                 Size::Large => {
                     let inner = CORE_FREE_RATIO * dia;
+                    let rings = ring_count(inner, rho, step);
+                    if rings > MAX_RINGS {
+                        return Err(tr_f("Operation {n}: with this stepover a hole would take {rings} rings at every depth; raise the tool's stepover.", &[("n", &(k + 1)), ("rings", &rings)]).into());
+                    }
                     (inner, ring_radii(inner, rho, step))
                 }
             };
@@ -227,6 +253,12 @@ impl Strategy for Bore {
             notes.push(tr_f(
                 "{pre}{n} hole(s) are no wider than the tool; skipped (use Drill for them).",
                 &[("pre", &pre), ("n", &tight)],
+            ));
+        }
+        if narrow > 0 {
+            notes.push(tr_f(
+                "{pre}{n} hole(s) are smaller than the tool; skipped (choose a smaller tool for them).",
+                &[("pre", &pre), ("n", &narrow)],
             ));
         }
         if holes.is_empty() {
@@ -308,13 +340,15 @@ impl Strategy for Bore {
             for (li, &z) in levels.iter().enumerate() {
                 b.pn = (li + 1) as u32;
                 let n = turns(top - z, pitch(r.pass, h.helix_r, r.angle));
+                // going down counts as plunging: the helix is slowed where its descent alone would pass the plunge rate
+                let down = helix_feed(feed, r.tool.plunge, h.helix_r, (top - z) / n as f64);
                 for t in 1..=n {
                     let zt = if t == n {
                         z
                     } else {
                         top + (z - top) * t as f64 / n as f64
                     };
-                    b.arc(h.c, start, Some(r.z0 + zt), r.ccw, feed, MoveKind::Helix);
+                    b.arc(h.c, start, Some(r.z0 + zt), r.ccw, down, MoveKind::Helix);
                 }
                 // a flat turn levels the floor the helix left sloping
                 b.arc(h.c, start, None, r.ccw, feed, MoveKind::Cut);

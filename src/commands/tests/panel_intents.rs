@@ -162,7 +162,6 @@ fn every_typed_intent_matches_its_project_helper() {
             ..second
         }),
         Intent::ActivateLayer(layer2()),
-        Intent::ForgetEmptyGroups,
         Intent::LockGroup(7, true),
         Intent::FitGroup(7, [75.0, 35.0, 85.0, 45.0], [10.0, 10.0, 40.0, 25.0]),
         Intent::Backdrop(backdrop),

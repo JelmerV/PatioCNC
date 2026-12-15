@@ -417,7 +417,7 @@ pub fn translate_selection(
 // ------------------------------------------------------------------------------------------------------------------- P3
 
 /// The batch that deletes the selected top-level shapes and Part instances with the repairs the deletion needs: manual tabs on
-/// a deleted shape, a Part left without instances and a live array left without its original go too (as
+/// a deleted shape, a Part left without instances, a live array left without its original and a group left without shapes go too (as
 /// `shapes::delete_shapes` and `parts::delete_instances`, then the reference repair of an edit).
 pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
     let gone: HashSet<ObjectId> = d
@@ -484,6 +484,24 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
             .iter()
             .filter(|a| !used_arrays.contains(&a.id))
             .map(|a| Change::Array(ListEdit::Remove { id: a.id })),
+    );
+    // an imported drawing or a text whose last shape goes is forgotten in the same step, so undo brings both back together
+    let emptied: HashSet<i64> = d
+        .loops
+        .iter()
+        .filter(|l| gone.contains(&l.id))
+        .filter_map(|l| l.grp)
+        .filter(|g| {
+            !d.loops
+                .iter()
+                .any(|l| l.grp == Some(*g) && !gone.contains(&l.id))
+        })
+        .collect();
+    out.extend(
+        d.groups
+            .iter()
+            .filter(|g| emptied.contains(&g.id))
+            .map(|g| Change::Group(ListEdit::Remove { id: g.id })),
     );
     out
 }

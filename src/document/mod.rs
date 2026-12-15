@@ -689,6 +689,9 @@ impl Document {
     }
     /// The project was saved to `path`: the path is kept, the flag cleared and the saved copy taken.
     pub fn mark_saved(&mut self, path: &str) {
+        // a gesture still open is in the file: it becomes its step now, so ending or cancelling it later cannot put the flag
+        // back to what it was before the save
+        self.end_continuous();
         self.path = path.to_string();
         self.modified = false;
         self.capture_saved_data();

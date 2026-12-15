@@ -22,7 +22,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `deps` | What deleting shapes or instances takes from each operation. |
 | `workflow` | The three steps (Design, Operations, Export) and what each allows. |
 | `opkind` | Operation kinds and the settings table the operation card reads. |
-| `settings`, `tools` | Typed settings fields (`FieldKind`, `FieldSpec`, validated `Values`); the shape tool registry (`ShapeTool`, `REGISTRY`, pure plans that `commands::tools::commit` writes, Offset first). |
+| `settings`, `tools` | Typed settings fields (`FieldKind`, `FieldSpec` with `When` conditions, validated `Values`); the shape tool registry (`ShapeTool`, `REGISTRY`, pure plans that `commands::tools::commit` writes): `tools/` holds Combine, Align, Fillet and chamfer (`corners`), Offset and Clean up (`clean`), each with its own notes. |
 | `multiop`, `op_presets` | Editing several operations at once; operation presets. |
 | `objects`, `why`, `number`, `workspace` | Object list names and rows; why an action is unavailable; arithmetic in number fields; per-project window layout. |
 | `alignment` | Smart alignment guides while moving shapes. |
@@ -83,8 +83,8 @@ core; it decides nothing that changes the project.
 | `view3d.rs`, `viewcube.rs`, `zoomcard.rs` | The 3D preview and its cards. |
 | `jobs.rs`, `memo.rs` | Background jobs that wake the UI; single-entry memo cache for derived UI state. |
 | `preview.rs` | Ghost previews: a tool runs on a scratch copy and applying does exactly what was shown. |
-| `toolhost.rs`, `fields.rs` | The window of every registered shape tool (`patiocnc_core::tools`): values, preview of the plan, Apply; the one renderer for settings forms. |
-| Tool windows | `text`, `array`, `combine`, `corners`, `align`, `trace`, `cleanup`, `nest`, `editpoints`, `fingers`, `boxgen`, `surface`, `model3d`, `imagechoice`, `picrelief`, `reliefgen`. |
+| `toolhost.rs`, `fields.rs` | The common shell of every registered shape tool (`patiocnc_core::tools`): values, status line, notes, preview, Apply/Close or OK/Cancel, picked points; the `extras` and `face` adapters (Clean up's loose ends in `cleanup.rs`, Align's buttons in `align.rs`); the one renderer for settings forms. |
+| Tool windows | `text`, `array`, `trace`, `nest`, `editpoints`, `fingers`, `boxgen` (with `cutter.rs`, their shared cutter rows), `surface`, `model3d`, `imagechoice`, `picrelief`, `reliefgen`: not registered yet (Ext 4b). |
 | Managers | `toolmgr`, `machmgr`, `toolpick`, `posttab`, `racktab`, `testpost`, `postask`, `machimport`. |
 | Panels and cues | `objlist`, `histui`, `multiopui`, `startpt`, `layers`, `usedby`, `opdrag`, `presetui`, `hoverlink`, `cutcues`, `checkui`, `osnap`, `dynin`, `commands`. |
 | Files | `backup` (app setup export/import), `clipboard` (pasting artwork and pictures). |

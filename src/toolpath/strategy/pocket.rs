@@ -13,6 +13,7 @@ use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::OpKind;
+use crate::opsettings::{CommonCutSettings, PocketSettings, ResolvedOp, RestTool};
 
 pub(in crate::toolpath) struct Pocket;
 
@@ -54,19 +55,23 @@ enum PocketPrep {
 }
 
 /// Prepares the rest-machining cleanup pass for a pocket, pushing any skip notes into `notes`.
+#[allow(clippy::too_many_arguments)]
 fn prepare_rest(
     input: &OpInput,
+    cut: &CommonCutSettings,
+    depth: f64,
+    rest: &RestTool,
     main: &OpCtx,
     region: &[Path],
-    tool: &Tool,
     notes: &mut Vec<String>,
     cancel: &Cancel,
 ) -> Result<Option<RestPlan>, GenError> {
-    let (o, k) = (&input.params, input.k);
+    let k = input.k;
+    let tool = &cut.tool;
     let pre = format!("Op {}: ", k + 1);
     let ku = input.units.factor();
     let un = input.units.name();
-    let Some(rt) = input.tools.second.as_ref() else {
+    let RestTool::Tool(rt) = rest else {
         notes.push(tr_f(
             "{pre}rest machining skipped: its tool is not in the tool list.",
             &[("pre", &pre)],
@@ -106,14 +111,10 @@ fn prepare_rest(
         ));
         return Ok(None);
     }
-    let pd = o
-        .pass_depth
-        .filter(|v| *v > 0.0)
-        .unwrap_or(tool.pd)
-        .min(rt.pd);
-    let nz = (o.depth / pd - 1e-9).ceil().clamp(1.0, 5000.0) as usize;
+    let pd = cut.pass.min(rt.pd);
+    let nz = (depth / pd - 1e-9).ceil().clamp(1.0, 5000.0) as usize;
     let zs: Vec<f64> = (0..nz)
-        .map(|i| -(o.depth / nz as f64) * (i as f64 + 1.0))
+        .map(|i| -(depth / nz as f64) * (i as f64 + 1.0))
         .collect();
     let rctx = OpCtx {
         kind: OpKind::Pocket,
@@ -150,7 +151,7 @@ fn prepare_rest(
         return Ok(None);
     }
     Ok(Some(RestPlan {
-        tool: rt.clone(),
+        tool: rt.as_ref().clone(),
         area,
         ctx: rctx,
         jobs,
@@ -187,7 +188,7 @@ impl Strategy for Pocket {
     }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (o, k) = (&input.params, input.k);
+        let k = input.k;
         let pre = format!("Op {}: ", k + 1);
         let ku = input.units.factor();
         let un = input.units.name();
@@ -196,6 +197,8 @@ impl Strategy for Pocket {
         let Some(setup) = prepare_cut(input, OpKind::Pocket, "", &mut notes)? else {
             return Ok(Prepared::new(notes, PocketPrep::Empty, 0));
         };
+        let op = input.resolved()?;
+        let (cut, ps) = settings(op)?;
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
@@ -214,7 +217,7 @@ impl Strategy for Pocket {
             (Vec::new(), Vec::new())
         } else {
             prepare_jobs(
-                o,
+                &ps.wall,
                 OpKind::Pocket,
                 &setup.tool,
                 &setup.geo,
@@ -236,12 +239,14 @@ impl Strategy for Pocket {
 
         if !by_pass && jobs.is_empty() {
             // a pocket the main tool is too wide for is cut whole by its Corners tool, when it has one
-            if o.rest.is_some() {
+            if let Some(rest) = &ps.rest {
                 if let Some(rp) = prepare_rest(
                     input,
+                    cut,
+                    op.common.depth,
+                    rest,
                     &setup.ctx,
                     &setup.region,
-                    &setup.tool,
                     &mut notes,
                     cancel,
                 )? {
@@ -268,20 +273,23 @@ impl Strategy for Pocket {
             ));
         }
 
-        let rest = if !by_pass && o.rest.is_some() {
-            if cancel.is_cancelled() {
-                return Err(GenError::Cancelled);
+        let rest = match &ps.rest {
+            Some(rest) if !by_pass => {
+                if cancel.is_cancelled() {
+                    return Err(GenError::Cancelled);
+                }
+                prepare_rest(
+                    input,
+                    cut,
+                    op.common.depth,
+                    rest,
+                    &setup.ctx,
+                    &setup.region,
+                    &mut notes,
+                    cancel,
+                )?
             }
-            prepare_rest(
-                input,
-                &setup.ctx,
-                &setup.region,
-                &setup.tool,
-                &mut notes,
-                cancel,
-            )?
-        } else {
-            None
+            _ => None,
         };
 
         let rest_bytes = rest
@@ -325,7 +333,16 @@ impl Strategy for Pocket {
                 "internal: wrong prepared state for Pocket".into(),
             ));
         };
-        let (o, k) = (&input.params, input.k);
+        let k = input.k;
+        // the pause, and whether the finishing pass has its own step; read only where the operation produced a toolpath
+        let tail = || -> Result<(Option<&str>, bool), GenError> {
+            let op = input.resolved()?;
+            let (_, ps) = settings(op)?;
+            Ok((
+                op.common.pause.as_deref(),
+                ps.wall.finish.as_ref().is_some_and(|f| f.step.is_some()),
+            ))
+        };
         match pp {
             PocketPrep::Empty => Ok(Planned::empty(from)),
             PocketPrep::NoToolpath(info) => {
@@ -353,7 +370,7 @@ impl Strategy for Pocket {
                 let mut b = PathBuilder::new(k, from);
                 let mut tools: ResolvedTools = [None, None, None];
                 emit_rest(&mut b, k, rp, *sz, input.units, &mut tools);
-                b.pause(o.pause.as_deref(), k, *sz);
+                b.pause(tail()?.0, k, *sz);
                 let (path, marks, lead_skipped, helix_skipped) = b.finish();
                 Ok(Planned {
                     path,
@@ -366,6 +383,7 @@ impl Strategy for Pocket {
                 })
             }
             PocketPrep::Ready(ready) => {
+                let (pause, own_step) = tail()?;
                 let mut b = PathBuilder::new(k, from);
                 let mut tools: ResolvedTools = [Some((ready.tool.clone(), None)), None, None];
                 b.tool(0, ready.ctx.sz);
@@ -397,7 +415,7 @@ impl Strategy for Pocket {
                         &mut fin,
                         &ready.region,
                         &ready.fz,
-                        o.f_pass.is_some(),
+                        own_step,
                         k,
                     );
                     corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);
@@ -405,7 +423,7 @@ impl Strategy for Pocket {
                         emit_rest(&mut b, k, rp, ready.ctx.sz, input.units, &mut tools);
                     }
                 }
-                b.pause(o.pause.as_deref(), k, ready.ctx.sz);
+                b.pause(pause, k, ready.ctx.sz);
                 let (path, marks, lead_skipped, helix_skipped) = b.finish();
                 Ok(Planned {
                     path,
@@ -419,4 +437,14 @@ impl Strategy for Pocket {
             }
         }
     }
+}
+
+/// The common and Pocket settings of a resolved Pocket operation (its cutting settings are `prepare_cut`'s).
+fn settings(op: &ResolvedOp) -> Result<(&CommonCutSettings, &PocketSettings), GenError> {
+    op.pocket().ok_or_else(|| {
+        GenError::Failed(format!(
+            "internal: no Pocket settings for {}",
+            op.common.op_kind
+        ))
+    })
 }

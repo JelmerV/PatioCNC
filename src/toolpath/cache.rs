@@ -394,7 +394,7 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{GridArray, Operation, TabPt};
+    use crate::model::{GridArray, OpParams, Operation, TabPt};
     use crate::opkind::OpKind;
 
     #[test]
@@ -470,7 +470,11 @@ mod tests {
         let fingerprints = crate::history::part_fingerprints(data);
         let operation = op_key(data, data.machine.as_ref().unwrap(), 0, Units::Metric);
         assert_eq!(fingerprints, (5545660861280991604, 3308572194209289611));
-        assert_eq!(operation, OpKey([7981067967456040120, 6666108248032211518]));
+        // re-pinned when the key's content changes on purpose (Ext 7c: a ported kind is keyed by its resolved settings)
+        assert_eq!(
+            operation,
+            OpKey([14832415115815903237, 6197093247711718705])
+        );
     }
 
     #[test]
@@ -915,6 +919,33 @@ mod tests {
                 [false, true],
             ),
             (
+                "pocket clearing",
+                Box::new(|d| d.ops[1].p.adaptive = true),
+                [false, true],
+            ),
+            (
+                "pocket corners, helix and corner slowing",
+                Box::new(|d| {
+                    d.ops[1].p.corners = Some("dogbone".into());
+                    d.ops[1].p.helix = true;
+                    d.ops[1].p.cslow = Some(50.0);
+                }),
+                [false, true],
+            ),
+            (
+                "ramp and cut direction",
+                Box::new(|d| {
+                    d.ops[1].p.ramp = !d.ops[1].p.ramp;
+                    d.ops[1].p.dir = "conv".into();
+                }),
+                [false, true],
+            ),
+            (
+                "the pocket's cleanup tool",
+                Box::new(|d| d.ops[1].p.rest = Some("missing".into())),
+                [false, true],
+            ),
+            (
                 "custom feeds",
                 Box::new(|d| {
                     d.ops[1].p.custom = Some(crate::model::CustomFeeds {
@@ -1049,6 +1080,26 @@ mod tests {
                 "the operation's preset link",
                 Box::new(|d, _| d.ops[1].p.preset = Some("x".into())),
             ),
+            // a ported kind (the pocket) is keyed by its resolved settings: what its kind does not use is not in them
+            (
+                "the pocket's tab, lead and V-carve settings",
+                Box::new(|d, _| {
+                    let p = &mut d.ops[1].p;
+                    p.tabs = true;
+                    p.tab_w = Some(9.0);
+                    p.lead = Some(2.0);
+                    p.flat = Some(1.0);
+                    p.tool2 = Some(p.tool.clone());
+                }),
+            ),
+            (
+                "the pocket's finishing step without stock to leave, and trochoidal settings under adaptive",
+                Box::new(|d, _| {
+                    let p = &mut d.ops[1].p;
+                    p.f_pass = Some(0.5);
+                    p.troch_so = Some(30.0);
+                }),
+            ),
             (
                 "a ball nose added to the library",
                 Box::new(|d, _| {
@@ -1084,6 +1135,63 @@ mod tests {
                 .collect();
             assert_eq!(k1, k0, "{what} must not change any operation's key");
         }
+    }
+
+    /// A profile is keyed by its resolved settings: a setting a profile does not use, or that its kind (on the line) turns off,
+    /// keeps the key; one it uses changes it.
+    #[test]
+    fn a_profile_is_keyed_by_the_settings_it_uses() {
+        let mut base = tab_project(None);
+        base.ops[0].p.tabs = false;
+        assert_eq!(base.ops[0].p.kind, OpKind::Outside);
+        let k0 = key(&base);
+        type Edit = Box<dyn Fn(&mut OpParams)>;
+        let unused: Vec<(&str, Edit)> = vec![
+            ("clearing", Box::new(|p| p.adaptive = true)),
+            ("trochoidal", Box::new(|p| p.troch = true)),
+            (
+                "a leftover second tool",
+                Box::new(|p| p.tool2 = Some(p.tool.clone())),
+            ),
+            (
+                "a leftover cleanup tool",
+                Box::new(|p| p.rest = Some("x".into())),
+            ),
+            ("tab sizes without tabs", Box::new(|p| p.tab_w = Some(8.0))),
+            (
+                "a finishing step without stock to leave",
+                Box::new(|p| p.f_pass = Some(0.4)),
+            ),
+            ("a V-carve's flat depth", Box::new(|p| p.flat = Some(1.0))),
+        ];
+        for (what, edit) in unused {
+            let mut d = base.clone();
+            edit(&mut d.ops[0].p);
+            assert_eq!(key(&d), k0, "{what} must keep the key");
+        }
+        let used: Vec<(&str, Edit)> = vec![
+            ("tabs", Box::new(|p| p.tabs = !p.tabs)),
+            ("lead", Box::new(|p| p.lead = Some(1.0))),
+            ("corners", Box::new(|p| p.corners = Some("tbone".into()))),
+            ("helix", Box::new(|p| p.helix = true)),
+            ("corner slowing", Box::new(|p| p.cslow = Some(30.0))),
+            ("stock to leave", Box::new(|p| p.w_leave = Some(0.2))),
+            ("kind", Box::new(|p| p.kind = OpKind::Inside)),
+            ("pause", Box::new(|p| p.pause = Some(String::new()))),
+        ];
+        for (what, edit) in used {
+            let mut d = base.clone();
+            edit(&mut d.ops[0].p);
+            assert_ne!(key(&d), k0, "{what} must change the key");
+        }
+        // on the line, the walls are off: their settings keep the key
+        let mut online = base.clone();
+        online.ops[0].p.kind = OpKind::Online;
+        let k1 = key(&online);
+        online.ops[0].p.helix = true;
+        online.ops[0].p.corners = Some("dogbone".into());
+        online.ops[0].p.lead = Some(1.0);
+        assert_eq!(key(&online), k1);
     }
 
     /// What a V-carve's plan and safety proofs read (travel, raw machine, holder, clamps, stock, motion) changes its plan key and

@@ -990,6 +990,133 @@ fn cached_matches_uncached_when_each_resolved_input_changes() {
     );
 }
 
+/// Profile and Pocket are keyed by their resolved settings (Ext 7c), not by their whole `OpParams`: after an edit of any of their
+/// settings, used or not by their kind, the cached generation equals the uncached one.
+#[test]
+fn cached_matches_uncached_when_each_profile_and_pocket_setting_changes() {
+    use patiocnc_core::opkind::OpKind;
+    let base = resolved_inputs_project();
+    // (operation index, setting, edit): op 1 is the pocket whose tool is too wide, op 2 the outside profile with manual tabs
+    let small_rest = |d: &mut ProjectData| {
+        let mut t = d.tools.iter().find(|t| t.shape == "flat").unwrap().clone();
+        t.id = "small".into();
+        t.dia = 0.5;
+        d.tools.push(t);
+        "small".to_string()
+    };
+    let edits: Vec<(&str, Edit)> = vec![
+        (
+            "pocket: cleanup tool",
+            Box::new(move |d| d.ops[1].p.rest = Some(small_rest(d))),
+        ),
+        (
+            "pocket: missing cleanup tool",
+            Box::new(|d| d.ops[1].p.rest = Some("gone".into())),
+        ),
+        ("pocket: adaptive", Box::new(|d| d.ops[1].p.adaptive = true)),
+        ("pocket: trochoidal", Box::new(|d| d.ops[1].p.troch = true)),
+        (
+            "pocket: tabs (unused)",
+            Box::new(|d| d.ops[1].p.tabs = true),
+        ),
+        (
+            "pocket: lead (unused)",
+            Box::new(|d| d.ops[1].p.lead = Some(2.0)),
+        ),
+        (
+            "pocket: ramp",
+            Box::new(|d| d.ops[1].p.ramp = !d.ops[1].p.ramp),
+        ),
+        (
+            "pocket: direction",
+            Box::new(|d| d.ops[1].p.dir = "conv".into()),
+        ),
+        (
+            "pocket: pause",
+            Box::new(|d| d.ops[1].p.pause = Some("Check".into())),
+        ),
+        ("profile: tabs off", Box::new(|d| d.ops[2].p.tabs = false)),
+        (
+            "profile: tab height",
+            Box::new(|d| d.ops[2].p.tab_h = Some(1.0)),
+        ),
+        (
+            "profile: evenly spaced tab width and count",
+            Box::new(|d| {
+                d.ops[2].p.tab_pts = None;
+                d.ops[2].p.tab_w = Some(8.0);
+                d.ops[2].p.tab_n = Some(2.0);
+            }),
+        ),
+        ("profile: lead", Box::new(|d| d.ops[2].p.lead = Some(1.5))),
+        (
+            "profile: corners",
+            Box::new(|d| d.ops[2].p.corners = Some("dogbone".into())),
+        ),
+        (
+            "profile: helix",
+            Box::new(|d| {
+                d.ops[2].p.helix = true;
+                d.ops[2].p.helix_d = Some(150.0);
+            }),
+        ),
+        (
+            "profile: corner slowing",
+            Box::new(|d| d.ops[2].p.cslow = Some(40.0)),
+        ),
+        (
+            "profile: stock to leave and finishing step",
+            Box::new(|d| {
+                d.ops[2].p.w_leave = Some(0.5);
+                d.ops[2].p.f_pass = Some(1.0);
+            }),
+        ),
+        (
+            "profile: finishing step only (unused)",
+            Box::new(|d| d.ops[2].p.f_pass = Some(1.0)),
+        ),
+        (
+            "profile: clearing (unused)",
+            Box::new(|d| d.ops[2].p.adaptive = true),
+        ),
+        (
+            "profile: leftover second tool (unused)",
+            Box::new(|d| d.ops[2].p.tool2 = d.ops[0].p.tool2.clone()),
+        ),
+        (
+            "profile: inside",
+            Box::new(|d| d.ops[2].p.kind = OpKind::Inside),
+        ),
+        (
+            "profile: on the line",
+            Box::new(|d| d.ops[2].p.kind = OpKind::Online),
+        ),
+        (
+            "profile: pass depth",
+            Box::new(|d| d.ops[2].p.pass_depth = Some(1.0)),
+        ),
+        (
+            "profile: no tool",
+            Box::new(|d| d.ops[2].p.tool = "gone".into()),
+        ),
+        (
+            "profile to pocket",
+            Box::new(|d| d.ops[2].p.kind = OpKind::Pocket),
+        ),
+    ];
+    assert_cached_follows_each_edit("profile and pocket settings", &base, edits);
+
+    // the cleanup tool cuts the pocket its main tool is too wide for
+    let mut d = base.clone();
+    d.ops[1].p.rest = Some(small_rest(&mut d));
+    let out = generate(&d, Units::Metric).unwrap();
+    assert!(
+        out.notes.iter().any(|n| n.contains("Corners tool")),
+        "{:?}",
+        out.notes
+    );
+}
+
 #[test]
 fn cached_matches_uncached_when_the_relief_model_changes() {
     let base = sample_project(Kind::Relief);

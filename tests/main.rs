@@ -71,6 +71,7 @@ mod start_points;
 mod tabs;
 mod test_registration;
 mod timing;
+mod tool_ports;
 mod tool_rack;
 mod tools;
 mod trochoidal;

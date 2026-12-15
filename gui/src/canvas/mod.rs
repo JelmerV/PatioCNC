@@ -93,20 +93,12 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         }
     }
     if esc {
-        // an open tool dialog (fillet, a registered tool such as offset, array, combine, clean up) is closed first; the selection stays for the next press
-        if app.tools.corners.open
-            || app.tools.host.open.is_some()
-            || app.tools.tile_fill.open
-            || app.tools.combine.open
-            || app.tools.array.open
-            || app.tools.clean.open
-        {
-            app.tools.corners.open = false;
+        // an open tool window (a registered tool such as fillet, combine, align, offset or clean up; tile fill; array) is closed
+        // first; the selection stays for the next press
+        if app.tools.host.open.is_some() || app.tools.tile_fill.open || app.tools.array.open {
             app.tools.host.close();
             app.tools.tile_fill.open = false;
-            app.tools.combine.open = false;
             app.tools.array.open = false;
-            app.tools.clean.open = false;
         } else if !app.canvas.poly.is_empty() {
             app.canvas.poly.clear();
         } else if !app.canvas.measure.is_empty() {

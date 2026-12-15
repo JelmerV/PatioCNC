@@ -599,7 +599,7 @@ impl App {
             );
         }
         if s.align {
-            a.tools.align.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::align::ID);
         }
         if s.show_shortcuts {
             a.ui.win.shortcuts = true;
@@ -632,7 +632,7 @@ impl App {
             );
         }
         if s.show_corners {
-            a.tools.corners.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::corners::ID);
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
@@ -646,15 +646,15 @@ impl App {
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.show_combine {
-            a.tools.combine.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::combine::ID);
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.show_clean {
-            a.tools.clean.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::clean::ID);
         }
         if s.show_align {
-            a.tools.align.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::align::ID);
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
@@ -674,15 +674,22 @@ impl App {
         if let Some(which) = &s.apply_nothing {
             let loops = match which.as_str() {
                 "combine" => {
-                    a.tools.combine.open = true;
-                    a.tools.combine.op = shapes::BoolOp::Intersect;
+                    a.tools.host.open = Some(patiocnc_core::tools::combine::ID);
+                    a.tools.host.set(
+                        patiocnc_core::tools::combine::ID,
+                        patiocnc_core::tools::combine::OP,
+                        patiocnc_core::settings::FieldValue::Choice(
+                            patiocnc_core::tools::combine::INTERSECT,
+                        ),
+                        &Default::default(),
+                    );
                     vec![
                         shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, None),
                         shapes::new_rect([100.0, 20.0], [140.0, 60.0], 0.0, None),
                     ]
                 }
                 "corners" => {
-                    a.tools.corners.open = true;
+                    a.tools.host.open = Some(patiocnc_core::tools::corners::ID);
                     vec![shapes::new_circle([60.0, 60.0], 30.0, None)]
                 }
                 _ => {
@@ -698,23 +705,10 @@ impl App {
             a.canvas.preview_on = false;
             match which.as_str() {
                 "combine" => {
-                    let (op, keep, swap) = (
-                        a.tools.combine.op,
-                        a.tools.combine.keep,
-                        a.tools.combine.swap,
-                    );
-                    a.run_tool("combine", |a| a.combine_selection(op, keep, swap));
+                    a.apply_shape_tool(patiocnc_core::tools::combine::ID);
                 }
                 "corners" => {
-                    let (kind, size) = (
-                        if a.tools.corners.chamfer {
-                            patiocnc_core::shapes::CornerKind::Chamfer
-                        } else {
-                            patiocnc_core::shapes::CornerKind::Fillet
-                        },
-                        a.tools.corners.size,
-                    );
-                    a.run_tool("corners", |a| a.corner_selection(kind, size));
+                    a.apply_shape_tool(patiocnc_core::tools::corners::ID);
                 }
                 _ => {
                     a.run_tool("array", |a| a.array_selection());

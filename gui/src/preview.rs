@@ -198,9 +198,15 @@ mod tests {
         );
         assert_eq!(a.doc.selection().len(), 1);
         // a tool that replaces the shape fades the original
-        a.preview("corners", &[1], |x| {
-            x.corner_selection(shapes::CornerKind::Chamfer, 2.0)
-        });
+        use patiocnc_core::tools::corners;
+        let chamfer = corners::DESCRIPTOR;
+        a.tools.host.set(
+            chamfer.id,
+            corners::CORNER,
+            patiocnc_core::settings::FieldValue::Choice(corners::CHAMFER),
+            &Default::default(),
+        );
+        a.shape_tool_preview(&corners::CORNERS_TOOL);
         assert_eq!(a.canvas.ghost.hide.len(), 1);
         assert_eq!(a.canvas.ghost.loops.len(), 1);
         assert_eq!(
@@ -210,9 +216,7 @@ mod tests {
         );
         // switched off: no ghost
         a.canvas.preview_on = false;
-        a.preview("corners", &[2], |x| {
-            x.corner_selection(shapes::CornerKind::Chamfer, 2.0)
-        });
+        a.shape_tool_preview(&corners::CORNERS_TOOL);
         assert!(a.canvas.ghost.loops.is_empty());
     }
 }

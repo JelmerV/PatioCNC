@@ -13,17 +13,24 @@
 //! host window (`gui/src/toolhost.rs`) draws every registered tool, so a new tool adds a module here and a registry entry, not
 //! fields to `App` or branches to the frame. Tools write the typed vocabulary of [`crate::settings`]; [`TypedTool`] turns a
 //! tool with typed parameters into the object-safe contract.
+use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
 use crate::document::Document;
-use crate::i18n::{n_, tr, tr_n, tr_nf};
+use crate::i18n::{n_, tr};
 use crate::ids::{self, ObjectId};
 use crate::model::{LoopData, ProjectData};
 use crate::selection::Selection;
-use crate::settings::{check_form, same_form, FieldError, FieldSpec, FormError, Values};
+use crate::settings::{
+    check_form, same_form, FieldContext, FieldError, FieldSpec, FormError, Values,
+};
 use crate::shapes;
 use crate::workflow::StepOf;
 
+pub mod align;
+pub mod clean;
+pub mod combine;
+pub mod corners;
 pub mod offset;
 
 /// A tool's stable id: never translated, never reused.
@@ -59,14 +66,52 @@ pub struct ToolDescriptor {
     pub shortcut: Option<Chord>,
     /// The settings form, in screen order.
     pub fields: &'static [FieldSpec],
+    /// Whether the window stays open after a change ([`Finish::Repeat`]) or closes ([`Finish::Once`]).
+    pub finish: Finish,
+    /// What the button that commits says (a translation key): "Apply", "OK", "Clean up"...
+    pub apply: &'static str,
+    /// What the tool works on.
+    pub scope: Scope,
+    /// True when it works on the picked points while a shape's points are edited ([`ToolContext::points`]).
+    pub points: bool,
+    /// What its button in the drawing palette says on hover (a translation key); `None` for a tool without one.
+    pub button: Option<&'static str>,
 }
 
-/// What a tool may read: the project, the selection and the document's edit version, never a way to write.
+/// The window's lifecycle after a commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finish {
+    /// Apply and Close: the window stays open, to go again.
+    Repeat,
+    /// OK and Cancel: the window closes once the tool changed something (it stays open with the note when nothing changed).
+    Once,
+}
+
+/// What a tool works on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// The selected shapes.
+    Selection,
+    /// The selected shapes, or every shape when nothing is selected.
+    SelectionOrAll,
+}
+
+/// The points picked in the shape whose points are being edited: a tool may work on those instead of on whole shapes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Points<'a> {
+    pub shape: ObjectId,
+    /// Point indices of that shape.
+    pub picked: &'a BTreeSet<usize>,
+}
+
+/// What a tool may read: the project, the selection, the document's edit version and the points picked while a shape's points
+/// are edited, never a way to write.
 #[derive(Clone, Copy)]
 pub struct ToolContext<'a> {
     pub data: &'a ProjectData,
     pub selection: &'a Selection,
     pub revision: u64,
+    pub points: Option<Points<'a>>,
 }
 
 impl<'a> ToolContext<'a> {
@@ -75,6 +120,21 @@ impl<'a> ToolContext<'a> {
             data: doc.data(),
             selection: doc.selection(),
             revision: doc.edit_ver(),
+            points: None,
+        }
+    }
+
+    /// The same context while the points `points` of a shape are being edited.
+    pub fn with_points(self, points: Option<Points<'a>>) -> ToolContext<'a> {
+        ToolContext { points, ..self }
+    }
+
+    /// The shapes a tool of scope `scope` works on, as list positions in order.
+    pub fn positions(&self, scope: Scope) -> Vec<usize> {
+        if scope == Scope::SelectionOrAll && self.selection.is_empty() {
+            (0..self.data.loops.len()).collect()
+        } else {
+            ids::positions(self.data, self.selection)
         }
     }
 
@@ -93,6 +153,10 @@ impl<'a> ToolContext<'a> {
             l.id.hash(&mut h);
             l.pts.hash(&mut h);
             l.c.hash(&mut h);
+        }
+        if let Some(p) = self.points {
+            p.shape.hash(&mut h);
+            p.picked.hash(&mut h);
         }
         DocState {
             revision: self.revision,
@@ -133,8 +197,11 @@ pub struct PlanKey {
 pub enum Unavailable {
     /// Nothing is selected.
     NoSelection,
-    /// The selection holds a linked result, or is locked: the reason is a translation key.
+    /// The selection holds a linked result, or is locked: the reason is a translation key. The window opens and says it.
     Refused(&'static str),
+    /// The selection lacks what the tool works on (two closed outlines, a corner...): the reason is a translation key. Like
+    /// [`Unavailable::NoSelection`], it keeps the window shut and greys out the action.
+    Needs(&'static str),
 }
 
 impl Unavailable {
@@ -142,7 +209,7 @@ impl Unavailable {
     pub fn message(self) -> &'static str {
         match self {
             Unavailable::NoSelection => tr("Select a shape first"),
-            Unavailable::Refused(k) => tr(k),
+            Unavailable::Refused(k) | Unavailable::Needs(k) => tr(k),
         }
     }
 }
@@ -167,34 +234,43 @@ impl ToolError {
     }
 }
 
-/// Something a plan has to say about its result.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ToolNote {
-    /// Open shapes left alone.
-    OpenSkipped(usize),
-    /// Shapes that vanish when shrunk by `distance_mm`.
-    TooSmall { count: usize, distance_mm: f64 },
+/// How a note reads in the window: a warning tells what went wrong or was left out, an info what the tool does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteLevel {
+    Info,
+    Warning,
+}
+
+/// Something a plan has to say about its result. Each tool makes its own notes in its own module (their ids and texts are
+/// the tool's), so a new tool adds nothing here.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolNote {
+    /// A stable id, `<tool>.<what>`, for tests and scripts (never shown, never translated).
+    pub id: &'static str,
+    pub level: NoteLevel,
+    /// The sentence, translated when the plan was made.
+    pub text: String,
 }
 
 impl ToolNote {
-    pub fn message(self) -> String {
-        match self {
-            ToolNote::OpenSkipped(n) => tr_n(
-                n as u64,
-                "{n} open shape cannot be offset",
-                "{n} open shapes cannot be offset",
-            ),
-            ToolNote::TooSmall { count, distance_mm } => tr_nf(
-                count as u64,
-                "{n} shape is too small to shrink by {d} mm",
-                "{n} shapes are too small to shrink by {d} mm",
-                &[("d", &distance_mm)],
-            ),
+    pub fn warning(id: &'static str, text: impl Into<String>) -> ToolNote {
+        ToolNote {
+            id,
+            level: NoteLevel::Warning,
+            text: text.into(),
+        }
+    }
+
+    pub fn info(id: &'static str, text: impl Into<String>) -> ToolNote {
+        ToolNote {
+            id,
+            level: NoteLevel::Info,
+            text: text.into(),
         }
     }
 }
 
-/// One change of a plan, to a top-level shape.
+/// One change of a plan, to a top-level object.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PlanEdit {
     /// Shape `id` becomes `shape` (keeping its id and its place in the list).
@@ -203,6 +279,19 @@ pub enum PlanEdit {
     Remove { id: ObjectId },
     /// `shape` is added at the end; its id is a local handle, made a fresh document id when the plan is applied.
     Add { shape: LoopData },
+    /// The objects `ids` (shapes and Part instances) move by `(dx, dy)` mm, as `commands::translate_each` moves them.
+    Move { ids: Selection, dx: f64, dy: f64 },
+    /// The placed text of group `group` becomes plain outlines: its shapes leave the group and the group goes.
+    PlainText { group: i64 },
+}
+
+/// What is selected after a plan is applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AfterSelect {
+    /// The replaced and the added shapes.
+    Results,
+    /// The selection the plan was made in, less what it removed.
+    Keep,
 }
 
 /// What a tool would do: the exact edits, what it says about them, and what they were planned from.
@@ -213,16 +302,27 @@ pub struct ToolPlan {
     pub label: &'static str,
     pub edits: Vec<PlanEdit>,
     pub notes: Vec<ToolNote>,
+    pub select: AfterSelect,
 }
 
 impl ToolPlan {
-    /// The notes as one sentence, translated; `None` when there are none.
+    /// The notes as one text; `None` when there are none.
     pub fn message(&self) -> Option<String> {
         if self.notes.is_empty() {
             return None;
         }
-        let parts: Vec<String> = self.notes.iter().map(|n| n.message()).collect();
-        Some(parts.join("; ") + ".")
+        let texts: Vec<&str> = self.notes.iter().map(|n| n.text.as_str()).collect();
+        Some(texts.join(" "))
+    }
+
+    /// True when a note tells what went wrong or was left out.
+    pub fn warns(&self) -> bool {
+        self.notes.iter().any(|n| n.level == NoteLevel::Warning)
+    }
+
+    /// The ids of the notes, in order.
+    pub fn note_ids(&self) -> Vec<&'static str> {
+        self.notes.iter().map(|n| n.id).collect()
     }
 
     /// The project as it would be after the plan, and the selection it would leave, computed on a copy.
@@ -232,12 +332,14 @@ impl ToolPlan {
         (after, sel)
     }
 
-    /// Writes the plan into `d` (a working copy) and returns the new selection: the replaced shapes and the added ones. Shared by
+    /// Writes the plan into `d` (a working copy) and returns the new selection ([`AfterSelect`]). Shared by
     /// [`ToolPlan::preview`] and the commit, so a preview shows exactly what Apply writes.
     pub(crate) fn apply_to(&self, d: &mut ProjectData) -> Selection {
         let mut replaced: Vec<ObjectId> = vec![];
         let mut removed: Vec<ObjectId> = vec![];
         let mut added: Vec<LoopData> = vec![];
+        let mut texts: Vec<i64> = vec![];
+        let mut moves: Vec<(Selection, f64, f64)> = vec![];
         for e in &self.edits {
             match e {
                 PlanEdit::Replace { id, shape } => {
@@ -249,6 +351,15 @@ impl ToolPlan {
                 }
                 PlanEdit::Remove { id } => removed.push(*id),
                 PlanEdit::Add { shape } => added.push(shape.clone()),
+                PlanEdit::Move { ids, dx, dy } => moves.push((ids.clone(), *dx, *dy)),
+                PlanEdit::PlainText { group } => texts.push(*group),
+            }
+        }
+        if !moves.is_empty() {
+            let changes = crate::commands::translate_each_changes(d, &moves);
+            // moves of objects that exist are always valid; a refused batch leaves the copy as it was
+            if crate::document::edit::apply(d, changes).is_err() {
+                return self.key.doc.selection.clone();
             }
         }
         if !removed.is_empty() {
@@ -256,13 +367,26 @@ impl ToolPlan {
             d.loops.retain(|l| !gone.contains(&l.id));
             shapes::tabs_drop(&mut d.ops, &removed);
         }
+        crate::commands::drawing::unmake_texts(d, &texts);
         let start = d.loops.len();
         d.loops.extend(added);
         ids::normalize(d);
-        replaced
-            .into_iter()
-            .chain(d.loops[start..].iter().map(|l| l.id))
-            .collect()
+        match self.select {
+            AfterSelect::Results => replaced
+                .into_iter()
+                .chain(d.loops[start..].iter().map(|l| l.id))
+                .collect(),
+            AfterSelect::Keep => self
+                .key
+                .doc
+                .selection
+                .iter()
+                .copied()
+                .filter(|id| {
+                    d.loops.iter().any(|l| l.id == *id) || d.instances.iter().any(|i| i.id == *id)
+                })
+                .collect(),
+        }
     }
 }
 
@@ -283,7 +407,42 @@ pub trait TypedTool: Sync {
     fn params(values: &Values) -> Result<Self::Params, FieldError>;
     fn available(ctx: &ToolContext) -> Result<(), Unavailable>;
     /// The edits and notes for `params`; called only when [`TypedTool::available`] said yes.
-    fn edits(ctx: &ToolContext, params: &Self::Params) -> (Vec<PlanEdit>, Vec<ToolNote>);
+    fn edits(ctx: &ToolContext, params: &Self::Params) -> Planned;
+}
+
+/// What [`TypedTool::edits`] returns: the edits, the notes, the undo label and what to select after.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Planned {
+    pub edits: Vec<PlanEdit>,
+    pub notes: Vec<ToolNote>,
+    /// The undo step's label (a translation key); `None` takes the tool's title.
+    pub label: Option<&'static str>,
+    pub select: AfterSelect,
+}
+
+impl Planned {
+    /// Edits and notes that select their results, under the tool's title.
+    pub fn results(edits: Vec<PlanEdit>, notes: Vec<ToolNote>) -> Planned {
+        Planned {
+            edits,
+            notes,
+            label: None,
+            select: AfterSelect::Results,
+        }
+    }
+
+    /// Edits and notes that keep the selection, under the tool's title.
+    pub fn keep(edits: Vec<PlanEdit>, notes: Vec<ToolNote>) -> Planned {
+        Planned {
+            select: AfterSelect::Keep,
+            ..Planned::results(edits, notes)
+        }
+    }
+
+    /// Nothing to do, and why.
+    pub fn nothing(note: ToolNote) -> Planned {
+        Planned::keep(vec![], vec![note])
+    }
 }
 
 /// The adapter from [`TypedTool`] to [`ShapeTool`].
@@ -313,14 +472,21 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
         if !same_form(values.form(), d.fields) {
             return Err(ToolError::WrongForm);
         }
+        // a value is checked when it is set, but a cutter it names may have left the project since
+        values
+            .check(&FieldContext {
+                tools: &ctx.data.tools,
+            })
+            .map_err(ToolError::Field)?;
         let params = T::params(values).map_err(ToolError::Field)?;
         T::available(ctx).map_err(ToolError::Unavailable)?;
-        let (edits, notes) = T::edits(ctx, &params);
+        let p = T::edits(ctx, &params);
         Ok(ToolPlan {
             key: ctx.key(d.id, values),
-            label: d.title,
-            edits,
-            notes,
+            label: p.label.unwrap_or(d.title),
+            edits: p.edits,
+            notes: p.notes,
+            select: p.select,
         })
     }
 }
@@ -338,7 +504,13 @@ pub fn reshape_refusal(d: &ProjectData, sel: &Selection) -> Option<&'static str>
 }
 
 /// Every shape tool, in menu order.
-pub static REGISTRY: &[&dyn ShapeTool] = &[&offset::OFFSET];
+pub static REGISTRY: &[&dyn ShapeTool] = &[
+    &combine::COMBINE,
+    &align::ALIGN,
+    &corners::CORNERS_TOOL,
+    &offset::OFFSET,
+    &clean::CLEAN,
+];
 
 /// The registered tool with id `id`.
 pub fn find(id: ToolId) -> Option<&'static dyn ShapeTool> {

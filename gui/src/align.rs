@@ -1,189 +1,67 @@
-//! The Align tool: a button in the palette that opens a small panel to align the selection to the stock,
-//! align shapes to each other, or distribute them with equal gaps.
+//! Align's face: a row of buttons under its palette button (not a window) to align the selection to the stock, align objects
+//! to each other, or distribute them with equal gaps. Align is the registered tool `patiocnc_core::tools::align`: each button
+//! sets its two choices and commits one plan through the tool host, so it is one undo step like any tool's Apply.
 use crate::app::App;
 use crate::icons::Icon;
 use eframe::egui::{self, Vec2};
 use patiocnc_core::i18n::tr;
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::selection::Selection;
+use patiocnc_core::settings::FieldValue;
+use patiocnc_core::tools::align;
 
-/// Aligns the selection. `each` = false: to the stock (0 left, 1 centre horizontally, 2 right, 3 top, 4 centre
-/// vertically, 5 bottom, 6 centre on both). `each` = true: to each other (0..5 the same edges), 6 and 7 distribute
-/// horizontally and vertically (three shapes or more).
-/// The selection as things that move as one: a placed text, a linked feature and a group are single things (their parts keep
-/// their places), a linked result goes with its selected sources (`selection::join_linked`), anything else is one shape per entry.
-pub fn units_doc(doc: &crate::app::Document) -> Vec<Vec<ObjectId>> {
-    let d = doc.data();
-    let mut out: Vec<Vec<ObjectId>> = Vec::new();
-    let mut seen: Selection = Default::default();
-    // a placed Part instance is a unit of its own
-    for id in
-        doc.selection().iter().copied().filter(|&id| {
-            d.loops.iter().any(|l| l.id == id) || d.instances.iter().any(|i| i.id == id)
-        })
-    {
-        if seen.contains(&id) {
-            continue;
-        }
-        let u = doc.unit_of(&[id]);
-        seen.extend(u.iter().copied());
-        out.push(u);
-    }
-    patiocnc_core::selection::join_linked(d, out)
-}
-
+/// The selection as things that move as one (`tools::align::units`).
 pub fn units(app: &App) -> Vec<Vec<ObjectId>> {
-    units_doc(&app.doc)
+    align::units(app.doc.data(), app.doc.selection())
 }
 
-/// Aligns the selection in `doc`; returns `true` when the document changed.
-pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> bool {
-    if doc.selection().is_empty() || doc.sel_locked() {
-        return false;
-    }
-    let units = units_doc(doc);
-    let ubox = |d: &patiocnc_core::model::ProjectData, u: &[ObjectId]| {
-        patiocnc_core::parts::selection_bbox(d, &u.iter().copied().collect())
-    };
-    let Some(b) = patiocnc_core::parts::selection_bbox(doc.data(), doc.selection()) else {
-        return false;
-    };
-    if each && units.len() < 2 {
-        return false;
-    }
-    if each && k >= 6 && units.len() < 3 {
-        return false;
-    }
-    let (sw, sh) = (doc.data().stock.w, doc.data().stock.h);
-    let d = doc.data();
-    let mut moves: Vec<(Selection, f64, f64)> = Vec::new();
-    {
-        let mut mv = |_: &patiocnc_core::model::ProjectData, u: &[ObjectId], dx: f64, dy: f64| {
-            moves.push((u.iter().copied().collect(), dx, dy));
-        };
-        if !each {
-            let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
-            let dx = match k {
-                0 => -b[0],
-                1 | 6 => sw / 2.0 - cx,
-                2 => sw - b[2],
-                _ => 0.0,
-            };
-            let dy = match k {
-                3 => sh - b[3],
-                4 | 6 => sh / 2.0 - cy,
-                5 => -b[1],
-                _ => 0.0,
-            };
-            for u in &units {
-                mv(d, u, dx, dy);
-            }
-        } else if k < 6 {
-            for u in &units {
-                let Some(lb) = ubox(d, u) else { continue };
-                let dx = match k {
-                    0 => b[0] - lb[0],
-                    1 => (b[0] + b[2]) / 2.0 - (lb[0] + lb[2]) / 2.0,
-                    2 => b[2] - lb[2],
-                    _ => 0.0,
-                };
-                let dy = match k {
-                    3 => b[3] - lb[3],
-                    4 => (b[1] + b[3]) / 2.0 - (lb[1] + lb[3]) / 2.0,
-                    5 => b[1] - lb[1],
-                    _ => 0.0,
-                };
-                mv(d, u, dx, dy);
-            }
-        } else {
-            // equal gaps between the shapes, keeping the outermost two where they are
-            let horiz = k == 6;
-            let ax = |bb: [f64; 4]| {
-                if horiz {
-                    (bb[0], bb[2])
-                } else {
-                    (bb[1], bb[3])
-                }
-            };
-            let mut items: Vec<(usize, f64, f64)> = units
-                .iter()
-                .enumerate()
-                .filter_map(|(n, u)| {
-                    ubox(d, u).map(|bb| {
-                        let (lo, hi) = ax(bb);
-                        (n, lo, hi)
-                    })
-                })
-                .collect();
-            items.sort_by(|p, q| (p.1 + p.2).total_cmp(&(q.1 + q.2)));
-            let (lo, hi) = ax(b);
-            let total: f64 = items.iter().map(|t| t.2 - t.1).sum();
-            let gap = (hi - lo - total) / (items.len() - 1) as f64;
-            let mut pos = lo;
-            for (n, l0, l1) in items {
-                let delta = pos - l0;
-                if horiz {
-                    mv(d, &units[n], delta, 0.0);
-                } else {
-                    mv(d, &units[n], 0.0, delta);
-                }
-                pos += (l1 - l0) + gap;
-            }
-        }
-    }
-    let r = patiocnc_core::commands::translate_each(
-        doc,
-        Some(patiocnc_core::i18n::tr("Align")),
-        &moves,
-    );
-    r.is_ok_and(|o| o.changed.any())
-}
+/// The tool's [`align::HOW`] choices: the edges and centres in screen order, then the two ways to distribute.
+const HOWS: [&str; 9] = [
+    align::LEFT,
+    align::CENTER_X,
+    align::RIGHT,
+    align::TOP,
+    align::CENTER_Y,
+    align::BOTTOM,
+    align::CENTER,
+    align::SPREAD_X,
+    align::SPREAD_Y,
+];
 
-/// The palette button. Greyed out until something is selected (and for a locked drawing).
-/// Returns `true` when clicked to open the Align popover.
-pub fn button(
-    ui: &mut egui::Ui,
-    doc: &crate::app::Document,
-    align: &mut crate::app::tool_windows::AlignTool,
-) -> bool {
-    let locked = doc.sel_locked();
-    let tip = if locked {
-        tr("Align: this drawing is locked")
+/// Aligns the selection as button `k` of the panel does. `each` = false: to the stock (0 left, 1 centre horizontally, 2 right,
+/// 3 top, 4 centre vertically, 5 bottom, 6 centre on both). `each` = true: to each other (0..5 the same edges), 6 and 7
+/// distribute horizontally and vertically. True when the drawing changed.
+pub fn align_selection(app: &mut App, each: bool, k: u8) -> bool {
+    let i = k as usize + usize::from(each && k >= 6);
+    let Some(how) = HOWS.get(i) else {
+        return false;
+    };
+    let to = if each {
+        align::EACH_OTHER
     } else {
-        tr("Align the selection to the stock or to each other, or distribute shapes evenly")
+        align::STOCK
     };
-    let why = patiocnc_core::why::editable(doc.data(), doc.selection()).map(tr);
-    let r = crate::icons::icon_button_why(ui, Icon::AlignMenu, align.open, why, tip);
-    align.btn = Some(r.rect);
-    if r.clicked() {
-        if align.open {
-            align.open = false;
-            false
-        } else {
-            true
-        }
-    } else {
-        false
-    }
+    app.apply_shape_tool_with(
+        align::ID,
+        &[
+            (align::TO, FieldValue::Choice(to)),
+            (align::HOW, FieldValue::Choice(how)),
+        ],
+    )
 }
 
-/// The panel under the button. It stays open so several alignments can follow each other.
-/// Returns `true` when an alignment edited the document.
-pub fn popover(
-    ctx: &egui::Context,
-    doc: &mut crate::app::Document,
-    align: &mut crate::app::tool_windows::AlignTool,
-    anchor: egui::Pos2,
-    canvas_right: f32,
-) -> bool {
-    if doc.selection().is_empty() || doc.sel_locked() {
-        align.open = false;
+/// The panel under the button, while Align is the open tool. It stays open so several alignments can follow each other; Esc
+/// or a click outside it closes it.
+pub fn popover(ctx: &egui::Context, app: &mut App) {
+    if app.doc.selection().is_empty() || app.doc.sel_locked() {
+        app.tools.host.close();
+        return;
     }
-    if !align.open {
-        return false;
-    }
-    let Some(btn) = align.btn else { return false };
-    let n = units_doc(doc).len();
+    let Some(btn) = app.tools.host.anchor else {
+        return;
+    };
+    let anchor = crate::csd::anchor(app);
+    let canvas_right = app.canvas.canvas_right;
+    let n = units(app).len();
     let mut pick: Option<(bool, u8)> = None;
     let (t_stock, t_each, t_dist) = (
         tr("To the stock"),
@@ -355,20 +233,15 @@ pub fn popover(
                     );
                 });
         });
-    let edited = pick.is_some_and(|(each, k)| align_selection(doc, each, k));
-    // Esc, or a click outside the panel and its button, closes it
-    let (esc, clicked, pos) = ctx.input(|i| {
-        (
-            i.key_pressed(egui::Key::Escape),
-            i.pointer.any_pressed(),
-            i.pointer.interact_pos(),
-        )
-    });
-    let outside = pos.is_some_and(|p| !resp.response.rect.contains(p) && !btn.contains(p));
-    if (clicked && outside) || (esc && !ctx.egui_wants_keyboard_input()) {
-        align.open = false;
+    if let Some((each, k)) = pick {
+        align_selection(app, each, k);
     }
-    edited
+    // a click outside the panel and its button closes it (Esc closes it with the other tool windows)
+    let (clicked, pos) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.interact_pos()));
+    let outside = pos.is_some_and(|p| !resp.response.rect.contains(p) && !btn.contains(p));
+    if clicked && outside {
+        app.tools.host.close();
+    }
 }
 
 #[cfg(test)]
@@ -411,7 +284,7 @@ mod tests {
     #[test]
     fn aligning_to_the_stock_moves_the_selection_as_one() {
         let mut a = app3();
-        align_selection(&mut a.doc, false, 6); // centre on the stock
+        align_selection(&mut a, false, 6); // centre on the stock
         let b = shapes::bbox_many(a.doc.data().loops.iter()).unwrap();
         assert!(
             ((b[0] + b[2]) / 2.0 - 100.0).abs() < 1e-6 && ((b[1] + b[3]) / 2.0 - 50.0).abs() < 1e-6,
@@ -419,17 +292,17 @@ mod tests {
         );
         a.do_undo();
         assert_eq!(boxes(&a)[0], [10.0, 10.0, 30.0, 20.0]);
-        align_selection(&mut a.doc, false, 0); // left edge
+        align_selection(&mut a, false, 0); // left edge
         assert!((shapes::bbox_many(a.doc.data().loops.iter()).unwrap()[0]).abs() < 1e-6);
     }
 
     #[test]
     fn aligning_to_each_other_and_distributing() {
         let mut a = app3();
-        align_selection(&mut a.doc, true, 5); // bottoms
+        align_selection(&mut a, true, 5); // bottoms
         assert!(boxes(&a).iter().all(|b| (b[1] - 5.0).abs() < 1e-6));
         let mut a = app3();
-        align_selection(&mut a.doc, true, 6); // equal gaps horizontally
+        align_selection(&mut a, true, 6); // equal gaps horizontally
         let b = boxes(&a);
         let (g1, g2) = (b[1][0] - b[0][2], b[2][0] - b[1][2]);
         assert!((g1 - g2).abs() < 1e-6, "{g1} {g2}");
@@ -437,10 +310,10 @@ mod tests {
         let mut a = app3();
         a.doc
             .set_selection([1, 2].into_iter().map(ObjectId::from_wire).collect());
-        align_selection(&mut a.doc, true, 6);
+        align_selection(&mut a, true, 6);
         assert_eq!(boxes(&a)[0], [10.0, 10.0, 30.0, 20.0]);
         a.doc.sel_mut().clear();
-        align_selection(&mut a.doc, false, 6);
+        align_selection(&mut a, false, 6);
         assert_eq!(boxes(&a)[0], [10.0, 10.0, 30.0, 20.0]);
     }
 
@@ -482,14 +355,14 @@ mod tests {
             .set_selection((1..=3).map(ObjectId::from_wire).collect());
         assert_eq!(units(&a).len(), 2, "the two letters count as one");
         let before = boxes(&a);
-        align_selection(&mut a.doc, true, 4);
+        align_selection(&mut a, true, 4);
         let after = boxes(&a);
         // the letters kept their positions relative to each other
         assert!(((after[1][0] - after[0][0]) - (before[1][0] - before[0][0])).abs() < 1e-9);
         assert!(((after[1][1] - after[0][1]) - (before[1][1] - before[0][1])).abs() < 1e-9);
         // two things cannot be distributed
         let moved = boxes(&a);
-        align_selection(&mut a.doc, true, 6);
+        align_selection(&mut a, true, 6);
         assert_eq!(boxes(&a), moved);
     }
 
@@ -514,7 +387,7 @@ mod tests {
         a.doc
             .set_selection([1, 2].into_iter().map(ObjectId::from_wire).collect());
         let gap = boxes(&a)[1][0] - boxes(&a)[0][0];
-        align_selection(&mut a.doc, false, 0);
+        align_selection(&mut a, false, 0);
         assert!(
             (boxes(&a)[1][0] - boxes(&a)[0][0] - gap).abs() < 1e-6,
             "the group moved as a whole"

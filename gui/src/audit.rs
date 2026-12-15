@@ -430,17 +430,19 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("combine", |a| {
             all_sel(a);
-            a.tools.combine.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::combine::ID);
         }),
-        ("clean up", |a| a.tools.clean.open = true),
+        ("clean up", |a| {
+            a.tools.host.open = Some(patiocnc_core::tools::clean::ID)
+        }),
         ("fillet", |a| {
             all_sel(a);
-            a.tools.corners.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::corners::ID);
         }),
         ("edit points", |a| first_shape(a)),
         ("fillet on points", |a| {
             first_shape(a);
-            a.tools.corners.open = true;
+            a.tools.host.open = Some(patiocnc_core::tools::corners::ID);
         }),
         ("export", |a| a.ui.win.export = true),
         ("fingers", |a| {

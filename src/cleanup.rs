@@ -37,7 +37,7 @@ pub struct Report {
     pub open_left: usize,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Options {
     pub join: bool,
     pub duplicates: bool,

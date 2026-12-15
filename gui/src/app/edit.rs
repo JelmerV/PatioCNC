@@ -426,14 +426,10 @@ impl App {
 
     /// Safety net for any way of opening a tool window: when more than one is open, the one opened last stays.
     pub fn one_tool_window(&mut self) {
-        const FIXED: [ToolWin; 11] = [
-            ToolWin::Align,
+        const FIXED: [ToolWin; 7] = [
             ToolWin::TileFill,
             ToolWin::Array,
             ToolWin::Nest,
-            ToolWin::Corners,
-            ToolWin::Combine,
-            ToolWin::Clean,
             ToolWin::Fingers,
             ToolWin::Box,
             ToolWin::Surface,
@@ -465,7 +461,6 @@ impl App {
         }
         self.close_text_window();
         match w {
-            ToolWin::Align => self.tools.align.open = true,
             ToolWin::Shape(id) => self.tools.host.open = Some(id),
             ToolWin::TileFill => self.open_tile_fill(),
             ToolWin::Array => {
@@ -473,12 +468,6 @@ impl App {
                 self.tools.array.open = true;
             }
             ToolWin::Nest => self.tools.nest.open = true,
-            ToolWin::Corners => self.tools.corners.open = true,
-            ToolWin::Combine => self.tools.combine.open = true,
-            ToolWin::Clean => {
-                self.tools.clean.open = true;
-                self.tools.clean.msg.clear();
-            }
             ToolWin::Fingers => self.tools.fingers.open = true,
             ToolWin::Box => self.tools.boxgen.open = true,
             ToolWin::Surface => self.tools.surface.open = true,
@@ -490,7 +479,7 @@ impl App {
     /// tool's window can close; when nothing happened it stays open for new values.
     /// The tools that change or replace the selected shapes: they leave locked ones alone.
     pub fn changes_selection(tool: &str) -> bool {
-        matches!(tool, "corners" | "combine" | "fingers" | "nest")
+        matches!(tool, "fingers" | "nest")
     }
 
     /// Why tool `tool` leaves the selection alone: some of it is locked, or it holds the result of a linked feature that the
@@ -549,71 +538,8 @@ impl App {
         }
         let sel = self.doc.selection().clone();
         let r = patiocnc_core::commands::modify::offset(&mut self.doc, &sel, dist, keep);
-        let patiocnc_core::commands::modify::OffsetSkips {
-            open: skipped,
-            vanished,
-        } = self.command(r)?;
-        use patiocnc_core::tools::ToolNote;
-        let notes: Vec<String> = [
-            (skipped > 0).then_some(ToolNote::OpenSkipped(skipped)),
-            (vanished > 0).then_some(ToolNote::TooSmall {
-                count: vanished,
-                distance_mm: dist.abs(),
-            }),
-        ]
-        .into_iter()
-        .flatten()
-        .map(ToolNote::message)
-        .collect();
-        if notes.is_empty() {
-            None
-        } else {
-            Some(notes.join("; ") + ".")
-        }
-    }
-
-    /// Replaces the selected closed shapes by their union, difference, intersection or exclusion.
-    /// Returns a message when nothing could be done or something was left out.
-    pub fn combine_selection(
-        &mut self,
-        op: shapes::BoolOp,
-        keep: bool,
-        swap: bool,
-    ) -> Option<String> {
-        let positions = patiocnc_core::ids::positions(self.doc.data(), self.doc.selection());
-        let closed_pos: Vec<usize> = positions
-            .into_iter()
-            .filter(|&i| self.doc.data().loops[i].closed())
-            .collect();
-        let open = self.doc.selection().len().saturating_sub(closed_pos.len());
-        if closed_pos.len() < 2 {
-            return Some(tr("Select at least two closed shapes.").into());
-        }
-        let idx: Vec<ObjectId> = closed_pos
-            .iter()
-            .map(|&i| self.doc.data().loops[i].id)
-            .collect();
-        let result = {
-            let refs: Vec<&patiocnc_core::model::LoopData> = closed_pos
-                .iter()
-                .map(|&i| &self.doc.data().loops[i])
-                .collect();
-            shapes::combine(&refs, op, swap)
-        };
-        if result.is_empty() {
-            return Some(tr("Nothing is left: the shapes do not overlap that way.").into());
-        }
-        let r = patiocnc_core::commands::modify::combine(&mut self.doc, &idx, result, keep);
-        self.command(r)?;
-        if open > 0 {
-            Some(patiocnc_core::i18n::tr_n(
-                open as u64,
-                "{n} open shape was left out.",
-                "{n} open shapes were left out.",
-            ))
-        } else {
-            None
-        }
+        let skips = self.command(r)?;
+        patiocnc_core::tools::offset::note(skips, dist).map(|n| n.text)
     }
 
     /// True when a selected shape belongs to a locked imported drawing or is on a locked layer.

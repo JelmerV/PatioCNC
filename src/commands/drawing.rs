@@ -36,7 +36,7 @@ fn text_groups(d: &ProjectData, ids: impl Iterator<Item = Option<i64>>) -> Vec<i
 }
 
 /// Makes the texts `texts` plain outlines: their shapes leave the group, and the group goes.
-fn unmake_texts(d: &mut ProjectData, texts: &[i64]) {
+pub(crate) fn unmake_texts(d: &mut ProjectData, texts: &[i64]) {
     for g in texts {
         for l in d.loops.iter_mut().filter(|l| l.grp == Some(*g)) {
             l.grp = None;

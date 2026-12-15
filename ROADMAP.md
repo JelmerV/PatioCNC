@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 4a, the tool host and common dialog shell** (port Combine, Align, Clean up and Corners) follows Ext 3, which landed the typed settings fields, the shape tool registry and the shared tool window with Offset as the pilot ([status](docs/plans/editing.md#phase-3--shared-settings-and-tool-registry-pilot-m)). See [phase 4](docs/plans/editing.md#phase-4--tool-host-canvas-tools-overlays-l) and its [ownership and acceptance row](docs/plans/model.md#owners-and-order). Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Ext 4b, port the remaining tool windows** (array and nest, fingers and box, text, surface and relief, as appropriate) follows Ext 4a, which made the tool host the common dialog shell and moved Combine, Align, Fillet and chamfer and Clean up into it ([status](docs/plans/editing.md#phase-4--tool-host-canvas-tools-overlays-l)). Keep custom interactive windows and background jobs; port the special dialogs through registered adapters or record why they stay. See its [ownership and acceptance row](docs/plans/model.md#owners-and-order). Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

@@ -415,7 +415,7 @@ mod tools_tests {
     fn align_nest_and_a_live_grid_take_instances_as_whole_units() {
         let (mut a, i) = app();
         assert!(
-            crate::align::align_selection(&mut a.doc, false, 0),
+            crate::align::align_selection(&mut a, false, 0),
             "to the stock's left edge"
         );
         assert_eq!(boxes(&a)[0][0], 0.0);

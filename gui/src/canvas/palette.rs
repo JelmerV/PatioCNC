@@ -239,7 +239,7 @@ pub(super) fn palette_divider(ui: &mut Ui) {
 }
 
 /// One group of palette buttons: 0 Select and Edit points, 1 the drawing tools, 2 modify the selection, 3 undo and redo.
-pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) {
+pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize) {
     let tools: &[(Mode, Icon, &str)] = match g {
         0 => &[(Mode::Select, Icon::Select, tr("Select / move (V)")), (Mode::Node, Icon::Node, tr("Edit points (N)"))],
         1 => &[(Mode::Line, Icon::Line, tr("Line / polyline (L)")), (Mode::Rect, Icon::Rect, tr("Rectangle (R, Shift = square, Alt = from centre)")), (Mode::Ellipse, Icon::Ellipse, tr("Ellipse / circle (E, Shift = circle, Alt = from centre)")), (Mode::Polygon, Icon::Polygon, tr("Polygon or star (P)")), (Mode::Point, Icon::Point, tr("Drill point (D): click to place, use with a Drill operation")), (Mode::Text, Icon::Text, tr("Text (T)")), (Mode::Measure, Icon::Measure, tr("Measure (M): click two points to see the distance and angle")), (Mode::Trim, Icon::Trim, tr("Trim and extend (X): click the part of a line to remove, or switch to Extend to run a line out to the next shape"))],
@@ -251,32 +251,21 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
         }
     }
     if g == 2 {
-        if crate::icons::icon_button_why(
-            ui,
-            Icon::Combine,
-            app.tools.combine.open,
-            patiocnc_core::why::combine(app.doc.data(), app.doc.selection()).map(tr),
-            tr("Combine the selected shapes: union, subtract, intersect, exclude"),
-        )
-        .clicked()
-        {
-            app.toggle_tool_window(crate::app::ToolWin::Combine);
-        }
-        if crate::align::button(ui, &app.doc, &mut app.tools.align) {
-            app.open_tool_window(crate::app::ToolWin::Align);
-        }
-        // only offered when the selection has a corner to round (not for circles and ellipses)
-        if crate::icons::icon_button_why(ui, Icon::Fillet, app.tools.corners.open, patiocnc_core::why::corners(app.doc.data(), app.doc.selection(), fillet).map(tr), tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
-        if crate::icons::icon_button_why(
-            ui,
-            Icon::Offset,
-            app.tools.host.is_open(patiocnc_core::tools::offset::ID),
-            patiocnc_core::why::offset(app.doc.data(), app.doc.selection()).map(tr),
-            tr("Offset: a copy of the selection grown or shrunk by a distance"),
-        )
-        .clicked()
-        {
-            app.toggle_tool_window(crate::app::ToolWin::Shape(patiocnc_core::tools::offset::ID));
+        // the registered shape tools with a palette button, in registry order
+        for t in patiocnc_core::tools::REGISTRY {
+            let d = t.descriptor();
+            let (Some(tip), Some(icon)) = (d.button, crate::icons::of_tool(d.id)) else {
+                continue;
+            };
+            let open = app.tools.host.is_open(d.id);
+            let why = app.shape_tool_why(d);
+            let r = crate::icons::icon_button_why(ui, icon, open, why.as_deref(), tr(tip));
+            if r.clicked() {
+                app.toggle_tool_window(crate::app::ToolWin::Shape(d.id));
+                app.tools.host.anchor = Some(r.rect);
+            } else if open {
+                app.tools.host.anchor = Some(r.rect);
+            }
         }
         if crate::icons::icon_button_why(
             ui,
@@ -354,7 +343,6 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
                     ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
                     // groups: Select and Edit points | the drawing tools | modify the selection | undo and redo. A row breaks only between groups.
                     let avail = ui.available_width();
-                    let fillet = app.selection_has_corners();
                     let n_mod = 5.0;
                     let widths = [
                         2.0 * 36.0 + 2.0,
@@ -386,7 +374,7 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
                                 if i > 0 {
                                     palette_divider(ui);
                                 }
-                                palette_group(ui, app, g, fillet);
+                                palette_group(ui, app, g);
                             }
                         });
                     }
@@ -458,7 +446,7 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
             .then(|| tr("Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping"))
     });
     let hint = dragging.unwrap_or(hint);
-    if app.tools.trace.open || app.tools.clean.open {
+    if app.tools.trace.open || app.tools.host.is_open(patiocnc_core::tools::clean::ID) {
         return;
     } // a dialog covers that part of the canvas
     let hint = if app.tools.array.open && app.tools.array.picking {
@@ -733,10 +721,14 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                     if app.menu_item(ui, A::Offset) {
                         close = true;
                     }
-                    if app.selection_has_corners() && app.menu_item(ui, A::Corners) {
+                    if (crate::app::actions::action(A::Corners).why)(app).is_none()
+                        && app.menu_item(ui, A::Corners)
+                    {
                         close = true;
                     }
-                    if app.doc.selection().len() >= 2 && app.menu_item(ui, A::Combine) {
+                    if (crate::app::actions::action(A::Combine).why)(app).is_none()
+                        && app.menu_item(ui, A::Combine)
+                    {
                         close = true;
                     }
                     if app.doc.selection().len() == 1 || app.closed_selection() > 0 {

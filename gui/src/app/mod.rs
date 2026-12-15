@@ -254,15 +254,12 @@ pub enum Level {
 /// The windows of the tools that work on the selection. Only one tool is active at a time: starting another closes the first.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ToolWin {
-    Align,
-    /// A registered shape tool (`patiocnc_core::tools::REGISTRY`), drawn by `toolhost`.
+    /// A registered shape tool (`patiocnc_core::tools::REGISTRY`): Combine, Align, Fillet and chamfer, Offset, Clean up, drawn
+    /// by `toolhost`.
     Shape(patiocnc_core::tools::ToolId),
     TileFill,
     Array,
     Nest,
-    Corners,
-    Combine,
-    Clean,
     Fingers,
     Box,
     Surface,
@@ -544,9 +541,10 @@ mod combine_app_tests {
         let ids: Vec<ObjectId> = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc
             .set_selection([ids[0], ids[1], ids[3]].into_iter().collect());
-        let note = a
-            .combine_selection(shapes::BoolOp::Union, false, false)
-            .unwrap();
+        use patiocnc_core::settings::FieldValue;
+        use patiocnc_core::tools::combine;
+        let union = [(combine::OP, FieldValue::Choice(combine::UNION))];
+        let note = a.try_tool(combine::ID, &union).unwrap();
         assert!(note.contains("open shape"), "{note}");
         // the circle and the open path stay (indices 0, 1 after the removals), the union is last
         assert_eq!(a.doc.data().loops.len(), 3);
@@ -561,12 +559,11 @@ mod combine_app_tests {
         assert_eq!(a.doc.data().loops.len(), 4);
         // a single closed shape or an empty result changes nothing
         a.doc.set_selection([ids[0]].into_iter().collect());
-        assert!(a
-            .combine_selection(shapes::BoolOp::Union, false, false)
-            .is_some());
+        assert!(a.try_tool(combine::ID, &union).is_some());
         a.doc.set_selection([ids[0], ids[2]].into_iter().collect());
+        let intersect = [(combine::OP, FieldValue::Choice(combine::INTERSECT))];
         assert!(a
-            .combine_selection(shapes::BoolOp::Intersect, false, false)
+            .try_tool(combine::ID, &intersect)
             .unwrap()
             .contains("overlap"));
         assert_eq!(a.doc.data().loops.len(), 4);

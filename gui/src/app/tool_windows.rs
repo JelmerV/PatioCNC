@@ -1,42 +1,13 @@
 //! Tool-window state owned by `App.tools`: one struct per tool window, plus the active-window tracker and per-tool warning note.
 use crate::app::ToolWin;
-use patiocnc_core::shapes;
-
-/// Combine dialog state: open, boolean op, whether the originals stay, and whether the last shape is the base.
-pub struct CombineTool {
-    pub open: bool,
-    pub op: shapes::BoolOp,
-    pub keep: bool,
-    pub swap: bool,
-}
-
-impl Default for CombineTool {
-    fn default() -> Self {
-        Self {
-            open: false,
-            op: shapes::BoolOp::Union,
-            keep: false,
-            swap: false,
-        }
-    }
-}
-
-/// Align popover state: open flag and the palette button rect it anchors under.
-#[derive(Default)]
-pub struct AlignTool {
-    pub open: bool,
-    pub btn: Option<eframe::egui::Rect>,
-}
 
 /// All floating tool dialogs and generators owned by `App`.
 #[derive(Default)]
 pub struct ToolWindows {
-    /// The registered shape tools' window (`toolhost`): Offset, and every tool `patiocnc_core::tools::REGISTRY` adds.
+    /// The registered shape tools' window (`toolhost`): Combine, Align, Fillet and chamfer, Offset, Clean up, and every tool
+    /// `patiocnc_core::tools::REGISTRY` adds.
     pub host: crate::toolhost::ToolHost,
     pub tile_fill: crate::tile_fill::TileFillTool,
-    pub combine: CombineTool,
-    pub align: AlignTool,
-    pub clean: crate::cleanup::CleanTool,
     pub text: crate::text::TextTool,
     pub trace: crate::trace::TraceTool,
     /// The question asked when a picture is imported: trace it, use it as a backdrop, or both.
@@ -47,7 +18,6 @@ pub struct ToolWindows {
     pub picrelief: crate::picrelief::PicRelief,
     pub array: crate::array::ArrayTool,
     pub nest: crate::nest::NestTool,
-    pub corners: crate::corners::CornerTool,
     pub fingers: crate::fingers::FingerTool,
     pub surface: crate::surface::SurfaceTool,
     pub reliefgen: crate::reliefgen::ReliefTool,
@@ -61,14 +31,10 @@ pub struct ToolWindows {
 impl ToolWindows {
     /// Closes the windows of the tools that work on the selection.
     pub fn close_selection(&mut self) {
-        self.align.open = false;
-        self.combine.open = false;
         self.array.open = false;
         self.nest.open = false;
         self.host.close();
         self.tile_fill.open = false;
-        self.corners.open = false;
-        self.clean.open = false;
         self.fingers.open = false;
         self.boxgen.open = false;
         self.surface.open = false;
@@ -89,14 +55,10 @@ impl ToolWindows {
 
     pub fn is_open(&self, w: ToolWin) -> bool {
         match w {
-            ToolWin::Align => self.align.open,
             ToolWin::Shape(id) => self.host.is_open(id),
             ToolWin::TileFill => self.tile_fill.open,
             ToolWin::Array => self.array.open,
             ToolWin::Nest => self.nest.open,
-            ToolWin::Corners => self.corners.open,
-            ToolWin::Combine => self.combine.open,
-            ToolWin::Clean => self.clean.open,
             ToolWin::Fingers => self.fingers.open,
             ToolWin::Box => self.boxgen.open,
             ToolWin::Surface => self.surface.open,

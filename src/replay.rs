@@ -6,7 +6,7 @@
 //! stopping. Arcs (`G2`/`G3`) are cut into short straight pieces.
 //!
 //! What the text does not say is read from the comments the generator writes: `(Operation k: ...)` for the operation,
-//! `(Tool: name)` for the tool in the spindle (an operation's second tool shows as `alt`), `(Pass n)` and `(Pass n, levelling lap)`.
+//! `(Tool: name)` for the tool in the spindle (an operation's second or detail tool shows in the move's `role`), `(Pass n)` and `(Pass n, levelling lap)`.
 //! Lines it cannot place (machine coordinates with `G53`, relative moves, radius arcs) are listed in `unknown`, not guessed at.
 //!
 //! The independence rule (`docs/architecture/cam.md`): this module reads the final text and shares no code with `toolpath` or the posts, so a
@@ -15,6 +15,7 @@
 //! either. The move record itself is plain data in `moves`.
 use crate::model::{ProjectData, Stock};
 use crate::moves::Move;
+use crate::role::ToolRole;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
@@ -199,7 +200,7 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
     // seconds per unit of G4's P, as the controller reads it (the post's caps.dwell, a fact about the controller): Marlin in milliseconds;
     // GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC in seconds
     let p_secs = data.dwell_p_seconds();
-    // per operation: the labels of its tool and its second tool
+    // per operation: the labels of its tool, its second tool and its detail tool (replay's own copy of the role mapping)
     let labels: Vec<(String, Option<String>, Option<String>)> = data
         .ops
         .iter()
@@ -369,7 +370,8 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
             pos[2] = if to[2].is_nan() { 0.0 } else { to[2] };
         }
         let to = [to[0], to[1], if to[2].is_nan() { pos[2] } else { to[2] }];
-        // the tool of this move: the second tool of the operation (inlay floor, relief roughing) is `alt`
+        // the tool of this move, told by the name in the text (its own mapping, not `ToolRole::tool_id`): the second tool of the
+        // operation (inlay floor, relief roughing) or its detail tool when the name is theirs and not the operation's tool's
         let det = labels
             .get(op)
             .is_some_and(|(t1, _, t3)| t3.as_ref().is_some_and(|t3| *t3 == tool && *t1 != tool));
@@ -377,6 +379,13 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
             && labels.get(op).is_some_and(|(t1, t2, _)| {
                 t2.as_ref().is_some_and(|t2| *t2 == tool && *t1 != tool)
             });
+        let role = if det {
+            ToolRole::Detail
+        } else if alt {
+            ToolRole::Second
+        } else {
+            ToolRole::Main
+        };
         let cut = mode != 0;
         // a rapid ends the pass: the cuts after it say their pass again
         if !cut {
@@ -399,8 +408,7 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
                     stop: false,
                     pass,
                     op,
-                    alt,
-                    det,
+                    role,
                     lap: lap && cut,
                 });
                 r.info.push(Info {
@@ -485,8 +493,7 @@ fn zero(pos: [f64; 3], op: usize, pass: usize, dt: f64) -> Move {
         stop: true,
         pass,
         op,
-        alt: false,
-        det: false,
+        role: ToolRole::Main,
         lap: false,
     }
 }

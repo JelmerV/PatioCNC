@@ -1,5 +1,6 @@
 //! V-carve with a flat depth: the V-bit carves the sloped band along the edges, a flat end mill clears the floor inside, no ridge between them.
 use patiocnc_core::ids::OperationId;
+use patiocnc_core::role::ToolRole;
 use patiocnc_core::{generate, shapes, sim::Sim, Units};
 
 fn project(flat: Option<f64>, clear: bool) -> patiocnc_core::ProjectData {
@@ -73,13 +74,13 @@ fn the_flat_floor_is_level_and_the_walls_slope() {
     let d = project(Some(2.0), true);
     let out = generate(&d, Units::Metric).unwrap();
     assert!(
-        out.moves.iter().any(|m| m.alt),
+        out.moves.iter().any(|m| m.role == ToolRole::Second),
         "the flat end mill takes part"
     );
     assert!(
         out.moves
             .iter()
-            .filter(|m| !m.alt && m.cut)
+            .filter(|m| m.role != ToolRole::Second && m.cut)
             .all(|m| m.to[2] >= -2.0 - 1e-6),
         "the V-bit stops at the flat depth"
     );
@@ -103,7 +104,7 @@ fn the_flat_floor_is_level_and_the_walls_slope() {
 fn without_a_flat_end_mill_the_v_bit_carves_the_floor_itself_to_the_same_depth() {
     let d = project(Some(2.0), false);
     let out = generate(&d, Units::Metric).unwrap();
-    assert!(!out.moves.iter().any(|m| m.alt));
+    assert!(!out.moves.iter().any(|m| m.role == ToolRole::Second));
     let (floor, ..) = floor_of(&d);
     let (lo, hi) = floor
         .iter()
@@ -118,7 +119,7 @@ fn a_shape_too_narrow_for_the_flat_floor_is_carved_by_the_v_bit_alone() {
     d.loops[0] = shapes::new_rect([20.0, 20.0], [80.0, 22.0], 0.0, OperationId::from_wire(1)); // Too narrow for the mill at any depth.
     let out = generate(&d, Units::Metric).unwrap();
     assert!(
-        !out.moves.iter().any(|m| m.alt),
+        !out.moves.iter().any(|m| m.role == ToolRole::Second),
         "nothing for the flat end mill"
     );
     assert!(
@@ -233,7 +234,7 @@ fn custom_feeds_go_to_the_tool_they_were_set_for() {
         let mut v: Vec<f64> = o
             .moves
             .iter()
-            .filter(|m| m.cut && m.alt == alt && m.to[2] == m.from[2])
+            .filter(|m| m.cut && (m.role == ToolRole::Second) == alt && m.to[2] == m.from[2])
             .map(|m| (m.feed * 10.0).round() / 10.0)
             .collect();
         v.sort_by(|a, b| a.total_cmp(b));
@@ -342,7 +343,7 @@ fn report_metrics(out: &patiocnc_core::Output) {
                 && (*i == 0
                     || !out.moves[*i - 1].cut
                     || out.moves[*i - 1].pass != m.pass
-                    || out.moves[*i - 1].which() != m.which())
+                    || out.moves[*i - 1].role != m.role)
         })
         .count();
     eprintln!(
@@ -356,7 +357,13 @@ fn mixed_width_decoration_with_an_island_and_flat_floor() {
     let d = decorative_project();
     let out = generate(&d, Units::Metric).unwrap();
     report_metrics(&out);
-    assert!(out.moves.iter().any(|m| m.alt && m.cut), "{:?}", out.notes);
+    assert!(
+        out.moves
+            .iter()
+            .any(|m| m.role == ToolRole::Second && m.cut),
+        "{:?}",
+        out.notes
+    );
     let gcode = out.lines.join("\n");
     assert!(gcode.contains("V-carve, flat floor, tool 8 mm"));
     let tool_changes: Vec<_> = out
@@ -373,8 +380,11 @@ fn mixed_width_decoration_with_an_island_and_flat_floor() {
         .collect();
     assert_eq!(tool_changes, [d.ops[0].p.tool2.as_deref().unwrap(), "v90"]);
     let replay = patiocnc_core::replay::replay(&out.lines, &d);
-    assert!(replay.moves.iter().any(|m| m.alt && m.cut));
-    assert!(replay.moves.iter().any(|m| !m.alt
+    assert!(replay
+        .moves
+        .iter()
+        .any(|m| m.role == ToolRole::Second && m.cut));
+    assert!(replay.moves.iter().any(|m| m.role != ToolRole::Second
         && m.cut
         && m.from[..2] != m.to[..2]
         && (m.from[2] - m.to[2]).abs() > 0.02));
@@ -461,7 +471,11 @@ fn mixed_width_decoration_with_an_island_and_flat_floor() {
             if z >= 0. {
                 continue;
             }
-            let required = if m.alt { 4. - z } else { -z };
+            let required = if m.role == ToolRole::Second {
+                4. - z
+            } else {
+                -z
+            };
             let clearance = clearance_at(x, y);
             assert!(
                 clearance + 0.002 >= required,
@@ -481,7 +495,12 @@ fn the_v_bit_respects_both_pass_depth_limits() {
         let plunges: Vec<_> = out
             .moves
             .iter()
-            .filter(|m| m.cut && !m.alt && m.from[..2] == m.to[..2] && m.from[2] > m.to[2])
+            .filter(|m| {
+                m.cut
+                    && m.role != ToolRole::Second
+                    && m.from[..2] == m.to[..2]
+                    && m.from[2] > m.to[2]
+            })
             .collect();
         assert!(!plunges.is_empty());
         for m in plunges {
@@ -503,11 +522,14 @@ fn the_v_bit_finishes_a_floor_too_narrow_for_the_end_mill() {
         OperationId::from_wire(1),
     ));
     let out = generate(&d, Units::Metric).unwrap();
-    assert!(out.moves.iter().any(|m| m.cut && m.alt));
+    assert!(out
+        .moves
+        .iter()
+        .any(|m| m.cut && m.role == ToolRole::Second));
     let roughing: Vec<_> = out
         .moves
         .iter()
-        .filter(|m| m.cut && m.alt && m.to[0] > 111. && m.to[1] > 48.)
+        .filter(|m| m.cut && m.role == ToolRole::Second && m.to[0] > 111. && m.to[1] > 48.)
         .collect();
     assert!(
         !roughing.is_empty(),
@@ -547,11 +569,16 @@ fn the_diamond_is_roughed_shallow_and_engraved_in_one_medial_traverse() {
 
     let out = generate(&d, Units::Metric).unwrap();
     let moves = patiocnc_core::replay::replay(&out.lines, &d).moves;
-    let first_finish = moves.iter().position(|m| m.cut && !m.alt).unwrap();
+    let first_finish = moves
+        .iter()
+        .position(|m| m.cut && m.role != ToolRole::Second)
+        .unwrap();
     assert!(moves[..first_finish]
         .iter()
-        .any(|m| m.cut && m.alt && (m.to[2] + 2.625).abs() < 0.001));
-    assert!(moves[first_finish..].iter().all(|m| !m.cut || !m.alt));
+        .any(|m| m.cut && m.role == ToolRole::Second && (m.to[2] + 2.625).abs() < 0.001));
+    assert!(moves[first_finish..]
+        .iter()
+        .all(|m| !m.cut || m.role != ToolRole::Second));
 
     // The full-depth cut climbs to both original tips along the same route.
     // Separate floor cleanup paths cannot satisfy this check.
@@ -593,7 +620,7 @@ fn clearing_eligibility_survives_the_old_v_offset_iteration_limit() {
     assert!(out
         .moves
         .iter()
-        .any(|m| m.alt && m.cut && (m.to[2] + 160.).abs() < 1e-6));
+        .any(|m| m.role == ToolRole::Second && m.cut && (m.to[2] + 160.).abs() < 1e-6));
 }
 
 #[test]
@@ -605,7 +632,10 @@ fn a_ball_profile_still_carves_with_the_offset_fallback() {
         .notes
         .iter()
         .any(|n| n.contains("profile uses offset paths")));
-    assert!(out.moves.iter().any(|m| m.cut && m.alt));
+    assert!(out
+        .moves
+        .iter()
+        .any(|m| m.cut && m.role == ToolRole::Second));
     let mut sim = Sim::new(&d, 180_000);
     sim.advance(&out.moves, out.moves.len());
     let h = |x: f64, y: f64| {
@@ -632,7 +662,11 @@ fn the_clearing_stepdown_is_independent_and_capped_by_the_end_mill() {
             .moves
             .iter()
             .filter(|m| {
-                m.cut && m.alt && m.to[2] < 0.0 && m.from[2] == m.to[2] && m.from[..2] != m.to[..2]
+                m.cut
+                    && m.role == ToolRole::Second
+                    && m.to[2] < 0.0
+                    && m.from[2] == m.to[2]
+                    && m.from[..2] != m.to[..2]
             })
             .map(|m| m.to[2])
             .collect();
@@ -689,12 +723,19 @@ fn wall_stock_is_left_by_the_end_mill_and_finished_by_the_v_bit() {
     assert!(tools.find(&mill.name).unwrap() < tools.find("90 deg V-bit").unwrap());
 
     let moves = replay(&out.lines, &d).moves;
-    let finish = moves.iter().position(|m| m.cut && !m.alt).unwrap();
-    assert!(moves[..finish].iter().any(|m| m.cut && m.alt));
-    assert!(!moves[finish..].iter().any(|m| m.cut && m.alt));
+    let finish = moves
+        .iter()
+        .position(|m| m.cut && m.role != ToolRole::Second)
+        .unwrap();
+    assert!(moves[..finish]
+        .iter()
+        .any(|m| m.cut && m.role == ToolRole::Second));
+    assert!(!moves[finish..]
+        .iter()
+        .any(|m| m.cut && m.role == ToolRole::Second));
     assert!(moves
         .iter()
-        .filter(|m| m.cut && m.alt)
+        .filter(|m| m.cut && m.role == ToolRole::Second)
         .all(|m| m.to[0] >= 21.0 + mill.dia / 2.0 - m.to[2] - 0.001));
 
     let mut sim = Sim::new(&d, 500_000);
@@ -717,7 +758,10 @@ fn wall_stock_is_left_by_the_end_mill_and_finished_by_the_v_bit() {
 
     d.ops[0].p.flat_stock = Some(100.0);
     let fallback = generate(&d, Units::Metric).unwrap();
-    assert!(!fallback.moves.iter().any(|m| m.alt && m.cut));
+    assert!(!fallback
+        .moves
+        .iter()
+        .any(|m| m.role == ToolRole::Second && m.cut));
     assert!(fallback
         .notes
         .iter()
@@ -813,7 +857,7 @@ fn an_end_mill_too_wide_for_the_floor_clears_as_deep_as_it_fits_and_says_what_wo
     let deepest = out
         .moves
         .iter()
-        .filter(|m| m.cut && m.alt)
+        .filter(|m| m.cut && m.role == ToolRole::Second)
         .map(|m| -m.to[2])
         .fold(0.0, f64::max);
     // It fits down to (8 - 3.175 - 2 * 0.04) / 2 = 2.37 mm, not only to the 1.5 mm pass split.
@@ -840,7 +884,7 @@ fn an_end_mill_too_wide_for_the_floor_clears_as_deep_as_it_fits_and_says_what_wo
             retry
                 .moves
                 .iter()
-                .any(|m| m.cut && m.alt && (m.to[2] + 3.0).abs() < 1e-6),
+                .any(|m| m.cut && m.role == ToolRole::Second && (m.to[2] + 3.0).abs() < 1e-6),
             reaches,
             "diameter {dia}"
         );
@@ -849,7 +893,7 @@ fn an_end_mill_too_wide_for_the_floor_clears_as_deep_as_it_fits_and_says_what_wo
     assert!(out
         .moves
         .iter()
-        .any(|m| m.cut && !m.alt && (m.to[2] + 3.0).abs() < 1e-6));
+        .any(|m| m.cut && m.role != ToolRole::Second && (m.to[2] + 3.0).abs() < 1e-6));
 }
 
 /// The reported layout: a 12 mm 90° V-bit (4 mm stepdown) and an 8 mm end mill, 5.25 mm flat
@@ -883,7 +927,7 @@ fn v_len_at(out: &patiocnc_core::Output, z: f64, [x0, y0, x1, y1]: [f64; 4]) -> 
         .iter()
         .filter(|m| {
             m.cut
-                && !m.alt
+                && m.role != ToolRole::Second
                 && (m.from[2] - z).abs() < 1e-3
                 && (m.to[2] - z).abs() < 1e-3
                 && [m.from, m.to]
@@ -900,10 +944,10 @@ fn a_floor_the_end_mill_never_reaches_gets_the_full_floor_stepover() {
     let wide = [60.0, 20.0, 120.0, 80.0];
     // The end mill clears the wide floor; the narrow one is the V-bit's alone.
     let both = generate(&narrow_floor_project(&[narrow, wide]), Units::Metric).unwrap();
-    assert!(both
-        .moves
-        .iter()
-        .any(|m| m.cut && m.alt && m.to[0] > 60.0 && (m.to[2] + 5.25).abs() < 1e-3));
+    assert!(both.moves.iter().any(|m| m.cut
+        && m.role == ToolRole::Second
+        && m.to[0] > 60.0
+        && (m.to[2] + 5.25).abs() < 1e-3));
     let mut alone = narrow_floor_project(&[narrow]);
     alone.ops[0].p.tool2 = None;
     let alone = generate(&alone, Units::Metric).unwrap();
@@ -925,7 +969,7 @@ fn the_v_bit_skips_its_upper_floor_pass_where_the_end_mill_cleared() {
     let mill_depth = out
         .moves
         .iter()
-        .filter(|m| m.cut && m.alt)
+        .filter(|m| m.cut && m.role == ToolRole::Second)
         .map(|m| -m.to[2])
         .fold(0.0, f64::max);
     assert!(mill_depth > 4.5 && mill_depth < 5.0, "{mill_depth}");
@@ -962,7 +1006,7 @@ fn recommended_mill_actually_clears_a_borderline_floor() {
         retry
             .moves
             .iter()
-            .any(|m| m.cut && m.alt && (m.to[2] + 5.25).abs() < 1e-6),
+            .any(|m| m.cut && m.role == ToolRole::Second && (m.to[2] + 5.25).abs() < 1e-6),
         "{note}"
     );
 }

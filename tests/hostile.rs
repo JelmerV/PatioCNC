@@ -4,6 +4,7 @@
 //! saving and loading a project does not change its program.
 //!   cargo test --release --test integration hostile::                 (150 cases)
 //!   COUNT=3000 SEED=7 cargo test --release --test integration hostile:: -- --ignored --nocapture
+use patiocnc_core::role::ToolRole;
 use patiocnc_core::{checks, generate, load_project, replay::replay, save_project, summary, Units};
 use serde_json::Value;
 use std::sync::mpsc;
@@ -286,7 +287,7 @@ fn absurd_holder_sizes_and_stick_outs_give_a_finite_check_and_no_panic() {
                 f.at
             );
         }
-        let h = holder_of(&d, 0, 0);
+        let h = holder_of(&d, 0, ToolRole::Main);
         assert!(h.is_none_or(|h| h.r > 0.0 && h.stick > 0.0), "{h:?}");
     }
     // a holder or a position that is not a number never touches anything and never panics

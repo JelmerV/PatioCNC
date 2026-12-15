@@ -6,6 +6,7 @@ use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::model::{Operation, Relief};
 use patiocnc_core::replay::{replay, Kind};
+use patiocnc_core::role::ToolRole;
 use patiocnc_core::{shapes, Output, Units};
 use std::collections::BTreeMap;
 
@@ -102,7 +103,7 @@ pub fn replay_problems(d: &ProjectData, o: &Output, units: Units) -> Vec<String>
                 let e = passes.entry((m.op, m.pass)).or_insert(f64::INFINITY);
                 *e = e.min(m.from[2]).min(m.to[2]);
             }
-            if m.alt {
+            if m.role == ToolRole::Second {
                 *alt.entry(m.op).or_default() += len(m);
             }
             if m.lap {

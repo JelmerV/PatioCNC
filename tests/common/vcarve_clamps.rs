@@ -1,5 +1,6 @@
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{Clamp, Operation, ProjectFile};
+use patiocnc_core::role::ToolRole;
 use patiocnc_core::{checks, generate, opkind::OpKind, shapes, Units};
 
 pub fn project(flat: bool) -> ProjectFile {
@@ -68,7 +69,12 @@ pub fn block_lateral_cut(f: &mut ProjectFile, flat: bool) {
     let clamp = baseline
         .moves
         .iter()
-        .filter(|m| m.cut && m.alt == flat && m.from[0..2] != m.to[0..2] && m.from[2] < -1.0)
+        .filter(|m| {
+            m.cut
+                && (m.role == ToolRole::Second) == flat
+                && m.from[0..2] != m.to[0..2]
+                && m.from[2] < -1.0
+        })
         .map(|m| Clamp {
             x: (m.from[0] + m.to[0]) * 0.5 - 0.1,
             y: (m.from[1] + m.to[1]) * 0.5 - 0.1,

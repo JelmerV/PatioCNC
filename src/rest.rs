@@ -50,6 +50,7 @@ pub fn area_mm2(p: &[Path]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::role::ToolRole;
 
     fn rect(w: f64, h: f64) -> Vec<Path> {
         vec![vec![
@@ -230,8 +231,8 @@ mod tests {
         let d = pocket_project(true);
         let o = generate(&d, Units::Metric).unwrap();
         // the corner passes are made by the second tool, which is the 2 mm one
-        assert!(o.moves.iter().any(|m| m.alt && m.cut));
-        assert!((crate::checks::tool_of(&d, 0, 1).unwrap().dia - 2.0).abs() < 1e-9);
+        assert!(o.moves.iter().any(|m| m.role == ToolRole::Second && m.cut));
+        assert!((crate::checks::tool_of(&d, 0, ToolRole::Second).unwrap().dia - 2.0).abs() < 1e-9);
         let f = crate::checks::run(&d, &o);
         assert!(
             !f.iter().any(|f| f.kind == crate::checks::Kind::Overcut),
@@ -240,7 +241,7 @@ mod tests {
         );
         // reading the program back agrees about which moves are the second tool's
         let r = crate::replay::replay(&o.lines, &d);
-        assert!(r.moves.iter().any(|m| m.alt && m.cut));
+        assert!(r.moves.iter().any(|m| m.role == ToolRole::Second && m.cut));
     }
 
     #[test]
@@ -297,7 +298,7 @@ mod tests {
         let tools: Vec<&String> = o.lines.iter().filter(|l| l.starts_with("(Tool:")).collect();
         assert_eq!(tools.len(), 1, "{tools:?}");
         assert!(tools[0].contains("2 mm"), "{tools:?}");
-        assert!(o.moves.iter().any(|m| m.cut && m.alt));
+        assert!(o.moves.iter().any(|m| m.cut && m.role == ToolRole::Second));
         let n: Vec<&crate::toolpath::Note> = o
             .notes
             .iter()

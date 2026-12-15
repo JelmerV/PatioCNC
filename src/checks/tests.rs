@@ -199,7 +199,7 @@ fn the_holder_hits_a_tall_clamp_that_the_cutter_passes() {
     d.machine.as_mut().unwrap().holder_on = false;
     assert!(!kinds(&d).contains(&Kind::Holder));
     assert_eq!(d.machine.as_ref().unwrap().holder, Some(40.0));
-    assert!(holder_of(&d, 0, 0).is_none());
+    assert!(holder_of(&d, 0, ToolRole::Main).is_none());
 }
 
 #[test]

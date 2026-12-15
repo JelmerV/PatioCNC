@@ -53,6 +53,7 @@ pub mod relief;
 pub mod reliefshapes;
 pub mod replay;
 pub mod rest;
+pub mod role;
 pub mod sample;
 pub mod selection;
 pub mod settings;

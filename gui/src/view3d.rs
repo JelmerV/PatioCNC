@@ -1106,8 +1106,8 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     let contacts: Vec<(usize, patiocnc_core::checks::Part)> = match &now {
         Some(n) if app.canvas.overlays.clamps => {
             let d = app.v3_data();
-            let r = patiocnc_core::checks::tool_of(d, n.op, n.which).map_or(0.0, |t| t.dia / 2.0);
-            let h = patiocnc_core::checks::holder_of(d, n.op, n.which);
+            let r = patiocnc_core::checks::tool_of(d, n.op, n.role).map_or(0.0, |t| t.dia / 2.0);
+            let h = patiocnc_core::checks::holder_of(d, n.op, n.role);
             d.clamps
                 .iter()
                 .enumerate()
@@ -1319,7 +1319,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 .map(|i| (m.from[i] + (m.to[i] - m.from[i]) * f) as f32)
                 .collect();
             // with the holder known the tool is drawn as long as it sticks out, and the holder above it
-            let holder = patiocnc_core::checks::holder_of(app.v3_data(), m.op, m.which());
+            let holder = patiocnc_core::checks::holder_of(app.v3_data(), m.op, m.role);
             let cutter_hit = contacts
                 .iter()
                 .any(|(_, p)| *p == patiocnc_core::checks::Part::Cutter);
@@ -2397,7 +2397,7 @@ fn draw_gl(
 /// The tool tip's place now: the move in progress, at the point the cutter has got to.
 struct ToolNow {
     op: usize,
-    which: usize,
+    role: patiocnc_core::role::ToolRole,
     tip: [f64; 3],
 }
 
@@ -2421,7 +2421,7 @@ fn tool_now(app: &App) -> Option<ToolNow> {
     let tip = [0, 1, 2].map(|i| m.from[i] + (m.to[i] - m.from[i]) * f);
     Some(ToolNow {
         op: m.op,
-        which: m.which(),
+        role: m.role,
         tip,
     })
 }
@@ -3072,8 +3072,7 @@ mod toolpath_mesh_tests {
             stop: false,
             pass: 1,
             op,
-            alt: false,
-            det: false,
+            role: patiocnc_core::role::ToolRole::Main,
             lap: false,
         }
     }

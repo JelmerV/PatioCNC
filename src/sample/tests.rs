@@ -1,4 +1,5 @@
 use super::*;
+use crate::role::ToolRole;
 use crate::{generate, Units};
 
 fn project(x: f64, y: f64, z: f64, inch: bool) -> ProjectData {
@@ -306,7 +307,8 @@ fn relief_sample_fits_every_machine() {
         let o = generate(&d, if inch { Units::Imperial } else { Units::Metric })
             .unwrap_or_else(|e| panic!("{x}x{y}: {e}"));
         assert!(
-            o.moves.iter().any(|m| m.alt && m.cut) && o.moves.iter().any(|m| m.det && m.cut),
+            o.moves.iter().any(|m| m.role == ToolRole::Second && m.cut)
+                && o.moves.iter().any(|m| m.role == ToolRole::Detail && m.cut),
             "{x}x{y}: roughing and detail both cut"
         );
         assert!(

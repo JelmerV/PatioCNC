@@ -51,7 +51,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `program` | The IR between the generator and the text (`Program`, `Event`). |
 | `post/` | Post engine, packages, built-in dialects, checks and property forms ([code layout](cam.md#code-layout), [authoring](../posts/authoring.md)). |
 | `toolnum` | Tool numbers and length offsets from the machine's rack. |
-| `moves`, `motion`, `sim` | The move record; acceleration-aware timing; material-removal simulation. |
+| `moves`, `role`, `motion`, `sim` | The move record and which of its operation's tools cuts it (`ToolRole`); acceleration-aware timing; material-removal simulation. |
 | `relief`, `photo`, `flute`, `rest`, `feeds` | 3D relief passes; photo V-carve; Flute math; pocket rest machining; feeds and speeds. |
 | `pieces`, `split` | Inlay plug pieces; splitting a program into files. |
 | `replay`, `verify`, `crosscheck`, `summary` | The final text read back independently: 3D replay, safety and ATC checks, motion cross-check, summary. No shared code with `toolpath` or `post`. |

@@ -12,6 +12,7 @@ use patiocnc_core::model::{Clamp, Machine, Operation, ProjectData, Tool};
 use patiocnc_core::moves::Move;
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::replay::replay;
+use patiocnc_core::role::ToolRole;
 use patiocnc_core::toolpath::{generate_cached, Cache, Cancel, GenError};
 use patiocnc_core::verify::trace;
 use patiocnc_core::{generate, machines, shapes, Output, Units};
@@ -768,8 +769,8 @@ fn evaluate_sharp_vcarve_lines(
         1.0
     };
     let machine_ref = d.machine.as_ref();
-    let v_holder = patiocnc_core::checks::holder_of(d, 0, 0);
-    let m_holder = patiocnc_core::checks::holder_of(d, 0, 1);
+    let v_holder = patiocnc_core::checks::holder_of(d, 0, ToolRole::Main);
+    let m_holder = patiocnc_core::checks::holder_of(d, 0, ToolRole::Second);
     let v_body_r = (v_raw.shank * 0.5).max(v_raw.dia * 0.5);
     let v_actual_shank_r = if v_raw.shank > 0.0 {
         v_raw.shank * 0.5
@@ -805,12 +806,20 @@ fn evaluate_sharp_vcarve_lines(
             })
             .unwrap_or(0.0);
         // Independent clamp, holder-vs-clamp, holder-vs-stock, and machine XY/Z checks on EVERY move.
-        let body_r = if mv.alt { m_body_r } else { v_body_r } + slack;
-        let holder =
-            if mv.alt { m_holder } else { v_holder }.map(|h| patiocnc_core::checks::Holder {
-                r: h.r + slack,
-                stick: h.stick,
-            });
+        let body_r = if mv.role == ToolRole::Second {
+            m_body_r
+        } else {
+            v_body_r
+        } + slack;
+        let holder = if mv.role == ToolRole::Second {
+            m_holder
+        } else {
+            v_holder
+        }
+        .map(|h| patiocnc_core::checks::Holder {
+            r: h.r + slack,
+            stick: h.stick,
+        });
         for c in &d.clamps {
             if patiocnc_core::checks::clamp_contact_seg(c, mv.from, mv.to, body_r, holder).is_some()
             {
@@ -863,7 +872,7 @@ fn evaluate_sharp_vcarve_lines(
             prev_was_lift = false;
             continue;
         }
-        let tool = if mv.alt {
+        let tool = if mv.role == ToolRole::Second {
             m_tool.expect("alt move without flat mill")
         } else {
             v_tool
@@ -880,7 +889,8 @@ fn evaluate_sharp_vcarve_lines(
         let is_vertical_plunge = xy_len <= 1e-6 && dz < -1e-9;
         if is_vertical_plunge {
             let same_spot = pending_plunge_xy.is_some_and(|(pxy, alt)| {
-                alt == mv.alt && (pxy[0] - mv.to[0]).hypot(pxy[1] - mv.to[1]) <= 1e-5
+                alt == (mv.role == ToolRole::Second)
+                    && (pxy[0] - mv.to[0]).hypot(pxy[1] - mv.to[1]) <= 1e-5
             });
             if !same_spot {
                 flush_plunges(
@@ -889,7 +899,7 @@ fn evaluate_sharp_vcarve_lines(
                     &mut prior,
                     &mut prior_vbit,
                 );
-                pending_plunge_xy = Some(([mv.to[0], mv.to[1]], mv.alt));
+                pending_plunge_xy = Some(([mv.to[0], mv.to[1]], mv.role == ToolRole::Second));
             }
         } else {
             flush_plunges(
@@ -907,8 +917,10 @@ fn evaluate_sharp_vcarve_lines(
         // descending or diagonal move, or at a horizontal move that follows another horizontal one
         // (a constant-Z cut entered at the link's own Z, with no plunge in between).
         let below = mv.from[2] < -1e-6 || mv.to[2] < -1e-6;
-        let opens_pass =
-            !mv.alt && prev_was_cut && prev_pass.is_some_and(|pp| pp != mv.pass) && below;
+        let opens_pass = mv.role != ToolRole::Second
+            && prev_was_cut
+            && prev_pass.is_some_and(|pp| pp != mv.pass)
+            && below;
         let horizontal = dz.abs() <= 1e-9;
         let lifting = xy_len <= 1e-6 && dz > 1e-9;
         let link_now = if opens_pass {
@@ -924,7 +936,7 @@ fn evaluate_sharp_vcarve_lines(
             false
         };
         prev_was_lift = lifting && in_transition;
-        let is_feed_link = link_now && !mv.alt && xy_len > 1e-6 && below;
+        let is_feed_link = link_now && mv.role != ToolRole::Second && xy_len > 1e-6 && below;
         if is_feed_link {
             feed_link_len_mm += seg_len;
         }
@@ -996,7 +1008,7 @@ fn evaluate_sharp_vcarve_lines(
             if excess > envelope_tol {
                 report.envelope_violations += 1;
             }
-            if !mv.alt
+            if mv.role != ToolRole::Second
                 && v_raw.flute > 0.0
                 && -z > v_raw.flute + 0.01
                 && v_actual_shank_r + slack - clearance > envelope_tol
@@ -1053,7 +1065,7 @@ fn evaluate_sharp_vcarve_lines(
             //    redundant roughing and V-bit backtracking.
             if i > 0 && fresh_axial < 0.005 {
                 redundant_len += sub_len;
-                if !mv.alt && xy_len > 1e-6 && !is_feed_link {
+                if mv.role != ToolRole::Second && xy_len > 1e-6 && !is_feed_link {
                     let target_d = region.ideal_depth(x, y, v_tool.k, cap_depth);
                     let at_finish_depth = (-z - target_d).abs() <= 0.06;
                     let prev_v_z = prior_vbit.carved_z(x, y);
@@ -1070,9 +1082,12 @@ fn evaluate_sharp_vcarve_lines(
         }
         if mv.from[2] < 0.0 || mv.to[2] < 0.0 {
             if is_vertical_plunge {
-                pending_plunge_segs.push((SweptSeg::new(mv.from, mv.to, tool), !mv.alt));
+                pending_plunge_segs.push((
+                    SweptSeg::new(mv.from, mv.to, tool),
+                    mv.role != ToolRole::Second,
+                ));
             } else {
-                if !mv.alt {
+                if mv.role != ToolRole::Second {
                     prior_vbit.push(SweptSeg::with_slack(mv.from, mv.to, tool, slack));
                 }
                 prior.push(SweptSeg::with_slack(mv.from, mv.to, tool, slack));
@@ -1237,7 +1252,7 @@ fn collect_metrics(name: &str, d: &ProjectData, grid_step: f64, runs: usize) -> 
     for m in out
         .moves
         .iter()
-        .filter(|m| m.cut && !m.alt && m.from[..2] != m.to[..2])
+        .filter(|m| m.cut && m.role != ToolRole::Second && m.from[..2] != m.to[..2])
     {
         let mid_x = 0.5 * (m.from[0] + m.to[0]);
         let mid_y = 0.5 * (m.from[1] + m.to[1]);
@@ -1249,7 +1264,7 @@ fn collect_metrics(name: &str, d: &ProjectData, grid_step: f64, runs: usize) -> 
     }
     let mut in_v_finish_stage = false;
     for m in &out.moves {
-        if m.alt {
+        if m.role == ToolRole::Second {
             flat_rough_time_min += m.dt;
         } else {
             if m.cut && *pass_reaches_finish.get(&m.pass).unwrap_or(&false) {
@@ -1272,7 +1287,7 @@ fn collect_metrics(name: &str, d: &ProjectData, grid_step: f64, runs: usize) -> 
                 && (*i == 0
                     || !out.moves[*i - 1].cut
                     || out.moves[*i - 1].pass != m.pass
-                    || out.moves[*i - 1].which() != m.which())
+                    || out.moves[*i - 1].role != m.role)
         })
         .count();
     let motion_commands = out
@@ -2130,7 +2145,10 @@ fn phase1_closed_loop_winding_preserved_in_climb_and_conv() {
         let mut by_pass: std::collections::BTreeMap<usize, Vec<[f64; 2]>> =
             std::collections::BTreeMap::new();
         for m in out.moves.iter().filter(|m| {
-            m.cut && !m.alt && (m.from[2] + 2.0).abs() < 0.01 && (m.to[2] + 2.0).abs() < 0.01
+            m.cut
+                && m.role != ToolRole::Second
+                && (m.from[2] + 2.0).abs() < 0.01
+                && (m.to[2] + 2.0).abs() < 0.01
         }) {
             let entry = by_pass.entry(m.pass).or_default();
             if entry.is_empty() {
@@ -2253,12 +2271,16 @@ fn phase2_mixed_width_0_to_6_roughs_only_deep_and_finishes_complete_0_to_6() {
     );
 
     let r = replay(&out.lines, &d);
-    let cuts: Vec<&Move> = r.moves.iter().filter(|m| m.cut && !m.alt).collect();
+    let cuts: Vec<&Move> = r
+        .moves
+        .iter()
+        .filter(|m| m.cut && m.role != ToolRole::Second)
+        .collect();
     // Locate the first move reaching full 6 mm finish depth and the start of the VFinish run containing it.
     let first_6mm_move = r
         .moves
         .iter()
-        .position(|m| m.cut && !m.alt && m.to[2] <= -5.85)
+        .position(|m| m.cut && m.role != ToolRole::Second && m.to[2] <= -5.85)
         .expect("must reach 6 mm target");
     let vfinish_run_start = r.moves[..first_6mm_move]
         .iter()
@@ -2293,7 +2315,7 @@ fn phase2_mixed_width_0_to_6_roughs_only_deep_and_finishes_complete_0_to_6() {
         .iter()
         .filter(|m| {
             m.cut
-                && !m.alt
+                && m.role != ToolRole::Second
                 && m.from[..2] != m.to[..2]
                 && ((m.to[0] >= 14.0 && m.to[0] <= 50.0) || (m.to[0] >= 90.0 && m.to[0] <= 126.0))
         })
@@ -2372,7 +2394,7 @@ fn phase2_two_deep_lobes_skips_shallow_bridge_in_roughing_and_finishes_continuou
     let first_6mm_move = r
         .moves
         .iter()
-        .position(|m| m.cut && !m.alt && m.to[2] <= -5.85)
+        .position(|m| m.cut && m.role != ToolRole::Second && m.to[2] <= -5.85)
         .expect("must reach 6 mm finish");
     let vfinish_run_start = r.moves[..first_6mm_move]
         .iter()
@@ -2382,7 +2404,11 @@ fn phase2_two_deep_lobes_skips_shallow_bridge_in_roughing_and_finishes_continuou
     let bridge_before = r.moves[..vfinish_run_start]
         .iter()
         .filter(|m| {
-            m.cut && !m.alt && m.from[..2] != m.to[..2] && m.to[0] >= 48.0 && m.to[0] <= 102.0
+            m.cut
+                && m.role != ToolRole::Second
+                && m.from[..2] != m.to[..2]
+                && m.to[0] >= 48.0
+                && m.to[0] <= 102.0
         })
         .count();
     assert_eq!(
@@ -2487,7 +2513,7 @@ fn phase2_single_pass_not_duplicated_and_multipass_floor_and_diamond_safe() {
     let vbit_cut_mm: f64 = r_w
         .moves
         .iter()
-        .filter(|m| m.cut && !m.alt)
+        .filter(|m| m.cut && m.role != ToolRole::Second)
         .map(move_len)
         .sum();
     // Perimeter (~736 mm over 2 passes) + 4 corner medial/residual patches (~980 mm) << 78,000 mm broad floor.
@@ -2586,7 +2612,11 @@ fn phase3_diamond_preserves_continuous_final_spine_and_island_cyclic_safe() {
     assert!(rep.max_stepdown_excess_mm <= 0.015);
     assert!(rep.max_undercut_mm < 0.12);
     let r = replay(&out.lines, &dia);
-    let first_v = r.moves.iter().position(|m| m.cut && !m.alt).unwrap();
+    let first_v = r
+        .moves
+        .iter()
+        .position(|m| m.cut && m.role != ToolRole::Second)
+        .unwrap();
     let has_continuous_spine = r.moves[first_v..].split(|m| !m.cut).any(|run| {
         let on_spine: Vec<[f64; 3]> = run
             .iter()
@@ -2729,7 +2759,7 @@ fn phase4_legal_links_and_obstacle_clamp_holder_safety() {
         .iter()
         .filter(|m| {
             m.cut
-                && !m.alt
+                && m.role != ToolRole::Second
                 && (m.from[2] - m.to[2]).abs() < 1e-6
                 && m.from[2] > 0.0
                 && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) > 0.45
@@ -2926,7 +2956,7 @@ fn phase4_flat_clearance_omits_redundant_roughing_and_preserves_finish() {
     d_missing.ops[0].p.tool2 = Some("nonexistent-flat".into());
     let out_missing = generate(&d_missing, Units::Metric).unwrap();
     assert!(
-        !out_missing.moves.iter().any(|m| m.alt),
+        !out_missing.moves.iter().any(|m| m.role == ToolRole::Second),
         "missing tool2 must emit zero flat moves"
     );
     let rep_missing = evaluate_sharp_vcarve(&d_missing, &out_missing, 0.5, 0.1, 0.012, 0.015);
@@ -4706,7 +4736,10 @@ fn integration_mixed_matrix_cold_warm_and_uncached_agree() {
                 let out = cold.unwrap();
                 assert!(
                     out.moves.iter().any(|m| m.op == 0)
-                        && out.moves.iter().any(|m| m.op == 1 && m.alt),
+                        && out
+                            .moves
+                            .iter()
+                            .any(|m| m.op == 1 && m.role == ToolRole::Second),
                     "{label}: both operations and the clearing tool cut"
                 );
                 // the oracle reads a program of one V-carve operation

@@ -7,6 +7,7 @@
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::ProjectData;
 use crate::opkind::OpKind;
+use crate::role::ToolRole;
 use crate::toolpath::Output;
 use crate::Units;
 
@@ -316,7 +317,11 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
                     add(&o.p.tool);
                 }
             } else if let Some(t) = o.p.flat_mill() {
-                if out.moves.iter().any(|m| m.op == i && m.alt && m.cut) {
+                if out
+                    .moves
+                    .iter()
+                    .any(|m| m.op == i && m.role == ToolRole::Second && m.cut)
+                {
                     add(t);
                 }
                 add(&o.p.tool);

@@ -214,8 +214,7 @@ mod tests {
             stop: false,
             pass: 0,
             op: 0,
-            alt: false,
-            det: false,
+            role: crate::role::ToolRole::Main,
             lap: false,
         }
     }

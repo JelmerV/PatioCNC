@@ -6,6 +6,8 @@
 //! rule in `docs/architecture/cam.md`), so the type both build cannot live in `toolpath`. Plain data only: nothing here decides G-code or reads it,
 //! and this module imports neither `toolpath` nor `post` (`tests/independence.rs` holds it to that).
 
+use crate::role::ToolRole;
+
 #[derive(Debug, Clone)]
 pub struct Move {
     pub from: [f64; 3],
@@ -20,25 +22,16 @@ pub struct Move {
     /// 1-based pass number inside the operation (0 = approach).
     pub pass: usize,
     pub op: usize,
-    /// Made with the operation's second tool (inlay operations use a V-bit and a flat end mill).
-    pub alt: bool,
-    /// Cut with the operation's third tool (the detail ball of a relief).
-    pub det: bool,
+    /// Which of the operation's tools cuts it: its tool, its second tool (the flat end mill of an inlay, a V-carve's clearing or a
+    /// relief's roughing; a pocket's cleanup cutter) or its detail tool (the detail ball of a relief).
+    pub role: ToolRole,
     /// The flat lap that levels the floor after the ramped passes: part of the last pass, not a pass of its own.
     pub lap: bool,
 }
 
 impl Move {
-    /// Which of the operation's tools cuts this move: 0 its tool, 1 its second tool, 2 its detail tool.
-    pub fn which(&self) -> usize {
-        if self.det {
-            2
-        } else {
-            self.alt as usize
-        }
-    }
-    /// The move's tool slot in the simulation (three per operation).
+    /// The move's tool slot in the simulation (three per operation, in [`ToolRole`] order).
     pub fn slot(&self) -> usize {
-        self.op * 3 + self.which()
+        self.op * ToolRole::ALL.len() + self.role.index()
     }
 }

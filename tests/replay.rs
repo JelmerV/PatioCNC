@@ -2,6 +2,7 @@
 use crate::common;
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::replay::{replay, Kind};
+use patiocnc_core::role::ToolRole;
 use patiocnc_core::{generate, load_project, shapes, Units};
 
 fn sample(name: &str) -> ProjectData {
@@ -79,7 +80,7 @@ fn an_inlay_with_its_second_tool_and_a_relief_replay_too() {
     shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Inlay);
     let o = generate(&f.data, Units::Metric).unwrap();
     assert!(
-        o.moves.iter().any(|m| m.alt),
+        o.moves.iter().any(|m| m.role == ToolRole::Second),
         "the inlay uses its flat end mill"
     );
     let bad = common::replay_problems(&f.data, &o, Units::Metric);
@@ -213,7 +214,10 @@ fn a_3d_relief_replays_with_its_roughing_tool() {
     let d = common::pyramid();
     for (v, d) in variants(&d) {
         let o = generate(&d, Units::Metric).unwrap();
-        assert!(o.moves.iter().any(|m| m.alt), "the flat end mill roughs");
+        assert!(
+            o.moves.iter().any(|m| m.role == ToolRole::Second),
+            "the flat end mill roughs"
+        );
         let bad = common::replay_problems(&d, &o, Units::Metric);
         assert!(bad.is_empty(), "relief/{v}: {bad:?}");
     }

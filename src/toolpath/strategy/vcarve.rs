@@ -26,6 +26,7 @@ use crate::i18n::{tr, tr_f};
 use crate::model::{Tool, Units};
 use crate::moves::Move;
 use crate::opkind::OpKind;
+use crate::role::ToolRole;
 use clearing::{
     clear_layer, components, deepest_layer, floor_area, floor_mill_fit, remaining_floor,
     split_untouched_floors, ClearLayer,
@@ -748,7 +749,7 @@ fn validate_emitted_move_segments(
         if i.is_multiple_of(256) && cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
-        let obs = checkers[movement.which()].as_ref().ok_or_else(|| {
+        let obs = checkers[movement.role.index()].as_ref().ok_or_else(|| {
             GenError::Failed(format!(
                 "Op {}: internal V-carve movement has no resolved tool",
                 k + 1
@@ -768,7 +769,7 @@ fn validate_emitted_move_segments(
                     .into())
                 }
             };
-            let stage = if movement.alt {
+            let stage = if movement.role == ToolRole::Second {
                 tr("flat clearing")
             } else {
                 tr("V-bit machining")
@@ -962,8 +963,7 @@ mod tests {
                 stop: false,
                 pass: 1,
                 op: 0,
-                alt: true,
-                det: false,
+                role: ToolRole::Second,
                 lap: false,
             };
             let result = validate_emitted_move_segments(
@@ -1003,8 +1003,7 @@ mod tests {
             stop: false,
             pass: 1,
             op: 0,
-            alt: true,
-            det: false,
+            role: ToolRole::Second,
             lap: false,
         };
         let travel_result = validate_emitted_move_segments(
@@ -1038,8 +1037,7 @@ mod tests {
             stop: false,
             pass: 1,
             op: 0,
-            alt: true,
-            det: false,
+            role: ToolRole::Second,
             lap: false,
         };
         let holder_result = validate_emitted_move_segments(

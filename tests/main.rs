@@ -69,6 +69,7 @@ mod shared_geometry;
 mod spindle;
 mod split;
 mod start_points;
+mod step_down;
 mod tabs;
 mod test_registration;
 mod timing;

@@ -74,6 +74,7 @@ than one tool.
 | `opt-start-points/` | outside (`climb`) and inside (`conv`) rectangles with shape start points | `start_points`, `apply_starts`, `path_from` in both directions |
 | `opt-open-line/` | open L-shaped polyline on the line, 3 depths | `at_end` back-and-forth cutting over multiple depths |
 | `opt-drill-peck/` | 3 circles, a drill point, a wide circle and a square, 6 mm in 2 mm pecks | nearest-first hole order, peck retracts, drill points, and the wide/non-circle notes |
+| `opt-bore/` | four circles on a 6 mm stock: a 4 mm cutter through a 7 mm and a 20 mm hole in 3 mm passes, a 6 mm cutter 3 mm into a 10 mm and a 24 mm hole (conventional, 10° helix). **Arcs off and on** | Bore: one helix for a hole under 1.9 cutter diameters, helix and rings for a wider one, both directions; with arcs on the rings and flat turns are the generator's own `G2`/`G3` (two a turn), the helix stays lines in every built-in (their arcs are XY only) |
 | `opt-vcarve-flat/` | 90° 12 mm V-bit + 3 mm flat end mill on a 60 × 40 mm rectangle, 2 mm flat depth | V-carve flat floor clearing, `floor_left` + `floor_rings` corner cleanup |
 | `opt-tabs-lead/` | outside rectangle with both auto tabs and 2 mm lead-in/out | precedence: lead-in/out arcs wrapping both plain and tabbed depth passes |
 | `opt-tabs-helix/` | outside rectangle with both auto tabs and helical entry | precedence: helical entry above the tab top, straight plunge + tabs below it |

@@ -9,6 +9,7 @@ pub fn kind_icon(k: patiocnc_core::opkind::OpKind) -> Icon {
         K::Pocket => Icon::Pocket,
         K::VCarve => Icon::VCarve,
         K::Drill => Icon::Drill,
+        K::Bore => Icon::Bore,
         K::Inlay | K::Plug => Icon::Inlay,
         K::Draw => Icon::Pen,
         _ => Icon::Profile,
@@ -42,6 +43,7 @@ pub enum Icon {
     Polygon,
     Inlay,
     Drill,
+    Bore,
     Fillet,
     Trim,
     Measure,
@@ -416,6 +418,16 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
             // a hole seen from above, with the bit going in
             painter.circle_stroke(c, 8.0 * s, st);
             painter.circle_filled(c, 3.0 * s, fg.gamma_multiply(0.6));
+        }
+        Icon::Bore => {
+            // a hole seen from above, wider than the cutter going round inside it
+            painter.circle_stroke(c, 8.0 * s, st);
+            painter.circle_filled(p(3.0, -2.0), 3.0 * s, fg.gamma_multiply(0.6));
+            painter.circle_stroke(
+                c,
+                3.6 * s,
+                Stroke::new(st.width * 0.6, fg.gamma_multiply(0.45)),
+            );
         }
         Icon::Up => line(vec![p(-7.0, 3.5), p(0.0, -3.5), p(7.0, 3.5)]),
         Icon::Down => line(vec![p(-7.0, -3.5), p(0.0, 3.5), p(7.0, -3.5)]),

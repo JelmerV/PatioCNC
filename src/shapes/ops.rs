@@ -330,6 +330,10 @@ pub fn tool_missing(d: &ProjectData, kind: OpKind) -> Option<&'static str> {
         if pens == 0 {
             return Some(tr("There is no pen in the tool list. Add one in Manage tools, or switch to a library that has pens (File → Tool library)."));
         }
+    } else if kind == OpKind::Bore {
+        if !d.tools.iter().any(|t| kind.tool_fits(t)) {
+            return Some(tr("There is no flat end mill in the tool list, and Bore needs one. Add one in Manage tools, or use Drill or Pocket."));
+        }
     } else if pens == d.tools.len() {
         return Some(tr("The tool list has only pens, and a pen can only draw. Use Draw for it, or switch to a library with cutters (File → Tool library)."));
     }
@@ -428,6 +432,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         | OpKind::Pocket
         | OpKind::VCarve
         | OpKind::Drill
+        | OpKind::Bore
         | OpKind::Draw
         | OpKind::Flute => kind,
         _ => {
@@ -484,6 +489,20 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         {
             p.tool = t.id.clone();
         }
+    }
+    if kind == OpKind::Bore {
+        // a cutter that is its full diameter at the tip, and nothing that belongs to a profile or a pocket
+        if !d.tools.iter().any(|t| t.id == p.tool && kind.tool_fits(t)) {
+            if let Some(t) = d.tools.iter().find(|t| kind.tool_fits(t)) {
+                p.tool = t.id.clone();
+            }
+        }
+        p.tabs = false;
+        p.lead = None;
+        p.tool2 = None;
+        p.rest = None;
+        p.flat = None;
+        p.helix = false;
     }
     if kind == OpKind::Flute {
         // a V-bit or a ball nose shapes a flute; the default flute tapers in and out smoothly
@@ -1081,6 +1100,27 @@ mod add_operation_tests {
                 || !f.data.tools.iter().any(|t| t.shape == "ball")
         );
         assert_eq!(op.p.pass_depth, Some(2.0));
+    }
+
+    #[test]
+    fn a_bore_operation_picks_a_flat_end_mill_and_drops_what_a_profile_had() {
+        let mut f = two_shapes();
+        let sel: Selection = ids(&f);
+        let d = &mut f.data;
+        add_operation(d, &sel, OpKind::VCarve);
+        let last = d.ops.last_mut().unwrap();
+        (last.p.tabs, last.p.helix, last.p.lead) = (true, true, Some(2.0));
+        assert!(add_operation(d, &sel, OpKind::Bore).is_some());
+        let op = d.ops.last().unwrap();
+        assert_eq!(op.p.kind, OpKind::Bore);
+        let tool = d.tools.iter().find(|t| t.id == op.p.tool).unwrap();
+        assert!(OpKind::Bore.tool_fits(tool), "{}", tool.shape);
+        assert!(!op.p.tabs && !op.p.helix && op.p.lead.is_none());
+        // without a cutter that is full width at its tip, the command refuses and says why
+        assert!(tool_missing(d, OpKind::Bore).is_none());
+        d.tools.retain(|t| !OpKind::Bore.tool_fits(t));
+        assert!(tool_missing(d, OpKind::Bore).is_some_and(|m| m.contains("flat end mill")));
+        assert!(tool_missing(d, OpKind::Pocket).is_none());
     }
 
     #[test]

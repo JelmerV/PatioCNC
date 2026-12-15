@@ -310,6 +310,13 @@ impl Package {
         };
         let mut notes = Vec::new();
         let (fits, troch_arcs, arcs) = r.plan_arcs(arcs_on, guard, &mut notes)?;
+        // the arcs the program itself holds (a strategy's exact circles) are written as arcs too
+        let arcs = arcs
+            + prog
+                .events
+                .iter()
+                .filter(|e| matches!(e, Event::Arc(_)))
+                .count();
 
         let ev = &prog.events;
         let mut fi = 0;

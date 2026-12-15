@@ -390,8 +390,8 @@ pub struct Rendered {
     pub line_ending: LineEnding,
     /// Warnings raised by the post (export notes).
     pub notes: Vec<String>,
-    /// Arcs fitted over the trochoidal loops (with the `arcs` property off), and over the whole program (with it on): for the
-    /// generator's notes.
+    /// Arcs fitted over the trochoidal loops (with the `arcs` property off), and over the whole program (with it on) together with
+    /// the arcs the program itself holds (`Event::Arc`): for the generator's notes.
     pub troch_arcs: usize,
     pub arcs: usize,
     /// The lines are numbered (the `line_numbers` property).

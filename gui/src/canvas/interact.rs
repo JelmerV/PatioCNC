@@ -7,15 +7,13 @@ use patiocnc_core::ids::OperationId;
 use patiocnc_core::shapes;
 
 use super::backdrop::{backdrop_resize, bd_press};
-use super::draw::{
-    commit_draw, draw_anchor, draw_kind, evaluate, hover_target, line_point, move_target, DrawEval,
-};
+use super::clamp_at;
+use super::draw::{draw_kind, evaluate, hover_target, move_target, DrawEval};
 use super::handles::{handle_cursor, handle_world, hit_handle, resized_bbox};
 use super::nodes::{enter_node_edit, node_interaction};
 use super::palette::selection_menu;
-use super::snap::{resolve_point, resolve_translation, same_point, FrameInput, Resolved};
+use super::snap::{resolve_point, resolve_translation, FrameInput, Resolved, Sample};
 use super::tabs::tab_interaction;
-use super::{clamp_at, finish_poly};
 
 /// Read-only outputs of the interaction phase consumed by the render phase in the same frame.
 pub(super) struct InteractOut {
@@ -40,6 +38,8 @@ pub(super) struct CanvasFrame {
     pub tol: f64,
     pub hover_ops: Vec<OperationId>,
     pub hover_op: Option<OperationId>,
+    /// Where a drag that egui reports as started this frame went down (`FrameInput::drag_origin`).
+    pub drag_origin: Option<Sample>,
 }
 
 impl CanvasFrame {
@@ -50,6 +50,8 @@ impl CanvasFrame {
             hover: self.hover_w,
             pointer: self.input.pointer,
             keys: self.input.keys,
+            press: self.drag_origin,
+            tol: self.tol,
         }
     }
 }
@@ -736,96 +738,16 @@ impl App {
                 }
             }
             // answered by the registry above (`tools::tests::the_tools_the_match_leaves_out_have_hooks`)
-            Some(Mode::Measure | Mode::Trim) => {}
-            Some(Mode::Text) => {
-                if resp.clicked_by(prim)
-                    && app.tools.text.open
-                    && app.tools.text.flow == patiocnc_core::text::Flow::Shape
-                {
-                    // along a shape the click chooses the shape to follow (the place comes from the shape, not from the click)
-                    if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) {
-                        if let Some(p) = crate::text::shape_path(app.doc.data(), h) {
-                            app.doc.set_selection([h].into_iter().collect());
-                            app.tools.text.path = p;
-                        }
-                    }
-                } else if resp.clicked_by(prim) {
-                    if let Some(w) = pointer_w {
-                        app.tools.text.pos = Some(resolve_point(app, w, keys.free()).p);
-                        app.tools.text.open = true;
-                        app.tools.text.focus = true;
-                    }
-                }
-            }
-            Some(Mode::Point | Mode::Polygon | Mode::Rect | Mode::Ellipse) => {
-                match draw_kind(app) {
-                    // shapes drawn by dragging: bolt circle (centre to first hole), grid of points (corner to corner), polygon, circle,
-                    // rectangle, ellipse. The anchor is snapped with the keys held when the button went down; the preview and the shape
-                    // made on release are the same reading of the drag (`draw::evaluate`).
-                    Some(kind) => {
-                        if resp.drag_started_by(prim) {
-                            if let Some(press) = input.drag_origin(ctx, &view) {
-                                app.canvas.drag = Drag::Draw {
-                                    start: draw_anchor(app, kind, press),
-                                    kind,
-                                };
-                            }
-                        }
-                        if resp.drag_stopped_by(prim) {
-                            if let (Drag::Draw { start, kind }, Some(cur)) =
-                                (&app.canvas.drag, pointer_w)
-                            {
-                                let e = evaluate(app, *kind, *start, cur, keys);
-                                commit_draw(app, e);
-                            }
-                            app.canvas.drag = Drag::None;
-                        }
-                    }
-                    None => {
-                        if resp.clicked_by(prim) {
-                            if let Some(w) = pointer_w {
-                                // points stay in the tool, so a row of holes is a row of clicks
-                                let p = resolve_point(app, w, keys.free()).p;
-                                let mut pt = [shapes::new_point(p, None)];
-                                app.stamp_layer(&mut pt);
-                                let r = patiocnc_core::commands::add_shapes(
-                                    &mut app.doc,
-                                    None,
-                                    pt.to_vec(),
-                                );
-                                app.command(r);
-                                app.doc.sel_mut().clear();
-                            }
-                        }
-                    }
-                }
-            }
-            Some(Mode::Line) => {
-                if resp.clicked_by(prim) {
-                    if let Some(w) = pointer_w {
-                        let (r, close) = line_point(app, &view, w, keys);
-                        if close {
-                            finish_poly(app, true);
-                        } else {
-                            if app.canvas.poly.last().is_none_or(|l| !same_point(*l, r.p)) {
-                                app.canvas.poly.push(r.p);
-                            }
-                            if resp.double_clicked() {
-                                finish_poly(app, false);
-                            }
-                        }
-                    }
-                }
-                if resp.clicked_by(PointerButton::Secondary) {
-                    if app.canvas.poly.len() >= 2 {
-                        finish_poly(app, false);
-                    } else if !app.canvas.poly.is_empty() {
-                        app.canvas.poly.clear();
-                    } else {
-                        app.ui.esc_request = true;
-                    }
-                }
-            }
+            Some(
+                Mode::Line
+                | Mode::Rect
+                | Mode::Ellipse
+                | Mode::Polygon
+                | Mode::Point
+                | Mode::Text
+                | Mode::Measure
+                | Mode::Trim,
+            ) => {}
         }
         // a drawing drag that egui no longer reports (the button came up outside, the window lost the pointer) makes nothing
         if matches!(app.canvas.drag, Drag::Draw { .. })

@@ -9,9 +9,11 @@ use patiocnc_core::shapes;
 
 pub(super) const HOOKS: Hooks = Hooks {
     event,
+    key: |_, _| {},
     hover: |_, _, _, _| None,
     cursor: |_, _| None,
     cancel: |_| false,
+    preview: |_, _, _, _, _| None,
     paint,
     hint: |app| {
         if app.canvas.shapes.trim_extend {
@@ -28,7 +30,7 @@ fn reach(app: &App) -> f64 {
 }
 
 fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
-    if let (CanvasEvent::Click, Some(w)) = (e, f.hover) {
+    if let (CanvasEvent::Click { .. }, Some(w)) = (e, f.hover) {
         let tol = reach(app);
         if trim_click(&mut app.doc, app.canvas.shapes.trim_extend, w, tol) {
             app.after_doc_edit();

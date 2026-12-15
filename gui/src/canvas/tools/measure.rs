@@ -7,6 +7,7 @@ use patiocnc_core::i18n::tr;
 
 pub(super) const HOOKS: Hooks = Hooks {
     event,
+    key: |_, _| {},
     hover: |app, _, raw, keys| Some(measure_point(app, raw, keys)),
     cursor: |_, _| Some(egui::CursorIcon::Crosshair),
     // the points stay when another tool is picked (they show again on coming back), so Esc clears them from any tool
@@ -15,6 +16,7 @@ pub(super) const HOOKS: Hooks = Hooks {
         app.canvas.measure.clear();
         had
     },
+    preview: |_, _, _, _, _| None,
     paint: |app, painter, f, next| paint_measure(app, painter, f.view, next),
     hint: |_| {
         tr("Click two points \u{b7} Shift locks to X or Y \u{b7} Alt or Ctrl: no snapping \u{b7} Esc clears")
@@ -23,7 +25,7 @@ pub(super) const HOOKS: Hooks = Hooks {
 
 /// A click sets the first point, then the second; the click after a finished measurement starts a new one.
 fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
-    if let (CanvasEvent::Click, Some(w)) = (e, f.pointer) {
+    if let (CanvasEvent::Click { .. }, Some(w)) = (e, f.pointer) {
         let q = measure_point(app, w, f.keys).p;
         if app.canvas.measure.len() >= 2 {
             app.canvas.measure.clear();

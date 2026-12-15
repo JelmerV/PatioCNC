@@ -289,21 +289,9 @@ pub(super) fn hover_target(app: &App, view: &View, raw: [f64; 2], keys: Keys) ->
     if let Some(h) = super::tools::hooks(app.canvas.mode) {
         return (h.hover)(app, view, raw, keys);
     }
-    match app.canvas.mode {
-        // Measure and Trim answer above (`tools`; `tools::tests::the_tools_the_match_leaves_out_have_hooks`)
-        Mode::Select | Mode::Node | Mode::Trim | Mode::Measure => None,
-        Mode::Text
-            if app.tools.text.open && app.tools.text.flow == patiocnc_core::text::Flow::Shape =>
-        {
-            None
-        }
-        Mode::Line => Some(line_point(app, view, raw, keys).0),
-        _ => Some(resolve_point(
-            app,
-            raw,
-            keys.bypass(draw_kind(app).map_or(Policy::Point, draw_policy)),
-        )),
-    }
+    // the tools that pick shapes rather than places; the others answer above (`tools`;
+    // `tools::tests::the_tools_the_match_leaves_out_have_hooks`)
+    None
 }
 
 /// Options of the active drawing tool, in a second bar under the palette so the palette itself stays compact.

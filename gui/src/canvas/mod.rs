@@ -34,14 +34,6 @@ use self::rulers::*;
 use self::snap::*;
 use self::tabs::*;
 
-pub(super) fn finish_poly(app: &mut App, close: bool) {
-    let op = None;
-    let pts = std::mem::take(&mut app.canvas.poly);
-    if let Some(l) = shapes::new_poly(&pts, close, op) {
-        app.add_loop(l);
-    }
-}
-
 pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // a right-click on the drawing counts as Esc: it is fed in as the key, so every place that listens for Esc answers it
     if std::mem::take(&mut app.ui.esc_request) {
@@ -71,12 +63,9 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         node_keys(ctx, app);
         return;
     }
-    let (esc, enter, c, up, down, left, right, shift) = ctx.input(|i| {
-        let free = !i.modifiers.command && !i.modifiers.alt;
+    let (esc, up, down, left, right, shift) = ctx.input(|i| {
         (
             i.key_pressed(Key::Escape),
-            i.key_pressed(Key::Enter),
-            free && i.key_pressed(Key::C),
             i.key_pressed(Key::ArrowUp),
             i.key_pressed(Key::ArrowDown),
             i.key_pressed(Key::ArrowLeft),
@@ -84,13 +73,8 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             i.modifiers.shift,
         )
     });
-    if app.canvas.mode == Mode::Line && !app.canvas.poly.is_empty() {
-        if enter {
-            finish_poly(app, false);
-        } else if c {
-            finish_poly(app, true);
-        }
-    }
+    // the keys a tool gives a meaning (Enter and C end or close a line)
+    tools::dispatch_keys(app, &tools::keys(ctx));
     if esc {
         // an open tool window (a registered tool such as fillet, combine, align, offset or clean up; tile fill; array) is closed
         // first; the selection stays for the next press
@@ -98,10 +82,8 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             app.tools.host.close();
             app.tools.tile_fill.open = false;
             app.tools.array.open = false;
-        } else if !app.canvas.poly.is_empty() {
-            app.canvas.poly.clear();
         } else if tools::cancel_pending(app) {
-            // a registered tool dropped its pending input (the measured points)
+            // a registered tool dropped its pending input (the line's points, the measured points)
         } else if !matches!(app.canvas.drag, Drag::None) {
             // M2: the drag's content and selection come back, with no step and no reused id
             app.canvas.drag = Drag::None;
@@ -392,6 +374,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         tol,
         hover_ops,
         hover_op,
+        drag_origin: input.drag_origin(&ctx, &view),
     };
 
     // ---------------------------------------------------------------- interaction

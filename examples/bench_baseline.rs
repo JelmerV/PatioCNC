@@ -299,10 +299,18 @@ fn build_array_parts_fixture() -> Fixture {
     }
 }
 
+/// How the ellipse pocket is cleared.
+#[derive(Clone, Copy, PartialEq)]
+enum Clearing {
+    Plain,
+    Adaptive,
+    Trochoidal,
+}
+
 /// A pocket on a smooth ellipse (`shapes::new_ellipse`, about 1,500 points) with a 6 mm end mill, 3 mm deep in two passes:
-/// adaptive (12 % stepover, rounded inner rings) or plain. Its rings are each offset from the one before, so this measures how
-/// the offsets cope with a dense outline over many rings.
-fn build_ellipse_pocket_fixture(adaptive: bool) -> Fixture {
+/// plain, adaptive (12 % stepover, rounded inner rings) or trochoidal (loops along the wall, plain rings inside). Its rings
+/// are each offset from the one before, so this measures how the offsets cope with a dense outline over many rings.
+fn build_ellipse_pocket_fixture(clearing: Clearing) -> Fixture {
     let mut f = shapes::blank_project();
     for (i, t) in f.data.tools.iter_mut().enumerate() {
         t.id = format!("t{:02}", i + 1);
@@ -323,7 +331,8 @@ fn build_ellipse_pocket_fixture(adaptive: bool) -> Fixture {
     p.kind = OpKind::Pocket;
     p.depth = 3.0;
     p.pass_depth = Some(1.5);
-    p.adaptive = adaptive;
+    p.adaptive = clearing == Clearing::Adaptive;
+    p.troch = clearing == Clearing::Trochoidal;
     d.ops.push(Operation {
         name: "Ellipse pocket".into(),
         id: OperationId::from_wire(1).unwrap(),
@@ -336,15 +345,17 @@ fn build_ellipse_pocket_fixture(adaptive: bool) -> Fixture {
     ));
     let digest = fixture_digest(d);
     Fixture {
-        name: if adaptive {
-            "adaptive-ellipse"
-        } else {
-            "pocket-ellipse"
+        name: match clearing {
+            Clearing::Plain => "pocket-ellipse",
+            Clearing::Adaptive => "adaptive-ellipse",
+            Clearing::Trochoidal => "trochoidal-ellipse",
         },
-        description: if adaptive {
-            "Adaptive pocket (12 %) on a 110 x 80 mm ellipse of about 1,500 points, 6 mm end mill"
-        } else {
-            "Plain pocket on the same ellipse, 6 mm end mill"
+        description: match clearing {
+            Clearing::Plain => "Plain pocket on the same ellipse, 6 mm end mill",
+            Clearing::Adaptive => {
+                "Adaptive pocket (12 %) on a 110 x 80 mm ellipse of about 1,500 points, 6 mm end mill"
+            }
+            Clearing::Trochoidal => "Trochoidal clearing of the same ellipse, 6 mm end mill",
         },
         data: f.data,
         units: Units::Metric,
@@ -423,8 +434,9 @@ fn build_fixtures() -> Result<Vec<Fixture>, String> {
     )?);
 
     out.push(build_array_parts_fixture());
-    out.push(build_ellipse_pocket_fixture(true));
-    out.push(build_ellipse_pocket_fixture(false));
+    out.push(build_ellipse_pocket_fixture(Clearing::Adaptive));
+    out.push(build_ellipse_pocket_fixture(Clearing::Plain));
+    out.push(build_ellipse_pocket_fixture(Clearing::Trochoidal));
 
     out.push(build_grid_fixture(
         5000,

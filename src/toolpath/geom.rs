@@ -3,8 +3,8 @@ use crate::clip::{self, Path};
 
 pub(super) const S: f64 = 1000.0;
 
-/// Offset without cleaning. Repeated offsets feed this uncleaned result into the next step, which keeps
-/// cleaning error from adding up.
+/// Offset without cleaning. To offset a ring again and again (pocket rings), use [`off_lean`]: thinning at the 0.02 mm of
+/// [`clean_paths`] would add up over the rings, but the raw points pile up and slow every further offset.
 pub(super) fn off_raw(region: &[Path], d: f64) -> Vec<Path> {
     clip::offset(region, d, S * 0.01)
 }
@@ -12,11 +12,12 @@ pub(super) fn off_raw(region: &[Path], d: f64) -> Vec<Path> {
 pub(super) const LEAN_TOL: f64 = S * 0.0005;
 /// [`off_raw`] of a ring first thinned to [`LEAN_TOL`]. A raw offset leaves runs of near-collinear points a few microns apart,
 /// and each further offset adds more; the engine outlines every edge with a band as wide as the distance, so its time grows
-/// with the points times the distance over the edge length. Chained over the many light rings of an adaptive pocket on a
-/// smooth curve (a 1500-point ellipse) the rings grew to 5000 points and an offset took 80 ms against 0.2 ms thinned.
-/// Thinning does not add up the way a reader might fear: each raw offset rounds a little inward, and against the true
-/// erosion (one offset of the shape by the whole distance) the thinned chain stays closer than the raw one (0.033 mm
-/// against 0.042 mm after 45 rings). The `adaptive-ellipse` fixture of `examples/bench_baseline.rs` measures it.
+/// with the points times the distance over the edge length. Chained over the rings of a pocket on a smooth curve (a
+/// 1500-point ellipse) the rings grew to 5000 points and an offset took 80 ms against 0.2 ms thinned; the raw chain also left
+/// zero-area sliver rings. Thinning does not add up the way a reader might fear: each raw offset rounds a little inward, and
+/// against the true erosion (one offset of the shape by the whole distance) the thinned chain stays closer than the raw one
+/// (0.033 mm against 0.042 mm after 45 rings). The `adaptive-ellipse`, `pocket-ellipse` and `trochoidal-ellipse` fixtures of
+/// `examples/bench_baseline.rs` measure it.
 pub(super) fn off_lean(region: &[Path], d: f64) -> Vec<Path> {
     off_raw(&clip::thin(region, LEAN_TOL), d)
 }

@@ -205,7 +205,7 @@ fn diamond_tile(
             origin_mm: origin,
             size_mm: [8.64, 12.96],
         },
-        repeat_origin_mm: CENTER,
+        offset_mm: [0.0; 2],
         rotation_deg: 0.0,
         edges: EdgeTreatment::Trim { min_area_mm2: 3.0 },
     };

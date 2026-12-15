@@ -7,6 +7,7 @@ use crate::model::ProjectData;
 use super::{OFFSET_ARC_TOLERANCE, S};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OffsetSide {
     Inside,
     Outside,

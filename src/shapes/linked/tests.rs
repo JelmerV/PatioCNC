@@ -306,7 +306,7 @@ fn refresh_skips_an_unchanged_fill_but_never_keeps_a_stale_one() {
             size_mm: 6.0,
             coverage: 0.8,
         },
-        repeat_origin_mm: [0.0; 2],
+        offset_mm: [0.0; 2],
         rotation_deg: 0.0,
         edges: EdgeTreatment::Trim { min_area_mm2: 0.0 },
     };
@@ -376,7 +376,7 @@ fn a_linked_result_is_one_unit_and_moves_with_its_selected_sources() {
             size_mm: 10.0,
             coverage: 0.5,
         },
-        repeat_origin_mm: [0.0; 2],
+        offset_mm: [0.0; 2],
         rotation_deg: 0.0,
         edges: EdgeTreatment::WholeShapes,
     };
@@ -477,7 +477,7 @@ fn nest_does_not_turn_a_tile_fill_or_a_linked_inlay() {
             size_mm: 10.0,
             coverage: 0.5,
         },
-        repeat_origin_mm: [0.0; 2],
+        offset_mm: [0.0; 2],
         rotation_deg: 0.0,
         edges: EdgeTreatment::WholeShapes,
     };
@@ -488,4 +488,40 @@ fn nest_does_not_turn_a_tile_fill_or_a_linked_inlay() {
     // a plain shape, or the fill's boundary alone, turns as before
     assert!(crate::why::nest_turning(doc.data(), &wire(&[ids[1]])).is_none());
     assert!(crate::why::nest_turning(doc.data(), &wire(&[ids[0]])).is_none());
+}
+
+#[test]
+fn a_tile_fill_is_anchored_to_its_boundary_and_moves_with_it() {
+    use crate::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
+    let (mut doc, ids) = doc_with(&[([0.0, 0.0], [43.0, 37.0])]);
+    let fill = TileFill {
+        boundary: ids[0],
+        keep_outs: vec![],
+        pattern: Pattern::Preset {
+            shape: Preset::Diamond,
+            size_mm: 6.0,
+            coverage: 0.8,
+        },
+        offset_mm: [1.0, 0.5],
+        rotation_deg: 15.0,
+        edges: EdgeTreatment::Trim { min_area_mm2: 0.0 },
+    };
+    edit(&mut doc, |d| put(d, None, Feature::Tile { fill }, None)).unwrap();
+    let tiles =
+        |d: &ProjectData| -> Vec<Vec<i64>> { members(d, 1).map(|l| l.pts.clone()).collect() };
+    let before = tiles(doc.data());
+    // the boundary alone moves by an amount that is no multiple of the lattice: the same tiles, moved as far
+    crate::commands::translate_selection(&mut doc, &wire(&[ids[0]]), 3.3, -1.7).unwrap();
+    let after = tiles(doc.data());
+    assert_eq!(after.len(), before.len());
+    for (a, b) in after.iter().zip(&before) {
+        assert_eq!(a.len(), b.len());
+        for (p, q) in a.chunks_exact(2).zip(b.chunks_exact(2)) {
+            assert!(
+                (p[0] - q[0] - 3300).abs() <= 2 && (p[1] - q[1] + 1700).abs() <= 2,
+                "{p:?} {q:?}"
+            );
+        }
+    }
+    assert!(check_cutting(doc.data()).is_ok());
 }

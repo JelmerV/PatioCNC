@@ -21,6 +21,7 @@ pub struct Grid {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EdgeTreatment {
     Trim { min_area_mm2: f64 },
     WholeShapes,

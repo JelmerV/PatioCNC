@@ -1,6 +1,8 @@
 //! The registered tools in the app (Ext 3, E1/E2): the action list reads the registry, the host's preview is the applied
 //! result, Apply never writes a stale plan, and the window keeps its values.
 use super::*;
+
+mod layout;
 use crate::app::actions::{action, ActionId, ACTIONS};
 use crate::app::ToolWin;
 use eframe::egui::{Pos2, Rect};

@@ -20,7 +20,6 @@ mod array;
 #[cfg(test)]
 mod audit;
 mod backup;
-mod boxgen;
 mod canvas;
 mod checkui;
 mod cleanup;
@@ -30,14 +29,12 @@ mod compareui;
 mod crash;
 mod csd;
 mod cutcues;
-mod cutter;
 mod delask;
 mod display_dpi;
 mod dynin;
 mod editpoints;
 mod exportui;
 mod fields;
-mod fingers;
 #[cfg(test)]
 mod fuzz;
 mod gallery;
@@ -58,7 +55,6 @@ mod memo;
 mod model3d;
 mod msg;
 mod multiopui;
-mod nest;
 mod objlist;
 mod osnap;
 mod panels;
@@ -500,9 +496,9 @@ impl App {
         self.sync_prefs(ctx);
         update::window(ctx, &mut self.ui);
         self.one_tool_window();
+        // the registered shape tools' window, then the tools with a window of their own (`app::tool_windows::WINDOWS`)
         toolhost::dialog(ctx, self);
-        self.tile_fill_dialog(ctx);
-        let anchor = csd::anchor(self);
+        self.draw_tool_windows(ctx);
         shortcuts::window(ctx, &mut self.ui.win.shortcuts);
         about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);
         setup::window(ctx, self);
@@ -531,33 +527,7 @@ impl App {
         self.layer_edit_window(ctx);
         compareui::window(ctx, self);
         exportui::window(ctx, self);
-        array::dialog(ctx, self);
-        nest::dialog(ctx, self);
         editpoints::dialog(ctx, self);
-        fingers::dialog(ctx, self);
-        if let Some((spec, fill)) = surface::dialog(
-            ctx,
-            &mut self.tools,
-            &self.doc,
-            &mut self.ui.win.tools,
-            anchor,
-        ) {
-            if self.run_tool("surface", |a| a.add_surface(&spec, fill)) {
-                self.tools.surface.open = false;
-                self.tools.surface.spec = None;
-            }
-        }
-        if let Some(p) = reliefgen::dialog(ctx, &mut self.tools, &self.doc, anchor) {
-            match self.make_relief(&p) {
-                Ok(note) => {
-                    self.tools.note = None;
-                    self.say(app::Level::Info, note);
-                    self.tools.reliefgen.open = false;
-                }
-                Err(e) => self.tools.note = Some(("relief", e)),
-            }
-        }
-        boxgen::dialog(ctx, self);
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =
             trace::dialog(ctx, &mut self.tools.trace)

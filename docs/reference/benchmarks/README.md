@@ -2,6 +2,50 @@
 
 R0 (#89) provides baseline-metrics.json. R5 (#96) compares pipeline and workload JSON from baseline 4230f55 to candidate, then merge-main, merge-pr and merge-final runs (look for merge-{pipeline,workloads}-{main,pr,final}). Compare only matched profiles, workloads and hardware. Use the [measurement procedure](../../engineering/testing-and-performance.md) before asserting a regression or setting budgets.
 
+## Adaptive pockets on dense curves
+
+`cargo run --locked --release --example bench_baseline -- --runs 5 --only ellipse`, main `5eaf4c6` against the candidate that
+thins each adaptive ring before the next offset (`off_lean` in `src/toolpath/geom.rs`). Both were built in `--release` and run
+one after the other on the same idle container (`plan.rs` and `geom.rs` are the same on `777a2c0`, the base of this change). Cold generation is the median of 5 runs, with the interquartile range.
+
+| Fixture | Main cold (ms) | Candidate cold (ms) | Change | Moves | Output |
+|---|---:|---:|---:|---:|---|
+| `adaptive-ellipse`: adaptive (12 %) pocket, 110 × 80 mm ellipse of ~1,500 points, 6 mm tool | 9,319 (IQR 420) | 418 (IQR 11) | −95.5 % (22×) | 11,102 → 11,045 | rings within 0.03 mm of the inset, see below |
+| `pocket-ellipse`: plain pocket on the same ellipse | 467 (IQR 58) | 432 (IQR 19) | within noise | 3,429 → 3,429 | byte-identical (unchanged path) |
+
+Peak RSS (`VmHWM`) for the two fixtures: 20.5 MiB on main, 16.7 MiB on the candidate.
+
+**Reading it:**
+- The cost was the offset engine, not the planner. It outlines every edge with a band as wide as the offset distance, so a
+  ring of thousands of micron-short edges (left by chaining raw offsets) makes each band overlap hundreds of others. A
+  4,000-point chained ring took 83 ms to offset; thinned to 0.02 mm it had 99 points and took 0.2 ms. Profiled with
+  stage timers: 10.2 s of the 10.25 s CLI run was `prepare`, almost all of it in the four offsets per adaptive ring.
+- Thinning to 0.5 µm keeps the rings at least as close to the true inset (one offset of the shape by the whole distance) as
+  the raw chain did: 22.4 µm against 25.7 µm off it at ring 40 with a 6 mm tool, and 25.5 µm against 25.5 µm with a 3 mm tool.
+  The raw chain also emitted a rounded ring 1.5 mm outside the ring it rounds, plus zero-area sliver rings; the candidate does
+  not (`adaptive_rings_keep_their_distance_from_the_walls`).
+- Plain pockets kept their raw chain in that change; the next one thins them too (below).
+
+### Plain pockets
+
+The same thinning for every pocket ring chain (plain pockets, rest machining, inlay pockets, V-carve flat clearing, and the
+loop ring and inner rings of trochoidal clearing). `bench_baseline --runs 5` in full, the candidate against the head of #136,
+release, one after the other on the same container. The trochoidal row came later, with `--only trochoidal`, against the
+same code with only the trochoidal chain put back to raw offsets:
+
+| Fixture | Before (ms) | After (ms) | Output |
+|---|---:|---:|---|
+| `pocket-ellipse` | 378.9 (IQR 3.3) | 66.2 (IQR 1.5) | 3,429 → 3,407 moves, within 0.03 mm |
+| `array-parts-expand` (pockets in a Part array) | 597.1 (IQR 7.2), edit 575.3 | 380.2 (IQR 20.8), edit 377.6 | 21,382 → 21,457 moves |
+| `adaptive-ellipse` | 354.4 (IQR 20.4) | 373.3 (IQR 11.8) | unchanged |
+| `trochoidal-ellipse` | 482.1 (IQR 12.7) | 73.8 (IQR 6.5) | 14,999 → 14,964 moves |
+
+Fixtures whose code path and output do not change moved within run-to-run noise on this shared 4-core container:
+`grid-5k-shapes` measured 454, 522 and 484 ms in three runs, `complex-vcarve` 1,165, 1,189 and 1,244 ms with byte-identical
+output. Read the table only for the pocket fixtures. The old plain chain also left two zero-area sliver rings a stepover out
+of place in the 40 % ellipse pocket, and the old trochoidal chain one at generation 6 of the same ellipse, 2.4 mm inside
+where it belongs (`pocket_rings_keep_their_distance_from_the_walls`); the thinned chains do not.
+
 ## V-carve integration (#95)
 
 

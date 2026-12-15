@@ -2,7 +2,7 @@
 //! rotate by an angle, and adding a drawn shape. Each makes one step; the ones that make new objects select them.
 
 use crate::selection::Selection;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use super::{run, run_selecting, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
@@ -94,37 +94,6 @@ pub fn offset(
     )?;
     Ok(Outcome {
         value: skips,
-        changed: o.changed,
-        revision: o.revision,
-    })
-}
-
-/// Combine: `result` (the union, difference, intersection or exclusion of the shapes `ids`) is added, and with `keep`
-/// false the shapes `ids` go. The results become the selection.
-pub fn combine(
-    doc: &mut Document,
-    ids_in: &[ObjectId],
-    result: Vec<LoopData>,
-    keep: bool,
-) -> Result<Outcome<()>, EditError> {
-    let o = run_selecting(
-        doc,
-        Some(tr("Combine shapes")),
-        |d| {
-            if !keep {
-                let idx_set: HashSet<ObjectId> = ids_in.iter().copied().collect();
-                d.loops.retain(|l| !idx_set.contains(&l.id));
-                shapes::tabs_drop(&mut d.ops, ids_in);
-            }
-            let start = d.loops.len();
-            d.loops.extend(result);
-            ids::normalize(d);
-            d.loops[start..].iter().map(|l| l.id).collect::<Selection>()
-        },
-        |made| Some(made.clone()),
-    )?;
-    Ok(Outcome {
-        value: (),
         changed: o.changed,
         revision: o.revision,
     })
@@ -393,19 +362,22 @@ pub struct Placement {
 
 /// Nest shapes: each unit turns about the centre of its box and moves so its box starts at its place, as one step.
 pub fn nest(doc: &mut Document, moves: &[Placement]) -> Result<Outcome<()>, EditError> {
-    run(doc, Some(tr("Nest shapes")), |d| {
-        for m in moves {
-            let b = m.bbox;
-            let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-            if m.angle != 0.0 {
-                let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &m.unit);
-                shapes::rotate_selection(&mut d.loops, &mut d.ops, &m.unit, c, m.angle, &tabs0);
-                parts::rotate_instances(d, &m.unit, c, m.angle);
-            }
-            let Some(nb) = parts::selection_bbox(d, &m.unit) else {
-                continue;
-            };
-            parts::translate_selection(d, &m.unit, m.at[0] - nb[0], m.at[1] - nb[1]);
+    run(doc, Some(tr("Nest shapes")), |d| place(d, moves))
+}
+
+/// The placements of [`nest`], on a working copy (shared with the Nest tool's plan, `crate::tools::nest`).
+pub(crate) fn place(d: &mut ProjectData, moves: &[Placement]) {
+    for m in moves {
+        let b = m.bbox;
+        let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+        if m.angle != 0.0 {
+            let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &m.unit);
+            shapes::rotate_selection(&mut d.loops, &mut d.ops, &m.unit, c, m.angle, &tabs0);
+            parts::rotate_instances(d, &m.unit, c, m.angle);
         }
-    })
+        let Some(nb) = parts::selection_bbox(d, &m.unit) else {
+            continue;
+        };
+        parts::translate_selection(d, &m.unit, m.at[0] - nb[0], m.at[1] - nb[1]);
+    }
 }

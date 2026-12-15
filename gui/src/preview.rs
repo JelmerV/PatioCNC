@@ -52,11 +52,6 @@ impl App {
             self.canvas.ghost.clear_if(owner);
             return;
         }
-        // locked shapes and linked results are not changed, so there is nothing to show
-        if self.tool_refused(owner).is_some() {
-            self.canvas.ghost.clear_if(owner);
-            return;
-        }
         let mut h = std::collections::hash_map::DefaultHasher::new();
         owner.hash(&mut h);
         params.hash(&mut h);

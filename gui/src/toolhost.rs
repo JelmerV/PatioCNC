@@ -290,6 +290,7 @@ fn status(app: &App, d: &ToolDescriptor, avail: &Result<(), Unavailable>) -> Str
     }
     let n = app.doc.selection().len();
     match (avail, d.scope) {
+        (_, Scope::Adds) => tr("Adds new shapes to the drawing.").into(),
         (Err(Unavailable::Needs(why)), _) if n > 0 => tr(why).into(),
         (_, Scope::SelectionOrAll) if n == 0 => {
             tr("Working on the whole drawing (select shapes to limit it).").into()
@@ -343,14 +344,10 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         // a tool that takes the whole drawing plans it only on Apply once the drawing is large: the plan would otherwise
         // run again on every value typed
         Ok(()) if plans_on_apply_only(app, d) => None,
-        Ok(()) => app.shape_tool_plan(t).and_then(|p| {
-            let level = if p.warns() {
-                Level::Warning
-            } else {
-                Level::Info
-            };
-            p.message().map(|m| (level, m))
-        }),
+        // only what the plan warns of: a note that tells what the tool did is true after Apply, and goes to the banner then
+        Ok(()) => app
+            .shape_tool_plan(t)
+            .and_then(|p| p.warning().map(|m| (Level::Warning, m))),
     }
     .or_else(|| {
         app.tools

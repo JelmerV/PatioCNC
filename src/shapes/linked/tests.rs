@@ -488,6 +488,24 @@ fn nest_does_not_turn_a_tile_fill_or_a_linked_inlay() {
     // a plain shape, or the fill's boundary alone, turns as before
     assert!(crate::why::nest_turning(doc.data(), &wire(&[ids[1]])).is_none());
     assert!(crate::why::nest_turning(doc.data(), &wire(&[ids[0]])).is_none());
+    // the Nest tool refuses the turn, and still nests the unit without turning
+    use crate::tools::{nest, ToolContext, TypedTool};
+    let ctx = ToolContext {
+        selection: &unit,
+        ..ToolContext::of(&doc)
+    };
+    let params = |angles: Vec<f64>| nest::Params {
+        gap: 2.0,
+        margin: 2.0,
+        outlines: false,
+        holes: false,
+        angles,
+    };
+    let turned = nest::Nest::edits(&ctx, &params(vec![0.0, 90.0]));
+    assert!(turned.edits.is_empty());
+    assert_eq!(turned.notes[0].id, nest::NO_TURNING);
+    let straight = nest::Nest::edits(&ctx, &params(vec![0.0]));
+    assert!(straight.notes.iter().all(|n| n.id != nest::NO_TURNING));
 }
 
 #[test]

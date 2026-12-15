@@ -777,7 +777,6 @@ fn tip_why(tip: &str, why: Option<&str>) -> String {
         None => tip.to_string(),
     }
 }
-/// `icon_button`, greyed out with its reason when `why` gives one.
 /// The palette icon of registered shape tool `id`, if it has one.
 pub fn of_tool(id: patiocnc_core::tools::ToolId) -> Option<Icon> {
     use patiocnc_core::tools;
@@ -790,6 +789,7 @@ pub fn of_tool(id: patiocnc_core::tools::ToolId) -> Option<Icon> {
     }
 }
 
+/// `icon_button`, greyed out with its reason when `why` gives one.
 pub fn icon_button_why(
     ui: &mut Ui,
     icon: Icon,

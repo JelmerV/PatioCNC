@@ -8,13 +8,17 @@
 //! what its value may be ([`range`]), what it is when not set ([`default`]), whether it hides behind *Advanced options* ([`group`],
 //! [`folded`]) and what a change makes follow ([`on_change`]). The GUI holds no rule of its own about which kind shows what:
 //! `gui/src/panels/` compares no kind (`tests/opkind_cards.rs` checks both that and the table against `tests/data/op_card_rows.json`,
-//! the rows the card drew before the table existed).
+//! the rows the card drew before the table existed). [`Setting::fields`] and [`WIRE_KEYS`] say which key of the project file a setting
+//! holds and who owns each key; [`Setting::spec`] is the setting as a typed field of `crate::settings` (Ext 7a, metadata only).
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::i18n::{n_, tr_dyn};
 use crate::model::{CustomFeeds, OpParams, Tool};
+
+mod fields;
+pub use fields::{KeyClass, NoSpec, WireKey, WIRE_KEYS};
 
 /// The type of an operation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]

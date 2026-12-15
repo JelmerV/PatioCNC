@@ -1,6 +1,36 @@
 //! The Measure tool: two clicks give the distance, the X and Y differences and the angle between the points. Nothing is saved.
-use super::*;
+use super::{CanvasEvent, Hooks, ToolFrame};
+use crate::app::{App, View};
+use crate::canvas::draw::measure_point;
+use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use patiocnc_core::i18n::tr;
+
+pub(super) const HOOKS: Hooks = Hooks {
+    event,
+    hover: |app, _, raw, keys| Some(measure_point(app, raw, keys)),
+    cursor: |_, _| Some(egui::CursorIcon::Crosshair),
+    // the points stay when another tool is picked (they show again on coming back), so Esc clears them from any tool
+    cancel: |app| {
+        let had = !app.canvas.measure.is_empty();
+        app.canvas.measure.clear();
+        had
+    },
+    paint: |app, painter, f, next| paint_measure(app, painter, f.view, next),
+    hint: |_| {
+        tr("Click two points \u{b7} Shift locks to X or Y \u{b7} Alt or Ctrl: no snapping \u{b7} Esc clears")
+    },
+};
+
+/// A click sets the first point, then the second; the click after a finished measurement starts a new one.
+fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
+    if let (CanvasEvent::Click, Some(w)) = (e, f.pointer) {
+        let q = measure_point(app, w, f.keys).p;
+        if app.canvas.measure.len() >= 2 {
+            app.canvas.measure.clear();
+        }
+        app.canvas.measure.push(q);
+    }
+}
 
 /// A length in the unit the app shows.
 fn len(app: &App, v: f64) -> String {
@@ -19,12 +49,7 @@ fn trim_zeros(v: f64) -> String {
 }
 
 /// `next` is where a click would put the second point (`draw::measure_point`, the same reading the click uses).
-pub(super) fn paint_measure(
-    app: &App,
-    painter: &egui::Painter,
-    view: &View,
-    next: Option<[f64; 2]>,
-) {
+fn paint_measure(app: &App, painter: &egui::Painter, view: &View, next: Option<[f64; 2]>) {
     let a = match app.canvas.measure.first() {
         Some(a) => *a,
         None => return,

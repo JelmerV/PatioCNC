@@ -29,17 +29,7 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
     app.canvas.node_edit = None;
     app.canvas.node_drag = NodeDrag::None;
     // the drawing tools start from a clean slate: nothing stays selected behind the new shape
-    if matches!(
-        m,
-        Mode::Line
-            | Mode::Rect
-            | Mode::Ellipse
-            | Mode::Polygon
-            | Mode::Point
-            | Mode::Text
-            | Mode::Trim
-            | Mode::Measure
-    ) {
+    if super::tools::of(m).clears_selection {
         app.doc.sel_mut().clear();
     }
     // the text window opens with the tool, so a position can be typed without clicking first

@@ -9,7 +9,6 @@ use patiocnc_core::shapes;
 mod backdrop;
 mod draw;
 mod handles;
-mod measure;
 mod nodes;
 mod palette;
 mod rulers;
@@ -25,7 +24,7 @@ pub(crate) fn rulers_tick_step(scale: f32, k: f64) -> (f64, usize) {
 mod interact;
 mod render;
 mod tabs;
-mod trim;
+mod tools;
 use self::handles::*;
 use self::interact::CanvasFrame;
 use self::nodes::*;
@@ -101,8 +100,8 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             app.tools.array.open = false;
         } else if !app.canvas.poly.is_empty() {
             app.canvas.poly.clear();
-        } else if !app.canvas.measure.is_empty() {
-            app.canvas.measure.clear();
+        } else if tools::cancel_pending(app) {
+            // a registered tool dropped its pending input (the measured points)
         } else if !matches!(app.canvas.drag, Drag::None) {
             // M2: the drag's content and selection come back, with no step and no reused id
             app.canvas.drag = Drag::None;
@@ -228,9 +227,9 @@ impl App {
 pub use self::backdrop::scale_dialog;
 pub fn canvas(ui: &mut Ui, app: &mut App) {
     let ctx = ui.ctx().clone();
-    // the step's rules: Operations draws nothing and moves nothing unless Arrange is on
+    // the step's rules: Operations draws nothing and moves nothing unless Arrange is on; a tool the step does not allow is left
     let policy = app.ui.canvas_policy();
-    if !policy.draw && !matches!(app.canvas.mode, Mode::Select | Mode::Measure) {
+    if !(tools::of(app.canvas.mode).allowed)(&policy) {
         app.choose_tool(Mode::Select);
     }
     if !policy.edit_points && app.canvas.node_edit.is_some() {

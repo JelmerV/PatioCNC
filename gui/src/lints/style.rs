@@ -19,7 +19,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "labels, badges and handles on the drawing, sized to the sheet",
     ),
     (
-        "canvas/measure.rs",
+        "canvas/tools/measure.rs",
         1,
         "the measuring tape's label on the drawing",
     ),

@@ -286,15 +286,18 @@ pub(super) fn measure_point(app: &App, raw: [f64; 2], keys: Keys) -> Resolved {
 /// The resolved pointer of a placing tool before any click or drag: what the marker, the coordinates and the typed-value fields that
 /// follow the pointer use. None in the tools that pick shapes rather than places.
 pub(super) fn hover_target(app: &App, view: &View, raw: [f64; 2], keys: Keys) -> Option<Resolved> {
+    if let Some(h) = super::tools::hooks(app.canvas.mode) {
+        return (h.hover)(app, view, raw, keys);
+    }
     match app.canvas.mode {
-        Mode::Select | Mode::Node | Mode::Trim => None,
+        // Measure and Trim answer above (`tools`)
+        Mode::Select | Mode::Node | Mode::Trim | Mode::Measure => None,
         Mode::Text
             if app.tools.text.open && app.tools.text.flow == patiocnc_core::text::Flow::Shape =>
         {
             None
         }
         Mode::Line => Some(line_point(app, view, raw, keys).0),
-        Mode::Measure => Some(measure_point(app, raw, keys)),
         _ => Some(resolve_point(
             app,
             raw,

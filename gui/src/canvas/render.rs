@@ -15,11 +15,9 @@ use super::backdrop::bd_corner;
 use super::draw::{paint_alignment, point_centre, DrawHud};
 use super::handles::handle_screen;
 use super::interact::{CanvasFrame, InteractOut};
-use super::measure::paint_measure;
 use super::nodes::node_at;
 use super::rulers::{draw_axes, draw_rulers, RULER};
 use super::tabs::{self, hovered_tab, nearest_outline, TAB_REACH_PX};
-use super::trim::{trim_hover, TrimHover};
 
 /// Precomputed read-only snapshots prepared before the render phase so [`paint`] needs only `&App`.
 pub(super) struct RenderPrep {
@@ -1374,43 +1372,7 @@ pub(super) fn paint(
             th.shape_selected(),
         );
     }
-    if app.canvas.mode == Mode::Measure {
-        paint_measure(app, painter, &view, hover_target.map(|t| t.p));
-    }
-    if app.canvas.mode == Mode::Trim {
-        if let Some(w) = hover_w {
-            match trim_hover(app, w, 8.0 / app.canvas.scale as f64) {
-                Some(TrimHover::Trim(_, plan)) => {
-                    painter.add(egui::Shape::line(
-                        plan.remove.iter().map(|q| to_s(*q)).collect(),
-                        Stroke::new(4.0_f32, Color32::from_rgb(220, 50, 47)),
-                    ));
-                }
-                Some(TrimHover::Extend(_, plan)) => {
-                    painter.line_segment(
-                        [to_s(plan.from), to_s(plan.to)],
-                        Stroke::new(3.0_f32, Color32::from_rgb(40, 160, 90)),
-                    );
-                    painter.circle_filled(to_s(plan.to), 4.0, Color32::from_rgb(40, 160, 90));
-                }
-                Some(TrimHover::Nothing) => {
-                    let m = if app.canvas.shapes.trim_extend {
-                        "nothing to run on to"
-                    } else {
-                        "nothing crosses here"
-                    };
-                    painter.text(
-                        to_s(w) + Vec2::new(12.0, 14.0),
-                        egui::Align2::LEFT_TOP,
-                        m,
-                        egui::FontId::proportional(12.0),
-                        th.hud(),
-                    );
-                }
-                None => {}
-            }
-        }
-    }
+    super::tools::paint(app, painter, &frame.tool_frame(), hover_target.map(|t| t.p));
     if let Some(h) = hover_w {
         // the point a tool would use (the end of a drawing drag, the placing tool's point), else the pointer itself
         let target = draw_eval

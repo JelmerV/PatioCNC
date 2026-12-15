@@ -532,6 +532,9 @@ pub static REGISTRY: &[&dyn ShapeTool] = &[
     &corners::CORNERS_TOOL,
     &offset::OFFSET,
     &clean::CLEAN,
+    &nest::NEST,
+    &fingers::FINGERS,
+    &boxes::BOX,
 ];
 
 /// The registered tool with id `id`.

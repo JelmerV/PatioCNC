@@ -426,12 +426,9 @@ impl App {
 
     /// Safety net for any way of opening a tool window: when more than one is open, the one opened last stays.
     pub fn one_tool_window(&mut self) {
-        const FIXED: [ToolWin; 7] = [
+        const FIXED: [ToolWin; 4] = [
             ToolWin::TileFill,
             ToolWin::Array,
-            ToolWin::Nest,
-            ToolWin::Fingers,
-            ToolWin::Box,
             ToolWin::Surface,
             ToolWin::Relief,
         ];
@@ -467,43 +464,20 @@ impl App {
                 self.array_load();
                 self.tools.array.open = true;
             }
-            ToolWin::Nest => self.tools.nest.open = true,
-            ToolWin::Fingers => self.tools.fingers.open = true,
-            ToolWin::Box => self.tools.boxgen.open = true,
             ToolWin::Surface => self.tools.surface.open = true,
             ToolWin::Relief => self.tools.reliefgen.open = true,
         }
     }
 
-    /// Runs a tool that changes the selected shapes and shows its message, if any. True when the drawing changed, so the
-    /// tool's window can close; when nothing happened it stays open for new values.
-    /// The tools that change or replace the selected shapes: they leave locked ones alone.
-    pub fn changes_selection(tool: &str) -> bool {
-        matches!(tool, "fingers" | "nest")
-    }
-
-    /// Why tool `tool` leaves the selection alone: some of it is locked, or it holds the result of a linked feature that the
-    /// tool would move without its sources or reshape (Nest only moves, so it takes a result together with its sources).
-    pub fn tool_refused(&self, tool: &str) -> Option<&'static str> {
-        if !Self::changes_selection(tool) {
-            return None;
-        }
-        let (d, sel) = (self.doc.data(), self.doc.selection());
-        patiocnc_core::why::linked(d, sel)
-            .or_else(|| (tool != "nest").then(|| patiocnc_core::why::reshape_selection(d, sel)).flatten())
-            .or_else(|| self.sel_locked().then_some(patiocnc_core::i18n::n_("Some of the selected shapes are locked (their layer or drawing): unlock them first.")))
-    }
-
+    /// Runs a tool of its own window (not a registered shape tool) and shows its message, if any. True when the drawing
+    /// changed, so the tool's window can close; when nothing happened it stays open for new values. The registered tools
+    /// refuse a locked or linked selection themselves (`patiocnc_core::tools`).
     pub fn run_tool(
         &mut self,
         tool: &'static str,
         f: impl FnOnce(&mut App) -> Option<String>,
     ) -> bool {
         self.tools.note = None;
-        if let Some(why) = self.tool_refused(tool) {
-            self.tools.note = Some((tool, tr(why).into()));
-            return false;
-        }
         // the tool edits through `App::edit`, which bumps the edit version only when the project changed
         let ver = self.doc.edit_ver();
         let msg = f(self);

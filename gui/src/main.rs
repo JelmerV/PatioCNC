@@ -20,7 +20,6 @@ mod array;
 #[cfg(test)]
 mod audit;
 mod backup;
-mod boxgen;
 mod canvas;
 mod checkui;
 mod cleanup;
@@ -30,14 +29,12 @@ mod compareui;
 mod crash;
 mod csd;
 mod cutcues;
-mod cutter;
 mod delask;
 mod display_dpi;
 mod dynin;
 mod editpoints;
 mod exportui;
 mod fields;
-mod fingers;
 #[cfg(test)]
 mod fuzz;
 mod gallery;
@@ -58,7 +55,6 @@ mod memo;
 mod model3d;
 mod msg;
 mod multiopui;
-mod nest;
 mod objlist;
 mod osnap;
 mod panels;
@@ -532,9 +528,7 @@ impl App {
         compareui::window(ctx, self);
         exportui::window(ctx, self);
         array::dialog(ctx, self);
-        nest::dialog(ctx, self);
         editpoints::dialog(ctx, self);
-        fingers::dialog(ctx, self);
         if let Some((spec, fill)) = surface::dialog(
             ctx,
             &mut self.tools,
@@ -557,7 +551,6 @@ impl App {
                 Err(e) => self.tools.note = Some(("relief", e)),
             }
         }
-        boxgen::dialog(ctx, self);
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =
             trace::dialog(ctx, &mut self.tools.trace)

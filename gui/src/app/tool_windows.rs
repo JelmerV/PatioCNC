@@ -4,8 +4,8 @@ use crate::app::ToolWin;
 /// All floating tool dialogs and generators owned by `App`.
 #[derive(Default)]
 pub struct ToolWindows {
-    /// The registered shape tools' window (`toolhost`): Combine, Align, Fillet and chamfer, Offset, Clean up, and every tool
-    /// `patiocnc_core::tools::REGISTRY` adds.
+    /// The registered shape tools' window (`toolhost`): Combine, Align, Fillet and chamfer, Offset, Clean up, Nest, Finger
+    /// joint, Box and every tool `patiocnc_core::tools::REGISTRY` adds.
     pub host: crate::toolhost::ToolHost,
     pub tile_fill: crate::tile_fill::TileFillTool,
     pub text: crate::text::TextTool,
@@ -17,11 +17,8 @@ pub struct ToolWindows {
     pub model3d: crate::model3d::ModelTool,
     pub picrelief: crate::picrelief::PicRelief,
     pub array: crate::array::ArrayTool,
-    pub nest: crate::nest::NestTool,
-    pub fingers: crate::fingers::FingerTool,
     pub surface: crate::surface::SurfaceTool,
     pub reliefgen: crate::reliefgen::ReliefTool,
-    pub boxgen: crate::boxgen::BoxTool,
     /// The selection tool windows that were open at the end of the last frame (see `one_tool_window`).
     pub seen: Vec<ToolWin>,
     /// What the last Apply of a selection tool had to say when it changed nothing: shown in the tool's own window, not in the banner.
@@ -32,11 +29,8 @@ impl ToolWindows {
     /// Closes the windows of the tools that work on the selection.
     pub fn close_selection(&mut self) {
         self.array.open = false;
-        self.nest.open = false;
         self.host.close();
         self.tile_fill.open = false;
-        self.fingers.open = false;
-        self.boxgen.open = false;
         self.surface.open = false;
         self.reliefgen.open = false;
         self.surface.spec = None;
@@ -58,9 +52,6 @@ impl ToolWindows {
             ToolWin::Shape(id) => self.host.is_open(id),
             ToolWin::TileFill => self.tile_fill.open,
             ToolWin::Array => self.array.open,
-            ToolWin::Nest => self.nest.open,
-            ToolWin::Fingers => self.fingers.open,
-            ToolWin::Box => self.boxgen.open,
             ToolWin::Surface => self.surface.open,
             ToolWin::Relief => self.reliefgen.open,
         }

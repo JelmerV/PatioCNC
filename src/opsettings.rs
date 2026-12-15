@@ -12,7 +12,7 @@
 //!
 //! [`resolve`] is a function of its three arguments only, all of which are in the operation's prepare key
 //! (`toolpath::cache::prep_key`), so the resolved settings are covered by that key without being hashed again. It is called only
-//! by `toolpath::input::resolve`, once per operation and generation (`toolpath::settings_checks::settings_are_resolved_once`).
+//! by `toolpath::input::resolve`, once per operation and generation (`opsettings::tests::settings_are_resolved_once`).
 use crate::i18n::tr_f;
 use crate::model::{CustomFeeds, Limits, OpParams, Tool};
 use crate::opkind::OpKind;

@@ -788,10 +788,7 @@ mod fixed_units_tests {
 }
 
 #[cfg(test)]
-mod settings_checks;
-
-#[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use emit::{Em, ToolSt};
     use input::OpEnv;
@@ -1241,7 +1238,7 @@ mod tests {
     }
 
     /// Where a source file's unit-test module starts: the first `#[cfg(test)]` whose next item is a `mod`.
-    pub(super) fn test_module_start(src: &str) -> Option<usize> {
+    pub(crate) fn test_module_start(src: &str) -> Option<usize> {
         src.match_indices("#[cfg(test)]")
             .map(|(at, _)| at)
             .find(|&at| {

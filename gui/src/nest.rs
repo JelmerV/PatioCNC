@@ -82,7 +82,7 @@ impl App {
                     let placed: Vec<patiocnc_core::model::LoopData> = d
                         .instances
                         .iter()
-                        .filter(|i| u.contains(&i.id.get()))
+                        .filter(|i| u.contains(&i.id))
                         .flat_map(|i| {
                             patiocnc_core::parts::part_of(d, i)
                                 .map(|p| {
@@ -97,7 +97,7 @@ impl App {
                     let ls: Vec<&patiocnc_core::model::LoopData> = d
                         .loops
                         .iter()
-                        .filter(|l| u.contains(&l.id.get()))
+                        .filter(|l| u.contains(&l.id))
                         .chain(placed.iter())
                         .collect();
                     let closed: Vec<usize> = (0..ls.len())
@@ -198,33 +198,19 @@ impl App {
         if moves.is_empty() {
             return Some(tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning.").into());
         }
-        self.edit(Some(patiocnc_core::i18n::tr("Nest shapes")), |d| {
-            for &(item, angle, x, y) in &moves {
-                let unit: std::collections::BTreeSet<u64> = units[item].iter().copied().collect();
-                let b = boxes[item];
-                if angle != 0.0 {
-                    let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &unit);
-                    shapes::rotate_selection(
-                        &mut d.loops,
-                        &mut d.ops,
-                        &unit,
-                        [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0],
-                        angle,
-                        &tabs0,
-                    );
-                    patiocnc_core::parts::rotate_instances(
-                        d,
-                        &unit,
-                        [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0],
-                        angle,
-                    );
-                }
-                let Some(nb) = patiocnc_core::parts::selection_bbox(d, &unit) else {
-                    continue;
-                };
-                patiocnc_core::parts::translate_selection(d, &unit, x - nb[0], y - nb[1]);
-            }
-        });
+        let moves: Vec<patiocnc_core::commands::modify::Placement> = moves
+            .iter()
+            .map(
+                |&(item, angle, x, y)| patiocnc_core::commands::modify::Placement {
+                    unit: units[item].iter().copied().collect(),
+                    bbox: boxes[item],
+                    angle,
+                    at: [x, y],
+                },
+            )
+            .collect();
+        let r = patiocnc_core::commands::modify::nest(&mut self.doc, &moves);
+        self.command(r)?;
         let k = left_out.len();
         (k > 0).then(|| tr_n(k as u64, "{n} shape did not fit and was left where it was: allow turning, or use a smaller gap or margin.", "{n} shapes did not fit and were left where they were: allow turning, or use a smaller gap or margin."))
     }
@@ -334,7 +320,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a
     }
 
@@ -388,7 +374,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a.tools.nest.turn = false;
         let msg = a.nest_selection().expect("a note");
         assert!(msg.contains("did not fit"), "{msg}");
@@ -411,7 +397,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a.tools.nest.margin = 0.0;
         a.tools.nest.turn = true;
         assert!(a.nest_selection().is_none());
@@ -492,7 +478,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a.tools.nest.gap = 4.0;
         a.tools.nest.margin = 0.0;
         a.tools.nest.turn = true;
@@ -544,7 +530,9 @@ mod tests {
         a.edit(None, |d| {
             shapes::add_operation(
                 d,
-                &[1].into_iter().collect(),
+                &[1].into_iter()
+                    .map(patiocnc_core::ids::ObjectId::from_wire)
+                    .collect(),
                 patiocnc_core::opkind::OpKind::Inside,
             );
         });
@@ -561,7 +549,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a.tools.nest.gap = 4.0;
         a.tools.nest.margin = 0.0;
         a.tools.nest.turn = false;
@@ -599,11 +587,11 @@ mod tests {
                 .push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, None))
         });
         a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
-        let (before, undo) = (a.doc.data().clone(), a.doc.history().undo.len());
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        let (before, undo) = (a.doc.data().clone(), a.doc.history().undo_len());
         a.preview("nest", &[1], |x| x.nest_selection());
         assert!(*a.doc.data() == before, "the drawing is untouched");
-        assert_eq!(a.doc.history().undo.len(), undo);
+        assert_eq!(a.doc.history().undo_len(), undo);
         assert!(
             !a.canvas.ghost.loops.is_empty(),
             "the moved parts are shown"

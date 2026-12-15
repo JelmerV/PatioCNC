@@ -18,6 +18,7 @@ pub mod bitmap;
 pub mod checks;
 pub mod cleanup;
 pub mod clip;
+pub mod commands;
 pub mod crosscheck;
 pub mod document;
 pub mod drawing_export;

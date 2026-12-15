@@ -690,7 +690,7 @@ mod cases {
         r.app.edit(None, |d| {
             d.loops = vec![shapes::new_point([5.3, 4.2], None)]
         });
-        let sel = r.app.doc.data().loops.iter().map(|l| l.id.get()).collect();
+        let sel = r.app.doc.data().loops.iter().map(|l| l.id).collect();
         r.app.edit(None, |d| {
             patiocnc_core::parts::make_part(d, &sel, "P");
         });
@@ -796,7 +796,7 @@ mod cases {
                 ]
         });
         let id = r.app.doc.data().loops[0].id;
-        nodes::enter_node_edit(&mut r.app, id.get());
+        nodes::enter_node_edit(&mut r.app, id);
         r.press(at(100.0, 90.0), NONE);
         r.moved(at(105.0, 91.0), NONE);
         r.moved(at(110.0, 91.0), Modifiers::SHIFT);
@@ -820,7 +820,7 @@ mod cases {
             d.loops = vec![shapes::new_rect([100.0, 100.0], [140.0, 120.0], 0.0, None)]
         });
         let id = r.app.doc.data().loops[0].id;
-        r.app.doc.set_selection([id.get()].into_iter().collect());
+        r.app.doc.set_selection([id].into_iter().collect());
         r.app.canvas.rotate_mode = true;
         r.app.canvas.rot_sel = r.app.doc.selection().clone();
         r.app.canvas.rot_pivot = Some([120.0, 110.0]);

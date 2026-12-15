@@ -1,24 +1,21 @@
 //! Selection-side links to every operation that uses the geometry.
 use eframe::egui;
 use patiocnc_core::ids::OperationId;
+use patiocnc_core::selection::Selection;
 use patiocnc_core::{
     i18n::{tr, tr_f},
     model::ProjectData,
-    shapes::{self, Membership},
+    shapes::Membership,
 };
-use std::collections::BTreeSet;
 #[derive(Default)]
 pub struct Outcome {
-    /// Attach the selected shapes to an operation or detach them from it: the caller applies it as an edit ([`apply`]).
+    /// Attach the selected shapes to an operation or detach them from it: the caller applies it through the selection bar
+    /// command (`commands::modify::selection_bar_frame`).
     pub action: Option<(OperationId, Membership)>,
     pub navigate: Option<OperationId>,
 }
 
-/// Applies a chip's attach or detach to the project; true when it changed anything.
-pub fn apply(d: &mut ProjectData, sel: &BTreeSet<u64>, action: (OperationId, Membership)) -> bool {
-    shapes::edit_operation_shapes(d, sel, action.0, action.1)
-}
-pub fn row(ui: &mut egui::Ui, d: &ProjectData, sel: &BTreeSet<u64>) -> Outcome {
+pub fn row(ui: &mut egui::Ui, d: &ProjectData, sel: &Selection) -> Outcome {
     let total = sel.len();
     // cut by the operation (linked, or on one of its layers), and linked to it by hand: only a link can be detached
     let entries: Vec<_> = d
@@ -28,12 +25,12 @@ pub fn row(ui: &mut egui::Ui, d: &ProjectData, sel: &BTreeSet<u64>) -> Outcome {
             let count = d
                 .loops
                 .iter()
-                .filter(|l| sel.contains(&l.id.get()) && d.op_cuts(op, l))
+                .filter(|l| sel.contains(&l.id) && d.op_cuts(op, l))
                 .count();
             let linked = d
                 .loops
                 .iter()
-                .filter(|l| sel.contains(&l.id.get()) && l.uses_operation(op.id))
+                .filter(|l| sel.contains(&l.id) && l.uses_operation(op.id))
                 .count();
             (op.id, crate::panels::operation_name(op), count, linked)
         })
@@ -68,7 +65,10 @@ mod tests {
         .unwrap();
         p.data.loops.truncate(1);
         patiocnc_core::ids::normalize(&mut p.data);
-        let sel = [1].into_iter().collect();
+        let sel = [1]
+            .into_iter()
+            .map(patiocnc_core::ids::ObjectId::from_wire)
+            .collect();
         let ctx = egui::Context::default();
         let mut text = Vec::new();
         let mut result = Outcome::default();
@@ -92,7 +92,7 @@ mod tests {
                 },
             );
             if let Some(a) = result.action.take() {
-                apply(d, &sel, a);
+                patiocnc_core::shapes::edit_operation_shapes(d, &sel, a.0, a.1);
             }
             for s in out.shapes {
                 if let egui::Shape::Text(t) = s.shape {

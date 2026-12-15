@@ -65,7 +65,7 @@ impl TileFillTool {
         })
     }
 
-    pub fn edit(&mut self, id: i64, feature: Feature) {
+    pub fn edit_feature(&mut self, id: i64, feature: Feature) {
         let Feature::Tile { fill } = feature else {
             self.open_geometry(Some(id), feature);
             return;

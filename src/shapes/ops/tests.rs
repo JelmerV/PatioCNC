@@ -12,7 +12,7 @@ fn mirroring_a_selection_flips_it_about_its_own_centre() {
     for (i, l) in loops.iter_mut().enumerate() {
         l.id = crate::ids::ObjectId::from_wire((i + 1) as u64);
     }
-    let sel: std::collections::BTreeSet<u64> = [1, 2].into_iter().collect();
+    let sel: Selection = [1, 2].into_iter().map(ObjectId::from_wire).collect();
     let mut ops: Vec<Operation> = vec![];
     assert!(mirror_selection(&mut loops, &mut ops, &sel, true, &[]));
     // the pair spans x 10 to 60, so the left rectangle (10..30) lands on 40..60 and the right one (50..60) on 10..20; y stays

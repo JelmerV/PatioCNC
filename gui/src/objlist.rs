@@ -12,12 +12,14 @@ use crate::icons::{paint_icon, row_kind_icon, row_toggle_button, small_icon_butt
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::LayerId;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::objects::{
     self, LayerRef, Row, RowKind, Tree, TreeItem, MIXED_LAYER_ID, PARTS_SECTION_ID,
 };
 use patiocnc_core::selection;
-use std::collections::{BTreeSet, HashSet};
+use patiocnc_core::selection::Selection;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 const ROW_H: f32 = 25.0;
@@ -52,7 +54,7 @@ fn drag_id() -> egui::Id {
 pub enum PanelAction {
     Group,
     Ungroup,
-    Move(Vec<u64>, LayerId),
+    Move(Vec<ObjectId>, LayerId),
     DeleteLayer(LayerId),
 }
 
@@ -73,14 +75,14 @@ struct ObjTreeMemo {
 #[derive(Clone)]
 enum RenameTarget {
     Layer(LayerId, String),
-    Part(u64, String),
-    Object(u64, Option<String>),
+    Part(ObjectId, String),
+    Object(ObjectId, Option<String>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RowIdentity {
-    Shape(u64),
-    Part(u64),
+    Shape(ObjectId),
+    Part(ObjectId),
 }
 
 impl RowIdentity {
@@ -106,12 +108,7 @@ fn object_item(tree: &Tree, matches: impl Fn(&Row) -> bool) -> Option<usize> {
     })
 }
 
-fn set_layer_hidden(
-    d: &mut ProjectData,
-    sel: &mut BTreeSet<u64>,
-    id: LayerId,
-    hidden: bool,
-) -> bool {
+fn set_layer_hidden(d: &mut ProjectData, sel: &mut Selection, id: LayerId, hidden: bool) -> bool {
     let Some(layer) = d.layer_mut(id) else {
         return false;
     };
@@ -121,7 +118,7 @@ fn set_layer_hidden(
             .loops
             .iter()
             .filter(|l| d.layer_of(l) == id)
-            .map(|l| l.id.get())
+            .map(|l| l.id)
             .collect();
         for member in selection::unit_of(d, &on_layer) {
             sel.remove(&member);
@@ -132,7 +129,7 @@ fn set_layer_hidden(
 
 #[derive(Clone)]
 struct DragPayload {
-    shapes: Vec<u64>,
+    shapes: Vec<ObjectId>,
     label: String,
     source_layer: Option<LayerId>,
 }
@@ -150,7 +147,7 @@ pub fn set_query(ctx: &egui::Context, query: String) {
 }
 
 /// Asks the Objects section to start renaming the row of this shape (`Rename…` in the selection menu).
-pub fn start_rename(ctx: &egui::Context, shape: u64) {
+pub fn start_rename(ctx: &egui::Context, shape: ObjectId) {
     ctx.data_mut(|d| {
         d.insert_temp(rename_id(), RenameTarget::Object(shape, None));
         d.insert_temp(reveal_id(), shape);
@@ -200,7 +197,7 @@ fn invalidate_index(ui: &Ui) {
 pub fn section(
     ui: &mut Ui,
     d: &mut ProjectData,
-    sel: &mut BTreeSet<u64>,
+    sel: &mut Selection,
     edit_ver: u64,
     changed: &mut bool,
 ) -> Option<PanelAction> {
@@ -223,9 +220,9 @@ pub fn section(
         collapsed.ver = collapsed.ver.wrapping_add(1);
         ui.data_mut(|x| x.insert_temp(collapsed_id(), collapsed.clone()));
     }
-    let reveal: Option<u64> = ui.data_mut(|x| {
+    let reveal: Option<ObjectId> = ui.data_mut(|x| {
         let target = x.get_temp(reveal_id());
-        x.remove::<u64>(reveal_id());
+        x.remove::<ObjectId>(reveal_id());
         target
     });
     if let Some(id) = reveal {
@@ -506,12 +503,11 @@ pub fn section(
                 ))
                 .clicked()
             {
-                let all: Vec<u64> = d
+                let all: Vec<ObjectId> = d
                     .loops
                     .iter()
                     .map(|l| l.id)
                     .chain(d.instances.iter().map(|i| i.id))
-                    .map(|id| id.get())
                     .collect();
                 local_changed |= objects::set_hidden(d, &all, false);
             }
@@ -541,7 +537,7 @@ struct TreeRows<'a> {
     index: &'a objects::ObjectIndex,
     tree: &'a Tree,
     d: &'a mut ProjectData,
-    sel: &'a mut BTreeSet<u64>,
+    sel: &'a mut Selection,
     searching: bool,
     collapsed: CollapsedState,
     rename: Option<RenameTarget>,
@@ -551,10 +547,10 @@ struct TreeRows<'a> {
     drag: Option<DragPayload>,
     pointer_pos: Option<Pos2>,
     drop_target_layer: Option<LayerId>,
-    hovered_shapes: Vec<u64>,
+    hovered_shapes: Vec<ObjectId>,
     delete_layer_id: Option<LayerId>,
     select_layer_id: Option<LayerId>,
-    move_request: Option<(Vec<u64>, LayerId)>,
+    move_request: Option<(Vec<ObjectId>, LayerId)>,
     anchor: Option<RowIdentity>,
     all_layers_snapshot: Vec<patiocnc_core::model::Layer>,
     multi_layers: bool,
@@ -562,7 +558,7 @@ struct TreeRows<'a> {
 }
 
 impl TreeRows<'_> {
-    fn show(&mut self, ui: &mut Ui, reveal: Option<u64>) {
+    fn show(&mut self, ui: &mut Ui, reveal: Option<ObjectId>) {
         let max_h = (ROW_H * 14.0).min(400.0);
         let mut scroll = egui::ScrollArea::vertical()
             .id_salt("objects_scroll")
@@ -896,7 +892,7 @@ impl TreeRows<'_> {
                         .on_hover_text(tr("These groups contain shapes from more than one layer. Drag them onto a layer or right-click to move them onto one layer."));
                     crate::widgets::context_menu(&label, |ui| {
                         crate::widgets::menu_button(ui, tr("Move all to layer"), |ui| {
-                            let shapes: Vec<u64> = self.tree.rows.iter()
+                            let shapes: Vec<ObjectId> = self.tree.rows.iter()
                                 .filter(|r| matches!(r.layer, LayerRef::Mixed(_)))
                                 .flat_map(|r| r.shapes.iter().copied())
                                 .collect();
@@ -1131,7 +1127,7 @@ impl TreeRows<'_> {
                             // Drag to move object (or multi-selection) between layers (not applicable to Linked Parts)
                             if !is_part_row && !dimmed && !row.locked && !row.layer_locked && r.drag_started() && (self.multi_layers || self.has_mixed) {
                                 let payload = if selected && sel.len() > row.shapes.len() {
-                                    let shapes: Vec<u64> = sel.iter().copied().collect();
+                                    let shapes: Vec<ObjectId> = sel.iter().copied().collect();
                                     let uc = selection::unit_count(d, sel);
                                     DragPayload {
                                         shapes,
@@ -1163,7 +1159,7 @@ impl TreeRows<'_> {
                                     let m = from_ev.unwrap_or(i.modifiers);
                                     (m.ctrl || m.command, m.shift)
                                 });
-                                let visible: Vec<u64> = if row.hidden || row.layer_hidden { vec![] } else { row.shapes.clone() };
+                                let visible: Vec<ObjectId> = if row.hidden || row.layer_hidden { vec![] } else { row.shapes.clone() };
                                 if shift {
                                     if let Some(from) = self.anchor.and_then(|id| object_item(self.tree, |row| id.matches(row))) {
                                         let (lo, hi) = if from <= item_idx { (from, item_idx) } else { (item_idx, from) };
@@ -1227,7 +1223,7 @@ impl TreeRows<'_> {
                                     } else {
                                         row.layer.single()
                                     };
-                                    let move_shapes: Vec<u64> = if selected && !sel.is_empty() {
+                                    let move_shapes: Vec<ObjectId> = if selected && !sel.is_empty() {
                                         sel.iter().copied().collect()
                                     } else {
                                         row.shapes.clone()
@@ -1369,7 +1365,7 @@ mod tests {
     fn run(
         ctx: &egui::Context,
         d: &mut ProjectData,
-        sel: &mut BTreeSet<u64>,
+        sel: &mut Selection,
         events: Vec<egui::Event>,
         time: f64,
     ) -> (bool, Vec<(String, Pos2)>) {
@@ -1404,7 +1400,7 @@ mod tests {
     fn click(
         ctx: &egui::Context,
         d: &mut ProjectData,
-        sel: &mut BTreeSet<u64>,
+        sel: &mut Selection,
         starts: &str,
         t: &mut f64,
         mods: egui::Modifiers,
@@ -1452,7 +1448,7 @@ mod tests {
         d.loops[0].lay = Some(id);
         d.loops.iter_mut().for_each(|l| l.ug = Some(42));
         let ctx = egui::Context::default();
-        let mut sel = d.loops.iter().map(|l| l.id.get()).collect();
+        let mut sel = d.loops.iter().map(|l| l.id).collect();
         run(&ctx, &mut d, &mut sel, vec![], 0.1);
         let (_, text) = run(&ctx, &mut d, &mut sel, vec![], 0.2);
         let row = text
@@ -1496,7 +1492,7 @@ mod tests {
             let target = d.add_layer("Guides");
             d.layer_mut(target).unwrap().locked = locked;
             let ctx = egui::Context::default();
-            let mut sel = BTreeSet::new();
+            let mut sel = std::collections::BTreeSet::new();
             run(&ctx, &mut d, &mut sel, vec![], 0.1);
             let (_, text) = run(&ctx, &mut d, &mut sel, vec![], 0.2);
             let center = |label: &str| text.iter().find(|(t, _)| t.starts_with(label)).unwrap().1;
@@ -1545,7 +1541,7 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 action,
-                (!locked).then(|| PanelAction::Move(vec![d.loops[0].id.get()], target))
+                (!locked).then(|| PanelAction::Move(vec![d.loops[0].id], target))
             );
         }
     }
@@ -1560,7 +1556,7 @@ mod tests {
         ];
         patiocnc_core::ids::normalize(&mut d);
         let ctx = egui::Context::default();
-        let mut sel = BTreeSet::new();
+        let mut sel = std::collections::BTreeSet::new();
         let mut t = 0.2;
         run(&ctx, &mut d, &mut sel, vec![], 0.1);
         click(
@@ -1583,7 +1579,7 @@ mod tests {
             egui::Modifiers::SHIFT,
             false,
         );
-        assert_eq!(sel, [d.loops[1].id.get(), d.loops[2].id.get()].into());
+        assert_eq!(sel, [d.loops[1].id, d.loops[2].id].into());
     }
 
     #[test]
@@ -1594,7 +1590,7 @@ mod tests {
             .collect();
         patiocnc_core::ids::normalize(&mut d);
         let ctx = egui::Context::default();
-        let mut sel = BTreeSet::new();
+        let mut sel = std::collections::BTreeSet::new();
         ctx.data_mut(|x| {
             x.insert_temp(
                 collapsed_id(),
@@ -1606,7 +1602,7 @@ mod tests {
         });
         set_query(&ctx, "unrelated search".into());
         run(&ctx, &mut d, &mut sel, vec![], 0.1);
-        start_rename(&ctx, d.loops[49].id.get());
+        start_rename(&ctx, d.loops[49].id);
         run(&ctx, &mut d, &mut sel, vec![], 0.2);
         run(&ctx, &mut d, &mut sel, vec![], 0.3);
         run(
@@ -1643,7 +1639,7 @@ mod tests {
         ];
         patiocnc_core::ids::normalize(&mut d);
         let ctx = egui::Context::default();
-        let mut sel = BTreeSet::new();
+        let mut sel = std::collections::BTreeSet::new();
         let mut t = 0.0;
         for _ in 0..2 {
             t += 0.1;
@@ -1658,7 +1654,7 @@ mod tests {
             egui::Modifiers::NONE,
             false,
         );
-        assert_eq!(sel, [d.loops[2].id.get()].into());
+        assert_eq!(sel, [d.loops[2].id].into());
         click(
             &ctx,
             &mut d,
@@ -1670,7 +1666,7 @@ mod tests {
         );
         assert_eq!(
             sel,
-            [d.loops[0].id.get(), d.loops[2].id.get()].into(),
+            [d.loops[0].id, d.loops[2].id].into(),
             "Ctrl+click adds"
         );
         // double click, type a name, Enter
@@ -1721,8 +1717,8 @@ mod tests {
             shapes::new_circle([90.0, 10.0], 2.0, None),
         ];
         patiocnc_core::ids::normalize(&mut d);
-        objects::set_name(&mut d, &[1], "Mounting hole A");
-        objects::set_name(&mut d, &[2], "Mounting hole B");
+        objects::set_name(&mut d, &[ObjectId::from_wire(1)], "Mounting hole A");
+        objects::set_name(&mut d, &[ObjectId::from_wire(2)], "Mounting hole B");
         let ctx = egui::Context::default();
         // Collapse Layer 0 before searching
         ctx.data_mut(|x| {
@@ -1734,7 +1730,7 @@ mod tests {
                 },
             )
         });
-        let mut sel = BTreeSet::new();
+        let mut sel = std::collections::BTreeSet::new();
         let (_, collapsed_text) = run(&ctx, &mut d, &mut sel, vec![], 0.1);
         assert!(
             !collapsed_text
@@ -1770,7 +1766,7 @@ mod tests {
         patiocnc_core::ids::normalize(&mut d);
         let lay2 = d.add_layer("Guides");
         let ctx = egui::Context::default();
-        let mut sel: BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
+        let mut sel: Selection = [d.loops[0].id].into_iter().collect();
         let mut t = 0.0;
         for _ in 0..2 {
             t += 0.1;
@@ -1789,7 +1785,7 @@ mod tests {
         assert_eq!(d.active_layer, lay2);
         assert_eq!(
             sel,
-            [d.loops[0].id.get()].into(),
+            [d.loops[0].id].into(),
             "object selection stays untouched"
         );
     }
@@ -1802,11 +1798,11 @@ mod tests {
             shapes::new_circle([10.0, 10.0], 2.0, None),
         ];
         patiocnc_core::ids::normalize(&mut d);
-        let all: BTreeSet<u64> = d.loops.iter().map(|l| l.id.get()).collect();
+        let all: Selection = d.loops.iter().map(|l| l.id).collect();
         let a = patiocnc_core::parts::make_part(&mut d, &all, "Bracket").unwrap();
         let b = patiocnc_core::parts::duplicate_instance(&mut d, a, 120.0, 0.0).unwrap();
         let ctx = egui::Context::default();
-        let mut sel = BTreeSet::new();
+        let mut sel = std::collections::BTreeSet::new();
         let mut t = 0.0;
         let mut text = vec![];
         for _ in 0..2 {

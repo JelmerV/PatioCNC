@@ -4,11 +4,12 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 2a, journal storage and writer migration** follows the headless [gesture and sync coordinator](docs/plans/editing.md#phase-1--typed-edit-engine-and-journal-l). Start with the storage swap and private delta adapter in the [migration sequence](docs/plans/editing.md#migration-sequence-and-pilot) and the [ownership and acceptance row](docs/plans/model.md#owners-and-order).
+**Ext 3, settings field kinds and the tool registry** (Offset pilot) follows Ext 2a–2d, which moved every writer to typed commands, typed the selection and retired snapshot history ([status](docs/plans/editing.md#phase-2--migrate-document-writers-and-retire-snapshots-l)). See [phase 3](docs/plans/editing.md#phase-3--shared-settings-and-tool-registry-pilot-m) and its [ownership and acceptance row](docs/plans/model.md#owners-and-order).
 
 ## Coordinated work
 
 - [Editing and extension points](docs/plans/editing.md) follow ObjectId. Introduce reversible edits before replacing snapshots, then expose shared commands. The model plan owns typed settings and persistence.
+- **Ext 2b-1 panel intents** (deferred from Ext 2, approved): split the project panel's cards into returned intents applied by named commands and retire `commands::project::panel_frame` and the other per-frame closure commands ([status](docs/plans/editing.md#phase-2--migrate-document-writers-and-retire-snapshots-l)). Any time after Ext 2; serialize with other edits of `gui/src/panels/project/` and `gui/src/objlist.rs`.
 - [CAM and geometry](docs/plans/cam.md) builds on V-carve optimization and stabilization (#95), the V-carve clamp and collision refusals (#102) and explicit computational inputs with the staged pipeline (#98). Coordinate diagnostics and cancellation with settings. Bore precedes the native arc pilot.
 - [Reliability](docs/plans/reliability.md) builds on the R5 workload benchmarks and property and hostile-input tests (#96). Measure before optimizing. Independent fixtures can proceed without touching shared contracts.
 - [Automation](docs/plans/automation.md) waits for commands, revision checks and structured diagnostics. External adapters remain optional.

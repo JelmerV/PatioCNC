@@ -5,6 +5,7 @@ use crate::app::App;
 use eframe::egui;
 use patiocnc_core::deps;
 use patiocnc_core::i18n::{tr, tr_n};
+use patiocnc_core::selection::Selection;
 
 impl App {
     /// Delete, as the Del key, the Edit menu and the selection's menu ask for it: asks first when operations use the shapes.
@@ -17,7 +18,7 @@ impl App {
         if d.parts
             .iter()
             .flat_map(|p| p.loops.iter())
-            .any(|l| self.doc.selection().contains(&l.id.get()))
+            .any(|l| self.doc.selection().contains(&l.id))
         {
             self.ui.note = Some(tr("A part's shape is deleted in the part editor: double-click an instance in Design").into());
             return;
@@ -40,7 +41,7 @@ pub enum DelAction {
 pub fn window(
     ctx: &egui::Context,
     doc: &mut crate::app::Document,
-    delete_ask: &mut Option<std::collections::BTreeSet<u64>>,
+    delete_ask: &mut Option<Selection>,
 ) -> Option<DelAction> {
     let asked = delete_ask.clone()?;
     // the question is about this selection: another one ends it
@@ -98,13 +99,13 @@ pub fn window(
     let mut act = None;
     if let Some(op) = detach {
         // only the top-level shapes: detaching an instance would take the shape out of its Part, on every instance
-        let shapes: std::collections::BTreeSet<u64> = asked
+        let shapes: Selection = asked
             .iter()
             .copied()
-            .filter(|id| doc.data().loops.iter().any(|l| l.id.get() == *id))
+            .filter(|id| doc.data().loops.iter().any(|l| l.id == *id))
             .collect();
-        let (detached, c) = doc.edit(None, |d| deps::detach(d, &shapes, op));
-        if detached && c.any() {
+        let r = patiocnc_core::commands::drawing::detach(doc, &shapes, op);
+        if r.is_ok_and(|o| o.value && o.changed.any()) {
             act = Some(DelAction::Detached);
         }
     }
@@ -137,8 +138,7 @@ mod tests {
         a.edit(None, |d| {
             d.ops.clear();
         });
-        let ids: std::collections::BTreeSet<u64> =
-            a.doc.data().loops.iter().map(|l| l.id.get()).collect();
+        let ids: Selection = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.edit(None, |d| {
             shapes::add_operation(d, &ids, patiocnc_core::opkind::OpKind::Outside);
         });
@@ -150,7 +150,7 @@ mod tests {
         let mut a = app();
         let op = a.doc.data().act.unwrap();
         let circle = a.doc.data().loops[1].id;
-        a.doc.set_selection([circle.get()].into_iter().collect());
+        a.doc.set_selection([circle].into_iter().collect());
         a.request_delete();
         assert_eq!(a.doc.data().loops.len(), 2, "nothing deleted yet");
         assert_eq!(a.ui.delete_ask, Some(a.doc.selection().clone()));
@@ -186,7 +186,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         let point = a.doc.data().loops[2].id;
-        a.doc.set_selection([point.get()].into_iter().collect());
+        a.doc.set_selection([point].into_iter().collect());
         a.request_delete();
         assert!(a.ui.delete_ask.is_none());
         assert_eq!(a.doc.data().loops.len(), 2);
@@ -205,7 +205,7 @@ mod tests {
         let mut a = app();
         let rect = a.doc.data().loops[0].id;
         let circle = a.doc.data().loops[1].id;
-        a.doc.set_selection([circle.get()].into_iter().collect());
+        a.doc.set_selection([circle].into_iter().collect());
         a.request_delete();
         let _ = crate::headless::run_pass(
             &ctx,
@@ -223,10 +223,7 @@ mod tests {
         assert_eq!(a.doc.data().loops.len(), 2);
         assert_eq!(
             *a.doc.selection(),
-            [circle]
-                .into_iter()
-                .map(|id| id.get())
-                .collect::<std::collections::BTreeSet<u64>>(),
+            [circle].into_iter().collect::<Selection>(),
             "Esc keeps the selection and every shape"
         );
         a.request_delete();
@@ -254,8 +251,7 @@ mod tests {
     fn deleting_an_instance_says_what_the_operations_keep_and_a_part_shape_is_left_to_the_part_editor(
     ) {
         let mut a = app();
-        let all: std::collections::BTreeSet<u64> =
-            a.doc.data().loops.iter().map(|l| l.id.get()).collect();
+        let all: Selection = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc.set_selection(all);
         a.make_part_from_selection();
         let first = a.selected_instance().unwrap();
@@ -275,7 +271,7 @@ mod tests {
         a.ui.delete_ask = None;
         // a feature of the Part (picked in Operations) is not deleted: the note says where
         let shape = a.doc.data().parts[0].loops[0].id;
-        a.doc.set_selection([shape.get()].into_iter().collect());
+        a.doc.set_selection([shape].into_iter().collect());
         a.request_delete();
         assert!(
             a.ui.delete_ask.is_none()

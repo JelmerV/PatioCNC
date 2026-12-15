@@ -12,7 +12,7 @@ mod saved;
 mod sync;
 
 use saved::SavedState;
-use sync::LibrarySync;
+pub(crate) use sync::LibrarySync;
 
 pub use saved::SaveSnapshot;
 
@@ -20,7 +20,7 @@ pub use saved::SaveSnapshot;
 pub struct SyncReport {
     pub changed: bool,
     pub reassigned_operations: usize,
-    /// Labels of the undo or redo steps that may no longer be replayed safely.
+    /// Labels of the undo or redo steps that may no longer be replayed safely: undo steps newest first, then redo steps.
     pub invalidated_steps: Vec<String>,
 }
 
@@ -96,7 +96,7 @@ impl JournaledProject {
 
     pub fn begin_gesture(&mut self, label: impl Into<String>) -> Result<(), EditError> {
         self.commit_gesture()?;
-        self.gesture = Some(Gesture::new(label.into(), &self.selection));
+        self.gesture = Some(Gesture::new(Some(label.into()), &self.selection));
         Ok(())
     }
 
@@ -107,7 +107,9 @@ impl JournaledProject {
     ) -> Result<Changed, EditError> {
         let gesture = self.gesture.as_mut().ok_or(EditError::NoActiveGesture)?;
         let (changed, revised) =
-            gesture.update(&mut self.data, &mut self.selection, changes, select)?;
+            gesture.update(&mut self.data, &mut self.selection, changes, select, |_| {
+                Vec::new()
+            })?;
         if revised {
             self.bump();
         }

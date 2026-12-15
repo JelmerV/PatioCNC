@@ -1,7 +1,7 @@
 //! Operation card body rendering: delegates picture/relief and advanced sections to child modules.
 
 use patiocnc_core::ids::OperationId;
-use std::collections::BTreeSet;
+use patiocnc_core::selection::Selection;
 
 use crate::icons::{icon_text_button, Icon};
 use crate::panels::{
@@ -28,7 +28,7 @@ pub(super) struct CardCtx<'a> {
     pub prev_id: Option<OperationId>,
     pub loops: &'a [LoopData],
     pub features: &'a [&'a LoopData],
-    pub by_layer: &'a [u64],
+    pub by_layer: &'a [patiocnc_core::ids::ObjectId],
     pub layer_names: &'a [(patiocnc_core::ids::LayerId, String)],
     pub tools: &'a [Tool],
     pub rack_tools: &'a [(String, u16)],
@@ -65,7 +65,7 @@ pub(super) struct CardOut {
 pub(super) fn show_card_body(
     ui: &mut Ui,
     o: &mut Operation,
-    sel: &mut BTreeSet<u64>,
+    sel: &mut Selection,
     tab_edit: &mut Option<OperationId>,
     ctx: &CardCtx<'_>,
 ) -> CardOut {
@@ -121,8 +121,8 @@ pub(super) fn show_card_body(
         let shared = all()
             .filter(|l| l.uses_operation(id) && l.ops.len() > 1)
             .count();
-        let to_add = all().any(|l| sel.contains(&l.id.get()) && !l.uses_operation(id));
-        let to_remove = all().any(|l| sel.contains(&l.id.get()) && l.uses_operation(id));
+        let to_add = all().any(|l| sel.contains(&l.id) && !l.uses_operation(id));
+        let to_remove = all().any(|l| sel.contains(&l.id) && l.uses_operation(id));
         if shared > 0 {
             ui.weak(tr_n(
                 shared as u64,
@@ -136,7 +136,7 @@ pub(super) fn show_card_body(
                         crate::widgets::menu_button(ui, tr("Edit shapes…"), |ui| {
                             ui.set_width(270.0);
                             if ui.add_enabled(mine > 0, egui::Button::new(tr("Select operation shapes"))).on_disabled_hover_text(tr("This operation has no shapes yet")).clicked() {
-                                *sel = all().filter(|l| l.uses_operation(id)).map(|l| l.id.get()).chain(by_layer.iter().copied()).collect(); ui.close();
+                                *sel = all().filter(|l| l.uses_operation(id)).map(|l| l.id).chain(by_layer.iter().copied()).collect(); ui.close();
                             }
                             ui.separator();
                             for (label, enabled, action) in [

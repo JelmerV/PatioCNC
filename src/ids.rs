@@ -6,7 +6,8 @@
 //! ([`fresh`]), never lowered by undo; [`normalize`] keeps it below `EXPANDED_ID` and at least as large as
 //! every id in use.
 
-use std::collections::{BTreeSet, HashSet};
+use crate::selection::Selection;
+use std::collections::HashSet;
 
 use crate::model::ProjectData;
 
@@ -29,6 +30,11 @@ impl OperationId {
 
     pub const fn get(self) -> i64 {
         self.0
+    }
+
+    /// The id an allocation counter hands out: never zero.
+    pub(crate) const fn allocated(counter: i64) -> Self {
+        Self(if counter == 0 { 1 } else { counter })
     }
 }
 
@@ -265,14 +271,14 @@ pub fn fresh(d: &mut ProjectData) -> ObjectId {
 }
 
 /// The indices in `d.loops`, in loop order, whose shape id is in `sel`.
-pub fn positions(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<usize> {
+pub fn positions(d: &ProjectData, sel: &Selection) -> Vec<usize> {
     if sel.is_empty() {
         return Vec::new();
     }
     d.loops
         .iter()
         .enumerate()
-        .filter(|(_, l)| sel.contains(&l.id.get()))
+        .filter(|(_, l)| sel.contains(&l.id))
         .map(|(i, _)| i)
         .collect()
 }
@@ -475,16 +481,14 @@ mod tests {
     fn positions_follow_loop_order() {
         let mut d = loops(&[4, 5, 6]);
         normalize(&mut d);
-        let all: BTreeSet<u64> = ids(&d).into_iter().collect();
+        let all: Selection = ids(&d).into_iter().map(ObjectId::from_wire).collect();
         assert_eq!(positions(&d, &all), vec![0, 1, 2]);
-        let some: BTreeSet<u64> = [d.loops[2].id.get(), d.loops[0].id.get()]
-            .into_iter()
-            .collect();
+        let some: Selection = [d.loops[2].id, d.loops[0].id].into_iter().collect();
         assert_eq!(
             positions(&d, &some),
             vec![0, 2],
             "selected ids come back in list order"
         );
-        assert!(positions(&d, &BTreeSet::new()).is_empty());
+        assert!(positions(&d, &Selection::new()).is_empty());
     }
 }

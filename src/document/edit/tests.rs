@@ -3,6 +3,8 @@ use crate::ids::EXPANDED_ID;
 use crate::model::{PartTabPt, TabPt};
 use crate::shapes::{blank_project, default_op_params, new_rect};
 
+mod net_zero;
+
 fn id(raw: u64) -> ObjectId {
     ObjectId::from_wire(raw)
 }
@@ -462,4 +464,94 @@ fn existing_project_references_allow_unrelated_changes() {
             },
         );
     }
+}
+
+#[test]
+fn shape_only_batches_check_what_they_touch_and_put_the_list_back_on_failure() {
+    let mut d = blank_project().data;
+    d.loops.extend([shape(1), shape(2), shape(3)]);
+    d.sid = 3;
+    let before = d.clone();
+    let mut bad_group = shape(2);
+    bad_group.grp = Some(9);
+    let mut bad_op = shape(1);
+    bad_op.ops = vec![op_id(5)];
+    for (changes, expected) in [
+        (
+            vec![
+                Change::Shape(ListEdit::Move { id: id(3), to: 0 }),
+                Change::Shape(ListEdit::Replace {
+                    id: id(2),
+                    value: bad_group,
+                }),
+            ],
+            EditError::InvalidReference("shape group"),
+        ),
+        (
+            vec![
+                Change::Shape(ListEdit::Remove { id: id(2) }),
+                Change::Shape(ListEdit::Replace {
+                    id: id(1),
+                    value: bad_op,
+                }),
+            ],
+            EditError::InvalidReference("shape operation"),
+        ),
+        (
+            vec![Change::Shape(ListEdit::Insert {
+                at: 3,
+                value: shape(4),
+            })],
+            EditError::InvalidShapeCounter,
+        ),
+        (
+            // a lowered counter is checked against every shape, not only the touched ones
+            vec![
+                Change::Shape(ListEdit::Remove { id: id(1) }),
+                Change::SetShapeCounter(2),
+            ],
+            EditError::InvalidShapeCounter,
+        ),
+    ] {
+        assert_eq!(apply(&mut d, changes).unwrap_err(), expected);
+        assert_eq!(d, before);
+    }
+    // a mid-batch error puts back the edits staged before it
+    let err = apply(
+        &mut d,
+        [
+            Change::Shape(ListEdit::Remove { id: id(1) }),
+            Change::Shape(ListEdit::Move { id: id(3), to: 0 }),
+            Change::Shape(ListEdit::Remove { id: id(7) }),
+        ],
+    );
+    assert_eq!(err.unwrap_err(), EditError::MissingId("loops"));
+    assert_eq!(d, before);
+    // inspecting a batch leaves the list as it was, and still reports the change
+    let inspected = inspect_inverse(&mut d, [Change::Shape(ListEdit::Move { id: id(1), to: 2 })]);
+    assert!(inspected.unwrap().changed.drawing);
+    assert_eq!(d, before);
+}
+
+#[test]
+fn a_batch_that_moves_shapes_away_and_back_but_changes_notes_keeps_only_the_notes() {
+    let mut d = blank_project().data;
+    d.loops.extend([shape(1), shape(2)]);
+    d.sid = 2;
+    let outcome = apply(
+        &mut d,
+        [
+            Change::Shape(ListEdit::Move { id: id(1), to: 1 }),
+            Change::SetNotes("kept".into()),
+            Change::Shape(ListEdit::Move { id: id(1), to: 0 }),
+        ],
+    )
+    .unwrap();
+    assert!(!outcome.changed.drawing);
+    assert!(outcome.changed.rest);
+    assert!(outcome
+        .inverse
+        .iter()
+        .all(|c| matches!(c, Change::SetNotes(_))));
+    assert_eq!(d.loops[0].id, id(1));
 }

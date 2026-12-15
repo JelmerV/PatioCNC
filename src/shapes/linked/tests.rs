@@ -3,6 +3,13 @@ use crate::document::Document;
 use crate::history::Scope;
 use crate::shapes::{self, blank_project, new_rect, OffsetSide};
 
+/// One scripted step on a working copy (`commands::scripted::run`), as a test builds a project: the value `f` returns.
+fn edit<R>(doc: &mut Document, f: impl FnOnce(&mut ProjectData) -> R) -> R {
+    crate::commands::scripted::run(doc, None, f)
+        .expect("a valid batch")
+        .value
+}
+
 #[test]
 fn saved_feature_chain_updates_in_one_undo_step_and_refuses_a_lost_source() {
     let mut file = blank_project();
@@ -11,47 +18,43 @@ fn saved_feature_chain_updates_in_one_undo_step_and_refuses_a_lost_source() {
     source.id = source_id;
     file.data.loops.push(source);
     let mut doc = Document::new(file, String::new());
-    let fillet = doc
-        .edit(None, |d| {
-            put(
-                d,
-                None,
-                Feature::Fillet {
-                    source: source_id,
-                    radius_mm: 6.0,
-                    corners: None,
-                    point_count: None,
+    let fillet = edit(&mut doc, |d| {
+        put(
+            d,
+            None,
+            Feature::Fillet {
+                source: source_id,
+                radius_mm: 6.0,
+                corners: None,
+                point_count: None,
+            },
+            None,
+        )
+    })
+    .unwrap();
+    let fillet_id = *fillet.first().unwrap();
+    let offset = edit(&mut doc, |d| {
+        put(
+            d,
+            None,
+            Feature::Offset {
+                offset: LinkedOffset {
+                    source: fillet_id,
+                    distance_mm: 2.0,
+                    side: OffsetSide::Inside,
                 },
-                None,
-            )
-        })
-        .0
-        .unwrap();
-    let fillet_id = ObjectId::from_wire(*fillet.first().unwrap());
-    let offset = doc
-        .edit(None, |d| {
-            put(
-                d,
-                None,
-                Feature::Offset {
-                    offset: LinkedOffset {
-                        source: fillet_id,
-                        distance_mm: 2.0,
-                        side: OffsetSide::Inside,
-                    },
-                },
-                None,
-            )
-        })
-        .0
-        .unwrap();
-    let id = ObjectId::from_wire(*offset.first().unwrap());
-    doc.edit(None, |d| {
+            },
+            None,
+        )
+    })
+    .unwrap();
+    let id = *offset.first().unwrap();
+    edit(&mut doc, |d| {
         shapes::add_operation(d, &offset, crate::opkind::OpKind::Pocket)
     });
     let result = |d: &ProjectData| d.loops.iter().find(|l| l.id == id).unwrap().clone();
     let before = result(doc.data());
-    doc.edit(None, |d| shapes::translate(&mut d.loops[0], 5.0, 0.0));
+    edit(&mut doc, |d| shapes::translate(&mut d.loops[0], 5.0, 0.0));
     let after = result(doc.data());
     assert_ne!(before.pts, after.pts);
     assert_eq!(before.ops, after.ops);
@@ -61,8 +64,8 @@ fn saved_feature_chain_updates_in_one_undo_step_and_refuses_a_lost_source() {
     doc.undo(Scope::All).unwrap();
     assert_eq!(result(doc.data()), before);
 
-    doc.edit(None, |d| {
-        shapes::delete_shapes(d, &[source_id.get()].into_iter().collect());
+    edit(&mut doc, |d| {
+        shapes::delete_shapes(d, &[source_id].into_iter().collect());
     });
     assert_eq!(result(doc.data()), before);
     assert!(check_cutting(doc.data())
@@ -79,15 +82,15 @@ fn inlay_keeps_the_plug_center_on_its_blank_and_applies_gap_in_cam_only() {
     let mut island = new_rect([15.0, 16.0], [20.0, 22.0], 0.0, None);
     boundary.id = crate::ids::fresh(data);
     island.id = crate::ids::fresh(data);
-    let sources = [boundary.id.get(), island.id.get()].into_iter().collect();
+    let sources = [boundary.id, island.id].into_iter().collect();
     data.loops.extend([boundary, island]);
     let mut doc = Document::new(file, String::new());
-    let output = doc.edit(None, |d| add_inlay(d, &sources, None)).0.unwrap();
+    let output = edit(&mut doc, |d| add_inlay(d, &sources, None)).unwrap();
     let (group, _) = selected(doc.data(), &output).unwrap();
     let before: Vec<_> = members(doc.data(), group).map(LoopData::path).collect();
     assert_eq!(before.len(), 2);
     assert!(before.iter().any(|ring| crate::clip::area(ring) < 0.0));
-    doc.edit(None, |d| {
+    edit(&mut doc, |d| {
         d.ops[1].p.fit = Some(0.2);
         let one = &mut d.loops[1];
         super::super::translate(one, 3.0, 0.0);
@@ -95,7 +98,7 @@ fn inlay_keeps_the_plug_center_on_its_blank_and_applies_gap_in_cam_only() {
     let after: Vec<_> = members(doc.data(), group).map(LoopData::path).collect();
     assert_ne!(before, after);
     assert_eq!(before[0], after[0]);
-    doc.edit(None, |d| d.ops[1].p.fit = Some(0.25));
+    edit(&mut doc, |d| d.ops[1].p.fit = Some(0.25));
     assert_eq!(
         after,
         members(doc.data(), group)
@@ -161,8 +164,8 @@ fn doc_with(rects: &[([f64; 2], [f64; 2])]) -> (Document, Vec<ObjectId>) {
     (Document::new(file, String::new()), ids)
 }
 
-fn wire(ids: &[ObjectId]) -> BTreeSet<u64> {
-    ids.iter().map(|id| id.get()).collect()
+fn wire(ids: &[ObjectId]) -> Selection {
+    ids.iter().copied().collect()
 }
 
 fn bounds(d: &ProjectData, group: i64) -> [f64; 4] {
@@ -172,13 +175,12 @@ fn bounds(d: &ProjectData, group: i64) -> [f64; 4] {
 #[test]
 fn a_linked_plug_off_its_blank_goes_beside_the_pocket_and_back_on_is_centred() {
     let (mut doc, ids) = doc_with(&[([10.0, 10.0], [40.0, 30.0])]);
-    let output = doc
-        .edit(None, |d| add_inlay(d, &wire(&ids), None))
-        .0
-        .unwrap();
+    let output = edit(&mut doc, |d| add_inlay(d, &wire(&ids), None)).unwrap();
     let (group, _) = selected(doc.data(), &output).unwrap();
     let (pocket, plug) = (doc.data().ops[0].id, doc.data().ops[1].id);
-    doc.edit(None, |d| shapes::put_plug_on_piece(d, pocket, plug, None));
+    edit(&mut doc, |d| {
+        shapes::put_plug_on_piece(d, pocket, plug, None)
+    });
     // as an unlinked plug: mirrored 10 mm to the right of the pocket, on the main stock
     assert_eq!(bounds(doc.data(), group), [50.0, 10.0, 80.0, 30.0]);
     assert!(doc.data().ops[1].p.piece.is_none());
@@ -193,7 +195,7 @@ fn a_linked_plug_off_its_blank_goes_beside_the_pocket_and_back_on_is_centred() {
     let mut piece = crate::pieces::default_piece(&doc.data().stock);
     piece.same = true;
     piece.w = 1.0;
-    doc.edit(None, |d| {
+    edit(&mut doc, |d| {
         shapes::put_plug_on_piece(d, pocket, plug, Some(piece.clone()))
     });
     let [x0, y0, x1, y1] = bounds(doc.data(), group);
@@ -208,21 +210,16 @@ fn a_linked_plug_off_its_blank_goes_beside_the_pocket_and_back_on_is_centred() {
 #[test]
 fn a_linked_plug_follows_islands_added_to_and_removed_from_its_pocket() {
     let (mut doc, ids) = doc_with(&[([10.0, 10.0], [40.0, 30.0])]);
-    let output = doc
-        .edit(None, |d| add_inlay(d, &wire(&ids), None))
-        .0
-        .unwrap();
+    let output = edit(&mut doc, |d| add_inlay(d, &wire(&ids), None)).unwrap();
     let (group, _) = selected(doc.data(), &output).unwrap();
     let pocket = doc.data().ops[0].id;
-    let island = doc
-        .edit(None, |d| {
-            let mut island = new_rect([15.0, 15.0], [20.0, 20.0], 0.0, Some(pocket));
-            island.id = crate::ids::fresh(d);
-            let id = island.id;
-            d.loops.push(island);
-            id
-        })
-        .0;
+    let island = edit(&mut doc, |d| {
+        let mut island = new_rect([15.0, 15.0], [20.0, 20.0], 0.0, Some(pocket));
+        island.id = crate::ids::fresh(d);
+        let id = island.id;
+        d.loops.push(island);
+        id
+    });
     assert_eq!(members(doc.data(), group).count(), 2);
     let Some(Feature::InlayPlug { sources, .. }) = &doc.data().groups[0].linked else {
         panic!("the inlay is kept");
@@ -231,12 +228,12 @@ fn a_linked_plug_follows_islands_added_to_and_removed_from_its_pocket() {
     assert!(check_cutting(doc.data()).is_ok());
 
     // a pocket that cuts a whole layer does not take its own plug (on the same layer) for an island
-    doc.edit(None, |d| {
+    edit(&mut doc, |d| {
         d.ops[0].p.layers = vec![crate::ids::LayerId::FIRST];
     });
     assert_eq!(members(doc.data(), group).count(), 2);
     assert!(check_cutting(doc.data()).is_ok());
-    doc.edit(None, |d| {
+    edit(&mut doc, |d| {
         d.ops[0].p.layers.clear();
         shapes::delete_shapes(d, &wire(&[island]));
     });
@@ -247,29 +244,23 @@ fn a_linked_plug_follows_islands_added_to_and_removed_from_its_pocket() {
 #[test]
 fn a_linked_result_changes_only_with_its_sources() {
     let (mut doc, ids) = doc_with(&[([0.0, 0.0], [60.0, 40.0])]);
-    let output = doc
-        .edit(None, |d| {
-            put(
-                d,
-                None,
-                Feature::Offset {
-                    offset: LinkedOffset {
-                        source: ids[0],
-                        distance_mm: 2.0,
-                        side: OffsetSide::Inside,
-                    },
+    let output = edit(&mut doc, |d| {
+        put(
+            d,
+            None,
+            Feature::Offset {
+                offset: LinkedOffset {
+                    source: ids[0],
+                    distance_mm: 2.0,
+                    side: OffsetSide::Inside,
                 },
-                None,
-            )
-        })
-        .0
-        .unwrap();
+            },
+            None,
+        )
+    })
+    .unwrap();
     let d = doc.data();
-    let result = d
-        .loops
-        .iter()
-        .find(|l| output.contains(&l.id.get()))
-        .unwrap();
+    let result = d.loops.iter().find(|l| output.contains(&l.id)).unwrap();
     assert!(crate::why::editable(d, &output).is_some());
     assert!(crate::why::reshape(d, result).is_some());
     assert!(crate::why::reshape(d, &d.loops[0]).is_none());
@@ -277,12 +268,12 @@ fn a_linked_result_changes_only_with_its_sources() {
     assert!(doc.sel_locked());
 
     let mut both = output.clone();
-    both.insert(ids[0].get());
+    both.insert(ids[0]);
     assert!(crate::why::editable(doc.data(), &both).is_none());
     doc.set_selection(both.clone());
     assert!(!doc.sel_locked());
     let before = bounds(doc.data(), 1);
-    doc.edit(None, |d| {
+    edit(&mut doc, |d| {
         crate::parts::translate_selection(d, &both, 5.0, 0.0)
     });
     let after = bounds(doc.data(), 1);
@@ -308,25 +299,24 @@ fn refresh_skips_an_unchanged_fill_but_never_keeps_a_stale_one() {
         rotation_deg: 0.0,
         edges: EdgeTreatment::Trim { min_area_mm2: 0.0 },
     };
-    doc.edit(None, |d| {
+    edit(&mut doc, |d| {
         put(d, None, Feature::Tile { fill: fill.clone() }, None)
     })
-    .0
     .unwrap();
     let outlines = |d: &ProjectData| members(d, 1).map(LoopData::path).collect::<Vec<_>>();
     let expected = fill.resolve(doc.data()).unwrap();
     assert_eq!(outlines(doc.data()), expected);
     // an unrelated edit leaves the fill as it is
-    doc.edit(None, |d| shapes::translate(&mut d.loops[1], 1.0, 0.0));
+    edit(&mut doc, |d| shapes::translate(&mut d.loops[1], 1.0, 0.0));
     assert_eq!(outlines(doc.data()), expected);
     // a result changed behind the feature's back is put back, although its inputs did not change
-    doc.edit(None, |d| {
+    edit(&mut doc, |d| {
         let l = d.loops.iter_mut().find(|l| l.grp == Some(1)).unwrap();
         shapes::translate(l, 1.0, 0.0);
     });
     assert_eq!(outlines(doc.data()), expected);
     // the boundary changes: so does the fill; undo brings both back
-    doc.edit(None, |d| shapes::translate(&mut d.loops[0], 3.0, 0.0));
+    edit(&mut doc, |d| shapes::translate(&mut d.loops[0], 3.0, 0.0));
     assert_eq!(outlines(doc.data()), fill.resolve(doc.data()).unwrap());
     assert_ne!(outlines(doc.data()), expected);
     doc.undo(Scope::All).unwrap();
@@ -336,28 +326,27 @@ fn refresh_skips_an_unchanged_fill_but_never_keeps_a_stale_one() {
 #[test]
 fn a_plug_on_the_main_stock_moves_with_its_pocket() {
     let (mut doc, ids) = doc_with(&[([10.0, 10.0], [40.0, 30.0])]);
-    let output = doc
-        .edit(None, |d| add_inlay(d, &wire(&ids), None))
-        .0
-        .unwrap();
+    let output = edit(&mut doc, |d| add_inlay(d, &wire(&ids), None)).unwrap();
     let (group, _) = selected(doc.data(), &output).unwrap();
     let (pocket, plug) = (doc.data().ops[0].id, doc.data().ops[1].id);
-    doc.edit(None, |d| shapes::put_plug_on_piece(d, pocket, plug, None));
+    edit(&mut doc, |d| {
+        shapes::put_plug_on_piece(d, pocket, plug, None)
+    });
     let mut both = output.clone();
-    both.insert(ids[0].get());
+    both.insert(ids[0]);
     assert!(crate::why::editable(doc.data(), &both).is_none());
-    doc.edit(None, |d| {
+    edit(&mut doc, |d| {
         crate::parts::translate_selection(d, &both, 5.0, 2.0)
     });
     // the plug keeps its place beside the pocket: 10 mm to its right
     assert_eq!(bounds(doc.data(), group), [55.0, 12.0, 85.0, 32.0]);
     // on its own blank it stays on the blank wherever the pocket goes
     let piece = crate::pieces::default_piece(&doc.data().stock);
-    doc.edit(None, |d| {
+    edit(&mut doc, |d| {
         shapes::put_plug_on_piece(d, pocket, plug, Some(piece.clone()))
     });
     let on_blank = bounds(doc.data(), group);
-    doc.edit(None, |d| {
+    edit(&mut doc, |d| {
         crate::parts::translate_selection(d, &both, 5.0, 0.0)
     });
     assert_eq!(bounds(doc.data(), group), on_blank);
@@ -380,10 +369,7 @@ fn a_linked_result_is_one_unit_and_moves_with_its_selected_sources() {
         rotation_deg: 0.0,
         edges: EdgeTreatment::WholeShapes,
     };
-    let tiles = doc
-        .edit(None, |d| put(d, None, Feature::Tile { fill }, None))
-        .0
-        .unwrap();
+    let tiles = edit(&mut doc, |d| put(d, None, Feature::Tile { fill }, None)).unwrap();
     assert!(tiles.len() > 1);
     let first = *tiles.first().unwrap();
     // a click on one tile takes the whole fill
@@ -391,15 +377,15 @@ fn a_linked_result_is_one_unit_and_moves_with_its_selected_sources() {
         unit_of(doc.data(), &[first]),
         tiles.iter().copied().collect::<Vec<_>>()
     );
-    let tiles: Vec<u64> = tiles.into_iter().collect();
-    let units = vec![vec![ids[0].get()], tiles.clone(), vec![ids[1].get()]];
+    let tiles: Vec<ObjectId> = tiles.into_iter().collect();
+    let units = vec![vec![ids[0]], tiles.clone(), vec![ids[1]]];
     let joined = join_linked(doc.data(), units);
     assert_eq!(joined.len(), 2);
     assert_eq!(joined[0].len(), tiles.len() + 1);
-    assert_eq!(joined[1], vec![ids[1].get()]);
+    assert_eq!(joined[1], vec![ids[1]]);
     // without its source in the selection, the fill stays a unit of its own
     assert_eq!(
-        join_linked(doc.data(), vec![tiles.clone(), vec![ids[1].get()]]).len(),
+        join_linked(doc.data(), vec![tiles.clone(), vec![ids[1]]]).len(),
         2
     );
 }

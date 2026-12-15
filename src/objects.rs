@@ -4,9 +4,10 @@
 //! click picks as one (a shape, a placed text, a user group; `selection::unit_of`), with its name, what it is and the operations that cut
 //! it, and filters the rows by words typed in its search box. Hiding and locking a row sets the flags on every shape of it.
 use crate::i18n::{n_, tr, tr_dyn, tr_f};
-use crate::ids::{LayerId, OperationId};
+use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{Layer, LoopData, Operation, ProjectData};
 use crate::opkind::OpKind;
+use crate::selection::Selection;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -136,7 +137,7 @@ pub fn shape_row_kind(l: &LoopData) -> RowKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     /// The shapes the row stands for, by id (`LoopData::id`), in drawing order.
-    pub shapes: Vec<u64>,
+    pub shapes: Vec<ObjectId>,
     /// The name shown: the user's, else the placed text's name, else the kind and a number ("Circle 2").
     pub label: String,
     /// The user named it.
@@ -156,7 +157,7 @@ pub struct Row {
     /// The operations that use any of its shapes, by id, in the order of the operation list.
     pub ops: Vec<OperationId>,
     /// A Part's row (its id): `shapes` are its instances, and renaming it renames the Part.
-    pub part: Option<u64>,
+    pub part: Option<ObjectId>,
     /// An instance's row: `shapes` is the instance.
     pub instance: bool,
     /// Every instance of the row is not cut (`PartInstance::skip`).
@@ -206,7 +207,7 @@ pub struct Tree {
 }
 
 /// The name of the thing shape `id` belongs to, as the object list shows it.
-pub fn shape_label(d: &ProjectData, id: u64) -> String {
+pub fn shape_label(d: &ProjectData, id: ObjectId) -> String {
     let unit = crate::selection::unit_of(d, &[id]);
     rows_for(d, &[unit])
         .pop()
@@ -217,13 +218,13 @@ pub fn shape_label(d: &ProjectData, id: u64) -> String {
 /// The rows of the object list, one per unit, in drawing order.
 pub fn rows(d: &ProjectData) -> Vec<Row> {
     let index = crate::selection::Units::new(d);
-    let mut seen: HashSet<u64> = HashSet::with_capacity(d.loops.len());
+    let mut seen: HashSet<ObjectId> = HashSet::with_capacity(d.loops.len());
     let mut units = Vec::new();
     for l in &d.loops {
-        if seen.contains(&l.id.get()) {
+        if seen.contains(&l.id) {
             continue;
         }
-        let unit = index.resolve(&[l.id.get()]);
+        let unit = index.resolve(&[l.id]);
         seen.extend(unit.iter().copied());
         units.push(unit);
     }
@@ -232,7 +233,7 @@ pub fn rows(d: &ProjectData) -> Vec<Row> {
     out
 }
 
-fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
+fn rows_for(d: &ProjectData, units: &[Vec<ObjectId>]) -> Vec<Row> {
     let text_groups: HashSet<i64> = d
         .groups
         .iter()
@@ -257,7 +258,7 @@ fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
     // "Circle 1", "Circle 2", ... count the standalone shapes of each kind over the whole drawing
     // (including individual shapes from an SVG/DXF import), so a number stays with its shape while filtered.
     let mut counts: HashMap<&'static str, usize> = Default::default();
-    let mut numbered: HashMap<u64, usize> = Default::default();
+    let mut numbered: HashMap<ObjectId, usize> = Default::default();
     for l in d.loops.iter() {
         let in_text = l.grp.is_some_and(|g| text_groups.contains(&g));
         if in_text || l.ug.is_some() {
@@ -265,7 +266,7 @@ fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
         }
         let n = counts.entry(shape_kind(l)).or_default();
         *n += 1;
-        numbered.insert(l.id.get(), *n);
+        numbered.insert(l.id, *n);
     }
     let mut groups = 0usize;
     let mut group_no: HashMap<i64, usize> = Default::default();
@@ -286,7 +287,7 @@ fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
         .filter_map(|unit| {
             let loops: Vec<&LoopData> = unit
                 .iter()
-                .filter_map(|id| by_id.get(&crate::ids::ObjectId::from_wire(*id)).copied())
+                .filter_map(|id| by_id.get(id).copied())
                 .collect();
             let first = *loops.first()?;
             let own = loops
@@ -374,7 +375,7 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
             .map(|o| o.id)
             .collect();
         out.push(Row {
-            shapes: insts.iter().map(|i| i.id.get()).collect(),
+            shapes: insts.iter().map(|i| i.id).collect(),
             label: p.name.clone(),
             named: true,
             kind: crate::i18n::tr_n(
@@ -389,14 +390,14 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
             layer_hidden: false,
             layer_locked: false,
             ops: ops.clone(),
-            part: Some(p.id.get()),
+            part: Some(p.id),
             instance: false,
             skipped: insts.iter().all(|i| i.skip),
             depth: 0,
         });
         for (index, i) in insts.into_iter().enumerate() {
             out.push(Row {
-                shapes: vec![i.id.get()],
+                shapes: vec![i.id],
                 label: if !i.name.trim().is_empty() {
                     i.name.trim().to_string()
                 } else if instance_count == 1 {
@@ -433,7 +434,7 @@ fn row_matches_with(
     words: &[String],
     op_names: &HashMap<OperationId, String>,
     layer_names: &HashMap<LayerId, String>,
-    loop_import_names: &HashMap<u64, String>,
+    loop_import_names: &HashMap<ObjectId, String>,
 ) -> bool {
     if words.is_empty() {
         return true;
@@ -493,7 +494,7 @@ pub fn row_matches(d: &ProjectData, row: &Row, query: &str) -> bool {
         if let Some(name) = d
             .loops
             .iter()
-            .find(|l| l.id.get() == first)
+            .find(|l| l.id == first)
             .and_then(|l| l.grp)
             .and_then(|g| import_names.get(&g))
         {
@@ -511,7 +512,7 @@ pub struct ObjectIndex {
     pub object_count: usize,
     layers: Vec<(Layer, Vec<OperationId>)>,
     active_layer: LayerId,
-    loop_import_names: HashMap<u64, String>,
+    loop_import_names: HashMap<ObjectId, String>,
     by_layer: HashMap<LayerId, Vec<usize>>,
     mixed: Vec<usize>,
     part_indices: Vec<usize>,
@@ -539,7 +540,7 @@ impl ObjectIndex {
                 .filter_map(|l| {
                     l.grp
                         .and_then(|g| import_names.get(&g))
-                        .map(|n| (l.id.get(), (*n).clone()))
+                        .map(|n| (l.id, (*n).clone()))
                 })
                 .collect()
         };
@@ -776,14 +777,14 @@ pub fn layer_accepts_objects(d: &ProjectData, target: LayerId) -> bool {
 
 /// Resolves all source objects of a whole-unit layer move. Hidden geometry and locked objects,
 /// layers and imports cannot be moved. Part instances cannot be assigned a drawing layer.
-pub fn layer_move_sources(d: &ProjectData, shapes: &[u64]) -> Option<HashSet<u64>> {
+pub fn layer_move_sources(d: &ProjectData, shapes: &[ObjectId]) -> Option<HashSet<ObjectId>> {
     if shapes.is_empty() {
         return None;
     }
-    let unit: HashSet<u64> = crate::selection::unit_of(d, shapes).into_iter().collect();
+    let unit: HashSet<ObjectId> = crate::selection::unit_of(d, shapes).into_iter().collect();
     let locked_imports: HashSet<_> = d.groups.iter().filter(|g| g.locked).map(|g| g.id).collect();
     let mut found = 0;
-    for l in d.loops.iter().filter(|l| unit.contains(&l.id.get())) {
+    for l in d.loops.iter().filter(|l| unit.contains(&l.id)) {
         if d.shape_locked(l)
             || d.shape_hidden(l)
             || l.grp.is_some_and(|g| locked_imports.contains(&g))
@@ -796,7 +797,11 @@ pub fn layer_move_sources(d: &ProjectData, shapes: &[u64]) -> Option<HashSet<u64
 }
 
 /// Validates the sources and destination of a whole-unit layer move.
-pub(crate) fn layer_move(d: &ProjectData, shapes: &[u64], target: LayerId) -> Option<HashSet<u64>> {
+pub(crate) fn layer_move(
+    d: &ProjectData,
+    shapes: &[ObjectId],
+    target: LayerId,
+) -> Option<HashSet<ObjectId>> {
     if !layer_accepts_objects(d, target) {
         return None;
     }
@@ -804,14 +809,14 @@ pub(crate) fn layer_move(d: &ProjectData, shapes: &[u64], target: LayerId) -> Op
 }
 
 /// Moves whole selection units onto an available layer. Returns whether any shape moved.
-pub fn move_to_layer(d: &mut ProjectData, shapes: &[u64], layer_id: LayerId) -> bool {
+pub fn move_to_layer(d: &mut ProjectData, shapes: &[ObjectId], layer_id: LayerId) -> bool {
     let Some(unit) = layer_move(d, shapes, layer_id) else {
         return false;
     };
     let lay = (layer_id != LayerId::FIRST).then_some(layer_id);
     let mut changed = false;
     for l in &mut d.loops {
-        if unit.contains(&l.id.get()) && l.lay != lay {
+        if unit.contains(&l.id) && l.lay != lay {
             l.lay = lay;
             changed = true;
         }
@@ -868,7 +873,7 @@ pub fn assignment_changes(
 }
 
 /// Selects all visible objects on `layer_id`, expanding to whole selection units and skipping hidden units.
-pub fn select_layer(d: &ProjectData, layer_id: LayerId) -> BTreeSet<u64> {
+pub fn select_layer(d: &ProjectData, layer_id: LayerId) -> Selection {
     let mut out = BTreeSet::new();
     for row in rows(d) {
         if row.part.is_some() || row.instance || row.hidden || row.layer_hidden {
@@ -905,23 +910,23 @@ pub fn delete_layer(d: &mut ProjectData, layer_id: LayerId) -> bool {
 
 /// Names the shapes of a row (the whole unit carries the name). An empty name takes it away. The text is kept as typed (a field being
 /// typed in needs its spaces); the list shows it trimmed. True when something changed.
-pub fn set_name(d: &mut ProjectData, shapes: &[u64], name: &str) -> bool {
+pub fn set_name(d: &mut ProjectData, shapes: &[ObjectId], name: &str) -> bool {
     let name = if name.trim().is_empty() { "" } else { name };
     let first = shapes.first().copied();
-    let set: HashSet<u64> = shapes.iter().copied().collect();
+    let set: HashSet<ObjectId> = shapes.iter().copied().collect();
     let mut changed = false;
     for l in &mut d.loops {
-        if !set.contains(&l.id.get()) {
+        if !set.contains(&l.id) {
             continue;
         }
         // the first shape holds the name; the others of the unit lose any older one, so the row shows one name
-        let want = if Some(l.id.get()) == first { name } else { "" };
+        let want = if Some(l.id) == first { name } else { "" };
         if l.name != want {
             l.name = want.to_string();
             changed = true;
         }
     }
-    for i in d.instances.iter_mut().filter(|i| set.contains(&i.id.get())) {
+    for i in d.instances.iter_mut().filter(|i| set.contains(&i.id)) {
         if i.name != name {
             i.name = name.to_string();
             changed = true;
@@ -931,11 +936,11 @@ pub fn set_name(d: &mut ProjectData, shapes: &[u64], name: &str) -> bool {
 }
 
 /// Renames a Part (its row in the list); an empty name is refused, since a Part is always called something. True when it changed.
-pub fn rename_part(d: &mut ProjectData, part: u64, name: &str) -> bool {
+pub fn rename_part(d: &mut ProjectData, part: ObjectId, name: &str) -> bool {
     if name.trim().is_empty() {
         return false;
     }
-    match d.parts.iter_mut().find(|p| p.id.get() == part) {
+    match d.parts.iter_mut().find(|p| p.id == part) {
         Some(p) if p.name != name => {
             p.name = name.to_string();
             true
@@ -945,34 +950,34 @@ pub fn rename_part(d: &mut ProjectData, part: u64, name: &str) -> bool {
 }
 
 /// Hides or shows, locks or unlocks the shapes of a row. True when something changed.
-pub fn set_hidden(d: &mut ProjectData, shapes: &[u64], hidden: bool) -> bool {
-    let set: HashSet<u64> = shapes.iter().copied().collect();
+pub fn set_hidden(d: &mut ProjectData, shapes: &[ObjectId], hidden: bool) -> bool {
+    let set: HashSet<ObjectId> = shapes.iter().copied().collect();
     let mut changed = false;
     for l in &mut d.loops {
-        if set.contains(&l.id.get()) {
+        if set.contains(&l.id) {
             changed |= l.hide != hidden;
             l.hide = hidden;
         }
     }
     for i in &mut d.instances {
-        if set.contains(&i.id.get()) {
+        if set.contains(&i.id) {
             changed |= i.hide != hidden;
             i.hide = hidden;
         }
     }
     changed
 }
-pub fn set_locked(d: &mut ProjectData, shapes: &[u64], locked: bool) -> bool {
-    let set: HashSet<u64> = shapes.iter().copied().collect();
+pub fn set_locked(d: &mut ProjectData, shapes: &[ObjectId], locked: bool) -> bool {
+    let set: HashSet<ObjectId> = shapes.iter().copied().collect();
     let mut changed = false;
     for l in &mut d.loops {
-        if set.contains(&l.id.get()) {
+        if set.contains(&l.id) {
             changed |= l.lock != locked;
             l.lock = locked;
         }
     }
     for i in &mut d.instances {
-        if set.contains(&i.id.get()) {
+        if set.contains(&i.id) {
             changed |= i.lock != locked;
             i.lock = locked;
         }

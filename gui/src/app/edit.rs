@@ -1,6 +1,8 @@
 //! Editing the drawing: history steps, delete, duplicate, offset, combine, nudge, snapping.
 use super::*;
+use patiocnc_core::document::{GestureFailure, StepFailure, StepRefusal};
 use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::selection::Selection;
 
 impl App {
     /// Test fixtures: the project `f` makes from the current one, loaded as a file is (no undo step, nothing unsaved), then the
@@ -14,28 +16,32 @@ impl App {
         self.after_doc_edit();
     }
 
-    /// One undo step: runs `f` on the project through [`Document::edit`] and, when it changed something, the reactions to an
-    /// edit ([`App::after_edit`]). `label` names the step in the History window (`None`: named from the change itself).
+    /// Test fixtures: one undo step built from `f`, which runs on a private working copy (`commands::derived`), then the
+    /// reactions to an edit. A user action is a named core command; this is for tests that set a project up step by step.
+    #[cfg(test)]
     pub fn edit<R>(&mut self, label: Option<&str>, f: impl FnOnce(&mut ProjectData) -> R) -> R {
-        let (r, c) = self.doc.edit(label, f);
+        let (r, changes) = patiocnc_core::commands::scripted::derived(self.doc.data(), f);
+        let c = self
+            .doc
+            .apply(label, changes)
+            .unwrap_or_else(|e| panic!("a test edit built an invalid batch: {e:?}"));
         if c.any() {
             self.after_edit(&c);
         }
         r
     }
 
-    /// One frame of a continuous edit (a drag, a slider, typing a value): every frame joins one undo step, closed by
-    /// `doc.end_continuous()` when the pointer is released and no field has the keyboard.
-    pub fn edit_continuous<R>(
+    /// The reactions to a core command ([`patiocnc_core::commands`]): its value, or `None` when the core refused its batch.
+    /// A refusal changed nothing; the document keeps it and [`App::report_refusal`] tells the person at the end of the frame.
+    pub fn command<T>(
         &mut self,
-        label: Option<&str>,
-        f: impl FnOnce(&mut ProjectData) -> R,
-    ) -> R {
-        let (r, c) = self.doc.edit_continuous(label, f);
-        if c.any() {
-            self.after_edit(&c);
+        r: Result<patiocnc_core::commands::Outcome<T>, patiocnc_core::document::edit::EditError>,
+    ) -> Option<T> {
+        let o = r.ok()?;
+        if o.changed.any() {
+            self.after_edit(&o.changed);
         }
-        r
+        Some(o.value)
     }
 
     /// The reactions to an edit made straight on `self.doc` by a function that has only the document (Align, Trim).
@@ -187,9 +193,10 @@ impl App {
             |d: &ProjectData, g: i64| d.groups.iter().any(|x| x.id == g && x.text.is_some());
         let mut texts: Vec<i64> = Vec::new();
         let mut ugs: Vec<i64> = Vec::new();
-        let mut group_selected: std::collections::HashSet<u64> = std::collections::HashSet::new();
+        let mut group_selected: std::collections::HashSet<ObjectId> =
+            std::collections::HashSet::new();
         for l in &before.loops {
-            if !self.doc.selection().contains(&l.id.get()) {
+            if !self.doc.selection().contains(&l.id) {
                 continue;
             }
             let in_text = l.grp.is_some_and(|g| is_text(before, g));
@@ -202,7 +209,7 @@ impl App {
                 ugs.push(g);
             }
             if in_text || l.ug.is_some() {
-                group_selected.insert(l.id.get());
+                group_selected.insert(l.id);
             }
         }
         texts.sort_unstable();
@@ -210,33 +217,61 @@ impl App {
         ugs.sort_unstable();
         ugs.dedup();
         let stepped = if undo {
-            self.doc.undo(s)
+            self.doc.try_undo(s)
         } else {
-            self.doc.redo(s)
+            self.doc.try_redo(s)
         };
-        let Some(c) = stepped else {
-            if self.doc.step_refused(s, undo) {
+        let c = match stepped {
+            Ok(Some(c)) => c,
+            Ok(None) => return,
+            Err(StepFailure::Invalid(e)) => {
                 let msg = if undo {
-                    tr("This drawing change cannot be undone on its own: later changes to the operations depend on it. Use Undo in the Edit menu.")
+                    tr_f(
+                        "That step could not be undone: it would have left {why} in the project. Nothing changed.",
+                        &[("why", &e)],
+                    )
                 } else {
-                    tr("This drawing change cannot be redone on its own: the operations have changed since. Use Redo in the Edit menu.")
+                    tr_f(
+                        "That step could not be redone: it would have left {why} in the project. Nothing changed.",
+                        &[("why", &e)],
+                    )
                 };
-                self.say(crate::app::Level::Warning, msg.into());
+                self.say(crate::app::Level::Error, msg);
+                return;
             }
-            return;
+            Err(StepFailure::Refused(refusal)) => {
+                self.report_step_refusal(s, undo, refusal);
+                return;
+            }
         };
         self.doc.sel_mut().retain(|id| !group_selected.contains(id));
         self.after_history(&c);
         let d = self.doc.data();
-        let add: Vec<u64> = d
+        let add: Vec<ObjectId> = d
             .loops
             .iter()
             .filter(|l| {
                 l.grp.is_some_and(|g| texts.contains(&g)) || l.ug.is_some_and(|g| ugs.contains(&g))
             })
-            .map(|l| l.id.get())
+            .map(|l| l.id)
             .collect();
         self.doc.sel_mut().extend(add);
+    }
+
+    /// Tells the person why an undo or redo of `s` was refused.
+    fn report_step_refusal(&mut self, s: Scope, undo: bool, refusal: StepRefusal) {
+        // "use the Edit menu" only when the Edit menu would take the step
+        let edit_menu_helps =
+            s == Scope::Drawing && self.doc.step_refusal(Scope::All, undo).is_none();
+        let msg = match (refusal, undo, edit_menu_helps) {
+            (StepRefusal::Skips, true, _) => tr("This drawing change cannot be undone on its own: later changes to the operations depend on it. Use Undo in the Edit menu."),
+            (StepRefusal::Skips, false, _) => tr("This drawing change cannot be redone on its own: the operations have changed since. Use Redo in the Edit menu."),
+            (StepRefusal::Linked, true, true) => tr("This drawing change cannot be undone on its own: a linked shape follows later changes to the operations. Use Undo in the Edit menu."),
+            (StepRefusal::Linked, false, true) => tr("This drawing change cannot be redone on its own: a linked shape would no longer match its operation. Use Redo in the Edit menu."),
+            (StepRefusal::Linked, true, false) => tr("This change cannot be undone now: a linked shape would no longer match what it follows."),
+            (StepRefusal::Linked, false, false) => tr("This change cannot be redone now: the project has changed since, and a linked shape would no longer match it. Make the change again instead."),
+        };
+        self.say(crate::app::Level::Warning, msg.into());
     }
 
     /// After an undo or redo: the tool library and the machine list stay the masters of the project's cutters and machine
@@ -267,11 +302,11 @@ impl App {
         }
         // shapes on a locked layer stay: say so, and delete the rest of the selection
         let d = self.doc.data();
-        let kept: Vec<u64> = d
+        let kept: Vec<ObjectId> = d
             .loops
             .iter()
-            .filter(|l| self.doc.selection().contains(&l.id.get()) && d.shape_locked(l))
-            .map(|l| l.id.get())
+            .filter(|l| self.doc.selection().contains(&l.id) && d.shape_locked(l))
+            .map(|l| l.id)
             .collect();
         if !kept.is_empty() {
             self.doc.sel_mut().retain(|id| !kept.contains(id));
@@ -289,10 +324,8 @@ impl App {
             }
         }
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| {
-            shapes::delete_shapes(d, &sel);
-            patiocnc_core::parts::delete_instances(d, &sel);
-        });
+        let r = patiocnc_core::commands::delete_selection(&mut self.doc, &sel);
+        self.command(r);
         self.doc.sel_mut().clear();
         // the tools that work on the selection have nothing left to work on
         self.close_tool_windows();
@@ -304,6 +337,57 @@ impl App {
     }
 
     /// Shows `msg` in the banner at the given level.
+    /// Tells the person when a tool library or machine sync dropped undo or redo steps whose replay would have overwritten it
+    /// (decision M16), naming the newest one.
+    pub fn report_dropped_steps(&mut self) {
+        let dropped = self.doc.take_dropped_steps();
+        // newest first (`SyncReport::invalidated_steps`): name the one the person most likely remembers
+        let Some(newest) = dropped.first() else {
+            return;
+        };
+        let n = dropped.len() as u64;
+        let msg = patiocnc_core::i18n::tr_nf(
+            n,
+            "The tool library or machine changed: undo step \"{step}\" was dropped",
+            "The tool library or machine changed: {n} undo steps were dropped, including \"{step}\"",
+            &[("n", &n), ("step", newest)],
+        );
+        self.say(Level::Info, msg);
+    }
+
+    /// Tells the person when the core refused a change this frame (it would have left the project inconsistent), from
+    /// whichever window or tool asked for it. Nothing changed.
+    pub fn report_refusal(&mut self) {
+        if let Some(e) = self.doc.take_refusal() {
+            let msg = tr_f(
+                "That change was not made: it would have left {why} in the project",
+                &[("why", &e)],
+            );
+            self.say(Level::Error, msg);
+        }
+        if let Some(failure) = self.doc.take_gesture_failure() {
+            let msg = match &failure {
+                GestureFailure::RolledBack { error } => tr_f(
+                    "That change was taken back: it would have left {why} in the project",
+                    &[("why", error)],
+                ),
+                GestureFailure::Kept { error } => tr_f(
+                    "That change could not be cancelled ({why}): it was kept as one undo step",
+                    &[("why", error)],
+                ),
+                GestureFailure::Stranded { error } => tr_f(
+                    "That change could neither be kept as an undo step nor taken back ({why}). It stays in the project, and the undo history was cleared.",
+                    &[("why", error)],
+                ),
+            };
+            self.say(Level::Error, msg);
+            self.after_edit(&Changed {
+                drawing: true,
+                rest: true,
+            });
+        }
+    }
+
     pub fn say(&mut self, level: Level, msg: String) {
         self.ui.say(level, msg);
     }
@@ -452,38 +536,8 @@ impl App {
             return;
         }
         let sel = self.doc.selection().clone();
-        let fresh = self.edit(Some(tr("Duplicate")), |d| {
-            let pos = patiocnc_core::ids::positions(d, &sel);
-            let mut new = Vec::with_capacity(pos.len());
-            let mut gc = shapes::GroupCopies::new(&d.loops);
-            let mut text_copies: std::collections::HashMap<i64, Option<i64>> = Default::default();
-            for i in pos {
-                let orig = d.loops[i].id;
-                let mut l = d.loops[i].clone();
-                gc.apply(&mut l); // a copy of a group is a group of its own (and gets id = 0)
-                                  // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's shape is loose
-                l.grp = l.grp.and_then(|g| {
-                    *text_copies
-                        .entry(g)
-                        .or_insert_with(|| shapes::copy_text_group(d, g))
-                });
-                new.push((orig, l));
-            }
-            // a duplicated instance is a new placement of the same Part, in the same place, as a duplicated shape is
-            let mut fresh: std::collections::BTreeSet<u64> =
-                patiocnc_core::parts::duplicate_instances(d, &sel, 0.0, 0.0)
-                    .into_iter()
-                    .collect();
-            for (orig, mut l) in new {
-                let to = patiocnc_core::ids::fresh(d);
-                l.id = to;
-                d.loops.push(l);
-                shapes::tabs_copy(&mut d.ops, orig, to);
-                fresh.insert(to.get());
-            }
-            fresh
-        });
-        self.doc.set_selection(fresh);
+        let r = patiocnc_core::commands::modify::duplicate(&mut self.doc, &sel);
+        self.command(r);
     }
 
     /// Grows (or shrinks) the selected closed shapes by `dist` mm. With `keep` the originals stay and the
@@ -493,55 +547,11 @@ impl App {
             return None;
         }
         let sel = self.doc.selection().clone();
-        let (skipped, vanished, new_sel) = self.edit(Some(tr("Offset")), |d| {
-            let (mut skipped, mut vanished) = (0, 0);
-            let mut added: Vec<patiocnc_core::model::LoopData> = vec![];
-            let mut replaced: Vec<u64> = vec![];
-            let mut removed: Vec<u64> = vec![];
-            for pos in patiocnc_core::ids::positions(d, &sel) {
-                let l = d.loops[pos].clone();
-                let id = l.id;
-                if !l.closed() {
-                    skipped += 1;
-                    continue;
-                }
-                let mut res = shapes::offset_loop(&l, dist);
-                if res.is_empty() {
-                    vanished += 1;
-                    continue;
-                }
-                if keep {
-                    added.extend(res);
-                } else if res.len() == 1 {
-                    let mut nl = res.swap_remove(0);
-                    nl.id = id;
-                    d.loops[pos] = nl;
-                    replaced.push(id.get());
-                } else {
-                    removed.push(id.get());
-                    added.extend(res);
-                }
-            }
-            if !removed.is_empty() {
-                let rem_set: std::collections::HashSet<u64> = removed.iter().copied().collect();
-                d.loops.retain(|l| !rem_set.contains(&l.id.get()));
-                shapes::tabs_drop(&mut d.ops, &removed);
-            }
-            let start = d.loops.len();
-            d.loops.extend(added);
-            patiocnc_core::ids::normalize(d);
-            let fresh: Vec<u64> = d.loops[start..].iter().map(|l| l.id.get()).collect();
-            (
-                skipped,
-                vanished,
-                replaced
-                    .iter()
-                    .copied()
-                    .chain(fresh)
-                    .collect::<std::collections::BTreeSet<u64>>(),
-            )
-        });
-        self.doc.set_selection(new_sel);
+        let r = patiocnc_core::commands::modify::offset(&mut self.doc, &sel, dist, keep);
+        let patiocnc_core::commands::modify::OffsetSkips {
+            open: skipped,
+            vanished,
+        } = self.command(r)?;
         let mut notes = vec![];
         if skipped > 0 {
             notes.push(patiocnc_core::i18n::tr_n(
@@ -582,10 +592,9 @@ impl App {
         if closed_pos.len() < 2 {
             return Some(tr("Select at least two closed shapes.").into());
         }
-        let idx: Vec<u64> = closed_pos
+        let idx: Vec<ObjectId> = closed_pos
             .iter()
             .map(|&i| self.doc.data().loops[i].id)
-            .map(|id| id.get())
             .collect();
         let result = {
             let refs: Vec<&patiocnc_core::model::LoopData> = closed_pos
@@ -597,18 +606,8 @@ impl App {
         if result.is_empty() {
             return Some(tr("Nothing is left: the shapes do not overlap that way.").into());
         }
-        let new_sel = self.edit(Some(tr("Combine shapes")), |d| {
-            if !keep {
-                let idx_set: std::collections::HashSet<u64> = idx.iter().copied().collect();
-                d.loops.retain(|l| !idx_set.contains(&l.id.get()));
-                shapes::tabs_drop(&mut d.ops, &idx);
-            }
-            let start = d.loops.len();
-            d.loops.extend(result);
-            patiocnc_core::ids::normalize(d);
-            d.loops[start..].iter().map(|l| l.id.get()).collect()
-        });
-        self.doc.set_selection(new_sel);
+        let r = patiocnc_core::commands::modify::combine(&mut self.doc, &idx, result, keep);
+        self.command(r)?;
         if open > 0 {
             Some(patiocnc_core::i18n::tr_n(
                 open as u64,
@@ -633,7 +632,7 @@ impl App {
     }
 
     /// True when this shape belongs to a locked imported drawing or is on a locked layer.
-    pub fn loop_locked(&self, id: u64) -> bool {
+    pub fn loop_locked(&self, id: ObjectId) -> bool {
         self.doc.loop_locked(id)
     }
 
@@ -643,17 +642,9 @@ impl App {
             return;
         }
         self.canvas.rotate_mode = false;
-        let label = if left_right {
-            tr("Mirror left to right")
-        } else {
-            tr("Mirror top to bottom")
-        };
         let sel = self.doc.selection().clone();
-        self.edit(Some(label), |d| {
-            let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
-            shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, left_right, &tabs0);
-            patiocnc_core::parts::mirror_instances(d, &sel, left_right);
-        });
+        let r = patiocnc_core::commands::modify::mirror(&mut self.doc, &sel, left_right);
+        self.command(r);
     }
 
     /// Mirror-copy: a mirrored copy of the selection beside it (left to right) or above it (top to bottom), at the Array tool's last
@@ -669,21 +660,8 @@ impl App {
         } else {
             self.tools.array.gap_y
         };
-        let label = if left_right {
-            tr("Mirror-copy left to right")
-        } else {
-            tr("Mirror-copy top to bottom")
-        };
-        let fresh = self.edit(Some(label), |d| {
-            let mut f = shapes::mirror_copy_selection(d, &sel, left_right, gap);
-            f.extend(patiocnc_core::parts::mirror_copy_instances(
-                d, &sel, left_right, gap,
-            ));
-            f
-        });
-        if !fresh.is_empty() {
-            self.doc.set_selection(fresh.into_iter().collect());
-        }
+        let r = patiocnc_core::commands::modify::mirror_copy(&mut self.doc, &sel, left_right, gap);
+        self.command(r);
     }
 
     /// Turns the selection by `deg` degrees (counter-clockwise is positive) about the centre of its box (Modify menu).
@@ -697,14 +675,10 @@ impl App {
         };
         self.canvas.rotate_mode = false;
         self.canvas.rot_pivot = None;
-        let label = patiocnc_core::i18n::tr_f("Rotate {deg}°", &[("deg", &deg)]);
         let sel = self.doc.selection().clone();
-        self.edit(Some(&label), |d| {
-            let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
-            let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-            shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, c, deg, &tabs0);
-            patiocnc_core::parts::rotate_instances(d, &sel, c, deg);
-        });
+        let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+        let r = patiocnc_core::commands::modify::rotate(&mut self.doc, &sel, c, deg);
+        self.command(r);
     }
 
     /// Shows the rotate handles and the angle field for the selection, like a double click on it (Modify menu).
@@ -724,9 +698,8 @@ impl App {
         }
         self.canvas.rotate_mode = false;
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| {
-            patiocnc_core::parts::translate_selection(d, &sel, dx, dy)
-        });
+        let r = patiocnc_core::commands::translate_selection(&mut self.doc, &sel, dx, dy);
+        self.command(r);
     }
 
     /// The layer a new shape goes on (none = the first layer).
@@ -737,17 +710,17 @@ impl App {
         self.doc.stamp_layer(ls);
     }
     /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
-    pub fn loop_hidden(&self, id: u64) -> bool {
+    pub fn loop_hidden(&self, id: ObjectId) -> bool {
         self.doc.loop_hidden(id)
     }
     /// The shape under a point of the drawing, hidden layers left out.
     /// The shape under `p`: in Operations (without Arrange) a placed Part gives its feature, elsewhere the whole instance.
-    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> {
+    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
         if let Some((_, repeats)) =
             crate::tile_fill::tile_scene(&self.tools.tile_fill, self.doc.data())
         {
             if let Some(index) = shapes::pick_where(&repeats, p, tol, |_| true) {
-                return Some(repeats[index].id.get());
+                return Some(repeats[index].id);
             }
         }
         if self.ui.canvas_policy().features {
@@ -759,16 +732,11 @@ impl App {
 
     pub fn add_loop(&mut self, mut l: patiocnc_core::model::LoopData) {
         l.lay = self.new_shape_layer();
-        let id = self.edit(None, |d| {
-            l.id = patiocnc_core::ids::fresh(d);
-            let id = l.id;
-            d.loops.push(l);
-            id
-        });
+        let r = patiocnc_core::commands::modify::add_shape(&mut self.doc, l);
+        self.command(r);
         // drawing a shape hands control back to the select tool
         self.canvas.mode = Mode::Select;
         self.canvas.poly.clear();
-        self.doc.set_selection([id.get()].into_iter().collect());
     }
 
     /// The object snap point near `p`, if object snap is on and one is close. Hidden shapes and the shapes being moved or edited
@@ -794,14 +762,11 @@ impl App {
     }
 
     /// The shapes of the visible placed Parts in the drawing's coordinates, leaving out the instances in `skip` (being moved).
-    pub fn instance_snap_shapes(
-        &self,
-        skip: &std::collections::BTreeSet<u64>,
-    ) -> Vec<patiocnc_core::model::LoopData> {
+    pub fn instance_snap_shapes(&self, skip: &Selection) -> Vec<patiocnc_core::model::LoopData> {
         let d = self.doc.data();
         d.instances
             .iter()
-            .filter(|i| !i.hide && !skip.contains(&i.id.get()))
+            .filter(|i| !i.hide && !skip.contains(&i.id))
             .filter_map(|i| patiocnc_core::parts::part_of(d, i).map(|p| (i, p)))
             .flat_map(|(i, p)| {
                 p.loops
@@ -881,12 +846,12 @@ mod duplicate_tests {
             d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
         });
         let orig = a.doc.data().loops[0].id;
-        a.doc.set_selection([orig.get()].into_iter().collect());
+        a.doc.set_selection([orig].into_iter().collect());
         a.duplicate_selection();
         let copy = a.doc.data().loops[1].id;
         assert_ne!(orig, copy);
         assert_eq!(a.doc.data().loops[0].pts, a.doc.data().loops[1].pts);
-        assert_eq!(a.doc.selection(), &[copy.get()].into_iter().collect());
+        assert_eq!(a.doc.selection(), &[copy].into_iter().collect());
         a.nudge(5.0, 0.0);
         assert_eq!(shapes::bbox(&a.doc.data().loops[0]).unwrap()[0], 10.0);
         assert_eq!(shapes::bbox(&a.doc.data().loops[1]).unwrap()[0], 15.0);
@@ -900,12 +865,12 @@ mod duplicate_tests {
             d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
         });
         let orig = a.doc.data().loops[0].id;
-        a.doc.set_selection([orig.get()].into_iter().collect());
+        a.doc.set_selection([orig].into_iter().collect());
         a.tools.array.gap_x = 7.0;
         a.run_action(&ctx, crate::app::actions::ActionId::MirrorCopyX);
         assert_eq!(a.doc.data().loops.len(), 2);
         let copy = a.doc.data().loops[1].id;
-        assert_eq!(a.doc.selection(), &[copy.get()].into_iter().collect());
+        assert_eq!(a.doc.selection(), &[copy].into_iter().collect());
         assert_eq!(
             shapes::bbox(&a.doc.data().loops[1]).unwrap(),
             [37.0, 20.0, 57.0, 60.0]
@@ -918,12 +883,84 @@ mod duplicate_tests {
         );
         // a locked selection: the action is greyed out and makes nothing
         a.edit(None, |d| d.loops[0].lock = true);
-        a.doc.set_selection([orig.get()].into_iter().collect());
+        a.doc.set_selection([orig].into_iter().collect());
         assert!(
             (crate::app::actions::action(crate::app::actions::ActionId::MirrorCopyY).why)(&a)
                 .is_some()
         );
         a.run_action(&ctx, crate::app::actions::ActionId::MirrorCopyY);
         assert_eq!(a.doc.data().loops.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+    use patiocnc_core::document::edit::{Change, ListEdit};
+
+    #[test]
+    fn a_refused_command_changes_nothing_and_the_frame_says_why() {
+        let mut a = App::new(None);
+        a.edit(None, |d| {
+            d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
+        });
+        let before = a.doc.data().clone();
+        let v = a.doc.edit_ver();
+        // a shape on a layer that does not exist: the core refuses the batch
+        let mut l = before.loops[0].clone();
+        l.lay = Some(patiocnc_core::ids::LayerId::from_wire(99));
+        let r = a.doc.apply(
+            None,
+            vec![Change::Shape(ListEdit::Replace { id: l.id, value: l })],
+        );
+        assert!(r.is_err());
+        // as a command result: no panic, no value
+        let o = a.command(r.map(|changed| patiocnc_core::commands::Outcome {
+            value: (),
+            changed,
+            revision: 0,
+        }));
+        assert!(o.is_none());
+        assert_eq!(a.doc.data(), &before);
+        assert_eq!(a.doc.edit_ver(), v);
+        a.report_refusal();
+        assert_eq!(a.ui.banner_level_now(), Level::Error);
+        assert!(a
+            .ui
+            .error
+            .as_deref()
+            .is_some_and(|m| m.contains("shape layer")));
+        // reported once
+        a.ui.error = None;
+        a.report_refusal();
+        assert!(a.ui.error.is_none());
+    }
+
+    #[test]
+    fn a_tool_sync_that_drops_an_undo_step_says_so() {
+        let mut a = App::new(None);
+        a.edit(None, |d| {
+            d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)];
+            patiocnc_core::ids::normalize(d);
+            let sel = [d.loops[0].id].into_iter().collect();
+            shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Outside);
+        });
+        a.edit(Some("Depth"), |d| d.ops[0].p.depth = 6.0);
+        let used = a.doc.data().ops[0].p.tool.clone();
+        let fewer: Vec<_> = a
+            .doc
+            .data()
+            .tools
+            .iter()
+            .filter(|t| t.id != used)
+            .cloned()
+            .collect();
+        a.doc.sync_tools(fewer, false);
+        a.report_dropped_steps();
+        assert!(
+            a.ui.error.as_deref().is_some_and(|m| m.contains("Depth")),
+            "{:?}",
+            a.ui.error
+        );
     }
 }

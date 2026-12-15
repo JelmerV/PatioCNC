@@ -131,7 +131,12 @@ impl App {
                 // the person's choice for this project: an undoable edit
                 if let Some(m) = self.libs.machines.get(&q.copy.id).cloned() {
                     let copy = q.copy.clone();
-                    self.edit(None, |d| machs::apply_keeping_post(d, &m, &copy));
+                    let r = patiocnc_core::commands::project::set_machine_keeping_post(
+                        &mut self.doc,
+                        &m,
+                        &copy,
+                    );
+                    self.command(r);
                 }
                 self.say(crate::app::Level::Info, tr_f("\"{name}\": this project keeps its own post ({post}). Choose the machine again in File → Machines to use the installed one.", &[("name", &q.diff.machine), ("post", &q.diff.project_post)]));
                 self.libs.kept_post = Some(q.copy);
@@ -155,7 +160,8 @@ impl App {
         self.fill_machine_from_job(id);
         // the person's choice for this project: an undoable edit
         let m = self.libs.machines.resolve(id).clone();
-        self.edit(None, |d| machs::apply_to_project(d, &m));
+        let r = patiocnc_core::commands::project::set_machine(&mut self.doc, &m);
+        self.command(r);
         self.apply_machine_units();
         self.tp.state.gen_pending = true;
         self.libs.machines_dirty = true;
@@ -309,6 +315,9 @@ impl App {
     /// Call after editing a machine in the manager: the project's copy follows the list machine (`machines::apply_to_project`), but keeps
     /// its own post while "Keep the project's post" holds.
     pub(crate) fn machine_edited(&mut self) {
+        // a sync waits for an open gesture (a panel field still being typed in) and then reports no change: close it first,
+        // so the units switch and the regeneration below follow this sync
+        self.doc.end_continuous();
         let cur = self
             .doc
             .data()

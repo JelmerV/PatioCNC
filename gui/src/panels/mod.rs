@@ -521,10 +521,7 @@ pub(super) fn notes_panel(ui: &mut Ui, doc: &mut crate::app::Document) -> bool {
         .inner;
     // one undo step per editing session (the gesture stays open while the field has focus); Ctrl+Z in the field undoes the typing itself
     r.changed()
-        && doc
-            .edit_continuous(Some(tr("Notes")), |d| d.notes = notes)
-            .1
-            .any()
+        && patiocnc_core::commands::project::set_notes(doc, notes).is_ok_and(|o| o.changed.any())
 }
 
 /// Work-origin picker: a square with a point at each corner and one in the centre.

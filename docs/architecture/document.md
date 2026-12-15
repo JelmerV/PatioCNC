@@ -34,17 +34,19 @@
   linked result in one unit with its selected sources.
 - A linked feature (`shapes::linked`: Tile Fill, Linked Offset, Fillet and Inlay) is a `ShapeGroup` with `linked` set: its settings
   and the stable ids of its sources. Its shapes are ordinary outlines that operations cut. `Document` refreshes them after every edit,
-  in the same undo step, in dependency order, and skips a feature whose inputs did not change (`linked::Memo`). An invalid or outdated
+  in the same undo step, in dependency order, and skips a feature whose inputs did not change (`linked::Memo`). The refresh repeats
+  until a pass changes nothing (an inlay follows whatever its pocket cuts, which can be another feature's result), so a refreshed
+  project is one a further refresh leaves alone. An invalid or outdated
   feature keeps its last outlines; generation refuses it when an operation cuts them (`linked::check_cutting`). A result changes
-  only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone. This refresh is a writer
-  outside the typed edits; Ext 2a must journal it like any other change.
+  only through its sources or its settings: `why::linked`, `why::reshape` and `why::reshape_selection` refuse editing it alone.
+  The refresh is journaled: see [editing and saved state](#editing-and-saved-state).
 
 
 ## Identity and durable state
 
 Operation references use `Option<OperationId>` in Rust where absent, encoded as zero on disk. `LayerId::FIRST` is a real zero. Keep the integer allocation high-water mark across undo. Never substitute positional toolpath indices for persistent IDs.
 
-Shapes, Parts, Part shapes and instances share one `ObjectId` space. The wire value is a bare `u64`. Zero means unassigned on a new shape or absent on a manual tab. `ObjectId::from_wire` preserves the full range so `ids::normalize` can repair zero, duplicate and reserved IDs together and follow unambiguous Part and tab references. The allocation counter `sid` and `Document` selection remain raw integers. Display expansion carries a `SyntheticId` alongside unassigned geometry and `ShapeRef` provenance. Picks resolve to editable source IDs. The temporary cutting projection encodes the reserved numbers in loop and tab IDs so existing consumers see the same identities.
+Shapes, Parts, Part shapes and instances share one `ObjectId` space. The wire value is a bare `u64`. Zero means unassigned on a new shape or absent on a manual tab. `ObjectId::from_wire` preserves the full range so `ids::normalize` can repair zero, duplicate and reserved IDs together and follow unambiguous Part and tab references. The allocation counter `sid` remains a raw integer; the `Document` selection is a `Selection` (`BTreeSet<ObjectId>`), and picks, selection units and object-list rows carry `ObjectId` too. Display expansion carries a `SyntheticId` alongside unassigned geometry and `ShapeRef` provenance. Picks resolve to editable source IDs. The temporary cutting projection encodes the reserved numbers in loop and tab IDs so existing consumers see the same identities.
 
 Use src/persist.rs for atomic replacement. Project saves, abandoned-session snapshots (gui/src/recovery.rs, separate locks) and [setup restore](../user/recovery.md) have distinct lifetimes. A setup restore replaces local configuration and keeps the previous state. It excludes screen placement, recent projects and the open project’s copies.
 
@@ -53,7 +55,40 @@ Unreadable settings and tool libraries are reported and moved aside by `persist:
 
 ## Editing and saved state
 
-`Document` is the production project writer and uses snapshot history. The headless
-`document::journaled` coordinator owns detached project data and combines typed edits,
-inverse history, gestures, save completion and library sync. The [editing plan](../plans/editing.md#phase-1--typed-edit-engine-and-journal-l)
-describes the coordinator's behavior and the sequence for adopting it in `Document`.
+`Document` is the production project writer. Its history is the inverse journal (`history::journal`): each step keeps the
+typed `Change`s that undo it, its scope (drawing, project or both), a footprint of what it wrote and read, and the selection
+around it. No step holds a project snapshot. `Document` takes only typed batches: `apply` (one step), `apply_selecting`
+(one step that also sets the selection) and `apply_continuous` (a frame of the open gesture, closed by `end_continuous` and taken
+back by `cancel_continuous`, which Esc calls during a canvas drag). Application commands in `src/commands/` build the batches:
+hot paths (drags, nudges, node and tab edits, property values) build their replacements directly; structural commands (arrays,
+Parts, generators, imports, the project panel's cards) run the existing project helpers on a private working copy and turn the
+difference into typed changes (`commands::derived`, matched by stable id). The working copy never reaches the journal. The GUI
+calls named commands only; closure edits live in `commands::scripted` for tests, benchmarks and the screenshot scenes, and
+`gui/src/lints/app.rs` keeps the rest of the GUI off them. The document keeps a working copy equal to the project between
+frames (`Document::take_working_copy`), so a panel drawn every frame through a working-copy command clones the project only
+after it changed. The refresh of linked features follows every batch and gesture frame that changed something: it runs
+on a private copy, and what it changed joins the same journal entry as typed changes (`Journal::record_followed`; a gesture takes
+it as part of the frame), so one undo takes back an edit together with what the results did to follow it. The pair is atomic: a
+refresh the journal refuses refuses the edit or frame it follows (`EditError::FollowUp`), which changes nothing, keeps the redo list
+and is reported like any refusal, so a result never stays behind its sources. Undo and redo never refresh: every
+state an edit left is up to date, and a step that would reach one that is not is refused (`StepRefusal::Linked`), because the
+steps still on the lists name the result's outlines as they were recorded. That is a drawing step that skips a later step of the
+rest which a result reads too (the layers an inlay pocket cuts), or the redo of such a step after the drawing changed; a drawing
+undo is also checked along the way the Edit menu then takes the skipped steps back, so the Edit menu's undo is not the one
+refused (`Journal::step_keeps`). All of this costs copies of the project per step while the project has a linked feature, and
+nothing otherwise. The headless `JournaledProject` neither refreshes nor checks. A refused batch changes nothing; the document keeps the reason (`Document::take_refusal`) and the app shows it. A batch whose
+edits cancel out (a shape replaced and restored, moved away and back, inserted and removed) records no step, keeps the redo list
+and leaves the unsaved-changes flag and the edit version alone. A scoped undo or redo refuses a step that would have to skip a
+later step it cannot commute with (`StepRefusal::Skips`); `Document::try_undo` and `try_redo` return why a step was not taken
+(`StepFailure`: refused, or a replay that failed validation, which leaves the step on its list), and the app says so. A gesture
+whose net change cannot be recorded is taken back; one that can be neither recorded nor taken back (only a project changed outside
+its history can cause either) keeps its change, clears the undo and redo lists, whose steps no longer replay faithfully over it,
+and is reported (`Document::take_gesture_failure`); an Esc that cannot take a gesture back keeps it as one step and says so. The automatic
+tool and machine syncs record no step and discard the steps whose replay would overwrite what they synced; the app says which
+(`Document::take_dropped_steps`, decision M16). The headless
+`document::journaled` coordinator combines the same journal with typed gestures and saved identity. The
+[editing plan](../plans/editing.md#migration-sequence-and-pilot) gives the order in which writers move to typed commands.
+
+### History budget
+
+The headless journal defaults to 60 entries across both stacks. It accepts a byte limit for measurement and policy testing. Eviction removes the farthest undo or redo before dropping any nearer step and retains the newest oversized entry alone. The estimate counts entries, labels, footprint and selection buffers, retained change payloads and their nested allocations. It counts each reachable relief or backdrop blob once across both stacks, including its reference counts. B-tree node storage is approximated. Allocator overhead, spare stack capacity, staging allocations, the pending gesture, saved and in-flight comparison data, and the current project are outside this metric. Run `cargo test --locked --release --test integration history_memory::journal_measurement -- --ignored --nocapture` in separate processes to measure the headless journal.

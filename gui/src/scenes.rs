@@ -6,6 +6,7 @@
 
 use crate::app::{Action, App, ExportTab, Mode, Step, ToolWin};
 use crate::machmgr::MachTab;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::shapes;
 
@@ -111,7 +112,7 @@ pub struct Scenes {
     /// `PATIOCNC_EDIT_PART=1`: open the first Part instance in the Part editor (Design).
     pub edit_part: bool,
     /// `PATIOCNC_FEATURE=id`: select the Part shape with this id in `Operations`, picked on every instance.
-    pub feature: Option<u64>,
+    pub feature: Option<ObjectId>,
     /// `PATIOCNC_CTX_MENU=x,y`: open the canvas right-click menu at screen position `(x, y)`.
     pub ctx_menu: Option<[f32; 2]>,
     /// `PATIOCNC_SELECT=i,j,...`: select shapes by 0-based index.
@@ -320,7 +321,9 @@ impl Scenes {
             show_compare: flag("PATIOCNC_SHOW_COMPARE"),
             select_all: flag("PATIOCNC_SELECT_ALL"),
             edit_part: flag("PATIOCNC_EDIT_PART"),
-            feature: var("PATIOCNC_FEATURE").and_then(|v| v.trim().parse().ok()),
+            feature: var("PATIOCNC_FEATURE")
+                .and_then(|v| v.trim().parse().ok())
+                .map(ObjectId::from_wire),
             ctx_menu: parse_pair_f32("PATIOCNC_CTX_MENU"),
             select,
             delete_ask: flag("PATIOCNC_DELETE_ASK"),
@@ -505,7 +508,7 @@ impl App {
             a.tools.trace.opts.mode = patiocnc_core::bitmap::Mode::Centerline;
         }
         if s.relief && a.doc.data().relief.is_some() {
-            a.edit(None, |d| {
+            a.script(None, |d| {
                 let mut p = shapes::default_op_params(&d.tools[0].id);
                 p.kind = patiocnc_core::opkind::OpKind::Relief;
                 if let Some(t) = d.tools.iter().find(|t| t.shape == "ball") {
@@ -535,15 +538,15 @@ impl App {
             && !a.doc.data().loops.is_empty()
         {
             let id0 = a.doc.data().loops[0].id;
-            a.edit(None, |d| {
-                patiocnc_core::objects::set_name(d, &[id0.get()], "Outer edge")
+            a.script(None, |d| {
+                patiocnc_core::objects::set_name(d, &[id0], "Outer edge")
             });
-            a.edit(None, |d| shapes::translate(&mut d.loops[0], 12.0, 0.0));
+            a.script(None, |d| shapes::translate(&mut d.loops[0], 12.0, 0.0));
             if let Some(&op) = a.doc.data().loops[0].ops.first() {
-                a.edit(None, |d| {
+                a.script(None, |d| {
                     shapes::edit_operation_shapes(
                         d,
-                        &[id0.get()].into_iter().collect(),
+                        &[id0].into_iter().collect(),
                         op,
                         shapes::Membership::Remove,
                     )
@@ -555,12 +558,12 @@ impl App {
         }
         if s.select_all {
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.edit_part {
             if let Some(i) = a.doc.data().instances.first().map(|i| i.id) {
                 a.ui.step = crate::app::Step::Design;
-                a.enter_part_edit(i.get());
+                a.enter_part_edit(i);
             }
         }
         if let Some(id) = s.feature {
@@ -574,7 +577,6 @@ impl App {
             a.doc.set_selection(
                 idx.iter()
                     .filter_map(|&i| a.doc.data().loops.get(i).map(|l| l.id))
-                    .map(|id| id.get())
                     .collect(),
             );
         }
@@ -593,7 +595,6 @@ impl App {
                     .first()
                     .map(|l| l.id)
                     .into_iter()
-                    .map(|id| id.get())
                     .collect(),
             );
         }
@@ -615,11 +616,11 @@ impl App {
         if s.show_array {
             a.tools.array.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if let Some(i) = s.array_path {
             a.tools.array.along = true;
-            a.tools.array.path = a.doc.data().loops.get(i).map(|l| l.id.get());
+            a.tools.array.path = a.doc.data().loops.get(i).map(|l| l.id);
             a.doc.set_selection(
                 a.doc
                     .data()
@@ -627,14 +628,13 @@ impl App {
                     .first()
                     .map(|l| l.id)
                     .into_iter()
-                    .map(|id| id.get())
                     .collect(),
             );
         }
         if s.show_corners {
             a.tools.corners.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if let Some(v) = &s.show_box {
             a.tools.boxgen.open = true;
@@ -643,12 +643,12 @@ impl App {
         if s.show_fingers {
             a.tools.fingers.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.show_combine {
             a.tools.combine.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.show_clean {
             a.tools.clean.open = true;
@@ -656,17 +656,17 @@ impl App {
         if s.show_align {
             a.tools.align.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.show_reliefgen {
             a.tools.reliefgen.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.show_offset {
             a.tools.offset.open = true;
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.deselect {
             a.doc.sel_mut().clear();
@@ -692,9 +692,9 @@ impl App {
                     vec![shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, None)]
                 }
             };
-            a.edit(None, |d| d.loops = loops);
+            a.script(None, |d| d.loops = loops);
             a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
             a.canvas.preview_on = false;
             match which.as_str() {
                 "combine" => {
@@ -747,7 +747,7 @@ impl App {
                 a.add_loop(l);
             }
             if kind == "ring" {
-                a.edit(None, |d| {
+                a.script(None, |d| {
                     d.loops.extend(shapes::bolt_circle(
                         [100.0, 60.0],
                         30.0,
@@ -762,7 +762,7 @@ impl App {
                 a.canvas.mode = Mode::Point;
                 a.canvas.shapes.point_grid = true;
             } else if kind == "point" {
-                a.edit(None, |d| {
+                a.script(None, |d| {
                     for x in [30.0, 60.0, 90.0] {
                         d.loops.push(shapes::new_point([x, 30.0], None));
                     }
@@ -782,8 +782,12 @@ impl App {
                 a.tools.text.select_font(l);
             }
             if let Some(side) = &s.text_shape {
-                if let Some(p) = (0..a.doc.data().loops.len())
-                    .find_map(|i| crate::text::shape_path(a.doc.data(), i))
+                if let Some(p) = a
+                    .doc
+                    .data()
+                    .loops
+                    .iter()
+                    .find_map(|l| crate::text::shape_path(a.doc.data(), l.id))
                 {
                     a.tools.text.flow = patiocnc_core::text::Flow::Shape;
                     a.tools.text.path = p;
@@ -838,14 +842,14 @@ impl App {
         if let Some(i) = s.node_edit {
             let id = a.doc.data().loops.get(i).map(|l| l.id);
             a.canvas.mode = Mode::Node;
-            a.canvas.node_edit = id.map(|id| id.get());
+            a.canvas.node_edit = id;
             if let Some(id) = id {
-                a.doc.sel_mut().insert(id.get());
+                a.doc.sel_mut().insert(id);
             }
             a.canvas.node_sel.extend([0usize, 1]);
         }
         if s.tab_edit {
-            let tabbed = a.edit(None, |d| {
+            let tabbed = a.script(None, |d| {
                 let loops = d.loops.clone();
                 d.ops.iter_mut().find(|o| o.p.tabs).map(|o| {
                     o.p.tab_pts = Some(patiocnc_core::shapes::auto_tabs(&loops, o.id, 4));
@@ -870,7 +874,7 @@ impl App {
             }
         }
         if s.tab_edit {
-            let first = a.edit(None, |d| {
+            let first = a.script(None, |d| {
                 d.ops.first_mut().map(|o| {
                     o.p.tabs = true;
                     o.p.tab_pts = Some(vec![]);
@@ -891,7 +895,7 @@ impl App {
                         .loops
                         .iter()
                         .filter(|l| l.uses_operation(id))
-                        .map(|l| l.id.get())
+                        .map(|l| l.id)
                         .collect(),
                 );
                 a.ui.collapsed = a
@@ -944,7 +948,7 @@ impl App {
             });
             s.apply_step(&mut a.ui);
             if s.air {
-                a.edit(None, |d| {
+                a.script(None, |d| {
                     for o in &mut d.ops {
                         o.p.air = true;
                     }
@@ -974,7 +978,7 @@ impl App {
                 if narrow {
                     p.rest = None;
                 }
-                a.edit(None, |d| {
+                a.script(None, |d| {
                     d.stock.w = 100.0;
                     d.stock.h = 80.0;
                     d.stock.t = 10.0;
@@ -999,7 +1003,7 @@ impl App {
             if v == "add" {
                 if let Some(t) = patiocnc_core::surface::suggest_tool(&a.doc.data().tools).cloned()
                 {
-                    a.edit(None, |d| {
+                    a.script(None, |d| {
                         let _ = patiocnc_core::surface::add_surfacing(
                             d,
                             &patiocnc_core::surface::defaults(&t, false),
@@ -1011,6 +1015,19 @@ impl App {
                 a.open_tool_window(ToolWin::Surface);
             }
         }
+    }
+}
+
+impl App {
+    /// A scripted edit of a screenshot or demo scene: one step built by `commands::run` from `f`, which runs on a private
+    /// working copy. Only these start-up hooks use it; a user action is a named core command.
+    fn script<R: Default>(
+        &mut self,
+        label: Option<&str>,
+        f: impl FnOnce(&mut patiocnc_core::model::ProjectData) -> R,
+    ) -> R {
+        let r = patiocnc_core::commands::scripted::run(&mut self.doc, label, f);
+        self.command(r).unwrap_or_default()
     }
 }
 

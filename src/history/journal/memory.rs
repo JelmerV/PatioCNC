@@ -4,6 +4,8 @@ use std::sync::Arc;
 use crate::document::edit::{Change, ListEdit};
 use crate::model::{LoopData, Machine, Operation, PartDef, ShapeGroup};
 use crate::post::PropValue;
+use crate::shapes::linked::Feature;
+use crate::shapes::tile_fill::Pattern;
 
 use super::Entry;
 
@@ -72,6 +74,25 @@ fn group_bytes(group: &ShapeGroup) -> usize {
         + group.text.as_ref().map_or(0, |text| {
             strings(&[&text.content, &text.font]) + buffer_bytes(&text.path)
         })
+        + group.linked.as_ref().map_or(0, linked_bytes)
+}
+
+/// The source lists a linked feature keeps on the heap.
+fn linked_bytes(feature: &Feature) -> usize {
+    match feature {
+        Feature::InlayPlug { sources, .. } => buffer_bytes(sources),
+        Feature::Tile { fill } => {
+            buffer_bytes(&fill.keep_outs)
+                + match &fill.pattern {
+                    Pattern::Custom { shapes, .. } => buffer_bytes(shapes),
+                    Pattern::Preset { .. } => 0,
+                }
+        }
+        Feature::Offset { .. } => 0,
+        Feature::Fillet { corners, .. } => corners
+            .as_ref()
+            .map_or(0, |corners| corners.len() * size_of::<usize>()),
+    }
 }
 
 fn part_bytes(part: &PartDef) -> usize {

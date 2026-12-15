@@ -328,7 +328,6 @@ impl App {
         widgets::set_speed_unit(ctx, self.tool_speed());
         self.sync_grid_units();
         csd::tab_regions_reset(ctx);
-        self.refit_fingers();
         let dropped: Option<String> = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -596,14 +595,12 @@ impl App {
                 picrelief::Action::Error(e) => self.say(app::Level::Error, e),
                 picrelief::Action::Place(r) => {
                     self.place_relief(r);
-                    let sel = Default::default();
-                    self.edit(None, |d| {
-                        patiocnc_core::shapes::add_operation(
-                            d,
-                            &sel,
-                            patiocnc_core::opkind::OpKind::Photo,
-                        );
-                    });
+                    let r = patiocnc_core::commands::add_operation(
+                        &mut self.doc,
+                        &Default::default(),
+                        patiocnc_core::opkind::OpKind::Photo,
+                    );
+                    self.command(r);
                 }
             }
         }
@@ -622,6 +619,8 @@ impl App {
         if !busy && !ctx.egui_wants_keyboard_input() {
             self.doc.end_continuous();
         }
+        self.report_dropped_steps();
+        self.report_refusal();
         self.poll_checks();
         self.poll_generation();
         self.poll_export();
@@ -877,7 +876,7 @@ mod layout_tests {
                     let ops: Vec<patiocnc_core::ids::OperationId> =
                         app.doc.data().ops.iter().map(|o| o.id).collect();
                     app.doc
-                        .set_selection(app.doc.data().loops.iter().map(|l| l.id.get()).collect());
+                        .set_selection(app.doc.data().loops.iter().map(|l| l.id).collect());
                     use app::{ExportTab, Step};
                     for tab in [
                         (Step::Design, ExportTab::Export),

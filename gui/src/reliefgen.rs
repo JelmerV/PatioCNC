@@ -57,7 +57,8 @@ impl App {
         if d.relief.is_some() {
             note += tr(" It replaced the relief the project had.");
         }
-        self.edit(None, |d| d.relief = Some(rel));
+        let r = patiocnc_core::commands::set_relief(&mut self.doc, None, Some(rel));
+        self.command(r);
         Ok(note)
     }
 }
@@ -149,7 +150,7 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         let id = a.doc.data().loops[0].id;
-        a.doc.set_selection([id.get()].into_iter().collect());
+        a.doc.set_selection([id].into_iter().collect());
         assert_eq!(a.closed_selection(), 1);
         let note = a
             .make_relief(&Params {

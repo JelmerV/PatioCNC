@@ -89,7 +89,7 @@ pub(super) fn fill(d: &mut ProjectData) -> Result<(), String> {
         .push(shapes::new_ellipse([83.0, 44.0], [167.0, 116.0], None));
     d.loops.extend(mark);
     crate::ids::normalize(d);
-    let selected = d.loops[first_mark..].iter().map(|l| l.id.get()).collect();
+    let selected = d.loops[first_mark..].iter().map(|l| l.id).collect();
     let first_inlay_op = d.ops.len();
     shapes::add_inlay(d, &selected);
     let pocket = d.ops[first_inlay_op].id;

@@ -220,7 +220,8 @@ fn add_points(app: &mut App, v: Vec<patiocnc_core::model::LoopData>) {
     }
     let mut v = v;
     app.stamp_layer(&mut v);
-    app.edit(None, |d| d.loops.extend(v));
+    let r = patiocnc_core::commands::add_shapes(&mut app.doc, None, v);
+    app.command(r);
     app.doc.sel_mut().clear();
 }
 

@@ -19,7 +19,7 @@ impl Rig {
         );
         app.edit(None, |d| d.loops.truncate(1));
         let first = app.doc.data().loops[0].id;
-        app.doc.set_selection([first.get()].into_iter().collect());
+        app.doc.set_selection([first].into_iter().collect());
         app.ui.show_left = true;
         app.ui.show_right = true;
         app.ui.step = Step::Operations;
@@ -158,7 +158,7 @@ fn duplicate_delete_and_drawing_undo_preserve_shared_references() {
         [1, 2].map(|n| OperationId::from_wire(n).unwrap())
     );
     let first = r.app.doc.data().loops[0].id;
-    r.app.doc.set_selection([first.get()].into_iter().collect());
+    r.app.doc.set_selection([first].into_iter().collect());
     r.app.delete_selection();
     assert!(r.app.doc.data().loops.is_empty());
     assert_eq!(r.app.doc.data().ops.len(), 2);

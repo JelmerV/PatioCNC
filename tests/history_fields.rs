@@ -3,7 +3,7 @@
 //! `hidden_ops`) and the id counters (`sid`, `oid`) make none and are left alone by undo and redo.
 use patiocnc_core::backdrop::Backdrop;
 use patiocnc_core::document::{Changed, Document};
-use patiocnc_core::history::{self, Kind, Scope};
+use patiocnc_core::history::{Kind, Scope};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::*;
@@ -205,7 +205,9 @@ fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_
     for (name, kind, edit) in one_field_edits() {
         let mut d = doc();
         let before = d.data().clone();
-        let (_, changed) = d.edit(None, edit);
+        let patiocnc_core::commands::Outcome {
+            value: _, changed, ..
+        } = patiocnc_core::commands::scripted::run(&mut d, None, edit).unwrap();
         assert_ne!(d.data(), &before, "{name}: the edit changes the project");
         assert_eq!(
             changed,
@@ -217,8 +219,8 @@ fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_
         );
         let after = d.data().clone();
         let h = d.history();
-        assert_eq!(h.undo.len(), 1, "{name}: one undo step");
-        assert_eq!(h.undo[0].kind, Some(kind), "{name}: the part it belongs to");
+        assert_eq!(h.undo_len(), 1, "{name}: one undo step");
+        assert_eq!(h.undo_kinds()[0], kind, "{name}: the part it belongs to");
         assert_eq!(
             h.can_undo(Scope::Drawing),
             kind == Kind::Drawing,
@@ -243,8 +245,8 @@ fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_
             "{name}: the drawing/rest field is put back"
         );
         assert_eq!(
-            d.history().redo[0].kind,
-            Some(kind),
+            d.history().redo_kinds()[0],
+            kind,
             "{name}: the redo entry carries the same part"
         );
         assert!(d.redo(s).is_some(), "{name}: redone");
@@ -259,10 +261,10 @@ fn set_view(d: &mut Document, name: &str) {
         "act" => d.set_active_op(OperationId::from_wire(7)),
         "hidden_ops" => d.set_hidden_ops(vec![OperationId::from_wire(7).unwrap()]),
         "oid" => {
-            d.edit(None, |p| p.oid += 1);
+            patiocnc_core::commands::scripted::run(d, None, |p| p.oid += 1).unwrap();
         }
         _ => {
-            d.edit(None, |p| p.sid += 1);
+            patiocnc_core::commands::scripted::run(d, None, |p| p.sid += 1).unwrap();
         }
     }
 }
@@ -274,7 +276,7 @@ fn drawing_and_rest_fields_go_back_together_but_a_view_field_is_not_a_step() {
         let v = d.edit_ver();
         set_view(&mut d, name);
         assert!(
-            d.history().undo.is_empty(),
+            d.history().undo_len() == 0,
             "{name}: changing only a view field leaves no step"
         );
         assert!(
@@ -286,9 +288,10 @@ fn drawing_and_rest_fields_go_back_together_but_a_view_field_is_not_a_step() {
         // A view change made next to a real one is not touched by that step's undo and redo.
         let mut d = doc();
         set_view(&mut d, name);
-        d.edit(None, |p| {
+        patiocnc_core::commands::scripted::run(&mut d, None, |p| {
             p.loops.push(shapes::new_circle([60.0, 20.0], 3.0, None))
-        });
+        })
+        .unwrap();
         let view = (
             d.data().act,
             d.data().hidden_ops.clone(),
@@ -296,7 +299,7 @@ fn drawing_and_rest_fields_go_back_together_but_a_view_field_is_not_a_step() {
             d.data().oid,
         );
         assert_eq!(
-            d.history().undo.len(),
+            d.history().undo_len(),
             1,
             "{name}: only the drawing field is a step"
         );
@@ -331,48 +334,47 @@ fn drawing_and_rest_fields_go_back_together_but_a_view_field_is_not_a_step() {
     }
 }
 
-/// The parts are exhaustive and disjoint: `restore` for each `Kind` puts back exactly the fields of that part.
+/// The parts are exhaustive and disjoint: one edit of every field of a part is one journal step of that kind, and its undo puts
+/// back exactly the fields of that part. View fields stay as they are and the id counters are never lowered.
 #[test]
-fn restore_puts_back_exactly_the_fields_of_its_part() {
-    let cur = project();
-    let mut snap = cur.clone();
-    for (_, _, edit) in one_field_edits() {
-        edit(&mut snap);
-    }
-    for (_, edit) in view_edits() {
-        edit(&mut snap);
-    }
-    for kind in [Kind::Drawing, Kind::Project, Kind::Both] {
-        let mut want = cur.clone();
-        for (_, part, edit) in one_field_edits() {
-            if kind == Kind::Both || kind == part {
-                edit(&mut want);
+fn undo_puts_back_exactly_the_fields_of_its_part() {
+    for kind in [Kind::Drawing, Kind::Project] {
+        let mut d = doc();
+        let before = d.data().clone();
+        patiocnc_core::commands::scripted::run(&mut d, None, |p| {
+            for (_, part, edit) in one_field_edits() {
+                if part == kind {
+                    edit(p);
+                }
             }
+        })
+        .unwrap();
+        assert_eq!(d.history().undo_kinds(), vec![kind], "{kind:?}");
+        let counters = (d.data().sid, d.data().oid);
+        for (name, _) in view_edits() {
+            set_view(&mut d, name);
         }
-        // The view fields are never restored: they stay as `cur` has them. `sid` is not restored either, but it only ever
-        // grows: restoring never lowers the shape-id counter.
-        want.sid = want.sid.max(snap.sid);
-        want.oid = want.oid.max(snap.oid);
-        let mut got = cur.clone();
-        history::restore(&mut got, snap.clone(), kind);
-        assert_eq!(got, want, "{kind:?}");
+        let view = (d.data().act, d.data().hidden_ops.clone());
+        let counters = (counters.0.max(d.data().sid), counters.1.max(d.data().oid));
+        d.undo(Scope::All).unwrap();
+        let mut want = before.clone();
+        want.sid = counters.0;
+        want.oid = counters.1;
+        (want.act, want.hidden_ops) = (d.data().act, d.data().hidden_ops.clone());
+        assert_eq!(
+            d.data(),
+            &want,
+            "{kind:?}: the part goes back, nothing else"
+        );
+        assert_eq!(
+            (d.data().act, d.data().hidden_ops.clone()),
+            view,
+            "{kind:?}: undo leaves the view fields alone"
+        );
+        assert_eq!(
+            (d.data().sid, d.data().oid),
+            counters,
+            "{kind:?}: counters never lowered"
+        );
     }
-
-    // Undo never lowers the counter, even when the snapshot's is smaller.
-    let mut got = cur.clone();
-    got.sid = snap.sid + 3;
-    history::restore(&mut got, snap.clone(), Kind::Both);
-    assert_eq!(
-        got.sid,
-        snap.sid + 3,
-        "restore never lowers the shape-id counter"
-    );
-    let mut got = cur.clone();
-    got.oid = snap.oid + 3;
-    history::restore(&mut got, snap.clone(), Kind::Both);
-    assert_eq!(
-        got.oid,
-        snap.oid + 3,
-        "restore never lowers the operation-id counter"
-    );
 }

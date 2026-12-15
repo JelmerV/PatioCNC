@@ -1,6 +1,7 @@
 //! Operations toolbar buttons, operation list/header orchestration, and deferred operation actions.
 
 use patiocnc_core::ids::OperationId;
+use patiocnc_core::selection::Selection;
 use std::collections::BTreeSet;
 
 use crate::icons::{icon_text_button, paint_icon, small_icon_button, small_toggle_button, Icon};
@@ -18,13 +19,13 @@ use super::cards::{show_card_body, CardCtx};
 pub(super) fn add_op_buttons(
     ui: &mut Ui,
     d: &ProjectData,
-    sel: &BTreeSet<u64>,
+    sel: &Selection,
     collapsed: &mut BTreeSet<OperationId>,
 ) -> Option<OpKind> {
     let mut add_kind: Option<OpKind> = None;
     // two rows: the plain operations with the collapse button at the right edge, then Inlay (it adds two operations)
     // an operation is made for the shapes that are selected, so the buttons wait for a selection
-    let has_sel = d.loops.iter().any(|l| sel.contains(&l.id.get()));
+    let has_sel = d.loops.iter().any(|l| sel.contains(&l.id));
     let all_folded = d.ops.iter().all(|o| collapsed.contains(&o.id));
     let has_model = d.relief.is_some();
     // the eight buttons: Profile, Pocket, V-carve, Drill, then Inlay, Draw, 3D relief, Photo
@@ -151,7 +152,7 @@ pub(super) struct OpListCtx<'a> {
 }
 
 pub(super) struct OpListState<'a> {
-    pub sel: &'a mut BTreeSet<u64>,
+    pub sel: &'a mut Selection,
     pub collapsed: &'a mut BTreeSet<OperationId>,
     pub op_sel: &'a mut BTreeSet<OperationId>,
     pub tab_edit: &'a mut Option<OperationId>,
@@ -265,7 +266,7 @@ pub(super) fn operations_section(
         d.loops
             .iter()
             .chain(d.parts.iter().flat_map(|p| p.loops.iter()))
-            .filter(|l| sel.contains(&l.id.get()))
+            .filter(|l| sel.contains(&l.id))
             .flat_map(|l| l.ops.iter().copied())
             .collect()
     };
@@ -547,10 +548,10 @@ pub(super) fn operations_section(
                         .loops
                         .iter()
                         .filter(|l| op_sel.iter().any(|o| l.uses_operation(*o)))
-                        .map(|l| l.id.get())
+                        .map(|l| l.id)
                         .collect();
                 } else {
-                    *sel = mine.map(|id| id.get()).collect();
+                    *sel = mine.collect();
                 }
             }
             // one of the operations edited together: a check mark at the left of its title
@@ -619,13 +620,13 @@ pub(super) fn operations_section(
             let layer_names: Vec<(patiocnc_core::ids::LayerId, String)> =
                 d.all_layers().into_iter().map(|l| (l.id, l.name)).collect();
             // the top-level shapes it cuts by layer only (not linked): Select operation shapes takes them too
-            let by_layer: Vec<u64> = if d.ops[i].p.layers.is_empty() {
+            let by_layer: Vec<patiocnc_core::ids::ObjectId> = if d.ops[i].p.layers.is_empty() {
                 vec![]
             } else {
                 d.loops
                     .iter()
                     .filter(|l| !l.uses_operation(id) && d.op_cuts(&d.ops[i], l))
-                    .map(|l| l.id.get())
+                    .map(|l| l.id)
                     .collect()
             };
             let o = &mut d.ops[i];

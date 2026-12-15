@@ -1,6 +1,7 @@
 //! Resize and rotate handles of the selection, and the selection bar.
 use super::*;
 use patiocnc_core::i18n::tr;
+use patiocnc_core::ids::ObjectId;
 
 /// In rotate mode: a small field above the selection to turn it by a typed angle (counter-clockwise is positive).
 /// While a corner is being dragged it shows the angle turned so far.
@@ -54,10 +55,8 @@ pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
             .rot_pivot
             .unwrap_or([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
         let sel = app.doc.selection().clone();
-        app.edit_continuous(None, |d| {
-            let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
-            shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, pivot, deg, &tabs0);
-        });
+        let r = patiocnc_core::commands::modify::rotate_frame(&mut app.doc, &sel, pivot, deg);
+        app.command(r);
         app.canvas.rot_pivot = Some(pivot);
         // a typed angle finishes the turn (Enter), like a dialog's OK: back to the normal handles. Dragging the number keeps going.
         if typed {
@@ -252,9 +251,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     if info.valid_sel_count != app.doc.selection().len() {
         // every id that still exists stays: shapes, placed instances and the features of Parts
         let live = patiocnc_core::ids::all_ids(app.doc.data());
-        app.doc
-            .sel_mut()
-            .retain(|id| live.contains(&patiocnc_core::ids::ObjectId::from_wire(*id)));
+        app.doc.sel_mut().retain(|id| live.contains(id));
         if app.doc.selection().is_empty() {
             return;
         }
@@ -272,7 +269,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let (mut x, mut y, mut w, mut h) = (point[0] - zx, point[1] - zy, b[2] - b[0], b[3] - b[1]);
     let mut geom = false;
     let mut navigate = None;
-    let mut new_name: Option<(Vec<u64>, String)> = None;
+    let mut new_name: Option<(Vec<ObjectId>, String)> = None;
     let mut action = None;
     let _ = n;
     let _bar = egui::Area::new(egui::Id::unique("selbar")).order(egui::Order::Middle).fixed_pos(rect.min + Vec2::new(10.0, 66.0 + app.canvas.palette_extra)).show(ctx, |ui| {
@@ -305,7 +302,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     ui.weak(tr("Name"));
-                    let mut name = unit.first().and_then(|&id| d.loops.iter().find(|l| l.id.get() == id)).map(|l| l.name.clone()).unwrap_or_default();
+                    let mut name = unit.first().and_then(|&id| d.loops.iter().find(|l| l.id == id)).map(|l| l.name.clone()).unwrap_or_default();
                     let r = crate::theme::components::field(ui, egui::TextEdit::singleline(&mut name).hint_text(fallback.as_str()).desired_width(180.0))
                         .on_hover_text(tr("A name for this object, such as Outer edge or Mounting holes: the object list and the history use it"));
                     if r.changed() { new_name = Some((unit.clone(), name)); }
@@ -325,30 +322,22 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     }
     if geom || new_name.is_some() || action.is_some() {
         let sel = app.doc.selection().clone();
-        app.edit_continuous(None, |d| {
-            if geom {
-                let mut refs: Vec<&mut patiocnc_core::model::LoopData> = d
-                    .loops
-                    .iter_mut()
-                    .filter(|l| sel.contains(&l.id.get()))
-                    .collect();
-                shapes::fit_to_bbox(
-                    &mut refs,
+        let e = patiocnc_core::commands::modify::BarEdit {
+            fit: geom.then(|| {
+                (
                     b,
                     patiocnc_core::selection::bbox_from_anchor(
                         [x + zx, y + zy],
                         [w.max(0.01), h.max(0.01)],
                         anchor,
                     ),
-                );
-            }
-            if let Some((unit, name)) = &new_name {
-                patiocnc_core::objects::set_name(d, unit, name);
-            }
-            if let Some(a) = action {
-                crate::usedby::apply(d, &sel, a);
-            }
-        });
+                )
+            }),
+            name: new_name,
+            link: action,
+        };
+        let r = patiocnc_core::commands::modify::selection_bar_frame(&mut app.doc, &sel, e);
+        app.command(r);
     }
 }
 
@@ -384,7 +373,8 @@ mod tests {
         a.edit(None, |d| {
             d.loops[1].id = patiocnc_core::ids::ObjectId::from_wire(2);
         });
-        a.doc.set_selection([2u64].into_iter().collect());
+        a.doc
+            .set_selection([ObjectId::from_wire(2)].into_iter().collect());
         a.canvas.snap.skip = vec![1];
         // drag so that its upper-right corner (30,20) lands 0.4 mm from the other's lower-left corner (100,100)
         let t = move_target(
@@ -431,7 +421,7 @@ mod tests {
             ]
         });
         let moving = a.doc.data().loops[1].id;
-        a.doc.set_selection([moving.get()].into_iter().collect());
+        a.doc.set_selection([moving].into_iter().collect());
         a.canvas.snap.skip = vec![1];
         let shift = snap::Keys {
             shift: true,
@@ -711,7 +701,7 @@ mod aspect_field_tests {
                 d.loops = vec![shapes::new_rect([10.0, 20.0], [50.0, 40.0], 0.0, None)];
             });
             let first = a.doc.data().loops[0].id;
-            a.doc.set_selection([first.get()].into_iter().collect());
+            a.doc.set_selection([first].into_iter().collect());
             a.canvas.selection_aspect_lock = true;
             a.canvas.selection_anchor = anchor;
             let mut point = None;
@@ -789,7 +779,7 @@ mod numeric_cancel_tests {
             d.loops = vec![shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, None)]
         });
         let first = app.doc.data().loops[0].id;
-        app.doc.sel_mut().insert(first.get());
+        app.doc.sel_mut().insert(first);
         let mut point = None;
         let mut time = 0.0;
         let mut frame = |events| {

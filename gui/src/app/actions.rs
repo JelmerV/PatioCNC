@@ -249,7 +249,7 @@ fn sel_why(a: &App) -> Option<String> {
     let d = a.doc.data();
     if d.instances
         .iter()
-        .any(|i| a.doc.selection().contains(&i.id.get()))
+        .any(|i| a.doc.selection().contains(&i.id))
     {
         return None;
     }
@@ -314,9 +314,13 @@ impl App {
             return;
         }
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| {
-            patiocnc_core::shapes::add_operation(d, &sel, kind);
-        });
+        if kind == patiocnc_core::opkind::OpKind::Inlay {
+            let r = patiocnc_core::commands::project::add_inlay(&mut self.doc, &sel);
+            self.command(r);
+        } else {
+            let r = patiocnc_core::commands::add_operation(&mut self.doc, &sel, kind);
+            self.command(r);
+        }
         self.ui.show_operations();
     }
 }
@@ -372,7 +376,7 @@ pub static ACTIONS: &[Action] = &[
     act!(History, n_("History…"), Edit, Any, keys: [cmd(Key::H)], palette: Some("undo redo steps changes"), why: ok, run: |a, _| a.ui.win.history = !a.ui.win.history),
     act!(SelectAll, n_("Select all"), Edit, Any, keys: [cmd(Key::A)], palette: Some("everything"), why: ok, run: |a, _| {
         let d = a.doc.data();
-        let all = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).chain(d.instances.iter().filter(|i| !i.hide).map(|i| i.id)).map(|id| id.get()).collect();
+        let all = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).chain(d.instances.iter().filter(|i| !i.hide).map(|i| i.id)).collect();
         a.doc.set_selection(all);
     }),
     act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: sel_why, run: |a, _| a.duplicate_selection()),
@@ -534,11 +538,7 @@ pub fn action(id: ActionId) -> &'static Action {
 
 /// The label of `a` as the menus and the palette show it, translated: Undo and Redo name the step they take back.
 pub fn label(app: &App, a: &Action) -> String {
-    let step = |undo| {
-        app.doc
-            .history()
-            .next_label(app.doc.data(), Scope::All, undo)
-    };
+    let step = |undo| app.doc.history().next_label(Scope::All, undo);
     match a.id {
         ActionId::Undo => step(true).map_or_else(
             || tr("Undo").to_string(),

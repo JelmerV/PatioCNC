@@ -44,6 +44,12 @@ M4 uses exact drawing and project content equality. Selection, preview view fiel
 
 **Gate:** existing scope tests, random sequences, gesture tests, full GUI tests, and G-code goldens pass. Release measurements satisfy [memory and timing](#memory-and-timing) or explicitly revised approved budget. No whole-project snapshots in history; no unported adapter calls. Keep read-only worker/export and saved comparison snapshots. Verify UI undo/redo via screenshots and real project CLI output.
 
+**Status (Ext 2a–2d done, except 2b-1's panel intents).** Every production writer is a named command in `src/commands/` (typed batches through `Document::apply`, `apply_selecting` or the typed gesture); commands that still run a `&mut ProjectData` helper diff a working copy into typed changes (crate-private `commands::derived`). `Document::edit`, `edit_continuous`, the delta adapter and retained snapshots are gone; `tests/document_lint.rs` and `gui/src/lints/app.rs` keep them out and keep the GUI off `commands::scripted` (closure edits for tests and scenes) and the per-frame closure commands, each allowed in one file. Esc cancels a canvas drag (M2); syncs drop the steps that would overwrite them and say so (M16). The refresh of linked features (`shapes::linked`) is journaled with the step it follows ([editing and saved state](../architecture/document.md#editing-and-saved-state)). The [memory and timing](#memory-and-timing) target is met.
+
+**Deferred with maintainer approval (PR #126 review): 2b-1's split of the project panel into intents.** Its cards still draw over a working copy through `commands::project::panel_frame`, as do `modify::selection_bar_frame` and `generate::drag_feature_start`. The document keeps that copy between frames, so an idle frame costs one comparison, not a clone ([memory and timing](#memory-and-timing)). The split is its own [roadmap](../../ROADMAP.md) item. Selection is typed (R2.1b-sel): `Document.sel` and every API that carries selected or picked shapes use `ObjectId`. Open: working-copy commands stay O(project) per changing call.
+
+**Stabilized (PR #126 review, verified on the PR head).** A shape replaced and restored in one batch is no change (no step, redo kept, flag and edit version untouched; one O(n) pass only when a batch replaces a shape twice). A refused linked refresh refuses its edit or gesture frame atomically (`EditError::FollowUp`, redo kept). A gesture that cannot be recorded is taken back; one that can be neither recorded nor taken back keeps its change, clears the history and is reported (`Document::take_gesture_failure`). `try_undo`/`try_redo` return `StepFailure` instead of `None`. Tests: `edit::tests::net_zero`, `document::tests::stability`, `journal::tests`. Fmt, strict Clippy, workspace nextest and shared-process `cargo test` (1794 passed each), release `history_props` stress, the 5000-shape drag gate and the GUI action fuzz (200 sequences) pass; goldens unchanged. Limitations: the rolled-back and kept gesture outcomes are defensive (the closing and the cancelling replay check the same state, so in practice both fail and the gesture strands), and their failures are reached in tests only by changing the project behind its history, the refused refresh only through a test switch. A stranded gesture loses the whole history.
+
 ### Phase 3 — Shared settings and tool registry pilot (M)
 
 - Introduce typed `FieldSpec`/values, context and validators alongside the existing `opkind::Setting` table. Build a common egui renderer for length/angle/count/bool/choice/tool/text controls using existing number fields, units and i18n.
@@ -65,7 +71,7 @@ M4 uses exact drawing and project content equality. Selection, preview view fiel
 ### Phase 5 — Dependency-driven generators (L)
 
 - 5a: add generator registry, typed dependency index, plan ordering, transaction coordinator and cycle/error handling. Add core tests for deterministic ordering, cancellation, stale revision, no-op and bounds.
-- 5b: port existing `gui/src/fingers.rs::refit_fingers` logic to a headless generator adapter. Use current finger metadata and preserve existing results. Remove frame-driven regeneration once the dependency path is proven. Stock thickness changes trigger exactly the intended refit in one undoable command.
+- 5b: move `commands::generate::refit_fingers` (in core since Ext 2b; stock commands call it, so a thickness change and its refit are one undoable step and there is no frame hook) behind a headless generator adapter. Use current finger metadata and preserve existing results.
 - 5c: adapt box, text, text-along-path and relief generators where appropriate. Separate explicit regeneration from automatic dependency-driven behavior; preserve existing file fields and user-visible behavior. Introduce generic provenance only with an approved persisted contract.
 - 5d: test stable output/member IDs, manual edit stale/detach, whole-group transformations, Part/local-frame behavior, dependency failures, tab/reference repair and undo/redo without recomputation. For heavy jobs, test stale/cancelled plans and atomic commit.
 
@@ -133,23 +139,21 @@ Keep oldest inverse and newest value per key, with structural ordering preserved
 - Release-mode target: single-shape apply/undo/redo p95 ≤ 5 ms at 100k simple shapes, excluding CAM and rendering, and median/p95 benchmark at 1k/10k/100k. This is a proposed target to measure on a recorded host, not a demonstrated result. If not met, profile index lookup, normalization, reference validation, comparison and snapshot invalidation; fix before claiming completion or obtain explicit approval of a revised budget.
 - For fixed-size edits and fixed-size selections, retained journal bytes must be essentially independent of the number of untouched shapes; test 1k vs 100k and report the ratio (target ≤ 1.1×, excluding fixed project storage). Test 1,000 moves, bounded history, large shared blobs and large compound edits. Do not promise constant-time insert/delete in a `Vec`; measure and document separately.
 
-The headless journal defaults to 60 entries across both stacks. It accepts a byte limit for measurement and policy testing. Eviction removes the farthest undo or redo before dropping any nearer step and retains the newest oversized entry alone. The estimate counts entries, labels, footprint and selection buffers, retained change payloads and their nested allocations. It counts each reachable relief or backdrop blob once across both stacks, including its reference counts. B-tree node storage is approximated. Allocator overhead, spare stack capacity, staging allocations, the pending gesture, saved and in-flight comparison data, and the current project are outside this metric. Run `cargo test --locked --release --test integration history_memory::journal_measurement -- --ignored --nocapture` in separate processes to measure the headless journal.
+**Measured (PR #126 stabilization; Ext 2d's run was within noise)**, release, 4-core 2.1 GHz Xeon container, `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture --test-threads=1`; median / p95 in ms, one shape per step:
+
+| shapes | `translate_selection` | undo | redo | drag frame | working-copy command | idle panel frame | retained after 60 steps |
+|---|---|---|---|---|---|---|---|
+| 1k | 0.030 / 0.061 | 0.004 / 0.009 | 0.003 / 0.007 | 0.005 / 0.005 | 0.38 / 0.49 | 0.13 / 0.14 | 0.03 MiB |
+| 10k | 0.13 / 0.19 | 0.020 / 0.028 | 0.020 / 0.026 | 0.038 / 0.047 | 4.2 / 5.3 | 1.7 / 2.2 | 0.03 MiB |
+| 100k | 2.4 / 2.8 | 0.43 / 0.48 | 0.44 / 0.51 | 1.1 / 1.2 | 45 / 59 | 13 / 14 | 0.01 MiB |
+
+The 20-entry journal holds 10,820 estimated bytes at 1k, 10k and 100k shapes (ratio 1.0); its own apply p95 is 1.2 ms at 100k. Before 2d the 100k step took 67 ms p95 (whole shape list cloned, compared and re-validated per batch). Now the shape list is edited in place with a rollback from the batch's own inverse (`InPlace`, `src/document/edit.rs`), net-zero batches are detected from the touched shapes, and a shapes-only batch is validated for what it touched (`validate::shapes`). What stays O(n): index lookup by id, the label and selection scans, and working-copy commands (`commands::derived`); the document keeps their copy between frames, so an idle panel frame only compares (column "idle panel frame", one later run; `main` before Ext 2 took 1.5 ms at 10k and 16 ms at 100k).
+
+The headless journal budget and what its byte estimate counts: [document architecture](../architecture/document.md#history-budget).
 
 ### Coexistence during migration (private delta adapter)
 
-Recommended shape (single history system from phase 2a on):
-1. Phase 1: engine (`Change` apply/inverse/validate, journal, footprints, gestures, saved identity) built and tested headless;
-   `History` untouched in production.
-2. Phase 2a: `History` storage switches to `JournalEntry` only. `Document::edit`/`edit_continuous` keep their signatures but
-   become the **private adapter**: the existing `before` clone (`src/document/mod.rs`, `take_snapshot`) is diffed against the
-   post-`fix_up` state into `Vec<Change>` (match by stable id; reuse `changes::match_shapes` `changes.rs:82` idea), and the
-   *derived inverse* is retained — the snapshot is transient. So there is never a second retained history; the adapter is
-   `fn derive(before: &ProjectData, after: &ProjectData) -> Vec<Change>` with `pub(crate)` or private visibility (no `edit_raw`).
-3. Ported writers call `apply`/gesture API directly; adapter call count is tracked by a lint (count of `edit(`/`edit_continuous(`
-   call sites, shrinking allowlist like `gui/src/lints/app.rs`), reaching 0 at end of phase 2 when `edit`/`edit_continuous` are deleted
-   and `document_lint.rs:53` is updated.
-Risk: `diff`-derived changes are only as good as id-matching; clamps/tools are whole-collection; ProjectData whole replacements
-(`surface.rs:30`) are fine under diff but should be ported early.
+Retired in Ext 2c (call count 0, `Document::edit`/`edit_continuous` deleted); its diff (`src/document/derive.rs`) serves working-copy commands.
 
 ### Must not change
 

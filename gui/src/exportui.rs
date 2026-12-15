@@ -122,7 +122,7 @@ pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
         }
     });
     if let Some(i) = pick.filter(|&i| i != doc.data().job.wcs as usize) {
-        return doc.edit(None, |d| d.job.wcs = i as u8).1.any();
+        return patiocnc_core::commands::set_job_wcs(doc, i as u8).is_ok_and(|o| o.value);
     }
     false
 }
@@ -615,10 +615,8 @@ mod tests {
             patiocnc_core::ids::normalize(d);
         });
         let n = a.doc.data().loops.len();
-        let sel: std::collections::BTreeSet<u64> = [a.doc.data().loops[n - 1].id]
-            .into_iter()
-            .map(|id| id.get())
-            .collect();
+        let sel: patiocnc_core::selection::Selection =
+            [a.doc.data().loops[n - 1].id].into_iter().collect();
         let _ = a.edit(None, |d| {
             patiocnc_core::shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Pocket)
         });

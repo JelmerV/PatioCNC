@@ -1452,7 +1452,7 @@ mod matrix {
         d.loops
             .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
         patiocnc_core::ids::normalize(&mut d);
-        let sel: std::collections::BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
+        let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
         assert!(
             shapes::add_operation(&mut d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none()
         );
@@ -1992,7 +1992,7 @@ mod matrix {
         let mut r = shapes::new_rect([10.0, 10.0], [40.0, 40.0], 0.0, OperationId::from_wire(1));
         r.start = Some(0.2);
         d.loops.push(r);
-        let sel: std::collections::BTreeSet<u64> = [d.loops[0].id.get()].into_iter().collect();
+        let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
         assert!(shapes::mirror_selection(
             &mut d.loops,
             &mut d.ops,

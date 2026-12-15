@@ -19,7 +19,7 @@ fn main() {
         .push(shapes::new_rect([25.0, 20.0], [95.0, 60.0], 8.0, None));
     d.loops.push(shapes::new_circle([60.0, 40.0], 10.0, None));
     patiocnc_core::ids::normalize(d);
-    let sel: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id.get()).collect();
+    let sel: patiocnc_core::selection::Selection = d.loops.iter().map(|l| l.id).collect();
     shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
     let piece = PlugPiece {

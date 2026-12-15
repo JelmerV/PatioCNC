@@ -376,9 +376,10 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
                 .exact_size(394.0)
                 .show(root, |ui| {
                     let (mut sel, ver) = (a.doc.selection().clone(), a.doc.edit_ver());
-                    a.doc.edit_continuous(None, |d| {
+                    patiocnc_core::commands::scripted::run_continuous(&mut a.doc, None, |d| {
                         let _ = crate::objlist::section(ui, d, &mut sel, ver, &mut changed);
-                    });
+                    })
+                    .unwrap();
                 });
         });
         obj_v.push(t0.elapsed().as_secs_f64() * 1000.0);
@@ -421,7 +422,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
 
     // all shapes selected
     a.doc
-        .set_selection(a.doc.data().loops.iter().map(|l| l.id.get()).collect());
+        .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
     let all_sel: Vec<f64> = (0..frames)
         .map(|_| frame(&ctx, &mut a, &mut clock))
         .collect();
@@ -657,30 +658,24 @@ fn undo_memory_with_relief_baseline() {
         edge: false,
     });
     d.loops = vec![shapes::new_rect([10.0, 10.0], [50.0, 50.0], 0.0, None)];
-    let mut hist = patiocnc_core::history::History::default();
+    let mut file = shapes::blank_project();
+    file.data = d;
+    let mut doc = patiocnc_core::document::Document::new(file, String::new());
     for _ in 0..60 {
-        hist.record(&d);
-        shapes::translate(&mut d.loops[0], 1.0, 0.0);
-        hist.classify(&d);
+        patiocnc_core::commands::scripted::run(&mut doc, None, |d| {
+            shapes::translate(&mut d.loops[0], 1.0, 0.0)
+        })
+        .unwrap();
     }
-    let mut seen: std::collections::BTreeSet<(usize, usize)> = Default::default();
-    for e in &hist.undo {
-        if let Some(r) = &e.snap.relief {
-            seen.insert((r.hm.as_ptr() as usize, r.hm.len()));
-        }
-    }
-    let unique_bytes: usize = seen.iter().map(|(_, len)| *len).sum();
+    let retained = doc.history().retained_bytes();
     eprintln!(
-        "undo_memory_with_relief_baseline: {} steps, {} unique relief buffer(s), {:.1} MB",
-        hist.undo.len(),
-        seen.len(),
-        unique_bytes as f64 / (1024.0 * 1024.0)
+        "undo_memory_with_relief_baseline: {} steps, {:.3} MB retained by the history",
+        doc.history().undo_len(),
+        retained as f64 / (1024.0 * 1024.0)
     );
-    assert_eq!(hist.undo.len(), 60);
-    assert_eq!(
-        seen.len(),
-        1,
-        "all 60 undo snapshots must share the single Arc<str> relief buffer"
+    assert_eq!(doc.history().undo_len(), 60);
+    assert!(
+        retained < hm_bytes,
+        "the history keeps the moved shape, never a copy of the relief map"
     );
-    assert!(unique_bytes > 0);
 }

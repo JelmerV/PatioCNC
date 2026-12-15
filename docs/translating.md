@@ -86,6 +86,8 @@ cargo run -p patiocnc-core --bin patio-i18n -- extract
 cargo run -p patiocnc-core --bin patio-i18n -- sync it
 ```
 
+German and Dutch are partial translations: do not `sync de` or `sync nl` (it adds every untranslated text as an empty entry). When a change removes or rewords a text, delete its old entry from `de.json` and `nl.json` by hand; `check de` and `check nl` list them.
+
 `extract` writes `locales/template.json` anew. `sync` keeps what is translated, adds the new texts empty and drops the ones no longer in the code. A changed English text is a new text: its old translation is dropped and it is shown in English until someone translates it. The test `tests/i18n.rs` fails when the template is out of date, when a translation has texts the code no longer has, or when braces or count forms are wrong.
 
 ## For those who write code

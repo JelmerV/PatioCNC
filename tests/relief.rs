@@ -1,6 +1,7 @@
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{Operation, Relief};
 use patiocnc_core::relief::Field;
+use patiocnc_core::role::ToolRole;
 use patiocnc_core::sim::Sim;
 use patiocnc_core::{generate, shapes, Units};
 
@@ -82,7 +83,7 @@ fn relief_is_carved_to_the_surface_without_gouging() {
         let d = project(rough);
         let out = generate(&d, Units::Metric).unwrap();
         assert!(out.moves.iter().any(|m| m.cut));
-        assert_eq!(out.moves.iter().any(|m| m.alt), rough);
+        assert_eq!(out.moves.iter().any(|m| m.role == ToolRole::Second), rough);
         let mut s = Sim::new(&d, 160_000);
         s.advance(&out.moves, out.moves.len());
         let rel = d.relief.as_ref().unwrap();
@@ -131,14 +132,17 @@ fn relief_steps_can_be_switched_off_and_tuned() {
     let mut d = project(true);
     d.ops[0].p.r_off = true;
     let o = generate(&d, Units::Metric).unwrap();
-    assert!(!o.moves.iter().any(|m| m.alt) && o.moves.iter().any(|m| m.cut));
+    assert!(!o.moves.iter().any(|m| m.role == ToolRole::Second) && o.moves.iter().any(|m| m.cut));
     assert!(!o.gcode().contains("roughing"));
     // roughing only: no finishing lines, and the finishing tool is not even needed
     let mut d = project(true);
     d.ops[0].p.f_off = true;
     d.ops[0].p.tool = String::new();
     let o = generate(&d, Units::Metric).unwrap();
-    assert!(o.moves.iter().all(|m| !m.cut || m.alt) && o.moves.iter().any(|m| m.alt));
+    assert!(
+        o.moves.iter().all(|m| !m.cut || m.role == ToolRole::Second)
+            && o.moves.iter().any(|m| m.role == ToolRole::Second)
+    );
     assert!(!o.gcode().contains("finishing"));
     // both off is an error
     let mut d = project(true);
@@ -315,7 +319,11 @@ fn with_detail(big: f64, small: f64) -> patiocnc_core::ProjectData {
 fn a_detail_ball_finishes_only_what_the_big_one_missed() {
     let d = with_detail(6.0, 1.5);
     let out = generate(&d, Units::Metric).unwrap();
-    let det: Vec<_> = out.moves.iter().filter(|m| m.det && m.cut).collect();
+    let det: Vec<_> = out
+        .moves
+        .iter()
+        .filter(|m| m.role == ToolRole::Detail && m.cut)
+        .collect();
     assert!(
         !det.is_empty(),
         "the foot of the pyramid is out of the big ball's reach"
@@ -345,7 +353,39 @@ fn a_detail_ball_finishes_only_what_the_big_one_missed() {
     assert!(s.at(cx, cy) <= s2.at(cx, cy) + 1e-6);
     // the replay of the written program knows the third tool as well
     let r = patiocnc_core::replay::replay(&out.lines, &d);
-    assert!(r.moves.iter().any(|m| m.det && m.cut));
+    assert!(r.moves.iter().any(|m| m.role == ToolRole::Detail && m.cut));
+}
+
+/// All three roles in one operation (relief roughing, finishing and detail): the generator marks each cut with its role, the replay
+/// of the text reads the same roles back with its own mapping, and the role names the tool the operation set for it.
+#[test]
+fn every_tool_role_is_marked_read_back_and_names_its_tool() {
+    use patiocnc_core::checks::tool_of;
+
+    let mut d = with_detail(6.0, 1.5);
+    let flat = d
+        .tools
+        .iter()
+        .find(|t| t.name.starts_with("3 mm flat"))
+        .map(|t| t.id.clone());
+    d.ops[0].p.tool2 = flat.clone();
+    let out = generate(&d, Units::Metric).unwrap();
+    let r = patiocnc_core::replay::replay(&out.lines, &d);
+    let ids = [Some("big_ball"), flat.as_deref(), Some("small_ball")];
+    for role in ToolRole::ALL {
+        let cuts = |moves: &[patiocnc_core::toolpath::Move]| {
+            moves.iter().filter(|m| m.cut && m.role == role).count()
+        };
+        assert!(cuts(&out.moves) > 0, "{role:?} cuts: {:?}", out.notes);
+        assert_eq!(cuts(&out.moves), cuts(&r.moves), "{role:?} read back");
+        assert_eq!(
+            tool_of(&d, 0, role).map(|t| t.id.as_str()),
+            ids[role.index()]
+        );
+        // the simulation's slot for the move is its operation's slot for the role
+        let m = out.moves.iter().find(|m| m.role == role).unwrap();
+        assert_eq!(m.slot(), m.op * 3 + role.index());
+    }
 }
 
 #[test]
@@ -389,7 +429,10 @@ fn the_setup_sheet_and_export_warning_include_the_relief_detail_tool() {
     });
     let parts = pieces::generate_parts(&d, Units::Metric).unwrap();
     let out = &parts[0].out;
-    assert!(out.moves.iter().any(|m| m.cut && m.det));
+    assert!(out
+        .moves
+        .iter()
+        .any(|m| m.cut && m.role == ToolRole::Detail));
     let loads: Vec<_> = out
         .lines
         .iter()
@@ -434,7 +477,7 @@ fn the_setup_sheet_and_export_warning_include_the_relief_detail_tool() {
 fn a_detail_tool_as_big_as_the_main_one_is_refused_with_a_note() {
     let d = with_detail(3.0, 3.0);
     let out = generate(&d, Units::Metric).unwrap();
-    assert!(!out.moves.iter().any(|m| m.det));
+    assert!(!out.moves.iter().any(|m| m.role == ToolRole::Detail));
     assert!(out.notes.iter().any(|n| n.contains("not smaller")));
 }
 
@@ -449,7 +492,11 @@ fn the_finishing_lines_can_run_along_y_or_both_ways() {
         let fin: Vec<_> = out
             .moves
             .iter()
-            .filter(|m| m.cut && !m.alt && (m.from[0] != m.to[0] || m.from[1] != m.to[1]))
+            .filter(|m| {
+                m.cut
+                    && m.role != ToolRole::Second
+                    && (m.from[0] != m.to[0] || m.from[1] != m.to[1])
+            })
             .collect();
         let along_x = fin.iter().filter(|m| m.from[1] == m.to[1]).count();
         let along_y = fin.iter().filter(|m| m.from[0] == m.to[0]).count();

@@ -3,6 +3,7 @@
 //! what the finished part looks like (flat pockets, ball and V-bit grooves, through cuts).
 use crate::model::{ProjectData, Tool};
 use crate::opkind::OpKind;
+use crate::role::ToolRole;
 use crate::toolpath::{Move, ToolGeo};
 
 /// Height of the cutter surface above its tip at radial distance `rho` (infinity outside the tool).
@@ -52,17 +53,11 @@ impl Sim {
         let cell = (area / max_cells.max(1000) as f64).sqrt().max(0.05);
         let nx = ((st.w / cell).ceil() as usize).max(2) + 1;
         let ny = ((st.h / cell).ceil() as usize).max(2) + 1;
-        // three slots per operation: its tool, its second tool (inlays, roughing) and its detail tool
+        // three slots per operation, one per role (`Move::slot`): its tool, its second tool (inlays, roughing) and its detail tool
         let tools = data
             .ops
             .iter()
-            .flat_map(|o| {
-                [
-                    Some(o.p.tool.as_str()),
-                    o.p.second_tool(),
-                    o.p.detail_tool(),
-                ]
-            })
+            .flat_map(|o| ToolRole::ALL.map(|role| role.tool_id(&o.p)))
             .map(|id| {
                 let t: Option<&Tool> = id.and_then(|id| data.tools.iter().find(|t| t.id == id));
                 match t {
@@ -771,7 +766,7 @@ mod tests {
         ));
         let out = generate(&f.data, Units::Metric).unwrap();
         assert!(
-            out.moves.iter().any(|m| m.alt),
+            out.moves.iter().any(|m| m.role == ToolRole::Second),
             "the flat end mill takes part"
         );
         let mut s = Sim::new(&f.data, 200_000);

@@ -5,6 +5,7 @@ use super::stock::{select_transition, ObstacleChecker, StockEvidence, Transition
 use crate::model::Tool;
 use crate::motion::{cap_speed, retime, Motion, Rates};
 use crate::moves::Move;
+use crate::role::ToolRole;
 use crate::toolpath::geom::{dist2, nearest_order};
 use crate::toolpath::input::MotionEnv;
 #[cfg(test)]
@@ -614,8 +615,7 @@ impl TimeEvalSink {
                     stop: false,
                     pass: 0,
                     op: 0,
-                    alt: false,
-                    det: false,
+                    role: ToolRole::Main,
                     lap: false,
                 });
             }
@@ -696,8 +696,7 @@ pub(super) fn estimate_items_time(items: &[Item], start: [f64; 3], machine: &Mot
                         stop: halted,
                         pass: seg.pass as usize,
                         op: 0,
-                        alt: false,
-                        det: false,
+                        role: ToolRole::Main,
                         lap: seg.lap,
                     });
                     halted = false;

@@ -6,6 +6,7 @@ use crate::clip::{self, Path};
 use crate::i18n::{tr, tr_f, tr_n, tr_nf};
 use crate::model::{ProjectData, Stock, Tool};
 use crate::opkind::OpKind;
+use crate::role::ToolRole;
 use crate::shapes::S;
 use crate::sim::Sim;
 use crate::toolpath::{inside_eo, Output, ShapeKind, ToolGeo};
@@ -274,13 +275,9 @@ pub struct Finding {
     pub clamps: Vec<usize>,
 }
 
-pub fn tool_of(d: &ProjectData, op: usize, which: usize) -> Option<&Tool> {
-    let o = d.ops.get(op)?;
-    let id = match which {
-        0 => o.p.tool.as_str(),
-        1 => o.p.second_tool()?,
-        _ => o.p.detail_tool()?,
-    };
+/// The tool that plays `role` in operation `op`, when the operation's kind has one and it is in the project's tools.
+pub fn tool_of(d: &ProjectData, op: usize, role: ToolRole) -> Option<&Tool> {
+    let id = role.tool_id(&d.ops.get(op)?.p)?;
     d.tools.iter().find(|t| t.id == id)
 }
 
@@ -317,12 +314,12 @@ pub struct Holder {
     pub stick: f64,
 }
 
-/// The holder of the tool in this slot of an operation (`which`: 0 its tool, 1 its second tool, 2 its detail tool), when both the machine's holder diameter and the
-/// tool's stick-out are known.
-pub fn holder_of(d: &ProjectData, op: usize, which: usize) -> Option<Holder> {
+/// The holder of the tool that plays `role` in an operation, when both the machine's holder diameter and the tool's stick-out are
+/// known.
+pub fn holder_of(d: &ProjectData, op: usize, role: ToolRole) -> Option<Holder> {
     let m = d.machine.as_ref().filter(|m| m.holder_on)?;
     let dia = m.holder.filter(|v| *v > 0.0)?;
-    let stick = tool_of(d, op, which)?.stick;
+    let stick = tool_of(d, op, role)?.stick;
     if stick > 0.0 {
         Some(Holder {
             r: dia / 2.0,
@@ -461,7 +458,7 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
     }
     for (op, d) in deepest.iter().enumerate() {
         let Some((z, i)) = *d else { continue };
-        let Some(t) = tool_of(data, op, 0) else {
+        let Some(t) = tool_of(data, op, ToolRole::Main) else {
             continue;
         };
         if t.flute > 0.0 && -z > t.flute + 0.01 {
@@ -532,7 +529,7 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
         if !matches!(kinds[op], "inside" | "pocket") || regions[op].is_empty() {
             continue;
         }
-        let Some(t) = tool_of(data, op, 0) else {
+        let Some(t) = tool_of(data, op, ToolRole::Main) else {
             continue;
         };
         let g = ToolGeo::new(t);
@@ -651,9 +648,9 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
     };
     for (i, m) in out.moves.iter().enumerate() {
         let slot = m.slot();
-        let tool = tool_of(data, m.op, m.which());
+        let tool = tool_of(data, m.op, m.role);
         let r = sim.tool_radius(slot);
-        let holder = holder_of(data, m.op, m.which());
+        let holder = holder_of(data, m.op, m.role);
         let len = ((m.to[0] - m.from[0]).powi(2)
             + (m.to[1] - m.from[1]).powi(2)
             + (m.to[2] - m.from[2]).powi(2))
@@ -676,7 +673,7 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
             }
         }
         if m.cut
-            && m.which() == 0
+            && m.role == ToolRole::Main
             && !over_done.get(m.op).copied().unwrap_or(true)
             && m.from[2].min(m.to[2]) < -0.01
             && matches!(kinds[m.op], "outside" | "inside" | "pocket")

@@ -24,6 +24,7 @@ use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::{Machine, ProjectData, Tool, Units};
 use crate::post::{DwellUnit, Post, PostCtx, PropValue, SpindleCtl, ToolChangeMode, ToolNumbers};
 use crate::program::{CommentKind, Event, Meta, Program, Xyz};
+use crate::role::ToolRole;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -118,8 +119,7 @@ pub(super) fn new_emitter(
         troch: vec![],
         moves: vec![],
         last_ev: 0,
-        alt: false,
-        det: false,
+        role: ToolRole::Main,
         ox,
         oy,
         zt,
@@ -664,8 +664,7 @@ mod tests {
             stop: false,
             pass: 1,
             op: 0,
-            alt: false,
-            det: false,
+            role: ToolRole::Main,
             lap: false,
         };
         let base = vec![

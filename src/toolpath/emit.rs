@@ -4,6 +4,7 @@ use super::{num, to_fixed, tool_label, Move};
 use crate::model::*;
 use crate::post::{ArcSupport, Post, PropValue};
 use crate::program::{ArcTo, CommentKind, DwellWhy, Event, NumberFrom, ToolRef, Xyz};
+use crate::role::ToolRole;
 
 /// How the post may write a planned arc (`oppath::ArcSeg`): what [`Em::arc`] goes by, so that no strategy reads a post.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -93,8 +94,8 @@ pub(super) struct Em {
     pub(super) troch: Vec<(usize, usize)>,
     /// The number of events up to and including the last move: what comes after it is scanned for a halt.
     pub(super) last_ev: usize,
-    pub(super) alt: bool,
-    pub(super) det: bool,
+    /// Which of the operation's tools is in the spindle: the role of the moves pushed now.
+    pub(super) role: ToolRole,
     pub(super) ox: f64,
     pub(super) oy: f64,
     pub(super) zt: f64,
@@ -242,8 +243,7 @@ impl Em {
             stop,
             pass: self.pn,
             op: self.oi,
-            alt: self.alt,
-            det: self.det,
+            role: self.role,
             lap: self.lap,
         });
         self.time += dt;
@@ -485,8 +485,7 @@ impl Em {
                 }
                 Item::Comment { kind, text } => self.comment(*kind, text.clone()),
                 Item::Tool { which, safe_z } => {
-                    self.alt = false;
-                    self.det = false;
+                    self.role = ToolRole::Main;
                     if let Some((tool, dec)) = &tools[*which as usize] {
                         if tool.shape == "pen" {
                             select_pen(self, ts, tool, *safe_z);
@@ -497,12 +496,11 @@ impl Em {
                             select_tool(self, ts, tool, *safe_z, &dia_txt, un);
                         }
                     }
-                    self.alt = *which == 1;
-                    self.det = *which == 2;
+                    // the slot indexed above exists, so it names a role
+                    self.role = ToolRole::from_index(*which as usize).unwrap_or_default();
                 }
                 Item::Stop { message } => {
-                    self.alt = false;
-                    self.det = false;
+                    self.role = ToolRole::Main;
                     if ts.spun {
                         self.spindle_off();
                     }
@@ -524,8 +522,7 @@ impl Em {
             }
         }
         close_loop(self, &mut loop_start);
-        self.alt = false;
-        self.det = false;
+        self.role = ToolRole::Main;
         self.lap = false;
     }
 }

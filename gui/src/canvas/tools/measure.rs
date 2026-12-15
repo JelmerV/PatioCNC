@@ -23,7 +23,7 @@ pub(super) const HOOKS: Hooks = Hooks {
 
 /// A click sets the first point, then the second; the click after a finished measurement starts a new one.
 fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
-    if let (CanvasEvent::Click { .. }, Some(w)) = (e, f.pointer) {
+    if let (CanvasEvent::Click, Some(w)) = (e, f.pointer) {
         let q = measure_point(app, w, f.keys).p;
         if app.canvas.measure.len() >= 2 {
             app.canvas.measure.clear();
@@ -49,12 +49,7 @@ fn trim_zeros(v: f64) -> String {
 }
 
 /// `next` is where a click would put the second point (`draw::measure_point`, the same reading the click uses).
-fn paint_measure(
-    app: &App,
-    painter: &egui::Painter,
-    view: &View,
-    next: Option<[f64; 2]>,
-) {
+fn paint_measure(app: &App, painter: &egui::Painter, view: &View, next: Option<[f64; 2]>) {
     let a = match app.canvas.measure.first() {
         Some(a) => *a,
         None => return,

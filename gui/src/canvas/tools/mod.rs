@@ -9,7 +9,7 @@
 //! Precedence is unchanged: tab placement and point editing are sessions that take the pointer before any tool, then the
 //! Array window's path pick, then the active tool. Hooks only read the view and the pointer; edits go through the document's
 //! commands, as before.
-use super::snap::{Keys, Resolved, Sample};
+use super::snap::{Keys, Resolved};
 use crate::app::{App, Mode, View};
 use crate::icons::Icon;
 use eframe::egui::{self, PointerButton, Response};
@@ -22,24 +22,24 @@ mod trim;
 /// One frame's pointer input on the drawing, typed. [`events`] reads them from egui once per frame, in this order.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum CanvasEvent {
-    /// The primary button went down and the pointer moved far enough to be a drag: where and with which keys it went down.
-    DragStart(Option<Sample>),
+    /// The primary button went down and the pointer moved far enough to be a drag (`FrameInput::drag_origin` has where).
+    DragStart,
     /// The primary drag moved; sent once more on the frame it ends, where the button came up.
     Drag,
     /// The primary drag ended.
     DragEnd,
-    /// A primary click; `double` when it is the second click of a double click.
-    Click { double: bool },
+    /// A primary click (each click of a double click is one).
+    Click,
     /// A secondary click (a secondary drag pans the view and is no event).
     SecondaryClick,
 }
 
 /// Reads the frame's events from the canvas response, in [`CanvasEvent`] order.
-pub(super) fn events(resp: &Response, origin: impl FnOnce() -> Option<Sample>) -> Vec<CanvasEvent> {
+pub(super) fn events(resp: &Response) -> Vec<CanvasEvent> {
     let prim = PointerButton::Primary;
     let mut out = Vec::new();
     if resp.drag_started_by(prim) {
-        out.push(CanvasEvent::DragStart(origin()));
+        out.push(CanvasEvent::DragStart);
     }
     if resp.dragged_by(prim) || resp.drag_stopped_by(prim) {
         out.push(CanvasEvent::Drag);
@@ -48,9 +48,7 @@ pub(super) fn events(resp: &Response, origin: impl FnOnce() -> Option<Sample>) -
         out.push(CanvasEvent::DragEnd);
     }
     if resp.clicked_by(prim) {
-        out.push(CanvasEvent::Click {
-            double: resp.double_clicked(),
-        });
+        out.push(CanvasEvent::Click);
     }
     if resp.clicked_by(PointerButton::Secondary) {
         out.push(CanvasEvent::SecondaryClick);
@@ -215,12 +213,9 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
     },
 ];
 
-/// The entry of `mode`.
+/// The entry of `mode` (every mode has one: tested; Select otherwise).
 pub(crate) fn of(mode: Mode) -> &'static CanvasTool {
-    TOOLS
-        .iter()
-        .find(|t| t.mode == mode)
-        .expect("every mode has a canvas tool (tested)")
+    TOOLS.iter().find(|t| t.mode == mode).unwrap_or(&TOOLS[0])
 }
 
 /// The hooks of `mode`'s tool, once it has moved into the registry.

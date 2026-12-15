@@ -28,7 +28,7 @@ fn reach(app: &App) -> f64 {
 }
 
 fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
-    if let (CanvasEvent::Click { .. }, Some(w)) = (e, f.hover) {
+    if let (CanvasEvent::Click, Some(w)) = (e, f.hover) {
         let tol = reach(app);
         if trim_click(&mut app.doc, app.canvas.shapes.trim_extend, w, tol) {
             app.after_doc_edit();
@@ -118,12 +118,7 @@ fn trim_hover_doc(
 }
 
 /// Applies a Trim or Extend click directly to `doc`; returns `true` when the document changed.
-fn trim_click(
-    doc: &mut crate::app::Document,
-    trim_extend: bool,
-    w: [f64; 2],
-    tol: f64,
-) -> bool {
+fn trim_click(doc: &mut crate::app::Document, trim_extend: bool, w: [f64; 2], tol: f64) -> bool {
     let hover = trim_hover_doc(doc, trim_extend, w, tol);
     let id = match &hover {
         Some(TrimHover::Trim(id, _)) | Some(TrimHover::Extend(id, _)) => *id,

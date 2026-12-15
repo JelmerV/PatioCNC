@@ -8,8 +8,7 @@ use patiocnc_core::shapes;
 
 use super::backdrop::{backdrop_resize, bd_press};
 use super::draw::{
-    commit_draw, draw_anchor, draw_kind, evaluate, hover_target, line_point,
-    move_target, DrawEval,
+    commit_draw, draw_anchor, draw_kind, evaluate, hover_target, line_point, move_target, DrawEval,
 };
 use super::handles::{handle_cursor, handle_world, hit_handle, resized_bbox};
 use super::nodes::{enter_node_edit, node_interaction};
@@ -152,7 +151,7 @@ impl App {
         }
         // the tools in the registry answer the frame's typed events; the others are still matched below
         let routed = interaction_mode.is_some() && {
-            let events = super::tools::events(resp, || input.drag_origin(ctx, &view));
+            let events = super::tools::events(resp);
             super::tools::dispatch(ctx, app, &frame.tool_frame(), &events)
         };
         match interaction_mode.filter(|_| !routed) {

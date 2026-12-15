@@ -280,5 +280,9 @@ fn a_path_pick_takes_the_click_before_the_tool() {
     assert_eq!(r.app.tools.array.path, Some(id));
     assert!(r.app.canvas.measure.is_empty(), "the tool did not see it");
     r.click(at(50.0, 40.0));
-    assert_eq!(r.app.canvas.measure.len(), 1, "after the pick the tool has the clicks again");
+    assert_eq!(
+        r.app.canvas.measure.len(),
+        1,
+        "after the pick the tool has the clicks again"
+    );
 }

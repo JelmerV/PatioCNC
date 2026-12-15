@@ -353,7 +353,7 @@ impl Strategy for Pocket {
                 let mut b = PathBuilder::new(k, from);
                 let mut tools: ResolvedTools = [None, None, None];
                 emit_rest(&mut b, k, rp, *sz, input.units, &mut tools);
-                b.pause(o, k, *sz);
+                b.pause(o.pause.as_deref(), k, *sz);
                 let (path, marks, lead_skipped, helix_skipped) = b.finish();
                 Ok(Planned {
                     path,
@@ -405,7 +405,7 @@ impl Strategy for Pocket {
                         emit_rest(&mut b, k, rp, ready.ctx.sz, input.units, &mut tools);
                     }
                 }
-                b.pause(o, k, ready.ctx.sz);
+                b.pause(o.pause.as_deref(), k, ready.ctx.sz);
                 let (path, marks, lead_skipped, helix_skipped) = b.finish();
                 Ok(Planned {
                     path,

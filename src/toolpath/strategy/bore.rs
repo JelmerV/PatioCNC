@@ -330,7 +330,7 @@ impl Strategy for Bore {
             b.feed(Some(off), None, None, feed, MoveKind::Link);
             b.rapid(None, None, Some(r.sz), MoveKind::Retract);
         }
-        b.pause(o, k, r.sz);
+        b.pause(o.pause.as_deref(), k, r.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,

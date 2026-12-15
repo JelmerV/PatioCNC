@@ -17,6 +17,7 @@ pub use crate::model::Limits;
 use crate::model::{Clamp, LoopData, Machine, OpParams, ProjectData, Relief, Stock, Tool, Units};
 use crate::motion::{Motion, Rates};
 use crate::opkind::OpKind;
+use crate::opsettings::{Diag, ResolvedOp};
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 
 /// The machine a project is cut on: its own copy (or the default), normalized (`machines::normalize`: no speed or time factor of zero).
@@ -305,6 +306,23 @@ pub struct OpInput<'a> {
     /// key hashes it on its own ([`super::cache::plan_key`]), so it never invalidates prepared geometry.
     #[serde(skip)]
     pub plan: Option<PlanEnv>,
+    /// The operation's settings as the cut uses them (`opsettings::resolve` of `params`, `tools` and `env`), or why it cannot be
+    /// cut. Skipped here: it is a function of those three fields, which are in the prepare key. Read it through [`OpInput::resolved`].
+    #[serde(skip)]
+    pub op: Result<ResolvedOp, Vec<Diag>>,
+}
+
+impl OpInput<'_> {
+    /// The resolved settings, or the first reason the operation cannot be cut, as its error.
+    pub fn resolved(&self) -> Result<&ResolvedOp, super::oppath::GenError> {
+        match &self.op {
+            Ok(op) => Ok(op),
+            Err(diags) => Err(super::oppath::GenError::Failed(match diags.first() {
+                Some(d) => d.text(self.k),
+                None => format!("internal: Op {}: unresolved settings", self.k + 1),
+            })),
+        }
+    }
 }
 
 /// The library tools the advice for a too-wide tool may name (see [`OpInput::alternatives`]).
@@ -345,6 +363,7 @@ pub fn resolve<'a>(
             .filter_map(|t| crate::shapes::tab_resolve(&data.loops, o.id, t).map(|r| r.0))
             .collect()
     });
+    let op = crate::opsettings::resolve(&o.p, &tools, &env);
     let mut params = o.p.clone();
     params.preset = None;
     params.tab_pts = None;
@@ -369,6 +388,7 @@ pub fn resolve<'a>(
         units,
         plan: reads_plan_env(o.p.kind).then(|| plan.clone()),
         params,
+        op,
     })
 }
 

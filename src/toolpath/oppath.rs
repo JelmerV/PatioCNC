@@ -3,7 +3,6 @@
 //! All coordinates are in millimetres in stock coordinates (before work-zero offsets), feeds in mm/min,
 //! and dwells in seconds.
 use super::TabMark;
-use crate::model::OpParams;
 pub use crate::program::CommentKind;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -351,8 +350,9 @@ impl PathBuilder {
     }
 
     /// Operator pause after an operation (`OpParams::pause`): lifts to `safe_z` and emits `Item::Stop`.
-    pub(super) fn pause(&mut self, o: &OpParams, k: usize, safe_z: f64) {
-        if let Some(msg) = &o.pause {
+    /// Stops the program after the operation with `pause`'s message (empty: the standard one); `None`: no pause.
+    pub(super) fn pause(&mut self, pause: Option<&str>, k: usize, safe_z: f64) {
+        if let Some(msg) = pause {
             let msg: String = msg
                 .replace(['″', '"'], "in")
                 .replace(['(', ')'], "-")

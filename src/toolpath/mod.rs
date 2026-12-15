@@ -2,6 +2,7 @@
 //! so the two produce the same output for the same project.
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::*;
+use crate::opsettings::air_lift;
 pub use crate::post::{number_lines, stop_message};
 use crate::post::{Post, PropValue, ToolChangeMode};
 use crate::program::{Event, Program, ToolRef};
@@ -475,11 +476,6 @@ impl ToolGeo {
     }
 }
 
-/// How far above the stock an air cut runs: 10 mm, or more when the operation is deeper than that, so that even its lowest move stays 2 mm above the stock.
-fn air_lift(depth: f64) -> f64 {
-    10.0_f64.max(depth + 2.0)
-}
-
 /// `tool` with an operation's custom feeds and speeds, held to the machine's limits (with a note when they were held).
 fn custom_tool(
     cf: &CustomFeeds,
@@ -489,20 +485,9 @@ fn custom_tool(
     pre: &str,
     which: &str,
 ) -> Tool {
-    let asked = cf.apply(tool);
-    let what = limits.hold_text(&asked);
-    if !what.is_empty() {
-        let who = if which.is_empty() {
-            String::new()
-        } else {
-            format!(" ({which})")
-        };
-        notes.push(tr_f(
-            "⚠ {pre}Custom feeds and speeds{who} held to the machine's limits: {what}.",
-            &[("pre", &pre), ("who", &who), ("what", &what)],
-        )); // the sign first, like every warning note
-    }
-    limits.hold(&asked)
+    let (held, what) = crate::opsettings::custom_feeds(cf, tool, limits);
+    strategy::custom_feeds_note(&what, notes, pre, which);
+    held
 }
 
 /// Numbers no machine could use: a damaged or hand-edited project file can hold them, and they would make the generator run for
@@ -803,7 +788,7 @@ mod fixed_units_tests {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use emit::{Em, ToolSt};
     use input::OpEnv;
@@ -1253,7 +1238,7 @@ mod tests {
     }
 
     /// Where a source file's unit-test module starts: the first `#[cfg(test)]` whose next item is a `mod`.
-    fn test_module_start(src: &str) -> Option<usize> {
+    pub(crate) fn test_module_start(src: &str) -> Option<usize> {
         src.match_indices("#[cfg(test)]")
             .map(|(at, _)| at)
             .find(|&at| {

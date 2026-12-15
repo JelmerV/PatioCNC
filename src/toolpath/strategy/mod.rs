@@ -1,7 +1,7 @@
 //! Per-operation strategies: each operation kind prepares position-free geometry and plans an `OpPath`.
 use super::oppath::{Cancel, GenError, OpPath};
 use super::plan::{finish_depths, OpCtx};
-use super::{air_lift, custom_tool, no_shapes_note, num, to_fixed, TabMark, ToolGeo};
+use super::{no_shapes_note, num, to_fixed, TabMark, ToolGeo};
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::{Tool, Units};
@@ -216,35 +216,18 @@ pub(super) fn prepare_cut<'a>(
         notes.push(no_shapes_note(k));
         return Ok(None);
     }
-    let tool = input.tools.main.as_ref().ok_or_else(|| {
-        tr_f(
-            "Operation {n}: choose a tool (Manage… to create one)",
-            &[("n", &(k + 1))],
-        )
+    // the tool, its checks and this operation's own feeds and speeds (held to the machine's limits like the tool's), resolved once
+    let op = input.resolved()?;
+    let cut = op.cut().ok_or_else(|| {
+        GenError::Failed(format!(
+            "internal: Op {}: no cutting settings for {kind}",
+            k + 1
+        ))
     })?;
-    if tool.shape == "pen" {
-        return Err(tr_f("Operation {n}: a pen only draws; use a Draw operation for it, or choose a cutting tool", &[("n", &(k + 1))]).into());
-    }
-    // this operation's own feeds and speeds, held to the machine's limits like the tool's
-    let tool = match &o.custom {
-        Some(cf) => custom_tool(cf, tool, &env.limits, notes, &pre, custom_which),
-        None => tool.clone(),
-    };
+    custom_feeds_note(&cut.held, notes, &pre, custom_which);
+    let tool = cut.tool.clone();
     let (dia, so, pd, feed, plunge) = (tool.dia, tool.so, tool.pd, tool.feed, tool.plunge);
-    let depth = o.depth;
-    let z0 = if o.air || env.air {
-        air_lift(depth)
-    } else {
-        0.0
-    };
-    let sz = env.safe + z0;
-    if !(dia > 0.0 && depth > 0.0 && pd > 0.0 && so > 0.0 && feed > 0.0 && plunge > 0.0) {
-        return Err(tr_f(
-            "Operation {n}: check tool, depth and feed values",
-            &[("n", &(k + 1))],
-        )
-        .into());
-    }
+    let (depth, z0, sz) = (op.common.depth, cut.z0, cut.safe_z);
     let geo = ToolGeo::new(&tool);
     let rr = dia / 2.0;
     // In-place duplicates remain separate editable objects, but an identical closed contour must be cut once.
@@ -280,7 +263,7 @@ pub(super) fn prepare_cut<'a>(
         ));
     }
 
-    let requested_pd = o.pass_depth.filter(|v| *v > 0.0).unwrap_or(pd);
+    let requested_pd = cut.pass;
     let (pass_target, pd) = if kind == OpKind::VCarve {
         (
             depth
@@ -398,6 +381,21 @@ pub(super) fn prepare_cut<'a>(
         tabs_on,
         ctx,
     }))
+}
+
+/// The note that the machine's limits held an operation's custom feeds and speeds (`what`, as words), when they held any.
+pub(super) fn custom_feeds_note(what: &str, notes: &mut Vec<String>, pre: &str, which: &str) {
+    if !what.is_empty() {
+        let who = if which.is_empty() {
+            String::new()
+        } else {
+            format!(" ({which})")
+        };
+        notes.push(tr_f(
+            "⚠ {pre}Custom feeds and speeds{who} held to the machine's limits: {what}.",
+            &[("pre", &pre), ("who", &who), ("what", &what)],
+        )); // the sign first, like every warning note
+    }
 }
 
 /// Standard operation header comment written for profile, pocket, vcarve, drill and bore operations.

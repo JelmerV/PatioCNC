@@ -115,7 +115,7 @@ Breaks the edge of a shape with a V-bit: the outside of a part, or the inside of
 - **Order.** It must run before the profile that frees the part. The default order puts it there; a Chamfer placed after that profile gets a warning.
 - **Acceptance:** analytic tests of tip path and depth for a sharp and a round-tipped bit, outside and inside, and for each cause that reduces the overrun; the simulated stock has the chamfer's upper edge at the set width; the G-code read back independently passes `verify`; refusals for a non-V tool and a too-wide chamfer. An air and scrap check with the maintainer is owed before anything claims a clean edge on a machine.
 
-[STEP import](step-import.md#suggested-operations) suggests this operation for the chamfers it detects.
+[STEP import](step-import.md#chamfers-and-countersinks-s6) suggests this operation for the chamfers it detects.
 
 ## Curve proposal
 

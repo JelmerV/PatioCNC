@@ -420,7 +420,7 @@ fn cutter_dia(ctx: &ToolContext, from: &CutterFrom, typed: f64) -> (f64, Vec<Too
             vec![ToolNote::warning(
                 NO_CUTTER,
                 tr_f(
-                    "Not in an operation with a cutter yet: using {d} mm.",
+                    "No cutter found for these shapes: using {d} mm. Choose Cutter: Size to change it.",
                     &[("d", &typed)],
                 ),
             )],

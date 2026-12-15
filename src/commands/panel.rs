@@ -389,6 +389,13 @@ impl Intent {
 /// value typed just before the click (the field loses the focus in the same frame) is undone apart from it.
 pub fn apply(doc: &mut Document, intent: &Intent) -> Result<Outcome<Option<Note>>, EditError> {
     let gesture = intent.is_gesture();
+    if !gesture {
+        // unless it asks for what is there already: that must not close a gesture
+        if matches!(intent.changes(doc.data()), Some((ref c, _)) if c.is_empty()) {
+            return Ok(outcome(doc, None, crate::document::Changed::default()));
+        }
+        doc.end_continuous();
+    }
     match intent.changes(doc.data()) {
         Some((changes, note)) => {
             let changed = if gesture {

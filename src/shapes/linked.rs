@@ -177,6 +177,9 @@ impl Feature {
                 let (l, done, limited) =
                     round_corners_at(l, CornerKind::Fillet, *radius_mm, corners.as_ref())
                         .ok_or_else(|| tr("The selected corners can no longer be rounded."))?;
+                if done == 0 {
+                    return Err(tr("The fillet source has no sharp corner to round."));
+                }
                 if limited != 0 || corners.as_ref().is_some_and(|c| c.len() != done) {
                     return Err(tr(
                         "A selected corner is missing or the fillet radius no longer fits.",

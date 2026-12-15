@@ -135,7 +135,9 @@ pub fn copy_steps(
         for st in steps {
             gc.next_batch();
             for &i in src {
-                let mut l = d.loops[i].clone();
+                let Some(mut l) = d.loops.get(i).cloned() else {
+                    continue;
+                };
                 gc.apply(&mut l);
                 match *st {
                     Step::Shift(dx, dy) => shapes::translate(&mut l, dx, dy),

@@ -516,6 +516,12 @@ impl Document {
         Ok(Some(changed))
     }
 
+    /// Whether Undo of `scope` has something to take back: a recorded step, or a gesture still open (a value being typed),
+    /// which Undo closes and takes back.
+    pub fn can_undo(&self, scope: Scope) -> bool {
+        self.gesture.is_some() || self.hist.can_undo(scope)
+    }
+
     /// Chooses the operation the panels show. View state: no undo step, no edit version, no unsaved change.
     pub fn set_active_op(&mut self, id: Option<OperationId>) {
         self.file.data.act = id;

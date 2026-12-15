@@ -69,6 +69,11 @@ impl ToolHost {
         self.open = None;
         self.plan = None;
     }
+
+    /// Drops the kept plan: the document it was made on is no longer the one in the window.
+    pub fn forget_plan(&mut self) {
+        self.plan = None;
+    }
 }
 
 /// The registered tool that is open, if any.

@@ -156,7 +156,8 @@ fn control(
                 .selected_text(name(&pick))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut pick, None, tr("None"));
-                    for t in ctx.tools {
+                    // cutters only: a pen has no diameter to cut with
+                    for t in ctx.tools.iter().filter(|t| t.shape != "pen" && t.dia > 0.0) {
                         ui.selectable_value(&mut pick, Some(t.id.clone()), t.name.as_str());
                     }
                 });

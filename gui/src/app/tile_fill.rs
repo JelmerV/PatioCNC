@@ -141,12 +141,15 @@ impl App {
         let editing = tool.editing;
         let revision = tool.revision;
         let edit_tile = tool.edit_tile;
-        if apply
-            && app.run_tool(TOOL, |app| {
+        if apply {
+            let changed = app.run_tool(TOOL, |app| {
                 app.apply_linked_feature(editing, feature.clone())
-            })
-        {
-            close = true;
+            });
+            // OK on a feature left as it is closes the window too; a refusal or a note keeps it open to be read
+            let quiet = app.tools.note.as_ref().is_none_or(|(k, _)| *k != TOOL);
+            if changed || (editing.is_some() && quiet) {
+                close = true;
+            }
         }
         if close {
             app.tools.tile_fill.open = false;

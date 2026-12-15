@@ -697,6 +697,15 @@ fn a_save_inside_a_gesture_closes_it_so_what_follows_counts_as_unsaved() {
     }
 }
 
+#[test]
+fn a_gesture_still_open_can_be_undone() {
+    // a value still being typed has no step yet, and Undo takes it back all the same
+    let mut d = doc();
+    assert!(!d.can_undo(Scope::All));
+    crate::commands::run_continuous(&mut d, None, |p| p.stock.w += 1.0).unwrap();
+    assert!(d.history().undo_len() == 0 && d.can_undo(Scope::All));
+}
+
 /// A gesture frame that adds an operation (a project-panel frame can), as the GUI writes it.
 fn gesture_adding_an_operation(d: &mut Document) -> OperationId {
     let sel: crate::selection::Selection = d.data().loops.iter().map(|l| l.id).collect();

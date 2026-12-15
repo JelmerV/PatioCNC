@@ -420,7 +420,7 @@ pub static ACTIONS: &[Action] = &[
     act!(Preferences, n_("Preferences…"), File, Any, keys: [], palette: Some("settings options language units theme"), why: ok, run: |a, _| a.ui.win.prefs = true),
     act!(Quit, n_("Quit"), File, Any, keys: [cmd(Key::Q)], palette: Some("exit close"), why: ok, run: |a, _| a.request(Request::Quit)),
     // Edit
-    act!(Undo, n_("Undo"), Edit, Any, keys: [cmd(Key::Z)], palette: Some("edit back"), why: |a| some(patiocnc_core::why::undo(a.doc.history().can_undo(Scope::All))), run: |a, _| a.do_undo()),
+    act!(Undo, n_("Undo"), Edit, Any, keys: [cmd(Key::Z)], palette: Some("edit back"), why: |a| some(patiocnc_core::why::undo(a.doc.can_undo(Scope::All))), run: |a, _| a.do_undo()),
     act!(Redo, n_("Redo"), Edit, Any, keys: [cmd_shift(Key::Z), cmd(Key::Y)], palette: Some("edit again"), why: |a| some(patiocnc_core::why::redo(a.doc.history().can_redo(Scope::All))), run: |a, _| a.do_redo()),
     act!(History, n_("History…"), Edit, Any, keys: [cmd(Key::H)], palette: Some("undo redo steps changes"), why: ok, run: |a, _| a.ui.win.history = !a.ui.win.history),
     act!(SelectAll, n_("Select all"), Edit, Any, keys: [cmd(Key::A)], palette: Some("everything"), why: ok, run: |a, _| {

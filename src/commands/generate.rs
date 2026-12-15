@@ -184,7 +184,7 @@ pub fn finger_joints(
         doc,
         Some(tr("Finger joints")),
         |d| -> Selection {
-            let removed: Vec<usize> = made.iter().map(|(i, _)| *i).collect();
+            let removed = super::removable(made.iter().map(|(i, _)| *i), d.loops.len());
             let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();
             let gone: Vec<ObjectId> = removed
                 .iter()

@@ -87,7 +87,10 @@ pub fn dogbones(
                 .filter_map(|&i| d.loops.get(i))
                 .map(|l| l.id)
                 .collect();
-            for &i in idx.iter().rev() {
+            for &i in super::removable(idx.iter().copied(), d.loops.len())
+                .iter()
+                .rev()
+            {
                 d.loops.remove(i);
             }
             shapes::tabs_drop(&mut d.ops, &gone);

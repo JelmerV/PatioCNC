@@ -106,6 +106,8 @@ impl App {
         } = *ctx;
         self.canvas.node_edit = None;
         self.canvas.drag = super::Drag::None;
+        // a tool's plan was made on the Part's own document: it must not be committed on the project's
+        self.tools.host.forget_plan();
         let mut session = std::mem::replace(&mut self.doc, main);
         // a drag or a typed value still open (a text field kept the focus) is an edit too: it becomes a step before the count
         session.end_continuous();

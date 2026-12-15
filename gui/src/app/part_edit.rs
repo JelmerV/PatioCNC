@@ -106,7 +106,11 @@ impl App {
         } = *ctx;
         self.canvas.node_edit = None;
         self.canvas.drag = super::Drag::None;
-        let session = std::mem::replace(&mut self.doc, main);
+        // a tool's plan was made on the Part's own document: it must not be committed on the project's
+        self.tools.host.forget_plan();
+        let mut session = std::mem::replace(&mut self.doc, main);
+        // a drag or a typed value still open (a text field kept the focus) is an edit too: it becomes a step before the count
+        session.end_continuous();
         self.doc.follow(&session);
         if session.history().undo_len() != 0 {
             let sub = session.data().clone();
@@ -238,6 +242,24 @@ mod tests {
             })
             .unwrap();
         (a, first, second)
+    }
+
+    #[test]
+    fn done_keeps_an_edit_whose_gesture_is_still_open() {
+        let (mut a, first, _) = app_with_part();
+        let part_before = a.doc.data().parts[0].clone();
+        a.enter_part_edit(first);
+        let one = a.doc.data().loops[0].id;
+        let sel = Selection::from([one]);
+        let ch = patiocnc_core::commands::translate_changes(a.doc.data(), &sel, 5.0, 0.0);
+        a.doc.apply_continuous(None, ch).unwrap();
+        assert!(a.doc.in_continuous());
+        a.finish_part_edit();
+        assert_ne!(
+            a.doc.data().parts[0],
+            part_before,
+            "the move made in the editor was dropped"
+        );
     }
 
     #[test]

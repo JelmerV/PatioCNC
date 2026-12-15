@@ -96,6 +96,11 @@ fn on_working_copy<R>(
     continuous: bool,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> Result<Outcome<R>, EditError> {
+    // a step closes the open gesture, which can still change the project (a library sync that waited for it, a gesture
+    // taken back): close it before reading what the step is built from
+    if !continuous {
+        doc.end_continuous();
+    }
     let mut w = doc.take_working_copy();
     let r = f(&mut w);
     // `==` is the cheap test; data it calls different still goes through the repairs and the typed diff below
@@ -122,6 +127,38 @@ pub(crate) fn run<R>(
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> Result<Outcome<R>, EditError> {
     on_working_copy(doc, label, false, f)
+}
+
+/// [`run`] for a command whose results become the selection: `pick` reads it from what `f` returned (`None`: the
+/// selection stays), and it is part of the step, so undo puts the earlier selection back with the content and redo the
+/// new one. A step that changed nothing only sets the selection.
+pub(crate) fn run_selecting<R>(
+    doc: &mut Document,
+    label: Option<&str>,
+    f: impl FnOnce(&mut ProjectData) -> R,
+    pick: impl FnOnce(&R) -> Option<Selection>,
+) -> Result<Outcome<R>, EditError> {
+    doc.end_continuous();
+    let (r, changes) = derived(doc.data(), f);
+    let select = pick(&r);
+    let changed = if changes.is_empty() {
+        if let Some(s) = select {
+            doc.set_selection(s);
+        }
+        Changed::default()
+    } else {
+        doc.apply_selecting(label, changes, select)?
+    };
+    Ok(outcome(doc, r, changed))
+}
+
+/// Positions in a shape list as a removal loop needs them: each once, in rising order, none past the end. The commands
+/// that still take positions get them from a plan made a moment earlier; a stale one must not panic or take a neighbour.
+pub(crate) fn removable(positions: impl IntoIterator<Item = usize>, len: usize) -> Vec<usize> {
+    let mut v: Vec<usize> = positions.into_iter().filter(|&i| i < len).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
 }
 
 /// One frame of a gesture built by [`derived`]: joins the open gesture, as [`Document::apply_continuous`].
@@ -327,6 +364,7 @@ pub fn job_wcs_changes(d: &ProjectData, wcs: u8) -> Vec<Change> {
 
 /// P1: chooses the job's work coordinate system. The value is whether it changed.
 pub fn set_job_wcs(doc: &mut Document, wcs: u8) -> Result<Outcome<bool>, EditError> {
+    doc.end_continuous();
     let changes = job_wcs_changes(doc.data(), wcs);
     let changed = doc.apply(None, changes)?;
     Ok(outcome(doc, changed.any(), changed))
@@ -409,6 +447,7 @@ pub fn translate_selection(
     dx: f64,
     dy: f64,
 ) -> Result<Outcome<()>, EditError> {
+    doc.end_continuous();
     let changes = translate_changes(doc.data(), sel, dx, dy);
     let changed = doc.apply(None, changes)?;
     Ok(outcome(doc, (), changed))
@@ -417,7 +456,7 @@ pub fn translate_selection(
 // ------------------------------------------------------------------------------------------------------------------- P3
 
 /// The batch that deletes the selected top-level shapes and Part instances with the repairs the deletion needs: manual tabs on
-/// a deleted shape, a Part left without instances and a live array left without its original go too (as
+/// a deleted shape, a Part left without instances, a live array left without its original and a group left without shapes go too (as
 /// `shapes::delete_shapes` and `parts::delete_instances`, then the reference repair of an edit).
 pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
     let gone: HashSet<ObjectId> = d
@@ -485,12 +524,31 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
             .filter(|a| !used_arrays.contains(&a.id))
             .map(|a| Change::Array(ListEdit::Remove { id: a.id })),
     );
+    // an imported drawing or a text whose last shape goes is forgotten in the same step, so undo brings both back together
+    let emptied: HashSet<i64> = d
+        .loops
+        .iter()
+        .filter(|l| gone.contains(&l.id))
+        .filter_map(|l| l.grp)
+        .filter(|g| {
+            !d.loops
+                .iter()
+                .any(|l| l.grp == Some(*g) && !gone.contains(&l.id))
+        })
+        .collect();
+    out.extend(
+        d.groups
+            .iter()
+            .filter(|g| emptied.contains(&g.id))
+            .map(|g| Change::Group(ListEdit::Remove { id: g.id })),
+    );
     out
 }
 
 /// P3: deletes the selected shapes and instances as one step, with their repairs (see [`delete_changes`]). The deleted
 /// objects leave the selection; undo brings them back selected.
 pub fn delete_selection(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, EditError> {
+    doc.end_continuous();
     let changes = delete_changes(doc.data(), sel);
     let changed = doc.apply(None, changes)?;
     Ok(outcome(doc, (), changed))
@@ -556,6 +614,7 @@ pub fn add_operation(
     sel: &Selection,
     kind: OpKind,
 ) -> Result<Outcome<Option<NewOperation>>, EditError> {
+    doc.end_continuous();
     let Some((changes, id, from)) = add_operation_changes(doc.data(), sel, kind) else {
         return Ok(outcome(doc, None, Changed::default()));
     };

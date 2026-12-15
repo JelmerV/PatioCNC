@@ -122,9 +122,13 @@ pub fn delete_shapes(d: &mut ProjectData, sel: &Selection) -> Vec<ObjectId> {
     }
     let pos = crate::ids::positions(d, sel);
     let gone: Vec<ObjectId> = pos.iter().map(|&i| d.loops[i].id).collect();
+    let mut groups: Vec<i64> = pos.iter().filter_map(|&i| d.loops[i].grp).collect();
     for &i in pos.iter().rev() {
         d.loops.remove(i);
     }
+    // an imported drawing or a text left without shapes is forgotten with its last one
+    groups.retain(|g| !d.loops.iter().any(|l| l.grp == Some(*g)));
+    d.groups.retain(|g| !groups.contains(&g.id));
     tabs_drop(&mut d.ops, &gone);
     crate::arrays::prune(d);
     gone

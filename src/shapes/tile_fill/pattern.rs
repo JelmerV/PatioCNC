@@ -8,6 +8,7 @@ use super::{fill, EdgeTreatment, FillError, Grid, MAX_COORD};
 use crate::shapes::S;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Preset {
     Square,
     #[default]
@@ -17,6 +18,7 @@ pub enum Preset {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Pattern {
     Preset {
         shape: Preset,
@@ -35,7 +37,9 @@ pub struct TileFill {
     pub boundary: ObjectId,
     pub keep_outs: Vec<ObjectId>,
     pub pattern: Pattern,
-    pub repeat_origin_mm: [f64; 2],
+    /// Where the pattern sits in its boundary: the lattice's origin, measured from the centre of the boundary's box. The
+    /// pattern is anchored to the boundary, so it goes along when the boundary moves, and `[0, 0]` centres it.
+    pub offset_mm: [f64; 2],
     pub rotation_deg: f64,
     pub edges: EdgeTreatment,
 }
@@ -58,11 +62,15 @@ impl TileFill {
             .iter()
             .map(|&id| outline(project, id))
             .collect::<Result<Vec<_>, _>>()?;
-        let (master, grid) = self.master(project)?;
+        let (master, grid) = self.master(project, box_centre(&boundary))?;
         fill(&boundary, &keep_outs, &master, grid, self.edges).map_err(ResolveError::Fill)
     }
 
-    fn master(&self, project: &ProjectData) -> Result<(Vec<Path>, Grid), ResolveError> {
+    fn master(
+        &self,
+        project: &ProjectData,
+        centre_mm: [f64; 2],
+    ) -> Result<(Vec<Path>, Grid), ResolveError> {
         use ResolveError::Fill;
         if !self.rotation_deg.is_finite() {
             return Err(Fill(FillError::InvalidGrid));
@@ -105,7 +113,11 @@ impl TileFill {
         };
         let [a, b] = steps.map(|p| to_grid(rotate(p)));
         let grid = Grid {
-            origin: to_grid(self.repeat_origin_mm).ok_or(Fill(FillError::InvalidGrid))?,
+            origin: to_grid([
+                centre_mm[0] + self.offset_mm[0],
+                centre_mm[1] + self.offset_mm[1],
+            ])
+            .ok_or(Fill(FillError::InvalidGrid))?,
             steps: [
                 a.ok_or(Fill(FillError::InvalidGrid))?,
                 b.ok_or(Fill(FillError::InvalidGrid))?,
@@ -121,6 +133,24 @@ impl TileFill {
             .collect::<Result<_, _>>()?;
         Ok((master, grid))
     }
+}
+
+/// The centre of the box around an outline, mm.
+fn box_centre(path: &Path) -> [f64; 2] {
+    let (mut lo, mut hi) = ([i64::MAX; 2], [i64::MIN; 2]);
+    for p in path {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    if path.is_empty() {
+        return [0.0; 2];
+    }
+    [
+        (lo[0] as f64 + hi[0] as f64) / 2.0 / S,
+        (lo[1] as f64 + hi[1] as f64) / 2.0 / S,
+    ]
 }
 
 fn outline(project: &ProjectData, id: ObjectId) -> Result<Path, ResolveError> {
@@ -228,7 +258,7 @@ mod tests {
                 origin_mm: [0.; 2],
                 size_mm: [12.; 2],
             },
-            repeat_origin_mm: [0.; 2],
+            offset_mm: [0.; 2],
             rotation_deg: 30.0,
             edges: EdgeTreatment::WholeShapes,
         };

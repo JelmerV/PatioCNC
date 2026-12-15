@@ -21,6 +21,7 @@ pub const ID: ToolId = ToolId("nest");
 /// Note ids: nothing to nest, no room inside the margin, nothing fits, some parts left where they were.
 pub const NOTHING: &str = "nest.nothing";
 pub const NO_ROOM: &str = "nest.no_room";
+pub const NO_TURNING: &str = "nest.no_turning";
 pub const NONE_FITS: &str = "nest.none_fits";
 pub const LEFT_OUT: &str = "nest.left_out";
 
@@ -225,6 +226,12 @@ impl TypedTool for Nest {
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
+        // a tile fill or a linked inlay plug is made again from its turned sources without turning itself
+        if p.angles.len() > 1 {
+            if let Some(why) = crate::why::nest_turning(ctx.data, ctx.selection) {
+                return Planned::nothing(ToolNote::warning(NO_TURNING, tr(why)));
+            }
+        }
         edits(ctx.data, &super::align::units(ctx.data, ctx.selection), p)
     }
 }

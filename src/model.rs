@@ -258,7 +258,25 @@ impl ProjectData {
     }
     /// Whether operation `o` cuts shape `l`: linked to it, or on one of its layers (`OpParams.layers`).
     pub fn op_cuts(&self, o: &Operation, l: &LoopData) -> bool {
-        l.uses_operation(o.id) || (!o.p.layers.is_empty() && o.p.layers.contains(&self.layer_of(l)))
+        l.uses_operation(o.id) || self.op_cuts_by_layer(o, l)
+    }
+    /// Whether operation `o` cuts shape `l` because of the layer it is on. An inlay pocket never takes its own linked plug
+    /// this way: the plug is drawn on the pocket's layer by default, and is the other half of the inlay, not more pocket.
+    pub fn op_cuts_by_layer(&self, o: &Operation, l: &LoopData) -> bool {
+        if o.p.layers.is_empty() || !o.p.layers.contains(&self.layer_of(l)) {
+            return false;
+        }
+        let own_plug = o.p.kind == crate::opkind::OpKind::Inlay
+            && l.grp.is_some_and(|grp| {
+                self.groups.iter().any(|g| {
+                    g.id == grp
+                        && matches!(
+                            &g.linked,
+                            Some(crate::shapes::linked::Feature::InlayPlug { pocket, .. }) if *pocket == o.id
+                        )
+                })
+            });
+        !own_plug
     }
     /// The operations that cut shape `l` (a top-level or a Part shape), linked or by layer, in the order of the operation list.
     pub fn cut_by(&self, l: &LoopData) -> Vec<OperationId> {

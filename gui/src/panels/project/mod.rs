@@ -373,6 +373,9 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             None => {}
         }
     }
+    // what the cards selected, less what an intent of this frame took away (a drawing made into a Part)
+    let live = patiocnc_core::ids::all_ids(app.doc.data());
+    sel_copy.retain(|id| live.contains(id));
     if sel_copy != *app.doc.selection() {
         app.doc.set_selection(sel_copy);
     }

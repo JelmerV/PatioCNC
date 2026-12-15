@@ -177,6 +177,9 @@ impl Feature {
                 let (l, done, limited) =
                     round_corners_at(l, CornerKind::Fillet, *radius_mm, corners.as_ref())
                         .ok_or_else(|| tr("The selected corners can no longer be rounded."))?;
+                if done == 0 {
+                    return Err(tr("The fillet source has no sharp corner to round."));
+                }
                 if limited != 0 || corners.as_ref().is_some_and(|c| c.len() != done) {
                     return Err(tr(
                         "A selected corner is missing or the fillet radius no longer fits.",
@@ -259,6 +262,45 @@ pub fn held(d: &ProjectData, sel: &Selection) -> bool {
                 && current(d, f).sources().any(|s| !sel.contains(&s))
         })
     })
+}
+
+/// Whether the selection holds the result of a feature whose result keeps its own bearings when its sources turn: a tile
+/// fill's lattice and an inlay plug's place beside its pocket are not turned with them.
+pub fn keeps_bearings(d: &ProjectData, sel: &Selection) -> bool {
+    d.groups.iter().any(|g| {
+        matches!(
+            g.linked,
+            Some(Feature::Tile { .. } | Feature::InlayPlug { .. })
+        ) && members(d, g.id).any(|l| sel.contains(&l.id))
+    })
+}
+
+/// The corners a linked fillet picked by number follow their source through a mirror: a mirrored closed outline keeps its
+/// direction by listing its points the other way round (`shapes::mirror_x`), so point `i` of `n` is point `n - 1 - i`
+/// afterwards. Call it after mirroring the shapes in `sel`.
+pub fn follow_mirror(d: &mut ProjectData, sel: &Selection) {
+    let counts: std::collections::HashMap<ObjectId, usize> = d
+        .loops
+        .iter()
+        .filter(|l| sel.contains(&l.id) && l.closed() && l.pts.len() / 2 > 2)
+        .map(|l| (l.id, l.pts.len() / 2))
+        .collect();
+    for g in &mut d.groups {
+        if let Some(Feature::Fillet {
+            source,
+            corners: Some(corners),
+            ..
+        }) = &mut g.linked
+        {
+            if let Some(&n) = counts.get(source) {
+                *corners = corners
+                    .iter()
+                    .filter(|&&i| i < n)
+                    .map(|&i| n - 1 - i)
+                    .collect();
+            }
+        }
+    }
 }
 
 /// Moves a linked plug between its blank and the main stock, as `put_plug_on_piece` does for an unlinked

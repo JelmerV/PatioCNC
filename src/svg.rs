@@ -201,6 +201,11 @@ fn add_path(path: &usvg::tiny_skia_path::Path, ctx: &mut Ctx) {
         if pts.len() < 2 || (closed && pts.len() < 3) {
             return;
         }
+        // a circle arrives as Bézier curves: it becomes a circle of the app, which Bore and Drill know as one
+        if let Some((c, r)) = closed.then(|| crate::shapes::drawn_circle(&pts)).flatten() {
+            loops.push(crate::shapes::new_circle(c, r, None));
+            return;
+        }
         loops.push(LoopData {
             c: closed as u8,
             ops: vec![],
@@ -293,6 +298,20 @@ mod tests {
     }
 
     #[test]
+    fn only_a_round_outline_becomes_a_circle() {
+        // an ellipse, a rounded square, a square and a 12-sided polygon stay outlines
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="50mm" viewBox="0 0 200 50">
+            <ellipse cx="20" cy="20" rx="10" ry="9.9"/>
+            <rect x="40" y="10" width="20" height="20" rx="8"/>
+            <rect x="70" y="10" width="20" height="20"/>
+            <polygon points="130,20 128.66,25 125,28.66 120,30 115,28.66 111.34,25 110,20 111.34,15 115,11.34 120,10 125,11.34 128.66,15"/>
+            <circle cx="160" cy="20" r="0.5"/></svg>"#;
+        let r = import(svg.as_bytes()).unwrap();
+        let round: Vec<bool> = r.loops.iter().map(crate::shapes::is_circle).collect();
+        assert_eq!(round, [false, false, false, false, true]);
+    }
+
+    #[test]
     fn circle_and_transform() {
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="50mm" viewBox="0 0 50 50">
             <g transform="translate(10,10) scale(2)"><circle cx="5" cy="5" r="5"/></g></svg>"#;
@@ -303,6 +322,13 @@ mod tests {
             "{b:?}"
         );
         assert!(r.loops[0].pts.len() / 2 > 40);
+        // it is a circle of the app (Bore cuts it), exactly round
+        assert!(crate::shapes::is_circle(&r.loops[0]));
+        let (c, rad) = crate::shapes::fit_circle(&r.loops[0].pts, 0.002).unwrap();
+        assert!(
+            (rad - 10.0).abs() < 0.005 && (c[0] - 20.0).abs() < 0.005,
+            "{c:?} {rad}"
+        );
     }
 
     #[test]

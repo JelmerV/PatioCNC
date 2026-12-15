@@ -516,6 +516,12 @@ impl Document {
         Ok(Some(changed))
     }
 
+    /// Whether Undo of `scope` has something to take back: a recorded step, or a gesture still open (a value being typed),
+    /// which Undo closes and takes back.
+    pub fn can_undo(&self, scope: Scope) -> bool {
+        self.gesture.is_some() || self.hist.can_undo(scope)
+    }
+
     /// Chooses the operation the panels show. View state: no undo step, no edit version, no unsaved change.
     pub fn set_active_op(&mut self, id: Option<OperationId>) {
         self.file.data.act = id;
@@ -689,6 +695,9 @@ impl Document {
     }
     /// The project was saved to `path`: the path is kept, the flag cleared and the saved copy taken.
     pub fn mark_saved(&mut self, path: &str) {
+        // a gesture still open is in the file: it becomes its step now, so ending or cancelling it later cannot put the flag
+        // back to what it was before the save
+        self.end_continuous();
         self.path = path.to_string();
         self.modified = false;
         self.capture_saved_data();

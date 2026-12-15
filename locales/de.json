@@ -591,7 +591,6 @@
   "Operation presets": "Bearbeitungsvorgaben",
   "Operation type": "Bearbeitungstyp",
   "Operation {n}: Bore needs a flat end mill (a V-bit or a ball nose is narrower at its tip, so the hole would not come out to size); choose one, or use Pocket": "Bearbeitung {n}: Bohrfräsen braucht einen Schaftfräser (ein V-Fräser oder ein Kugelfräser ist an der Spitze schmaler, die Bohrung würde nicht maßhaltig); wähle einen, oder nimm Tasche",
-  "Operation {n}: a hole only {v} {un} wider than the tool would take {turns} turns of the helix; use Drill for it, or raise the helix angle.": "Bearbeitung {n}: Eine Bohrung, die nur {v} {un} breiter ist als das Werkzeug, bräuchte {turns} Umläufe der Helix; nimm dafür Bohren, oder vergrößere den Helixwinkel.",
   "Operation {op}: {n} open shapes are skipped (it needs closed shapes).": "Bearbeitung {op}: {n} offene Form wird übersprungen (geschlossene Formen erforderlich).|Bearbeitung {op}: {n} offene Formen werden übersprungen (geschlossene Formen erforderlich).",
   "Operations": "Bearbeitungen",
   "Operations / Export panel": "Bereich Bearbeitungen / Export",

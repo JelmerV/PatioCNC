@@ -405,6 +405,83 @@ fn the_helix_is_no_steeper_than_its_angle_or_the_pass_depth() {
 }
 
 #[test]
+fn a_steep_helix_goes_down_no_faster_than_the_plunge_rate() {
+    // a hole barely wider than the cutter at the steepest angle: nearly a plunge, so the helix slows to the plunge rate
+    let mut d = project(
+        "6 mm flat end mill",
+        &[([30.0, 30.0], 6.5)],
+        6.0,
+        2.0,
+        false,
+    );
+    d.ops[0].p.helix_a = Some(45.0);
+    let (feed, plunge) = (1000.0, 300.0);
+    for t in &mut d.tools {
+        t.feed = feed;
+        t.plunge = plunge;
+    }
+    let out = generate(&d, Units::Metric).unwrap();
+    let (mut down, mut slowed) = (0, 0);
+    for m in out
+        .moves
+        .iter()
+        .filter(|m| m.cut && m.to[2] < m.from[2] - 1e-9)
+    {
+        let xy = (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]);
+        let dz = m.from[2] - m.to[2];
+        let rate = m.feed * dz / xy.hypot(dz);
+        // (a chord is a little shorter than the arc it stands for)
+        assert!(rate <= plunge * 1.01, "{m:?} goes down at {rate} mm/min");
+        down += 1;
+        slowed += usize::from(m.feed < feed - 1.0);
+    }
+    assert!(
+        down > 0 && slowed == down,
+        "{slowed} of {down} moves down slowed"
+    );
+    // the flat turn at the bottom is back at the cutting feed
+    assert!(out
+        .moves
+        .iter()
+        .any(|m| m.cut && (m.feed - feed).abs() < 1e-6));
+
+    // the default 3 degrees on a wide hole stays at the cutting feed
+    let mut d = project(
+        "6 mm flat end mill",
+        &[([30.0, 30.0], 20.0)],
+        6.0,
+        2.0,
+        false,
+    );
+    for t in &mut d.tools {
+        t.feed = feed;
+        t.plunge = plunge;
+    }
+    let out = generate(&d, Units::Metric).unwrap();
+    assert!(out
+        .moves
+        .iter()
+        .filter(|m| m.cut)
+        .all(|m| (m.feed - feed).abs() < 1e-6));
+}
+
+#[test]
+fn a_stepover_of_next_to_nothing_is_refused() {
+    let mut d = project(
+        "6 mm flat end mill",
+        &[([40.0, 40.0], 60.0)],
+        3.0,
+        1.5,
+        false,
+    );
+    for t in &mut d.tools {
+        t.so = 0.001;
+    }
+    let e = generate(&d, Units::Metric).unwrap_err();
+    assert!(e.contains("rings at every depth"), "{e}");
+}
+
+#[test]
 fn shapes_bore_cannot_cut_are_left_out_with_a_note() {
     let mut d = project(
         "6 mm flat end mill",
@@ -424,6 +501,14 @@ fn shapes_bore_cannot_cut_are_left_out_with_a_note() {
         .push(shapes::new_ellipse([60.0, 50.0], [90.0, 70.0], id));
     // the same circle drawn twice is bored once
     d.loops.push(shapes::new_circle([20.0, 20.0], 5.0, id));
+    // a hole the cutter does not fit in stops the job: Drill would make the 4 mm hole 6 mm wide
+    let e = generate(&d, Units::Metric).unwrap_err();
+    assert!(
+        e.contains("Operation 1: 1 hole(s) are smaller than the tool. Choose a smaller tool"),
+        "{e}"
+    );
+    d.loops
+        .retain(|l| l.pts.first() != shapes::new_circle([80.0, 20.0], 2.0, None).pts.first());
     let out = generate(&d, Units::Metric).unwrap();
     let note = |s: &str| out.notes.iter().any(|n| n.contains(s));
     assert!(
@@ -432,7 +517,7 @@ fn shapes_bore_cannot_cut_are_left_out_with_a_note() {
         out.notes
     );
     assert!(
-        note("Op 1: 2 hole(s) are no wider than the tool; skipped (use Drill for them)."),
+        note("Op 1: 1 hole(s) are no wider than the tool; skipped (use Drill for them)."),
         "{:?}",
         out.notes
     );
@@ -509,7 +594,7 @@ fn a_cutter_that_cannot_bore_to_size_is_refused() {
     );
     d.ops[0].p.helix_a = Some(0.5);
     let e = generate(&d, Units::Metric).unwrap_err();
-    assert!(e.contains("turns of the helix; use Drill"), "{e}");
+    assert!(e.contains("turns. Raise the helix angle"), "{e}");
     d.ops[0].p.helix_a = Some(20.0);
     assert!(generate(&d, Units::Metric).is_ok());
 }

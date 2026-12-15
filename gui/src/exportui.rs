@@ -294,9 +294,21 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         } else if checks_pending {
             tr("Toolpath checks are still running").to_owned()
         } else {
-            // a refused generation (an outdated linked feature, say) says what to fix
-            app.export_blocked()
-                .unwrap_or_else(|| tr("There is no toolpath to export").to_owned())
+            // a refused generation (an outdated linked feature, say) says what to fix. The check makes every linked
+            // feature again, so its answer is kept until the project changes
+            let key = egui::Id::unique("export_blocked");
+            let now = (app.doc.edit_ver(), app.tp.state.gen_error.clone());
+            type Kept = ((u64, Option<String>), Option<String>);
+            let kept: Option<Kept> = ui.ctx().data(|d| d.get_temp(key));
+            let blocked = match kept {
+                Some((was, b)) if was == now => b,
+                _ => {
+                    let b = app.export_blocked();
+                    ui.ctx().data_mut(|d| d.insert_temp(key, (now, b.clone())));
+                    b
+                }
+            };
+            blocked.unwrap_or_else(|| tr("There is no toolpath to export").to_owned())
         };
         ui.horizontal(|ui| {
             if waiting {

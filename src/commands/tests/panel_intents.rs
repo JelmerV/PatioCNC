@@ -162,7 +162,6 @@ fn every_typed_intent_matches_its_project_helper() {
             ..second
         }),
         Intent::ActivateLayer(layer2()),
-        Intent::ForgetEmptyGroups,
         Intent::LockGroup(7, true),
         Intent::FitGroup(7, [75.0, 35.0, 85.0, 45.0], [10.0, 10.0, 40.0, 25.0]),
         Intent::Backdrop(backdrop),
@@ -223,7 +222,7 @@ fn asking_for_what_is_there_makes_no_step_and_opens_no_gesture() {
 }
 
 #[test]
-fn a_session_in_the_panel_is_one_step_whatever_it_asked_for() {
+fn a_typed_value_is_one_step_and_a_button_is_a_step_of_its_own() {
     let mut doc = panel_doc();
     let before = doc.data().clone();
     let mut stock = before.stock.clone();
@@ -239,10 +238,17 @@ fn a_session_in_the_panel_is_one_step_whatever_it_asked_for() {
     .unwrap();
     assert!(doc.in_continuous());
     doc.end_continuous();
-    assert_eq!(doc.history().undo_len(), 1);
+    // the three frames of the width, the click on Remove (which closed them), and the depth typed after it
+    assert_eq!(doc.history().undo_len(), 3);
     assert_eq!(doc.data().stock.w, 330.0);
     assert_eq!(doc.data().ops.len(), 1);
     assert_eq!(doc.data().ops[0].p.pass_depth, Some(0.75));
+    // undo takes them back one at a time: the depth, then the removal alone (the width typed before it stays)
+    assert!(doc.undo(Scope::All).is_some_and(Changed::any));
+    assert_eq!(doc.data().ops.len(), 1);
+    assert_eq!(doc.data().ops[0].p.pass_depth, before.ops[0].p.pass_depth);
+    assert!(doc.undo(Scope::All).is_some_and(Changed::any));
+    assert_eq!((doc.data().ops.len(), doc.data().stock.w), (2, 330.0));
     assert!(doc.undo(Scope::All).is_some_and(Changed::any));
     assert_eq!(*doc.data(), before);
 }
@@ -361,16 +367,14 @@ fn the_selection_bar_frame_matches_fitting_and_naming_on_a_working_copy() {
             c
         },
     );
-    // a placed Part takes the name as it is; a Used by chip attaches the selection in the same step
+    // a placed Part takes the name as it is
     let inst = vec![ObjectId::from_wire(12)];
     equivalent(
         &[2],
         |d| {
-            let s = d.selection().clone();
             let inst = inst.clone();
             let c = run_continuous(d, None, |p| {
                 crate::objects::set_name(p, &inst, "Left foot");
-                shapes::edit_operation_shapes(p, &s, op1(), Membership::Add);
             })
             .unwrap()
             .changed;
@@ -382,6 +386,29 @@ fn the_selection_bar_frame_matches_fitting_and_naming_on_a_working_copy() {
             let e = modify::BarEdit {
                 fit: None,
                 name: Some((inst.clone(), "Left foot".into())),
+                link: None,
+            };
+            let c = modify::selection_bar_frame(d, &s, e).unwrap().changed;
+            d.end_continuous();
+            c
+        },
+    );
+    // a Used by chip attaches the selection: a click, so a step of its own
+    equivalent(
+        &[2],
+        |d| {
+            let s = d.selection().clone();
+            run(d, None, |p| {
+                shapes::edit_operation_shapes(p, &s, op1(), Membership::Add);
+            })
+            .unwrap()
+            .changed
+        },
+        |d| {
+            let s = d.selection().clone();
+            let e = modify::BarEdit {
+                fit: None,
+                name: None,
                 link: Some((op1(), Membership::Add)),
             };
             let c = modify::selection_bar_frame(d, &s, e).unwrap().changed;
@@ -497,8 +524,11 @@ fn structural_intents_change_what_they_name() {
         );
     }
     doc.end_continuous();
-    assert_eq!(doc.history().undo_len(), 1);
-    assert!(doc.undo(Scope::All).is_some_and(Changed::any));
+    // four reorders and two chips, a step each, then the five shared settings typed as one
+    assert_eq!(doc.history().undo_len(), 7);
+    for _ in 0..7 {
+        assert!(doc.undo(Scope::All).is_some_and(Changed::any));
+    }
     // everything is back but which operation is the current one: that is not part of a step
     let left = crate::document::derive_changes(panel_doc().data(), doc.data());
     assert!(

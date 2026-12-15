@@ -219,13 +219,22 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     match go {
         Some(Go::Undo(n)) => {
             for _ in 0..n {
+                // a refused step stops the walk: it would be refused (and reported) again every time
+                let left = app.doc.history().undo_len();
                 app.do_undo();
+                if app.doc.history().undo_len() >= left {
+                    break;
+                }
             }
         }
         Some(Go::Redo(k)) => {
             let n = app.doc.history().redo_len() - k;
             for _ in 0..n {
+                let left = app.doc.history().redo_len();
                 app.do_redo();
+                if app.doc.history().redo_len() >= left {
+                    break;
+                }
             }
         }
         None => {}

@@ -4,8 +4,8 @@
 //!
 //! An intent that sets a value (a field being typed in, a number being dragged) is a typed batch on the entities it names.
 //! One that restructures the project (remove an operation, convert a drawing to a Part) runs its project helper on the
-//! document's working copy, like the other structural commands. Either way it joins the open gesture, so one editing
-//! session in the panel stays one undo step.
+//! document's working copy, like the other structural commands. A value joins the open gesture, so typing or dragging it is
+//! one undo step; a button (add, remove, reorder, lock, hide) is a step of its own ([`Intent::is_gesture`]).
 
 use crate::backdrop::Backdrop;
 use crate::document::edit::{Change, EditError, ListEdit};
@@ -63,8 +63,6 @@ pub enum Intent {
     /// Name the object made of these shapes.
     Name(Vec<ObjectId>, String),
     RenamePart(ObjectId, String),
-    /// Forget the imported drawings and texts whose shapes are all gone.
-    ForgetEmptyGroups,
     /// Lock (or unlock) an imported drawing or a text.
     LockGroup(i64, bool),
     /// An imported drawing becomes a Part named after its file, with one instance where it is.
@@ -75,6 +73,41 @@ pub enum Intent {
     Backdrop(Backdrop),
     /// The 3D model or picture becomes this (its place and size).
     Relief(Relief),
+}
+
+impl Intent {
+    /// Whether the intent is one frame of a value being typed or dragged (a field of a card), which joins the frames before
+    /// it into one undo step. The others are a button or a drop: one step each.
+    pub fn is_gesture(&self) -> bool {
+        match self {
+            Intent::Stock(_)
+            | Intent::Clamps(_)
+            | Intent::Operation(_)
+            | Intent::Operations(..)
+            | Intent::Layer(_)
+            | Intent::Name(..)
+            | Intent::RenamePart(..)
+            | Intent::FitGroup(..)
+            | Intent::Backdrop(_)
+            | Intent::Relief(_) => true,
+            Intent::AddOperation(..)
+            | Intent::ActivateOperation(_)
+            | Intent::ReorderOperation(..)
+            | Intent::ShiftOperation(..)
+            | Intent::RemoveOperation(_)
+            | Intent::UseShapes(..)
+            | Intent::PartTabs(..)
+            | Intent::ReapplyPreset(..)
+            | Intent::UnlinkPreset(_)
+            | Intent::AddLayer
+            | Intent::ActivateLayer(_)
+            | Intent::Hidden(..)
+            | Intent::Locked(..)
+            | Intent::Skip(..)
+            | Intent::LockGroup(..)
+            | Intent::GroupToPart(_) => false,
+        }
+    }
 }
 
 /// What an intent has to tell the person.
@@ -92,16 +125,6 @@ fn group_shapes(d: &ProjectData, gid: i64) -> Selection {
         .iter()
         .filter(|l| l.grp == Some(gid))
         .map(|l| l.id)
-        .collect()
-}
-
-/// The groups no shape is in.
-fn empty_groups(d: &ProjectData) -> Vec<i64> {
-    let used: std::collections::HashSet<i64> = d.loops.iter().filter_map(|l| l.grp).collect();
-    d.groups
-        .iter()
-        .map(|g| g.id)
-        .filter(|id| !used.contains(id))
         .collect()
 }
 
@@ -225,10 +248,6 @@ impl Intent {
             Intent::RenamePart(id, name) => {
                 crate::objects::rename_part(d, *id, name);
             }
-            Intent::ForgetEmptyGroups => {
-                let gone = empty_groups(d);
-                d.groups.retain(|g| !gone.contains(&g.id));
-            }
             Intent::LockGroup(gid, locked) => {
                 if let Some(g) = d.groups.iter_mut().find(|g| g.id == *gid) {
                     g.locked = *locked;
@@ -325,10 +344,6 @@ impl Intent {
                 layer_exists(d, *id) && d.active_layer != *id,
                 Change::SetActiveLayer(*id),
             ),
-            Intent::ForgetEmptyGroups => empty_groups(d)
-                .into_iter()
-                .map(|id| Change::Group(ListEdit::Remove { id }))
-                .collect(),
             Intent::LockGroup(gid, locked) => d
                 .groups
                 .iter()
@@ -368,15 +383,32 @@ impl Intent {
     }
 }
 
-/// Makes one intent of the project panel as a frame of the open gesture (opening one when none is): an editing session
-/// in the panel (a value typed, a number dragged, a button clicked) is one undo step, closed by
-/// [`Document::end_continuous`] when the pointer is up and no field has the keyboard.
+/// Makes one intent of the project panel. A value being typed or dragged ([`Intent::is_gesture`]) is a frame of the open
+/// gesture (opening one when none is), closed by [`Document::end_continuous`] when the pointer is up and no field has the
+/// keyboard: one undo step for the value. A button's intent is a step of its own: it closes the open gesture first, so a
+/// value typed just before the click (the field loses the focus in the same frame) is undone apart from it.
 pub fn apply(doc: &mut Document, intent: &Intent) -> Result<Outcome<Option<Note>>, EditError> {
+    let gesture = intent.is_gesture();
+    if !gesture {
+        // unless it asks for what is there already: that must not close a gesture
+        if matches!(intent.changes(doc.data()), Some((ref c, _)) if c.is_empty()) {
+            return Ok(outcome(doc, None, crate::document::Changed::default()));
+        }
+        doc.end_continuous();
+    }
     match intent.changes(doc.data()) {
         Some((changes, note)) => {
-            let changed = doc.apply_continuous(None, changes)?;
+            let changed = if gesture {
+                doc.apply_continuous(None, changes)?
+            } else if changes.is_empty() {
+                // asking for what is there must not close a gesture either
+                crate::document::Changed::default()
+            } else {
+                doc.apply(None, changes)?
+            };
             Ok(outcome(doc, note, changed))
         }
-        None => run_continuous(doc, None, |d| intent.apply_to(d)),
+        None if gesture => run_continuous(doc, None, |d| intent.apply_to(d)),
+        None => super::run(doc, None, |d| intent.apply_to(d)),
     }
 }

@@ -47,7 +47,7 @@ fn tile_fill(boundary: ObjectId) -> Feature {
                 size_mm: 6.0,
                 coverage: 0.8,
             },
-            repeat_origin_mm: [0.0; 2],
+            offset_mm: [0.0; 2],
             rotation_deg: 0.0,
             edges: EdgeTreatment::Trim { min_area_mm2: 0.0 },
         },
@@ -123,7 +123,7 @@ fn a_drag_of_a_source_refreshes_every_frame_and_is_one_step_or_none() {
     let source: Selection = [ids[0]].into();
     doc.set_selection(source.clone());
 
-    // the fill is anchored to its repeat origin, so its outlines (and how many there are) change as the boundary moves
+    // the fill is anchored to its boundary: every frame its tiles move along (as many as before, somewhere else)
     let mut counts = vec![outlines(&before, 1).len()];
     for _ in 0..4 {
         let frame = commands::drag_selection(&mut doc, &source, 1.7, 0.9).unwrap();
@@ -133,7 +133,8 @@ fn a_drag_of_a_source_refreshes_every_frame_and_is_one_step_or_none() {
         assert_eq!(fresh, *doc.data(), "each frame leaves the fill up to date");
         counts.push(outlines(doc.data(), 1).len());
     }
-    assert!(counts.iter().any(|n| *n != counts[0]), "{counts:?}");
+    assert!(counts.iter().all(|n| *n == counts[0]), "{counts:?}");
+    assert_ne!(outlines(doc.data(), 1), outlines(&before, 1));
     assert_eq!(
         doc.history().undo_len(),
         1,
@@ -464,7 +465,7 @@ fn an_inlay_of_a_linked_result_is_settled_by_the_edit_that_changes_that_result()
     }
     assert_eq!(doc.history().undo_len(), 0);
 
-    // a tile fill on a layer the inlay pocket cuts: the number of tiles changes as the boundary moves
+    // a tile fill on a layer the inlay pocket cuts: the tiles move with the boundary, so the pocket's plug follows them
     let (mut doc, _, pocket, islands) = inlay_doc();
     let boundary = new_rect([60.0, 10.0], [110.0, 50.0], 0.0, None);
     let boundary = commands::add_shapes(&mut doc, None, vec![boundary])
@@ -477,13 +478,13 @@ fn an_inlay_of_a_linked_result_is_settled_by_the_edit_that_changes_that_result()
         .value
         .unwrap();
     let (tile_group, _) = linked::selected(doc.data(), &tiles).unwrap();
-    let mut counts = vec![tiles.len()];
+    let placed = outlines(doc.data(), tile_group);
     for _ in 0..8 {
         commands::translate_selection(&mut doc, &[boundary].into(), 1.7, 0.9).unwrap();
-        counts.push(outlines(doc.data(), tile_group).len());
+        assert_eq!(outlines(doc.data(), tile_group).len(), tiles.len());
         edit_and_undo(&mut doc, other);
     }
-    assert!(counts.iter().any(|n| *n != counts[0]), "{counts:?}");
+    assert_ne!(outlines(doc.data(), tile_group), placed);
     while doc.undo(Scope::All).is_some() {
         assert!(fixed(doc.data()));
     }

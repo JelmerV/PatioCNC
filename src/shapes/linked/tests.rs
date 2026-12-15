@@ -233,6 +233,17 @@ fn a_linked_plug_follows_islands_added_to_and_removed_from_its_pocket() {
     });
     assert_eq!(members(doc.data(), group).count(), 2);
     assert!(check_cutting(doc.data()).is_ok());
+    // and the job does not pocket the plug's outlines either: as it is cut, the plug belongs to the plug operation only
+    let pocket = doc.data().ops[0].id;
+    let cut = crate::expand::cutting(doc.data());
+    let plug: Vec<_> = cut.loops.iter().filter(|l| l.grp == Some(group)).collect();
+    assert_eq!(plug.len(), 2);
+    assert!(plug.iter().all(|l| !l.uses_operation(pocket)), "{plug:?}");
+    assert!(cut
+        .loops
+        .iter()
+        .filter(|l| l.grp != Some(group))
+        .all(|l| l.uses_operation(pocket)));
     edit(&mut doc, |d| {
         d.ops[0].p.layers.clear();
         shapes::delete_shapes(d, &wire(&[island]));
@@ -295,7 +306,7 @@ fn refresh_skips_an_unchanged_fill_but_never_keeps_a_stale_one() {
             size_mm: 6.0,
             coverage: 0.8,
         },
-        repeat_origin_mm: [0.0; 2],
+        offset_mm: [0.0; 2],
         rotation_deg: 0.0,
         edges: EdgeTreatment::Trim { min_area_mm2: 0.0 },
     };
@@ -365,7 +376,7 @@ fn a_linked_result_is_one_unit_and_moves_with_its_selected_sources() {
             size_mm: 10.0,
             coverage: 0.5,
         },
-        repeat_origin_mm: [0.0; 2],
+        offset_mm: [0.0; 2],
         rotation_deg: 0.0,
         edges: EdgeTreatment::WholeShapes,
     };
@@ -388,4 +399,147 @@ fn a_linked_result_is_one_unit_and_moves_with_its_selected_sources() {
         join_linked(doc.data(), vec![tiles.clone(), vec![ids[1]]]).len(),
         2
     );
+}
+
+/// The points of the one result of group `group`, sorted, so two outlines compare whatever their start or direction.
+fn result_points(d: &ProjectData, group: i64) -> Vec<[i64; 2]> {
+    let mut v: Vec<[i64; 2]> = members(d, group)
+        .flat_map(|l| l.pts.chunks_exact(2).map(|c| [c[0], c[1]]))
+        .collect();
+    v.sort_unstable();
+    v
+}
+
+#[test]
+fn a_fillet_on_picked_corners_keeps_those_corners_when_its_source_is_mirrored() {
+    // regression: the corners are kept by point number, and a mirror lists a closed outline's points the other way
+    // round without changing their count, so the fillet moved to other corners with no message
+    for left_right in [true, false] {
+        let (mut doc, ids) = doc_with(&[([0.0, 0.0], [60.0, 40.0])]);
+        let output = edit(&mut doc, |d| {
+            put(
+                d,
+                None,
+                Feature::Fillet {
+                    source: ids[0],
+                    radius_mm: 6.0,
+                    corners: Some(BTreeSet::from([0])),
+                    point_count: Some(4),
+                },
+                None,
+            )
+        })
+        .unwrap();
+        let group = doc
+            .data()
+            .loops
+            .iter()
+            .find(|l| output.contains(&l.id))
+            .and_then(|l| l.grp)
+            .unwrap();
+        // what the rounded outline looks like mirrored about the source's centre
+        let mut want = result_points(doc.data(), group);
+        for p in &mut want {
+            if left_right {
+                p[0] = 60_000 - p[0];
+            } else {
+                p[1] = 40_000 - p[1];
+            }
+        }
+        want.sort_unstable();
+        let mut both = output.clone();
+        both.insert(ids[0]);
+        crate::commands::modify::mirror(&mut doc, &both, left_right).unwrap();
+        assert_eq!(
+            result_points(doc.data(), group),
+            want,
+            "left_right {left_right}"
+        );
+        assert!(check_cutting(doc.data()).is_ok());
+        // one step: undo puts the source, the corners and the result back
+        assert!(doc.undo(Scope::All).is_some());
+        assert!(matches!(
+            &doc.data().groups.iter().find(|g| g.id == group).unwrap().linked,
+            Some(Feature::Fillet { corners: Some(c), .. }) if *c == BTreeSet::from([0])
+        ));
+    }
+}
+
+#[test]
+fn nest_does_not_turn_a_tile_fill_or_a_linked_inlay() {
+    use crate::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
+    let (mut doc, ids) = doc_with(&[([0.0, 0.0], [40.0, 40.0]), ([60.0, 0.0], [70.0, 10.0])]);
+    let fill = TileFill {
+        boundary: ids[0],
+        keep_outs: vec![],
+        pattern: Pattern::Preset {
+            shape: Preset::Square,
+            size_mm: 10.0,
+            coverage: 0.5,
+        },
+        offset_mm: [0.0; 2],
+        rotation_deg: 0.0,
+        edges: EdgeTreatment::WholeShapes,
+    };
+    let tiles = edit(&mut doc, |d| put(d, None, Feature::Tile { fill }, None)).unwrap();
+    let mut unit = tiles.clone();
+    unit.insert(ids[0]);
+    assert!(crate::why::nest_turning(doc.data(), &unit).is_some());
+    // a plain shape, or the fill's boundary alone, turns as before
+    assert!(crate::why::nest_turning(doc.data(), &wire(&[ids[1]])).is_none());
+    assert!(crate::why::nest_turning(doc.data(), &wire(&[ids[0]])).is_none());
+    // the Nest tool refuses the turn, and still nests the unit without turning
+    use crate::tools::{nest, ToolContext, TypedTool};
+    let ctx = ToolContext {
+        selection: &unit,
+        ..ToolContext::of(&doc)
+    };
+    let params = |angles: Vec<f64>| nest::Params {
+        gap: 2.0,
+        margin: 2.0,
+        outlines: false,
+        holes: false,
+        angles,
+    };
+    let turned = nest::Nest::edits(&ctx, &params(vec![0.0, 90.0]));
+    assert!(turned.edits.is_empty());
+    assert_eq!(turned.notes[0].id, nest::NO_TURNING);
+    let straight = nest::Nest::edits(&ctx, &params(vec![0.0]));
+    assert!(straight.notes.iter().all(|n| n.id != nest::NO_TURNING));
+}
+
+#[test]
+fn a_tile_fill_is_anchored_to_its_boundary_and_moves_with_it() {
+    use crate::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
+    let (mut doc, ids) = doc_with(&[([0.0, 0.0], [43.0, 37.0])]);
+    let fill = TileFill {
+        boundary: ids[0],
+        keep_outs: vec![],
+        pattern: Pattern::Preset {
+            shape: Preset::Diamond,
+            size_mm: 6.0,
+            coverage: 0.8,
+        },
+        offset_mm: [1.0, 0.5],
+        rotation_deg: 15.0,
+        edges: EdgeTreatment::Trim { min_area_mm2: 0.0 },
+    };
+    edit(&mut doc, |d| put(d, None, Feature::Tile { fill }, None)).unwrap();
+    let tiles =
+        |d: &ProjectData| -> Vec<Vec<i64>> { members(d, 1).map(|l| l.pts.clone()).collect() };
+    let before = tiles(doc.data());
+    // the boundary alone moves by an amount that is no multiple of the lattice: the same tiles, moved as far
+    crate::commands::translate_selection(&mut doc, &wire(&[ids[0]]), 3.3, -1.7).unwrap();
+    let after = tiles(doc.data());
+    assert_eq!(after.len(), before.len());
+    for (a, b) in after.iter().zip(&before) {
+        assert_eq!(a.len(), b.len());
+        for (p, q) in a.chunks_exact(2).zip(b.chunks_exact(2)) {
+            assert!(
+                (p[0] - q[0] - 3300).abs() <= 2 && (p[1] - q[1] + 1700).abs() <= 2,
+                "{p:?} {q:?}"
+            );
+        }
+    }
+    assert!(check_cutting(doc.data()).is_ok());
 }

@@ -187,6 +187,10 @@ impl App {
     }
 
     pub(super) fn step(&mut self, s: Scope, undo: bool) {
+        // not in the middle of a drag on the canvas: the drag would go on from where it started, on top of the step
+        if !matches!(self.canvas.drag, super::Drag::None) {
+            return;
+        }
         // a placed text is selected as a whole, but its letters may be more or fewer after the step: follow the text, not the shape ids
         let before = self.doc.data();
         let is_text =

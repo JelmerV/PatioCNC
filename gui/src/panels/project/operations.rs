@@ -604,14 +604,15 @@ pub(super) fn operations_section(
             if let Some((_, edit)) = shared_edit.as_ref().filter(|(ids, _)| ids.contains(&id)) {
                 edit.apply(&mut edited.p);
             }
-            let before = edited.clone();
-            // a relief follows the model's height until a depth is typed in
+            // a relief follows the model's height until a depth is typed in: the card shows that depth without asking for an
+            // edit (generation works it out itself), so drawing the card never makes an undo step
             if opkind::depth_follows_model(&edited.p) {
                 let eff = patiocnc_core::toolpath::relief_depth(d, &edited.p);
                 if (edited.p.depth - eff).abs() > 1e-9 {
                     edited.p.depth = eff;
                 }
             }
+            let before = edited.clone();
             let model_h = d.relief.as_ref().map(|r| r.zmax * r.scale);
             let prev_id = i.checked_sub(1).map(|j| d.ops[j].id);
             let main_stock = d.stock.clone();

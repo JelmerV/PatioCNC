@@ -591,7 +591,6 @@
   "Operation presets": "Voorinstellingen",
   "Operation type": "Bewerkingstype",
   "Operation {n}: Bore needs a flat end mill (a V-bit or a ball nose is narrower at its tip, so the hole would not come out to size); choose one, or use Pocket": "Bewerking {n}: Gat frezen heeft een vlakke vingerfrees nodig (een V-frees of een bolkopfrees is smaller aan de punt, waardoor het gat niet op maat zou komen); kies er een, of gebruik Kamer",
-  "Operation {n}: a hole only {v} {un} wider than the tool would take {turns} turns of the helix; use Drill for it, or raise the helix angle.": "Bewerking {n}: een gat dat maar {v} {un} breder is dan het gereedschap zou {turns} omwentelingen van de spiraal kosten; gebruik daarvoor Boren, of vergroot de spiraalhoek.",
   "Operation {op}: {n} open shapes are skipped (it needs closed shapes).": "Bewerking {op}: {n} open vorm wordt overgeslagen (gesloten vormen vereist).|Bewerking {op}: {n} open vormen worden overgeslagen (gesloten vormen vereist).",
   "Operations": "Bewerkingen",
   "Operations / Export panel": "Paneel Bewerkingen / Exporteren",

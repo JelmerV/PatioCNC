@@ -671,6 +671,41 @@ fn saving_keeps_the_path_clears_the_flag_and_takes_the_saved_copy() {
     assert_eq!(d.saved_data(), Some(d.data()));
 }
 
+#[test]
+fn a_save_inside_a_gesture_closes_it_so_what_follows_counts_as_unsaved() {
+    // typing, a save, then typing back (or Esc): the file holds the typed text, so the project is not clean afterwards
+    for cancel in [false, true] {
+        let mut d = doc();
+        let before = d.data().clone();
+        crate::commands::run_continuous(&mut d, None, |p| p.stock.w += 1.0).unwrap();
+        d.mark_saved("a.project.json");
+        assert!(!d.in_continuous() && !d.dirty());
+        assert_eq!(d.history().undo_len(), 1, "the typed value is a step");
+        crate::commands::run_continuous(&mut d, None, |p| p.stock.w -= 1.0).unwrap();
+        if cancel {
+            d.cancel_continuous();
+            assert!(!d.dirty(), "Esc after the save puts back what was saved");
+            assert_eq!(d.saved_data(), Some(d.data()));
+        } else {
+            d.end_continuous();
+            assert_eq!(*d.data(), before);
+            assert!(
+                d.dirty(),
+                "back to before the save is not what the file holds"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_gesture_still_open_can_be_undone() {
+    // a value still being typed has no step yet, and Undo takes it back all the same
+    let mut d = doc();
+    assert!(!d.can_undo(Scope::All));
+    crate::commands::run_continuous(&mut d, None, |p| p.stock.w += 1.0).unwrap();
+    assert!(d.history().undo_len() == 0 && d.can_undo(Scope::All));
+}
+
 /// A gesture frame that adds an operation (a project-panel frame can), as the GUI writes it.
 fn gesture_adding_an_operation(d: &mut Document) -> OperationId {
     let sel: crate::selection::Selection = d.data().loops.iter().map(|l| l.id).collect();

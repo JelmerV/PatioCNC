@@ -40,7 +40,7 @@ impl Default for TileFillTool {
                     size_mm: 12.0,
                     coverage: 0.8,
                 },
-                repeat_origin_mm: [0.0; 2],
+                offset_mm: [0.0; 2],
                 rotation_deg: 0.0,
                 edges: EdgeTreatment::Trim { min_area_mm2: 1.0 },
             },
@@ -276,7 +276,7 @@ pub fn draw(
                     });
                 }
 
-                lengths(ui, tr("Repeat origin"), &mut tool.fill.repeat_origin_mm, -10000.0);
+                lengths(ui, tr("Offset from the centre"), &mut tool.fill.offset_mm, -10000.0);
                 ui.horizontal(|ui| {
                     ui.label(tr("Orientation"));
                     crate::widgets::num_kind(ui, [54.0, 24.0], &mut tool.fill.rotation_deg, -360.0, 360.0, 1.0, 1, "", crate::widgets::NumberKind::Angle);

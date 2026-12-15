@@ -105,13 +105,13 @@ fn stats(mut v: Vec<Duration>) -> (f64, f64) {
 fn history_baseline() {
     println!(
         "| shapes | typed edit median/p95 ms | undo median/p95 ms | redo median/p95 ms | drag frame median/p95 ms | \
-         working-copy command median/p95 ms | idle panel frame median/p95 ms | saved-copy ms | one snapshot (est. MiB) | retained after 60 edits (est. MiB) |"
+         working-copy command median/p95 ms | panel edit frame median/p95 ms | saved-copy ms | one snapshot (est. MiB) | retained after 60 edits (est. MiB) |"
     );
     println!("|---|---|---|---|---|---|---|---|---|---|");
     for &n in &[1_000usize, 10_000, 100_000] {
         let mut doc = project_with(n);
         let samples = if n >= 100_000 { 20 } else { 60 };
-        let (mut edits, mut undos, mut redos, mut frames, mut derived, mut idle) =
+        let (mut edits, mut undos, mut redos, mut frames, mut derived, mut panel) =
             (vec![], vec![], vec![], vec![], vec![], vec![]);
         let one_shape = |doc: &patiocnc_core::document::Document, i: usize| {
             std::collections::BTreeSet::from([doc.data().loops[i % n].id])
@@ -148,15 +148,17 @@ fn history_baseline() {
             .unwrap();
             derived.push(t.elapsed());
         }
-        // the project panel drawn with nothing typed: the kept working copy is compared, not cloned
+        // a field of the project panel dragged: one typed intent a frame (a panel drawn with nothing typed asks for
+        // nothing and makes no document call)
+        let mut stock = doc.data().stock.clone();
         for _ in 0..samples {
+            stock.w += 1.0;
+            let intent = patiocnc_core::commands::panel::Intent::Stock(stock.clone());
             let t = Instant::now();
-            patiocnc_core::commands::project::panel_frame(&mut doc, |d| {
-                std::hint::black_box(d.loops.len());
-            })
-            .unwrap();
-            idle.push(t.elapsed());
+            patiocnc_core::commands::panel::apply(&mut doc, &intent).unwrap();
+            panel.push(t.elapsed());
         }
+        doc.end_continuous();
         let t = Instant::now();
         doc.capture_saved_data();
         let saved = t.elapsed().as_secs_f64() * 1e3;
@@ -166,7 +168,7 @@ fn history_baseline() {
         let (rm, rp) = stats(redos);
         let (fm, fp) = stats(frames);
         let (dm, dp) = stats(derived);
-        let (im, ip) = stats(idle);
+        let (im, ip) = stats(panel);
         println!(
             "| {n} | {em:.3} / {ep:.3} | {um:.3} / {up:.3} | {rm:.3} / {rp:.3} | {fm:.3} / {fp:.3} | {dm:.3} / {dp:.3} | {im:.3} / {ip:.3} | {saved:.3} | {one:.2} | {:.2} |",
             retained as f64 / (1024.0 * 1024.0)

@@ -848,16 +848,20 @@ pub fn retain_operation_geometry(d: &mut ProjectData, keep: &[OperationId], keep
     }
 }
 
-/// Move an operation into an insertion slot in the original list. References use stable IDs.
-pub fn reorder_operation(d: &mut ProjectData, id: OperationId, slot: usize) -> bool {
-    let Some(from) = d.ops.iter().position(|o| o.id == id) else {
-        return false;
-    };
+/// Where operation `id` is and where dropping it into insertion slot `slot` of the list puts it; `None` when that is
+/// where it is already (or there is no such operation).
+pub fn reorder_target(d: &ProjectData, id: OperationId, slot: usize) -> Option<(usize, usize)> {
+    let from = d.ops.iter().position(|o| o.id == id)?;
     let slot = slot.min(d.ops.len());
     let to = slot.saturating_sub(usize::from(slot > from));
-    if from == to {
+    (from != to).then_some((from, to))
+}
+
+/// Move an operation into an insertion slot in the original list. References use stable IDs.
+pub fn reorder_operation(d: &mut ProjectData, id: OperationId, slot: usize) -> bool {
+    let Some((from, to)) = reorder_target(d, id, slot) else {
         return false;
-    }
+    };
     let op = d.ops.remove(from);
     d.ops.insert(to, op);
     true

@@ -326,25 +326,65 @@ pub struct BarEdit {
     pub link: Option<(crate::ids::OperationId, shapes::Membership)>,
 }
 
-/// One frame of the selection bar, joining the open gesture (typing a value, dragging a number).
+/// One frame of the selection bar, joining the open gesture (typing a value, dragging a number). The box and the name
+/// are one typed batch on the shapes they name: the name as `objects::set_name` gives it (the first shape of the unit
+/// holds it, the others lose any older one, a placed Part takes it as it is, and an empty name takes it away). A Used
+/// by chip is the project panel's intent ([`super::panel::Intent::UseShapes`]).
 pub fn selection_bar_frame(
     doc: &mut Document,
     sel: &Selection,
     e: BarEdit,
 ) -> Result<Outcome<()>, EditError> {
-    super::run_continuous(doc, None, |d| {
+    let d = doc.data();
+    let naming = e.name.as_ref().map(|(unit, name)| {
+        let ids: Selection = unit.iter().copied().collect();
+        let name = if name.trim().is_empty() { "" } else { name };
+        (ids, unit.first().copied(), name)
+    });
+    let mut touched: Selection = if e.fit.is_some() {
+        sel.clone()
+    } else {
+        Selection::new()
+    };
+    if let Some((ids, ..)) = &naming {
+        touched.extend(ids.iter().copied());
+    }
+    let mut changes = super::update_shapes(d, &touched, |l| {
         if let Some((old, new)) = e.fit {
-            let mut refs: Vec<&mut LoopData> =
-                d.loops.iter_mut().filter(|l| sel.contains(&l.id)).collect();
-            shapes::fit_to_bbox(&mut refs, old, new);
+            if sel.contains(&l.id) {
+                shapes::fit_to_bbox(&mut [l], old, new);
+            }
         }
-        if let Some((unit, name)) = &e.name {
-            crate::objects::set_name(d, unit, name);
+        if let Some((ids, first, name)) = &naming {
+            if ids.contains(&l.id) {
+                l.name = if Some(l.id) == *first { name } else { "" }.to_string();
+            }
         }
-        if let Some((op, m)) = e.link {
-            shapes::edit_operation_shapes(d, sel, op, m);
-        }
-    })
+    });
+    if let Some((ids, _, name)) = &naming {
+        changes.extend(
+            d.instances
+                .iter()
+                .filter(|i| ids.contains(&i.id) && i.name != *name)
+                .map(|i| {
+                    let mut value = i.clone();
+                    value.name = name.to_string();
+                    Change::Instance(ListEdit::Replace {
+                        id: value.id,
+                        value,
+                    })
+                }),
+        );
+    }
+    let mut out = super::commit(doc, None, changes, true)?;
+    if let Some((op, how)) = e.link {
+        let intent = super::panel::Intent::UseShapes(sel.clone(), op, how);
+        let linked = super::panel::apply(doc, &intent)?;
+        out.changed.drawing |= linked.changed.drawing;
+        out.changed.rest |= linked.changed.rest;
+        out.revision = linked.revision;
+    }
+    Ok(out)
 }
 
 /// One nested unit: its objects, its box before nesting, the turn it takes and where its box's lower-left corner goes.

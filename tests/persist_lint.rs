@@ -15,9 +15,11 @@ const GUI_TEST_ONLY: &[&str] = &[
     "gui/src/fuzz.rs",
     "gui/src/lints/app.rs",
     "gui/src/lints/disabled.rs",
+    "gui/src/lints/writers.rs",
     "gui/src/perf.rs",
     "gui/src/tips.rs",
     "gui/src/walkthrough.rs",
+    "gui/src/walkthrough/panel_intents.rs",
 ];
 
 /// Whether `rel` (from the repository root, under `src/` or `gui/src/`) is compiled only for tests: it is a `tests.rs` or

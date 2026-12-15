@@ -12,7 +12,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `model` | Project data structures and their serde defaults ([data](document.md#data)). |
 | `ids` | Shape id normalization on load and fresh ids. |
 | `document` | The open project and its only edit boundary: typed batches, undo/redo, selection, versions, save state, syncs, the refresh of linked features ([editing](document.md#editing-and-saved-state)). |
-| `commands/` | The named application commands that build typed batches for `Document` (`linked`: placing and changing linked features). |
+| `commands/` | The named application commands that build typed batches for `Document` (`linked`: placing and changing linked features; `panel`: what the project panel's cards ask for). |
 | `history`, `fingerprint` | Undo/redo scopes (Drawing / Project / Both) and the inverse journal of typed changes; per-part fingerprints. |
 | `changes` | What changed between two project states, in words: history step names and the comparison with the saved file. |
 | `selection` | Selection units, group and ungroup, `SelItem` from an id. |
@@ -89,4 +89,4 @@ core; it decides nothing that changes the project.
 | Questions | `delask`, `groupask`, `compareui`, `wsui`, `setup`, `tour`, `exportui`, `timeui`, `units`. |
 | Shell | `icons`, `theme`, `widgets`, `csd`, `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
 | Tests only | `audit` (every dialog in every size and unit, machine-manager walk-through), `fuzz`, `perf`, `walkthrough`, `tips`, `gallery` (component gallery page). |
-| `lints/` | Source lints run as tests: `app` (`App` architecture, no `.unwrap()`/`.expect()` outside tests), `colour` and `style` (from the theme), `disabled` (a greyed-out control says why). |
+| `lints/` | Source lints run as tests: `app` (`App` architecture, no `.unwrap()`/`.expect()` outside tests), `colour` and `style` (from the theme), `disabled` (a greyed-out control says why), `writers` (who may write a project). |

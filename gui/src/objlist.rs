@@ -10,6 +10,7 @@
 //! - Large drawings stay fast via memoized flattened `objects::Tree` + `ScrollArea::show_rows`.
 use crate::icons::{paint_icon, row_kind_icon, row_toggle_button, small_icon_button, Icon};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use patiocnc_core::commands::panel::Intent;
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::LayerId;
 use patiocnc_core::ids::ObjectId;
@@ -108,11 +109,36 @@ fn object_item(tree: &Tree, matches: impl Fn(&Row) -> bool) -> Option<usize> {
     })
 }
 
-fn set_layer_hidden(d: &mut ProjectData, sel: &mut Selection, id: LayerId, hidden: bool) -> bool {
-    let Some(layer) = d.layer_mut(id) else {
-        return false;
-    };
-    layer.hidden = hidden;
+/// Asks for a change to layer `id`: `f` edits the layer as this frame has asked for it so far, so two controls of one
+/// row used in the same frame both count.
+fn ask_layer(
+    d: &ProjectData,
+    out: &mut Vec<Intent>,
+    id: LayerId,
+    f: impl FnOnce(&mut patiocnc_core::model::Layer),
+) {
+    let asked = out.iter_mut().rev().find_map(|i| match i {
+        Intent::Layer(l) if l.id == id => Some(l),
+        _ => None,
+    });
+    if let Some(l) = asked {
+        return f(l);
+    }
+    if let Some(mut layer) = d.all_layers().into_iter().find(|l| l.id == id) {
+        f(&mut layer);
+        out.push(Intent::Layer(layer));
+    }
+}
+
+/// Asks for layer `id` to be hidden or shown; what hiding it hides leaves the selection.
+fn set_layer_hidden(
+    d: &ProjectData,
+    sel: &mut Selection,
+    out: &mut Vec<Intent>,
+    id: LayerId,
+    hidden: bool,
+) {
+    ask_layer(d, out, id, |l| l.hidden = hidden);
     if hidden {
         let on_layer: Vec<_> = d
             .loops
@@ -124,7 +150,6 @@ fn set_layer_hidden(d: &mut ProjectData, sel: &mut Selection, id: LayerId, hidde
             sel.remove(&member);
         }
     }
-    true
 }
 
 #[derive(Clone)]
@@ -193,14 +218,15 @@ fn invalidate_index(ui: &Ui) {
 }
 
 /// The unified Objects (and Parts) section: layers as expandable containers + objects + linked Parts.
-/// Edits to layers/objects mutate `d` and set `*changed = true`; clicks update `sel`.
+/// Edits to layers and objects are asked for in `out` (the list draws from `d` as it is); clicks update `sel`.
 pub fn section(
     ui: &mut Ui,
-    d: &mut ProjectData,
+    d: &ProjectData,
     sel: &mut Selection,
     edit_ver: u64,
-    changed: &mut bool,
+    out: &mut Vec<Intent>,
 ) -> Option<PanelAction> {
+    let asked = out.len();
     ui.separator();
     let mut query: String = ui.data(|x| x.get_temp(query_id())).unwrap_or_default();
     let mut collapsed: CollapsedState =
@@ -263,7 +289,6 @@ pub fn section(
         }
     };
 
-    let mut local_changed = false;
     let collapsed_changed = false;
     let action: Option<PanelAction> = None;
 
@@ -286,16 +311,12 @@ pub fn section(
             )
             .clicked()
             {
-                let n = d.layers.len().max(1) + 1;
-                let id = d.add_layer(&tr_f("Layer {n}", &[("n", &n)]));
-                d.active_layer = id;
-                local_changed = true;
+                out.push(Intent::AddLayer);
             }
         });
     });
     if !open {
-        if local_changed {
-            *changed = true;
+        if out.len() != asked {
             invalidate_index(ui);
         }
         return None;
@@ -353,8 +374,7 @@ pub fn section(
     if searching && memo.tree.items.is_empty() {
         ui.add_space(2.0);
         ui.weak(tr("No object matches the search."));
-        if local_changed {
-            *changed = true;
+        if out.len() != asked {
             invalidate_index(ui);
         }
         return None;
@@ -386,7 +406,7 @@ pub fn section(
         searching,
         collapsed,
         rename,
-        local_changed,
+        out,
         collapsed_changed,
         action,
         drag,
@@ -403,7 +423,8 @@ pub fn section(
     };
     rows.show(ui, reveal);
     let TreeRows {
-        mut local_changed,
+        sel,
+        out,
         collapsed_changed,
         mut action,
         mut collapsed,
@@ -509,7 +530,7 @@ pub fn section(
                     .map(|l| l.id)
                     .chain(d.instances.iter().map(|i| i.id))
                     .collect();
-                local_changed |= objects::set_hidden(d, &all, false);
+                out.push(Intent::Hidden(all, false));
             }
         });
     }
@@ -526,8 +547,7 @@ pub fn section(
         );
     }
 
-    if local_changed {
-        *changed = true;
+    if out.len() != asked {
         invalidate_index(ui);
     }
     action
@@ -536,12 +556,12 @@ pub fn section(
 struct TreeRows<'a> {
     index: &'a objects::ObjectIndex,
     tree: &'a Tree,
-    d: &'a mut ProjectData,
+    d: &'a ProjectData,
     sel: &'a mut Selection,
     searching: bool,
     collapsed: CollapsedState,
     rename: Option<RenameTarget>,
-    local_changed: bool,
+    out: &'a mut Vec<Intent>,
     collapsed_changed: bool,
     action: Option<PanelAction>,
     drag: Option<DragPayload>,
@@ -631,7 +651,7 @@ impl TreeRows<'_> {
             return;
         };
         let sel = &mut *self.sel;
-        let d = &mut *self.d;
+        let d = self.d;
         let layer_id = layer.id;
         let total_count = *total_count;
         let shown_count = *shown_count;
@@ -699,10 +719,7 @@ impl TreeRows<'_> {
                     // Compact layer colour dot
                     let mut rgb = layer.rgb().unwrap_or([0x80, 0x80, 0x80]);
                     if crate::colorpick::swatch(ui, layer_id, &mut rgb, tr("The colour of this layer's shapes while they are not in an operation")).changed() {
-                        if let Some(x) = d.layer_mut(layer_id) {
-                            x.color = patiocnc_core::model::hex_rgb(rgb);
-                            self.local_changed = true;
-                        }
+                        ask_layer(d, self.out, layer_id, |l| l.color = patiocnc_core::model::hex_rgb(rgb));
                     }
 
                     // Right-aligned controls: Lock, Eye, subtle count, active pen indicator
@@ -716,10 +733,7 @@ impl TreeRows<'_> {
                             false,
                             if layer.locked { tr("Unlock this layer") } else { tr("Lock this layer: its shapes cannot be moved or changed") },
                         ).clicked() {
-                            if let Some(x) = d.layer_mut(layer_id) {
-                                x.locked = !layer.locked;
-                                self.local_changed = true;
-                            }
+                            ask_layer(d, self.out, layer_id, |l| l.locked = !layer.locked);
                         }
                         if row_toggle_button(
                             ui,
@@ -728,7 +742,7 @@ impl TreeRows<'_> {
                             false,
                             if layer.hidden { tr("Show this layer") } else { tr(crate::layers::HIDDEN_TIP) },
                         ).clicked() {
-                            self.local_changed |= set_layer_hidden(d, sel, layer_id, !layer.hidden);
+                            set_layer_hidden(d, sel, self.out, layer_id, !layer.hidden);
                         }
 
                         // Subtle muted count (no ambiguous button framing)
@@ -758,8 +772,7 @@ impl TreeRows<'_> {
                                 tr("Click to draw new shapes on this layer")
                             };
                             if pen_resp.on_hover_text(pen_tip).clicked() && !active {
-                                d.active_layer = layer_id;
-                                self.local_changed = true;
+                                self.out.push(Intent::ActivateLayer(layer_id));
                             }
                         }
 
@@ -775,10 +788,8 @@ impl TreeRows<'_> {
                                     self.rename = None;
                                 } else if r.lost_focus() || away {
                                     let trimmed = buf.trim();
-                                    if !trimmed.is_empty() {
-                                        if let Some(x) = d.layer_mut(layer_id) {
-                                            if x.name != trimmed { x.name = trimmed.to_string(); self.local_changed = true; }
-                                        }
+                                    if !trimmed.is_empty() && layer.name != trimmed {
+                                        ask_layer(d, self.out, layer_id, |l| l.name = trimmed.to_string());
                                     }
                                     self.rename = None;
                                 }
@@ -805,8 +816,7 @@ impl TreeRows<'_> {
                                     col,
                                 );
                                 if r.clicked() && d.active_layer != layer_id {
-                                    d.active_layer = layer_id;
-                                    self.local_changed = true;
+                                    self.out.push(Intent::ActivateLayer(layer_id));
                                 }
                                 if r.double_clicked() {
                                     self.rename = Some(RenameTarget::Layer(layer_id, layer.name.clone()));
@@ -829,8 +839,7 @@ impl TreeRows<'_> {
                                         .on_disabled_hover_text(tr("New shapes already go on this layer"))
                                         .clicked()
                                     {
-                                        d.active_layer = layer_id;
-                                        self.local_changed = true;
+                                        self.out.push(Intent::ActivateLayer(layer_id));
                                         ui.close();
                                     }
                                     let can_select = total_count > 0 && !layer.hidden;
@@ -847,11 +856,11 @@ impl TreeRows<'_> {
                                         ui.close();
                                     }
                                     if ui.button(if layer.hidden { tr("Show layer") } else { tr("Hide layer") }).clicked() {
-                                        self.local_changed |= set_layer_hidden(d, sel, layer_id, !layer.hidden);
+                                        set_layer_hidden(d, sel, self.out, layer_id, !layer.hidden);
                                         ui.close();
                                     }
                                     if ui.button(if layer.locked { tr("Unlock layer") } else { tr("Lock layer") }).clicked() {
-                                        if let Some(x) = d.layer_mut(layer_id) { x.locked = !layer.locked; self.local_changed = true; }
+                                        ask_layer(d, self.out, layer_id, |l| l.locked = !layer.locked);
                                         ui.close();
                                     }
                                     ui.separator();
@@ -948,7 +957,7 @@ impl TreeRows<'_> {
 
     fn object(&mut self, ui: &mut Ui, row_index: usize, item_idx: usize) {
         let sel = &mut *self.sel;
-        let d = &mut *self.d;
+        let d = self.d;
         let row = &self.tree.rows[row_index];
         let Some(&first) = row.shapes.first() else {
             return;
@@ -1020,7 +1029,7 @@ impl TreeRows<'_> {
                             tr("Lock this object: it cannot be moved or changed")
                         };
                         if row_toggle_button(ui, Icon::Lock, row.locked, lock_inherited, lock_tip).clicked() && !lock_inherited {
-                            self.local_changed |= objects::set_locked(d, &row.shapes, !row.locked);
+                            self.out.push(Intent::Locked(row.shapes.clone(), !row.locked));
                         }
 
                         if is_part_row {
@@ -1030,7 +1039,7 @@ impl TreeRows<'_> {
                                 tr("Don't cut this instance: it stays in the drawing, greyed, and no operation cuts it")
                             };
                             if row_toggle_button(ui, Icon::Scissors, row.skipped, false, skip_tip).clicked() {
-                                self.local_changed |= patiocnc_core::parts::set_skip(d, &row.shapes.iter().copied().collect(), !row.skipped);
+                                self.out.push(Intent::Skip(row.shapes.clone(), !row.skipped));
                             }
                         }
 
@@ -1044,7 +1053,7 @@ impl TreeRows<'_> {
                         };
                         let eye_icon = if row.hidden || row.layer_hidden { Icon::EyeOff } else { Icon::Eye };
                         if row_toggle_button(ui, eye_icon, row.hidden, hide_inherited, eye_tip).clicked() && !hide_inherited {
-                            self.local_changed |= objects::set_hidden(d, &row.shapes, !row.hidden);
+                            self.out.push(Intent::Hidden(row.shapes.clone(), !row.hidden));
                             if !row.hidden {
                                 for id in &row.shapes { sel.remove(id); }
                             }
@@ -1064,7 +1073,7 @@ impl TreeRows<'_> {
                                 if cancel {
                                     self.rename = None;
                                 } else if r.lost_focus() || away {
-                                    self.local_changed |= objects::rename_part(d, part_id, buf.trim());
+                                    self.out.push(Intent::RenamePart(part_id, buf.trim().to_string()));
                                     self.rename = None;
                                 }
                             }
@@ -1078,7 +1087,7 @@ impl TreeRows<'_> {
                                 if cancel {
                                     self.rename = None;
                                 } else if r.lost_focus() || away {
-                                    self.local_changed |= objects::set_name(d, &row.shapes, text.trim());
+                                    self.out.push(Intent::Name(row.shapes.clone(), text.trim().to_string()));
                                     self.rename = None;
                                 }
                             }
@@ -1214,7 +1223,7 @@ impl TreeRows<'_> {
                                 }
                                 if is_part_row {
                                     if ui.button(if row.skipped { tr("Cut this instance again") } else { tr("Skip cutting") }).clicked() {
-                                        self.local_changed |= patiocnc_core::parts::set_skip(d, &row.shapes.iter().copied().collect(), !row.skipped);
+                                        self.out.push(Intent::Skip(row.shapes.clone(), !row.skipped));
                                         ui.close();
                                     }
                                 } else if self.multi_layers {
@@ -1248,7 +1257,7 @@ impl TreeRows<'_> {
                                     .on_disabled_hover_text(tr("Hidden by its layer; show the layer to see it"))
                                     .clicked()
                                 {
-                                    self.local_changed |= objects::set_hidden(d, &row.shapes, !row.hidden);
+                                    self.out.push(Intent::Hidden(row.shapes.clone(), !row.hidden));
                                     if !row.hidden { for id in &row.shapes { sel.remove(id); } }
                                     ui.close();
                                 }
@@ -1256,7 +1265,7 @@ impl TreeRows<'_> {
                                     .on_disabled_hover_text(tr("Locked by its layer or its imported drawing; unlock it there"))
                                     .clicked()
                                 {
-                                    self.local_changed |= objects::set_locked(d, &row.shapes, !row.locked);
+                                    self.out.push(Intent::Locked(row.shapes.clone(), !row.locked));
                                     ui.close();
                                 }
                                 if !is_part_row {
@@ -1369,7 +1378,7 @@ mod tests {
         events: Vec<egui::Event>,
         time: f64,
     ) -> (bool, Vec<(String, Pos2)>) {
-        let mut changed = false;
+        let mut asked = Vec::new();
         let out = crate::headless::run_ui(
             ctx,
             egui::RawInput {
@@ -1380,7 +1389,7 @@ mod tests {
             },
             |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
-                    let action = section(ui, d, sel, 0, &mut changed);
+                    let action = section(ui, d, sel, 0, &mut asked);
                     ctx.data_mut(|x| x.insert_temp(egui::Id::unique("test_panel_action"), action));
                 });
             },
@@ -1394,7 +1403,12 @@ mod tests {
                 ));
             }
         }
-        (changed, text)
+        // what the list asked for, applied as the panel applies it
+        let before = d.clone();
+        for intent in &asked {
+            intent.apply_to(d);
+        }
+        (*d != before, text)
     }
 
     fn click(
@@ -1434,6 +1448,31 @@ mod tests {
             }
         }
         changed
+    }
+
+    #[test]
+    fn two_controls_of_one_layer_row_in_a_frame_both_count() {
+        let mut d = shapes::blank_project().data;
+        let id = d.add_layer("Layer 2");
+        let mut out = vec![Intent::AddLayer];
+        ask_layer(&d, &mut out, id, |l| l.locked = true);
+        ask_layer(&d, &mut out, LayerId::FIRST, |l| l.hidden = true);
+        ask_layer(&d, &mut out, id, |l| l.name = "Holes".into());
+        ask_layer(&d, &mut out, LayerId::from_wire(9), |l| l.hidden = true);
+        assert_eq!(
+            out.len(),
+            3,
+            "one intent a layer, none for a layer that is gone"
+        );
+        for intent in &out[1..] {
+            intent.apply_to(&mut d);
+        }
+        let l = d.layers.iter().find(|l| l.id == id).unwrap();
+        assert_eq!(
+            (l.name.as_str(), l.locked, l.hidden),
+            ("Holes", true, false)
+        );
+        assert!(d.layers[0].hidden);
     }
 
     #[test]

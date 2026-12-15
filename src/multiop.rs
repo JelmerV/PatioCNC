@@ -123,6 +123,40 @@ pub fn set(d: &mut ProjectData, ids: &[OperationId], f: impl Fn(&mut OpParams)) 
     changed
 }
 
+/// One value the multi-operation card sets on every selected operation.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edit {
+    /// The cutter, by tool id.
+    Tool(String),
+    /// The depth, typed: it stops following anything else.
+    Depth(f64),
+    PassDepth(f64),
+    /// Conventional (true) or climb cutting.
+    Conventional(bool),
+    /// One of the on/off settings: [`Field::Ramp`], [`Field::Tabs`], [`Field::Helix`] or [`Field::Air`].
+    Flag(Field, bool),
+}
+
+impl Edit {
+    /// Writes the value into one operation's settings.
+    pub fn apply(&self, p: &mut OpParams) {
+        match self {
+            Edit::Tool(id) => p.tool = id.clone(),
+            Edit::Depth(v) => {
+                p.depth = *v;
+                p.d_man = true;
+            }
+            Edit::PassDepth(v) => p.pass_depth = Some(*v),
+            Edit::Conventional(conv) => p.dir = if *conv { "conv" } else { "climb" }.into(),
+            Edit::Flag(Field::Ramp, v) => p.ramp = *v,
+            Edit::Flag(Field::Tabs, v) => p.tabs = *v,
+            Edit::Flag(Field::Helix, v) => p.helix = *v,
+            Edit::Flag(Field::Air, v) => p.air = *v,
+            Edit::Flag(Field::Tool | Field::Depth | Field::PassDepth | Field::Direction, _) => {}
+        }
+    }
+}
+
 /// The cutters that can do every one of these operations: a pen for drawing operations only, a cutter for the others.
 pub fn tools_for<'a>(d: &'a ProjectData, ids: &[OperationId]) -> Vec<&'a Tool> {
     let kinds: Vec<OpKind> = d

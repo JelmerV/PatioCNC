@@ -369,17 +369,14 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
             time: Some(clock),
             ..Default::default()
         };
-        let mut changed = false;
+        let mut asked = Vec::new();
         let t0 = std::time::Instant::now();
         let _ = crate::headless::run_ui(&ctx, inp, |root| {
             egui::Panel::left("perf_obj")
                 .exact_size(394.0)
                 .show(root, |ui| {
                     let (mut sel, ver) = (a.doc.selection().clone(), a.doc.edit_ver());
-                    patiocnc_core::commands::scripted::run_continuous(&mut a.doc, None, |d| {
-                        let _ = crate::objlist::section(ui, d, &mut sel, ver, &mut changed);
-                    })
-                    .unwrap();
+                    let _ = crate::objlist::section(ui, a.doc.data(), &mut sel, ver, &mut asked);
                 });
         });
         obj_v.push(t0.elapsed().as_secs_f64() * 1000.0);

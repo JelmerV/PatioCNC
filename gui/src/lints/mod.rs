@@ -1,6 +1,7 @@
 //! Source lints run as tests: each reads the GUI's (and for `app`, the core's) code and fails on a pattern the architecture
 //! rules forbid. `app`: `App` structure, threads, environment reads, `.unwrap()`/`.expect()` outside tests; `colour` and
-//! `style`: colours, shapes and sizes come from the theme; `disabled`: a greyed-out control says why.
+//! `style`: colours, shapes and sizes come from the theme; `disabled`: a greyed-out control says why; `writers`: who may
+//! write a project.
 //!
 //! The lints skip test code: `#[cfg(test)] mod … { }` blocks inside a file, and files that only tests compile (a module's
 //! tests moved to `<module>/tests.rs`, or a `tests/` folder). A file counts as test-only by [`is_test_file`] only when its
@@ -67,6 +68,7 @@ mod app;
 pub(crate) mod colour;
 mod disabled;
 mod style;
+mod writers;
 
 #[cfg(test)]
 mod tests;

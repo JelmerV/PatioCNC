@@ -1078,34 +1078,41 @@ pub fn feature_world(d: &ProjectData, shape: ObjectId, inst: ObjectId) -> Option
     Some(shape_world(i, l))
 }
 
-/// Sets the start point of Part shape `shape` where the pointer `w` (mm) meets it on instance `inst`: the point is brought into
-/// the Part's coordinates, so every instance starts at the same place of its outline. True when changed.
+/// Where the start point of Part shape `shape` goes when the pointer `w` (mm) meets it on instance `inst`: the Part and
+/// the fraction of the outline, the point brought into the Part's coordinates. `None` when it is there already.
+pub fn feature_start_at(
+    d: &ProjectData,
+    shape: ObjectId,
+    inst: ObjectId,
+    w: [f64; 2],
+) -> Option<(ObjectId, f64)> {
+    let i = instance(d, inst)?;
+    let p = part_of(d, i)?;
+    let l = p.loops.iter().find(|l| l.id == shape)?;
+    let (f, _) = shapes::fraction_at(l, to_local(i, w))?;
+    (!l.start.is_some_and(|s| (s - f).abs() < 1e-6)).then_some((p.id, f))
+}
+
+/// Sets the start point of Part shape `shape` where the pointer `w` (mm) meets it on instance `inst`
+/// ([`feature_start_at`]), so every instance starts at the same place of its outline. True when changed.
 pub fn set_feature_start(
     d: &mut ProjectData,
     shape: ObjectId,
     inst: ObjectId,
     w: [f64; 2],
 ) -> bool {
-    let Some(i) = instance(d, inst).cloned() else {
+    let Some((part, f)) = feature_start_at(d, shape, inst, w) else {
         return false;
     };
-    let local = to_local(&i, w);
-    let Some(l) = d
+    for l in d
         .parts
         .iter_mut()
-        .filter(|p| p.id == i.part)
+        .filter(|p| p.id == part)
         .flat_map(|p| p.loops.iter_mut())
-        .find(|l| l.id == shape)
-    else {
-        return false;
-    };
-    let Some((f, _)) = shapes::fraction_at(l, local) else {
-        return false;
-    };
-    if l.start.is_some_and(|s| (s - f).abs() < 1e-6) {
-        return false;
+        .filter(|l| l.id == shape)
+    {
+        l.start = Some(f);
     }
-    l.start = Some(f);
     true
 }
 

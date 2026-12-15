@@ -1,5 +1,6 @@
 //! Operations toolbar buttons, operation list/header orchestration, and deferred operation actions.
 
+use patiocnc_core::commands::panel::Intent;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::selection::Selection;
 use std::collections::BTreeSet;
@@ -161,7 +162,6 @@ pub(super) struct OpListState<'a> {
 
 #[derive(Default)]
 pub(super) struct OpListOut {
-    pub changed: bool,
     pub open_tools: bool,
     pub eye_out: Option<(OperationId, bool)>,
     pub saved_preset: Option<(OperationId, Preset)>,
@@ -169,11 +169,14 @@ pub(super) struct OpListOut {
     pub piece_act: Option<(OperationId, OperationId, Option<PlugPiece>)>,
 }
 
+/// The operation list with its cards. What changes the project is asked for in `out`, in the order it happened; the cards
+/// draw from `d` as it is.
 pub(super) fn operations_section(
     ui: &mut Ui,
-    d: &mut ProjectData,
+    d: &ProjectData,
     state: OpListState<'_>,
     ctx: OpListCtx<'_>,
+    out: &mut Vec<Intent>,
 ) -> OpListOut {
     let OpListState {
         sel,
@@ -192,7 +195,6 @@ pub(super) fn operations_section(
     let spd = ctx.spd;
     let mut add_kind = ctx.add_kind;
 
-    let mut changed = false;
     let mut open_tools = false;
     let mut saved_preset: Option<(OperationId, Preset)> = None;
     let mut preset_update: Option<Operation> = None;
@@ -209,21 +211,7 @@ pub(super) fn operations_section(
         add_kind = None;
     }
     if let Some(kind) = add_kind {
-        let moved = shapes::add_operation(d, sel, kind);
-        changed = true;
-        // Existing references survive: this operation reuses the selected geometry.
-        if moved.is_some_and(|from| !from.is_empty()) {
-            let now = ui.input(|i| i.time);
-            ui.ctx().data_mut(|x| {
-                x.insert_temp(
-                    egui::Id::unique("status_note"),
-                    (
-                        tr("Geometry reused: existing operations keep their links").to_string(),
-                        now,
-                    ),
-                )
-            });
-        }
+        out.push(Intent::AddOperation(sel.clone(), kind));
     }
     let tools = d.tools.clone();
     // the tools the operations use, in order of first use: the tool pickers offer them first
@@ -289,7 +277,13 @@ pub(super) fn operations_section(
     let mut drag_rows = Vec::new();
     let mut preset_act: Option<(OperationId, crate::presetui::Act)> = None;
     // several operations selected: their shared settings, edited together
-    crate::multiopui::card(ui, d, op_sel, &mut changed);
+    let asked = out.len();
+    crate::multiopui::card(ui, d, op_sel, out);
+    // a value just set for several operations: their own cards below show it already
+    let shared_edit = match out.get(asked) {
+        Some(Intent::Operations(ids, edit)) => Some((ids.clone(), edit.clone())),
+        _ => None,
+    };
     let multi = op_sel.len() >= 2;
     let op_counts: std::sync::Arc<Vec<(usize, usize)>> = {
         let cid = egui::Id::unique("op_shape_counts_memo");
@@ -602,34 +596,39 @@ pub(super) fn operations_section(
                 d.parts.iter().flat_map(|p| p.loops.iter()).collect();
             let held_tabs = patiocnc_core::parts::part_tab_count(d, id);
             let stock_t = d.stock.t;
+            // the card edits a copy of the operation; what it leaves different is asked for below
+            let mut edited = d.ops[i].clone();
+            if let Some((_, edit)) = shared_edit.as_ref().filter(|(ids, _)| ids.contains(&id)) {
+                edit.apply(&mut edited.p);
+            }
+            let before = edited.clone();
             // a relief follows the model's height until a depth is typed in
-            if opkind::depth_follows_model(&d.ops[i].p) {
-                let eff = patiocnc_core::toolpath::relief_depth(d, &d.ops[i].p);
-                if (d.ops[i].p.depth - eff).abs() > 1e-9 {
-                    d.ops[i].p.depth = eff;
-                    changed = true;
+            if opkind::depth_follows_model(&edited.p) {
+                let eff = patiocnc_core::toolpath::relief_depth(d, &edited.p);
+                if (edited.p.depth - eff).abs() > 1e-9 {
+                    edited.p.depth = eff;
                 }
             }
             let model_h = d.relief.as_ref().map(|r| r.zmax * r.scale);
             let prev_id = i.checked_sub(1).map(|j| d.ops[j].id);
             let main_stock = d.stock.clone();
-            let pstatus = patiocnc_core::op_presets::status(&d.ops[i], presets, d);
+            let pstatus = patiocnc_core::op_presets::status(&edited, presets, d);
             // the length a flute's previews show: its longest path
             let flute_len = patiocnc_core::flute::longest_path(d, id);
             // the layers, for cutting a whole layer (phase 11): id and name
             let layer_names: Vec<(patiocnc_core::ids::LayerId, String)> =
                 d.all_layers().into_iter().map(|l| (l.id, l.name)).collect();
             // the top-level shapes it cuts by layer only (not linked): Select operation shapes takes them too
-            let by_layer: Vec<patiocnc_core::ids::ObjectId> = if d.ops[i].p.layers.is_empty() {
+            let by_layer: Vec<patiocnc_core::ids::ObjectId> = if edited.p.layers.is_empty() {
                 vec![]
             } else {
                 d.loops
                     .iter()
-                    .filter(|l| !l.uses_operation(id) && d.op_cuts(&d.ops[i], l))
+                    .filter(|l| !l.uses_operation(id) && d.op_cuts(&edited, l))
                     .map(|l| l.id)
                     .collect()
             };
-            let o = &mut d.ops[i];
+            let o = &mut edited;
             // one card with the header: the raised surface under both, a hairline between them
             let k = crate::theme::tokens(ui.ctx());
             let mut set_active_op = None;
@@ -668,7 +667,6 @@ pub(super) fn operations_section(
                         op_notes,
                     };
                     let res = show_card_body(ui, o, sel, tab_edit, &card_ctx);
-                    changed |= res.changed;
                     open_tools |= res.open_tools;
                     if let Some(a) = res.act_use {
                         act_use = Some(a);
@@ -686,8 +684,11 @@ pub(super) fn operations_section(
                         set_active_op = Some(a);
                     }
                 });
+            if edited != before {
+                out.push(Intent::Operation(Box::new(edited)));
+            }
             if let Some(act_id) = set_active_op {
-                d.act = Some(act_id);
+                out.push(Intent::ActivateOperation(act_id));
             }
 
             // painted on the header's own width, so the two always match: the hairline under the header, the colour stripe
@@ -728,8 +729,8 @@ pub(super) fn operations_section(
         ui.add_space(6.0);
     }
     if let Some((id, slot)) = crate::opdrag::finish(ui, &drag_rows) {
-        if shapes::reorder_operation(d, id, slot) {
-            changed = true;
+        if shapes::reorder_target(d, id, slot).is_some() {
+            out.push(Intent::ReorderOperation(id, slot));
             ui.data_mut(|x| x.insert_temp(egui::Id::unique("op_scroll_target"), id));
             ui.ctx().request_repaint();
         }
@@ -738,21 +739,17 @@ pub(super) fn operations_section(
         let j = i as i32 + dir;
         if j >= 0 && (j as usize) < d.ops.len() {
             let id = d.ops[i].id;
-            d.ops.swap(i, j as usize);
+            out.push(Intent::ShiftOperation(id, dir));
             ui.data_mut(|x| x.insert_temp(egui::Id::unique("op_scroll_target"), id));
             ui.ctx().request_repaint();
-            changed = true;
         }
     }
     let eye_out = act_eye;
     if let Some((id, action)) = act_use {
-        changed |= shapes::edit_operation_shapes(d, sel, id, action);
+        out.push(Intent::UseShapes(sel.clone(), id, action));
     }
     if let Some((id, seed)) = part_tabs_act {
-        changed |= patiocnc_core::parts::clear_part_tabs(d, id);
-        if let Some(n) = seed {
-            changed |= patiocnc_core::parts::seed_part_tabs(d, id, n);
-        }
+        out.push(Intent::PartTabs(id, seed));
     }
     if let Some((id, a)) = preset_act {
         let name = d
@@ -763,17 +760,17 @@ pub(super) fn operations_section(
         match a {
             crate::presetui::Act::Reapply => {
                 if let Some(pr) = presets.iter().find(|p| Some(&p.name) == name.as_ref()) {
-                    changed |= pr.reapply(d, id);
+                    out.push(Intent::ReapplyPreset(id, Box::new(pr.clone())));
                 }
             }
-            crate::presetui::Act::Unlink => {
-                if let Some(o) = d.ops.iter_mut().find(|o| o.id == id) {
-                    o.p.preset = None;
-                    changed = true;
-                }
-            }
+            crate::presetui::Act::Unlink => out.push(Intent::UnlinkPreset(id)),
             crate::presetui::Act::Update => {
-                preset_update = d.ops.iter().find(|o| o.id == id).cloned();
+                // the operation as its card leaves it this frame
+                let edited = out.iter().rev().find_map(|i| match i {
+                    Intent::Operation(o) if o.id == id => Some((**o).clone()),
+                    _ => None,
+                });
+                preset_update = edited.or_else(|| d.ops.iter().find(|o| o.id == id).cloned());
             }
         }
     }
@@ -782,15 +779,13 @@ pub(super) fn operations_section(
         if *solo_op == Some(id) {
             *solo_op = None;
         }
-        shapes::remove_operation(d, id);
-        changed = true;
+        out.push(Intent::RemoveOperation(id));
     }
     if d.ops.is_empty() && crate::widgets::card_notes(ui) {
         ui.weak(tr("Select the shapes, then add an operation for them."));
     }
 
     OpListOut {
-        changed,
         open_tools,
         eye_out,
         saved_preset,

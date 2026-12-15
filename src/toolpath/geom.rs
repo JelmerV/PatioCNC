@@ -16,7 +16,7 @@ pub(super) const LEAN_TOL: f64 = S * 0.0005;
 /// 1500-point ellipse) the rings grew to 5000 points and an offset took 80 ms against 0.2 ms thinned; the raw chain also left
 /// zero-area sliver rings. Thinning does not add up the way a reader might fear: each raw offset rounds a little inward, and
 /// against the true erosion (one offset of the shape by the whole distance) the thinned chain stays closer than the raw one
-/// (0.033 mm against 0.042 mm after 45 rings). The `adaptive-ellipse` and `pocket-ellipse` fixtures of
+/// (0.033 mm against 0.042 mm after 45 rings). The `adaptive-ellipse`, `pocket-ellipse` and `trochoidal-ellipse` fixtures of
 /// `examples/bench_baseline.rs` measure it.
 pub(super) fn off_lean(region: &[Path], d: f64) -> Vec<Path> {
     off_raw(&clip::thin(region, LEAN_TOL), d)

@@ -28,20 +28,23 @@ Peak RSS (`VmHWM`) for the two fixtures: 20.5 MiB on main, 16.7 MiB on the candi
 
 ### Plain pockets
 
-The same thinning for every pocket ring chain (plain pockets, rest machining, inlay pockets, V-carve flat clearing; the inner
-rings of trochoidal clearing still chain raw). `bench_baseline --runs 5` in full, the candidate against the head of #136,
-release, one after the other on the same container:
+The same thinning for every pocket ring chain (plain pockets, rest machining, inlay pockets, V-carve flat clearing, and the
+loop ring and inner rings of trochoidal clearing). `bench_baseline --runs 5` in full, the candidate against the head of #136,
+release, one after the other on the same container. The trochoidal row came later, with `--only trochoidal`, against the
+same code with only the trochoidal chain put back to raw offsets:
 
 | Fixture | Before (ms) | After (ms) | Output |
 |---|---:|---:|---|
 | `pocket-ellipse` | 378.9 (IQR 3.3) | 66.2 (IQR 1.5) | 3,429 → 3,407 moves, within 0.03 mm |
 | `array-parts-expand` (pockets in a Part array) | 597.1 (IQR 7.2), edit 575.3 | 380.2 (IQR 20.8), edit 377.6 | 21,382 → 21,457 moves |
 | `adaptive-ellipse` | 354.4 (IQR 20.4) | 373.3 (IQR 11.8) | unchanged |
+| `trochoidal-ellipse` | 482.1 (IQR 12.7) | 73.8 (IQR 6.5) | 14,999 → 14,964 moves |
 
 Fixtures whose code path and output do not change moved within run-to-run noise on this shared 4-core container:
 `grid-5k-shapes` measured 454, 522 and 484 ms in three runs, `complex-vcarve` 1,165, 1,189 and 1,244 ms with byte-identical
 output. Read the table only for the pocket fixtures. The old plain chain also left two zero-area sliver rings a stepover out
-of place in the 40 % ellipse pocket (`pocket_rings_keep_their_distance_from_the_walls`); the thinned chain does not.
+of place in the 40 % ellipse pocket, and the old trochoidal chain one at generation 6 of the same ellipse, 2.4 mm inside
+where it belongs (`pocket_rings_keep_their_distance_from_the_walls`); the thinned chains do not.
 
 ## V-carve integration (#95)
 

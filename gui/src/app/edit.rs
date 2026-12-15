@@ -426,17 +426,11 @@ impl App {
 
     /// Safety net for any way of opening a tool window: when more than one is open, the one opened last stays.
     pub fn one_tool_window(&mut self) {
-        const FIXED: [ToolWin; 4] = [
-            ToolWin::TileFill,
-            ToolWin::Array,
-            ToolWin::Surface,
-            ToolWin::Relief,
-        ];
         let all = || {
             patiocnc_core::tools::REGISTRY
                 .iter()
                 .map(|t| ToolWin::Shape(t.descriptor().id))
-                .chain(FIXED)
+                .chain(super::tool_windows::WINDOWS.iter().map(|w| w.id))
         };
         let open: Vec<ToolWin> = all().filter(|w| self.tool_window_open(*w)).collect();
         if open.len() > 1 {
@@ -459,13 +453,11 @@ impl App {
         self.close_text_window();
         match w {
             ToolWin::Shape(id) => self.tools.host.open = Some(id),
-            ToolWin::TileFill => self.open_tile_fill(),
-            ToolWin::Array => {
-                self.array_load();
-                self.tools.array.open = true;
+            _ => {
+                if let Some(x) = super::tool_windows::window(w) {
+                    (x.open)(self);
+                }
             }
-            ToolWin::Surface => self.tools.surface.open = true,
-            ToolWin::Relief => self.tools.reliefgen.open = true,
         }
     }
 

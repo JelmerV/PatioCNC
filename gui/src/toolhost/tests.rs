@@ -293,6 +293,18 @@ fn clean_up_works_on_the_whole_drawing_and_its_message_goes_to_the_banner() {
 }
 
 #[test]
+fn opening_another_tool_takes_the_first_ones_ghost_away() {
+    let mut a = app();
+    frame(&mut a);
+    assert_eq!(a.canvas.ghost.owner, "offset");
+    assert!(!a.canvas.ghost.loops.is_empty());
+    // Align has no window of its own and draws no ghost: Offset's must not stay on the canvas under it
+    a.open_tool_window(ToolWin::Shape(tools::align::ID));
+    frame(&mut a);
+    assert!(a.canvas.ghost.loops.is_empty() && a.canvas.ghost.hide.is_empty());
+}
+
+#[test]
 fn align_buttons_commit_one_step_each_and_keep_the_selection() {
     let mut a = three();
     let sel = a.doc.selection().clone();

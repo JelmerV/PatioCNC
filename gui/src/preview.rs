@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 
 /// Drawings with more shapes than this get no preview: comparing before and after would make typing sluggish.
-const MAX_SHAPES: usize = 2000;
+pub(crate) const MAX_SHAPES: usize = 2000;
 
 #[derive(Default)]
 pub struct Ghost {

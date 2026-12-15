@@ -299,6 +299,11 @@ fn status(app: &App, d: &ToolDescriptor, avail: &Result<(), Unavailable>) -> Str
     }
 }
 
+/// Whether the window leaves the tool's plan to Apply: a whole-drawing tool on more shapes than a preview takes.
+fn plans_on_apply_only(app: &App, d: &ToolDescriptor) -> bool {
+    d.scope == Scope::SelectionOrAll && app.doc.data().loops.len() > crate::preview::MAX_SHAPES
+}
+
 /// The window (or other face) of the open registered tool.
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let Some(t) = open_tool(app) else {
@@ -310,6 +315,14 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         return;
     };
     let d = t.descriptor();
+    // one tool opened straight from another: what the other one showed goes with it
+    for other in tools::REGISTRY {
+        let owner = other.descriptor().id.0;
+        if owner != d.id.0 {
+            app.canvas.ghost.clear_if(owner);
+            app.tools.clear_note(owner);
+        }
+    }
     if let Some(f) = face(d.id) {
         f(ctx, app);
         return;
@@ -322,6 +335,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let note: Option<(Level, String)> = match avail {
         Err(why @ Unavailable::Refused(_)) => Some((Level::Warning, why.message().into())),
         Err(_) => None,
+        // a tool that takes the whole drawing plans it only on Apply once the drawing is large: the plan would otherwise
+        // run again on every value typed
+        Ok(()) if plans_on_apply_only(app, d) => None,
         Ok(()) => app.shape_tool_plan(t).and_then(|p| {
             let level = if p.warns() {
                 Level::Warning

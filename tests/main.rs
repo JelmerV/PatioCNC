@@ -14,6 +14,7 @@ mod arch_history;
 mod arch_ids;
 mod arch_persistence;
 mod arch_settings;
+mod arch_settings_keys;
 mod arcs;
 mod axis_speed;
 mod bore;

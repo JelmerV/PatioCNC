@@ -104,7 +104,7 @@ pub fn card(
                     }
                     Field::Direction => {
                         ui.label(tr("Cut"));
-                        let Some(s) = multiop::shared(d, &ids, |_, p| p.dir == "conv") else { continue };
+                        let Some(s) = multiop::shared(d, &ids, |_, p| p.cut_dir() == patiocnc_core::modes::CutDir::Conventional) else { continue };
                         let label = |conv: &bool| if *conv { tr("Conventional").to_string() } else { tr("Climb").to_string() };
                         let shown = if s.is_mixed() { tr("Mixed").to_string() } else { label(s.first()) };
                         let tip = mixed_tip(d, &s, label);

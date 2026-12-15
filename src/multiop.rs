@@ -3,6 +3,7 @@
 //! and written are decided here.
 use crate::ids::OperationId;
 use crate::model::{OpParams, ProjectData, Tool};
+use crate::modes::CutDir;
 use crate::opkind::OpKind;
 
 /// The value of a setting across the selected operations.
@@ -153,7 +154,14 @@ impl Edit {
                 p.d_man = true;
             }
             Edit::PassDepth(v) => p.pass_depth = Some(*v),
-            Edit::Conventional(conv) => p.dir = if *conv { "conv" } else { "climb" }.into(),
+            Edit::Conventional(conv) => {
+                let dir = if *conv {
+                    CutDir::Conventional
+                } else {
+                    CutDir::Climb
+                };
+                p.dir = dir.wire().into()
+            }
             Edit::Flag(Field::Ramp, v) => p.ramp = *v,
             Edit::Flag(Field::Tabs, v) => p.tabs = *v,
             Edit::Flag(Field::Helix, v) => p.helix = *v,

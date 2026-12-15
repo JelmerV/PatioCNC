@@ -95,7 +95,7 @@ fn machine_stock_chip(ui: &mut Ui, d: &patiocnc_core::model::ProjectData, machin
     let material = patiocnc_core::feeds::material(&st.cut).map(|m| tr(m.label));
     let z = super::ZMODES
         .iter()
-        .find(|(k, _)| *k == st.zm)
+        .find(|(k, _)| *k == st.z_zero().wire())
         .map(|(_, l)| tr(l))
         .unwrap_or_default();
     let mut edit = false;

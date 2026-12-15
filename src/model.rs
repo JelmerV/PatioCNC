@@ -2,6 +2,7 @@
 //! project files (`"app": "patio-cnc"`) load unchanged. All lengths are millimetres,
 //! feeds are mm/min, and loop points are integers in 1/1000 mm.
 use crate::ids::{LayerId, ObjectId, OperationId};
+use crate::modes::{CutDir, XyZero, ZZero};
 use crate::opkind::OpKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -19,16 +20,16 @@ fn d_60() -> f64 {
     60.0
 }
 fn d_ll() -> String {
-    "ll".into()
+    XyZero::LowerLeft.wire().into()
 }
 fn d_top() -> String {
-    "top".into()
+    ZZero::Top.wire().into()
 }
 fn d_wood() -> String {
     "wood".into()
 }
 fn d_climb() -> String {
-    "climb".into()
+    CutDir::Climb.wire().into()
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -554,27 +555,23 @@ impl Stock {
     /// Work-origin XY offset `(ox, oy)` evaluated against an explicit `(w, h)` bounding box.
     /// Keeps display-clamped diagrams aligned with `self.zr` without coupling physical coordinates to display clamping.
     pub(crate) fn work_zero_xy_for(&self, w: f64, h: f64) -> (f64, f64) {
-        let ox = match self.zr.as_str() {
-            "lr" | "ur" => w,
-            "c" => w / 2.0,
-            _ => 0.0,
-        };
-        let oy = match self.zr.as_str() {
-            "ul" | "ur" => h,
-            "c" => h / 2.0,
-            _ => 0.0,
-        };
-        (ox, oy)
+        self.xy_zero().offset(w, h)
+    }
+
+    /// Where X0 Y0 is, as the job uses it: an unknown `zr` is the lower-left corner ([`XyZero::of`]).
+    pub fn xy_zero(&self) -> XyZero {
+        XyZero::of(&self.zr)
+    }
+
+    /// Where Z0 is, as the job uses it: any `zm` but `top`, unknown ones included, is a height above the bottom ([`ZZero::of`]).
+    pub fn z_zero(&self) -> ZZero {
+        ZZero::of(&self.zm)
     }
 
     /// Z height of the stock top surface in work coordinates (mm): `0.0` when Z0 is the stock top,
     /// otherwise `t - zh` when Z0 is `zh` above the stock bottom.
     pub fn top_z(&self) -> f64 {
-        if self.zm == "top" {
-            0.0
-        } else {
-            self.t - self.zh
-        }
+        self.z_zero().top_z(self.t, self.zh)
     }
 }
 
@@ -1008,6 +1005,11 @@ impl OpParams {
         std::iter::once(self.tool.as_str())
             .chain(self.tool2.as_deref())
             .chain(self.rest.as_deref())
+    }
+    /// Which way the cutter goes round a shape, as the generator cuts it: any `dir` but `conv`, unknown ones included, climbs
+    /// ([`CutDir::of`]).
+    pub fn cut_dir(&self) -> CutDir {
+        CutDir::of(&self.dir)
     }
     /// The operation's third tool: the small ball nose that finishes the detail of a relief (`rest`).
     pub fn detail_tool(&self) -> Option<&str> {

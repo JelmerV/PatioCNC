@@ -2,6 +2,7 @@
 use super::oppath::{arc_point, arc_points, arc_sweep, ArcSeg};
 use super::{num, to_fixed, tool_label, Move};
 use crate::model::*;
+use crate::modes::ZZero;
 use crate::post::{ArcSupport, Post, PropValue};
 use crate::program::{ArcTo, CommentKind, DwellWhy, Event, NumberFrom, ToolRef, Xyz};
 
@@ -533,16 +534,6 @@ impl Em {
 pub(crate) fn zero_offsets(st: &Stock) -> (f64, f64) {
     st.work_zero_xy()
 }
-fn zero_label(zr: &str) -> &'static str {
-    match zr {
-        "lr" => "lower-right corner",
-        "ul" => "upper-left corner",
-        "ur" => "upper-right corner",
-        "c" => "center",
-        _ => "lower-left corner",
-    }
-}
-
 /// Where the job's zero is, as the stock comment says it after "; " ("XY0 = lower-left corner of stock, Z0 = top surface"), in `units`.
 /// The summary says the same for a post that writes no comments.
 pub(crate) fn zero_text(st: &Stock, units: Units) -> String {
@@ -550,11 +541,10 @@ pub(crate) fn zero_text(st: &Stock, units: Units) -> String {
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
     format!(
         "XY0 = {} of stock, Z0 = {}",
-        zero_label(&st.zr),
-        if st.zm == "top" {
-            "top surface".to_string()
-        } else {
-            format!("stock bottom + {} {}", num(fl(st.zh)), units.name())
+        st.xy_zero().words(),
+        match st.z_zero() {
+            ZZero::Top => "top surface".to_string(),
+            ZZero::Height => format!("stock bottom + {} {}", num(fl(st.zh)), units.name()),
         }
     )
 }

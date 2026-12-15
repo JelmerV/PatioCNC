@@ -38,6 +38,7 @@ pub mod legacy;
 pub mod linetext;
 pub mod machines;
 pub mod model;
+pub mod modes;
 pub mod motion;
 pub mod moves;
 pub mod nest;

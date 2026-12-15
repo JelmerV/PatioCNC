@@ -10,6 +10,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | Module | Job |
 |---|---|
 | `model` | Project data structures and their serde defaults ([data](document.md#data)). |
+| `modes` | The closed string modes (`XyZero` for `zr`, `ZZero` for `zm`, `CutDir` for `dir`): exact wire strings and the policy for unknown values; the stored strings stay as written. |
 | `ids` | Shape id normalization on load and fresh ids. |
 | `document` | The open project and its only edit boundary: typed batches, undo/redo, selection, versions, save state, syncs, the refresh of linked features ([editing](document.md#editing-and-saved-state)). |
 | `commands/` | The named application commands that build typed batches for `Document` (`linked`: placing and changing linked features; `panel`: what the project panel's cards ask for). |

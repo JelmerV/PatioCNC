@@ -59,7 +59,7 @@ pub struct SplitFile {
 /// it cannot be cut in two, so it stands as a file of its own whatever the split.
 fn two_tools(o: &crate::model::Operation) -> bool {
     (o.p.tool2.is_some() && matches!(o.p.kind, OpKind::Inlay | OpKind::Plug | OpKind::Relief))
-        || o.p.flat_mill().is_some()
+        || o.p.roles().flat_mill().is_some()
 }
 
 /// The operations (positions in the project's list) that go in each file, in order. Only operations that cut something count: those with

@@ -352,11 +352,12 @@ pub fn resolve<'a>(
     let o = data.ops.get(k)?;
     let find = |id: &str| data.tools.iter().find(|t| t.id == id);
     let held = |t: Option<&Tool>| t.map(|t| cut_tool(t, &env.limits));
-    let main = find(&o.p.tool);
+    let roles = o.p.roles();
+    let main = find(roles.main);
     let tools = OpTools {
         main: held(main),
-        second: held(o.p.second_tool().and_then(find)),
-        detail: held(o.p.detail_tool().and_then(find)),
+        second: held(roles.second.id().and_then(find)),
+        detail: held(roles.detail.and_then(find)),
     };
     let manual_tabs = o.p.tab_pts.as_ref().map(|tp| {
         tp.iter()

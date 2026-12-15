@@ -432,7 +432,7 @@ impl Strategy for VCarve {
             None => Vec::new(),
         };
         let perimeter = clean_paths(&floor);
-        let keep_floor_connections = o.flat_mill().is_some();
+        let keep_floor_connections = o.roles().flat_mill().is_some();
         let medial_graphs_opt = if sharp {
             medial::graphs(
                 region,

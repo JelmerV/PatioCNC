@@ -200,7 +200,8 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
     // seconds per unit of G4's P, as the controller reads it (the post's caps.dwell, a fact about the controller): Marlin in milliseconds;
     // GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC in seconds
     let p_secs = data.dwell_p_seconds();
-    // per operation: the labels of its tool, its second tool and its detail tool (replay's own copy of the role mapping)
+    // per operation: the labels of its tool, its second tool and its detail tool (which settings name them is the model's `ToolRoles`;
+    // which role a move has is replay's own reading of the names in the text, below)
     let labels: Vec<(String, Option<String>, Option<String>)> = data
         .ops
         .iter()
@@ -212,10 +213,11 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
                     .map(|t| name_in_comment(&t.name))
                     .unwrap_or_default()
             };
+            let roles = o.p.roles();
             (
-                name(&o.p.tool),
-                o.p.second_tool().map(name),
-                o.p.detail_tool().map(name),
+                name(roles.main),
+                roles.second.id().map(name),
+                roles.detail.map(name),
             )
         })
         .collect();

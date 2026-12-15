@@ -368,15 +368,7 @@ impl App {
                 .data()
                 .ops
                 .iter()
-                .flat_map(|op| {
-                    [
-                        Some(op.p.tool.as_str()),
-                        op.p.second_tool(),
-                        op.p.detail_tool(),
-                    ]
-                    .into_iter()
-                    .flatten()
-                })
+                .flat_map(|op| op.p.roles().ids())
                 .filter(|id| {
                     !id.is_empty() && !libs.current().tools.iter().any(|tool| tool.id == *id)
                 })

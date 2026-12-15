@@ -86,7 +86,8 @@ fn control(
         }
         (FieldKind::Angle { min, max }, FieldValue::Angle(x)) => {
             let mut x2 = *x;
-            crate::widgets::num(ui, size, &mut x2, min, max, 1.0, 1, "°");
+            crate::widgets::num(ui, size, &mut x2, min, max, 1.0, 1, "");
+            ui.weak("°");
             (x2 != *x).then_some(FieldValue::Angle(x2))
         }
         (FieldKind::Count { min, max }, FieldValue::Count(n)) => {
@@ -143,7 +144,8 @@ fn control(
         }
         (FieldKind::Text { max_chars }, FieldValue::Text(s)) => {
             let mut s2 = s.clone();
-            ui.add(
+            crate::theme::components::field(
+                ui,
                 egui::TextEdit::singleline(&mut s2)
                     .char_limit(max_chars)
                     .desired_width(FIELD_W * 2.0),

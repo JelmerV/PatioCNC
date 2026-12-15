@@ -797,7 +797,8 @@ mod tests {
                 .into_iter()
                 .map(|f| f.key)
                 .collect();
-        for a in ACTIONS {
+        // a registered tool's label is marked where its descriptor is (`patiocnc_core::tools`), checked by the core's i18n test
+        for a in ACTIONS.iter().filter(|a| a.tool.is_none()) {
             for t in [Some(a.label), a.short, a.tip].into_iter().flatten() {
                 assert!(
                     keys.contains(t),

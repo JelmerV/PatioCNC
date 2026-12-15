@@ -552,6 +552,7 @@ pub(super) fn assign_manual_tabs(
     d_tabs::assign_manual(
         c.dia,
         c.tab_w,
+        c.dia + 1.0,
         c.rev,
         jobs,
         tabs,
@@ -560,6 +561,50 @@ pub(super) fn assign_manual_tabs(
         |j| &j.p,
         |j| j.closed,
         |j, iv| j.iv = Some(iv),
+    );
+}
+
+/// With a finishing pass, the tabs are placed on its to-size paths (the outline of the part) and the depth passes put theirs where those are.
+/// Spaced along each path of its own, from a start of its own, the finishing pass's tabs could fall between those of the depth passes and
+/// cut through every one they left, while the depth passes had already cut through its own; and a depth-pass path (offset by the stock
+/// left on the walls) can be too short for a tab where the to-size path holds one. A depth-pass path no tab is near gets none. Runs before
+/// the depth passes; manual tabs are already in place on both.
+pub(super) fn tabs_on_size(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], fin: &mut [Job]) {
+    if !c.tabs_on || fin.is_empty() {
+        return;
+    }
+    let s = c.dressups();
+    let first = b.marks.len();
+    let mut placed = false;
+    for j in fin.iter_mut() {
+        if j.iv.is_some() || !j.closed || !matches!(j.role, Role::Profile { .. } | Role::Line) {
+            continue;
+        }
+        placed = true;
+        let pts = path_f(&j.p, c.rev, j.closed);
+        d_tabs::resolve_intervals(b, &s, &mut j.iv, &pts);
+    }
+    if !placed {
+        return;
+    }
+    let mids: Vec<[f64; 2]> = b.marks[first..].iter().map(|m| m.mid).collect();
+    // the depth passes run at most 2 mm (the stock left on the walls) outside the finishing pass
+    d_tabs::assign_manual(
+        c.dia,
+        c.tab_w,
+        c.dia + 3.0,
+        c.rev,
+        jobs,
+        &mids,
+        &mut Vec::new(),
+        "",
+        |j| &j.p,
+        |j| j.closed,
+        |j, iv| {
+            if j.iv.is_none() && j.closed {
+                j.iv = Some(iv);
+            }
+        },
     );
 }
 
@@ -647,6 +692,8 @@ fn cut_checked(
 ) {
     let s = c.dressups();
     let mut pts = path_f(&job.p, c.rev, job.closed);
+    // tab intervals given before the cut (manual tabs, the finishing pass's) are measured from the path's first point
+    let given = matches!(job.iv, Some(Some(_))).then(|| pts.clone());
     let slots = dressup::choose_cut(job.role, job.closed, pts.len(), zl.len(), b.link_ok, &s);
 
     // 1. Lead slot
@@ -678,6 +725,14 @@ fn cut_checked(
         && helix.is_none()
         && d_entry::try_link(b, &s, &mut pts, zl[0], &c.zs, guard, link_check);
 
+    // the helix or the link may have moved the start: the given tabs stay where they were on the path
+    let mut iv = job.iv.clone();
+    if let (Some(before), Some(Some(v))) = (&given, &mut iv) {
+        if job.closed && before.first() != pts.first() {
+            *v = d_tabs::rebase(v, before, pts[0]);
+        }
+    }
+
     // Corner relief targets aligned to the finalized `pts` (only on wall-to-size jobs with `relief_r > 0`).
     let reliefs =
         if let (Some(style), Some(cut_inside)) = (s.corners, corner_relief::cut_side(job.role)) {
@@ -708,12 +763,17 @@ fn cut_checked(
                 .map(|i| i + 1)
                 .unwrap_or(0) as u32;
         let tiv = if dressup::tabs_due(job.role, job.closed, z, &s) {
-            d_tabs::resolve_intervals(b, &s, &mut job.iv, &pts)
+            d_tabs::resolve_intervals(b, &s, &mut iv, &pts)
         } else {
             None
         };
+        // a lead into a start that lies inside a tab runs at the tab's top, like the start of the pass
+        let lead_z = match &tiv {
+            Some(v) if d_tabs::starts_in_tab(v) => s.ztab.max(z),
+            _ => z,
+        };
         if let Some(l) = &lead {
-            d_lead::emit_in(b, l, &s, pz, z);
+            d_lead::emit_in(b, l, &s, pz, lead_z);
         }
         let depth_entry = dressup::choose_depth(
             job.role,
@@ -762,7 +822,7 @@ fn cut_checked(
             }
         }
         if let Some(l) = &lead {
-            d_lead::emit_out(b, l, &s, z);
+            d_lead::emit_out(b, l, &s, lead_z);
         }
         pz = z;
     }

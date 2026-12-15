@@ -6,7 +6,7 @@ use super::{
     reshape_refusal, AfterSelect, Finish, PlanEdit, Planned, Points, Scope, ToolContext,
     ToolDescriptor, ToolId, ToolNote, Typed, TypedTool, Unavailable,
 };
-use crate::i18n::n_;
+use crate::i18n::{n_, tr, tr_f, tr_n};
 use crate::ids;
 use crate::joints::{self, Cut, Relief};
 use crate::model::{LoopData, ProjectData};
@@ -16,6 +16,18 @@ use crate::shapes::{self, CornerKind};
 use crate::workflow::StepOf;
 
 pub const ID: ToolId = ToolId("corners");
+
+/// Note ids.
+pub const NO_CORNERS: &str = "corners.no_corners";
+pub const LIMITED: &str = "corners.limited";
+pub const TEXT_OUTLINES: &str = "corners.text_outlines";
+pub const NO_CLOSED: &str = "corners.no_closed";
+pub const NO_RELIEF_CORNERS: &str = "corners.no_relief_corners";
+pub const MADE: &str = "corners.made";
+pub const NO_CUTTER: &str = "corners.no_cutter";
+pub const DOGBONE_POINTS: &str = "corners.dogbone_points";
+pub const POINTS_NOT_CORNERS: &str = "corners.points_not_corners";
+pub const POINTS_DONE: &str = "corners.points_done";
 
 /// Field keys of the form.
 pub const CORNER: &str = "corner";
@@ -342,7 +354,10 @@ impl TypedTool for Corners {
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
         match (p, ctx.points) {
             (Params::Corners { kind, size }, Some(pts)) => points(ctx.data, pts, *kind, *size),
-            (Params::Dogbones { .. }, Some(_)) => Planned::nothing(ToolNote::DogbonePoints),
+            (Params::Dogbones { .. }, Some(_)) => Planned::nothing(ToolNote::warning(
+                DOGBONE_POINTS,
+                tr("Dogbones work on whole shapes: stop editing points first."),
+            )),
             (Params::Corners { kind, size }, None) => corners(ctx, *kind, *size),
             (
                 Params::Dogbones {
@@ -400,7 +415,16 @@ fn cutter_dia(ctx: &ToolContext, from: &CutterFrom, typed: f64) -> (f64, Vec<Too
     };
     match found {
         Some(d) => (d, vec![]),
-        None => (typed, vec![ToolNote::NoOperationTool { dia_mm: typed }]),
+        None => (
+            typed,
+            vec![ToolNote::warning(
+                NO_CUTTER,
+                tr_f(
+                    "Not in an operation with a cutter yet: using {d} mm.",
+                    &[("d", &typed)],
+                ),
+            )],
+        ),
     }
 }
 
@@ -438,16 +462,26 @@ pub fn corners(ctx: &ToolContext, kind: CornerKind, size: f64) -> Planned {
         }
     }
     if changed.is_empty() {
-        return Planned::nothing(ToolNote::NoCorners);
+        return Planned::nothing(ToolNote::warning(
+            NO_CORNERS,
+            tr("There are no sharp corners in the selection."),
+        ));
     }
     // rounded letters are no longer what the font draws: a changed text becomes plain outlines
     let plain = texts(d, changed.iter().map(|(i, _)| &d.loops[*i]));
     let mut notes = vec![];
     if limited > 0 {
-        notes.push(ToolNote::CornersLimited(limited));
+        notes.push(ToolNote::warning(
+            LIMITED,
+            tr_n(
+                limited as u64,
+                "{n} corner was too tight for that size and got the largest that fits.",
+                "{n} corners were too tight for that size and got the largest that fits.",
+            ),
+        ));
     }
     if !plain.is_empty() {
-        notes.push(ToolNote::TextOutlines);
+        notes.push(text_outlines());
     }
     let edits = changed
         .into_iter()
@@ -463,18 +497,17 @@ pub fn corners(ctx: &ToolContext, kind: CornerKind, size: f64) -> Planned {
 /// Fillet or chamfer the picked points of the shape being edited.
 pub fn points(d: &ProjectData, p: Points, kind: CornerKind, size: f64) -> Planned {
     let Some(l) = d.loops.iter().find(|l| l.id == p.shape) else {
-        return Planned::nothing(ToolNote::PointsNotCorners);
+        return Planned::nothing(points_not_corners());
     };
     let Some((r, count, limited)) = shapes::round_corners_at(l, kind, size, Some(p.picked)) else {
-        return Planned::nothing(ToolNote::PointsNotCorners);
+        return Planned::nothing(points_not_corners());
     };
     Planned::keep(
         vec![PlanEdit::Replace { id: l.id, shape: r }],
-        vec![ToolNote::PointsDone {
-            count,
-            chamfer: kind == CornerKind::Chamfer,
-            limited,
-        }],
+        vec![ToolNote::info(
+            POINTS_DONE,
+            points_done(count, kind, limited),
+        )],
     )
 }
 
@@ -487,22 +520,31 @@ pub fn dogbones(ctx: &ToolContext, dia: f64, cut: Cut, relief: Relief, undercut:
         .filter(|&i| d.loops[i].closed())
         .collect();
     if idx.is_empty() {
-        return Planned::nothing(ToolNote::NoClosed);
+        return Planned::nothing(ToolNote::warning(
+            NO_CLOSED,
+            tr("Select one or more closed shapes."),
+        ));
     }
     let op = d.loops[idx[0]].first_operation();
     let refs: Vec<&LoopData> = idx.iter().map(|&i| &d.loops[i]).collect();
     let Some((result, count)) =
         joints::reliefs_with_undercut(&refs, dia, cut, op, relief, undercut)
     else {
-        return Planned::nothing(ToolNote::NoReliefCorners);
+        return Planned::nothing(ToolNote::warning(
+            NO_RELIEF_CORNERS,
+            tr("There are no sharp inside corners that need a relief for this cutter."),
+        ));
     };
     let plain = texts(d, refs.iter().copied());
-    let mut notes = vec![ToolNote::Reliefs {
-        count,
-        tbone: relief == Relief::TBone,
-    }];
+    let tbone = relief == Relief::TBone;
+    let made = if tbone {
+        tr_n(count as u64, "{n} T-bone added.", "{n} T-bones added.")
+    } else {
+        tr_n(count as u64, "{n} dogbone added.", "{n} dogbones added.")
+    };
+    let mut notes = vec![ToolNote::info(MADE, made)];
     if !plain.is_empty() {
-        notes.push(ToolNote::TextOutlines);
+        notes.push(text_outlines());
     }
     let edits = idx
         .iter()
@@ -516,4 +558,41 @@ pub fn dogbones(ctx: &ToolContext, dia: f64, cut: Cut, relief: Relief, undercut:
         label: Some(n_("Dog-bone corners")),
         select: AfterSelect::Results,
     }
+}
+
+/// A changed text became plain outlines.
+fn text_outlines() -> ToolNote {
+    ToolNote::warning(
+        TEXT_OUTLINES,
+        tr("The text is now plain outlines, so it can no longer be edited as text."),
+    )
+}
+
+fn points_not_corners() -> ToolNote {
+    ToolNote::warning(
+        POINTS_NOT_CORNERS,
+        tr("The selected points are not sharp corners."),
+    )
+}
+
+/// "Rounded 2 corners (1 too tight, made as large as fits)."
+fn points_done(count: usize, kind: CornerKind, limited: usize) -> String {
+    let what = if kind == CornerKind::Chamfer {
+        tr_n(
+            count as u64,
+            "Chamfered {n} corner",
+            "Chamfered {n} corners",
+        )
+    } else {
+        tr_n(count as u64, "Rounded {n} corner", "Rounded {n} corners")
+    };
+    let lim = if limited > 0 {
+        tr_f(
+            " ({n} too tight, made as large as fits)",
+            &[("n", &limited)],
+        )
+    } else {
+        String::new()
+    };
+    format!("{what}{lim}.")
 }

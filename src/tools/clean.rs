@@ -8,12 +8,17 @@ use super::{
     TypedTool, Unavailable,
 };
 use crate::cleanup::{self, Options};
-use crate::i18n::n_;
+use crate::i18n::{n_, tr, tr_n};
 use crate::model::ProjectData;
 use crate::settings::{DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
 use crate::workflow::StepOf;
 
 pub const ID: ToolId = ToolId("clean");
+
+/// Note ids: every shape in reach is locked or hidden; nothing would change; what it does.
+pub const NOTHING_IN_REACH: &str = "clean.nothing_in_reach";
+pub const NOTHING_TO_CLEAN: &str = "clean.nothing_to_clean";
+pub const CLEANED: &str = "clean.cleaned";
 
 /// Field keys of the form.
 pub const TOLERANCE: &str = "tolerance";
@@ -191,7 +196,10 @@ pub fn edits(ctx: &ToolContext, o: Options, simplify: Option<f64>) -> Planned {
     let d = ctx.data;
     let scope = scope(ctx);
     if scope.is_empty() {
-        return Planned::nothing(ToolNote::NothingInReach);
+        return Planned::nothing(ToolNote::warning(
+            NOTHING_IN_REACH,
+            tr("Nothing to clean up: the shapes are locked or hidden."),
+        ));
     }
     let o = Options {
         tol: o.tol.max(1e-4),
@@ -221,17 +229,80 @@ pub fn edits(ctx: &ToolContext, o: Options, simplify: Option<f64>) -> Planned {
             .map(|&i| PlanEdit::Remove { id: d.loops[i].id }),
     );
     if edits.is_empty() && simplified == 0 && rep.closed == 0 && rep.joined == 0 {
-        return Planned::nothing(ToolNote::NothingToClean);
+        return Planned::nothing(ToolNote::warning(
+            NOTHING_TO_CLEAN,
+            tr("Nothing to clean up."),
+        ));
     }
     Planned::keep(
         edits,
-        vec![ToolNote::Cleaned {
-            joined: rep.joined,
-            closed: rep.closed,
-            duplicates: rep.duplicates,
-            tiny: rep.tiny,
-            simplified,
-            open_left: rep.open_left,
-        }],
+        vec![ToolNote::info(
+            CLEANED,
+            cleaned_message(
+                rep.joined,
+                rep.closed,
+                rep.duplicates,
+                rep.tiny,
+                simplified,
+                rep.open_left,
+            ),
+        )],
     )
+}
+
+/// What Clean up reports: "Joined 2 pieces, removed 1 duplicate." and the open contours left.
+fn cleaned_message(
+    joined: usize,
+    closed: usize,
+    duplicates: usize,
+    tiny: usize,
+    simplified: usize,
+    open_left: usize,
+) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if joined > 0 {
+        parts.push(tr_n(joined as u64, "joined {n} piece", "joined {n} pieces"));
+    }
+    if closed > 0 {
+        parts.push(tr_n(
+            closed as u64,
+            "closed {n} outline",
+            "closed {n} outlines",
+        ));
+    }
+    if duplicates > 0 {
+        parts.push(tr_n(
+            duplicates as u64,
+            "removed {n} duplicate",
+            "removed {n} duplicates",
+        ));
+    }
+    if tiny > 0 {
+        parts.push(tr_n(
+            tiny as u64,
+            "removed {n} empty shape",
+            "removed {n} empty shapes",
+        ));
+    }
+    if simplified > 0 {
+        parts.push(tr_n(
+            simplified as u64,
+            "simplified outlines ({n} point removed)",
+            "simplified outlines ({n} points removed)",
+        ));
+    }
+    let mut m = parts.join(", ");
+    if let Some(c) = m.chars().next() {
+        m = c.to_uppercase().collect::<String>() + &m[c.len_utf8()..];
+    }
+    m.push('.');
+    if open_left > 0 {
+        m.push(' ');
+        m.push_str(&tr_n(
+            open_left as u64,
+            "{n} open contour left.",
+            "{n} open contours left.",
+        ));
+    }
+    m
 }

@@ -6,7 +6,7 @@ use super::{
     Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId, ToolNote, Typed,
     TypedTool, Unavailable,
 };
-use crate::i18n::n_;
+use crate::i18n::{n_, tr};
 use crate::ids::ObjectId;
 use crate::model::ProjectData;
 use crate::parts::selection_bbox;
@@ -15,6 +15,10 @@ use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Va
 use crate::workflow::StepOf;
 
 pub const ID: ToolId = ToolId("align");
+
+/// Note ids: aligning to each other needs two objects, distributing three.
+pub const NEEDS_TWO: &str = "align.needs_two";
+pub const NEEDS_THREE: &str = "align.needs_three";
 
 /// Field keys of the form.
 pub const TO: &str = "to";
@@ -200,10 +204,16 @@ pub fn edits(d: &ProjectData, sel: &Selection, each: bool, how: &str) -> Planned
     let units = units(d, sel);
     let spread = matches!(how, SPREAD_X | SPREAD_Y);
     if (each || spread) && units.len() < 2 {
-        return Planned::nothing(ToolNote::AlignNeedsTwo);
+        return Planned::nothing(ToolNote::warning(
+            NEEDS_TWO,
+            tr("Select two or more objects to align to each other"),
+        ));
     }
     if spread && units.len() < 3 {
-        return Planned::nothing(ToolNote::DistributeNeedsThree);
+        return Planned::nothing(ToolNote::warning(
+            NEEDS_THREE,
+            tr("Select three or more objects to distribute"),
+        ));
     }
     let Some(b) = selection_bbox(d, sel) else {
         return Planned::keep(vec![], vec![]);

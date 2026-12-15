@@ -12,7 +12,7 @@ use patiocnc_core::shapes;
 use patiocnc_core::tools::offset::{self, DIRECTION, DISTANCE, INWARD, KEEP};
 use patiocnc_core::tools::{
     check_registry, find, Chord, PlanEdit, RegistryError, ShapeTool, ToolContext, ToolDescriptor,
-    ToolError, ToolId, ToolNote, ToolPlan, Unavailable, REGISTRY,
+    ToolError, ToolId, ToolPlan, Unavailable, REGISTRY,
 };
 
 /// A rectangle (with a manual tab of operation 1), an L-shaped outline that splits when shrunk, a small circle that vanishes
@@ -229,14 +229,11 @@ fn offset_plans_the_same_result_as_the_command_before_the_registry() {
         assert_eq!(new.selection(), old.selection());
         assert_eq!(new.history().undo_len(), 1);
         assert_eq!(new.history().undo_label(0), old.history().undo_label(0));
-        let open = p.notes.contains(&ToolNote::OpenSkipped(skips.0));
-        assert!(open, "{:?}", p.notes);
-        assert_eq!(
-            p.notes
-                .iter()
-                .any(|n| matches!(n, ToolNote::TooSmall { count, .. } if *count == skips.1)),
-            skips.1 > 0
-        );
+        let msg = p.message().unwrap_or_default();
+        let open = format!("{} open shape", skips.0);
+        assert!(skips.0 == 0 || msg.contains(&open), "{msg}");
+        assert_eq!(msg.contains("too small"), skips.1 > 0, "{msg}");
+        assert_eq!(p.note_ids().len(), usize::from(skips.0 + skips.1 > 0));
         // and through the command the GUI and tests call
         let mut cmd = doc();
         let sel = cmd.selection().clone();

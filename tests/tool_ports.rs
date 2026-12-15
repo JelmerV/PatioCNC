@@ -16,7 +16,7 @@ use patiocnc_core::settings::{FieldContext, FieldValue, Values};
 use patiocnc_core::shapes::{self, BoolOp, CornerKind};
 use patiocnc_core::tools::{
     align, clean, combine, corners, find, AfterSelect, PlanEdit, Points, ShapeTool, ToolContext,
-    ToolId, ToolNote, ToolPlan, Unavailable,
+    ToolId, ToolPlan, Unavailable,
 };
 
 fn op1() -> Option<OperationId> {
@@ -222,7 +222,7 @@ fn combine_needs_two_closed_outlines_and_says_when_nothing_is_left() {
     );
     let before = d.data().clone();
     let p = run(&mut d, &combine::COMBINE, &v);
-    assert_eq!(p.notes, [ToolNote::NothingLeft]);
+    assert_eq!(p.note_ids(), [combine::NOTHING_LEFT]);
     assert_eq!(d.data(), &before);
     assert_eq!(d.history().undo_len(), 0);
     // Subtract shows the choice of base; the other operations hide it
@@ -275,7 +275,11 @@ fn fillet_and_chamfer_equal_the_command_before_the_registry() {
             same(&new, &old);
             assert_eq!(p.select, AfterSelect::Keep);
             // the letter became plain outlines
-            assert!(p.notes.contains(&ToolNote::TextOutlines), "{:?}", p.notes);
+            assert!(
+                p.note_ids().contains(&corners::TEXT_OUTLINES),
+                "{:?}",
+                p.notes
+            );
             assert!(new.data().groups.is_empty());
         }
     }
@@ -287,7 +291,8 @@ fn fillet_and_chamfer_equal_the_command_before_the_registry() {
     let p = corners::CORNERS_TOOL
         .plan(&ToolContext::of(&doc(&[1])), &v)
         .unwrap();
-    assert_eq!(p.notes, [ToolNote::CornersLimited(4)]);
+    assert_eq!(p.note_ids(), [corners::LIMITED]);
+    assert!(p.notes[0].text.starts_with("4 corners"), "{:?}", p.notes);
 }
 
 #[test]
@@ -342,11 +347,13 @@ fn dogbones_equal_the_command_before_the_registry() {
                 let mut old = doc(&[1, 4, 8]);
                 old_dogbones(&mut old, 6.0, cut, relief, undercut);
                 same(&new, &old);
-                assert!(
-                    matches!(p.notes[0], ToolNote::Reliefs { tbone, .. } if tbone == (relief == Relief::TBone)),
-                    "{:?}",
-                    p.notes
-                );
+                assert_eq!(p.notes[0].id, corners::MADE);
+                let word = if relief == Relief::TBone {
+                    "T-bone"
+                } else {
+                    "dogbone"
+                };
+                assert!(p.notes[0].text.contains(word), "{:?}", p.notes);
                 assert_eq!(new.history().undo_label(0), "Dog-bone corners");
             }
         }
@@ -394,7 +401,8 @@ fn the_dogbone_cutter_follows_the_operation_or_a_tool() {
     let p = corners::CORNERS_TOOL
         .plan(&ToolContext::of(&d), &dog(corners::FROM_OPERATION))
         .unwrap();
-    assert!(p.notes.contains(&ToolNote::NoOperationTool { dia_mm: 1.0 }));
+    assert!(p.note_ids().contains(&corners::NO_CUTTER));
+    assert!(p.message().unwrap_or_default().contains("using 1 mm"));
     // the dogbone fields show only for dogbones
     assert!(dog(corners::FROM_SIZE).shown(corners::DIAMETER));
     assert!(!dog(corners::FROM_OPERATION).shown(corners::DIAMETER));
@@ -416,14 +424,8 @@ fn picked_points_round_only_those_corners() {
     let p = corners::CORNERS_TOOL
         .plan(&ToolContext::of(&new).with_points(pts), &v)
         .unwrap();
-    assert_eq!(
-        p.notes,
-        [ToolNote::PointsDone {
-            count: 1,
-            chamfer: false,
-            limited: 0
-        }]
-    );
+    assert_eq!(p.note_ids(), [corners::POINTS_DONE]);
+    assert_eq!(p.message().as_deref(), Some("Rounded 1 corner."));
     // a plan of other points is stale
     let none = BTreeSet::new();
     let elsewhere = Some(Points {
@@ -463,7 +465,7 @@ fn picked_points_round_only_those_corners() {
     let p = corners::CORNERS_TOOL
         .plan(&ctx.with_points(pts), &dog)
         .unwrap();
-    assert_eq!(p.notes, [ToolNote::DogbonePoints]);
+    assert_eq!(p.note_ids(), [corners::DOGBONE_POINTS]);
     assert!(p.edits.is_empty());
 }
 
@@ -529,15 +531,12 @@ fn clean_up_equals_the_command_before_the_registry() {
             if selected.is_empty() {
                 assert!(changes);
                 // the pieces joined into one closed outline and the copy of rectangle 2 went
-                assert!(matches!(
-                    p.notes[0],
-                    ToolNote::Cleaned {
-                        joined: 1,
-                        closed: 1,
-                        duplicates: 1,
-                        ..
-                    }
-                ));
+                assert_eq!(p.note_ids(), [clean::CLEANED]);
+                assert_eq!(
+                    p.notes[0].text,
+                    "Joined 1 piece, closed 1 outline, removed 1 duplicate."
+                );
+                assert!(!p.warns(), "it only says what it does");
             }
         }
     }
@@ -552,7 +551,7 @@ fn clean_up_equals_the_command_before_the_registry() {
     let p = clean::CLEAN
         .plan(&ToolContext::of(&doc(&[1])), &values(&clean::CLEAN, &[]))
         .unwrap();
-    assert_eq!(p.notes, [ToolNote::NothingToClean]);
+    assert_eq!(p.note_ids(), [clean::NOTHING_TO_CLEAN]);
 }
 
 // ------------------------------------------------------------------------------------------------------------ Align
@@ -691,10 +690,10 @@ fn align_keeps_the_selection_and_says_when_too_few_objects() {
     let p = align::ALIGN
         .plan(&ToolContext::of(&doc(&[1, 3])), &v)
         .unwrap();
-    assert_eq!(p.notes, [ToolNote::DistributeNeedsThree]);
+    assert_eq!(p.note_ids(), [align::NEEDS_THREE]);
     let v = values(&align::ALIGN, &[(align::TO, choice(align::EACH_OTHER))]);
     let p = align::ALIGN.plan(&ToolContext::of(&doc(&[1])), &v).unwrap();
-    assert_eq!(p.notes, [ToolNote::AlignNeedsTwo]);
+    assert_eq!(p.note_ids(), [align::NEEDS_TWO]);
     // one undo step puts everything back
     let mut d = doc(&[1, 3]);
     let before = d.data().clone();
@@ -714,4 +713,34 @@ fn every_ported_tool_is_registered() {
         assert!(find(id).is_some(), "{id:?}");
     }
     assert!(find(ToolId("nope")).is_none());
+}
+
+#[test]
+fn a_cutter_from_another_project_is_refused_not_used() {
+    let d = doc(&[1]);
+    let tools = d.data().tools.clone();
+    let mut v = values(
+        &corners::CORNERS_TOOL,
+        &[
+            (corners::CORNER, choice(corners::DOGBONE)),
+            (corners::CUTTER, choice(corners::FROM_TOOL)),
+        ],
+    );
+    v.set(
+        corners::TOOL,
+        FieldValue::Tool(Some(tools[0].id.clone())),
+        &FieldContext { tools: &tools },
+    )
+    .unwrap();
+    // the same values in a project without that tool
+    let mut f = d.file().clone();
+    f.data.tools.retain(|t| t.id != tools[0].id);
+    let mut other = Document::new(f, String::new());
+    other.set_selection(sel(&[1]));
+    assert!(matches!(
+        corners::CORNERS_TOOL.plan(&ToolContext::of(&other), &v),
+        Err(patiocnc_core::tools::ToolError::Field(
+            patiocnc_core::settings::FieldError::UnknownTool { .. }
+        ))
+    ));
 }

@@ -538,27 +538,8 @@ impl App {
         }
         let sel = self.doc.selection().clone();
         let r = patiocnc_core::commands::modify::offset(&mut self.doc, &sel, dist, keep);
-        let patiocnc_core::commands::modify::OffsetSkips {
-            open: skipped,
-            vanished,
-        } = self.command(r)?;
-        use patiocnc_core::tools::ToolNote;
-        let notes: Vec<String> = [
-            (skipped > 0).then_some(ToolNote::OpenSkipped(skipped)),
-            (vanished > 0).then_some(ToolNote::TooSmall {
-                count: vanished,
-                distance_mm: dist.abs(),
-            }),
-        ]
-        .into_iter()
-        .flatten()
-        .map(ToolNote::message)
-        .collect();
-        if notes.is_empty() {
-            None
-        } else {
-            Some(notes.join("; ") + ".")
-        }
+        let skips = self.command(r)?;
+        patiocnc_core::tools::offset::note(skips, dist).map(|n| n.text)
     }
 
     /// True when a selected shape belongs to a locked imported drawing or is on a locked layer.

@@ -1,11 +1,12 @@
 //! Offset, the registry's pilot tool: grows or shrinks the selected closed shapes by a distance (inlays, clearances). With
 //! *Keep the original shapes* the results are added; otherwise a result replaces its original. Open shapes are skipped, and a
-//! shape that vanishes when shrunk is left alone; both are reported as [`ToolNote`]s. The geometry is `shapes::offset_loop`.
+//! shape that vanishes when shrunk is left alone; both are reported in one [`ToolNote`] ([`note`]). The geometry is `shapes::offset_loop`.
 use super::{
     reshape_refusal, Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId,
     ToolNote, Typed, TypedTool, Unavailable,
 };
-use crate::i18n::n_;
+use crate::commands::modify::OffsetSkips;
+use crate::i18n::{n_, tr_n, tr_nf};
 use crate::ids;
 use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
 use crate::shapes;
@@ -130,14 +131,14 @@ impl TypedTool for Offset {
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
-        let (edits, notes) = edits(ctx, p.distance_mm, p.keep);
-        Planned::results(edits, notes)
+        let (edits, skips) = edits(ctx, p.distance_mm, p.keep);
+        Planned::results(edits, note(skips, p.distance_mm).into_iter().collect())
     }
 }
 
 /// The edits for offsetting the selection by `dist` mm (negative shrinks), keeping the originals or not. Also used by
 /// `commands::modify::offset`, which takes any distance (the form's limits are the window's).
-pub fn edits(ctx: &ToolContext, dist: f64, keep: bool) -> (Vec<PlanEdit>, Vec<ToolNote>) {
+pub fn edits(ctx: &ToolContext, dist: f64, keep: bool) -> (Vec<PlanEdit>, OffsetSkips) {
     let (mut open, mut vanished) = (0, 0);
     let mut out = vec![];
     for pos in ids::positions(ctx.data, ctx.selection) {
@@ -163,15 +164,30 @@ pub fn edits(ctx: &ToolContext, dist: f64, keep: bool) -> (Vec<PlanEdit>, Vec<To
             out.extend(res.into_iter().map(|shape| PlanEdit::Add { shape }));
         }
     }
-    let mut notes = vec![];
-    if open > 0 {
-        notes.push(ToolNote::OpenSkipped(open));
+    (out, OffsetSkips { open, vanished })
+}
+
+/// The note's id: shapes left alone (open, or too small to shrink).
+pub const SKIPPED: &str = "offset.skipped";
+
+/// What Offset says about the shapes it left alone, offsetting by `dist` mm: "1 open shape cannot be offset; 1 shape is too
+/// small to shrink by 3 mm."
+pub fn note(skips: OffsetSkips, dist: f64) -> Option<ToolNote> {
+    let mut parts: Vec<String> = vec![];
+    if skips.open > 0 {
+        parts.push(tr_n(
+            skips.open as u64,
+            "{n} open shape cannot be offset",
+            "{n} open shapes cannot be offset",
+        ));
     }
-    if vanished > 0 {
-        notes.push(ToolNote::TooSmall {
-            count: vanished,
-            distance_mm: dist.abs(),
-        });
+    if skips.vanished > 0 {
+        parts.push(tr_nf(
+            skips.vanished as u64,
+            "{n} shape is too small to shrink by {d} mm",
+            "{n} shapes are too small to shrink by {d} mm",
+            &[("d", &dist.abs())],
+        ));
     }
-    (out, notes)
+    (!parts.is_empty()).then(|| ToolNote::warning(SKIPPED, parts.join("; ") + "."))
 }

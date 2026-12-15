@@ -376,6 +376,28 @@ impl Values {
         Ok(())
     }
 
+    /// Checks every value again with `ctx`: a value was valid when it was set, but the project's tool list may have changed
+    /// since (another project, a deleted cutter). The first refusal, in form order.
+    pub fn check(&self, ctx: &FieldContext) -> Result<(), FieldError> {
+        for (f, v) in self.iter() {
+            validate(f, v.clone(), ctx)?;
+        }
+        Ok(())
+    }
+
+    /// Puts each value `ctx` now refuses back to its field's default (a cutter the project no longer has becomes "no tool").
+    /// True when a value changed.
+    pub fn refresh(&mut self, ctx: &FieldContext) -> bool {
+        let mut changed = false;
+        for (f, v) in self.form.iter().zip(self.vals.iter_mut()) {
+            if validate(f, v.clone(), ctx).is_err() {
+                *v = f.default.value();
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// True when field `key` applies with the current values (its [`When`] holds); false for a key the form lacks.
     pub fn shown(&self, key: &str) -> bool {
         let Some(f) = self.form.iter().find(|f| f.key == key) else {

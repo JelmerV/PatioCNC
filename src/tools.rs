@@ -17,11 +17,13 @@ use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
 use crate::document::Document;
-use crate::i18n::{n_, tr, tr_f, tr_n, tr_nf};
+use crate::i18n::{n_, tr};
 use crate::ids::{self, ObjectId};
 use crate::model::{LoopData, ProjectData};
 use crate::selection::Selection;
-use crate::settings::{check_form, same_form, FieldError, FieldSpec, FormError, Values};
+use crate::settings::{
+    check_form, same_form, FieldContext, FieldError, FieldSpec, FormError, Values,
+};
 use crate::shapes;
 use crate::workflow::StepOf;
 
@@ -232,227 +234,40 @@ impl ToolError {
     }
 }
 
-/// Something a plan has to say about its result.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ToolNote {
-    /// Offset: open shapes left alone.
-    OpenSkipped(usize),
-    /// Offset: shapes that vanish when shrunk by `distance_mm`.
-    TooSmall { count: usize, distance_mm: f64 },
-    /// Combine: fewer than two closed shapes.
-    NeedTwoClosed,
-    /// Combine: the result is empty.
-    NothingLeft,
-    /// Combine: open shapes left out.
-    OpenLeftOut(usize),
-    /// Fillet and chamfer: no sharp corner in the selection.
-    NoCorners,
-    /// Fillet and chamfer: corners too tight for the size, made as large as fits.
-    CornersLimited(usize),
-    /// Texts whose letters change become plain outlines.
-    TextOutlines,
-    /// Dogbones: no closed shape selected.
-    NoClosed,
-    /// Dogbones: no inside corner needs a relief for the cutter.
-    NoReliefCorners,
-    /// Dogbones: reliefs made (T-bones when `tbone`).
-    Reliefs { count: usize, tbone: bool },
-    /// Dogbones: the reliefs follow the operation's tool, but the shapes are in no operation with one: `dia_mm` is used.
-    NoOperationTool { dia_mm: f64 },
-    /// Dogbones work on whole shapes, not on picked points.
-    DogbonePoints,
-    /// Picked points: none of them is a sharp corner.
-    PointsNotCorners,
-    /// Picked points: `count` corners rounded (or bevelled when `chamfer`), `limited` of them made smaller than asked.
-    PointsDone {
-        count: usize,
-        chamfer: bool,
-        limited: usize,
-    },
-    /// Clean up: every shape in reach is locked, hidden or a linked result.
-    NothingInReach,
-    /// Clean up: nothing would change.
-    NothingToClean,
-    /// Clean up: what it does.
-    Cleaned {
-        joined: usize,
-        closed: usize,
-        duplicates: usize,
-        tiny: usize,
-        simplified: usize,
-        open_left: usize,
-    },
-    /// Align to each other needs two objects.
-    AlignNeedsTwo,
-    /// Distribute needs three objects.
-    DistributeNeedsThree,
+/// How a note reads in the window: a warning tells what went wrong or was left out, an info what the tool does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteLevel {
+    Info,
+    Warning,
+}
+
+/// Something a plan has to say about its result. Each tool makes its own notes in its own module (their ids and texts are
+/// the tool's), so a new tool adds nothing here.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolNote {
+    /// A stable id, `<tool>.<what>`, for tests and scripts (never shown, never translated).
+    pub id: &'static str,
+    pub level: NoteLevel,
+    /// The sentence, translated when the plan was made.
+    pub text: String,
 }
 
 impl ToolNote {
-    pub fn message(self) -> String {
-        match self {
-            ToolNote::OpenSkipped(n) => tr_n(
-                n as u64,
-                "{n} open shape cannot be offset",
-                "{n} open shapes cannot be offset",
-            ),
-            ToolNote::TooSmall { count, distance_mm } => tr_nf(
-                count as u64,
-                "{n} shape is too small to shrink by {d} mm",
-                "{n} shapes are too small to shrink by {d} mm",
-                &[("d", &distance_mm)],
-            ),
-            ToolNote::NeedTwoClosed => tr("Select at least two closed shapes.").into(),
-            ToolNote::NothingLeft => {
-                tr("Nothing is left: the shapes do not overlap that way.").into()
-            }
-            ToolNote::OpenLeftOut(n) => tr_n(
-                n as u64,
-                "{n} open shape was left out.",
-                "{n} open shapes were left out.",
-            ),
-            ToolNote::NoCorners => tr("There are no sharp corners in the selection.").into(),
-            ToolNote::CornersLimited(n) => tr_n(
-                n as u64,
-                "{n} corner was too tight for that size and got the largest that fits.",
-                "{n} corners were too tight for that size and got the largest that fits.",
-            ),
-            ToolNote::TextOutlines => {
-                tr("The text is now plain outlines, so it can no longer be edited as text.").into()
-            }
-            ToolNote::NoClosed => tr("Select one or more closed shapes.").into(),
-            ToolNote::NoReliefCorners => {
-                tr("There are no sharp inside corners that need a relief for this cutter.").into()
-            }
-            ToolNote::Reliefs { count, tbone } => {
-                if tbone {
-                    tr_n(count as u64, "{n} T-bone added.", "{n} T-bones added.")
-                } else {
-                    tr_n(count as u64, "{n} dogbone added.", "{n} dogbones added.")
-                }
-            }
-            ToolNote::NoOperationTool { dia_mm } => tr_f(
-                "Not in an operation with a cutter yet: using {d} mm.",
-                &[("d", &dia_mm)],
-            ),
-            ToolNote::DogbonePoints => {
-                tr("Dogbones work on whole shapes: stop editing points first.").into()
-            }
-            ToolNote::PointsNotCorners => tr("The selected points are not sharp corners.").into(),
-            ToolNote::PointsDone {
-                count,
-                chamfer,
-                limited,
-            } => {
-                let what = if chamfer {
-                    tr_n(
-                        count as u64,
-                        "Chamfered {n} corner",
-                        "Chamfered {n} corners",
-                    )
-                } else {
-                    tr_n(count as u64, "Rounded {n} corner", "Rounded {n} corners")
-                };
-                let lim = if limited > 0 {
-                    tr_f(
-                        " ({n} too tight, made as large as fits)",
-                        &[("n", &limited)],
-                    )
-                } else {
-                    String::new()
-                };
-                format!("{what}{lim}.")
-            }
-            ToolNote::NothingInReach => {
-                tr("Nothing to clean up: the shapes are locked or hidden.").into()
-            }
-            ToolNote::NothingToClean => tr("Nothing to clean up.").into(),
-            ToolNote::Cleaned {
-                joined,
-                closed,
-                duplicates,
-                tiny,
-                simplified,
-                open_left,
-            } => cleaned_message(joined, closed, duplicates, tiny, simplified, open_left),
-            ToolNote::AlignNeedsTwo => {
-                tr("Select two or more objects to align to each other").into()
-            }
-            ToolNote::DistributeNeedsThree => {
-                tr("Select three or more objects to distribute").into()
-            }
+    pub fn warning(id: &'static str, text: impl Into<String>) -> ToolNote {
+        ToolNote {
+            id,
+            level: NoteLevel::Warning,
+            text: text.into(),
         }
     }
 
-    /// True for a note that tells what went wrong or was left out; false for one that only says what the tool does.
-    pub fn warning(self) -> bool {
-        !matches!(
-            self,
-            ToolNote::Reliefs { .. } | ToolNote::PointsDone { .. } | ToolNote::Cleaned { .. }
-        )
+    pub fn info(id: &'static str, text: impl Into<String>) -> ToolNote {
+        ToolNote {
+            id,
+            level: NoteLevel::Info,
+            text: text.into(),
+        }
     }
-
-    /// True when the message is a fragment, joined to the others with "; " and closed with a full stop (Offset's notes).
-    fn fragment(self) -> bool {
-        matches!(self, ToolNote::OpenSkipped(_) | ToolNote::TooSmall { .. })
-    }
-}
-
-/// What Clean up reports: "Joined 2 pieces, removed 1 duplicate." and the open contours left.
-fn cleaned_message(
-    joined: usize,
-    closed: usize,
-    duplicates: usize,
-    tiny: usize,
-    simplified: usize,
-    open_left: usize,
-) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    if joined > 0 {
-        parts.push(tr_n(joined as u64, "joined {n} piece", "joined {n} pieces"));
-    }
-    if closed > 0 {
-        parts.push(tr_n(
-            closed as u64,
-            "closed {n} outline",
-            "closed {n} outlines",
-        ));
-    }
-    if duplicates > 0 {
-        parts.push(tr_n(
-            duplicates as u64,
-            "removed {n} duplicate",
-            "removed {n} duplicates",
-        ));
-    }
-    if tiny > 0 {
-        parts.push(tr_n(
-            tiny as u64,
-            "removed {n} empty shape",
-            "removed {n} empty shapes",
-        ));
-    }
-    if simplified > 0 {
-        parts.push(tr_n(
-            simplified as u64,
-            "simplified outlines ({n} point removed)",
-            "simplified outlines ({n} points removed)",
-        ));
-    }
-    let mut m = parts.join(", ");
-    if let Some(c) = m.chars().next() {
-        m = c.to_uppercase().collect::<String>() + &m[c.len_utf8()..];
-    }
-    m.push('.');
-    if open_left > 0 {
-        m.push(' ');
-        m.push_str(&tr_n(
-            open_left as u64,
-            "{n} open contour left.",
-            "{n} open contours left.",
-        ));
-    }
-    m
 }
 
 /// One change of a plan, to a top-level object.
@@ -491,33 +306,23 @@ pub struct ToolPlan {
 }
 
 impl ToolPlan {
-    /// The notes as one text, translated; `None` when there are none.
+    /// The notes as one text; `None` when there are none.
     pub fn message(&self) -> Option<String> {
         if self.notes.is_empty() {
             return None;
         }
-        let frags: Vec<String> = self
-            .notes
-            .iter()
-            .filter(|n| n.fragment())
-            .map(|n| n.message())
-            .collect();
-        let mut out: Vec<String> = vec![];
-        if !frags.is_empty() {
-            out.push(frags.join("; ") + ".");
-        }
-        out.extend(
-            self.notes
-                .iter()
-                .filter(|n| !n.fragment())
-                .map(|n| n.message()),
-        );
-        Some(out.join(" "))
+        let texts: Vec<&str> = self.notes.iter().map(|n| n.text.as_str()).collect();
+        Some(texts.join(" "))
     }
 
     /// True when a note tells what went wrong or was left out.
     pub fn warns(&self) -> bool {
-        self.notes.iter().any(|n| n.warning())
+        self.notes.iter().any(|n| n.level == NoteLevel::Warning)
+    }
+
+    /// The ids of the notes, in order.
+    pub fn note_ids(&self) -> Vec<&'static str> {
+        self.notes.iter().map(|n| n.id).collect()
     }
 
     /// The project as it would be after the plan, and the selection it would leave, computed on a copy.
@@ -667,6 +472,12 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
         if !same_form(values.form(), d.fields) {
             return Err(ToolError::WrongForm);
         }
+        // a value is checked when it is set, but a cutter it names may have left the project since
+        values
+            .check(&FieldContext {
+                tools: &ctx.data.tools,
+            })
+            .map_err(ToolError::Field)?;
         let params = T::params(values).map_err(ToolError::Field)?;
         T::available(ctx).map_err(ToolError::Unavailable)?;
         let p = T::edits(ctx, &params);

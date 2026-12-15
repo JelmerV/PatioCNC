@@ -313,3 +313,23 @@ fn align_buttons_commit_one_step_each_and_keep_the_selection() {
         "Align"
     );
 }
+
+#[test]
+fn a_kept_cutter_the_project_no_longer_has_goes_back_to_none() {
+    use patiocnc_core::tools::corners;
+    let mut a = three();
+    let id = a.doc.data().tools[0].id.clone();
+    let tools = a.doc.data().tools.clone();
+    a.open_tool_window(ToolWin::Shape(corners::ID));
+    assert!(a.tools.host.set(
+        corners::ID,
+        corners::TOOL,
+        FieldValue::Tool(Some(id.clone())),
+        &FieldContext { tools: &tools },
+    ));
+    // the cutter leaves the project (another project is opened, or it is deleted)
+    a.edit(None, |d| d.tools.retain(|t| t.id != id));
+    frame(&mut a);
+    let v = a.tools.host.values_of(corners::ID).unwrap();
+    assert_eq!(v.get(corners::TOOL), Some(&FieldValue::Tool(None)));
+}

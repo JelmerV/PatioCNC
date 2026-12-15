@@ -5,7 +5,7 @@ use super::{
     reshape_refusal, Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId,
     ToolNote, Typed, TypedTool, Unavailable,
 };
-use crate::i18n::n_;
+use crate::i18n::{n_, tr, tr_n};
 use crate::ids::{self, ObjectId};
 use crate::model::LoopData;
 use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
@@ -13,6 +13,11 @@ use crate::shapes::{self, BoolOp};
 use crate::workflow::StepOf;
 
 pub const ID: ToolId = ToolId("combine");
+
+/// Note ids: fewer than two closed shapes, an empty result, open shapes left out.
+pub const NEED_TWO: &str = "combine.need_two";
+pub const NOTHING_LEFT: &str = "combine.nothing_left";
+pub const OPEN_LEFT_OUT: &str = "combine.open_left_out";
 
 /// Field keys of the form.
 pub const OP: &str = "op";
@@ -169,11 +174,23 @@ pub fn edits(
         .collect();
     let open = ctx.selection.len().saturating_sub(closed.len());
     if closed.len() < 2 {
-        return (vec![], vec![ToolNote::NeedTwoClosed]);
+        return (
+            vec![],
+            vec![ToolNote::warning(
+                NEED_TWO,
+                tr("Select at least two closed shapes."),
+            )],
+        );
     }
     let result = shapes::combine(&closed, op, swap);
     if result.is_empty() {
-        return (vec![], vec![ToolNote::NothingLeft]);
+        return (
+            vec![],
+            vec![ToolNote::warning(
+                NOTHING_LEFT,
+                tr("Nothing is left: the shapes do not overlap that way."),
+            )],
+        );
     }
     let gone: Vec<ObjectId> = if keep {
         vec![]
@@ -186,7 +203,14 @@ pub fn edits(
         .chain(result.into_iter().map(|shape| PlanEdit::Add { shape }))
         .collect();
     let notes = if open > 0 {
-        vec![ToolNote::OpenLeftOut(open)]
+        vec![ToolNote::warning(
+            OPEN_LEFT_OUT,
+            tr_n(
+                open as u64,
+                "{n} open shape was left out.",
+                "{n} open shapes were left out.",
+            ),
+        )]
     } else {
         vec![]
     };

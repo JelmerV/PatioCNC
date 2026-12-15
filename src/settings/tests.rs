@@ -251,3 +251,23 @@ fn a_field_applies_while_its_condition_holds() {
     bad.swap(0, 2);
     assert_eq!(check_form(&bad), Err(FormError::BadCondition("when_flag")));
 }
+
+#[test]
+fn a_tool_that_left_the_project_is_refused_and_refreshed_to_none() {
+    let tools = ctx_tools();
+    let ctx = FieldContext { tools: &tools };
+    let mut v = Values::defaults(FORM);
+    v.set("cutter", FieldValue::Tool(Some(tools[0].id.clone())), &ctx)
+        .unwrap();
+    assert_eq!(v.check(&ctx), Ok(()));
+    // another project: the id names nothing
+    let other = FieldContext::default();
+    assert!(matches!(
+        v.check(&other),
+        Err(FieldError::UnknownTool { .. })
+    ));
+    assert!(v.refresh(&other));
+    assert_eq!(v.get("cutter"), Some(&FieldValue::Tool(None)));
+    assert!(!v.refresh(&other), "nothing left to refresh");
+    assert_eq!(v.check(&other), Ok(()));
+}

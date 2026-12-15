@@ -127,9 +127,20 @@ impl App {
         }
     }
 
+    /// The values of tool `t`, first put right for this project: a cutter the project does not have goes back to the field's
+    /// default (the values outlive the project they were set in).
+    fn tool_values(&mut self, t: &'static dyn ShapeTool) -> Values {
+        let fctx = FieldContext {
+            tools: &self.doc.data().tools,
+        };
+        let v = self.tools.host.values(t);
+        v.refresh(&fctx);
+        v.clone()
+    }
+
     /// The plan of tool `t` with its current values: the cached one while it is current, else a new one.
     fn shape_tool_plan(&mut self, t: &'static dyn ShapeTool) -> Option<ToolPlan> {
-        let values = self.tools.host.values(t).clone();
+        let values = self.tool_values(t);
         let ctx = self.tool_ctx(t.descriptor());
         let key = ctx.key(t.descriptor().id, &values);
         if let Some(p) = self.tools.host.plan.as_ref().filter(|p| p.key == key) {
@@ -193,8 +204,9 @@ impl App {
 
     /// Commits tool `id` with field `key` set to `v` first (Align's buttons). True when the drawing changed.
     pub fn apply_shape_tool_with(&mut self, id: ToolId, set: &[(&str, FieldValue)]) -> bool {
-        let tools_list = self.doc.data().tools.clone();
-        let fctx = FieldContext { tools: &tools_list };
+        let fctx = FieldContext {
+            tools: &self.doc.data().tools,
+        };
         for (k, v) in set {
             if !self.tools.host.set(id, k, v.clone(), &fctx) {
                 return false;
@@ -212,7 +224,7 @@ impl App {
         }
         let key = {
             use std::hash::{Hash, Hasher};
-            let values = self.tools.host.values(t).clone();
+            let values = self.tool_values(t);
             let mut h = std::collections::hash_map::DefaultHasher::new();
             self.tool_ctx(t.descriptor())
                 .key(t.descriptor().id, &values)
@@ -233,8 +245,9 @@ impl App {
     /// plan's notes.
     pub fn try_tool(&mut self, id: ToolId, set: &[(&str, FieldValue)]) -> Option<String> {
         let t = tools::find(id)?;
-        let tools_list = self.doc.data().tools.clone();
-        let fctx = FieldContext { tools: &tools_list };
+        let fctx = FieldContext {
+            tools: &self.doc.data().tools,
+        };
         for (k, v) in set {
             assert!(self.tools.host.set(id, k, v.clone(), &fctx), "{k}");
         }
@@ -302,6 +315,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         return;
     }
     let owner = d.id.0;
+    app.tool_values(t);
     app.shape_tool_preview(t);
     let avail = t.available(&app.tool_ctx(d));
     let line = status(app, d, &avail);
@@ -353,8 +367,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 crate::csd::scroll(ui, 96.0, |ui| {
                     ui.label(&line);
                     ui.add_space(6.0);
-                    let tools_list = app.doc.data().tools.clone();
-                    let fctx = FieldContext { tools: &tools_list };
+                    let fctx = FieldContext {
+                        tools: &app.doc.data().tools,
+                    };
                     crate::fields::form(ui, owner, app.tools.host.values(t), &fctx);
                     if let Some(f) = extras(d.id) {
                         f(ui, app);

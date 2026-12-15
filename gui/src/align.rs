@@ -200,8 +200,8 @@ pub fn popover(
     );
     // the label column as wide as its longest label, so no label runs out of the panel (a fixed width did with "(2+)" at a larger scale)
     let lw = {
-        let font = egui::TextStyle::Body.resolve(&ctx.style());
-        ctx.fonts(|f| {
+        let font = egui::TextStyle::Body.resolve(&ctx.global_style());
+        ctx.fonts_mut(|f| {
             [t_stock, t_each, t_dist]
                 .iter()
                 .map(|t| {
@@ -212,7 +212,7 @@ pub fn popover(
                 .fold(0.0_f32, f32::max)
         }) + 4.0
     };
-    let pop_id = egui::Id::new("align_pop");
+    let pop_id = egui::Id::unique("align_pop");
     // kept inside the drawing area at its real width (from the last frame)
     let pop_w = ctx
         .memory(|m| m.area_rect(pop_id))
@@ -225,7 +225,7 @@ pub fn popover(
         ))
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style())
-                .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                .inner_margin(egui::Margin::symmetric(8, 6))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(2.0, 4.0);
                     let row = |ui: &mut egui::Ui,
@@ -365,7 +365,7 @@ pub fn popover(
         )
     });
     let outside = pos.is_some_and(|p| !resp.response.rect.contains(p) && !btn.contains(p));
-    if (clicked && outside) || (esc && !ctx.wants_keyboard_input()) {
+    if (clicked && outside) || (esc && !ctx.egui_wants_keyboard_input()) {
         align.open = false;
     }
     edited

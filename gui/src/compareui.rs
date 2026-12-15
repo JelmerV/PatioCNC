@@ -101,7 +101,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                                         let r = ui.add(
                                             egui::Button::new(format!("• {text}"))
                                                 .frame(false)
-                                                .wrap(true),
+                                                .wrap(),
                                         );
                                         let r = if c.shape.is_some() {
                                             r.on_hover_text(tr("Click to select it"))
@@ -148,7 +148,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     if let Some(id) = open_op {
         app.ui.show_operations();
         app.ui.collapsed.remove(&id);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("op_scroll_target"), id));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("op_scroll_target"), id));
     }
     if close {
         app.ui.win.compare = false;

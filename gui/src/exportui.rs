@@ -25,7 +25,7 @@ pub fn post_info(
     split: bool,
 ) -> Result<patiocnc_core::post::describe::ExportInfo, String> {
     let stale = app.gen_stale();
-    let key = egui::Id::new((
+    let key = egui::Id::unique((
         "export_post_info",
         app.tp.state.out_ver,
         split,
@@ -106,7 +106,7 @@ pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
     ui.horizontal(|ui| {
         let label = ui.add(egui::Label::new(tr("Work coordinates")).sense(egui::Sense::hover()));
         crate::widgets::wait_for_field(ui.ctx(), &label, tr("Work coordinates"));
-        let r = egui::ComboBox::from_id_source("wcs_pick")
+        let r = egui::ComboBox::from_id_salt("wcs_pick")
             .width(70.0)
             .selected_text(cur)
             .show_ui(ui, |ui| {
@@ -131,7 +131,7 @@ pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
 fn review(ui: &mut egui::Ui, doc: &crate::app::Document, tp: &mut crate::app::Toolpaths) -> bool {
     let mut fix = false;
     egui::CollapsingHeader::new(tr("Review job")).default_open(true).show(ui,|ui|{
-        egui::ScrollArea::vertical().id_source("export_review").max_height(220.0).show(ui,|ui|{
+        egui::ScrollArea::vertical().id_salt("export_review").max_height(220.0).show(ui,|ui|{
             let d=doc.data();let s=&d.stock;
             ui.label(format!("{}: {} × {} × {}",tr("Stock"),crate::widgets::fmt_len(ui,s.w),crate::widgets::fmt_len(ui,s.h),crate::widgets::fmt_len(ui,s.t)));
             let xy=match s.zr.as_str(){"lr"=>tr("Lower right"),"ul"=>tr("Upper left"),"ur"=>tr("Upper right"),"c"=>tr("Centre"),_=>tr("Lower left")};
@@ -225,7 +225,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     let name = app.file_stem("output");
     let (mut close, mut go) = (false, false);
     egui::Window::new("Export G-code").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Export G-code", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
+        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Export G-code", ctx.content_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Export G-code"), true) { close = true; }
         ui.add_space(8.0);

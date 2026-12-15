@@ -78,7 +78,7 @@ pub fn dialog(
             ui.add_space(4.0);
             ui.label(tr("It adds an ordinary Pocket operation over a rectangle as big as the stock, so you can still change it in the Operations panel."));
         }) { close = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         let (c, _) = crate::zoomcard::seg2(ui, [tr("Stock top"), tr("Spoilboard")], [tr("Flatten the top of the material"), tr("Level the bed the material sits on")], tools.surface.spoil as usize);
         if let Some(i) = c { tools.surface.spoil = i == 1; if let Some(s) = tools.surface.spec.as_mut() { s.depth = if i == 1 { 1.0 } else { 0.5 }; s.pass = s.pass.min(s.depth); } }
         ui.add_space(6.0);

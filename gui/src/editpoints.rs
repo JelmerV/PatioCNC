@@ -1,5 +1,5 @@
 //! The Edit points window: the points of one shape are dragged, added and removed on the canvas; this window says what is being edited and
-//! simplifies the shape. Rounding or bevelling the selected points is the Fillet and chamfer window (it works on the selected points while
+//! simplifies the shape. CornerRadius or bevelling the selected points is the Fillet and chamfer window (it works on the selected points while
 //! points are being edited).
 use crate::app::{App, Level, Mode};
 use eframe::egui;
@@ -95,7 +95,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.add_space(4.0);
             ui.label(tr("To round or bevel selected corners, open Fillet and chamfer: while points are being edited it works on the selected points."));
         }) { close = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
             ui.label(patiocnc_core::i18n::tr_nf(n as u64, "{n} point, {k} selected.", "{n} points, {k} selected.", &[("k", &k)]));
             if !plain { crate::msg::line(ui, Level::Warning, tr("Changing a point turns this rectangle or ellipse into a plain polygon.")); }
             ui.add_space(6.0);

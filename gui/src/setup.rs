@@ -279,6 +279,7 @@ fn card(ui: &mut egui::Ui, w: f32, on: bool, title: &str, sub: &str) -> bool {
         crate::theme::radius::M,
         fill,
         egui::Stroke::new(1.0_f32, stroke),
+        egui::StrokeKind::Middle,
     );
     let (c1, c2) = if on {
         (v.selection.stroke.color, v.selection.stroke.color)
@@ -381,7 +382,13 @@ fn tile_at(
     let p = ui
         .painter()
         .with_clip_rect(rect.expand(1.0).intersect(ui.clip_rect()));
-    p.rect(rect, crate::theme::radius::L, fill, stroke);
+    p.rect(
+        rect,
+        crate::theme::radius::L,
+        fill,
+        stroke,
+        egui::StrokeKind::Middle,
+    );
     draw(&p, rect.shrink2(egui::vec2(14.0, 12.0)), ink, weak);
     if on {
         let c = egui::pos2(rect.max.x - 18.0, rect.min.y + 18.0);
@@ -506,7 +513,7 @@ fn title(ui: &mut egui::Ui, t: &str) {
 }
 
 fn sub(ui: &mut egui::Ui, t: &str) {
-    ui.add(egui::Label::new(egui::RichText::new(t).weak()).wrap(true));
+    ui.add(egui::Label::new(egui::RichText::new(t).weak()).wrap());
 }
 
 // A picture of a wooden ruler and a sheet of wood: the colours of the real things, the same in both themes.
@@ -517,7 +524,13 @@ const WOOD_INK: Color32 = Color32::from_rgb(0x6f, 0x5a, 0x28);
 /// A ruler for the unit tiles: ticks every unit, longer every fifth (mm) or at the halves (inches).
 fn ruler(p: &egui::Painter, r: egui::Rect, inches: bool) {
     let bar = egui::Rect::from_min_size(r.min, egui::vec2(r.width(), 30.0));
-    p.rect(bar, 3.0, WOOD, egui::Stroke::new(1.0_f32, WOOD_EDGE));
+    p.rect(
+        bar,
+        3.0,
+        WOOD,
+        egui::Stroke::new(1.0_f32, WOOD_EDGE),
+        egui::StrokeKind::Middle,
+    );
     let n = if inches { 8 } else { 20 };
     let ink = WOOD_INK;
     for k in 1..n {
@@ -774,7 +787,7 @@ fn machine_step(ui: &mut egui::Ui, w: &mut Wizard) {
                     }
                     // a machine chosen before (coming back to this step) is brought into view once
                     if on {
-                        let key = egui::Id::new(("setup_seen", cell.unwrap_or(usize::MAX)));
+                        let key = egui::Id::unique(("setup_seen", cell.unwrap_or(usize::MAX)));
                         if !ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(false) {
                             ui.data_mut(|d| d.insert_temp(key, true));
                             ui.scroll_to_rect(trect, None);
@@ -817,14 +830,14 @@ fn details_step(ui: &mut egui::Ui, w: &mut Wizard) {
 /// The chosen machine: its work area drawn to scale, a name to change, and the figures that matter.
 fn spec_card(ui: &mut egui::Ui, w: &mut Wizard) {
     let acc = accent(ui);
-    egui::Frame::none().fill(ui.visuals().widgets.inactive.weak_bg_fill).stroke(ui.visuals().widgets.noninteractive.bg_stroke).rounding(crate::theme::radius::L).inner_margin(12.0).show(ui, |ui| {
+    egui::Frame::NONE.fill(ui.visuals().widgets.inactive.weak_bg_fill).stroke(ui.visuals().widgets.noninteractive.bg_stroke).corner_radius(crate::theme::radius::L).inner_margin(12.0).show(ui, |ui| {
         ui.horizontal(|ui| {
             // the work area, to scale in a 110 x 76 box
             let (box_rect, _) = ui.allocate_exact_size(egui::vec2(124.0, 84.0), egui::Sense::hover());
             let (mx, my) = (w.machine.x.max(1.0), w.machine.y.max(1.0));
             let k = ((box_rect.width() - 8.0) / mx as f32).min((box_rect.height() - 8.0) / my as f32);
             let r = egui::Rect::from_center_size(box_rect.center(), egui::vec2(mx as f32 * k, my as f32 * k));
-            ui.painter().rect(r, 3.0, WOOD, egui::Stroke::new(1.5_f32, WOOD_EDGE));
+            ui.painter().rect(r, 3.0, WOOD, egui::Stroke::new(1.5_f32, WOOD_EDGE), egui::StrokeKind::Middle);
             ui.painter().circle_filled(r.left_bottom(), 3.5, acc);
             ui.add_space(8.0);
             ui.vertical(|ui| {
@@ -842,9 +855,9 @@ fn spec_card(ui: &mut egui::Ui, w: &mut Wizard) {
         });
         if let Some(c) = w.pick.and_then(|i| setup::catalog().get(i)) {
             ui.add_space(6.0);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Figures published by the maker; check them against your machine's manual.")).weak()).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("Figures published by the maker; check them against your machine's manual.")).weak()).wrap());
             ui.hyperlink_to(tr("Maker's product page"), &c.source);
-            if !c.note.is_empty() { ui.add(egui::Label::new(egui::RichText::new(&c.note).weak().small()).wrap(true)); }
+            if !c.note.is_empty() { ui.add(egui::Label::new(egui::RichText::new(&c.note).weak().small()).wrap()); }
         }
     });
 }
@@ -919,13 +932,13 @@ fn adjust_form(ui: &mut egui::Ui, w: &mut Wizard) {
         crate::widgets::combo_fit(ui, &choices.iter().map(|c| c.1).collect::<Vec<_>>()).max(100.0);
     egui::Grid::new("setup_ctl").num_columns(2).spacing([SP, 8.0]).show(ui, |ui| {
         key(ui, tr("G-code output for"));
-        egui::ComboBox::from_id_source("setup_post").width(gw).selected_text(post_name(&w.machine.post)).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("setup_post").width(gw).selected_text(post_name(&w.machine.post)).show_ui(ui, |ui| {
             for (post, name) in choices { ui.selectable_value(&mut w.machine.post, post, name); }
         });
         ui.end_row();
         key(ui, tr("Rigidity"));
         let cur = patiocnc_core::feeds::RIGIDITY.iter().find(|r| r.0 == w.machine.rigid).map_or("", |r| tr(r.1));
-        egui::ComboBox::from_id_source("setup_rigid").selected_text(cur).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("setup_rigid").selected_text(cur).show_ui(ui, |ui| {
             for (id, name) in patiocnc_core::feeds::RIGIDITY { ui.selectable_value(&mut w.machine.rigid, id.to_string(), tr(name)); }
         }).response.on_hover_text(tr("How stiff the machine is: the feeds and speeds suggestion takes heavier chips and deeper cuts from a stiffer one. Start with light unless you know better"));
         ui.end_row();
@@ -1079,6 +1092,7 @@ fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
                 crate::theme::radius::L,
                 v.widgets.inactive.weak_bg_fill,
                 v.widgets.noninteractive.bg_stroke,
+                egui::StrokeKind::Middle,
             );
             let (ink, weak) = (v.text_color(), v.weak_text_color());
             let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
@@ -1122,13 +1136,13 @@ fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
 /// Dims the program behind the window so that the window is the one thing to look at. It is an area of its own, shown before the
 /// window so it lies under it; it takes no clicks.
 fn dim(ctx: &egui::Context) {
-    egui::Area::new(egui::Id::new("setup_dim"))
+    egui::Area::new(egui::Id::unique("setup_dim"))
         .order(egui::Order::Middle)
         .fixed_pos(egui::Pos2::ZERO)
         .interactable(false)
         .show(ctx, |ui| {
             ui.painter()
-                .rect_filled(ctx.screen_rect(), 0.0, crate::theme::tokens(ctx).scrim);
+                .rect_filled(ctx.content_rect(), 0.0, crate::theme::tokens(ctx).scrim);
         });
 }
 
@@ -1140,7 +1154,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         (false, false, false, false, false, false);
     dim(ctx);
     let name = tr("Setup assistant");
-    let scr = ctx.screen_rect();
+    let scr = ctx.content_rect();
     let win_w = WIN_W.min(scr.width() - 40.0).max(640.0);
     // one size for every step, so the window does not jump about
     let body_h = (scr.height() - 130.0).clamp(380.0, 580.0);
@@ -1158,7 +1172,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 ui.set_min_height(body_h);
                 dots(ui, app.ui.setup.step);
                 ui.add_space(8.0);
-                egui::ScrollArea::vertical().id_source("setup_body").max_height(body_h - 80.0).auto_shrink([false, false]).show_following(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("setup_body").max_height(body_h - 80.0).auto_shrink([false, false]).show_following(ui, |ui| {
                     ui.set_width(pane_w - 14.0);
                     match app.ui.setup.step {
                         0 => units_step(ui, &mut app.ui.setup),

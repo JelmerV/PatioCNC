@@ -99,7 +99,7 @@ fn machine_stock_chip(ui: &mut Ui, d: &patiocnc_core::model::ProjectData, machin
         .unwrap_or_default();
     let mut edit = false;
     egui::Frame::group(ui.style())
-        .rounding(crate::theme::radius::M)
+        .corner_radius(crate::theme::radius::M)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -267,7 +267,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             if !ops && !in_ops && crate::widgets::sidebar_header(ui, "machine", tr("Machine")) {
                 ui.horizontal(|ui| {
                     let mw = (ui.available_width() - 10.0).max(80.0);
-                    egui::ComboBox::from_id_source("project_machine")
+                    egui::ComboBox::from_id_salt("project_machine")
                         .width(mw)
                         .selected_text(elide(ui, &mach_name, mw - 30.0))
                         .show_ui(ui, |ui| {
@@ -285,7 +285,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                 .clicked()
                             {
                                 open_machines = true;
-                                ui.close_menu();
+                                ui.close();
                             }
                         });
                 });
@@ -486,7 +486,7 @@ pub(super) fn long_name_r(ui: &mut Ui, text: &str, reserve: f32) {
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.set_width(w);
-            ui.add(egui::Label::new(egui::RichText::new(text).strong()).truncate(true))
+            ui.add(egui::Label::new(egui::RichText::new(text).strong()).truncate())
                 .on_hover_text(text);
         },
     );

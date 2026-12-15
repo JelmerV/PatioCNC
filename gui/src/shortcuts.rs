@@ -130,11 +130,11 @@ fn keys(ui: &mut Ui, combo: &str) {
             };
             let fill = ui.visuals().widgets.inactive.bg_fill;
             let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(fill)
                 .stroke(stroke)
-                .rounding(crate::theme::radius::S)
-                .inner_margin(egui::Margin::symmetric(6.0, 1.0))
+                .corner_radius(crate::theme::radius::S)
+                .inner_margin(egui::Margin::symmetric(6, 1))
                 .show(ui, |ui| {
                     ui.label(
                         egui::RichText::new(part)
@@ -198,7 +198,7 @@ pub fn window(ctx: &egui::Context, open: &mut bool) {
         .current_pos(crate::csd::spot(
             ctx,
             "Keyboard shortcuts",
-            ctx.screen_rect().center(),
+            ctx.content_rect().center(),
         ))
         .show(
             ctx,
@@ -207,7 +207,7 @@ pub fn window(ctx: &egui::Context, open: &mut bool) {
                     close = true;
                 }
                 egui::ScrollArea::vertical()
-                    .max_height((ctx.screen_rect().height() - 140.0).max(200.0))
+                    .max_height((ctx.content_rect().height() - 140.0).max(200.0))
                     .auto_shrink([true, true])
                     .show_following(ui, |ui| {
                         ui.horizontal_top(|ui| {

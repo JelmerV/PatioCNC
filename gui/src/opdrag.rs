@@ -2,13 +2,13 @@
 use eframe::egui::{self, Rect, Ui};
 use patiocnc_core::ids::OperationId;
 fn key() -> egui::Id {
-    egui::Id::new("operation_drag")
+    egui::Id::unique("operation_drag")
 }
 pub fn handle(ui: &Ui, rect: Rect, id: OperationId) {
     let r = ui
         .interact(
             rect,
-            ui.id().with(("operation_grip", id)),
+            ui.scope_id().with(("operation_grip", id)),
             egui::Sense::drag(),
         )
         .on_hover_cursor(egui::CursorIcon::Grab)

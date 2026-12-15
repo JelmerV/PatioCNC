@@ -122,10 +122,9 @@ jobs:
     runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v7
-      # objc2 0.4 (through eframe 0.27 / winit 0.29) does not compile with Rust 1.100: stay on 1.99 until eframe is updated
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.99.1"
+          toolchain: stable
       - name: Build the dmg
         run: sh ./packaging/build-dmg.sh
       - name: Verify the universal app

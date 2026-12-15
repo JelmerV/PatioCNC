@@ -44,7 +44,7 @@ fn in_state(ui: &mut Ui, state: State, add: impl FnOnce(&mut Ui, bool)) {
             _ => {}
         }
         if state == State::Disabled {
-            ui.set_enabled(false);
+            ui.disable();
         }
         add(ui, state == State::Selected);
     });
@@ -57,6 +57,7 @@ fn focus_ring(ui: &Ui, r: egui::Rect) {
         r,
         radius::M,
         egui::Stroke::new(theme::stroke::FOCUS, k.focus),
+        egui::StrokeKind::Middle,
     );
 }
 
@@ -74,14 +75,14 @@ pub fn window(ctx: &egui::Context) {
         return;
     }
     let k = theme::tokens(ctx);
-    let screen = ctx.screen_rect();
-    egui::Area::new(egui::Id::new("component-gallery"))
+    let screen = ctx.content_rect();
+    egui::Area::new(egui::Id::unique("component-gallery"))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
-            egui::Frame::none()
+            egui::Frame::NONE
                 .fill(k.surface_window)
-                .inner_margin(egui::Margin::same(space::L))
+                .inner_margin(egui::Margin::same((space::L) as i8))
                 .show(ui, |ui| {
                     ui.set_min_size(screen.size() - Vec2::splat(2.0 * space::L));
                     ui.set_max_size(screen.size() - Vec2::splat(2.0 * space::L));
@@ -152,7 +153,7 @@ fn page(ui: &mut Ui) {
             components::empty_state(ui, "No operations yet: add them in Operations.");
             components::section_header(ui, "Card and table");
             egui::Frame::group(ui.style())
-                .rounding(radius::M)
+                .corner_radius(radius::M)
                 .show(ui, |ui| {
                     egui::Grid::new("gallery-table")
                         .striped(true)
@@ -242,7 +243,7 @@ fn states(ui: &mut Ui) {
                 ui.weak("mm");
             });
             state_row(ui, "Combo box", |ui, s, _| {
-                egui::ComboBox::from_id_source(("gallery-combo", s as u8))
+                egui::ComboBox::from_id_salt(("gallery-combo", s as u8))
                     .selected_text("Outside")
                     .width(100.0)
                     .show_ui(ui, |_| {});
@@ -264,8 +265,8 @@ fn states(ui: &mut Ui) {
 /// the advanced settings folded, and one primary action.
 fn form(ui: &mut Ui) {
     egui::Frame::group(ui.style())
-        .rounding(radius::M)
-        .inner_margin(egui::Margin::same(space::L))
+        .corner_radius(radius::M)
+        .inner_margin(egui::Margin::same((space::L) as i8))
         .show(ui, |ui| {
             ui.set_width(360.0);
             ui.label(RichText::new("Operation settings").heading());
@@ -275,7 +276,7 @@ fn form(ui: &mut Ui) {
                 .spacing(Vec2::new(space::L, space::S))
                 .show(ui, |ui| {
                     ui.label("Tool");
-                    egui::ComboBox::from_id_source("gallery-tool")
+                    egui::ComboBox::from_id_salt("gallery-tool")
                         .selected_text("6 mm end mill")
                         .width(180.0)
                         .show_ui(ui, |_| {});
@@ -362,6 +363,7 @@ fn colours(ui: &mut Ui, k: &theme::Tokens) {
             radius::S,
             fill,
             egui::Stroke::new(theme::stroke::HAIRLINE, k.line_subtle),
+            egui::StrokeKind::Middle,
         );
         ui.painter().text(
             r.left_center() + Vec2::new(space::S, 0.0),
@@ -400,8 +402,8 @@ mod tests {
                 &crate::theme::Desktop::default(),
             );
             crate::theme::apply_style(&ctx, &t);
-            let _ = ctx.run(eframe::egui::RawInput::default(), |ctx| {
-                eframe::egui::CentralPanel::default().show(ctx, super::page);
+            let _ = crate::headless::run_ui(&ctx, eframe::egui::RawInput::default(), |ui| {
+                eframe::egui::CentralPanel::default().show(ui, super::page);
             });
         }
     }

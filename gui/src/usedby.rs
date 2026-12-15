@@ -47,8 +47,8 @@ pub fn row(ui: &mut egui::Ui, d: &ProjectData, sel: &Selection) -> Outcome {
                 if *linked>0&&ui.small_button("×").on_hover_text(tr("Detach the selected shapes from this operation only")).clicked(){out.action=Some((*id,Membership::Remove));}
             });
         }
-        ui.menu_button(tr("+ Add operation"),|ui|{
-            for (id,name,count,_) in &entries {if ui.add_enabled(*count<total,egui::Button::new(name)).on_disabled_hover_text(tr("Every selected shape already uses this operation")).clicked(){out.action=Some((*id,Membership::Add));ui.close_menu();}}
+        crate::widgets::menu_button(ui, tr("+ Add operation"),|ui|{
+            for (id,name,count,_) in &entries {if ui.add_enabled(*count<total,egui::Button::new(name)).on_disabled_hover_text(tr("Every selected shape already uses this operation")).clicked(){out.action=Some((*id,Membership::Add));ui.close();}}
             if entries.is_empty(){ui.weak(tr("Create an operation using the buttons in the operations panel."));}
         });
     });
@@ -76,7 +76,8 @@ mod tests {
         let mut frame = |events: Vec<egui::Event>, d: &mut ProjectData| {
             time += 0.1;
             text.clear();
-            let out = ctx.run(
+            let out = crate::headless::run_ui(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -86,8 +87,8 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| result = row(ui, d, &sel));
+                |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| result = row(ui, d, &sel));
                 },
             );
             if let Some(a) = result.action.take() {

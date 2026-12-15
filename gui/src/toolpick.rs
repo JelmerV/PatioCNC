@@ -99,7 +99,7 @@ fn words(q: &str) -> Vec<String> {
 #[allow(clippy::too_many_arguments)]
 pub fn picker(
     ui: &mut Ui,
-    id: impl std::hash::Hash,
+    id: impl std::hash::Hash + std::fmt::Debug,
     width: f32,
     shown: String,
     current: Option<&str>,
@@ -108,11 +108,11 @@ pub fn picker(
     tools: &[Tool],
     only: impl Fn(&Tool) -> bool,
 ) -> (egui::Response, Option<Picked>) {
-    let cid = egui::Id::new(id);
+    let cid = egui::Id::unique(id);
     let (qid, oid) = (cid.with("q"), cid.with("opened"));
     let mut picked: Option<Picked> = None;
     let mut keep = false;
-    let out = egui::ComboBox::from_id_source(cid).width(width).height(460.0).selected_text(shown).show_ui(ui, |ui| {
+    let out = egui::ComboBox::from_id_salt(cid).width(width).height(460.0).selected_text(shown).show_ui(ui, |ui| {
         ui.set_min_width(width.max(280.0));
         let first = !ui.data(|d| d.get_temp::<bool>(oid)).unwrap_or(false);
         let mut q: String = ui.data(|d| d.get_temp(qid)).unwrap_or_default();
@@ -158,7 +158,7 @@ pub fn picker(
                 let g: Vec<&&Tool> = list.iter().filter(|t| t.sys == sys).collect();
                 if g.is_empty() { continue; }
                 let sys_cur = g.iter().any(|t| current == Some(t.id.as_str()));
-                let mut h = egui::CollapsingHeader::new(egui::RichText::new(format!("{label}  ({})", g.len())).strong()).id_source(("toolpick_sys", sys)).default_open(sys_cur);
+                let mut h = egui::CollapsingHeader::new(egui::RichText::new(format!("{label}  ({})", g.len())).strong()).id_salt(("toolpick_sys", sys)).default_open(sys_cur);
                 if searching || (first && sys_cur && !job_shown) { h = h.open(Some(true)); }
                 h.show(ui, |ui| {
                     let mut kinds: Vec<(usize, &str)> = g.iter().map(|t| toollib::category(&t.shape)).collect();
@@ -167,7 +167,7 @@ pub fn picker(
                     for (ko, kname) in kinds {
                         let in_kind: Vec<&&&Tool> = g.iter().filter(|t| toollib::category(&t.shape).0 == ko).collect();
                         let kind_cur = in_kind.iter().any(|t| current == Some(t.id.as_str()));
-                        let mut kh = egui::CollapsingHeader::new(egui::RichText::new(format!("{kname}  ({})", in_kind.len())).small().weak()).id_source(("toolpick_kind", sys, ko)).default_open(kind_cur);
+                        let mut kh = egui::CollapsingHeader::new(egui::RichText::new(format!("{kname}  ({})", in_kind.len())).small().weak()).id_salt(("toolpick_kind", sys, ko)).default_open(kind_cur);
                         if searching || (first && kind_cur && !job_shown) { kh = kh.open(Some(true)); }
                         kh.show(ui, |ui| {
                             for t in in_kind {
@@ -183,15 +183,14 @@ pub fn picker(
         });
         ui.separator();
         if ui.selectable_label(false, tr("Manage tools…")).on_hover_text(tr("Open the tool library")).clicked() { picked = Some(Picked::Manage); }
-        if picked.is_some() { ui.close_menu(); }
+        if picked.is_some() { ui.close(); }
         ui.data_mut(|d| d.insert_temp(qid, q));
         // egui closes a combo popup on any click inside it; a click on a group header or the search box should leave it open
         let inside = ui.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| ui.min_rect().expand(8.0).contains(p)));
         if inside && picked.is_none() { keep = true; }
     });
     if keep {
-        let pid = ui.make_persistent_id(egui::Id::new(cid)).with("popup");
-        ui.memory_mut(|m| m.open_popup(pid));
+        crate::widgets::reopen_combo(ui, cid);
     }
     if out.inner.is_none() {
         ui.data_mut(|d| {

@@ -36,7 +36,7 @@ fn field_w(ui: &Ui) -> f32 {
 /// A combo box over `items`, showing `name(item)`. Returns the item picked when it changed.
 fn pick<T: Copy + PartialEq>(
     ui: &mut Ui,
-    id: impl std::hash::Hash,
+    id: impl std::hash::Hash + std::fmt::Debug,
     w: f32,
     cur: T,
     items: &[T],
@@ -44,7 +44,7 @@ fn pick<T: Copy + PartialEq>(
     tip: &str,
 ) -> Option<T> {
     let mut got = None;
-    let r = egui::ComboBox::from_id_source(id)
+    let r = egui::ComboBox::from_id_salt(id)
         .width(w)
         .selected_text(name(cur))
         .show_ui(ui, |ui| {

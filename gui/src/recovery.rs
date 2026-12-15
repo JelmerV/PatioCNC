@@ -325,17 +325,17 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     }
     let mut restore = None;
     let mut later = false;
-    egui::Area::new(egui::Id::new("recovery_shield"))
+    egui::Area::new(egui::Id::unique("recovery_shield"))
         .movable(false)
         .order(egui::Order::Foreground)
-        .fixed_pos(ctx.screen_rect().min)
+        .fixed_pos(ctx.content_rect().min)
         .show(ctx, |ui| {
             let (r, _) =
-                ui.allocate_exact_size(ctx.screen_rect().size(), egui::Sense::click_and_drag());
+                ui.allocate_exact_size(ctx.content_rect().size(), egui::Sense::click_and_drag());
             ui.painter()
                 .rect_filled(r, 0.0, crate::theme::tokens(ctx).scrim);
         });
-    let dialog_id = egui::Id::new("recovery_dialog");
+    let dialog_id = egui::Id::unique("recovery_dialog");
     egui::Area::new(dialog_id).order(egui::Order::Foreground).movable(false).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui| {
       egui::Frame::popup(ui.style()).show(ui,crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(440.0));
@@ -347,7 +347,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.group(|ui| {
                     let name = Path::new(&candidate.original).file_name()
                         .map(|name| name.to_string_lossy()).unwrap_or_else(|| tr("Untitled").into());
-                    ui.add(egui::Label::new(egui::RichText::new(name).strong()).truncate(true)).on_hover_text(&candidate.original);
+                    ui.add(egui::Label::new(egui::RichText::new(name).strong()).truncate()).on_hover_text(&candidate.original);
                     ui.weak(tr_f("Recovery saved {minutes} minutes ago",&[("minutes",&(now().saturating_sub(candidate.saved)/60))]));
                     if ui.button(tr("Restore copy")).clicked(){restore=Some(candidate.file.clone());}
                 });

@@ -42,6 +42,8 @@ mod fingers;
 mod fuzz;
 mod gallery;
 mod groupask;
+#[cfg(test)]
+mod headless;
 mod histui;
 mod hoverlink;
 mod icons;
@@ -176,7 +178,11 @@ fn main() -> eframe::Result<()> {
         // Wayland compositors stop sending frame callbacks to windows on other workspaces; with vsync
         // the buffer swap then blocks the whole event loop, the ping goes unanswered and GNOME shows
         // "Application not responding". Without vsync the swap never blocks.
-        vsync: false,
+        // (eframe 0.38 no longer blocks on Wayland either way; this keeps X11 and Windows as they were.)
+        glow_options: eframe::egui_glow::GlowConfiguration {
+            vsync: false,
+            ..Default::default()
+        },
         ..Default::default()
     };
     eframe::run_native(
@@ -222,20 +228,21 @@ fn main() -> eframe::Result<()> {
                     ),
                 );
             }
-            Box::new(app)
+            Ok(Box::new(app))
         }),
     )
 }
 
 impl App {
     /// The left panel; the value is the rectangle the content took (with its margin), which must never be wider than the panel.
-    fn show_left(&mut self, ctx: &egui::Context) -> egui::InnerResponse<egui::Rect> {
-        egui::SidePanel::left("left")
+    fn show_left(&mut self, ui: &mut egui::Ui) -> egui::InnerResponse<egui::Rect> {
+        let ctx = ui.ctx().clone();
+        egui::Panel::left("left")
             .resizable(false)
-            .exact_width(left_w(ctx))
-            .frame(side_frame(ctx))
-            .show(ctx, |ui| {
-                egui::Frame::none()
+            .exact_size(left_w(&ctx))
+            .frame(side_frame(&ctx))
+            .show(ui, |ui| {
+                egui::Frame::NONE
                     .inner_margin(8.0)
                     .show(ui, |ui| panels::left_panel(ui, self))
                     .response
@@ -243,13 +250,14 @@ impl App {
             })
     }
     /// The right panel (see `show_left`).
-    fn show_right(&mut self, ctx: &egui::Context) -> egui::InnerResponse<egui::Rect> {
-        egui::SidePanel::right("right")
+    fn show_right(&mut self, ui: &mut egui::Ui) -> egui::InnerResponse<egui::Rect> {
+        let ctx = ui.ctx().clone();
+        egui::Panel::right("right")
             .resizable(false)
-            .exact_width(right_w(ctx))
-            .frame(side_frame(ctx))
-            .show(ctx, |ui| {
-                egui::Frame::none()
+            .exact_size(right_w(&ctx))
+            .frame(side_frame(&ctx))
+            .show(ui, |ui| {
+                egui::Frame::NONE
                     .inner_margin(8.0)
                     .show(ui, |ui| panels::right_panel(ui, self))
                     .response
@@ -269,7 +277,8 @@ impl eframe::App for App {
         clipboard::forward_shortcut(ctx, raw_input);
     }
 
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         if self.ui.gl_info.is_empty() {
             if let Some(gl) = frame.gl() {
                 self.ui.gl_info = about::gl_summary(gl);
@@ -280,7 +289,7 @@ impl eframe::App for App {
         }
         display_dpi::update(ctx, frame);
         self.ui.recovery.poll();
-        self.ui_frame(ctx);
+        self.ui_frame(ui);
         csd::focus_ring(ctx);
         wmstate::find(frame);
     }
@@ -288,7 +297,8 @@ impl eframe::App for App {
 
 impl App {
     /// One frame of the whole window: everything `update` does except the OpenGL information (so tests can run frames without a window).
-    pub(crate) fn ui_frame(&mut self, ctx: &egui::Context) {
+    pub(crate) fn ui_frame(&mut self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
         self.canvas.solo_op = self
             .canvas
             .solo_op
@@ -322,7 +332,8 @@ impl App {
             i.raw
                 .dropped_files
                 .first()
-                .and_then(|f| f.path.as_ref().map(|p| p.display().to_string()))
+                .filter(|f| !f.path().as_os_str().is_empty())
+                .map(|f| f.path().display().to_string())
         });
         if let Some(p) = dropped {
             if App::is_drawing(&p) {
@@ -366,7 +377,7 @@ impl App {
         // the step decides which panels there are (`workflow::panels`); the user's toggles can hide them
         let (want_left, want_right) = self.ui.panels();
         let (fit_left, fit_right) = csd::fit_panels(
-            ctx.screen_rect().width(),
+            ctx.content_rect().width(),
             MIN_CANVAS_W,
             left_w(ctx),
             right_w(ctx),
@@ -374,94 +385,95 @@ impl App {
             want_right,
         );
         self.ui.squeezed = (want_left && !fit_left, want_right && !fit_right);
-        egui::TopBottomPanel::top("menu")
-            .frame(bar_frame(ctx, self.ui.theme.header()).rounding(csd::corners(ctx, true)))
-            .show(ctx, |ui| {
+        egui::Panel::top("menu")
+            .frame(bar_frame(ctx, self.ui.theme.header()).corner_radius(csd::corners(ctx, true)))
+            .show(root, |ui| {
                 ui.set_min_height(csd::HEADER_H);
                 csd::header(ui, self)
             });
-        let r = egui::TopBottomPanel::bottom("status")
-            .frame(bar_frame(ctx, self.ui.theme.header()).rounding(csd::corners(ctx, false)))
-            .show(ctx, |ui| panels::status_bar(ui, self));
+        let r = egui::Panel::bottom("status")
+            .frame(bar_frame(ctx, self.ui.theme.header()).corner_radius(csd::corners(ctx, false)))
+            .show(root, |ui| panels::status_bar(ui, self));
         tour::note(ctx, "status", r.response.rect);
         if fit_left {
-            let r = self.show_left(ctx);
+            let r = self.show_left(root);
             tour::note(ctx, "left", r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
         }
         if fit_right {
-            let r = self.show_right(ctx);
+            let r = self.show_right(root);
             tour::note(ctx, "right", r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
         }
-        egui::TopBottomPanel::bottom("toolbar")
+        egui::Panel::bottom("toolbar")
             .frame(bar_frame(ctx, self.ui.theme.header()))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 panels::tool_bar(ui, &mut self.canvas, &mut self.ui)
             });
         let preview = self.ui.only_3d();
         if self.ui.crash_report.is_some() {
-            egui::TopBottomPanel::top("crashbar")
+            egui::Panel::top("crashbar")
                 .frame(
                     bar_frame(ctx, self.ui.theme.header())
-                        .inner_margin(egui::Margin::symmetric(10.0, 6.0)),
+                        .inner_margin(egui::Margin::symmetric(9, 5)),
                 )
-                .show(ctx, |ui| {
+                .show(root, |ui| {
                     crash::bar(ui, &mut self.ui.crash_report, self.ui.theme.dark)
                 });
         }
         if self.ui.error.is_some() {
-            egui::TopBottomPanel::top("msgbar")
+            egui::Panel::top("msgbar")
                 .frame(
                     bar_frame(ctx, self.ui.theme.header())
-                        .inner_margin(egui::Margin::symmetric(10.0, 6.0)),
+                        .inner_margin(egui::Margin::symmetric(9, 5)),
                 )
-                .show(ctx, |ui| panels::message_bar(ui, &mut self.ui));
+                .show(root, |ui| panels::message_bar(ui, &mut self.ui));
         }
         // a clamp the toolpath runs into is the most serious warning: it has a bar of its own for as long as it is so
         if !self.tp.state.clamp_hits.is_empty() && self.tp.state.output.is_some() {
-            egui::TopBottomPanel::top("clampbar")
+            egui::Panel::top("clampbar")
                 .frame(
                     bar_frame(ctx, self.ui.theme.header())
-                        .inner_margin(egui::Margin::symmetric(10.0, 6.0)),
+                        .inner_margin(egui::Margin::symmetric(9, 5)),
                 )
-                .show(ctx, |ui| panels::clamp_bar(ui, &self.tp, &mut self.ui));
+                .show(root, |ui| panels::clamp_bar(ui, &self.tp, &mut self.ui));
         }
         if !checkui::bar_findings(self).is_empty() {
-            egui::TopBottomPanel::top("checksbar")
+            egui::Panel::top("checksbar")
                 .frame(
                     bar_frame(ctx, self.ui.theme.header())
-                        .inner_margin(egui::Margin::symmetric(10.0, 6.0)),
+                        .inner_margin(egui::Margin::symmetric(9, 5)),
                 )
-                .show(ctx, |ui| checkui::bar(ui, &self.tp, &mut self.ui));
+                .show(root, |ui| checkui::bar(ui, &self.tp, &mut self.ui));
         }
         // dialogs may go anywhere in what the panels and bars leave, over the 3D half of the split view as well
         let split = self.ui.split_3d();
         self.canvas.split_rect = None;
         if split && self.ui.prefs.split_vertical {
-            let h = ctx.available_rect().height();
-            let r = egui::TopBottomPanel::bottom("split3d_vertical")
+            let h = root.available_rect_before_wrap().height();
+            let r = egui::Panel::bottom("split3d_vertical")
                 .resizable(true)
-                .default_height((h * 0.45).max(150.0))
-                .height_range(120.0..=(h - 160.0).max(121.0))
-                .frame(egui::Frame::none().fill(self.ui.theme.view()))
-                .show(ctx, |ui| view3d::preview(ui, self));
+                .default_size((h * 0.45).max(150.0))
+                .size_range(120.0..=(h - 160.0).max(121.0))
+                .frame(egui::Frame::NONE.fill(self.ui.theme.view()))
+                .show(root, |ui| view3d::preview(ui, self));
             self.canvas.split_rect = Some(r.response.rect);
         } else if split {
-            let w = ctx.available_rect().width();
-            let r = egui::SidePanel::right("split3d")
+            let w = root.available_rect_before_wrap().width();
+            let r = egui::Panel::right("split3d")
                 .resizable(true)
-                .default_width((w * 0.45).max(260.0))
-                .width_range(220.0..=(w - 260.0).max(221.0))
-                .frame(egui::Frame::none().fill(self.ui.theme.view()))
-                .show(ctx, |ui| {
+                .default_size((w * 0.45).max(260.0))
+                .size_range(220.0..=(w - 260.0).max(221.0))
+                .frame(egui::Frame::NONE.fill(self.ui.theme.view()))
+                .show(root, |ui| {
                     view3d::preview(ui, self);
                 });
             self.canvas.split_rect = Some(r.response.rect);
         }
+        canvas::set_central_rect(ctx, root.available_rect_before_wrap());
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(self.ui.theme.view()))
-            .show(ctx, |ui| {
+            .frame(egui::Frame::NONE.fill(self.ui.theme.view()))
+            .show(root, |ui| {
                 if preview {
                     view3d::preview(ui, self)
                 } else {
@@ -604,7 +616,7 @@ impl App {
 
         let busy = ctx.input(|i| i.pointer.any_down());
         // a drag or a typed value ends: its frames become one undo step (or none, when it ended where it began)
-        if !busy && !ctx.wants_keyboard_input() {
+        if !busy && !ctx.egui_wants_keyboard_input() {
             self.doc.end_continuous();
         }
         self.report_dropped_steps();
@@ -634,12 +646,18 @@ impl App {
 }
 
 fn bar_frame(ctx: &egui::Context, fill: egui::Color32) -> egui::Frame {
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(fill)
-        .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+        // egui 0.31 counts the stroke into a frame's size: the margin is a point smaller each side so the bars keep their height
+        .inner_margin(egui::Margin::symmetric(7, 3))
         .stroke(egui::Stroke::new(
             1.0_f32,
-            ctx.style().visuals.widgets.noninteractive.bg_stroke.color,
+            ctx.global_style()
+                .visuals
+                .widgets
+                .noninteractive
+                .bg_stroke
+                .color,
         ))
 }
 
@@ -677,7 +695,7 @@ fn start_size(saved: &Option<prefs::Win>, win_override: Option<[f32; 2]>) -> [f3
 
 /// Side panel frame without its own margin (the content adds it), so `exact_width` is the real outer width.
 fn side_frame(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::side_top_panel(&ctx.style()).inner_margin(0.0)
+    egui::Frame::side_top_panel(&ctx.global_style()).inner_margin(0.0)
 }
 
 #[cfg(test)]
@@ -714,7 +732,7 @@ mod icon_tests {
                 .entry(egui::ViewportId::ROOT)
                 .or_default()
                 .focused = Some(focused);
-            ctx.run(input, |ctx| app.ui_frame(ctx))
+            crate::headless::run_ui(ctx, input, |ui| app.ui_frame(ui))
         };
         // Warm up two frames so first-frame layout/focus repaints finish.
         let _ = run(&ctx, &mut app, true, 1.0);
@@ -762,10 +780,10 @@ mod layout_tests {
                 )),
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| {
-                widgets::set_inches(ctx, app.ui.disp_in);
-                let l = app.show_left(ctx);
-                let r = app.show_right(ctx);
+            let _ = crate::headless::run_ui(ctx, input, |ui| {
+                widgets::set_inches(ui.ctx(), app.ui.disp_in);
+                let l = app.show_left(ui);
+                let r = app.show_right(ui);
                 out = [
                     l.response.rect.width(),
                     l.inner.width(),

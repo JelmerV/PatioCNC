@@ -38,7 +38,13 @@ pub fn dlg_button(
         }
         _ => (v.bg_fill, v.bg_stroke, v.fg_stroke.color),
     };
-    ui.painter().rect(rect, crate::theme::radius::M, bg, stroke);
+    ui.painter().rect(
+        rect,
+        crate::theme::radius::M,
+        bg,
+        stroke,
+        egui::StrokeKind::Middle,
+    );
     let x0 = rect.center().x - (icon_w + gap + galley.size().x) / 2.0;
     paint_icon(
         ui.painter(),
@@ -174,8 +180,8 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
             // a Part's feature is picked on every instance at once: the bar says on how many
             if let Some(f) = patiocnc_core::parts::feature_label(app.doc.data(), app.doc.selection()) { ui.separator(); ui.label(f); }
         }
-        if let Some(msg) = app.ui.note.take() { let now = ui.input(|i| i.time); ui.ctx().data_mut(|x| x.insert_temp(egui::Id::new("status_note"), (msg, now))); }
-        let note: Option<(String, f64)> = ui.ctx().data(|x| x.get_temp(egui::Id::new("status_note")));
+        if let Some(msg) = app.ui.note.take() { let now = ui.input(|i| i.time); ui.ctx().data_mut(|x| x.insert_temp(egui::Id::unique("status_note"), (msg, now))); }
+        let note: Option<(String, f64)> = ui.ctx().data(|x| x.get_temp(egui::Id::unique("status_note")));
         if let Some((msg, t0)) = note {
             let age = ui.input(|i| i.time) - t0;
             if age < 6.0 {

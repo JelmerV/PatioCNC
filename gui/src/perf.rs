@@ -88,7 +88,7 @@ fn frame(ctx: &egui::Context, a: &mut App, t: &mut f64) -> f64 {
         ..Default::default()
     };
     let t0 = std::time::Instant::now();
-    let out = ctx.run(input, |ctx| a.ui_frame(ctx));
+    let out = crate::headless::run_ui(ctx, input, |ui| a.ui_frame(ui));
     let built = t0.elapsed().as_secs_f64() * 1000.0;
     if std::env::var_os("PERF_COUNT").is_some() {
         let (mut paths, mut pts, mut other) = (0, 0, 0);
@@ -353,10 +353,10 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
             ..Default::default()
         };
         let t0 = std::time::Instant::now();
-        let _ = ctx.run(inp, |ctx| {
-            egui::SidePanel::left("perf_left")
-                .exact_width(394.0)
-                .show(ctx, |ui| crate::panels::left_panel(ui, &mut a));
+        let _ = crate::headless::run_ui(&ctx, inp, |root| {
+            egui::Panel::left("perf_left")
+                .exact_size(394.0)
+                .show(root, |ui| crate::panels::left_panel(ui, &mut a));
         });
         left_v.push(t0.elapsed().as_secs_f64() * 1000.0);
 
@@ -371,10 +371,10 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
         };
         let mut changed = false;
         let t0 = std::time::Instant::now();
-        let _ = ctx.run(inp, |ctx| {
-            egui::SidePanel::left("perf_obj")
-                .exact_width(394.0)
-                .show(ctx, |ui| {
+        let _ = crate::headless::run_ui(&ctx, inp, |root| {
+            egui::Panel::left("perf_obj")
+                .exact_size(394.0)
+                .show(root, |ui| {
                     let (mut sel, ver) = (a.doc.selection().clone(), a.doc.edit_ver());
                     patiocnc_core::commands::scripted::run_continuous(&mut a.doc, None, |d| {
                         let _ = crate::objlist::section(ui, d, &mut sel, ver, &mut changed);
@@ -394,8 +394,8 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
             ..Default::default()
         };
         let t0 = std::time::Instant::now();
-        let _ = ctx.run(inp, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| crate::canvas::canvas(ui, &mut a));
+        let _ = crate::headless::run_ui(&ctx, inp, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| crate::canvas::canvas(ui, &mut a));
         });
         canvas_v.push(t0.elapsed().as_secs_f64() * 1000.0);
     }

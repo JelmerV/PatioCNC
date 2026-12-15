@@ -263,7 +263,7 @@ pub fn drive(
     }
 
     if app.canvas.dyn_in.is_none() {
-        if ctx.wants_keyboard_input() || !pointer_over {
+        if ctx.egui_wants_keyboard_input() || !pointer_over {
             return;
         }
         let typed = ctx.input(|i| {
@@ -304,8 +304,8 @@ pub fn drive(
 
     // keys first, so Tab does not move the focus out of the panel
     {
-        let now = ctx.frame_nr();
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new(crate::csd::DYN_ACTIVE), now));
+        let now = ctx.cumulative_frame_nr();
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(crate::csd::DYN_ACTIVE), now));
     }
     let (enter, esc, tab) = ctx.input_mut(|i| {
         (
@@ -360,12 +360,12 @@ pub fn drive(
             .min(canvas.bottom() - ph - 48.0)
             .max(canvas.top() + 6.0),
     );
-    egui::Area::new(egui::Id::new("dynin"))
+    egui::Area::new(egui::Id::unique("dynin"))
         .order(egui::Order::Foreground)
         .fixed_pos(at)
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style())
-                .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                .inner_margin(egui::Margin::symmetric(8, 6))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                     ui.strong(title);
@@ -375,7 +375,7 @@ pub fn drive(
                         .show(ui, |ui| {
                             for (k, lab) in labels.iter().enumerate() {
                                 ui.label(patiocnc_core::i18n::tr_dyn(lab)); // the words are texts of other windows too
-                                let id = egui::Id::new(("dynin_field", k));
+                                let id = egui::Id::unique(("dynin_field", k));
                                 let r = crate::theme::components::field(
                                     ui,
                                     egui::TextEdit::singleline(&mut d.vals[k])

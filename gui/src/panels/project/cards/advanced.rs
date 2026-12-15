@@ -20,7 +20,7 @@ use super::{CardCtx, CardLayout, CardOut};
 #[allow(clippy::too_many_arguments)] // Shared grid layout helper for custom feed/speed overrides
 pub(super) fn custom_rows(
     ui: &mut Ui,
-    id: impl std::hash::Hash,
+    id: impl std::hash::Hash + std::fmt::Debug,
     cf: &mut patiocnc_core::model::CustomFeeds,
     t0: &patiocnc_core::model::Tool,
     l1: f32,
@@ -233,7 +233,7 @@ pub(super) fn show_advanced(
                 // else one after the other; returns the field's width
                 let cols = if p.tabs {
                     ui.data(|x| {
-                        x.get_temp::<[(f32, f32, f32); 2]>(egui::Id::new(("tab_columns", id)))
+                        x.get_temp::<[(f32, f32, f32); 2]>(egui::Id::unique(("tab_columns", id)))
                     })
                 } else {
                     None
@@ -297,7 +297,7 @@ pub(super) fn show_advanced(
                         let names = [tr("Rings"), tr("Adaptive"), tr("Trochoidal")];
                         let tips = [tr("Rings from the wall inwards, a stepover apart"), tr("A light stepover and the corners of the inner rings rounded, so the tool meets about the same amount of material all along the path. Gentler on the tool and the machine, and it can cut at full flute depth with a larger pass depth. More rings, so more moves"), tr("The ring along the wall is cut as a string of small loops, so the tool is never buried in the full width of the slot. For narrow slots, hard material and small bits; the file has many short moves")];
                         let mut pick = cur;
-                        egui::ComboBox::from_id_source(("clearing", id)).width(110.0).selected_text(names[cur]).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt(("clearing", id)).width(110.0).selected_text(names[cur]).show_ui(ui, |ui| {
                             for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut pick, i, *n).on_hover_text(tips[i]); }
                         });
                         if pick != cur { p.adaptive = pick == 1; p.troch = pick == 2; changed = true; }
@@ -446,7 +446,7 @@ pub(super) fn show_advanced(
                                     match col { Some(_) => { crate::checkui::warn_line(ui, crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode), &line); } None => { ui.weak(line); } }
                                 }
                                 if let Some(s) = patiocnc_core::feeds::suggest(cut_mat, t0, rigid, machine_now) {
-                                    for n in s.notes.iter().filter(|n| n.as_str() != patiocnc_core::feeds::starting_point_note()) { ui.add(egui::Label::new(egui::RichText::new(n).weak()).wrap(true)); }
+                                    for n in s.notes.iter().filter(|n| n.as_str() != patiocnc_core::feeds::starting_point_note()) { ui.add(egui::Label::new(egui::RichText::new(n).weak()).wrap()); }
                                 }
                             }
                         });

@@ -71,7 +71,7 @@ pub(super) fn spin_arrows(ui: &mut Ui, v: &mut f64, lo: f64, hi: f64) -> bool {
             rect.min + egui::vec2(0.0, k as f32 * h / 2.0),
             egui::vec2(16.0, h / 2.0),
         );
-        let resp = ui.interact(r, ui.id().with(("spin", k)), egui::Sense::click());
+        let resp = ui.interact(r, ui.scope_id().with(("spin", k)), egui::Sense::click());
         let enabled = if up { *v < hi } else { *v > lo };
         if resp.hovered() && enabled {
             ui.painter().rect_filled(
@@ -173,7 +173,7 @@ pub(super) fn combo_w2(
         &format!("{prefix}{}", label_of(opts, cur)),
         (w - 30.0).max(40.0),
     );
-    let r = egui::ComboBox::from_id_source(id)
+    let r = egui::ComboBox::from_id_salt(id)
         .width(w - 10.0)
         .selected_text(shown)
         .show_ui(ui, |ui| {
@@ -236,7 +236,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     }
     {
         let (d, n) = (app.doc.data().post_name(), app.doc.data().numbered());
-        ui.add(egui::Label::new(egui::RichText::new(tr_f("Output for {dialect}{numbered}. Dialect, units, line numbers and safe Z are set per machine (File → Machines).", &[("dialect", &d), ("numbered", &if n { tr(", numbered lines") } else { "" })])).weak()).wrap(true));
+        ui.add(egui::Label::new(egui::RichText::new(tr_f("Output for {dialect}{numbered}. Dialect, units, line numbers and safe Z are set per machine (File → Machines).", &[("dialect", &d), ("numbered", &if n { tr(", numbered lines") } else { "" })])).weak()).wrap());
         ui.add_space(4.0);
         if crate::exportui::wcs_pick(ui, &mut app.doc) {
             app.after_doc_edit();
@@ -270,7 +270,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                 } else {
                     names[app.tp.state.gcode_part - 1].clone()
                 };
-                egui::ComboBox::from_id_source("gcode_part_pick")
+                egui::ComboBox::from_id_salt("gcode_part_pick")
                     .selected_text(cur)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut app.tp.state.gcode_part, 0, tr("Main piece"));
@@ -329,12 +329,12 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                 // on a short window the summary scrolls, so the G-code list and the buttons below it always keep their room
                 let cap = (ui.available_height() - 60.0).max(90.0);
                 egui::ScrollArea::vertical()
-                    .id_source("gcode_summary_scroll")
+                    .id_salt("gcode_summary_scroll")
                     .max_height(cap)
                     .auto_shrink([false, true])
                     .show_following(ui, |ui| {
                         egui::CollapsingHeader::new(egui::RichText::new(tr("Operations")).strong())
-                            .id_source("export_ops")
+                            .id_salt("export_ops")
                             .default_open(true)
                             .show(ui, |ui| {
                                 export_ops.show(ui);
@@ -342,7 +342,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                         egui::CollapsingHeader::new(
                             egui::RichText::new(tr("Checks and warnings")).strong(),
                         )
-                        .id_source("export_checks")
+                        .id_salt("export_checks")
                         .default_open(true)
                         .show(ui, |ui| {
                             export_checks.show(ui, warn_col);
@@ -350,7 +350,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                         egui::CollapsingHeader::new(
                             egui::RichText::new(tr("What this will do")).strong(),
                         )
-                        .id_source("gcode_summary")
+                        .id_salt("gcode_summary")
                         .default_open(true)
                         .show(ui, |ui| {
                             if !fresh {
@@ -381,7 +381,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                                         } else {
                                             t
                                         })
-                                        .wrap(true),
+                                        .wrap(),
                                     );
                                 });
                             }
@@ -400,7 +400,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                             egui::CollapsingHeader::new(
                                 egui::RichText::new(tr("Notes on the toolpath")).strong(),
                             )
-                            .id_source("gcode_notes")
+                            .id_salt("gcode_notes")
                             .default_open(true)
                             .show(ui, |ui| {
                                 for n in infos {
@@ -506,7 +506,7 @@ pub(super) fn notes_panel(ui: &mut Ui, doc: &mut crate::app::Document) -> bool {
     // the field fills the panel and grows with its text: a scroll area keeps the rest reachable when the text is longer than the panel (the
     // field scrolls to the text cursor by itself while typing)
     let r = egui::ScrollArea::vertical()
-        .id_source("notes_scroll")
+        .id_salt("notes_scroll")
         .auto_shrink([false, false])
         .max_height(ui.available_height())
         .show(ui, |ui| {
@@ -528,7 +528,7 @@ pub(super) fn notes_panel(ui: &mut Ui, doc: &mut crate::app::Document) -> bool {
 /// `val` is one of ll, lr, ul, ur, c. Returns true when it changed.
 pub fn tw(ui: &Ui, s: &str) -> f32 {
     let font = egui::TextStyle::Body.resolve(ui.style());
-    ui.fonts(|f| {
+    ui.fonts_mut(|f| {
         f.layout_no_wrap(s.to_string(), font, Color32::WHITE)
             .size()
             .x
@@ -564,6 +564,7 @@ pub(super) fn xy_picker(ui: &mut Ui, val: &mut String) -> bool {
         crate::theme::radius::S,
         vis.extreme_bg_color,
         egui::Stroke::new(1.5_f32, vis.widgets.inactive.fg_stroke.color),
+        egui::StrokeKind::Middle,
     );
     let pts = [
         ("ul", sq.left_top()),
@@ -654,7 +655,7 @@ pub fn message_bar(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
                 egui::Label::new(
                     egui::RichText::new(crate::widgets::localize(ui, &msg)).color(col),
                 )
-                .wrap(true),
+                .wrap(),
             );
         });
         if icon_close(ui).clicked() {
@@ -732,7 +733,7 @@ pub fn clamp_bar(ui: &mut Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.add_space(2.0);
             crate::msg::sign(ui, Level::Error);
-            ui.add(egui::Label::new(egui::RichText::new(&text).color(col)).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(&text).color(col)).wrap());
         });
     });
     if show {
@@ -878,7 +879,7 @@ impl ExportOps {
                     self.solo = Some(*id);
                 }
                 let t = egui::RichText::new(name);
-                ui.add(egui::Label::new(if *off { t.weak() } else { t }).truncate(true))
+                ui.add(egui::Label::new(if *off { t.weak() } else { t }).truncate())
                     .on_hover_text(tool.as_str());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::icons::small_icon_button(

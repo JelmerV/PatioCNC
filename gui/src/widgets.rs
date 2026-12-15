@@ -17,10 +17,10 @@ fn fmt_val(v: f64, dec: usize) -> String {
 /// Whether lengths are shown in inches (the app's Display units setting). Kept in the egui context so every field can ask for it
 /// without being handed the app; stored values are always mm.
 pub fn set_inches(ctx: &egui::Context, on: bool) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("display_inches"), on));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("display_inches"), on));
 }
 pub fn inches(ui: &Ui) -> bool {
-    ui.data(|d| d.get_temp::<bool>(egui::Id::new("display_inches")))
+    ui.data(|d| d.get_temp::<bool>(egui::Id::unique("display_inches")))
         .unwrap_or(false)
 }
 /// "mm" or "in", for the unit after a length field.
@@ -33,39 +33,39 @@ pub fn len_unit(ui: &Ui) -> &'static str {
 }
 /// The speed unit the app shows (name, mm/min per unit), kept in the context like the length unit.
 pub fn set_speed_unit(ctx: &egui::Context, u: (&'static str, f64)) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("display_speed"), u));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("display_speed"), u));
 }
 /// A feed rate given in mm/min, in the shown speed unit with its name ("800 mm/min", "31.5 in/min").
 pub fn fmt_speed(ui: &Ui, mm_min: f64) -> String {
     let (n, f) = ui
-        .data(|d| d.get_temp::<(&'static str, f64)>(egui::Id::new("display_speed")))
+        .data(|d| d.get_temp::<(&'static str, f64)>(egui::Id::unique("display_speed")))
         .unwrap_or(("mm/min", 1.0));
     format!("{} {}", fmt_val(mm_min / f.max(1e-9), 2), n)
 }
 
 /// Whether inch fields show fractions (see `fmt_inch`).
 pub fn set_fractions(ctx: &egui::Context, on: bool) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("display_fractions"), on));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("display_fractions"), on));
 }
 /// Whether the cards (operations, Clamps) show their explanatory sentences (Preferences, Appearance; set once a frame).
 pub fn set_card_notes(ctx: &egui::Context, on: bool) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("card_notes"), on));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("card_notes"), on));
 }
 /// Whether the operation cards show their advanced options (set once a frame from the app; the toggle in a card changes it, and the app
 /// reads it back after the frame, see `main.rs`).
 pub fn set_op_advanced(ctx: &egui::Context, on: bool) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("op_advanced"), on));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("op_advanced"), on));
 }
 pub fn op_advanced(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(egui::Id::new("op_advanced")))
+    ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("op_advanced")))
         .unwrap_or(false)
 }
 pub fn card_notes(ui: &Ui) -> bool {
-    ui.data(|d| d.get_temp::<bool>(egui::Id::new("card_notes")))
+    ui.data(|d| d.get_temp::<bool>(egui::Id::unique("card_notes")))
         .unwrap_or(true)
 }
 pub fn fractions(ui: &Ui) -> bool {
-    ui.data(|d| d.get_temp::<bool>(egui::Id::new("display_fractions")))
+    ui.data(|d| d.get_temp::<bool>(egui::Id::unique("display_fractions")))
         .unwrap_or(false)
 }
 
@@ -193,7 +193,7 @@ pub fn len_k(ui: &Ui) -> f64 {
 
 /// Step in mm for lengths, or in the field's own units for other numbers.
 pub fn set_number_step(ctx: &egui::Context, step: f64) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("number_step"), step));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("number_step"), step));
 }
 /// Steps are stored in mm, degrees, mm/min and rpm, regardless of displayed units.
 #[derive(Clone, Copy, Debug)]
@@ -203,10 +203,10 @@ pub enum NumberKind {
     Rpm,
 }
 pub fn set_steps(ctx: &egui::Context, steps: [f64; 4]) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("number_steps"), steps));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("number_steps"), steps));
 }
 fn number_steps(ui: &Ui) -> [f64; 4] {
-    ui.data(|d| d.get_temp(egui::Id::new("number_steps")))
+    ui.data(|d| d.get_temp(egui::Id::unique("number_steps")))
         .unwrap_or([1.0, 1.0, 50.0, 100.0])
 }
 #[allow(clippy::too_many_arguments)] // Standard numeric widget signature matching widgets::num_with
@@ -228,13 +228,13 @@ pub fn num_kind(
         NumberKind::Feed(k) => steps[2] / k.max(1e-9),
         NumberKind::Rpm => steps[3],
     };
-    let key = egui::Id::new("number_step_override");
+    let key = egui::Id::unique("number_step_override");
     let previous = ui.data_mut(|d| {
         let p = d.get_temp::<f64>(key);
         d.insert_temp(key, step);
         p
     });
-    let hint_key = egui::Id::new("number_kind_hint");
+    let hint_key = egui::Id::unique("number_kind_hint");
     let hint = match kind {
         NumberKind::Angle => patiocnc_core::i18n::tr("Angle in degrees"),
         NumberKind::Rpm => patiocnc_core::i18n::tr("Spindle speed in RPM"),
@@ -454,11 +454,7 @@ pub fn num_with(
     let typing = ui
         .data(|d| d.get_temp::<String>(ui.next_auto_id().with("edit")))
         .is_some();
-    let sense = Sense {
-        click: true,
-        drag: false,
-        focusable: !typing,
-    };
+    let sense = if typing { Sense::CLICK } else { Sense::click() };
     // the widths callers give are for the default font size; larger text gets a wider and taller box
     let k = crate::theme::text_scale(ui.ctx());
     let box_size = egui::vec2(size[0] * k, size[1] * k);
@@ -475,7 +471,7 @@ pub fn num_with(
                 .to_string()
         }
     } else {
-        ui.data(|d| d.get_temp::<String>(egui::Id::new("number_kind_hint")))
+        ui.data(|d| d.get_temp::<String>(egui::Id::unique("number_kind_hint")))
             .unwrap_or_else(|| suffix.trim().to_string())
     };
     let help=format!("{}\n{}",unit_hint,patiocnc_core::i18n::tr("Calculations: (80-2*6)/3 · Fractions: 1/8 · Enter applies · Esc restores the starting value · Shift+arrows uses 10 steps"));
@@ -485,12 +481,12 @@ pub fn num_with(
     let arrows = egui::Rect::from_min_max(egui::pos2(rect.right() - arrow_w, rect.top()), rect.max);
     let text_rect = egui::Rect::from_min_max(rect.min, egui::pos2(arrows.left(), rect.bottom()));
     let configured = ui
-        .data(|d| d.get_temp::<f64>(egui::Id::new("number_step_override")))
+        .data(|d| d.get_temp::<f64>(egui::Id::unique("number_step_override")))
         .unwrap_or_else(|| {
             if let Some(k) = unit_mm {
                 number_steps(ui)[0] / k
             } else {
-                ui.data(|d| d.get_temp::<f64>(egui::Id::new("number_step")))
+                ui.data(|d| d.get_temp::<f64>(egui::Id::unique("number_step")))
                     .unwrap_or(1.0)
             }
         });
@@ -568,14 +564,7 @@ pub fn num_with(
         } else {
             egui::Rect::from_min_max(egui::pos2(arrows.left(), arrows.center().y), arrows.max)
         };
-        let a = ui.interact(
-            ar,
-            id.with(if up { "up" } else { "down" }),
-            Sense {
-                focusable: false,
-                ..Sense::click()
-            },
-        );
+        let a = ui.interact(ar, id.with(if up { "up" } else { "down" }), Sense::CLICK);
         let vis = ui.style().interact(&a);
         if a.hovered() {
             ui.painter()
@@ -713,20 +702,24 @@ pub fn num_with(
     };
 
     if let Some(mut text) = editing.take() {
-        let frame = ui.ctx().frame_nr();
-        ui.data_mut(|d| d.insert_temp(egui::Id::new("numeric_editor_frame"), frame));
+        let frame = ui.ctx().cumulative_frame_nr();
+        ui.data_mut(|d| d.insert_temp(egui::Id::unique("numeric_editor_frame"), frame));
         let first = ui
             .data(|d| d.get_temp::<bool>(id.with("first")))
             .unwrap_or(true);
         let te_id = id.with("te");
-        let mut child = ui.child_ui(text_rect, egui::Layout::left_to_right(Align::Center));
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(text_rect)
+                .layout(egui::Layout::left_to_right(Align::Center)),
+        );
         let edit_font = egui::TextStyle::Small.resolve(ui.style());
         let out = crate::theme::components::field(
             &mut child,
             egui::TextEdit::singleline(&mut text)
                 .id(te_id)
                 .font(edit_font)
-                .horizontal_align(Align::RIGHT)
+                .align(egui::Align2::RIGHT_CENTER)
                 .margin(egui::vec2(4.0, 2.0))
                 .desired_width((text_rect.width() - 8.0).max(10.0)),
         );
@@ -753,6 +746,7 @@ pub fn num_with(
                 text_rect,
                 crate::theme::radius::S,
                 egui::Stroke::new(1.0_f32, ui.visuals().error_fg_color),
+                egui::StrokeKind::Middle,
             );
             out.clone().on_hover_text(patiocnc_core::i18n::tr(
                 "Enter a number or calculation, for example (80-2*6)/3",
@@ -799,7 +793,11 @@ pub fn num_with(
 
     // the field being edited makes a child ui, which uses up one of the parent's automatic widget ids; making one here too keeps the ids of
     // the fields after this one the same whether or not it is being edited (the order Tab follows, and every field's state, depend on them)
-    let _same_ids = ui.child_ui(rect, egui::Layout::left_to_right(Align::Center));
+    let _same_ids = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(Align::Center)),
+    );
     // Clicking the number edits it; arrows change it by an exact step. Wheel and drag never change values.
     let number_click = resp.clicked()
         && resp
@@ -815,8 +813,13 @@ pub fn num_with(
     } else {
         crate::theme::components::input_stroke(ui)
     };
-    ui.painter()
-        .rect(text_rect, vis.rounding, vis.weak_bg_fill, edge);
+    ui.painter().rect(
+        text_rect,
+        vis.corner_radius,
+        vis.weak_bg_fill,
+        edge,
+        egui::StrokeKind::Middle,
+    );
     let font = egui::TextStyle::Button.resolve(ui.style());
     let col = ui
         .visuals()
@@ -904,10 +907,100 @@ pub fn click_inside_popup(ui: &Ui) -> bool {
     })
 }
 
-/// Open the popup of the combo box made with `ComboBox::from_id_source(id)` again.
-pub fn reopen_combo(ui: &Ui, id: impl std::hash::Hash) {
-    let pid = ui.make_persistent_id(egui::Id::new(id)).with("popup");
-    ui.memory_mut(|m| m.open_popup(pid));
+/// Open the popup of the combo box made with `ComboBox::from_id_salt(id)` again.
+pub fn reopen_combo(ui: &Ui, id: impl std::hash::Hash + std::fmt::Debug) {
+    egui::Popup::open_id(ui.ctx(), combo_popup_id(ui, id));
+}
+
+/// The popup id of the combo box made with `ComboBox::from_id_salt(id)` in this `ui` (egui builds it the same way).
+pub fn combo_popup_id(ui: &Ui, id: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
+    ui.make_persistent_id(egui::IdSalt::new(id)).with("popup")
+}
+
+/// The app's own popups (an `Area` such as the colour picker's), one at a time as egui's popups are. Since egui 0.32 a popup in
+/// egui's memory closes unless egui's `Popup` shows it every frame, so these keep their open state here. Opening one closes egui's
+/// popups; an egui popup (a combo box, a menu) opening closes it.
+fn app_popup_key() -> egui::Id {
+    egui::Id::unique("app_popup")
+}
+
+pub fn app_popup_is_open(ctx: &egui::Context, id: egui::Id) -> bool {
+    let open = ctx.data(|d| d.get_temp::<egui::Id>(app_popup_key()));
+    if open.is_some() && egui::Popup::is_any_open(ctx) {
+        app_popup_close(ctx);
+        return false;
+    }
+    open == Some(id)
+}
+
+pub fn app_popup_open(ctx: &egui::Context, id: egui::Id) {
+    egui::Popup::close_all(ctx);
+    ctx.data_mut(|d| d.insert_temp(app_popup_key(), id));
+}
+
+pub fn app_popup_close(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<egui::Id>(app_popup_key()));
+}
+
+pub fn app_popup_toggle(ctx: &egui::Context, id: egui::Id) {
+    if app_popup_is_open(ctx, id) {
+        app_popup_close(ctx);
+    } else {
+        app_popup_open(ctx, id);
+    }
+}
+
+/// Whether any popup is open: egui's (a combo box, a menu) or the app's own.
+pub fn any_popup_open(ctx: &egui::Context) -> bool {
+    egui::Popup::is_any_open(ctx)
+        || ctx
+            .data(|d| d.get_temp::<egui::Id>(app_popup_key()))
+            .is_some()
+}
+
+/// egui 0.27's menus stayed open until an item closed them (`ui.close()`); since egui 0.32 any click in a menu closes it. The app
+/// closes its menus itself, so its menus keep the old behaviour: a checkbox or a text field in one leaves it open.
+pub fn menu_config() -> egui::containers::menu::MenuConfig {
+    egui::containers::menu::MenuConfig::new()
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+}
+
+/// `ui.menu_button` with `menu_config` (a submenu takes its menu's).
+pub fn menu_button<'a, R>(
+    ui: &mut Ui,
+    atoms: impl egui::IntoAtoms<'a>,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    if egui::containers::menu::is_in_menu(ui) {
+        return ui.menu_button(atoms, add_contents);
+    }
+    let (response, inner) = egui::containers::menu::MenuButton::new(atoms)
+        .config(menu_config())
+        .ui(ui, add_contents);
+    egui::InnerResponse::new(inner.map(|i| i.inner), response)
+}
+
+/// `response.context_menu` with `menu_config`.
+pub fn context_menu(
+    response: &egui::Response,
+    add_contents: impl FnOnce(&mut Ui),
+) -> Option<egui::InnerResponse<()>> {
+    egui::Popup::context_menu(response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(add_contents)
+}
+
+/// A popup below `response` that a click on it opens and closes, as `egui::popup::popup_below_widget` did before egui 0.32.
+pub fn popup_below<R>(
+    response: &egui::Response,
+    id: egui::Id,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    egui::Popup::from_toggle_button_response(response)
+        .id(id)
+        .layout(egui::Layout::top_down_justified(egui::Align::LEFT))
+        .show(add_contents)
+        .map(|r| r.inner)
 }
 
 /// The `ComboBox::width` that holds the widest of `labels` (in the button font) with its arrow and padding, so the box
@@ -919,7 +1012,7 @@ pub fn combo_fit(ui: &Ui, labels: &[&str]) -> f32 {
     labels
         .iter()
         .map(|l| {
-            ui.fonts(|f| {
+            ui.fonts_mut(|f| {
                 f.layout_no_wrap(l.to_string(), font.clone(), egui::Color32::WHITE)
                     .size()
                     .x
@@ -945,7 +1038,7 @@ pub fn combo_elide(ui: &Ui, s: &str, width: f32) -> String {
 pub fn elide_text(ui: &Ui, s: &str, max_w: f32) -> String {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let w = |t: &str| {
-        ui.fonts(|f| {
+        ui.fonts_mut(|f| {
             f.layout_no_wrap(t.to_string(), font.clone(), egui::Color32::WHITE)
                 .size()
                 .x
@@ -987,7 +1080,8 @@ pub fn check(ui: &mut Ui, on: &mut bool, label: impl Into<egui::WidgetText>) -> 
     }
     resp.widget_info(|| {
         egui::WidgetInfo::selected(
-            egui::WidgetType::Checkbox,
+            egui::Role::CheckBox,
+            ui.is_enabled(),
             *on,
             galley.as_ref().map_or("", |g| g.text()),
         )
@@ -1022,6 +1116,7 @@ pub fn check(ui: &mut Ui, on: &mut bool, label: impl Into<egui::WidgetText>) -> 
             crate::theme::radius::S,
             fade(fill),
             egui::Stroke::new(1.0_f32, fade(stroke)),
+            egui::StrokeKind::Middle,
         );
         if *on {
             let c = bx.center();
@@ -1080,7 +1175,7 @@ struct PendingLabel {
 }
 
 fn pending_id() -> egui::Id {
-    egui::Id::new("label_waiting_for_its_field")
+    egui::Id::unique("label_waiting_for_its_field")
 }
 
 /// A right-aligned label for a row of a form; the field that follows (and gets its help through [`Tip::tip`]) shares that help with it.
@@ -1102,7 +1197,7 @@ pub fn label_cell(ui: &mut Ui, w: f32, text: impl Into<String>) -> Response {
 
 /// Remembers a label until the field next to it asks for its hover help.
 pub fn wait_for_field(ctx: &egui::Context, label: &Response, _text: &str) {
-    let frame = ctx.frame_nr();
+    let frame = ctx.cumulative_frame_nr();
     ctx.data_mut(|d| {
         d.insert_temp(
             pending_id(),
@@ -1136,7 +1231,7 @@ impl Tip for Response {
         let ctx = self.ctx.clone();
         let mut paired = None;
         if let Some(p) = ctx.data(|d| d.get_temp::<PendingLabel>(pending_id())) {
-            if p.frame == ctx.frame_nr()
+            if p.frame == ctx.cumulative_frame_nr()
                 && p.resp.layer_id == self.layer_id
                 && beside(p.resp.rect, self.rect)
             {
@@ -1149,12 +1244,36 @@ impl Tip for Response {
         tiplog::field(&ctx, self.rect, paired, text.text());
         let _ = paired;
         // a greyed-out control keeps its help too, as its label does
-        if self.enabled {
+        if self.enabled() {
             self.on_hover_text(text)
         } else {
+            // egui shows one tooltip per layer, so a greyed-out block around this control (`why_ui`) shows this help with its reason
+            let over = |r: egui::Rect| ctx.rect_contains_pointer(self.layer_id, r);
+            if over(self.rect) || paired.is_some_and(over) {
+                let help = DisabledHelp {
+                    frame: ctx.cumulative_frame_nr(),
+                    layer: self.layer_id,
+                    rect: self.rect,
+                    text: text.text().to_owned(),
+                };
+                ctx.data_mut(|d| d.insert_temp(disabled_help_id(), help));
+            }
             self.on_disabled_hover_text(text)
         }
     }
+}
+
+/// The help of the greyed-out control under the pointer in this frame, for the reason its block shows.
+#[derive(Clone)]
+struct DisabledHelp {
+    frame: u64,
+    layer: egui::LayerId,
+    rect: egui::Rect,
+    text: String,
+}
+
+fn disabled_help_id() -> egui::Id {
+    egui::Id::unique("help_of_disabled_control_under_pointer")
 }
 
 /// Hover help over a rectangle that is not a widget, such as words painted next to a checkbox.
@@ -1164,7 +1283,7 @@ pub fn tip_rect(
     salt: &str,
     text: impl Into<egui::WidgetText>,
 ) -> Response {
-    let r = ui.interact(rect, ui.id().with(("tip_rect", salt)), Sense::hover());
+    let r = ui.interact(rect, ui.scope_id().with(("tip_rect", salt)), Sense::hover());
     #[cfg(test)]
     {
         let t: egui::WidgetText = text.into();
@@ -1191,7 +1310,7 @@ pub mod numlog {
         pub suffix: String,
     }
     fn id() -> egui::Id {
-        egui::Id::new("num_log_for_tests")
+        egui::Id::unique("num_log_for_tests")
     }
     pub fn push(
         ui: &Ui,
@@ -1246,7 +1365,7 @@ pub mod tiplog {
         pub painted: Vec<(Rect, String)>,
     }
     fn id() -> egui::Id {
-        egui::Id::new("tip_log_for_tests")
+        egui::Id::unique("tip_log_for_tests")
     }
     fn with(ctx: &egui::Context, f: impl FnOnce(&mut Log)) {
         ctx.data_mut(|d| f(d.get_temp_mut_or_default::<Log>(id())))
@@ -1274,9 +1393,10 @@ mod unit_tests {
         let ctx = egui::Context::default();
         let mut out = None;
         let mut f = Some(f);
-        let _ = ctx.run(Default::default(), |ctx| {
+        let _ = crate::headless::run_ui(&ctx, Default::default(), |root| {
+            let ctx = &root.ctx().clone();
             set_inches(ctx, inches);
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show(root, |ui| {
                 if let Some(f) = f.take() {
                     out = Some(f(ui));
                 }
@@ -1290,9 +1410,10 @@ mod unit_tests {
     fn long_inch_values_fit_the_field() {
         for ppp in [1.0f32, 1.3, 2.0] {
             let ctx = egui::Context::default();
-            let _ = ctx.run(Default::default(), |ctx| {
+            let _ = crate::headless::run_ui(&ctx, Default::default(), |root| {
+                let ctx = &root.ctx().clone();
                 ctx.set_pixels_per_point(ppp);
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show(root, |ui| {
                     let font = egui::TextStyle::Button.resolve(ui.style());
                     for w in [70.0f32, 54.0, 46.0] {
                         let room = w - 14.0;
@@ -1435,8 +1556,8 @@ mod unit_tests {
                 )),
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     num(ui, [70.0, 22.0], v, 0.0, 100.0, 0.1, dec, "");
                 });
             });
@@ -1576,8 +1697,9 @@ mod tab_tests {
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))),
                 time: Some(time),
-                events,
-                modifiers,
+                events: std::iter::once(egui::Event::ModifiersChanged(modifiers))
+                    .chain(events)
+                    .collect(),
                 ..Default::default()
             };
             let (vals, ids, rects, button) = (
@@ -1586,8 +1708,8 @@ mod tab_tests {
                 &mut self.rects,
                 &mut self.button,
             );
-            let _ = self.ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let _ = crate::headless::run_ui(&self.ctx, input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     ids.clear();
                     rects.clear();
                     for v in vals.iter_mut() {
@@ -1715,7 +1837,8 @@ mod tab_tests {
             Modifiers::NONE,
         );
         assert_eq!(r.vals[0], 2.3);
-        r.frame_at(3.0, vec![press(arrow, false)], Modifiers::NONE);
+        // after the last repeat (egui 0.38 refuses a clock that goes back)
+        r.frame_at(3.5, vec![press(arrow, false)], Modifiers::NONE);
         assert_eq!(r.vals[0], 2.3, "releasing must not step again");
         // leaving the arrow while still down stops the repeats
         r.frame_at(
@@ -1826,13 +1949,14 @@ mod tab_tests {
         let mut open = false;
         {
             let mut frame = |events| {
-                let _ = ctx.run(
+                let _ = crate::headless::run_ui(
+                    &ctx,
                     egui::RawInput {
                         events,
                         ..Default::default()
                     },
-                    |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                    |ui| {
+                        egui::CentralPanel::default().show(ui, |ui| {
                             open = sidebar_header(ui, "stock", "Stock");
                             rect = ui.min_rect();
                         });
@@ -1845,7 +1969,8 @@ mod tab_tests {
         let p = rect.left_top() + egui::vec2(30.0, 15.0);
         for _ in 0..2 {
             for pressed in [true, false] {
-                let _ = ctx.run(
+                let _ = crate::headless::run_ui(
+                    &ctx,
                     egui::RawInput {
                         events: vec![
                             Event::PointerMoved(p),
@@ -1858,8 +1983,8 @@ mod tab_tests {
                         ],
                         ..Default::default()
                     },
-                    |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                    |ui| {
+                        egui::CentralPanel::default().show(ui, |ui| {
                             open = sidebar_header(ui, "stock", "Stock");
                         });
                     },
@@ -1946,7 +2071,8 @@ mod tab_tests {
                 } else {
                     vec![]
                 };
-                let _ = ctx.run(
+                let _ = crate::headless::run_ui(
+                    &ctx,
                     egui::RawInput {
                         screen_rect: Some(Rect::from_min_size(
                             Pos2::ZERO,
@@ -1955,8 +2081,8 @@ mod tab_tests {
                         events,
                         ..Default::default()
                     },
-                    |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                    |ui| {
+                        egui::CentralPanel::default().show(ui, |ui| {
                             rects.clear();
                             for (i, v) in vals.iter_mut().enumerate() {
                                 let r = match i {
@@ -2158,15 +2284,16 @@ pub fn paint_flag(painter: &egui::Painter, r: egui::Rect, code: &str, ink: egui:
         r,
         1.5,
         Stroke::new(1.0_f32, crate::theme::tokens(painter.ctx()).line_strong),
+        egui::StrokeKind::Middle,
     );
 }
 
 /// Collapsible sidebar headers, saved with the user's preferences.
 pub fn set_sidebar_collapsed(ctx: &egui::Context, collapsed: Vec<String>) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("sidebar_collapsed"), collapsed));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("sidebar_collapsed"), collapsed));
 }
 pub fn sidebar_collapsed(ctx: &egui::Context) -> Vec<String> {
-    ctx.data(|d| d.get_temp(egui::Id::new("sidebar_collapsed")))
+    ctx.data(|d| d.get_temp(egui::Id::unique("sidebar_collapsed")))
         .unwrap_or_default()
 }
 pub fn sidebar_header(ui: &mut Ui, key: &str, title: &str) -> bool {
@@ -2211,10 +2338,7 @@ pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
         "Reference point for X/Y and resizing",
     ));
     let popup = response.id.with("anchor_popup");
-    if response.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup));
-    }
-    egui::popup::popup_below_widget(ui, popup, &response, |ui| {
+    popup_below(&response, popup, |ui| {
         use patiocnc_core::i18n::tr;
         let labels = [
             tr("Top left"),
@@ -2243,7 +2367,7 @@ pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
                         .on_hover_text(*label);
                     if r.clicked() {
                         *anchor = i;
-                        ui.close_menu();
+                        ui.close();
                     }
                     if i % 3 == 2 {
                         ui.end_row();
@@ -2253,15 +2377,90 @@ pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
     });
 }
 
-/// The reason a block of controls made with `add_enabled_ui` is greyed out, shown when the pointer is over it. (egui's own
-/// `on_disabled_hover_text` does nothing on such a block: its response belongs to the enabled parent.) `why` is `None` while it is enabled.
+/// A tooltip at the pointer for as long as this is called each frame (egui's `show_tooltip_text` before 0.32).
+pub fn show_tooltip_text(ctx: &egui::Context, layer: egui::LayerId, id: egui::Id, text: &str) {
+    egui::Tooltip::always_open(ctx.clone(), layer, id, egui::PopupAnchor::Pointer).show(|ui| {
+        ui.label(text);
+    });
+}
+
+/// The reason a block of controls made with `add_enabled_ui` is greyed out, shown when the pointer is over it, under the
+/// help of the control the pointer is on. `why` is `None` while it is enabled.
 pub fn why_ui<R>(r: egui::InnerResponse<R>, why: Option<&str>) -> egui::InnerResponse<R> {
-    if let Some(w) = why {
-        if r.response.hovered() {
-            egui::show_tooltip_text(&r.response.ctx, r.response.id.with("why"), w);
-        }
+    let Some(w) = why else {
+        return r;
+    };
+    let resp = &r.response;
+    if !resp.contains_pointer() {
+        return r;
+    }
+    // egui shows one tooltip per layer, and the help of the control may be given after this call (`check_if(..).tip(..)`),
+    // so the two are shown together at the end of the frame; the innermost block (the first one here) wins
+    let ctx = &resp.ctx;
+    let frame = ctx.cumulative_frame_nr();
+    let why = PendingWhy {
+        frame,
+        layer: resp.layer_id,
+        rect: resp.rect,
+        id: resp.id.with("why"),
+        text: w.to_owned(),
+    };
+    let first = ctx
+        .data(|d| d.get_temp::<PendingWhy>(pending_why_id()))
+        .is_none_or(|p| p.frame != frame);
+    if first {
+        ctx.data_mut(|d| d.insert_temp(pending_why_id(), why));
+        ctx.add_plugin(WhyTooltip);
     }
     r
+}
+
+/// The reason of the greyed-out block under the pointer in this frame.
+#[derive(Clone)]
+struct PendingWhy {
+    frame: u64,
+    layer: egui::LayerId,
+    rect: egui::Rect,
+    id: egui::Id,
+    text: String,
+}
+
+fn pending_why_id() -> egui::Id {
+    egui::Id::unique("reason_of_disabled_block_under_pointer")
+}
+
+/// Shows the reason of [`why_ui`] once the frame's controls have given their help.
+struct WhyTooltip;
+
+impl egui::Plugin for WhyTooltip {
+    fn debug_name(&self) -> &'static str {
+        "why_ui"
+    }
+
+    fn on_end_pass(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let frame = ctx.cumulative_frame_nr();
+        let Some(why) = ctx
+            .data(|d| d.get_temp::<PendingWhy>(pending_why_id()))
+            .filter(|p| p.frame == frame)
+        else {
+            return;
+        };
+        let help = ctx
+            .data(|d| d.get_temp::<DisabledHelp>(disabled_help_id()))
+            .filter(|h| {
+                h.frame == frame
+                    && h.layer == why.layer
+                    && why.rect.expand(1.0).contains_rect(h.rect)
+            });
+        egui::Tooltip::always_open(ctx, why.layer, why.id, egui::PopupAnchor::Pointer).show(|ui| {
+            if let Some(h) = help {
+                ui.label(h.text);
+                ui.separator();
+            }
+            ui.label(why.text);
+        });
+    }
 }
 
 /// egui releases text focus at the beginning of Escape's frame. The canvas must still
@@ -2269,6 +2468,6 @@ pub fn why_ui<R>(r: egui::InnerResponse<R>, why: Option<&str>) -> egui::InnerRes
 pub fn numeric_escape(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.key_pressed(egui::Key::Escape))
         && ctx
-            .data(|d| d.get_temp::<u64>(egui::Id::new("numeric_editor_frame")))
-            .is_some_and(|frame| ctx.frame_nr().saturating_sub(frame) <= 1)
+            .data(|d| d.get_temp::<u64>(egui::Id::unique("numeric_editor_frame")))
+            .is_some_and(|frame| ctx.cumulative_frame_nr().saturating_sub(frame) <= 1)
 }

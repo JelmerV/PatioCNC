@@ -81,10 +81,10 @@ impl Tone {
 pub fn badge(ui: &mut Ui, text: &str, tone: Tone) -> egui::Response {
     let k = tokens(ui.ctx());
     let (fill, ink) = tone.colours(&k);
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(fill)
-        .rounding(radius::S)
-        .inner_margin(egui::Margin::symmetric(space::S, space::XXS))
+        .corner_radius(radius::S)
+        .inner_margin(egui::Margin::symmetric(space::S as i8, space::XXS as i8))
         .show(ui, |ui| {
             ui.label(RichText::new(text).small().color(ink));
         })
@@ -113,9 +113,9 @@ pub fn floating_bar(ui: &Ui) -> egui::Frame {
     frame
         .stroke(egui::Stroke::NONE)
         .shadow(egui::epaint::Shadow {
-            offset: Vec2::new(0.0, 1.0),
-            blur: 6.0,
-            spread: 0.0,
+            offset: [0, 1],
+            blur: 6,
+            spread: 0,
             color: Color32::from_black_alpha(alpha),
         })
 }
@@ -161,13 +161,13 @@ pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> egui::Response {
 /// What an empty list shows: one line of secondary text, saying what will be here and how to add it, on a quiet fill.
 pub fn empty_state(ui: &mut Ui, text: &str) {
     let k = tokens(ui.ctx());
-    egui::Frame::none()
+    egui::Frame::NONE
         .fill(k.surface_faint)
-        .rounding(radius::M)
-        .inner_margin(egui::Margin::symmetric(space::M, space::S))
+        .corner_radius(radius::M)
+        .inner_margin(egui::Margin::symmetric(space::M as i8, space::S as i8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.add(egui::Label::new(RichText::new(text).weak()).wrap(true));
+            ui.add(egui::Label::new(RichText::new(text).weak()).wrap());
         });
 }
 
@@ -209,8 +209,8 @@ mod tests {
         let ctx = egui::Context::default();
         let t = for_mode("light", Colours::Brand, &Desktop::default());
         super::super::apply_style(&ctx, &t);
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 section_header(ui, "Section");
                 ui.add(primary(ui, "Export…"));
                 ui.add(danger(ui, "Delete"));

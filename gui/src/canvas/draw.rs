@@ -494,8 +494,8 @@ mod guide_tests {
                 Drag::None
             };
             for free in [false, true] {
-                let out = ctx.run(Default::default(), |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                let out = crate::headless::run_ui(&ctx, Default::default(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
                         paint_alignment(ui, &app, ui.painter(), &view, free)
                     });
                 });

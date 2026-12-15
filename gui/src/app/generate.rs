@@ -400,12 +400,14 @@ mod paused_tests {
             )),
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
+        let _ = crate::headless::run_ui(ctx, input, |ui| a.ui_frame(ui));
     }
 
     #[test]
     fn design_waits_for_idle_and_operations_starts_generation_immediately() {
         let ctx = egui::Context::default();
+        // one pass a frame: when egui runs a second pass (a window sizing itself), it polls a quick job to its end before the checks below
+        ctx.options_mut(|o| o.max_passes = std::num::NonZeroUsize::MIN);
         let mut a = App::new(None);
         a.open(&format!(
             "{}/../tests/data/two_ops_toolchange.project.json",
@@ -467,7 +469,8 @@ mod paused_tests {
         ));
         a.ui.step = Step::Design;
         let schedule = |a: &mut App, time, busy| {
-            let _ = ctx.run(
+            let _ = crate::headless::run_pass(
+                &ctx,
                 egui::RawInput {
                     time: Some(time),
                     ..Default::default()

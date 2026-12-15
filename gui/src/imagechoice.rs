@@ -94,7 +94,7 @@ pub fn dialog(ctx: &egui::Context, pic: &mut ImageChoice) -> Option<(Pick, Pictu
             let resp = resp.tip(tip);
             let v = ui.visuals();
             let fill = if resp.hovered() { v.widgets.hovered.bg_fill } else { v.widgets.inactive.bg_fill };
-            ui.painter().rect(rect, crate::theme::radius::M, fill, if resp.hovered() { v.widgets.hovered.bg_stroke } else { v.widgets.inactive.bg_stroke });
+            ui.painter().rect(rect, crate::theme::radius::M, fill, if resp.hovered() { v.widgets.hovered.bg_stroke } else { v.widgets.inactive.bg_stroke }, egui::StrokeKind::Middle);
             ui.painter().text(Pos2::new(rect.left() + 12.0, rect.top() + 9.0), egui::Align2::LEFT_TOP, name, egui::TextStyle::Button.resolve(ui.style()), v.strong_text_color());
             let galley = ui.painter().layout(text.to_string(), egui::TextStyle::Small.resolve(ui.style()), v.weak_text_color(), w - 24.0);
             ui.painter().galley(Pos2::new(rect.left() + 12.0, rect.top() + 28.0), galley, v.weak_text_color());

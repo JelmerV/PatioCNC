@@ -39,7 +39,7 @@ const STEPS: [Step; 9] = [
 ];
 
 fn key() -> egui::Id {
-    egui::Id::new("tour_rects")
+    egui::Id::unique("tour_rects")
 }
 
 /// Called where a part of the window is drawn, so the tour can outline it.
@@ -58,7 +58,7 @@ fn rect_of(ctx: &egui::Context, name: &str) -> Option<Rect> {
 
 pub const CARD_W: f32 = 340.0;
 pub fn card_id() -> egui::Id {
-    egui::Id::new("tour_card")
+    egui::Id::unique("tour_card")
 }
 
 /// Where the card goes: beside the outlined part on the side with room, on the screen.
@@ -102,7 +102,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
     if !chrome.tour.open || chrome.setup.open {
         return;
     }
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let step = chrome.tour.step.min(STEPS.len() - 1);
     let s = &STEPS[step];
     // what the step points at must be on screen
@@ -127,7 +127,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
         .map(|r| r.intersect(screen));
     let acc = chrome.theme.accent();
     // the dimming: one area over everything, taking the clicks, with the outlined part left clear
-    egui::Area::new(egui::Id::new("tour_dim"))
+    egui::Area::new(egui::Id::unique("tour_dim"))
         .order(egui::Order::Foreground)
         .fixed_pos(Pos2::ZERO)
         .show(ctx, |ui| {
@@ -163,7 +163,12 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                         0.0,
                         dim,
                     );
-                    p.rect_stroke(t, crate::theme::radius::L, egui::Stroke::new(2.5_f32, acc));
+                    p.rect_stroke(
+                        t,
+                        crate::theme::radius::L,
+                        egui::Stroke::new(2.5_f32, acc),
+                        egui::StrokeKind::Middle,
+                    );
                 }
                 None => {
                     p.rect_filled(screen, 0.0, dim);
@@ -180,7 +185,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style())
                 .inner_margin(16.0)
-                .rounding(crate::theme::radius::L)
+                .corner_radius(crate::theme::radius::L)
                 .show(ui, |ui| {
                     ui.set_width(CARD_W);
                     ui.label(
@@ -201,7 +206,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                             .strong(),
                     );
                     ui.add_space(6.0);
-                    ui.add(egui::Label::new(tr(s.body)).wrap(true));
+                    ui.add(egui::Label::new(tr(s.body)).wrap());
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
                         if step + 1 < STEPS.len() && ui.button(tr("Skip tour")).clicked() {
@@ -294,7 +299,7 @@ mod tests {
                         time: Some(0.1 * (i + 1) as f64),
                         ..Default::default()
                     };
-                    let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
+                    let _ = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
                     a.ui.tour.step = step; // Enter / arrows are not pressed, but keep it fixed
                 }
                 let scr = Rect::from_min_size(Pos2::ZERO, egui::vec2(sw, sh));
@@ -346,7 +351,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
+            let _ = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
         };
         for _ in 0..6 {
             frame(&mut a, vec![]);

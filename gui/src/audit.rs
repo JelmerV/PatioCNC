@@ -20,7 +20,7 @@ pub struct HeaderNote {
 }
 
 pub fn note(ctx: &egui::Context, n: HeaderNote) {
-    let id = egui::Id::new("audit_headers");
+    let id = egui::Id::unique("audit_headers");
     ctx.data_mut(|d| {
         let mut v: Vec<HeaderNote> = d.get_temp(id).unwrap_or_default();
         v.push(n);
@@ -29,7 +29,7 @@ pub fn note(ctx: &egui::Context, n: HeaderNote) {
 }
 
 fn take_notes(ctx: &egui::Context) -> Vec<HeaderNote> {
-    let id = egui::Id::new("audit_headers");
+    let id = egui::Id::unique("audit_headers");
     ctx.data_mut(|d| {
         let v: Vec<HeaderNote> = d.get_temp(id).unwrap_or_default();
         d.insert_temp(id, Vec::<HeaderNote>::new());
@@ -143,7 +143,7 @@ fn audit(label: &str, a: &mut App, screen: egui::Vec2) -> Vec<String> {
             time: Some(t),
             ..Default::default()
         };
-        let out = ctx.run(input, |ctx| a.ui_frame(ctx));
+        let out = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
         last = Some(out);
     }
     let out = last.unwrap();
@@ -780,7 +780,7 @@ fn long_names_do_not_run_out_of_the_panels() {
                     time: Some(0.1 * (i + 1) as f64),
                     ..Default::default()
                 };
-                last = Some(ctx.run(input, |ctx| a.ui_frame(ctx)));
+                last = Some(crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)));
             }
             let out = last.unwrap();
             // a long name used to push text out of the left panel (the panel itself has a fixed width, so the text ran over the drawing)
@@ -845,7 +845,7 @@ fn tool_windows_have_the_agreed_buttons() {
                 time: Some(0.1 * (i + 1) as f64),
                 ..Default::default()
             };
-            last = Some(ctx.run(input, |ctx| a.ui_frame(ctx)));
+            last = Some(crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)));
         }
         let all = texts(&last.unwrap().shapes);
         let find = |l: &str| {
@@ -1024,7 +1024,7 @@ fn cards_in_one_language() {
                             time: Some(0.1 * (i + 1) as f64),
                             ..Default::default()
                         };
-                        last = Some(ctx.run(input, |ctx| a.ui_frame(ctx)));
+                        last = Some(crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)));
                     }
                     let out = last.unwrap();
                     // the cards: the outlined rectangles in the right panel, as wide as most of it
@@ -1149,7 +1149,7 @@ fn survey_of_number_fields() {
                 time: Some(0.1 * (i + 1) as f64),
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
+            let _ = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
             if i < 7 {
                 crate::widgets::numlog::take(&ctx);
             }

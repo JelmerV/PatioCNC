@@ -95,7 +95,7 @@ fn builtin(name: &str) -> Option<Vec<u8>> {
     egui::FontDefinitions::default()
         .font_data
         .get(name)
-        .map(|d| d.font.to_vec())
+        .map(|d| d.font.as_ref().as_ref().to_vec())
 }
 
 impl Default for TextTool {
@@ -1031,7 +1031,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         ui.set_width(crate::csd::dialog_w(376.0));
         let found = app.tools.text.found;
         if crate::csd::dialog_header_help(ui, if editing { tr("Edit text") } else { tr("Text") }, true, |ui| help_text(ui, editing, found)) { cancel = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         let t = &mut app.tools.text;
         let te = crate::theme::components::field(ui, egui::TextEdit::multiline(&mut t.content).desired_rows(3).desired_width(f32::INFINITY).hint_text(tr("Type your text")));
         if t.focus { te.request_focus(); t.focus = false; }
@@ -1048,7 +1048,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             let mut keep = false;
             // PATIOCNC_FONT_LIST[=text]: the font list stays open, filtered by the text (for screenshots)
             if let Ok(q) = std::env::var("PATIOCNC_FONT_LIST") { if t.filter.is_empty() && q != "1" { t.filter = q; } crate::widgets::reopen_combo(ui, "text_font"); }
-            egui::ComboBox::from_id_source("text_font").width(190.0).height(400.0).selected_text(cur).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("text_font").width(190.0).height(400.0).selected_text(cur).show_ui(ui, |ui| {
                 let mut picked = false;
                 ui.set_min_width(NAME_W as f32 + 40.0);
                 crate::theme::components::field(ui, egui::TextEdit::singleline(&mut t.filter).hint_text(tr("Search fonts")).desired_width(f32::INFINITY));
@@ -1064,7 +1064,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                         let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::click());
                         if ui.is_rect_visible(rect) {
                             let v = ui.style().interact_selectable(&resp, t.sel == i);
-                            if t.sel == i || resp.hovered() { ui.painter().rect(rect, v.rounding, if t.sel == i { ui.visuals().selection.bg_fill } else { v.weak_bg_fill }, egui::Stroke::NONE); }
+                            if t.sel == i || resp.hovered() { ui.painter().rect(rect, v.corner_radius, if t.sel == i { ui.visuals().selection.bg_fill } else { v.weak_bg_fill }, egui::Stroke::NONE, egui::StrokeKind::Middle); }
                             let col = if t.sel == i { ui.visuals().selection.stroke.color } else { ui.visuals().text_color() };
                             // whatever is drawn stays inside the row, beside the scroll bar
                             let row = rect.shrink2(egui::vec2(0.0, 0.0)).with_max_x(rect.max.x - 14.0);
@@ -1072,7 +1072,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                             match t.name_preview(ui.ctx(), i) {
                                 Some(tex) => {
                                     let ppp = ui.ctx().pixels_per_point();
-                                    let sz = tex.size_vec2() / ppp;
+                                    let sz = tex.resolution_vec2() / ppp;
                                     let r = egui::Rect::from_min_size(egui::pos2(rect.min.x + 6.0, rect.center().y - sz.y / 2.0), sz);
                                     painter.image(tex.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), col);
                                 }
@@ -1084,7 +1084,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     }
                     if !any { ui.weak(tr("No font matches.")); }
                 });
-                if picked { ui.close_menu(); }
+                if picked { ui.close(); }
                 // a click on the search box or beside the list leaves the menu open
                 else if crate::widgets::click_inside_popup(ui) { keep = true; }
             });
@@ -1135,7 +1135,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         section(ui, &mut t.sections, "layout", tr("Layout"), &sum_layout, |ui| {
             grid("text_layout").show(ui, |ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Layout"));
-                let flow_resp = egui::ComboBox::from_id_source("text_flow").width(crate::widgets::combo_fit(ui, &[tr("Straight"), tr("Along an arc"), tr("Along a shape"), tr("Stacked, top to bottom")]).max(190.0)).selected_text(match t.flow {
+                let flow_resp = egui::ComboBox::from_id_salt("text_flow").width(crate::widgets::combo_fit(ui, &[tr("Straight"), tr("Along an arc"), tr("Along a shape"), tr("Stacked, top to bottom")]).max(190.0)).selected_text(match t.flow {
                     Flow::Straight => tr("Straight"), Flow::Vertical => tr("Stacked, top to bottom"), Flow::Shape => tr("Along a shape"), _ => tr("Along an arc"),
                 }).show_ui(ui, |ui| {
                     ui.selectable_value(&mut t.flow, Flow::Straight, tr("Straight"));
@@ -1143,7 +1143,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     ui.selectable_value(&mut t.flow, Flow::Shape, tr("Along a shape"));
                     ui.selectable_value(&mut t.flow, Flow::Vertical, tr("Stacked, top to bottom"));
                 }).response;
-                if !ui.memory(|m| m.any_popup_open()) { flow_resp.tip(tr("Along an arc: Start is where the text touches the circle, and Align says which part of the text sits there. Along a shape: the letters follow the inside of the edge of a shape you select, such as an oval")); }
+                if !crate::widgets::any_popup_open(ui.ctx()) { flow_resp.tip(tr("Along an arc: Start is where the text touches the circle, and Align says which part of the text sits there. Along a shape: the letters follow the inside of the edge of a shape you select, such as an oval")); }
                 ui.end_row();
                 if t.flow == Flow::Straight {
                     crate::toolmgr::rlabel(ui, lw, tr("Width"));

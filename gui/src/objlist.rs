@@ -25,28 +25,28 @@ use std::sync::Arc;
 const ROW_H: f32 = 25.0;
 
 fn query_id() -> egui::Id {
-    egui::Id::new("objects_query")
+    egui::Id::unique("objects_query")
 }
 fn collapsed_id() -> egui::Id {
-    egui::Id::new("objects_collapsed_layers")
+    egui::Id::unique("objects_collapsed_layers")
 }
 fn rename_id() -> egui::Id {
-    egui::Id::new("objects_rename_target")
+    egui::Id::unique("objects_rename_target")
 }
 fn index_id() -> egui::Id {
-    egui::Id::new("objects_index")
+    egui::Id::unique("objects_index")
 }
 fn memo_id() -> egui::Id {
-    egui::Id::new("objects_tree_memo")
+    egui::Id::unique("objects_tree_memo")
 }
 fn anchor_id() -> egui::Id {
-    egui::Id::new("objects_sel_anchor")
+    egui::Id::unique("objects_sel_anchor")
 }
 fn reveal_id() -> egui::Id {
-    egui::Id::new("objects_reveal")
+    egui::Id::unique("objects_reveal")
 }
 fn drag_id() -> egui::Id {
-    egui::Id::new("objects_layer_drag")
+    egui::Id::unique("objects_layer_drag")
 }
 
 /// Actions requested from the Objects panel that require App-level handling (e.g. cross-layer group prompt).
@@ -430,13 +430,13 @@ pub fn section(
                 ),
                 None => tr_f("Move {what}", &[("what", &payload.label)]),
             };
-            egui::Area::new(egui::Id::new("objects_drag_pill"))
+            egui::Area::new(egui::Id::unique("objects_drag_pill"))
                 .order(egui::Order::Tooltip)
                 .interactable(false)
                 .fixed_pos(p + Vec2::new(14.0, 12.0))
                 .show(ui.ctx(), |ui| {
                     egui::Frame::popup(ui.style())
-                        .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+                        .inner_margin(egui::Margin::symmetric(8, 4))
                         .show(ui, |ui| {
                             ui.label(pill_text);
                         });
@@ -466,8 +466,12 @@ pub fn section(
     }
 
     ui.data_mut(|x| match rename {
-        Some(r) => x.insert_temp(rename_id(), r),
-        None => x.remove::<RenameTarget>(rename_id()),
+        Some(r) => {
+            x.insert_temp(rename_id(), r);
+        }
+        None => {
+            x.remove::<RenameTarget>(rename_id());
+        }
     });
     if let Some(a) = anchor {
         ui.data_mut(|x| x.insert_temp(anchor_id(), a));
@@ -518,7 +522,7 @@ pub fn section(
                 .weak()
                 .small(),
             )
-            .wrap(true),
+            .wrap(),
         );
     }
 
@@ -557,7 +561,7 @@ impl TreeRows<'_> {
     fn show(&mut self, ui: &mut Ui, reveal: Option<ObjectId>) {
         let max_h = (ROW_H * 14.0).min(400.0);
         let mut scroll = egui::ScrollArea::vertical()
-            .id_source("objects_scroll")
+            .id_salt("objects_scroll")
             .max_height(max_h)
             .auto_shrink([false, true]);
         if let Some(item_index) =
@@ -657,7 +661,7 @@ impl TreeRows<'_> {
                 ui.painter().rect_filled(row_rect.shrink2(Vec2::new(0.0, 1.0)), crate::theme::radius::M, bg);
             }
             if drag_over {
-                ui.painter().rect_stroke(row_rect.shrink(1.0), crate::theme::radius::M, Stroke::new(1.5_f32, ui.visuals().selection.bg_fill));
+                ui.painter().rect_stroke(row_rect.shrink(1.0), crate::theme::radius::M, Stroke::new(1.5_f32, ui.visuals().selection.bg_fill), egui::StrokeKind::Middle);
             }
             // Distinct active drawing layer indicator: crisp left accent bar (not blue row fill)
             if active {
@@ -820,14 +824,14 @@ impl TreeRows<'_> {
                                     format!("{base_tip}\n{cut_by}\n{explain}")
                                 };
                                 let r = r.on_hover_text(tip);
-                                r.context_menu(|ui| {
+                                crate::widgets::context_menu(&r, |ui| {
                                     if ui.add_enabled(!active, egui::Button::new(tr("Set as active drawing layer")))
                                         .on_disabled_hover_text(tr("New shapes already go on this layer"))
                                         .clicked()
                                     {
                                         d.active_layer = layer_id;
                                         self.local_changed = true;
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                     let can_select = total_count > 0 && !layer.hidden;
                                     let select_why = if layer.hidden { tr("Show this layer to select its objects") } else { tr("No objects on this layer") };
@@ -836,19 +840,19 @@ impl TreeRows<'_> {
                                         .clicked()
                                     {
                                         self.select_layer_id = Some(layer_id);
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                     if ui.button(tr("Rename")).clicked() {
                                         self.rename = Some(RenameTarget::Layer(layer_id, layer.name.clone()));
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                     if ui.button(if layer.hidden { tr("Show layer") } else { tr("Hide layer") }).clicked() {
                                         self.local_changed |= set_layer_hidden(d, sel, layer_id, !layer.hidden);
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                     if ui.button(if layer.locked { tr("Unlock layer") } else { tr("Lock layer") }).clicked() {
                                         if let Some(x) = d.layer_mut(layer_id) { x.locked = !layer.locked; self.local_changed = true; }
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                     ui.separator();
                                     if ui.add_enabled(objects::can_delete_layer(d, layer_id), egui::Button::new(tr("Delete layer")))
@@ -856,7 +860,7 @@ impl TreeRows<'_> {
                                         .clicked()
                                     {
                                         self.delete_layer_id = Some(layer_id);
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                 });
                             }
@@ -886,8 +890,8 @@ impl TreeRows<'_> {
                     }
                     let label = ui.add(egui::Label::new(egui::RichText::new(tr("Mixed layers")).color(warn).strong()).sense(Sense::click()))
                         .on_hover_text(tr("These groups contain shapes from more than one layer. Drag them onto a layer or right-click to move them onto one layer."));
-                    label.context_menu(|ui| {
-                        ui.menu_button(tr("Move all to layer"), |ui| {
+                    crate::widgets::context_menu(&label, |ui| {
+                        crate::widgets::menu_button(ui, tr("Move all to layer"), |ui| {
                             let shapes: Vec<ObjectId> = self.tree.rows.iter()
                                 .filter(|r| matches!(r.layer, LayerRef::Mixed(_)))
                                 .flat_map(|r| r.shapes.iter().copied())
@@ -899,7 +903,7 @@ impl TreeRows<'_> {
                                     .clicked()
                                 {
                                     self.move_request = Some((shapes.clone(), l.id));
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                             }
                         });
@@ -1197,7 +1201,7 @@ impl TreeRows<'_> {
                             let r = r.on_hover_text(tooltip);
 
                             // Context menu on object / Part row
-                            r.context_menu(|ui| {
+                            crate::widgets::context_menu(&r, |ui| {
                                 if !selected && !row.hidden && !row.layer_hidden {
                                     *sel = row.shapes.iter().copied().collect();
                                 }
@@ -1206,12 +1210,12 @@ impl TreeRows<'_> {
                                         Some(part_id) => RenameTarget::Part(part_id, row.label.clone()),
                                         None => RenameTarget::Object(first, None),
                                     });
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                                 if is_part_row {
                                     if ui.button(if row.skipped { tr("Cut this instance again") } else { tr("Skip cutting") }).clicked() {
                                         self.local_changed |= patiocnc_core::parts::set_skip(d, &row.shapes.iter().copied().collect(), !row.skipped);
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                 } else if self.multi_layers {
                                     let current_single = if selected && sel.len() > row.shapes.len() {
@@ -1224,7 +1228,7 @@ impl TreeRows<'_> {
                                     } else {
                                         row.shapes.clone()
                                     };
-                                    ui.menu_button(tr("Move to layer"), |ui| {
+                                    crate::widgets::menu_button(ui, tr("Move to layer"), |ui| {
                                         let movable = objects::layer_move_sources(d, &move_shapes).is_some();
                                         for l in &self.all_layers_snapshot {
                                             let here = current_single == Some(l.id);
@@ -1235,7 +1239,7 @@ impl TreeRows<'_> {
                                                 .clicked()
                                             {
                                                 self.move_request = Some((move_shapes.clone(), l.id));
-                                                ui.close_menu();
+                                                ui.close();
                                             }
                                         }
                                     });
@@ -1246,14 +1250,14 @@ impl TreeRows<'_> {
                                 {
                                     self.local_changed |= objects::set_hidden(d, &row.shapes, !row.hidden);
                                     if !row.hidden { for id in &row.shapes { sel.remove(id); } }
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                                 if ui.add_enabled(!lock_inherited, egui::Button::new(if row.locked { tr("Unlock") } else { tr("Lock") }))
                                     .on_disabled_hover_text(tr("Locked by its layer or its imported drawing; unlock it there"))
                                     .clicked()
                                 {
                                     self.local_changed |= objects::set_locked(d, &row.shapes, !row.locked);
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                                 if !is_part_row {
                                     let can_grp = selection::can_group(d, sel);
@@ -1262,11 +1266,11 @@ impl TreeRows<'_> {
                                         ui.separator();
                                         if can_grp && ui.button(tr("Group")).clicked() {
                                             self.action = Some(PanelAction::Group);
-                                            ui.close_menu();
+                                            ui.close();
                                         }
                                         if in_grp && ui.button(tr("Ungroup")).clicked() {
                                             self.action = Some(PanelAction::Ungroup);
-                                            ui.close_menu();
+                                            ui.close();
                                         }
                                     }
                                 }
@@ -1366,17 +1370,18 @@ mod tests {
         time: f64,
     ) -> (bool, Vec<(String, Pos2)>) {
         let mut changed = false;
-        let out = ctx.run(
+        let out = crate::headless::run_ui(
+            ctx,
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 700.0))),
                 time: Some(time),
                 events,
                 ..Default::default()
             },
-            |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     let action = section(ui, d, sel, 0, &mut changed);
-                    ctx.data_mut(|x| x.insert_temp(egui::Id::new("test_panel_action"), action));
+                    ctx.data_mut(|x| x.insert_temp(egui::Id::unique("test_panel_action"), action));
                 });
             },
         );
@@ -1532,7 +1537,7 @@ mod tests {
                 0.6,
             );
             let action = ctx
-                .data(|x| x.get_temp::<Option<PanelAction>>(egui::Id::new("test_panel_action")))
+                .data(|x| x.get_temp::<Option<PanelAction>>(egui::Id::unique("test_panel_action")))
                 .unwrap();
             assert_eq!(
                 action,

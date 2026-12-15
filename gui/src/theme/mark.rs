@@ -66,7 +66,7 @@ pub fn mark(ui: &mut egui::Ui, height: f32, ink: Color32) -> egui::Response {
 
 /// The P's mask (the large one for big or high-density drawing), decoded once and kept in the context.
 fn mask(ctx: &egui::Context, large: bool) -> Option<egui::TextureHandle> {
-    let id = egui::Id::new(("patiocnc_mark_mask", large));
+    let id = egui::Id::unique(("patiocnc_mark_mask", large));
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return Some(t);
     }

@@ -2,8 +2,8 @@
 //! test modules left out, and fails on:
 //! * an icon drawn at a size of its own: every `paint_icon(…)` outside `icons.rs` takes one of the tiers of
 //!   `crate::theme::icon` (`LARGE`, `MEDIUM`, `SMALL`, `INLINE` or `for_button(…)`), never a number;
-//! * a corner radius written as a number (2 px or more) in `rect_filled`, `rect_stroke`, `rect`, `Rounding::same` or
-//!   `.rounding(…)`: the interface uses `crate::theme::radius::{S, M, L}`. Square corners (0) and the sub-pixel details of
+//! * a corner radius written as a number (2 px or more) in `rect_filled`, `rect_stroke`, `rect`, `CornerRadius::same` or
+//!   `.corner_radius(…)`: the interface uses `crate::theme::radius::{S, M, L}`. Square corners (0) and the sub-pixel details of
 //!   icon art (under 2 px) are numbers on purpose. The drawing and the 3D view, and pictures of real things, keep their own
 //!   shapes: [`ALLOWED`] lists them with how many and why.
 //! * a slider added on its own: egui paints the rail in the control fill, which cannot be seen on the panels, so every
@@ -161,8 +161,8 @@ fn literal_radii(s: &str) -> Vec<usize> {
         ("rect_filled(", 1),
         ("rect_stroke(", 1),
         (".rect(", 1),
-        ("Rounding::same(", 0),
-        (".rounding(", 0),
+        ("CornerRadius::same(", 0),
+        (".corner_radius(", 0),
     ] {
         for (l, a) in calls(s, name) {
             if a.get(pos).and_then(|r| number(r)).is_some_and(|r| r >= 2.0) {
@@ -300,7 +300,7 @@ fn the_lint_reads_calls_across_lines_and_nested_arguments() {
     let src = "p.rect_filled(r.shrink2(vec2(0.0, 1.0)), 4.0, c);\n\
                p.rect_filled(r, 0.0, c);\np.rect_stroke(r, 0.5, s);\n\
                p.rect(\n    r,\n    crate::theme::radius::M,\n    f,\n    s,\n);\n\
-               let r = egui::Rounding::same(7.0);\nframe.rounding(12.0);\nui.allocate_rect(r, 9.0);\n\
+               let r = egui::CornerRadius::same(7.0);\nframe.corner_radius(12.0);\nui.allocate_rect(r, 9.0);\n\
                paint_icon(p, Icon::Add, c, fg, 0.6);\npaint_icon(p, Icon::Add, c, fg, crate::theme::icon::SMALL);\n\
                pub fn paint_icon(painter: &Painter, icon: Icon, c: Pos2, fg: Color32, s: f32) {}\n";
     assert_eq!(literal_radii(src), vec![1, 10, 11]);

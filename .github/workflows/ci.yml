@@ -253,10 +253,9 @@ jobs:
       fail-fast: false
       matrix:
         # macOS runs only when the workflow is started by hand (Actions > Tests > Run workflow) and never fails the run: its
-        # runners often never start, which held up every PR for 15 minutes. Its toolchain matches release.yml while objc2 0.4 is
-        # incompatible with Rust 1.100 on macOS.
+        # runners often never start, which held up every PR for 15 minutes.
         include: ${{ fromJSON(github.event_name == 'workflow_dispatch'
-          && '[{"os":"windows-latest","toolchain":"stable"},{"os":"macos-15","toolchain":"1.99.1"}]'
+          && '[{"os":"windows-latest","toolchain":"stable"},{"os":"macos-15","toolchain":"stable"}]'
           || '[{"os":"windows-latest","toolchain":"stable"}]') }}
     continue-on-error: ${{ matrix.os == 'macos-15' }}
     runs-on: ${{ matrix.os }}

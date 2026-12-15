@@ -229,12 +229,12 @@ pub(super) fn tab_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
         .position(|o| o.id == id)
         .map_or(0, |k| k + 1);
     let mut done = false;
-    let _bar = egui::Area::new(egui::Id::new("tabbar"))
+    let _bar = egui::Area::new(egui::Id::unique("tabbar"))
         .order(egui::Order::Middle)
         .fixed_pos(rect.min + Vec2::new(10.0, 66.0 + app.canvas.palette_extra))
         .show(ctx, |ui| {
             crate::theme::components::floating_bar(ui)
-                .inner_margin(egui::Margin::symmetric(10.0, 6.0))
+                .inner_margin(egui::Margin::symmetric(10, 6))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(patiocnc_core::i18n::tr_nf(

@@ -91,7 +91,7 @@ pub fn dialog(
             ui.add_space(4.0);
             ui.label(tr("The relief is carved by a 3D relief operation, like an imported model. Make it again to change it."));
         }) { close = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         ui.label(if n == 0 { tr("Select one or more closed shapes first.").to_string() } else { tr_n(n as u64, "{n} closed shape selected.", "{n} closed shapes selected.") });
         ui.add_space(6.0);
         let rounded = tools.reliefgen.params.profile == Profile::Rounded;

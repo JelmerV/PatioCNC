@@ -36,8 +36,8 @@ pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
         ),
         (top.y - 52.0).max(rect.min.y + RULER + 4.0),
     );
-    egui::Area::new(egui::Id::new("rotate_popup")).order(egui::Order::Middle).fixed_pos(pos).show(ctx, |ui| {
-        crate::theme::components::floating_bar(ui).inner_margin(egui::Margin::symmetric(8.0, 4.0)).show(ui, |ui| {
+    egui::Area::new(egui::Id::unique("rotate_popup")).order(egui::Order::Middle).fixed_pos(pos).show(ctx, |ui| {
+        crate::theme::components::floating_bar(ui).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.label(tr("Rotate"));
@@ -272,8 +272,8 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let mut new_name: Option<(Vec<ObjectId>, String)> = None;
     let mut action = None;
     let _ = n;
-    let _bar = egui::Area::new(egui::Id::new("selbar")).order(egui::Order::Middle).fixed_pos(rect.min + Vec2::new(10.0, 66.0 + app.canvas.palette_extra)).show(ctx, |ui| {
-        crate::theme::components::floating_bar(ui).inner_margin(egui::Margin::symmetric(8.0, 5.0)).show(ui, |ui| {
+    let _bar = egui::Area::new(egui::Id::unique("selbar")).order(egui::Order::Middle).fixed_pos(rect.min + Vec2::new(10.0, 66.0 + app.canvas.palette_extra)).show(ctx, |ui| {
+        crate::theme::components::floating_bar(ui).inner_margin(egui::Margin::symmetric(8, 5)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -315,7 +315,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     if let Some(id) = navigate {
         app.ui.show_operations();
         app.ui.collapsed.remove(&id);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("op_scroll_target"), id));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("op_scroll_target"), id));
     }
     if locked {
         geom = false;
@@ -719,7 +719,8 @@ mod aspect_field_tests {
                 } else {
                     vec![]
                 };
-                let out = ctx.run(
+                let out = crate::headless::run_pass(
+                    &ctx,
                     egui::RawInput {
                         screen_rect: Some(Rect::from_min_size(
                             Pos2::ZERO,
@@ -783,7 +784,8 @@ mod numeric_cancel_tests {
         let mut time = 0.0;
         let mut frame = |events| {
             time += 0.1;
-            let out = ctx.run(
+            let out = crate::headless::run_pass(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0))),
                     time: Some(time),

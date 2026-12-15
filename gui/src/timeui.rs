@@ -24,10 +24,10 @@ pub fn window(
     };
     let mut close = false;
     egui::Window::new("Estimated time").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Estimated time", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
+        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Estimated time", ctx.content_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(520.0);
         if crate::csd::dialog_header(ui, tr("Estimated time"), true) { close = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
             ui.add_space(8.0);
             let sum: f64 = t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits;
             let widest = t.ops.iter().map(|o| o.total()).fold(t.waits, f64::max).max(1e-9);
@@ -72,7 +72,7 @@ pub fn window(
                 ui.end_row();
             });
             ui.add_space(6.0);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Solid: cutting. Faded: moving between cuts (rapids, plunges, retracts). Pauses for you (M0) and tool changes by hand take no time here. Includes the machine's time correction, and the plug pieces.")).small().weak()).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("Solid: cutting. Faded: moving between cuts (rapids, plunges, retracts). Pauses for you (M0) and tool changes by hand take no time here. Includes the machine's time correction, and the plug pieces.")).small().weak()).wrap());
             ui.add_space(6.0);
         });
     }));

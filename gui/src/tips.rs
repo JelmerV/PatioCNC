@@ -15,6 +15,8 @@ struct Rig {
     ctx: egui::Context,
     t: f64,
     pointer: Option<Pos2>,
+    /// Where the last pointer event put the pointer.
+    sent: Option<Pos2>,
 }
 
 impl Rig {
@@ -23,23 +25,30 @@ impl Rig {
             ctx: egui::Context::default(),
             t: 0.0,
             pointer: None,
+            sent: None,
         }
     }
 
     /// One frame; the pointer is where `pointer` says. Returns the texts drawn.
     fn frame(&mut self, a: &mut App, dt: f64) -> Vec<String> {
         self.t += dt;
-        let events = vec![match self.pointer {
-            Some(p) => egui::Event::PointerMoved(p),
-            None => egui::Event::PointerGone,
-        }];
+        // only a real move is an event, as a window gives it: since egui 0.28 every `PointerMoved` restarts the tooltip delay
+        let events = if self.pointer == self.sent {
+            vec![]
+        } else {
+            self.sent = self.pointer;
+            vec![match self.pointer {
+                Some(p) => egui::Event::PointerMoved(p),
+                None => egui::Event::PointerGone,
+            }]
+        };
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
             time: Some(self.t),
             events,
             ..Default::default()
         };
-        let out = self.ctx.run(input, |ctx| a.ui_frame(ctx));
+        let out = crate::headless::run_ui(&self.ctx, input, |ui| a.ui_frame(ui));
         let mut texts = vec![];
         for c in &out.shapes {
             text_of(&c.shape, &mut texts);
@@ -318,20 +327,27 @@ fn a_label_takes_the_help_of_the_field_right_after_it() {
     let mut pos: Option<Pos2>;
     let mut seen: Vec<String> = vec![];
     let mut rects: Vec<Rect> = vec![];
+    let mut last_sent: Option<Option<Pos2>> = None;
     let mut run = |pos: Option<Pos2>, t: &mut f64, rects: &mut Vec<Rect>| -> Vec<String> {
         *t += 0.2;
-        let ev = vec![match pos {
-            Some(p) => egui::Event::PointerMoved(p),
-            None => egui::Event::PointerGone,
-        }];
+        // a move only when the pointer moves (every `PointerMoved` restarts egui's tooltip delay)
+        let ev = if Some(pos) == last_sent {
+            vec![]
+        } else {
+            last_sent = Some(pos);
+            vec![match pos {
+                Some(p) => egui::Event::PointerMoved(p),
+                None => egui::Event::PointerGone,
+            }]
+        };
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0))),
             time: Some(*t),
             events: ev,
             ..Default::default()
         };
-        let out = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let out = crate::headless::run_ui(&ctx, input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 egui::Grid::new("g").num_columns(2).show(ui, |ui| {
                     let l = label_cell(ui, 100.0, "One");
                     rects.clear();
@@ -345,7 +361,6 @@ fn a_label_takes_the_help_of_the_field_right_after_it() {
                     ui.end_row();
                     let l = label_cell(ui, 100.0, "Three");
                     rects.push(l.rect);
-                    ui.add_space(0.0);
                     crate::widgets::num(ui, [60.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "")
                         .tip("help three");
                     ui.end_row();
@@ -363,12 +378,12 @@ fn a_label_takes_the_help_of_the_field_right_after_it() {
     }
     let (one, two, three) = (rects[0], rects[1], rects[2]);
     pos = Some(one.center());
-    for _ in 0..4 {
+    for _ in 0..6 {
         seen = run(pos, &mut t, &mut rects);
     }
     assert!(seen.iter().any(|s| s == "help one"), "label One: {seen:?}");
     pos = Some(two.center());
-    for _ in 0..4 {
+    for _ in 0..6 {
         seen = run(pos, &mut t, &mut rects);
     }
     assert!(
@@ -376,7 +391,7 @@ fn a_label_takes_the_help_of_the_field_right_after_it() {
         "label Two has a field without help, so none: {seen:?}"
     );
     pos = Some(three.center());
-    for _ in 0..4 {
+    for _ in 0..6 {
         seen = run(pos, &mut t, &mut rects);
     }
     assert!(
@@ -394,25 +409,33 @@ fn two_pairs_on_one_row_keep_their_own_help() {
     let mut t = 0.0;
     let mut labels: Vec<Rect> = vec![];
     let mut fields: Vec<Rect> = vec![];
+    let mut last_sent: Option<Option<Pos2>> = None;
     let mut go = |p: Option<Pos2>,
                   t: &mut f64,
                   labels: &mut Vec<Rect>,
                   fields: &mut Vec<Rect>|
      -> Vec<String> {
         *t += 0.2;
-        let ev = vec![match p {
-            Some(p) => egui::Event::PointerMoved(p),
-            None => egui::Event::PointerGone,
-        }];
-        let out = ctx.run(
+        // a move only when the pointer moves (every `PointerMoved` restarts egui's tooltip delay)
+        let ev = if Some(p) == last_sent {
+            vec![]
+        } else {
+            last_sent = Some(p);
+            vec![match p {
+                Some(p) => egui::Event::PointerMoved(p),
+                None => egui::Event::PointerGone,
+            }]
+        };
+        let out = crate::headless::run_ui(
+            &ctx,
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(700.0, 300.0))),
                 time: Some(*t),
                 events: ev,
                 ..Default::default()
             },
-            |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     ui.horizontal(|ui| {
                         labels.clear();
                         fields.clear();
@@ -443,14 +466,14 @@ fn two_pairs_on_one_row_keep_their_own_help() {
     }
     let (l0, l1) = (labels[0], labels[1]);
     let mut seen = vec![];
-    for _ in 0..4 {
+    for _ in 0..6 {
         seen = go(Some(l1.center()), &mut t, &mut labels, &mut fields);
     }
     assert!(
         seen.iter().any(|s| s == "rows help") && !seen.iter().any(|s| s == "columns help"),
         "{seen:?}"
     );
-    for _ in 0..4 {
+    for _ in 0..6 {
         seen = go(Some(l0.center()), &mut t, &mut labels, &mut fields);
     }
     assert!(
@@ -466,27 +489,29 @@ fn a_label_in_an_earlier_frame_or_on_another_row_is_never_paired() {
     let mut v = 1.0_f64;
     // the label is drawn in one frame, the control in the next: no pair
     let mut lrect = Rect::NOTHING;
-    let _ = ctx.run(
+    let _ = crate::headless::run_ui(
+        &ctx,
         egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))),
             time: Some(0.1),
             ..Default::default()
         },
-        |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 lrect = label_cell(ui, 80.0, "Alone").rect;
             });
         },
     );
     tiplog::take(&ctx);
-    let _ = ctx.run(
+    let _ = crate::headless::run_ui(
+        &ctx,
         egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))),
             time: Some(0.2),
             ..Default::default()
         },
-        |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(lrect.width() + 4.0);
                     crate::widgets::num(ui, [50.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "")
@@ -498,14 +523,15 @@ fn a_label_in_an_earlier_frame_or_on_another_row_is_never_paired() {
     let log = tiplog::take(&ctx);
     assert!(log.fields.iter().all(|(_, l, _)| l.is_none()), "{log:?}");
     // a label on one row and a control on the next row
-    let _ = ctx.run(
+    let _ = crate::headless::run_ui(
+        &ctx,
         egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))),
             time: Some(0.3),
             ..Default::default()
         },
-        |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 label_cell(ui, 80.0, "Row one");
                 ui.end_row();
                 ui.add_space(60.0);
@@ -554,13 +580,15 @@ fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
     let mut rig = Rig::new();
     rig.settle(&mut a);
     rig.pointer = None;
-    let out = rig.ctx.run(
+    rig.t += 0.1;
+    let out = crate::headless::run_ui(
+        &rig.ctx,
         egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
-            time: Some(9.0),
+            time: Some(rig.t),
             ..Default::default()
         },
-        |ctx| a.ui_frame(ctx),
+        |ui| a.ui_frame(ui),
     );
     let mut at = vec![];
     for c in &out.shapes {
@@ -652,13 +680,15 @@ fn the_tool_rack_tab_and_the_slot_row_show_their_help() {
     // the slot row's label shows the help of the slot beside it
     let mut rig = Rig::new();
     rig.settle(&mut a);
-    let out = rig.ctx.run(
+    rig.t += 0.1;
+    let out = crate::headless::run_ui(
+        &rig.ctx,
         egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
-            time: Some(9.0),
+            time: Some(rig.t),
             ..Default::default()
         },
-        |ctx| a.ui_frame(ctx),
+        |ui| a.ui_frame(ui),
     );
     let mut at = vec![];
     for c in &out.shapes {
@@ -820,7 +850,8 @@ fn the_pass_depth_has_help_on_its_label_and_its_field() {
         rig.settle(&mut a);
         tiplog::take(&rig.ctx);
         rig.pointer = None;
-        let out = rig.ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)), time: Some(9.0), ..Default::default() }, |ctx| a.ui_frame(ctx));
+        rig.t += 0.1;
+        let out = crate::headless::run_ui(&rig.ctx, egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)), time: Some(rig.t), ..Default::default() }, |ui| a.ui_frame(ui));
         let log = tiplog::take(&rig.ctx);
         let mut at = vec![];
         for c in &out.shapes { spots(&c.shape, &mut at); }
@@ -838,16 +869,17 @@ fn the_pass_depth_has_help_on_its_label_and_its_field() {
 #[test]
 fn a_long_name_is_cut_to_fit_its_row() {
     let ctx = egui::Context::default();
-    let _ = ctx.run(
+    let _ = crate::headless::run_ui(
+        &ctx,
         egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 300.0))),
             ..Default::default()
         },
-        |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 let font = egui::TextStyle::Button.resolve(ui.style());
                 let width = |s: &str| {
-                    ui.fonts(|f| {
+                    ui.fonts_mut(|f| {
                         f.layout_no_wrap(s.to_string(), font.clone(), egui::Color32::WHITE)
                             .size()
                             .x

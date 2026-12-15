@@ -120,10 +120,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
                     .collect();
                 t.tex = Some(ctx.load_texture(
                     "picrelief_preview",
-                    egui::ColorImage {
-                        size: [dw as usize, dh as usize],
-                        pixels: px,
-                    },
+                    egui::ColorImage::new([dw as usize, dh as usize], px),
                     egui::TextureOptions::LINEAR,
                 ));
                 t.info = Some((tool_name.clone(), spacing, depth));
@@ -140,7 +137,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
         let dw = crate::csd::dialog_w(380.0);
         ui.set_width(dw);
         if crate::csd::dialog_header_help(ui, tr("V-carve picture as photo"), true, |ui| { ui.label(tr("The darker a part of the picture, the wider and deeper the groove. The picture below shows how it will look etched in wood.")); }) { cancel = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         // the dialog is wider in a language with longer words: the picture and the slider take the width there is
         let cw = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(Vec2::new(cw, 320.0), Sense::hover());
@@ -149,7 +146,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 4.0, Color32::from_rgb(222, 184, 135));
         if let Some(tex) = &t.tex {
-            let s = tex.size_vec2();
+            let s = tex.resolution_vec2();
             let k = (rect.width() / s.x).min(rect.height() / s.y);
             let img = Rect::from_center_size(rect.center(), s * k);
             painter.image(tex.id(), img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);

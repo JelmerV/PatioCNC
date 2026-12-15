@@ -67,7 +67,7 @@ pub fn machining_changes(
     }
     ui.label(tr("Machining assignments will change."));
     egui::ScrollArea::vertical()
-        .id_source("layer_machining_changes")
+        .id_salt("layer_machining_changes")
         .max_height(160.0)
         .show(ui, |ui| {
             for &(id, added, removed) in changes {
@@ -145,7 +145,7 @@ impl crate::app::App {
             .movable(false)
             .resizable(false)
             .pivot(egui::Align2::CENTER_CENTER)
-            .current_pos(ctx.screen_rect().center())
+            .current_pos(ctx.content_rect().center())
             .show(
                 ctx,
                 crate::csd::trapped(|ui| {
@@ -221,7 +221,8 @@ mod tests {
 
         let ctx = egui::Context::default();
         let draw = |a: &mut App, events| {
-            ctx.run(
+            crate::headless::run_pass(
+                &ctx,
                 egui::RawInput {
                     events,
                     ..Default::default()

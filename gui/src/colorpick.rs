@@ -89,21 +89,26 @@ fn col32(c: [u8; 3]) -> Color32 {
 
 /// A colour swatch that opens the picker. `salt` tells apart several pickers in one place (the layer's id, say).
 /// `tip` is the tooltip of the swatch (not shown while the picker is open: it would cover it).
-pub fn button(ui: &mut Ui, salt: impl std::hash::Hash, rgb: &mut [u8; 3], tip: &str) -> Response {
-    let id = ui.id().with(("colorpick", salt));
+pub fn button(
+    ui: &mut Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    rgb: &mut [u8; 3],
+    tip: &str,
+) -> Response {
+    let id = ui.scope_id().with(("colorpick", salt));
     let mut r = ui.add(
         egui::Button::new("")
             .fill(col32(*rgb))
             .min_size(Vec2::new(36.0, ui.spacing().interact_size.y)),
     );
     if r.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(id));
+        crate::widgets::app_popup_toggle(ui.ctx(), id);
     }
-    if !ui.memory(|m| m.is_popup_open(id)) {
+    if !crate::widgets::app_popup_is_open(ui.ctx(), id) {
         r = r.on_hover_text(tip);
     }
     let mut changed = false;
-    if ui.memory(|m| m.is_popup_open(id)) {
+    if crate::widgets::app_popup_is_open(ui.ctx(), id) {
         let area = egui::Area::new(id)
             .order(egui::Order::Foreground)
             .fixed_pos(r.rect.left_bottom() + Vec2::new(0.0, 4.0))
@@ -117,7 +122,7 @@ pub fn button(ui: &mut Ui, salt: impl std::hash::Hash, rgb: &mut [u8; 3], tip: &
         if ui.input(|i| i.key_pressed(egui::Key::Escape))
             || (area.response.clicked_elsewhere() && !r.clicked())
         {
-            ui.memory_mut(|m| m.close_popup());
+            crate::widgets::app_popup_close(ui.ctx());
         }
     }
     if changed {
@@ -127,8 +132,13 @@ pub fn button(ui: &mut Ui, salt: impl std::hash::Hash, rgb: &mut [u8; 3], tip: &
 }
 
 /// Compact colour dot swatch for layer rows in the Objects tree, opening the same colour picker.
-pub fn swatch(ui: &mut Ui, salt: impl std::hash::Hash, rgb: &mut [u8; 3], tip: &str) -> Response {
-    let id = ui.id().with(("colorpick", salt));
+pub fn swatch(
+    ui: &mut Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    rgb: &mut [u8; 3],
+    tip: &str,
+) -> Response {
+    let id = ui.scope_id().with(("colorpick", salt));
     let (rect, mut r) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
     let dot = Rect::from_center_size(rect.center(), Vec2::splat(11.0));
     let fill = col32(*rgb);
@@ -137,16 +147,21 @@ pub fn swatch(ui: &mut Ui, salt: impl std::hash::Hash, rgb: &mut [u8; 3], tip: &
     } else {
         Stroke::new(1.0_f32, ui.visuals().text_color().gamma_multiply(0.3))
     };
-    ui.painter()
-        .rect(dot, crate::theme::radius::S, fill, border);
+    ui.painter().rect(
+        dot,
+        crate::theme::radius::S,
+        fill,
+        border,
+        egui::StrokeKind::Middle,
+    );
     if r.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(id));
+        crate::widgets::app_popup_toggle(ui.ctx(), id);
     }
-    if !ui.memory(|m| m.is_popup_open(id)) {
+    if !crate::widgets::app_popup_is_open(ui.ctx(), id) {
         r = r.on_hover_text(tip);
     }
     let mut changed = false;
-    if ui.memory(|m| m.is_popup_open(id)) {
+    if crate::widgets::app_popup_is_open(ui.ctx(), id) {
         let area = egui::Area::new(id)
             .order(egui::Order::Foreground)
             .fixed_pos(r.rect.left_bottom() + Vec2::new(0.0, 4.0))
@@ -160,7 +175,7 @@ pub fn swatch(ui: &mut Ui, salt: impl std::hash::Hash, rgb: &mut [u8; 3], tip: &
         if ui.input(|i| i.key_pressed(egui::Key::Escape))
             || (area.response.clicked_elsewhere() && !r.clicked())
         {
-            ui.memory_mut(|m| m.close_popup());
+            crate::widgets::app_popup_close(ui.ctx());
         }
     }
     if changed {
@@ -184,12 +199,14 @@ fn swatches(ui: &mut Ui, list: &[[u8; 3]], rgb: &mut [u8; 3], removable: bool) -
                         rect.expand(1.5),
                         crate::theme::radius::S + 1.5,
                         Stroke::new(2.0_f32, ui.visuals().text_color()),
+                        egui::StrokeKind::Middle,
                     );
                 } else if resp.hovered() {
                     ui.painter().rect_stroke(
                         rect,
                         crate::theme::radius::S,
                         Stroke::new(1.5_f32, ui.visuals().text_color().gamma_multiply(0.7)),
+                        egui::StrokeKind::Middle,
                     );
                 }
                 let resp = resp.on_hover_text(if removable {

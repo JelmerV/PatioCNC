@@ -91,10 +91,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut ModelTool) -> Option<Action> {
                     }
                     t.tex = Some(ctx.load_texture(
                         "model_preview",
-                        egui::ColorImage {
-                            size: [r.nx, r.ny],
-                            pixels: px,
-                        },
+                        egui::ColorImage::new([r.nx, r.ny], px),
                         egui::TextureOptions::LINEAR,
                     ));
                     t.err = None;
@@ -129,12 +126,12 @@ pub fn dialog(ctx: &egui::Context, t: &mut ModelTool) -> Option<Action> {
                 }) {
                     cancel = true;
                 }
-                crate::csd::scroll(ui, 90.0, |ui| {
+                crate::csd::scroll(ui, 96.0, |ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(360.0, 230.0), Sense::hover());
                     let painter = ui.painter_at(rect);
                     painter.rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
                     if let Some(tex) = &t.tex {
-                        let s = tex.size_vec2();
+                        let s = tex.resolution_vec2();
                         let k = (rect.width() / s.x).min(rect.height() / s.y);
                         let img = Rect::from_center_size(rect.center(), s * k);
                         painter.image(

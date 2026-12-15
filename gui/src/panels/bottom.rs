@@ -169,7 +169,7 @@ fn checks_width(ui: &Ui, labels: &[&str]) -> f32 {
 
 /// A button with a painted arrow whose panel opens upwards and stays open while its toggles are clicked.
 pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce(&mut Ui)) {
-    let id = ui.id().with(name);
+    let id = ui.scope_id().with(name);
     let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
     if std::env::var("PATIOCNC_DROPUP").is_ok_and(|v| v == name) {
         open = true;
@@ -181,8 +181,13 @@ pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce
     let size = dropup_size(ui, label);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let v = ui.style().interact_selectable(&resp, open);
-    ui.painter()
-        .rect(rect.expand(v.expansion), v.rounding, v.bg_fill, v.bg_stroke);
+    ui.painter().rect(
+        rect.expand(v.expansion),
+        v.corner_radius,
+        v.bg_fill,
+        v.bg_stroke,
+        egui::StrokeKind::Middle,
+    );
     let col = v.fg_stroke.color;
     ui.painter().galley(
         egui::pos2(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0),
@@ -219,7 +224,7 @@ pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce
             .fixed_pos(rect.right_top() - egui::vec2(0.0, 4.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.style_mut().wrap = Some(false);
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                     contents(ui);
                 });
             });
@@ -251,7 +256,7 @@ fn split_toggle(ui: &mut Ui, chrome: &mut crate::app::Chrome, orientation: bool)
 
 /// Side by side or stacked: the orientation of the `2D + 3D` split.
 fn split_orientation(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
-    egui::ComboBox::from_id_source("split_orientation")
+    egui::ComboBox::from_id_salt("split_orientation")
         .width(0.0)
         .selected_text(if chrome.prefs.split_vertical {
             tr("Stacked")
@@ -294,7 +299,7 @@ mod bar_tests {
                 time: Some(0.1 * i as f64),
                 ..Default::default()
             };
-            ctx.run(input, |ctx| a.ui_frame(ctx))
+            crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui))
         };
         // The first frame starts the toolpath on a worker (Operations and Export; Design waits for 0.4 s of quiet, which these
         // frames never reach). Wait for it and for its checks explicitly, so the bars are measured with the finished toolpath

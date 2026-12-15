@@ -201,20 +201,27 @@ mod tests {
         let ctx = egui::Context::default();
         let mut texts = Vec::new();
         let mut rects = Vec::new();
+        let mut last = None;
         for (k, at) in [
             None,
             Some(egui::pos2(30.0, 20.0)),
             Some(egui::pos2(30.0, 20.0)),
+            Some(egui::pos2(30.0, 20.0)),
+            Some(egui::pos2(30.0, 38.0)),
             Some(egui::pos2(30.0, 38.0)),
             Some(egui::pos2(30.0, 38.0)),
         ]
         .into_iter()
         .enumerate()
         {
+            // a move only when the pointer moves: every `PointerMoved` restarts egui's tooltip delay
             let events = at
+                .filter(|p| k == 0 || Some(*p) != last)
                 .map(|p| vec![egui::Event::PointerMoved(p)])
                 .unwrap_or_default();
-            let out = ctx.run(
+            last = at;
+            let out = crate::headless::run_ui(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -224,8 +231,8 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
                         let r = crate::widgets::why_ui(
                             ui.add_enabled_ui(false, |ui| ui.button("Block")),
                             Some("Because of the block"),

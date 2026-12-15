@@ -184,7 +184,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.add_space(4.0);
             ui.label(tr("Dogbones make room in the slot corners for a round cutter."));
         }) { close = true; }
-        crate::csd::scroll(ui, 90.0, |ui| {
+        crate::csd::scroll(ui, 96.0, |ui| {
         ui.label(if app.doc.selection().is_empty() { tr("Select a rectangle first.").to_string() } else if has { tr_f("Depth {t}: the thickness of the stock.", &[("t", &crate::widgets::fmt_len(ui, thick))]) } else { tr("The selection has no rectangle.").to_string() });
         ui.add_space(6.0);
         let lw = [tr("Bottom"), tr("Finger width"), tr("Clearance"), tr("Cutter"), tr("Undercut")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);

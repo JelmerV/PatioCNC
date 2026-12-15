@@ -92,7 +92,7 @@ pub fn window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option<b
     let (mut cancel, mut go): (bool, Option<bool>) = (false, None);
     let tools = libs.tool_libs.current().tools.clone();
     egui::Window::new("Import machine").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Import machine", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
+        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Import machine", ctx.content_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         let w = crate::csd::dialog_w(520.0);
         ui.set_width(w);
         if crate::csd::dialog_header(ui, tr("Import a machine"), true) { cancel = true; }
@@ -100,10 +100,10 @@ pub fn window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option<b
         ui.add(egui::Label::new(egui::RichText::new(crate::widgets::elide_text(ui, &file, w - 8.0)).monospace().weak()));
         ui.add_space(6.0);
         let err = crate::msg::colour(crate::app::Level::Error, ui.visuals().dark_mode);
-        crate::csd::scroll(ui, if v.same_id.is_some() { 330.0 } else { 240.0 }, |ui| {
+        crate::csd::scroll(ui, if v.same_id.is_some() { 336.0 } else { 246.0 }, |ui| {
             egui::Grid::new("mach_import").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 ui.label(egui::RichText::new(tr("Machine")).strong());
-                ui.add(egui::Label::new(&v.name).wrap(true));
+                ui.add(egui::Label::new(&v.name).wrap());
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Post")).strong());
                 let post = match (&v.post_name, v.post_ref.as_str()) {
@@ -111,11 +111,11 @@ pub fn window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option<b
                     (Some(n), _) => n.clone(),
                     (None, _) => tr("its own post, which does not load").into(),
                 };
-                ui.add(egui::Label::new(post).wrap(true));
+                ui.add(egui::Label::new(post).wrap());
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Settings")).strong());
                 if v.props.is_empty() { ui.weak(tr("the post's defaults")); } else {
-                    ui.vertical(|ui| { for (k, val) in &v.props { ui.add(egui::Label::new(egui::RichText::new(format!("{k} = {val}")).monospace()).wrap(true)); } });
+                    ui.vertical(|ui| { for (k, val) in &v.props { ui.add(egui::Label::new(egui::RichText::new(format!("{k} = {val}")).monospace()).wrap()); } });
                 }
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Tool rack")).strong());
@@ -125,26 +125,26 @@ pub fn window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option<b
                             // tools by name from the library, never by id
                             let name = tools.iter().find(|t| t.id == s.tool_id).map(|t| t.name.replace('″', "\"")).unwrap_or_else(|| tr("a tool not in your library").into());
                             let h = s.length_offset.map(|h| format!(" H{h}")).unwrap_or_default();
-                            ui.add(egui::Label::new(format!("T{}{h}  {name}", s.number)).wrap(true));
+                            ui.add(egui::Label::new(format!("T{}{h}  {name}", s.number)).wrap());
                         }
                     });
                 }
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Files")).strong());
-                ui.add(egui::Label::new(egui::RichText::new(v.files.join(", ")).monospace()).wrap(true));
+                ui.add(egui::Label::new(egui::RichText::new(v.files.join(", ")).monospace()).wrap());
                 ui.end_row();
             });
             if let Some(e) = &v.post_error {
                 ui.add_space(6.0);
-                ui.add(egui::Label::new(egui::RichText::new(tr_f("Its post does not load: {e}", &[("e", e)])).color(err)).wrap(true));
-                ui.add(egui::Label::new(egui::RichText::new(tr("It is imported as it is, and the machine cannot export until post.toml is fixed in its folder.")).color(err)).wrap(true));
+                ui.add(egui::Label::new(egui::RichText::new(tr_f("Its post does not load: {e}", &[("e", e)])).color(err)).wrap());
+                ui.add(egui::Label::new(egui::RichText::new(tr("It is imported as it is, and the machine cannot export until post.toml is fixed in its folder.")).color(err)).wrap());
             }
             for n in &v.notes { crate::msg::line(ui, crate::app::Level::Info, n); }
         });
         ui.add_space(8.0);
         if let Some(other) = &v.same_id {
             let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
-            ui.add(egui::Label::new(egui::RichText::new(tr_f("Your list has a machine with the same id: \"{name}\". Replace it (its folder is kept aside in machines/.deleted), or add this one as a new machine?", &[("name", other)])).color(col)).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr_f("Your list has a machine with the same id: \"{name}\". Replace it (its folder is kept aside in machines/.deleted), or add this one as a new machine?", &[("name", other)])).color(col)).wrap());
             ui.add_space(6.0);
         }
         ui.horizontal(|ui| {

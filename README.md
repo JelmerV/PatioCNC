@@ -58,7 +58,7 @@ Help → About shows the version, licence, this repository and the upstream proj
 
 ### Build from source
 
-PatioCNC needs Rust 1.89 or newer. The desktop app is Rust, but on Linux it links against OpenSSL, so the OpenSSL development files and `pkg-config` are needed; the core crate and the command-line tool need no C compiler. Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
+PatioCNC needs Rust 1.95 or newer (the core crate and the command-line tool alone build with 1.89). The desktop app is Rust, but on Linux it links against OpenSSL, so the OpenSSL development files and `pkg-config` are needed; the core crate and the command-line tool need no C compiler. Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
 
     cargo run --release -p patiocnc-gui
     cargo run --release -p patiocnc-gui -- path/to/project.patio
@@ -153,7 +153,7 @@ Also in the core: SVG and DXF import (`src/svg.rs`, `src/dxf.rs`), shape helpers
 
 ## Build and test
 
-Needs Rust 1.89 or newer.
+Needs Rust 1.95 or newer.
 
     cargo test
     cargo run --release --bin patio-gcode -- tests/data/tabs.project.json -o tabs.nc

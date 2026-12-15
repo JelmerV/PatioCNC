@@ -242,13 +242,18 @@ pub fn add_operation(d: &ProjectData, sel: &Selection, kind: OpKind) -> Reason {
     compatible_cutter(d, kind)
 }
 
-/// A cutter in the project that can do an operation of `kind`: a pen for drawing, anything but a pen for cutting (the rule
-/// `shapes::tool_missing` refuses by; a V-carve with an end mill is allowed and explained by the generator's notes).
+/// A cutter in the project that can do an operation of `kind`: a pen for drawing, a flat end mill for boring, anything but a pen
+/// for other cutting (the rule `shapes::tool_missing` refuses by; a V-carve with an end mill is allowed and explained by the
+/// generator's notes).
 pub fn compatible_cutter(d: &ProjectData, kind: OpKind) -> Reason {
     let pen = |t: &crate::model::Tool| t.shape == "pen";
     if kind == OpKind::Draw {
         (!d.tools.iter().any(pen)).then_some(n_(
             "Choose a compatible cutter: add a pen to the tool library",
+        ))
+    } else if kind == OpKind::Bore {
+        (!d.tools.iter().any(|t| kind.tool_fits(t))).then_some(n_(
+            "Choose a compatible cutter: Bore needs a flat end mill, add one to the tool library",
         ))
     } else {
         d.tools.iter().all(pen).then_some(n_(
@@ -344,6 +349,15 @@ mod tests {
             Some("Choose a compatible cutter: add a pen to the tool library")
         );
         assert_eq!(compatible_cutter(&d, OpKind::Outside), None);
+        assert_eq!(compatible_cutter(&d, OpKind::Bore), None);
+        for t in &mut d.tools {
+            t.shape = "vbit".into();
+        }
+        assert_eq!(
+            compatible_cutter(&d, OpKind::Bore),
+            Some("Choose a compatible cutter: Bore needs a flat end mill, add one to the tool library")
+        );
+        assert_eq!(compatible_cutter(&d, OpKind::Pocket), None);
         for t in &mut d.tools {
             t.shape = "pen".into();
         }

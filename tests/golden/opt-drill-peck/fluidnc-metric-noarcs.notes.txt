@@ -1,2 +1,2 @@
-Op 1: 1 hole(s) are wider than the tool, so they will come out the tool's size (use Pocket or Profile inside to cut them to size).
+Op 1: 1 hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size).
 Op 1: 1 shape(s) are not circles; drilled at their centre.

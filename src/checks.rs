@@ -295,6 +295,7 @@ fn op_name(d: &ProjectData, op: usize) -> String {
             OpKind::Pocket => tr("Pocket"),
             OpKind::VCarve => tr("V-carve"),
             OpKind::Drill => tr("Drill"),
+            OpKind::Bore => tr("Bore (helical)"),
             OpKind::Inlay => tr("Inlay pocket"),
             OpKind::Plug => tr("Inlay plug"),
             OpKind::Relief => tr("3D relief"),

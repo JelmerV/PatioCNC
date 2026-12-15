@@ -59,8 +59,14 @@ impl Field {
         );
         match self {
             Field::Tool => true,
-            Field::Depth => cut || matches!(kind, OpKind::Drill | OpKind::Inlay | OpKind::Plug),
-            Field::PassDepth | Field::Direction | Field::Ramp => cut,
+            Field::Depth => {
+                cut || matches!(
+                    kind,
+                    OpKind::Drill | OpKind::Bore | OpKind::Inlay | OpKind::Plug
+                )
+            }
+            Field::PassDepth | Field::Direction => cut || kind == OpKind::Bore,
+            Field::Ramp => cut,
             Field::Tabs => matches!(kind, OpKind::Outside | OpKind::Inside),
             Field::Helix => matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket),
             Field::Air => kind != OpKind::Draw,
@@ -263,6 +269,10 @@ mod tests {
             vec![Field::Tool, Field::Depth, Field::Air],
             "a drill has no direction, passes or ramp"
         );
+        // a bore spirals down in passes, in a direction, but takes no ramp or tabs of its own
+        let bore = |f: Field| f.applies(OpKind::Bore);
+        assert!(bore(Field::Depth) && bore(Field::PassDepth) && bore(Field::Direction));
+        assert!(!bore(Field::Ramp) && !bore(Field::Tabs));
     }
 
     #[test]

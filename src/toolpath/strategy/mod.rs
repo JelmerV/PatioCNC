@@ -9,6 +9,7 @@ use crate::opkind::OpKind;
 use std::any::Any;
 use std::sync::Arc;
 
+pub(super) mod bore;
 pub(super) mod draw;
 pub(super) mod drill;
 pub(super) mod flute;
@@ -92,7 +93,14 @@ impl Planned {
 
     /// Estimated heap size in bytes, used for the plan memo LRU budget.
     pub(crate) fn estimated_bytes(&self) -> usize {
-        let items = self.path.items.len() * std::mem::size_of::<super::oppath::Item>();
+        let items = self.path.items.len() * std::mem::size_of::<super::oppath::Item>()
+            + self
+                .path
+                .items
+                .iter()
+                .filter(|it| matches!(it, super::oppath::Item::Arc(_)))
+                .count()
+                * std::mem::size_of::<super::oppath::ArcSeg>();
         let strs: usize = self
             .path
             .items
@@ -135,6 +143,7 @@ pub static STRATEGIES: &[&dyn Strategy] = &[
     &pocket::Pocket,
     &vcarve::VCarve,
     &drill::Drill,
+    &bore::Bore,
     &inlay::Inlay,
     &draw::Draw,
     &flute::Flute,
@@ -156,7 +165,7 @@ pub(super) fn find(kind: OpKind, op_index: usize) -> Result<&'static dyn Strateg
         })
 }
 
-/// Shared preamble for cutting operations (`profile`, `pocket`, `vcarve`, `drill`, `inlay`/`plug`):
+/// Shared preamble for cutting operations (`profile`, `pocket`, `vcarve`, `drill`, `bore`, `inlay`/`plug`):
 /// shape filtering, tool validation, custom feeds, contours, depths and `OpCtx`.
 pub(super) struct CutSetup<'a> {
     pub(super) mine: Vec<super::input::Contour<'a>>,
@@ -258,8 +267,8 @@ pub(super) fn prepare_cut<'a>(
             &[("pre", &pre)],
         ));
     }
-    // drilling goes by each shape's centre; the union of the shapes (slow when there are many) is not needed
-    let region = if kind == OpKind::Drill {
+    // drilling and boring go by each shape's own circle; the union of the shapes (slow when there are many) is not needed
+    let region = if matches!(kind, OpKind::Drill | OpKind::Bore) {
         Vec::new()
     } else {
         clip::simplify_even_odd(&closed)
@@ -391,7 +400,7 @@ pub(super) fn prepare_cut<'a>(
     }))
 }
 
-/// Standard operation header comment written for profile, pocket, vcarve and drill operations.
+/// Standard operation header comment written for profile, pocket, vcarve, drill and bore operations.
 pub(super) fn op_header_comment(
     k: usize,
     kind: OpKind,

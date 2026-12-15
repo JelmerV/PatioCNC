@@ -1492,6 +1492,7 @@ mod tests {
             change_z: None,
             used: vec![],
             known: [false; 2],
+            arcs: emit::ArcOut::LINES,
         };
         let mut ts = ToolSt::default();
         e.emit_op(&mut ts, &path, &[Some((tool, None)), None, None]);

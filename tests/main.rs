@@ -16,6 +16,7 @@ mod arch_persistence;
 mod arch_settings;
 mod arcs;
 mod axis_speed;
+mod bore;
 mod cache;
 mod checks_samples;
 mod checks_sweep;

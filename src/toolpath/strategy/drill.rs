@@ -52,7 +52,7 @@ impl Strategy for Drill {
             }
         }
         if wide > 0 {
-            notes.push(tr_f("{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Pocket or Profile inside to cut them to size).", &[("pre", &pre), ("n", &wide)]));
+            notes.push(tr_f("{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size).", &[("pre", &pre), ("n", &wide)]));
         }
         if odd > 0 {
             notes.push(tr_f(

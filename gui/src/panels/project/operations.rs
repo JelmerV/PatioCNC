@@ -29,12 +29,13 @@ pub(super) fn add_op_buttons(
     let has_sel = d.loops.iter().any(|l| sel.contains(&l.id));
     let all_folded = d.ops.iter().all(|o| collapsed.contains(&o.id));
     let has_model = d.relief.is_some();
-    // the eight buttons: Profile, Pocket, V-carve, Drill, then Inlay, Draw, 3D relief, Photo
+    // the ten buttons: Profile, Pocket, V-carve, Drill, Bore, then Inlay, Draw, 3D relief, Photo, Flute
     let labels = [
         tr("Profile"),
         tr("Pocket"),
         tr("V-carve"),
         tr("Drill"),
+        tr("Bore"),
         tr("Inlay"),
         tr("Draw"),
         tr("3D relief"),
@@ -47,6 +48,7 @@ pub(super) fn add_op_buttons(
             (Icon::Pocket, OpKind::Pocket, has_sel),
             (Icon::VCarve, OpKind::VCarve, has_sel),
             (Icon::Drill, OpKind::Drill, has_sel),
+            (Icon::Bore, OpKind::Bore, has_sel),
             (Icon::Inlay, OpKind::Inlay, has_sel),
             (Icon::Pen, OpKind::Draw, has_sel),
             (Icon::Relief, OpKind::Relief, has_model),
@@ -54,11 +56,12 @@ pub(super) fn add_op_buttons(
             (Icon::Flute, OpKind::Flute, has_sel),
         ][i];
         let tip = match i {
-                4 => tr("Add an inlay: a pocket operation and a matching plug operation (a mirrored copy of the selection beside it)").to_string(),
-                5 => tr("Add a Draw operation: a pen follows the outlines of the selected shapes (for a plotter: choose a pen tool)").to_string(),
-                6 => tr("Carve the imported 3D model: roughing, then a finishing pass that follows the surface").to_string(),
-                7 => tr("Photo V-carve: etch the imported picture with a V-bit, deeper where it is darker").to_string(),
-                8 => tr("Add a Flute operation: the tool follows the selected paths with a depth that changes along them (tapered flutes, ramps), optionally weaving a pattern").to_string(),
+                4 => tr("Add a Bore operation: the cutter spirals down inside each selected circle and cuts the hole to size (for holes wider than the tool)").to_string(),
+                5 => tr("Add an inlay: a pocket operation and a matching plug operation (a mirrored copy of the selection beside it)").to_string(),
+                6 => tr("Add a Draw operation: a pen follows the outlines of the selected shapes (for a plotter: choose a pen tool)").to_string(),
+                7 => tr("Carve the imported 3D model: roughing, then a finishing pass that follows the surface").to_string(),
+                8 => tr("Photo V-carve: etch the imported picture with a V-bit, deeper where it is darker").to_string(),
+                9 => tr("Add a Flute operation: the tool follows the selected paths with a depth that changes along them (tapered flutes, ramps), optionally weaving a pattern").to_string(),
                 _ => tr_f("Add a {label} operation for the selected shapes", &[("label", &labels[i])]),
             };
         // greyed out with the reason: nothing selected, no model or picture, or no cutter that can do it
@@ -101,12 +104,12 @@ pub(super) fn add_op_buttons(
     let group_fits = |r: std::ops::Range<usize>, reserve: f32| {
         widths[r].iter().map(|w| w + sp).sum::<f32>() + reserve <= avail + 6.0
     };
-    // the usual two lines; when either does not fit, all eight buttons are packed line by line instead (full lines first, the last one partly filled)
+    // the usual two lines; when either does not fit, all the buttons are packed line by line instead (full lines first, the last one partly filled)
     let groups: Vec<(std::ops::Range<usize>, bool)> =
-        if group_fits(0..4, fold_w) && group_fits(4..9, 0.0) {
-            vec![(0..4, true), (4..9, false)]
+        if group_fits(0..5, fold_w) && group_fits(5..10, 0.0) {
+            vec![(0..5, true), (5..10, false)]
         } else {
-            vec![(0..9, true)]
+            vec![(0..10, true)]
         };
     for (group, with_fold) in groups {
         let reserve = if with_fold { fold_w } else { 0.0 };

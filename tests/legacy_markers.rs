@@ -42,6 +42,24 @@ fn markers(text: &str) -> Vec<String> {
     out
 }
 
+/// Every `compat(L-` in `text` that is neither a marker nor the prose placeholder `compat(L-xx)`, up to its `)` or the end of the
+/// line: a mistyped marker (`L-PROJ-O1`, two ids in one, a lowercase family) would otherwise be read as no marker at all, and the
+/// rule it tags would need no row.
+fn mistyped(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("compat(L-") {
+        let here = &rest[i..];
+        let end = here.find([')', '\n']).map_or(here.len(), |e| e + 1);
+        let whole = here[..end].trim_end();
+        if whole != "compat(L-xx)" && markers(whole).is_empty() {
+            out.push(whole.to_string());
+        }
+        rest = &rest[i + 1..];
+    }
+    out
+}
+
 /// `L-`, a family of capitals, `-`, a number: `L-PUTIA-01`, `L-PROJ-04`.
 fn is_id(s: &str) -> bool {
     let mut parts = s.split('-');
@@ -75,6 +93,7 @@ fn every_compat_marker_has_a_row_in_legacy_md_and_every_row_a_marker() {
     assert!(rows.len() >= 11, "the tables were not found: {rows:?}");
 
     let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut typos = Vec::new();
     let mut files = Vec::new();
     rust_files(&root().join("src"), &mut files);
     rust_files(&root().join("gui/src"), &mut files);
@@ -84,7 +103,12 @@ fn every_compat_marker_has_a_row_in_legacy_md_and_every_row_a_marker() {
         for id in markers(&text) {
             found.entry(id).or_default().push(rel.clone());
         }
+        typos.extend(mistyped(&text).into_iter().map(|m| format!("{m} in {rel}")));
     }
+    assert!(
+        typos.is_empty(),
+        "not a marker (write compat(L-FAMILY-NN), one id each): {typos:?}"
+    );
     let unknown: Vec<String> = found
         .iter()
         .filter(|(id, _)| !unique.contains(id))
@@ -106,6 +130,19 @@ fn the_marker_reader_reads_only_marker_shaped_ids() {
     assert_eq!(
         markers("// compat(L-PROJ-01): a; compat(L-xx) and compat(L-PUTIA-07) b compat(L-P-1x) compat(L-A-1"),
         ["L-PROJ-01", "L-PUTIA-07"]
+    );
+    // a marker that is nearly one is reported, not skipped; the placeholder and real markers are not
+    assert_eq!(
+        mistyped(
+            "compat(L-PROJ-01) compat(L-xx) compat(L-PROJ-O1) compat(L-Proj-05)\ncompat(L-PROJ-05, L-PROJ-06) compat(L-PROJ-05 ) compat(L-A-1"
+        ),
+        [
+            "compat(L-PROJ-O1)",
+            "compat(L-Proj-05)",
+            "compat(L-PROJ-05, L-PROJ-06)",
+            "compat(L-PROJ-05 )",
+            "compat(L-A-1"
+        ]
     );
     assert_eq!(
         rows("| id | a |\n|---|---|\n| L-PUTIA-01 | x |\n| — | y |\n| L-PROJ-04 | z |"),

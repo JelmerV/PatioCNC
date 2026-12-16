@@ -2,11 +2,12 @@
 use super::super::geom::{clean_paths, off, off_raw, path_f, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::{cut, mk_jobs_cancel, Job, OpCtx};
-use super::super::{custom_tool, num, to_fixed, ToolGeo};
-use super::{jobs_bytes, prepare_cut, OpInput, Planned, Prepared, Strategy};
+use super::super::{num, to_fixed, ToolGeo};
+use super::{custom_feeds_note, jobs_bytes, prepare_cut, OpInput, Planned, Prepared, Strategy};
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
+use crate::modes::CutDir;
 use crate::opkind::OpKind;
 
 pub(in crate::toolpath) struct Inlay;
@@ -67,9 +68,8 @@ impl Strategy for Inlay {
     }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (env, o, k) = (&input.env, &input.params, input.k);
-        let female = o.kind == OpKind::Inlay;
-        let kind = o.kind;
+        let (k, kind) = (input.k, input.kind);
+        let female = kind == OpKind::Inlay;
         let pre = format!("Op {}: ", k + 1);
         let ku = input.units.factor();
         let un = input.units.name();
@@ -79,6 +79,9 @@ impl Strategy for Inlay {
         let Some(setup) = prepare_cut(input, kind, "V-bit", &mut notes)? else {
             return Ok(Prepared::new(notes, InlayPrep::Empty, 0));
         };
+        let (cut, inlay) = input.resolved()?.inlay().ok_or_else(|| {
+            GenError::Failed(format!("internal: Op {}: no inlay settings", k + 1))
+        })?;
         let tool = &setup.tool;
         let geo = &setup.geo;
         let region = &setup.region;
@@ -88,20 +91,20 @@ impl Strategy for Inlay {
         if !geo.cone {
             return Err(tr_f("Operation {n}: an inlay needs a V-bit, engraving or tapered tool; choose one in Manage…", &[("n", &(k + 1))]).into());
         }
-        let Some(ft) = input.tools.second.as_ref() else {
+        let Some(mill) = inlay.mill.as_ref() else {
             return Err(tr_f("Operation {n}: choose the flat end mill that clears the pocket and cuts the plug out", &[("n", &(k + 1))]).into());
         };
-        if ToolGeo::new(ft).cone {
+        // the operation's own feeds do not change the tool's shape: checked on the resolved tool, as on the library's
+        if ToolGeo::new(&mill.tool).cone {
             return Err(tr_f(
                 "Operation {n}: the clearing tool of an inlay must be a flat end mill",
                 &[("n", &(k + 1))],
             )
             .into());
         }
-        let ft = match &o.custom2 {
-            Some(cf) => custom_tool(cf, ft, &env.limits, &mut notes, &pre, "flat end mill"),
-            None => ft.clone(),
-        };
+        // this operation's own values for the flat end mill (the V-bit's are `custom`)
+        custom_feeds_note(&mill.held, &mut notes, &pre, "flat end mill");
+        let ft = mill.tool.clone();
         if !(ft.dia > 0.0 && ft.pd > 0.0 && ft.so > 0.0 && ft.feed > 0.0 && ft.plunge > 0.0) {
             return Err(tr_f(
                 "Operation {n}: check the clearing tool's values",
@@ -126,12 +129,16 @@ impl Strategy for Inlay {
         }
         // how far the walls slope sideways over the whole depth
         let total = pdepth * tn;
-        let fit = o.fit.unwrap_or(0.05).max(0.0);
+        // a plug's glue gap and cut-out depth (an inlay pocket has neither)
+        let (fit, through) = inlay
+            .plug
+            .as_ref()
+            .map_or((0.0, 0.0), |p| (p.fit, p.through));
         let rf = ft.dia / 2.0;
-        let hop = env.safe.min(1.0);
+        let hop = inlay.hop;
         let sv = (dia * so / 100.0 * 0.25).min(0.3).max(0.05);
-        let fpd = o.pass_depth.filter(|v| *v > 0.0).unwrap_or(ft.pd);
-        let conv = o.dir == "conv";
+        let fpd = mill.pass;
+        let conv = cut.dir == CutDir::Conventional;
         let mkzs = |d: f64| -> Vec<f64> {
             let n = ((d / fpd) - 1e-9).ceil().max(1.0) as usize;
             (0..n).map(|i| -(d / n as f64) * (i as f64 + 1.0)).collect()
@@ -142,7 +149,7 @@ impl Strategy for Inlay {
             so: ft.so,
             plunge: ft.plunge,
             feed: ft.feed,
-            ramp: o.ramp,
+            ramp: cut.ramp,
             rev,
             helix: None,
             adapt: false,
@@ -247,7 +254,7 @@ impl Strategy for Inlay {
             } else {
                 region.to_vec()
             };
-            let zso = mkzs(env.stock_t);
+            let zso = mkzs(through);
             let c = fctx(OpKind::Outside, zso.clone(), conv);
             let jobs = mk_jobs_cancel(&c, &base, &[], &[], rf, cancel)?;
             if jobs.is_empty() {

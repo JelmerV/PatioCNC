@@ -3,14 +3,14 @@ use crate::model::{Hatch, Limits, ProjectData};
 use crate::toolpath::input::{self, PlanEnv};
 use crate::toolpath::tests::test_module_start;
 
-fn tool(shape: &str) -> Tool {
+pub(super) fn tool(shape: &str) -> Tool {
     serde_json::from_value(serde_json::json!({
         "id": "t", "shape": shape, "dia": 0.5, "rpm": 10000.0, "feed": 1500.0, "plunge": 300.0, "so": 40.0, "pd": 1.5,
     }))
     .unwrap()
 }
 
-fn env(safe: f64) -> OpEnv {
+pub(super) fn env(safe: f64) -> OpEnv {
     OpEnv {
         stock_w: 200.0,
         stock_h: 100.0,
@@ -29,7 +29,7 @@ fn with(main: Option<Tool>) -> OpTools {
 }
 
 /// A new operation of `kind`, as the shape menu makes it.
-fn new_op(kind: OpKind) -> OpParams {
+pub(super) fn new_op(kind: OpKind) -> OpParams {
     let mut p = crate::shapes::default_op_params("t");
     p.kind = kind;
     p
@@ -201,6 +201,8 @@ fn cutting_kinds_refuse_what_they_cannot_cut_with() {
         OpKind::Pocket,
         OpKind::VCarve,
         OpKind::Bore,
+        OpKind::Inlay,
+        OpKind::Plug,
     ] {
         let mut p = new_op(kind);
         assert_eq!(resolve(&p, &with(None), &e), Err(vec![Diag::NoTool]));
@@ -614,7 +616,7 @@ fn rs_files(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// The strategies ported to resolved settings (Ext 7b: Draw, Drill; Ext 7c: Profile, Pocket, V-carve) read an operation's
+/// The strategies ported to resolved settings (Ext 7b: Draw, Drill; Ext 7c: Profile, Pocket, V-carve, Inlay and Plug) read an operation's
 /// settings, tool and job values only through its resolved operation (`OpInput::resolved`, `opsettings::ResolvedOp`), never from
 /// its authored parameters. Their prepare key hashes only the resolved operation (`opsettings::is_ported`), so a read past it
 /// would be a stale cache. A strategy with a folder of its own (`vcarve/`) is checked in every file of it.
@@ -629,6 +631,7 @@ fn ported_strategies_read_only_resolved_settings() {
         "profile.rs",
         "pocket.rs",
         "vcarve.rs",
+        "inlay.rs",
     ];
     for kind in OpKind::ALL {
         let file = match kind {
@@ -637,6 +640,7 @@ fn ported_strategies_read_only_resolved_settings() {
             OpKind::Draw => "draw.rs",
             OpKind::Drill => "drill.rs",
             OpKind::VCarve => "vcarve.rs",
+            OpKind::Inlay | OpKind::Plug => "inlay.rs",
             _ => "",
         };
         assert_eq!(is_ported(kind), ported.contains(&file), "{kind:?}");

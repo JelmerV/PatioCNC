@@ -2,8 +2,9 @@
 //! the check every value passes before a tool sees it ([`validate`]).
 //!
 //! One vocabulary for every form (model plan K5): the registered shape tools ([`crate::tools`]) describe their parameters with
-//! it now; the operation cards' `opkind::Setting` rows describe theirs with the same kinds (`Setting::spec`, Ext 7a), which the
-//! cards read once Ext 7d gives them the renderer.
+//! it now; the operation cards' `opkind::Setting` rows describe theirs with the same kinds (`Setting::spec` and
+//! `Setting::field_kind`), which their setters check (`opkind::edit::set`, Ext 7d) and their length rows draw with the shared
+//! control.
 //! A form is a `&'static [FieldSpec]`: the order is the order on screen, the keys are stable (tests and scripts name a field by
 //! its key) and every label is a translation key. Lengths are millimetres and angles degrees, whatever the display units are:
 //! the GUI renderer (`gui/src/fields.rs`) converts at the field, as every other length field does.

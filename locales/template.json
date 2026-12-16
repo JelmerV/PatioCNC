@@ -1985,6 +1985,7 @@
   "The fillet source needs a closed outline.": "",
   "The fingers do not fit a material {t} mm thick: they stay as they were.": "",
   "The fingers do not fit: the rectangle must be more than twice the material thickness ({depth} mm) in both directions.": "",
+  "The fingers of {n} shapes were changed by hand and were not cut again.": "",
   "The first layer cannot be deleted: every drawing has one": "",
   "The first tool is in the holder: {tool}.": "",
   "The five plates of a small box with finger joints, laid out on your stock; the Notes tab explains it": "",

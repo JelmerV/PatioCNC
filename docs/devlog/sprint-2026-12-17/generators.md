@@ -84,6 +84,18 @@ the wire format still to approve) and [joint detection and re-fitting](../../pla
 Later the same day: the saved-record format and the defaults O1–O4 and S1–S5 were approved; the detection is named "Fit
 joints" in the app and `fit_joints` in the code, and slotfit (the maintainer's own code) is ported without a licence entry.
 
+## Steps after the decisions
+
+### 5e Finger frame and detach note
+
+`joints::refit` first tries today's check (upright set, point by point, 3 µm); when that fails, `joints/frame.rs` estimates
+the turn from the long edges, tries the eight square symmetries on it, and fits the exact frame and the rectangle's size by
+least squares over every point. A set turned by any angle or mirrored refits in place; back at the old thickness it is within
+1 µm of where it was (tested ≤ 2 µm over 72 placements, and over eight thickness changes in a row). Each new shape keeps its
+layer (a refit used to drop it), its direction and its start corner. A detached set now says "The fingers of N shapes were
+changed by hand and were not cut again"; `Regenerated::note` joins distinct findings, so an unfit set and a detached one are
+both said. The pinned "turned one is detached" test became the turn and mirror tests.
+
 ## Waiting for the maintainer
 
 - Nothing for the plans.

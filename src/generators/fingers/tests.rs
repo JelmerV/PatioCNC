@@ -1,5 +1,5 @@
-//! Ext 5b gate: the finger generator gives what `commands::generate::refit_fingers` gave, a stock-thickness edit refits in
-//! the same step, undo puts stock and fingers back together, redo is the same and cuts nothing again.
+//! Ext 5b gate: the finger generator gives what `commands::generate::refit_fingers` gave (and, since Ext 5e, says when it
+//! detaches a set), a stock-thickness edit refits in the same step, undo puts stock and fingers back together, redo is the same and cuts nothing again.
 use std::sync::atomic::AtomicBool;
 
 use super::*;
@@ -146,7 +146,15 @@ fn the_generator_gives_what_the_old_refit_gave() {
         let touched = Touched::of([Dependency::StockThickness]);
         let done = follow(REGISTRY, &mut got, &touched, &[], &never, Limits::default()).unwrap();
         assert_eq!(got, want, "thickness {t}");
-        assert_eq!(done.note(), want_msg, "thickness {t}");
+        // the note says what the old one said, and (Ext 5e) that set 3 was detached
+        let detached = (t != 12.0)
+            .then_some("The fingers of 1 shape were changed by hand and were not cut again.");
+        let want_note = [want_msg.as_deref(), detached]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(done.note().unwrap_or_default(), want_note, "thickness {t}");
     }
 }
 
@@ -172,7 +180,10 @@ fn a_thickness_edit_refits_in_one_step_and_undo_redo_never_cut_again() {
     stock.t = 9.0;
     let n = runs();
     let o = set_stock(&mut doc, stock.clone(), false).unwrap();
-    assert_eq!(o.value, None);
+    assert_eq!(
+        o.value.as_deref(),
+        Some("The fingers of 1 shape were changed by hand and were not cut again.")
+    );
     assert_eq!(runs() - n, 3, "each cut ran once");
     let after = doc.data().clone();
     assert_eq!(after.stock.t, 9.0);

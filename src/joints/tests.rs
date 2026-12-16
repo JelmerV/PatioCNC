@@ -669,3 +669,88 @@ fn dividers_in_both_directions_cross_in_half_laps() {
     );
     assert!(a.outline.len() > 20 && b.outline.len() > 20);
 }
+
+/// Ext 5e: a set with dogbones (many short edges round each relief), turned and mirrored, is cut again in its frame: the same
+/// as cutting the upright set and turning that, within 1 µm, with each shape's layer, group and direction kept.
+#[test]
+fn a_turned_and_mirrored_set_with_dogbones_is_refitted_in_its_frame() {
+    let spec = FingerSpec {
+        id: 1,
+        edges: [2, 1, 0, 1],
+        width: 12.0,
+        clearance: 0.05,
+        depth: 6.0,
+        dog: Some(3.175),
+        undercut: Some(0.1),
+    };
+    let bx = [10.0, 20.0, 130.0, 95.0];
+    let place = |ls: &mut Vec<LoopData>| {
+        for l in ls.iter_mut() {
+            crate::shapes::rotate_about(l, 40.0, -5.0, 27.0);
+            crate::shapes::mirror_y(l, 12.5);
+        }
+    };
+    let (mut set, _) = make_fingers(bx, &spec, None).unwrap();
+    place(&mut set);
+    for l in &mut set {
+        l.lay = Some(crate::ids::LayerId::from_wire(3));
+        l.ug = Some(7);
+    }
+    let refs: Vec<&LoopData> = set.iter().collect();
+    let Refit::Done(got) = refit(&refs, 9.0) else {
+        panic!("not refitted")
+    };
+    let (mut want, _) = make_fingers(
+        bx,
+        &FingerSpec {
+            depth: 9.0,
+            ..spec.clone()
+        },
+        None,
+    )
+    .unwrap();
+    place(&mut want);
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(&want) {
+        assert_eq!(
+            (g.lay, g.ug),
+            (Some(crate::ids::LayerId::from_wire(3)), Some(7))
+        );
+        assert_eq!(g.fj.as_ref().map(|s| s.depth), Some(9.0));
+        assert_eq!(g.pts.len(), w.pts.len());
+        let off = g.pts.iter().zip(&w.pts).map(|(a, b)| (a - b).abs()).max();
+        assert!(off.is_some_and(|o| o <= 1), "off by {off:?}");
+    }
+}
+
+/// A set whose loops were reversed (or whose start moved) is still the tool's set: it is cut again, running the same way
+/// and starting at the same corner.
+#[test]
+fn a_reversed_set_keeps_its_direction_and_start() {
+    let spec = FingerSpec {
+        id: 1,
+        edges: [1, 2, 0, 0],
+        width: 10.0,
+        clearance: 0.0,
+        depth: 5.0,
+        dog: None,
+        undercut: None,
+    };
+    let bx = [0.0, 0.0, 80.0, 40.0];
+    let (mut set, _) = make_fingers(bx, &spec, None).unwrap();
+    let pairs = |l: &LoopData| -> Vec<[i64; 2]> { l.pts.chunks(2).map(|c| [c[0], c[1]]).collect() };
+    let mut p = pairs(&set[0]);
+    p.reverse();
+    p.rotate_left(3);
+    set[0].pts = p.iter().flatten().copied().collect();
+    let refs: Vec<&LoopData> = set.iter().collect();
+    let Refit::Done(once) = refit(&refs, 7.0) else {
+        panic!("not refitted")
+    };
+    assert!(crate::clip::area(&pairs(&once[0])) < 0.0, "still clockwise");
+    let refs: Vec<&LoopData> = once.iter().collect();
+    let Refit::Done(back) = refit(&refs, 5.0) else {
+        panic!("not refitted back")
+    };
+    assert_eq!(back[0].pts, set[0].pts, "back where it started");
+}

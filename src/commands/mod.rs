@@ -346,12 +346,21 @@ pub fn set_relief(
     label: Option<&str>,
     v: Option<crate::model::Relief>,
 ) -> Result<Outcome<()>, EditError> {
-    let changes = if v != doc.data().relief {
-        vec![Change::SetRelief(v)]
-    } else {
-        vec![]
+    if v == doc.data().relief {
+        return commit(doc, label, vec![], false);
+    }
+    // another height map (a model imported, the relief removed): the recipe of a relief built from shapes goes with the old one
+    let same_map = |a: &crate::model::Relief, b: &crate::model::Relief| {
+        (a.nx, a.ny, a.res.to_bits(), &a.hm) == (b.nx, b.ny, b.res.to_bits(), &b.hm)
     };
-    commit(doc, label, changes, false)
+    let kept = matches!((&v, &doc.data().relief), (Some(a), Some(b)) if same_map(a, b));
+    run(doc, label, move |d| {
+        d.relief = v;
+        if !kept {
+            d.groups
+                .retain(|g| !matches!(g.generated, Some(crate::model::Generated::ReliefShapes(_))));
+        }
+    })
 }
 
 /// Changes the clamp list with `f` (move one, add one, remove one).

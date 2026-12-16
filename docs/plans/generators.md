@@ -185,6 +185,13 @@ date", and export refuses while an operation carves an out-of-date relief (a new
 as the editing plan requires) until it is rebuilt or kept as it is ("keep as built" clears the fingerprint check by rewriting
 it).
 
+Done in 5j (`src/generators/relief.rs`; `commands::regen::{build_relief, rebuild_relief, plan_relief_rebuild,
+keep_relief_as_built, shapes_relief}`; `why::relief_out_of_date`, checked by the app's Export and by `patio-gcode`). The
+window gives every source one height, profile and edge, so a rebuild's settings (`relief::FIELDS`) do too, and Edit shows
+the first source's. Changes found while building it: removing the relief or putting another height map in its place
+(`commands::set_relief`) drops the recipe, so it never rebuilds over an imported model; a deleted source detaches the relief
+(5g's repair). Departure: "out of date" shows on the relief's card, not on the operation that carves it (the operation card
+is `opsettings` territory, outside this sprint); the export refusal names the card.
 ## Increments
 
 Each is one PR, in order (5g before 5h–5j; 5e and 5f can run in parallel: disjoint files).

@@ -157,6 +157,125 @@ pub fn edit_box(
     })
 }
 
+/// The relief built from shapes (Ext 5j): its record's group, the settings it was built with, and why it is out of date with
+/// its shapes, if it is. None when the project's relief was not built from shapes (or no longer names them).
+pub fn shapes_relief(
+    d: &ProjectData,
+) -> Option<(i64, crate::reliefshapes::Params, Option<String>)> {
+    use crate::generators::relief::{record_params, RELIEFS};
+    d.relief.as_ref()?;
+    let (g, r) = d.groups.iter().find_map(|g| match &g.generated {
+        Some(crate::model::Generated::ReliefShapes(r)) => Some((g, r)),
+        _ => None,
+    })?;
+    let stale = RELIEFS.stale(d, crate::generators::SetScope::Drawing, g.id);
+    Some((g.id, record_params(r), stale))
+}
+
+/// Relief from shapes, Build: the relief of the closed shapes of `sel`, each raised as `p` says, replacing the project's
+/// relief, with its recipe saved (a shape group of its own holding the record, Ext 5j) so it can be rebuilt and edited. One
+/// step. Returns why nothing was made, if so.
+pub fn build_relief(
+    doc: &mut Document,
+    sel: &crate::selection::Selection,
+    p: &crate::reliefshapes::Params,
+) -> Result<Outcome<Result<(), String>>, EditError> {
+    let d = doc.data();
+    let shapes: Vec<&crate::model::LoopData> = crate::ids::positions(d, sel)
+        .into_iter()
+        .filter_map(|i| d.loops.get(i))
+        .collect();
+    let rel = match crate::reliefshapes::from_shapes(&shapes, p, crate::i18n::tr("Shapes")) {
+        Ok(rel) => rel,
+        Err(e) => {
+            return Ok(Outcome {
+                value: Err(e),
+                changed: Changed::default(),
+                revision: doc.edit_ver(),
+            })
+        }
+    };
+    let rec = crate::generators::relief::record(&shapes, p, &d.loops);
+    super::run(doc, Some(crate::i18n::tr("Relief from shapes")), move |d| {
+        // one relief per project: the recipe of the one it replaces goes with it
+        d.groups
+            .retain(|g| !matches!(g.generated, Some(crate::model::Generated::ReliefShapes(_))));
+        let id = d.groups.iter().map(|g| g.id).max().unwrap_or(0).max(0) + 1;
+        d.groups.push(crate::model::ShapeGroup {
+            id,
+            name: crate::i18n::tr("Relief from shapes").to_string(),
+            locked: false,
+            text: None,
+            linked: None,
+            generated: Some(crate::model::Generated::ReliefShapes(rec)),
+        });
+        d.relief = Some(rel);
+        Ok(())
+    })
+}
+
+fn relief_request(d: &ProjectData, p: Option<&crate::reliefshapes::Params>) -> Option<Request> {
+    use crate::generators::relief::{values_of, RELIEFS};
+    let (key, ..) = shapes_relief(d)?;
+    Some(Request {
+        key: crate::generators::InstanceKey::drawing(RELIEFS.descriptor().id, key),
+        params: p.map(values_of),
+    })
+}
+
+fn not_from_shapes() -> String {
+    crate::i18n::tr("The relief was not built from shapes.").to_string()
+}
+
+/// Rebuild: the relief built from shapes made again from its shapes as they are now, with its saved settings or `p` (which
+/// it then keeps), as one step. Returns why it could not be, if so.
+pub fn rebuild_relief(
+    doc: &mut Document,
+    p: Option<&crate::reliefshapes::Params>,
+) -> Result<Outcome<Option<String>>, EditError> {
+    let Some(request) = relief_request(doc.data(), p) else {
+        return Ok(Outcome {
+            value: Some(not_from_shapes()),
+            changed: Changed::default(),
+            revision: doc.edit_ver(),
+        });
+    };
+    let o = regenerate(doc, Some(crate::i18n::tr("Rebuild relief")), &[request])?;
+    Ok(Outcome {
+        value: match o.value {
+            Ok(r) => r.note(),
+            Err(e) => Some(e.to_string()),
+        },
+        changed: o.changed,
+        revision: o.revision,
+    })
+}
+
+/// [`rebuild_relief`] staged on `snapshot` (edit version `revision`) off the GUI thread, for [`commit_plan`]; `cancel` stops
+/// it (a newer request).
+pub fn plan_relief_rebuild(
+    snapshot: &ProjectData,
+    revision: u64,
+    p: Option<&crate::reliefshapes::Params>,
+    cancel: &AtomicBool,
+) -> Result<StagedPlan, String> {
+    let request = relief_request(snapshot, p).ok_or_else(not_from_shapes)?;
+    plan_edit(snapshot, revision, &[request], cancel, |_| ()).map_err(|e| e.to_string())
+}
+
+/// Keep as built: the relief built from shapes counts as up to date with its shapes as they are now, without rebuilding it
+/// (its fingerprint is taken again). One step; nothing when it is up to date.
+pub fn keep_relief_as_built(doc: &mut Document) -> Result<Outcome<()>, EditError> {
+    super::run(doc, Some(crate::i18n::tr("Keep relief as built")), |d| {
+        let loops = d.loops.clone();
+        for g in &mut d.groups {
+            if let Some(crate::model::Generated::ReliefShapes(r)) = &mut g.generated {
+                r.inputs = crate::generators::relief::inputs(&loops, r);
+            }
+        }
+    })
+}
+
 /// An edit and what followed it, worked out on a snapshot of edit version `revision`, ready for [`commit_plan`].
 #[derive(Clone, Debug)]
 pub struct StagedPlan {

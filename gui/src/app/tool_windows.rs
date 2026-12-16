@@ -172,8 +172,14 @@ impl App {
 
     /// The Relief from shapes window, and its OK.
     fn relief_window(&mut self, ctx: &egui::Context) {
+        self.poll_relief_rebuild();
         let anchor = crate::csd::anchor(self);
         if let Some(p) = crate::reliefgen::dialog(ctx, &mut self.tools, &self.doc, anchor) {
+            if self.tools.reliefgen.editing {
+                self.rebuild_relief(Some(p));
+                self.tools.reliefgen.open = false;
+                return;
+            }
             match self.make_relief(&p) {
                 Ok(note) => {
                     self.tools.note = None;

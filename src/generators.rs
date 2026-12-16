@@ -38,6 +38,7 @@ pub mod boxes;
 mod coordinator;
 pub mod fingers;
 mod index;
+pub mod relief;
 #[cfg(test)]
 pub(crate) mod testgen;
 #[cfg(test)]
@@ -429,7 +430,12 @@ pub fn reads_edits(registry: &[&dyn DynGenerator], d: &ProjectData) -> bool {
 }
 
 /// The generators, in order (no runtime discovery).
-pub static REGISTRY: &[&dyn DynGenerator] = &[&fingers::FINGERS, &boxes::BOXES, &text::TEXTS];
+pub static REGISTRY: &[&dyn DynGenerator] = &[
+    &fingers::FINGERS,
+    &boxes::BOXES,
+    &text::TEXTS,
+    &relief::RELIEFS,
+];
 
 /// What is wrong with a registry.
 #[derive(Clone, Debug, PartialEq, Eq)]

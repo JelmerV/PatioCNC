@@ -173,6 +173,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let mut saved_preset = None;
     let mut preset_update: Option<patiocnc_core::model::Operation> = None;
     let edit_ver = app.doc.edit_ver();
+    let rebuilding = app.tools.reliefgen.rebuilding();
     // what the cards ask for, in the order it happened: made below, when they are all drawn
     let mut asked: Vec<Intent> = Vec::new();
     let mut open_tools = false;
@@ -333,7 +334,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             if !ops {
                 obj_action = crate::objlist::section(ui, d, sel, edit_ver, out);
                 if !in_ops {
-                    imports_section(ui, d, &mut group_act, out);
+                    imports_section(ui, d, rebuilding, &mut group_act, out);
                 }
             }
         });
@@ -471,7 +472,22 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             }
             (Some(id), GroupAct::EditText) => app.edit_text(id),
             (Some(id), GroupAct::ToOutlines) => app.text_to_outlines(id),
-            (Some(_), GroupAct::SetScale) => {}
+            (
+                Some(_),
+                GroupAct::SetScale
+                | GroupAct::RebuildRelief
+                | GroupAct::KeepRelief
+                | GroupAct::EditRelief,
+            ) => {}
+            (None, GroupAct::RebuildRelief) => app.rebuild_relief(None),
+            (None, GroupAct::KeepRelief) => {
+                let r = patiocnc_core::commands::regen::keep_relief_as_built(&mut app.doc);
+                app.command(r);
+            }
+            (None, GroupAct::EditRelief) => {
+                app.doc.set_selection(Default::default());
+                app.open_tool_window(crate::app::ToolWin::Relief);
+            }
             (None, GroupAct::Delete) => {
                 let r = patiocnc_core::commands::set_relief(
                     &mut app.doc,

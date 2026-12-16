@@ -201,7 +201,17 @@ pub fn validate(
     v: FieldValue,
     ctx: &FieldContext,
 ) -> Result<FieldValue, FieldError> {
-    let field = spec.label;
+    check_value(spec.kind, spec.label, v, ctx)
+}
+
+/// [`validate`] for a field known only by its kind and label (`field`, named in the error): what an operation setting's setter
+/// checks (`opkind::edit::set`), whose field has no constant default to make a [`FieldSpec`] of.
+pub fn check_value(
+    kind: FieldKind,
+    field: &'static str,
+    v: FieldValue,
+    ctx: &FieldContext,
+) -> Result<FieldValue, FieldError> {
     let range = |x: f64, min: f64, max: f64| {
         if !x.is_finite() {
             Err(FieldError::NotFinite { field })
@@ -211,7 +221,7 @@ pub fn validate(
             Ok(())
         }
     };
-    match (spec.kind, &v) {
+    match (kind, &v) {
         (FieldKind::Length { min, max, .. }, FieldValue::Length(x))
         | (FieldKind::Angle { min, max }, FieldValue::Angle(x)) => range(*x, min, max)?,
         (FieldKind::Count { min, max }, FieldValue::Count(x)) => {

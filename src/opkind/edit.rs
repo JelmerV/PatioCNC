@@ -1,0 +1,164 @@
+//! Typed reads and writes of one operation setting (model plan R2.3, Ext 7d): [`get`] gives a [`Setting`]'s value as a
+//! [`FieldValue`] and [`set`] checks a new one against the setting's [`Setting::field_kind`] for the operation's kind, writes it
+//! and makes the same follow-up changes the card makes ([`super::on_change`]). The multi-operation card writes through them;
+//! the CLI and scripting (R6) can too.
+//!
+//! Only the settings in [`SETTABLE`] are read and written here: one value of the shared vocabulary each, stored in one key. The
+//! others are a structure, a percentage or a time, or a value whose absence means something of its own (an automatic finishing
+//! step, round corners, along X), which the card still writes itself.
+use crate::model::OpParams;
+use crate::settings::{check_value, FieldContext, FieldError, FieldValue};
+
+use super::{default, label, on_change, Setting};
+
+/// The settings [`get`] reads and [`set`] writes.
+pub const SETTABLE: [Setting; 22] = [
+    Setting::Tool,
+    Setting::Tool2,
+    Setting::Rest,
+    Setting::Dir,
+    Setting::Ramp,
+    Setting::Tabs,
+    Setting::Helix,
+    Setting::Air,
+    Setting::Depth,
+    Setting::PassDepth,
+    Setting::BoreAngle,
+    Setting::HelixAngle,
+    Setting::TabCount,
+    Setting::TabWidth,
+    Setting::TabHeight,
+    Setting::Lift,
+    Setting::Repeat,
+    Setting::Fit,
+    Setting::WallLeave,
+    Setting::Join,
+    Setting::Flat,
+    Setting::RoughLeave,
+];
+
+/// What a [`set`] changed: the keys of the project file it wrote, its own and those [`super::on_change`] wrote after it, in
+/// alphabetical order. Empty when the value was already there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Change {
+    pub keys: Vec<String>,
+}
+
+impl Change {
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+}
+
+/// The value of setting `s` of an operation with settings `p`, as the card shows it: a value left unset reads as the one the cut
+/// uses (the default, or for the pass depth the tool's own, in `ctx.tools`). `None` for a setting outside [`SETTABLE`], and for
+/// one that is off (no finishing pass, no joined gaps, no flat depth).
+pub fn get(p: &OpParams, s: Setting, ctx: &FieldContext) -> Option<FieldValue> {
+    use Setting as S;
+    let k = p.kind;
+    let or_default = |v: Option<f64>| v.or_else(|| default(k, s));
+    let len = |v: Option<f64>| v.map(FieldValue::Length);
+    let tool =
+        |id: Option<&str>| FieldValue::Tool(id.filter(|t| !t.is_empty()).map(str::to_string));
+    Some(match s {
+        S::Tool => tool(Some(p.tool.as_str())),
+        S::Tool2 => tool(p.tool2.as_deref()),
+        S::Rest => tool(p.rest.as_deref()),
+        S::Dir => FieldValue::Choice(p.cut_dir().wire()),
+        S::Ramp => FieldValue::Bool(p.ramp),
+        S::Tabs => FieldValue::Bool(p.tabs),
+        S::Helix => FieldValue::Bool(p.helix),
+        S::Air => FieldValue::Bool(p.air),
+        S::Depth => FieldValue::Length(p.depth),
+        S::PassDepth => FieldValue::Length(
+            p.pass_depth
+                .or_else(|| ctx.tools.iter().find(|t| t.id == p.tool).map(|t| t.pd))
+                .or_else(|| default(k, s))?,
+        ),
+        S::BoreAngle | S::HelixAngle => FieldValue::Angle(or_default(p.helix_a)?),
+        S::TabCount => FieldValue::Count(or_default(p.tab_n)? as i64),
+        S::TabWidth => len(or_default(p.tab_w))?,
+        S::TabHeight => len(or_default(p.tab_h))?,
+        S::Lift => len(or_default(p.lift))?,
+        S::Repeat => FieldValue::Count(or_default(p.repeat.map(f64::from))? as i64),
+        S::Fit => len(or_default(p.fit))?,
+        S::RoughLeave => len(or_default(p.r_leave))?,
+        S::WallLeave => len(p.w_leave)?,
+        S::Join => len(p.join)?,
+        S::Flat => len(p.flat)?,
+        _ => return None,
+    })
+}
+
+/// Sets setting `s` of an operation with settings `p` to `v`: refused, with `p` unchanged, when `s` is outside [`SETTABLE`] or
+/// `v` is not a value of its [`Setting::field_kind`] for the operation's kind (another kind of value, not finite, out of the
+/// setting's [`super::range`], or a tool not in `ctx.tools`). Turns an off setting on (a finishing pass, joined gaps, a flat
+/// depth) and runs [`super::on_change`] for it, as the card does.
+pub fn set(
+    p: &mut OpParams,
+    s: Setting,
+    v: FieldValue,
+    ctx: &FieldContext,
+) -> Result<Change, FieldError> {
+    use Setting as S;
+    let k = p.kind;
+    if !SETTABLE.contains(&s) {
+        return Err(FieldError::UnknownField(s.name()));
+    }
+    let field = label(k, s).unwrap_or(super::fields::fixed_label(s, k));
+    let kind = s
+        .field_kind(k)
+        .map_err(|_| FieldError::UnknownField(s.name()))?;
+    let v = check_value(kind, field, v, ctx)?;
+    let before = p.clone();
+    match (s, v) {
+        (S::Tool, FieldValue::Tool(id)) => p.tool = id.unwrap_or_default(),
+        (S::Tool2, FieldValue::Tool(id)) => p.tool2 = id,
+        (S::Rest, FieldValue::Tool(id)) => p.rest = id,
+        (S::Dir, FieldValue::Choice(c)) => p.dir = c.to_string(),
+        (S::Ramp, FieldValue::Bool(b)) => p.ramp = b,
+        (S::Tabs, FieldValue::Bool(b)) => p.tabs = b,
+        (S::Helix, FieldValue::Bool(b)) => p.helix = b,
+        (S::Air, FieldValue::Bool(b)) => p.air = b,
+        (S::Depth, FieldValue::Length(x)) => p.depth = x,
+        (S::PassDepth, FieldValue::Length(x)) => p.pass_depth = Some(x),
+        (S::BoreAngle | S::HelixAngle, FieldValue::Angle(x)) => p.helix_a = Some(x),
+        (S::TabCount, FieldValue::Count(n)) => p.tab_n = Some(n as f64),
+        (S::TabWidth, FieldValue::Length(x)) => p.tab_w = Some(x),
+        (S::TabHeight, FieldValue::Length(x)) => p.tab_h = Some(x),
+        (S::Lift, FieldValue::Length(x)) => p.lift = Some(x),
+        (S::Repeat, FieldValue::Count(n)) => p.repeat = u32::try_from(n).ok(),
+        (S::Fit, FieldValue::Length(x)) => p.fit = Some(x),
+        (S::RoughLeave, FieldValue::Length(x)) => p.r_leave = Some(x),
+        (S::WallLeave, FieldValue::Length(x)) => p.w_leave = Some(x),
+        (S::Join, FieldValue::Length(x)) => p.join = Some(x),
+        (S::Flat, FieldValue::Length(x)) => p.flat = Some(x),
+        // check_value matched the value to the setting's field kind, and every settable setting is handled above
+        _ => return Err(FieldError::WrongKind { field }),
+    }
+    on_change(k, s, p);
+    Ok(Change {
+        keys: changed_keys(&before, p),
+    })
+}
+
+/// The keys of the project file whose values differ between `a` and `b`.
+fn changed_keys(a: &OpParams, b: &OpParams) -> Vec<String> {
+    let obj = |p: &OpParams| match serde_json::to_value(p) {
+        Ok(serde_json::Value::Object(m)) => m,
+        _ => serde_json::Map::new(),
+    };
+    let (a, b) = (obj(a), obj(b));
+    let mut keys: Vec<String> = a
+        .keys()
+        .chain(b.keys())
+        .filter(|k| a.get(*k) != b.get(*k))
+        .cloned()
+        .collect();
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+#[cfg(test)]
+mod tests;

@@ -108,12 +108,18 @@ fn the_cli_prints_the_report_as_notes() {
 }
 
 #[test]
-fn an_unnamed_operation_with_old_tabs_is_named_by_its_number_only() {
+fn an_unnamed_operation_with_old_tabs_is_named_by_its_kind_and_number() {
     let mut v = value(&old_tabs_text());
     v["data"]["ops"][0].as_object_mut().unwrap().remove("name");
-    let (_, notes) = load_project_with_report(&v.to_string()).unwrap();
-    // characterization: current behaviour, see `persistence::compat::old_tab_ops`, which reads the kind from `p.kind` while files
-    // keep it in `p.type`: the label of an operation without a name is "" and its number, so the note names " 1", not
-    // "Outside profile 1". Kept as it is here (the note's wording is pinned until a slice that may change it).
-    assert_eq!(notes, [Note::OldTabs(vec![" 1".into()])]);
+    let text = v.to_string();
+    let (_, notes) = load_project_with_report(&text).unwrap();
+    // fixed (sprint 2026-12-17, maintainer decision): the label read the kind from `p.kind`, a key no file has, so an unnamed
+    // operation was named " 1"; it reads `p.type` now, and the note names the operation as the app calls an unnamed one
+    let label = format!("{} 1", patiocnc_core::opkind::OpKind::Outside.label());
+    assert_eq!(notes, [Note::OldTabs(vec![label.clone()])]);
+    assert!(!label.starts_with(' '), "{label}");
+    assert_eq!(notes[0].to_string(), machines::old_tab_note(&text).unwrap());
+    assert!(notes[0]
+        .to_string()
+        .starts_with(&format!("Manual tabs of {label} were placed")));
 }

@@ -22,6 +22,10 @@ app, a PutiaCNC tag, operation id 0 and duplicated ids, old tab anchors on unnam
 `load_project`, `save_project`, `project_for_save` and `Document::new` for a hash of the saved bytes. The harness lives outside
 the repository; its results are quoted in each slice's section.
 
+Two fixes were decided by the maintainer during review and land in the slice that owns the rule: the old-tab note's label for
+an unnamed operation (8.1) and the job-dialect rule failing closed (8.2). The comparison differs from `main` in each fix's own
+input and nowhere else, and every later slice carries those two differences; "identical" below means identical but for them.
+
 ## Slices
 
 ### 8.1 Load report
@@ -33,15 +37,18 @@ print the report (`note: ...` on stderr; a warning banner) instead of reading th
 `old_machine_note` stays a question about the data, outside the report.
 
 Gates: baseline comparison identical (CLI exit codes, stdout hashes and stderr for all 43 inputs; load errors and saved-byte
-hashes); 8.0 tests pass; the GUI test of the old-tab banner now compares the banner with `machines::old_tab_note` word for word;
+hashes) but for the label fix below; 8.0 tests pass; the GUI test of the old-tab banner now compares the banner with `machines::old_tab_note` word for word;
 goldens and `tests/data/` untouched.
 
 Found on `main`, kept as they are (each would change output the gates pin), for the maintainer:
 
-- **An unnamed operation's label in the old-tab note is " 1"** (`compat::old_tab_ops` reads the kind from `p.kind`; files keep it
-  in `p.type`), so the note says "Manual tabs of  1 were placed ...". Pinned by
-  `arch_persistence::report::an_unnamed_operation_with_old_tabs_is_named_by_its_number_only`. The fix is one key; it changes the
-  note's wording, which 8.1 must not do. **Waiting for you:** whether to fix it (a follow-up PR) or keep it.
+- **An unnamed operation's label in the old-tab note was " 1"** (`compat::old_tab_ops` read the kind from `p.kind`; files keep it
+  in `p.type`, every one of them, the pre-0.8.0 fixtures included), so the note said "Manual tabs of  1 were placed ...".
+  **Fixed in this slice on your decision:** the label reads `p.type`, so the note says "Manual tabs of Profile outside 1 were
+  placed ...". The baseline comparison differs in exactly that line, for the one input with an unnamed operation; saved bytes and
+  everything else are unchanged. `machines::tests::old_tab_note_names_operations_with_index_anchored_tabs_only` had been written
+  with `"kind"` keys (which only the bug read); it now uses `"type"`, as files do. Pinned by
+  `arch_persistence::report::an_unnamed_operation_with_old_tabs_is_named_by_its_kind_and_number`.
 - **A duplicated `job.post` key switches the dialect rule off** (P05): the rule's own parse of the text fails on the duplicate, the
   project gets no machine copy and exports as GRBL (CLI exit 0) where a single `job.post` refuses the export. No version of the
   app writes a duplicate key. Pinned in 8.2, where the rule moves.
@@ -56,10 +63,15 @@ crate, `Cargo.lock` unchanged), and each text rule parses only its slice with th
 behaviour exact, even on input that makes another rule's parse fail (pinned by `arch_persistence::compat`). The air rule needs no
 text. No old machine is converted, no post is set, and there is no `legacy` feature.
 
-Gates: baseline comparison identical (all 43 inputs); 8.0 tests pass; goldens and `tests/data/` untouched; the same errors.
+Gates: baseline comparison identical (all 43 inputs) but for the two decided fixes; 8.0 tests pass; goldens and `tests/data/`
+untouched; the same errors.
 
-The duplicated `job.post` finding of 8.1 is pinned (`arch_persistence::compat::a_duplicated_job_post_does_not_name_a_dialect`).
-**Waiting for you:** whether a dialect rule that cannot parse the job should fail closed (a machine copy without a post) instead.
+The duplicated `job.post` finding of 8.1: **fixed in this slice on your decision**, the dialect rule fails closed. A job whose
+old keys cannot be read (a key given twice, the only way that parse fails once the file has loaded) counts as naming a dialect: the
+project gets a machine copy without a post and cannot export, exactly like the same project with the key once (same saved bytes,
+same CLI note and error). The baseline comparison differs in that input alone (and in the 8.1 label fix). Pinned by
+`arch_persistence::compat::a_job_whose_old_keys_cannot_be_read_names_a_dialect` and
+`the_cli_refuses_to_export_a_project_whose_job_has_its_post_twice`.
 
 ### 8.3 Current-format validate stage
 

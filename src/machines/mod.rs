@@ -512,9 +512,9 @@ mod tests {
     #[test]
     fn old_tab_note_names_operations_with_index_anchored_tabs_only() {
         let legacy = r#"{"app":"patio-cnc","data":{"ops":[
-            {"id":1,"name":"","p":{"kind":"outside","tabPts":[{"l":0,"u":0.5,"v":0.0}]}},
-            {"id":2,"name":"Inner cutout","p":{"kind":"inside","tabPts":[{"l":1,"u":0.25,"v":1.0}]}},
-            {"id":3,"name":"Modern","p":{"kind":"outside","tabPts":[{"s":4,"u":0.5,"v":0.5}]}}
+            {"id":1,"name":"","p":{"type":"outside","tabPts":[{"l":0,"u":0.5,"v":0.0}]}},
+            {"id":2,"name":"Inner cutout","p":{"type":"inside","tabPts":[{"l":1,"u":0.25,"v":1.0}]}},
+            {"id":3,"name":"Modern","p":{"type":"outside","tabPts":[{"s":4,"u":0.5,"v":0.5}]}}
         ]}}"#;
         let note = old_tab_note(legacy).expect("legacy tabs produce a note");
         assert!(
@@ -527,7 +527,7 @@ mod tests {
         );
 
         let modern = r#"{"app":"patio-cnc","data":{"ops":[
-            {"id":1,"name":"Outer","p":{"kind":"outside","tabPts":[{"s":1,"u":0.5,"v":0.0}]}}
+            {"id":1,"name":"Outer","p":{"type":"outside","tabPts":[{"s":1,"u":0.5,"v":0.0}]}}
         ]}}"#;
         assert_eq!(old_tab_note(modern), None);
         assert_eq!(old_tab_note("not json"), None);

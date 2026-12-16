@@ -97,3 +97,32 @@ name is free (the portable stand-in for a failing rename and copy) the file stay
 replaces it; a readable file is never touched (bytes, modified time, no file set aside).
 
 Gates: baseline comparison identical; 8.0 tests (G9, G10) pass; goldens and `tests/data/` untouched; no change to valid files.
+
+### 8.7 Dead code and the markers lint
+
+`machines::Machines` lost its serde derives and its `v` field, and `fn one` went with them: the compiler agreed (the struct is the
+in-memory list `Store` reads from the machine folders and `machines/index.json`; nothing serializes it, and the pre-0.8
+`machines.json` it once was is not read). `tests/legacy_markers.rs` checks that every `compat(L-XX-NN)` marker in `src/` and
+`gui/src/` names a row of `docs/legacy.md` and every row is marked; both failure directions were tried by hand (a stray
+`compat(L-PROJ-99)`, an unmarked L-PROJ-04) and fail with the id named. `src/AGENTS.md` now points at the loader in `persistence/`
+(it still said `lib.rs`).
+
+Gates: baseline comparison identical; 8.0 tests pass; goldens and `tests/data/` untouched. Being the top of the stack, this slice
+also ran the shared-process `cargo test --locked --workspace --no-fail-fast` (passes) for the cumulative diff.
+
+**Stopped part, waiting for you: the `ops` alias (G4, L-PROJ-04).** K11 keeps it "until explicitly reviewed", and removing it would
+refuse files that load today, so it stays: a shape's `"ops"` is read as `"op"` and written back as `"op"`; a shape with both is
+refused with serde's duplicate-field message. Decide whether to keep reading it (then nothing to do) or to retire it (then a
+version or a refusal message is needed, which ties it to the M14 question of 8.3). The markers lint does not depend on it.
+
+## Summary
+
+| Slice | PR | Base | Waiting for you |
+|---|---|---|---|
+| 8.1 load report | #162 | `main` | whether to fix the " 1" label in the old-tab note |
+| 8.2 compat module | #165 | #162 | whether a dialect rule that cannot parse the job should fail closed |
+| 8.3 validate stage | #167 | #165 | the version policy (M14): current number, stamping on save, wording |
+| 8.4 `job.air` leak | — | — | skipped: edits `src/toolpath/`; next once that lane is free (needs 8.2 and the G1(b) result) |
+| 8.5 save adapter | #170 | #167 | — |
+| 8.6 config protection | #172 | #170 | — |
+| 8.7 dead code, markers lint | this slice | #172 | the `ops` alias (G4) |

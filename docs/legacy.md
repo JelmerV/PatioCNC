@@ -1,6 +1,6 @@
 # Compatibility at import
 
-Apply supported migrations once, centrally at import. Translate names in [src/legacy.rs](../src/legacy.rs), validate with current loaders and write only current formats. Keep compatibility out of editing, planning and export. Document each supported decision here with a regression test. The persistence plan covers remaining scattered field aliases.
+Apply supported migrations once, centrally at import. Translate names in [src/legacy.rs](../src/legacy.rs), validate with current loaders and write only current formats. Keep compatibility out of editing, planning and export. Document each supported decision here with a regression test. Each id in the tables below is marked `compat(<id>)` where the code applies it, and `tests/legacy_markers.rs` fails when a marker has no row or a row no marker. The persistence plan covers remaining scattered field aliases.
 
 Pre-0.8 projects require machine reselection. Do not silently interpret machines.json or guess a post. Preserve the project-wide air-cut conversion so a dry run cannot become a cut.
 
@@ -47,6 +47,8 @@ Pinned as they are, to decide in later slices (each a `// characterization:` com
 - **Machine index versions** (M06, G11). `Store::load` reads a `v: 1` index; a backup holding it is refused on restore.
 - **Settings presets** (G9). One invalid operation preset makes the whole `settings.json` unreadable: it is kept aside and every
   setting falls back to its default.
+- **`ops` alias** (G4, L-PROJ-04). Kept as it is (decision K11: until explicitly reviewed). Whether to keep reading a shape's
+  `"ops"` or to refuse it is the maintainer's; removing it would refuse files that load today.
 - **Project version** (P11, M14). M14 approves refusing newer project versions, but there is no current version to compare
   with: new projects are written as `v: 1` (`shapes::blank_project`), checked-in files carry 1 and 2 (the pre-0.8.0 fixtures
   both), and a save writes back the `v` it read. Slice 8.3 leaves `v` unchecked until the maintainer sets the current number,

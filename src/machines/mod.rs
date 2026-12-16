@@ -10,7 +10,7 @@
 //! says so, and the file is left as it is), and a project whose machine copy has no post reference opens with a note and cannot export
 //! until its machine is chosen again ([`old_machine_note`]). See `docs/legacy.md`.
 
-use crate::i18n::{tr, tr_f};
+use crate::i18n::tr;
 use crate::model::{Machine, ProjectData};
 use crate::post::machine::PostChoice;
 use crate::post::PropValue;
@@ -54,73 +54,8 @@ pub fn old_machine_note(d: &ProjectData) -> Option<String> {
     Some(tr("This project was made with an older version of PutiaCNC: choose its machine again (File → Machines). It cannot be exported until then.").into())
 }
 
-/// The operations of a project file's text whose manual tabs were anchored by shape index (`tabPts[].l` without `s`), as versions
-/// before stable shape ids wrote them, as `(index, label)`. Empty when none did (or the text is not a project).
-pub fn old_tab_ops(json: &str) -> Vec<(usize, String)> {
-    #[derive(Deserialize)]
-    struct File {
-        #[serde(default)]
-        data: Option<Data>,
-    }
-    #[derive(Deserialize)]
-    struct Data {
-        #[serde(default)]
-        ops: Vec<Op>,
-    }
-    #[derive(Deserialize)]
-    struct Op {
-        #[serde(default)]
-        name: String,
-        #[serde(default)]
-        p: Params,
-    }
-    #[derive(Deserialize, Default)]
-    struct Params {
-        #[serde(default)]
-        kind: String,
-        #[serde(default, rename = "tabPts")]
-        tab_pts: Option<Vec<serde_json::Map<String, serde_json::Value>>>,
-    }
-    let Some(d) = serde_json::from_str::<File>(json).ok().and_then(|f| f.data) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for (i, o) in d.ops.iter().enumerate() {
-        let Some(pts) = &o.p.tab_pts else { continue };
-        if !pts
-            .iter()
-            .any(|t| t.contains_key("l") && !t.contains_key("s"))
-        {
-            continue;
-        }
-        let label = if o.name.trim().is_empty() {
-            format!("{} {}", crate::objects::op_kind_label(&o.p.kind), i + 1)
-        } else {
-            o.name.trim().to_string()
-        };
-        out.push((i, label));
-    }
-    out
-}
-
-/// What to tell the person about a project whose manual tabs were anchored by shape index (see [`old_tab_ops`]). Those anchors cannot
-/// be read: `load_project` drops them, and an operation left with no manual tab gets evenly spaced tabs instead, so the part is still
-/// held. Names every operation that had such tabs; `None` when none did (or the text is not a project).
-pub fn old_tab_note(json: &str) -> Option<String> {
-    let names: Vec<String> = old_tab_ops(json).into_iter().map(|(_, n)| n).collect();
-    if names.is_empty() {
-        return None;
-    }
-    let list = match names.len() {
-        1 => names[0].clone(),
-        2 => format!("{} and {}", names[0], names[1]),
-        n => format!("{}, and {}", names[..n - 1].join(", "), names[n - 1]),
-    };
-    Some(tr_f(
-        "Manual tabs of {ops} were placed by an older version and could not be kept: evenly spaced tabs hold the part instead. Check them, or place them again.",
-        &[("ops", &list)],
-    ))
-}
+/// The tab-anchor rule of the project loader, kept under its old path: see `persistence::compat`.
+pub use crate::persistence::compat::{old_tab_note, old_tab_ops};
 
 /// The value of a true/false property of the machine's post: the machine's (`post_props`), else the post's default; `None` when the
 /// post has no such property (or does not load). The GUI's line-number and arcs switches show this.

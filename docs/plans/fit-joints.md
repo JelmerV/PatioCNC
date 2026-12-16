@@ -101,11 +101,11 @@ the set with a note, or with "Fit joints…" again detects afresh from the shape
 
 ## Decisions
 
-- **S1 Where it applies.** on any closed shapes, through the tool; plus the import offer once Ext 6 has import
+- **S1 Where it applies.** On any closed shapes, through the tool; plus the import offer once Ext 6 has import
   passes.
-- **S2 What a fitted set saves.** the drawn design (original outlines) in the record, so refits never drift. It
+- **S2 What a fitted set saves.** The drawn design (original outlines) in the record, so refits never drift. It
   doubles the saved points of a fitted design; the alternative (refit from the current shapes) drifts with rounding.
-- **S3 Fit presets.** slotfit's router values (press 0.00, snug +0.10, slip +0.20, loose +0.40 mm).
+- **S3 Fit presets.** Slotfit's router values (press 0.00, snug +0.10, slip +0.20, loose +0.40 mm).
 - **S4 Name.** "Fit joints" in the app; `fit_joints` in the code (`src/fit_joints/`, `tools::fit_joints`, the `fit_joints` generator, the `joints` overlay).
 - **S5 Test corpus.** slotfit's sample designs (`box-3mm.svg`, `egg-crate-3mm.dxf`) and their expected counts
   in `tests/fixtures/fit_joints/`, plus designs made by PatioCNC's own Box and Fingers tools.

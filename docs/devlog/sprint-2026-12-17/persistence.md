@@ -131,8 +131,8 @@ version or a refusal message is needed, which ties it to the M14 question of 8.3
 
 | Slice | PR | Base | Waiting for you |
 |---|---|---|---|
-| 8.1 load report | #162 | `main` | whether to fix the " 1" label in the old-tab note |
-| 8.2 compat module | #165 | #162 | whether a dialect rule that cannot parse the job should fail closed |
+| 8.1 load report | #162 | `main` | — (the old-tab label fixed on your decision) |
+| 8.2 compat module | #165 | #162 | — (the dialect rule fails closed, on your decision) |
 | 8.3 validate stage | #167 | #165 | the version policy (M14): current number, stamping on save, wording |
 | 8.4 `job.air` leak | — | — | skipped: edits `src/toolpath/`; next once that lane is free (needs 8.2 and the G1(b) result) |
 | 8.5 save adapter | #170 | #167 | — |

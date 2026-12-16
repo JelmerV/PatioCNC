@@ -1,0 +1,207 @@
+//! The saved record of a generated set (Ext 5g, [generators plan](../../docs/plans/generators.md#persisted-contract)): what
+//! it takes to make the set again with the settings it was made with. It sits on the shape group of the set
+//! (`ShapeGroup::generated`), is optional and skipped when absent, so a project without generated sets saves as before; an
+//! older version ignores it and keeps the shapes as ordinary shapes.
+//!
+//! Every record is internally tagged and versioned (`{"kind": "box", "v": 1, ...}`). A record whose references no longer hold
+//! (a plate deleted, a source gone, the shapes copied without their group) is dropped by [`repair`], never pointed at another
+//! shape: the set is then detached and its shapes stay as they are.
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::{LoopData, ProjectData, ShapeGroup};
+use crate::ids::{ObjectId, OperationId};
+
+/// The first version of every record kind.
+pub const V1: u32 = 1;
+
+fn v1() -> u32 {
+    V1
+}
+
+/// A form's values as saved: field key to value. Unknown keys are ignored and missing ones take the form's default when the
+/// settings are read back, so a later form can add a field without a new record version.
+pub type SavedSettings = BTreeMap<String, SavedValue>;
+
+/// One saved field value: a number (a length, an angle or a count), an on/off, a text (a choice's key, a cutter's id, a
+/// text), or nothing (no cutter chosen).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum SavedValue {
+    Bool(bool),
+    Number(f64),
+    Text(String),
+    None,
+}
+
+/// What made a shape group's shapes, and with what.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Generated {
+    /// A box from the Box tool: its plates are the group's shapes.
+    Box(BoxRecord),
+    /// A relief made from shapes: the record sits on a group of its own, with no shapes; the sources keep their groups.
+    ReliefShapes(ReliefRecord),
+}
+
+/// A box (Ext 5h).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct BoxRecord {
+    #[serde(default = "v1")]
+    pub v: u32,
+    /// The Box form's values.
+    pub settings: SavedSettings,
+    /// Each plate: its panel and its shapes.
+    pub plates: Vec<PlateRef>,
+    /// The outside cut the box made, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<OperationId>,
+    /// Whether the box follows the stock's thickness (default O2); off: kept as made.
+    #[serde(default = "yes")]
+    pub follow: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// One plate of a box: the index of its panel in `joints::box_panels`, its outline and the slots cut through it.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PlateRef {
+    pub panel: usize,
+    pub outline: ObjectId,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holes: Vec<ObjectId>,
+}
+
+/// A relief made from shapes (Ext 5j).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct ReliefRecord {
+    #[serde(default = "v1")]
+    pub v: u32,
+    pub sources: Vec<ReliefSource>,
+    /// Background kept around the shapes, mm.
+    #[serde(default)]
+    pub margin: f64,
+    /// A fingerprint of the inputs the relief was built from, to tell when it is out of date.
+    #[serde(default)]
+    pub inputs: u64,
+}
+
+/// One source shape of a relief and how it rises.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct ReliefSource {
+    pub shape: ObjectId,
+    /// Height of its highest point, mm.
+    pub height: f64,
+    pub profile: ReliefProfile,
+    /// Width of the rounded rim, mm (rounded profile only).
+    #[serde(default)]
+    pub edge: f64,
+}
+
+/// The rise of a relief source (`reliefshapes::Profile`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReliefProfile {
+    Flat,
+    Rounded,
+    Dome,
+    Cone,
+}
+
+impl Generated {
+    /// The record's version.
+    pub fn version(&self) -> u32 {
+        match self {
+            Generated::Box(b) => b.v,
+            Generated::ReliefShapes(r) => r.v,
+        }
+    }
+
+    /// The shapes the record names.
+    pub fn shapes(&self) -> Vec<ObjectId> {
+        match self {
+            Generated::Box(b) => b
+                .plates
+                .iter()
+                .flat_map(|p| std::iter::once(p.outline).chain(p.holes.iter().copied()))
+                .collect(),
+            Generated::ReliefShapes(r) => r.sources.iter().map(|s| s.shape).collect(),
+        }
+    }
+
+    /// Whether the record still holds in a scope with shapes `loops`, for group `group`: every shape it names is there once,
+    /// and a box's plates are the group's own shapes, all of them.
+    fn holds(&self, group: i64, loops: &[LoopData]) -> bool {
+        let named = self.shapes();
+        let mut seen = std::collections::HashSet::new();
+        if named.iter().any(|id| !id.is_real() || !seen.insert(*id)) {
+            return false;
+        }
+        let count = |id: &ObjectId| loops.iter().filter(|l| l.id == *id).count();
+        match self {
+            Generated::Box(_) => {
+                let members: std::collections::HashSet<ObjectId> = loops
+                    .iter()
+                    .filter(|l| l.grp == Some(group))
+                    .map(|l| l.id)
+                    .collect();
+                members == seen && named.iter().all(|id| count(id) == 1)
+            }
+            Generated::ReliefShapes(_) => named.iter().all(|id| count(id) == 1),
+        }
+    }
+}
+
+/// Reads a record leniently: one of a kind or a version this build does not know (written by a later version) is dropped,
+/// so the file still loads and the set is detached, never misread.
+pub(crate) fn lenient<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Generated>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|v| serde_json::from_value::<Generated>(v).ok())
+        .filter(|g| g.version() <= V1))
+}
+
+/// Drops the records that no longer hold in their scope (the drawing, or a Part), the outside cut of a box when that
+/// operation is gone, and the source of a text along a shape when that shape is gone from the text's scope. Returns true when
+/// something was dropped.
+pub fn repair(d: &mut ProjectData) -> bool {
+    let ops: Vec<OperationId> = d.ops.iter().map(|o| o.id).collect();
+    let mut changed = repair_scope(&mut d.groups, &d.loops, &ops);
+    for p in &mut d.parts {
+        changed |= repair_scope(&mut p.groups, &p.loops, &ops);
+    }
+    changed
+}
+
+fn repair_scope(groups: &mut [ShapeGroup], loops: &[LoopData], ops: &[OperationId]) -> bool {
+    let mut changed = false;
+    for g in groups.iter_mut() {
+        if let Some(r) = &mut g.generated {
+            if !r.holds(g.id, loops) {
+                g.generated = None;
+                changed = true;
+            } else if let Generated::Box(b) = r {
+                if b.cut.is_some_and(|c| !ops.contains(&c)) {
+                    b.cut = None;
+                    changed = true;
+                }
+            }
+        }
+        if let Some(t) = &mut g.text {
+            if t.path_src
+                .is_some_and(|s| loops.iter().filter(|l| l.id == s).count() != 1)
+            {
+                t.path_src = None;
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod tests;

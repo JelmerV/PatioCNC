@@ -81,6 +81,7 @@ fn file() -> ProjectFile {
         name: "Text: A".into(),
         locked: false,
         linked: None,
+        generated: None,
         text: Some(TextSpec {
             content: "A".into(),
             font: "Hack".into(),
@@ -97,6 +98,7 @@ fn file() -> ProjectFile {
             shadow: [0.0, 0.0],
             path: vec![],
             outside: false,
+            path_src: None,
         }),
     });
     patiocnc_core::ids::normalize(d);

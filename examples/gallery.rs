@@ -241,12 +241,14 @@ fn cutting_board(d: &mut ProjectData) {
         shadow: [0.0, 0.0],
         path: vec![],
         outside: false,
+        path_src: None,
     };
     d.groups.push(ShapeGroup {
         id: gid,
         name: format!("Text: {text}"),
         locked: false,
         linked: None,
+        generated: None,
         text: Some(spec),
     });
     d.loops.extend(letters);

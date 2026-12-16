@@ -124,6 +124,7 @@ fn main() {
         name: "Text: PatioCNC".into(),
         locked: false,
         linked: None,
+        generated: None,
         text: Some(TextSpec {
             content: "PatioCNC".into(),
             font: label.clone(),
@@ -140,6 +141,7 @@ fn main() {
             shadow: [0.0, 0.0],
             path: vec![],
             outside: false,
+            path_src: None,
         }),
     });
     d.loops.append(&mut t);

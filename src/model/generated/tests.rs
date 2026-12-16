@@ -1,0 +1,163 @@
+//! The saved record's format (tagged, versioned, skipped when absent), lenient reading, and when it is dropped.
+use super::*;
+use crate::model::ProjectData;
+
+fn plate(id: u64, grp: i64) -> LoopData {
+    let mut l = crate::shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None);
+    l.id = ObjectId::from_wire(id);
+    l.grp = Some(grp);
+    l
+}
+
+fn group(id: i64, generated: Option<Generated>) -> ShapeGroup {
+    ShapeGroup {
+        id,
+        name: "Box".into(),
+        locked: false,
+        text: None,
+        linked: None,
+        generated,
+    }
+}
+
+fn boxed(ids: &[u64], cut: Option<u64>) -> Generated {
+    let mut settings = SavedSettings::new();
+    settings.insert("width".into(), SavedValue::Number(120.0));
+    settings.insert("lid".into(), SavedValue::Bool(true));
+    settings.insert("cutter".into(), SavedValue::None);
+    Generated::Box(BoxRecord {
+        v: V1,
+        settings,
+        plates: ids
+            .iter()
+            .enumerate()
+            .map(|(k, id)| PlateRef {
+                panel: k,
+                outline: ObjectId::from_wire(*id),
+                holes: Vec::new(),
+            })
+            .collect(),
+        cut: cut.and_then(|c| OperationId::from_wire(c as i64)),
+        follow: true,
+    })
+}
+
+#[test]
+fn a_record_is_tagged_and_versioned_and_absent_ones_are_not_written() {
+    let g = group(3, Some(boxed(&[7, 8], Some(2))));
+    let json = serde_json::to_value(&g).unwrap();
+    assert_eq!(json["generated"]["kind"], "box");
+    assert_eq!(json["generated"]["v"], 1);
+    assert_eq!(json["generated"]["plates"][1]["outline"], 8);
+    assert_eq!(
+        json["generated"]["settings"]["cutter"],
+        serde_json::Value::Null
+    );
+    let back: ShapeGroup = serde_json::from_value(json).unwrap();
+    assert_eq!(back, g);
+    let plain = serde_json::to_value(group(3, None)).unwrap();
+    assert!(plain.get("generated").is_none(), "{plain}");
+    let relief = Generated::ReliefShapes(ReliefRecord {
+        v: V1,
+        sources: vec![ReliefSource {
+            shape: ObjectId::from_wire(4),
+            height: 3.0,
+            profile: ReliefProfile::Rounded,
+            edge: 1.5,
+        }],
+        margin: 2.0,
+        inputs: 99,
+    });
+    let json = serde_json::to_value(group(5, Some(relief.clone()))).unwrap();
+    assert_eq!(json["generated"]["kind"], "relief_shapes");
+    assert_eq!(json["generated"]["sources"][0]["profile"], "rounded");
+    let back: ShapeGroup = serde_json::from_value(json).unwrap();
+    assert_eq!(back.generated, Some(relief));
+}
+
+#[test]
+fn a_record_of_a_later_version_or_kind_is_dropped_and_the_file_still_loads() {
+    let mut json = serde_json::to_value(group(3, Some(boxed(&[7], None)))).unwrap();
+    json["generated"]["v"] = 2.into();
+    let g: ShapeGroup = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(g.generated, None);
+    json["generated"] = serde_json::json!({"kind": "gear", "v": 1, "teeth": 12});
+    let g: ShapeGroup = serde_json::from_value(json).unwrap();
+    assert_eq!((g.id, g.generated), (3, None));
+}
+
+fn project(groups: Vec<ShapeGroup>, loops: Vec<LoopData>) -> ProjectData {
+    let mut d = crate::shapes::blank_project().data;
+    d.loops = loops;
+    d.groups = groups;
+    d
+}
+
+#[test]
+fn a_record_holds_only_while_its_shapes_are_the_groups_own() {
+    let ok = project(
+        vec![group(3, Some(boxed(&[7, 8], None)))],
+        vec![plate(7, 3), plate(8, 3)],
+    );
+    let mut d = ok.clone();
+    assert!(!repair(&mut d));
+    assert_eq!(d, ok);
+    // a plate gone, a plate more in the group, a plate in another group, a plate named twice: detached
+    for loops in [
+        vec![plate(7, 3)],
+        vec![plate(7, 3), plate(8, 3), plate(9, 3)],
+        vec![plate(7, 3), plate(8, 4)],
+    ] {
+        let mut d = project(vec![group(3, Some(boxed(&[7, 8], None)))], loops);
+        assert!(repair(&mut d));
+        assert_eq!(d.groups[0].generated, None);
+    }
+    let mut d = project(
+        vec![group(3, Some(boxed(&[7, 7], None)))],
+        vec![plate(7, 3)],
+    );
+    assert!(repair(&mut d));
+    assert_eq!(d.groups[0].generated, None);
+}
+
+#[test]
+fn a_cut_that_is_gone_and_a_text_source_that_is_gone_are_forgotten() {
+    let mut d = project(
+        vec![group(3, Some(boxed(&[7], Some(5))))],
+        vec![plate(7, 3)],
+    );
+    assert!(repair(&mut d));
+    let Some(Generated::Box(b)) = &d.groups[0].generated else {
+        panic!("kept")
+    };
+    assert_eq!(b.cut, None, "operation 5 is not in the project");
+    let spec: crate::model::TextSpec = serde_json::from_value(serde_json::json!({
+        "content": "Hi", "font": "Hack", "size": 5.0, "spacing": 0.0, "align": "Left",
+        "flow": "Shape", "path_src": 42
+    }))
+    .unwrap();
+    assert_eq!(spec.path_src, Some(ObjectId::from_wire(42)));
+    let mut g = group(9, None);
+    g.text = Some(spec);
+    let mut d = project(vec![g.clone()], vec![plate(42, 1)]);
+    assert!(!repair(&mut d), "its source is there");
+    let mut d = project(vec![g], vec![plate(41, 1)]);
+    assert!(repair(&mut d));
+    assert_eq!(d.groups[0].text.as_ref().and_then(|t| t.path_src), None);
+}
+
+#[test]
+fn a_record_in_a_part_holds_against_the_parts_shapes() {
+    let mut d = crate::shapes::blank_project().data;
+    d.parts.push(crate::model::PartDef {
+        id: ObjectId::from_wire(50),
+        name: "Box".into(),
+        loops: vec![plate(7, 3)],
+        groups: vec![group(3, Some(boxed(&[7], None)))],
+        tabs: Vec::new(),
+    });
+    assert!(!repair(&mut d));
+    d.parts[0].loops.clear();
+    assert!(repair(&mut d));
+    assert_eq!(d.parts[0].groups[0].generated, None);
+}

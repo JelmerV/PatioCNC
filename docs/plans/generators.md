@@ -34,7 +34,7 @@ Defaults, accepted by the maintainer:
 - 5e (done): rotation- and mirror-invariant finger refit (D5), the detach note (O4).
 - 5f (done): the coordinator's contract grows: Part scope, plans that edit their own operations and the relief, explicit
   regeneration with validated parameters, and a font store the generators read.
-- 5g: the persisted provenance record and its format review.
+- 5g (done): the persisted provenance record and its format review.
 - 5h: the box generator (D1).
 - 5i: text as an explicit generator (D2) and the path link (D3).
 - 5j: relief from shapes (D4).
@@ -129,6 +129,13 @@ stay ordinary shapes there; a project saved by an older version comes back witho
   a reference to a shape that is gone or ambiguous is dropped with the record's link, never redirected to another shape.
   Copy and paste, duplicate, arrays, `make_part`, `break_into_shapes` and `make_unique` carry a record with its shapes
   (references remapped to the copies) when all its shapes go together; otherwise the copy is detached.
+
+Done in 5g (`src/model/generated.rs`). A record must name exactly its group's shapes in its scope; one that does not
+(`model::generated::repair`, run with the reference repairs and by Delete) is dropped, and the set is detached. A record of
+a later version or kind is dropped on load and the file still loads. `make_part` keeps ids, so a Part made from a whole set
+keeps its record. Copies of a set's shapes are loose today, and a copied text no longer follows its source: carrying a
+record to copies (remapped ids) comes with the generator that needs it (5h, 5i). The form values are saved by key
+(`Values::saved` and `Values::from_saved`): a missing or refused value takes the default.
 
 ### Box (5h)
 

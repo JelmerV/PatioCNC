@@ -120,6 +120,7 @@ fn undo_after_deleting_a_whole_imported_drawing_brings_it_back() {
             name: "logo.svg".into(),
             locked: false,
             linked: None,
+            generated: None,
             text: None,
         });
         for l in &mut d.loops {

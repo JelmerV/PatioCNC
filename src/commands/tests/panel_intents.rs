@@ -39,6 +39,7 @@ fn panel_file() -> crate::model::ProjectFile {
             name: name.into(),
             locked: false,
             linked: None,
+            generated: None,
             text: None,
         });
     }

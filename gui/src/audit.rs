@@ -761,6 +761,7 @@ fn long_names_do_not_run_out_of_the_panels() {
                     name: long.clone(),
                     locked: false,
                     linked: None,
+                    generated: None,
                     text: None,
                 });
             });

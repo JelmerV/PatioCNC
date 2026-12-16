@@ -82,6 +82,7 @@ fn one_field_edits() -> Vec<FieldEdit> {
                 name: "logo.svg".into(),
                 locked: false,
                 linked: None,
+                generated: None,
                 text: None,
             })
         }),

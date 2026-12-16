@@ -9,7 +9,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 
 | Module | Job |
 |---|---|
-| `model` | Project data structures and their serde defaults ([data](document.md#data)). |
+| `model` | Project data structures and their serde defaults ([data](document.md#data)); `model::generated`: the saved record of a generated set on its shape group, dropped when it no longer holds. |
 | `modes` | The closed string modes (`XyZero` for `zr`, `ZZero` for `zm`, `CutDir` for `dir`): exact wire strings and the policy for unknown values; the stored strings stay as written. |
 | `ids` | Shape id normalization on load and fresh ids. |
 | `document` | The open project and its only edit boundary: typed batches, undo/redo, selection, versions, save state, syncs, the refresh of linked features ([editing](document.md#editing-and-saved-state)). |

@@ -542,6 +542,27 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
             .filter(|g| emptied.contains(&g.id))
             .map(|g| Change::Group(ListEdit::Remove { id: g.id })),
     );
+    // a generated set that loses a shape is detached, and a text loses the shape it follows (`model::generated::repair`)
+    out.extend(
+        d.groups
+            .iter()
+            .filter(|g| !emptied.contains(&g.id))
+            .filter_map(|g| {
+                let mut v = g.clone();
+                if v.generated
+                    .as_ref()
+                    .is_some_and(|r| r.shapes().iter().any(|id| gone.contains(id)))
+                {
+                    v.generated = None;
+                }
+                if let Some(t) = v.text.as_mut() {
+                    if t.path_src.is_some_and(|id| gone.contains(&id)) {
+                        t.path_src = None;
+                    }
+                }
+                (v != *g).then_some(Change::Group(ListEdit::Replace { id: v.id, value: v }))
+            }),
+    );
     out
 }
 

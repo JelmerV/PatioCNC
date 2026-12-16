@@ -99,6 +99,7 @@ fn the_same_key_in_the_drawing_and_a_part_are_two_sets() {
         locked: false,
         text: None,
         linked: None,
+        generated: None,
     });
     let mut l = square([50.0, 50.0], 1.0);
     l.grp = Some(6);

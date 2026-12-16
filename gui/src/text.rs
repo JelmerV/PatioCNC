@@ -588,6 +588,7 @@ pub fn place(app: &mut App) {
             vec![]
         },
         outside: t.flow == Flow::Shape && t.outside,
+        path_src: None,
     };
     let first = t
         .content

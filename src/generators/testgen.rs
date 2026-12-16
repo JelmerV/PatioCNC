@@ -252,6 +252,7 @@ pub fn project(groups: &[(i64, &str)]) -> ProjectData {
             locked: false,
             text: None,
             linked: None,
+            generated: None,
         });
         let mut l = square([0.0, 0.0], 1.0);
         l.grp = Some(*gid);

@@ -389,6 +389,7 @@ mod tests {
             name: "Text".into(),
             locked: false,
             linked: None,
+            generated: None,
             text: Some(spec),
         });
         d.loops[0].grp = Some(7);

@@ -105,6 +105,14 @@ test became the follow test). Plans may replace owned operations, the set's own 
 (`CoordError::Params`). `Assets`/`Fonts` and `stale`/`stale_sets` exist with tests; the GUI's font registration waits for
 5i, the first reader.
 
+### 5g Saved record
+
+`ShapeGroup.generated` (tagged, versioned `Box`/`ReliefShapes` records) and `TextSpec.path_src`, both optional and skipped
+when absent (every checked-in project still saves byte-identical). Unknown kinds and later versions are dropped on load.
+`model::generated::repair` drops a record that no longer names exactly its group's shapes, a gone outside cut and a gone
+text source; Delete does the same in its typed changes. Copies are loose (carrying records to copies waits for 5h/5i).
+`Values::saved`/`from_saved` save a form by key.
+
 ## Waiting for the maintainer
 
 - Nothing for the plans.

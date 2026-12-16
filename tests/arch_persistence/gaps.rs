@@ -1,6 +1,7 @@
-//! The persistence characterization gaps G4, G5, G8, G11, G12 and G13 of the [model plan](../../docs/plans/model.md#r24-persistence):
-//! what loading does today with the `ops` alias, the project version (re-pinned by decision M14), an embedded post package, a
-//! backup's machine index, the second normalization in `Document::new` and a non-string operation type. G1 is in `old_air_cut.rs`, G2 and G3 in
+//! The persistence characterization gaps G4, G5, G8, G11, G12 and G13 of the
+//! [model plan](../../docs/plans/model.md#r24-persistence): what loading does today with the `ops` alias, the project version
+//! (re-pinned by decision M14), an embedded post package, a backup's machine index, the second normalization in `Document::new`
+//! and a non-string operation type. G1 is in `old_air_cut.rs`, G2 and G3 in
 //! `arch_persistence.rs`; G6, G7, G9 and G10 are GUI tests (`gui/src/app/tests/persistence.rs`).
 use super::{diff, project_files, root, value};
 use patiocnc_core::backup::{Bundle, Manifest, MANIFEST};

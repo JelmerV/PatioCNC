@@ -82,7 +82,8 @@ and `Document::new` both call it (new projects, samples and recoveries go throug
 a fixed point (`arch_persistence::normalize`, G12). The missing-type refusal (G3) is unchanged and still decided on the file,
 before this stage.
 
-Gates: baseline comparison identical (all 43 inputs); 8.0 tests pass; goldens and `tests/data/` untouched; no behaviour change.
+Gates for the validate stage: baseline comparison identical (all 43 inputs); 8.0 tests pass; goldens and `tests/data/` untouched;
+no behaviour change. The version policy below changes behaviour on purpose.
 
 **Version policy (M14), decided in review: the current version is 2, stamped on save.** `persistence::CURRENT_VERSION = 2`. A
 file of version 0 (or none), 1 or 2 loads as before, with its `v` as read; a file save (`project_for_save`, so the app's Save and

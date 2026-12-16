@@ -69,7 +69,7 @@ Coordinate layout changes with the [workspace proposal](workspace.md).
 - Plotter mode, next: a servo or solenoid pen (`M3 S<angle>` / `M5` as a machine setting); try the pen test on the real machine and adjust the wording.
 - Mac: how the all-scroll (four-way) move cursor looks.
 - Arrow-key navigation in the tool picker.
-- Double-sided work: flip the piece with registration holes or dowels.
+- Double-sided work: flip the piece with registration holes or dowels. [STEP import](step-import.md#decisions-for-the-maintainer) (D6) would use it for back-side features.
 - Box lids that slide or hinge.
 - A colour-blind-safe theme.
 - More languages (right-to-left and CJK out of scope for now; see docs/translating.md).

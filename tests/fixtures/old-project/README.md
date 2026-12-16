@@ -10,5 +10,5 @@ machine is not converted: it opens with a note, and cannot export until a machin
   copy holds `"post": ""` (GRBL in those versions) and `"numbered": false`.
 - `air_cut_job.project.json`: `tests/data/outside_holes.project.json` with one value changed, `"job":{"safe":5,"air":true}`
   (`false` there), made for roadmap step Ext 8.0 (not taken from history): the project-wide air-cut switch that older versions
-  wrote, before air cut was per operation. Loading moves it onto every operation and clears it (P04 in the [model plan](../../../docs/plans/model.md#inventory-codes));
+  wrote, before air cut was per operation. Loading moves it onto every operation and clears it (P04 in the [persistence plan](../../../docs/plans/persistence.md#inventory-codes));
   `tests/arch_persistence/old_air_cut.rs` pins what that does to the program (G1).

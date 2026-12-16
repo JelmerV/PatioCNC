@@ -60,6 +60,11 @@ fn g5_the_project_version_is_checked_on_load_and_stamped_on_save() {
     // decision M14 (model plan): the current version is 2. An older or current file loads with its version as read, and a file save
     // writes the current one; `save_project` alone (the wire encoder the recovery snapshot also uses) passes it through.
     assert_eq!(CURRENT_VERSION, 2);
+    assert_eq!(
+        shapes::blank_project().v,
+        CURRENT_VERSION,
+        "a new project starts at the current version"
+    );
     for version in [0, 1, 2] {
         let mut v = outside_holes();
         v["v"] = json!(version);

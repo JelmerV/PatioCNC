@@ -20,7 +20,9 @@ null operation types, `job.air`, `job.post`, `job.numbered`, a duplicated `job.p
 app, a PutiaCNC tag, operation id 0 and duplicated ids, old tab anchors on unnamed and on three operations, the `ops` alias, no
 `data`), each with an empty config folder: exit code, a hash of stdout and the full stderr. The same files go through
 `load_project`, `save_project`, `project_for_save` and `Document::new` for a hash of the saved bytes. The harness lives outside
-the repository; its results are quoted in each slice's section.
+the repository; its results are quoted in each slice's section. Until the version change in 8.3, the load-and-save half saw only
+the 20 variants: it was given repository paths relative to its own folder. Rerun over all 43 inputs at main and at every slice
+head, it gives the results quoted below.
 
 Two fixes were decided by the maintainer during review and land in the slice that owns the rule: the old-tab note's label for
 an unnamed operation (8.1) and the job-dialect rule failing closed (8.2). The comparison differs from `main` in each fix's own
@@ -89,5 +91,5 @@ A `v` above 2 is refused, also when the rest of the file no longer decodes as th
 "This project was saved by a newer version of PatioCNC (project format {v}; this version reads formats up to {current}). Open it
 with that version or a newer one." The wording is mine: change it if you prefer another. A negative or text `v` stays a malformed
 file. G5 is re-pinned under the recorded decision (`docs/plans/model.md`, M14). Baseline: the only CLI difference is the
-version-99 variant, now refused (exit 1, the message above); the save hashes of `project_for_save` change for every input whose
-`v` is not 2 (the stamped version and nothing else), the other hashes are identical.
+version-99 variant, now refused (exit 1, the message above); the `project_for_save` hash changes for the 9 inputs whose `v` is
+not 2 (the 8 version-1 files and the version-0 variant), and every other hash is identical.

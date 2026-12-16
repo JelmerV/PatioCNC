@@ -208,7 +208,7 @@ fn a_moved_set_follows_and_a_turned_one_is_detached() {
         Some(9.0),
         "moved as a whole, it is cut again where it is"
     );
-    let b = shapes::bbox_many(set(doc.data(), 2).into_iter()).unwrap();
+    let b = shapes::bbox_many(set(doc.data(), 2)).unwrap();
     assert!((b[1] - 25.0).abs() < 1e-6, "{b:?}");
     // turned a quarter: today the refit cannot match it any more (the spec keeps no frame), so it is detached
     let mut doc = self::doc();

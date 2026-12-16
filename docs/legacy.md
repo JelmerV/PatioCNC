@@ -6,11 +6,11 @@ Pre-0.8 projects require machine reselection. Do not silently interpret machines
 
 ## PutiaCNC names (rebrand decision D2 and D5)
 
-Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). Name translation does not bypass format validation. The project loader in [src/lib.rs](../src/lib.rs) rejects missing or unknown operation types and zero or duplicate operation IDs. It normalizes IDs before repairing references. If obsolete positional tab anchors leave an empty manual list, it uses evenly spaced tabs and advises checking placement. Preserve this across save and reload (tests/arch_persistence.rs).
+Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). Name translation does not bypass format validation. The project loader, `load_project_with_report` in [src/persistence/](../src/persistence/mod.rs) (`load_project` is the same without its notes), rejects missing or unknown operation types and zero or duplicate operation IDs. It normalizes IDs before repairing references. If obsolete positional tab anchors leave an empty manual list, it uses evenly spaced tabs and its load report advises checking placement (the CLI prints it as a note, the app as a warning). Preserve this across save and reload (tests/arch_persistence.rs).
 
 | id | Family | Old name | Read as | Where | Test |
 |---|---|---|---|---|---|
-| L-PUTIA-01 | Project | `"app": "putia-cnc"`; `.putia`, `.putiacnc` | `"patio-cnc"`; Save asks for a new `.patio` name and never overwrites the old file | `src/lib.rs` `load_project`; `gui/src/app/files.rs` | `tests/legacy_names.rs`; `files::saved_project_tests::a_putiacnc_project_opens_and_save_does_not_overwrite_it` |
+| L-PUTIA-01 | Project | `"app": "putia-cnc"`; `.putia`, `.putiacnc` | `"patio-cnc"`; Save asks for a new `.patio` name and never overwrites the old file | `src/persistence/mod.rs` `load_project_with_report`; `gui/src/app/files.rs` | `tests/legacy_names.rs`; `files::saved_project_tests::a_putiacnc_project_opens_and_save_does_not_overwrite_it` |
 | L-PUTIA-02 | Recovery snapshot | `"putia-recovery-v1"`, `*.putia-recovery` | `"patio-recovery-v1"` | `gui/src/recovery.rs` | `recovery::tests::a_putiacnc_recovery_snapshot_is_offered` |
 | L-PUTIA-03 | Tool library export | `"putia-cnc-tools"` | `"patio-cnc-tools"` | `src/toollib.rs` `ToolLibs::import` | `tests/legacy_names.rs` |
 | L-PUTIA-04 | Tool library store | `"putia-cnc-toollibs"` | `"patio-cnc-toollibs"` (written back new) | `src/toollib.rs` `ToolLibs::parse_json` | `tests/legacy_names.rs` |
@@ -31,7 +31,7 @@ Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `
 |---|---|---|---|---|
 | Air cut (P04) | `job.air: true` | `air` on every operation, `job.air` cleared; saved as `"air": false` | `load_project` | `arch_persistence::old_air_cut` (G1, fixture `tests/fixtures/old-project/air_cut_job.project.json`); `app::tests::persistence::g1e_*` |
 | Job dialect (P05) | no `data.machine`, `job.post` or `job.numbered` | a machine copy without a post: export is refused until a machine is chosen | `load_project` (`job_names_a_dialect`) | `arch_persistence::a_job_dialect_*`; `app::tests::persistence::g7_*` |
-| Tab anchors by shape index | `tabPts[].l` without `s` | evenly spaced tabs, with a note naming the operation | `load_project`, `machines::old_tab_note` | `arch_persistence::old_positional_tabs_*` (G2) |
+| Tab anchors by shape index | `tabPts[].l` without `s` | evenly spaced tabs, with a note naming the operation in the load report (`persistence::Note::OldTabs`) | `persistence::compat` (`old_tab_ops`, `old_tab_note`, re-exported by `machines`) | `arch_persistence::old_positional_tabs_*` (G2); `arch_persistence::report::*` |
 | `ops` alias | a shape's `"ops"` | `"op"`, written back as `"op"`; a shape with both is refused | `model::LoopData::ops` | `arch_persistence::gaps::g4_*` |
 | No version policy (P11) | any `v` that fits a `u32` | passed through unchecked; `data.v` is dropped | `model::ProjectFile` | `arch_persistence::gaps::g5_*` |
 

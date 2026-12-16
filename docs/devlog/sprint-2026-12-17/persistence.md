@@ -1,0 +1,54 @@
+# Sprint 2026-12-17: persistence boundary (Ext 8)
+
+An unattended sprint through the slices of the [persistence plan](../../plans/persistence.md): 8.1, 8.2, 8.3, 8.5, 8.6 and 8.7, in
+that order, one stacked pull request per slice (each based on the previous slice's branch, the first on `main`). Nothing is merged
+by the sprint. 8.4 (removing the `job.air` reads, C01) is skipped: it edits `src/toolpath/`, where another sprint works. It is the
+next slice to take once that lane is free; it needs 8.2 (done here) and the G1(b) result (recorded in [legacy.md](../../legacy.md#project-format-at-import)).
+
+Out of scope throughout: `src/opsettings.rs`, `src/toolpath/` and the generators work (Ext 5a).
+
+## Gates for every slice
+
+Before each pull request: `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
+`cargo nextest run --locked --workspace --no-fail-fast`, and the slice's gates: the 8.0 characterization tests
+(`arch_persistence::*`, `app::tests::persistence::*`) still pass, identical CLI stderr and GUI banner text, goldens and
+`tests/data/tx35/` untouched.
+
+CLI stderr is compared with a baseline taken on `main` (d9adf7a): `patio-gcode` run on every checked-in project (`tests/data`,
+`tests/fixtures/old-project`, `examples/projects`) and on 20 historical and malformed variants (missing, unknown, numeric and
+null operation types, `job.air`, `job.post`, `job.numbered`, a duplicated `job.post`, versions 0 and 99, broken JSON, another
+app, a PutiaCNC tag, operation id 0 and duplicated ids, old tab anchors on unnamed and on three operations, the `ops` alias, no
+`data`), each with an empty config folder: exit code, a hash of stdout and the full stderr. The same files go through
+`load_project`, `save_project`, `project_for_save` and `Document::new` for a hash of the saved bytes. The harness lives outside
+the repository; its results are quoted in each slice's section.
+
+Two fixes were decided by the maintainer during review and land in the slice that owns the rule: the old-tab note's label for
+an unnamed operation (8.1) and the job-dialect rule failing closed (8.2). The comparison differs from `main` in each fix's own
+input and nowhere else, and every later slice carries those two differences; "identical" below means identical but for them.
+
+## Slices
+
+### 8.1 Load report
+
+`persistence::load_project_with_report(json) -> Result<(ProjectFile, Vec<Note>), String>` is the one loader; `load_project` is it
+without the notes. The loader moved from `src/lib.rs` into `src/persistence/mod.rs` unchanged, and the tab-anchor rule
+(`old_tab_ops`, `old_tab_note`) into `src/persistence/compat.rs`, re-exported by `machines` under its old path. The CLI and the app
+print the report (`note: ...` on stderr; a warning banner) instead of reading the tab note from the text themselves.
+`old_machine_note` stays a question about the data, outside the report.
+
+Gates: baseline comparison identical (CLI exit codes, stdout hashes and stderr for all 43 inputs; load errors and saved-byte
+hashes) but for the label fix below; 8.0 tests pass; the GUI test of the old-tab banner now compares the banner with `machines::old_tab_note` word for word;
+goldens and `tests/data/` untouched.
+
+Found on `main`, kept as they are (each would change output the gates pin), for the maintainer:
+
+- **An unnamed operation's label in the old-tab note was " 1"** (`compat::old_tab_ops` read the kind from `p.kind`; files keep it
+  in `p.type`, every one of them, the pre-0.8.0 fixtures included), so the note said "Manual tabs of  1 were placed ...".
+  **Fixed in this slice on your decision:** the label reads `p.type`, so the note says "Manual tabs of Profile outside 1 were
+  placed ...". The baseline comparison differs in exactly that line, for the one input with an unnamed operation; saved bytes and
+  everything else are unchanged. `machines::tests::old_tab_note_names_operations_with_index_anchored_tabs_only` had been written
+  with `"kind"` keys (which only the bug read); it now uses `"type"`, as files do. Pinned by
+  `arch_persistence::report::an_unnamed_operation_with_old_tabs_is_named_by_its_kind_and_number`.
+- **A duplicated `job.post` key switches the dialect rule off** (P05): the rule's own parse of the text fails on the duplicate, the
+  project gets no machine copy and exports as GRBL (CLI exit 0) where a single `job.post` refuses the export. No version of the
+  app writes a duplicate key. Pinned in 8.2, where the rule moves.

@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 6, importers, import passes and checks** registers SVG and DXF first behind one format catalogue, then bitmap and model input, the open-contour import pass and the drawing and CAM checks ([phase 6](docs/plans/editing.md#phase-6--importers-import-passes-and-checks-m)). Ext 5 is done but for 5c: finger joints are the registered generator (`generators`, `commands::regen`, tested in `tests/regen.rs`); box, text, text-along-path and relief generators wait for maintainer decisions on persisted provenance ([D1–D4](docs/devlog/sprint-2026-12-17/generators.md#waiting-for-the-maintainer)). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Ext 5e, finger frame**: a finger set turned or mirrored as a whole is cut again in its own frame instead of being detached, and a detached set says why ([generators plan](docs/plans/generators.md#increments)); 5f (Part scope, owned operations, parameters and fonts for generators) can run beside it. The maintainer decided D1–D5 (box, text, text along a path, relief from shapes, finger frame); the [wire format](docs/plans/generators.md#proposed-persisted-contract) of the new records needs approval before 5g. Then Ext 6 (importers, import passes and checks). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 
@@ -12,6 +12,7 @@ Protect project data and machine-safe output while making editing, generation an
 - [CAM and geometry](docs/plans/cam.md) builds on V-carve optimization and stabilization (#95), the V-carve clamp and collision refusals (#102) and explicit computational inputs with the staged pipeline (#98). Coordinate diagnostics and cancellation with settings. Bore (helical boring, with the generator's first native arcs) is implemented; its air and scrap check with the maintainer is still owed, and the native arc pilot can reuse its arc output. A [Chamfer operation](docs/plans/cam.md#chamfer-a-new-strategy-through-the-registry) is proposed: the profile of an edge with a V-bit, slightly offset and deeper where there is room, for a clean chamfered edge.
 - [Reliability](docs/plans/reliability.md) builds on the R5 workload benchmarks and property and hostile-input tests (#96). Measure before optimizing. Independent fixtures can proceed without touching shared contracts.
 - [Automation](docs/plans/automation.md) waits for commands, revision checks and structured diagnostics. External adapters remain optional.
+- [Generators that remember their settings](docs/plans/generators.md) (Ext 5e–5j) and the [joint detection and re-fitting](docs/plans/slotfit.md) proposal (slotfit's detection in core, as a generator; decisions S1–S5 pending) follow the editing plan's phase 5.
 - [Code structure](docs/plans/structure.md): move tests out of large files any time; split and regroup modules one file or folder per PR, at the points the plan names. No behaviour change.
 
 ## Product and distribution

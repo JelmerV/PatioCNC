@@ -73,7 +73,16 @@ Found, and pinned as today's behaviour (each is a change to user-visible behavio
   a Part's definition keeps fingers for the thickness it was made at. Following them means editing Part definitions from the
   coordinator (and deciding how instances report it).
 
+## Decisions received (2026-12-16)
+
+D1 keep the box's settings; D2 text stays editable; D3 keep the text's link to its path, also in linked Parts; D4 a relief
+from shapes remembers its settings and can be reconfigured; D5 a set turned or mirrored as a whole must not be detached. The
+maintainer also asked for a plan to detect finger joints and slots and make their design adjustable, as slotfit does. Both are
+planned: [generators that remember their settings](../../plans/generators.md) (Ext 5e–5j, with the open defaults O1–O4 and
+the wire format still to approve) and [joint detection and re-fitting](../../plans/slotfit.md) (decisions S1–S5).
+
 ## Waiting for the maintainer
 
-- D1–D4 (5c).
-- Whether to make the three behaviours found in 5d follow the plan (a note on detach, a group frame, Parts).
+- The wire format of the new records ([generators plan](../../plans/generators.md#proposed-persisted-contract)) and the defaults
+  O1–O4 (fingers in Parts, a box following the thickness, a relief not following automatically, a note on detach).
+- Slotfit decisions S1–S5 ([joint detection plan](../../plans/slotfit.md#open-decisions)).

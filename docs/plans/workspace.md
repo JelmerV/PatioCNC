@@ -44,7 +44,7 @@ Also outside, so that a package cannot grow into them:
 
 ## Before the work starts
 
-1. **U0 is done** and its numbers are in the flows page; every "(hypothesis)" there is confirmed with a picture or deleted.
+1. **U0 is done** and its numbers are in the flows page; every "(hypothesis)" there is confirmed with a picture, deleted, or marked as not measurable without a newcomer.
    The maintainer chose [how it is run](workspace-flows.md#running-the-flows-as-the-audit): an agent measures every flow on
    current `main`, the maintainer times F1 and F2. U0 needs no other prerequisite and can start now.
 2. **Decisions W1 to W13 are approved** (16 December 2026, in the layout page). An audit number may still overturn one; the
@@ -68,7 +68,7 @@ against open PRs when the contract is claimed.
 
 | Package | Scope | Expected to own | After | Gate, besides the [common one](#every-package) |
 | --- | --- | --- | --- | --- |
-| **U0** audit | Run F1 to F8 on the current build over [the matrix](#the-matrix); record the measures; rank the friction. No code | `docs/plans/workspace-flows.md`, pictures under `docs/images/workspace/` | – | Reviewed by the maintainer; the decisions marked |
+| **U0** audit | Run F1 to F8 on the current build over [the matrix](#the-matrix); record the measures; rank the friction. No code | `docs/plans/workspace-flows.md`, pictures under `docs/images/workspace/` | – | The numbers recorded; reviewed by the maintainer; a decision the audit overturns is marked again |
 | **U1a** frame | A panel that does not fit opens over the canvas from its header toggle instead of vanishing; the navigator gives way first (W10); the header folds in the stated order. Panel contents unchanged; derive fit from actual widths and the U3a target budget | `gui/src/csd.rs` (`fit_panels`), `gui/src/main.rs`, `gui/src/wsui.rs` | U0, U3a | A table test of docked / on demand for the three width rows, both inspector candidates, Preview without the tool column, and scales 1 and 1.5; at 680 wide Checks and Export remain accessible; sweep states at 960 and 680 wide |
 | **U1b** status bar | Three zones (W9); tool hints and the selection count leave the canvas; generator diagnostics move to a tooltip | `gui/src/panels/dialogs.rs` (`status_bar`), the hint drawing in `gui/src/canvas/` (since Ext 4c also the tools in `gui/src/canvas/tools/`) | U0 | The zones start at the same x in all three stages (test); no hint text inside the canvas rectangle (`audit.rs`) |
 | **U3a** form rows, with Ext 7d | One package with [Ext 7d](model.md#r23-settings-and-resolved-operations) (form reuse), so the cards are rewritten once: the operation settings are drawn by the shared `FieldKind` renderer (`gui/src/fields.rs`) from `Setting::spec`, the renderer follows the [form rules](#form-layout) at the inspector width this package proves (Q3), and `multiopui` uses the same specs. The row helpers that take a pixel width (`dv_w`, `dl_w`, `combo_w`, `spin_arrows`) lose their callers and are deleted. May be split by card family, with the [split of `cards/mod.rs`](structure.md#s2--split-oversized-production-modules-m-each-one-file-per-pr); the last PR deletes the helpers | `gui/src/panels/project/cards/`, `gui/src/panels/flutecard.rs`, `gui/src/fields.rs`, `gui/src/multiopui.rs`, `gui/src/widgets.rs`, `RIGHT_W`, the core setters of 7d | U0, Ext 7c complete | The first two [acceptance checks](#acceptance-checks); no caller of the four helpers; Ext 7d's gate (card rows fixture unchanged, multi-edit tests) |
@@ -136,7 +136,7 @@ A package runs the rows its change can affect and says which. U0 and U5 run all 
 
 In U5, on the build that has every package:
 
-1. F1 to F8 are run as in U0 and the numbers set beside U0's. Compare task completion, elapsed time, wrong turns, safety errors, clicks, stage switches and scrolls against U0.
+1. F1 to F8 are run as in U0 and the numbers set beside U0's. Compare task completion, wrong turns, safety errors, clicks, stage switches and scrolls against U0, and elapsed time for F1 and F2 (the flows U0 times).
    An additional interaction is acceptable only if its demonstrated discovery, safety or overall efficiency benefit is recorded
    and accepted by the maintainer; no regression in safe task completion. These layout targets still apply: F6 needs no stage switch; F4 visits one findings surface; the export action has one
    control; with one shape selected at 1354 × 640 the drawing is at least 650 points wide with no panel or bar over it.

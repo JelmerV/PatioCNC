@@ -13,7 +13,6 @@ use super::handles::{handle_cursor, handle_world, hit_handle, resized_bbox};
 use super::nodes::enter_node_edit;
 use super::palette::selection_menu;
 use super::snap::{resolve_point, resolve_translation, FrameInput, Resolved, Sample};
-use super::tabs::tab_interaction;
 
 /// Read-only outputs of the interaction phase consumed by the render phase in the same frame.
 pub(super) struct InteractOut {
@@ -40,6 +39,8 @@ pub(super) struct CanvasFrame {
     pub hover_op: Option<OperationId>,
     /// Where a drag that egui reports as started this frame went down (`FrameInput::drag_origin`).
     pub drag_origin: Option<Sample>,
+    /// Where egui saw the primary button go down, on the screen.
+    pub press_at: Option<egui::Pos2>,
 }
 
 impl CanvasFrame {
@@ -51,6 +52,7 @@ impl CanvasFrame {
             pointer: self.input.pointer,
             keys: self.input.keys,
             press: self.drag_origin,
+            press_at: self.press_at,
             tol: self.tol,
         }
     }
@@ -77,22 +79,9 @@ impl App {
         let tol = frame.tol;
         let mut clamp_hot: Option<usize> = None;
         let prim = PointerButton::Primary;
-        // tab placement only makes sense for a manual-tab operation that still exists
-        let editing_tabs = app.canvas.tab_edit.filter(|id| {
-            app.doc
-                .data()
-                .ops
-                .iter()
-                .any(|o| o.id == *id && o.p.tabs && o.p.tab_pts.is_some())
-        });
-        if editing_tabs.is_none() {
-            app.canvas.tab_edit = None;
-        }
-        if editing_tabs.is_some() {
-            app.canvas.node_edit = None;
-        }
-        // the session that runs (point editing), checked for this frame
+        // the session that runs (placing tabs, editing points), checked for this frame
         let session = super::tools::begin_sessions(app);
+        let editing_tabs = app.canvas.tab_edit;
         let editing_nodes = app.canvas.node_edit;
         // the Array window is waiting for a click on the shape the copies should follow
         let picking_path = app.tools.array.open && app.tools.array.picking;
@@ -102,26 +91,21 @@ impl App {
                 app.tools.array.picking = false;
             }
         }
-        let interaction_mode = if editing_tabs.is_some() || editing_nodes.is_some() || picking_path
-        {
+        let interaction_mode = if session.is_some() || picking_path {
             None
         } else {
             Some(app.canvas.mode)
         };
-        if let Some(op_id) = editing_tabs {
-            tab_interaction(ctx, app, resp, &view, op_id, hover_w, pointer_w);
-        }
         let events = super::tools::events(resp);
         if let Some(s) = session {
             super::tools::dispatch_session(ctx, app, s, &frame.tool_frame(), &events);
         }
-        // a right-click (not a right-drag, which pans) is Esc; tab placement and the tools whose entry says so (Line) have their own use of
-        // it, handled where they are
+        // a right-click (not a right-drag, which pans) is Esc; the sessions and tools whose entry says so (tab placement, Line) have
+        // their own use of it, handled where they are
         // in the Select tool a right-click on a shape opens the menu of the selection (selecting the shape first if it is not selected)
         let on_shape = if resp.clicked_by(PointerButton::Secondary)
             && app.canvas.mode == Mode::Select
-            && editing_tabs.is_none()
-            && editing_nodes.is_none()
+            && session.is_none()
             && matches!(app.canvas.drag, Drag::None)
         {
             hover_w.and_then(|w| app.pick_shape(w, tol))
@@ -135,7 +119,6 @@ impl App {
             }
             app.canvas.ctx_menu = resp.interact_pointer_pos();
         } else if resp.clicked_by(PointerButton::Secondary)
-            && editing_tabs.is_none()
             && session.map_or(super::tools::of(app.canvas.mode).right_click_is_esc, |s| {
                 s.right_click_is_esc
             })

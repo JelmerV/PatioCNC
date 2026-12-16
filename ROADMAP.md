@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 4d, overlays** introduces the overlay registry and moves the loose ends into it (clamp hits, check markers, simplify dots and the other overlays), keeping the explicit paint order and the caches, then removes the old duplicate dispatch paths ([status](docs/plans/editing.md#phase-4--tool-host-canvas-tools-overlays-l)). Ext 4c put every canvas tool, and tab placement and point editing as sessions, in the registry `gui/src/canvas/tools/`. Ext 4b put Nest, Finger joint and Box in the tool host and made the windows that stay (Tile Fill, Array, Surface, Relief) registered adapters; Array and Tile Fill wait for canvas tools to pick in the drawing. See its [ownership and acceptance row](docs/plans/model.md#owners-and-order). Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Ext 5a, generators** adds the generator registry, a typed dependency index, plan ordering, the transaction coordinator and cycle and error handling, with core tests for deterministic order, cancellation, a stale revision, no-op and bounds ([status](docs/plans/editing.md#phase-5--dependency-driven-generators-l)). Ext 4 is done: the shape tools are in the tool host, the canvas tools and sessions in `gui/src/canvas/tools/` and the overlays in `gui/src/canvas/overlays/` (Ext 4d). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

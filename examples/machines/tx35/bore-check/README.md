@@ -10,6 +10,8 @@ The [Bore plan](../../../../docs/plans/cam.md#bore-a-new-strategy-through-the-re
 
 Both projects carry the TX-35 machine with its post. Open one in PatioCNC, then File → Export G-code. **Do not choose the machine again** in File → Machines: that replaces the project's copy, and the lines project would go back to arcs on. Each program runs under 4 minutes (the export estimates 3.6 for arcs and 3.7 for lines, with the rapid-rate placeholder).
 
+**Export at the same code, or compare first.** No test guards the reference exports, so they go stale without notice when Bore, the emitter or the TX-35 post changes after 9c0b359. Before the air pass, export both projects with the program you will run and compare, for example `patio-gcode bore-check-arcs.patio -o mine-arcs.nc` and `cmp mine-arcs.nc bore-check-arcs.nc`. Identical: this page describes your file. Different: the code has changed since 9c0b359, so the turns, passes and feeds below may no longer be what your file does. Either export at 9c0b359 (`git switch --detach 9c0b359`, then `cargo build --release --bin patio-gcode`), or replace the reference files and check every figure on this page against them before cutting. Write the commit you exported at in the [results](#results).
+
 **The air pass and the scrap run use the same file.** For the air pass, only the work Z zero changes: it is set 20 mm above the stock. That way the moves you watch in the air are exactly the moves that cut. Run the order in [Procedure](#procedure).
 
 ## The holes
@@ -39,23 +41,27 @@ Feeds are the project's tool copies, chosen low for scrap: the 3 mm cutter at 18
 4. Scrap board 200 × 100 × 12 mm (MDF or softwood) on a spoilboard. The through holes go 0.5 mm into the spoilboard. If the board has another thickness, set the stock thickness in both projects and change the depth of Op A and Op B to the thickness plus 0.5.
 5. Clamp only along the long edges, at Y < 15 or Y > 85. The holes take Y 19–82, and X 15–87.5 in the arcs project and X 115–187.5 in the lines project.
 6. Set G54 XY to the lower-left corner of the board.
-7. Z zero:
-   - **Air pass:** with the tool touching the top face, set the current position to Z −20 (on a GRBL-type controller, `G10 L20 P1 Z-20`). The deepest move, Z −12.5, then stays 7.5 mm above the board.
-   - **Scrap run:** set Z0 on the top face, as you normally do with length offsets active.
+7. Z zero, set again before **every** step of the [procedure](#procedure), with length offsets active and the tool touching the top face:
+   - **Air pass: Z −20.** Set the current position to Z −20 (on a GRBL-type controller, `G10 L20 P1 Z-20`). The deepest move, Z −12.5, then stays 7.5 mm above the board.
+   - **Scrap run: Z 0.** Set the current position to Z 0 on the top face (`G10 L20 P1 Z0`), as you normally do.
+
+   The program is the same in both: only this setting decides whether the tool cuts air or wood. A scrap-run zero left in place for an air pass cuts the board.
 8. Check the heights: safe Z 14.28, the park height 29.52 and, in the air pass, 20 mm on top of both must clear the clamps and fit in the Z travel.
 
 ## Procedure
 
-1. Air pass, `bore-check-arcs.nc`.
-2. Scrap run, `bore-check-arcs.nc`: holes in the left half.
-3. Air pass, `bore-check-lines.nc`. You can skip it if the arcs air pass was clean: only the circles are written differently.
-4. Scrap run, `bore-check-lines.nc`: holes in the right half, the same board, the same zero.
+1. Air pass, `bore-check-arcs.nc`. **Z zero −20:** the tool touching the top face reads Z −20.
+2. Scrap run, `bore-check-arcs.nc`: holes in the left half. **Z zero back to 0 on the top face** first.
+3. Air pass, `bore-check-lines.nc`. **Z zero −20 again** first: after step 2 the zero is on the top face, and this program would cut. You can skip this step if the arcs air pass was clean (only the circles are written differently); then leave Z zero at 0 for step 4.
+4. Scrap run, `bore-check-lines.nc`: holes in the right half, the same board and XY zero. **Z zero 0 on the top face** first.
+
+Before pressing start, check the work Z the controller shows with the tool on the top face: −20 for an air pass, 0 for a scrap run.
 
 Keep a hand on feed hold. Stop at the first thing that is not as listed below.
 
 ## What to watch
 
-**Start and tool changes** (as the TX-35 README describes): `G53 G0 Z0` first. After every `M06`, `G43 H` comes before any Z move. X and Y move first, then Z comes down on its own to 14.28. Before the change to T11, the spindle stops (`M5`) and Z goes up to 29.52.
+**Start and tool changes** (as the TX-35 README describes): `G53 G0 Z0` first. After every `M06`, `G43 H` comes before any Z move. X and Y move first, then Z comes down on its own to 14.28. Before the change to T11, Z goes up to 14.28 and then to the park height 29.52, and only then the spindle stops (`M5`, the line before `M06T11`).
 
 **At every hole, in this order:**
 

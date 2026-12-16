@@ -8,8 +8,9 @@
 //!
 //! Ported so far: Draw ([`DrawSettings`]) and Drill ([`CommonCutSettings`], the values `prepare_cut` reads for every cutting kind,
 //! plus [`DrillSettings`]) in Ext 7b; Profile ([`ProfileSettings`]) and Pocket ([`PocketSettings`]), which share how their walls
-//! are cut ([`WallSettings`]), in Ext 7c. The other kinds are resolved to their [`CommonSettings`] (and the cutting ones to their
-//! [`CommonCutSettings`]); their strategies still read the rest from `OpInput::params` until Ext 7c ports them ([`is_ported`]).
+//! are cut ([`WallSettings`]), then V-carve ([`VCarveSettings`]) in Ext 7c. The other kinds are resolved to their
+//! [`CommonSettings`] (and the cutting ones to their [`CommonCutSettings`]); their strategies still read the rest from
+//! `OpInput::params` until Ext 7c ports them ([`is_ported`]).
 //!
 //! [`resolve`] is a function of its three arguments only. For a ported kind the operation's prepare key
 //! (`toolpath::cache::prep_key`) hashes the [`ResolvedOp`] in place of those arguments' operation settings and tools, so a value
@@ -19,6 +20,7 @@ use crate::i18n::tr_f;
 use crate::model::{CustomFeeds, Limits, OpParams, Tool};
 use crate::modes::CutDir;
 use crate::opkind::OpKind;
+use crate::role::Second;
 use crate::toolpath::input::{OpEnv, OpTools};
 use serde::Serialize;
 
@@ -46,6 +48,7 @@ pub fn is_ported(kind: OpKind) -> bool {
             | OpKind::Inside
             | OpKind::Online
             | OpKind::Pocket
+            | OpKind::VCarve
     )
 }
 
@@ -76,7 +79,8 @@ pub enum KindSettings {
     /// Outside, Inside and On line.
     Profile(Box<CommonCutSettings>, Box<ProfileSettings>),
     Pocket(Box<CommonCutSettings>, Box<PocketSettings>),
-    /// A cutting kind Ext 7c has not ported yet (V-carve, Bore, Inlay, Plug): only what `prepare_cut` reads for every cutting kind
+    VCarve(Box<CommonCutSettings>, Box<VCarveSettings>),
+    /// A cutting kind Ext 7c has not ported yet (Bore, Inlay, Plug): only what `prepare_cut` reads for every cutting kind
     /// is resolved; its strategy reads the rest from `OpInput::params`.
     Cut(Box<CommonCutSettings>),
     /// Relief, Photo and Flute, not ported yet: their strategies read `OpInput::params`.
@@ -196,6 +200,46 @@ pub enum RestTool {
     Tool(Box<Tool>),
 }
 
+/// A V-carve operation's own settings beside its [`CommonCutSettings`] (whose `pass` the V-carve holds to its tool's pass depth).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VCarveSettings {
+    /// The flat depth: the V-bit carves no deeper and leaves a flat floor there, mm; `None` when not positive (the carve follows
+    /// the shape down to the depth).
+    pub flat: Option<f64>,
+    /// The flat end mill chosen to clear the floor ("Clear with", `ToolRoles`' [`crate::role::Second::Clear`]), when one is.
+    pub clear: Option<FlatClearing>,
+    /// The highest cusp the V-bit may leave on a sharp V-bit's flat floor, mm: the operation's when positive; `None`: the default
+    /// quality.
+    pub floor_cusp: Option<f64>,
+}
+
+/// A V-carve's flat end mill and whether it can clear the floor.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum FlatClearing {
+    /// No flat depth is set: the end mill is chosen but the V-bit cuts everything (a note says so).
+    Idle,
+    /// The chosen end mill is not in the tool list: the V-bit clears the floor.
+    Missing,
+    /// The chosen tool is not a flat end mill, or its diameter, stepover, feeds or pass depth are not positive (checked before the
+    /// operation's own feeds for it): the V-bit clears the floor.
+    Unfit,
+    Mill(Box<FlatMill>),
+}
+
+/// The flat end mill that clears a V-carve's floor before the V-bit.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FlatMill {
+    /// The end mill, held to the machine's limits, with the operation's custom feeds and speeds for it applied and held again.
+    pub tool: Tool,
+    /// What the machine's limits held of those custom feeds and speeds, as words; empty when nothing was held.
+    pub held: String,
+    /// Its depth per pass: the operation's clearing pass when positive, else its pass depth when positive, else the end mill's;
+    /// never more than the end mill's, mm (`OpParams::vcarve_clear_pass`).
+    pub pass: f64,
+    /// Stock it leaves at the edge of the floor for the V-bit to finish, mm: the operation's when positive, else 0.
+    pub wall_stock: f64,
+}
+
 /// A Draw operation's settings, effective values only (the user-authored `Option`s stay in [`OpParams`]).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DrawSettings {
@@ -307,7 +351,11 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
             let pocket = pocket(p, tools);
             KindSettings::Pocket(Box::new(c), Box::new(pocket))
         }
-        OpKind::VCarve | OpKind::Bore | OpKind::Inlay | OpKind::Plug => {
+        OpKind::VCarve => {
+            let c = cut(p, tools, env, z0)?;
+            KindSettings::VCarve(Box::new(c), Box::new(vcarve(p, tools, env)))
+        }
+        OpKind::Bore | OpKind::Inlay | OpKind::Plug => {
             KindSettings::Cut(Box::new(cut(p, tools, env, z0)?))
         }
         OpKind::Relief | OpKind::Photo | OpKind::Flute => KindSettings::Unported,
@@ -471,6 +519,44 @@ fn pocket(p: &OpParams, tools: &OpTools) -> PocketSettings {
     }
 }
 
+fn vcarve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> VCarveSettings {
+    let flat = p.flat.filter(|v| *v > 1e-6);
+    let clear = match p.roles().second {
+        Second::Clear { clears: false, .. } => Some(FlatClearing::Idle),
+        Second::Clear { clears: true, .. } => Some(match &tools.second {
+            None => FlatClearing::Missing,
+            Some(t)
+                if t.shape != "flat"
+                    || !(t.dia > 0.0
+                        && t.so > 0.0
+                        && t.feed > 0.0
+                        && t.plunge > 0.0
+                        && t.pd > 0.0) =>
+            {
+                FlatClearing::Unfit
+            }
+            Some(t) => {
+                let (tool, held) = match &p.custom2 {
+                    Some(cf) => custom_feeds(cf, t, &env.limits),
+                    None => (t.clone(), String::new()),
+                };
+                FlatClearing::Mill(Box::new(FlatMill {
+                    pass: p.vcarve_clear_pass(&tool),
+                    wall_stock: p.vcarve_wall_stock(),
+                    tool,
+                    held,
+                }))
+            }
+        }),
+        _ => None,
+    };
+    VCarveSettings {
+        flat,
+        clear,
+        floor_cusp: p.vcarve_floor_cusp(),
+    }
+}
+
 impl ResolvedOp {
     /// The common cutting settings, for every kind `prepare_cut` serves.
     pub fn cut(&self) -> Option<&CommonCutSettings> {
@@ -478,6 +564,7 @@ impl ResolvedOp {
             KindSettings::Drill(c, _)
             | KindSettings::Profile(c, _)
             | KindSettings::Pocket(c, _)
+            | KindSettings::VCarve(c, _)
             | KindSettings::Cut(c) => Some(c.as_ref()),
             KindSettings::Draw(_) | KindSettings::Unported => None,
         }
@@ -491,6 +578,12 @@ impl ResolvedOp {
     pub fn pocket(&self) -> Option<(&CommonCutSettings, &PocketSettings)> {
         match &self.kind {
             KindSettings::Pocket(c, s) => Some((c.as_ref(), s.as_ref())),
+            _ => None,
+        }
+    }
+    pub fn vcarve(&self) -> Option<(&CommonCutSettings, &VCarveSettings)> {
+        match &self.kind {
+            KindSettings::VCarve(c, s) => Some((c.as_ref(), s.as_ref())),
             _ => None,
         }
     }

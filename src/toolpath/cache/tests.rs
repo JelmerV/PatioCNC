@@ -799,6 +799,112 @@ fn a_profile_is_keyed_by_the_settings_it_uses() {
     assert_eq!(key(&online), k1);
 }
 
+/// A V-carve is keyed by its resolved settings (Ext 7c): a setting a V-carve does not use, or one its flat end mill uses while no
+/// flat depth puts it to work, keeps the key; one it uses changes it.
+#[test]
+fn a_vcarve_is_keyed_by_the_settings_it_uses() {
+    let base = input_project();
+    let k0 = |d: &ProjectData| keys(d)[0];
+    let key0 = k0(&base);
+    type Edit = Box<dyn Fn(&mut OpParams)>;
+    let unused: Vec<(&str, Edit)> = vec![
+        (
+            "tabs and their sizes",
+            Box::new(|p| {
+                p.tabs = true;
+                p.tab_w = Some(8.0);
+            }),
+        ),
+        (
+            "lead and corners",
+            Box::new(|p| {
+                p.lead = Some(1.0);
+                p.corners = Some("dogbone".into());
+            }),
+        ),
+        (
+            "helix and corner slowing",
+            Box::new(|p| {
+                p.helix = true;
+                p.cslow = Some(30.0);
+            }),
+        ),
+        (
+            "wall stock and finishing step",
+            Box::new(|p| {
+                p.w_leave = Some(0.2);
+                p.f_pass = Some(0.4);
+            }),
+        ),
+        ("pocket clearing", Box::new(|p| p.adaptive = true)),
+        (
+            "a leftover cleanup tool",
+            Box::new(|p| p.rest = Some("x".into())),
+        ),
+        (
+            "a non-positive floor cusp",
+            Box::new(|p| p.flat_cusp = Some(0.0)),
+        ),
+    ];
+    for (what, edit) in unused {
+        let mut d = base.clone();
+        edit(&mut d.ops[0].p);
+        assert_eq!(k0(&d), key0, "{what} must keep the key");
+    }
+    let used: Vec<(&str, Edit)> = vec![
+        ("flat depth", Box::new(|p| p.flat = Some(1.0))),
+        ("no flat depth", Box::new(|p| p.flat = None)),
+        ("clearing tool", Box::new(|p| p.tool2 = None)),
+        ("clearing pass", Box::new(|p| p.flat_pass = Some(0.5))),
+        ("clearing stock", Box::new(|p| p.flat_stock = Some(0.2))),
+        ("floor cusp", Box::new(|p| p.flat_cusp = Some(0.05))),
+        ("pass depth", Box::new(|p| p.pass_depth = Some(0.5))),
+        ("cut direction", Box::new(|p| p.dir = "conv".into())),
+        ("ramp", Box::new(|p| p.ramp = !p.ramp)),
+        ("pause", Box::new(|p| p.pause = Some(String::new()))),
+        (
+            "the end mill's custom feeds",
+            Box::new(|p| {
+                p.custom2 = Some(crate::model::CustomFeeds {
+                    feed: Some(321.0),
+                    ..Default::default()
+                })
+            }),
+        ),
+    ];
+    for (what, edit) in used {
+        let mut d = base.clone();
+        edit(&mut d.ops[0].p);
+        assert_ne!(k0(&d), key0, "{what} must change the key");
+    }
+    // with a flat depth the end mill clears the floor: its own values are read
+    type ToolEdit = Box<dyn Fn(&mut crate::model::Tool)>;
+    let mill: Vec<(&str, ToolEdit)> = vec![
+        ("the end mill's feed", Box::new(|t| t.feed += 100.0)),
+        ("the end mill's plunge", Box::new(|t| t.plunge += 50.0)),
+        ("the end mill's diameter", Box::new(|t| t.dia += 0.5)),
+        ("the end mill's stepover", Box::new(|t| t.so += 0.05)),
+        ("the end mill's pass depth", Box::new(|t| t.pd += 0.25)),
+    ];
+    let second = base.ops[0].p.tool2.clone().unwrap();
+    for (what, edit) in mill {
+        let mut d = base.clone();
+        edit(d.tools.iter_mut().find(|t| t.id == second).unwrap());
+        assert_ne!(k0(&d), key0, "{what} must change the key");
+    }
+    // without a flat depth the end mill does not clear: its own pass, stock and feeds keep the key
+    let mut idle = base.clone();
+    idle.ops[0].p.flat = None;
+    let k1 = k0(&idle);
+    idle.ops[0].p.flat_pass = Some(0.5);
+    idle.ops[0].p.flat_stock = Some(0.2);
+    idle.ops[0].p.custom2 = Some(crate::model::CustomFeeds {
+        feed: Some(321.0),
+        ..Default::default()
+    });
+    assert_eq!(k0(&idle), k1);
+}
+
 /// What a V-carve's plan and safety proofs read (travel, raw machine, holder, clamps, stock, motion) changes its plan key and
 /// fingerprint and never its prepare key; operations of other kinds keep every key.
 #[test]

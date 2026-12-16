@@ -195,7 +195,13 @@ fn drill_settings_hold_the_common_cut_and_the_hop() {
 #[test]
 fn cutting_kinds_refuse_what_they_cannot_cut_with() {
     let e = env(5.0);
-    for kind in [OpKind::Drill, OpKind::Outside, OpKind::Pocket, OpKind::Bore] {
+    for kind in [
+        OpKind::Drill,
+        OpKind::Outside,
+        OpKind::Pocket,
+        OpKind::VCarve,
+        OpKind::Bore,
+    ] {
         let mut p = new_op(kind);
         assert_eq!(resolve(&p, &with(None), &e), Err(vec![Diag::NoTool]));
         assert_eq!(
@@ -383,6 +389,114 @@ fn pocket_clearing_and_rest_tool() {
     );
 }
 
+/// A V-carve's flat depth, its flat end mill ("Clear with") and the floor's cusp, with their effective values; the end mill is
+/// the V-carve's `tool2` only, and it clears only under a flat depth.
+#[test]
+fn vcarve_settings_hold_their_effective_values() {
+    let e = env(5.0);
+    let vbit = tool("vbit");
+    let resolve_with = |p: &OpParams, second: Option<Tool>, e: &OpEnv| {
+        let tools = OpTools {
+            main: Some(vbit.clone()),
+            second,
+            detail: None,
+        };
+        let op = resolve(p, &tools, e).unwrap();
+        assert_eq!(op.cut(), op.vcarve().map(|(c, _)| c));
+        assert!(op.wall().is_none() && op.pocket().is_none());
+        op.vcarve().unwrap().1.clone()
+    };
+    let mut p = new_op(OpKind::VCarve);
+    let none = VCarveSettings {
+        flat: None,
+        clear: None,
+        floor_cusp: None,
+    };
+    assert_eq!(resolve_with(&p, None, &e), none, "a new V-carve");
+    p.rest = Some("t".into());
+    p.flat_cusp = Some(-1.0);
+    p.flat = Some(1e-7);
+    assert_eq!(
+        resolve_with(&p, None, &e),
+        none,
+        "a leftover cleanup tool, a non-positive cusp and flat depth"
+    );
+
+    // chosen without a flat depth, the end mill is idle whatever it is
+    p.tool2 = Some("t".into());
+    p.flat_cusp = Some(0.02);
+    let s = resolve_with(&p, Some(tool("pen")), &e);
+    assert_eq!(
+        (s.flat, s.clear, s.floor_cusp),
+        (None, Some(FlatClearing::Idle), Some(0.02))
+    );
+
+    p.flat = Some(1.0);
+    let clear = |second: Option<Tool>, p: &OpParams, e: &OpEnv| {
+        let s = resolve_with(p, second, e);
+        assert_eq!(s.flat, Some(1.0));
+        s.clear.unwrap()
+    };
+    assert_eq!(clear(None, &p, &e), FlatClearing::Missing);
+    assert_eq!(clear(Some(tool("ball")), &p, &e), FlatClearing::Unfit);
+    let mut no_pass = tool("flat");
+    no_pass.pd = 0.0;
+    assert_eq!(clear(Some(no_pass), &p, &e), FlatClearing::Unfit);
+    let mill = |c: FlatClearing| match c {
+        FlatClearing::Mill(m) => *m,
+        other => panic!("{other:?}"),
+    };
+    let m = mill(clear(Some(tool("flat")), &p, &e));
+    assert_eq!(
+        m,
+        FlatMill {
+            tool: tool("flat"),
+            held: String::new(),
+            pass: 1.5,
+            wall_stock: 0.0,
+        },
+        "the end mill's own pass depth, no wall stock"
+    );
+    p.pass_depth = Some(0.8);
+    assert_eq!(mill(clear(Some(tool("flat")), &p, &e)).pass, 0.8);
+    p.flat_pass = Some(9.0);
+    p.flat_stock = Some(0.3);
+    let m = mill(clear(Some(tool("flat")), &p, &e));
+    assert_eq!(
+        (m.pass, m.wall_stock),
+        (1.5, 0.3),
+        "never deeper than the end mill's pass depth"
+    );
+
+    // the operation's own feeds for the end mill, held to the machine's limits; the V-bit's are `custom`
+    p.custom2 = Some(CustomFeeds {
+        feed: Some(4000.0),
+        ..Default::default()
+    });
+    let mut limited = env(5.0);
+    limited.limits.feed_max = Some(2500.0);
+    let m = mill(clear(Some(tool("flat")), &p, &limited));
+    assert_eq!(m.tool.feed, 2500.0);
+    assert!(m.held.contains("feed"), "{}", m.held);
+    assert_eq!(
+        resolve(
+            &p,
+            &OpTools {
+                main: Some(vbit.clone()),
+                second: Some(tool("flat")),
+                detail: None
+            },
+            &limited
+        )
+        .unwrap()
+        .cut()
+        .unwrap()
+        .tool
+        .feed,
+        1500.0
+    );
+}
+
 /// Profile and Pocket settings survive a change of kind and back, as Draw's do: resolving never writes `OpParams`.
 #[test]
 fn wall_settings_survive_a_kind_change() {
@@ -488,33 +602,68 @@ fn the_generator_input_holds_the_resolved_settings() {
     assert!(first.common.pause.as_deref().unwrap().starts_with("TEST 1"));
 }
 
-/// The strategies ported to resolved settings (Ext 7b: Draw, Drill; Ext 7c: Profile, Pocket) read an operation's settings, tool
-/// and job values only through its resolved operation (`OpInput::resolved`, `opsettings::ResolvedOp`), never from its authored
-/// parameters. Their prepare key hashes only the resolved operation (`opsettings::is_ported`), so a read past it would be a stale
-/// cache.
+/// Every `.rs` file under `d`, at any depth.
+fn rs_files(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for ent in std::fs::read_dir(d).expect("read dir") {
+        let p = ent.expect("dir entry").path();
+        if p.is_dir() {
+            rs_files(&p, out);
+        } else if p.extension().and_then(|e| e.to_str()) == Some("rs") {
+            out.push(p);
+        }
+    }
+}
+
+/// The strategies ported to resolved settings (Ext 7b: Draw, Drill; Ext 7c: Profile, Pocket, V-carve) read an operation's
+/// settings, tool and job values only through its resolved operation (`OpInput::resolved`, `opsettings::ResolvedOp`), never from
+/// its authored parameters. Their prepare key hashes only the resolved operation (`opsettings::is_ported`), so a read past it
+/// would be a stale cache. A strategy with a folder of its own (`vcarve/`) is checked in every file of it.
 #[test]
 fn ported_strategies_read_only_resolved_settings() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/toolpath/strategy");
     let forbidden = ["o.p.", "params", "OpParams", "input.tools", "input.env"];
     let mut bad = Vec::new();
-    let ported = ["draw.rs", "drill.rs", "profile.rs", "pocket.rs"];
+    let ported = [
+        "draw.rs",
+        "drill.rs",
+        "profile.rs",
+        "pocket.rs",
+        "vcarve.rs",
+    ];
     for kind in OpKind::ALL {
         let file = match kind {
             OpKind::Outside | OpKind::Inside | OpKind::Online => "profile.rs",
             OpKind::Pocket => "pocket.rs",
             OpKind::Draw => "draw.rs",
             OpKind::Drill => "drill.rs",
+            OpKind::VCarve => "vcarve.rs",
             _ => "",
         };
         assert_eq!(is_ported(kind), ported.contains(&file), "{kind:?}");
     }
+    let mut files = Vec::new();
     for name in ported {
-        let src = std::fs::read_to_string(dir.join(name)).expect("read source");
+        let path = dir.join(name);
+        let src = std::fs::read_to_string(&path).expect("read source");
         let code = test_module_start(&src).map_or(src.as_str(), |at| &src[..at]);
         assert!(
             code.contains("input.resolved()"),
             "{name} does not read its resolved settings"
         );
+        files.push(path.clone());
+        let folder = path.with_extension("");
+        if folder.is_dir() {
+            rs_files(&folder, &mut files);
+        }
+    }
+    assert!(
+        files.iter().any(|f| f.ends_with("vcarve/route.rs")),
+        "the V-carve's folder is checked"
+    );
+    for path in &files {
+        let name = path.strip_prefix(&dir).unwrap_or(path).display();
+        let src = std::fs::read_to_string(path).expect("read source");
+        let code = test_module_start(&src).map_or(src.as_str(), |at| &src[..at]);
         for (i, line) in code.lines().enumerate() {
             let t = line.trim();
             if t.starts_with("//") {
@@ -550,16 +699,6 @@ fn ported_strategies_read_only_resolved_settings() {
 /// builds an `OpInput`, which every strategy reads them from.
 #[test]
 fn settings_are_resolved_once() {
-    fn rs_files(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for ent in std::fs::read_dir(d).expect("read dir") {
-            let p = ent.expect("dir entry").path();
-            if p.is_dir() {
-                rs_files(&p, out);
-            } else if p.extension().and_then(|e| e.to_str()) == Some("rs") {
-                out.push(p);
-            }
-        }
-    }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     rs_files(&root.join("src"), &mut files);

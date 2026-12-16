@@ -405,6 +405,127 @@ fn cached_matches_uncached_when_each_profile_and_pocket_setting_changes() {
     );
 }
 
+/// V-carve is keyed by its resolved settings (Ext 7c), not by its whole `OpParams`: after an edit of any of its settings, used or
+/// not, and of its flat end mill, the cached generation equals the uncached one.
+#[test]
+fn cached_matches_uncached_when_each_vcarve_setting_changes() {
+    use patiocnc_core::model::CustomFeeds;
+    use patiocnc_core::opkind::OpKind;
+    let base = resolved_inputs_project();
+    // op 0 is the V-carve with a flat depth and a flat end mill to clear it
+    let edits: Vec<(&str, Edit)> = vec![
+        ("no flat depth", Box::new(|d| d.ops[0].p.flat = None)),
+        (
+            "deeper flat depth",
+            Box::new(|d| d.ops[0].p.flat = Some(2.0)),
+        ),
+        ("no clearing tool", Box::new(|d| d.ops[0].p.tool2 = None)),
+        (
+            "missing clearing tool",
+            Box::new(|d| d.ops[0].p.tool2 = Some("gone".into())),
+        ),
+        (
+            "clearing tool is not a flat end mill",
+            Box::new(|d| d.ops[0].p.tool2 = Some(d.ops[0].p.tool.clone())),
+        ),
+        (
+            "clearing tool without a flat depth",
+            Box::new(|d| {
+                d.ops[0].p.flat = None;
+                d.ops[0].p.flat_pass = Some(0.4);
+            }),
+        ),
+        (
+            "clearing pass and stock",
+            Box::new(|d| {
+                d.ops[0].p.flat_pass = Some(0.4);
+                d.ops[0].p.flat_stock = Some(0.3);
+            }),
+        ),
+        (
+            "floor cusp",
+            Box::new(|d| d.ops[0].p.flat_cusp = Some(0.05)),
+        ),
+        (
+            "clearing feeds held by the machine",
+            Box::new(|d| {
+                d.ops[0].p.custom2 = Some(CustomFeeds {
+                    feed: Some(90000.0),
+                    ..Default::default()
+                });
+                d.machine.as_mut().unwrap().feed_max = Some(2000.0);
+            }),
+        ),
+        (
+            "V-bit custom feeds",
+            Box::new(|d| {
+                d.ops[0].p.custom = Some(CustomFeeds {
+                    feed: Some(321.0),
+                    ..Default::default()
+                })
+            }),
+        ),
+        (
+            "pass depth",
+            Box::new(|d| d.ops[0].p.pass_depth = Some(0.5)),
+        ),
+        ("direction", Box::new(|d| d.ops[0].p.dir = "conv".into())),
+        ("ramp", Box::new(|d| d.ops[0].p.ramp = !d.ops[0].p.ramp)),
+        (
+            "pause",
+            Box::new(|d| d.ops[0].p.pause = Some("Check".into())),
+        ),
+        (
+            "tabs, lead and corners (unused)",
+            Box::new(|d| {
+                let p = &mut d.ops[0].p;
+                p.tabs = true;
+                p.lead = Some(1.0);
+                p.corners = Some("dogbone".into());
+            }),
+        ),
+        (
+            "pocket clearing and wall stock (unused)",
+            Box::new(|d| {
+                d.ops[0].p.adaptive = true;
+                d.ops[0].p.w_leave = Some(0.2);
+            }),
+        ),
+        (
+            "leftover cleanup tool (unused)",
+            Box::new(|d| d.ops[0].p.rest = d.ops[0].p.tool2.clone()),
+        ),
+        ("no tool", Box::new(|d| d.ops[0].p.tool = "gone".into())),
+        (
+            "V-carve to pocket",
+            Box::new(|d| d.ops[0].p.kind = OpKind::Pocket),
+        ),
+    ];
+    assert_cached_follows_each_edit("V-carve settings", &base, edits);
+
+    // the flat end mill really clears, and its held custom feeds are reported
+    let out = generate(&base, Units::Metric).unwrap();
+    assert!(
+        out.notes.iter().any(|n| n.contains("flat end mill clears")),
+        "{:?}",
+        out.notes
+    );
+    let mut d = base.clone();
+    d.ops[0].p.custom2 = Some(CustomFeeds {
+        feed: Some(90000.0),
+        ..Default::default()
+    });
+    d.machine.as_mut().unwrap().feed_max = Some(2000.0);
+    let out = generate(&d, Units::Metric).unwrap();
+    assert!(
+        out.notes
+            .iter()
+            .any(|n| n.contains("(flat end mill) held to the machine")),
+        "{:?}",
+        out.notes
+    );
+}
+
 #[test]
 fn cached_matches_uncached_when_the_relief_model_changes() {
     let base = sample_project(Kind::Relief);

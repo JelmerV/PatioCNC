@@ -33,15 +33,18 @@ print the report (`note: ...` on stderr; a warning banner) instead of reading th
 `old_machine_note` stays a question about the data, outside the report.
 
 Gates: baseline comparison identical (CLI exit codes, stdout hashes and stderr for all 43 inputs; load errors and saved-byte
-hashes); 8.0 tests pass; the GUI test of the old-tab banner now compares the banner with `machines::old_tab_note` word for word;
+hashes) but for the label fix below; 8.0 tests pass; the GUI test of the old-tab banner now compares the banner with `machines::old_tab_note` word for word;
 goldens and `tests/data/` untouched.
 
 Found on `main`, kept as they are (each would change output the gates pin), for the maintainer:
 
-- **An unnamed operation's label in the old-tab note is " 1"** (`compat::old_tab_ops` reads the kind from `p.kind`; files keep it
-  in `p.type`), so the note says "Manual tabs of  1 were placed ...". Pinned by
-  `arch_persistence::report::an_unnamed_operation_with_old_tabs_is_named_by_its_number_only`. The fix is one key; it changes the
-  note's wording, which 8.1 must not do. **Waiting for you:** whether to fix it (a follow-up PR) or keep it.
+- **An unnamed operation's label in the old-tab note was " 1"** (`compat::old_tab_ops` read the kind from `p.kind`; files keep it
+  in `p.type`, every one of them, the pre-0.8.0 fixtures included), so the note said "Manual tabs of  1 were placed ...".
+  **Fixed in this slice on your decision:** the label reads `p.type`, so the note says "Manual tabs of Profile outside 1 were
+  placed ...". The baseline comparison differs in exactly that line, for the one input with an unnamed operation; saved bytes and
+  everything else are unchanged. `machines::tests::old_tab_note_names_operations_with_index_anchored_tabs_only` had been written
+  with `"kind"` keys (which only the bug read); it now uses `"type"`, as files do. Pinned by
+  `arch_persistence::report::an_unnamed_operation_with_old_tabs_is_named_by_its_kind_and_number`.
 - **A duplicated `job.post` key switches the dialect rule off** (P05): the rule's own parse of the text fails on the duplicate, the
   project gets no machine copy and exports as GRBL (CLI exit 0) where a single `job.post` refuses the export. No version of the
   app writes a duplicate key. Pinned in 8.2, where the rule moves.

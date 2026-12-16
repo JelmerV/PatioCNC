@@ -1,6 +1,6 @@
 # Usage and performance monitoring
 
-**Status: proposal.** Nothing is built. UM1 to UM4 record on the user's own computer only and can start once [D5 and D6](#decisions-for-the-maintainer) are approved. UM5 and UM6 send data off the computer and wait for D1 to D4.
+**Status: approved in outline (2026-12-16).** Nothing is built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. Two small [open points](#decisions) remain.
 
 Once people use PatioCNC for real work, the questions change from "does it work" to "where do they get stuck, what is never used, and what is slow on their hardware". This plan records what the app is asked to do and how long it takes, without slowing the window, without a call in every file, and without ever holding what the user drew.
 
@@ -8,16 +8,18 @@ Once people use PatioCNC for real work, the questions change from "does it work"
 
 - A recorder in the app: actions, workflow steps, edits, background jobs, generation, frame times, messages and crashes.
 - A local journal in the config folder, a window that shows exactly what is in it, and a diagnostics bundle for bug reports.
-- After consent: upload of the journal, and a small receiver with the standard questions answered.
+- A reader for the bundles users send in, with the standard questions answered.
 
 ## Exclusions
 
 - No content. File names, paths, project, layer, tool and machine names, text, geometry, G-code, custom post source and clipboard data are never recorded. The event type cannot hold them ([contract](#the-event-carries-no-text)).
 - No recording in `patio-gcode`, in tests, in headless and screenshot runs, or in debug builds.
 - No session replay, screen capture, pointer tracks or keystroke logs.
-- No hardware fingerprint, no account, no identifier that survives "Delete my data".
+- No network. The app never sends the journal: no upload, no endpoint, no receiver. A user saves a bundle and sends it to the maintainer themselves.
+- No consent question, no page in the setup assistant, no first-run note.
+- No hardware fingerprint and no account.
 - No change to the project file format, `model`, `ids`, `document`, `history`, generation or the post engine.
-- No third-party SDK in the binary. The upload is one `ureq` POST, the same way `update.rs` already talks to GitHub.
+- No new dependency.
 - The website stays without analytics ([website guide](../../website/AGENTS.md)).
 
 ## What is worth recording
@@ -38,7 +40,7 @@ Each row names the question it answers. A measurement without a question is left
 | Messages | banner level and the action running when it appeared; check and export refusals by diagnostic code | which errors people meet most |
 | Files | import and export format, size bucket, duration, success or error kind; post: built-in id or "custom" | which formats and posts carry the load |
 | Onboarding | setup finished or skipped, tour step reached, tips dismissed; preferences that differ from the default | whether the first run works |
-| Crashes | the existing `crash-*.txt` report, sent only by a button | what breaks in the field |
+| Crashes | that a crash happened, by thread and code location; the existing `crash-*.txt` goes into the bundle | what breaks in the field |
 
 Buckets are powers of ten (1–9, 10–99, …) so a count never identifies a project.
 
@@ -75,43 +77,50 @@ Each event has milliseconds since the session started, not a wall-clock time. Th
 - `record` on the UI thread pushes one `Copy` value into a preallocated ring in `App`: no lock, no allocation, no I/O, no formatting. Off, it is one branch.
 - Worker timing never crosses threads on its own: `Job::spawn` wraps the closure with one `Instant`, the duration travels in the job's existing channel message, and `poll` records it on the UI thread.
 - Frame time is two `Instant::now()` calls and one histogram increment per frame. Idle frames (egui does not repaint) cost nothing.
-- Writing happens on a `Job` ("usage-write") every few minutes and on a clean exit: append JSON lines to `usage/` in the config folder. Upload is another `Job` at the next start, never at exit, with a short timeout. A failure of either is silent and never a banner.
-- A full ring drops the oldest events and counts the drops. The journal is capped (D6); beyond it the oldest file goes.
+- Writing happens on a `Job` ("usage-write") every few minutes and on a clean exit: append JSON lines to `usage/` in the config folder. A failure is silent and never a banner.
+- A full ring drops the oldest events and counts the drops. The journal keeps 90 days and at most 50 MB; beyond either the oldest file goes. Files are one per day, so pruning is a delete, never a rewrite.
 - Budget, checked by a release-only test next to `perf.rs`: one million `record` calls in under 50 ms, and a recorded frame of the `busy_project` scene within 1 % of an unrecorded one. Proposed numbers, to be set from the first measurement.
 
-### The user can see and stop it
+### It stays on the computer
 
-- Preferences has one switch for recording and one for sending. Both are plain sentences, not legal text.
-- Help → *Usage data* lists the journal as it is, in readable lines, with *Delete* and *Save diagnostics bundle* (a zip of the journal, the version information and the crash reports, for a bug report by hand).
-- Nothing leaves the computer until sending is switched on. Switching it off stops at once; *Delete my data* removes the journal, makes a new install id and (UM6) asks the receiver to drop the old one.
+- Recording is on in every release build from the first start. Nothing asks about it.
+- The app has no code that sends the journal. The only way out is Help → *Usage data* → *Save bundle…*: a zip of the journal, the version information and the crash reports, written where the user chooses. They send that file to the maintainer by mail or any other way.
+- The same window lists the journal in readable lines, so anyone can see what a bundle holds before sending it, and has *Delete*.
+- Preferences has one switch, *Record usage and performance on this computer*, on by default ([D1](#decisions)).
+- The bundle carries a random install id made at first start and kept in `settings.json`, so several bundles from one person can be joined ([D2](#decisions)).
 
 ### Core decides, the GUI hooks
 
 Core (`src/usage/`, no network, no clock of its own): the event type, the ring, bucketing, the histogram, the session summary, the JSON-lines form with a schema version, the journal's rotation rule. The GUI (`gui/src/usage.rs`): the hooks, the sampler, the two jobs, the window. This keeps every rule testable without a window.
 
-## Decisions for the maintainer
+## Decisions
+
+Settled by the maintainer on 2026-12-16:
+
+| Decision | Outcome |
+|---|---|
+| Consent | None asked. Always on; no setup page, no note |
+| Sharing | Never automatic. Local journal; the user saves a bundle and sends it by hand |
+| Journal size | 50 MB, 90 days |
+| Receiver, upload, Flatpak network permission | Not needed: nothing is sent |
+| Events or summaries | The event stream: the size allows it, and order is what answers "what did they do before the undo" |
+
+Still open, both small:
 
 | | Decision | Recommendation | Blocks |
 |---|---|---|---|
-| D1 | Consent for sending | **Opt-in**, asked once on the last page of the setup assistant and for existing installs by one dismissible note. The app says today that nothing is contacted unless the user asks (`update.rs`); EU users need consent for this in any case. Expect a minority to agree: the data shows trends, not totals | UM5 |
-| D2 | Identity | A random install id made at consent, kept in `settings.json`, replaceable by the user. Without one there are sessions but no users, no retention and no "the same person hit this five times". The receiver stores no IP address | UM5 |
-| D3 | Receiver | Own endpoint with own schema (a small serverless function writing to object storage or SQLite), URL set at build time so forks send nothing. Alternatives: a hosted product-analytics service in the EU (less work, a third party in the privacy text, their event model), or none (UM1 to UM4 only, bundles by hand) | UM6 |
-| D4 | Privacy text | A page in `docs/user/` linked from the consent question, Preferences and the website, written with UM5. Who is the controller, what is kept and for how long (proposed: raw events 90 days, aggregates kept) | UM5 |
-| D5 | Local recording default | **On** in release builds: it stays on the computer, feeds the Usage data window and makes bug-report bundles useful from the first day | UM2 |
-| D6 | Journal size | 5 MB or 30 days, whichever comes first | UM3 |
-| D7 | Flatpak | The manifest has no `--share=network`. Adding it for upload (and the update check) is a visible permission change on Flathub. Proposed: leave it out; the Flatpak records locally only | UM5 |
-| D8 | Events or summaries | Send the event stream. It holds only enums and buckets, and order is what answers "what did they do before the undo". The alternative, one summary per session, is smaller and cannot answer that | UM5 |
+| D1 | A switch in Preferences ("maybe") | **Yes.** One checkbox costs little, and a shop that forbids logging can turn it off instead of not using the app | UM3 |
+| D2 | A random install id in the bundle | **Yes.** It is not derived from the machine and *Delete* replaces it. Without it two bundles from one user count as two users | UM3 |
 
 ## Increments
 
 | Step | What | Depends on | Parallel with |
 |---|---|---|---|
-| UM1 | Core event type, ring, summary, serialization | D5 | anything |
+| UM1 | Core event type, ring, summary, serialization | — | anything |
 | UM2 | GUI hooks, sampler, lint | UM1 | — (touches serial files) |
-| UM3 | Journal, Usage data window, bundle, switch | UM2, D6 | UM4 |
+| UM3 | Journal, Usage data window, bundle, switch | UM2, D1, D2 | UM4 |
 | UM4 | Performance detail and the overhead budget | UM2 | UM3 |
-| UM5 | Consent, upload, privacy page | UM3, D1, D2, D4, D7, D8 | UM6 receiver side |
-| UM6 | Receiver and the standard reports | D3; UM5 for real data | UM5 |
+| UM5 | Reader for received bundles and the standard reports | UM1 (a fixture journal from UM3 for the last tests) | UM2 to UM4 |
 
 **Serial files.** UM2 adds a few lines each to `gui/src/app/actions.rs`, `app/edit.rs`, `app/chrome.rs`, `app/generate.rs`, `jobs.rs`, `main.rs` and `crash.rs`. These are busy files: check the `Owns` line of every open PR when claiming, and keep UM2 small so it merges within a day. UM3 and UM4 own new files plus `prefs.rs` and `prefwin.rs` (UM3 only).
 
@@ -122,7 +131,7 @@ Core (`src/usage/`, no network, no clock of its own): the event type, the ring, 
 ```text
 Scope:       New core module src/usage/ with the event type, ring, summary and JSON-lines form. No GUI, no I/O, no network.
 Owns:        src/usage/, tests/usage.rs, the `mod` lines in src/lib.rs and tests/main.rs
-Depends on:  D5 approved
+Depends on:  none
 Plan:        docs/plans/usage.md#um1--the-event-in-core
 Acceptance:  Event is Copy and serializes with no string that is not a code literal; round trip of every variant; ring drops
              oldest and counts; buckets at the edges; summary percentiles; rotation rule. Golden drift: none.
@@ -150,16 +159,18 @@ Evidence:
 
 ### UM3 — Journal, window and bundle
 
-The "usage-write" job, the `usage/` folder with rotation, Help → *Usage data* (an entry in `ACTIONS` and in `WINDOWS`), the Preferences switch, the diagnostics bundle (the core already has `zip`).
+The "usage-write" job, the `usage/` folder with one file per day and the 50 MB / 90 day rule, Help → *Usage data* (an entry in `ACTIONS` and in `WINDOWS`), the Preferences switch, the install id and *Save bundle…* (the core already has `zip`). The window reads a large journal on a job and shows the newest lines first, so 50 MB never blocks a frame.
 
 ```text
-Scope:       Local journal, the window that shows it, delete, the bundle and the recording switch. No network.
+Scope:       Local journal, the window that shows it, delete, the bundle, the install id and the recording switch. No network.
 Owns:        gui/src/usageui.rs, journal code in gui/src/usage.rs, gui/src/prefs.rs and prefwin.rs (one setting),
              one ACTIONS and one WINDOWS entry, locales, docs/user/usage-data.md
-Depends on:  UM2, D6
+Depends on:  UM2; D1, D2
 Plan:        docs/plans/usage.md#um3--journal-window-and-bundle
-Acceptance:  Tests with their own config folder: a session writes lines that core reads back; the cap removes the oldest file;
-             Delete empties the folder; switch off writes nothing; an unwritable folder shows no banner. Screenshot of the
+Acceptance:  Tests with their own config folder: a session writes lines that core reads back; over 50 MB or 90 days the
+             oldest day file goes; Delete empties the folder and replaces the id; switch off writes nothing; an unwritable
+             folder shows no banner; the bundle unzips to the journal, version and crash reports; a 50 MB journal opens
+             without a frame over the budget. A lint or test shows gui/src/usage*.rs names no `ureq`. Screenshot of the
              window in both themes.
 Verify:      leaf (touches config paths: include the shared-process run)
 Evidence:
@@ -181,43 +192,27 @@ Verify:      leaf
 Evidence:
 ```
 
-### UM5 — Consent and upload
+### UM5 — Reading the bundles
 
-The question in the setup assistant and the note for existing installs, the sending switch, the install id, the "usage-send" job (POST the closed journal files, delete what was accepted, give up on a file after 30 days), the privacy page, and one honest sentence in the README and on the website.
-
-```text
-Scope:       Consent, the upload job and the privacy text. Sends only with consent and only from release builds with an
-             endpoint set at build time.
-Owns:        upload code in gui/src/usage.rs, gui/src/setup.rs (one page), prefs.rs and prefwin.rs (one setting),
-             docs/user/privacy.md, README.md and website/ (one sentence each), .github/workflows/release.yml (the endpoint)
-Depends on:  UM3; D1, D2, D4, D7, D8 approved
-Plan:        docs/plans/usage.md#um5--consent-and-upload
-Acceptance:  Against a local test server: nothing is sent before consent; accepted files are deleted; a refused or timed-out
-             send leaves them and shows nothing; consent withdrawn sends nothing more; a build with no endpoint never opens
-             a connection; the body holds only what the Usage data window shows.
-Verify:      shared contract when Cargo.toml changes, else leaf; full gate before integration
-Evidence:
-```
-
-### UM6 — Receiver and reports
-
-Outside the app (a folder `tools/usage-receiver/` or its own repository, per D3): accept a batch, check the schema version, store without the IP address, honour a delete request for an install id. Then the standing reports: actions by frequency and the actions nobody ran, the step funnel, undo-after-action ranking, refusals and banner errors by action, generation and frame p50/p95 by version and platform, sessions by version.
+A subcommand of the existing CLI, `patio-gcode usage <bundle.zip>…` (or an example binary if the CLI should stay about G-code: the implementer proposes, the reviewer decides). It reads one or many bundles through core's `from_lines`, joins them by install id and prints the standing reports as text and CSV: actions by frequency and the actions nobody ran, palette misses, the step funnel, undo-after-action ranking, refusals and banner errors by action, generation and frame p50/p95 by version and platform, sessions by version. An unknown schema version is named and skipped, never guessed at.
 
 ```text
-Scope:       The receiver and the queries that answer the questions of this plan. Nothing in the app.
-Owns:        tools/usage-receiver/ (or its repository), docs/engineering/usage-reports.md
-Depends on:  D3 approved
-Plan:        docs/plans/usage.md#um6--receiver-and-reports
-Acceptance:  Receiver tests: a valid batch is stored, an unknown schema or oversize body refused, a delete request removes
-             an id's rows. Each report runs on a recorded fixture journal from UM3.
-Verify:      docs for the report page; the receiver's own tests
+Scope:       Offline reader of usage bundles and the reports that answer this plan's questions. Nothing in the app.
+Owns:        src/usage/report.rs, the subcommand in src/bin/ (or examples/usage_report.rs), tests/usage_report.rs with a
+             small fixture bundle in tests/data/usage/, docs/engineering/usage-reports.md
+Depends on:  UM1
+Plan:        docs/plans/usage.md#um5--reading-the-bundles
+Acceptance:  On the fixture: each report's numbers match hand-counted values; two bundles with one id count as one user; a
+             bundle of a newer schema is skipped with its name; a damaged zip is an error message, not a panic.
+Verify:      leaf
 Evidence:
 ```
 
 ## Rollback and risks
 
-- **Trust.** A CAM tool that starts phoning home loses users faster than it gains insight. Mitigations: opt-in, the window that shows the data, the type that cannot hold content, an endpoint forks do not inherit. UM1 to UM4 are useful alone if D1 is never approved.
-- **Thin data.** Opt-in on a small user base gives few sessions. Read rankings and ratios, not absolute numbers, and keep the bundle path for individual reports.
+- **Trust.** Recording is on without a question. What makes that defensible is that nothing leaves the computer: say so in one plain sentence in the README and in the Usage data window, and keep the lint that the recorder has no network code.
+- **Few bundles.** Data arrives only when someone sends a file, so it comes from engaged users and from people with a problem. Ask for a bundle in the bug-report template; read rankings and ratios, not totals.
+- **Disk and reading cost.** 50 MB of JSON lines is fine to append to and slow to read at once. Day files, pruning by delete and reading on a job keep it off the UI thread; the bundle zips to a fraction.
 - **Hook drift.** A new way to change state that bypasses `run_action` or `App::command` is invisible. The existing lints already push edits and actions through those two; the sampler catches state however it changed.
 - **Schema churn.** `ActionId` indices move when actions are added. The wire form is the variant's name, not its number, and the schema version rises on a removed or renamed field.
 - **Cost on weak machines.** The budget test runs in release on CI hardware only. The frame histogram itself will show a regression in the field.
@@ -225,6 +220,5 @@ Evidence:
 
 ## Later (not scheduled)
 
-- Feature questions in the app ("was this useful?") and a feedback form.
-- Opt-in automatic crash upload with symbolized backtraces.
+- Sending from the app, if hand-sent bundles prove too few. It would need a consent question, a privacy page and a receiver, and is a new decision.
 - Timing per operation kind inside generation, once the [staged pipeline](cam.md) exposes stage boundaries to the app.

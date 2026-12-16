@@ -1,5 +1,5 @@
 //! The app's half of the persistence characterization (G1(e), G6, G7, G9 and G10 of the
-//! [model plan](../../../docs/plans/model.md#r24-persistence)): what opening, saving, recovering and reading the config files do
+//! [model plan](../../../../docs/plans/model.md#r24-persistence)): what opening, saving, recovering and reading the config files do
 //! today, pinned before the persistence boundary moves. The core half is `tests/arch_persistence.rs` and its submodules.
 use super::*;
 use patiocnc_core::model::Operation;

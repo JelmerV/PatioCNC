@@ -2,7 +2,7 @@
 //! carries the project-wide air-cut switch (`tests/fixtures/old-project/air_cut_job.project.json`, `outside_holes` with
 //! `job.air: true`). Loading moves the switch onto every operation and clears it (P04); CAM still reads `job.air` (C01), so these
 //! tests pin what the program is before slice 8.4 removes that read. The GUI half (G1(e)) is in
-//! `gui/src/app/persistence_tests.rs`.
+//! `gui/src/app/tests/persistence.rs`.
 use super::{root, value};
 use patiocnc_core::model::ProjectFile;
 use patiocnc_core::{generate, load_project, save_project, Units};

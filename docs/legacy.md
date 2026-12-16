@@ -25,12 +25,12 @@ variables, the old desktop id and the old MIME type (PatioCNC lists it in its `.
 
 The loader's rules for older project shapes, pinned before slice 8.2 of the [persistence plan](plans/model.md#r24-persistence) moves
 them into `persistence::compat` and gives each an `L-` id. Codes (P04, C01, M06) are the plan's [inventory codes](plans/model.md#inventory-codes).
-Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `gui/src/app/persistence_tests.rs`.
+Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `gui/src/app/tests/persistence.rs`.
 
 | Rule | Old shape | Read as | Where | Test |
 |---|---|---|---|---|
-| Air cut (P04) | `job.air: true` | `air` on every operation, `job.air` cleared; saved as `"air": false` | `load_project` | `arch_persistence::old_air_cut` (G1, fixture `tests/fixtures/old-project/air_cut_job.project.json`); `persistence_tests::g1e_*` |
-| Job dialect (P05) | no `data.machine`, `job.post` or `job.numbered` | a machine copy without a post: export is refused until a machine is chosen | `load_project` (`job_names_a_dialect`) | `arch_persistence::a_job_dialect_*`; `persistence_tests::g7_*` |
+| Air cut (P04) | `job.air: true` | `air` on every operation, `job.air` cleared; saved as `"air": false` | `load_project` | `arch_persistence::old_air_cut` (G1, fixture `tests/fixtures/old-project/air_cut_job.project.json`); `app::tests::persistence::g1e_*` |
+| Job dialect (P05) | no `data.machine`, `job.post` or `job.numbered` | a machine copy without a post: export is refused until a machine is chosen | `load_project` (`job_names_a_dialect`) | `arch_persistence::a_job_dialect_*`; `app::tests::persistence::g7_*` |
 | Tab anchors by shape index | `tabPts[].l` without `s` | evenly spaced tabs, with a note naming the operation | `load_project`, `machines::old_tab_note` | `arch_persistence::old_positional_tabs_*` (G2) |
 | `ops` alias | a shape's `"ops"` | `"op"`, written back as `"op"`; a shape with both is refused | `model::LoopData::ops` | `arch_persistence::gaps::g4_*` |
 | No version policy (P11) | any `v` that fits a `u32` | passed through unchecked; `data.v` is dropped | `model::ProjectFile` | `arch_persistence::gaps::g5_*` |

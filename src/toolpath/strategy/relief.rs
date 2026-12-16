@@ -705,6 +705,7 @@ impl Strategy for Relief {
             b.rapid(None, None, Some(sz), MoveKind::Retract);
         }
 
+        b.pause(input.resolved()?.common.pause.as_deref(), k, sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,

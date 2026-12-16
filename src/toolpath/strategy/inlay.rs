@@ -395,6 +395,7 @@ impl Strategy for Inlay {
                 }
             }
         }
+        b.pause(input.resolved()?.common.pause.as_deref(), k, ready.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,

@@ -21,6 +21,7 @@ mod axis_speed;
 mod bore;
 mod cache;
 mod cache_inputs;
+mod cache_kinds;
 mod checks_samples;
 mod checks_sweep;
 mod cli;

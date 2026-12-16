@@ -8,7 +8,8 @@
 //!
 //! Ported so far: Draw ([`DrawSettings`]) and Drill ([`CommonCutSettings`], the values `prepare_cut` reads for every cutting kind,
 //! plus [`DrillSettings`]) in Ext 7b; Profile ([`ProfileSettings`]) and Pocket ([`PocketSettings`]), which share how their walls
-//! are cut ([`WallSettings`]), then V-carve ([`VCarveSettings`]) in Ext 7c. The other kinds are resolved to their
+//! are cut ([`WallSettings`]), then V-carve ([`VCarveSettings`]) and Inlay and Plug ([`InlaySettings`]) in Ext 7c. The other
+//! kinds are resolved to their
 //! [`CommonSettings`] (and the cutting ones to their [`CommonCutSettings`]); their strategies still read the rest from
 //! `OpInput::params` until Ext 7c ports them ([`is_ported`]).
 //!
@@ -23,6 +24,9 @@ use crate::opkind::OpKind;
 use crate::role::Second;
 use crate::toolpath::input::{OpEnv, OpTools};
 use serde::Serialize;
+
+mod inlay;
+pub use inlay::{InlayMill, InlaySettings, PlugSettings};
 
 /// How far above the stock an air cut runs: 10 mm, or more when the operation is deeper than that, so that even its lowest move
 /// stays 2 mm above the stock.
@@ -49,6 +53,8 @@ pub fn is_ported(kind: OpKind) -> bool {
             | OpKind::Online
             | OpKind::Pocket
             | OpKind::VCarve
+            | OpKind::Inlay
+            | OpKind::Plug
     )
 }
 
@@ -80,7 +86,9 @@ pub enum KindSettings {
     Profile(Box<CommonCutSettings>, Box<ProfileSettings>),
     Pocket(Box<CommonCutSettings>, Box<PocketSettings>),
     VCarve(Box<CommonCutSettings>, Box<VCarveSettings>),
-    /// A cutting kind Ext 7c has not ported yet (Bore, Inlay, Plug): only what `prepare_cut` reads for every cutting kind
+    /// Inlay pocket and inlay plug.
+    Inlay(Box<CommonCutSettings>, Box<InlaySettings>),
+    /// A cutting kind Ext 7c has not ported yet (Bore): only what `prepare_cut` reads for every cutting kind
     /// is resolved; its strategy reads the rest from `OpInput::params`.
     Cut(Box<CommonCutSettings>),
     /// Relief, Photo and Flute, not ported yet: their strategies read `OpInput::params`.
@@ -355,9 +363,11 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
             let c = cut(p, tools, env, z0)?;
             KindSettings::VCarve(Box::new(c), Box::new(vcarve(p, tools, env)))
         }
-        OpKind::Bore | OpKind::Inlay | OpKind::Plug => {
-            KindSettings::Cut(Box::new(cut(p, tools, env, z0)?))
+        OpKind::Inlay | OpKind::Plug => {
+            let c = cut(p, tools, env, z0)?;
+            KindSettings::Inlay(Box::new(c), Box::new(inlay::resolve(p, tools, env)))
         }
+        OpKind::Bore => KindSettings::Cut(Box::new(cut(p, tools, env, z0)?)),
         OpKind::Relief | OpKind::Photo | OpKind::Flute => KindSettings::Unported,
     };
     Ok(ResolvedOp { common, kind })
@@ -565,6 +575,7 @@ impl ResolvedOp {
             | KindSettings::Profile(c, _)
             | KindSettings::Pocket(c, _)
             | KindSettings::VCarve(c, _)
+            | KindSettings::Inlay(c, _)
             | KindSettings::Cut(c) => Some(c.as_ref()),
             KindSettings::Draw(_) | KindSettings::Unported => None,
         }
@@ -584,6 +595,13 @@ impl ResolvedOp {
     pub fn vcarve(&self) -> Option<(&CommonCutSettings, &VCarveSettings)> {
         match &self.kind {
             KindSettings::VCarve(c, s) => Some((c.as_ref(), s.as_ref())),
+            _ => None,
+        }
+    }
+    /// An Inlay's or a Plug's settings.
+    pub fn inlay(&self) -> Option<(&CommonCutSettings, &InlaySettings)> {
+        match &self.kind {
+            KindSettings::Inlay(c, s) => Some((c.as_ref(), s.as_ref())),
             _ => None,
         }
     }

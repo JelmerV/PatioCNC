@@ -15,8 +15,19 @@
 const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "canvas/render.rs",
-        7,
-        "labels, badges and handles on the drawing, sized to the sheet",
+        2,
+        "handles on the drawing, sized to the sheet",
+    ),
+    ("canvas/overlays/clamps.rs", 2, "clamps on the drawing"),
+    (
+        "canvas/overlays/badges.rs",
+        2,
+        "operation badges on the drawing, round at their size",
+    ),
+    (
+        "canvas/overlays/toolpath.rs",
+        1,
+        "the toolpath's updating badge on the drawing",
     ),
     (
         "canvas/tools/measure.rs",

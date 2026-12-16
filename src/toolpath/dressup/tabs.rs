@@ -1,5 +1,5 @@
 //! Holding tabs dressup: automatic tab interval computation, manual tab assignment and lifted tab passes.
-use super::super::geom::{path_f, point_at};
+use super::super::geom::{nearest_on_ring, path_f, point_at};
 use super::super::oppath::{MoveKind, PathBuilder};
 use super::super::TabMark;
 use super::DressupSettings;
@@ -54,13 +54,27 @@ pub(in crate::toolpath) fn emit_pass(
         let l = cum[i - 1] + (pts[i][0] - pts[i - 1][0]).hypot(pts[i][1] - pts[i - 1][1]);
         cum.push(l);
     }
+    // a tab over the start of a closed path (an interval from 0, and one to the end): the pass starts and ends on top of it, so the
+    // tool never goes down to `z` inside the tab
+    let total = cum.last().copied().unwrap_or(0.0);
+    let wrapped = starts_in_tab(iv);
     let mut bps: Vec<(f64, bool)> = Vec::new();
     for [a, bpt] in iv {
-        bps.push((*a, true));
-        bps.push((*bpt, false));
+        if !(wrapped && *a <= 1e-9) {
+            bps.push((*a, true));
+        }
+        if !(wrapped && *bpt >= total - 1e-9) {
+            bps.push((*bpt, false));
+        }
     }
-    let (mut bi, mut cur) = (0usize, false);
-    b.feed(None, None, Some(s.z0 + z), s.plunge, MoveKind::Plunge);
+    let (mut bi, mut cur) = (0usize, wrapped);
+    b.feed(
+        None,
+        None,
+        Some(s.z0 + if cur { s.ztab } else { z }),
+        s.plunge,
+        MoveKind::Plunge,
+    );
     for i in 1..pts.len() {
         while bi < bps.len() && bps[bi].0 <= cum[i] + 1e-9 {
             let (pos, t) = bps[bi];
@@ -102,17 +116,8 @@ pub(in crate::toolpath) fn emit_pass(
             MoveKind::Cut,
         );
         if let Some(target) = reliefs.get(i).copied().flatten() {
-            let in_wrapped_tab = !cur
-                && i + 1 == pts.len()
-                && iv.first().is_some_and(|v| v[0] <= 1e-9)
-                && iv.last().is_some_and(|v| v[1] >= cum[i] - 1e-9);
-            let rz = if in_wrapped_tab {
-                let tz = s.z0 + s.ztab;
-                b.feed(None, None, Some(tz), s.plunge, MoveKind::TabUp);
-                tz
-            } else {
-                zh
-            };
+            // a corner inside a tab (one over the start included: the pass stays on top of it to the end) is relieved at the tab's top
+            let rz = zh;
             b.feed(
                 Some(target[0]),
                 Some(target[1]),
@@ -131,11 +136,18 @@ pub(in crate::toolpath) fn emit_pass(
     }
 }
 
-/// Manual tabs: put each tab on the closest closed toolpath and turn it into a length interval along that path.
+/// Whether the path starts inside a tab (an interval from its first point): the pass then starts on top of the tab, and so does any
+/// lead-in to it.
+pub(in crate::toolpath) fn starts_in_tab(iv: &[[f64; 2]]) -> bool {
+    iv.iter().any(|v| v[0] <= 1e-9 && v[1] > 1e-9)
+}
+
+/// Manual tabs: put each tab on the closest closed toolpath (within `reach` mm of it) and turn it into a length interval along that path.
 #[allow(clippy::too_many_arguments)] // Generic manual tab placement over strategy job slices
 pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FSetIv>(
     dia: f64,
     tab_w: f64,
+    reach: f64,
     rev: bool,
     jobs: &mut [T],
     tabs: &[[f64; 2]],
@@ -177,7 +189,7 @@ pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FSetIv>(
             }
         }
         match best {
-            Some((ji, d, s)) if d <= dia + 1.0 => per_job[ji].push(s),
+            Some((ji, d, s)) if d <= reach => per_job[ji].push(s),
             _ => skipped += 1,
         }
     }
@@ -221,5 +233,75 @@ pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FSetIv>(
             "{pre}{n} manual tabs are not on the outline, skipped.",
             &[("pre", &pre)],
         ));
+    }
+}
+
+/// The tab intervals `iv`, measured along the closed path `before` (last point = first), measured instead from `start`, a point of that
+/// path where the cut now begins (a helix moved to the middle of the longest edge, a ring linked to at depth). An interval that the new
+/// start falls in is split in two, at the end and at the beginning of the path.
+pub(in crate::toolpath) fn rebase(
+    iv: &[[f64; 2]],
+    before: &[[f64; 2]],
+    start: [f64; 2],
+) -> Vec<[f64; 2]> {
+    let (q, seg, _) = nearest_on_ring(before, start);
+    let mut cum = 0.0;
+    for w in before.windows(2).take(seg) {
+        cum += (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+    }
+    let off = cum + (q[0] - before[seg][0]).hypot(q[1] - before[seg][1]);
+    let len: f64 = before
+        .windows(2)
+        .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+        .sum();
+    if len <= 0.0 || off.abs() < 1e-9 || (len - off).abs() < 1e-9 {
+        return iv.to_vec();
+    }
+    let mut out: Vec<[f64; 2]> = Vec::with_capacity(iv.len() + 1);
+    for &[a, b] in iv {
+        let (a, b) = (a - off, b - off);
+        if b <= 0.0 {
+            out.push([a + len, b + len]);
+        } else if a < 0.0 {
+            out.push([a + len, len]);
+            out.push([0.0, b]);
+        } else {
+            out.push([a, b]);
+        }
+    }
+    out.sort_by(|p, q| p[0].total_cmp(&q[0]));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SQUARE: [[f64; 2]; 5] = [
+        [0.0, 0.0],
+        [10.0, 0.0],
+        [10.0, 10.0],
+        [0.0, 10.0],
+        [0.0, 0.0],
+    ];
+
+    #[test]
+    fn rebase_measures_from_the_new_start_and_splits_the_tab_over_it() {
+        let iv = [[2.0, 8.0], [20.0, 24.0]];
+        let got = rebase(&iv, &SQUARE, [5.0, 0.0]);
+        assert_eq!(got, vec![[0.0, 3.0], [15.0, 19.0], [37.0, 40.0]]);
+        assert!(starts_in_tab(&got));
+        // a start past the tabs moves each of them back to the end of the path
+        assert_eq!(
+            rebase(&iv, &SQUARE, [0.0, 5.0]),
+            vec![[7.0, 13.0], [25.0, 29.0]]
+        );
+    }
+
+    #[test]
+    fn rebase_keeps_the_tabs_when_the_start_did_not_move() {
+        let iv = [[2.0, 8.0], [20.0, 24.0]];
+        assert_eq!(rebase(&iv, &SQUARE, [0.0, 0.0]), iv.to_vec());
+        assert!(!starts_in_tab(&iv));
     }
 }

@@ -118,8 +118,8 @@ impl ZZero {
     }
 }
 
-/// Which way a cutter goes round a shape (`OpParams::dir`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+/// Which way a cutter goes round a shape (`OpParams::dir`). Serialized only into a cache key (the project keeps the wire string).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize)]
 pub enum CutDir {
     /// `climb`, and any value this version does not know.
     #[default]

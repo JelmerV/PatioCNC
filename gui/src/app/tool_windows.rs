@@ -54,6 +54,11 @@ impl ToolWindows {
         self.text.rest = [1.0, 0.0, 0.0, 1.0];
     }
 
+    /// Whether any tool window is open: the tool host's, or one of [`WINDOWS`].
+    pub fn any_open(&self) -> bool {
+        self.host.open.is_some() || WINDOWS.iter().any(|w| (w.is_open)(self))
+    }
+
     pub fn is_open(&self, w: ToolWin) -> bool {
         match w {
             ToolWin::Shape(id) => self.host.is_open(id),

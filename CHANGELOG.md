@@ -114,6 +114,12 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ### Changed
 
+- **Holding tabs survive the finishing pass.** With *Finish* ticked on a profile, the finishing pass placed its tabs along its own
+  path, from its own start, so they could fall between the tabs the depth passes left, and the part came loose. The tabs now go on
+  the to-size path, the outline of the part, and every pass lifts over the same tabs. A depth-pass path too short for a tab no
+  longer leaves the part without one while the preview shows a tab. Manual tabs stay where they were put when the spiral entry
+  moves the start of a pass, and a pass that starts inside a tab no longer plunges to full depth there. Programs with tabs and a
+  finishing pass, or with a manual tab over the start of a pass or manual tabs and the spiral entry, change; others are the same.
 - **Drill points a hole wider than the tool to Bore.** The note for such a hole now reads "use Bore to cut them to size" (it
   named Pocket or Profile inside before).
 - **A project with an inlay on a live array no longer exports until the array is flattened** (Array → Flatten). A plug is made for

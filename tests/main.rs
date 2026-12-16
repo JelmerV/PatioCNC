@@ -20,6 +20,7 @@ mod arcs;
 mod axis_speed;
 mod bore;
 mod cache;
+mod cache_inputs;
 mod checks_samples;
 mod checks_sweep;
 mod cli;

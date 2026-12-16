@@ -1,6 +1,6 @@
 //! Clean up drawing's own lines in the tool window (`patiocnc_core::tools::clean` is the tool; `toolhost` draws its form): the
 //! open contours and loose ends of the shapes in reach, how many points Simplify would keep, and the switch for the loose-end
-//! rings on the drawing. The canvas draws those rings and Simplify's dots while the window is open (`canvas::render`).
+//! rings on the drawing. The canvas draws those rings and Simplify's dots while the window is open (`canvas::overlays`).
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;

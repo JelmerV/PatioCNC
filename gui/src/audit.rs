@@ -1,7 +1,7 @@
 //! Dialog audit: every dialog is drawn for real (in millimetres and in inches, on a roomy and on the smallest window) and checked for
 //! the faults that keep coming back: a close button that is not at the right edge of its window, a window that leaves the screen,
 //! text that runs out of its window or is cut by it, and texts drawn over each other.
-use crate::app::App;
+use crate::app::{App, ToolWin};
 use crate::update::{Release, Status};
 use eframe::egui::{self, Pos2, Rect};
 use patiocnc_core::ids::OperationId;
@@ -407,52 +407,52 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("preferences", |a| a.ui.win.prefs = true),
         ("array", |a| {
             all_sel(a);
-            a.tools.array.open = true;
+            a.open_tool_window(ToolWin::Array);
         }),
         ("array circle", |a| {
             all_sel(a);
-            a.tools.array.open = true;
+            a.open_tool_window(ToolWin::Array);
             a.tools.array.circular = true;
         }),
         ("box", |a| {
-            a.tools.host.open = Some(patiocnc_core::tools::boxes::ID)
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::boxes::ID))
         }),
-        ("surface", |a| a.tools.surface.open = true),
+        ("surface", |a| a.open_tool_window(ToolWin::Surface)),
         ("relief from shapes", |a| {
             all_sel(a);
-            a.tools.reliefgen.open = true;
+            a.open_tool_window(ToolWin::Relief);
         }),
         ("surface spoilboard", |a| {
-            a.tools.surface.open = true;
+            a.open_tool_window(ToolWin::Surface);
             a.tools.surface.spoil = true;
         }),
         ("box dogbones", |a| {
             use patiocnc_core::tools::boxes;
-            a.tools.host.open = Some(boxes::ID);
+            a.open_tool_window(ToolWin::Shape(boxes::ID));
             let fctx = patiocnc_core::settings::FieldContext::default();
             let on = patiocnc_core::settings::FieldValue::Bool(true);
             a.tools.host.set(boxes::ID, boxes::DOGBONE, on, &fctx);
         }),
         ("combine", |a| {
             all_sel(a);
-            a.tools.host.open = Some(patiocnc_core::tools::combine::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::combine::ID));
         }),
         ("clean up", |a| {
-            a.tools.host.open = Some(patiocnc_core::tools::clean::ID)
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::clean::ID))
         }),
         ("fillet", |a| {
             all_sel(a);
-            a.tools.host.open = Some(patiocnc_core::tools::corners::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::corners::ID));
         }),
         ("edit points", |a| first_shape(a)),
         ("fillet on points", |a| {
             first_shape(a);
-            a.tools.host.open = Some(patiocnc_core::tools::corners::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::corners::ID));
         }),
         ("export", |a| a.ui.win.export = true),
         ("fingers", |a| {
             all_sel(a);
-            a.tools.host.open = Some(patiocnc_core::tools::fingers::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::fingers::ID));
         }),
         ("machines", |a| a.ui.win.machines = true),
         // the machine manager's posts: the Post tab (a built-in with its settings, the TX-35's own post, a post that does not load), Test post, the Tool rack
@@ -568,7 +568,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("offset", |a| {
             all_sel(a);
-            a.tools.host.open = Some(patiocnc_core::tools::offset::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::offset::ID));
         }),
         ("shortcuts", |a| a.ui.win.shortcuts = true),
         ("time", |a| a.ui.win.time = true),

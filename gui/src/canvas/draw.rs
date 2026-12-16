@@ -26,7 +26,7 @@ pub(super) fn draw_policy(kind: DrawKind) -> Policy {
 
 /// The size readout next to the pointer while a shape is drawn, describing the shape that would be made.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum DrawHud {
+pub(crate) enum DrawHud {
     Holes { n: usize, radius: f64 },
     Grid { n: usize, w: f64, h: f64 },
     Radius(f64),
@@ -38,7 +38,7 @@ pub(super) enum DrawHud {
 /// (the circle or box drawn faintly behind the shape) and the shapes that releasing the button would add. The live preview and the
 /// commit both come from here, so the shape made is the shape that was shown.
 #[derive(Clone, Debug)]
-pub(super) struct DrawEval {
+pub(crate) struct DrawEval {
     pub kind: DrawKind,
     /// The resolved end of the drag: the first hole, the first corner, the point on the circle or the dragged corner.
     pub active: Resolved,
@@ -286,24 +286,7 @@ pub(super) fn measure_point(app: &App, raw: [f64; 2], keys: Keys) -> Resolved {
 /// The resolved pointer of a placing tool before any click or drag: what the marker, the coordinates and the typed-value fields that
 /// follow the pointer use. None in the tools that pick shapes rather than places.
 pub(super) fn hover_target(app: &App, view: &View, raw: [f64; 2], keys: Keys) -> Option<Resolved> {
-    if let Some(h) = super::tools::hooks(app.canvas.mode) {
-        return (h.hover)(app, view, raw, keys);
-    }
-    match app.canvas.mode {
-        // Measure and Trim answer above (`tools`; `tools::tests::the_tools_the_match_leaves_out_have_hooks`)
-        Mode::Select | Mode::Node | Mode::Trim | Mode::Measure => None,
-        Mode::Text
-            if app.tools.text.open && app.tools.text.flow == patiocnc_core::text::Flow::Shape =>
-        {
-            None
-        }
-        Mode::Line => Some(line_point(app, view, raw, keys).0),
-        _ => Some(resolve_point(
-            app,
-            raw,
-            keys.bypass(draw_kind(app).map_or(Policy::Point, draw_policy)),
-        )),
-    }
+    (super::tools::hooks(app.canvas.mode).hover)(app, view, raw, keys)
 }
 
 /// Options of the active drawing tool, in a second bar under the palette so the palette itself stays compact.

@@ -33,11 +33,12 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   folders, `.patiomachine` import/export, package selection and properties, and the real CLI's output and failure behavior. Regressions
   cover multiline inline defaults (including commands hidden after a comment), invalid portable extensions (exit 1, no file), switching
   an installed local post to a built-in while retaining the same package files, and whole/split/plug exports with semicolon or no
-  comments, line numbers and CRLF. Pre-0.8 machine settings require reselection. an old project
-  (`tests/fixtures/old-project/`, two files from history) opens with the note and cannot export until a machine is chosen (in the
-  core, `src/machines/`; in the app, `gui/src/machmgr.rs`; on the command line, `tests/cli.rs`), a config folder with only an old
-  `machines.json` starts with the default machine and one note and leaves the file as it is, and an old post value (`""`, `"mach"`,
-  `"grblhal"`, none) is refused with its name wherever a machine is read, imported or exported (`src/post/machine.rs`).
+  comments, line numbers and CRLF. Pre-0.8 machine settings require reselection. an old project (the two files from history in
+  `tests/fixtures/old-project/`; its hand-made `air_cut_job` opens with no note) opens with the note and cannot export until a
+  machine is chosen (in the core, `src/machines/`; in the app, `gui/src/machmgr.rs`; on the command line, `tests/cli.rs`), a config
+  folder with only an old `machines.json` starts with the default machine and one note and leaves the file as it is, and an old post
+  value (`""`, `"mach"`, `"grblhal"`, none) is refused with its name wherever a machine is read, imported or exported
+  (`src/post/machine.rs`).
 - **The TX-35 package** (`tests/tx35.rs`): `examples/machines/tx35` on `tests/data/tx35_two_tools.project.json`, as the file is
   written (CR LF), compared structurally with the VCarve files in `tests/data/tx35/vcarve/` (header, tool changes, footer line for line,
   the word style of every move, three allowed differences listed in the test; it prints both texts on any other difference); the safety
@@ -153,7 +154,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_SHOW_ERR[=warning|info]` | Shows a sample message in the banner: an error by default, or a warning or information. |
 | `PATIOCNC_DROPUP=snap_menu\|guides_menu` | Opens that drop-up menu of the bottom bar. |
 | `PATIOCNC_APPLY_NOTHING=array\|combine\|corners` | Opens that tool on a case where Apply changes nothing and presses Apply once, to see where its message goes. |
-| `PATIOCNC_TEXT_FONT=label` (with `PATIOCNC_SHOW_TEXT`: picks the font, e.g. `Single line · Roman`), `PATIOCNC_TEXT_SHAPE=inside\|outside` (with `PATIOCNC_TEXT_DEG=deg`, `PATIOCNC_TEXT_IN`, `PATIOCNC_TEXT_PLACE`: text on a shape), `PATIOCNC_PLACE_TEXT=..` (with `PATIOCNC_PLACE_AT=x,y`), `PATIOCNC_EDIT_TEXT` (with `PATIOCNC_EDIT_SIZE=mm`: the height changes as editing starts, so the preview differs from the text and the faded original shows), `PATIOCNC_FONT_LIST[=text]` (the font list stays open), `PATIOCNC_POLYGON=ring\|point`, `PATIOCNC_MEASURE=x1,y1,x2,y2` (a finished measurement), `PATIOCNC_DYN=..`, `PATIOCNC_IMPORT2=file`, `PATIOCNC_RELIEF`, `PATIOCNC_TOOL_QUERY=..`, `PATIOCNC_TOOL_SEL=text` (selects the first tool of the current library whose name contains it) | Sets up a tool mid-use. |
+| `PATIOCNC_TEXT_FONT=label` (with `PATIOCNC_SHOW_TEXT`: picks the font, e.g. `Single line · Roman`), `PATIOCNC_TEXT_SHAPE=inside\|outside` (with `PATIOCNC_TEXT_DEG=deg`, `PATIOCNC_TEXT_IN`, `PATIOCNC_TEXT_PLACE`: text on a shape), `PATIOCNC_PLACE_TEXT=..` (with `PATIOCNC_PLACE_AT=x,y`), `PATIOCNC_EDIT_TEXT` (with `PATIOCNC_EDIT_SIZE=mm`: the height changes as editing starts, so the preview differs from the text and the faded original shows), `PATIOCNC_FONT_LIST[=text]` (the font list stays open), `PATIOCNC_POLYGON=ring\|point`, `PATIOCNC_MEASURE=x1,y1,x2,y2` (a finished measurement), `PATIOCNC_LINE=x1,y1,x2,y2,x3,y3` (a line of three points, not ended), `PATIOCNC_DYN=..`, `PATIOCNC_IMPORT2=file`, `PATIOCNC_RELIEF`, `PATIOCNC_TOOL_QUERY=..`, `PATIOCNC_TOOL_SEL=text` (selects the first tool of the current library whose name contains it) | Sets up a tool mid-use. |
 | `PATIOCNC_CHECK_SHOW=n`, `PATIOCNC_DEBUG_CHECKS` | Shows check result `n` in the 3D view; prints a summary of the checks. |
 | `PATIOCNC_MACH_TAB=machine\|post\|rack` | The machine manager's tab (with `PATIOCNC_SHOW_MACHINES`). |
 | `PATIOCNC_MACH_SEL=text` | The machine manager shows the first machine whose name contains it (e.g. `tx35`). |

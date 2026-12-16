@@ -276,15 +276,22 @@ fn root() -> std::path::PathBuf {
 fn the_readers_reach_neither_the_generator_nor_the_posts() {
     let reexports = root_reexports(&std::fs::read_to_string(root().join("src/lib.rs")).unwrap());
     let mut bad = Vec::new();
-    for file in READERS {
-        let src = std::fs::read_to_string(root().join(file))
-            .unwrap_or_else(|e| panic!("{file}: {e} (renamed? update READERS)"));
+    for reader in READERS {
+        let path = root().join(reader);
         assert!(
-            src.contains("fn ") || src.contains("struct "),
-            "{file} holds no code: is READERS out of date?"
+            path.is_file(),
+            "{reader}: not found (renamed? update READERS)"
         );
-        for (line, text) in violations(&src, &reexports) {
-            bad.push(format!("{file}:{line}: {text}"));
+        for f in rust_files(&path) {
+            let file = f.strip_prefix(root()).unwrap().display().to_string();
+            let src = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("{file}: {e}"));
+            assert!(
+                src.contains("fn ") || src.contains("struct "),
+                "{file} holds no code: is READERS out of date?"
+            );
+            for (line, text) in violations(&src, &reexports) {
+                bad.push(format!("{file}:{line}: {text}"));
+            }
         }
     }
     assert!(bad.is_empty(),
@@ -376,10 +383,16 @@ fn the_names_the_root_re_exports_from_them_count_as_paths_into_them() {
     );
 }
 
-/// The source files below `dir` (a file or a folder), recursively.
+/// The source files below `dir` (a file or a folder), recursively. A module file comes with the folder of the same name, so code moved
+/// into a submodule stays checked: `src/verify.rs` also reads `src/verify/tests.rs`. Test files are read too, under the same rule.
 fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     if dir.is_file() {
-        return vec![dir.to_path_buf()];
+        let mut out = vec![dir.to_path_buf()];
+        let folder = dir.with_extension("");
+        if folder.is_dir() {
+            out.extend(rust_files(&folder));
+        }
+        return out;
     }
     let mut out = Vec::new();
     for e in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
@@ -391,6 +404,17 @@ fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
         }
     }
     out
+}
+
+/// A reader's tests moved out of its file (`src/verify/tests.rs`) are still read, so the rule covers the same code as before the move.
+#[test]
+fn a_readers_module_folder_is_read_with_its_file() {
+    let files = rust_files(&root().join("src/verify.rs"));
+    assert!(files.contains(&root().join("src/verify.rs")), "{files:?}");
+    assert!(
+        files.contains(&root().join("src/verify/tests.rs")),
+        "{files:?}"
+    );
 }
 
 /// Linked Parts and live arrays are expanded once, before generation (`expand::for_cutting`): the strategies, the posts and the readers

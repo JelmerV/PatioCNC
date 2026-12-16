@@ -73,7 +73,7 @@ Reconcile against tests/vcarve_optimization.rs before adding cases. Keep only un
 
 **Size:** M. **Depends on:** nothing open; must land before CV3. **Owns:** `src/toolpath/strategy/bore.rs` (new), its line in `STRATEGIES` (`strategy/mod.rs`), the kind in `src/opkind.rs` (a shared contract: full gate), its operation card and `locales/`, the `opt-bore` golden case. It does not touch the pipeline root (`toolpath/mod.rs`, `pipeline.rs`), so it can run beside R4 work that stays out of those files and `opkind.rs`. Saved projects gain the kind value `"bore"`; older versions refuse it as an unknown type, which is expected for a new kind (CHANGELOG entry).
 
-**Status.** Implemented as specified below (`strategy/bore.rs`, `tests/bore.rs`, golden `opt-bore`); what it does is described in the [operations reference](../features/operations.md) and the [code layout](../architecture/cam.md#code-layout). Still owed: the air and scrap check with the maintainer, so nothing claims physical validation. Three things differ from the text below. (1) The strategy plans exact arcs in `OpPath` (`Item::Arc`) and the emitter decides arcs or lines, so `oppath.rs`, `emit.rs` and one line of `pipeline.rs` changed too: a plan must not depend on the post, or the plan memo would be wrong across posts. (2) The chords come from `oppath::arc_steps` (0.01 mm, no lower limit on the step), not `helix_steps`, whose 0.1 rad floor is more than 0.01 mm off a ring wider than 16 mm. (3) The post engine counts program arcs in its "arcs written as G2/G3" note. The golden case reads "4 mm through and 6 mm blind" as two operations: a 4 mm cutter through a 7 mm and a 20 mm hole, a 6 mm cutter 3 mm into a 10 mm and a 24 mm hole.
+**Status.** Implemented as specified below (`strategy/bore.rs`, `tests/bore.rs`, golden `opt-bore`); what it does is described in the [operations reference](../features/operations.md) and the [code layout](../architecture/cam.md#code-layout). Still owed: the air and scrap check with the maintainer, so nothing claims physical validation; the TX-35 projects and checklist for it are in [examples/machines/tx35/bore-check](../../examples/machines/tx35/bore-check/README.md): six holes with a 3 mm and a 6 mm cutter, arcs on and off, at helix angles of 3°, 7° and 25°, each of which sets its helix's pitch (whole turns, so about 2–3°, 4–6° and 20° as cut). Three things differ from the text below. (1) The strategy plans exact arcs in `OpPath` (`Item::Arc`) and the emitter decides arcs or lines, so `oppath.rs`, `emit.rs` and one line of `pipeline.rs` changed too: a plan must not depend on the post, or the plan memo would be wrong across posts. (2) The chords come from `oppath::arc_steps` (0.01 mm, no lower limit on the step), not `helix_steps`, whose 0.1 rad floor is more than 0.01 mm off a ring wider than 16 mm. (3) The post engine counts program arcs in its "arcs written as G2/G3" note. The golden case reads "4 mm through and 6 mm blind" as two operations: a 4 mm cutter through a 7 mm and a 20 mm hole, a 6 mm cutter 3 mm into a 10 mm and a 24 mm hole.
 
 **For the user.** A new operation kind `bore`, *Bore (helical)*, for circles: cutter, depth, pass depth, helix angle. The Drill
 operation's note about holes wider than the cutter suggests it.
@@ -102,6 +102,40 @@ the bottom, flat floor, no core; `verify` and `crosscheck` accept the arcs; the 
 their own code, with a test.
 
 Keep Drill separate. Add a translated operation card, check its screenshot and run air and scrap checks with the maintainer before claiming physical validation. Preserve existing goldens.
+
+## Chamfer (a new strategy through the registry)
+
+**Status: proposal.** **Size:** M. **Depends on:** nothing open; decisions C1 and C2 below approved. **Owns:** `src/toolpath/strategy/chamfer.rs` (new), its line in `STRATEGIES`, the kind `"chamfer"` in `src/opkind.rs` (a shared contract: full gate) and the other places the [code layout](../architecture/cam.md#code-layout) lists for a new operation kind, the order warning in `src/checks.rs`, `locales/`, the `opt-chamfer` golden case (`tests/golden.rs`, `tests/golden/opt-chamfer/`), `tests/chamfer.rs` and its line in `tests/main.rs`. Same boundaries as [Bore](#bore-a-new-strategy-through-the-registry): not the pipeline root, and not `toolpath/input.rs` or the cache keys (`prep_key`, `plan_key`): the strategy reads only its `OpInput` as it is today. Older versions refuse the new kind (CHANGELOG entry).
+
+Breaks the edge of a shape with a V-bit: the outside of a part, or the inside of a cut-out or pocket. It is the profile of that edge, slightly offset and deeper, so the flank of the bit cuts the chamfer and the tip stays clear of it.
+
+- **Settings:** width of the chamfer (its height follows from the bit's angle), side (outside or inside, as Profile), and overrun.
+- **Tool:** a cone tool, `vbit`, `engrave` or `taper` (`toollib::has_angle`, the tools Photo takes): all three are a cone with a tip radius in `ToolGeo`, and only the flank cuts the chamfer. Any other tool is refused.
+- **Geometry.** With half angle `α` from the axis and chamfer height `h` (width `w = h tan α`), the tip runs on the edge offset away from the material by the overrun `e`, at depth `h + e / tan α` below the surface the edge is on. A tip radius (an engraving bit's flat, a tapered ball nose's ball) is corrected as V-carve does. `e = 0` puts the sharp tip on the chamfer's lower edge, where a V-bit cuts worst. At the surface the bit reaches `w + 2e` beyond the edge, away from the material.
+- **"Deeper if possible".** The overrun defaults to automatic: the largest value up to a limit (proposed 1 mm) that the operation's own input allows: the depth stays inside the stock and the bit's cutting length, the needed width stays inside the bit's diameter and, on the inside of a shape, the reach `w + 2e` fits inside that shape. When that is 0 the operation still cuts and a note says the tip forms the edge. A chamfer wider than the bit can cut is refused, not narrowed.
+- **Clearance (C1).** The automatic overrun does not look at the clamps or at other cut shapes: a strategy reads only its `OpInput`, only V-carve's plan gets the clamps (through `PlanEnv`), and other operations' shapes reach no strategy (`strategies_read_only_their_resolved_inputs`, `no_prepare_reads_the_planning_inputs`). The clamps are covered as for every operation by the clamp findings on the generated moves (`checks::run`). A neighbouring part closer than `w + 2e` to an outside edge (a Nest gap smaller than that) is cut into; the operation card shows that reach.
+- **Order (C2).** It must run before the profile that frees the part. A new operation is added last (`shapes::add_operation`), as every kind is, so a Chamfer added by hand after that profile runs after it. A check in `checks` warns when a Chamfer runs after a through profile of the same shape or of the outline that contains it, and the operation list's reorder (`shapes::reorder_operation`) fixes it. Only STEP's `place_panels` ([S6](step-import.md#chamfers-and-countersinks-s6)) puts a Chamfer before the outline.
+- **Acceptance:** analytic tests of tip path and depth for a sharp and a round-tipped bit, outside and inside, and for each cause that reduces the overrun; the simulated stock has the chamfer's upper edge at the set width; the G-code read back independently passes `verify`; refusals for a tool that is not a cone and a too-wide chamfer; the order warning for a Chamfer after its outline's profile and none before it. An air and scrap check with the maintainer is owed before anything claims a clean edge on a machine.
+
+**Decisions for the maintainer.**
+
+| | Decision | Recommendation |
+|---|---|---|
+| C1 | Clearance in the automatic overrun | **From the operation's own input only**, as above. Clearing the clamps and other shapes inside the strategy would need them in its `OpInput`: `toolpath/input.rs`, both cache keys and the two tests named above change, and the work is no longer beside the pipeline root. Revisit if air cuts show the reach is a problem. |
+| C2 | Where a Chamfer added by hand goes | **Last, as every operation, with the order warning.** Inserting it before the profile that frees its part would give `add_operation` a rule for one kind and a guess at which profile that is. |
+
+```text
+Base:        <origin/main SHA at claim>
+Scope:       The Chamfer operation kind and its strategy, card, order warning and golden case; no change to toolpath/input.rs, the cache keys or the pipeline root.
+Owns:        as the Owns line above; overlap with open PRs: check at claim
+Depends on:  C1 and C2 approved
+Plan:        docs/plans/cam.md#chamfer-a-new-strategy-through-the-registry
+Acceptance:  as the Acceptance bullet above; golden drift: one new snapshot (opt-chamfer), explained in the commit
+Verify:      shared contract (opkind.rs)
+Evidence:    <at the end>
+```
+
+[STEP import](step-import.md#chamfers-and-countersinks-s6) suggests this operation for the chamfers it detects.
 
 ## Curve proposal
 

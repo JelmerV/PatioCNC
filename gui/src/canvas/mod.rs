@@ -4,7 +4,6 @@ use crate::icons::{icon_button, Icon};
 use eframe::egui::{
     self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2,
 };
-use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes;
 mod backdrop;
 mod draw;
@@ -22,6 +21,7 @@ pub(crate) fn rulers_tick_step(scale: f32, k: f64) -> (f64, usize) {
     rulers::tick_step(scale, k)
 }
 mod interact;
+pub(crate) mod overlays;
 mod render;
 mod tabs;
 mod tools;
@@ -33,14 +33,6 @@ use self::render::{part_edit_bar, sync_textures, RenderPrep};
 use self::rulers::*;
 use self::snap::*;
 use self::tabs::*;
-
-pub(super) fn finish_poly(app: &mut App, close: bool) {
-    let op = None;
-    let pts = std::mem::take(&mut app.canvas.poly);
-    if let Some(l) = shapes::new_poly(&pts, close, op) {
-        app.add_loop(l);
-    }
-}
 
 pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // a right-click on the drawing counts as Esc: it is fed in as the key, so every place that listens for Esc answers it
@@ -59,49 +51,30 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         return;
     }
     // the shortcuts of the action list (`app::actions`, run by `App::action_keyboard`) are taken before this; what is left here
-    // are the keys that mean something only inside a mode or a drag: Esc, Enter and C while drawing a line, the arrows
-    // while tabs are being placed the other shortcuts (and Del) are off; Esc ends the mode
-    if app.canvas.tab_edit.is_some() {
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            app.canvas.tab_edit = None;
+    // are the keys that mean something only inside a mode or a drag: Esc, Enter and C while drawing a line, the arrows.
+    // While a session runs the action list's plain keys are off, and the session has the keys to itself.
+    let esc = ctx.input(|i| i.key_pressed(Key::Escape));
+    let keys = tools::keys(ctx);
+    // a session (placing tabs, editing points) has the keys to itself: Esc goes one step back in it
+    if let Some(s) = tools::session(app) {
+        if esc {
+            (s.hooks.cancel)(app);
+        } else {
+            for &k in &keys {
+                (s.hooks.key)(app, k);
+            }
         }
         return;
     }
-    if app.canvas.node_edit.is_some() {
-        node_keys(ctx, app);
-        return;
-    }
-    let (esc, enter, c, up, down, left, right, shift) = ctx.input(|i| {
-        let free = !i.modifiers.command && !i.modifiers.alt;
-        (
-            i.key_pressed(Key::Escape),
-            i.key_pressed(Key::Enter),
-            free && i.key_pressed(Key::C),
-            i.key_pressed(Key::ArrowUp),
-            i.key_pressed(Key::ArrowDown),
-            i.key_pressed(Key::ArrowLeft),
-            i.key_pressed(Key::ArrowRight),
-            i.modifiers.shift,
-        )
-    });
-    if app.canvas.mode == Mode::Line && !app.canvas.poly.is_empty() {
-        if enter {
-            finish_poly(app, false);
-        } else if c {
-            finish_poly(app, true);
-        }
-    }
+    // the keys a tool gives a meaning (Enter and C end or close a line)
+    tools::dispatch_keys(app, &keys);
     if esc {
-        // an open tool window (a registered tool such as fillet, combine, align, offset or clean up; tile fill; array) is closed
+        // an open tool window (a registered shape tool, or one of `WINDOWS`: tile fill, array, surface, relief) is closed
         // first; the selection stays for the next press
-        if app.tools.host.open.is_some() || app.tools.tile_fill.open || app.tools.array.open {
-            app.tools.host.close();
-            app.tools.tile_fill.open = false;
-            app.tools.array.open = false;
-        } else if !app.canvas.poly.is_empty() {
-            app.canvas.poly.clear();
+        if app.tools.any_open() {
+            app.close_tool_windows();
         } else if tools::cancel_pending(app) {
-            // a registered tool dropped its pending input (the measured points)
+            // a registered tool dropped its pending input (the line's points, the measured points)
         } else if !matches!(app.canvas.drag, Drag::None) {
             // M2: the drag's content and selection come back, with no step and no reused id
             app.canvas.drag = Drag::None;
@@ -125,18 +98,24 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             app.canvas.mode = Mode::Select;
         }
     }
+    for &k in &keys {
+        if let tools::CanvasKey::Arrows { x, y, shift } = k {
+            if app.ui.canvas_policy().move_shapes {
+                let [dx, dy] = arrow_step(app, x, y, shift);
+                app.nudge(dx, dy);
+            }
+        }
+    }
+}
+
+/// How far the arrow keys move the selection or the selected points: a grid step (1 mm without the grid), ten with Shift.
+pub(super) fn arrow_step(app: &App, x: i8, y: i8, shift: bool) -> [f64; 2] {
     let step = if app.canvas.snap.snap_on {
         app.canvas.snap.snap_mm
     } else {
         1.0
     } * if shift { 10.0 } else { 1.0 };
-    let (dx, dy) = (
-        (right as i32 - left as i32) as f64 * step,
-        (up as i32 - down as i32) as f64 * step,
-    );
-    if (dx != 0.0 || dy != 0.0) && app.ui.canvas_policy().move_shapes {
-        app.nudge(dx, dy);
-    }
+    [x as f64 * step, y as f64 * step]
 }
 
 /// The clamp under `w`, unless a drawing shape is there (shapes win: their edge, or the inside of a selected one).
@@ -232,13 +211,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     if !(tools::of(app.canvas.mode).allowed)(&policy) {
         app.choose_tool(Mode::Select);
     }
-    if !policy.edit_points && app.canvas.node_edit.is_some() {
-        app.canvas.node_edit = None;
-        app.canvas.node_drag = NodeDrag::None;
-    }
-    if !policy.tabs && app.canvas.tab_edit.is_some() {
-        app.canvas.tab_edit = None;
-    }
+    tools::end_disallowed(app, &policy);
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = resp.rect;
     let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
@@ -392,6 +365,10 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         tol,
         hover_ops,
         hover_op,
+        drag_origin: input.drag_origin(&ctx, &view),
+        press_at: ctx.input(|i| i.pointer.press_origin()),
+        interact_at: resp.interact_pointer_pos(),
+        latest_at: ctx.input(|i| i.pointer.latest_pos()),
     };
 
     // ---------------------------------------------------------------- interaction
@@ -403,7 +380,13 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         sel_info: app.sel_info(),
         part_ghosts: app.part_edit_ghosts(),
         stale_ops: app.stale_ops(),
-        drawing_findings: (app.ui.step == crate::app::Step::Design).then(|| app.drawing_findings()),
+        drawing_findings: overlays::CHECKS.shown(app).then(|| app.drawing_findings()),
+        loose_ends: overlays::LOOSE_ENDS
+            .shown(app)
+            .then(|| app.loose_end_marks()),
+        simplify_dots: overlays::SIMPLIFY_DOTS
+            .shown(app)
+            .then(|| app.simplify_marks()),
     };
     let orect = render::paint(ui, &painter, &resp, app, &frame, &inter, &prep);
 

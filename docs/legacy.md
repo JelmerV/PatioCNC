@@ -20,3 +20,29 @@ Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). N
 
 Not translated: the old binaries (`putiacnc`, `putia-gcode`, `putia-i18n`), the `PUTIACNC_*` and `PUTIA_*` environment
 variables, the old desktop id and the old MIME type (PatioCNC lists it in its `.desktop` file without defining it).
+
+## Project format at import
+
+The loader's rules for older project shapes, pinned before slice 8.2 of the [persistence plan](plans/model.md#r24-persistence) moves
+them into `persistence::compat` and gives each an `L-` id. Codes (P04, C01, M06) are the plan's [inventory codes](plans/model.md#inventory-codes).
+Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `gui/src/app/tests/persistence.rs`.
+
+| Rule | Old shape | Read as | Where | Test |
+|---|---|---|---|---|
+| Air cut (P04) | `job.air: true` | `air` on every operation, `job.air` cleared; saved as `"air": false` | `load_project` | `arch_persistence::old_air_cut` (G1, fixture `tests/fixtures/old-project/air_cut_job.project.json`); `app::tests::persistence::g1e_*` |
+| Job dialect (P05) | no `data.machine`, `job.post` or `job.numbered` | a machine copy without a post: export is refused until a machine is chosen | `load_project` (`job_names_a_dialect`) | `arch_persistence::a_job_dialect_*`; `app::tests::persistence::g7_*` |
+| Tab anchors by shape index | `tabPts[].l` without `s` | evenly spaced tabs, with a note naming the operation | `load_project`, `machines::old_tab_note` | `arch_persistence::old_positional_tabs_*` (G2) |
+| `ops` alias | a shape's `"ops"` | `"op"`, written back as `"op"`; a shape with both is refused | `model::LoopData::ops` | `arch_persistence::gaps::g4_*` |
+| No version policy (P11) | any `v` that fits a `u32` | passed through unchecked; `data.v` is dropped | `model::ProjectFile` | `arch_persistence::gaps::g5_*` |
+
+Pinned as they are, to decide in later slices (each a `// characterization:` comment in its test):
+
+- **Recovery skips the text rules** (G7). A recovery snapshot holds its project as a `ProjectFile`, so the rules that read the file's
+  text (P05, tab anchors) never see it. A snapshot whose project keeps the dialect in `job.post` recovers with the default machine
+  (GRBL) and no note, while the same project opened as a file cannot export. Snapshots this version writes are not affected.
+- **CAM still reads `job.air`** (C01, G1). Load always clears it, but the same data with it set makes a different program (`sz_init`
+  and the strategies). An air cut lifts the operation by 10 mm: its feed moves stay above the stock but below safe height + 10.
+- **Machine index versions** (M06, G11). `Store::load` reads a `v: 1` index; a backup holding it is refused on restore.
+- **Settings presets** (G9). One invalid operation preset makes the whole `settings.json` unreadable: it is kept aside and every
+  setting falls back to its default.
+- **A `null` operation type** (G13) gets the generic malformed-file message, not "Operation n has no type".

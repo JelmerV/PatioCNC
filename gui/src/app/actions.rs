@@ -393,6 +393,27 @@ macro_rules! toggle {
     };
 }
 
+/// The toggle of a canvas overlay: its id, label, palette words and check box come from the overlay's switch
+/// (`canvas::overlays`), so they are not written twice.
+macro_rules! overlay_act {
+    ($ov:ident) => {
+        Action {
+            id: crate::canvas::overlays::$ov.switch().action,
+            label: crate::canvas::overlays::$ov.switch().label,
+            short: None,
+            tip: None,
+            keys: &[],
+            step: StepOf::Any,
+            group: Group::View,
+            palette: Some(crate::canvas::overlays::$ov.switch().words),
+            why: ok,
+            run: |a, _| crate::canvas::overlays::$ov.flip(a),
+            checked: Some(|a| (crate::canvas::overlays::$ov.switch().on)(a)),
+            tool: None,
+        }
+    };
+}
+
 /// Every action.
 pub static ACTIONS: &[Action] = &[
     // File
@@ -496,56 +517,22 @@ pub static ACTIONS: &[Action] = &[
     act!(Generate, n_("Generate"), Operations, Any, keys: [], palette: Some("toolpaths update calculate"), why: |a| a.doc.data().ops.is_empty().then(|| tr("Add an operation to generate G-code.").into()), run: |a, _| a.start_generation(), tip: n_("Work out the toolpaths now")),
     // View
     act!(Fit, n_("Fit to stock"), View, Any, keys: [plain(Key::F)], palette: Some("zoom view bed"), why: ok, run: |a, _| a.fit_view()),
-    toggle!(
-        ShowToolpaths,
-        n_("Toolpaths"),
-        "show hide view toggle",
-        |a| a.canvas.overlays.toolpath
-    ),
+    overlay_act!(TOOLPATH),
     toggle!(
         ShowRapids,
         n_("Rapid moves"),
         "show hide view toggle",
         |a| a.canvas.overlays.rapids
     ),
-    toggle!(
-        ShowBadges,
-        n_("Operation badges on shapes"),
-        "show hide view toggle",
-        |a| a.canvas.overlays.badges
-    ),
-    act!(ShowGuides, n_("Alignment guides and spacing"), View, Any, keys: [], palette: Some("show hide view toggle snap"), why: ok, run: |a, _| a.ui.prefs.alignment_guides = Some(!a.ui.prefs.alignment_guides.unwrap_or(true)), checked: |a| a.ui.prefs.alignment_guides.unwrap_or(true)),
-    act!(ShowCutCues, n_("Cut direction and start markers"), View, Any, keys: [], palette: Some("show hide view toggle arrows"), why: ok, run: |a, _| a.ui.prefs.show_cut_cues = Some(!a.ui.prefs.show_cut_cues.unwrap_or(true)), checked: |a| a.ui.prefs.show_cut_cues.unwrap_or(true)),
-    toggle!(
-        ShowMachineArea,
-        n_("Machine work area"),
-        "show hide view toggle bed",
-        |a| a.canvas.overlays.machine_area
-    ),
-    toggle!(
-        ShowClamps,
-        n_("Clamps"),
-        "show hide view toggle hold-down",
-        |a| a.canvas.overlays.clamps
-    ),
-    toggle!(ShowGrid, n_("Grid"), "show hide view toggle", |a| a
-        .canvas
-        .snap
-        .grid_on),
-    toggle!(ShowRulers, n_("Rulers"), "show hide view toggle", |a| a
-        .canvas
-        .overlays
-        .rulers),
-    toggle!(ShowAxes, n_("Axes"), "show hide view toggle", |a| a
-        .canvas
-        .overlays
-        .axes),
-    toggle!(
-        ShowOpenEnds,
-        n_("Loose ends of open contours"),
-        "show hide view toggle",
-        |a| a.canvas.overlays.open_ends
-    ),
+    overlay_act!(BADGES),
+    overlay_act!(ALIGNMENT),
+    overlay_act!(CUT_CUES),
+    overlay_act!(MACHINE_AREA),
+    overlay_act!(CLAMPS),
+    overlay_act!(GRID),
+    overlay_act!(RULERS),
+    overlay_act!(AXES),
+    overlay_act!(LOOSE_ENDS),
     toggle!(
         ShowLeft,
         n_("Project panel"),
@@ -791,12 +778,18 @@ mod tests {
 
     #[test]
     fn every_label_and_tip_is_a_translation_key() {
-        let src = include_str!("actions.rs");
-        let keys: std::collections::BTreeSet<String> =
-            patiocnc_core::i18n_tools::scan_source(src, "actions.rs")
-                .into_iter()
-                .map(|f| f.key)
-                .collect();
+        // an overlay's toggle takes its label from the overlay's switch, marked there
+        let keys: std::collections::BTreeSet<String> = [
+            (include_str!("actions.rs"), "actions.rs"),
+            (
+                include_str!("../canvas/overlays/mod.rs"),
+                "canvas/overlays/mod.rs",
+            ),
+        ]
+        .into_iter()
+        .flat_map(|(src, file)| patiocnc_core::i18n_tools::scan_source(src, file))
+        .map(|f| f.key)
+        .collect();
         // a registered tool's label is marked where its descriptor is (`patiocnc_core::tools`), checked by the core's i18n test
         for a in ACTIONS.iter().filter(|a| a.tool.is_none()) {
             for t in [Some(a.label), a.short, a.tip].into_iter().flatten() {

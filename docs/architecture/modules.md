@@ -24,7 +24,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `workflow` | The three steps (Design, Operations, Export) and what each allows. |
 | `opkind` | Operation kinds and the settings table the operation card reads; `opkind::fields` maps every project-file key of an operation to its owner and setting (a new `OpParams` field needs a row there). |
 | `settings`, `tools` | Typed settings fields (`FieldKind`, `FieldSpec` with `When` conditions, validated `Values`); the shape tool registry (`ShapeTool`, `REGISTRY`, pure plans that `commands::tools::commit` writes): `tools/` holds Combine, Align, Fillet and chamfer (`corners`), Offset, Clean up (`clean`), Nest, Finger joint (`fingers`) and Box (`boxes`), each with its own notes. |
-| `opsettings` | An operation's settings as a cut uses them: `resolve(&OpParams, &OpTools, &OpEnv)` gives a `ResolvedOp` (effective values, the operation's custom feeds applied to its tool) or the `Diag`s why it cannot be cut. Built once per operation by `toolpath::input::resolve` into `OpInput::op`; Draw and Drill read only it (Ext 7b), the other kinds still read `OpInput::params`. |
+| `opsettings` | An operation's settings as a cut uses them: `resolve(&OpParams, &OpTools, &OpEnv)` gives a `ResolvedOp` (effective values, the operation's custom feeds applied to its tool) or the `Diag`s why it cannot be cut. Built once per operation by `toolpath::input::resolve` into `OpInput::op`; Draw and Drill (Ext 7b), Profile and Pocket (Ext 7c, with their shared `WallSettings`) and V-carve (Ext 7c, with its flat end mill) read only it and are keyed by it (`is_ported`), the other kinds still read `OpInput::params`. |
 | `multiop`, `op_presets` | Editing several operations at once; operation presets. |
 | `objects`, `why`, `number`, `workspace` | Object list names and rows; why an action is unavailable; arithmetic in number fields; per-project window layout. |
 | `alignment` | Smart alignment guides while moving shapes. |
@@ -52,7 +52,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `program` | The IR between the generator and the text (`Program`, `Event`). |
 | `post/` | Post engine, packages, built-in dialects, checks and property forms ([code layout](cam.md#code-layout), [authoring](../posts/authoring.md)). |
 | `toolnum` | Tool numbers and length offsets from the machine's rack. |
-| `moves`, `role`, `motion`, `sim` | The move record and which of its operation's tools cuts it (`ToolRole`); acceleration-aware timing; material-removal simulation. |
+| `moves`, `role`, `motion`, `sim` | The move record and which of its operation's tools cuts it (`ToolRole`), and which tool id fills each role by kind (`ToolRoles`, `OpParams::roles`); acceleration-aware timing; material-removal simulation. |
 | `relief`, `photo`, `flute`, `rest`, `feeds` | 3D relief passes; photo V-carve; Flute math; pocket rest machining; feeds and speeds. |
 | `pieces`, `split` | Inlay plug pieces; splitting a program into files. |
 | `replay`, `verify`, `crosscheck`, `summary` | The final text read back independently: 3D replay, safety and ATC checks, motion cross-check, summary. No shared code with `toolpath` or `post`. |
@@ -80,7 +80,7 @@ core; it decides nothing that changes the project.
 |---|---|
 | `app/` | `App` and its tests; session, files, background generation, edits; `actions.rs` is the one action list (`ACTIONS`) for menus, palette and shortcuts; `part_edit.rs` the in-place Part editor. |
 | `scenes.rs` | Every `PATIOCNC_*` start-up and screenshot variable (kept in step with [testing](../testing.md) by a test). |
-| `canvas/` | The 2D drawing: `tools/` is the canvas tool registry (`TOOLS`: id, step rule, typed `CanvasEvent`s and hooks; Measure and Trim so far), `interact.rs` routes sessions, drags and the tools not yet in it, `render.rs` paints, plus snap, handles, tabs, nodes, rulers. |
+| `canvas/` | The 2D drawing: `tools/` is the canvas tool registry (`TOOLS`: id, step rule, typed `CanvasEvent`s, `CanvasKey`s and hooks, for every tool; `SESSIONS` take the pointer first: tab placement, point editing), `overlays/` is the overlay registry (`OVERLAYS` in paint order: id, layer, steps, visibility, View menu switch and paint over an immutable `OverlayFrame`: grid, clamps and clamp hits, badges, tabs, toolpath, check markers, loose ends, Simplify dots, snap, rulers and the rest), `interact.rs` routes the frame to the tools and opens the selection's right-click menu, `render.rs` paints the canvas's own layers (stock, shapes, selection, what the tool is making) and calls the overlays between them, plus snap, handles, tabs, nodes, rulers. |
 | `panels/` | Menu, bottom bar, dialogs, the project sidebar and its operation cards (`project/cards/`, read from `opkind`), stock and clamps. |
 | `view3d.rs`, `viewcube.rs`, `zoomcard.rs` | The 3D preview and its cards. |
 | `jobs.rs`, `memo.rs` | Background jobs that wake the UI; single-entry memo cache for derived UI state. |

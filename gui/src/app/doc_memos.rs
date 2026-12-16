@@ -35,6 +35,25 @@ impl PartialEq<(u64, &Selection)> for SelKey {
     }
 }
 
+/// A mark of the clean-up overlays (`canvas::overlays`): a point of the drawing (mm) and a yes or no (a loose end that can
+/// be joined; a point Simplify keeps).
+pub type Mark = ([f64; 2], bool);
+
+/// Key for `simplify_memo`: the document version, the selection (Clean up works on it, or on everything) and the Simplify
+/// tolerance's bits.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SimplifyKey {
+    pub edit_ver: u64,
+    pub sel: Selection,
+    pub tol: u64,
+}
+
+impl PartialEq<(u64, &Selection, u64)> for SimplifyKey {
+    fn eq(&self, other: &(u64, &Selection, u64)) -> bool {
+        self.edit_ver == other.0 && &self.sel == other.1 && self.tol == other.2
+    }
+}
+
 /// The memos themselves.
 #[derive(Default)]
 pub struct DocMemos {
@@ -42,6 +61,47 @@ pub struct DocMemos {
     pub obj_count_memo: crate::memo::Memo<u64, usize>,
     /// `checks::drawing`, keyed by `edit_ver`.
     pub drawing_checks_memo: crate::memo::Memo<u64, Arc<Vec<patiocnc_core::checks::Finding>>>,
+    /// The loose ends of open contours, keyed by `edit_ver` and the join tolerance's bits.
+    pub loose_ends_memo: crate::memo::Memo<(u64, u64), Arc<Vec<Mark>>>,
+    /// Simplify's preview: every point of the shapes it may change, and whether it stays.
+    pub simplify_memo: crate::memo::Memo<SimplifyKey, Arc<Vec<Mark>>>,
+}
+
+/// More loose ends than this are not marked.
+const MAX_LOOSE_ENDS: usize = 4000;
+/// Simplify's preview is left out when the shapes it may change have more points than this.
+const MAX_SIMPLIFY_POINTS: usize = 60_000;
+
+fn loose_ends_of(data: &ProjectData, tol: f64) -> Vec<Mark> {
+    patiocnc_core::cleanup::loose_ends(&data.loops, tol)
+        .into_iter()
+        .take(MAX_LOOSE_ENDS)
+        .map(|(_, _, p, joinable)| (p, joinable))
+        .collect()
+}
+
+fn simplify_marks_of(doc: &patiocnc_core::document::Document, tol: f64) -> Vec<Mark> {
+    use patiocnc_core::tools::{clean, ToolContext};
+    let data = doc.data();
+    let scope = clean::simplify_scope(data, &clean::scope(&ToolContext::of(doc)));
+    let total: usize = scope.iter().map(|&i| data.loops[i].pts.len() / 2).sum();
+    if total > MAX_SIMPLIFY_POINTS {
+        return Vec::new();
+    }
+    let mut after = data.loops.clone();
+    patiocnc_core::cleanup::simplify(&mut after, &scope, tol.max(1e-4));
+    let mut out = Vec::with_capacity(total);
+    for &i in &scope {
+        let kept: std::collections::HashSet<(i64, i64)> =
+            after[i].pts.chunks(2).map(|c| (c[0], c[1])).collect();
+        for c in data.loops[i].pts.chunks(2) {
+            out.push((
+                [c[0] as f64 / shapes::S, c[1] as f64 / shapes::S],
+                kept.contains(&(c[0], c[1])),
+            ));
+        }
+    }
+    out
 }
 
 fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
@@ -108,6 +168,17 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
 }
 
 impl App {
+    /// [`App::sel_info`] where only `&self` is at hand (a canvas tool's cursor): the cached value while it is current, else one
+    /// worked out now and not kept.
+    pub fn sel_info_now(&self) -> Arc<SelInfo> {
+        let key = (self.doc.edit_ver(), self.doc.selection());
+        self.memos
+            .sel_memo
+            .peek_by(&key)
+            .map(Arc::clone)
+            .unwrap_or_else(|| Arc::new(sel_info_of(self.doc.data(), self.doc.selection())))
+    }
+
     /// Cached properties of the current selection, recomputed only when `edit_ver` or the selection changes.
     pub fn sel_info(&mut self) -> Arc<SelInfo> {
         let (doc, memos) = (&self.doc, &mut self.memos);
@@ -128,6 +199,38 @@ impl App {
         *memos.obj_count_memo.get(doc.edit_ver(), || {
             doc.data().unit_count_of(&doc.data().loops) + doc.data().instances.len()
         })
+    }
+
+    /// The loose ends of open contours at Clean up's join tolerance, recomputed per edit or tolerance.
+    pub fn loose_end_marks(&mut self) -> Arc<Vec<Mark>> {
+        let (tol, _) = crate::cleanup::tolerances(self);
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        Arc::clone(
+            memos
+                .loose_ends_memo
+                .get((doc.edit_ver(), tol.to_bits()), || {
+                    Arc::new(loose_ends_of(doc.data(), tol))
+                }),
+        )
+    }
+
+    /// Simplify's preview while Clean up has it on (empty otherwise, or when the shapes have too many points), recomputed
+    /// per edit, selection or tolerance.
+    pub fn simplify_marks(&mut self) -> Arc<Vec<Mark>> {
+        let Some(tol) = crate::cleanup::tolerances(self).1 else {
+            return Arc::default();
+        };
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        let key = (doc.edit_ver(), doc.selection(), tol.to_bits());
+        Arc::clone(memos.simplify_memo.get_by(
+            &key,
+            |(v, s, t)| SimplifyKey {
+                edit_ver: *v,
+                sel: (*s).clone(),
+                tol: *t,
+            },
+            || Arc::new(simplify_marks_of(doc, tol)),
+        ))
     }
 
     /// What is wrong with the drawing itself (`checks::drawing`), recomputed per edit: Design shows it without a toolpath.
@@ -170,6 +273,57 @@ mod tests {
         assert_eq!(
             after.obj_count, first.obj_count,
             "the same selection, so the same answer"
+        );
+    }
+
+    /// The clean-up overlays read marks worked out once per document version, selection and tolerance, not every frame.
+    #[test]
+    fn the_clean_up_marks_are_memoized_per_edit_selection_and_tolerance() {
+        use patiocnc_core::settings::{FieldContext, FieldValue};
+        use patiocnc_core::shapes::new_poly;
+        use patiocnc_core::tools::clean;
+        use std::sync::Arc;
+        let mut a = App::new(None);
+        a.edit(None, |d| {
+            d.loops.clear();
+            d.loops.extend(new_poly(
+                &[[0.0, 0.0], [10.0, 0.0001], [20.0, 0.0]],
+                false,
+                None,
+            ));
+            d.loops
+                .extend(new_poly(&[[20.01, 0.0], [20.0, 30.0]], false, None));
+        });
+        let ends = a.loose_end_marks();
+        assert_eq!(ends.len(), 4);
+        // the two ends that nearly meet can be joined, the other two cannot
+        assert_eq!(ends.iter().filter(|e| e.1).count(), 2, "{ends:?}");
+        assert!(
+            Arc::ptr_eq(&ends, &a.loose_end_marks()),
+            "same key, same marks"
+        );
+        a.edit(None, |d| d.loops.truncate(1));
+        let after = a.loose_end_marks();
+        assert!(!Arc::ptr_eq(&ends, &after), "an edit works them out again");
+        assert_eq!(after.len(), 2);
+
+        // Simplify's preview: nothing while it is off; on, the middle point goes and the ends stay
+        assert!(a.simplify_marks().is_empty());
+        a.tools.host.open = Some(clean::ID);
+        let on = FieldValue::Bool(true);
+        assert!(a
+            .tools
+            .host
+            .set(clean::ID, clean::SIMPLIFY, on, &FieldContext::default()));
+        let dots = a.simplify_marks();
+        let kept: Vec<bool> = dots.iter().map(|d| d.1).collect();
+        assert_eq!(kept, [true, false, true]);
+        assert!(Arc::ptr_eq(&dots, &a.simplify_marks()));
+        let id = a.doc.data().loops[0].id;
+        a.doc.set_selection([id].into_iter().collect());
+        assert!(
+            !Arc::ptr_eq(&dots, &a.simplify_marks()),
+            "the selection is Clean up's reach: a new one works them out again"
         );
     }
 

@@ -557,7 +557,7 @@ pub fn shows(kind: OpKind, s: Setting, p: &OpParams) -> bool {
         S::Fit | S::Piece => kind == K::Plug,
         S::PieceStock => kind == K::Plug && p.piece.is_some(),
         S::Flat => kind == K::VCarve,
-        S::FlatPass | S::FlatStock => kind == K::VCarve && p.flat_mill().is_some(),
+        S::FlatPass | S::FlatStock => kind == K::VCarve && p.roles().flat_mill().is_some(),
         S::FlatCusp => kind == K::VCarve && p.flat.is_some_and(|v| v > 1e-6),
         S::Tabs => kind.is_profile(),
         S::TabLayout => kind.is_profile() && p.tabs,
@@ -609,7 +609,8 @@ pub fn visible(kind: OpKind, s: Setting, p: &OpParams, tools: &[Tool]) -> bool {
 
 /// The flat end mill that clears a V-carve's floor, when it has a pass depth (the V-carve's clearing rows need it).
 pub fn clearing_tool<'a>(p: &OpParams, tools: &'a [Tool]) -> Option<&'a Tool> {
-    p.flat_mill()
+    p.roles()
+        .flat_mill()
         .and_then(|id| tools.iter().find(|t| t.id == id))
         .filter(|t| t.shape == "flat" && t.pd.is_finite() && t.pd > 0.0)
 }
@@ -826,7 +827,7 @@ pub fn can_clear(kind: OpKind, s: Setting) -> bool {
 /// The two tools of the operation each get custom feeds: an inlay's V-bit and flat end mill, a V-carve's V-bit and floor-clearing
 /// end mill.
 pub fn two_tools(p: &OpParams) -> bool {
-    matches!(p.kind, K::Inlay | K::Plug) || p.flat_mill().is_some()
+    matches!(p.kind, K::Inlay | K::Plug) || p.roles().flat_mill().is_some()
 }
 
 /// The follow-up a change of the row makes, after the card has stored the new value:

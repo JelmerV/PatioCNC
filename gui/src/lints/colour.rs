@@ -8,8 +8,29 @@
 const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "canvas/render.rs",
-        21,
-        "the drawing's functional colours: cut sides, lead-ins, tabs, warnings on the sheet",
+        5,
+        "the drawing's functional colours: a crossing selection box, a backdrop's frame and handles",
+    ),
+    (
+        "canvas/overlays/clamps.rs",
+        5,
+        "clamps on the drawing: the keep-out red, lit when the toolpath runs into one",
+    ),
+    ("canvas/overlays/tabs.rs", 2, "the white edge of a holding tab on the drawing"),
+    (
+        "canvas/overlays/sheet.rs",
+        2,
+        "the machine's work area on the drawing, in both modes",
+    ),
+    (
+        "canvas/overlays/badges.rs",
+        2,
+        "the ink of an operation badge, dark or white on the operation's colour",
+    ),
+    (
+        "canvas/overlays/cleanup.rs",
+        4,
+        "loose ends (red, amber when they can be joined) and Simplify's kept and dropped points",
     ),
     (
         "view3d.rs",
@@ -18,6 +39,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     ("canvas/rulers.rs", 2, "the guide lines on the drawing"),
     ("canvas/tools/measure.rs", 2, "the measuring tape on the drawing"),
+    ("canvas/tools/node.rs", 1, "the white of an unselected point being edited"),
     (
         "canvas/tools/trim.rs",
         3,

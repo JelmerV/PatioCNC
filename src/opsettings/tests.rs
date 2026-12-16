@@ -160,6 +160,8 @@ fn drill_settings_hold_the_common_cut_and_the_hop() {
             z0: 0.0,
             safe_z: 5.0,
             pass: 1.5,
+            ramp: true,
+            dir: CutDir::Climb,
         },
         "no peck: the tool's depth per pass"
     );
@@ -193,7 +195,13 @@ fn drill_settings_hold_the_common_cut_and_the_hop() {
 #[test]
 fn cutting_kinds_refuse_what_they_cannot_cut_with() {
     let e = env(5.0);
-    for kind in [OpKind::Drill, OpKind::Outside, OpKind::Pocket, OpKind::Bore] {
+    for kind in [
+        OpKind::Drill,
+        OpKind::Outside,
+        OpKind::Pocket,
+        OpKind::VCarve,
+        OpKind::Bore,
+    ] {
         let mut p = new_op(kind);
         assert_eq!(resolve(&p, &with(None), &e), Err(vec![Diag::NoTool]));
         assert_eq!(
@@ -210,6 +218,307 @@ fn cutting_kinds_refuse_what_they_cannot_cut_with() {
         let op = resolve(&new_op(kind), &with(None), &e).unwrap();
         assert_eq!(op.kind, KindSettings::Unported);
     }
+}
+
+#[test]
+fn a_new_profile_and_pocket_resolve_to_the_defaults() {
+    let e = env(5.0);
+    let flat = tool("flat");
+    for kind in [OpKind::Outside, OpKind::Inside, OpKind::Online] {
+        let op = resolve(&new_op(kind), &with(Some(flat.clone())), &e).unwrap();
+        let (cut, s) = op.profile().unwrap();
+        assert_eq!(op.cut(), Some(cut));
+        assert_eq!((cut.ramp, cut.dir), (true, CutDir::Climb));
+        assert_eq!(op.wall(), Some(&s.wall));
+        assert_eq!(s.wall, WallSettings::NONE, "{kind:?}");
+        assert_eq!((s.tabs.as_ref(), s.lead, s.start_slack), (None, 0.0, 0.0));
+        assert!(op.pocket().is_none() && op.drill().is_none());
+    }
+    let op = resolve(&new_op(OpKind::Pocket), &with(Some(flat)), &e).unwrap();
+    let (_, s) = op.pocket().unwrap();
+    assert_eq!(
+        *s,
+        PocketSettings {
+            wall: WallSettings::NONE,
+            clearing: Clearing::Rings,
+            rest: None,
+        }
+    );
+    assert!(op.profile().is_none());
+}
+
+/// The wall settings an outside or inside profile and a pocket share, with their effective values; a profile on the line has
+/// none, and only a profile has tabs and a lead.
+#[test]
+fn wall_settings_hold_their_effective_values() {
+    let mut p = new_op(OpKind::Outside);
+    p.corners = Some("tbone".into());
+    p.w_leave = Some(5.0);
+    p.f_pass = Some(0.0);
+    p.helix = true;
+    p.helix_d = Some(1000.0);
+    p.helix_a = Some(-1.0);
+    p.cslow = Some(40.0);
+    p.tabs = true;
+    p.tab_h = Some(3.0);
+    p.lead = Some(1.5);
+    p.dir = "conv".into();
+    p.ramp = false;
+    let want = WallSettings {
+        corners: Some(Corners::TBone),
+        finish: Some(WallFinish {
+            leave: 2.0,
+            step: Some(0.0),
+        }),
+        helix: Some(Helix {
+            dia_pct: 400.0,
+            angle: 3.0,
+        }),
+        slow: 0.4,
+    };
+    let e = env(5.0);
+    let flat = with(Some(tool("flat")));
+    for kind in [
+        OpKind::Outside,
+        OpKind::Inside,
+        OpKind::Online,
+        OpKind::Pocket,
+    ] {
+        p.kind = kind;
+        let op = resolve(&p, &flat, &e).unwrap();
+        let cut = op.cut().unwrap();
+        assert_eq!((cut.ramp, cut.dir), (false, CutDir::Conventional));
+        let wall = op.wall().unwrap();
+        if kind == OpKind::Online {
+            assert_eq!(*wall, WallSettings::NONE);
+        } else {
+            assert_eq!(*wall, want, "{kind:?}");
+        }
+        match op.profile() {
+            Some((_, s)) => {
+                assert_eq!(
+                    s.tabs,
+                    Some(TabSettings {
+                        height: 3.0,
+                        width: 5.0,
+                        count: 4.0
+                    })
+                );
+                assert_eq!(s.lead, if kind == OpKind::Online { 0.0 } else { 1.5 });
+                assert_eq!(s.start_slack, 5.0, "the stock to leave as entered");
+            }
+            None => assert_eq!(kind, OpKind::Pocket),
+        }
+    }
+    p.kind = OpKind::Outside;
+    p.corners = Some("dogbone".into());
+    p.w_leave = Some(-1.0);
+    p.cslow = Some(100.0);
+    p.helix_d = Some(50.0);
+    p.helix_a = Some(60.0);
+    p.dir = "anything".into();
+    let op = resolve(&p, &flat, &e).unwrap();
+    let w = op.wall().unwrap();
+    assert_eq!(w.corners, Some(Corners::Dogbone));
+    assert_eq!((w.finish.as_ref(), w.slow), (None, 0.0));
+    assert_eq!(
+        w.helix,
+        Some(Helix {
+            dia_pct: 50.0,
+            angle: 45.0
+        })
+    );
+    assert_eq!(
+        op.cut().unwrap().dir,
+        CutDir::Climb,
+        "an unknown direction climbs"
+    );
+    assert_eq!(op.profile().unwrap().1.start_slack, 0.0);
+}
+
+#[test]
+fn pocket_clearing_and_rest_tool() {
+    let mut p = new_op(OpKind::Pocket);
+    let e = env(5.0);
+    let clearing = |p: &OpParams| {
+        resolve(p, &with(Some(tool("flat"))), &e)
+            .unwrap()
+            .pocket()
+            .unwrap()
+            .1
+            .clearing
+            .clone()
+    };
+    p.troch = true;
+    assert_eq!(clearing(&p), Clearing::Trochoidal { step_pct: 20.0 });
+    p.troch_so = Some(90.0);
+    assert_eq!(clearing(&p), Clearing::Trochoidal { step_pct: 60.0 });
+    p.adaptive = true;
+    assert_eq!(
+        clearing(&p),
+        Clearing::Adaptive { stepover: 12.0 },
+        "adaptive clearing wins over trochoidal"
+    );
+    p.adaptive_so = Some(1.0);
+    assert_eq!(clearing(&p), Clearing::Adaptive { stepover: 2.0 });
+
+    // the cleanup tool is the pocket's `rest`, never a `tool2` left from another kind
+    p.tool2 = Some("other".into());
+    let rest = |p: &OpParams, second: Option<Tool>| {
+        let tools = OpTools {
+            main: Some(tool("flat")),
+            second,
+            detail: None,
+        };
+        resolve(p, &tools, &e)
+            .unwrap()
+            .pocket()
+            .unwrap()
+            .1
+            .rest
+            .clone()
+    };
+    assert_eq!(rest(&p, None), None);
+    p.rest = Some("small".into());
+    assert_eq!(rest(&p, None), Some(RestTool::Missing));
+    let mut small = tool("flat");
+    small.dia = 0.2;
+    assert_eq!(
+        rest(&p, Some(small.clone())),
+        Some(RestTool::Tool(Box::new(small)))
+    );
+}
+
+/// A V-carve's flat depth, its flat end mill ("Clear with") and the floor's cusp, with their effective values; the end mill is
+/// the V-carve's `tool2` only, and it clears only under a flat depth.
+#[test]
+fn vcarve_settings_hold_their_effective_values() {
+    let e = env(5.0);
+    let vbit = tool("vbit");
+    let resolve_with = |p: &OpParams, second: Option<Tool>, e: &OpEnv| {
+        let tools = OpTools {
+            main: Some(vbit.clone()),
+            second,
+            detail: None,
+        };
+        let op = resolve(p, &tools, e).unwrap();
+        assert_eq!(op.cut(), op.vcarve().map(|(c, _)| c));
+        assert!(op.wall().is_none() && op.pocket().is_none());
+        op.vcarve().unwrap().1.clone()
+    };
+    let mut p = new_op(OpKind::VCarve);
+    let none = VCarveSettings {
+        flat: None,
+        clear: None,
+        floor_cusp: None,
+    };
+    assert_eq!(resolve_with(&p, None, &e), none, "a new V-carve");
+    p.rest = Some("t".into());
+    p.flat_cusp = Some(-1.0);
+    p.flat = Some(1e-7);
+    assert_eq!(
+        resolve_with(&p, None, &e),
+        none,
+        "a leftover cleanup tool, a non-positive cusp and flat depth"
+    );
+
+    // chosen without a flat depth, the end mill is idle whatever it is
+    p.tool2 = Some("t".into());
+    p.flat_cusp = Some(0.02);
+    let s = resolve_with(&p, Some(tool("pen")), &e);
+    assert_eq!(
+        (s.flat, s.clear, s.floor_cusp),
+        (None, Some(FlatClearing::Idle), Some(0.02))
+    );
+
+    p.flat = Some(1.0);
+    let clear = |second: Option<Tool>, p: &OpParams, e: &OpEnv| {
+        let s = resolve_with(p, second, e);
+        assert_eq!(s.flat, Some(1.0));
+        s.clear.unwrap()
+    };
+    assert_eq!(clear(None, &p, &e), FlatClearing::Missing);
+    assert_eq!(clear(Some(tool("ball")), &p, &e), FlatClearing::Unfit);
+    let mut no_pass = tool("flat");
+    no_pass.pd = 0.0;
+    assert_eq!(clear(Some(no_pass), &p, &e), FlatClearing::Unfit);
+    let mill = |c: FlatClearing| match c {
+        FlatClearing::Mill(m) => *m,
+        other => panic!("{other:?}"),
+    };
+    let m = mill(clear(Some(tool("flat")), &p, &e));
+    assert_eq!(
+        m,
+        FlatMill {
+            tool: tool("flat"),
+            held: String::new(),
+            pass: 1.5,
+            wall_stock: 0.0,
+        },
+        "the end mill's own pass depth, no wall stock"
+    );
+    p.pass_depth = Some(0.8);
+    assert_eq!(mill(clear(Some(tool("flat")), &p, &e)).pass, 0.8);
+    p.flat_pass = Some(9.0);
+    p.flat_stock = Some(0.3);
+    let m = mill(clear(Some(tool("flat")), &p, &e));
+    assert_eq!(
+        (m.pass, m.wall_stock),
+        (1.5, 0.3),
+        "never deeper than the end mill's pass depth"
+    );
+
+    // the operation's own feeds for the end mill, held to the machine's limits; the V-bit's are `custom`
+    p.custom2 = Some(CustomFeeds {
+        feed: Some(4000.0),
+        ..Default::default()
+    });
+    let mut limited = env(5.0);
+    limited.limits.feed_max = Some(2500.0);
+    let m = mill(clear(Some(tool("flat")), &p, &limited));
+    assert_eq!(m.tool.feed, 2500.0);
+    assert!(m.held.contains("feed"), "{}", m.held);
+    assert_eq!(
+        resolve(
+            &p,
+            &OpTools {
+                main: Some(vbit.clone()),
+                second: Some(tool("flat")),
+                detail: None
+            },
+            &limited
+        )
+        .unwrap()
+        .cut()
+        .unwrap()
+        .tool
+        .feed,
+        1500.0
+    );
+}
+
+/// Profile and Pocket settings survive a change of kind and back, as Draw's do: resolving never writes `OpParams`.
+#[test]
+fn wall_settings_survive_a_kind_change() {
+    let mut p = new_op(OpKind::Pocket);
+    p.w_leave = Some(0.3);
+    p.corners = Some("dogbone".into());
+    p.adaptive = true;
+    p.rest = Some("t".into());
+    let tools = OpTools {
+        main: Some(tool("flat")),
+        second: Some(tool("flat")),
+        detail: None,
+    };
+    let e = env(5.0);
+    let before = p.clone();
+    let want = resolve(&p, &tools, &e).unwrap();
+    p.kind = OpKind::Outside;
+    let outside = resolve(&p, &tools, &e).unwrap();
+    assert_eq!(outside.wall(), want.wall(), "the walls are shared");
+    p.kind = OpKind::Pocket;
+    assert_eq!(p, before);
+    assert_eq!(resolve(&p, &tools, &e).unwrap(), want);
 }
 
 /// A Draw operation keeps its pen settings through a change of kind and back, and through a save and load: `OpParams` keeps what
@@ -293,20 +602,68 @@ fn the_generator_input_holds_the_resolved_settings() {
     assert!(first.common.pause.as_deref().unwrap().starts_with("TEST 1"));
 }
 
-/// The strategies ported to resolved settings (Ext 7b: Draw, Drill) read an operation's settings, tool and job values only
-/// through its resolved operation (`OpInput::resolved`, `opsettings::ResolvedOp`), never from its authored parameters.
+/// Every `.rs` file under `d`, at any depth.
+fn rs_files(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for ent in std::fs::read_dir(d).expect("read dir") {
+        let p = ent.expect("dir entry").path();
+        if p.is_dir() {
+            rs_files(&p, out);
+        } else if p.extension().and_then(|e| e.to_str()) == Some("rs") {
+            out.push(p);
+        }
+    }
+}
+
+/// The strategies ported to resolved settings (Ext 7b: Draw, Drill; Ext 7c: Profile, Pocket, V-carve) read an operation's
+/// settings, tool and job values only through its resolved operation (`OpInput::resolved`, `opsettings::ResolvedOp`), never from
+/// its authored parameters. Their prepare key hashes only the resolved operation (`opsettings::is_ported`), so a read past it
+/// would be a stale cache. A strategy with a folder of its own (`vcarve/`) is checked in every file of it.
 #[test]
 fn ported_strategies_read_only_resolved_settings() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/toolpath/strategy");
     let forbidden = ["o.p.", "params", "OpParams", "input.tools", "input.env"];
     let mut bad = Vec::new();
-    for name in ["draw.rs", "drill.rs"] {
-        let src = std::fs::read_to_string(dir.join(name)).expect("read source");
+    let ported = [
+        "draw.rs",
+        "drill.rs",
+        "profile.rs",
+        "pocket.rs",
+        "vcarve.rs",
+    ];
+    for kind in OpKind::ALL {
+        let file = match kind {
+            OpKind::Outside | OpKind::Inside | OpKind::Online => "profile.rs",
+            OpKind::Pocket => "pocket.rs",
+            OpKind::Draw => "draw.rs",
+            OpKind::Drill => "drill.rs",
+            OpKind::VCarve => "vcarve.rs",
+            _ => "",
+        };
+        assert_eq!(is_ported(kind), ported.contains(&file), "{kind:?}");
+    }
+    let mut files = Vec::new();
+    for name in ported {
+        let path = dir.join(name);
+        let src = std::fs::read_to_string(&path).expect("read source");
         let code = test_module_start(&src).map_or(src.as_str(), |at| &src[..at]);
         assert!(
             code.contains("input.resolved()"),
             "{name} does not read its resolved settings"
         );
+        files.push(path.clone());
+        let folder = path.with_extension("");
+        if folder.is_dir() {
+            rs_files(&folder, &mut files);
+        }
+    }
+    assert!(
+        files.iter().any(|f| f.ends_with("vcarve/route.rs")),
+        "the V-carve's folder is checked"
+    );
+    for path in &files {
+        let name = path.strip_prefix(&dir).unwrap_or(path).display();
+        let src = std::fs::read_to_string(path).expect("read source");
+        let code = test_module_start(&src).map_or(src.as_str(), |at| &src[..at]);
         for (i, line) in code.lines().enumerate() {
             let t = line.trim();
             if t.starts_with("//") {
@@ -316,6 +673,18 @@ fn ported_strategies_read_only_resolved_settings() {
                 if t.contains(pat) {
                     bad.push(format!("{name}:{}: `{pat}` in `{t}`", i + 1));
                 }
+            }
+        }
+    }
+    // the preamble every cutting kind shares reads no operation settings or tools at all (the V-carve passes its flat depth in)
+    let src = std::fs::read_to_string(dir.join("mod.rs")).expect("read source");
+    let code = test_module_start(&src).map_or(src.as_str(), |at| &src[..at]);
+    assert!(code.contains("input.resolved()"));
+    for (i, line) in code.lines().enumerate() {
+        let t = line.trim();
+        for pat in ["o.p.", "params", "OpParams", "input.tools"] {
+            if !t.starts_with("//") && t.contains(pat) {
+                bad.push(format!("mod.rs:{}: `{pat}` in `{t}`", i + 1));
             }
         }
     }
@@ -330,16 +699,6 @@ fn ported_strategies_read_only_resolved_settings() {
 /// builds an `OpInput`, which every strategy reads them from.
 #[test]
 fn settings_are_resolved_once() {
-    fn rs_files(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for ent in std::fs::read_dir(d).expect("read dir") {
-            let p = ent.expect("dir entry").path();
-            if p.is_dir() {
-                rs_files(&p, out);
-            } else if p.extension().and_then(|e| e.to_str()) == Some("rs") {
-                out.push(p);
-            }
-        }
-    }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     rs_files(&root.join("src"), &mut files);

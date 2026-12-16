@@ -279,3 +279,154 @@ fn on_line_cuts_get_tabs_on_closed_shapes_too() {
         .tab_marks
         .is_empty());
 }
+
+/// One closed shape with a tabbed profile of `kind`: 6 mm deep in 2 mm passes, four 4 mm tabs 2 mm high, a flat end mill of `dia`,
+/// a helical entry when `helix`, and `leave` mm left on the walls for a finishing pass at full depth.
+fn tabbed(
+    shape: patiocnc_core::model::LoopData,
+    kind: patiocnc_core::opkind::OpKind,
+    dia: f64,
+    helix: bool,
+    leave: Option<f64>,
+) -> patiocnc_core::ProjectData {
+    let mut f = shapes::blank_project();
+    f.data.loops.push(shape);
+    patiocnc_core::ids::normalize(&mut f.data);
+    let sel: patiocnc_core::selection::Selection = [f.data.loops[0].id].into_iter().collect();
+    shapes::add_operation(&mut f.data, &sel, kind);
+    let tool = f
+        .data
+        .tools
+        .iter()
+        .find(|t| t.shape == "flat" && (t.dia - dia).abs() < 0.01)
+        .unwrap()
+        .id
+        .clone();
+    let p = &mut f.data.ops[0].p;
+    p.kind = kind;
+    p.tool = tool;
+    p.depth = 6.0;
+    p.pass_depth = Some(2.0);
+    (p.ramp, p.helix) = (false, helix);
+    p.tabs = true;
+    p.tab_n = Some(4.0);
+    p.tab_h = Some(2.0);
+    p.tab_w = Some(4.0);
+    p.w_leave = leave;
+    p.f_pass = leave.map(|_| 0.0);
+    f.data
+}
+
+/// The stock left at `xy` once the whole program has run (`Sim` replays the moves on a height field), in mm from the top.
+fn stock_after(
+    d: &patiocnc_core::ProjectData,
+    o: &patiocnc_core::Output,
+    xy: &[[f64; 2]],
+) -> Vec<f32> {
+    let hazards = patiocnc_core::verify::hazards(&o.lines);
+    assert!(hazards.is_empty(), "{hazards:?}");
+    let mut sim = patiocnc_core::sim::Sim::new(d, 4_000_000);
+    sim.advance(&o.moves, o.moves.len());
+    xy.iter()
+        .map(|p| {
+            let ix = ((p[0] / sim.cell).round() as usize).min(sim.nx - 1);
+            let iy = ((p[1] / sim.cell).round() as usize).min(sim.ny - 1);
+            sim.at(ix, iy)
+        })
+        .collect()
+}
+
+fn hexagon() -> patiocnc_core::model::LoopData {
+    let pts: Vec<[f64; 2]> = (0..6)
+        .map(|i| {
+            let a = i as f64 * std::f64::consts::PI / 3.0;
+            [60.0 + 25.0 * a.cos(), 60.0 + 25.0 * a.sin()]
+        })
+        .collect();
+    shapes::new_poly(&pts, true, None).unwrap()
+}
+
+/// The finishing pass cuts the walls to size at full depth, so its tabs must be where the depth passes left theirs. Spaced along its own
+/// path from its own start they were not: the helix moved the depth passes' start to the middle of an edge (the hexagon), the path one
+/// tool radius plus the stock to leave out was long enough for one tab more (the ellipse), and where the pass started inside a tab it
+/// plunged to full depth there first (the rounded rectangle). Each case lost every tab, or one, so the part came loose. A depth-pass path
+/// too short for a tab, inside a to-size path that holds one, left none while the preview showed the finishing pass's (the short slot).
+#[test]
+fn a_finishing_pass_keeps_the_tabs_of_the_depth_passes() {
+    use patiocnc_core::opkind::OpKind;
+    for (name, shape, kind, dia, helix) in [
+        ("hexagon, helix", hexagon(), OpKind::Inside, 3.0, true),
+        (
+            "ellipse",
+            shapes::new_ellipse([40.0, 40.0], [70.0, 52.0], None),
+            OpKind::Outside,
+            6.0,
+            false,
+        ),
+        (
+            "rounded rectangle, helix",
+            shapes::new_rect([40.0, 40.0], [63.0, 49.0], 2.0, None),
+            OpKind::Inside,
+            3.0,
+            true,
+        ),
+        // the to-size path (6 x 2.4 mm) holds one tab, the depth passes' (5.4 x 1.8 mm) none
+        (
+            "short slot",
+            shapes::new_rect([40.0, 40.0], [49.0, 45.4], 0.0, None),
+            OpKind::Inside,
+            3.0,
+            false,
+        ),
+    ] {
+        for leave in [None, Some(0.3)] {
+            let d = tabbed(shape.clone(), kind, dia, helix, leave);
+            let o = generate(&d, Units::Metric).unwrap();
+            assert!(!o.tab_marks.is_empty(), "{name}: no tabs");
+            // the middle of each tab, where the depth passes lift over it, is at the tab's top (z = -(6 - 2)) at the end
+            let mids: Vec<[f64; 2]> = o.tab_marks.iter().map(|t| t.mid).collect();
+            for (m, z) in mids.iter().zip(stock_after(&d, &o, &mids)) {
+                assert!(
+                    z >= -4.05,
+                    "{name}, leave {leave:?}: the tab at ({:.2}, {:.2}) is cut down to z = {z} ({} tabs)",
+                    m[0],
+                    m[1],
+                    mids.len()
+                );
+            }
+        }
+    }
+}
+
+/// Manual tabs are lengths along the path from its first point; the helix may move the start to the middle of the longest edge, and the
+/// tabs moved with it, off the places they were put (both hexagon tabs were cut through).
+#[test]
+fn manual_tabs_stay_where_they_are_put_when_the_helix_moves_the_start() {
+    use patiocnc_core::opkind::OpKind;
+    for helix in [false, true] {
+        for leave in [None, Some(0.3)] {
+            let mut d = tabbed(hexagon(), OpKind::Inside, 3.0, helix, leave);
+            let id = d.loops[0].id;
+            // on the middles of two edges, at 30 and 210 degrees (21.65 mm from the centre); the tool centre runs 1.5 mm inside
+            let at = |r: f64, deg: f64| {
+                let a = deg.to_radians();
+                [60.0 + r * a.cos(), 60.0 + r * a.sin()]
+            };
+            let tabs: Vec<TabPt> = [30.0, 210.0]
+                .iter()
+                .map(|&deg| shapes::tab_anchor(&d.loops, id, at(21.65, deg)).unwrap())
+                .collect();
+            d.ops[0].p.tab_pts = Some(tabs);
+            let o = generate(&d, Units::Metric).unwrap();
+            let centres = [at(20.15, 30.0), at(20.15, 210.0)];
+            for (c, z) in centres.iter().zip(stock_after(&d, &o, &centres)) {
+                assert!(
+                    z >= -4.05,
+                    "helix {helix}, leave {leave:?}: the manual tab at ({:.2}, {:.2}) is cut down to z = {z}",
+                    c[0],
+                    c[1]
+                );
+            }
+        }
+    }
+}

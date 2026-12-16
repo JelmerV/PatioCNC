@@ -3,7 +3,7 @@
 //! The windows and the operation cards are drawn for real, every label and every control with help is found through the log that
 //! `widgets::Tip` keeps in test builds, and then the pointer is put over each of them in turn: the help text has to come up for the
 //! label and for the field, and for nothing else.
-use crate::app::App;
+use crate::app::{App, ToolWin};
 use crate::widgets::tiplog;
 use eframe::egui::{self, Pos2, Rect};
 use patiocnc_core::ids::OperationId;
@@ -747,21 +747,21 @@ fn the_small_dialogs_show_help_on_labels_and_fields() {
         (
             "array",
             (|a: &mut App| {
-                a.tools.array.open = true;
+                a.open_tool_window(ToolWin::Array);
                 a.doc
                     .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
             }) as fn(&mut App),
         ),
         ("corners", |a: &mut App| {
-            a.tools.host.open = Some(patiocnc_core::tools::corners::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::corners::ID));
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }),
         ("clean", |a: &mut App| {
-            a.tools.host.open = Some(patiocnc_core::tools::clean::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::clean::ID));
         }),
         ("offset", |a: &mut App| {
-            a.tools.host.open = Some(patiocnc_core::tools::offset::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::offset::ID));
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }),

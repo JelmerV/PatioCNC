@@ -443,6 +443,7 @@ fn mut_app_functions_allowlist() {
         ("canvas/mod.rs", "handle_keys"),
         ("canvas/nodes.rs", "enter_node_edit"),
         ("canvas/nodes.rs", "set_mode"),
+        ("canvas/overlays/mod.rs", "flip"),
         ("canvas/palette.rs", "overlays"),
         ("canvas/palette.rs", "palette_group"),
         ("canvas/palette.rs", "selection_menu"),

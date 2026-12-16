@@ -268,7 +268,7 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize) {
         if crate::icons::icon_button_why(
             ui,
             Icon::Array,
-            app.tools.array.open,
+            app.tool_window_open(crate::app::ToolWin::Array),
             patiocnc_core::why::selection(app.doc.data(), app.doc.selection()).map(tr),
             tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line"),
         )

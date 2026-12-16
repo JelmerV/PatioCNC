@@ -11,7 +11,7 @@ use super::palette::selection_menu;
 use super::snap::{resolve_point, FrameInput, Resolved, Sample};
 
 /// Read-only outputs of the interaction phase consumed by the render phase in the same frame.
-pub(super) struct InteractOut {
+pub(crate) struct InteractOut {
     pub editing_tabs: Option<OperationId>,
     pub editing_nodes: Option<ObjectId>,
     pub clamp_hot: Option<usize>,
@@ -21,7 +21,7 @@ pub(super) struct InteractOut {
 }
 
 /// Per-frame viewport and input snapshot shared between interaction and rendering.
-pub(super) struct CanvasFrame {
+pub(crate) struct CanvasFrame {
     pub policy: patiocnc_core::workflow::CanvasPolicy,
     pub rect: Rect,
     pub sw: f64,

@@ -21,6 +21,7 @@ pub(crate) fn rulers_tick_step(scale: f32, k: f64) -> (f64, usize) {
     rulers::tick_step(scale, k)
 }
 mod interact;
+pub(crate) mod overlays;
 mod render;
 mod tabs;
 mod tools;
@@ -68,12 +69,10 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // the keys a tool gives a meaning (Enter and C end or close a line)
     tools::dispatch_keys(app, &keys);
     if esc {
-        // an open tool window (a registered tool such as fillet, combine, align, offset or clean up; tile fill; array) is closed
+        // an open tool window (a registered shape tool, or one of `WINDOWS`: tile fill, array, surface, relief) is closed
         // first; the selection stays for the next press
-        if app.tools.host.open.is_some() || app.tools.tile_fill.open || app.tools.array.open {
-            app.tools.host.close();
-            app.tools.tile_fill.open = false;
-            app.tools.array.open = false;
+        if app.tools.any_open() {
+            app.close_tool_windows();
         } else if tools::cancel_pending(app) {
             // a registered tool dropped its pending input (the line's points, the measured points)
         } else if !matches!(app.canvas.drag, Drag::None) {
@@ -381,7 +380,13 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         sel_info: app.sel_info(),
         part_ghosts: app.part_edit_ghosts(),
         stale_ops: app.stale_ops(),
-        drawing_findings: (app.ui.step == crate::app::Step::Design).then(|| app.drawing_findings()),
+        drawing_findings: overlays::CHECKS.shown(app).then(|| app.drawing_findings()),
+        loose_ends: overlays::LOOSE_ENDS
+            .shown(app)
+            .then(|| app.loose_end_marks()),
+        simplify_dots: overlays::SIMPLIFY_DOTS
+            .shown(app)
+            .then(|| app.simplify_marks()),
     };
     let orect = render::paint(ui, &painter, &resp, app, &frame, &inter, &prep);
 

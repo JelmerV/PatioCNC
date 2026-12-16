@@ -26,7 +26,7 @@ pub(super) fn draw_policy(kind: DrawKind) -> Policy {
 
 /// The size readout next to the pointer while a shape is drawn, describing the shape that would be made.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum DrawHud {
+pub(crate) enum DrawHud {
     Holes { n: usize, radius: f64 },
     Grid { n: usize, w: f64, h: f64 },
     Radius(f64),
@@ -38,7 +38,7 @@ pub(super) enum DrawHud {
 /// (the circle or box drawn faintly behind the shape) and the shapes that releasing the button would add. The live preview and the
 /// commit both come from here, so the shape made is the shape that was shown.
 #[derive(Clone, Debug)]
-pub(super) struct DrawEval {
+pub(crate) struct DrawEval {
     pub kind: DrawKind,
     /// The resolved end of the drag: the first hole, the first corner, the point on the circle or the dragged corner.
     pub active: Resolved,

@@ -63,7 +63,6 @@ without tests.
 |---|---:|---|---|
 | `gui/src/view3d.rs` | 92 KB | `view3d/`: camera and input, stock height-field mesh, toolpath and rapid lines, shader and uniforms, replay slicing, markers | any time |
 | `src/toolpath/strategy/vcarve/route.rs` | 81 KB | by route stage (graph traversal, linking, ordering, arc-guard hand-off) | with the R4 lane only ([CAM plan](cam.md)) |
-| `gui/src/canvas/render.rs` | 78 KB | texture sync, shape mesh cache, toolpath mesh cache, overlay painting | any time |
 | `gui/src/objlist.rs` | 65 KB | tree and rows, search, drag and drop, context menus | any time |
 | `src/model.rs` | 64 KB | `model/`: file and project, shapes and groups, operations (`OpParams`), tools and machine, stock and clamps; `pub use` keeps `crate::model::X` | right after [R2.1b-core](model.md#r21b-core-first), which edits its id fields |
 | `gui/src/panels/project/cards/mod.rs` | 61 KB | one file per card family, sharing the `opkind` row renderer | with or before [editing phase 7d](model.md#r23-settings-and-resolved-operations) (form reuse) |

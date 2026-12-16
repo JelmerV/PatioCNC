@@ -411,15 +411,23 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         (h.hint)(app)
     } else {
         match app.canvas.mode {
-        Mode::Select if app.selected_text().is_some() => tr("Double-click: edit the text \u{b7} drag to move \u{b7} Right-drag: pan"),
-        Mode::Select => tr("Box →: enclosed · Box ←: touched · Shift-click: add/remove · Right-drag: pan"),
-        Mode::Node => tr("Click a shape to edit its points"),
-        Mode::Line => tr("Click points \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
-        Mode::Rect | Mode::Ellipse | Mode::Point | Mode::Polygon => draw_hint(app),
-        Mode::Text => tr("Type the text, then click where it starts \u{b7} Alt or Ctrl: no snapping"),
-        // in the registry (`tools`; `tools::tests::the_tools_the_match_leaves_out_have_hooks`)
-        Mode::Measure | Mode::Trim => "",
-    }
+            Mode::Select if app.selected_text().is_some() => {
+                tr("Double-click: edit the text \u{b7} drag to move \u{b7} Right-drag: pan")
+            }
+            Mode::Select => {
+                tr("Box →: enclosed · Box ←: touched · Shift-click: add/remove · Right-drag: pan")
+            }
+            Mode::Node => tr("Click a shape to edit its points"),
+            // in the registry (`tools`; `tools::tests::the_tools_the_match_leaves_out_have_hooks`)
+            Mode::Line
+            | Mode::Rect
+            | Mode::Ellipse
+            | Mode::Polygon
+            | Mode::Point
+            | Mode::Text
+            | Mode::Measure
+            | Mode::Trim => "",
+        }
     };
     // while something is dragged, the keys that change the drag
     let dragging = match app.canvas.drag {
@@ -438,7 +446,7 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         Drag::BackdropSize { .. } => Some(tr(
             "The picture keeps its proportions \u{b7} Alt or Ctrl: no snapping",
         )),
-        Drag::Draw { .. } => Some(draw_hint(app)),
+        Drag::Draw { .. } => Some(super::tools::draw_hint(app)),
         _ => None,
     };
     let dragging = dragging.or_else(|| {
@@ -478,21 +486,6 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
             // wrapped onto more lines in a narrow window, as in the 3D view (it grows upwards from the bottom of the drawing)
             ui.add(egui::Label::new(egui::RichText::new(hint).weak()).wrap());
         });
-}
-
-/// The hint of a tool that draws by dragging (and of the single drill point): the drag and what each key does to it. Rectangles and
-/// ellipses use Alt to draw from the centre, so only Ctrl suspends snapping there.
-fn draw_hint(app: &App) -> &'static str {
-    let s = &app.canvas.shapes;
-    match app.canvas.mode {
-        Mode::Rect => tr("Drag to draw \u{b7} Shift: square \u{b7} Alt: from centre \u{b7} Ctrl: no snapping"),
-        Mode::Ellipse if s.circle_mode => tr("Drag from the centre \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} or type centre X, Y and size"),
-        Mode::Ellipse => tr("Drag a bounding box \u{b7} Shift: circle \u{b7} Alt: from centre \u{b7} Ctrl: no snapping"),
-        Mode::Point if s.point_grid => tr("Drag from corner to corner \u{b7} Shift: square \u{b7} Alt or Ctrl: no snapping"),
-        Mode::Point if s.point_ring => tr("Drag from the centre to the first hole \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping"),
-        Mode::Point => tr("Click to place a drill point \u{b7} Alt or Ctrl: no snapping \u{b7} Grid and Bolt circle above"),
-        _ => tr("Drag from the centre to a corner \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} sides above"),
-    }
 }
 
 /// The right-click menu of the selection: the commands used most while shapes are selected, the same names as in the menus.

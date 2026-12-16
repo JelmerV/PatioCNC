@@ -40,7 +40,7 @@ impl<'a> Probe<'a> {
 
     /// Whether the job of the file names a dialect or line numbers (`job.post`, `job.numbered`), as versions before 0.8.0 kept
     /// them there. Parsed from `data.job` alone, with the rule's own types: a `null` value names nothing. A job whose old keys
-    /// cannot be read (a key given twice: the only way the parse fails once the file has loaded) names one too, so the project
+    /// cannot be read (a key given twice, or a job written as a list, which the model reads as defaults) names one too, so the project
     /// fails closed (no post, no export) instead of being read as GRBL.
     pub fn job_names_a_dialect(&self) -> bool {
         use serde::de::IgnoredAny;

@@ -62,6 +62,17 @@ fn a_job_whose_old_keys_cannot_be_read_names_a_dialect() {
 }
 
 #[test]
+fn a_job_written_as_a_list_names_a_dialect() {
+    // the model reads a job that is a list as a job of defaults (every field has one), so the file loads; the rule's own
+    // parse cannot read it, and fails closed like a key given twice
+    let mut v = dialect("post", json!("mach"));
+    v["data"]["job"] = json!([]);
+    let text = v.to_string();
+    assert!(Probe::read(&text).job_names_a_dialect());
+    assert!(has_postless_machine(&text));
+}
+
+#[test]
 fn the_cli_refuses_to_export_a_project_whose_job_has_its_post_twice() {
     let dir = std::env::temp_dir().join(format!("patio-arch-dialect-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -69,6 +80,10 @@ fn the_cli_refuses_to_export_a_project_whose_job_has_its_post_twice() {
     let text = dialect("post", json!("mach"))
         .to_string()
         .replace(r#""post":"mach""#, r#""post":"mach","post":"grbl""#);
+    assert!(
+        text.contains(r#""post":"mach","post":"grbl""#),
+        "the key twice"
+    );
     let path = dir.join("twice.project.json");
     std::fs::write(&path, text).unwrap();
     let o = std::process::Command::new(env!("CARGO_BIN_EXE_patio-gcode"))

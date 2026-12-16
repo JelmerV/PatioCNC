@@ -3,9 +3,9 @@
 Follows phase 5 of the [editing plan](editing.md#phase-5--dependency-driven-generators-l) (Ext 5a–5d: the registry,
 `commands::regen`, the finger generator and the G1 tests). The maintainer's answers to the questions 5c raised
 ([sprint log](../devlog/sprint-2026-12-17/generators.md#5c-box-text-text-along-path-relief-stopped-waiting-for-maintainer-decisions))
-set the direction below. The exact wire format of the new fields ([proposed contract](#proposed-persisted-contract)) still
-needs approval before 5g; 5e and 5f change no file format and can start. Joint detection and re-fitting of drawn or
-imported designs is a separate proposal: [slotfit](slotfit.md).
+set the direction below. The maintainer approved the [persisted contract](#persisted-contract) and the defaults O1–O4
+(2026-12-16). Joint detection and re-fitting of drawn or
+imported designs is a separate plan: [fit joints](fit-joints.md).
 
 ## Decisions (maintainer, 2026-12-16)
 
@@ -17,7 +17,7 @@ imported designs is a separate proposal: [slotfit](slotfit.md).
 | D4 | A relief made from shapes is not one-shot: it remembers its settings and can be reconfigured. | The relief saves its source shapes and their heights and profiles; it can be opened again and rebuilt; when a source changes the relief is out of date and says so. |
 | D5 | Turning or mirroring a whole finger set must not detach it. | The refit finds the set's own frame (turn, mirror, move) and cuts the fingers in it. |
 
-Open, with the default this plan assumes until the maintainer says otherwise:
+Defaults, accepted by the maintainer:
 
 - **O1 Fingers in Parts.** Default: a finger set inside a Part follows the thickness like one in the drawing (5f adds Part scope
   to the coordinator for D3; fingers get it for free). Today they stay as cut (pinned in `tests/regen.rs`).
@@ -45,8 +45,8 @@ Open, with the default this plan assumes until the maintainer says otherwise:
   Moving them onto the registry is the natural next step once 5f exists, but it changes `Document` and every linked test: a
   plan of its own.
 - No new automatic behaviour beyond D3, D5 and O1/O2 as decided. Nothing regenerates from a frame callback.
-- `src/persistence/`, `src/toolpath/` and `src/opsettings.rs` are not touched; the format review in 5g goes through the
-  [persistence plan](persistence.md)'s owner.
+- `src/persistence/`, `src/toolpath/` and `src/opsettings.rs` are not touched: the new fields are optional serde fields of
+  `model.rs`, read and written as they are (no compatibility step in the [persistence plan](persistence.md)).
 - An imported 3D model's relief keeps no source (there is none to keep).
 
 ## Where the code stands
@@ -100,9 +100,9 @@ round trip; a sheared or hand-edited set still detaches; goldens unchanged.
 - **Staleness.** `DynGenerator::stale(d, key) -> Option<Why>` (default none): a cheap test that a set no longer matches its
   inputs, for explicit generators (relief) and for the export check.
 
-### Proposed persisted contract
+### Persisted contract
 
-Pending approval (format review, with the persistence plan's owner). All fields are optional and skipped when empty, so a
+Approved by the maintainer (2026-12-16). All fields are optional and skipped when empty, so a
 project without generated sets saves byte-identical; an older version ignores them (keys it does not know) and the shapes
 stay ordinary shapes there; a project saved by an older version comes back without the record, i.e. detached, never wrong.
 
@@ -158,7 +158,7 @@ Each is one PR, in order (5g before 5h–5j; 5e and 5f can run in parallel: disj
 |---|---|---|---|
 | 5e finger frame and detach note | Ext 5d | `src/generators/fingers.rs`, `src/joints.rs` (`refit`), `tests/regen.rs`, GUI note text | turns, mirrors and round trips in `tests/regen.rs`; the 5b equivalence for unturned sets; detach note; goldens unchanged |
 | 5f coordinator contract | Ext 5d | `src/generators*`, `src/commands/regen.rs`, `gui/src/text.rs` (font registration only) | Part-scoped sets (fingers in Parts per O1, every instance follows), owned operation and relief edits, invalid edits refused, parameters validated, missing font is `Unfit`; existing tests unchanged |
-| 5g provenance record | 5f, approval of the contract above | `src/model.rs` (new optional fields), `src/ids.rs` (remapping), copy/Part commands, `tests/arch_persistence.rs` round trips | old projects load and save byte-identical; records round-trip; remapping on copy, duplicate, arrays and Parts; a dropped reference detaches |
+| 5g provenance record | 5f | `src/model.rs` (new optional fields), `src/ids.rs` (remapping), copy/Part commands, `tests/arch_persistence.rs` round trips | old projects load and save byte-identical; records round-trip; remapping on copy, duplicate, arrays and Parts; a dropped reference detaches |
 | 5h box | 5g | `src/generators/boxes.rs`, `src/tools/boxes.rs`, `gui/src/toolhost` (Edit box) | thickness follows with ids kept and cut depth `t + 0.2`; per-plate frames; dividers changed; hand-edited plate detached; one undo step; Box tool reopens with its settings |
 | 5i text | 5f, 5g | `src/generators/text.rs`, `gui/src/text.rs` | Edit text through the registry gives what `place_text` gave; along a path follows its source in the drawing and in a Part; source gone detaches; missing font keeps the letters |
 | 5j relief | 5f, 5g | `src/generators/relief.rs`, `src/reliefshapes.rs`, relief window, an export check | Rebuild staged, cancelled and stale-refused; out-of-date relief marked and export refused until rebuilt or kept |

@@ -79,10 +79,11 @@ D1 keep the box's settings; D2 text stays editable; D3 keep the text's link to i
 from shapes remembers its settings and can be reconfigured; D5 a set turned or mirrored as a whole must not be detached. The
 maintainer also asked for a plan to detect finger joints and slots and make their design adjustable, as slotfit does. Both are
 planned: [generators that remember their settings](../../plans/generators.md) (Ext 5e–5j, with the open defaults O1–O4 and
-the wire format still to approve) and [joint detection and re-fitting](../../plans/slotfit.md) (decisions S1–S5).
+the wire format still to approve) and [joint detection and re-fitting](../../plans/fit-joints.md) (decisions S1–S5).
+
+Later the same day: the saved-record format and the defaults O1–O4 and S1–S5 were approved; the detection is named "Fit
+joints" in the app and `fit_joints` in the code, and slotfit (the maintainer's own code) is ported without a licence entry.
 
 ## Waiting for the maintainer
 
-- The wire format of the new records ([generators plan](../../plans/generators.md#proposed-persisted-contract)) and the defaults
-  O1–O4 (fingers in Parts, a box following the thickness, a relief not following automatically, a note on detach).
-- Slotfit decisions S1–S5 ([joint detection plan](../../plans/slotfit.md#open-decisions)).
+- Nothing for the plans.

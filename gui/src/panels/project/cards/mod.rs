@@ -1024,6 +1024,7 @@ pub(super) fn show_card_body(
                         &[("shape", &patiocnc_core::toollib::shape_label(&t.shape)), ("angle", &ang), ("dia", &patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true)), ("flutes", &tr_n(t.flutes as u64, "{n} flute", "{n} flutes")), ("rpm", &t.rpm), ("feed", &crate::widgets::fmt_speed(ui, t.feed)), ("plunge", &crate::widgets::fmt_speed(ui, t.plunge)), ("step", &t.so), ("pass", &crate::widgets::fmt_len(ui, t.pd))]));
         // the flat end mill that clears the floor of a V-carve has its own values
         if let Some(f0) = p
+            .roles()
             .flat_mill()
             .and_then(|id| tools.iter().find(|t| t.id == id))
         {

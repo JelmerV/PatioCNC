@@ -30,12 +30,11 @@ Rules for every step:
 
 ## S1 — Finish moving tests out of large files (S, any time)
 
-Files where tests are a large share (measured at #110). Moving them is test-only and drops most of these under 40 KB.
+Files where tests are a large share (measured at #110). Moving them is test-only and drops most of these under 40 KB. Moved since: `src/toolpath/cache.rs` (to `cache/tests.rs`, with Ext 7c; no source scanner reads `src/toolpath/cache/`).
 
 | File | Size | Tests | Note |
 |---|---:|---:|---|
 | `gui/src/app/mod.rs` | 42 KB | 71 % | several test modules; next to `app/shared_geometry_tests.rs` |
-| `src/toolpath/cache.rs` | 44 KB | 70 % | needs the scanners below |
 | `src/toolpath/mod.rs` | 51 KB | 54 % | holds the source scanners themselves |
 | `src/machines/store.rs` | 45 KB | 42 % | test module not named `tests` |
 | `src/toolpath/strategy/vcarve/arc_guard.rs` | 43 KB | 42 % | needs the scanners below |

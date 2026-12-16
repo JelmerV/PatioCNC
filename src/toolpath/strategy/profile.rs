@@ -14,6 +14,7 @@ use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::OpKind;
+use crate::opsettings::{CommonCutSettings, ProfileSettings, ResolvedOp, WallSettings};
 
 pub(in crate::toolpath) struct Profile;
 
@@ -47,7 +48,7 @@ enum ProfilePrep {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_jobs(
-    o: &OpParams,
+    wall: &WallSettings,
     kind: OpKind,
     tool: &Tool,
     geo: &ToolGeo,
@@ -80,11 +81,7 @@ pub(super) fn prepare_jobs(
     let mut jobs = mk_jobs_cancel(ctx, region, closed, open, rm, cancel)?;
     let mut fin: Vec<Job> = Vec::new();
     // stock to leave: the depth passes keep `wl` away from the walls, and a finishing pass cuts them to size
-    if let Some(wl) = o
-        .w_leave
-        .filter(|v| *v > 0.0 && matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket))
-        .map(|v| v.min(2.0))
-    {
+    if let Some(wl) = wall.finish.as_ref().map(|f| f.leave) {
         let rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
         if rough.is_empty() {
             notes.push(tr_f(
@@ -159,8 +156,7 @@ impl Strategy for Profile {
     }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (o, k) = (&input.params, input.k);
-        let kind = o.kind;
+        let (kind, k) = (input.kind, input.k);
         let pre = format!("Op {}: ", k + 1);
         let ku = input.units.factor();
         let un = input.units.name();
@@ -169,6 +165,7 @@ impl Strategy for Profile {
         let Some(setup) = prepare_cut(input, kind, "", &mut notes)? else {
             return Ok(Prepared::new(notes, ProfilePrep::Empty, 0));
         };
+        let (_, ps) = settings(input.resolved()?)?;
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
@@ -186,7 +183,7 @@ impl Strategy for Profile {
             (Vec::new(), Vec::new())
         } else {
             prepare_jobs(
-                o,
+                &ps.wall,
                 kind,
                 &setup.tool,
                 &setup.geo,
@@ -208,7 +205,7 @@ impl Strategy for Profile {
 
         // start points the user placed on the shapes: each profile ring begins at the one nearest to it
         let starts = start_points(&input.shapes);
-        let reach = setup.rr * 1.5 + o.w_leave.unwrap_or(0.0).max(0.0) + 2.0;
+        let reach = setup.rr * 1.5 + ps.start_slack + 2.0;
         apply_starts(&mut jobs, &starts, reach, setup.ctx.rev);
         apply_starts(&mut fin, &starts, reach, setup.ctx.rev);
 
@@ -276,7 +273,7 @@ impl Strategy for Profile {
                 "internal: wrong prepared state for Profile".into(),
             ));
         };
-        let (o, k) = (&input.params, input.k);
+        let k = input.k;
         let ready = match pp {
             ProfilePrep::Empty => return Ok(Planned::empty(from)),
             ProfilePrep::NoToolpath(info) => {
@@ -301,6 +298,8 @@ impl Strategy for Profile {
             }
             ProfilePrep::Ready(ready) => ready,
         };
+        let op = input.resolved()?;
+        let (_, ps) = settings(op)?;
         let mut b = PathBuilder::new(k, from);
         b.tool(0, ready.ctx.sz);
         b.op_comment(op_header_comment(
@@ -343,11 +342,11 @@ impl Strategy for Profile {
                 &mut fin,
                 &ready.region,
                 &ready.fz,
-                o.f_pass.is_some(),
+                ps.wall.finish.as_ref().is_some_and(|f| f.step.is_some()),
                 k,
             );
         }
-        b.pause(o.pause.as_deref(), k, ready.ctx.sz);
+        b.pause(op.common.pause.as_deref(), k, ready.ctx.sz);
         let (mut path, marks, lead_skipped, helix_skipped) = b.finish();
         corner_slow::apply(&mut path, ready.ctx.dia * 0.75, ready.ctx.slow);
         Ok(Planned {
@@ -360,4 +359,14 @@ impl Strategy for Profile {
             produced: true,
         })
     }
+}
+
+/// The common and Profile settings of a resolved Profile operation (its cutting settings are `prepare_cut`'s).
+fn settings(op: &ResolvedOp) -> Result<(&CommonCutSettings, &ProfileSettings), GenError> {
+    op.profile().ok_or_else(|| {
+        GenError::Failed(format!(
+            "internal: no Profile settings for {}",
+            op.common.op_kind
+        ))
+    })
 }

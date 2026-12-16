@@ -25,7 +25,6 @@
 47686 src/relief.rs
 42171 src/shapes/ops.rs
 56136 src/text.rs
-44441 src/toolpath/cache.rs
 50915 src/toolpath/mod.rs
 41606 src/toolpath/strategy/vcarve.rs
 42759 src/toolpath/strategy/vcarve/arc_guard.rs

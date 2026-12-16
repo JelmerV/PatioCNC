@@ -6,17 +6,21 @@
 //! clamps applied, the operation's custom feeds applied to its tool, every kind-exclusive value under its own [`KindSettings`]. It
 //! is never stored and never written back.
 //!
-//! Ported so far (Ext 7b): Draw ([`DrawSettings`]) and Drill ([`CommonCutSettings`], the values `prepare_cut` reads for every
-//! cutting kind, plus [`DrillSettings`]). The other kinds are resolved to their [`CommonSettings`] (and the cutting ones to their
-//! [`CommonCutSettings`]); their strategies still read the rest from `OpInput::params` until Ext 7c ports them.
+//! Ported so far: Draw ([`DrawSettings`]) and Drill ([`CommonCutSettings`], the values `prepare_cut` reads for every cutting kind,
+//! plus [`DrillSettings`]) in Ext 7b; Profile ([`ProfileSettings`]) and Pocket ([`PocketSettings`]), which share how their walls
+//! are cut ([`WallSettings`]), in Ext 7c. The other kinds are resolved to their [`CommonSettings`] (and the cutting ones to their
+//! [`CommonCutSettings`]); their strategies still read the rest from `OpInput::params` until Ext 7c ports them ([`is_ported`]).
 //!
-//! [`resolve`] is a function of its three arguments only, all of which are in the operation's prepare key
-//! (`toolpath::cache::prep_key`), so the resolved settings are covered by that key without being hashed again. It is called only
-//! by `toolpath::input::resolve`, once per operation and generation (`opsettings::tests::settings_are_resolved_once`).
+//! [`resolve`] is a function of its three arguments only. For a ported kind the operation's prepare key
+//! (`toolpath::cache::prep_key`) hashes the [`ResolvedOp`] in place of those arguments' operation settings and tools, so a value
+//! the kind does not use no longer invalidates it; for the other kinds it hashes the arguments. It is called only by
+//! `toolpath::input::resolve`, once per operation and generation (`opsettings::tests::settings_are_resolved_once`).
 use crate::i18n::tr_f;
 use crate::model::{CustomFeeds, Limits, OpParams, Tool};
+use crate::modes::CutDir;
 use crate::opkind::OpKind;
 use crate::toolpath::input::{OpEnv, OpTools};
+use serde::Serialize;
 
 /// How far above the stock an air cut runs: 10 mm, or more when the operation is deeper than that, so that even its lowest move
 /// stays 2 mm above the stock.
@@ -31,15 +35,29 @@ pub fn custom_feeds(cf: &CustomFeeds, tool: &Tool, limits: &Limits) -> (Tool, St
     (limits.hold(&asked), limits.hold_text(&asked))
 }
 
-/// An operation's settings as a cut uses them.
-#[derive(Debug, Clone, PartialEq)]
+/// The kinds whose strategies read their settings and tools only through their [`ResolvedOp`]: their prepare key hashes it in
+/// place of `OpInput::params` and `OpInput::tools` (`toolpath::input::OpInput`'s serialization).
+pub fn is_ported(kind: OpKind) -> bool {
+    matches!(
+        kind,
+        OpKind::Draw
+            | OpKind::Drill
+            | OpKind::Outside
+            | OpKind::Inside
+            | OpKind::Online
+            | OpKind::Pocket
+    )
+}
+
+/// An operation's settings as a cut uses them. Serialized only into the prepare key of a ported kind ([`is_ported`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ResolvedOp {
     pub common: CommonSettings,
     pub kind: KindSettings,
 }
 
 /// What every kind has, with the same meaning in each.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CommonSettings {
     pub op_kind: OpKind,
     /// The total depth below the top of the stock (*Pen down* for Draw), mm, as entered.
@@ -51,19 +69,22 @@ pub struct CommonSettings {
 }
 
 /// The kind-exclusive settings of an operation.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum KindSettings {
     Draw(Box<DrawSettings>),
     Drill(Box<CommonCutSettings>, DrillSettings),
-    /// A cutting kind Ext 7c has not ported yet (Profile, Pocket, V-carve, Bore, Inlay, Plug): only what `prepare_cut` reads for
-    /// every cutting kind is resolved; its strategy reads the rest from `OpInput::params`.
+    /// Outside, Inside and On line.
+    Profile(Box<CommonCutSettings>, Box<ProfileSettings>),
+    Pocket(Box<CommonCutSettings>, Box<PocketSettings>),
+    /// A cutting kind Ext 7c has not ported yet (V-carve, Bore, Inlay, Plug): only what `prepare_cut` reads for every cutting kind
+    /// is resolved; its strategy reads the rest from `OpInput::params`.
     Cut(Box<CommonCutSettings>),
     /// Relief, Photo and Flute, not ported yet: their strategies read `OpInput::params`.
     Unported,
 }
 
 /// What `prepare_cut` reads for every cutting kind.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CommonCutSettings {
     /// The main tool, held to the machine's limits, with the operation's custom feeds and speeds applied and held again.
     pub tool: Tool,
@@ -76,10 +97,107 @@ pub struct CommonCutSettings {
     /// The depth per pass asked for (a drill's peck): the operation's own when positive, else the tool's, mm. A V-carve takes no
     /// more than its tool allows (`prepare_cut`).
     pub pass: f64,
+    /// Ramp into the cut instead of plunging, where the path allows it.
+    pub ramp: bool,
+    /// Which way the cutter goes round a shape (any `dir` but `conv` climbs, [`CutDir::of`]).
+    pub dir: CutDir,
+}
+
+/// How a Profile (outside or inside) or a Pocket cuts its walls. A profile on the line has none of these: every value is off.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WallSettings {
+    /// The relief cut into the walls' sharp inside corners; `None`: the tool leaves them round.
+    pub corners: Option<Corners>,
+    /// Stock left on the walls by the depth passes and cut away by a finishing pass; `None`: the walls are cut to size at once.
+    pub finish: Option<WallFinish>,
+    /// Enter with a helix where there is room.
+    pub helix: Option<Helix>,
+    /// The feed in tight corners, as a fraction of the normal feed: the operation's percentage when between 0 and 100, else 0 (no
+    /// slowing).
+    pub slow: f64,
+}
+
+/// The relief in a wall's sharp inside corners.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Corners {
+    Dogbone,
+    TBone,
+}
+
+/// Stock left on the walls for a finishing pass.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WallFinish {
+    /// How much is left, mm: the operation's (positive) value, at most 2 mm.
+    pub leave: f64,
+    /// The finishing pass's step down as entered: `None` follows the depth passes (one pass when the tool's cut length reaches the
+    /// bottom), a positive value steps down at most that far (and no further than the tool's cut length), any other value takes
+    /// the full depth at once (`toolpath::plan::finish_depths`).
+    pub step: Option<f64>,
+}
+
+/// A helical entry.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Helix {
+    /// The circle's diameter, % of the tool: the operation's when positive, else 100; 20 to 400.
+    pub dia_pct: f64,
+    /// The steepest descent, degrees: the operation's when positive, else 3; 0.5 to 45.
+    pub angle: f64,
+}
+
+/// A Profile operation's own settings beside its [`CommonCutSettings`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProfileSettings {
+    pub wall: WallSettings,
+    /// Holding tabs, when asked for; whether they fit under the depth is the strategy's to say.
+    pub tabs: Option<TabSettings>,
+    /// The radius of the lead-in and lead-out arcs, mm, outside and inside: the operation's when positive, else 0 (none).
+    pub lead: f64,
+    /// How far, beyond 1.5 tool radii and 2 mm, a start point placed on a shape may be from the cut and still start it: the stock
+    /// to leave as entered (not held to 2 mm, and also on the line), never negative, mm.
+    pub start_slack: f64,
+}
+
+/// A profile's holding tabs. Where they go (evenly spaced, or the manual tabs resolved into `OpInput::manual_tabs`) is not here.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TabSettings {
+    /// How high a tab stands above the bottom of the cut, mm (default 2).
+    pub height: f64,
+    /// The length of a tab along the cut, mm (default 5).
+    pub width: f64,
+    /// How many tabs on each shape (default 4; rounded, at least 1, fewer when the shape is short).
+    pub count: f64,
+}
+
+/// A Pocket operation's own settings beside its [`CommonCutSettings`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PocketSettings {
+    pub wall: WallSettings,
+    pub clearing: Clearing,
+    /// The cleanup tool for the corners and narrow parts (`ToolRoles`' [`crate::role::Second::Rest`]), when one is chosen.
+    pub rest: Option<RestTool>,
+}
+
+/// How a pocket clears its inside.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum Clearing {
+    /// Offset rings with the tool's stepover.
+    Rings,
+    /// Rings with their corners rounded, at this stepover (% of the tool): the operation's when positive, else 12; 2 to 40.
+    Adaptive { stepover: f64 },
+    /// Trochoidal loops: each moves on this far, % of the tool (the operation's when positive, else 20; 3 to 60).
+    Trochoidal { step_pct: f64 },
+}
+
+/// A pocket's cleanup tool, held to the machine's limits (it has no custom feeds).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum RestTool {
+    /// The chosen tool is not in the tool list (a note says so).
+    Missing,
+    Tool(Box<Tool>),
 }
 
 /// A Draw operation's settings, effective values only (the user-authored `Option`s stay in [`OpParams`]).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DrawSettings {
     /// The pen, held to the machine's limits (Draw has no custom feeds).
     pub pen: Tool,
@@ -102,7 +220,7 @@ pub struct DrawSettings {
 }
 
 /// How a Draw operation fills its closed shapes.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct HatchSettings {
     /// Direction of the lines, degrees counter-clockwise from the X axis.
     pub angle: f64,
@@ -115,7 +233,7 @@ pub struct HatchSettings {
 }
 
 /// A Drill operation's own settings beside its [`CommonCutSettings`] (whose `pass` is the peck).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DrillSettings {
     /// How far above `z0` the drill lifts to move between holes: the job's safe height, at most 1 mm.
     pub hop: f64,
@@ -123,7 +241,7 @@ pub struct DrillSettings {
 
 /// Why an operation's settings cannot be cut. The strategy reports the first one, after its own checks of the shapes (an operation
 /// without shapes is a note, not an error).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Diag {
     /// Draw without a pen.
     NoPen,
@@ -181,14 +299,17 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
                 hop: env.safe.min(1.0),
             },
         ),
-        OpKind::Outside
-        | OpKind::Inside
-        | OpKind::Online
-        | OpKind::Pocket
-        | OpKind::VCarve
-        | OpKind::Bore
-        | OpKind::Inlay
-        | OpKind::Plug => KindSettings::Cut(Box::new(cut(p, tools, env, z0)?)),
+        OpKind::Outside | OpKind::Inside | OpKind::Online => {
+            KindSettings::Profile(Box::new(cut(p, tools, env, z0)?), Box::new(profile(p)))
+        }
+        OpKind::Pocket => {
+            let c = cut(p, tools, env, z0)?;
+            let pocket = pocket(p, tools);
+            KindSettings::Pocket(Box::new(c), Box::new(pocket))
+        }
+        OpKind::VCarve | OpKind::Bore | OpKind::Inlay | OpKind::Plug => {
+            KindSettings::Cut(Box::new(cut(p, tools, env, z0)?))
+        }
         OpKind::Relief | OpKind::Photo | OpKind::Flute => KindSettings::Unported,
     };
     Ok(ResolvedOp { common, kind })
@@ -253,15 +374,132 @@ fn cut(
         held,
         z0,
         safe_z: env.safe + z0,
+        ramp: p.ramp,
+        dir: p.cut_dir(),
     })
+}
+
+/// The walls of a Profile outside or inside, or of a Pocket (a profile on the line has none: [`WallSettings::NONE`]).
+fn wall(p: &OpParams) -> WallSettings {
+    WallSettings {
+        corners: match p.corners.as_deref() {
+            Some("dogbone") => Some(Corners::Dogbone),
+            Some("tbone") => Some(Corners::TBone),
+            _ => None,
+        },
+        finish: p
+            .w_leave
+            .filter(|v| *v > 0.0)
+            .map(|v| v.min(2.0))
+            .map(|leave| WallFinish {
+                leave,
+                step: p.f_pass,
+            }),
+        helix: p.helix.then(|| Helix {
+            dia_pct: p
+                .helix_d
+                .filter(|v| *v > 0.0)
+                .unwrap_or(100.0)
+                .clamp(20.0, 400.0),
+            angle: p
+                .helix_a
+                .filter(|v| *v > 0.0)
+                .unwrap_or(3.0)
+                .clamp(0.5, 45.0),
+        }),
+        slow: p
+            .cslow
+            .filter(|v| *v > 0.0 && *v < 100.0)
+            .map_or(0.0, |v| v / 100.0),
+    }
+}
+
+impl WallSettings {
+    /// Walls cut to size at once, round corners, no helix, no slowing: a profile on the line.
+    pub const NONE: WallSettings = WallSettings {
+        corners: None,
+        finish: None,
+        helix: None,
+        slow: 0.0,
+    };
+}
+
+fn profile(p: &OpParams) -> ProfileSettings {
+    let walls = p.kind != OpKind::Online;
+    ProfileSettings {
+        wall: if walls { wall(p) } else { WallSettings::NONE },
+        tabs: p.tabs.then(|| TabSettings {
+            height: p.tab_h.unwrap_or(2.0),
+            width: p.tab_w.unwrap_or(5.0),
+            count: p.tab_n.unwrap_or(4.0),
+        }),
+        lead: if walls {
+            p.lead.filter(|r| *r > 0.0).unwrap_or(0.0)
+        } else {
+            0.0
+        },
+        start_slack: p.w_leave.unwrap_or(0.0).max(0.0),
+    }
+}
+
+fn pocket(p: &OpParams, tools: &OpTools) -> PocketSettings {
+    PocketSettings {
+        wall: wall(p),
+        clearing: if p.adaptive {
+            Clearing::Adaptive {
+                stepover: p
+                    .adaptive_so
+                    .filter(|v| *v > 0.0)
+                    .unwrap_or(12.0)
+                    .clamp(2.0, 40.0),
+            }
+        } else if p.troch {
+            Clearing::Trochoidal {
+                step_pct: p
+                    .troch_so
+                    .filter(|v| *v > 0.0)
+                    .unwrap_or(20.0)
+                    .clamp(3.0, 60.0),
+            }
+        } else {
+            Clearing::Rings
+        },
+        rest: p.roles().second.id().map(|_| match &tools.second {
+            Some(t) => RestTool::Tool(Box::new(t.clone())),
+            None => RestTool::Missing,
+        }),
+    }
 }
 
 impl ResolvedOp {
     /// The common cutting settings, for every kind `prepare_cut` serves.
     pub fn cut(&self) -> Option<&CommonCutSettings> {
         match &self.kind {
-            KindSettings::Drill(c, _) | KindSettings::Cut(c) => Some(c.as_ref()),
+            KindSettings::Drill(c, _)
+            | KindSettings::Profile(c, _)
+            | KindSettings::Pocket(c, _)
+            | KindSettings::Cut(c) => Some(c.as_ref()),
             KindSettings::Draw(_) | KindSettings::Unported => None,
+        }
+    }
+    pub fn profile(&self) -> Option<(&CommonCutSettings, &ProfileSettings)> {
+        match &self.kind {
+            KindSettings::Profile(c, s) => Some((c.as_ref(), s.as_ref())),
+            _ => None,
+        }
+    }
+    pub fn pocket(&self) -> Option<(&CommonCutSettings, &PocketSettings)> {
+        match &self.kind {
+            KindSettings::Pocket(c, s) => Some((c.as_ref(), s.as_ref())),
+            _ => None,
+        }
+    }
+    /// How the walls are cut: a Profile's or a Pocket's [`WallSettings`].
+    pub fn wall(&self) -> Option<&WallSettings> {
+        match &self.kind {
+            KindSettings::Profile(_, s) => Some(&s.wall),
+            KindSettings::Pocket(_, s) => Some(&s.wall),
+            _ => None,
         }
     }
     pub fn draw(&self) -> Option<&DrawSettings> {

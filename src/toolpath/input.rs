@@ -8,7 +8,9 @@
 //! a name and a diameter; a V-carve's plan and its safety proofs get a [`PlanEnv`] (raw and effective machine travel, holder, stock,
 //! clamps, [`MotionEnv`]). `OpInput` serializes to exactly these values: the prepare key hashes it without the [`PlanEnv`]
 //! ([`super::cache::prep_key`]) and the plan key hashes the [`PlanEnv`] ([`super::cache::plan_key`]), so a value a strategy reads
-//! cannot be missing from its stage's key and a value none reads cannot invalidate a cached operation. The source check `toolpath::tests::strategies_read_only_their_resolved_inputs` keeps strategies from reaching
+//! cannot be missing from its stage's key and a value none reads cannot invalidate a cached operation. An operation's settings and
+//! tools are resolved once into [`OpInput::op`] (`opsettings::resolve`, with `role::ToolRoles` naming the tools); a kind whose
+//! strategy reads only those ([`crate::opsettings::is_ported`]) is keyed by them in place of the authored `params` and `tools`. The source check `toolpath::tests::strategies_read_only_their_resolved_inputs` keeps strategies from reaching
 //! back into the project.
 //!
 //! Machine limits are applied here, once: [`resolve`] holds every tool it hands out to [`Limits`], and [`held_tool_notes`] words what
@@ -274,25 +276,25 @@ pub fn reads_plan_env(kind: OpKind) -> bool {
     kind == OpKind::VCarve
 }
 
-fn imperial<S: Serializer>(u: &Units, s: S) -> Result<S::Ok, S::Error> {
-    s.serialize_bool(*u == Units::Imperial)
-}
-
-/// Everything a strategy reads for one operation, built by [`resolve`]. Every field is in a key: `plan` in the plan key, every other
-/// field in the prepare key (its serialization).
-#[derive(serde::Serialize)]
+/// Everything a strategy reads for one operation, built by [`resolve`]. Every value a strategy reads is in a key: `plan` in the plan
+/// key, the rest in the prepare key (the serialization, below).
 pub struct OpInput<'a> {
     /// The operation's index (its notes and comments say "Op k+1").
     pub k: usize,
+    /// The operation's kind: which strategy cuts it.
+    pub kind: OpKind,
     /// The operation's parameters with the references that are not computational cleared: the preset link (only a name), the layers
     /// it cuts (already resolved into `shapes` by `expand::cutting`) and the manual tabs (given resolved in `manual_tabs`: a tab names
-    /// its shape by id, which must never decide a cut).
+    /// its shape by id, which must never decide a cut). Read only by the strategies of the kinds not ported to `op` yet
+    /// ([`crate::opsettings::is_ported`]); keyed only for them.
     pub params: OpParams,
     /// Manual tabs, resolved to points on their shapes (mm). `None`: evenly spaced tabs; `Some(vec![])`: manual placement with no tab
     /// placed on a shape this operation cuts.
     pub manual_tabs: Option<Vec<[f64; 2]>>,
     /// The shapes this operation cuts, in project order.
     pub shapes: Vec<Contour<'a>>,
+    /// The tools of the operation's roles ([`crate::role::ToolRoles`]), held to the machine's limits. Like `params`, read and keyed
+    /// only for the kinds not ported yet; a ported kind's tools are in `op`.
     pub tools: OpTools,
     /// For Pocket and Profile inside: the library tools of the main tool's kind (flat, ball…) with a diameter, in library order, for the
     /// "your … fits" advice when the tool is too wide. Empty for every other kind.
@@ -300,16 +302,41 @@ pub struct OpInput<'a> {
     /// The relief model, for Relief and Photo operations only.
     pub relief: Option<HeightMap<'a>>,
     pub env: OpEnv,
-    #[serde(serialize_with = "imperial")]
     pub units: Units,
-    /// What the plan and its safety proofs read beyond `env`, for the kinds that read it ([`reads_plan_env`]). Skipped here: the plan
-    /// key hashes it on its own ([`super::cache::plan_key`]), so it never invalidates prepared geometry.
-    #[serde(skip)]
+    /// What the plan and its safety proofs read beyond `env`, for the kinds that read it ([`reads_plan_env`]). Not in the
+    /// serialization: the plan key hashes it on its own ([`super::cache::plan_key`]), so it never invalidates prepared geometry.
     pub plan: Option<PlanEnv>,
     /// The operation's settings as the cut uses them (`opsettings::resolve` of `params`, `tools` and `env`), or why it cannot be
-    /// cut. Skipped here: it is a function of those three fields, which are in the prepare key. Read it through [`OpInput::resolved`].
-    #[serde(skip)]
+    /// cut. Read it through [`OpInput::resolved`].
     pub op: Result<ResolvedOp, Vec<Diag>>,
+}
+
+impl Serialize for OpInput<'_> {
+    /// The prepare key's values ([`super::cache::prep_key`]): everything but `plan`. A ported kind
+    /// ([`crate::opsettings::is_ported`]) is keyed by its resolved settings `op` (or the reasons it cannot be cut) in place of
+    /// `params` and `tools`, so a setting its kind does not use, or a tool none of its roles names, keeps its key; any other kind
+    /// by `params` and `tools`, which `op` is a function of (with `env`).
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("OpInput", 10)?;
+        st.serialize_field("k", &self.k)?;
+        st.serialize_field("kind", &self.kind)?;
+        if crate::opsettings::is_ported(self.kind) {
+            st.serialize_field("op", &self.op)?;
+            st.skip_field("params")?;
+            st.skip_field("tools")?;
+        } else {
+            st.skip_field("op")?;
+            st.serialize_field("params", &self.params)?;
+            st.serialize_field("tools", &self.tools)?;
+        }
+        st.serialize_field("manual_tabs", &self.manual_tabs)?;
+        st.serialize_field("shapes", &self.shapes)?;
+        st.serialize_field("alternatives", &self.alternatives)?;
+        st.serialize_field("relief", &self.relief)?;
+        st.serialize_field("env", &self.env)?;
+        st.serialize_field("units", &(self.units == Units::Imperial))?;
+        st.end()
+    }
 }
 
 impl OpInput<'_> {
@@ -352,11 +379,12 @@ pub fn resolve<'a>(
     let o = data.ops.get(k)?;
     let find = |id: &str| data.tools.iter().find(|t| t.id == id);
     let held = |t: Option<&Tool>| t.map(|t| cut_tool(t, &env.limits));
-    let main = find(&o.p.tool);
+    let roles = o.p.roles();
+    let main = find(roles.main);
     let tools = OpTools {
         main: held(main),
-        second: held(o.p.second_tool().and_then(find)),
-        detail: held(o.p.detail_tool().and_then(find)),
+        second: held(roles.second.id().and_then(find)),
+        detail: held(roles.detail.and_then(find)),
     };
     let manual_tabs = o.p.tab_pts.as_ref().map(|tp| {
         tp.iter()
@@ -370,6 +398,7 @@ pub fn resolve<'a>(
     params.layers.clear();
     Some(OpInput {
         k,
+        kind: o.p.kind,
         manual_tabs,
         shapes: data
             .loops

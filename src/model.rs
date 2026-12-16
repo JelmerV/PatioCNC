@@ -3,7 +3,6 @@
 //! feeds are mm/min, and loop points are integers in 1/1000 mm.
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::modes::{CutDir, XyZero, ZZero};
-use crate::opkind::OpKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -964,22 +963,6 @@ pub struct Operation {
 }
 
 impl OpParams {
-    /// The operation's second tool: the flat end mill of an inlay or relief (`tool2`), or the cleanup cutter of a pocket (`rest`).
-    pub fn second_tool(&self) -> Option<&str> {
-        if self.kind == OpKind::Pocket {
-            self.rest.as_deref()
-        } else {
-            self.tool2.as_deref()
-        }
-    }
-    /// The flat end mill of a V-carve with a flat depth ("Clear with"): it roughs the carve before the V-bit.
-    pub fn flat_mill(&self) -> Option<&str> {
-        if self.kind == OpKind::VCarve && self.flat.is_some_and(|f| f > 1e-6) {
-            self.tool2.as_deref()
-        } else {
-            None
-        }
-    }
     /// Flat-floor maximum stepdown. An explicit setting replaces the shared pass limit,
     /// while older projects keep using the smaller of the operation and tool limits.
     pub fn vcarve_clear_pass(&self, tool: &Tool) -> f64 {
@@ -1011,13 +994,9 @@ impl OpParams {
     pub fn cut_dir(&self) -> CutDir {
         CutDir::of(&self.dir)
     }
-    /// The operation's third tool: the small ball nose that finishes the detail of a relief (`rest`).
-    pub fn detail_tool(&self) -> Option<&str> {
-        if self.kind == OpKind::Relief {
-            self.rest.as_deref()
-        } else {
-            None
-        }
+    /// Which tool fills each of the operation's roles ([`crate::role::ToolRoles`]).
+    pub fn roles(&self) -> crate::role::ToolRoles<'_> {
+        crate::role::ToolRoles::of(self)
     }
 }
 

@@ -52,3 +52,23 @@ Found on `main`, kept as they are (each would change output the gates pin), for 
 - **A duplicated `job.post` key switches the dialect rule off** (P05): the rule's own parse of the text fails on the duplicate, the
   project gets no machine copy and exports as GRBL (CLI exit 0) where a single `job.post` refuses the export. No version of the
   app writes a duplicate key. Pinned in 8.2, where the rule moves.
+
+### 8.2 Compat module
+
+The air cut (P04) and the job dialect (P05) moved verbatim into `persistence::compat` (`air_cut_onto_operations`,
+`machine_for_job_dialect`), beside the tab-anchor rule; each rule is tagged `compat(L-PROJ-01..04)` (the `ops` alias in
+`model::LoopData::ops` included) with its row in `docs/legacy.md`. The dialect rule's own full parse of the text is gone: one
+`compat::Probe` reads the text once, keeping `data.job` and `data.ops` as raw slices (serde_json's `raw_value` feature, no new
+crate, `Cargo.lock` unchanged), and each text rule parses only its slice with the same types as before. That keeps every rule's
+behaviour exact, even on input that makes another rule's parse fail (pinned by `arch_persistence::compat`). The air rule needs no
+text. No old machine is converted, no post is set, and there is no `legacy` feature.
+
+Gates: baseline comparison identical (all 43 inputs) but for the two decided fixes; 8.0 tests pass; goldens and `tests/data/`
+untouched; the same errors.
+
+The duplicated `job.post` finding of 8.1: **fixed in this slice on your decision**, the dialect rule fails closed. A job whose
+old keys cannot be read (a key given twice, the only way that parse fails once the file has loaded) counts as naming a dialect: the
+project gets a machine copy without a post and cannot export, exactly like the same project with the key once (same saved bytes,
+same CLI note and error). The baseline comparison differs in that input alone (and in the 8.1 label fix). Pinned by
+`arch_persistence::compat::a_job_whose_old_keys_cannot_be_read_names_a_dialect` and
+`the_cli_refuses_to_export_a_project_whose_job_has_its_post_twice`.

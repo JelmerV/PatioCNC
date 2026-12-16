@@ -6,7 +6,9 @@
 //! `// characterization: current behaviour, see ...` comment.
 //!
 //! The gaps the [model plan](../docs/plans/model.md#r24-persistence) lists as G1-G13 are pinned here (G2, G3) and in the
-//! submodules: `old_air_cut` (G1), `gaps` (G4, G5, G8, G11-G13). `report` pins the load report of slice 8.1. G6, G7, G9 and G10 need the app: `gui/src/app/tests/persistence.rs`.
+//! submodules: `old_air_cut` (G1), `gaps` (G4, G5, G8, G11-G13). `report` pins the load report of slice 8.1, `compat` the text
+//! probe of slice 8.2. G6, G7, G9 and G10 need the app: `gui/src/app/tests/persistence.rs`.
+mod compat;
 mod gaps;
 mod old_air_cut;
 mod report;

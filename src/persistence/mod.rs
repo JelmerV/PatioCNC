@@ -7,7 +7,7 @@
 pub mod compat;
 
 use crate::model::{ProjectData, ProjectFile};
-use crate::{i18n, ids, legacy, model, opkind, shapes};
+use crate::{i18n, ids, legacy, opkind, shapes};
 
 /// What loading changed in a project that the person should be told about. The text is its `Display`, worded for the person (the
 /// CLI prints it after `note: `, the app shows it as a warning).
@@ -52,24 +52,16 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     check_operation_ids(&f.data)?;
     let mut f = f;
     f.app = "patio-cnc".into();
-    // the project-wide air-cut switch of older projects goes onto each operation: dropping it would cut what was meant as an air cut
-    if f.data.job.air {
-        for o in f.data.ops.iter_mut() {
-            o.p.air = true;
-        }
-        f.data.job.air = false;
-    }
-    if f.data.machine.is_none() && job_names_a_dialect(json) {
-        f.data.machine = Some(model::Machine {
-            post: None,
-            ..model::Machine::default()
-        });
-    }
+    // the historical shapes, translated once here (`compat`, each rule a row in docs/legacy.md): the rules that read the text read
+    // it through one probe
+    let probe = compat::Probe::read(json);
+    compat::air_cut_onto_operations(&mut f.data);
+    compat::machine_for_job_dialect(&mut f.data, &probe);
     ids::normalize(&mut f.data);
     shapes::repair_refs(&mut f.data);
     shapes::linked::refresh(&mut f.data);
     let mut notes = Vec::new();
-    let old_tabs = compat::old_tab_ops(json);
+    let old_tabs = probe.old_tab_ops();
     compat::even_tabs_for_lost_anchors(&mut f.data, &old_tabs);
     if !old_tabs.is_empty() {
         notes.push(Note::OldTabs(
@@ -97,28 +89,4 @@ fn check_operation_ids(d: &ProjectData) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Whether the project's job has `post` or `numbered`, the dialect and the line numbers of versions before 0.8.0 (read with
-/// `IgnoredAny`, so nothing else of the project is kept).
-fn job_names_a_dialect(json: &str) -> bool {
-    use serde::de::IgnoredAny;
-    #[derive(serde::Deserialize)]
-    struct File {
-        data: Data,
-    }
-    #[derive(serde::Deserialize)]
-    struct Data {
-        #[serde(default)]
-        job: Option<Job>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Job {
-        post: Option<IgnoredAny>,
-        numbered: Option<IgnoredAny>,
-    }
-    serde_json::from_str::<File>(json)
-        .ok()
-        .and_then(|f| f.data.job)
-        .is_some_and(|j| j.post.is_some() || j.numbered.is_some())
 }

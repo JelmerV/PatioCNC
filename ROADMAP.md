@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Fit joints J1–J5**: find finger joints and slots in a drawing and make them adjustable (thickness, clearance, finger width), ported from the maintainer's slotfit ([fit joints plan](docs/plans/fit-joints.md)). Ext 5 (dependency-driven generators, 5a–5j, with the maintainer's decisions D1–D5 and the approved [saved records](docs/plans/generators.md#persisted-contract)) is done. Then Ext 6 (importers, import passes and checks). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Fit joints J2–J5**: the detectors, keys, confidence and mates (J2), then adjustment, the generator and the tool, ported from the maintainer's slotfit ([fit joints plan](docs/plans/fit-joints.md)); J1 (segments, measures, design thickness) is done. Ext 5 (dependency-driven generators, 5a–5j, with the maintainer's decisions D1–D5 and the approved [saved records](docs/plans/generators.md#persisted-contract)) is done. Then Ext 6 (importers, import passes and checks). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

@@ -596,11 +596,20 @@ fn near(a: P, b: P) -> bool {
 /// Join open paths whose ends touch into longer paths; a chain that returns to its start is closed.
 fn join(paths: Vec<Path>) -> Vec<Path> {
     let (mut done, open): (Vec<Path>, Vec<Path>) = paths.into_iter().partition(|p| p.closed);
-    let mut open: Vec<Option<Path>> = open
-        .into_iter()
-        .filter(|p| p.pts.len() >= 2)
-        .map(Some)
-        .collect();
+    // a piece drawn twice (either way round) is kept once: chaining both would run out and back along it, and the
+    // outline it belongs to would never close
+    let same = |a: &[P], b: &[P]| {
+        a.len() == b.len()
+            && (a.iter().zip(b).all(|(p, q)| near(*p, *q))
+                || a.iter().zip(b.iter().rev()).all(|(p, q)| near(*p, *q)))
+    };
+    let mut kept: Vec<Path> = Vec::with_capacity(open.len());
+    for p in open.into_iter().filter(|p| p.pts.len() >= 2) {
+        if !kept.iter().any(|k| same(&k.pts, &p.pts)) {
+            kept.push(p);
+        }
+    }
+    let mut open: Vec<Option<Path>> = kept.into_iter().map(Some).collect();
     for s in 0..open.len() {
         let Some(mut chain) = open[s].take() else {
             continue;
@@ -796,6 +805,24 @@ mod tests {
         assert_eq!(r.loops.len(), 1);
         assert!(shapes::is_circle(&r.loops[0]));
         assert!((r.width_mm - 10.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_line_drawn_twice_still_closes_its_outline() {
+        // a 10 x 5 rectangle of four lines, the bottom one written a second time the other way round (slotfit's samples
+        // are made messy this way): chaining both ran out and back along it and left the rectangle open
+        let body = [
+            line([0.0, 0.0], [10.0, 0.0]),
+            line([10.0, 0.0], [0.0, 0.0]),
+            line([10.0, 0.0], [10.0, 5.0]),
+            line([10.0, 5.0], [0.0, 5.0]),
+            line([0.0, 5.0], [0.0, 0.0]),
+        ]
+        .concat();
+        let r = import(&dxf(4, &body)).unwrap();
+        assert_eq!(r.loops.len(), 1);
+        assert!(r.loops[0].closed());
+        assert_eq!(r.loops[0].pts.len(), 8, "{:?}", r.loops[0].pts);
     }
 
     #[test]

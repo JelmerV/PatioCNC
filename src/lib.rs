@@ -26,6 +26,7 @@ pub mod dxf;
 pub mod expand;
 pub mod feeds;
 pub mod fingerprint;
+pub mod fit_joints;
 pub mod flute;
 pub mod gcodelink;
 pub mod generators;

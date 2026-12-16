@@ -28,7 +28,8 @@ pub fn old_tab_ops(json: &str) -> Vec<(usize, String)> {
     }
     #[derive(Deserialize, Default)]
     struct Params {
-        #[serde(default)]
+        /// The operation's kind, as files keep it (`p.type`): an unnamed operation is called by its kind and number.
+        #[serde(default, rename = "type")]
         kind: String,
         #[serde(default, rename = "tabPts")]
         tab_pts: Option<Vec<serde_json::Map<String, serde_json::Value>>>,

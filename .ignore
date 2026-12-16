@@ -8,6 +8,7 @@ tests/golden/**/*.nc
 tests/golden/**/*.notes.txt
 tests/data/**/*.nc
 tests/fixtures/**/*.nc
+docs/devlog/**/*.nc
 
 # Generated or vendored listings
 THIRD-PARTY-LICENSES.txt

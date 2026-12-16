@@ -68,7 +68,7 @@ M4 uses exact drawing and project content equality. Selection, preview view fiel
 - 5a, **done (Ext 5a)**: registry, dependency index, order, coordinator (`generators`), one-step commit (`commands::regen`). Tests: `generators::tests`, `commands::tests::regen`, a GUI lint.
 - 5b, **done (Ext 5b)**: `generators::fingers` (a set per `FingerSpec.id`, reads `StockThickness`) replaces `refit_fingers`; stock edits run it (`commands::project::stock_following`). Tests: `generators::fingers::tests`.
 - 5c, **stopped** ([D1–D4](../devlog/sprint-2026-12-17/generators.md#waiting-for-the-maintainer)): adapt box, text, text-along-path and relief generators where appropriate. Separate explicit regeneration from automatic dependency-driven behavior; preserve existing file fields and user-visible behavior. Introduce generic provenance only with an approved persisted contract.
-- 5d: test stable output/member IDs, manual edit stale/detach, whole-group transformations, Part/local-frame behavior, dependency failures, tab/reference repair and undo/redo without recomputation. For heavy jobs, test stale/cancelled plans and atomic commit.
+- 5d, **done (Ext 5d)**: `tests/regen.rs` (G1) pins ids, manual edits, moves and turns, Parts, failures, tabs and linked results, undo/redo and staged plans; gaps in the sprint log.
 
 **Gate:** headless stock-thickness test reproduces finger refit, undo restores stock and geometry together, redo is deterministic and does not rerun generator; existing goldens unchanged. No generator mutation from idle frame callbacks. Any new behavior/export blocker is separately reviewed and tested.
 

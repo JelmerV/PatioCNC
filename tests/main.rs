@@ -63,6 +63,7 @@ mod pocket_ramp;
 mod post_exports;
 mod r5_properties;
 mod random_projects;
+mod regen;
 mod relief;
 mod relief_rapids;
 mod replay;

@@ -51,6 +51,29 @@ separately):
   through and the plates do not come free. Without D1 there is no record linking the operation to the box. A check that warns
   when an operation that cuts plain plates is shallower than the stock would not need D1; it is a new export behaviour to review.
 
+### 5d Generator tests
+
+`tests/regen.rs` (G1) drives the finger generator through the public commands: member ids, order and operations kept, and a
+thickness round trip giving the cut shapes back exactly; one step per change, undo restoring stock and fingers together and redo
+identical; a hand-edited set detached with its outline kept; a set moved as a whole cut again where it is; an unfit thickness
+leaving the shapes and noting it; explicit regeneration (`commands::regen::regenerate`) of one out-of-date set; a manual tab
+staying on its plate and a linked offset of a plate following in the same step; a plan staged on another thread refused when
+stale, committed as one step at its revision with the synchronous command's result, and a cancelled plan staging nothing. The
+unit tests of 5a and 5b keep the registry's contract and the run counters (undo and redo never regenerate).
+
+Found, and pinned as today's behaviour (each is a change to user-visible behaviour, so for the maintainer):
+
+- **A detached set says nothing.** The plan asks for a visible reason when a manual edit detaches a generated set; the finger
+  refit has always cleared `fj` silently. A note ("the fingers of these shapes were changed by hand, so they were not cut
+  again") would be new text in the stock card's warning line.
+- **A set turned as a whole is detached.** `FingerSpec` keeps no frame, and `joints::refit` matches the shapes against fingers
+  cut on their bounding box, so after a 90° turn (or a mirror) the next thickness change detaches the set. The plan's
+  group-frame fingerprint needs a persisted frame (D3-like provenance on `FingerSpec`).
+- **Fingers inside a Part are not cut again.** The generator, like `refit_fingers` before it, reads the drawing's own shapes;
+  a Part's definition keeps fingers for the thickness it was made at. Following them means editing Part definitions from the
+  coordinator (and deciding how instances report it).
+
 ## Waiting for the maintainer
 
-- D1–D4 above (5c).
+- D1–D4 (5c).
+- Whether to make the three behaviours found in 5d follow the plan (a note on detach, a group frame, Parts).

@@ -10,13 +10,12 @@ Protect project data and machine-safe output while making editing, generation an
 
 - [Editing and extension points](docs/plans/editing.md) follow ObjectId. Introduce reversible edits before replacing snapshots, then expose shared commands. The model plan owns typed settings and persistence.
 - [CAM and geometry](docs/plans/cam.md) builds on V-carve optimization and stabilization (#95), the V-carve clamp and collision refusals (#102) and explicit computational inputs with the staged pipeline (#98). Coordinate diagnostics and cancellation with settings. Bore (helical boring, with the generator's first native arcs) is implemented; its air and scrap check with the maintainer is still owed, and the native arc pilot can reuse its arc output.
-- [Drill head beside the routing spindle](docs/plans/drill-head.md) is a proposal pending approval: a tool's place on the machine (tool changer or drill head), carried to the post and the read-back. It needs a reference program from such a machine before the post and read-back steps.
 - [Reliability](docs/plans/reliability.md) builds on the R5 workload benchmarks and property and hostile-input tests (#96). Measure before optimizing. Independent fixtures can proceed without touching shared contracts.
 - [Automation](docs/plans/automation.md) waits for commands, revision checks and structured diagnostics. External adapters remain optional.
 - [Code structure](docs/plans/structure.md): move tests out of large files any time; split and regroup modules one file or folder per PR, at the points the plan names. No behaviour change.
 
 ## Product and distribution
 
-[Hardware checks, release follow-ups and deferred ideas](docs/plans/product.md) include outstanding dry-run safety work. [Workspace changes](docs/plans/workspace.md) are a proposal pending approval. Publication, signing and hardware claims require maintainer evidence.
+[Hardware checks, release follow-ups and deferred ideas](docs/plans/product.md) include outstanding dry-run safety work. [Workspace changes](docs/plans/workspace.md) are a proposal pending approval. [Drill head beside the routing spindle](docs/plans/drill-head.md) is a proposal too: a tool's place on the machine (tool changer or drill head), carried to the post and the read-back. Its decisions need approval, and its post and read-back steps need a reference program from such a machine. Publication, signing and hardware claims require maintainer evidence.
 
 R0 engineering foundations, R1 structural work and the rebrand are integrated. See [history](docs/README.md) for prior specifications. Branches, PRs and CI show execution state.

@@ -4,7 +4,7 @@ use super::super::geom::{off, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{
     apply_starts, assign_manual_tabs, finish_pass, mk_jobs, mk_jobs_cancel, no_toolpath_reason,
-    run_jobs, start_points, Job, OpCtx,
+    run_jobs, start_points, tabs_on_size, Job, OpCtx,
 };
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
@@ -328,6 +328,7 @@ impl Strategy for Profile {
                 .filter(|j| j.is_guard())
                 .map(|j| j.p.clone())
                 .collect();
+            tabs_on_size(&mut b, &ready.ctx, &mut jobs, &mut fin);
             run_jobs(
                 &mut b,
                 &ready.ctx,

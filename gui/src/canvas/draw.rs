@@ -286,12 +286,7 @@ pub(super) fn measure_point(app: &App, raw: [f64; 2], keys: Keys) -> Resolved {
 /// The resolved pointer of a placing tool before any click or drag: what the marker, the coordinates and the typed-value fields that
 /// follow the pointer use. None in the tools that pick shapes rather than places.
 pub(super) fn hover_target(app: &App, view: &View, raw: [f64; 2], keys: Keys) -> Option<Resolved> {
-    if let Some(h) = super::tools::hooks(app.canvas.mode) {
-        return (h.hover)(app, view, raw, keys);
-    }
-    // the tools that pick shapes rather than places; the others answer above (`tools`;
-    // `tools::tests::the_tools_the_match_leaves_out_have_hooks`)
-    None
+    (super::tools::hooks(app.canvas.mode).hover)(app, view, raw, keys)
 }
 
 /// Options of the active drawing tool, in a second bar under the palette so the palette itself stays compact.

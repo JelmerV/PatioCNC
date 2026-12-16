@@ -405,27 +405,8 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
     // hint line
     let hint = if let Some(s) = super::tools::session(app) {
         (s.hooks.hint)(app)
-    } else if let Some(h) = super::tools::hooks(app.canvas.mode) {
-        (h.hint)(app)
     } else {
-        match app.canvas.mode {
-            Mode::Select if app.selected_text().is_some() => {
-                tr("Double-click: edit the text \u{b7} drag to move \u{b7} Right-drag: pan")
-            }
-            Mode::Select => {
-                tr("Box →: enclosed · Box ←: touched · Shift-click: add/remove · Right-drag: pan")
-            }
-            // in the registry (`tools`; `tools::tests::the_tools_the_match_leaves_out_have_hooks`)
-            Mode::Node
-            | Mode::Line
-            | Mode::Rect
-            | Mode::Ellipse
-            | Mode::Polygon
-            | Mode::Point
-            | Mode::Text
-            | Mode::Measure
-            | Mode::Trim => "",
-        }
+        (super::tools::hooks(app.canvas.mode).hint)(app)
     };
     // while something is dragged, the keys that change the drag
     let dragging = match app.canvas.drag {

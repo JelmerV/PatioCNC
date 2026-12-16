@@ -368,6 +368,8 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         hover_op,
         drag_origin: input.drag_origin(&ctx, &view),
         press_at: ctx.input(|i| i.pointer.press_origin()),
+        interact_at: resp.interact_pointer_pos(),
+        latest_at: ctx.input(|i| i.pointer.latest_pos()),
     };
 
     // ---------------------------------------------------------------- interaction

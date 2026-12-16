@@ -4,6 +4,7 @@ use super::*;
 use crate::app::Step;
 use crate::canvas::{canvas, handle_keys};
 use eframe::egui::{Event, Key, Modifiers, Pos2, Rect, Vec2};
+use patiocnc_core::selection::Selection;
 use patiocnc_core::workflow::{canvas_policy, STEPS};
 
 /// Every mode, checked by the compiler: a new mode does not build until it is listed here (and then needs a registry entry).
@@ -99,25 +100,6 @@ fn picking_a_placing_tool_clears_the_selection() {
     }
 }
 
-/// The modes the canvas's interaction match, `hover_target` and the hint line leave to the registry (an empty arm each) are
-/// answered only through their hooks: without them the tool would do nothing and say nothing.
-#[test]
-fn the_tools_the_match_leaves_out_have_hooks() {
-    for m in [
-        Mode::Node,
-        Mode::Line,
-        Mode::Rect,
-        Mode::Ellipse,
-        Mode::Polygon,
-        Mode::Point,
-        Mode::Text,
-        Mode::Measure,
-        Mode::Trim,
-    ] {
-        assert!(hooks(m).is_some(), "{m:?}");
-    }
-}
-
 /// A right-click is Esc in every tool but Line, which ends or drops the line with it.
 #[test]
 fn a_right_click_is_esc_except_where_the_tool_uses_it() {
@@ -167,30 +149,34 @@ fn the_frame_s_events_go_to_the_tool_it_started_with() {
         hover: Some([10.0, 20.0]),
         pointer: Some([10.0, 20.0]),
         keys: Keys::default(),
+        mods: Modifiers::NONE,
+        policy: canvas_policy(Step::Design, false),
         press: None,
         press_at: None,
+        interact_at: None,
+        latest_at: None,
         tol: 3.0,
     };
     let ctx = egui::Context::default();
-    // picked during the frame, after a frame that started in Select: not routed, nothing measured
+    // picked during the frame, after a frame that started in Select: Select has the click, nothing is measured
     r.app.canvas.mode = Mode::Measure;
-    assert!(!dispatch(
+    dispatch(
         &ctx,
         &mut r.app,
         Mode::Select,
         &f,
-        &[CanvasEvent::Click { double: false }]
-    ));
+        &[CanvasEvent::Click { double: false }],
+    );
     assert!(r.app.canvas.measure.is_empty());
     // the frame started in Measure: its click is a point even when the mode has changed since
     r.app.canvas.mode = Mode::Select;
-    assert!(dispatch(
+    dispatch(
         &ctx,
         &mut r.app,
         Mode::Measure,
         &f,
-        &[CanvasEvent::Click { double: false }]
-    ));
+        &[CanvasEvent::Click { double: false }],
+    );
     assert_eq!(r.app.canvas.measure, vec![[10.0, 20.0]]);
 }
 
@@ -352,7 +338,7 @@ fn measure_takes_two_points_and_the_next_click_starts_again() {
     assert_eq!(r.app.canvas.measure, vec![[5.0, 5.0]]);
     assert!(r.app.doc.data().loops.is_empty(), "measuring draws nothing");
     assert_eq!(
-        (hooks(Mode::Measure).expect("registered").hint)(&r.app),
+        (hooks(Mode::Measure).hint)(&r.app),
         patiocnc_core::i18n::tr(
             "Click two points \u{b7} Shift locks to X or Y \u{b7} Alt or Ctrl: no snapping \u{b7} Esc clears"
         )
@@ -849,4 +835,93 @@ fn esc_and_design_end_tab_placement_which_ends_point_editing() {
     r.frame(vec![]);
     assert_eq!(r.app.canvas.tab_edit, Some(op));
     assert_eq!(r.app.canvas.node_edit, None);
+}
+
+impl Rig {
+    /// A click with `mods` held.
+    fn click_with(&mut self, p: Pos2, mods: Modifiers) {
+        self.frame(vec![Event::PointerMoved(p), Event::ModifiersChanged(mods)]);
+        for pressed in [true, false] {
+            self.frame(vec![Event::PointerButton {
+                pos: p,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: mods,
+            }]);
+        }
+        self.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        self.t += 1.0;
+    }
+    /// The pointer's shape once it rests at `p`.
+    fn cursor_at(&mut self, p: Pos2) -> egui::CursorIcon {
+        self.frame(vec![Event::PointerMoved(p)]);
+        self.t += 0.1;
+        let out = crate::headless::run_ui(
+            &self.ctx,
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0))),
+                time: Some(self.t),
+                ..Default::default()
+            },
+            |ui| {
+                handle_keys(ui.ctx(), &mut self.app);
+                egui::CentralPanel::default().show(ui, |ui| canvas(ui, &mut self.app));
+            },
+        );
+        out.platform_output.cursor_icon
+    }
+}
+
+/// Select: a click picks the shape under it, a click on the selection swaps resize and rotate handles, Shift-click adds and
+/// removes, a click on nothing clears, and a double click opens the shape in Edit points. The pointer shows what a press would
+/// take: a handle's resize arrows, the four-way arrows over the selection, the plain arrow elsewhere.
+#[test]
+fn select_clicks_pick_turn_add_and_clear_and_the_pointer_shows_what_a_press_takes() {
+    let mut r = Rig::new();
+    let a = r.rect([20.0, 20.0], [120.0, 80.0]);
+    let b = r.rect([150.0, 20.0], [200.0, 60.0]);
+    let only = |ids: &[patiocnc_core::ids::ObjectId]| ids.iter().copied().collect::<Selection>();
+
+    r.click(at(70.0, 20.0));
+    assert_eq!(r.app.doc.selection(), &only(&[a]));
+    assert!(!r.app.canvas.rotate_mode);
+    r.click(at(70.0, 20.0));
+    assert!(
+        r.app.canvas.rotate_mode,
+        "a click on the selection turns the handles to rotate"
+    );
+    r.click(at(70.0, 20.0));
+    assert!(!r.app.canvas.rotate_mode, "and back");
+
+    r.click_with(at(175.0, 20.0), Modifiers::SHIFT);
+    assert_eq!(r.app.doc.selection(), &only(&[a, b]));
+    r.click_with(at(70.0, 20.0), Modifiers::SHIFT);
+    assert_eq!(r.app.doc.selection(), &only(&[b]));
+    r.click(at(140.0, 100.0));
+    assert!(r.app.doc.selection().is_empty());
+
+    r.click(at(70.0, 20.0));
+    assert_eq!(r.cursor_at(at(45.0, 20.0)), egui::CursorIcon::AllScroll);
+    assert_eq!(
+        r.cursor_at(at(70.0, 50.0)),
+        egui::CursorIcon::AllScroll,
+        "inside the selection"
+    );
+    assert_eq!(
+        r.cursor_at(at(175.0, 20.0)),
+        egui::CursorIcon::Default,
+        "a shape not selected"
+    );
+    let view = crate::app::View {
+        scale: r.app.canvas.scale,
+        offset: r.app.canvas.offset,
+        origin: Pos2::new(8.0, 8.0),
+    };
+    let corner = crate::canvas::handles::handle_screen(&view, [20.0, 20.0, 120.0, 80.0], 4);
+    assert_eq!(r.cursor_at(corner), egui::CursorIcon::ResizeNwSe);
+    assert_eq!(r.cursor_at(at(140.0, 100.0)), egui::CursorIcon::Default);
+
+    r.double_click(at(175.0, 20.0));
+    assert_eq!(r.app.canvas.node_edit, Some(b));
+    assert_eq!(r.app.canvas.mode, Mode::Node);
 }

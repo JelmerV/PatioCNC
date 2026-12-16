@@ -517,13 +517,23 @@ fn cached_matches_uncached_when_each_vcarve_setting_changes() {
     });
     d.machine.as_mut().unwrap().feed_max = Some(2000.0);
     let out = generate(&d, Units::Metric).unwrap();
-    assert!(
-        out.notes
-            .iter()
-            .any(|n| n.contains("(flat end mill) held to the machine")),
+    let held: Vec<&str> = out
+        .notes
+        .iter()
+        .filter(|n| n.contains("held to the machine"))
+        .map(|n| n.text.as_str())
+        .collect();
+    assert_eq!(
+        held,
+        ["⚠ Op 1: Custom feeds and speeds (flat end mill) held to the machine's limits: feed 2000 mm/min (tool: 90000)."],
         "{:?}",
         out.notes
     );
+    // held, the end mill cuts as if it had asked for the machine's limit, and only the note tells them apart
+    d.ops[0].p.custom2.as_mut().unwrap().feed = Some(2000.0);
+    let at_limit = generate(&d, Units::Metric).unwrap();
+    assert_eq!(out.lines, at_limit.lines);
+    assert!(!at_limit.notes.iter().any(|n| n.contains("held")));
 }
 
 #[test]

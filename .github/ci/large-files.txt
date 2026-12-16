@@ -31,7 +31,6 @@
 47470 src/toolpath/strategy/vcarve/floor.rs
 56860 src/toolpath/strategy/vcarve/graph.rs
 96837 src/toolpath/strategy/vcarve/route.rs
-55127 src/verify.rs
 74771 tests/golden.rs
 66345 tests/r5_properties.rs
 181297 tests/vcarve_optimization.rs

@@ -383,6 +383,12 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         part_ghosts: app.part_edit_ghosts(),
         stale_ops: app.stale_ops(),
         drawing_findings: overlays::CHECKS.shown(app).then(|| app.drawing_findings()),
+        loose_ends: overlays::LOOSE_ENDS
+            .shown(app)
+            .then(|| app.loose_end_marks()),
+        simplify_dots: overlays::SIMPLIFY_DOTS
+            .shown(app)
+            .then(|| app.simplify_marks()),
     };
     let orect = render::paint(ui, &painter, &resp, app, &frame, &inter, &prep);
 

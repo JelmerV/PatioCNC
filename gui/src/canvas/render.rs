@@ -17,12 +17,17 @@ use super::interact::{CanvasFrame, InteractOut};
 use super::overlays::{self, Layer, OverlayFrame};
 use super::rulers::RULER;
 
-/// Precomputed read-only snapshots prepared before the render phase so [`paint`] needs only `&App`.
+/// Precomputed read-only snapshots prepared before the render phase so [`paint`] and the overlays need only `&App`: memos
+/// of the document version, worked out only for an overlay that is shown.
 pub(crate) struct RenderPrep {
     pub sel_info: Arc<crate::app::doc_memos::SelInfo>,
     pub part_ghosts: Option<Arc<Vec<patiocnc_core::model::LoopData>>>,
     pub stale_ops: Option<BTreeSet<usize>>,
     pub drawing_findings: Option<Arc<Vec<patiocnc_core::checks::Finding>>>,
+    /// The loose ends, when their overlay is shown.
+    pub loose_ends: Option<Arc<Vec<crate::app::doc_memos::Mark>>>,
+    /// Simplify's preview, when its overlay is shown.
+    pub simplify_dots: Option<Arc<Vec<crate::app::doc_memos::Mark>>>,
 }
 
 /// Lazily synchronizes cached GPU textures for backdrop and relief before immutable rendering.

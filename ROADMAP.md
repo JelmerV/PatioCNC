@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 5c, more generators** adapts box, text, text-along-path and relief generators to the registry where appropriate, keeping explicit regeneration apart from automatic dependency-driven behaviour and existing file fields; generic provenance needs an approved persisted contract first ([status](docs/plans/editing.md#phase-5--dependency-driven-generators-l)). Finger joints are the first registered generator (Ext 5b, `generators::fingers`). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Ext 5d, generator tests** covers stable output and member ids, manual edits, whole-group transformations, Parts, dependency failures, tab and reference repair, undo and redo without recomputation, and stale or cancelled staged plans ([status](docs/plans/editing.md#phase-5--dependency-driven-generators-l)). Ext 5c (box, text, text-along-path and relief generators) waits for maintainer decisions on persisted provenance ([D1–D4](docs/devlog/sprint-2026-12-17/generators.md#waiting-for-the-maintainer)). Finger joints are the registered generator (Ext 5b). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

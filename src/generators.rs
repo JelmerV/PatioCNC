@@ -26,6 +26,7 @@ use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, ProjectData};
 
 mod coordinator;
+pub mod fingers;
 mod index;
 #[cfg(test)]
 pub(crate) mod testgen;
@@ -241,7 +242,7 @@ pub trait DynGenerator: Sync {
 }
 
 /// The generators, in order (no runtime discovery).
-pub static REGISTRY: &[&dyn DynGenerator] = &[];
+pub static REGISTRY: &[&dyn DynGenerator] = &[&fingers::FINGERS];
 
 /// What is wrong with a registry.
 #[derive(Clone, Debug, PartialEq, Eq)]

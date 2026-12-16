@@ -1,0 +1,286 @@
+//! Ext 5b gate: the finger generator gives what `commands::generate::refit_fingers` gave, a stock-thickness edit refits in
+//! the same step, undo puts stock and fingers back together, redo is the same and cuts nothing again.
+use std::sync::atomic::AtomicBool;
+
+use super::*;
+use crate::commands::project::set_stock;
+use crate::document::Document;
+use crate::generators::{follow, Limits, Touched, REGISTRY};
+use crate::history::Scope;
+use crate::model::{FingerSpec, ProjectFile, TabPt};
+
+fn runs() -> usize {
+    RUNS.with(std::cell::Cell::get)
+}
+
+fn spec(id: i64, edges: [u8; 4], depth: f64) -> FingerSpec {
+    FingerSpec {
+        id,
+        edges,
+        width: 10.0,
+        clearance: 0.1,
+        depth,
+        dog: None,
+        undercut: None,
+    }
+}
+
+/// Three finger cuts for 12 mm: set 1 (slots at the bottom, a plate with an operation and a manual tab), set 2 (tabs on
+/// two sides, moved after it was cut), set 3 (whose plate was stretched since: stale), and a plain rectangle.
+fn project() -> ProjectFile {
+    let mut f = crate::shapes::blank_project();
+    let d = &mut f.data;
+    d.loops.clear();
+    d.stock.t = 12.0;
+    let tool = d.tools[0].id.clone();
+    let op = crate::ids::OperationId::from_wire(1).unwrap();
+    let mut p = crate::shapes::default_op_params(&tool);
+    p.tab_pts = Some(Vec::new());
+    d.ops.push(crate::model::Operation {
+        id: op,
+        name: String::new(),
+        p,
+    });
+    let (mut a, _) = joints::make_fingers(
+        [0.0, 0.0, 100.0, 50.0],
+        &spec(1, [2, 0, 0, 0], 12.0),
+        Some(op),
+    )
+    .unwrap();
+    for l in &mut a {
+        l.ops = vec![op];
+    }
+    let (mut b, _) = joints::make_fingers(
+        [150.0, 0.0, 230.0, 60.0],
+        &spec(2, [1, 0, 1, 0], 12.0),
+        None,
+    )
+    .unwrap();
+    for l in &mut b {
+        crate::shapes::translate(l, 5.0, 7.0);
+    }
+    let (mut c, _) = joints::make_fingers(
+        [0.0, 100.0, 60.0, 160.0],
+        &spec(3, [0, 2, 0, 2], 12.0),
+        None,
+    )
+    .unwrap();
+    for l in &mut c {
+        for p in l.pts.chunks_mut(2) {
+            p[0] += p[0] / 10;
+        }
+    }
+    d.loops.extend(a);
+    d.loops.extend(b);
+    d.loops.extend(c);
+    d.loops.push(crate::shapes::new_rect(
+        [300.0, 0.0],
+        [320.0, 20.0],
+        0.0,
+        None,
+    ));
+    crate::ids::normalize(d);
+    let first = d.loops[0].id;
+    if let Some(v) = d.ops[0].p.tab_pts.as_mut() {
+        v.push(TabPt {
+            s: first,
+            u: 0.5,
+            v: 1.0,
+        });
+    }
+    f
+}
+
+/// `commands::generate::refit_fingers` as it was before Ext 5b, the reference the generator must match.
+fn old_refit(d: &mut ProjectData, t: f64) -> Option<String> {
+    let mut ids: Vec<i64> = d
+        .loops
+        .iter()
+        .filter_map(|l| {
+            l.fj.as_ref()
+                .filter(|s| (s.depth - t).abs() > 1e-9)
+                .map(|s| s.id)
+        })
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut msg = None;
+    for id in ids {
+        let idx: Vec<usize> = (0..d.loops.len())
+            .filter(|&i| d.loops[i].fj.as_ref().is_some_and(|s| s.id == id))
+            .collect();
+        let group: Vec<&LoopData> = idx.iter().map(|&i| &d.loops[i]).collect();
+        match joints::refit(&group, t) {
+            Refit::Done(ls) if ls.len() == idx.len() => {
+                for (&i, l) in idx.iter().zip(ls) {
+                    let (sid, ops) = (d.loops[i].id, d.loops[i].ops.clone());
+                    d.loops[i] = LoopData { id: sid, ops, ..l };
+                }
+            }
+            Refit::Done(_) | Refit::Stale => {
+                for &i in &idx {
+                    d.loops[i].fj = None;
+                }
+            }
+            Refit::Unfit => {
+                msg = Some(crate::i18n::tr_f(
+                    "The fingers do not fit a material {t} mm thick: they stay as they were.",
+                    &[("t", &t)],
+                ));
+            }
+        }
+    }
+    msg
+}
+
+#[test]
+fn the_generator_gives_what_the_old_refit_gave() {
+    let never = AtomicBool::new(false);
+    for t in [12.0, 9.0, 15.5, 3.0, 80.0] {
+        let base = project().data;
+        let mut want = base.clone();
+        want.stock.t = t;
+        let want_msg = old_refit(&mut want, t);
+        let mut got = base.clone();
+        got.stock.t = t;
+        let touched = Touched::of([Dependency::StockThickness]);
+        let done = follow(REGISTRY, &mut got, &touched, &[], &never, Limits::default()).unwrap();
+        assert_eq!(got, want, "thickness {t}");
+        assert_eq!(done.note(), want_msg, "thickness {t}");
+    }
+}
+
+#[test]
+fn each_cut_is_a_set_that_reads_only_the_thickness() {
+    let d = project().data;
+    let sets = FINGERS.instances(&d);
+    assert_eq!(sets.iter().map(|i| i.key).collect::<Vec<_>>(), [1, 2, 3]);
+    for i in &sets {
+        assert_eq!(i.dependencies, [Dependency::StockThickness]);
+        assert!(!i.members.is_empty());
+    }
+    let plate = sets.iter().flat_map(|i| &i.members).count();
+    assert_eq!(plate, d.loops.iter().filter(|l| l.fj.is_some()).count());
+}
+
+#[test]
+fn a_thickness_edit_refits_in_one_step_and_undo_redo_never_cut_again() {
+    let mut doc = Document::new(project(), String::new());
+    let before = doc.data().clone();
+    let ids: Vec<_> = before.loops.iter().map(|l| l.id).collect();
+    let mut stock = before.stock.clone();
+    stock.t = 9.0;
+    let n = runs();
+    let o = set_stock(&mut doc, stock.clone(), false).unwrap();
+    assert_eq!(o.value, None);
+    assert_eq!(runs() - n, 3, "each cut ran once");
+    let after = doc.data().clone();
+    assert_eq!(after.stock.t, 9.0);
+    let mut want = before.clone();
+    want.stock = stock;
+    old_refit(&mut want, 9.0);
+    assert_eq!(after, want, "set 1 and 2 cut for 9 mm, set 3 detached");
+    assert_eq!(
+        after.loops.iter().map(|l| l.id).collect::<Vec<_>>(),
+        ids,
+        "every shape kept its id"
+    );
+    assert_eq!(
+        after.ops[0].p.tab_pts.as_ref().map(Vec::len),
+        Some(1),
+        "the tab stays on its plate"
+    );
+    let depth = |id| {
+        after
+            .loops
+            .iter()
+            .find_map(|l| l.fj.as_ref().filter(|s| s.id == id).map(|s| s.depth))
+    };
+    assert_eq!((depth(1), depth(2)), (Some(9.0), Some(9.0)));
+    assert_ne!(
+        after.loops[0].pts, before.loops[0].pts,
+        "the slots are cut again"
+    );
+    assert!(
+        after
+            .loops
+            .iter()
+            .filter(|l| l.fj.as_ref().is_some_and(|s| s.id == 3))
+            .count()
+            == 0
+    );
+    assert_eq!(doc.history().undo_len(), 1);
+    let n = runs();
+    assert!(doc.undo(Scope::All).is_some_and(|c| c.any()));
+    assert_eq!(*doc.data(), before, "stock and fingers come back together");
+    assert!(doc.redo(Scope::All).is_some_and(|c| c.any()));
+    assert_eq!(*doc.data(), after, "redo is the same");
+    assert!(doc.undo(Scope::All).is_some() && doc.redo(Scope::All).is_some());
+    assert_eq!(*doc.data(), after);
+    assert_eq!(runs(), n, "undo and redo replay the recorded fingers");
+}
+
+#[test]
+fn a_dragged_thickness_is_one_step() {
+    let mut doc = Document::new(project(), String::new());
+    let before = doc.data().clone();
+    let mut stock = before.stock.clone();
+    for t in [11.0, 10.0, 9.0] {
+        stock.t = t;
+        set_stock(&mut doc, stock.clone(), true).unwrap();
+    }
+    doc.end_continuous();
+    let mut want = before.clone();
+    want.stock = stock;
+    // each frame refits what the last left: the result is the one a single change gives
+    old_refit(&mut want, 9.0);
+    let fj = |d: &ProjectData| -> Vec<Option<f64>> {
+        d.loops
+            .iter()
+            .map(|l| l.fj.as_ref().map(|s| s.depth))
+            .collect()
+    };
+    assert_eq!(fj(doc.data()), fj(&want));
+    assert_eq!(doc.history().undo_len(), 1);
+    doc.undo(Scope::All);
+    assert_eq!(*doc.data(), before);
+}
+
+#[test]
+fn fingers_that_do_not_fit_stay_and_the_note_says_so() {
+    let mut doc = Document::new(project(), String::new());
+    let before = doc.data().clone();
+    let mut stock = before.stock.clone();
+    stock.t = 80.0;
+    let o = set_stock(&mut doc, stock, false).unwrap();
+    assert!(o.value.is_some_and(|m| m.contains("80")));
+    assert_eq!(doc.data().stock.t, 80.0);
+    let fingers = |d: &ProjectData| -> Vec<LoopData> {
+        d.loops
+            .iter()
+            .filter(|l| l.fj.as_ref().is_some_and(|s| s.id != 3))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(
+        fingers(doc.data()),
+        fingers(&before),
+        "the sets that do not fit keep their shapes"
+    );
+}
+
+#[test]
+fn a_project_without_fingers_changes_only_its_stock() {
+    let mut f = project();
+    f.data.loops.retain(|l| l.fj.is_none());
+    let mut doc = Document::new(f, String::new());
+    let before = doc.data().clone();
+    let mut stock = before.stock.clone();
+    stock.t = 4.0;
+    let n = runs();
+    set_stock(&mut doc, stock.clone(), false).unwrap();
+    assert_eq!(runs(), n);
+    let mut want = before;
+    want.stock = stock;
+    assert_eq!(*doc.data(), want);
+}

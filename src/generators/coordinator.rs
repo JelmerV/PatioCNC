@@ -53,7 +53,7 @@ enum Undo {
 /// Regenerates, on `staged` (the project with the originating edit already in it), every set the edit `touched` and every
 /// set in `requested`, with the sets that read their shapes, in the order [`DependencyIndex::plan`] gives. Each generator
 /// sees the staged project with what the earlier ones made. On success every plan is applied; on any error none is and
-/// `staged` is as it was. Nothing to run costs one index.
+/// `staged` is as it was. Nothing touched or requested costs nothing; nothing to run, one index.
 pub fn follow(
     registry: &[&dyn DynGenerator],
     staged: &mut ProjectData,
@@ -62,6 +62,9 @@ pub fn follow(
     cancel: &AtomicBool,
     limits: Limits,
 ) -> Result<Regenerated, CoordError> {
+    if touched.is_empty() && requested.is_empty() {
+        return Ok(Regenerated::default());
+    }
     let index = DependencyIndex::build(registry, staged);
     follow_indexed(registry, &index, staged, touched, requested, cancel, limits)
 }

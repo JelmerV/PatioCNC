@@ -862,10 +862,34 @@ fn a_vcarve_is_keyed_by_the_settings_it_uses() {
         ("cut direction", Box::new(|p| p.dir = "conv".into())),
         ("ramp", Box::new(|p| p.ramp = !p.ramp)),
         ("pause", Box::new(|p| p.pause = Some(String::new()))),
+        (
+            "the end mill's custom feeds",
+            Box::new(|p| {
+                p.custom2 = Some(crate::model::CustomFeeds {
+                    feed: Some(321.0),
+                    ..Default::default()
+                })
+            }),
+        ),
     ];
     for (what, edit) in used {
         let mut d = base.clone();
         edit(&mut d.ops[0].p);
+        assert_ne!(k0(&d), key0, "{what} must change the key");
+    }
+    // with a flat depth the end mill clears the floor: its own values are read
+    type ToolEdit = Box<dyn Fn(&mut crate::model::Tool)>;
+    let mill: Vec<(&str, ToolEdit)> = vec![
+        ("the end mill's feed", Box::new(|t| t.feed += 100.0)),
+        ("the end mill's plunge", Box::new(|t| t.plunge += 50.0)),
+        ("the end mill's diameter", Box::new(|t| t.dia += 0.5)),
+        ("the end mill's stepover", Box::new(|t| t.so += 0.05)),
+        ("the end mill's pass depth", Box::new(|t| t.pd += 0.25)),
+    ];
+    let second = base.ops[0].p.tool2.clone().unwrap();
+    for (what, edit) in mill {
+        let mut d = base.clone();
+        edit(d.tools.iter_mut().find(|t| t.id == second).unwrap());
         assert_ne!(k0(&d), key0, "{what} must change the key");
     }
     // without a flat depth the end mill does not clear: its own pass, stock and feeds keep the key

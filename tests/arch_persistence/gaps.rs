@@ -97,7 +97,7 @@ fn g5_the_project_version_is_checked_on_load_and_stamped_on_save() {
         let mut v = outside_holes();
         v["v"] = json!(version);
         assert_eq!(load_project(&v.to_string()).unwrap_err(), newer(version));
-        v["data"]["ops"][0]["type"] = json!("a kind of the future");
+        v["data"]["ops"][0]["p"]["type"] = json!("a kind of the future");
         assert_eq!(load_project(&v.to_string()).unwrap_err(), newer(version));
         v["data"] = json!("no longer an object");
         assert_eq!(load_project(&v.to_string()).unwrap_err(), newer(version));

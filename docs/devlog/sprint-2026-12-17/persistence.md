@@ -75,3 +75,14 @@ current version to compare with: `shapes::blank_project` writes `v: 1`, checked-
 included), and a save writes back whatever `v` it read. Refusing "newer" needs your choice of (a) the current number (1 or 2),
 (b) whether a save stamps it, and (c) the refusal's wording. Nothing here refuses a file that loads today; G5 still pins
 "unchecked". Recorded in `docs/legacy.md` (P11 row and the list below the table). The later slices do not depend on it.
+
+### 8.5 Save adapter in core
+
+Most of the save transform was already in core (`project_for_save`, #100); what the app still did itself, taking the name from the
+path's stem and writing atomically, moved too. `persistence::save_to(path, &ProjectFile)` is the whole save:
+`persistence::to_wire(p, stem)` (`save_project(&project_for_save(p, stem))`) written with `persist::write_atomic`. The app's
+`write_project` calls it and keeps only its own state (recovery, saved mark, recent files). `project_for_save` moved into
+`persistence` and stays re-exported at the crate root. Nothing is pruned that was kept before (tool, tool2, rest; G6).
+
+Gates: baseline comparison identical; `arch_persistence::save` checks `save_to` writes the pre-8.5 bytes for every checked-in
+project, and a GUI test checks Save writes the same bytes; 8.0 tests (G6 included) pass; goldens and `tests/data/` untouched.

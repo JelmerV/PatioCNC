@@ -1,5 +1,7 @@
-//! Project files in: the one loader that reads a project file's text into the current format ([`load_project_with_report`]), and
-//! the notes it reports about what it had to change on the way ([`Note`]). `crate::load_project` is this loader without the notes.
+//! Project files in and out: the one loader that reads a project file's text into the current format ([`load_project_with_report`]),
+//! with the notes it reports about what it had to change on the way ([`Note`]); and the save adapter ([`save_to`], [`to_wire`]) that
+//! writes the current format, named after the file and carrying the tools its operations use. `crate::load_project` is the loader
+//! without the notes.
 //!
 //! The rules that read older shapes of the file are in [`compat`]; the [compatibility policy](../../docs/legacy.md) lists them. The
 //! [persistence plan](../../docs/plans/persistence.md) moves the rest of the loader's historical rules here slice by slice.
@@ -7,7 +9,8 @@
 pub mod compat;
 
 use crate::model::{ProjectData, ProjectFile};
-use crate::{i18n, ids, legacy, opkind, shapes};
+use crate::{i18n, ids, legacy, opkind, persist, shapes};
+use std::path::Path;
 
 /// What loading changed in a project that the person should be told about. The text is its `Display`, worded for the person (the
 /// CLI prints it after `note: `, the app shows it as a warning).
@@ -99,4 +102,33 @@ fn check_operation_ids(d: &ProjectData) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The project as it is written to a file named `stem`: its name follows the file name, and its tool list keeps only the tools an
+/// operation references, through any of `tool`, `tool2` (inlay/plug flat, V-carve clearing mill, relief roughing) or `rest`
+/// (pocket rest tool, relief detail tool). Dropping a referenced tool would change the program the file makes on another computer
+/// (#100).
+pub fn project_for_save(p: &ProjectFile, stem: &str) -> ProjectFile {
+    let mut out = p.clone();
+    out.name = stem.to_string();
+    let used: std::collections::BTreeSet<&str> =
+        p.data.ops.iter().flat_map(|o| o.p.tool_refs()).collect();
+    out.data.tools.retain(|t| used.contains(t.id.as_str()));
+    out
+}
+
+/// The text of `p` saved as a file named `stem` ([`project_for_save`], then `save_project`): what [`save_to`] writes.
+pub fn to_wire(p: &ProjectFile, stem: &str) -> Result<String, String> {
+    crate::save_project(&project_for_save(p, stem))
+}
+
+/// Saves `p` as the project file at `path`: [`to_wire`] with the file's stem (no stem: an empty name), written atomically
+/// (`persist::write_atomic`, so a failed save leaves the old file whole). The error is the text to show after "Save failed: ".
+pub fn save_to(path: &Path, p: &ProjectFile) -> Result<(), String> {
+    let stem = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let text = to_wire(p, &stem)?;
+    persist::write_atomic(path, text.as_bytes()).map_err(|e| e.to_string())
 }

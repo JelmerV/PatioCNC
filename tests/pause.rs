@@ -224,6 +224,10 @@ fn inlay_pocket_and_plug_stop_after_themselves_when_asked() {
         "the pocket stops before the plug starts"
     );
     assert!(
+        l[stops[0]..second].iter().all(|x| !x.starts_with("G1")),
+        "the pocket stops after its last cut, not between its two tools"
+    );
+    assert!(
         l[stops[1]..].iter().all(|x| !x.starts_with("G1")),
         "the plug stops after its last cut"
     );

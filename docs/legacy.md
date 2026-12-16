@@ -23,8 +23,8 @@ variables, the old desktop id and the old MIME type (PatioCNC lists it in its `.
 
 ## Project format at import
 
-The loader's rules for older project shapes, pinned before slice 8.2 of the [persistence plan](plans/model.md#r24-persistence) moves
-them into `persistence::compat` and gives each an `L-` id. Codes (P04, C01, M06) are the plan's [inventory codes](plans/model.md#inventory-codes).
+The loader's rules for older project shapes, pinned before slice 8.2 of the [persistence plan](plans/persistence.md) moves
+them into `persistence::compat` and gives each an `L-` id. Codes (P04, C01, M06) are the plan's [inventory codes](plans/persistence.md#inventory-codes).
 Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `gui/src/app/tests/persistence.rs`.
 
 | Rule | Old shape | Read as | Where | Test |

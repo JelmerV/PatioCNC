@@ -123,7 +123,7 @@ Retain authored optional values separately from defaults and effective machine-l
 
 Follow [centralized import](../legacy.md). Extend the existing matrix in place. All supported translations run once at import. Keep name translation in src/legacy.rs. The following fixture and slice definitions use inventory labels from #99, defined in [inventory codes](#inventory-codes). Check existing tests/arch_persistence.rs before adding missing coverage. Preserve subsequent fixes above as regression tests. Historical line numbers are hints only.
 
-### Characterization gaps: tests to add (must pass on current main without code changes)
+### Characterization gaps (pinned by Ext 8.0; findings in [legacy.md](../legacy.md#project-format-at-import))
 
 Already covered by `tests/arch_persistence.rs`: round trip and byte-idempotent save for every checked-in
 project, unknown keys dropped, `op` wire forms, dangling repair, air on load, job dialect → machine without post, save does not normalize,
@@ -131,7 +131,7 @@ old fixtures unconverted. Check this matrix for remaining coverage gaps.
 
 | # | fixture / input | assertion |
 |---|---|---|
-| G1 | **New fixture** `tests/fixtures/old-project/air_cut_job.project.json` (outside_holes with `job.air:true`; do not edit tests/data) | (a) `load_project` → all `ops[].p.air`, `job.air==false`. (b) `generate` G-code == G-code of the same project with per-op air set by hand (pins C01 `sz_init`; **if it differs, record it, do not fix**). (c) save→load keeps per-op air. (d) CLI `patio-gcode` exit 0, max Z ≥ safe+10 on cutting moves. (e) a GUI test: open → `doc.data().ops` all air, not dirty, or dirty as observed. |
+| G1 | **New fixture** `tests/fixtures/old-project/air_cut_job.project.json` (outside_holes with `job.air:true`; do not edit tests/data) | (a) `load_project` → all `ops[].p.air`, `job.air==false`. (b) `generate` G-code == G-code of the same project with per-op air set by hand (pins C01 `sz_init`; **if it differs, record it, do not fix**). (c) save→load keeps per-op air. (d) CLI `patio-gcode` exit 0; feeds above the stock, rapids at safe+10. (e) a GUI test: open → `doc.data().ops` all air, not dirty, or dirty as observed. |
 | G2 | Old positional tabs | Preserve evenly spaced fallback after save/reload and check the warning on import (arch_persistence). |
 | G3 | an inline op with `"type"` missing | P12 is decided (refused) and pinned by `arch_persistence::an_operation_without_a_type_refuses_the_file_and_names_it`; a fixture is no longer needed. |
 | G4 | an inline loop with `"ops":[1,2]` (alias) | Loads like `"op":[1,2]` and saves as `"op"` (pins the alias before any removal decision). |

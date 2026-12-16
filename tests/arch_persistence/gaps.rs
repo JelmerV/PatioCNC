@@ -49,7 +49,7 @@ fn g4_the_ops_alias_loads_like_op_and_is_saved_as_op() {
     let mut both = shape_with(&base, "op", json!([1]));
     both["data"]["loops"][0]["ops"] = json!([2]);
     let e = load_project(&both.to_string()).unwrap_err();
-    // characterization: current behaviour, see `Shape::ops` (`rename = "op", alias = "ops"`): serde reads the two spellings as
+    // characterization: current behaviour, see `LoopData::ops` (`rename = "op", alias = "ops"`): serde reads the two spellings as
     // one field, so a shape that has both is a duplicate field and the whole file is refused with serde's message.
     assert!(e.contains("duplicate field `op`"), "{e}");
 }

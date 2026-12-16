@@ -48,7 +48,7 @@ Plan rows: [model plan, 7c and 7d](../../plans/model.md#r23-settings-and-resolve
 | 7c Relief/Photo | `ai/gracious-lovelace-ow6lej-relief` | PR #169 |
 | 7c Flute | `ai/gracious-lovelace-ow6lej-flute` | PR #171 |
 | 7c cleanup (ToolRole, Bore) | `ai/gracious-lovelace-ow6lej-roles` | PR #173 |
-| 7d setters and shared control | `ai/gracious-lovelace-ow6lej-forms` | implemented; multi-operation kinds and `dMan` wait for the decisions above |
+| 7d setters and shared control | `ai/gracious-lovelace-ow6lej-forms` | PR #180; multi-operation kinds and `dMan` wait for the decisions above |
 
 ## Evidence for Ext 7e
 

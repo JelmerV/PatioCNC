@@ -76,11 +76,13 @@ impl DynGenerator for Fingers {
             Refit::Done(ls) if ls.len() == group.len() => group
                 .iter()
                 .zip(ls)
+                // only the outline and the finger settings are new: the name, lock, visibility, start point and array of the
+                // shape are the person's, as are its id and operations
                 .map(|(old, l)| {
                     Member::Replace(LoopData {
-                        id: old.id,
-                        ops: old.ops.clone(),
-                        ..l
+                        pts: l.pts,
+                        fj: l.fj,
+                        ..(*old).clone()
                     })
                 })
                 .collect(),

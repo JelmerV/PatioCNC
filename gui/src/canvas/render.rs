@@ -1,4 +1,6 @@
-//! Pure render-only 2D canvas painting phase (takes immutable `&App`, enforcing no Document mutation).
+//! Pure render-only 2D canvas painting phase (takes immutable `&App`, enforcing no Document mutation): the canvas's own
+//! layers (the stock and what lies on it, the shapes, the selection, what the active tool is making), with the overlays of
+//! `overlays::OVERLAYS` painted between them at fixed places, one `overlays::Layer` at a time.
 
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;

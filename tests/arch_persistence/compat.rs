@@ -46,17 +46,41 @@ fn any_value_of_the_old_job_keys_names_a_dialect_but_null() {
 }
 
 #[test]
-fn a_duplicated_job_post_does_not_name_a_dialect() {
+fn a_job_whose_old_keys_cannot_be_read_names_a_dialect() {
+    for (key, val) in [("post", json!("mach")), ("numbered", json!(true))] {
+        let once = format!("\"{key}\":{val}");
+        let text = dialect(key, val)
+            .to_string()
+            .replace(&once, &format!("{once},{once}"));
+        assert!(text.contains(&format!("{once},{once}")), "{key}");
+        // fixed (sprint 2026-12-17, maintainer decision): a key given twice made the rule's parse fail, so the project got no
+        // machine copy and exported as GRBL while the same project with the key once refuses export (P05 failed open). It now
+        // fails closed: a machine copy without a post, no export until a machine is chosen.
+        assert!(Probe::read(&text).job_names_a_dialect(), "{key}");
+        assert!(has_postless_machine(&text), "{key}");
+    }
+}
+
+#[test]
+fn the_cli_refuses_to_export_a_project_whose_job_has_its_post_twice() {
+    let dir = std::env::temp_dir().join(format!("patio-arch-dialect-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("cfg")).unwrap();
     let text = dialect("post", json!("mach"))
         .to_string()
         .replace(r#""post":"mach""#, r#""post":"mach","post":"grbl""#);
-    assert!(text.contains(r#""post":"mach","post":"grbl""#));
-    // characterization: current behaviour, see `compat::Probe::job_names_a_dialect`, which parses `data.job` with derived types: a
-    // duplicated key is an error there, so the rule reads no dialect and the project gets no machine copy. It then exports with
-    // the default machine (GRBL), where a single `job.post` refuses the export (P05 fails open). No version writes a duplicate.
-    assert!(!Probe::read(&text).job_names_a_dialect());
-    let (f, _) = load_project_with_report(&text).unwrap();
-    assert!(f.data.machine.is_none());
+    let path = dir.join("twice.project.json");
+    std::fs::write(&path, text).unwrap();
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_patio-gcode"))
+        .arg(&path)
+        .env("PATIOCNC_CONFIG_DIR", dir.join("cfg"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{stderr}");
+    assert!(o.stdout.is_empty(), "no G-code");
+    assert!(stderr.contains("it names no post"), "{stderr}");
 }
 
 #[test]
@@ -64,7 +88,7 @@ fn each_text_rule_reads_its_own_part() {
     let tabs = value(
         &std::fs::read_to_string(root().join("tests/data/old_tab_anchors.project.json")).unwrap(),
     );
-    // a job the dialect rule cannot parse (a duplicated key) does not hide the old tab anchors
+    // a job the dialect rule cannot parse (a duplicated key: read as a dialect, failing closed) does not hide the old tab anchors
     let mut v = tabs.clone();
     v["data"].as_object_mut().unwrap().remove("machine");
     v["data"]["job"]["post"] = json!("mach");
@@ -72,9 +96,9 @@ fn each_text_rule_reads_its_own_part() {
         .to_string()
         .replace(r#""post":"mach""#, r#""post":"mach","post":"mach""#);
     let (f, notes) = load_project_with_report(&text).unwrap();
-    assert!(f.data.machine.is_none());
+    assert!(f.data.machine.is_some_and(|m| m.post.is_none()));
     assert_eq!(notes, [Note::OldTabs(vec!["Outer profile".into()])]);
-    // and operations the tab rule cannot parse (a `kind` that is not text) do not hide the dialect
+    // and a key of an operation that the tab rule does not read (a `kind`, which no file has) hides nothing: both rules apply
     let mut v = tabs;
     v["data"].as_object_mut().unwrap().remove("machine");
     v["data"]["job"]["post"] = json!("mach");
@@ -82,7 +106,7 @@ fn each_text_rule_reads_its_own_part() {
     let text = v.to_string();
     let (f, notes) = load_project_with_report(&text).unwrap();
     assert!(f.data.machine.is_some_and(|m| m.post.is_none()));
-    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(notes, [Note::OldTabs(vec!["Outer profile".into()])]);
 }
 
 #[test]

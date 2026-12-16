@@ -59,7 +59,12 @@ crate, `Cargo.lock` unchanged), and each text rule parses only its slice with th
 behaviour exact, even on input that makes another rule's parse fail (pinned by `arch_persistence::compat`). The air rule needs no
 text. No old machine is converted, no post is set, and there is no `legacy` feature.
 
-Gates: baseline comparison identical (all 43 inputs); 8.0 tests pass; goldens and `tests/data/` untouched; the same errors.
+Gates: baseline comparison identical (all 43 inputs) but for the two decided fixes; 8.0 tests pass; goldens and `tests/data/`
+untouched; the same errors.
 
-The duplicated `job.post` finding of 8.1 is pinned (`arch_persistence::compat::a_duplicated_job_post_does_not_name_a_dialect`).
-**Waiting for you:** whether a dialect rule that cannot parse the job should fail closed (a machine copy without a post) instead.
+The duplicated `job.post` finding of 8.1: **fixed in this slice on your decision**, the dialect rule fails closed. A job whose
+old keys cannot be read (a key given twice, the only way that parse fails once the file has loaded) counts as naming a dialect: the
+project gets a machine copy without a post and cannot export, exactly like the same project with the key once (same saved bytes,
+same CLI note and error). The baseline comparison differs in that input alone (and in the 8.1 label fix). Pinned by
+`arch_persistence::compat::a_job_whose_old_keys_cannot_be_read_names_a_dialect` and
+`the_cli_refuses_to_export_a_project_whose_job_has_its_post_twice`.

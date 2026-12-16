@@ -39,7 +39,9 @@ impl<'a> Probe<'a> {
     }
 
     /// Whether the job of the file names a dialect or line numbers (`job.post`, `job.numbered`), as versions before 0.8.0 kept
-    /// them there. Parsed from `data.job` alone, with the rule's own types: a `null` value names nothing.
+    /// them there. Parsed from `data.job` alone, with the rule's own types: a `null` value names nothing. A job whose old keys
+    /// cannot be read (a key given twice: the only way the parse fails once the file has loaded) names one too, so the project
+    /// fails closed (no post, no export) instead of being read as GRBL.
     pub fn job_names_a_dialect(&self) -> bool {
         use serde::de::IgnoredAny;
         #[derive(Deserialize)]
@@ -48,8 +50,10 @@ impl<'a> Probe<'a> {
             numbered: Option<IgnoredAny>,
         }
         self.job
-            .and_then(|j| serde_json::from_str::<Job>(j.get()).ok())
-            .is_some_and(|j| j.post.is_some() || j.numbered.is_some())
+            .is_some_and(|j| match serde_json::from_str::<Job>(j.get()) {
+                Ok(j) => j.post.is_some() || j.numbered.is_some(),
+                Err(_) => true,
+            })
     }
 
     /// The operations whose manual tabs were anchored by shape index (`tabPts[].l` without `s`), as versions before stable shape

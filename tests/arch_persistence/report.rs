@@ -35,6 +35,11 @@ fn old_positional_tabs_are_reported_by_operation_label() {
     let (f, notes) = load_project_with_report(&old_tabs_text()).unwrap();
     assert_eq!(notes, [Note::OldTabs(vec!["Outer profile".into()])]);
     assert_eq!(f.data.ops[0].p.tab_pts, None, "evenly spaced tabs instead");
+    // the whole sentence, written out: the other checks compare the note with `machines::old_tab_note`, the same code
+    assert_eq!(
+        notes[0].to_string(),
+        "Manual tabs of Outer profile were placed by an older version and could not be kept: evenly spaced tabs hold the part instead. Check them, or place them again."
+    );
     // the label list is worded as before: one, two, or a list with a final "and"
     let mut three = value(&old_tabs_text());
     let op = three["data"]["ops"][0].clone();
@@ -56,33 +61,52 @@ fn old_positional_tabs_are_reported_by_operation_label() {
 }
 
 #[test]
-fn a_refused_file_gets_the_error_of_load_project() {
+fn a_refused_file_gets_the_error_load_project_gave() {
     let base = value(
         &std::fs::read_to_string(root().join("tests/data/outside_holes.project.json")).unwrap(),
     );
-    let mut cases = vec![
-        "{".to_string(),
-        json!({"app": "other", "data": {}}).to_string(),
-    ];
-    for kind in [json!(null), json!(5), json!("frobnicate")] {
+    let with_type = |kind: serde_json::Value| {
         let mut v = base.clone();
         v["data"]["ops"][0]["p"]["type"] = kind;
-        cases.push(v.to_string());
-    }
-    let mut v = base.clone();
-    v["data"]["ops"][0]["p"]
+        v.to_string()
+    };
+    let mut no_type = base.clone();
+    no_type["data"]["ops"][0]["p"]
         .as_object_mut()
         .unwrap()
         .remove("type");
-    cases.push(v.to_string());
-    let mut v = base;
-    v["data"]["ops"][0]["id"] = json!(0);
-    cases.push(v.to_string());
-    for text in cases {
-        assert_eq!(
-            load_project_with_report(&text).unwrap_err(),
-            load_project(&text).unwrap_err()
-        );
+    let mut id_zero = base.clone();
+    id_zero["data"]["ops"][0]["id"] = json!(0);
+    // the texts are written out: the report's loader is `load_project`'s, so comparing the two would pin nothing
+    let cases = [
+        (
+            "{".to_string(),
+            "Not a valid project file: EOF while parsing an object",
+        ),
+        (
+            json!({"app": "other", "data": {}}).to_string(),
+            "Not a valid project file: missing field `stock`",
+        ),
+        (
+            with_type(json!(null)),
+            "Not a valid project file: invalid type: null, expected a string",
+        ),
+        (
+            with_type(json!(5)),
+            "Operation 1 has an unknown type \"5\".",
+        ),
+        (
+            with_type(json!("frobnicate")),
+            "Operation 1 has an unknown type \"frobnicate\".",
+        ),
+        (no_type.to_string(), "Operation 1 has no type."),
+        (id_zero.to_string(), "Operation 1 has no id."),
+    ];
+    for (text, want) in cases {
+        // serde's line and column are left out
+        let e = load_project_with_report(&text).unwrap_err();
+        assert!(e.starts_with(want), "{e}");
+        assert_eq!(load_project(&text).unwrap_err(), e);
     }
 }
 

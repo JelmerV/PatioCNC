@@ -1252,6 +1252,32 @@ impl RelayFont<'_> {
     }
 }
 
+/// How the app gives the texts that regenerate (along a shape, `generators::text`) the fonts of the computer.
+pub use crate::generators::{set_font_resolver, FontResolver};
+
+/// The outline (mm) of shape `id` as a path to set text along: one closed outline that is not a point or a letter of a text.
+/// `loops` and `groups` are one scope's (the drawing's, or a Part's).
+pub fn shape_path(
+    loops: &[LoopData],
+    groups: &[crate::model::ShapeGroup],
+    id: crate::ids::ObjectId,
+) -> Option<Vec<[f64; 2]>> {
+    let l = loops.iter().find(|l| l.id == id)?;
+    if !l.closed()
+        || crate::shapes::is_point(l)
+        || l.grp
+            .is_some_and(|g| groups.iter().any(|x| x.id == g && x.text.is_some()))
+    {
+        return None;
+    }
+    Some(
+        l.pts
+            .chunks_exact(2)
+            .map(|p| [p[0] as f64 / S, p[1] as f64 / S])
+            .collect(),
+    )
+}
+
 /// The text settings of a group as the style they lay out with.
 fn spec_style(spec: &crate::model::TextSpec) -> TextStyle {
     TextStyle {

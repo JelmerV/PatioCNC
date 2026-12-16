@@ -178,7 +178,7 @@ fn no_raw_project_mutation_and_no_snapshot_history() {
     }
 }
 
-/// Ext 5 gate: generated shapes change only inside a command (`commands::regen`, the stock commands), each one step, never
+/// Ext 5 gate: generated shapes change only inside a command (`commands::regen`, the stock commands, the edits they follow), each one step, never
 /// from a frame callback. GUI production code does not name the generator module (it calls named commands), and the
 /// document and its history know no generator (undo and redo replay recorded changes).
 #[test]

@@ -303,6 +303,8 @@ impl App {
 
     /// Creates an `App` with explicit start-up scene hooks (`main` passes `Scenes::from_env()`; tests use `App::new`).
     pub fn with(arg: Option<String>, scenes: &crate::scenes::Scenes) -> Self {
+        // texts that follow a shape set themselves again in their font: the core finds the computer's fonts through this
+        patiocnc_core::text::set_font_resolver(crate::text::system_font);
         let mut a = App {
             ctx: eframe::egui::Context::default(),
             doc: Document::default(),

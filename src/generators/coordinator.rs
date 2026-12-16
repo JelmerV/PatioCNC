@@ -102,6 +102,25 @@ pub fn follow_edit(
     )
 }
 
+/// [`follow_edit`] for an ordinary edit (Ext 5i: a shape moved, a group or an operation changed): the stock's thickness is
+/// left to the stock commands, which follow it themselves, so a set is never made twice for one edit. Nothing to do, and no
+/// diff, when no set reads what ordinary edits change.
+pub fn follow_ordinary_edit(
+    registry: &[&dyn DynGenerator],
+    before: &ProjectData,
+    staged: &mut ProjectData,
+    cancel: &AtomicBool,
+    limits: Limits,
+) -> Result<Regenerated, CoordError> {
+    let index = DependencyIndex::build(registry, staged);
+    if !index.reads_edits() {
+        return Ok(Regenerated::default());
+    }
+    let mut touched = Touched::between(before, staged, &index);
+    touched.0.remove(&super::Dependency::StockThickness);
+    follow_indexed(registry, &index, staged, &touched, &[], cancel, limits)
+}
+
 /// Refuses settings that do not fit their generator's form, before anything runs.
 fn check_params(
     registry: &[&dyn DynGenerator],

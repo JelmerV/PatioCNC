@@ -86,3 +86,14 @@ path's stem and writing atomically, moved too. `persistence::save_to(path, &Proj
 
 Gates: baseline comparison identical; `arch_persistence::save` checks `save_to` writes the pre-8.5 bytes for every checked-in
 project, and a GUI test checks Save writes the same bytes; 8.0 tests (G6 included) pass; goldens and `tests/data/` untouched.
+
+### 8.6 Config protection
+
+The protection itself was in place (#99, M12): `persist::read_config` sets an unreadable settings or tool-library file aside as
+`<name>.unreadable[-n]`, and the app reports it; 8.0 pinned it from the app (G9, G10). What the app still decided, the wording of
+the report and whether it says the file was kept or will be replaced, moved into core as `SetAside::note()` (same strings, so no
+translation changes); `prefs::read_config` only collects the notes. New core tests: the note names where the file was kept; when no
+name is free (the portable stand-in for a failing rename and copy) the file stays where it is and the note says the next save
+replaces it; a readable file is never touched (bytes, modified time, no file set aside).
+
+Gates: baseline comparison identical; 8.0 tests (G9, G10) pass; goldens and `tests/data/` untouched; no change to valid files.

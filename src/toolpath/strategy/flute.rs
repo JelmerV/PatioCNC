@@ -3,11 +3,14 @@ use super::super::geom::{nearest_on_ring, path_f, ring_from};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::start_points;
 use super::super::{no_shapes_note, num, to_fixed, ToolGeo};
-use super::{custom_feeds_note, op_header_comment, OpInput, Planned, Prepared, Strategy};
+use super::{
+    custom_feeds_note, op_header_comment, OpInput, Planned, Prepared, ResolvedTools, Strategy,
+};
 use crate::flute::{self, SampleError};
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::OpKind;
+use crate::role::ToolRole;
 
 pub(in crate::toolpath) struct Flute;
 
@@ -190,7 +193,7 @@ impl Strategy for Flute {
         let pause = input.resolved()?.common.pause.as_deref();
         let (z0, sz) = (*z0, *sz);
         let mut b = PathBuilder::new(k, from);
-        b.tool(0, sz);
+        b.tool(ToolRole::Main, sz);
         b.op_comment(op_header_comment(k, OpKind::Flute, tool, geo, input.units));
         b.rapid(None, None, Some(sz), MoveKind::Retract);
         // the height of a point on a pass that goes no deeper than `cap`; lifted points never above the safe height
@@ -274,7 +277,7 @@ impl Strategy for Flute {
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,
-            tools: [Some((tool.clone(), None)), None, None],
+            tools: ResolvedTools::main(tool.clone()),
             notes: vec![],
             marks,
             lead_skipped,

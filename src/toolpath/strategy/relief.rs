@@ -7,6 +7,7 @@ use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::OpKind;
 use crate::opsettings::Lines;
+use crate::role::ToolRole;
 
 /// How deep a relief operation cuts: `manual` (the depth typed in, when it is set by hand), or else the model's height at its
 /// current size (never more than the stock is thick, `stock_t`). `toolpath::relief_depth` is the same for a whole project.
@@ -474,13 +475,13 @@ impl Strategy for Relief {
         let fnum = move |v: f64| num(to_fixed(v / ku, dec));
         let (z0, sz, hop) = (rp.z0, rp.sz, rp.hop);
         let mut b = PathBuilder::new(k, from);
-        let mut tools: ResolvedTools = [None, None, None];
+        let mut tools = ResolvedTools::default();
 
         let mut layers = 0u32;
         if let Some(rough) = &rp.rough {
             let rt = &rough.tool;
-            tools[1] = Some((rt.clone(), None));
-            b.tool(1, sz);
+            tools.set(ToolRole::Second, rt.clone(), None);
+            b.tool(ToolRole::Second, sz);
             b.op_comment(format!(
                 "Operation {}: relief, roughing in {} layers, {} {} {}, leaving {} {}",
                 k + 1,
@@ -575,11 +576,11 @@ impl Strategy for Relief {
                 }
             }
             let tool = &fin.tool;
-            tools[0] = Some((tool.clone(), None));
+            tools.set(ToolRole::Main, tool.clone(), None);
             nlines = fin.sets.iter().map(|s| s.len()).sum::<usize>() as u32;
             let est: usize = fin.sets.iter().flat_map(|s| s.iter()).map(Vec::len).sum();
             b.items.reserve(est + 8);
-            b.tool(0, sz);
+            b.tool(ToolRole::Main, sz);
             b.op_comment(format!(
                 "Operation {}: relief, finishing, {} {} {}, lines {} {} apart",
                 k + 1,
@@ -652,8 +653,8 @@ impl Strategy for Relief {
                 }
             }
             let dt = &det.tool;
-            tools[2] = Some((dt.clone(), None));
-            b.tool(2, sz);
+            tools.set(ToolRole::Detail, dt.clone(), None);
+            b.tool(ToolRole::Detail, sz);
             b.op_comment(format!(
                 "Operation {}: relief, detail, {} {} {}, lines {} {} apart",
                 k + 1,

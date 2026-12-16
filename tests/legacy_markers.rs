@@ -50,9 +50,7 @@ fn mistyped(text: &str) -> Vec<String> {
     let mut rest = text;
     while let Some(i) = rest.find("compat(L-") {
         let here = &rest[i..];
-        let end = here
-            .find([')', '\n'])
-            .map_or(here.len(), |e| e + 1);
+        let end = here.find([')', '\n']).map_or(here.len(), |e| e + 1);
         let whole = here[..end].trim_end();
         if whole != "compat(L-xx)" && markers(whole).is_empty() {
             out.push(whole.to_string());

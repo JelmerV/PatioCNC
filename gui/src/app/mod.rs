@@ -1272,3 +1272,5 @@ impl App {
 
 #[cfg(test)]
 mod shared_geometry_tests;
+#[cfg(test)]
+mod tests;

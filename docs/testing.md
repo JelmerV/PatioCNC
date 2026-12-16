@@ -33,11 +33,12 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   folders, `.patiomachine` import/export, package selection and properties, and the real CLI's output and failure behavior. Regressions
   cover multiline inline defaults (including commands hidden after a comment), invalid portable extensions (exit 1, no file), switching
   an installed local post to a built-in while retaining the same package files, and whole/split/plug exports with semicolon or no
-  comments, line numbers and CRLF. Pre-0.8 machine settings require reselection. an old project
-  (`tests/fixtures/old-project/`, two files from history) opens with the note and cannot export until a machine is chosen (in the
-  core, `src/machines/`; in the app, `gui/src/machmgr.rs`; on the command line, `tests/cli.rs`), a config folder with only an old
-  `machines.json` starts with the default machine and one note and leaves the file as it is, and an old post value (`""`, `"mach"`,
-  `"grblhal"`, none) is refused with its name wherever a machine is read, imported or exported (`src/post/machine.rs`).
+  comments, line numbers and CRLF. Pre-0.8 machine settings require reselection. an old project (the two files from history in
+  `tests/fixtures/old-project/`; its hand-made `air_cut_job` opens with no note) opens with the note and cannot export until a
+  machine is chosen (in the core, `src/machines/`; in the app, `gui/src/machmgr.rs`; on the command line, `tests/cli.rs`), a config
+  folder with only an old `machines.json` starts with the default machine and one note and leaves the file as it is, and an old post
+  value (`""`, `"mach"`, `"grblhal"`, none) is refused with its name wherever a machine is read, imported or exported
+  (`src/post/machine.rs`).
 - **The TX-35 package** (`tests/tx35.rs`): `examples/machines/tx35` on `tests/data/tx35_two_tools.project.json`, as the file is
   written (CR LF), compared structurally with the VCarve files in `tests/data/tx35/vcarve/` (header, tool changes, footer line for line,
   the word style of every move, three allowed differences listed in the test; it prints both texts on any other difference); the safety

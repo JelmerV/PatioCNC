@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 4c, canvas tools** define the canvas event and tool registry and move select, draw, measure, node edit, trim and tabs into it in small PRs, keeping hit precedence, hover and cancel and the current stage restrictions. The registry (`gui/src/canvas/tools/`) holds every tool but Select, and the tab placement and point editing sessions; Select comes next, then the `interact.rs` match goes ([status](docs/plans/editing.md#phase-4--tool-host-canvas-tools-overlays-l)). Ext 4b put Nest, Finger joint and Box in the tool host and made the windows that stay (Tile Fill, Array, Surface, Relief) registered adapters; Array and Tile Fill wait for canvas tools to pick in the drawing. See its [ownership and acceptance row](docs/plans/model.md#owners-and-order). Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Ext 4d, overlays** introduces the overlay registry and moves the loose ends into it (clamp hits, check markers, simplify dots and the other overlays), keeping the explicit paint order and the caches, then removes the old duplicate dispatch paths ([status](docs/plans/editing.md#phase-4--tool-host-canvas-tools-overlays-l)). Ext 4c put every canvas tool, and tab placement and point editing as sessions, in the registry `gui/src/canvas/tools/`. Ext 4b put Nest, Finger joint and Box in the tool host and made the windows that stay (Tile Fill, Array, Surface, Relief) registered adapters; Array and Tile Fill wait for canvas tools to pick in the drawing. See its [ownership and acceptance row](docs/plans/model.md#owners-and-order). Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

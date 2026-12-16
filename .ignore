@@ -8,6 +8,7 @@ tests/golden/**/*.nc
 tests/golden/**/*.notes.txt
 tests/data/**/*.nc
 tests/fixtures/**/*.nc
+examples/machines/tx35/bore-check/*.nc
 
 # Generated or vendored listings
 THIRD-PARTY-LICENSES.txt

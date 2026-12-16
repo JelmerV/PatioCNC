@@ -4,6 +4,12 @@
 //!
 //! These tests assert what the code does now; a test that pins a surprising behaviour says so in a
 //! `// characterization: current behaviour, see ...` comment.
+//!
+//! The gaps the [model plan](../docs/plans/model.md#r24-persistence) lists as G1-G13 are pinned here (G2, G3) and in the
+//! submodules: `old_air_cut` (G1), `gaps` (G4, G5, G8, G11-G13). G6, G7, G9 and G10 need the app: `gui/src/app/persistence_tests.rs`.
+mod gaps;
+mod old_air_cut;
+
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::ids::EXPANDED_ID;
@@ -667,7 +673,9 @@ fn the_fixture_list_is_what_this_file_expects() {
 fn old_positional_tabs_become_evenly_spaced_tabs_and_stay_so_after_a_save() {
     let text =
         std::fs::read_to_string(root().join("tests/data/old_tab_anchors.project.json")).unwrap();
-    assert!(patiocnc_core::machines::old_tab_note(&text).is_some());
+    // G2: the import warns, and names the operation whose tabs moved
+    let note = patiocnc_core::machines::old_tab_note(&text).expect("the old file warns");
+    assert!(note.contains("Outer profile"), "{note}");
     let first = load_project(&text).unwrap();
     let op = &first.data.ops[0];
     assert!(op.p.tabs, "the operation still asks for tabs");

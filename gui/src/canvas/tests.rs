@@ -1,4 +1,5 @@
 use super::*;
+use patiocnc_core::selection::Selection;
 struct Rig {
     app: App,
     ctx: egui::Context,

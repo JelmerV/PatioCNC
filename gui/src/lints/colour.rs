@@ -8,7 +8,7 @@
 const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "canvas/render.rs",
-        21,
+        20,
         "the drawing's functional colours: cut sides, lead-ins, tabs, warnings on the sheet",
     ),
     (
@@ -18,6 +18,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     ("canvas/rulers.rs", 2, "the guide lines on the drawing"),
     ("canvas/tools/measure.rs", 2, "the measuring tape on the drawing"),
+    ("canvas/tools/node.rs", 1, "the white of an unselected point being edited"),
     (
         "canvas/tools/trim.rs",
         3,

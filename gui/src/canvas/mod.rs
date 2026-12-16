@@ -4,7 +4,6 @@ use crate::icons::{icon_button, Icon};
 use eframe::egui::{
     self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2,
 };
-use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes;
 mod backdrop;
 mod draw;
@@ -59,22 +58,21 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         }
         return;
     }
-    if app.canvas.node_edit.is_some() {
-        node_keys(ctx, app);
+    let esc = ctx.input(|i| i.key_pressed(Key::Escape));
+    let keys = tools::keys(ctx);
+    // a session (point editing) has the keys to itself: Esc goes one step back in it
+    if let Some(s) = tools::session(app) {
+        if esc {
+            (s.hooks.cancel)(app);
+        } else {
+            for &k in &keys {
+                (s.hooks.key)(app, k);
+            }
+        }
         return;
     }
-    let (esc, up, down, left, right, shift) = ctx.input(|i| {
-        (
-            i.key_pressed(Key::Escape),
-            i.key_pressed(Key::ArrowUp),
-            i.key_pressed(Key::ArrowDown),
-            i.key_pressed(Key::ArrowLeft),
-            i.key_pressed(Key::ArrowRight),
-            i.modifiers.shift,
-        )
-    });
     // the keys a tool gives a meaning (Enter and C end or close a line)
-    tools::dispatch_keys(app, &tools::keys(ctx));
+    tools::dispatch_keys(app, &keys);
     if esc {
         // an open tool window (a registered tool such as fillet, combine, align, offset or clean up; tile fill; array) is closed
         // first; the selection stays for the next press
@@ -107,18 +105,24 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             app.canvas.mode = Mode::Select;
         }
     }
+    for &k in &keys {
+        if let tools::CanvasKey::Arrows { x, y, shift } = k {
+            if app.ui.canvas_policy().move_shapes {
+                let [dx, dy] = arrow_step(app, x, y, shift);
+                app.nudge(dx, dy);
+            }
+        }
+    }
+}
+
+/// How far the arrow keys move the selection or the selected points: a grid step (1 mm without the grid), ten with Shift.
+pub(super) fn arrow_step(app: &App, x: i8, y: i8, shift: bool) -> [f64; 2] {
     let step = if app.canvas.snap.snap_on {
         app.canvas.snap.snap_mm
     } else {
         1.0
     } * if shift { 10.0 } else { 1.0 };
-    let (dx, dy) = (
-        (right as i32 - left as i32) as f64 * step,
-        (up as i32 - down as i32) as f64 * step,
-    );
-    if (dx != 0.0 || dy != 0.0) && app.ui.canvas_policy().move_shapes {
-        app.nudge(dx, dy);
-    }
+    [x as f64 * step, y as f64 * step]
 }
 
 /// The clamp under `w`, unless a drawing shape is there (shapes win: their edge, or the inside of a selected one).
@@ -214,10 +218,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     if !(tools::of(app.canvas.mode).allowed)(&policy) {
         app.choose_tool(Mode::Select);
     }
-    if !policy.edit_points && app.canvas.node_edit.is_some() {
-        app.canvas.node_edit = None;
-        app.canvas.node_drag = NodeDrag::None;
-    }
+    tools::end_disallowed(app, &policy);
     if !policy.tabs && app.canvas.tab_edit.is_some() {
         app.canvas.tab_edit = None;
     }

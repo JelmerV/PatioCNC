@@ -1,6 +1,6 @@
 //! Active 2D canvas interaction phase: tool routing, pointer drags, selection, and cursor icons.
 
-use crate::app::{App, Drag, Mode, NodeDrag, View};
+use crate::app::{App, Drag, Mode, View};
 use eframe::egui::{self, PointerButton, Rect, Response};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
@@ -10,7 +10,7 @@ use super::backdrop::{backdrop_resize, bd_press};
 use super::clamp_at;
 use super::draw::{draw_kind, evaluate, hover_target, move_target, DrawEval};
 use super::handles::{handle_cursor, handle_world, hit_handle, resized_bbox};
-use super::nodes::{enter_node_edit, node_interaction};
+use super::nodes::enter_node_edit;
 use super::palette::selection_menu;
 use super::snap::{resolve_point, resolve_translation, FrameInput, Resolved, Sample};
 use super::tabs::tab_interaction;
@@ -91,14 +91,9 @@ impl App {
         if editing_tabs.is_some() {
             app.canvas.node_edit = None;
         }
-        let editing_nodes = app
-            .canvas
-            .node_edit
-            .filter(|&id| app.doc.data().loops.iter().any(|l| l.id == id));
-        if editing_nodes.is_none() {
-            app.canvas.node_edit = None;
-            app.canvas.node_drag = NodeDrag::None;
-        }
+        // the session that runs (point editing), checked for this frame
+        let session = super::tools::begin_sessions(app);
+        let editing_nodes = app.canvas.node_edit;
         // the Array window is waiting for a click on the shape the copies should follow
         let picking_path = app.tools.array.open && app.tools.array.picking;
         if picking_path && resp.clicked_by(prim) {
@@ -116,8 +111,9 @@ impl App {
         if let Some(op_id) = editing_tabs {
             tab_interaction(ctx, app, resp, &view, op_id, hover_w, pointer_w);
         }
-        if let Some(li) = editing_nodes {
-            node_interaction(ctx, app, resp, &view, li, hover_w, input, tol);
+        let events = super::tools::events(resp);
+        if let Some(s) = session {
+            super::tools::dispatch_session(ctx, app, s, &frame.tool_frame(), &events);
         }
         // a right-click (not a right-drag, which pans) is Esc; tab placement and the tools whose entry says so (Line) have their own use of
         // it, handled where they are
@@ -140,7 +136,9 @@ impl App {
             app.canvas.ctx_menu = resp.interact_pointer_pos();
         } else if resp.clicked_by(PointerButton::Secondary)
             && editing_tabs.is_none()
-            && super::tools::of(app.canvas.mode).right_click_is_esc
+            && session.map_or(super::tools::of(app.canvas.mode).right_click_is_esc, |s| {
+                s.right_click_is_esc
+            })
         {
             app.canvas.ctx_menu = None;
             app.ui.esc_request = true;
@@ -154,7 +152,6 @@ impl App {
         }
         // the tools in the registry answer the frame's typed events; the others are still matched below
         let routed = interaction_mode.is_some_and(|mode| {
-            let events = super::tools::events(resp);
             super::tools::dispatch(ctx, app, mode, &frame.tool_frame(), &events)
         });
         match interaction_mode.filter(|_| !routed) {
@@ -726,20 +723,10 @@ impl App {
                     }
                 }
             }
-            Some(Mode::Node) => {
-                // nothing is being edited yet: clicking a shape starts editing its points
-                if resp.clicked_by(prim) {
-                    if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) {
-                        enter_node_edit(app, h);
-                    }
-                }
-                if hover_w.is_some_and(|w| app.pick_shape(w, tol).is_some()) {
-                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-            }
             // answered by the registry above (`tools::tests::the_tools_the_match_leaves_out_have_hooks`)
             Some(
-                Mode::Line
+                Mode::Node
+                | Mode::Line
                 | Mode::Rect
                 | Mode::Ellipse
                 | Mode::Polygon

@@ -403,8 +403,8 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         selection_bar(ctx, app, rect);
     }
     // hint line
-    let hint = if app.canvas.node_edit.is_some() {
-        tr("Drag a point \u{b7} click an edge to add one \u{b7} Del removes")
+    let hint = if let Some(s) = super::tools::session(app) {
+        (s.hooks.hint)(app)
     } else if app.canvas.tab_edit.is_some() {
         tr("Click an outline to add a tab \u{b7} right-click removes one")
     } else if let Some(h) = super::tools::hooks(app.canvas.mode) {
@@ -417,9 +417,9 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
             Mode::Select => {
                 tr("Box →: enclosed · Box ←: touched · Shift-click: add/remove · Right-drag: pan")
             }
-            Mode::Node => tr("Click a shape to edit its points"),
             // in the registry (`tools`; `tools::tests::the_tools_the_match_leaves_out_have_hooks`)
-            Mode::Line
+            Mode::Node
+            | Mode::Line
             | Mode::Rect
             | Mode::Ellipse
             | Mode::Polygon
@@ -449,10 +449,6 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         Drag::Draw { .. } => Some(super::tools::draw_hint(app)),
         _ => None,
     };
-    let dragging = dragging.or_else(|| {
-        matches!(app.canvas.node_drag, NodeDrag::Move { .. })
-            .then(|| tr("Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping"))
-    });
     let hint = dragging.unwrap_or(hint);
     if app.tools.trace.open || app.tools.host.is_open(patiocnc_core::tools::clean::ID) {
         return;

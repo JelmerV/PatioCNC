@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 5h, box generator**: the Box tool's boxes remember their settings, follow the stock's thickness (outside cut depth included; "keep as made" opts out) and reopen in the Box tool to be changed ([generators plan](docs/plans/generators.md#box-5h)); 5i (text) and 5j (relief) follow. Ext 5e (finger frame), 5f (generator contract) and 5g (saved record) are done. The maintainer decided D1–D5 (box, text, text along a path, relief from shapes, finger frame) and approved the [saved records](docs/plans/generators.md#persisted-contract); 5g–5j follow. Fit joints J1–J3 (core detection and adjustment) can run beside them. Then Ext 6 (importers, import passes and checks). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Ext 5i, text generator**: Edit text through the generator registry, and text along a path that keeps its link to the path and follows it, in Parts too ([generators plan](docs/plans/generators.md#text-5i)); 5j (relief) follows. Ext 5e (finger frame), 5f (generator contract), 5g (saved record) and 5h (box generator) are done. The maintainer decided D1–D5 (box, text, text along a path, relief from shapes, finger frame) and approved the [saved records](docs/plans/generators.md#persisted-contract); 5g–5j follow. Fit joints J1–J3 (core detection and adjustment) can run beside them. Then Ext 6 (importers, import passes and checks). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

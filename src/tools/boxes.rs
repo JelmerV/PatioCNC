@@ -41,6 +41,7 @@ pub const DIV_D: &str = "div_d";
 pub const LID: &str = "lid";
 pub const DOGBONE: &str = "dogbone";
 pub const CUT: &str = "cut";
+pub const FOLLOW: &str = "follow";
 pub use super::corners::{CUTTER, DIAMETER, RELIEF, TOOL};
 
 /// [`CUTTER`] choices: the keys of Fillet and chamfer's, but nothing is selected, so "Operation" is the cutter a new operation
@@ -97,7 +98,7 @@ const DOG: When = When::Flag {
     is: true,
 };
 
-const FIELDS: &[FieldSpec] = &[
+pub(crate) const FIELDS: &[FieldSpec] = &[
     size(WIDTH, n_("Width"), n_("Outside size, left to right"), 120.0),
     size(DEPTH, n_("Depth"), n_("Outside size, front to back"), 80.0),
     size(HEIGHT, n_("Height"), n_("Outside size, bottom to top"), 50.0),
@@ -205,6 +206,16 @@ const FIELDS: &[FieldSpec] = &[
         },
     },
     FieldSpec {
+        key: FOLLOW,
+        label: n_("Follow the stock's thickness"),
+        tip: Some(n_(
+            "When the stock's thickness changes, the box is made again for it, each plate where it stands. Off: the box stays as it was made.",
+        )),
+        kind: FieldKind::Bool,
+        default: DefaultValue::Bool(true),
+        when: When::Always,
+    },
+    FieldSpec {
         key: CUT,
         label: n_("Create the outside cut"),
         tip: Some(n_(
@@ -250,6 +261,10 @@ pub struct Params {
     /// The reliefs' style, cutter and typed diameter (the cutter's fallback), when the slots get them.
     pub dogbone: Option<(Relief, CutterFrom, f64)>,
     pub cut: bool,
+    /// The box is made again when the stock's thickness changes (Ext 5h, O2).
+    pub follow: bool,
+    /// The form's values as the box's record saves them (Ext 5h).
+    pub saved: crate::model::SavedSettings,
 }
 
 pub struct Boxes;
@@ -291,6 +306,8 @@ impl TypedTool for Boxes {
             div_d: count(DIV_D)?,
             dogbone,
             cut: flag(CUT)?,
+            follow: flag(FOLLOW)?,
+            saved: v.saved(),
         })
     }
 
@@ -302,7 +319,7 @@ impl TypedTool for Boxes {
         let d = ctx.data;
         let mut notes = vec![];
         let dogbone = p.dogbone.as_ref().map(|(relief, from, typed)| {
-            let (dia, stood_in) = corners::diameter(d, from, *typed, corners::new_operation_dia(d));
+            let (dia, stood_in) = cutter(d, from, *typed);
             if stood_in {
                 notes.push(ToolNote::warning(
                     NO_CUTTER,
@@ -324,17 +341,7 @@ impl TypedTool for Boxes {
 /// cutter (`dogbone`: diameter and style), and the outside cut.
 pub fn edits(d: &ProjectData, p: &Params, dogbone: Option<(f64, Relief)>) -> Planned {
     let t = d.stock.t;
-    let spec = BoxSpec {
-        w: p.w,
-        d: p.d,
-        h: p.h,
-        t,
-        finger: p.finger,
-        clearance: p.clearance,
-        lid: p.lid,
-        div_w: p.div_w,
-        div_d: p.div_d,
-    };
+    let spec = spec_of(p, t);
     let panels = match joints::box_panels(spec) {
         Ok(panels) => panels,
         Err(why) => return Planned::nothing(ToolNote::warning(NO_BOX, why)),
@@ -351,34 +358,26 @@ pub fn edits(d: &ProjectData, p: &Params, dogbone: Option<(f64, Relief)>) -> Pla
     // side by side left a sliver, and the holding tabs had nothing to hold to
     let gap = 12.0_f64.max(dogbone.map_or(0.0, |(dia, _)| dia * 4.0));
     let at = joints::layout(&panels, gap, max_w);
+    let placed: Vec<[f64; 2]> = at
+        .iter()
+        .map(|o| [o[0] + origin[0], o[1] + origin[1]])
+        .collect();
+    let (upright, dogs) = plates(&panels, dogbone, &placed);
     let mut made: Vec<LoopData> = vec![];
-    let mut dogs = 0;
-    for (panel, o) in panels.iter().zip(&at) {
-        let mv = |pts: &[[f64; 2]]| -> Vec<[f64; 2]> {
-            pts.iter()
-                .map(|q| [q[0] + o[0] + origin[0], q[1] + o[1] + origin[1]])
-                .collect()
-        };
-        let Some(outline) = shapes::new_poly(&mv(&panel.outline), true, None) else {
-            continue;
-        };
-        // the slots for divider tabs are holes: shapes inside the plate
-        let mut loops = vec![outline];
-        loops.extend(
-            panel
-                .holes
-                .iter()
-                .filter_map(|h| shapes::new_poly(&mv(h), true, None)),
-        );
-        let refs: Vec<&LoopData> = loops.iter().collect();
-        match dogbone
-            .and_then(|(dia, style)| joints::reliefs(&refs, dia, joints::Cut::Outside, None, style))
-        {
-            Some((ls, n)) => {
-                dogs += n;
-                made.extend(ls);
-            }
-            None => made.extend(loops),
+    // the record names each plate's shapes by their place among the added shapes (`PlanEdit::Record`)
+    let mut refs: Vec<crate::model::PlateRef> = vec![];
+    for (k, shapes_k) in upright.into_iter().enumerate() {
+        let mut ids = vec![];
+        for l in shapes_k {
+            ids.push(crate::tools::added_handle(made.len()));
+            made.push(l);
+        }
+        if let Some((outline, holes)) = ids.split_first() {
+            refs.push(crate::model::PlateRef {
+                panel: k,
+                outline: *outline,
+                holes: holes.to_vec(),
+            });
         }
     }
     if made.is_empty() {
@@ -405,6 +404,18 @@ pub fn edits(d: &ProjectData, p: &Params, dogbone: Option<(f64, Relief)>) -> Pla
         .into_iter()
         .map(|shape| PlanEdit::Add { shape })
         .collect();
+    edits.push(PlanEdit::Record {
+        name: tr("Box").to_string(),
+        record: crate::model::Generated::Box(crate::model::BoxRecord {
+            v: crate::model::generated::V1,
+            settings: p.saved.clone(),
+            plates: refs,
+            cut: None,
+            follow: p.follow,
+            t,
+            dia: dogbone.map(|(dia, _)| dia),
+        }),
+    });
     if p.cut {
         if shapes::tool_missing(d, OpKind::Outside).is_some() {
             notes.push(ToolNote::warning(
@@ -427,4 +438,65 @@ pub fn edits(d: &ProjectData, p: &Params, dogbone: Option<(f64, Relief)>) -> Pla
         label: Some(n_("Add box")),
         ..Planned::results(edits, notes)
     }
+}
+
+/// The box of `p` for material `t` mm thick.
+pub(crate) fn spec_of(p: &Params, t: f64) -> BoxSpec {
+    BoxSpec {
+        w: p.w,
+        d: p.d,
+        h: p.h,
+        t,
+        finger: p.finger,
+        clearance: p.clearance,
+        lid: p.lid,
+        div_w: p.div_w,
+        div_d: p.div_d,
+    }
+}
+
+/// The diameter of the reliefs' cutter for `from` in `d` (`typed` when there is none), and whether the typed one stood in.
+pub(crate) fn cutter(d: &ProjectData, from: &CutterFrom, typed: f64) -> (f64, bool) {
+    corners::diameter(d, from, typed, corners::new_operation_dia(d))
+}
+
+/// The shapes of each of `panels` placed with its lower left corner at `at[k]` (the origin when `at` is shorter): the outline
+/// first, then the slots through it, with reliefs for a cutter (`dogbone`: diameter and style); and the number of reliefs.
+/// Shared by the Box tool and the box generator (`generators::boxes`), so a box made again matches the one made.
+pub(crate) fn plates(
+    panels: &[joints::Panel],
+    dogbone: Option<(f64, Relief)>,
+    at: &[[f64; 2]],
+) -> (Vec<Vec<LoopData>>, usize) {
+    let mut out = Vec::with_capacity(panels.len());
+    let mut dogs = 0;
+    for (k, panel) in panels.iter().enumerate() {
+        let o = at.get(k).copied().unwrap_or([0.0, 0.0]);
+        let mv = |pts: &[[f64; 2]]| -> Vec<[f64; 2]> {
+            pts.iter().map(|q| [q[0] + o[0], q[1] + o[1]]).collect()
+        };
+        let Some(outline) = shapes::new_poly(&mv(&panel.outline), true, None) else {
+            out.push(Vec::new());
+            continue;
+        };
+        // the slots for divider tabs are holes: shapes inside the plate
+        let mut loops = vec![outline];
+        loops.extend(
+            panel
+                .holes
+                .iter()
+                .filter_map(|h| shapes::new_poly(&mv(h), true, None)),
+        );
+        let refs: Vec<&LoopData> = loops.iter().collect();
+        match dogbone
+            .and_then(|(dia, style)| joints::reliefs(&refs, dia, joints::Cut::Outside, None, style))
+        {
+            Some((ls, n)) => {
+                dogs += n;
+                out.push(ls);
+            }
+            None => out.push(loops),
+        }
+    }
+    (out, dogs)
 }

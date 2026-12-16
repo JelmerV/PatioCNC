@@ -34,6 +34,7 @@ use crate::model::{LoopData, Operation, ProjectData, Relief, ShapeGroup};
 use crate::settings::{FieldSpec, Values};
 
 mod assets;
+pub mod boxes;
 mod coordinator;
 pub mod fingers;
 mod index;
@@ -221,7 +222,8 @@ impl<'a> GeneratorContext<'a> {
 pub enum Member {
     /// The member with this shape's id becomes this shape: it keeps its id, so its tabs and order stay.
     Replace(LoopData),
-    /// A new member, after the set's last one; its id is ignored and a fresh one allocated when the plan is applied.
+    /// A new member, after the set's last one; a fresh id is allocated when the plan is applied. Its id, when not 0, is a
+    /// handle the plan's group record may name it by (`RegenPlan::group`): the record is pointed at the fresh id.
     Add(LoopData),
     /// The member goes, with the manual tabs on it.
     Remove(ObjectId),
@@ -420,7 +422,7 @@ pub fn stale_sets(registry: &[&dyn DynGenerator], d: &ProjectData) -> Vec<(Insta
 }
 
 /// The generators, in order (no runtime discovery).
-pub static REGISTRY: &[&dyn DynGenerator] = &[&fingers::FINGERS];
+pub static REGISTRY: &[&dyn DynGenerator] = &[&fingers::FINGERS, &boxes::BOXES];
 
 /// What is wrong with a registry.
 #[derive(Clone, Debug, PartialEq, Eq)]

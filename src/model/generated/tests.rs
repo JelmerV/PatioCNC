@@ -39,6 +39,8 @@ fn boxed(ids: &[u64], cut: Option<u64>) -> Generated {
             .collect(),
         cut: cut.and_then(|c| OperationId::from_wire(c as i64)),
         follow: true,
+        t: 0.0,
+        dia: None,
     })
 }
 

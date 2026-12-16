@@ -1,6 +1,6 @@
 //! The coordinator: regenerates the sets an edit touched against the staged project, all or nothing. A set's plan is applied
 //! in the set's scope (the drawing, or a Part's definition) and may change only what the set owns.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
 
 use super::{
@@ -232,11 +232,16 @@ impl Pass<'_> {
             let RegenPlan {
                 members: edits,
                 operations,
-                group,
+                mut group,
                 relief,
                 notes,
             } = plan;
-            let mut changed = apply(staged, *key, inst, edits, log)?;
+            let mut added = HashMap::new();
+            let mut changed = apply(staged, *key, inst, edits, &mut added, log)?;
+            // the record names added members by the handles the plan gave them
+            if let Some(r) = group.as_mut().and_then(|g| g.generated.as_mut()) {
+                r.remap(|id| added.get(&id).copied().unwrap_or(id));
+            }
             changed |= apply_owned(staged, *key, inst, operations, group, relief, log)?;
             if changed {
                 done.changed.push(*key);
@@ -280,6 +285,7 @@ fn apply(
     key: InstanceKey,
     inst: &Instance,
     edits: Vec<Member>,
+    added: &mut HashMap<ObjectId, ObjectId>,
     log: &mut Vec<Undo>,
 ) -> Result<bool, CoordError> {
     let invalid = |id| CoordError::Invalid { instance: key, id };
@@ -328,7 +334,11 @@ fn apply(
             }
             Member::Add(mut l) => {
                 log.push(Undo::Sid(staged.sid));
+                let handle = l.id;
                 l.id = crate::ids::fresh(staged);
+                if !handle.is_none() {
+                    added.insert(handle, l.id);
+                }
                 let id = l.id;
                 let loops = loops_mut(staged, scope).ok_or_else(|| invalid(id))?;
                 // after the set's last member, so the drawing order keeps the set together

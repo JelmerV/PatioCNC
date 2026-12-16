@@ -146,6 +146,13 @@ their tabs) when the dividers changed, the outside cut's depth set to `t + CUT_B
 the box with the note of O4; the rest of the box follows. The Box tool opens on a selected box with its settings ("Edit
 box"), and its OK is the explicit regeneration.
 
+Done in 5h (`src/generators/boxes.rs`, `commands::regen::{selected_box, edit_box}`, the tool host's `reopen` adapter).
+Three additions to the record and the form: the record also saves the thickness the box was made for (`t`) and the relief
+cutter's diameter (`dia`), since the plate as it was made is what each plate is found against; the form gained "Follow the
+stock's thickness" (O2's "keep as made", saved with the other values). New plates (more dividers) go in a row to the right
+of the box. Not done: copies of a box's plates are loose shapes (the record stays with the original); the "Create the
+outside cut" box does nothing on an edit (the box keeps the cut it has, or has none); there is no ghost while editing.
+
 ### Text (5i)
 
 - **Edit text (D2):** a `text` generator in explicit mode over groups with `TextSpec`. Its parameters are the Text tool's

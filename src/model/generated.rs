@@ -60,6 +60,12 @@ pub struct BoxRecord {
     /// Whether the box follows the stock's thickness (default O2); off: kept as made.
     #[serde(default = "yes")]
     pub follow: bool,
+    /// The thickness (mm) the plates were made for, and the diameter of the cutter their reliefs were made for: what it
+    /// takes to recognise the plates where they stand now. 0: unknown (a box can then not be made again).
+    #[serde(default)]
+    pub t: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dia: Option<f64>,
 }
 
 fn yes() -> bool {
@@ -117,6 +123,25 @@ impl Generated {
         match self {
             Generated::Box(b) => b.v,
             Generated::ReliefShapes(r) => r.v,
+        }
+    }
+
+    /// Points every shape reference through `f` (a plan's local handles to the ids they were given).
+    pub fn remap(&mut self, f: impl Fn(ObjectId) -> ObjectId) {
+        match self {
+            Generated::Box(b) => {
+                for p in &mut b.plates {
+                    p.outline = f(p.outline);
+                    for h in &mut p.holes {
+                        *h = f(*h);
+                    }
+                }
+            }
+            Generated::ReliefShapes(r) => {
+                for s in &mut r.sources {
+                    s.shape = f(s.shape);
+                }
+            }
         }
     }
 

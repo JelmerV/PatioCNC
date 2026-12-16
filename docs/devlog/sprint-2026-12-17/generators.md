@@ -96,6 +96,15 @@ layer (a refit used to drop it), its direction and its start corner. A detached 
 changed by hand and were not cut again"; `Regenerated::note` joins distinct findings, so an unfit set and a detached one are
 both said. The pinned "turned one is detached" test became the turn and mirror tests.
 
+### 5f Coordinator contract
+
+Sets live in the drawing or in a Part (`SetScope`, part of `InstanceKey`); a Part's plan is applied to its definition, so
+every instance follows, and a refused edit puts the Part back too. Fingers in Parts now follow the thickness (O1; the pinned
+test became the follow test). Plans may replace owned operations, the set's own group and an owned relief, nothing else
+(`CoordError::NotOwned`). `Request` carries settings, refused before anything runs when they do not fit the form
+(`CoordError::Params`). `Assets`/`Fonts` and `stale`/`stale_sets` exist with tests; the GUI's font registration waits for
+5i, the first reader.
+
 ## Waiting for the maintainer
 
 - Nothing for the plans.

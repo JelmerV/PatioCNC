@@ -20,7 +20,7 @@ imported designs is a separate plan: [fit joints](fit-joints.md).
 Defaults, accepted by the maintainer:
 
 - **O1 Fingers in Parts.** Default: a finger set inside a Part follows the thickness like one in the drawing (5f adds Part scope
-  to the coordinator for D3; fingers get it for free). Today they stay as cut (pinned in `tests/regen.rs`).
+  to the coordinator for D3; fingers get it for free). Done in 5f (`tests/regen.rs`).
 - **O2 Does a box follow the thickness automatically?** Default: yes, like its finger joints always have, with its outside cut
   depth (`t + CUT_BELOW`) following too; a box can be set to "keep as made".
 - **O3 Relief follows its shapes automatically?** Default: no. Rebuilding a relief is heavy; it is explicit (D4 asks for
@@ -32,7 +32,7 @@ Defaults, accepted by the maintainer:
 ## Scope
 
 - 5e (done): rotation- and mirror-invariant finger refit (D5), the detach note (O4).
-- 5f: the coordinator's contract grows: Part scope, plans that edit their own operations and the relief, explicit
+- 5f (done): the coordinator's contract grows: Part scope, plans that edit their own operations and the relief, explicit
   regeneration with validated parameters, and a font store the generators read.
 - 5g: the persisted provenance record and its format review.
 - 5h: the box generator (D1).
@@ -102,6 +102,12 @@ direction and start corner of the shape it replaces.
   A generator that needs a font it cannot get returns `Unfit` with the font's name: the text keeps its letters.
 - **Staleness.** `DynGenerator::stale(d, key) -> Option<Why>` (default none): a cheap test that a set no longer matches its
   inputs, for explicit generators (relief) and for the export check.
+
+Done in 5f, with three changes found while building it. `InstanceKey` carries the scope (a Part may hold a set with a
+drawing set's key), and `instances` and `stale` take it. A set also owns its shape group (`Instance::group`,
+`RegenPlan::group`), where 5g saves its settings, so an explicit edit can rewrite them. Fonts come from a process-wide
+`generators::Fonts` store (built-in single-line fonts, plus outline fonts registered by name); the GUI registration and the
+bundled Inter move to 5i, where text first reads a font.
 
 ### Persisted contract
 

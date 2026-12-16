@@ -19,12 +19,21 @@
 //! [`REGISTRY`] is the explicit ordered list of generators (no runtime discovery); [`check_registry`] rejects duplicate ids
 //! and an order that does not increase. [`Mode::Explicit`] generators run only when asked for by key, never because a
 //! dependency changed.
+//!
+//! The contract of Ext 5f: a set lives in the drawing or in one Part's definition ([`SetScope`]); a Part-scoped set's members
+//! and plan are that Part's own shapes, so every instance of the Part follows. Besides its shapes a set may own operations,
+//! its shape group (where its settings are saved) and the project's relief ([`Instance`]); its plan may change those and
+//! nothing else. An explicit regeneration may carry new settings ([`Request`]), checked against the generator's form before
+//! anything runs. Generators read fonts through [`Assets`], never from the system themselves, and may say that a set no
+//! longer matches its inputs without running ([`DynGenerator::stale`]).
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::ids::{ObjectId, OperationId};
-use crate::model::{LoopData, ProjectData};
+use crate::model::{LoopData, Operation, ProjectData, Relief, ShapeGroup};
+use crate::settings::{FieldSpec, Values};
 
+mod assets;
 mod coordinator;
 pub mod fingers;
 mod index;
@@ -33,6 +42,7 @@ pub(crate) mod testgen;
 #[cfg(test)]
 mod tests;
 
+pub use assets::{register_font, Assets, FontData, Fonts};
 pub use coordinator::{follow, follow_edit, Limits, Regenerated};
 pub use index::{DependencyIndex, Touched};
 
@@ -60,11 +70,69 @@ pub struct GeneratorDescriptor {
     pub mode: Mode,
 }
 
-/// One set of shapes a generator made: the generator and its own key for the set (a finger cut's id, a text group's id).
+/// Where a generated set lives: among the drawing's shapes, or among the shapes of one Part's definition (in the Part's own
+/// coordinates, so every instance of the Part shows it).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum SetScope {
+    #[default]
+    Drawing,
+    Part(ObjectId),
+}
+
+impl SetScope {
+    /// The shapes of this scope in `d`; `None` for a Part that is not there.
+    pub fn loops(self, d: &ProjectData) -> Option<&[LoopData]> {
+        match self {
+            SetScope::Drawing => Some(&d.loops),
+            SetScope::Part(id) => d.parts.iter().find(|p| p.id == id).map(|p| &p.loops[..]),
+        }
+    }
+
+    /// The shape groups of this scope in `d`.
+    pub fn groups(self, d: &ProjectData) -> Option<&[ShapeGroup]> {
+        match self {
+            SetScope::Drawing => Some(&d.groups),
+            SetScope::Part(id) => d.parts.iter().find(|p| p.id == id).map(|p| &p.groups[..]),
+        }
+    }
+
+    /// Every scope of `d`: the drawing, then each Part in order.
+    pub fn all(d: &ProjectData) -> impl Iterator<Item = SetScope> + '_ {
+        std::iter::once(SetScope::Drawing).chain(d.parts.iter().map(|p| SetScope::Part(p.id)))
+    }
+}
+
+/// One set of shapes a generator made: the generator, where the set lives and the generator's own key for it (a finger cut's
+/// id, a text group's id). Keys are the generator's within one scope: a Part may hold a set with the key of one in the drawing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct InstanceKey {
     pub generator: GeneratorId,
+    pub scope: SetScope,
     pub key: i64,
+}
+
+impl InstanceKey {
+    /// The set `key` of `generator` in the drawing.
+    pub const fn drawing(generator: GeneratorId, key: i64) -> Self {
+        Self {
+            generator,
+            scope: SetScope::Drawing,
+            key,
+        }
+    }
+}
+
+/// An explicit regeneration: the set, and new settings for it (`None`: its saved ones).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    pub key: InstanceKey,
+    pub params: Option<Values>,
+}
+
+impl From<InstanceKey> for Request {
+    fn from(key: InstanceKey) -> Self {
+        Self { key, params: None }
+    }
 }
 
 /// Something in the project a generated set reads.
@@ -82,25 +150,64 @@ pub enum Dependency {
     Operation(OperationId),
 }
 
-/// One set of shapes a generator made, as it is in a project.
-#[derive(Clone, Debug, PartialEq)]
+/// One set of shapes a generator made, as it is in a project (in the scope the generator was asked about).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Instance {
     pub key: i64,
+    /// What it reads; shapes and groups in its own scope (a dependency never crosses scopes).
     pub dependencies: Vec<Dependency>,
     /// The shapes it made, by stable id: the only shapes its plan may replace or remove.
     pub members: Vec<ObjectId>,
+    /// The operations it owns (a box's outside cut): the only ones its plan may replace.
+    pub owned_ops: Vec<OperationId>,
+    /// Its shape group, where its settings are saved: the only group its plan may replace.
+    pub group: Option<i64>,
+    /// Whether it owns the project's relief (a relief from shapes): only then may its plan replace it. Drawing sets only.
+    pub owns_relief: bool,
 }
 
-/// What a generator reads while it regenerates: the staged project (the edit, and what earlier generators made of it) and
-/// whether to stop.
+/// What a generator reads while it regenerates: the staged project (the edit, and what earlier generators made of it), the
+/// scope of the set, the fonts it may use and whether to stop.
 pub struct GeneratorContext<'a> {
     pub data: &'a ProjectData,
+    pub scope: SetScope,
+    assets: &'a dyn Assets,
     cancel: &'a AtomicBool,
 }
 
 impl<'a> GeneratorContext<'a> {
+    /// A context for a drawing set with the process's fonts ([`Fonts`]).
     pub fn new(data: &'a ProjectData, cancel: &'a AtomicBool) -> Self {
-        Self { data, cancel }
+        Self::scoped(data, SetScope::Drawing, &Fonts, cancel)
+    }
+
+    pub fn scoped(
+        data: &'a ProjectData,
+        scope: SetScope,
+        assets: &'a dyn Assets,
+        cancel: &'a AtomicBool,
+    ) -> Self {
+        Self {
+            data,
+            scope,
+            assets,
+            cancel,
+        }
+    }
+
+    /// The shapes of the set's scope (empty for a Part that is gone).
+    pub fn loops(&self) -> &'a [LoopData] {
+        self.scope.loops(self.data).unwrap_or(&[])
+    }
+
+    /// The shape groups of the set's scope.
+    pub fn groups(&self) -> &'a [ShapeGroup] {
+        self.scope.groups(self.data).unwrap_or(&[])
+    }
+
+    /// The fonts the generator may set text in.
+    pub fn assets(&self) -> &'a dyn Assets {
+        self.assets
     }
 
     /// True once the work was cancelled: a long regeneration checks it and returns [`RegenError::Cancelled`].
@@ -120,10 +227,17 @@ pub enum Member {
     Remove(ObjectId),
 }
 
-/// What a regeneration does: the members it changes (none: the set is up to date) and what it found.
+/// What a regeneration does: the members it changes (none: the set is up to date), the things it owns besides them that it
+/// replaces ([`Instance`]), and what it found.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RegenPlan {
     pub members: Vec<Member>,
+    /// Replacements of owned operations, matched by id.
+    pub operations: Vec<Operation>,
+    /// A replacement of the set's own group (its saved settings), matched by id.
+    pub group: Option<ShapeGroup>,
+    /// A replacement of the project's relief, when the set owns it.
+    pub relief: Option<Relief>,
     /// Something the person should know: a reason the set was detached, say. The plan is applied all the same.
     pub notes: Vec<String>,
 }
@@ -181,11 +295,29 @@ pub enum CoordError {
         instance: InstanceKey,
         id: ObjectId,
     },
+    /// A plan replaces an operation, a group or the relief its set does not own.
+    NotOwned {
+        instance: InstanceKey,
+        what: Owned,
+    },
+    /// The settings of an explicit regeneration do not fit the generator's form, or the generator takes none.
+    Params {
+        instance: InstanceKey,
+        reason: String,
+    },
     /// A staged plan was made for another edit version than the document's now (`commands::regen::commit_plan`).
     Stale {
         planned: u64,
         now: u64,
     },
+}
+
+/// Something besides shapes a plan may only change when its set owns it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Owned {
+    Operation(OperationId),
+    Group(i64),
+    Relief,
 }
 
 /// Which bound of [`Limits`] an edit went past.
@@ -221,9 +353,15 @@ impl std::fmt::Display for CoordError {
                 "{name} could not follow this change ({reason}). Nothing changed.",
                 &[("name", &name(instance)), ("reason", reason)],
             )),
-            CoordError::Invalid { instance, .. } => f.write_str(&tr_f(
-                "{name} tried to change a shape it did not make. Nothing changed.",
-                &[("name", &name(instance))],
+            CoordError::Invalid { instance, .. } | CoordError::NotOwned { instance, .. } => {
+                f.write_str(&tr_f(
+                    "{name} tried to change a shape it did not make. Nothing changed.",
+                    &[("name", &name(instance))],
+                ))
+            }
+            CoordError::Params { instance, reason } => f.write_str(&tr_f(
+                "These settings do not fit {name} ({reason}). Nothing changed.",
+                &[("name", &name(instance)), ("reason", reason)],
             )),
             CoordError::Stale { .. } => f.write_str(tr(
                 "The project changed while this was being worked out. Nothing changed: try again.",
@@ -235,10 +373,50 @@ impl std::fmt::Display for CoordError {
 /// A generator: what it made in a project, what that depends on, and how to make it again.
 pub trait DynGenerator: Sync {
     fn descriptor(&self) -> &GeneratorDescriptor;
-    /// Every set of shapes this generator made in `d`, with its dependencies and members.
-    fn instances(&self, d: &ProjectData) -> Vec<Instance>;
-    /// The plan that brings set `key` up to date with `ctx.data`. Pure: the same staged project gives the same plan.
-    fn regenerate(&self, ctx: &GeneratorContext, key: i64) -> Result<RegenPlan, RegenError>;
+    /// Every set of shapes this generator made in `scope` of `d` (the drawing, or one Part's definition), with its
+    /// dependencies, members and what else it owns. A generator that makes nothing in Parts returns none for them.
+    fn instances(&self, d: &ProjectData, scope: SetScope) -> Vec<Instance>;
+    /// The plan that brings set `key` (in `ctx.scope`) up to date with `ctx.data`. Pure: the same staged project and settings
+    /// give the same plan. `params` is `None` for a run with the saved settings, or new settings (already checked against
+    /// [`DynGenerator::form`]) that the plan also saves.
+    fn regenerate(
+        &self,
+        ctx: &GeneratorContext,
+        key: i64,
+        params: Option<&Values>,
+    ) -> Result<RegenPlan, RegenError>;
+    /// The settings an explicit regeneration may carry; `None`: it takes none.
+    fn form(&self) -> Option<&'static [FieldSpec]> {
+        None
+    }
+    /// Why set `key` in `scope` no longer matches its inputs, found without regenerating it (`None`: up to date, or the
+    /// generator cannot tell cheaply). For explicit generators, whose sets wait to be asked.
+    fn stale(&self, d: &ProjectData, scope: SetScope, key: i64) -> Option<String> {
+        let _ = (d, scope, key);
+        None
+    }
+}
+
+/// Every set of `registry` in `d` that says it is out of date ([`DynGenerator::stale`]), with why.
+pub fn stale_sets(registry: &[&dyn DynGenerator], d: &ProjectData) -> Vec<(InstanceKey, String)> {
+    let mut out = Vec::new();
+    for g in registry {
+        for scope in SetScope::all(d) {
+            for i in g.instances(d, scope) {
+                if let Some(why) = g.stale(d, scope, i.key) {
+                    out.push((
+                        InstanceKey {
+                            generator: g.descriptor().id,
+                            scope,
+                            key: i.key,
+                        },
+                        why,
+                    ));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The generators, in order (no runtime discovery).

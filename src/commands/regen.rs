@@ -14,7 +14,7 @@ use super::Outcome;
 use crate::document::edit::{Change, EditError};
 use crate::document::{Changed, Document};
 use crate::generators::{
-    follow_edit, CoordError, DynGenerator, InstanceKey, Limits, Regenerated, REGISTRY,
+    follow_edit, CoordError, DynGenerator, Limits, Regenerated, Request, REGISTRY,
 };
 use crate::model::ProjectData;
 use crate::shapes;
@@ -29,7 +29,7 @@ pub(crate) fn run_following<R>(
     registry: &[&dyn DynGenerator],
     label: Option<&str>,
     continuous: bool,
-    requested: &[InstanceKey],
+    requested: &[Request],
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> Result<Followed<R>, EditError> {
     if !continuous {
@@ -80,13 +80,14 @@ pub(crate) fn run_following<R>(
     })
 }
 
-/// Regenerates the sets `keys` on request (explicit regeneration, `generators::Mode::Explicit` included) and every
+/// Regenerates the sets `keys` on request (explicit regeneration, `generators::Mode::Explicit` included), each with its
+/// saved settings or new ones (`Request::params`, checked against the generator's form and saved with the set), and every
 /// automatic set that reads their shapes, as one undo step named `label`. Sets already up to date change nothing and make no
 /// step; when the coordinator refuses, nothing changes and the reason comes back.
 pub fn regenerate(
     doc: &mut Document,
     label: Option<&str>,
-    keys: &[InstanceKey],
+    keys: &[Request],
 ) -> Result<Outcome<Result<Regenerated, CoordError>>, EditError> {
     regenerate_with(doc, REGISTRY, label, keys)
 }
@@ -96,7 +97,7 @@ pub(crate) fn regenerate_with(
     doc: &mut Document,
     registry: &[&dyn DynGenerator],
     label: Option<&str>,
-    keys: &[InstanceKey],
+    keys: &[Request],
 ) -> Result<Outcome<Result<Regenerated, CoordError>>, EditError> {
     let o = run_following(doc, registry, label, false, keys, |_| ())?;
     Ok(Outcome {
@@ -128,7 +129,7 @@ impl StagedPlan {
 pub fn plan_edit(
     snapshot: &ProjectData,
     revision: u64,
-    requested: &[InstanceKey],
+    requested: &[Request],
     cancel: &AtomicBool,
     edit: impl FnOnce(&mut ProjectData),
 ) -> Result<StagedPlan, CoordError> {
@@ -148,7 +149,7 @@ pub(crate) fn plan_edit_with(
     registry: &[&dyn DynGenerator],
     snapshot: &ProjectData,
     revision: u64,
-    requested: &[InstanceKey],
+    requested: &[Request],
     cancel: &AtomicBool,
     limits: Limits,
     edit: impl FnOnce(&mut ProjectData),

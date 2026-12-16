@@ -196,12 +196,10 @@ fn explicit_regeneration_is_asked_for_by_key() {
     crate::commands::regen::run_following(&mut doc, &reg, None, false, &[], |d| d.stock.t = 5.0)
         .unwrap();
     assert_eq!((g.calls(), side(&doc, 5)), (0, square([0.0, 0.0], 1.0).pts));
-    let key = crate::generators::InstanceKey {
-        generator: crate::generators::GeneratorId("sq"),
-        key: 5,
-    };
-    let o = crate::commands::regen::regenerate_with(&mut doc, &reg, Some("Regenerate"), &[key])
-        .unwrap();
+    let key = crate::generators::InstanceKey::drawing(crate::generators::GeneratorId("sq"), 5);
+    let o =
+        crate::commands::regen::regenerate_with(&mut doc, &reg, Some("Regenerate"), &[key.into()])
+            .unwrap();
     assert_eq!(o.value.unwrap().ran, [key]);
     assert_eq!(side(&doc, 5), square([30.0, 40.0], 5.0).pts);
     assert_eq!(doc.history().undo_len(), 2);

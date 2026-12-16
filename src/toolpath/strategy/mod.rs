@@ -5,7 +5,9 @@ use super::{no_shapes_note, num, to_fixed, TabMark, ToolGeo};
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::{Tool, Units};
+use crate::modes::CutDir;
 use crate::opkind::OpKind;
+use crate::opsettings::{Clearing, Corners, KindSettings, WallSettings};
 use std::any::Any;
 use std::sync::Arc;
 
@@ -188,13 +190,28 @@ pub(super) struct CutSetup<'a> {
 
 /// Runs the shared shape, tool, contour and depth checks for a cutting operation.
 /// Returns `Ok(None)` when the operation has no shapes after filtering (the note has been pushed).
+///
+/// Reads the operation's settings only from its resolved settings (`OpInput::resolved`): the common cutting settings of every
+/// kind, and the walls, tabs and clearing of a Profile or a Pocket.
 pub(super) fn prepare_cut<'a>(
     input: &OpInput<'a>,
     kind: OpKind,
     custom_which: &str,
     notes: &mut Vec<String>,
 ) -> Result<Option<CutSetup<'a>>, GenError> {
-    let (env, o, k) = (&input.env, &input.params, input.k);
+    prepare_cut_to(input, kind, custom_which, None, notes)
+}
+
+/// [`prepare_cut`] whose passes go no deeper than `cap` when it is a positive depth (a V-carve's flat depth, which its own
+/// strategy reads), mm.
+pub(super) fn prepare_cut_to<'a>(
+    input: &OpInput<'a>,
+    kind: OpKind,
+    custom_which: &str,
+    cap: Option<f64>,
+    notes: &mut Vec<String>,
+) -> Result<Option<CutSetup<'a>>, GenError> {
+    let (env, k) = (&input.env, input.k);
     let ku = input.units.factor();
     let un = input.units.name();
     let imp = input.units == Units::Imperial;
@@ -268,7 +285,7 @@ pub(super) fn prepare_cut<'a>(
         (
             depth
                 .min(geo.z_full)
-                .min(o.flat.filter(|v| *v > 1e-6).unwrap_or(depth)),
+                .min(cap.filter(|v| *v > 1e-6).unwrap_or(depth)),
             requested_pd.min(pd),
         )
     } else {
@@ -282,20 +299,22 @@ pub(super) fn prepare_cut<'a>(
     let zs: Vec<f64> = (0..nz)
         .map(|i| -(pass_target / nz as f64) * (i as f64 + 1.0))
         .collect();
+    // a Profile's and a Pocket's own settings; every other cutting kind has none of them
+    let (wall, tabs, lead, clearing) = match &op.kind {
+        KindSettings::Profile(_, s) => (Some(&s.wall), s.tabs.as_ref(), s.lead, None),
+        KindSettings::Pocket(_, s) => (Some(&s.wall), None, 0.0, Some(&s.clearing)),
+        _ => (None, None, 0.0, None),
+    };
+    let wall = wall.unwrap_or(&WallSettings::NONE);
     // the finishing pass of the walls (when there is one) only takes a thin layer: it may go deeper per step than the passes before it
-    let (fz, fz_limited) = finish_depths(&zs, tool.flute, o.f_pass);
-    let tab_h = o.tab_h.unwrap_or(2.0);
-    let tabs_req =
-        o.tabs && (kind == OpKind::Outside || kind == OpKind::Inside || kind == OpKind::Online); // open paths on a line are cut without tabs
+    let (fz, fz_limited) =
+        finish_depths(&zs, tool.flute, wall.finish.as_ref().and_then(|f| f.step));
+    let tabs_req = tabs.is_some(); // open paths on a line are cut without tabs
+    let tab_h = tabs.map_or(0.0, |t| t.height);
     let tabs_on = tabs_req && tab_h > 0.0 && tab_h < depth - 1e-6;
-    let adapt = o.adaptive && kind == OpKind::Pocket;
-    let so = if adapt {
-        o.adaptive_so
-            .filter(|v| *v > 0.0)
-            .unwrap_or(12.0)
-            .clamp(2.0, 40.0)
-    } else {
-        so
+    let (adapt, so) = match clearing {
+        Some(Clearing::Adaptive { stepover }) => (true, *stepover),
+        _ => (false, so),
     };
     let ctx = OpCtx {
         kind,
@@ -304,64 +323,27 @@ pub(super) fn prepare_cut<'a>(
         adapt,
         plunge,
         feed,
-        ramp: o.ramp,
+        ramp: cut.ramp,
         rev: (kind == OpKind::Inside || kind == OpKind::Pocket || kind == OpKind::VCarve)
-            != (o.dir == "conv"),
-        helix: if o.helix && matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket) {
-            Some((
-                o.helix_d
-                    .filter(|v| *v > 0.0)
-                    .unwrap_or(100.0)
-                    .clamp(20.0, 400.0),
-                o.helix_a
-                    .filter(|v| *v > 0.0)
-                    .unwrap_or(3.0)
-                    .clamp(0.5, 45.0),
-            ))
-        } else {
-            None
-        },
+            != (cut.dir == CutDir::Conventional),
+        helix: wall.helix.as_ref().map(|h| (h.dia_pct, h.angle)),
         z0,
         sz,
         zs: zs.clone(),
         tabs_on,
         ztab: -(depth - tab_h),
-        tab_w: o.tab_w.unwrap_or(5.0),
-        tab_n: o.tab_n.unwrap_or(4.0),
-        lead: if kind == OpKind::Outside || kind == OpKind::Inside {
-            o.lead.filter(|r| *r > 0.0).unwrap_or(0.0)
-        } else {
-            0.0
+        tab_w: tabs.map_or(5.0, |t| t.width),
+        tab_n: tabs.map_or(4.0, |t| t.count),
+        lead,
+        slow: wall.slow,
+        troch: match clearing {
+            Some(Clearing::Trochoidal { step_pct }) => Some((dia * 0.2, dia * step_pct / 100.0)),
+            _ => None,
         },
-        slow: if matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket) {
-            o.cslow
-                .filter(|p| *p > 0.0 && *p < 100.0)
-                .map_or(0.0, |p| p / 100.0)
-        } else {
-            0.0
-        },
-        troch: if kind == OpKind::Pocket && !adapt && o.troch {
-            Some((
-                dia * 0.2,
-                dia * o
-                    .troch_so
-                    .filter(|v| *v > 0.0)
-                    .unwrap_or(20.0)
-                    .clamp(3.0, 60.0)
-                    / 100.0,
-            ))
-        } else {
-            None
-        },
-        corners: if matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket) {
-            match o.corners.as_deref() {
-                Some("dogbone") => Some(super::dressup::CornerRelief::Dogbone),
-                Some("tbone") => Some(super::dressup::CornerRelief::TBone),
-                _ => None,
-            }
-        } else {
-            None
-        },
+        corners: wall.corners.map(|c| match c {
+            Corners::Dogbone => super::dressup::CornerRelief::Dogbone,
+            Corners::TBone => super::dressup::CornerRelief::TBone,
+        }),
     };
     Ok(Some(CutSetup {
         mine,

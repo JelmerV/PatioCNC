@@ -6,16 +6,15 @@ use patiocnc_core::selection::Selection;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::app::{App, CanvasState, Document, Drag, DrawKind, Mode, NodeDrag, Toolpaths, View};
+use crate::app::{App, CanvasState, Document, Drag, Mode, Toolpaths, View};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Pos2, Rect, Response, Stroke, Ui, Vec2};
 use patiocnc_core::shapes;
 
 use super::backdrop::bd_corner;
-use super::draw::{paint_alignment, point_centre, DrawHud};
+use super::draw::paint_alignment;
 use super::handles::handle_screen;
 use super::interact::{CanvasFrame, InteractOut};
-use super::nodes::node_at;
 use super::rulers::{draw_axes, draw_rulers, RULER};
 use super::tabs::{self, hovered_tab, nearest_outline, TAB_REACH_PX};
 
@@ -100,7 +99,6 @@ pub(super) fn paint(
     let hover_w = frame.hover_w;
     let pointer_w = frame.input.pointer;
     let keys = frame.input.keys;
-    let tol = frame.tol;
     let hover_ops = &frame.hover_ops;
     let hover_op = frame.hover_op;
 
@@ -810,60 +808,8 @@ pub(super) fn paint(
         }
     }
 
-    // points of the shape being edited
-    if let Some(node_shape) = editing_nodes.and_then(|id| d.loops.iter().find(|l| l.id == id)) {
-        let pts = shapes::points(node_shape);
-        let hov = hover_w.and_then(|w| node_at(app, &pts, w));
-        if let NodeDrag::Box { start } = &app.canvas.node_drag {
-            if let Some(cur) = pointer_w {
-                let r = Rect::from_two_pos(to_s(*start), to_s(cur));
-                painter.rect_filled(r, 0.0, th.accent().gamma_multiply(0.12));
-                painter.rect_stroke(
-                    r,
-                    0.0,
-                    Stroke::new(1.0_f32, th.accent()),
-                    egui::StrokeKind::Middle,
-                );
-            }
-        }
-        // where a click would add a point
-        if hov.is_none() && matches!(app.canvas.node_drag, NodeDrag::None) {
-            if let Some(w) = hover_w {
-                let mut probe = node_shape.clone();
-                if let Some(i) = shapes::insert_point(&mut probe, w, tol) {
-                    let q = shapes::points(&probe)[i];
-                    painter.circle(
-                        to_s(q),
-                        4.5,
-                        th.accent().gamma_multiply(0.35),
-                        Stroke::new(1.0_f32, th.accent()),
-                    );
-                }
-            }
-        }
-        // very dense shapes (a flattened circle): small dots instead of handles that would merge into a blob
-        let per: f32 = pts
-            .windows(2)
-            .map(|w| to_s(w[0]).distance(to_s(w[1])))
-            .sum();
-        let dense = per / (pts.len().max(1) as f32) < 8.0;
-        for (k, p) in pts.iter().enumerate() {
-            let s = to_s(*p);
-            let (sel, hot) = (app.canvas.node_sel.contains(&k), hov == Some(k));
-            if dense && !sel && !hot {
-                painter.circle_filled(s, 1.6, th.accent());
-                continue;
-            }
-            let r = Rect::from_center_size(s, Vec2::splat(if hot { 9.0 } else { 7.0 }));
-            painter.rect_filled(r, 1.5, if sel { th.accent() } else { Color32::WHITE });
-            painter.rect_stroke(
-                r,
-                1.5,
-                Stroke::new(1.5_f32, th.accent()),
-                egui::StrokeKind::Middle,
-            );
-        }
-    }
+    // points of the shape being edited (the point-editing session's marks)
+    super::tools::paint_session(app, painter, &frame.tool_frame());
 
     // holding tabs (automatic and manual)
     {
@@ -1147,64 +1093,14 @@ pub(super) fn paint(
     if let Drag::Rotate { total, .. } = &app.canvas.drag {
         hud = Some(format!("{:.1}°", total));
     }
-    if let Some(e) = &draw_eval {
-        let (a, b) = (e.a, e.b);
-        let faint = Stroke::new(1.0_f32, prev_col.gamma_multiply(0.4));
-        let outline = |l: &patiocnc_core::model::LoopData| {
-            let mut pts: Vec<Pos2> = l
-                .pts
-                .chunks_exact(2)
-                .map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S]))
-                .collect();
-            if let Some(f) = pts.first().copied() {
-                pts.push(f);
-            }
-            egui::Shape::line(pts, Stroke::new(2.0_f32, prev_col))
-        };
-        match e.kind {
-            DrawKind::PointGrid | DrawKind::BoltCircle => {
-                for c in e.loops.iter().filter_map(point_centre) {
-                    let s = to_s(c);
-                    let st = Stroke::new(2.0_f32, prev_col);
-                    painter.circle_stroke(s, 4.0, st);
-                    painter.line_segment([s - Vec2::new(8.0, 0.0), s + Vec2::new(8.0, 0.0)], st);
-                    painter.line_segment([s - Vec2::new(0.0, 8.0), s + Vec2::new(0.0, 8.0)], st);
-                }
-                if e.kind == DrawKind::PointGrid {
-                    painter.rect_stroke(
-                        Rect::from_two_pos(to_s(a), to_s(b)),
-                        0.0,
-                        faint,
-                        egui::StrokeKind::Middle,
-                    );
-                } else {
-                    painter.circle_stroke(
-                        to_s(a),
-                        (b[0] - a[0]).hypot(b[1] - a[1]) as f32 * app.canvas.scale,
-                        faint,
-                    );
-                }
-            }
-            _ => {
-                for l in &e.loops {
-                    painter.add(outline(l));
-                }
-                if e.kind == DrawKind::Circle {
-                    let s = to_s(a);
-                    let st = Stroke::new(1.0_f32, prev_col);
-                    painter.line_segment([s - Vec2::new(6.0, 0.0), s + Vec2::new(6.0, 0.0)], st);
-                    painter.line_segment([s - Vec2::new(0.0, 6.0), s + Vec2::new(0.0, 6.0)], st);
-                }
-            }
-        }
-        let l = |v: f64| crate::widgets::fmt_len(ui, v);
-        hud = Some(match e.hud {
-            DrawHud::Holes { n, radius } => format!("{} holes, radius {}", n, l(radius)),
-            DrawHud::Grid { n, w, h } => format!("{} holes, {} × {}", n, l(w), l(h)),
-            DrawHud::Radius(r) => format!("radius {}", l(r)),
-            DrawHud::Diameter(d) => format!("diameter {}", l(d)),
-            DrawHud::Size(w, h) => format!("{} × {}", l(w), l(h)),
-        });
+    // what the active tool is making (the shape being dragged, the line's points), with its readout
+    let preview = super::tools::Preview {
+        next: hover_target.map(|t| t.p),
+        draw: draw_eval.as_ref(),
+        colour: prev_col,
+    };
+    if let Some(t) = super::tools::preview(app, ui, painter, &frame.tool_frame(), &preview) {
+        hud = Some(t);
     }
     if app.tools.text.open {
         for l in &app.tools.text.preview {
@@ -1271,25 +1167,6 @@ pub(super) fn paint(
                     Stroke::new(2.0_f32, prev_col),
                 ));
             }
-        }
-    }
-    if app.canvas.mode == Mode::Line && !app.canvas.poly.is_empty() {
-        let mut pts: Vec<Pos2> = app.canvas.poly.iter().map(|p| to_s(*p)).collect();
-        if let (Some(t), Some(&last), true) = (
-            hover_target,
-            app.canvas.poly.last(),
-            app.canvas.dyn_in.is_none(),
-        ) {
-            let c = t.p;
-            hud = Some(crate::widgets::fmt_len(
-                ui,
-                (c[0] - last[0]).hypot(c[1] - last[1]),
-            ));
-            pts.push(to_s(c));
-        }
-        painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, prev_col)));
-        for p in &app.canvas.poly {
-            painter.circle_filled(to_s(*p), 3.0, prev_col);
         }
     }
     // loose ends of open contours: red where nothing meets them, amber where another end is within the cleanup tolerance

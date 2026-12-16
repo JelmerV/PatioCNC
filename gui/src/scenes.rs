@@ -163,6 +163,8 @@ pub struct Scenes {
     pub show_text: Option<String>,
     /// `PATIOCNC_MEASURE=x1,y1,x2,y2`: the Measure tool with a finished measurement between the two points (mm).
     pub measure: Option<[[f64; 2]; 2]>,
+    /// `PATIOCNC_LINE=x1,y1,x2,y2,x3,y3`: the Line tool with three points placed and the line not ended yet (mm).
+    pub line: Option<[[f64; 2]; 3]>,
     /// `PATIOCNC_TEXT_FONT=label`: select a font by label in the Text tool window.
     pub text_font: Option<String>,
     /// `PATIOCNC_TEXT_SHAPE=inside|outside`: flow text along the first closed shape on that side.
@@ -346,6 +348,9 @@ impl Scenes {
             measure: var("PATIOCNC_MEASURE")
                 .and_then(|s| finite_numbers::<4>(&s))
                 .map(|[x1, y1, x2, y2]| [[x1, y1], [x2, y2]]),
+            line: var("PATIOCNC_LINE")
+                .and_then(|s| finite_numbers::<6>(&s))
+                .map(|[x1, y1, x2, y2, x3, y3]| [[x1, y1], [x2, y2], [x3, y3]]),
             text_font: var("PATIOCNC_TEXT_FONT"),
             text_shape: var("PATIOCNC_TEXT_SHAPE"),
             text_deg: parse("PATIOCNC_TEXT_DEG"),
@@ -771,6 +776,10 @@ impl App {
         if let Some(m) = s.measure {
             a.choose_tool(Mode::Measure);
             a.canvas.measure = m.to_vec();
+        }
+        if let Some(pts) = s.line {
+            a.choose_tool(Mode::Line);
+            a.canvas.poly = pts.to_vec();
         }
         if let Some(text) = &s.show_text {
             a.canvas.mode = Mode::Text;

@@ -108,6 +108,17 @@ fn sel_info_of(data: &ProjectData, sel: &Selection) -> SelInfo {
 }
 
 impl App {
+    /// [`App::sel_info`] where only `&self` is at hand (a canvas tool's cursor): the cached value while it is current, else one
+    /// worked out now and not kept.
+    pub fn sel_info_now(&self) -> Arc<SelInfo> {
+        let key = (self.doc.edit_ver(), self.doc.selection());
+        self.memos
+            .sel_memo
+            .peek_by(&key)
+            .map(Arc::clone)
+            .unwrap_or_else(|| Arc::new(sel_info_of(self.doc.data(), self.doc.selection())))
+    }
+
     /// Cached properties of the current selection, recomputed only when `edit_ver` or the selection changes.
     pub fn sel_info(&mut self) -> Arc<SelInfo> {
         let (doc, memos) = (&self.doc, &mut self.memos);

@@ -1,6 +1,5 @@
 //! Phase 4 verification tests: per-operation cache byte-equivalence, prepare/plan reuse counters,
 //! `stale_ops` agreement with `OpKey` across random edits, bounded LRU budgets, and cancellation.
-use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{LoopData, Machine, Operation, PlugPiece, ProjectData, Tool, Units};
 use patiocnc_core::pieces::{default_piece, generate_parts, generate_parts_cached};
@@ -42,7 +41,7 @@ impl Rng {
     }
 }
 
-fn golden_machine() -> Machine {
+pub(crate) fn golden_machine() -> Machine {
     Machine {
         id: "golden".into(),
         name: "Golden test machine".into(),
@@ -59,7 +58,7 @@ fn golden_machine() -> Machine {
     }
 }
 
-fn sample_project(kind: Kind) -> ProjectData {
+pub(crate) fn sample_project(kind: Kind) -> ProjectData {
     let mut f = shapes::blank_project();
     for (i, t) in f.data.tools.iter_mut().enumerate() {
         t.id = format!("t{:02}", i + 1);
@@ -76,7 +75,11 @@ fn load_rel(rel: &str) -> ProjectData {
         .data
 }
 
-fn assert_outputs_identical(label: &str, a: &patiocnc_core::Output, b: &patiocnc_core::Output) {
+pub(crate) fn assert_outputs_identical(
+    label: &str,
+    a: &patiocnc_core::Output,
+    b: &patiocnc_core::Output,
+) {
     assert_eq!(a.lines, b.lines, "{label}: G-code lines differed");
     assert_eq!(a.notes, b.notes, "{label}: notes differed");
     assert_eq!(a.moves.len(), b.moves.len(), "{label}: move count differed");
@@ -717,313 +720,4 @@ fn cancelled_big_vcarve_returns_within_100ms() {
         "cancel took {:.1} ms (> 100 ms)",
         elapsed.as_secs_f64() * 1000.0
     );
-}
-
-/// A V-carve with a flat clearing tool, a pocket whose tool is too wide for its shape (so the advice names library tools), and an
-/// outside profile with manual tabs and a start point: the operations whose inputs the resolver hands out.
-fn resolved_inputs_project() -> ProjectData {
-    use patiocnc_core::model::TabPt;
-    use patiocnc_core::opkind::OpKind;
-    let mut f = shapes::blank_project();
-    let d = &mut f.data;
-    machines::apply_to_project(d, &golden_machine());
-    d.stock.w = 200.0;
-    d.stock.h = 100.0;
-    let flat = d
-        .tools
-        .iter()
-        .find(|t| t.shape == "flat")
-        .unwrap()
-        .id
-        .clone();
-    let vbit = d
-        .tools
-        .iter()
-        .find(|t| t.shape == "vbit")
-        .unwrap()
-        .id
-        .clone();
-    let mut v = shapes::default_op_params(&vbit);
-    v.kind = OpKind::VCarve;
-    v.depth = 3.0;
-    v.flat = Some(1.0);
-    v.tool2 = Some(flat.clone());
-    d.ops.push(Operation {
-        name: String::new(),
-        id: OperationId::from_wire(1).unwrap(),
-        p: v,
-    });
-    let mut p = shapes::default_op_params(&flat);
-    p.kind = OpKind::Pocket;
-    p.depth = 2.0;
-    d.ops.push(Operation {
-        name: String::new(),
-        id: OperationId::from_wire(2).unwrap(),
-        p,
-    });
-    let mut o = shapes::default_op_params(&flat);
-    o.kind = OpKind::Outside;
-    o.depth = 6.0;
-    o.tabs = true;
-    o.tab_pts = Some(vec![
-        TabPt {
-            s: ObjectId::from_wire(3),
-            u: 0.5,
-            v: 0.0,
-        },
-        TabPt {
-            s: ObjectId::from_wire(3),
-            u: 0.5,
-            v: 1.0,
-        },
-    ]);
-    d.ops.push(Operation {
-        name: String::new(),
-        id: OperationId::from_wire(3).unwrap(),
-        p: o,
-    });
-    for (id, op, a, b) in [
-        (1, 1, [10.0, 10.0], [50.0, 30.0]),
-        (2, 2, [60.0, 10.0], [61.5, 40.0]),
-        (3, 3, [80.0, 10.0], [120.0, 40.0]),
-    ] {
-        let mut l = shapes::new_rect(a, b, 0.0, OperationId::from_wire(op));
-        l.id = ObjectId::from_wire(id);
-        d.loops.push(l);
-    }
-    d.loops[2].start = Some(0.1);
-    d.sid = 3;
-    d.oid = 4;
-    f.data
-}
-
-fn outcome(r: Result<patiocnc_core::Output, GenError>) -> Result<patiocnc_core::Output, String> {
-    r.map_err(|e| match e {
-        GenError::Failed(s) => s,
-        GenError::Cancelled => "cancelled".into(),
-    })
-}
-
-/// With the cache warm from the project before an edit, the cached generation after the edit equals a generation without any cache,
-/// for every input the resolver hands a strategy (and for the values it leaves out).
-fn assert_cached_follows_each_edit(label: &str, base: &ProjectData, edits: Vec<(&str, Edit)>) {
-    let never = Cancel::never();
-    for (what, edit) in edits {
-        let cache = Cache::new();
-        let _ = generate_cached(base, Units::Metric, &cache, &never);
-        let mut d = base.clone();
-        edit(&mut d);
-        let cached = outcome(generate_cached(&d, Units::Metric, &cache, &never));
-        let uncached = outcome(generate_cached(
-            &d,
-            Units::Metric,
-            &Cache::disabled(),
-            &never,
-        ));
-        match (&cached, &uncached) {
-            (Ok(a), Ok(b)) => assert_outputs_identical(&format!("{label}: {what}"), b, a),
-            (Err(a), Err(b)) => assert_eq!(a, b, "{label}: {what}: errors differ"),
-            _ => panic!(
-                "{label}: {what}: cached {:?} vs uncached {:?}",
-                cached.as_ref().err(),
-                uncached.as_ref().err()
-            ),
-        }
-    }
-}
-
-type Edit = Box<dyn Fn(&mut ProjectData)>;
-
-fn tool_mut(d: &mut ProjectData, op: usize) -> &mut Tool {
-    let id = d.ops[op].p.tool.clone();
-    d.tools.iter_mut().find(|t| t.id == id).unwrap()
-}
-
-#[test]
-fn cached_matches_uncached_when_each_resolved_input_changes() {
-    use patiocnc_core::model::CustomFeeds;
-    let base = resolved_inputs_project();
-    let first = generate(&base, Units::Metric).expect("the base project cuts");
-    assert!(
-        first
-            .notes
-            .iter()
-            .any(|n| n.contains("does not fit inside")),
-        "the pocket's tool is too wide: {:?}",
-        first.notes
-    );
-    let edits: Vec<(&str, Edit)> = vec![
-        ("V-bit angle", Box::new(|d| tool_mut(d, 0).angle = 90.0)),
-        (
-            "shared flat end mill diameter",
-            Box::new(|d| tool_mut(d, 1).dia += 0.5),
-        ),
-        (
-            "tool notes, colour and unit system",
-            Box::new(|d| {
-                let t = tool_mut(d, 1);
-                t.notes = "sharpen".into();
-                t.sys = "in".into();
-            }),
-        ),
-        ("flat depth", Box::new(|d| d.ops[0].p.flat = Some(0.5))),
-        (
-            "clearing pass depth",
-            Box::new(|d| d.ops[0].p.flat_pass = Some(0.3)),
-        ),
-        (
-            "clearing stock",
-            Box::new(|d| d.ops[0].p.flat_stock = Some(0.2)),
-        ),
-        ("wall stock", Box::new(|d| d.ops[2].p.w_leave = Some(0.3))),
-        (
-            "custom feeds",
-            Box::new(|d| {
-                d.ops[2].p.custom = Some(CustomFeeds {
-                    feed: Some(321.0),
-                    ..Default::default()
-                })
-            }),
-        ),
-        (
-            "second custom feeds",
-            Box::new(|d| {
-                d.ops[0].p.custom2 = Some(CustomFeeds {
-                    feed: Some(321.0),
-                    ..Default::default()
-                })
-            }),
-        ),
-        (
-            "shape moved",
-            Box::new(|d| shapes::translate(&mut d.loops[0], 2.0, 1.0)),
-        ),
-        ("start point", Box::new(|d| d.loops[2].start = Some(0.6))),
-        (
-            "manual tab moved",
-            Box::new(|d| d.ops[2].p.tab_pts.as_mut().unwrap()[0].u = 0.25),
-        ),
-        (
-            "manual tabs removed (manual, none placed)",
-            Box::new(|d| d.ops[2].p.tab_pts = Some(vec![])),
-        ),
-        (
-            "evenly spaced tabs",
-            Box::new(|d| d.ops[2].p.tab_pts = None),
-        ),
-        (
-            "shape renamed, locked, on another layer",
-            Box::new(|d| {
-                d.loops[2].name = "Frame".into();
-                d.loops[2].lock = true;
-                d.loops[2].lay = Some(patiocnc_core::ids::LayerId::from_wire(7));
-            }),
-        ),
-        (
-            "shape ids renumbered with their tabs",
-            Box::new(|d| {
-                d.loops[2].id = ObjectId::from_wire(9);
-                for t in d.ops[2].p.tab_pts.as_mut().unwrap() {
-                    t.s = ObjectId::from_wire(9);
-                }
-            }),
-        ),
-        ("safe height", Box::new(|d| d.job.safe += 2.0)),
-        ("air cut", Box::new(|d| d.job.air = true)),
-        ("stock thickness", Box::new(|d| d.stock.t = 5.0)),
-        (
-            "machine feed and spindle limits",
-            Box::new(|d| {
-                let m = d.machine.as_mut().unwrap();
-                m.feed_max = Some(400.0);
-                m.rpm_max = Some(9000.0);
-            }),
-        ),
-        (
-            "machine rapid and size",
-            Box::new(|d| {
-                let m = d.machine.as_mut().unwrap();
-                m.rapid = 5000.0;
-                m.x = 600.0;
-            }),
-        ),
-        (
-            "a small flat end mill added to the library",
-            Box::new(|d| {
-                let mut t = d.tools.iter().find(|t| t.shape == "flat").unwrap().clone();
-                t.id = "spare".into();
-                t.name = "Spare 1.2".into();
-                t.dia = 1.2;
-                d.tools.push(t);
-            }),
-        ),
-        (
-            "a library flat end mill renamed",
-            Box::new(|d| {
-                let t = d
-                    .tools
-                    .iter_mut()
-                    .rev()
-                    .find(|t| t.shape == "flat")
-                    .unwrap();
-                t.name = "Renamed".into();
-                t.dia = 0.4;
-            }),
-        ),
-    ];
-    assert_cached_follows_each_edit("resolved inputs", &base, edits);
-
-    // the advice really reads the library: the added tool is named
-    let mut d = base.clone();
-    let mut t = d.tools.iter().find(|t| t.shape == "flat").unwrap().clone();
-    t.id = "spare".into();
-    t.name = "Spare 1.2".into();
-    t.dia = 1.2;
-    d.tools.push(t);
-    let cache = Cache::new();
-    let _ = generate_cached(&base, Units::Metric, &cache, &Cancel::never());
-    let out = generate_cached(&d, Units::Metric, &cache, &Cancel::never()).unwrap();
-    assert!(
-        out.notes.iter().any(|n| n.contains("Spare 1.2")),
-        "{:?}",
-        out.notes
-    );
-}
-
-#[test]
-fn cached_matches_uncached_when_the_relief_model_changes() {
-    let base = sample_project(Kind::Relief);
-    assert!(base.relief.is_some());
-    let edits: Vec<(&str, Edit)> = vec![
-        (
-            "model scale",
-            Box::new(|d| d.relief.as_mut().unwrap().scale *= 0.8),
-        ),
-        (
-            "model placement",
-            Box::new(|d| d.relief.as_mut().unwrap().x += 3.0),
-        ),
-        (
-            "model height",
-            Box::new(|d| d.relief.as_mut().unwrap().zmax *= 0.5),
-        ),
-        (
-            "model name",
-            Box::new(|d| d.relief.as_mut().unwrap().name = "Renamed".into()),
-        ),
-        (
-            "depth typed in",
-            Box::new(|d| {
-                for o in &mut d.ops {
-                    o.p.d_man = true;
-                    o.p.depth = 2.0;
-                }
-            }),
-        ),
-        (
-            "stock thickness under the model",
-            Box::new(|d| d.stock.t = 3.0),
-        ),
-    ];
-    assert_cached_follows_each_edit("relief", &base, edits);
 }

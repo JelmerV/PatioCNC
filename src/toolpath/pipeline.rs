@@ -363,7 +363,7 @@ pub(super) fn plan_and_emit(
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
-        let kind = op.input.params.kind;
+        let kind = op.input.kind;
         e.end_op();
         e.ev.push(Event::OperationStart {
             index: k,

@@ -141,7 +141,7 @@ fn review(ui: &mut egui::Ui, doc: &crate::app::Document, tp: &mut crate::app::To
             ui.label(tr_f("Operations: {n}",&[("n",&d.ops.len())]));
             let times=tp.total_timing(d.ops.len());
             for(i,o)in d.ops.iter().enumerate(){
-                let tool=std::iter::once(o.p.tool.as_str()).chain(o.p.second_tool()).chain(o.p.detail_tool()).filter_map(|id|d.tools.iter().find(|t|t.id==id)).map(|t|format!("{} (Ø{})",t.name,crate::widgets::fmt_len(ui,t.dia))).collect::<Vec<_>>().join(", ");
+                let tool=o.p.roles().ids().filter_map(|id|d.tools.iter().find(|t|t.id==id)).map(|t|format!("{} (Ø{})",t.name,crate::widgets::fmt_len(ui,t.dia))).collect::<Vec<_>>().join(", ");
                 let t=times.as_ref().and_then(|t|t.ops.get(i)).map(|t|fmt_time(t.total())).unwrap_or_else(||"…".into());
                 ui.label(format!("{}. {} · {} · {} · {}",i+1,crate::panels::operation_name(o),tool,crate::widgets::fmt_len(ui,o.p.depth),t));
             }

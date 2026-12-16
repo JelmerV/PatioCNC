@@ -30,16 +30,14 @@ Rules for every step:
 
 ## S1 — Finish moving tests out of large files (S, any time)
 
-Files where tests are a large share (measured at #110). Moving them is test-only and drops most of these under 40 KB.
+Files where tests are a large share (measured at #110). Moving them is test-only and drops most of these under 40 KB. Moved since: `src/toolpath/cache.rs` (to `cache/tests.rs`, with Ext 7c; no source scanner reads `src/toolpath/cache/`).
 
 | File | Size | Tests | Note |
 |---|---:|---:|---|
 | `gui/src/app/mod.rs` | 42 KB | 71 % | several test modules; next to `app/shared_geometry_tests.rs` |
-| `src/toolpath/cache.rs` | 44 KB | 70 % | needs the scanners below |
 | `src/toolpath/mod.rs` | 51 KB | 54 % | holds the source scanners themselves |
 | `src/machines/store.rs` | 45 KB | 42 % | test module not named `tests` |
 | `src/toolpath/strategy/vcarve/arc_guard.rs` | 43 KB | 42 % | needs the scanners below |
-| `src/verify.rs` | 55 KB | 40 % | `tests/independence.rs` reads it |
 | `gui/src/widgets.rs` | 84 KB | 37 % | then S2 |
 | `src/shapes/ops.rs` | 42 KB | 34 % | the remaining test modules |
 | `gui/src/view3d.rs` | 128 KB | 28 % | then S2 |
@@ -47,9 +45,14 @@ Files where tests are a large share (measured at #110). Moving them is test-only
 
 Prerequisites for every move: the parent keeps `#[cfg(test)]` on `mod tests;` (checked by
 `lints::tests::every_test_named_file_is_compiled_only_for_tests`), and every source scanner that reads the folder knows the
-rule. `gui/src/lints/` and `tests/persist_lint.rs` do; before moving tests under `src/toolpath/`, `src/post/` or the readers,
+rule. `gui/src/lints/` and `tests/persist_lint.rs` do; before moving tests under `src/toolpath/` or `src/post/`,
 give the same rule to the `toolpath::tests` scanners (`strategies_read_only_their_resolved_inputs`, `no_prepare_reads_the_planning_inputs`, the
-dressup and strategy walks) and `tests/independence.rs`. Gate: per-file test counts equal before and after; lints green.
+dressup and strategy walks). `tests/independence.rs` reads a reader's module folder with its file (`src/verify.rs` with
+`src/verify/`), tests included, so the readers' tests stay under the independence rule. Gate: per-file test counts equal before
+and after; lints green. In the moved file, `include_str!`/`include_bytes!` paths are relative to it and gain one `../`, and
+`cargo fmt` rewraps lines after the dedent: commit that rewrap separately.
+
+Done since: `src/verify.rs` (tests in `src/verify/tests.rs`).
 
 ## S2 — Split oversized production modules (M each, one file per PR)
 

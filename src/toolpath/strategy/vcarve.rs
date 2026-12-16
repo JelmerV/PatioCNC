@@ -18,7 +18,7 @@ use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::{run_jobs_checked, OpCtx};
 use super::super::{custom_tool, num, to_fixed, ShapeKind, ToolGeo};
 use super::{
-    jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, Prepared,
+    jobs_bytes, op_header_comment, paths_bytes, prepare_cut_to, OpInput, Planned, Prepared,
     ResolvedTools, Strategy,
 };
 use crate::clip::{self, Path};
@@ -311,7 +311,7 @@ impl Strategy for VCarve {
         let imp = input.units == Units::Imperial;
         let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
         let mut notes = Vec::new();
-        let Some(setup) = prepare_cut(input, OpKind::VCarve, "", &mut notes)? else {
+        let Some(setup) = prepare_cut_to(input, OpKind::VCarve, "", o.flat, &mut notes)? else {
             return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         };
         let geo = &setup.geo;
@@ -432,7 +432,7 @@ impl Strategy for VCarve {
             None => Vec::new(),
         };
         let perimeter = clean_paths(&floor);
-        let keep_floor_connections = o.flat_mill().is_some();
+        let keep_floor_connections = o.roles().flat_mill().is_some();
         let medial_graphs_opt = if sharp {
             medial::graphs(
                 region,

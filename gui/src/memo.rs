@@ -36,6 +36,17 @@ impl<K: PartialEq, V> Memo<K, V> {
         }
         &self.entry.get_or_insert_with(|| (to_owned(key), build())).1
     }
+
+    /// The cached value when `key` matches, without computing one.
+    pub fn peek_by<Q>(&self, key: &Q) -> Option<&V>
+    where
+        K: PartialEq<Q>,
+    {
+        self.entry
+            .as_ref()
+            .filter(|(k, _)| k == key)
+            .map(|(_, v)| v)
+    }
 }
 
 #[cfg(test)]
@@ -69,5 +80,19 @@ mod tests {
             30
         );
         assert_eq!(builds, 2);
+    }
+
+    #[test]
+    fn peek_returns_only_the_value_of_the_current_key_and_never_builds() {
+        let mut m: Memo<u64, usize> = Memo::default();
+        assert_eq!(m.peek_by(&1), None);
+        m.get(1, || 10);
+        assert_eq!(m.peek_by(&1), Some(&10));
+        assert_eq!(m.peek_by(&2), None);
+        assert_eq!(
+            *m.get(1, || 20),
+            10,
+            "a peek at another key keeps the entry"
+        );
     }
 }

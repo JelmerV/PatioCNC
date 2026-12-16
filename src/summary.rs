@@ -316,7 +316,7 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
                 if !o.p.f_off {
                     add(&o.p.tool);
                 }
-            } else if let Some(t) = o.p.flat_mill() {
+            } else if let Some(t) = o.p.roles().flat_mill() {
                 if out
                     .moves
                     .iter()

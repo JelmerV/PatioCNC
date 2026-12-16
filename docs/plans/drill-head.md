@@ -54,9 +54,9 @@ pub struct ToolSlot {
 }
 ```
 
-A tool with no rack slot is on the changer, as today. The number space stays one: two used tools on one number remain an error, whatever their place, because the reference controllers select a bit by `T` number (decision D2 if a machine does not).
+A tool with no rack slot is on the changer, as today. The number space stays one: two used tools on one number remain an error, whatever their place. This assumes the controller selects a bit by its `T` number, which is not known until the reference program arrives (D2); a machine that selects bits otherwise reopens it.
 
-`toolnum::Resolved` and `program::ToolRef` gain `station`. `ToolRef` is boxed inside the event, so the event keeps its 48 bytes.
+`toolnum::Resolved` and `program::ToolRef` gain `station`. `ToolRef` is boxed inside the event, so the event should keep its 48 bytes (DH1 checks the size assertion in `program.rs`).
 
 ### What the post declares
 
@@ -64,14 +64,17 @@ A tool with no rack slot is on the changer, as today. The number space stays one
 [caps]
 drill_head = true            # this post knows the drill head; default false
 
-[drill_head]                 # how a drill bit's selection differs; every key optional
+[drill_head]                 # how a drill bit's selection differs; every key but `bits` optional
+bits = [1, 2, 3, 4, 5, 6]    # the numbers of the head's bits (D7): each slot's place must agree
 select = "m6"                # "m6": T# M6 like any tool | "t": a T word alone, no M6
 length_offset = false        # G43 H# after selecting a bit (default: the caps value)
 spindle = "main"             # "main": M3/M5 as for a routing tool | "own": the head runs its bits, the program writes no start or stop
 stop_main_spindle = true     # going from a routing tool to a bit: M5 first, when it runs
 ```
 
-`drill_head = false` (every built-in, every existing package) and a used tool on the drill head: the export stops, naming the tool and the post. A drill-head slot is never silently treated as a changer slot.
+`drill_head = false` (every built-in, every existing package) and a used tool on the drill head: the export stops, naming the tool and the post. `toolnum::resolve` refuses it from DH1 on, the step that adds the place, before any generator or post knows a drill head; DH2 lifts the refusal only for a post that declares the capability. A drill-head slot is never silently treated as a changer slot, at any step and after reverting any later one.
+
+With `drill_head = true`, every used tool's place must agree with `bits`. A tool on a changer slot whose number is in `bits` (what a build before DH1 saves, see D7), or a drill-head slot whose number is not in `bits`, stops the export, naming the tool.
 
 ### What the generator does
 
@@ -92,18 +95,22 @@ Refusals, each a note that names the operation and the tool, in `checks` beside 
 - a drill-head tool as an operation's second tool;
 - a hole wider than the bit keeps today's Drill warning: no change.
 
-The place does not change a strategy's geometry, so `OpInput` and the preparation cache keys are untouched; it reaches the plan through the emitter state only. If an increment finds that it changes planned motion (the `rearm` row above), it joins the plan key in `cache.rs` in the same PR.
+**Travel between holes.** Drill does not go to safe Z between holes. It pecks back to 1 mm above the stock (`z0 + 1.0`), moves from hole to hole at `z0 + hop` (the operation's hop, 1 mm by default) and uses safe Z only before the first hole and after the last (`toolpath/strategy/drill.rs`). On a drill head, the routing tool, the head's body and the other bits sit beside the bit at offsets the program does not know. At hop height they can pass over a clamp or the stock, and the simulation never shows them. Unless D3 decides otherwise, a Drill operation whose tool is on the drill head moves between holes at safe Z, ignoring its hop, with a note on the operation. The pecks move only vertically above the hole and stay as they are (D5).
+
+The place changes no geometry, only Drill's travel. Drill reads it from a new `OpInput` field filled from the rack (`toolnum::slot_of`); `OpInput` is serialized into the prepare key, so the cache stays exact without a change to `cache.rs` (DH2's cold, warm and `PATIOCNC_NO_CACHE=1` comparison checks this). No other strategy reads the field. The `rearm` row reaches the plan through the emitter state only; if an increment finds that it changes planned motion, it joins the plan key in the same PR.
 
 ### What the post can write
 
 - `on_section_tool` gains the flags `drill_head` (the tool being selected is on the head) and `from_drill_head` (the one being left was), and the variable `tool.station`. Rhai: `event.tool.station`, `event.prev_station`.
 - `on_command` gains the flag `drill_head` for `spindle_on` and `spindle_off`: the active tool is on the head. This is the piece a script cannot work out today.
 - `on_close` gains `drill_head`: the program ends with a bit selected (a post may need to raise it).
-- `has_next` and `next_tool.*` skip drill-head tools: a changer must never pre-select a bit.
+- `has_next` and `next_tool.*` skip drill-head tools: a changer must never pre-select a bit. This is a change in behaviour for posts that declare `drill_head`, and only for them: today `next_tool` is simply the next tool used. A bit first reaches a post in DH2, so DH2 makes this change, not DH3.
 
 The default `on_section_tool` for a post with `drill_head = true` is unchanged for changer tools and follows `select` and `length_offset` for bits. The source map stays the engine's ([post package boundaries](../architecture/cam.md#post-package-boundaries)).
 
 ### What the read-back checks
+
+Until DH3, the manifest accepts only the `[drill_head]` values that write today's form (`select = "m6"`, `spindle = "main"`, `stop_main_spindle = true`, `length_offset` as the caps); any other value is a manifest error naming its line. The read-back then needs no change in DH2, and DH3 lifts the restriction together with the rules below.
 
 `verify` still reads only the text. `AtcExpect.tools` becomes a list of `(number, offset, station)` and gains the four `[drill_head]` values as plain data, filled in by `toolpath::read_back` from the post, as `stop_before_change` and `length_offset` are today. `ReadBack` gains `drill_bits: Vec<u16>` beside `pens`. Per selection of a bit, `AtcCheck` requires:
 
@@ -117,8 +124,8 @@ Changer tools keep every rule they have. `tests/independence.rs` keeps passing: 
 
 ### The app
 
-- **Rack tab** (`gui/src/racktab.rs`): a "Where" choice per row (Tool changer, Drill head), shown only when the machine's post declares `drill_head`. The decisions stay in core: `toolnum::rack_problems` gains a problem for a drill-head row on a post without the capability.
-- **Post tab**: the one-line description (`post/describe.rs`) says "drill head" when declared.
+- **Rack tab** (`gui/src/racktab.rs`): a "Where" choice per row (Tool changer, Drill head), shown only when the machine's post declares `drill_head`. The decisions stay in core: DH2 adds `toolnum::station_problems(table, post)`, the row problems for a drill-head row on a post without the capability and for a row whose place disagrees with `bits`. `rack_problems` keeps its signature, so its GUI callers do not change.
+- **Post tab**: the one-line description (`post::describe::caps_summary`, which the Post tab shows as it is) says "drill head" when declared. This is a core change in DH2, not a GUI change.
 - **Operation card**: the tool picker marks a tool on the drill head, and the existing warnings bar carries the refusals above.
 - **Setup sheet and "What this will do"**: the tools list says "drill head, bit 3" where it says "slot 3" today (`NumberFrom` gives the pattern).
 - Texts through `patio-i18n extract`, translations by hand.
@@ -131,65 +138,81 @@ A machine folder under `examples/machines/<name>/` like the TX-35's: `machine.js
 
 | | Decision | Needed for | Default if not decided |
 |---|---|---|---|
-| D1 | The field is `ToolSlot.station` with two values, not a list of named heads per machine | DH1 | as written; a second kind of head later adds a value |
+| D1 | The field is `ToolSlot.station` with two values, not a list of named heads per machine. The alternative is no slot field, with the place read from the post's `bits` alone: there is one source and nothing for an old build to drop, but the place is then edited in the post, not in the rack | DH1 | as written; a second kind of head later adds a value |
 | D2 | How the reference controller selects a bit: `T# M6`, a `T` word, or an M-code per bit. The last needs a third `select` value and a declared code list in `ReadBack` | DH3, DH5 | blocked: needs the reference program |
-| D3 | Whether the routing tool must be unloaded (or may stay in the spindle) while drilling, and who guarantees the bit reaches below it | DH2, DH5 | stays in; the README lists it as a machine assumption to check |
+| D3 | Whether the routing tool must be unloaded (or may stay in the spindle) while drilling, and who guarantees the bit reaches below it. Left in, the routing tool goes wherever the bit goes, at an offset the program does not know: between holes, that is `z0 + hop`, 1 mm above the stock by default | DH2, DH5 | recommended, safe: the tool stays in (unloading it needs a free changer slot), and Drill with a bit on the head moves between holes at safe Z, ignoring its hop ([travel between holes](#what-the-generator-does)). This costs travel time. The README lists the bit's reach below the routing tool as a machine assumption to check |
 | D4 | Whether the drill motor starts with the program's `M3` and speed, with another code, or with the bit | DH3 | blocked: needs the reference program |
-| D5 | Whether the peck retract (to safe Z between pecks and holes) suits a pneumatic bit, or the head needs a dwell after selection | DH2 | no change to Drill; a dwell is a post matter |
+| D5 | Whether Drill's retracts suit a pneumatic bit: `z0 + 1.0` between pecks, `z0 + hop` between holes (unless D3 overrides it), and safe Z only before the first hole and after the last. Also, whether the head needs a dwell after selection | DH2 | pecks unchanged, since they move only vertically above the hole; a dwell is a post matter |
 | D6 | Which machine is the reference, and who runs the air cut | DH5 | none: DH1 to DH4 can land without it |
+| D7 | How a build that drops `station` is caught. `Machine` and `ToolSlot` have no format version and no `deny_unknown_fields`, so every released build reads a drill-head slot as a changer slot. It also saves the slot without `station`, in `machine.json` and in a project's machine copy. A version field added now would protect only the builds released after it | DH2 | recommended: the post's `[drill_head] bits`, checked against each used tool's place at export ([what the post declares](#what-the-post-declares)). Every released build refuses a manifest with an unknown key (`deny_unknown_fields` in `post/manifest.rs`), so it cannot export with that post. It carries the package files unchanged under their hash, so it cannot change the list either. A newer build then finds a bit's number on a changer slot and stops |
+
+D7 leaves one gap that no change can close: a build released before DH1 reads a drill-head slot on a built-in post as a changer slot. No build from DH1 on exports that combination, and the rack tab never offers it.
 
 D2 to D5 are answered by one thing: a short program from the machine's present CAM that routes one outline, then drills holes with two different bits, then routes again, with the controller's make and model.
 
 ## Increments
 
-Serial files: `src/model.rs`, `src/program.rs`, `src/toolpath/emit.rs`, `src/post/{mod,manifest,engine,template}.rs`, `src/verify.rs`. These are shared contracts (model, toolpath root, post engine): one open contract at a time, so DH1 to DH3 run in order. DH4 touches only `gui/` and `locales/` and can run beside DH3 once DH1 has merged. DH5 is last.
+Serial files: `src/model.rs`, `src/program.rs`, `src/toolnum.rs`, `src/toolpath/emit.rs`, `src/post/{mod,manifest,engine,template}.rs`, `src/verify.rs`. These are shared contracts (model, toolpath root, post engine): one open contract at a time, so DH1 to DH3 run in order.
+
+Each step is safe on its own and after any later one is reverted. DH1 refuses every used drill-head tool. DH2 lifts that refusal only for a post that declares the capability, and accepts only the `[drill_head]` values that write today's form. DH3 adds the other values with their read-back rules.
+
+DH4 touches only `gui/` and `locales/` and can run beside DH3 once DH2 has merged. DH5 is last. Neither is leaf work: DH4 spans several GUI windows and `locales/`, DH5 adds to `tests/main.rs` (the test harness) and non-Rust files. Both declare `integration`, as `check-sprint.py contract` requires, and run the full gate.
 
 | Step | What | Depends on |
 |---|---|---|
-| DH1 | `Station` on `ToolSlot`, `Resolved` and `ToolRef`; persistence; `rack_problems`; setup sheet and summary wording. No output change | D1 |
-| DH2 | `caps.drill_head` and `[drill_head]` in the manifest; the generator's selection sequence and refusals | DH1, D3, D5 |
-| DH3 | Post flags and variables; `AtcExpect`, `ReadBack::drill_bits` and the `AtcCheck` rules; authoring page | DH2, D2, D4 |
-| DH4 | Rack tab, Post tab line, operation card mark, translations | DH1 |
+| DH1 | `Station` on `ToolSlot`, `Resolved` and `ToolRef`; persistence; `resolve` refuses every used drill-head tool; setup sheet and summary wording. No change for any program that exports today | D1 |
+| DH2 | `caps.drill_head` and `[drill_head]` (`bits` and today's-form values) in the manifest; `resolve` lifts its refusal for such a post and checks `bits`; `station_problems`; the selection sequence, safe-Z travel between holes, the `next_tool` skip, the refusals; `caps_summary` | DH1, D3, D5, D7 |
+| DH3 | The other `[drill_head]` values; post flags and variables; `AtcExpect`, `ReadBack::drill_bits` and the `AtcCheck` rules; authoring page | DH2, D2, D4 |
+| DH4 | Rack tab choice and row problems, operation card mark, translations | DH2 |
 | DH5 | Reference machine package, its reference program and test, README | DH3, D6 |
 
 ### DH1: the place of a tool
 
-Acceptance: a machine file and a project without `station` load and save byte for byte (`arch_persistence`); a slot with `"station": "drill_head"` round-trips through `machine.json`, the project's machine copy and a `.patiomachine`; `toolnum` tests for the resolved place and the new rack problem; every golden unchanged.
+Acceptance: a machine file and a project without `station` load and save byte for byte (`arch_persistence`). A slot with `"station": "drill_head"` round-trips through `machine.json`, the project's machine copy and a `.patiomachine`. `toolnum` tests cover the resolved place, and a used drill-head tool is refused with every `ToolNumbers` mode, naming the tool, in a test that fails without the refusal. The `Event` size assertion still holds, and every golden is unchanged.
 
 ```text
 Base:        <origin/main SHA>
-Scope:       Station on ToolSlot, toolnum::Resolved and ToolRef, saved only when not the changer; no generator or post behaviour changes.
+Scope:       Station on ToolSlot, toolnum::Resolved and ToolRef, saved only when not the changer; resolve refuses every used drill-head tool. No generator or post change, and no change for a program that exports today.
 Owns:        src/model.rs, src/toolnum.rs, src/program.rs, src/setupsheet.rs, src/summary.rs, src/history/journal/memory.rs; overlap: check open model-plan PRs
 Depends on:  D1 approved
 Plan:        docs/plans/drill-head.md#dh1-the-place-of-a-tool
-Acceptance:  toolnum::, arch_persistence::, setupsheet tests added; golden drift: none
+Acceptance:  toolnum:: (place and refusal), arch_persistence::, setupsheet tests added, the Event size assertion; golden drift: none
 Verify:      shared contract
 Evidence:
 ```
 
 ### DH2: the generator
 
-Acceptance: with a test post declaring `drill_head`, a program of route, drill (two bits), route emits the event sequence of the table above for each `[drill_head]` combination (`toolpath/plan/tests.rs` style, on events, not text); each refusal has a test that fails without it; a drill-head tool on a built-in post stops the export with the note; cold, warm and `PATIOCNC_NO_CACHE=1` output agree; every golden unchanged.
+Acceptance: with a test post declaring `drill_head`, a program of route, drill (two bits), route emits the event sequence of the table above for each `[drill_head]` combination. The combinations are built in the test, because the manifest accepts only today's form until DH3; the tests are in the `toolpath/plan/tests.rs` style, on events, not text. Each of the following has a test that fails without it:
+
+- Drill with a bit moves between holes at safe Z, and with a changer tool at its hop;
+- each refusal;
+- `resolve` still refuses a drill-head tool on a post without the capability, and lifts that refusal for one with it;
+- a place that disagrees with `bits`, either way, stops the export;
+- `next_tool` skips a bit;
+- a non-default `[drill_head]` value is a manifest error naming its line.
+
+Cold, warm and `PATIOCNC_NO_CACHE=1` output agree, and every golden is unchanged.
 
 ```text
 Base:        <origin/main SHA after DH1>
-Scope:       caps.drill_head and the [drill_head] table; emit.rs selection sequence by station; refusals in checks. Changer tools and all existing posts write what they wrote.
-Owns:        src/post/mod.rs, src/post/manifest.rs, src/toolpath/emit.rs, src/toolpath/pipeline.rs, src/checks.rs, src/why.rs
-Depends on:  DH1; D3, D5
+Scope:       caps.drill_head and [drill_head] (bits, today's-form values); resolve's refusal lifted for such a post, the bits check, station_problems; emit.rs selection sequence by station; Drill's safe-Z travel with a bit; the next_tool skip (engine.rs: the next-tool choice only); refusals in checks; caps_summary. Changer tools and all existing posts write what they wrote.
+Owns:        src/post/mod.rs, src/post/manifest.rs, src/post/engine.rs, src/post/describe.rs, src/toolnum.rs, src/toolpath/emit.rs, src/toolpath/input.rs, src/toolpath/strategy/drill.rs, src/toolpath/pipeline.rs, src/checks.rs, src/why.rs
+Depends on:  DH1; D3, D5, D7
 Plan:        docs/plans/drill-head.md#dh2-the-generator
-Acceptance:  toolpath:: event-sequence tests, checks:: refusals, cache:: comparison; golden drift: none
+Acceptance:  toolpath:: event-sequence and Drill travel tests, toolnum:: refusal and bits, checks:: refusals, post:: manifest and next_tool, cache:: comparison; golden drift: none
 Verify:      shared contract
 Evidence:
 ```
 
 ### DH3: the post and the read-back
 
-Acceptance: template and Rhai tests for each new flag and variable (`post/tests/templates.rs`, `scripts.rs`); `has_next` skips bits; `AtcCheck` unit tests with a negative control for every rule (an `M6` under `select = "t"`, a `G43` when not declared, an `M3` under `spindle = "own"`, a sideways cut with a bit, a missing `M5`); `--check-post` renders a test program with a bit when the post declares the capability; `independence::` passes; TX-35 and every golden unchanged.
+Acceptance: the manifest accepts every `[drill_head]` value; template and Rhai tests for each new flag and variable (`post/tests/templates.rs`, `scripts.rs`); `AtcCheck` unit tests with a negative control for every rule (an `M6` under `select = "t"`, a `G43` when not declared, an `M3` under `spindle = "own"`, a sideways cut with a bit, a missing `M5`); `--check-post` renders a test program with a bit when the post declares the capability; `independence::` passes; TX-35 and every golden unchanged.
 
 ```text
 Base:        <origin/main SHA after DH2>
-Scope:       Handler flags and variables for the station; AtcExpect and ReadBack carry the declared drill-head form; AtcCheck rules. No built-in post changes.
-Owns:        src/post/engine.rs, src/post/template.rs, src/post/script.rs, src/post/check.rs, src/post/describe.rs, src/verify.rs, src/toolpath/mod.rs (read_back), docs/posts/authoring.md, docs/architecture/cam.md
+Scope:       The other [drill_head] values; handler flags and variables for the station; AtcExpect and ReadBack carry the declared drill-head form (read_back in toolpath/mod.rs); AtcCheck rules. No built-in post changes.
+Owns:        src/post/manifest.rs, src/post/engine.rs, src/post/template.rs, src/post/script.rs, src/post/check.rs, src/verify.rs, src/toolpath/mod.rs, docs/posts/authoring.md, docs/architecture/cam.md
 Depends on:  DH2; D2, D4
 Plan:        docs/plans/drill-head.md#dh3-the-post-and-the-read-back
 Acceptance:  post::tests, verify:: negative controls, independence::, tx35::; golden drift: none
@@ -199,16 +222,16 @@ Evidence:
 
 ### DH4: the app
 
-Acceptance: a GUI test that the "Where" choice appears only for a post with the capability and edits the slot through the machine manager; the operation-card overflow tests (`operation_cards_do_not_run_out_of_the_panel_*`) pass in every language; the dialog audit draws the rack tab with a drill-head row.
+Acceptance: a GUI test that the "Where" choice appears only for a post with the capability, edits the slot through the machine manager and shows a row's `station_problems`; the operation-card overflow tests (`operation_cards_do_not_run_out_of_the_panel_*`) pass in every language; the dialog audit draws the rack tab with a drill-head row.
 
 ```text
-Base:        <origin/main SHA after DH1>
-Scope:       Rack tab choice, Post tab line, tool picker mark, texts. No decision in gui/.
+Base:        <origin/main SHA after DH2>
+Scope:       Rack tab choice and row problems, tool picker mark, texts. No decision in gui/; the Post tab line is core's caps_summary (DH2).
 Owns:        gui/src/racktab.rs, gui/src/machmgr.rs, gui/src/panels/project/operations.rs, locales/
-Depends on:  DH1
+Depends on:  DH2
 Plan:        docs/plans/drill-head.md#dh4-the-app
 Acceptance:  patiocnc-gui rack and audit tests; golden drift: none
-Verify:      leaf
+Verify:      integration
 Evidence:
 ```
 
@@ -218,8 +241,8 @@ Acceptance: `tests/<name>.rs` compares header, each selection and footer with th
 
 ```text
 Base:        <origin/main SHA after DH3>
-Scope:       examples/machines/<name>/, its immutable reference program and test, feature docs. No core change.
-Owns:        examples/machines/<name>/, tests/data/<name>/, tests/<name>.rs, tests/main.rs (one line), docs/features/machines-and-tools.md, CHANGELOG.md
+Scope:       examples/machines/<name>/, its immutable reference program and test (one line in tests/main.rs), feature docs. No core change.
+Owns:        examples/machines/<name>/, tests/data/<name>/, tests/<name>.rs, tests/main.rs, docs/features/machines-and-tools.md, CHANGELOG.md
 Depends on:  DH3; D6 and the reference program
 Plan:        docs/plans/drill-head.md#dh5-the-reference-machine
 Acceptance:  <name>::, cli:: --check-post; golden drift: none (new files only)
@@ -229,10 +252,10 @@ Evidence:
 
 ## Rollback and risks
 
-- **Persistence.** `station` is written only when it is the drill head, so nothing changes for existing files. A version before DH1 opening a machine with a drill-head slot must not read it as a changer slot: check how the loader treats an unknown field in DH1 and, if it drops it, raise the machine file's format version so the old version refuses the file.
+- **Persistence.** `station` is written only when it is the drill head, so nothing changes for existing files. A build before DH1 drops the field on load and saves the slot as a changer slot (`Machine` and `ToolSlot` have no format version and do not refuse unknown fields). D7 catches this at export through the post's `bits`, which such a build can neither read nor change.
 - **A weaker read-back.** Every `[drill_head]` value relaxes a check for bits. Each relaxation is tied to the tool numbers on the head, has a negative control, and the straight-down rule is added in exchange. Changer tools lose nothing.
 - **Macro motion.** The read-back cannot see what the controller's macro does when it lowers a bit, exactly as with `M6` today ([hardware assumptions](../architecture/cam.md#hardware-assumptions)). The simulation shows the bit at the programmed X and Y; it does not show the head, the other bits or the routing tool beside it. Never represent it as machine validation.
-- **Reverting.** DH2 and DH3 are behind `caps.drill_head`, which no shipped post sets until DH5; reverting DH5 removes the only user.
+- **Reverting.** DH2 and DH3 are behind `caps.drill_head`, which no shipped post sets until DH5; reverting DH5 removes the only user. Reverting DH2 brings back DH1's refusal of every drill-head tool, and reverting DH3 brings back the manifest's today's-form restriction. No revert leaves a bit written as a changer tool.
 
 ## Later (not scheduled)
 

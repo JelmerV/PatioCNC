@@ -69,12 +69,10 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // the keys a tool gives a meaning (Enter and C end or close a line)
     tools::dispatch_keys(app, &keys);
     if esc {
-        // an open tool window (a registered tool such as fillet, combine, align, offset or clean up; tile fill; array) is closed
+        // an open tool window (a registered shape tool, or one of `WINDOWS`: tile fill, array, surface, relief) is closed
         // first; the selection stays for the next press
-        if app.tools.host.open.is_some() || app.tools.tile_fill.open || app.tools.array.open {
-            app.tools.host.close();
-            app.tools.tile_fill.open = false;
-            app.tools.array.open = false;
+        if app.tools.any_open() {
+            app.close_tool_windows();
         } else if tools::cancel_pending(app) {
             // a registered tool dropped its pending input (the line's points, the measured points)
         } else if !matches!(app.canvas.drag, Drag::None) {

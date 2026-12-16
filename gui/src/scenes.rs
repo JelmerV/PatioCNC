@@ -486,7 +486,7 @@ impl App {
             a.read_mach_import(std::path::PathBuf::from(p));
         }
         if s.show_nest {
-            a.tools.host.open = Some(patiocnc_core::tools::nest::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::nest::ID));
         }
         if s.show_update {
             a.ui.updater.open = true;
@@ -602,7 +602,7 @@ impl App {
             );
         }
         if s.align {
-            a.tools.host.open = Some(patiocnc_core::tools::align::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::align::ID));
         }
         if s.show_shortcuts {
             a.ui.win.shortcuts = true;
@@ -617,7 +617,7 @@ impl App {
             a.read_setup_import(std::path::PathBuf::from(f));
         }
         if s.show_array {
-            a.tools.array.open = true;
+            a.open_tool_window(ToolWin::Array);
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
@@ -635,42 +635,42 @@ impl App {
             );
         }
         if s.show_corners {
-            a.tools.host.open = Some(patiocnc_core::tools::corners::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::corners::ID));
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if let Some(v) = &s.show_box {
             use patiocnc_core::tools::boxes;
-            a.tools.host.open = Some(boxes::ID);
+            a.open_tool_window(ToolWin::Shape(boxes::ID));
             let fctx = patiocnc_core::settings::FieldContext::default();
             let dog = patiocnc_core::settings::FieldValue::Bool(v == "dogbone");
             a.tools.host.set(boxes::ID, boxes::DOGBONE, dog, &fctx);
         }
         if s.show_fingers {
-            a.tools.host.open = Some(patiocnc_core::tools::fingers::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::fingers::ID));
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.show_combine {
-            a.tools.host.open = Some(patiocnc_core::tools::combine::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::combine::ID));
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.show_clean {
-            a.tools.host.open = Some(patiocnc_core::tools::clean::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::clean::ID));
         }
         if s.show_align {
-            a.tools.host.open = Some(patiocnc_core::tools::align::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::align::ID));
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.show_reliefgen {
-            a.tools.reliefgen.open = true;
+            a.open_tool_window(ToolWin::Relief);
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
         if s.show_offset {
-            a.tools.host.open = Some(patiocnc_core::tools::offset::ID);
+            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::offset::ID));
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
@@ -680,7 +680,7 @@ impl App {
         if let Some(which) = &s.apply_nothing {
             let loops = match which.as_str() {
                 "combine" => {
-                    a.tools.host.open = Some(patiocnc_core::tools::combine::ID);
+                    a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::combine::ID));
                     a.tools.host.set(
                         patiocnc_core::tools::combine::ID,
                         patiocnc_core::tools::combine::OP,
@@ -695,11 +695,11 @@ impl App {
                     ]
                 }
                 "corners" => {
-                    a.tools.host.open = Some(patiocnc_core::tools::corners::ID);
+                    a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::corners::ID));
                     vec![shapes::new_circle([60.0, 60.0], 30.0, None)]
                 }
                 _ => {
-                    a.tools.array.open = true;
+                    a.open_tool_window(ToolWin::Array);
                     a.tools.array.cols = 1.0;
                     a.tools.array.rows = 1.0;
                     vec![shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, None)]

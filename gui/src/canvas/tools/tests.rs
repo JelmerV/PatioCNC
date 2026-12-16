@@ -372,6 +372,30 @@ fn esc_clears_the_measurement_before_the_selection_and_then_the_tool() {
     assert_eq!(r.app.canvas.mode, Mode::Select);
 }
 
+/// Esc closes whichever tool window is open first, through the registry: the tool host's and every one of `WINDOWS`
+/// (Surface and Relief from shapes included); the selection stays for the next press.
+#[test]
+fn esc_closes_any_tool_window_before_the_selection() {
+    use crate::app::tool_windows::WINDOWS;
+    use crate::app::ToolWin;
+    let shape = ToolWin::Shape(patiocnc_core::tools::offset::ID);
+    for w in WINDOWS.iter().map(|w| w.id).chain([shape]) {
+        let mut r = Rig::new();
+        let id = r.line([10.0, 80.0], [60.0, 80.0]);
+        r.app.doc.set_selection([id].into_iter().collect());
+        r.app.open_tool_window(w);
+        assert!(r.app.tools.any_open(), "{w:?}");
+        r.esc();
+        assert!(!r.app.tools.any_open(), "{w:?} closed by Esc");
+        assert!(
+            r.app.doc.selection().contains(&id),
+            "{w:?}: one thing per Esc"
+        );
+        r.esc();
+        assert!(r.app.doc.selection().is_empty());
+    }
+}
+
 #[test]
 fn trim_removes_the_clicked_piece_in_one_step_and_extend_runs_an_end_on() {
     let mut r = Rig::new();

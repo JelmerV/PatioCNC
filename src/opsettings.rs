@@ -8,8 +8,8 @@
 //!
 //! Ported so far: Draw ([`DrawSettings`]) and Drill ([`CommonCutSettings`], the values `prepare_cut` reads for every cutting kind,
 //! plus [`DrillSettings`]) in Ext 7b; Profile ([`ProfileSettings`]) and Pocket ([`PocketSettings`]), which share how their walls
-//! are cut ([`WallSettings`]), then V-carve ([`VCarveSettings`]) and Inlay and Plug ([`InlaySettings`]) in Ext 7c. The other
-//! kinds are resolved to their
+//! are cut ([`WallSettings`]), then V-carve ([`VCarveSettings`]), Inlay and Plug ([`InlaySettings`]), Relief
+//! ([`ReliefSettings`]) and Photo ([`PhotoSettings`]) in Ext 7c. The other kinds are resolved to their
 //! [`CommonSettings`] (and the cutting ones to their [`CommonCutSettings`]); their strategies still read the rest from
 //! `OpInput::params` until Ext 7c ports them ([`is_ported`]).
 //!
@@ -26,7 +26,12 @@ use crate::toolpath::input::{OpEnv, OpTools};
 use serde::Serialize;
 
 mod inlay;
+mod relief;
 pub use inlay::{InlayMill, InlaySettings, PlugSettings};
+pub use relief::{
+    Heights, Lines, PhotoSettings, ReliefDetail, ReliefFinish, ReliefRough, ReliefSettings,
+    RoughMill, StockSize,
+};
 
 /// How far above the stock an air cut runs: 10 mm, or more when the operation is deeper than that, so that even its lowest move
 /// stays 2 mm above the stock.
@@ -55,6 +60,8 @@ pub fn is_ported(kind: OpKind) -> bool {
             | OpKind::VCarve
             | OpKind::Inlay
             | OpKind::Plug
+            | OpKind::Relief
+            | OpKind::Photo
     )
 }
 
@@ -91,7 +98,9 @@ pub enum KindSettings {
     /// A cutting kind Ext 7c has not ported yet (Bore): only what `prepare_cut` reads for every cutting kind
     /// is resolved; its strategy reads the rest from `OpInput::params`.
     Cut(Box<CommonCutSettings>),
-    /// Relief, Photo and Flute, not ported yet: their strategies read `OpInput::params`.
+    Relief(Box<ReliefSettings>),
+    Photo(Box<PhotoSettings>),
+    /// Flute, not ported yet: its strategy reads `OpInput::params`.
     Unported,
 }
 
@@ -368,7 +377,9 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
             KindSettings::Inlay(Box::new(c), Box::new(inlay::resolve(p, tools, env)))
         }
         OpKind::Bore => KindSettings::Cut(Box::new(cut(p, tools, env, z0)?)),
-        OpKind::Relief | OpKind::Photo | OpKind::Flute => KindSettings::Unported,
+        OpKind::Relief => KindSettings::Relief(Box::new(relief::relief(p, tools, env, &common))),
+        OpKind::Photo => KindSettings::Photo(Box::new(relief::photo(p, tools, env, &common))),
+        OpKind::Flute => KindSettings::Unported,
     };
     Ok(ResolvedOp { common, kind })
 }
@@ -577,7 +588,10 @@ impl ResolvedOp {
             | KindSettings::VCarve(c, _)
             | KindSettings::Inlay(c, _)
             | KindSettings::Cut(c) => Some(c.as_ref()),
-            KindSettings::Draw(_) | KindSettings::Unported => None,
+            KindSettings::Draw(_)
+            | KindSettings::Relief(_)
+            | KindSettings::Photo(_)
+            | KindSettings::Unported => None,
         }
     }
     pub fn profile(&self) -> Option<(&CommonCutSettings, &ProfileSettings)> {
@@ -602,6 +616,18 @@ impl ResolvedOp {
     pub fn inlay(&self) -> Option<(&CommonCutSettings, &InlaySettings)> {
         match &self.kind {
             KindSettings::Inlay(c, s) => Some((c.as_ref(), s.as_ref())),
+            _ => None,
+        }
+    }
+    pub fn relief(&self) -> Option<&ReliefSettings> {
+        match &self.kind {
+            KindSettings::Relief(s) => Some(s.as_ref()),
+            _ => None,
+        }
+    }
+    pub fn photo(&self) -> Option<&PhotoSettings> {
+        match &self.kind {
+            KindSettings::Photo(s) => Some(s.as_ref()),
             _ => None,
         }
     }

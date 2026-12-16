@@ -25,7 +25,8 @@ Plan rows: [model plan, 7c and 7d](../../plans/model.md#r23-settings-and-resolve
 
 | Step | Branch | State |
 |---|---|---|
-| 7c Inlay/Plug | `ai/gracious-lovelace-ow6lej` | implemented |
+| 7c Inlay/Plug | `ai/gracious-lovelace-ow6lej` | PR #163 |
+| 7c Relief/Photo | `ai/gracious-lovelace-ow6lej-relief` | implemented |
 
 ## Evidence for Ext 7e
 

@@ -1,10 +1,11 @@
 //! Photo V-carve operation: parallel variable-depth V-bit lines from a greyscale image.
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
-use super::super::{air_lift, custom_tool, num, to_fixed, ToolGeo};
-use super::{OpInput, Planned, Prepared, Strategy};
+use super::super::{num, to_fixed, ToolGeo};
+use super::{custom_feeds_note, OpInput, Planned, Prepared, Strategy};
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::OpKind;
+use crate::opsettings::Lines;
 
 pub(in crate::toolpath) struct Photo;
 
@@ -27,7 +28,7 @@ impl Strategy for Photo {
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         use crate::photo::{lines_cancel, Pass};
-        let (env, o, k) = (&input.env, &input.params, input.k);
+        let k = input.k;
         let pre = format!("Op {}: ", k + 1);
         let un = input.units.name();
         let ku = input.units.factor();
@@ -39,7 +40,12 @@ impl Strategy for Photo {
             )
             .into());
         };
-        let tool = input.tools.main.as_ref().ok_or_else(|| {
+        let op = input.resolved()?;
+        let ps = op.photo().ok_or_else(|| {
+            GenError::Failed(format!("internal: Op {}: no photo settings", k + 1))
+        })?;
+        // with the operation's own feeds and speeds applied, which never change its shape
+        let tool = ps.tool.as_ref().ok_or_else(|| {
             tr_f(
                 "Operation {n}: choose a tool (Manage… to create one)",
                 &[("n", &(k + 1))],
@@ -52,15 +58,8 @@ impl Strategy for Photo {
             )
             .into());
         }
-        let tool_own;
-        let tool = match &o.custom {
-            Some(cf) => {
-                tool_own = custom_tool(cf, tool, &env.limits, &mut notes, &pre, "");
-                &tool_own
-            }
-            None => tool,
-        };
-        let depth = o.depth;
+        custom_feeds_note(&ps.held, &mut notes, &pre, "");
+        let depth = op.common.depth;
         if !(tool.dia > 0.0 && depth > 0.0 && tool.feed > 0.0 && tool.plunge > 0.0) {
             return Err(tr_f(
                 "Operation {n}: check tool, depth and feed values",
@@ -68,13 +67,7 @@ impl Strategy for Photo {
             )
             .into());
         }
-        let z0 = if o.air || env.air {
-            air_lift(depth)
-        } else {
-            0.0
-        };
-        let sz = env.safe + z0;
-        let hop = env.safe.min(1.0);
+        let (z0, sz, hop) = (ps.heights.z0, ps.heights.safe_z, ps.heights.hop);
         let geo = ToolGeo::new(tool);
         // the groove at full depth is as wide as the lines are far apart (at 100 %), so black leaves no flat wood between them
         let wmax = 2.0 * geo.r_at(depth);
@@ -85,14 +78,10 @@ impl Strategy for Photo {
             )
             .into());
         }
-        let pct = o
-            .f_so
-            .filter(|v| *v > 0.0)
-            .unwrap_or(100.0)
-            .clamp(20.0, 400.0);
+        let pct = ps.spacing_pct;
         let spacing = wmax * pct / 100.0;
 
-        if depth > env.stock_t + 1e-6 {
+        if depth > ps.stock.t + 1e-6 {
             notes.push(tr_f(
                 "⚠ {pre}depth exceeds stock thickness.",
                 &[("pre", &pre)],
@@ -101,8 +90,8 @@ impl Strategy for Photo {
         let (mw, mh) = rel.size();
         if rel.x() < -1e-6
             || rel.y() < -1e-6
-            || rel.x() + mw > env.stock_w + 1e-6
-            || rel.y() + mh > env.stock_h + 1e-6
+            || rel.x() + mw > ps.stock.w + 1e-6
+            || rel.y() + mh > ps.stock.h + 1e-6
         {
             notes.push(tr_f(
                 "⚠ {pre}the picture ({mw} x {mh} mm) extends beyond the stock.",
@@ -120,14 +109,15 @@ impl Strategy for Photo {
             return Err(GenError::Cancelled);
         }
         let tones = rel.tones();
-        let dir = o.f_dir.as_deref().unwrap_or("x");
+        // no lines for a direction this version does not know
+        let lines = ps.lines;
         let mut sets = Vec::new();
-        let (p1, p2) = if dir == "xy" {
+        let (p1, p2) = if lines == Some(Lines::Both) {
             (Pass::First, Pass::Second)
         } else {
             (Pass::Single, Pass::Single)
         };
-        if dir == "x" || dir == "xy" {
+        if matches!(lines, Some(Lines::X | Lines::Both)) {
             sets.push(
                 lines_cancel(&tones, depth, spacing, true, 0.01, p1, cancel.flag())
                     .ok_or(GenError::Cancelled)?,
@@ -136,13 +126,13 @@ impl Strategy for Photo {
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
-        if dir == "y" {
+        if lines == Some(Lines::Y) {
             sets.push(
                 lines_cancel(&tones, depth, spacing, false, 0.01, p1, cancel.flag())
                     .ok_or(GenError::Cancelled)?,
             );
         }
-        if dir == "xy" {
+        if lines == Some(Lines::Both) {
             sets.push(
                 lines_cancel(&tones, depth, spacing, false, 0.01, p2, cancel.flag())
                     .ok_or(GenError::Cancelled)?,
@@ -155,7 +145,7 @@ impl Strategy for Photo {
                 &[("pre", &pre)],
             ));
         }
-        if dir == "xy" {
+        if lines == Some(Lines::Both) {
             notes.push(tr_f("{pre}lines in both directions: the second direction crosses only the darker parts, for deeper blacks.", &[("pre", &pre)]));
         }
         let bytes: usize = sets
@@ -192,7 +182,8 @@ impl Strategy for Photo {
                 "internal: wrong prepared state for Photo".into(),
             ));
         };
-        let (o, k) = (&input.params, input.k);
+        let k = input.k;
+        let pause = input.resolved()?.common.pause.as_deref();
         let ku = input.units.factor();
         let imp = input.units == Units::Imperial;
         let un = input.units.name();
@@ -259,7 +250,7 @@ impl Strategy for Photo {
             }
         }
         b.rapid(None, None, Some(pp.sz), MoveKind::Retract);
-        b.pause(o.pause.as_deref(), k, pp.sz);
+        b.pause(pause, k, pp.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,

@@ -89,9 +89,10 @@ pub fn validate_and_normalize(d: &mut ProjectData) {
     shapes::repair_refs(d);
 }
 
-/// The project format version this PatioCNC writes (`ProjectFile::v`), decision M14: a file save stamps it ([`crate::project_for_save`]),
-/// a file of an older version (0, a file without `v`, or 1) is read as it always was, and a file of a newer version is refused,
-/// because this version cannot know what that one changed. Raise it with a change of format that older versions must not read.
+/// The project format version this PatioCNC writes (`ProjectFile::v`), decision M14: a file save stamps it
+/// ([`crate::project_for_save`]), a file of an older version (0, a file without `v`, or 1) is read as it always was, and a file of
+/// a newer version is refused, because this version cannot know what that one changed. Raise it with a change of format that older
+/// versions must not read.
 pub const CURRENT_VERSION: u32 = 2;
 
 /// The refusal of a file whose version `v` is newer than [`CURRENT_VERSION`].

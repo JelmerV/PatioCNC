@@ -1,6 +1,6 @@
 # STEP import of flat parts
 
-**Status: proposal.** Nothing is built. The [decisions](#decisions-for-the-maintainer) need recorded approval before S1 is claimed.
+**Status: proposal.** Nothing is built. The [decisions](#decisions-for-the-maintainer) need recorded approval before S1 is claimed; the D7 files themselves are needed by S3.
 
 Cabinets and furniture are designed as 3D assemblies in SolidWorks or Fusion, and cut as flat panels. Today each panel is exported as a DXF and every pocket and bore depth is typed again. This plan reads the assembly's STEP file, finds the flat parts, and puts them on the stock with their operations at the right depths.
 
@@ -133,7 +133,7 @@ depth = Through | To(mm from the top face)
 - One `PartDef` per chosen part, named after the product, with the chosen quantity of instances. Instances are packed on the stock in rows (`nest::nest`, the Nest tool's default gap); those that do not fit go beside the stock in a row, and the message says how many.
 - **Shapes link to their operation directly** (`LoopData.ops`), not through a layer, and each shape is named for what it is: `Outline`, `Pocket 6 mm`, `Bore ⌀5 through`. The name keeps the depth readable in the object list when a feature has no operation.
 - **Layers by kind only**, found by name or made: `Outline`, `Cut-outs`, `Pockets`, `Bores`, and a hidden `Back side` for the other face's features, which no operation cuts. Six layers at most, however many depths there are.
-- **Operations** are named the same way (`Pocket 6 mm, 6 mm end mill`). An operation already in the project with the same kind, depth, tool and otherwise default settings takes the new shapes, so a second import does not double the list; anything the user has changed is left alone and a new operation is made.
+- **Operations** are named the same way (`Pocket 6 mm, 6 mm end mill`). Their settings start from `shapes::default_op_params` for their tool, not from the last operation in the list as one added by hand does (`shapes::new_op_params`), so the same file gives the same operations in any project; the suggestion then sets kind, depth, tool, side and tabs. An operation already in the project whose settings all equal those this import would give a new one takes the new shapes, so a second import does not double the list; one the user has changed is left alone and a new operation is made.
 - **Open sides are extended.** A pocket's open stretch is moved outward by the diameter of its suggested tool, so the cutter leaves the edge clean with that tool or any smaller one. A slot cut on the line is its centre line, an open shape, extended the same way at an open end. The extension lies in the kerf of the outline cut; when it is wider than the Nest gap the window says which gap is needed.
 - Circles stay circles; a bore that is drilled becomes a drill point.
 - The stock is not changed. When the chosen thickness differs from `stock.t`, the window says what follows (a 6 mm pocket in an 18 mm model leaves 11.6 mm in a 17.6 mm sheet, not 12) and offers to set the stock to the model's thickness, as a separate visible choice.
@@ -167,7 +167,7 @@ The angle must match within 0.5°: a 90° countersink is not offered a 60° bit,
 
 A usable import lands with S5; S6 adds edge features and is the only increment that waits for other work.
 
-Serial files: `src/lib.rs` (one `pub mod step;` line, S1), `src/commands/generate.rs` (S4), `gui/src/app/files.rs` and the action catalogue (S5; overlaps editing phase 6, so only one of the two is open at a time). `src/step/` is owned by one increment at a time: S1 → S2 → S3 → S4. S5's window can be designed once S3 freezes `FlatPart`. No overlap with Ext 4c (`gui/src/canvas/`). No open PR touched these files when this plan was written (base `f54a361`).
+Serial files: `src/lib.rs` (one `pub mod step;` line, S1), `src/commands/generate.rs` (S4), `gui/src/app/files.rs` and the action catalogue (S5; overlaps editing phase 6, so only one of the two is open at a time). `src/step/` is owned by one increment at a time: S1 → S2 → S3 → S4. S5's window can be designed once S3 freezes `FlatPart`. No overlap with Ext 4d, the next editing step (`gui/src/canvas/`). When this plan was written (base `9c0b359`), no open PR touched the files the increments own: #156 adds a roadmap line next to the one this plan's PR rewrites (a textual conflict in `ROADMAP.md`, resolved by keeping both lines) and #157 changes the Bore section of `cam.md` (merges cleanly).
 
 Rollback: every increment is additive. S1–S4 are unreachable from the app until S5, so reverting S5 removes the feature from users without touching the core.
 
@@ -178,8 +178,8 @@ Tokenizer, entity table (simple and complex instances, typed and untyped paramet
 ```text
 Base:        <origin/main SHA at claim>
 Scope:       A Part 21 entity reader in src/step/; no geometry, no project or GUI code.
-Owns:        src/step/, tests/step_read.rs, tests/data/step/, the `pub mod step;` line in src/lib.rs; overlap with open PRs: none
-Depends on:  decisions D1 and D7 approved
+Owns:        src/step/, tests/step_read.rs and its line in tests/main.rs, the STEP case in tests/hostile.rs, tests/data/step/, the `pub mod step;` line in src/lib.rs; overlap with open PRs: check at claim
+Depends on:  decisions D1–D7 approved (D1 decides this increment)
 Plan:        docs/plans/step-import.md#s1--part-21-reader
 Acceptance:  tests/step_read.rs: every parameter form, comments and line breaks inside entities, forward references, complex entities; truncated, cyclic, oversize and non-UTF-8 input return an error within the limits; a hostile:: case; golden drift: none
 Verify:      shared contract (src/lib.rs is touched)
@@ -193,7 +193,7 @@ Units, products and occurrence counts, solids and their faces with classified su
 ```text
 Base:        <origin/main SHA at claim>
 Scope:       Typed solids from the entity table: units, names, counts, faces, flattened bounds; no detection, no project code.
-Owns:        src/step/, tests/step_solids.rs, tests/data/step/; overlap with open PRs: none
+Owns:        src/step/, tests/step_solids.rs and its line in tests/main.rs, tests/data/step/; overlap with open PRs: check at claim
 Depends on:  S1
 Plan:        docs/plans/step-import.md#what-is-read
 Acceptance:  tests/step_solids.rs: millimetre, inch and metre files give the same solid; a full circle, a circle in two halves, an arc of each sense, an ellipse and a rational B-spline flatten within 0.02 mm of the analytic curve; a nested assembly counts occurrences by multiplication; an unsupported curve and an open shell each refuse their solid by name and keep the others; golden drift: none
@@ -208,8 +208,8 @@ The rules of [what counts as a sheet part](#what-counts-as-a-sheet-part), `step:
 ```text
 Base:        <origin/main SHA at claim>
 Scope:       FlatPart detection and step::import; no project or GUI code; sloped faces are edge treatments only.
-Owns:        src/step/, tests/step_flat.rs, tests/data/step/, examples/step_parts.rs, the module map row; overlap with open PRs: none
-Depends on:  S2; D5 and D6 approved
+Owns:        src/step/, tests/step_flat.rs and its line in tests/main.rs, tests/data/step/, examples/step_parts.rs, the module map row; overlap with open PRs: check at claim
+Depends on:  S2; the D7 files supplied
 Plan:        docs/plans/step-import.md#what-counts-as-a-sheet-part
 Acceptance:  tests/step_flat.rs: a plate with a pocket with an island, a slot, a dado open at both edges, a rebate, a through slot, a bore in a pocket floor and bores to a depth and through gives exact thickness, depths, diameters, centres, widths, corner radii and open sides; the same part in an arbitrary orientation gives the same result; an L-shaped part is not mirrored, and flipped() mirrors it and swaps the sides; split coplanar faces unite; a 10 × 18 strip offers both lays, the stock's thickness first; a slat rounded on all four edges keeps its full outline with a note; a T-slot, a sphere, a wedge, a dowel and a sculpted seat are not sheet parts, each with its reason; a part altered to break the self-check is refused; every D7 file gives the part count, quantities and thicknesses the maintainer states; order is stable across runs; golden drift: none
 Verify:      leaf
@@ -223,8 +223,8 @@ Evidence:    <at the end>
 ```text
 Base:        <origin/main SHA at claim>
 Scope:       Operation suggestions and a core command that places chosen parts as Parts with linked operations; no GUI, no model or file-format change.
-Owns:        src/step/suggest.rs, src/commands/generate.rs (the new command), tests/step_place.rs, one fixture project under tests/data; overlap with open PRs: check at claim
-Depends on:  S3; D2, D3 and D4 approved
+Owns:        src/step/suggest.rs, src/commands/generate.rs (the new command), tests/step_place.rs and its line in tests/main.rs, one fixture project under tests/data, its golden case (tests/golden.rs, tests/golden/<case>/); overlap with open PRs: check at claim
+Depends on:  S3
 Plan:        docs/plans/step-import.md#suggested-operations
 Acceptance:  tests/step_place.rs: every row of the suggestion table; the corner rule (fits the corner, rounder with its note, no tool with its reason); the sharp-corner note; features of several parts with one kind, depth and tool give one suggestion; a refused tool change. Placing: one undo step takes the whole import back and redo restores it; quantity 4 is one Part with four instances; parts that do not fit are beside the stock and counted; a second import reuses an untouched operation and leaves an edited one alone; the saved project reloads equal; Modify → Nest packs the placed parts; a refused batch changes nothing. Cutting: the generated G-code of the plate fixture passes verify, its deepest Z per operation equals the detected depth of every bore and pocket, and the simulated stock has no material left at an open side; golden drift: one new snapshot, explained in the commit
 Verify:      shared contract
@@ -253,10 +253,10 @@ Evidence:    <at the end>
 ```text
 Base:        <origin/main SHA at claim>
 Scope:       Chamfer and countersink features with their V-bit suggestions; roundovers and bevels stay notes.
-Owns:        src/step/ (the edge features), src/step/suggest.rs, tests/step_edges.rs, the two rows in gui/src/stepimport.rs, docs/features/text-and-import.md; overlap with open PRs: check at claim
+Owns:        src/step/ (the edge features), src/step/suggest.rs, tests/step_edges.rs and its line in tests/main.rs, the two rows in gui/src/stepimport.rs, docs/features/text-and-import.md; overlap with open PRs: check at claim
 Depends on:  S5; the Chamfer operation of the CAM plan, for the chamfer row (the countersink row does not wait for it)
 Plan:        docs/plans/step-import.md#chamfers-and-countersinks-s6
-Acceptance:  tests/step_edges.rs: a 45° and a 30° chamfer on an outline, in a cut-out and on a pocket edge, and a 90° countersink, give exact angle, height, diameter and edge; a chamfer round a rounded corner is one feature with its straight neighbours; a full-thickness bevel stays a note; a matching V-bit is suggested and a 60° bit is refused for a 90° cone with the angle named; the countersink G-code read back gives the analytic tip depth for a sharp and a round-tipped bit; a chamfer gets a Chamfer operation with the detected angle and height, ordered before the outline; golden drift: none
+Acceptance:  tests/step_edges.rs: a 45° and a 30° chamfer on an outline, in a cut-out and on a pocket edge, and a 90° countersink, give exact angle, height, diameter and edge; a chamfer round a rounded corner is one feature with its straight neighbours; a full-thickness bevel stays a note; a matching V-bit is suggested and a 60° bit is refused for a 90° cone with the angle named; the countersink G-code read back gives the analytic tip depth for a sharp and a round-tipped bit; a chamfer gets a Chamfer operation on a V-bit of the detected angle, its width set from the detected height (`h tan α`) and its side from the edge, ordered before the cut-outs and the outline; golden drift: none
 Verify:      shared contract (placing changes)
 Evidence:    <at the end>
 ```

@@ -23,17 +23,19 @@ variables, the old desktop id and the old MIME type (PatioCNC lists it in its `.
 
 ## Project format at import
 
-The loader's rules for older project shapes, pinned before slice 8.2 of the [persistence plan](plans/persistence.md) moves
-them into `persistence::compat` and gives each an `L-` id. Codes (P04, C01, M06) are the plan's [inventory codes](plans/persistence.md#inventory-codes).
+The loader's rules for older project shapes. Each one that translates an old shape lives in `persistence::compat` (the `ops`
+alias in its serde attribute), tagged with its id as `compat(L-xx)`, and runs once in the loader, `load_project_with_report`. The
+rules that read the file's text (P05, tab anchors) read it through one `compat::Probe`, which keeps only `data.job` and `data.ops`
+and lets each rule parse its own part. Codes (P04, C01, M06) are the plan's [inventory codes](plans/persistence.md#inventory-codes).
 Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `gui/src/app/tests/persistence.rs`.
 
-| Rule | Old shape | Read as | Where | Test |
-|---|---|---|---|---|
-| Air cut (P04) | `job.air: true` | `air` on every operation, `job.air` cleared; saved as `"air": false` | `load_project` | `arch_persistence::old_air_cut` (G1, fixture `tests/fixtures/old-project/air_cut_job.project.json`); `app::tests::persistence::g1e_*` |
-| Job dialect (P05) | no `data.machine`, `job.post` or `job.numbered` | a machine copy without a post: export is refused until a machine is chosen | `load_project` (`job_names_a_dialect`) | `arch_persistence::a_job_dialect_*`; `app::tests::persistence::g7_*` |
-| Tab anchors by shape index | `tabPts[].l` without `s` | evenly spaced tabs, with a note naming the operation in the load report (`persistence::Note::OldTabs`) | `persistence::compat` (`old_tab_ops`, `old_tab_note`, re-exported by `machines`) | `arch_persistence::old_positional_tabs_*` (G2); `arch_persistence::report::*` |
-| `ops` alias | a shape's `"ops"` | `"op"`, written back as `"op"`; a shape with both is refused | `model::LoopData::ops` | `arch_persistence::gaps::g4_*` |
-| No version policy (P11) | any `v` that fits a `u32` | passed through unchecked; `data.v` is dropped | `model::ProjectFile` | `arch_persistence::gaps::g5_*` |
+| id | Rule | Old shape | Read as | Where | Test |
+|---|---|---|---|---|---|
+| L-PROJ-01 | Air cut (P04) | `job.air: true` | `air` on every operation, `job.air` cleared; saved as `"air": false` | `persistence::compat::air_cut_onto_operations` | `arch_persistence::old_air_cut` (G1, fixture `tests/fixtures/old-project/air_cut_job.project.json`); `app::tests::persistence::g1e_*` |
+| L-PROJ-02 | Job dialect (P05) | no `data.machine`, `job.post` or `job.numbered` | a machine copy without a post: export is refused until a machine is chosen | `persistence::compat::machine_for_job_dialect` (`Probe::job_names_a_dialect`) | `arch_persistence::a_job_dialect_*`; `arch_persistence::compat::*`; `app::tests::persistence::g7_*` |
+| L-PROJ-03 | Tab anchors by shape index | `tabPts[].l` without `s` | evenly spaced tabs, with a note naming the operation in the load report (`persistence::Note::OldTabs`) | `persistence::compat` (`even_tabs_for_lost_anchors`, `Probe::old_tab_ops`, `old_tab_note`; `machines` re-exports the last two) | `arch_persistence::old_positional_tabs_*` (G2); `arch_persistence::report::*` |
+| L-PROJ-04 | `ops` alias | a shape's `"ops"` | `"op"`, written back as `"op"`; a shape with both is refused | `model::LoopData::ops` | `arch_persistence::gaps::g4_*` |
+| — | No version policy (P11) | any `v` that fits a `u32` | passed through unchecked; `data.v` is dropped | `model::ProjectFile` | `arch_persistence::gaps::g5_*` |
 
 Pinned as they are, to decide in later slices (each a `// characterization:` comment in its test):
 

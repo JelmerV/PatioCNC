@@ -1,61 +1,131 @@
 //! The loader's rules for older shapes of a project file: each reads something only historical files have and turns it into the
 //! current format, once, at import ([compatibility policy](../../docs/legacy.md)). Nothing after the loader sees the old shape, and
-//! nothing writes it.
+//! nothing writes it. Every rule is tagged `compat(L-xx)` with its row in `docs/legacy.md`.
+//!
+//! The rules that read the file's text, not its data (a job dialect, tab anchors by shape index), read it through one [`Probe`]:
+//! the text is read once more, skipping everything but `data.job` and `data.ops`, and each rule parses only its own part.
 
 use crate::i18n::tr_f;
-use crate::model::ProjectData;
+use crate::model::{self, ProjectData};
 use serde::Deserialize;
+use serde_json::value::RawValue;
 
-/// The operations of a project file's text whose manual tabs were anchored by shape index (`tabPts[].l` without `s`), as versions
-/// before stable shape ids wrote them, as `(index, label)`. Empty when none did (or the text is not a project).
-pub fn old_tab_ops(json: &str) -> Vec<(usize, String)> {
-    #[derive(Deserialize)]
-    struct File {
-        #[serde(default)]
-        data: Option<Data>,
-    }
-    #[derive(Deserialize)]
-    struct Data {
-        #[serde(default)]
-        ops: Vec<Op>,
-    }
-    #[derive(Deserialize)]
-    struct Op {
-        #[serde(default)]
-        name: String,
-        #[serde(default)]
-        p: Params,
-    }
-    #[derive(Deserialize, Default)]
-    struct Params {
-        #[serde(default)]
-        kind: String,
-        #[serde(default, rename = "tabPts")]
-        tab_pts: Option<Vec<serde_json::Map<String, serde_json::Value>>>,
-    }
-    let Some(d) = serde_json::from_str::<File>(json).ok().and_then(|f| f.data) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for (i, o) in d.ops.iter().enumerate() {
-        let Some(pts) = &o.p.tab_pts else { continue };
-        if !pts
-            .iter()
-            .any(|t| t.contains_key("l") && !t.contains_key("s"))
-        {
-            continue;
-        }
-        let label = if o.name.trim().is_empty() {
-            format!("{} {}", crate::objects::op_kind_label(&o.p.kind), i + 1)
-        } else {
-            o.name.trim().to_string()
-        };
-        out.push((i, label));
-    }
-    out
+/// The parts of a project file's text the text rules read: `data.job` and `data.ops`, as they are in the file. Read once per load,
+/// after the file has loaded (so the text is a project: the probe itself cannot fail then; on other text both parts are empty).
+pub struct Probe<'a> {
+    job: Option<&'a RawValue>,
+    ops: Option<&'a RawValue>,
 }
 
-/// Manual tabs anchored by shape index (before stable shape ids) cannot be read, and `repair_refs` drops them. An operation of
+impl<'a> Probe<'a> {
+    pub fn read(json: &'a str) -> Probe<'a> {
+        #[derive(Deserialize)]
+        struct File<'a> {
+            #[serde(default, borrow)]
+            data: Option<Data<'a>>,
+        }
+        #[derive(Deserialize)]
+        struct Data<'a> {
+            #[serde(default, borrow)]
+            job: Option<&'a RawValue>,
+            #[serde(default, borrow)]
+            ops: Option<&'a RawValue>,
+        }
+        let d = serde_json::from_str::<File>(json).ok().and_then(|f| f.data);
+        Probe {
+            job: d.as_ref().and_then(|d| d.job),
+            ops: d.as_ref().and_then(|d| d.ops),
+        }
+    }
+
+    /// Whether the job of the file names a dialect or line numbers (`job.post`, `job.numbered`), as versions before 0.8.0 kept
+    /// them there. Parsed from `data.job` alone, with the rule's own types: a `null` value names nothing.
+    pub fn job_names_a_dialect(&self) -> bool {
+        use serde::de::IgnoredAny;
+        #[derive(Deserialize)]
+        struct Job {
+            post: Option<IgnoredAny>,
+            numbered: Option<IgnoredAny>,
+        }
+        self.job
+            .and_then(|j| serde_json::from_str::<Job>(j.get()).ok())
+            .is_some_and(|j| j.post.is_some() || j.numbered.is_some())
+    }
+
+    /// The operations whose manual tabs were anchored by shape index (`tabPts[].l` without `s`), as versions before stable shape
+    /// ids wrote them, as `(index, label)`. Parsed from `data.ops` alone; empty when none did (or the text is not a project).
+    pub fn old_tab_ops(&self) -> Vec<(usize, String)> {
+        #[derive(Deserialize)]
+        struct Op {
+            #[serde(default)]
+            name: String,
+            #[serde(default)]
+            p: Params,
+        }
+        #[derive(Deserialize, Default)]
+        struct Params {
+            #[serde(default)]
+            kind: String,
+            #[serde(default, rename = "tabPts")]
+            tab_pts: Option<Vec<serde_json::Map<String, serde_json::Value>>>,
+        }
+        let Some(ops) = self
+            .ops
+            .and_then(|o| serde_json::from_str::<Vec<Op>>(o.get()).ok())
+        else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (i, o) in ops.iter().enumerate() {
+            let Some(pts) = &o.p.tab_pts else { continue };
+            if !pts
+                .iter()
+                .any(|t| t.contains_key("l") && !t.contains_key("s"))
+            {
+                continue;
+            }
+            let label = if o.name.trim().is_empty() {
+                format!("{} {}", crate::objects::op_kind_label(&o.p.kind), i + 1)
+            } else {
+                o.name.trim().to_string()
+            };
+            out.push((i, label));
+        }
+        out
+    }
+}
+
+/// compat(L-PROJ-01): see docs/legacy.md. The project-wide air-cut switch of older projects (`job.air`) goes onto each operation and
+/// is cleared: dropping it would cut what was meant as an air cut (P04). Runs before anything reads the operations.
+pub(crate) fn air_cut_onto_operations(d: &mut ProjectData) {
+    if d.job.air {
+        for o in d.ops.iter_mut() {
+            o.p.air = true;
+        }
+        d.job.air = false;
+    }
+}
+
+/// compat(L-PROJ-02): see docs/legacy.md. A project without a machine copy whose job names a dialect or line numbers
+/// ([`Probe::job_names_a_dialect`]) gets a machine copy with no post (P05): it cannot export until its machine is chosen again, and
+/// it is never read as GRBL. Its old machine is not converted and no post is guessed.
+pub(crate) fn machine_for_job_dialect(d: &mut ProjectData, probe: &Probe) {
+    if d.machine.is_none() && probe.job_names_a_dialect() {
+        d.machine = Some(model::Machine {
+            post: None,
+            ..model::Machine::default()
+        });
+    }
+}
+
+/// The operations of a project file's text whose manual tabs were anchored by shape index, as `(index, label)`
+/// ([`Probe::old_tab_ops`]). Empty when none did (or the text is not a project).
+pub fn old_tab_ops(json: &str) -> Vec<(usize, String)> {
+    Probe::read(json).old_tab_ops()
+}
+
+/// compat(L-PROJ-03): see docs/legacy.md. Manual tabs anchored by shape index (before stable shape ids) cannot be read, and
+/// `repair_refs` drops them. An operation of
 /// `old` ([`old_tab_ops`]) left with an empty manual list would cut its part free although it asks for tabs, and the note saying so
 /// would be gone after one save, so it gets evenly spaced tabs instead (the load report tells the person to check them). Runs after
 /// `repair_refs`.

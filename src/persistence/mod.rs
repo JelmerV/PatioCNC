@@ -57,8 +57,7 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     let probe = compat::Probe::read(json);
     compat::air_cut_onto_operations(&mut f.data);
     compat::machine_for_job_dialect(&mut f.data, &probe);
-    ids::normalize(&mut f.data);
-    shapes::repair_refs(&mut f.data);
+    validate_and_normalize(&mut f.data);
     shapes::linked::refresh(&mut f.data);
     let mut notes = Vec::new();
     let old_tabs = probe.old_tab_ops();
@@ -69,6 +68,17 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
         ));
     }
     Ok((f, notes))
+}
+
+/// The current-format stage every project goes through on its way to a document, whether it was loaded (after the `compat` rules),
+/// made new, recovered or opened as a sample: ids normalized (`ids::normalize`: zero, duplicate and reserved shape ids renumbered,
+/// Part and tab references that follow them kept), then references repaired (`shapes::repair_refs`: links to operations, shapes and
+/// Parts that are not there dropped), in that order, which the loader always had. Data it has run on is a fixed point, so
+/// `Document::new` running it again on a loaded project changes nothing (P19, G12). What a file is refused for (no type, an unknown
+/// type, operation ids) is decided before this, on the file.
+pub fn validate_and_normalize(d: &mut ProjectData) {
+    ids::normalize(d);
+    shapes::repair_refs(d);
 }
 
 /// Refuses a project whose operations do not each have their own id: an id of 0 links no shape, and two operations with one id

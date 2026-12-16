@@ -6,7 +6,7 @@ Pre-0.8 projects require machine reselection. Do not silently interpret machines
 
 ## PutiaCNC names (rebrand decision D2 and D5)
 
-Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). Name translation does not bypass format validation. The project loader, `load_project_with_report` in [src/persistence/](../src/persistence/mod.rs) (`load_project` is the same without its notes), rejects missing or unknown operation types and zero or duplicate operation IDs. It normalizes IDs before repairing references. If obsolete positional tab anchors leave an empty manual list, it uses evenly spaced tabs and its load report advises checking placement (the CLI prints it as a note, the app as a warning). Preserve this across save and reload (tests/arch_persistence.rs).
+Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). Name translation does not bypass format validation. The project loader, `load_project_with_report` in [src/persistence/](../src/persistence/mod.rs) (`load_project` is the same without its notes), rejects missing or unknown operation types and zero or duplicate operation IDs. Its current-format stage, `persistence::validate_and_normalize`, normalizes IDs before repairing references; `Document::new` runs the same stage, a no-op on a loaded project. If obsolete positional tab anchors leave an empty manual list, it uses evenly spaced tabs and its load report advises checking placement (the CLI prints it as a note, the app as a warning). Preserve this across save and reload (tests/arch_persistence.rs).
 
 | id | Family | Old name | Read as | Where | Test |
 |---|---|---|---|---|---|
@@ -35,7 +35,7 @@ Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `
 | L-PROJ-02 | Job dialect (P05) | no `data.machine`, `job.post` or `job.numbered` | a machine copy without a post: export is refused until a machine is chosen | `persistence::compat::machine_for_job_dialect` (`Probe::job_names_a_dialect`) | `arch_persistence::a_job_dialect_*`; `arch_persistence::compat::*`; `app::tests::persistence::g7_*` |
 | L-PROJ-03 | Tab anchors by shape index | `tabPts[].l` without `s` | evenly spaced tabs, with a note naming the operation in the load report (`persistence::Note::OldTabs`) | `persistence::compat` (`even_tabs_for_lost_anchors`, `Probe::old_tab_ops`, `old_tab_note`; `machines` re-exports the last two) | `arch_persistence::old_positional_tabs_*` (G2); `arch_persistence::report::*` |
 | L-PROJ-04 | `ops` alias | a shape's `"ops"` | `"op"`, written back as `"op"`; a shape with both is refused | `model::LoopData::ops` | `arch_persistence::gaps::g4_*` |
-| — | No version policy (P11) | any `v` that fits a `u32` | passed through unchecked; `data.v` is dropped | `model::ProjectFile` | `arch_persistence::gaps::g5_*` |
+| — | No version policy (P11) | any `v` that fits a `u32` | passed through unchecked; `data.v` is dropped. Decision M14 (refuse newer versions) waits for a current version number: see below | `model::ProjectFile` | `arch_persistence::gaps::g5_*` |
 
 Pinned as they are, to decide in later slices (each a `// characterization:` comment in its test):
 
@@ -47,4 +47,8 @@ Pinned as they are, to decide in later slices (each a `// characterization:` com
 - **Machine index versions** (M06, G11). `Store::load` reads a `v: 1` index; a backup holding it is refused on restore.
 - **Settings presets** (G9). One invalid operation preset makes the whole `settings.json` unreadable: it is kept aside and every
   setting falls back to its default.
+- **Project version** (P11, M14). M14 approves refusing newer project versions, but there is no current version to compare
+  with: new projects are written as `v: 1` (`shapes::blank_project`), checked-in files carry 1 and 2 (the pre-0.8.0 fixtures
+  both), and a save writes back the `v` it read. Slice 8.3 leaves `v` unchecked until the maintainer sets the current number,
+  whether a save writes it, and the refusal's wording.
 - **A `null` operation type** (G13) gets the generic malformed-file message, not "Operation n has no type".

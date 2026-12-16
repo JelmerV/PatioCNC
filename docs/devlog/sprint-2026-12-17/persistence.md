@@ -60,3 +60,18 @@ Gates: baseline comparison identical (all 43 inputs); 8.0 tests pass; goldens an
 
 The duplicated `job.post` finding of 8.1 is pinned (`arch_persistence::compat::a_duplicated_job_post_does_not_name_a_dialect`).
 **Waiting for you:** whether a dialect rule that cannot parse the job should fail closed (a machine copy without a post) instead.
+
+### 8.3 Current-format validate stage
+
+`persistence::validate_and_normalize(&mut ProjectData)` is `ids::normalize` then `shapes::repair_refs`, in that order. The loader
+and `Document::new` both call it (new projects, samples and recoveries go through `Document::new` only). On a loaded project it is
+a fixed point (`arch_persistence::normalize`, G12). The missing-type refusal (G3) is unchanged and still decided on the file,
+before this stage.
+
+Gates: baseline comparison identical (all 43 inputs); 8.0 tests pass; goldens and `tests/data/` untouched; no behaviour change.
+
+**Stopped part, waiting for you: the version policy (M14).** M14 approves refusing newer project versions, but there is no
+current version to compare with: `shapes::blank_project` writes `v: 1`, checked-in files carry 1 and 2 (both pre-0.8.0 fixtures
+included), and a save writes back whatever `v` it read. Refusing "newer" needs your choice of (a) the current number (1 or 2),
+(b) whether a save stamps it, and (c) the refusal's wording. Nothing here refuses a file that loads today; G5 still pins
+"unchecked". Recorded in `docs/legacy.md` (P11 row and the list below the table). The later slices do not depend on it.

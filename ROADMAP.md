@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 5a, generators** adds the generator registry, a typed dependency index, plan ordering, the transaction coordinator and cycle and error handling, with core tests for deterministic order, cancellation, a stale revision, no-op and bounds ([status](docs/plans/editing.md#phase-5--dependency-driven-generators-l)). Ext 4 is done: the shape tools are in the tool host, the canvas tools and sessions in `gui/src/canvas/tools/` and the overlays in `gui/src/canvas/overlays/` (Ext 4d). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Ext 5b, finger refit generator** moves `commands::generate::refit_fingers` behind a headless generator adapter in the registry Ext 5a added (`generators`, `commands::regen`), using the current finger metadata and keeping existing results ([status](docs/plans/editing.md#phase-5--dependency-driven-generators-l)). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

@@ -21,6 +21,7 @@ pub(crate) fn rulers_tick_step(scale: f32, k: f64) -> (f64, usize) {
     rulers::tick_step(scale, k)
 }
 mod interact;
+pub(crate) mod overlays;
 mod render;
 mod tabs;
 mod tools;
@@ -381,7 +382,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         sel_info: app.sel_info(),
         part_ghosts: app.part_edit_ghosts(),
         stale_ops: app.stale_ops(),
-        drawing_findings: (app.ui.step == crate::app::Step::Design).then(|| app.drawing_findings()),
+        drawing_findings: overlays::CHECKS.shown(app).then(|| app.drawing_findings()),
     };
     let orect = render::paint(ui, &painter, &resp, app, &frame, &inter, &prep);
 

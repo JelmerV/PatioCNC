@@ -1,8 +1,9 @@
-# Workspace and interaction proposal
+# Workspace and interaction plan
 
-**Unapproved.** Nothing here is built until the maintainer has run the audit (U0), taken the
-[layout decisions](workspace-layout.md#decisions-for-the-maintainer) and authorised a sprint. The second specification review
-is recorded [below](#readiness).
+**Decisions taken, not yet authorised to build.** The maintainer took the
+[layout decisions](workspace-layout.md#decisions-for-the-maintainer) on 16 December 2026. Nothing here is built until the
+audit (U0) is recorded, the [prerequisites](#before-the-work-starts) have merged and the maintainer authorises a sprint.
+The state is recorded [below](#readiness).
 
 | Page | Holds |
 |---|---|
@@ -32,8 +33,9 @@ Also outside, so that a package cannot grow into them:
 
 - **The project model.** No new field on an operation or a shape: no switch that turns an operation off, no depth that follows
   the stock ([Q1, Q2](workspace-layout.md#open-questions)).
-- **The tool host.** Modify tools keep their windows until the [editing plan](editing.md#phase-4--tool-host-canvas-tools-overlays-l)
-  moves them (W5).
+- **The tool host's contract.** The [tool host](editing.md#phase-4--tool-host-canvas-tools-overlays-l) exists (Ext 4). U4c
+  changes where its form is drawn (W5), not what a tool is: no change to `ShapeTool`, plans or commits. The tools that keep a
+  window of their own (`app::tool_windows::WINDOWS`) stay as they are.
 - **Resizable panels**, a density setting, new operation kinds, settings, checks or shortcuts for existing actions.
 - **A new visual system.** Keep the existing tokens, scales and components. A needed variant belongs in `theme::components`
   and the gallery. U5 may make focused adjustments to existing semantic surface, layer-default and material appearance tokens
@@ -43,14 +45,20 @@ Also outside, so that a package cannot grow into them:
 ## Before the work starts
 
 1. **U0 is done** and its numbers are in the flows page; every "(hypothesis)" there is confirmed with a picture or deleted.
-2. **Each decision W1 to W13 is marked** approved, changed or rejected in the layout page. W2 (the operation list and its
-   inspector) and W6 (the *Preview* label) change habits the most; if either is rejected, U3c or U4b is re-planned before it
-   starts, not during.
-3. **Q3 has a bounded validation plan.** U3a is the first authorized implementation package to prove the inspector width;
+   The maintainer chose [how it is run](workspace-flows.md#running-the-flows-as-the-audit): an agent measures every flow on
+   current `main`, the maintainer times F1 and F2. U0 needs no other prerequisite and can start now.
+2. **Decisions W1 to W13 are approved** (16 December 2026, in the layout page). An audit number may still overturn one; the
+   affected package is then re-planned before it starts, not during.
+3. **The editing phases this plan assumes have merged:** Ext 5 (generators) and the rest of Ext 7c (every operation kind on
+   `ResolvedOp`). The maintainer's instruction is to plan as if both are in; confirm on `main` before claiming U3a.
+4. **Q3 has a bounded validation plan.** U3a is the first authorized implementation package to prove the inspector width;
    U1a and U2a wait for that result. U0 can collect evidence but cannot claim the new form is proven.
-4. **Order against the roadmap.** The [roadmap](../../ROADMAP.md) names the next change; this work starts when the maintainer
-   puts it there. U1 to U4 edit `gui/src/main.rs`, `gui/src/csd.rs` and `gui/src/panels/`, so they do not run beside an
-   editing-plan phase that owns the same files.
+5. **U4a waits for two core steps**: the checks registry of [Ext 6](editing.md#phase-6--importers-import-passes-and-checks-m)
+   and structured diagnostics ([R4.1](cam.md#r41--structured-diagnostics-and-cancellation)), so that every finding can name
+   its operation and field. They can run in core while U3a to U3c are built; U4a, U4b, U4c and U5 do not start before them.
+6. **Order against the roadmap.** This work starts when the maintainer authorises the sprint and the
+   [roadmap](../../ROADMAP.md) says so. U1 to U4 edit `gui/src/main.rs`, `gui/src/csd.rs` and `gui/src/panels/`, so they do
+   not run beside an editing-plan phase that owns the same files (the importer dispatch of Ext 6 among them).
 
 ## Roadmap
 
@@ -62,19 +70,20 @@ against open PRs when the contract is claimed.
 | --- | --- | --- | --- | --- |
 | **U0** audit | Run F1 to F8 on the current build over [the matrix](#the-matrix); record the measures; rank the friction. No code | `docs/plans/workspace-flows.md`, pictures under `docs/images/workspace/` | – | Reviewed by the maintainer; the decisions marked |
 | **U1a** frame | A panel that does not fit opens over the canvas from its header toggle instead of vanishing; the navigator gives way first (W10); the header folds in the stated order. Panel contents unchanged; derive fit from actual widths and the U3a target budget | `gui/src/csd.rs` (`fit_panels`), `gui/src/main.rs`, `gui/src/wsui.rs` | U0, U3a | A table test of docked / on demand for the three width rows, both inspector candidates, Preview without the tool column, and scales 1 and 1.5; at 680 wide Checks and Export remain accessible; sweep states at 960 and 680 wide |
-| **U1b** status bar | Three zones (W9); tool hints and the selection count leave the canvas; generator diagnostics move to a tooltip | `gui/src/panels/dialogs.rs` (`status_bar`), the hint drawing in `gui/src/canvas/` | U0 | The zones start at the same x in all three stages (test); no hint text inside the canvas rectangle (`audit.rs`) |
-| **U3a** form rows | The operation settings follow the [form rules](#form-layout) at the inspector width this package proves (Q3). The row helpers that take a pixel width (`dv_w`, `dl_w`, `combo_w`, `spin_arrows`) lose their callers and are deleted. May be split by card file; the last PR deletes the helpers | `gui/src/panels/project/cards/`, `gui/src/panels/flutecard.rs`, `gui/src/widgets.rs`, `RIGHT_W` | U0 | The first two [acceptance checks](#acceptance-checks); no caller of the four helpers |
+| **U1b** status bar | Three zones (W9); tool hints and the selection count leave the canvas; generator diagnostics move to a tooltip | `gui/src/panels/dialogs.rs` (`status_bar`), the hint drawing in `gui/src/canvas/` (since Ext 4c also the tools in `gui/src/canvas/tools/`) | U0 | The zones start at the same x in all three stages (test); no hint text inside the canvas rectangle (`audit.rs`) |
+| **U3a** form rows, with Ext 7d | One package with [Ext 7d](model.md#r23-settings-and-resolved-operations) (form reuse), so the cards are rewritten once: the operation settings are drawn by the shared `FieldKind` renderer (`gui/src/fields.rs`) from `Setting::spec`, the renderer follows the [form rules](#form-layout) at the inspector width this package proves (Q3), and `multiopui` uses the same specs. The row helpers that take a pixel width (`dv_w`, `dl_w`, `combo_w`, `spin_arrows`) lose their callers and are deleted. May be split by card family, with the [split of `cards/mod.rs`](structure.md#s2--split-oversized-production-modules-m-each-one-file-per-pr); the last PR deletes the helpers | `gui/src/panels/project/cards/`, `gui/src/panels/flutecard.rs`, `gui/src/fields.rs`, `gui/src/multiopui.rs`, `gui/src/widgets.rs`, `RIGHT_W`, the core setters of 7d | U0, Ext 7c complete | The first two [acceptance checks](#acceptance-checks); no caller of the four helpers; Ext 7d's gate (card rows fixture unchanged, multi-edit tests) |
 | **U3b** core tables | `opkind`: the section of every setting. A function giving each operation's [state](workspace-layout.md#operation-states) from stale operations and findings. No GUI change | `src/opkind.rs`, one new core module | U0 | Every row of `Setting::ROWS` has exactly one section; the state's precedence table; no golden change |
 | **U2a** inspector in Design | Design gets the inspector (W1, W3): the Shapes and Job setup subjects, the job card, the navigator at its final width. Deletes the selection bar over the canvas and the Machine and Stock form on the left | `src/workflow.rs`, `gui/src/canvas/handles.rs`, `gui/src/panels/project/mod.rs`, `gui/src/panels/stock.rs`, `gui/src/objlist.rs` | U1a, U3a | With a shape selected at 1354 × 640, only handles are drawn inside the canvas rectangle; every field of the old bar and form is reachable (listed in the PR); Tab order test |
 | **U2b** tools and context bar | The drawing tools in a docked column and the actions in a one-row context bar with overflow (W4); canvas modes (tabs, rotate, edit points) use the bar; zoom moves into it; Undo and Redo leave the toolbar; the empty project's three actions | `gui/src/canvas/palette.rs`, `gui/src/canvas/tabs.rs`, `gui/src/canvas/handles.rs` (the mode bar), `gui/src/zoomcard.rs` | U2a | The bar's height is one row from 680 to 1920 wide; `components::floating_bar` has no caller and is deleted with its gallery entry |
 | **U3c** operations | The operation list in the navigator, the Operation subject with its sections and pinned result, the gallery (W2, W11, W12, W13); states on the rows. Deletes the nine-button grid, the cards as a list and the stock summary card | `gui/src/panels/project/operations.rs`, `gui/src/panels/project/cards/mod.rs`, `gui/src/multiopui.rs`, `gui/src/opdrag.rs` | U2b, U3a, U3b | The third [acceptance check](#acceptance-checks); at least eight rows of a ten-operation job visible at 1354 × 640; reorder by keyboard; clicking shapes with an operation active leaves the inspector on it (test); F3 layer assignment and F8 contextual tool picker remain reachable |
-| **U4a** checks | One Checks list opened from the header (W8); a finding selects its operation and shows the place. Deletes the centred findings window and the findings in the bar under the header | `gui/src/checkui.rs`, the header's Checks control | U1a, U3c | One shared findings list; header, row, inspector, summary and export review use counts/links, canvas markers and field-local guidance as appropriate; no duplicate full list; a finding focuses the relevant field when available (F4) |
+| **U4a** checks | One Checks list opened from the header (W8); a finding selects its operation and shows the place. Deletes the centred findings window and the findings in the bar under the header | `gui/src/checkui.rs`, the header's Checks control | U1a, U3c, Ext 6 (checks registry), R4.1 | One shared findings list; header, row, inspector, summary and export review use counts/links, canvas markers and field-local guidance as appropriate; no duplicate full list; a finding focuses the relevant field when available (F4) |
 | **U4b** preview | The Job summary in Preview; the navigator list replaces the Export panel's own; one *Export G-code…* (S6); the label *Preview* with the saved key unchanged (W6); the tour's texts; Job setup task in Preview | `gui/src/panels/mod.rs` (`right_panel`), `gui/src/exportui.rs`, `src/workflow.rs`, `gui/src/tour.rs` | U4a | One control for the export action on screen in every stage (`audit.rs`); a layout saved before the change opens in the same stage; existing export safeguard tests unchanged; Job setup opens and returns without a stage switch or stale replay (F6) |
+| **U4c** tool tasks | A tool of the tool host runs as a task in the inspector with its buttons pinned at the bottom, instead of in a window over the drawing (W5); one footer convention; Esc and right-click close as today; the previous inspector subject returns when the task ends. The tools in `WINDOWS` keep their windows | `gui/src/toolhost.rs`, the inspector's task slot | U2a, U4b | With Offset open at 1354 × 640 no window covers the canvas and the whole selection is visible; the tool-host tests pass with the new place; no window drag in F7 for a hosted tool |
 | **U5** consistency | Toggles, help, focus order, empty states and necessary targeted token refinements across the stages against the [standards](../engineering/interface.md); the [validation](#validating-the-whole) run; the [feature reference](../features/interface.md), the tour and the walkthrough brought up to date; this plan retired by the [document skill](../../.agents/skills/document/SKILL.md) | docs, `gui/src/gallery.rs`, `gui/src/tour.rs`, existing theme tokens if needed | all | The validation passes; the gallery shows every variant in use; any token changes have before/after light and dark screenshots and contrast checks |
 
 **What can run side by side.** After U0 and authorization, U3a (width proof), U3b (core tables) and U1b (status bar)
 may run in parallel only after confirming file ownership, including canvas hints, shared widgets, audit files and locales.
-U3a → U1a → U2a → U2b → U3c → U4a → U4b → U5 is the integration chain; U3b must also finish before U3c,
+U3a → U1a → U2a → U2b → U3c → U4a → U4b → U4c → U5 is the integration chain; U3b must also finish before U3c,
 and U1b before U5. A package claiming an overlapping file waits or coordinates an explicit handoff.
 One contract at a time edits `gui/src/main.rs`, `gui/src/csd.rs`, `gui/src/panels/mod.rs`, `src/workflow.rs`,
 `gui/src/tour.rs`, the state list of `scripts/shot-sweep.py` and the locale files; a package that needs one of them outside
@@ -105,7 +114,7 @@ its turn waits or hands the line to the owner.
 | F4 | U3b state and U4a shared checks, navigation to cause and field; U5 fix-and-recheck |
 | F5 | U3c multi-edit, reorder, active inspector and presets; U5 ten-operation task |
 | F6 | U2a/U3c/U4b job card and setup in every stage; U3a depth reference; U5 no stage switch and stale/export checks |
-| F7 | U2b preserves preview and existing tool access; U5 measures obstruction and no regression. Fixed tool host and footer convergence remain W5/editing-plan work |
+| F7 | U2b preserves preview and existing tool access; U4c moves hosted tools into the inspector with one footer; U5 measures obstruction. The tools in `WINDOWS` are verified for no regression only |
 | F8 | U3c/U2a preserve contextual library access, eligibility and reasons; U5 verify return/selection. If selecting a newly added item needs a separate behavior change, record it for follow-up rather than silently expand scope |
 
 For U5 capture full-workflow screenshots at meaningful checkpoints (selection, edit, checks, preview/export and narrow-panel
@@ -136,7 +145,7 @@ In U5, on the build that has every package:
 3. Every line of [the duplicates table](workspace-layout.md#duplicates-this-removes) is closed.
 4. The maintainer walks F1 and F2 on a real build. The audit's numbers decide whether W2 stays; a flow that got slower is a
    finding to investigate with the interaction-cost evidence, not an automatic failure or a matter of taste. Record any
-   accepted trade-off explicitly. For F7 and other deferred changes, verify no regression rather than claim the deferred target.
+   accepted trade-off explicitly. For deferred changes (the tools that keep their own window in F7, Q1, Q2), verify no regression rather than claim the deferred target.
 
 ## Risks
 
@@ -147,20 +156,23 @@ In U5, on the build that has every package:
 | The work grows into a framework or a model change | The outside list above; new pieces go in `theme::components` and the gallery, nowhere else |
 | The operation form does not fit a narrower inspector | U3a proves the width before U2a and U3c depend on it; 400 is the stated second choice |
 | The two-panel Operations stage is worse for someone who liked the cards | F2 and F5 are measured before and after; the fallback is to keep the cards and re-plan U3c, U4 and their dependent gates before implementation |
-| Collisions with the editing plan in `main.rs` and the panels | Not started beside a phase that owns the same files; the serial files have one contract at a time |
+| Collisions with the editing plan in `main.rs` and the panels | Not started beside a phase that owns the same files; the serial files have one contract at a time. U3a and Ext 7d are one package |
+| The chain stalls at U4a while Ext 6 and R4.1 are open | Start both in core when U3a starts; U1a to U3c do not need them |
 | Saved layouts and scripted screenshots refer to today's panels (`left`, `right`, the step key `export`) | Keys keep their names; only labels change. U4b tests a layout saved before the change |
 
 ## Readiness
 
-After the third specification review (December 2026): **not ready to build; ready for U0 and for the maintainer's review.**
-What stands between this page and a sprint is the list under [Before the work starts](#before-the-work-starts), nothing else
-known. Things this review could not settle from the code and the pictures alone: whether 360 points holds the operation form
-(Q3), whether the list-and-inspector split is faster than the cards (W2), and whether *Preview* reads better than *Export* to
-someone new (W6).
+After the maintainer's decisions of 16 December 2026: **not ready to build; ready for U0.** What stands between this page
+and a sprint is the list under [Before the work starts](#before-the-work-starts), nothing else known.
 
-The third review reconciled fit calculations, package dependencies, Job setup in Preview, contextual design rules and
-workflow validation. W1–W13 remain recommendations; Q1/Q2 and panel resizing stay deferred, Q3 needs the U3a proof and
-Q4 needs audit participants. No audit, usability measurement or implementation approval is implied.
+Decided then: W1 to W13 approved as recommended, with W5 brought into this work as U4c now that the tool host exists; U3a and
+Ext 7d are one package; U4a waits for Ext 6 and R4.1; the audit is measured by an agent and timed by the maintainer on F1 and
+F2 (Q4); when a choice helps one person and costs another, the [small-shop regular](workspace-flows.md#who-the-flows-are-for)
+wins; Q1 and Q2 are [proposed follow-ups](product.md#after-the-workspace-work). Still open: whether 360 points holds the
+operation form (Q3, proven by U3a). No audit or usability measurement has been made, and with no newcomer in the audit the
+first-click measures behind W6 rest on the maintainer's judgement.
+
+The pictures and counts in the flows page are from commit `d8cfed2`, before egui 0.38 and Ext 3 to 4; U0 takes them again.
 
 ## Form layout
 

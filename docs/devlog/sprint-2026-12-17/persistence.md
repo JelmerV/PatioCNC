@@ -125,4 +125,4 @@ version or a refusal message is needed, which ties it to the M14 question of 8.3
 | 8.4 `job.air` leak | — | — | skipped: edits `src/toolpath/`; next once that lane is free (needs 8.2 and the G1(b) result) |
 | 8.5 save adapter | #170 | #167 | — |
 | 8.6 config protection | #172 | #170 | — |
-| 8.7 dead code, markers lint | this slice | #172 | the `ops` alias (G4) |
+| 8.7 dead code, markers lint | #174 | #172 | the `ops` alias (G4) |

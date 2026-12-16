@@ -2,8 +2,8 @@
 use super::super::geom::{nearest_on_ring, path_f, ring_from};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::start_points;
-use super::super::{air_lift, custom_tool, no_shapes_note, num, to_fixed, ToolGeo};
-use super::{op_header_comment, OpInput, Planned, Prepared, Strategy};
+use super::super::{no_shapes_note, num, to_fixed, ToolGeo};
+use super::{custom_feeds_note, op_header_comment, OpInput, Planned, Prepared, Strategy};
 use crate::flute::{self, SampleError};
 use crate::i18n::tr_f;
 use crate::model::*;
@@ -46,7 +46,7 @@ impl Strategy for Flute {
     }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (env, o, k) = (&input.env, &input.params, input.k);
+        let k = input.k;
         let ku = input.units.factor();
         let un = input.units.name();
         let imp = input.units == Units::Imperial;
@@ -66,46 +66,26 @@ impl Strategy for Flute {
             notes.push(no_shapes_note(k));
             return Ok(Prepared::new(notes, FlutePrep::Empty, 0));
         }
-        let tool = input.tools.main.as_ref().ok_or_else(|| {
-            tr_f(
-                "Operation {n}: choose a tool (Manage… to create one)",
-                &[("n", &(k + 1))],
-            )
+        // the tool (with this operation's own feeds and speeds) and its checks: after the shapes', so no shapes stays a note
+        let op = input.resolved()?;
+        let fs = op.flute().ok_or_else(|| {
+            GenError::Failed(format!("internal: Op {}: no flute settings", k + 1))
         })?;
-        if tool.shape == "pen" {
-            return Err(tr_f("Operation {n}: a pen only draws; use a Draw operation for it, or choose a cutting tool", &[("n", &(k + 1))]).into());
-        }
-        let tool = match &o.custom {
-            Some(cf) => custom_tool(cf, tool, &env.limits, &mut notes, &pre, ""),
-            None => tool.clone(),
-        };
-        let f = o.flute.clone().unwrap_or_default();
-        let depth = o.depth;
-        let deepest = flute::max_depth(&f, depth);
-        if !(tool.dia > 0.0 && depth > 0.0 && tool.pd > 0.0 && tool.feed > 0.0 && tool.plunge > 0.0)
-        {
-            return Err(tr_f(
-                "Operation {n}: check tool, depth and feed values",
-                &[("n", &(k + 1))],
-            )
-            .into());
-        }
-        let pd = o.pass_depth.filter(|v| *v > 0.0).unwrap_or(tool.pd);
+        custom_feeds_note(&fs.held, &mut notes, &pre, "");
+        let tool = fs.tool.clone();
+        let (f, depth) = (&fs.flute, op.common.depth);
+        let deepest = fs.deepest;
+        let pd = fs.pass;
         if (deepest / pd).ceil() > 5000.0 {
             return Err(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &fl(pd)), ("un", &un), ("v3", &fl(deepest)), ("un2", &un), ("nz", &((deepest / pd).ceil() as usize))]).into());
         }
-        if deepest > env.stock_t {
+        if deepest > fs.stock_t {
             notes.push(tr_f(
                 "⚠ {pre}depth exceeds stock thickness.",
                 &[("pre", &pre)],
             ));
         }
-        let z0 = if o.air || env.air {
-            air_lift(deepest)
-        } else {
-            0.0
-        };
-        let sz = env.safe + z0;
+        let (z0, sz) = (fs.z0, fs.safe_z);
         let geo = ToolGeo::new(&tool);
         if geo.cone || matches!(geo.shape, super::super::ShapeKind::Ball) {
             notes.push(tr_f(
@@ -141,7 +121,7 @@ impl Strategy for Flute {
                     pts = ring_from(&pts, seg, q);
                 }
             }
-            let s = flute::sample(&pts, closed, &f, depth, STEP).map_err(|e| match e {
+            let s = flute::sample(&pts, closed, f, depth, STEP).map_err(|e| match e {
                 SampleError::TooMany(n) => GenError::Failed(tr_f("Operation {n}: the pattern would need {pts} points on one path; make its waves longer", &[("n", &(k + 1)), ("pts", &n)])),
             })?;
             if s.len() < 2 {
@@ -206,7 +186,8 @@ impl Strategy for Flute {
             sz,
             alt,
         } = &**ready;
-        let (o, k) = (&input.params, input.k);
+        let k = input.k;
+        let pause = input.resolved()?.common.pause.as_deref();
         let (z0, sz) = (*z0, *sz);
         let mut b = PathBuilder::new(k, from);
         b.tool(0, sz);
@@ -289,7 +270,7 @@ impl Strategy for Flute {
             here = [at[0], at[1]];
         }
         b.pn = 0;
-        b.pause(o.pause.as_deref(), k, sz);
+        b.pause(pause, k, sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,

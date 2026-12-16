@@ -263,3 +263,58 @@ fn a_photo_is_keyed_by_the_settings_it_uses() {
     ];
     assert_keyed_by(&base, unused, used);
 }
+
+/// A flute is keyed by its resolved settings.
+#[test]
+fn a_flute_is_keyed_by_the_settings_it_uses() {
+    let base = one_op_project(OpKind::Flute, "ball", None);
+    let unused: Vec<(&str, Edit)> = vec![
+        (
+            "a leftover second tool and its feeds",
+            Box::new(|p| {
+                p.tool2 = Some(p.tool.clone());
+                p.custom2 = feeds(321.0);
+            }),
+        ),
+        (
+            "tabs, lead, corners and helix",
+            Box::new(|p| {
+                p.tabs = true;
+                p.lead = Some(1.0);
+                p.corners = Some("dogbone".into());
+                p.helix = true;
+            }),
+        ),
+        (
+            "ramp and cut direction",
+            Box::new(|p| {
+                p.ramp = !p.ramp;
+                p.dir = "conv".into();
+            }),
+        ),
+        (
+            "relief and photo settings",
+            Box::new(|p| {
+                p.f_so = Some(9.0);
+                p.f_dir = Some("y".into());
+            }),
+        ),
+    ];
+    let used: Vec<(&str, Edit)> = vec![
+        ("feeds", Box::new(|p| p.custom = feeds(321.0))),
+        ("pass depth", Box::new(|p| p.pass_depth = Some(0.5))),
+        ("depth", Box::new(|p| p.depth += 0.5)),
+        ("air cut", Box::new(|p| p.air = true)),
+        ("pause", Box::new(|p| p.pause = Some(String::new()))),
+        (
+            "profile",
+            Box::new(|p| {
+                p.flute = Some(crate::flute::Flute {
+                    profile: crate::flute::Profile::Constant,
+                    ..Default::default()
+                })
+            }),
+        ),
+    ];
+    assert_keyed_by(&base, unused, used);
+}

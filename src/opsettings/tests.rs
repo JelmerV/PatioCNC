@@ -203,6 +203,7 @@ fn cutting_kinds_refuse_what_they_cannot_cut_with() {
         OpKind::Bore,
         OpKind::Inlay,
         OpKind::Plug,
+        OpKind::Flute,
     ] {
         let mut p = new_op(kind);
         assert_eq!(resolve(&p, &with(None), &e), Err(vec![Diag::NoTool]));
@@ -221,8 +222,20 @@ fn cutting_kinds_refuse_what_they_cannot_cut_with() {
         let op = resolve(&new_op(kind), &with(None), &e).unwrap();
         assert!(op.cut().is_none(), "{kind:?}");
     }
-    let op = resolve(&new_op(OpKind::Flute), &with(None), &e).unwrap();
-    assert_eq!(op.kind, KindSettings::Unported);
+    // a flute needs no stepover; a cutting kind does
+    let mut no_so = tool("flat");
+    no_so.so = 0.0;
+    assert!(resolve(&new_op(OpKind::Flute), &with(Some(no_so.clone())), &e).is_ok());
+    assert_eq!(
+        resolve(&new_op(OpKind::Outside), &with(Some(no_so)), &e),
+        Err(vec![Diag::CutValues])
+    );
+    let mut no_pass = tool("flat");
+    no_pass.pd = 0.0;
+    assert_eq!(
+        resolve(&new_op(OpKind::Flute), &with(Some(no_pass)), &e),
+        Err(vec![Diag::CutValues])
+    );
 }
 
 #[test]
@@ -620,7 +633,7 @@ fn rs_files(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 }
 
 /// The strategies ported to resolved settings (Ext 7b: Draw, Drill; Ext 7c: Profile, Pocket, V-carve, Inlay and Plug, Relief,
-/// Photo) read an operation's
+/// Photo, Flute) read an operation's
 /// settings, tool and job values only through its resolved operation (`OpInput::resolved`, `opsettings::ResolvedOp`), never from
 /// its authored parameters. Their prepare key hashes only the resolved operation (`opsettings::is_ported`), so a read past it
 /// would be a stale cache. A strategy with a folder of its own (`vcarve/`) is checked in every file of it.
@@ -638,6 +651,7 @@ fn ported_strategies_read_only_resolved_settings() {
         "inlay.rs",
         "relief.rs",
         "photo.rs",
+        "flute.rs",
     ];
     for kind in OpKind::ALL {
         let file = match kind {
@@ -649,6 +663,7 @@ fn ported_strategies_read_only_resolved_settings() {
             OpKind::Inlay | OpKind::Plug => "inlay.rs",
             OpKind::Relief => "relief.rs",
             OpKind::Photo => "photo.rs",
+            OpKind::Flute => "flute.rs",
             _ => "",
         };
         assert_eq!(is_ported(kind), ported.contains(&file), "{kind:?}");

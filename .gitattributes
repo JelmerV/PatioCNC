@@ -6,3 +6,5 @@ tests/data/tx35/** -text
 # Golden G-code (tests/golden.rs) is compared byte for byte: keep LF line endings and suppress content diffs.
 tests/golden/** -text -diff
 tests/fixtures/tx35-phase4a/*.nc -text
+# Reference exports of the TX-35 Bore check are CRLF, as the post writes them: never convert them.
+examples/machines/tx35/bore-check/*.nc -text

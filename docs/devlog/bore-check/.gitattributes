@@ -1,2 +1,0 @@
-# Reference exports for the TX-35 are CRLF, as the post writes them: never convert them.
-*.nc -text

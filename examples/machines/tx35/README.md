@@ -142,6 +142,10 @@ machine. Before cutting with it, in this order:
    each change (with `stop_spindle_before_tool_change` on).
 5. **Two tools on scrap**: a two-tool job, measuring the depth of the second tool's cut against the first's.
 
+For the Bore operation, [bore-check/](bore-check/README.md) holds two ready projects, their reference exports and a checklist that
+cover steps 4 and 5 with a two-tool job. The machine reads only `machine.json` and `post.toml`, so that subfolder is ignored when
+this folder is loaded, given to `--machine` or exported.
+
 When the maintainer reports the outcome of these checks it goes here and in docs/testing.md.
 
 ## Known limits

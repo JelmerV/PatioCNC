@@ -1,6 +1,6 @@
 # Bore: air and scrap check on the TX-35
 
-The [Bore plan](../../plans/cam.md#bore-a-new-strategy-through-the-registry) still owes this check before anyone may say Bore has been validated on a machine. The files here are ready to run on the TX-35 ATC (`examples/machines/tx35`, the GRBL-style controller with `M06`/`G43 H`). Nothing in this folder has been run on a machine yet. Fill in the [results](#results) when it has.
+The [Bore plan](../../../../docs/plans/cam.md#bore-a-new-strategy-through-the-registry) still owes this check before anyone may say Bore has been validated on a machine. The files here are ready to run on the TX-35 ATC ([the machine folder above](../README.md), the GRBL-style controller with `M06`/`G43 H`). Nothing in this folder has been run on a machine yet. Fill in the [results](#results) when it has.
 
 | File | What |
 |---|---|
@@ -31,7 +31,7 @@ Feeds are the project's tool copies, chosen low for scrap: the 3 mm cutter at 18
 
 ## Machine setup and offsets
 
-1. First do steps 1–3 of the TX-35's [Before the first cut](../../../examples/machines/tx35/README.md#before-the-first-cut): the controller assumptions, the placeholders and the rack.
+1. First do steps 1–3 of the TX-35's [Before the first cut](../README.md#before-the-first-cut): the controller assumptions, the placeholders and the rack.
 2. Put a **3 mm flat end mill in slot 10** and a **6 mm flat end mill in slot 11**, with H10 and H11 holding their measured lengths. If they sit in other slots, change the project's tool rack before you export.
 3. Measure each cutter's real diameter with calipers and write it in the results. A hole oversize by the cutter's own error is not a Bore fault.
 4. Scrap board 200 × 100 × 12 mm (MDF or softwood) on a spoilboard. The through holes go 0.5 mm into the spoilboard. If the board has another thickness, set the stock thickness in both projects and change the depth of Op A and Op B to the thickness plus 0.5.
@@ -111,4 +111,4 @@ Measured cutter diameters: 3 mm (T10) ______ 6 mm (T11) ______
 | D1 | 7 | 3 | arcs | | | | | | |
 | D1 | 7 | 3 | lines | | | | | | |
 
-Verdict: ______. When it passes, record the outcome in the Bore status of [docs/plans/cam.md](../../plans/cam.md#bore-a-new-strategy-through-the-registry) and in the TX-35 README.
+Verdict: ______. When it passes, record the outcome in the Bore status of [docs/plans/cam.md](../../../../docs/plans/cam.md#bore-a-new-strategy-through-the-registry) and in the TX-35 README.

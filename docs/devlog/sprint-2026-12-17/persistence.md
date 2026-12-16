@@ -22,6 +22,10 @@ app, a PutiaCNC tag, operation id 0 and duplicated ids, old tab anchors on unnam
 `load_project`, `save_project`, `project_for_save` and `Document::new` for a hash of the saved bytes. The harness lives outside
 the repository; its results are quoted in each slice's section.
 
+Two fixes were decided by the maintainer during review and land in the slice that owns the rule: the old-tab note's label for
+an unnamed operation (8.1) and the job-dialect rule failing closed (8.2). The comparison differs from `main` in each fix's own
+input and nowhere else, and every later slice carries those two differences; "identical" below means identical but for them.
+
 ## Slices
 
 ### 8.1 Load report

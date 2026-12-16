@@ -140,7 +140,7 @@ old fixtures unconverted. Check this matrix for remaining coverage gaps.
 | G7 | rack_two_tools-v0.7.6 through **recovery** (`Snapshot` with that project embedded) | Restore keeps `post:"mach"`; `old_machine_note` is Some after `Action::Recover`. |
 | G8 | tx35_two_tools.project.json | load→save→load: `machine.post_package.hash == package_hash(files)` and is unchanged; CLI output bytes are identical before and after the round trip (snapshot portability). |
 | G9 | Invalid preset in settings.json | Check warning and preserved unreadable file before fallback. |
-| G10 | Malformed tool-libraries.json | Check fallback and retained original. Exercise rename/copy failure as well. |
+| G10 | Malformed tool-libraries.json | Check fallback and retained original. `kept: None` is reached by taking every `.unreadable-N` name: root ignores permissions, so rename/copy cannot portably fail. |
 | G11 | a `.patiobackup` whose `machines/index.json` has `v:1` | Refused (backup.rs:254), while `Store::load` accepts the same index (M06). |
 | G12 | every tests/data project: `load_project(text)` vs `Document::new(load_project(text))` | Equal data (P19: the double normalize is a no-op on loaded data). |
 | G13 | outside_holes with an op `"type": 5` (non-string) | Error text is `Operation 1 has an unknown type "5".` (opkind.rs:208). |

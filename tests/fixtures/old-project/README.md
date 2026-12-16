@@ -8,7 +8,7 @@ machine is not converted: it opens with a note, and cannot export until a machin
   machines moved into folders): the job holds the dialect (`"post": "mach"`) and so does the machine copy.
 - `slow_inlay-v0.7.0.project.json`: `tests/data/slow_inlay.json` as the upstream app saved it, at 8c552f5 (version 0.7.0): the machine
   copy holds `"post": ""` (GRBL in those versions) and `"numbered": false`.
-- `air_cut_job.project.json`: `tests/data/outside_holes.project.json` with one byte changed, `"job":{"safe":5,"air":true}`, made for
-  roadmap step Ext 8.0 (not taken from history): the project-wide air-cut switch that older versions wrote, before air cut was
-  per operation. Loading moves it onto every operation and clears it (P04 in the [model plan](../../../docs/plans/model.md#inventory-codes));
+- `air_cut_job.project.json`: `tests/data/outside_holes.project.json` with one value changed, `"job":{"safe":5,"air":true}`
+  (`false` there), made for roadmap step Ext 8.0 (not taken from history): the project-wide air-cut switch that older versions
+  wrote, before air cut was per operation. Loading moves it onto every operation and clears it (P04 in the [model plan](../../../docs/plans/model.md#inventory-codes));
   `tests/arch_persistence/old_air_cut.rs` pins what that does to the program (G1).

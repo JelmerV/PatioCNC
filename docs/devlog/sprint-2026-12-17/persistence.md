@@ -20,7 +20,9 @@ null operation types, `job.air`, `job.post`, `job.numbered`, a duplicated `job.p
 app, a PutiaCNC tag, operation id 0 and duplicated ids, old tab anchors on unnamed and on three operations, the `ops` alias, no
 `data`), each with an empty config folder: exit code, a hash of stdout and the full stderr. The same files go through
 `load_project`, `save_project`, `project_for_save` and `Document::new` for a hash of the saved bytes. The harness lives outside
-the repository; its results are quoted in each slice's section.
+the repository; its results are quoted in each slice's section. Until the version change in 8.3, the load-and-save half saw only
+the 20 variants: it was given repository paths relative to its own folder. Rerun over all 43 inputs at main and at every slice
+head, it gives the results quoted below.
 
 Two fixes were decided by the maintainer during review and land in the slice that owns the rule: the old-tab note's label for
 an unnamed operation (8.1) and the job-dialect rule failing closed (8.2). The comparison differs from `main` in each fix's own
@@ -80,13 +82,18 @@ and `Document::new` both call it (new projects, samples and recoveries go throug
 a fixed point (`arch_persistence::normalize`, G12). The missing-type refusal (G3) is unchanged and still decided on the file,
 before this stage.
 
-Gates: baseline comparison identical (all 43 inputs); 8.0 tests pass; goldens and `tests/data/` untouched; no behaviour change.
+Gates for the validate stage: baseline comparison identical (all 43 inputs); 8.0 tests pass; goldens and `tests/data/` untouched;
+no behaviour change. The version policy below changes behaviour on purpose.
 
-**Stopped part, waiting for you: the version policy (M14).** M14 approves refusing newer project versions, but there is no
-current version to compare with: `shapes::blank_project` writes `v: 1`, checked-in files carry 1 and 2 (both pre-0.8.0 fixtures
-included), and a save writes back whatever `v` it read. Refusing "newer" needs your choice of (a) the current number (1 or 2),
-(b) whether a save stamps it, and (c) the refusal's wording. Nothing here refuses a file that loads today; G5 still pins
-"unchecked". Recorded in `docs/legacy.md` (P11 row and the list below the table). The later slices do not depend on it.
+**Version policy (M14), decided in review: the current version is 2, stamped on save.** `persistence::CURRENT_VERSION = 2`. A
+file of version 0 (or none), 1 or 2 loads as before, with its `v` as read; a file save (`project_for_save`, so the app's Save and
+Save As) writes 2; `save_project` alone, which the recovery snapshot uses, passes `v` through; `shapes::blank_project` starts at 2.
+A `v` above 2 is refused, also when the rest of the file no longer decodes as this version's:
+"This project was saved by a newer version of PatioCNC (project format {v}; this version reads formats up to {current}). Open it
+with that version or a newer one." The wording is mine: change it if you prefer another. A negative or text `v` stays a malformed
+file. G5 is re-pinned under the recorded decision (`docs/plans/model.md`, M14). Baseline: the only CLI difference is the
+version-99 variant, now refused (exit 1, the message above); the `project_for_save` hash changes for the 9 inputs whose `v` is
+not 2 (the 8 version-1 files and the version-0 variant), and every other hash is identical.
 
 ### 8.5 Save adapter in core
 

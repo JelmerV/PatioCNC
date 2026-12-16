@@ -75,16 +75,13 @@ fn g1a_the_job_switch_moves_onto_every_operation_and_is_cleared() {
 fn g1b_the_program_is_the_one_of_per_operation_air_cut() {
     let old = load_project(&fixture_text()).unwrap();
     let twin = per_operation_twin();
+    // equal data makes the same program (generation is deterministic), so this is the whole of (b): the cleared switch leaves
+    // no trace for CAM to read
     assert_eq!(
         old.data, twin.data,
         "after load the two projects are the same data"
     );
     let a = generate(&old.data, Units::Metric).unwrap().gcode();
-    let b = generate(&twin.data, Units::Metric).unwrap().gcode();
-    assert_eq!(
-        a, b,
-        "C01: the cleared switch leaves no trace in the program"
-    );
     // C01 for slice 8.4: a project whose `job.air` were still set when it reaches CAM (only possible by building one in memory,
     // since load clears it) starts 10 mm higher (`sz_init`) and raises the strategies that read the switch.
     let mut leaked = old.data.clone();

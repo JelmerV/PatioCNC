@@ -78,7 +78,10 @@ steps still on the lists name the result's outlines as they were recorded. That 
 rest which a result reads too (the layers an inlay pocket cuts), or the redo of such a step after the drawing changed; a drawing
 undo is also checked along the way the Edit menu then takes the skipped steps back, so the Edit menu's undo is not the one
 refused (`Journal::step_keeps`). All of this costs copies of the project per step while the project has a linked feature, and
-nothing otherwise. The headless `JournaledProject` neither refreshes nor checks. A refused batch changes nothing; the document keeps the reason (`Document::take_refusal`) and the app shows it. A batch whose
+nothing otherwise. The headless `JournaledProject` neither refreshes nor checks. Generated
+shapes (`generators`: the registry, its typed dependencies and the coordinator) are not refreshed by `Document`: a command
+that changes what they depend on runs the coordinator on its working copy (`commands::regen`), so the edit and what followed it
+are one batch, and undo and redo replay that batch without running a generator. A refused batch changes nothing; the document keeps the reason (`Document::take_refusal`) and the app shows it. A batch whose
 edits cancel out (a shape replaced and restored, moved away and back, inserted and removed) records no step, keeps the redo list
 and leaves the unsaved-changes flag and the edit version alone. A scoped undo or redo refuses a step that would have to skip a
 later step it cannot commute with (`StepRefusal::Skips`); `Document::try_undo` and `try_redo` return why a step was not taken

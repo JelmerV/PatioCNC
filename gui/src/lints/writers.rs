@@ -177,3 +177,45 @@ fn no_raw_project_mutation_and_no_snapshot_history() {
         }
     }
 }
+
+/// Ext 5 gate: generated shapes change only inside a command (`commands::regen`, the stock commands), each one step, never
+/// from a frame callback. GUI production code does not name the generator module (it calls named commands), and the
+/// document and its history know no generator (undo and redo replay recorded changes).
+#[test]
+fn generators_run_only_inside_commands() {
+    let mut hits = Vec::new();
+    let mut check = |root: std::path::PathBuf, prefix: &str, test_only: &[&str]| {
+        let mut files = Vec::new();
+        collect_rs(&root, &mut files);
+        files.sort();
+        for f in files {
+            let rel = f
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if is_test_only(test_only, &root, &rel) {
+                continue;
+            }
+            let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
+            hits.extend(
+                find_word(&clean, "generators")
+                    .into_iter()
+                    .map(|line| format!("{prefix}{rel}:{line}")),
+            );
+        }
+    };
+    check(gui_src(), "gui/src/", GUI_TEST_ONLY);
+    check(core_src().join("document"), "src/document/", CORE_TEST_ONLY);
+    check(core_src().join("history"), "src/history/", CORE_TEST_ONLY);
+    let clean = prod_code(&std::fs::read_to_string(core_src().join("history.rs")).unwrap());
+    hits.extend(
+        find_word(&clean, "generators")
+            .into_iter()
+            .map(|line| format!("src/history.rs:{line}")),
+    );
+    assert!(
+        hits.is_empty(),
+        "generators run inside named commands only (`commands::regen`), never from the GUI's frames or the history: {hits:?}"
+    );
+}

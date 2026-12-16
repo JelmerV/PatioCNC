@@ -28,6 +28,7 @@ pub mod feeds;
 pub mod fingerprint;
 pub mod flute;
 pub mod gcodelink;
+pub mod generators;
 pub mod grblsettings;
 pub mod history;
 pub mod i18n;

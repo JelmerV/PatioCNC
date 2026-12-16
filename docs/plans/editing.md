@@ -65,7 +65,7 @@ M4 uses exact drawing and project content equality. Selection, preview view fiel
 
 ### Phase 5 — Dependency-driven generators (L)
 
-- 5a: add generator registry, typed dependency index, plan ordering, transaction coordinator and cycle/error handling. Add core tests for deterministic ordering, cancellation, stale revision, no-op and bounds.
+- 5a, **done (Ext 5a)**: registry, dependency index, order, coordinator (`generators`), one-step commit (`commands::regen`). Tests: `generators::tests`, `commands::tests::regen`, GUI lint `generators_run_only_inside_commands`.
 - 5b: move `commands::generate::refit_fingers` (in core since Ext 2b; stock commands call it, so a thickness change and its refit are one undoable step and there is no frame hook) behind a headless generator adapter. Use current finger metadata and preserve existing results.
 - 5c: adapt box, text, text-along-path and relief generators where appropriate. Separate explicit regeneration from automatic dependency-driven behavior; preserve existing file fields and user-visible behavior. Introduce generic provenance only with an approved persisted contract.
 - 5d: test stable output/member IDs, manual edit stale/detach, whole-group transformations, Part/local-frame behavior, dependency failures, tab/reference repair and undo/redo without recomputation. For heavy jobs, test stale/cancelled plans and atomic commit.

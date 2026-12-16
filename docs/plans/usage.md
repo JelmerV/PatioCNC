@@ -1,6 +1,6 @@
 # Usage and performance monitoring
 
-**Status: approved in outline (2026-12-16).** Nothing is built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. Two small [open points](#decisions) remain.
+**Status: approved in outline (2026-12-16).** Nothing is built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. No [decision](#decisions) is open: UM1 can be claimed.
 
 Once people use PatioCNC for real work, the questions change from "does it work" to "where do they get stuck, what is never used, and what is slow on their hardware". This plan records what the app is asked to do and how long it takes, without slowing the window, without a call in every file, and without ever holding what the user drew.
 
@@ -105,12 +105,12 @@ Settled by the maintainer on 2026-12-16:
 | Receiver, upload, Flatpak network permission | Not needed: nothing is sent |
 | Events or summaries | The event stream: the size allows it, and order is what answers "what did they do before the undo" |
 
-Still open, both small:
+Settled the same day, after the first revision:
 
-| | Decision | Recommendation | Blocks |
-|---|---|---|---|
-| D1 | A switch in Preferences ("maybe") | **Yes.** One checkbox costs little, and a shop that forbids logging can turn it off instead of not using the app | UM3 |
-| D2 | A random install id in the bundle | **Yes.** It is not derived from the machine and *Delete* replaces it. Without it two bundles from one user count as two users | UM3 |
+| | Decision | Outcome |
+|---|---|---|
+| D1 | A switch in Preferences | Yes: one checkbox, on by default |
+| D2 | A random install id in the bundle | Yes: not derived from the machine; *Delete* replaces it |
 
 ## Increments
 
@@ -118,7 +118,7 @@ Still open, both small:
 |---|---|---|---|
 | UM1 | Core event type, ring, summary, serialization | — | anything |
 | UM2 | GUI hooks, sampler, lint | UM1 | — (touches serial files) |
-| UM3 | Journal, Usage data window, bundle, switch | UM2, D1, D2 | UM4 |
+| UM3 | Journal, Usage data window, bundle, switch | UM2 | UM4 |
 | UM4 | Performance detail and the overhead budget | UM2 | UM3 |
 | UM5 | Reader for received bundles and the standard reports | UM1 (a fixture journal from UM3 for the last tests) | UM2 to UM4 |
 
@@ -165,7 +165,7 @@ The "usage-write" job, the `usage/` folder with one file per day and the 50 MB /
 Scope:       Local journal, the window that shows it, delete, the bundle, the install id and the recording switch. No network.
 Owns:        gui/src/usageui.rs, journal code in gui/src/usage.rs, gui/src/prefs.rs and prefwin.rs (one setting),
              one ACTIONS and one WINDOWS entry, locales, docs/user/usage-data.md
-Depends on:  UM2; D1, D2
+Depends on:  UM2
 Plan:        docs/plans/usage.md#um3--journal-window-and-bundle
 Acceptance:  Tests with their own config folder: a session writes lines that core reads back; over 50 MB or 90 days the
              oldest day file goes; Delete empties the folder and replaces the id; switch off writes nothing; an unwritable

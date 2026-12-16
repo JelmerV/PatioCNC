@@ -392,7 +392,11 @@ fn a_multi_operation_edit_writes_its_settings_keys_and_a_depth_also_marks_it_typ
         base.d_man = false;
         for (e, f) in &edits {
             let mut p = base.clone();
-            e.apply(&mut p);
+            e.apply(
+                &mut p,
+                &patiocnc_core::settings::FieldContext { tools: &d.tools },
+            )
+            .unwrap();
             let mut want: BTreeSet<String> = setting_of(*f)
                 .fields()
                 .iter()

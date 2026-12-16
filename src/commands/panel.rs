@@ -178,7 +178,7 @@ impl Intent {
                 }
             }
             Intent::Operations(ids, e) => {
-                multiop::set(d, ids, |p| e.apply(p));
+                multiop::apply(d, ids, e);
             }
             Intent::ActivateOperation(id) => {
                 if d.ops.iter().any(|o| o.id == *id) {
@@ -310,11 +310,15 @@ impl Intent {
                 }
                 None => vec![],
             },
-            Intent::Operations(ids, e) => update_operations(d, |o| {
-                if ids.contains(&o.id) {
-                    e.apply(&mut o.p);
-                }
-            }),
+            Intent::Operations(ids, e) => {
+                let ctx = crate::settings::FieldContext { tools: &d.tools };
+                update_operations(d, |o| {
+                    if ids.contains(&o.id) {
+                        // a value an operation refuses leaves it as it was
+                        let _ = e.apply(&mut o.p, &ctx);
+                    }
+                })
+            }
             Intent::ActivateOperation(id) => one(
                 d.ops.iter().any(|o| o.id == *id) && d.act != Some(*id),
                 Change::SetActiveOperation(Some(*id)),

@@ -51,7 +51,8 @@ impl Change {
 }
 
 /// The value of setting `s` of an operation with settings `p`, as the card shows it: a value left unset reads as the one the cut
-/// uses (the default, or for the pass depth the tool's own, in `ctx.tools`). `None` for a setting outside [`SETTABLE`], and for
+/// uses (the default, or for the pass depth that of the tool it follows, in `ctx.tools`: the second tool of a relief or an
+/// inlay). `None` for a setting outside [`SETTABLE`], and for
 /// one that is off (no finishing pass, no joined gaps, no flat depth).
 pub fn get(p: &OpParams, s: Setting, ctx: &FieldContext) -> Option<FieldValue> {
     use Setting as S;
@@ -70,11 +71,18 @@ pub fn get(p: &OpParams, s: Setting, ctx: &FieldContext) -> Option<FieldValue> {
         S::Helix => FieldValue::Bool(p.helix),
         S::Air => FieldValue::Bool(p.air),
         S::Depth => FieldValue::Length(p.depth),
-        S::PassDepth => FieldValue::Length(
-            p.pass_depth
-                .or_else(|| ctx.tools.iter().find(|t| t.id == p.tool).map(|t| t.pd))
-                .or_else(|| default(k, s))?,
-        ),
+        S::PassDepth => {
+            // the tool whose pass depth the operation follows: a relief roughs with its second tool, an inlay clears and cuts out
+            // with it (its own tool when there is none), every other kind cuts with its tool
+            let pd = |id: &str| ctx.tools.iter().find(|t| t.id == id).map(|t| t.pd);
+            let second = p.tool2.as_deref().and_then(pd);
+            let tool_pd = match k {
+                super::OpKind::Relief => second,
+                _ if k.pass_from_tool2() => second.or_else(|| pd(&p.tool)),
+                _ => pd(&p.tool),
+            };
+            FieldValue::Length(p.pass_depth.or(tool_pd).or_else(|| default(k, s))?)
+        }
         S::BoreAngle | S::HelixAngle => FieldValue::Angle(or_default(p.helix_a)?),
         S::TabCount => FieldValue::Count(or_default(p.tab_n)? as i64),
         S::TabWidth => len(or_default(p.tab_w))?,

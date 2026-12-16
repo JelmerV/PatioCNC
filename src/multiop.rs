@@ -67,26 +67,18 @@ impl Field {
             Field::Air => Setting::Air,
         }
     }
-    /// The setting means the same thing for an operation of this kind.
+    /// The card can offer this field for an operation of this kind: the operation card's table has its setting for the kind and
+    /// does not grey it out for every operation of it (`opkind::settings`, `opkind::why_off`; model plan M17), except the depth of a relief (it follows the model until typed), a photo (how deep
+    /// the darkest point goes) and a drawing (how far the pen presses), which mean something else than a cut's depth.
     pub fn applies(self, kind: OpKind) -> bool {
-        let cut = matches!(
-            kind,
-            OpKind::Outside | OpKind::Inside | OpKind::Online | OpKind::Pocket
-        );
-        match self {
-            Field::Tool => true,
-            Field::Depth => {
-                cut || matches!(
-                    kind,
-                    OpKind::Drill | OpKind::Bore | OpKind::Inlay | OpKind::Plug
-                )
-            }
-            Field::PassDepth | Field::Direction => cut || kind == OpKind::Bore,
-            Field::Ramp => cut,
-            Field::Tabs => matches!(kind, OpKind::Outside | OpKind::Inside),
-            Field::Helix => matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket),
-            Field::Air => kind != OpKind::Draw,
-        }
+        let unlike =
+            self == Field::Depth && matches!(kind, OpKind::Relief | OpKind::Photo | OpKind::Draw);
+        // greyed out for the kind itself (a drill has no cut direction), judged on a new operation's settings: what greys a row
+        // only for one operation (a lead-in turns off the ramp) does not take the field away from the others
+        let fresh = crate::shapes::default_op_params("");
+        !unlike
+            && crate::opkind::settings(kind).contains(&self.setting())
+            && crate::opkind::why_off(kind, self.setting(), &fresh).is_none()
     }
 }
 
@@ -225,20 +217,13 @@ impl Edit {
     }
 
     /// Writes the value into one operation's settings through the operation card's setter ([`edit::set`]): checked against
-    /// the setting's limits for the operation's kind and `ctx.tools`, with the card's follow-up changes. A refused value leaves
-    /// the operation unchanged. A typed depth also marks the depth typed (`dMan`) on every kind, as this card always did (the
-    /// card does so only on a relief; a write-back the model plan's 7e row removes).
+    /// the setting's limits for the operation's kind and `ctx.tools`, with the card's follow-up changes and no others (a typed
+    /// depth marks `dMan` only on a relief, as on the card; model plan M18). A refused value leaves the operation unchanged.
     pub fn apply(&self, p: &mut OpParams, ctx: &FieldContext) -> Result<edit::Change, FieldError> {
         let Some((f, v)) = self.value() else {
             return Ok(edit::Change::default());
         };
-        let mut change = edit::set(p, f.setting(), v, ctx)?;
-        if f == Field::Depth && !p.d_man {
-            p.d_man = true;
-            change.keys.push("dMan".into());
-            change.keys.sort();
-        }
-        Ok(change)
+        edit::set(p, f.setting(), v, ctx)
     }
 }
 
@@ -345,13 +330,18 @@ mod tests {
         let f = fields(&d, &[a, b, c]);
         assert_eq!(
             f,
-            vec![Field::Tool, Field::Depth, Field::Air],
-            "a drill has no direction, passes or ramp"
+            vec![Field::Tool, Field::Depth, Field::PassDepth, Field::Air],
+            "a drill has no direction or ramp; its pass depth is its peck"
         );
         // a bore spirals down in passes, in a direction, but takes no ramp or tabs of its own
         let bore = |f: Field| f.applies(OpKind::Bore);
         assert!(bore(Field::Depth) && bore(Field::PassDepth) && bore(Field::Direction));
         assert!(!bore(Field::Ramp) && !bore(Field::Tabs));
+        // a relief's, a photo's and a pen's depth mean something else than a cut's (M17)
+        for k in [OpKind::Relief, OpKind::Photo, OpKind::Draw] {
+            assert!(!Field::Depth.applies(k), "{k:?}");
+        }
+        assert!(Field::Depth.applies(OpKind::VCarve) && Field::PassDepth.applies(OpKind::Relief));
     }
 
     #[test]

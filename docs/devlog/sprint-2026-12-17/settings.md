@@ -12,6 +12,7 @@ Plan rows: [model plan, 7c and 7d](../../plans/model.md#r23-settings-and-resolve
 
 - **Bore** is not in the authorized family list, and is the one cutting kind still resolved to `KindSettings::Cut`. It reads only
   its cut direction and pause past the common cut settings, so it is ported in the cleanup PR, which then has every kind ported.
+  The maintainer accepted this after the sprint.
 - **Ext 7d, this sprint's part:** the core setters (`opkind::edit::{get, set}`, `Setting::field_kind`), one control per field kind
   in `gui/src/fields.rs` that the tool forms, every length row of the operation cards and the multi-operation card draw, and the
   multi-operation card writing through the setters with the limits every selected kind allows (no literal 0.01–1000 mm). Left
@@ -22,23 +23,17 @@ Plan rows: [model plan, 7c and 7d](../../plans/model.md#r23-settings-and-resolve
 
 ## Findings for the maintainer
 
-- **The operator pause is ignored by Inlay, Plug and Relief.** The card shows *Pause after* for every kind
-  (`opkind::shows`, `S::Pause => true`), but `inlay.rs` and `relief.rs` never call `PathBuilder::pause`, so no stop is written after
-  those operations. Every other strategy writes it. Fixing it changes output (an `M0`/`M1` line where a pause is set), so it is
-  left for a decision and not done in these structural PRs; their prepare keys include the pause (it is in `CommonSettings`), which
-  only costs a re-prepare when it is edited.
+- **The operator pause is ignored by Inlay, Plug and Relief.** The card shows *Pause after* for every kind, but `inlay.rs` and
+  `relief.rs` never call `PathBuilder::pause`. The maintainer reports it fixed in another session's PR; nothing here changes it.
 
-- **Ext 7d needs two decisions before its multi-operation part is finished.** `tests/arch_settings_keys.rs` pins both, and
-  re-pinning an `arch_*` test needs a recorded decision ([tests guide](../../../tests/AGENTS.md)):
-  1. *Which kinds the multi-operation card offers a setting for.* It keeps its own list (`multiop::Field::applies`); deriving it
-     from the card's table would also offer the depth of V-carve, Flute, Relief, Photo and Draw, the pass depth of V-carve,
-     Flute, Drill, Inlay, Plug and Relief, the direction of V-carve, Inlay and Plug, the ramp of Inlay and Plug, tabs on the line
-     and the air cut of Draw (`the_multi_operation_card_and_the_operation_card_disagree_on_these_kinds`). Some of those mean
-     something else there (a relief's depth follows the model; a pen's depth is how far it presses).
-  2. *Whether a typed depth on the multi-operation card still marks `dMan` on every kind.* The card marks it only on a relief
-     (`on_change`); routing the multi-operation card through `on_change` alone stops writing `dMan` on the other kinds, which is
-     one of the 7e write-backs (`a_multi_operation_edit_writes_its_settings_keys_and_a_depth_also_marks_it_typed`).
-  Until then the multi-operation card writes through the setter and then marks `dMan` as before; nothing it offers changed.
+- **Ext 7d's two decisions, answered after the sprint and recorded as M17 and M18 in the
+  [model plan](../../plans/model.md#maintainer-decisions):**
+  1. *Which kinds the multi-operation card offers a setting for* (M17): what the operation card shows and does not grey out for the
+     kind, except the depth of a Relief, a Photo and a Draw operation. It now also offers, among others, the depth of V-carve and
+     Flute, the pass depth (peck) of Drill and of Relief, Inlay and Plug, and the direction of V-carve, Inlay and Plug.
+  2. *A typed depth marks `dMan` only on a relief* (M18), as on the card; the multi-operation card adds no follow-ups of its own.
+  Both re-pin `tests/arch_settings_keys.rs`. While doing it, `opkind::edit::get` was found to read an unset pass depth from the
+  main tool for every kind; a relief and an inlay cut in passes with their second tool, as their cards show, so it now does too.
 
 ## Steps
 
@@ -48,7 +43,7 @@ Plan rows: [model plan, 7c and 7d](../../plans/model.md#r23-settings-and-resolve
 | 7c Relief/Photo | `ai/gracious-lovelace-ow6lej-relief` | PR #169 |
 | 7c Flute | `ai/gracious-lovelace-ow6lej-flute` | PR #171 |
 | 7c cleanup (ToolRole, Bore) | `ai/gracious-lovelace-ow6lej-roles` | PR #173 |
-| 7d setters and shared control | `ai/gracious-lovelace-ow6lej-forms` | PR #180; multi-operation kinds and `dMan` wait for the decisions above |
+| 7d setters and shared control | `ai/gracious-lovelace-ow6lej-forms` | PR #180, with M17 and M18 |
 
 ## Evidence for Ext 7e
 
@@ -66,15 +61,16 @@ includes inactive settings. What the code shows after Ext 7c and this sprint's 7
   `OpParams` (Ext 7c, PR #173). So the stored representation is now a question for the editors and files alone: the GUI cards
   (34 files under `gui/src` read `OpParams` fields), `opkind`, `multiop`, `op_presets`, `changes`, `shapes::new_op_params` and
   the file format, not the generator.
-- **What does lose or invent values are three write-backs, none of them a kind change.** Each is pinned:
+- **What does lose or invent values are three write-backs, none of them a kind change** (the second is gone since M18):
   1. *A relief that follows the model writes the model's height into `depth`* whenever another of its settings is edited: the
      card edits a copy whose depth it set to the model's (`gui/src/panels/project/operations.rs`, after `depth_follows_model`), and
      `commands::panel::settle` keeps it. The typed depth is lost; the cut is unchanged (`dMan` stays off).
-  2. *A depth typed on the multi-operation card marks `dMan` on every kind* (`multiop::Edit::apply`), where the card marks it only
-     on a relief; on the other kinds nothing reads it (decision 2 above).
+  2. *A depth typed on the multi-operation card marked `dMan` on every kind*, where the card marks it only on a relief; on the
+     other kinds nothing reads it. Removed in PR #180 (M18).
   3. *A new operation inherits every key of the last one* except the links to the project and what its kind resets
      (`shapes::new_op_params`, M13; `a_new_operation_of_another_kind_inherits_every_key_but_these`), so it starts with other
      kinds' inactive values. Whether that cross-kind inheritance is intended is the 7e row's open question.
 
-The flat store already does what `retained` would: a value its kind does not use survives every path except these three, and
-they would write a tagged store the same way unless they are changed first.
+The flat store already does what `retained` would: a value its kind does not use survives every path except the two write-backs
+left (the relief's model depth and the inheritance of a new operation), and they would write a tagged store the same way unless
+they are changed first.

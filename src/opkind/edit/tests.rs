@@ -145,3 +145,31 @@ fn an_unset_value_reads_as_the_one_the_cut_uses() {
     assert_eq!(get(&p, Setting::WallLeave, &ctx), None, "no finishing pass");
     assert_eq!(get(&p, Setting::Custom, &ctx), None);
 }
+
+#[test]
+fn an_unset_pass_depth_follows_the_tool_that_cuts_in_passes() {
+    let mut tools = tools();
+    let (main, second) = (tools[0].id.clone(), tools[1].id.clone());
+    (tools[0].pd, tools[1].pd) = (1.5, 0.7);
+    let ctx = FieldContext { tools: &tools };
+    let pass = |kind: OpKind, tool2: Option<&str>| {
+        let mut p = op(kind, &tools);
+        (p.tool, p.tool2, p.pass_depth) = (main.clone(), tool2.map(str::to_string), None);
+        get(&p, Setting::PassDepth, &ctx)
+    };
+    let len = |v: f64| Some(FieldValue::Length(v));
+    assert_eq!(
+        pass(OpKind::Pocket, Some(&second)),
+        len(1.5),
+        "its own tool"
+    );
+    // an inlay clears and cuts out with its second tool, else its own; a relief roughs with its second tool only
+    assert_eq!(pass(OpKind::Inlay, Some(&second)), len(0.7));
+    assert_eq!(pass(OpKind::Inlay, None), len(1.5));
+    assert_eq!(pass(OpKind::Relief, Some(&second)), len(0.7));
+    assert_eq!(
+        pass(OpKind::Relief, None),
+        len(1.0),
+        "the default, not the finishing tool's"
+    );
+}

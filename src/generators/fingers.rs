@@ -1,0 +1,109 @@
+//! Finger joints as a generator (Ext 5b): each cut of the Fingers tool (the shapes whose `FingerSpec` share an id) is a
+//! generated set that reads the stock's thickness. A new thickness cuts the fingers again (`joints::refit`), in place: every
+//! shape keeps its id and its operations, so tabs and order stay. Shapes changed since they were cut (resized, turned,
+//! edited) are detached: they forget their fingers and keep their outline. Fingers that do not fit the new thickness stay
+//! as they were, and the note says so. The finger metadata in the project file is unchanged.
+use std::collections::BTreeMap;
+
+use super::{
+    Dependency, DynGenerator, GeneratorContext, GeneratorDescriptor, GeneratorId, Instance, Member,
+    Mode, RegenError, RegenPlan,
+};
+use crate::ids::ObjectId;
+use crate::joints::{self, Refit};
+use crate::model::{LoopData, ProjectData};
+
+/// The finger joint generator.
+pub struct Fingers;
+
+/// Its registry entry.
+pub static FINGERS: Fingers = Fingers;
+
+const DESCRIPTOR: GeneratorDescriptor = GeneratorDescriptor {
+    id: GeneratorId("fingers"),
+    name: "Finger joints",
+    order: 10,
+    mode: Mode::Automatic,
+};
+
+#[cfg(test)]
+thread_local! {
+    /// Regenerations run on this thread, for "undo and redo never cut the fingers again".
+    pub(crate) static RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl DynGenerator for Fingers {
+    fn descriptor(&self) -> &GeneratorDescriptor {
+        &DESCRIPTOR
+    }
+
+    fn instances(&self, d: &ProjectData) -> Vec<Instance> {
+        let mut sets: BTreeMap<i64, Vec<ObjectId>> = BTreeMap::new();
+        for l in &d.loops {
+            if let Some(s) = &l.fj {
+                sets.entry(s.id).or_default().push(l.id);
+            }
+        }
+        sets.into_iter()
+            .map(|(key, members)| Instance {
+                key,
+                dependencies: vec![Dependency::StockThickness],
+                members,
+            })
+            .collect()
+    }
+
+    fn regenerate(&self, ctx: &GeneratorContext, key: i64) -> Result<RegenPlan, RegenError> {
+        #[cfg(test)]
+        RUNS.with(|n| n.set(n.get() + 1));
+        let d = ctx.data;
+        let t = d.stock.t;
+        let group: Vec<&LoopData> = d
+            .loops
+            .iter()
+            .filter(|l| l.fj.as_ref().is_some_and(|s| s.id == key))
+            .collect();
+        // cut for this thickness already
+        if group
+            .iter()
+            .all(|l| l.fj.as_ref().is_some_and(|s| (s.depth - t).abs() <= 1e-9))
+        {
+            return Ok(RegenPlan::default());
+        }
+        let members = match joints::refit(&group, t) {
+            Refit::Done(ls) if ls.len() == group.len() => group
+                .iter()
+                .zip(ls)
+                .map(|(old, l)| {
+                    Member::Replace(LoopData {
+                        id: old.id,
+                        ops: old.ops.clone(),
+                        ..l
+                    })
+                })
+                .collect(),
+            Refit::Done(_) | Refit::Stale => group
+                .iter()
+                .map(|old| {
+                    Member::Replace(LoopData {
+                        fj: None,
+                        ..(*old).clone()
+                    })
+                })
+                .collect(),
+            Refit::Unfit => {
+                return Err(RegenError::Unfit(crate::i18n::tr_f(
+                    "The fingers do not fit a material {t} mm thick: they stay as they were.",
+                    &[("t", &t)],
+                )))
+            }
+        };
+        Ok(RegenPlan {
+            members,
+            notes: Vec::new(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,5 +1,5 @@
-//! Generator and import commands (Ext 2b-3): placed text, imported drawings, boxes, finger joints and their refit,
-//! surfacing, the 3D model and start points. Each makes one step; the ones that add shapes select them.
+//! Generator and import commands (Ext 2b-3): placed text, imported drawings, boxes, finger joints (their refit for a new
+//! stock thickness is the `generators::fingers` generator), surfacing, the 3D model and start points. Each makes one step; the ones that add shapes select them.
 
 use crate::ids::ObjectId;
 use crate::selection::Selection;
@@ -10,7 +10,7 @@ use crate::document::Document;
 use crate::i18n::tr;
 use crate::ids::LayerId;
 use crate::model::{LoopData, ProjectData, TextSpec};
-use crate::{joints, parts, shapes};
+use crate::{parts, shapes};
 
 /// Place text: the letters `loops` (with `spec` and `name`) become a new placed text on `layer`, or with `edit` the text group
 /// `edit` again (letters that keep their number keep their ids, so tabs and order stay). The letters become the selection.
@@ -368,47 +368,4 @@ pub fn reset_feature_start(
     shape: ObjectId,
 ) -> Result<Outcome<bool>, EditError> {
     run(doc, None, |d| parts::reset_feature_start(d, shape))
-}
-
-/// Cuts the fingers again for thickness `t` in every set of shapes made by the Fingers tool for another thickness. Shapes
-/// changed since (resized, turned, edited) forget their fingers. Returns a note when the fingers do not fit `t`.
-pub fn refit_fingers(d: &mut ProjectData, t: f64) -> Option<String> {
-    let mut ids: Vec<i64> = d
-        .loops
-        .iter()
-        .filter_map(|l| {
-            l.fj.as_ref()
-                .filter(|s| (s.depth - t).abs() > 1e-9)
-                .map(|s| s.id)
-        })
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let mut msg = None;
-    for id in ids {
-        let idx: Vec<usize> = (0..d.loops.len())
-            .filter(|&i| d.loops[i].fj.as_ref().is_some_and(|s| s.id == id))
-            .collect();
-        let group: Vec<&LoopData> = idx.iter().map(|&i| &d.loops[i]).collect();
-        match joints::refit(&group, t) {
-            joints::Refit::Done(ls) if ls.len() == idx.len() => {
-                for (&i, l) in idx.iter().zip(ls) {
-                    let (sid, ops) = (d.loops[i].id, d.loops[i].ops.clone());
-                    d.loops[i] = LoopData { id: sid, ops, ..l };
-                }
-            }
-            joints::Refit::Done(_) | joints::Refit::Stale => {
-                for &i in &idx {
-                    d.loops[i].fj = None;
-                }
-            }
-            joints::Refit::Unfit => {
-                msg = Some(crate::i18n::tr_f(
-                    "The fingers do not fit a material {t} mm thick: they stay as they were.",
-                    &[("t", &t)],
-                ));
-            }
-        }
-    }
-    msg
 }

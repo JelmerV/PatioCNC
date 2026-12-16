@@ -14,7 +14,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `ids` | Shape id normalization on load and fresh ids. |
 | `document` | The open project and its only edit boundary: typed batches, undo/redo, selection, versions, save state, syncs, the refresh of linked features ([editing](document.md#editing-and-saved-state)). |
 | `commands/` | The named application commands that build typed batches for `Document` (`linked`: placing and changing linked features; `panel`: what the project panel's cards ask for; `regen`: an edit and what generated shapes follow it as one step, explicit regeneration, and staged plans committed only at their edit version). |
-| `generators` | Dependency-driven generators (Ext 5): the registry (`DynGenerator`, `REGISTRY`), typed `Dependency`s, the `DependencyIndex` that finds what an edit touched and orders it (cycles refused), and the all-or-nothing coordinator (`follow`, `Limits`). `Document` knows no generator. |
+| `generators` | Dependency-driven generators (Ext 5): the registry (`DynGenerator`, `REGISTRY`), typed `Dependency`s, the `DependencyIndex` that finds what an edit touched and orders it (cycles refused), and the all-or-nothing coordinator (`follow`, `Limits`); `fingers`: finger joints cut again for a new stock thickness (the stock commands run it). `Document` knows no generator. |
 | `history`, `fingerprint` | Undo/redo scopes (Drawing / Project / Both) and the inverse journal of typed changes; per-part fingerprints. |
 | `changes` | What changed between two project states, in words: history step names and the comparison with the saved file. |
 | `selection` | Selection units, group and ungroup, `SelItem` from an id. |

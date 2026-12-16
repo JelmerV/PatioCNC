@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 5b, finger refit generator** moves `commands::generate::refit_fingers` behind a headless generator adapter in the registry Ext 5a added (`generators`, `commands::regen`), using the current finger metadata and keeping existing results ([status](docs/plans/editing.md#phase-5--dependency-driven-generators-l)). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Ext 5c, more generators** adapts box, text, text-along-path and relief generators to the registry where appropriate, keeping explicit regeneration apart from automatic dependency-driven behaviour and existing file fields; generic provenance needs an approved persisted contract first ([status](docs/plans/editing.md#phase-5--dependency-driven-generators-l)). Finger joints are the first registered generator (Ext 5b, `generators::fingers`). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

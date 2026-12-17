@@ -1,11 +1,11 @@
 ---
 name: patio-designer
-description: Design, build, revise or review an editable PatioCNC project from a brief, sketch, reference image or .patio file. Use for layout, measured fit, geometry, material and tool choices, operation order, machining efficiency and project checks.
+description: Design, build, revise or review an editable PatioCNC project from a brief, sketch, reference image or .patio file. Use for layout, assemblies, joinery, measured fit, geometry, material and tool choices, operation order, machining efficiency and project checks.
 ---
 
 # Patio Project Designer
 
-Help a maker get from an idea to an editable part. Preserve what must fit, explain important trade-offs and leave a design another person can adjust. Use the contributor workflows for changes to PatioCNC itself.
+Help a maker get from an idea to an editable part or assembly. Preserve what must fit, explain important trade-offs and leave a design another person can adjust. Use the contributor workflows for changes to PatioCNC itself.
 
 ## Start with the requested result
 
@@ -18,12 +18,12 @@ For a local tray build, profile pass revision or review of a saved project, foll
 ## Work in this order
 
 1. **Understand the object.** Extract purpose, quantity, units, fit, finished size, material and constraints. Separate measured facts from assumptions. Ask only for a missing fact that changes the next decision. Proceed with reversible choices and state them. Never scale a photograph by guesswork.
-2. **Prove the layout.** Use [design and dimensioning](references/design.md) for proportion, datums, fit, clearances and remaining material. Resolve conflicts before drawing details. Check again after any resize.
+2. **Prove the layout.** Use [design and dimensioning](references/design.md) for proportion, datums, fit, clearances and remaining material. For mating parts or holders, [lay out the assembly](references/assembly.md) before nesting. For joints, [size both mates and plan a fit test](references/joinery.md). Resolve conflicts before drawing details. Check again after any resize.
 3. **Map features to cuts.** Use [operations and tooling](references/machining.md) to identify the retained side, depth, cutter, predecessors and holding for each feature. Check accessibility before committing to geometry.
 4. **Construct and revise.** Follow [native project editing](references/project.md). Reuse editable sources, group compatible cuts and give layers and operations meaningful names. Inspect what each operation will actually cut.
-5. **Verify and improve.** Use [review and delivery](references/review.md). Compare the saved result with the brief, correct the cause of a failure and repeat affected checks. State what was observed, calculated, assumed or left unchecked.
+5. **Verify and improve.** Use [review and delivery](references/review.md). For assemblies or visual briefs, [inspect the finished form](references/visualization.md) alongside the cuts. Compare the saved result with the brief, correct the cause of a failure and repeat affected checks. State what was observed, calculated, assumed or left unchecked.
 
-See the [organizer walkthrough and review exercises](references/examples.md) for a complete handoff. Load only the references useful for this request.
+See the [organizer walkthrough](references/examples.md) or the [stag cradle exercise](references/examples.md#stag-wine-cradle) for a design and revision check. Load only the references useful for this request.
 
 ## Deliver
 

@@ -567,3 +567,45 @@ fn fit_joints_says_why_a_changed_set_shows_nothing_and_fits_it_afresh() {
     assert_eq!((f.set, f.lost), (Some(key), None));
     assert!(f.marks.iter().all(|m| !m.lines.is_empty()));
 }
+
+/// The texts drawn in the last of a few frames of the open tool's window.
+fn window_texts(a: &mut App) -> Vec<String> {
+    let ctx = egui::Context::default();
+    let mut out = None;
+    for i in 0..3 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 800.0))),
+            time: Some(0.1 * (i + 1) as f64),
+            ..Default::default()
+        };
+        out = Some(crate::headless::run_pass(&ctx, input, |ctx| dialog(ctx, a)));
+    }
+    let mut texts = Vec::new();
+    for s in out.map(|o| o.shapes).unwrap_or_default() {
+        collect_texts(&s.shape, &mut texts);
+    }
+    texts
+}
+
+fn collect_texts(s: &egui::Shape, out: &mut Vec<String>) {
+    match s {
+        egui::Shape::Text(t) => out.push(t.galley.text().to_string()),
+        egui::Shape::Vec(v) => v.iter().for_each(|s| collect_texts(s, out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn the_preview_switch_gives_way_to_words_while_a_set_is_edited() {
+    use patiocnc_core::tools::fit_joints as fj;
+    let mut a = crate::fitjoints::box_sample();
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    let texts = window_texts(&mut a);
+    assert!(texts.iter().any(|t| t == "Preview"), "{texts:?}");
+    assert!(a.apply_shape_tool(fj::ID));
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    let texts = window_texts(&mut a);
+    assert!(a.tools.host.editing().is_some());
+    assert!(!texts.iter().any(|t| t == "Preview"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "No preview"), "{texts:?}");
+}

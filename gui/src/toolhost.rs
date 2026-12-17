@@ -145,6 +145,8 @@ struct Reopen {
     find: fn(&ProjectData, &Selection) -> Option<(i64, Values)>,
     commit: Remake,
     line: &'static str,
+    /// Why there is no ghost preview while it edits (the Preview switch gives way to these words' tip).
+    no_preview: &'static str,
 }
 
 /// A tool that edits what it made when that is selected.
@@ -155,11 +157,13 @@ fn reopen(id: ToolId) -> Option<Reopen> {
             find: regen::selected_box,
             commit: regen::edit_box,
             line: n_("Editing the selected box: OK makes it again with these settings, where its plates stand."),
+            no_preview: n_("The selected box is made again where its plates stand when you press OK: nothing is shown before."),
         }),
         tools::fit_joints::ID => Some(Reopen {
             find: patiocnc_core::commands::fit_joints::selected_fit_values,
             commit: patiocnc_core::commands::fit_joints::edit_fit_set,
             line: n_("Editing the selected fitted shapes: OK fits their joints again with these settings, from the design as drawn."),
+            no_preview: n_("While you change fitted shapes, the joints drawn on them say what each becomes: hover one (View > Joints of fitted shapes)."),
         }),
         _ => None,
     }
@@ -551,10 +555,22 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                             close = true;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            crate::widgets::check(ui, &mut app.canvas.preview_on, tr("Preview"))
-                                .tip(tr(
-                                    "Show the result in the drawing while you change the values",
-                                ));
+                            match &edit {
+                                // no ghost while a set is edited: a switch that does nothing is not shown
+                                Some(r) => {
+                                    ui.weak(tr("No preview")).tip(tr(r.no_preview));
+                                }
+                                None => {
+                                    crate::widgets::check(
+                                        ui,
+                                        &mut app.canvas.preview_on,
+                                        tr("Preview"),
+                                    )
+                                    .tip(tr(
+                                        "Show the result in the drawing while you change the values",
+                                    ));
+                                }
+                            }
                         });
                     });
                 });

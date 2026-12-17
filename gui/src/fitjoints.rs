@@ -240,7 +240,10 @@ pub(crate) fn open_on_fitted_sample(a: &mut App) {
     load_box_sample(a);
     let sel = a.doc.selection().clone();
     let v = patiocnc_core::settings::Values::defaults(fj::DESCRIPTOR.fields);
-    let key = fj::found(a.doc.data(), &sel, Some(&v)).expect("joints").rows[0].key;
+    let key = fj::found(a.doc.data(), &sel, Some(&v))
+        .expect("joints")
+        .rows[0]
+        .key;
     let mut p = FitParams::default();
     p.overrides.insert(
         key,

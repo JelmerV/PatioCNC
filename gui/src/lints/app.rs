@@ -498,7 +498,7 @@ fn mut_app_functions_allowlist() {
         ("panels/project/mod.rs", "project_panel"),
         ("panels/status.rs", "fill"),
         ("panels/status.rs", "status_bar"),
-        ("panels/status.rs", "right_zone"),
+        ("panels/status.rs", "save_label"),
         ("posttab.rs", "act"),
         ("posttab.rs", "post_tab"),
         ("prefwin.rs", "dialog"),

@@ -1,37 +1,40 @@
 //! The status bar (workspace decision W9): three zones that never move. Left: what the active tool expects (the hints that were
 //! drawn over the drawing). Middle: where the pointer is on the drawing (the point a click would use), from the work zero, or else
-//! what the drawing holds and how much of it is selected. Right: the toolpath's state, the estimated time (a click opens the breakdown; the generator's figures are
-//! in its tooltip) and the save state.
+//! what the drawing holds and how much of it is selected. Right: the toolpath's state, the estimated time (a click opens the
+//! breakdown; the generator's figures are in its tooltip) and the save state.
 //!
-//! The zones' places come from the bar's width and the text scale alone, so they start at the same x in every step and do not shift
-//! when "Updating…" or "checking…" appears. [`status_bar`] draws the bar and the right zone where the panel is laid out; the left and
-//! middle zones are filled by [`fill`] once the views have taken this frame's input, so a hint never lags behind the tool.
+//! The layout ([`plan`]) comes from the bar's width, the text size, the language and the units alone, never from what is shown, so
+//! the zones start at the same x in every step and nothing moves when "Updating…" appears or another tool is picked. The middle and
+//! right zones get what their widest content needs; the hints have the rest, and the bar takes a second line when the longest hint
+//! ([`crate::canvas::HINTS`]) would not fit one (it is cut short only when not even two lines hold it). [`status_bar`] draws the bar
+//! and the right zone; the left and middle zones are filled by [`fill`] once the views have taken this frame's input, so a hint
+//! never lags behind the tool.
 use crate::app::{fmt_time, App};
-use eframe::egui::{self, Align, Layout, Rect, Ui, UiBuilder};
+use eframe::egui::{self, Align, Layout, Rect, TextStyle, Ui, UiBuilder};
 use patiocnc_core::i18n::{tr, tr_f};
 
 /// The most of the bar the middle zone may take, and the least the left zone (the hints) keeps: in a bar too narrow for all of it
-/// the right zone gives way first. The hints are cut short with "…" (the whole hint on hover).
+/// the right zone gives way first.
 const MIDDLE_SHARE: f32 = 0.4;
 const LEFT_SHARE: f32 = 0.2;
 
-/// Where the three zones are drawn this frame (screen points; each spans the bar's row).
+/// Where the three zones are drawn this frame (screen points), and in how many lines (1 or 2).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Zones {
     pub left: Rect,
     pub middle: Rect,
     pub right: Rect,
+    pub lines: usize,
 }
 
-/// The widths the middle and right zones need, measured in the bar's fonts at the current text size, language and units, never
-/// from what they show now: the widest pointer readout, and the widest toolpath state, a long time and the widest save state.
+/// The widths the middle and right zones need in a bar of `lines` lines (see [`needs`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Needs {
     pub middle: f32,
     pub right: f32,
 }
 
-fn text_w(ui: &Ui, text: String, style: egui::TextStyle) -> f32 {
+fn text_w(ui: &Ui, text: String, style: TextStyle) -> f32 {
     let font = style.resolve(ui.style());
     ui.painter()
         .layout_no_wrap(text, font, egui::Color32::PLACEHOLDER)
@@ -43,38 +46,62 @@ fn text_w(ui: &Ui, text: String, style: egui::TextStyle) -> f32 {
 fn save_w(ui: &Ui) -> f32 {
     [tr("Unsaved changes"), tr("New project"), tr("Saved")]
         .into_iter()
-        .map(|t| text_w(ui, t.to_string(), egui::TextStyle::Body))
+        .map(|t| text_w(ui, t.to_string(), TextStyle::Body))
         .fold(0.0, f32::max)
 }
 
-/// What the zones need in `ui`'s style and units (see [`Needs`]).
-pub fn needs(ui: &Ui) -> Needs {
+/// The width of the state's slot: "Updating…" with its spinner, or "checking…".
+fn state_w(ui: &Ui) -> f32 {
+    (12.0 + ui.spacing().item_spacing.x + text_w(ui, tr("Updating…").to_string(), TextStyle::Body))
+        .max(text_w(ui, tr("checking…").to_string(), TextStyle::Body))
+}
+
+/// The widest pointer position the readout is sized for, in millimetres: as many figures before the point as twice the largest of the
+/// machine's work area and the stock has in the shown unit, with a minus sign (the pointer can be beside the stock, and the view
+/// shows round it), so a small machine does not reserve room for a large one.
+fn widest_point(ui: &Ui, app: &App) -> f64 {
+    let d = app.doc.data();
+    let mut extent = d.stock.w.max(d.stock.h);
+    if let Some(m) = &d.machine {
+        extent = extent.max(m.x).max(m.y);
+    }
+    let k = crate::widgets::len_k(ui);
+    let figures = (2.0 * extent / k).max(1.0).log10().floor() + 1.0;
+    let dec = if crate::widgets::inches(ui) { 4 } else { 2 };
+    -(10f64.powf(figures) - 10f64.powi(-dec)) * k
+}
+
+/// What the middle and right zones need in `ui`'s style, language and units, in a bar of `lines` lines. On one line: the readout, and
+/// the state, the time and the save state side by side. On two: X over Y, and the time over the state and the save state.
+pub fn needs(ui: &Ui, app: &App, lines: usize) -> Needs {
     let gap = ui.spacing().item_spacing.x;
-    // the widest readout: four figures before the point and a minus sign (two decimals in mm, four in inches)
-    let v = if crate::widgets::inches(ui) {
-        -999.9999
-    } else {
-        -9999.99
-    } * crate::widgets::len_k(ui);
-    let middle = text_w(ui, readout(ui, [v, v]), egui::TextStyle::Monospace) + 2.0;
-    let state = (12.0 + gap + text_w(ui, tr("Updating…").to_string(), egui::TextStyle::Body)).max(
-        text_w(ui, tr("checking…").to_string(), egui::TextStyle::Body),
-    );
+    let v = widest_point(ui, app);
+    let [x, y] = readout(ui, [v, v]);
+    let mono = |t: String| text_w(ui, t, TextStyle::Monospace) + 2.0;
+    // a long job's time: "99 h 59 min 59 s"
     let time = text_w(
         ui,
-        tr_f("Estimated time {t}", &[("t", &fmt_time(599.99))]),
-        egui::TextStyle::Body,
+        tr_f("Estimated time {t}", &[("t", &fmt_time(5999.99))]),
+        TextStyle::Body,
     );
     // a separator takes its own 6 points and the spacing on both sides
     let sep = 6.0 + 2.0 * gap;
-    Needs {
-        middle,
-        right: state + gap + sep + time + sep + save_w(ui) + 2.0,
+    let (state, save) = (state_w(ui), save_w(ui));
+    if lines == 1 {
+        Needs {
+            middle: mono(format!("{x}  {y}")),
+            right: state + gap + sep + time + sep + save + 2.0,
+        }
+    } else {
+        Needs {
+            middle: mono(x).max(mono(y)),
+            right: time.max(state + gap + sep + save) + 2.0,
+        }
     }
 }
 
-/// The zones of a bar whose row is `row`: a pure function of the row and the measured [`Needs`], so no content can move them.
-pub fn zones(row: Rect, needs: Needs) -> Zones {
+/// The zones of a bar whose rows span `row`: a pure function of the row, the [`Needs`] and the number of lines.
+pub fn zones(row: Rect, needs: Needs, lines: usize) -> Zones {
     let w = row.width().max(0.0);
     let gap = crate::theme::space::L;
     let middle = needs.middle.min(w * MIDDLE_SHARE);
@@ -89,24 +116,62 @@ pub fn zones(row: Rect, needs: Needs) -> Zones {
         left: span(row.min.x, x1 - gap),
         middle: span(x1, x1 + middle),
         right: span(x2, row.max.x),
+        lines,
     }
 }
 
-/// The pointer readout: the point in the shown unit from the work zero, in fixed decimals.
-fn readout(ui: &Ui, [x, y]: [f64; 2]) -> String {
+/// The height of a bar of `lines` lines.
+fn bar_height(ui: &Ui, lines: usize) -> f32 {
+    let row = ui.text_style_height(&TextStyle::Body);
+    ui.spacing().interact_size.y.max(lines as f32 * row + 4.0)
+}
+
+/// How many lines the longest hint takes in a left zone `w` wide.
+fn hint_lines(ui: &Ui, w: f32) -> usize {
+    let font = TextStyle::Body.resolve(ui.style());
+    crate::canvas::HINTS
+        .iter()
+        .map(|h| {
+            ui.painter()
+                .layout(
+                    tr(h).to_string(),
+                    font.clone(),
+                    egui::Color32::PLACEHOLDER,
+                    w.max(1.0),
+                )
+                .rows
+                .len()
+        })
+        .max()
+        .unwrap_or(1)
+}
+
+/// The bar's layout at `top`, across `x`: one line when the longest hint fits it, else two.
+pub fn plan(ui: &Ui, app: &App, x: egui::Rangef, top: f32) -> Zones {
+    let at = |lines: usize| {
+        let row = Rect::from_x_y_ranges(x, top..=top + bar_height(ui, lines));
+        zones(row, needs(ui, app, lines), lines)
+    };
+    let one = at(1);
+    if hint_lines(ui, one.left.width()) <= 1 {
+        one
+    } else {
+        at(2)
+    }
+}
+
+/// The pointer readout, X and Y: the point in the shown unit from the work zero, in fixed decimals.
+fn readout(ui: &Ui, [x, y]: [f64; 2]) -> [String; 2] {
     let (k, d) = (
         crate::widgets::len_k(ui),
         if crate::widgets::inches(ui) { 4 } else { 2 },
     );
     let num = |v: f64| unsigned_zero(&format!("{:.*}", d, v / k));
-    tr_f(
-        "X {x}  Y {y} {unit}",
-        &[
-            ("x", &num(x)),
-            ("y", &num(y)),
-            ("unit", &crate::widgets::len_unit(ui)),
-        ],
-    )
+    let unit = crate::widgets::len_unit(ui);
+    [
+        tr_f("X {x} {unit}", &[("x", &num(x)), ("unit", &unit)]),
+        tr_f("Y {y} {unit}", &[("y", &num(y)), ("unit", &unit)]),
+    ]
 }
 
 fn zones_id() -> egui::Id {
@@ -158,10 +223,18 @@ pub fn hint(ctx: &egui::Context, app: &App) -> Option<&'static str> {
 
 /// The status bar: lays out the three zones and draws the right one.
 pub fn status_bar(ui: &mut Ui, app: &mut App) {
-    let h = ui.spacing().interact_size.y;
-    let (row, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::hover());
-    let z = zones(row, needs(ui));
+    let free = ui.available_rect_before_wrap();
+    let z = plan(ui, app, free.x_range(), free.min.y);
+    let (row, _) = ui.allocate_exact_size(
+        egui::vec2(free.width(), z.left.height()),
+        egui::Sense::hover(),
+    );
+    let z = Zones {
+        left: z.left.translate(row.min - free.min),
+        middle: z.middle.translate(row.min - free.min),
+        right: z.right.translate(row.min - free.min),
+        ..z
+    };
     let pass = ui.ctx().cumulative_pass_nr();
     ui.ctx().data_mut(|d| d.insert_temp(zones_id(), (pass, z)));
     // a message about what just happened (copied, nothing to paste) stays in the middle zone for six seconds
@@ -175,44 +248,6 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
         ui.painter()
             .vline(x, row.shrink2(egui::vec2(0.0, 3.0)).y_range(), line);
     }
-    let mut toggle_time = false;
-    ui.scope_builder(
-        UiBuilder::new()
-            .max_rect(z.right)
-            .layout(Layout::right_to_left(Align::Center)),
-        |ui| {
-            ui.set_clip_rect(z.right.intersect(ui.clip_rect()));
-            toggle_time = right_zone(ui, app);
-        },
-    );
-    if toggle_time {
-        app.ui.win.time = !app.ui.win.time;
-    }
-}
-
-/// The save state at the right end, the estimated time before it, the toolpath's state in what is left. True when the time was clicked.
-fn right_zone(ui: &mut Ui, app: &mut App) -> bool {
-    let status = app.ui.recovery.status(
-        app.doc.dirty(),
-        app.doc.path(),
-        app.ui.prefs.autosave_enabled.unwrap_or(true),
-    );
-    let short = if app.doc.dirty() {
-        tr("Unsaved changes")
-    } else if app.doc.path().is_empty() {
-        tr("New project")
-    } else {
-        tr("Saved")
-    };
-    // the save state has the width of its longest text, so the time beside it stays where it is when the project is changed or saved
-    let save_w = save_w(ui);
-    let h = ui.available_height();
-    ui.allocate_ui_with_layout(
-        egui::vec2(save_w.min(ui.available_width()), h),
-        Layout::left_to_right(Align::Center),
-        |ui| crate::compareui::status_label(ui, &app.doc, &mut app.ui.win.compare, short, &status),
-    );
-    ui.separator();
     // a generation that takes a moment shows itself; quick ones (most) do not, so the bar does not flicker
     let slow = app
         .tp
@@ -230,75 +265,134 @@ fn right_zone(ui: &mut Ui, app: &mut App) -> bool {
             ui.ctx().request_repaint_after(left);
         }
     }
-    let mut clicked = false;
-    if let Some(o) = &app.tp.state.output {
-        // the plug pieces are cut too: they count towards the totals
-        let (mut tm, mut ct, mut cl, mut ln) =
-            (o.time_min, o.cut_time_min, o.cut_len_mm, o.lines.len());
-        for pp in &app.tp.state.pieces {
-            tm += pp.output.time_min;
-            ct += pp.output.cut_time_min;
-            cl += pp.output.cut_len_mm;
-            ln += pp.output.lines.len();
-        }
-        // the generator's figures are for whoever wants them: in the tooltip, under what the click does
-        let tip = [
-            tr("Click to see where the time goes, operation by operation").to_string(),
-            tr_f("cutting {t}", &[("t", &fmt_time(ct))]),
-            tr_f(
-                "cut length {len}",
-                &[("len", &crate::widgets::fmt_len(ui, cl))],
-            ),
-            tr_f(
-                "{n} lines, generated in {ms} ms",
-                &[("n", &ln), ("ms", &format!("{:.0}", app.tp.state.gen_ms))],
-            ),
-        ]
-        .join("\n");
-        // the figures of a toolpath that is out of date are drawn faint
-        let mut text = egui::RichText::new(tr_f("Estimated time {t}", &[("t", &fmt_time(tm))]));
-        if slow || app.gen_deferred() {
-            text = text.color(ui.visuals().weak_text_color());
-        }
-        let r = ui
-            .add(
-                egui::Label::new(text)
-                    .truncate()
-                    .sense(egui::Sense::click()),
-            )
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(tip);
-        clicked = r.clicked();
-        ui.separator();
+    // one line: state | time | save state, from the right; two: the time over the state and the save state
+    let (top, bottom) = if z.lines == 1 {
+        (None, z.right)
+    } else {
+        let mid = z.right.center().y;
+        (Some(z.right.with_max_y(mid)), z.right.with_min_y(mid))
+    };
+    let rtl = |ui: &mut Ui, rect: Rect, add: &mut dyn FnMut(&mut Ui)| {
+        ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(rect)
+                .layout(Layout::right_to_left(Align::Center)),
+            |ui| {
+                ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+                add(ui)
+            },
+        );
+    };
+    let mut toggle_time = false;
+    if let Some(top) = top {
+        rtl(ui, top, &mut |ui| toggle_time = time_label(ui, app, slow));
     }
-    // the state: what the toolpath is doing, or why there is none
-    let h = ui.available_height();
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), h),
-        Layout::left_to_right(Align::Center),
-        |ui| {
-            if slow {
-                ui.add(egui::Spinner::new().size(12.0));
-                ui.add(egui::Label::new(tr("Updating…")).truncate())
-                    .on_hover_text(tr("The figures after this are from the toolpath before your last change; they are replaced when the new one is ready"));
-                return;
-            }
-            // the toolpath checks are worked out after the toolpath ("checking…"); their list opens from the bar under the header
-            crate::checkui::chip(ui, &app.tp);
-            if app.tp.state.output.is_some() {
-                return;
-            }
-            let text = match &app.tp.state.gen_error {
-                // the first toolpath of a project is still being worked out: the spinner says so once it takes a moment
-                None if app.gen_stale() => return,
-                None if app.doc.data().ops.is_empty() => tr("Add an operation to generate G-code").to_string(),
-                None => tr("No G-code").to_string(),
-                Some(e) => crate::widgets::localize(ui, e),
-            };
-            ui.add(egui::Label::new(text).truncate());
-        },
+    rtl(ui, bottom, &mut |ui| {
+        save_label(ui, app);
+        ui.separator();
+        if top.is_none() && time_label(ui, app, slow) {
+            toggle_time = true;
+        }
+        if top.is_none() && app.tp.state.output.is_some() {
+            ui.separator();
+        }
+        state_label(ui, app, slow);
+    });
+    if toggle_time {
+        app.ui.win.time = !app.ui.win.time;
+    }
+}
+
+/// The save state, in a slot as wide as its longest text so what is beside it stays where it is when the project is changed or saved.
+fn save_label(ui: &mut Ui, app: &mut App) {
+    let status = app.ui.recovery.status(
+        app.doc.dirty(),
+        app.doc.path(),
+        app.ui.prefs.autosave_enabled.unwrap_or(true),
     );
-    clicked
+    let short = if app.doc.dirty() {
+        tr("Unsaved changes")
+    } else if app.doc.path().is_empty() {
+        tr("New project")
+    } else {
+        tr("Saved")
+    };
+    let (w, h) = (save_w(ui).min(ui.available_width()), ui.available_height());
+    ui.allocate_ui_with_layout(
+        egui::vec2(w, h),
+        Layout::left_to_right(Align::Center),
+        |ui| crate::compareui::status_label(ui, &app.doc, &mut app.ui.win.compare, short, &status),
+    );
+}
+
+/// The estimated time, when there is a toolpath; true when it was clicked (it opens the breakdown by operation).
+fn time_label(ui: &mut Ui, app: &App, slow: bool) -> bool {
+    let Some(o) = &app.tp.state.output else {
+        return false;
+    };
+    // the plug pieces are cut too: they count towards the totals
+    let (mut tm, mut ct, mut cl, mut ln) =
+        (o.time_min, o.cut_time_min, o.cut_len_mm, o.lines.len());
+    for pp in &app.tp.state.pieces {
+        tm += pp.output.time_min;
+        ct += pp.output.cut_time_min;
+        cl += pp.output.cut_len_mm;
+        ln += pp.output.lines.len();
+    }
+    // the generator's figures are for whoever wants them: in the tooltip, under what the click does
+    let tip = [
+        tr("Click to see where the time goes, operation by operation").to_string(),
+        tr_f("cutting {t}", &[("t", &fmt_time(ct))]),
+        tr_f(
+            "cut length {len}",
+            &[("len", &crate::widgets::fmt_len(ui, cl))],
+        ),
+        tr_f(
+            "{n} lines, generated in {ms} ms",
+            &[("n", &ln), ("ms", &format!("{:.0}", app.tp.state.gen_ms))],
+        ),
+    ]
+    .join("\n");
+    // the figures of a toolpath that is out of date are drawn faint
+    let mut text = egui::RichText::new(tr_f("Estimated time {t}", &[("t", &fmt_time(tm))]));
+    if slow || app.gen_deferred() {
+        text = text.color(ui.visuals().weak_text_color());
+    }
+    ui.add(
+        egui::Label::new(text)
+            .truncate()
+            .sense(egui::Sense::click()),
+    )
+    .on_hover_cursor(egui::CursorIcon::PointingHand)
+    .on_hover_text(tip)
+    .clicked()
+}
+
+/// The toolpath's state, in what is left of its line: what it is doing, or why there is none.
+fn state_label(ui: &mut Ui, app: &App, slow: bool) {
+    let h = ui.available_height();
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), h), Layout::left_to_right(Align::Center), |ui| {
+        if slow {
+            ui.add(egui::Spinner::new().size(12.0));
+            ui.add(egui::Label::new(tr("Updating…")).truncate()).on_hover_text(tr(
+                "The figures after this are from the toolpath before your last change; they are replaced when the new one is ready",
+            ));
+            return;
+        }
+        // the toolpath checks are worked out after the toolpath ("checking…"); their list opens from the bar under the header
+        crate::checkui::chip(ui, &app.tp);
+        if app.tp.state.output.is_some() {
+            return;
+        }
+        let text = match &app.tp.state.gen_error {
+            // the first toolpath of a project is still being worked out: the spinner says so once it takes a moment
+            None if app.gen_stale() => return,
+            None if app.doc.data().ops.is_empty() => tr("Add an operation to generate G-code").to_string(),
+            None => tr("No G-code").to_string(),
+            Some(e) => crate::widgets::localize(ui, e),
+        };
+        ui.add(egui::Label::new(text).truncate());
+    });
 }
 
 /// Fills the left and middle zones, after the views have answered this frame's input. Does nothing when the bar was not drawn.
@@ -320,8 +414,17 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
         ui.set_clip_rect(rect);
         ui
     };
+    // a text in as many lines as the bar has, cut short only where they do not hold it (the whole of it on hover)
+    let lines = |ui: &mut Ui, text: String, color: egui::Color32| {
+        let font = TextStyle::Body.resolve(ui.style());
+        let mut job = egui::text::LayoutJob::simple(text, font, color, ui.available_width());
+        job.wrap.max_rows = z.lines;
+        ui.add(egui::Label::new(job).wrap());
+    };
     if let Some(h) = hint(ctx, app) {
-        zone(z.left, "left").add(egui::Label::new(egui::RichText::new(h).weak()).truncate());
+        let mut ui = zone(z.left, "left");
+        let weak = ui.visuals().weak_text_color();
+        lines(&mut ui, h.to_string(), weak);
     }
     let mut ui = zone(z.middle, "middle");
     let note: Option<(String, f64)> = ctx.data(|x| x.get_temp(note_id()));
@@ -332,9 +435,14 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
     } else if let Some([x, y]) = pointer {
         // the point a click would use (snapped), in fixed decimals and figures of one width so the text keeps still as it changes
-        // (the middle zone is as wide as the widest readout: it is never cut)
-        let text = readout(&ui, [x, y]);
-        ui.add(egui::Label::new(egui::RichText::new(text).monospace()).truncate())
+        // (the middle zone is as wide as the widest readout of this machine and stock: it is not cut)
+        let [tx, ty] = readout(&ui, [x, y]);
+        let label = if z.lines == 1 {
+            egui::Label::new(egui::RichText::new(format!("{tx}  {ty}")).monospace()).truncate()
+        } else {
+            egui::Label::new(egui::RichText::new(format!("{tx}\n{ty}")).monospace()).wrap()
+        };
+        ui.add(label)
             .on_hover_text(tr("Where the pointer is, measured from the work zero"));
     } else {
         let n = app.total_object_count();
@@ -349,7 +457,8 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
         if let Some(f) = patiocnc_core::parts::feature_label(app.doc.data(), app.doc.selection()) {
             text = format!("{text}  \u{b7}  {f}");
         }
-        ui.add(egui::Label::new(text).truncate());
+        let ink = ui.visuals().text_color();
+        lines(&mut ui, text, ink);
     }
 }
 

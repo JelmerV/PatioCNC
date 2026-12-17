@@ -123,12 +123,17 @@ fn the_middle_and_right_zones_get_what_they_need_and_the_hints_the_rest() {
     let z = zones(
         Rect::from_min_size(Pos2::new(7.0, 600.0), egui::vec2(1340.0, 20.0)),
         needs,
+        1,
     );
     assert_eq!((z.middle.width(), z.right.width()), (330.0, 600.0));
     assert!((z.right.max.x - 1347.0).abs() < 0.01 && z.left.min.x == 7.0);
     // a narrow bar: each is capped at its share, the hints keep at least a sixth of it
     for w in [662.0, 940.0, 1340.0, 1900.0] {
-        let z = zones(Rect::from_min_size(Pos2::ZERO, egui::vec2(w, 20.0)), needs);
+        let z = zones(
+            Rect::from_min_size(Pos2::ZERO, egui::vec2(w, 20.0)),
+            needs,
+            1,
+        );
         assert!(z.left.width() >= w / 6.0, "{w}: {z:?}");
         assert!(
             z.left.max.x < z.middle.min.x && z.middle.max.x < z.right.min.x,
@@ -159,7 +164,7 @@ fn the_pointer_readout_fits_whole_at_the_largest_text() {
         let unit = if inches { " in" } else { " mm" };
         let shown = out.shapes.into_iter().find_map(|s| match s.shape {
             Shape::Text(t)
-                if t.galley.text().starts_with("X ") && t.galley.text().contains("  Y ") =>
+                if t.galley.text().starts_with("X ") && t.galley.text().contains("Y ") =>
             {
                 Some((
                     t.galley.text().to_string(),
@@ -178,15 +183,21 @@ fn the_pointer_readout_fits_whole_at_the_largest_text() {
             "inches {inches}: \"{text}\" {r:?} is not inside {:?}",
             z.middle
         );
-        // and the widest readout the zone is measured for fits too
-        let widest = if inches {
-            "X -999.9999  Y -999.9999 in"
+        assert!(!text.contains('…'), "{text}");
+        // and the widest readout the zone is measured for fits too: twice this machine's 300 mm, three figures (23.6 in: two)
+        let [x, y] = if inches {
+            ["X -99.9999 in", "Y -99.9999 in"]
         } else {
-            "X -9999.99  Y -9999.99 mm"
+            ["X -999.99 mm", "Y -999.99 mm"]
+        };
+        let widest = if z.lines == 1 {
+            format!("{x}  {y}")
+        } else {
+            x.to_string()
         };
         let font = egui::TextStyle::Monospace.resolve(&ctx.global_style());
         let w = ctx.fonts_mut(|f| {
-            f.layout_no_wrap(widest.into(), font, egui::Color32::WHITE)
+            f.layout_no_wrap(widest.clone(), font, egui::Color32::WHITE)
                 .size()
                 .x
         });
@@ -196,6 +207,204 @@ fn the_pointer_readout_fits_whole_at_the_largest_text() {
             z.middle.width()
         );
     }
+}
+
+/// The texts of a frame whose centre is in `zone`, with whether each was cut short.
+fn texts_in(out: &egui::FullOutput, zone: Rect) -> Vec<(String, bool)> {
+    out.shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            Shape::Text(t) if zone.contains(t.galley.rect.translate(t.pos.to_vec2()).center()) => {
+                Some((t.galley.text().to_string(), t.galley.elided))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// In `code`, at text scale 1 and 1.5, 1354 wide: every tool's hint is drawn whole in the left zone, the longest hint there is fits
+/// it, and the bar keeps its height and zones whichever tool is picked.
+fn hints_are_whole(code: &str) {
+    let modes = [
+        Mode::Select,
+        Mode::Node,
+        Mode::Line,
+        Mode::Rect,
+        Mode::Ellipse,
+        Mode::Polygon,
+        Mode::Point,
+        Mode::Text,
+        Mode::Trim,
+        Mode::Measure,
+    ];
+    for size in [None, Some(22.0)] {
+        let (mut a, ctx) = app(size);
+        patiocnc_core::i18n::set_language(code);
+        assert_eq!(
+            tr("Saved") == "Saved",
+            code == "en",
+            "the language {code} is in use"
+        );
+        a.ui.step = Step::Design;
+        let (z0, _) = draw(&mut a, &ctx, 0.0);
+        for (i, mode) in modes.into_iter().enumerate() {
+            for opt in 0..3 {
+                a.choose_tool(mode);
+                let s = &mut a.canvas.shapes;
+                (s.circle_mode, s.point_grid, s.point_ring) = (
+                    opt == 1,
+                    opt == 2 && mode == Mode::Point,
+                    opt == 2 && mode != Mode::Point,
+                );
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1354.0, 640.0))),
+                    time: Some(1.0 + i as f64 + 0.1 * opt as f64),
+                    ..Default::default()
+                };
+                let out = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
+                let z = last_zones(&ctx).expect("drawn");
+                assert_eq!(z, z0, "[{code}] {size:?} {mode:?}: the bar changed");
+                let hint = crate::canvas::tool_hint(&a).expect("hints are on");
+                let shown = texts_in(&out, z.left);
+                assert!(
+                    shown.iter().any(|(t, cut)| t == hint && !cut),
+                    "[{code}] {size:?} {mode:?}: \"{hint}\" not whole in {shown:?}"
+                );
+            }
+        }
+        // the longest hint of all (the drags', the 3D view's) fits the lines the bar has
+        let font = egui::TextStyle::Body.resolve(&ctx.global_style());
+        for h in crate::canvas::HINTS {
+            let rows = ctx.fonts_mut(|f| {
+                f.layout(
+                    tr(h).to_string(),
+                    font.clone(),
+                    egui::Color32::WHITE,
+                    z0.left.width(),
+                )
+                .rows
+                .len()
+            });
+            assert!(
+                rows <= z0.lines,
+                "[{code}] {size:?}: \"{}\" takes {rows} lines of {}",
+                tr(h),
+                z0.lines
+            );
+        }
+    }
+}
+
+/// The child process of `the_longest_hint_is_whole_*`: the language is the whole process's, so each runs alone.
+#[test]
+fn hints_in_one_language() {
+    if let Ok(code) = std::env::var("PATIOCNC_STATUS_LANG") {
+        hints_are_whole(&code);
+    }
+}
+
+fn in_child(code: &str) {
+    let exe = std::env::current_exe().expect("the test binary");
+    let out = std::process::Command::new(&exe)
+        .args([
+            "--exact",
+            "panels::status::tests::hints_in_one_language",
+            "--nocapture",
+        ])
+        .env("PATIOCNC_STATUS_LANG", code)
+        .env(
+            "PATIOCNC_CONFIG_DIR",
+            std::env::temp_dir().join(format!("patiocnc-status-{code}")),
+        )
+        .output()
+        .expect("the child ran");
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.status.success() && log.contains("1 passed"),
+        "{code}: {log}"
+    );
+}
+
+#[test]
+fn the_longest_hint_is_whole_en() {
+    in_child("en");
+}
+
+#[test]
+fn the_longest_hint_is_whole_it() {
+    in_child("it");
+}
+
+/// The hints are in the status bar's left zone: no hint text is drawn inside the drawing or the 3D view.
+#[test]
+fn no_hint_text_is_drawn_inside_the_canvas() {
+    let mut bad = vec![];
+    for (step, mode, split) in [
+        (Step::Design, Mode::Select, false),
+        (Step::Design, Mode::Line, false),
+        (Step::Operations, Mode::Select, true),
+        (Step::Export, Mode::Select, false),
+    ] {
+        let (mut a, ctx, mut views) = (
+            crate::audit::project_for_tests(),
+            egui::Context::default(),
+            vec![],
+        );
+        (a.ui.step, a.ui.ops_split) = (step, split);
+        a.choose_tool(mode);
+        let mut out = None;
+        for i in 0..6 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1354.0, 640.0))),
+                time: Some(0.1 * (i + 1) as f64),
+                ..Default::default()
+            };
+            out = Some(crate::headless::run_ui(&ctx, input, |ui| {
+                a.ui_frame(ui);
+                views = [
+                    Some(crate::canvas::central_rect(ui.ctx())),
+                    a.canvas.split_rect,
+                ]
+                .to_vec();
+            }));
+        }
+        let out = out.expect("drawn");
+        let all = texts_in(&out, Rect::EVERYTHING);
+        let rects: Vec<Rect> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Text(t) => Some(t.galley.rect.translate(t.pos.to_vec2())),
+                _ => None,
+            })
+            .collect();
+        let of = |h: &str, t: &str| !t.trim().is_empty() && h.starts_with(t.trim_end_matches('…'));
+        for h in [crate::canvas::tool_hint(&a), crate::canvas::view3d_hint(&a)]
+            .into_iter()
+            .flatten()
+        {
+            for ((t, _), r) in all.iter().zip(&rects) {
+                if of(h, t) && views.iter().flatten().any(|v| v.intersects(*r)) {
+                    bad.push(format!(
+                        "{step:?} {mode:?}: \"{t}\" is drawn inside the view at {r:?}"
+                    ));
+                }
+            }
+        }
+        // it is in the status bar's left zone instead
+        let (hint, zone) = (hint(&ctx, &a), last_zones(&ctx));
+        let left = zone.map(|z| texts_in(&out, z.left)).unwrap_or_default();
+        if !left.iter().any(|(t, _)| hint.is_some_and(|h| of(h, t))) {
+            bad.push(format!(
+                "{step:?} {mode:?}: {hint:?} is not in the status bar's left zone {zone:?}"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 #[test]
@@ -260,9 +469,9 @@ fn a_drawing_tool_puts_its_instructions_in_the_left_zone_and_the_pointer_in_the_
         "{texts:?}"
     );
     assert!(
-        texts.iter().any(|(t, r)| t.starts_with("X ")
-            && t.contains(" Y ")
-            && z.middle.contains(r.center())),
+        texts
+            .iter()
+            .any(|(t, r)| t.starts_with("X ") && t.contains("Y ") && z.middle.contains(r.center())),
         "no pointer position in the middle zone {:?}: {texts:?}",
         z.middle
     );

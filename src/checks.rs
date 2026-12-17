@@ -1016,6 +1016,3 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
 }
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod drawing_tests;

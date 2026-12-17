@@ -1,4 +1,7 @@
 use super::*;
+
+/// The checks of the drawing alone (`inspect_drawing`).
+mod drawing;
 use crate::{generate, shapes, Units};
 
 #[test]

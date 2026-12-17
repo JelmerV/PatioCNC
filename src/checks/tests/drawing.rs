@@ -1,8 +1,8 @@
-use super::*;
+use super::super::*;
 
 fn project() -> ProjectData {
     crate::load_project(include_str!(
-        "../../tests/data/two_ops_toolchange.project.json"
+        "../../../tests/data/two_ops_toolchange.project.json"
     ))
     .unwrap()
     .data

@@ -283,6 +283,41 @@ fn mortises_rectangles_stadiums_and_their_statuses() {
 }
 
 #[test]
+fn a_long_hole_with_rounded_corners_is_no_slot_and_no_measure() {
+    // 3 × 20 mm with corners of 0.5 mm: closed, so no slot (it was one, with "the slot opens onto a curve"), and not
+    // one of the closed shapes read as mortises
+    let plate = poly(&rect(0.0, 0.0, 100.0, 60.0));
+    let hole = crate::shapes::new_rect([30.0, 10.0], [50.0, 13.0], 0.5, None);
+    let s = Settings {
+        design_mm: Some(3.0),
+        ..Settings::default()
+    };
+    let d = detect_loops(&[plate.clone(), hole], &s);
+    assert_eq!(d.analysis.parts.len(), 1);
+    assert_eq!(d.analysis.parts[0].contours[1].segs.len(), 8);
+    assert!(d.features.is_empty(), "{:?}", kinds(&d));
+    assert!(d.analysis.measures.is_empty(), "{:?}", d.analysis.measures);
+    // a slot cut from the side of a window is open: still a slot
+    let window = vec![
+        [20.0, 20.0],
+        [80.0, 20.0],
+        [80.0, 40.0],
+        [51.5, 40.0],
+        [51.5, 50.0],
+        [48.5, 50.0],
+        [48.5, 40.0],
+        [20.0, 40.0],
+    ];
+    let d = detect_loops(&[plate, poly(&window)], &s);
+    assert_eq!(kinds(&d), vec![FeatureKind::Slot]);
+    assert!(d
+        .analysis
+        .measures
+        .iter()
+        .any(|m| (m.value_mm - 3.0).abs() < 1e-9));
+}
+
+#[test]
 fn notches_and_a_notch_as_wide_as_the_sheet() {
     let d = det(&[edge_plate(
         [0.0, 0.0],

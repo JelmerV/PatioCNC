@@ -11,7 +11,7 @@
 //! [`Status::NotAdjustable`] with the reason. Captive nuts, housings and position links are not detected (v1).
 pub(super) mod runs;
 
-use super::measures::{antiparallel, closed_shape, u_patterns, Ring};
+use super::measures::{antiparallel, closed_shape, open_u_patterns, Ring};
 use super::parts::{self, Part};
 use super::segments::{cross, dot, SegmentId, P};
 use super::thickness::ThicknessGroup;
@@ -386,7 +386,7 @@ fn lead_in(ring: &Ring, wall: usize, before: bool, s: &Settings) -> Option<usize
 }
 
 /// Slots: concave U patterns about a sheet wide and deeper than wide, on the outline and in holes that are not closed
-/// rectangles or stadiums (those are mortises).
+/// rectangles or stadiums (those are mortises) nor other closed long holes (a rectangle with rounded corners: nothing).
 fn slots(cx: &PartCtx, claims: &mut Claims, out: &mut Vec<Draft>) {
     let (pi, part, groups, s) = (cx.pi, cx.part, cx.groups, cx.s);
     for (ci, c) in part.contours.iter().enumerate() {
@@ -395,7 +395,7 @@ fn slots(cx: &PartCtx, claims: &mut Claims, out: &mut Vec<Draft>) {
         }
         let ring = Ring::new(c, s.parallel_tolerance_deg);
         let n = ring.n;
-        for u in u_patterns(&ring, s) {
+        for u in open_u_patterns(&ring, s) {
             if !u.concave {
                 continue;
             }

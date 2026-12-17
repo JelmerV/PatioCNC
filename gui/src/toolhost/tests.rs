@@ -432,8 +432,12 @@ fn fit_joints_makes_a_set_in_one_step_and_opened_on_it_fits_it_again_with_a_new_
     a.open_tool_window(ToolWin::Shape(fj::ID));
     frame(&mut a);
     assert_eq!(a.tools.host.editing(), None, "loose shapes: a new set");
-    let found = a.fit_joints_found().expect("joints found");
-    assert_eq!(found, "3.0 mm design: 24 finger edges.");
+    let found = a.joint_marks();
+    let found = found.as_ref().as_ref().expect("joints found");
+    assert_eq!(
+        found.summary(&|mm| format!("{mm} mm")),
+        "3 mm design: 24 finger edges."
+    );
     let steps = a.doc.history().undo_len();
     assert!(a.apply_shape_tool(fj::ID), "OK fits them");
     assert_eq!(a.doc.history().undo_len(), steps + 1, "one step");

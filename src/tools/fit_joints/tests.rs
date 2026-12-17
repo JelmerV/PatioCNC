@@ -88,11 +88,3 @@ fn the_form_gives_the_settings_back_that_a_set_keeps() {
         "3:off,fit=loose"
     );
 }
-
-#[test]
-fn lengths_read_with_one_or_two_decimals() {
-    assert_eq!(found::mm(3.0), "3.0");
-    assert_eq!(found::mm(3.176), "3.18");
-    assert_eq!(found::mm(6.35), "6.35");
-    assert_eq!(found::mm(4.1), "4.1");
-}

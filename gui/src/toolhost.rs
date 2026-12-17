@@ -120,9 +120,9 @@ fn extras(id: ToolId) -> Option<fn(&mut egui::Ui, &mut App)> {
 }
 
 /// A tool's own first line, instead of what is selected: what it found (Fit joints' summary).
-fn lead(id: ToolId) -> Option<fn(&mut App) -> Option<String>> {
+fn lead(id: ToolId) -> Option<fn(&mut App, &egui::Ui) -> Option<String>> {
     match id {
-        tools::fit_joints::ID => Some(|app| app.fit_joints_found()),
+        tools::fit_joints::ID => Some(|app, ui| app.fit_joints_found(ui)),
         _ => None,
     }
 }
@@ -472,13 +472,10 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         app.shape_tool_preview(t);
     }
     let avail = t.available(&app.tool_ctx(d));
-    let mut line = match &edit {
+    let line = match &edit {
         Some(r) => tr(r.line).to_string(),
         None => status(app, d, &avail),
     };
-    if let Some(found) = lead(d.id).filter(|_| avail.is_ok()).and_then(|f| f(app)) {
-        line = format!("{line} {found}");
-    }
     let note: Option<(Level, String)> = match avail {
         Err(why @ Unavailable::Refused(_)) => Some((Level::Warning, why.message().into())),
         Err(_) => None,
@@ -524,7 +521,11 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     close = true;
                 }
                 crate::csd::scroll(ui, 96.0, |ui| {
-                    ui.label(&line);
+                    // a tool's own lead follows the line: it needs the window to know the unit lengths are shown in
+                    match lead(d.id).filter(|_| ready).and_then(|f| f(app, ui)) {
+                        Some(found) => ui.label(format!("{line} {found}")),
+                        None => ui.label(&line),
+                    };
                     ui.add_space(6.0);
                     let fctx = FieldContext {
                         tools: &app.doc.data().tools,

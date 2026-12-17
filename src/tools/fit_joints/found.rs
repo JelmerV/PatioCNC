@@ -72,8 +72,10 @@ pub struct Row {
 pub struct Found {
     /// The fitted set the selection is, if it is one.
     pub set: Option<i64>,
-    /// "3.0 mm design: 24 finger edges, 4 slots.", and what cannot be fitted.
-    pub summary: String,
+    /// The design thickness of each thickness group detection found (mm).
+    pub designs_mm: Vec<f64>,
+    /// How many features of each kind were found, in kind order.
+    pub kinds: Vec<(FeatureKind, usize)>,
     pub marks: Vec<Mark>,
     pub rows: Vec<Row>,
     /// Why the fitted set cannot be found where it stands, when it cannot: its marks are then not on the drawing, and it
@@ -103,42 +105,31 @@ fn count_of(k: FeatureKind, n: usize) -> String {
     }
 }
 
-/// A length (mm) with up to two decimals and at least one: 3.0, 3.18, 4.1.
-pub fn mm(v: f64) -> String {
-    let s = format!("{:.2}", v);
-    let s = s.trim_end_matches('0');
-    if s.ends_with('.') {
-        format!("{s}0")
-    } else {
-        s.to_string()
-    }
-}
+/// How a length (mm) is written with its unit, in the unit the person works in ("3 mm", "1/8 in"): the window and the
+/// drawing give it, so every length they show reads in the same unit.
+pub type Len<'a> = &'a dyn Fn(f64) -> String;
 
 impl Mark {
-    /// What hovering it says: what it is and measures, what fitting does to it, and what it joins.
-    pub fn tip(&self, marks: &[Mark]) -> String {
+    /// What hovering it says: what it is and measures, what fitting does to it, and what it joins. Lengths as `len`
+    /// writes them.
+    pub fn tip(&self, marks: &[Mark], len: Len) -> String {
         let width = self.kind.is_width();
+        let drawn = len(self.measure_mm);
         let mut out = if width {
             tr_f(
-                "{kind}, {mm} mm wide as drawn.",
-                &[
-                    ("kind", &kind_name(self.kind)),
-                    ("mm", &mm(self.measure_mm)),
-                ],
+                "{kind}, {len} wide as drawn.",
+                &[("kind", &kind_name(self.kind)), ("len", &drawn)],
             )
         } else {
             tr_f(
-                "{kind}, {mm} mm deep as drawn.",
-                &[
-                    ("kind", &kind_name(self.kind)),
-                    ("mm", &mm(self.measure_mm)),
-                ],
+                "{kind}, {len} deep as drawn.",
+                &[("kind", &kind_name(self.kind)), ("len", &drawn)],
             )
         };
         out.push(' ');
         out.push_str(&match self.state {
-            State::Fitted(v) if width => tr_f("Fitted: {mm} mm wide.", &[("mm", &mm(v))]),
-            State::Fitted(v) => tr_f("Fitted: {mm} mm deep.", &[("mm", &mm(v))]),
+            State::Fitted(v) if width => tr_f("Fitted: {len} wide.", &[("len", &len(v))]),
+            State::Fitted(v) => tr_f("Fitted: {len} deep.", &[("len", &len(v))]),
             State::Fits => tr("It fits already.").to_string(),
             State::Off => tr("Switched off: left as drawn.").to_string(),
             State::Left(why) | State::Problem(why) => why.to_string(),
@@ -246,40 +237,43 @@ fn raw_of(design: &[LoopData]) -> BTreeMap<ObjectId, (&LoopData, Vec<usize>)> {
     out
 }
 
-/// The summary line of a detection.
-fn summary(det: &Detection, marks: &[Mark]) -> String {
-    if det.features.is_empty() {
-        return tr("No joints were found in these shapes.").to_string();
+impl Found {
+    /// The summary line: "3 mm design: 24 finger edges, 4 slots.", and what cannot be fitted. Lengths as `len` writes
+    /// them.
+    pub fn summary(&self, len: Len) -> String {
+        if self.marks.is_empty() {
+            return tr("No joints were found in these shapes.").to_string();
+        }
+        let designs: Vec<String> = self.designs_mm.iter().map(|t| len(*t)).collect();
+        let list: Vec<String> = self.kinds.iter().map(|(k, n)| count_of(*k, *n)).collect();
+        let mut out = tr_f(
+            "{t} design: {list}.",
+            &[("t", &designs.join(" + ")), ("list", &list.join(", "))],
+        );
+        let bad = self
+            .marks
+            .iter()
+            .filter(|m| matches!(m.state, State::Problem(_)))
+            .count();
+        if bad > 0 {
+            out.push(' ');
+            out.push_str(&tr_n(
+                bad as u64,
+                "{n} cannot be fitted (red in the drawing).",
+                "{n} cannot be fitted (red in the drawing).",
+            ));
+        }
+        out
     }
-    let designs: Vec<String> = det
-        .analysis
-        .thickness
-        .groups
-        .iter()
-        .map(|g| mm(g.design))
-        .collect();
+}
+
+/// How many features of each kind `det` found.
+fn kinds(det: &Detection) -> Vec<(FeatureKind, usize)> {
     let mut kinds: BTreeMap<FeatureKind, usize> = BTreeMap::new();
     for f in &det.features {
         *kinds.entry(f.kind).or_default() += 1;
     }
-    let list: Vec<String> = kinds.into_iter().map(|(k, n)| count_of(k, n)).collect();
-    let mut out = tr_f(
-        "{t} mm design: {list}.",
-        &[("t", &designs.join(" + ")), ("list", &list.join(", "))],
-    );
-    let bad = marks
-        .iter()
-        .filter(|m| matches!(m.state, State::Problem(_)))
-        .count();
-    if bad > 0 {
-        out.push(' ');
-        out.push_str(&tr_n(
-            bad as u64,
-            "{n} cannot be fitted (red in the drawing).",
-            "{n} cannot be fitted (red in the drawing).",
-        ));
-    }
-    out
+    kinds.into_iter().collect()
 }
 
 /// The rows of the window's list: the features by key, in the order they were found.
@@ -378,7 +372,14 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
         .collect();
     Some(Found {
         set,
-        summary: summary(det, &marks),
+        designs_mm: det
+            .analysis
+            .thickness
+            .groups
+            .iter()
+            .map(|g| g.design)
+            .collect(),
+        kinds: kinds(det),
         rows: rows(det, &marks, &p),
         marks,
         lost: reversed.err(),

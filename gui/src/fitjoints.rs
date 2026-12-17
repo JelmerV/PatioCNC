@@ -55,12 +55,12 @@ fn row_text(ui: &egui::Ui, r: &Row) -> String {
 }
 
 impl App {
-    /// What the Fit joints window found in the selection (its summary line).
-    pub(crate) fn fit_joints_found(&mut self) -> Option<String> {
+    /// What the Fit joints window found in the selection (its summary line), lengths in the unit shown.
+    pub(crate) fn fit_joints_found(&mut self, ui: &egui::Ui) -> Option<String> {
         self.joint_marks()
             .as_ref()
             .as_ref()
-            .map(|f| f.summary.clone())
+            .map(|f| f.summary(&|mm| crate::widgets::fmt_len(ui, mm)))
     }
 
     /// The joints one by one, under the Fit joints form: on or off, and an own fit.

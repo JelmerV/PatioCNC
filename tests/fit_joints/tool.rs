@@ -52,6 +52,11 @@ fn values(set: &[(&str, FieldValue)]) -> Values {
     v
 }
 
+/// A length as these tests write it.
+fn mm(v: f64) -> String {
+    format!("{v} mm")
+}
+
 fn plan(doc: &Document, v: &Values) -> ToolPlan {
     FIT_JOINTS.plan(&ToolContext::of(doc), v).unwrap()
 }
@@ -216,7 +221,12 @@ fn a_feature_switched_off_by_key_stays_as_drawn_on_every_copy() {
     let v = values(&[]);
     let first = found(doc.data(), doc.selection(), Some(&v)).unwrap();
     assert_eq!(first.set, None);
-    assert_eq!(first.summary, "3.0 mm design: 24 finger edges.");
+    assert_eq!(first.summary(&mm), "3 mm design: 24 finger edges.");
+    assert_eq!(
+        first.summary(&|v| format!("{:.3} in", v / 25.4)),
+        "0.118 in design: 24 finger edges.",
+        "the unit is the caller's"
+    );
     let copies: usize = first.rows.iter().map(|r| r.copies).sum();
     assert_eq!(copies, 24);
     let row = first.rows.iter().max_by_key(|r| r.copies).cloned().unwrap();
@@ -283,9 +293,9 @@ fn the_marks_lie_on_the_shapes_where_they_stand() {
         f.marks.iter().all(|m| !m.mates.is_empty()),
         "finger edges join"
     );
-    let tip = f.marks[0].tip(&f.marks);
+    let tip = f.marks[0].tip(&f.marks, &mm);
     assert!(
-        tip.starts_with("Finger edge, 3.0 mm deep as drawn. Fitted: 4.0 mm deep. Joins "),
+        tip.starts_with("Finger edge, 3 mm deep as drawn. Fitted: 4 mm deep. Joins "),
         "{tip}"
     );
     commit_plan(&mut doc, &v).unwrap();
@@ -328,7 +338,13 @@ fn the_marks_lie_on_the_shapes_where_they_stand() {
                 && want.len() == got.len()
         );
     }
-    assert_eq!(mirrored.summary, set.summary);
+    assert_eq!(mirrored.summary(&mm), set.summary(&mm));
+    let inch = |v: f64| format!("{:.3} in", v / 25.4);
+    let tip = f.marks[0].tip(&f.marks, &inch);
+    assert!(
+        tip.starts_with("Finger edge, 0.118 in deep as drawn. Fitted: 0.157 in deep. Joins "),
+        "{tip}"
+    );
 }
 
 #[test]

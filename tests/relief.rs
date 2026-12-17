@@ -622,3 +622,27 @@ fn the_air_cut_lifts_above_the_effective_model_depth() {
         }
     }
 }
+
+/// The lift follows the model's own height, not the stock's: a model shorter than the stock lifts less than one as tall as
+/// the stock, and a taller model is cut only to the stock's thickness.
+#[test]
+fn the_air_cut_lift_follows_the_model_height_capped_by_the_stock() {
+    // pyramid 10 mm: scale 1.1 gives 11 mm (lift 13), scale 1.5 gives 15 mm, cut to the 12 mm stock (lift 14)
+    for (scale, cut, lift) in [(1.1, 11.0, 13.0), (1.5, 12.0, 14.0)] {
+        let mut d = project(false);
+        d.ops[0].p.d_man = false;
+        d.ops[0].p.depth = 1.0;
+        d.ops[0].p.air = true;
+        d.relief.as_mut().unwrap().scale = scale;
+        let out = generate(&d, Units::Metric).unwrap();
+        let replay = patiocnc_core::replay::replay(&out.lines, &d);
+        let low = replay
+            .moves
+            .iter()
+            .filter(|m| m.cut)
+            .map(|m| m.to[2])
+            .reduce(f64::min)
+            .unwrap();
+        assert!((low - (lift - cut)).abs() < 1e-6, "scale={scale}: lowest {low}");
+    }
+}

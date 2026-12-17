@@ -131,8 +131,8 @@ impl Strategy for Relief {
             custom_feeds_note(&m.held, &mut notes, &pre, "roughing");
         }
         let leave = rs.leave;
-        // A resized model can cut deeper than the depth stored on the operation. Preserve any
-        // higher existing lift and raise the retract by the same amount as the cutting plane.
+        // With manual depth off the cut follows the model's height, which can be deeper than the entered depth. Preserve
+        // any higher existing lift and raise the retract by the same amount as the cutting plane.
         let z0 = if op.common.air {
             rs.heights.z0.max(crate::opsettings::air_lift(depth))
         } else {

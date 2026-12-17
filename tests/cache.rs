@@ -722,8 +722,22 @@ fn cancelled_big_vcarve_returns_within_100ms() {
     );
 }
 
+/// What a run added to the cache's counters: (prepare runs, plan runs, prepare hits, plan hits).
+fn work(cache: &Cache, f: impl FnOnce()) -> (usize, usize, usize, usize) {
+    let a = cache.stats();
+    f();
+    let b = cache.stats();
+    (
+        b.prepare_runs - a.prepare_runs,
+        b.plan_runs - a.plan_runs,
+        b.prepare_hits - a.prepare_hits,
+        b.plan_hits - a.plan_hits,
+    )
+}
+
+/// The cancel is raised before the call, so it stops the job before any cache access: the cache is untouched by it.
 #[test]
-fn switching_from_atc_to_manual_and_back_after_cancel_and_failure() {
+fn switching_from_atc_to_manual_and_back_after_an_early_cancel_and_failure() {
     let atc = load_rel("tests/data/tx35_two_tools.project.json");
     let mut manual = atc.clone();
     manual.machine = load_rel("tests/data/two_ops_toolchange.project.json").machine;
@@ -731,6 +745,7 @@ fn switching_from_atc_to_manual_and_back_after_cancel_and_failure() {
     let cache = Cache::new();
     let run = |d: &ProjectData, c: &Cancel| generate_cached(d, Units::Metric, &cache, c);
     let initial = run(&atc, &Cancel::never()).unwrap();
+    assert_outputs_identical("atc", &generate(&atc, Units::Metric).unwrap(), &initial);
     let offsets = |lines: &[String]| {
         lines
             .iter()
@@ -752,7 +767,10 @@ fn switching_from_atc_to_manual_and_back_after_cancel_and_failure() {
 
     let cancelled = Cancel::new();
     cancelled.cancel();
-    assert!(matches!(run(&atc, &cancelled), Err(GenError::Cancelled)));
+    let early = work(&cache, || {
+        assert!(matches!(run(&atc, &cancelled), Err(GenError::Cancelled)));
+    });
+    assert_eq!(early, (0, 0, 0, 0));
     let mut broken = manual.clone();
     broken.ops[1].p.tool.clear();
     assert_eq!(stale::stale_ops(&manual, &broken), [1].into());
@@ -762,16 +780,15 @@ fn switching_from_atc_to_manual_and_back_after_cancel_and_failure() {
             Err(GenError::Failed(_))
         ));
     }
-    assert_outputs_identical(
-        "restored ATC",
-        &initial,
-        &run(&atc, &Cancel::never()).unwrap(),
-    );
-    assert_outputs_identical(
-        "repaired manual",
-        &changed,
-        &run(&manual, &Cancel::never()).unwrap(),
-    );
+    // both earlier jobs come back from the cache: every operation a hit, nothing prepared or planned again
+    for (name, d, want) in [("restored ATC", &atc, &initial), ("repaired manual", &manual, &changed)] {
+        let mut out = None;
+        let (prep_runs, plan_runs, prep_hits, plan_hits) =
+            work(&cache, || out = Some(run(d, &Cancel::never()).unwrap()));
+        assert_eq!((prep_runs, plan_runs), (0, 0), "{name}");
+        assert_eq!((prep_hits, plan_hits), (d.ops.len(), d.ops.len()), "{name}");
+        assert_outputs_identical(name, want, &out.unwrap());
+    }
 }
 
 /// Signal cancellation after rendering completes inside the post. This hits
@@ -822,12 +839,23 @@ fn superseded_render_cannot_return_a_program_and_the_new_job_can_reuse_the_cache
     assert!(matches!(result, Err(GenError::Cancelled)));
     assert!(cancel.is_cancelled());
     assert_eq!(cache.stats().plan_entries, 1);
-    for project in [&new, &old, &new] {
-        let out = generate_cached(project, Units::Metric, &cache, &Cancel::never()).unwrap();
+    // the new job's changed operation is prepared and planned once; the old job reuses what the cancelled render
+    // cached, and the new job its own first run
+    for (project, reused) in [(&new, false), (&old, true), (&new, true)] {
+        let mut out = None;
+        let (prep_runs, plan_runs, prep_hits, plan_hits) = work(&cache, || {
+            out = Some(generate_cached(project, Units::Metric, &cache, &Cancel::never()).unwrap())
+        });
+        let n = project.ops.len();
+        if reused {
+            assert_eq!((prep_runs, plan_runs, prep_hits, plan_hits), (0, 0, n, n));
+        } else {
+            assert_eq!((prep_runs, plan_runs), (n, n));
+        }
         assert_outputs_identical(
             "after cancelled render",
             &generate(project, Units::Metric).unwrap(),
-            &out,
+            &out.unwrap(),
         );
     }
 }

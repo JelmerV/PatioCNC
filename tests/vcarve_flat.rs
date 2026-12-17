@@ -128,9 +128,12 @@ fn a_shape_too_narrow_for_the_flat_floor_is_carved_by_the_v_bit_alone() {
     let mut deepest = 0.0_f64;
     for m in replay.moves.iter().filter(|m| m.cut) {
         assert_eq!(m.role, ToolRole::Main);
-        for [_, y, z] in [m.from, m.to] {
+        for [x, y, z] in [m.from, m.to] {
             if z < 0.0 {
-                assert!(-z <= (y - 20.).min(22. - y) + 0.002, "{m:?}");
+                // distance to the nearest wall, the ends at x = 20 and 80 included: concave inside the rectangle, so
+                // the ends of each straight move bound the whole move
+                let wall = (x - 20.).min(80. - x).min(y - 20.).min(22. - y);
+                assert!(-z <= wall + 0.002, "{m:?}");
                 deepest = deepest.max(-z);
             }
         }
@@ -1033,7 +1036,7 @@ fn zero_wall_stock_replays_both_cutters_in_the_lifted_work_frame() {
     d.stock.zr = "c".into();
     d.stock.zm = "h".into();
     d.stock.zh = 3.25;
-    d.ops[0].p.flat_stock = Some(0.0);
+    d.ops[0].p.flat_stock = Some(0.0); // the default wall stock, written out (the same as None)
     d.ops[0].p.flat_pass = Some(0.6);
     d.ops[0].p.ramp = false; // Make each plunge expose the full layer increment.
     let id = d.ops[0].p.tool2.as_deref().unwrap();

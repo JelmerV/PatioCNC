@@ -27,7 +27,7 @@ and the refusal naming both versions and recommending a newer reader are in
 `project_for_save`, `to_wire` and `save_to` own file export. The config
 set-aside tests, marker lint and M17 shape alias tests remain in place.
 No second migration or wording change. G11's machine-index restore asymmetry
-and the null-type message stay as recorded in [legacy](../../legacy.md).
+and G13's null-type message stay as recorded in [legacy](../../legacy.md).
 
 G1 distinguishes imported projects (first lift Z5, operation rapid Z15, floor Z7
 for 3 mm depth) from constructed jobs with the override (first lift Z15).
@@ -85,10 +85,10 @@ checks cannot certify continuous coverage or real machine clearance.
   the nearest margin outside 0.040 ± 0.004 mm. The Bore control reverses a G3
   without changing its endpoints or source map and requires readback rejection.
   A test post cancels during render, then alternates real and air jobs on one cache.
-- [#201](https://github.com/JelmerV/PatioCNC/pull/201) at `596ef516` shares
-  the air decision. G1 primes a real-cut cache and checks reopened dry runs
+- [#201](https://github.com/JelmerV/PatioCNC/pull/201) (head when this was written: `596ef516`; see the PR for
+  what landed) shares the air decision. G1 primes a real-cut cache and checks reopened dry runs
   including the 8 mm lift threshold.
-- [#202](https://github.com/JelmerV/PatioCNC/pull/202) at `8a4a2032` addresses
+- [#202](https://github.com/JelmerV/PatioCNC/pull/202) (head when this was written: `8a4a2032`) addresses
   an actual dry run cutting stock. For the pyramid scaled to 12 mm, automatic
   depth on and stored depth 1 mm, replay reached Z−2. Applying the established
   2 mm air margin to the effective depth gives Z2 and retract Z19. Retain any
@@ -110,7 +110,8 @@ Build with `cargo build --locked --release --bin patio-gcode --example bench_bas
 Run `target/release/patio-gcode tests/data/NAME.project.json` five times with an
 empty isolated PATIOCNC_CONFIG_DIR. Hash stdout including the CLI summary.
 Child user plus system CPU in ms (median and range) includes startup and I/O.
-A sixth run with PATIOCNC_NO_CACHE=1 matched every hash.
+A sixth run with PATIOCNC_NO_CACHE=1 matched every hash. Each CLI run builds a fresh cache, so this
+compares a cold cache with a disabled one, not warm hits.
 
 | Project | Bytes | CPU ms | SHA-256 |
 |---|---:|---:|---|

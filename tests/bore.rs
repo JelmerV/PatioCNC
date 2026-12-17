@@ -707,7 +707,9 @@ fn helical_quarters_keep_pitch_and_direction_in_the_program_text_and_replay() {
     };
     check(&out.lines).unwrap();
     let mut wrong = out.lines.clone();
-    let line = wrong.iter_mut().find(|l| l.starts_with("G3 ")).unwrap();
-    line.replace_range(..2, "G2");
-    assert!(check(&wrong).is_err());
+    let at = wrong.iter().position(|l| l.starts_with("G3 ")).unwrap();
+    wrong[at].replace_range(..2, "G2");
+    let err = format!("{:?}", check(&wrong).unwrap_err());
+    eprintln!("BORE-NEG: {err}");
+    assert!(!err.is_empty());
 }

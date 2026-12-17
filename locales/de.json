@@ -599,7 +599,7 @@
   "Operations": "Bearbeitungen",
   "Operations / Export panel": "Bereich Bearbeitungen / Export",
   "Operations {ops} cut shapes on a hidden layer: hiding a layer only hides it from the drawing.": "Bearbeitung {ops} fräst Formen auf einer ausgeblendeten Ebene. Diese ist nur in der Zeichnung verborgen.|Bearbeitungen {ops} fräsen Formen auf einer ausgeblendeten Ebene. Diese ist nur in der Zeichnung verborgen.",
-  "Operations {ops} run 10 mm above the stock: nothing is cut.": "Bearbeitung {ops} läuft 10 mm über dem Rohteil. Es wird nichts gefräst.|Bearbeitungen {ops} laufen 10 mm über dem Rohteil. Es wird nichts gefräst.",
+  "Operations {ops} run lifted off the stock: their lowest moves stay at least 2 mm above it, so nothing is cut.": "Bearbeitung {ops} läuft angehoben: ihre tiefste Bewegung bleibt mindestens 2 mm über dem Rohteil, es wird nichts gefräst.|Bearbeitungen {ops} laufen angehoben: ihre tiefsten Bewegungen bleiben mindestens 2 mm über dem Rohteil, es wird nichts gefräst.",
   "Operations: {n}": "Bearbeitungen: {n}",
   "Orbit": "Drehen",
   "Other": "Andere",

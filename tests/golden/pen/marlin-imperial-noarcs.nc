@@ -10,7 +10,8 @@
 ; are ready; the spindle starts again by itself.
 ; Cutting:                Down to Z 0 in. 19.2 in of cutting, about 33 s in all.
 ; End:                    Lifts to Z 0.1969 in, goes to X0 Y0.
-; Air cut (!):            Operation 1 runs 10 mm above the stock: nothing is cut.
+; Air cut (!):            Operation 1 runs lifted off the stock: its lowest move stays at least
+; 2 mm above it, so nothing is cut.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 3.937 x 3.1496 x 0.0394 in; XY0 = lower-left corner of stock, Z0 = top surface
 G20 G90

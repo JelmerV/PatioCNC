@@ -61,6 +61,15 @@ protrusion); closed rectangles and stadiums inside a part give gap measures. Mea
 clusters are scored (count, both kinds, near a stock thickness of the machine's material list) and the best becomes the
 first thickness group, others above a ratio become groups too. The person can type the design thickness instead.
 
+Done in J1 (`src/fit_joints.rs` and `src/fit_joints/`). Both samples give 3.0 mm with slotfit's part, segment and measure
+counts (the samples are joined with the app's Clean up; one measure each reads 2.98 or 3.02 mm, where Clean up closes
+slotfit's deliberate 0.02 mm gaps on one end only). Keys are taken in a canonical quarter-turn frame, so moves, quarter turns
+and copies keep them (slotfit's do not survive a turn); mirrors and other angles give new keys. A circle is one rigid ring
+(slotfit: two arcs). The DXF importer now keeps a line drawn twice once (`dxf::join`), which the egg-crate sample needs.
+Found: slotfit's rule reads a notch deeper than wide as a slot, so a Box tool box with fingers narrower than the stock
+(the default 10 mm fingers at 12 mm) gives the finger width as the design thickness, in slotfit as here; the box tests use
+fingers twice the stock, and the default case is pinned.
+
 ### Features, keys, confidence, mates (J2)
 
 Detectors in slotfit's order (`finger_edge`, `slot`, `tab`, `notch`, `mortise`); a segment claimed by one feature is not used

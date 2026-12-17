@@ -138,6 +138,15 @@ of date" with Rebuild (staged off the GUI thread, cancelled by a newer one, comm
 Export (app and `patio-gcode`) waits while a relief operation carves an out-of-date relief. Removing or replacing the
 relief forgets the recipe. "Out of date" is on the relief's card only, not on the operation card (`opsettings`).
 
+### Fit joints J1 Segments, measures, design thickness
+
+Ported from slotfit into `src/fit_joints/` (by a subagent, reviewed here): segments with canonical ids, parts with holes,
+U-pattern and closed-shape measures, clustering, fit pairing and scoring. slotfit's two samples give 3.0 mm with its counts;
+PatioCNC boxes at 6, 12 and 18 mm (fingers 2t wide) give t. Keys survive moves, quarter turns and copies. One importer fix:
+`dxf::join` keeps a line drawn twice once (the egg-crate sample did not close without it).
+
 ## Waiting for the maintainer
 
-- Nothing for the plans.
+- Fit joints: a box with fingers narrower than the stock (the Box tool's default 10 mm fingers at 12 mm stock) reads as a
+  10.5 mm design, because slotfit counts a notch deeper than wide as a slot. Ported faithfully; a rule for such boxes (or a
+  typed design thickness, which already works) is a decision for J2.

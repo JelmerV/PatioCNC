@@ -43,6 +43,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `svg`, `dxf`, `bitmap`, `text`, `linetext`, `backdrop` | Importers, font outlines, single-line text, the picture behind the drawing. |
 | `drawing_export` | Export of the 2D contours in millimetres. |
 | `joints`, `nest`, `surface` | Dogbones, finger joints and box plates; nesting on the stock; the Surface tool. |
+| `fit_joints` | Fit joints, ported from slotfit ([plan](../plans/fit-joints.md)): closed shapes as parts of straight and rigid (flattened arc) segments, gap and step measures, the design thickness estimate, and segment keys that survive a move, a quarter turn and a copy (J1; detectors and adjustment follow). |
 | `reliefshapes` | A relief height map built from closed shapes. |
 
 **Generation, posts and checks** ([CAM contracts](cam.md))

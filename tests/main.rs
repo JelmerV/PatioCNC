@@ -34,6 +34,7 @@ mod document_lint;
 mod draw;
 mod feeds;
 mod finish_pass;
+mod fit_joints;
 mod flute;
 mod generated_records;
 mod golden;

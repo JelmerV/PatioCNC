@@ -122,6 +122,20 @@ fn a_shape_too_narrow_for_the_flat_floor_is_carved_by_the_v_bit_alone() {
         !out.moves.iter().any(|m| m.role == ToolRole::Second),
         "nothing for the flat end mill"
     );
+    // A 90° cone just fits the 2 mm channel at a depth of 1 mm.
+    let replay = patiocnc_core::replay::replay(&out.lines, &d);
+    assert!(replay.unknown.is_empty());
+    let mut deepest = 0.0_f64;
+    for m in replay.moves.iter().filter(|m| m.cut) {
+        assert_eq!(m.role, ToolRole::Main);
+        for [_, y, z] in [m.from, m.to] {
+            if z < 0.0 {
+                assert!(-z <= (y - 20.).min(22. - y) + 0.002, "{m:?}");
+                deepest = deepest.max(-z);
+            }
+        }
+    }
+    assert!((deepest - 1.).abs() < 0.02, "depth {deepest}");
     assert!(
         out.notes.iter().any(|n| n.contains("no room")),
         "{:?}",
@@ -1009,4 +1023,55 @@ fn recommended_mill_actually_clears_a_borderline_floor() {
             .any(|m| m.cut && m.role == ToolRole::Second && (m.to[2] + 5.25).abs() < 1e-6),
         "{note}"
     );
+}
+
+#[test]
+fn zero_wall_stock_replays_both_cutters_in_the_lifted_work_frame() {
+    // A sharp 90° bit needs one mm of wall for every mm of depth.
+    // The clearing mill needs that same inset plus its own radius.
+    let mut d = project(Some(2.0), true);
+    d.stock.zr = "c".into();
+    d.stock.zm = "h".into();
+    d.stock.zh = 3.25;
+    d.ops[0].p.flat_stock = Some(0.0);
+    d.ops[0].p.flat_pass = Some(0.6);
+    d.ops[0].p.ramp = false; // Make each plunge expose the full layer increment.
+    let id = d.ops[0].p.tool2.as_deref().unwrap();
+    let radius = d.tools.iter().find(|t| t.id == id).unwrap().dia / 2.0;
+    for (air, units) in [(false, Units::Metric), (true, Units::Imperial)] {
+        d.ops[0].p.air = air;
+        let lift = if air { 10.0 } else { 0.0 };
+        let out = generate(&d, units).unwrap();
+        let r = patiocnc_core::replay::replay(&out.lines, &d);
+        assert!(r.unknown.is_empty());
+        let mut mill_depth = 0.0_f64;
+        let mut v_depth = 0.0_f64;
+        let mut min_margin = f64::INFINITY;
+        // Allow for rounding of X/Y and Z in the inch program.
+        let tol = 0.004;
+        for m in r.moves.iter().filter(|m| m.cut) {
+            for [x, y, z] in [m.from, m.to] {
+                let depth = lift - z;
+                if depth <= 0.0 {
+                    continue;
+                }
+                assert!(depth <= 2.0 + tol, "{m:?}");
+                let wall = (x - 20.).min(80. - x).min(y - 20.).min(60. - y);
+                assert!(wall >= depth - tol, "{m:?}");
+                if m.role == ToolRole::Second {
+                    assert_eq!(v_depth, 0.0, "mill returned after finishing started");
+                    assert!(depth <= mill_depth + 0.6 + tol, "{m:?}");
+                    mill_depth = mill_depth.max(depth);
+                    min_margin = min_margin.min(wall - depth - radius);
+                } else {
+                    assert_eq!(m.role, ToolRole::Main);
+                    assert!((mill_depth - 2.).abs() <= tol, "missing clearing");
+                    v_depth = v_depth.max(depth);
+                }
+            }
+        }
+        assert!((v_depth - 2.).abs() <= tol, "finish depth {v_depth}");
+        // Clearing pads its paths by 0.04 mm even with zero requested stock.
+        assert!((min_margin - 0.04).abs() <= tol, "margin {min_margin}");
+    }
 }

@@ -264,6 +264,15 @@ fn check_strategy_notes(name: &str, d: &ProjectData, notes: &[Note]) {
             let k =
                 n.op.unwrap_or_else(|| panic!("{name}: `{n}` names its operation"));
             assert_eq!(c.operation, Some(d.ops[k].id), "{name}: `{n}`");
+            // the setting is one the operation's form shows: the workspace can take the user to it
+            if let Some(setting) = c.setting {
+                let op = &d.ops[k];
+                assert!(
+                    patiocnc_core::opkind::shows(op.p.kind, setting.row(), &op.p),
+                    "{name}: `{n}` names {setting:?}, which a {:?} does not show",
+                    op.p.kind
+                );
+            }
         }
         let warn = n.text.starts_with('⚠');
         assert_eq!(
@@ -466,4 +475,46 @@ fn vcarve_holder_reach_is_a_coded_failure() {
     assert!(value(&n, "depth") > 0.2, "{n}");
     assert!(n.text.contains("the holder would reach the stock"), "{n}");
     assert_eq!(n.code.id(), "tool.holder-reach");
+}
+
+/// The flat end mill's custom feeds of an inlay are in the Custom row (its second block): the note names it and the tool role.
+#[test]
+fn the_flat_end_mills_custom_feeds_note_names_the_custom_row() {
+    use patiocnc_core::shapes::{add_operation, blank_project, new_rect};
+    let mut f = blank_project();
+    let d = &mut f.data;
+    d.loops
+        .push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
+    patiocnc_core::ids::normalize(d);
+    let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
+    assert!(add_operation(d, &sel, OpKind::Inlay).is_none());
+    let mut m = d.machine.clone().unwrap_or_default();
+    m.feed_max = Some(500.0);
+    d.machine = Some(m);
+    d.ops[0].p.custom2 = Some(patiocnc_core::model::CustomFeeds {
+        feed: Some(5000.0),
+        ..Default::default()
+    });
+    let d = f.data;
+    let out = generate_ok(&d);
+    let n = out
+        .notes
+        .iter()
+        .find(|n| n.code == NoteCode::CustomFeedsHeld && n.text.contains("(flat end mill)"))
+        .unwrap_or_else(|| panic!("{:?}", out.notes));
+    assert_eq!(n.context().setting, Some(Setting::Custom));
+    assert_eq!(n.context().role, Some(ToolRole::Second));
+    assert_eq!(n.context().operation, Some(d.ops[0].id));
+    assert!(patiocnc_core::opkind::shows(
+        OpKind::Inlay,
+        Setting::Custom,
+        &d.ops[0].p
+    ));
+    assert_eq!(
+        n.remedy(),
+        Remedy::Setting {
+            op: Some(0),
+            setting: Setting::Custom
+        }
+    );
 }

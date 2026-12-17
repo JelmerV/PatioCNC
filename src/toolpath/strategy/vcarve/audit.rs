@@ -84,7 +84,7 @@ pub(super) fn validate_emitted_move_segments(
             ))
             .tool(movement.role, id)
             .at(at)
-            .value("clamp", clamp as f64, Unit::Count)
+            .value("clamp", (clamp + 1) as f64, Unit::Count)
             .value("to_x", to[0], Unit::Mm)
             .value("to_y", to[1], Unit::Mm)
             .value("to_z", to[2], Unit::Mm)

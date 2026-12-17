@@ -96,8 +96,14 @@ fn g1b_the_program_is_the_one_of_per_operation_air_cut() {
     direct.ops[0].p.air = false;
     let parts = generate_parts(&direct, Units::Metric).unwrap();
     let export = parts[0].out.gcode();
-    assert!(export.contains("Air cut"), "the exported header warns of the air cut");
-    assert!(export.ends_with(&c), "an operation without the flag cuts in air under job.air");
+    assert!(
+        export.contains("Air cut"),
+        "the exported header warns of the air cut"
+    );
+    assert!(
+        export.ends_with(&c),
+        "an operation without the flag cuts in air under job.air"
+    );
     let sheet = html(
         &direct,
         &parts,

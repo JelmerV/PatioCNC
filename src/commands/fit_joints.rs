@@ -129,17 +129,35 @@ pub(crate) fn regroup(
     key
 }
 
+/// The group the selection is the shapes of, when it is `wanted`: shapes of that one group, in the drawing, and nothing else.
+/// Asked every frame a tool window is open and for the joints overlay, with any selection: the first shape's group settles
+/// most of them, and the rest are looked up once (not each among all the shapes).
+pub(crate) fn selected_set<'a>(
+    d: &'a ProjectData,
+    sel: &Selection,
+    wanted: impl Fn(&ShapeGroup) -> bool,
+) -> Option<&'a ShapeGroup> {
+    let first = sel.iter().next()?;
+    let grp = d.loops.iter().find(|l| l.id == *first)?.grp?;
+    let g = d
+        .groups
+        .iter()
+        .find(|g| g.id == grp)
+        .filter(|g| wanted(g))?;
+    let members: std::collections::HashSet<ObjectId> = d
+        .loops
+        .iter()
+        .filter(|l| l.grp == Some(grp))
+        .map(|l| l.id)
+        .collect();
+    sel.iter().all(|id| members.contains(id)).then_some(g)
+}
+
 /// The fitted set the selection is: shapes of one fitted set, in the drawing, and nothing else. Its group and its settings.
 pub fn selected_fit_set(d: &ProjectData, sel: &Selection) -> Option<(i64, FitParams)> {
-    let mut grp = None;
-    for id in sel {
-        let g = d.loops.iter().find(|l| l.id == *id)?.grp?;
-        if grp.is_some_and(|k| k != g) {
-            return None;
-        }
-        grp = Some(g);
-    }
-    let g = d.groups.iter().find(|g| Some(g.id) == grp)?;
+    let g = selected_set(d, sel, |g| {
+        matches!(g.generated, Some(Generated::FitJoints(_)))
+    })?;
     match &g.generated {
         Some(Generated::FitJoints(rec)) => Some((g.id, params_of(rec))),
         _ => None,

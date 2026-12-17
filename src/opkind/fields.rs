@@ -261,17 +261,14 @@ impl Setting {
         }
     }
 
-    /// The setting as a typed field of the shared vocabulary, for an operation of `kind`: limits from [`range`], the value to
-    /// start from from [`default`], the label from [`label`] where it depends on the kind. `Err` says what is missing.
-    ///
-    /// Metadata for the card renderer of Ext 7d: the card does not read it yet. Whether the row is on the card stays with
-    /// [`super::shows`] (`when` is always [`When::Always`]); `Rough` and `Finish` are on when `rOff`/`fOff` are false. The drag
-    /// step and decimals of a length are not the card's yet.
-    pub fn spec(self, kind: OpKind) -> Result<FieldSpec, NoSpec> {
+    /// What kind of value the setting holds for an operation of `kind`, with its limits from [`range`]: the control the card and
+    /// the multi-operation card draw for it (`gui/src/fields.rs`) and what its setter checks ([`super::edit::set`]). Unlike
+    /// [`Setting::spec`] it needs no value to start from, so a setting that follows the depth or a tool has one. A length drags
+    /// in steps of 0.25 mm and shows two decimals, as the card always did.
+    pub fn field_kind(self, kind: OpKind) -> Result<FieldKind, NoSpec> {
         use Setting as S;
         let (lo, hi) = range(kind, self);
-        let num = |v: Option<f64>| v.ok_or(NoSpec::NoConstantDefault);
-        let (kind_of, start) = match self {
+        Ok(match self {
             S::Shapes
             | S::Layers
             | S::Preset
@@ -293,37 +290,50 @@ impl Setting {
             | S::FinishStepover
             | S::DetailStepover => return Err(NoSpec::Percent),
             S::Dwell => return Err(NoSpec::Seconds),
-            S::Dir => (FieldKind::Choice(&DIRS), DefaultValue::Choice("climb")),
-            S::Corners => (
-                FieldKind::Choice(&CORNER_RELIEFS),
-                DefaultValue::Choice("round"),
-            ),
-            S::FinishLines => (FieldKind::Choice(&LINE_DIRS), DefaultValue::Choice("x")),
-            // what a new operation holds (`shapes::default_op_params`, the serde defaults of `OpParams`)
-            S::Ramp | S::Rough | S::Finish => (FieldKind::Bool, DefaultValue::Bool(true)),
-            S::Tabs | S::Helix | S::Air | S::Hatch => (FieldKind::Bool, DefaultValue::Bool(false)),
-            S::Tool | S::Tool2 | S::Rest => (FieldKind::Tool, DefaultValue::NoTool),
+            S::Dir => FieldKind::Choice(&DIRS),
+            S::Corners => FieldKind::Choice(&CORNER_RELIEFS),
+            S::FinishLines => FieldKind::Choice(&LINE_DIRS),
+            S::Ramp | S::Rough | S::Finish | S::Tabs | S::Helix | S::Air | S::Hatch => {
+                FieldKind::Bool
+            }
+            S::Tool | S::Tool2 | S::Rest => FieldKind::Tool,
             _ if !hi.is_finite() => return Err(NoSpec::Unbounded),
-            S::BoreAngle | S::HelixAngle | S::HatchAngle => (
-                FieldKind::Angle { min: lo, max: hi },
-                DefaultValue::Angle(num(default(kind, self))?),
-            ),
-            S::Repeat | S::TabCount => (
-                FieldKind::Count {
-                    min: lo as i64,
-                    max: hi as i64,
-                },
-                DefaultValue::Count(num(default(kind, self))? as i64),
-            ),
-            _ => (
-                FieldKind::Length {
-                    min: lo,
-                    max: hi,
-                    speed: 0.1,
-                    decimals: 2,
-                },
-                DefaultValue::Length(num(default(kind, self))?),
-            ),
+            S::BoreAngle | S::HelixAngle | S::HatchAngle => FieldKind::Angle { min: lo, max: hi },
+            S::Repeat | S::TabCount => FieldKind::Count {
+                min: lo as i64,
+                max: hi as i64,
+            },
+            _ => FieldKind::Length {
+                min: lo,
+                max: hi,
+                speed: 0.25,
+                decimals: 2,
+            },
+        })
+    }
+
+    /// The setting as a typed field of the shared vocabulary, for an operation of `kind`: its [`Setting::field_kind`], the value
+    /// to start from from [`default`], the label from [`label`] where it depends on the kind. `Err` says what is missing.
+    ///
+    /// Whether the row is on the card stays with [`super::shows`] (`when` is always [`When::Always`]); `Rough` and `Finish` are
+    /// on when `rOff`/`fOff` are false.
+    pub fn spec(self, kind: OpKind) -> Result<FieldSpec, NoSpec> {
+        use Setting as S;
+        let kind_of = self.field_kind(kind)?;
+        let num = || default(kind, self).ok_or(NoSpec::NoConstantDefault);
+        let start = match kind_of {
+            FieldKind::Choice(_) => DefaultValue::Choice(match self {
+                S::Dir => "climb",
+                S::Corners => "round",
+                _ => "x",
+            }),
+            // what a new operation holds (`shapes::default_op_params`, the serde defaults of `OpParams`)
+            FieldKind::Bool => DefaultValue::Bool(matches!(self, S::Ramp | S::Rough | S::Finish)),
+            FieldKind::Tool => DefaultValue::NoTool,
+            FieldKind::Angle { .. } => DefaultValue::Angle(num()?),
+            FieldKind::Count { .. } => DefaultValue::Count(num()? as i64),
+            FieldKind::Length { .. } => DefaultValue::Length(num()?),
+            FieldKind::Text { .. } => return Err(NoSpec::Composite),
         };
         Ok(FieldSpec {
             key: key(self),
@@ -430,7 +440,7 @@ const fn key(s: Setting) -> &'static str {
 }
 
 /// The label of a setting whose words do not depend on the kind (a translation key the card already uses).
-const fn fixed_label(s: Setting, kind: OpKind) -> &'static str {
+pub(super) const fn fixed_label(s: Setting, kind: OpKind) -> &'static str {
     use Setting as S;
     match s {
         S::Depth if matches!(kind, OpKind::Draw) => n_("Pen down"),

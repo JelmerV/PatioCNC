@@ -2,8 +2,9 @@
 //! the check every value passes before a tool sees it ([`validate`]).
 //!
 //! One vocabulary for every form (model plan K5): the registered shape tools ([`crate::tools`]) describe their parameters with
-//! it now; the operation cards' `opkind::Setting` rows describe theirs with the same kinds (`Setting::spec`, Ext 7a), which the
-//! cards read once Ext 7d gives them the renderer.
+//! it now; the operation cards' `opkind::Setting` rows describe theirs with the same kinds (`Setting::spec` and
+//! `Setting::field_kind`), which their setters check (`opkind::edit::set`, Ext 7d) and their length rows draw with the shared
+//! control.
 //! A form is a `&'static [FieldSpec]`: the order is the order on screen, the keys are stable (tests and scripts name a field by
 //! its key) and every label is a translation key. Lengths are millimetres and angles degrees, whatever the display units are:
 //! the GUI renderer (`gui/src/fields.rs`) converts at the field, as every other length field does.
@@ -201,7 +202,17 @@ pub fn validate(
     v: FieldValue,
     ctx: &FieldContext,
 ) -> Result<FieldValue, FieldError> {
-    let field = spec.label;
+    check_value(spec.kind, spec.label, v, ctx)
+}
+
+/// [`validate`] for a field known only by its kind and label (`field`, named in the error): what an operation setting's setter
+/// checks (`opkind::edit::set`), whose field has no constant default to make a [`FieldSpec`] of.
+pub fn check_value(
+    kind: FieldKind,
+    field: &'static str,
+    v: FieldValue,
+    ctx: &FieldContext,
+) -> Result<FieldValue, FieldError> {
     let range = |x: f64, min: f64, max: f64| {
         if !x.is_finite() {
             Err(FieldError::NotFinite { field })
@@ -211,7 +222,7 @@ pub fn validate(
             Ok(())
         }
     };
-    match (spec.kind, &v) {
+    match (kind, &v) {
         (FieldKind::Length { min, max, .. }, FieldValue::Length(x))
         | (FieldKind::Angle { min, max }, FieldValue::Angle(x)) => range(*x, min, max)?,
         (FieldKind::Count { min, max }, FieldValue::Count(x)) => {

@@ -154,6 +154,50 @@ fn a_kind_change_keeps_every_other_setting_and_a_save_keeps_them_too() {
     }
 }
 
+/// Ext 7e evidence (M15): with every setting of every kind set, a change to any kind and back leaves the operation's settings and
+/// what it cuts with as they were, and a save keeps them all. The flat store loses nothing on a kind change; the values it does lose
+/// are written by other paths (the model plan's 7e row and the sprint devlog's evidence note).
+#[test]
+fn every_kind_keeps_every_setting_through_any_kind_change_and_back_and_a_save() {
+    let f = profile_project();
+    let tool2 = f.data.tools[1].id.clone();
+    let mut doc = Document::new(f, String::new());
+    patiocnc_core::commands::scripted::run(&mut doc, None, |d| {
+        with_foreign_settings(&mut d.ops[0].p, &tool2)
+    })
+    .unwrap();
+    let mut pairs = 0;
+    for a in OpKind::ALL {
+        patiocnc_core::commands::scripted::run(&mut doc, None, |d| d.ops[0].p.kind = a).unwrap();
+        let before = doc.data().ops[0].p.clone();
+        let cut = patiocnc_core::toolpath::op_keys(
+            doc.data(),
+            &patiocnc_core::model::Machine::default(),
+            Units::Metric,
+        );
+        for b in OpKind::ALL.into_iter().filter(|b| *b != a) {
+            for k in [b, a] {
+                patiocnc_core::commands::scripted::run(&mut doc, None, |d| d.ops[0].p.kind = k)
+                    .unwrap();
+            }
+            assert_eq!(doc.data().ops[0].p, before, "{a:?} -> {b:?} -> {a:?}");
+            pairs += 1;
+        }
+        assert_eq!(
+            patiocnc_core::toolpath::op_keys(
+                doc.data(),
+                &patiocnc_core::model::Machine::default(),
+                Units::Metric
+            ),
+            cut,
+            "{a:?}: what it cuts with is the same"
+        );
+        let back = load_project(&save_project(doc.file()).unwrap()).unwrap();
+        assert_eq!(back.data.ops[0].p, before, "{a:?}: saved and read back");
+    }
+    assert_eq!(pairs, OpKind::ALL.len() * (OpKind::ALL.len() - 1));
+}
+
 /// Copies one group of settings from the second set onto the first.
 type Probe = fn(&mut OpParams, &OpParams);
 

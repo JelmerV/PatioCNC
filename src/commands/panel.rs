@@ -113,7 +113,8 @@ impl Intent {
 /// What an intent has to tell the person.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Note {
-    /// The finger joints do not fit the new stock thickness: the sentence that says so.
+    /// The finger joints (or other generated shapes) do not fit the new stock, or could not follow it at all: the sentence
+    /// that says so.
     Fingers(String),
     /// The new operation reuses geometry other operations cut; they keep their links.
     GeometryReused,
@@ -158,9 +159,7 @@ impl Intent {
     pub fn apply_to(&self, d: &mut ProjectData) -> Option<Note> {
         match self {
             Intent::Stock(s) => {
-                return super::project::with_refit(d, |d| d.stock = s.clone())
-                    .1
-                    .map(Note::Fingers)
+                return super::project::stock_following(d, s.clone()).map(Note::Fingers)
             }
             Intent::Clamps(v) => d.clamps = v.clone(),
             Intent::AddOperation(sel, kind) => {

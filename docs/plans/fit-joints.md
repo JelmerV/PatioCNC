@@ -1,0 +1,127 @@
+# Fit joints: joint detection and re-fitting
+
+Approved (2026-12-16): the maintainer accepted the defaults of the [decisions](#decisions). Named **Fit joints** in the app and in the code (`src/fit_joints/`, generator and tool id `fit_joints`).
+
+Downloaded flat-pack designs (laser boxes, egg-crates, tab-and-slot furniture) are drawn for one sheet thickness. PatioCNC
+cuts them from whatever the stock is, so their slots, fingers and tabs must follow the stock's thickness, the fit the person
+wants and the cutter. The maintainer's [slotfit](https://github.com/JelmerV/slotfit) does exactly this as a standalone
+Python program; this plan ports its detection and adjustment into PatioCNC's core, in Rust, as a generator ([generators that
+remember their settings](generators.md)): the detected joints of a design become adjustable sets that follow the stock
+thickness, and their design (fit, anchors, which features take part) can be changed afterwards. The algorithms below follow
+slotfit's specification (`docs/SPEC.md`, §5 and §6) and its tests. slotfit is the maintainer's own code: it is ported as
+PatioCNC code, with no separate licence entry.
+
+## Scope
+
+- **Detect** in closed shapes (drawn, imported, or in a Part): the design thickness, and the features that depend on it:
+  `finger_edge`, `slot`, `tab`, `notch`, `mortise` (v1, as slotfit §5.3), with confidence, stable keys and mates between parts.
+- **Adjust** them to a target (the stock's thickness by default), a fit (clearance) and anchors, by edge moves (slotfit §6.8):
+  straight segments move along their normals, vertices are re-intersected, untouched segments stay exactly as drawn, a joint
+  (mated features) adjusts as a whole or not at all.
+- **Remember**: the detected features, the person's overrides (feature off, own clearance, anchor) and the settings are saved
+  as the group's generator record, so the design follows later thickness changes and can be reopened and changed.
+- **Show** the detected features on the drawing (an overlay) and let the person switch them, in a tool window ("Fit joints…").
+
+## Exclusions (v1)
+
+- Captive nuts, blind housings, position links (slotfit §5.4, §6.6, §6.7): later increments, each with its own tests.
+- Kerf compensation: PatioCNC's operations already offset by the cutter; slotfit's kerf step is a laser concern.
+- Slotfit's importers, repair, templates, coupon and online server: PatioCNC has its own import path (Ext 6) and Box tool.
+- Corner reliefs are not re-implemented: PatioCNC's `joints::reliefs` (dogbone, T-bone) is reused; slotfit's corner
+  allowance and `auto` placement (§7.4, §7.5) are an increment that extends it.
+- Curved walls: a feature with a curved wall is `not_adjustable` with the reason (slotfit's rule), except rigid round slot
+  bottoms and stadium ends, which move with their line.
+
+## Where the code stands
+
+| Fact | Where |
+|---|---|
+| Shapes are integer polylines (1/1000 mm), arcs flattened into short segments; rectangles and circles keep `rc`/`cr` | `model::LoopData` |
+| Finger joints made by the Fingers tool carry `FingerSpec` and follow the thickness through the registry | `src/generators/fingers.rs` |
+| Dogbone and T-bone reliefs for a cutter | `joints::reliefs`, `tools::corners` |
+| Generator registry with explicit parameters, Part scope and saved records | [generators plan](generators.md) 5f, 5g |
+| Import passes that offer a tool without applying it | [editing plan phase 6](editing.md#phase-6--importers-import-passes-and-checks-m) |
+| Overlays in paint order with a View switch | `gui/src/canvas/overlays/` |
+
+## Design
+
+### Geometry (J1)
+
+Detection works on **segments**, not points: each closed polyline is turned into straight runs (collinear points within
+`parallel_tolerance` merged) and **rigid runs** (a chain of short segments that approximates an arc: a round slot bottom, a
+stadium end, a lead-in). A segment id is (shape id, index of its first point from the canonical start: the point nearest the
+loop's bounding-box lower-left corner, walking counter-clockwise), so ids are stable across moves and reopening. Shapes inside
+another shape of the same part (holes, mortises) belong to it; a part is an outer shape with its holes.
+
+### Measures and the design thickness (J1)
+
+As slotfit §5.2: U patterns give gap measures (the width of a notch) and step measures (the depth of a notch or a
+protrusion); closed rectangles and stadiums inside a part give gap measures. Measures from 0.8 to 30 mm are clustered by
+`cluster_bandwidth`; a gap-only and a step-only cluster close together pair up (`design`, `design_gap`: a built-in fit);
+clusters are scored (count, both kinds, near a stock thickness of the machine's material list) and the best becomes the
+first thickness group, others above a ratio become groups too. The person can type the design thickness instead.
+
+### Features, keys, confidence, mates (J2)
+
+Detectors in slotfit's order (`finger_edge`, `slot`, `tab`, `notch`, `mortise`); a segment claimed by one feature is not used
+again. Each feature has the record of slotfit §5.6 (kind, group, roles of its segments, measure, confidence, status), and a
+**key**: a hash of kind, the part's size and its segment end points relative to the part's lower-left corner (rounded), so a
+moved or copied part keeps its keys and an override applies to every identical part. Confidence and **mates** as slotfit §5.7
+(cross-lap slots, a tab edge and its row of mortises, complementary finger edges); mates are recorded only when unambiguous.
+
+### Adjustment (J3)
+
+As slotfit §6.1–§6.3 and §6.8, per thickness group: `target` (default: the stock's thickness), `fit` (press, snug, slip,
+loose or custom clearance; router values, since PatioCNC cuts with a router), `width_anchor` (centre, left, right),
+`depth_anchor` (keep outside, keep inside), `depth_offset`. Width features get `w = target + clearance`; depth features
+`d = target + depth_offset`; each feature becomes edge moves; regeneration moves lines, re-intersects vertices, refuses
+conflicts and collapsing segments (the feature and its joint keep their geometry, with the reason); untouched segments are
+unchanged. The result is deterministic: the same design and settings give the same points.
+
+### As a generator (J4)
+
+A `fit_joints` generator (registry, [generators plan](generators.md)): one set per fitted group of shapes (a group or a Part
+whose record is `Fitted`). The record keeps the **design as drawn** (the original outlines, so every refit starts from the
+drawing and never from an earlier refit: no drift), the groups' settings, the detected features by key with their
+overrides, and a fingerprint of the drawn design. It reads `StockThickness` (when `target` follows the stock) and its own
+settings; a thickness change refits in the same step, ids kept; an explicit edit (the tool's OK) re-detects or re-fits with
+new settings. A member changed by hand since (other than moved, turned or mirrored as a whole, found as for fingers) detaches
+the set with a note, or with "Fit joints…" again detects afresh from the shapes as they are.
+
+### Interface (J5)
+
+- **Fit joints…** (a registered shape tool on the selection, or on an imported group): shows what was found ("3.0 mm design,
+  24 finger edges, 4 slots, 2 parts with tabs"), the design thickness (editable), the target (the stock, or a number), fit,
+  anchors, and per feature on/off and own clearance (click a feature in the drawing while the window is open). OK writes the
+  record and the fitted shapes as one undo step.
+- **Overlay** `joints`: the detected features of the selected fitted set, coloured by kind, dimmed when off, red with the
+  reason when not adjustable; hovering shows the measure and its mates.
+- **Import pass** (after Ext 6): an import whose shapes hold at least one thickness group with enabled features offers
+  "Fit joints to the stock" (never applied automatically).
+
+## Decisions
+
+- **S1 Where it applies.** On any closed shapes, through the tool; plus the import offer once Ext 6 has import
+  passes.
+- **S2 What a fitted set saves.** The drawn design (original outlines) in the record, so refits never drift. It
+  doubles the saved points of a fitted design; the alternative (refit from the current shapes) drifts with rounding.
+- **S3 Fit presets.** Slotfit's router values (press 0.00, snug +0.10, slip +0.20, loose +0.40 mm).
+- **S4 Name.** "Fit joints" in the app; `fit_joints` in the code (`src/fit_joints/`, `tools::fit_joints`, the `fit_joints` generator, the `joints` overlay).
+- **S5 Test corpus.** slotfit's sample designs (`box-3mm.svg`, `egg-crate-3mm.dxf`) and their expected counts
+  in `tests/fixtures/fit_joints/`, plus designs made by PatioCNC's own Box and Fingers tools.
+
+## Increments
+
+Each one PR, in order. J1–J3 are core only (no GUI, no file format); J4 needs the generators plan's 5f and 5g.
+
+| Step | Needs | Files | Acceptance |
+|---|---|---|---|
+| J0 decisions | — | this page | S1–S5 answered (done) |
+| J1 segments, measures, thickness | J0 | `src/fit_joints/{mod,segments,measures,thickness}.rs`, `tests/fixtures/fit_joints/` | design thickness of the corpus as slotfit finds it (3.0 mm for both samples); measures and clusters for a PatioCNC box at 6, 12, 18 mm; keys stable under move, turn and copy |
+| J2 detectors, keys, confidence, mates | J1 | `src/fit_joints/{detect,mates}.rs` | feature counts of slotfit's expected files (box: 24 finger edges; egg-crate: 24 slots); enabled features; mates of a box's finger edges and an egg-crate's cross-laps |
+| J3 adjustment | J2 | `src/fit_joints/{adjust,moves}.rs` | box sample refitted to 4 mm: every slot width `4 + clearance`, finger depth 4, untouched segments identical; anchors; a conflict rolls back its joint with the reason; deterministic output |
+| J4 generator and record | J3, generators 5f and 5g | `src/generators/fit_joints.rs`, `src/model.rs` (record variant) | thickness change refits from the drawn design in one undo step, ids kept; round trip 3 → 4 → 3 mm gives the drawing back; hand edit detaches; record round-trips |
+| J5 tool, overlay | J4 | `src/tools/fit_joints.rs`, `gui/src/canvas/overlays/joints.rs`, toolhost form | tool contract tests (E1, E2); overlay memo; screenshots of the window and overlay in both themes |
+| J6 later | J5 | — | captive nuts, position links, blind housings, corner allowance and `auto` relief placement, the import offer |
+
+Rollback: J1–J3 add a module nothing else calls; J4 and J5 are one registry entry and one tool entry each.

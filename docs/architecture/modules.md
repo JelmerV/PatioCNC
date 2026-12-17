@@ -13,7 +13,8 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `modes` | The closed string modes (`XyZero` for `zr`, `ZZero` for `zm`, `CutDir` for `dir`): exact wire strings and the policy for unknown values; the stored strings stay as written. |
 | `ids` | Shape id normalization on load and fresh ids. |
 | `document` | The open project and its only edit boundary: typed batches, undo/redo, selection, versions, save state, syncs, the refresh of linked features ([editing](document.md#editing-and-saved-state)). |
-| `commands/` | The named application commands that build typed batches for `Document` (`linked`: placing and changing linked features; `panel`: what the project panel's cards ask for). |
+| `commands/` | The named application commands that build typed batches for `Document` (`linked`: placing and changing linked features; `panel`: what the project panel's cards ask for; `regen`: an edit and what generated shapes follow it as one step, explicit regeneration, and staged plans committed only at their edit version). |
+| `generators` | Dependency-driven generators (Ext 5): the registry (`DynGenerator`, `REGISTRY`), typed `Dependency`s, the `DependencyIndex` that finds what an edit touched and orders it (cycles refused), and the all-or-nothing coordinator (`follow`, `Limits`); `fingers`: finger joints cut again for a new stock thickness (the stock commands run it). `Document` knows no generator. |
 | `history`, `fingerprint` | Undo/redo scopes (Drawing / Project / Both) and the inverse journal of typed changes; per-part fingerprints. |
 | `changes` | What changed between two project states, in words: history step names and the comparison with the saved file. |
 | `selection` | Selection units, group and ungroup, `SelItem` from an id. |
@@ -68,6 +69,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `toollib`, `setup`, `sample`, `setupsheet` | Tool libraries; first-run setup; sample projects; the printable setup sheet. |
 | `backup` | Export and import of the whole app setup (`.patiobackup`); [setup recovery](../user/recovery.md). |
 | `persist`, `legacy` | Atomic writes and unreadable-config protection; PutiaCNC name translation ([compatibility](../legacy.md)). |
+| `persistence/` | The one project loader, `load_project_with_report` (`load_project` without its notes), with `compat`, its rules for older shapes of a project file, and `validate_and_normalize`, the current-format stage `Document::new` shares; the save adapter `save_to`/`to_wire` (name from the file stem, unused tools dropped) ([compatibility](../legacy.md), [persistence plan](../plans/persistence.md)). |
 | `i18n`, `i18n_tools` | Translated UI text (G-code comments stay English: the replay reads them); translator tooling. |
 | `bin/` | The CLIs: `patio-gcode` (project in, G-code out; `--check-post`) and `patio-i18n`. |
 

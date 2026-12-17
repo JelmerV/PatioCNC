@@ -9,6 +9,7 @@ use crate::history::Scope;
 use crate::model::{GridArray, PartDef, PartInstance, TabPt};
 
 mod panel_intents;
+mod regen;
 
 fn op1() -> OperationId {
     OperationId::from_wire(1).expect("non-zero")

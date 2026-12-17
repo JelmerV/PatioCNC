@@ -1,6 +1,5 @@
 //! What the app remembers between runs (settings.json in the config folder): window size and place,
 //! which panels are open, view options, the folders last used and the recent files.
-use patiocnc_core::i18n::tr_f;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -129,13 +128,8 @@ pub fn read_config<T>(
     match patiocnc_core::persist::read_config(p, parse) {
         Ok(v) => v,
         Err(e) => {
-            let file = e.file.display().to_string();
-            let msg = match &e.kept {
-                Some(k) => tr_f("{file} could not be read ({e}): it was kept as {kept} and PatioCNC starts from the defaults.", &[("file", &file), ("e", &e.error), ("kept", &k.display())]),
-                None => tr_f("{file} could not be read ({e}), nor kept aside: it will be replaced by the defaults.", &[("file", &file), ("e", &e.error)]),
-            };
             if let Ok(mut n) = NOTES.lock() {
-                n.push(msg);
+                n.push(e.note());
             }
             None
         }

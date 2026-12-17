@@ -645,6 +645,7 @@ pub mod modify;
 pub mod panel;
 pub mod parts;
 pub mod project;
+pub mod regen;
 pub mod tabs;
 pub mod tools;
 pub mod trim;

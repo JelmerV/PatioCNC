@@ -104,20 +104,37 @@ pub fn add_inlay(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, Edi
     })
 }
 
-/// Refits finger joints when `f` changed the stock thickness, in the same working copy: one undo puts the thickness and
-/// the fingers back together (2b-3).
-pub(super) fn with_refit<R>(
+/// The stock becomes `stock` on `d`, and the generated shapes that read it follow (`crate::generators`: finger joints cut
+/// again for a new thickness), in the same working copy, so one undo puts the stock and the shapes back together. Returns a
+/// note when a set does not fit the new stock (it keeps its shapes). When the generators refuse the change as a whole, the
+/// stock stays as it was and the note says why: nothing changes. Only the thickness is followed: no registered generator
+/// reads the stock's size, and the stock card sets a new size directly (`panel::Intent::changes`); a generator that reads
+/// it needs both to follow it.
+pub(super) fn stock_following(
     d: &mut crate::model::ProjectData,
-    f: impl FnOnce(&mut crate::model::ProjectData) -> R,
-) -> (R, Option<String>) {
-    let t0 = d.stock.t;
-    let r = f(d);
-    let msg = if (d.stock.t - t0).abs() > 1e-12 {
-        super::generate::refit_fingers(d, d.stock.t)
-    } else {
-        None
-    };
-    (r, msg)
+    stock: crate::model::Stock,
+) -> Option<String> {
+    use crate::generators::{follow, Dependency, Limits, Touched, REGISTRY};
+    let old = std::mem::replace(&mut d.stock, stock);
+    let mut touched = Vec::new();
+    if (d.stock.t - old.t).abs() > 1e-12 {
+        touched.push(Dependency::StockThickness);
+    }
+    let never = std::sync::atomic::AtomicBool::new(false);
+    match follow(
+        REGISTRY,
+        d,
+        &Touched::of(touched),
+        &[],
+        &never,
+        Limits::default(),
+    ) {
+        Ok(done) => done.note(),
+        Err(e) => {
+            d.stock = old;
+            Some(e.to_string())
+        }
+    }
 }
 
 /// The stock becomes `stock`, as one step or (`continuous`) a frame of the open gesture; finger joints follow a new
@@ -127,7 +144,7 @@ pub fn set_stock(
     stock: crate::model::Stock,
     continuous: bool,
 ) -> Result<Outcome<Option<String>>, EditError> {
-    let f = |d: &mut crate::model::ProjectData| with_refit(d, |d| d.stock = stock).1;
+    let f = |d: &mut crate::model::ProjectData| stock_following(d, stock);
     if continuous {
         super::run_continuous(doc, None, f)
     } else {

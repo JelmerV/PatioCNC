@@ -229,60 +229,64 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Export G-code", ctx.content_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Export G-code"), true) { close = true; }
-        ui.add_space(8.0);
-        if review(ui,&app.doc,&mut app.tp){app.ui.win.checks=true;close=true;}
-        // the post that writes the file, and what to know about it before saving
-        let can_split = app.can_split();
-        let split = can_split && app.ui.export_split != Split::One;
-        match post_info(ui.ctx(), app, split) {
-            Ok(info) => {
-                egui::Grid::new("export_post").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
-                    ui.label(egui::RichText::new(tr("Post")).strong());
-                    ui.label(&info.post_name);
-                    ui.end_row();
-                    ui.label(egui::RichText::new(tr("File type")).strong());
-                    let ext = if info.extension.is_empty() { tr("no extension").to_string() } else { format!(".{}", info.extension) };
-                    ui.label(tr_f("{ext}, {ending} line endings", &[("ext", &ext), ("ending", &patiocnc_core::post::describe::line_ending_name(info.line_ending))]));
-                    ui.end_row();
-                });
-                if !info.warnings.is_empty() {
-                    ui.add_space(4.0);
-                    for w in &info.warnings { crate::msg::line(ui, crate::app::Level::Warning, w); }
+        // everything between the header and the buttons scrolls when the window is too short for it, so Export… and Cancel stay
+        // on screen at 1354 × 640 (U0 audit P1-1); the buttons' row, its spinner and the space around it take 40 points
+        crate::csd::scroll(ui, 96.0 + 40.0, |ui| {
+            ui.add_space(8.0);
+            if review(ui,&app.doc,&mut app.tp){app.ui.win.checks=true;close=true;}
+            // the post that writes the file, and what to know about it before saving
+            let can_split = app.can_split();
+            let split = can_split && app.ui.export_split != Split::One;
+            match post_info(ui.ctx(), app, split) {
+                Ok(info) => {
+                    egui::Grid::new("export_post").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+                        ui.label(egui::RichText::new(tr("Post")).strong());
+                        ui.label(&info.post_name);
+                        ui.end_row();
+                        ui.label(egui::RichText::new(tr("File type")).strong());
+                        let ext = if info.extension.is_empty() { tr("no extension").to_string() } else { format!(".{}", info.extension) };
+                        ui.label(tr_f("{ext}, {ending} line endings", &[("ext", &ext), ("ending", &patiocnc_core::post::describe::line_ending_name(info.line_ending))]));
+                        ui.end_row();
+                    });
+                    if !info.warnings.is_empty() {
+                        ui.add_space(4.0);
+                        for w in &info.warnings { crate::msg::line(ui, crate::app::Level::Warning, w); }
+                    }
                 }
+                Err(e) => { crate::msg::line(ui, crate::app::Level::Error, &e); }
             }
-            Err(e) => { crate::msg::line(ui, crate::app::Level::Error, &e); }
-        }
-        ui.add_space(8.0);
-        if can_split {
-            ui.label(egui::RichText::new(tr("Split into")).strong());
+            ui.add_space(8.0);
+            if can_split {
+                ui.label(egui::RichText::new(tr("Split into")).strong());
+                ui.add_space(4.0);
+                for (mode, label, sub) in OPTIONS {
+                    crate::theme::components::input_scope(ui, |ui| ui.radio_value(&mut app.ui.export_split, mode, tr(label)));
+                    ui.indent(label, |ui| { ui.add(egui::Label::new(egui::RichText::new(tr(sub)).color(ui.visuals().weak_text_color()).small())); });
+                    ui.add_space(3.0);
+                }
+                ui.add_space(10.0);
+            }
+            let files = file_list(&app.doc, &mut app.tp, if can_split { app.ui.export_split } else { Split::One }, &name);
+            ui.label(egui::RichText::new(if files.len() == 1 { tr("File").to_string() } else { tr_f("{n} files", &[("n", &files.len())]) }).strong());
             ui.add_space(4.0);
-            for (mode, label, sub) in OPTIONS {
-                crate::theme::components::input_scope(ui, |ui| ui.radio_value(&mut app.ui.export_split, mode, tr(label)));
-                ui.indent(label, |ui| { ui.add(egui::Label::new(egui::RichText::new(tr(sub)).color(ui.visuals().weak_text_color()).small())); });
-                ui.add_space(3.0);
-            }
-            ui.add_space(10.0);
-        }
-        let files = file_list(&app.doc, &mut app.tp, if can_split { app.ui.export_split } else { Split::One }, &name);
-        ui.label(egui::RichText::new(if files.len() == 1 { tr("File").to_string() } else { tr_f("{n} files", &[("n", &files.len())]) }).strong());
-        ui.add_space(4.0);
-        let total: f64 = files.iter().map(|f| f.1).sum();
-        egui::Grid::new("export_files").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-            for (n, t) in &files {
-                ui.label(egui::RichText::new(n).monospace());
-                ui.label(egui::RichText::new(fmt_time(*t)).monospace());
-                ui.end_row();
-            }
-            if files.len() > 1 {
-                ui.label(egui::RichText::new(tr("Total")).strong());
-                ui.label(egui::RichText::new(fmt_time(total)).monospace().strong());
-                ui.end_row();
+            let total: f64 = files.iter().map(|f| f.1).sum();
+            egui::Grid::new("export_files").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+                for (n, t) in &files {
+                    ui.label(egui::RichText::new(n).monospace());
+                    ui.label(egui::RichText::new(fmt_time(*t)).monospace());
+                    ui.end_row();
+                }
+                if files.len() > 1 {
+                    ui.label(egui::RichText::new(tr("Total")).strong());
+                    ui.label(egui::RichText::new(fmt_time(total)).monospace().strong());
+                    ui.end_row();
+                }
+            });
+            if split {
+                ui.add_space(6.0);
+                ui.add(egui::Label::new(egui::RichText::new(tr("Each file starts the spindle, goes to the safe height and ends safely on its own. Files after the first say at the top what to do before you start them. A tool change or pause between files is the end of a file, not an M0.")).color(ui.visuals().weak_text_color()).small()));
             }
         });
-        if split {
-            ui.add_space(6.0);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Each file starts the spindle, goes to the safe height and ends safely on its own. Files after the first say at the top what to do before you start them. A tool change or pause between files is the end of a file, not an M0.")).color(ui.visuals().weak_text_color()).small()));
-        }
         ui.add_space(10.0);
         let checks_pending = app.tp.jobs.checks_job.is_some() || app.tp.state.checks_ver != app.tp.state.out_ver;
         let waiting = app.gen_stale() || (app.tp.state.output.is_some() && checks_pending);

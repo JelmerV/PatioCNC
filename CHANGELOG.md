@@ -92,6 +92,19 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **Operations by layer**: an operation can cut whole layers (Edit shapes… → *Cut whole layers* on its card). Everything on a ticked
   layer is cut, also what is drawn on it later, Part shapes and hidden layers included, and a shape that is also linked by hand is
   cut once. The Layers list says which operations cut each layer.
+- **A box remembers its settings.** The plates of a box made with Generate → Box are one group that keeps the settings it was made
+  with. Select a plate and open the Box window again to edit the box: OK makes it again with the new sizes, dividers or lid, each
+  plate where it stands (also one you moved, turned or mirrored), as one step to undo. A new plate goes to the right of the box,
+  clear of what is drawn there, and a note says so when larger plates came to lie over one another. With *Follow the stock's
+  thickness* (on by default) a new stock thickness makes the box again for it, its outside cut's depth too. A plate you changed
+  by hand leaves the box and keeps its outline.
+- **Text along a shape follows the shape.** A text set along a shape remembers that shape: move, resize or edit the shape and the
+  letters are laid along it again in the same step, also inside a Part. Letters you moved or edited yourself stay as they are; a
+  note says the text no longer follows, and one says so when the text's font is not on this computer.
+- **A relief from shapes keeps its recipe.** It remembers the shapes and settings it was built from. *Edit…* in its card (or the
+  Relief from shapes window with nothing selected) shows them, and OK builds it again. When its shapes change, the card says
+  the relief is out of date and offers *Rebuild* (worked out in the background, back at the shapes' place and at full size) or
+  *Keep as is*. Export waits while a 3D relief operation would carve an out-of-date relief, in the app and in `patio-gcode`.
 
 ### Operations
 

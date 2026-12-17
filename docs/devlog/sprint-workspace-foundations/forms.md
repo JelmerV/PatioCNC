@@ -37,11 +37,12 @@ Newest last. Each entry names the commit it is about.
 
 - **U3b core tables** (PR #205). `opkind::section` (`src/opkind/section.rs`) gives every setting one `Section`: `Header`
   (only `Preset`), then the body sections Shapes, Tool, Depth, Path, Entry and holding, At the machine, as the plan's table
-  recommends; rows it does not name are placed in the function's doc (`BoreAngle`, the relief steps and `HatchLines` in Path,
-  `Tabs` in Entry). A test checks every row of `Setting::ROWS` has exactly one section and fields follow their row.
+  recommends; the one row it does not name, `BoreAngle`, is in Path. A test checks every row of `Setting::ROWS` has exactly one section and fields follow their row.
   `src/opstate.rs` decides one `OpState` per operation from a small boundary, `OpSignals { stale, refused, errors, warnings,
   nothing }`, first match wins (Updating > Error > Warning > Nothing to cut > Up to date; table-driven pairwise test).
-  `opstate::signals` fills it from `stale::stale_ops` and `checks::Finding` (`EmptyOperation`/`AllSkipped` with an operation
-  become "Nothing to cut", not warnings). Core has no rule that a finding blocks export (every finding is an "Export anyway"
+  `opstate::signals(now, drawing, Some(Made { data, stale, findings }), blocks)` fills it from `checks::drawing(now)` and the
+  toolpath on screen (`stale::stale_ops` and `checks::run`, both indexed by the project the toolpath was made from), matching
+  operations by id: one added since, or listed stale, is Updating. An `EmptyOperation` finding is "Nothing to cut", not a
+  warning: `AllSkipped` when `opstate::all_skipped` finds its shapes only on skipped Part instances, else `NoShapes`. Core has no rule that a finding blocks export (every finding is an "Export anyway"
   warning today), so the caller passes `blocks`. R4.1 can later feed the same fields (`OpSignals::add(Weight::…)`, `refused`,
   `Nothing::NoToolpath`) from its typed diagnostics without this module holding a diagnostic model. No GUI, CAM or golden change.

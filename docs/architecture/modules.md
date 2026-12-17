@@ -61,7 +61,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `replay`, `verify`, `crosscheck`, `summary` | The final text read back independently: 3D replay, safety and ATC checks, motion cross-check, summary. No shared code with `toolpath` or `post`. |
 | `checks` | Ordered drawing and CAM checks. `CHECKS` binds each stable ID to a typed stage. Drawing receives the document, CAM limits and contact replay share the expanded cutting view. The workspace Checks list (U4a) is to adapt these results; the verifier stays a separate reader. |
 | `stale`, `gcodelink`, `path_cues` | Which operations an edit made stale; G-code line ↔ preview step; direction cues for the canvas. |
-| `opstate` | One state per operation (Updating, Error, Warning, Nothing to cut, Up to date), first match wins, from `OpSignals`: the stale set, the findings and what generation reported. |
+| `opstate` | One state per operation (Updating, Error, Warning, Nothing to cut, Up to date), first match wins, from `OpSignals`: the stale set and findings of the toolpath on screen (matched to the current operations by id), the drawing findings and what generation reported. |
 
 **Machines, setup and translation**
 

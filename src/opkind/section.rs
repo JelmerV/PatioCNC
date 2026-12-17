@@ -67,10 +67,10 @@ impl Section {
 /// The section a setting sits in, whatever the kind (a kind that lacks the setting does not show it: [`super::shows`]). A field within
 /// a row sits where its row does ([`Setting::row`]).
 ///
-/// The plan's table names most rows; the others are placed here: the bore's helix angle (`BoreAngle`) is how the cutter moves down the
-/// hole, so *Path*, not *Entry* (where the helical entry of other kinds is); a relief's steps on or off (`Rough`, `Finish`) and their
-/// stepovers, leave and line direction (also a photo V-carve's line spacing and direction) are *Path*; `Tabs` sits with `TabLayout` in
-/// *Entry and holding*; `HatchLines` with `Hatch` in *Path*. `Preset` is in the [`Section::Header`].
+/// This is the plan's recommended table (`docs/plans/workspace-layout.md`, "Operation settings"; its "Rough…, Finish…" are the relief
+/// steps' rows, which also hold a photo V-carve's line spacing and direction). The one row it does not name, the bore's helix angle
+/// (`BoreAngle`), is how the cutter moves down the hole, so *Path*, not *Entry* (where the helical entry of other kinds is). `Preset`
+/// is in the [`Section::Header`].
 pub const fn section(s: Setting) -> Section {
     use Section as X;
     use Setting as S;
@@ -181,21 +181,68 @@ mod tests {
     fn the_plan_assignment() {
         use Section as X;
         use Setting as S;
-        for (s, x) in [
-            (S::Shapes, X::Shapes),
-            (S::PieceStock, X::Shapes),
-            (S::Custom2, X::Tool),
-            (S::FinishPass, X::Depth),
-            (S::Lift, X::Depth),
-            (S::WallLeave, X::Path),
-            (S::DetailStepover, X::Path),
-            (S::CornerSlow, X::Path),
-            (S::Tabs, X::Entry),
-            (S::Lead, X::Entry),
-            (S::Pause, X::Machine),
-            (S::Air, X::Machine),
-        ] {
-            assert_eq!(section(s), x, "{s:?}");
+        // every setting the plan's table names (docs/plans/workspace-layout.md, "Operation settings"), and the header's preset
+        let table: [(X, &[S]); 7] = [
+            (X::Header, &[S::Preset]),
+            (X::Shapes, &[S::Shapes, S::Layers, S::Piece, S::PieceStock]),
+            (
+                X::Tool,
+                &[S::Tool, S::Tool2, S::Rest, S::Custom, S::Custom2],
+            ),
+            (
+                X::Depth,
+                &[
+                    S::Depth,
+                    S::PassDepth,
+                    S::Flat,
+                    S::FlatPass,
+                    S::Lift,
+                    S::FinishPass,
+                ],
+            ),
+            (
+                X::Path,
+                &[
+                    S::Dir,
+                    S::Corners,
+                    S::WallLeave,
+                    S::Fit,
+                    S::FlatStock,
+                    S::FlatCusp,
+                    S::Join,
+                    S::Hatch,
+                    S::HatchLines,
+                    S::Repeat,
+                    S::Dwell,
+                    S::Rough,
+                    S::RoughStepover,
+                    S::RoughLeave,
+                    S::Finish,
+                    S::FinishStepover,
+                    S::FinishLines,
+                    S::DetailStepover,
+                    S::FluteProfile,
+                    S::FlutePattern,
+                    S::Clearing,
+                    S::Adaptive,
+                    S::Trochoidal,
+                    S::CornerSlow,
+                ],
+            ),
+            (
+                X::Entry,
+                &[S::Ramp, S::Tabs, S::TabLayout, S::Helix, S::Lead],
+            ),
+            (X::Machine, &[S::Air, S::Pause]),
+        ];
+        for (x, rows) in table {
+            for &s in rows {
+                assert_eq!(section(s), x, "{s:?}");
+            }
         }
+        let named: usize = table.iter().map(|(_, r)| r.len()).sum();
+        // the one row the plan leaves to this function
+        assert_eq!(section(S::BoreAngle), X::Path);
+        assert_eq!(named + 1, Setting::ROWS.len());
     }
 }

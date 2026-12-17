@@ -333,3 +333,42 @@ fn an_override_shows_its_reset_button_and_says_when_it_was_used() {
     assert!(out.rows[0].changed);
     assert_eq!(v, 3.0);
 }
+
+/// A wider label column (a card's, `label_min`) leaves less room on the line: a row that would share the line of the row
+/// before gets its own when the two no longer fit, rather than running past the edge.
+#[test]
+fn a_wider_label_column_moves_a_row_beside_to_its_own_line() {
+    let ctx = styled(11.0 * 96.0 / 72.0);
+    let lines = |label_min: f32| {
+        let (mut a, mut b) = (10.5, 1.75);
+        let mut out = SectionOutput::default();
+        for i in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(460.0, 600.0))),
+                time: Some(0.1 * (i + 1) as f64),
+                ..Default::default()
+            };
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    out = Section::new("beside")
+                        .label_min(label_min)
+                        .number("depth", "Depth", LENGTH, &mut a)
+                        .number("pass", "Pass", LENGTH, &mut b)
+                        .reset(2.0)
+                        .beside()
+                        .show(ui);
+                });
+            });
+        }
+        let r = &out.rows;
+        let right = r
+            .iter()
+            .filter_map(|x| x.reset_slot)
+            .map(|s| s.right())
+            .fold(r[1].rects.1.right(), f32::max);
+        assert!(right <= 460.0, "nothing runs past the edge ({right})");
+        (r[1].rects.1.top() - r[0].rects.1.top()).abs() < 1.0
+    };
+    assert!(lines(0.0), "Depth and Pass share a line");
+    assert!(!lines(160.0), "with a wider label column Pass gets its own");
+}

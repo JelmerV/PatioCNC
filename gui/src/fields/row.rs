@@ -306,19 +306,19 @@ impl<'a> Section<'a> {
     /// Measures every row and draws the section.
     pub fn show(self, ui: &mut Ui) -> SectionOutput {
         let avail = ui.available_width();
-        let mut plan = Plan::new(ui, &self.rows, avail, false);
-        let mut label_min = self.label_min;
+        // the section's own layout first; the group's, and a wider label column, can change it
+        let own = Plan::new(ui, &self.rows, avail, false, 0.0);
+        let (mut stack, mut label_min) = (false, self.label_min);
         if let Some(g) = self.group {
-            let shared = Group::meet(ui, g, plan.stacked, plan.label_w);
-            if shared.stacked && !plan.stacked {
-                plan = Plan::new(ui, &self.rows, avail, true);
-            }
+            let shared = Group::meet(ui, g, own.stacked, own.label_w);
+            stack = shared.stacked;
             label_min = label_min.max(shared.label_w);
         }
-        if !plan.stacked && plan.label_w < label_min {
-            let room = avail - plan.gap - plan.need;
-            plan.label_w = plan.label_w.max(label_min.min(room));
-        }
+        let plan = if stack || label_min > own.label_w {
+            Plan::new(ui, &self.rows, avail, stack, label_min)
+        } else {
+            own
+        };
         let id = ui.make_persistent_id(self.salt);
         let mut out = SectionOutput {
             stacked: plan.stacked,
@@ -406,12 +406,12 @@ struct Plan {
     inline: Vec<bool>,
     /// Each row's label width on one line.
     label_one: Vec<f32>,
-    /// The widest line of control, unit and reset slot.
-    need: f32,
 }
 
 impl Plan {
-    fn new(ui: &Ui, rows: &[Row], avail: f32, stack: bool) -> Plan {
+    /// `stack`: put the labels above whatever fits; `label_min`: the label column side by side is at least this wide (as
+    /// far as the room allows).
+    fn new(ui: &Ui, rows: &[Row], avail: f32, stack: bool, label_min: f32) -> Plan {
         let s = theme::text_scale(ui.ctx());
         let (gap, small_gap, row_gap) = (GAP * s, space::XS * s, ROW_GAP * s);
         let font = egui::TextStyle::Body.resolve(ui.style());
@@ -515,7 +515,7 @@ impl Plan {
         let label_w = if stacked {
             avail
         } else {
-            widest.min(room.max(0.0))
+            widest.max(label_min).min(room.max(0.0))
         };
         // a row beside another shares its line when the label column, the first control and the second row fit
         let inline = rows
@@ -543,7 +543,6 @@ impl Plan {
             row_gap,
             inline,
             label_one,
-            need,
         }
     }
 }

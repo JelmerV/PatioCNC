@@ -88,3 +88,63 @@ fn the_form_gives_the_settings_back_that_a_set_keeps() {
         "3:off,fit=loose"
     );
 }
+
+/// slotfit's box sample joined with Clean up, on stock 4 mm thick, every shape selected.
+fn sample() -> crate::document::Document {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/fit_joints/box-3mm.svg"
+    );
+    let loops = crate::svg::import(&std::fs::read(path).unwrap())
+        .unwrap()
+        .loops;
+    let o = crate::cleanup::Options {
+        join: true,
+        duplicates: true,
+        tiny: true,
+        tol: 0.05,
+    };
+    let mut f = crate::shapes::blank_project();
+    f.data.loops = crate::cleanup::clean(&loops, None, o).0;
+    f.data.stock.t = 4.0;
+    crate::ids::normalize(&mut f.data);
+    let mut doc = crate::document::Document::new(f, String::new());
+    doc.set_selection(doc.data().loops.iter().map(|l| l.id).collect());
+    doc
+}
+
+fn runs() -> (usize, usize) {
+    use crate::generators::fit_joints::memo;
+    (
+        memo::DETECTIONS.with(std::cell::Cell::get),
+        memo::ADJUSTS.with(std::cell::Cell::get),
+    )
+}
+
+#[test]
+fn a_typed_value_costs_one_detection_and_one_fit_for_the_plan_and_the_window_together() {
+    use crate::tools::ShapeTool;
+    let doc = sample();
+    let mut v = Values::defaults(FIELDS);
+    let ctx = FieldContext::default();
+    let plan = |v: &Values| FIT_JOINTS.plan(&ToolContext::of(&doc), v).unwrap();
+    crate::generators::fit_joints::memo::clear();
+    let (d, a) = runs();
+    let first = plan(&v);
+    let shown = found(doc.data(), doc.selection(), Some(&v)).unwrap();
+    assert_eq!(runs(), (d + 1, a + 1), "the plan and the window share one");
+    // another value typed (the sample has finger edges only: an offset makes them deeper): the same detection, one more fit
+    v.set(DEPTH_OFFSET, FieldValue::Length(0.5), &ctx).unwrap();
+    let second = plan(&v);
+    let deeper = found(doc.data(), doc.selection(), Some(&v)).unwrap();
+    assert_eq!(runs(), (d + 1, a + 2));
+    assert_ne!(first.edits, second.edits);
+    assert_ne!(shown.marks, deeper.marks);
+    // and what is kept is what a new run gives
+    crate::generators::fit_joints::memo::clear();
+    assert_eq!(plan(&v), second);
+    assert_eq!(
+        found(doc.data(), doc.selection(), Some(&v)).unwrap(),
+        deeper
+    );
+}

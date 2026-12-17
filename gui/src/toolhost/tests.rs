@@ -609,3 +609,37 @@ fn the_preview_switch_gives_way_to_words_while_a_set_is_edited() {
     assert!(!texts.iter().any(|t| t == "Preview"), "{texts:?}");
     assert!(texts.iter().any(|t| t == "No preview"), "{texts:?}");
 }
+
+#[test]
+fn fit_joints_on_more_shapes_than_a_preview_takes_plans_on_ok_only() {
+    use patiocnc_core::tools::fit_joints as fj;
+    let mut a = App::new(None);
+    a.edit(None, |d| {
+        d.loops = (0..crate::preview::MAX_SHAPES + 1)
+            .map(|i| {
+                let x = (i % 100) as f64 * 3.0;
+                let y = (i / 100) as f64 * 3.0;
+                patiocnc_core::shapes::new_rect([x, y], [x + 2.0, y + 2.0], 0.0, None)
+            })
+            .collect();
+        patiocnc_core::ids::normalize(d);
+    });
+    a.doc
+        .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    let texts = window_texts(&mut a);
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("Too many shapes for a preview.")),
+        "{texts:?}"
+    );
+    assert!(a.tools.host.plan.is_none(), "no plan for a typed value");
+    assert!(a.joint_marks().is_none(), "and no detection for the list");
+    // one shape fewer: planned and found as usual
+    let fewer: Selection = a.doc.selection().iter().copied().skip(1).collect();
+    a.doc.set_selection(fewer);
+    window_texts(&mut a);
+    assert!(a.tools.host.plan.is_some());
+    assert!(a.joint_marks().is_some());
+}

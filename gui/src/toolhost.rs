@@ -431,9 +431,21 @@ fn status(app: &App, d: &ToolDescriptor, avail: &Result<(), Unavailable>) -> Str
     }
 }
 
-/// Whether the window leaves the tool's plan to Apply: a whole-drawing tool on more shapes than a preview takes.
-fn plans_on_apply_only(app: &App, d: &ToolDescriptor) -> bool {
-    d.scope == Scope::SelectionOrAll && app.doc.data().loops.len() > crate::preview::MAX_SHAPES
+/// A tool whose plan is too much work to make again for every value typed once many shapes are selected (Fit joints
+/// detects the joints of all of them).
+fn heavy(id: ToolId) -> bool {
+    id == tools::fit_joints::ID
+}
+
+/// Whether the window leaves the tool's plan to Apply: a whole-drawing tool on more shapes than a preview takes, or a
+/// [`heavy`] tool on a selection that large.
+pub(crate) fn plans_on_apply_only(app: &App, d: &ToolDescriptor) -> bool {
+    let n = match d.scope {
+        Scope::SelectionOrAll => app.doc.data().loops.len(),
+        Scope::Selection if heavy(d.id) => app.doc.selection().len(),
+        _ => 0,
+    };
+    n > crate::preview::MAX_SHAPES
 }
 
 /// The window (or other face) of the open registered tool.
@@ -485,6 +497,10 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         Err(_) => None,
         // a tool that takes the whole drawing plans it only on Apply once the drawing is large: the plan would otherwise
         // run again on every value typed
+        Ok(()) if heavy(d.id) && plans_on_apply_only(app, d) => Some((
+            Level::Info,
+            tr("Too many shapes for a preview.").to_string(),
+        )),
         Ok(()) if plans_on_apply_only(app, d) || edit.is_some() => None,
         // only what the plan warns of: a note that tells what the tool did is true after Apply, and goes to the banner then
         Ok(()) => app

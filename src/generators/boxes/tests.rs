@@ -290,3 +290,151 @@ fn edit_box_opens_on_a_selected_box_and_remakes_it_in_one_step() {
     sel.clear();
     assert_eq!(selected_box(doc.data(), &sel), None);
 }
+
+/// The outline of each wall, bottom and lid of the box, by the side it is (dividers left out).
+fn outlines(d: &ProjectData, key: i64) -> Vec<(crate::joints::Side, ObjectId)> {
+    let rec = record(d, key).unwrap();
+    let v = Values::from_saved(tool::FIELDS, &rec.settings, &FieldContext::default());
+    let p = tool::Boxes::params(&v).unwrap();
+    let panels = crate::joints::box_panels(tool::spec_of(&p, rec.t)).unwrap();
+    rec.plates
+        .iter()
+        .map(|pr| (panels[pr.panel].side, pr.outline))
+        .filter(|(s, _)| *s != crate::joints::Side::Divider)
+        .collect()
+}
+
+fn edit(doc: &mut Document, key: i64, set: &[(&str, FieldValue)]) {
+    let rec = record(doc.data(), key).unwrap();
+    let ctx = FieldContext::default();
+    let mut v = Values::from_saved(tool::FIELDS, &rec.settings, &ctx);
+    for (k, x) in set {
+        v.set(k, x.clone(), &ctx).unwrap();
+    }
+    crate::commands::regen::edit_box(doc, key, &v).unwrap();
+}
+
+#[test]
+fn a_lid_or_a_divider_more_leaves_every_other_plate_the_plate_it_was() {
+    // the list of plates shifts when a lid or a divider comes (the lid is second, dividers across the width come before
+    // those across the depth): each plate is still made again as the side it is, in its own place
+    let (mut doc, key) = doc_with(&[
+        (tool::DEPTH, FieldValue::Length(120.0)),
+        (tool::DIV_D, FieldValue::Count(1)),
+    ]);
+    let before = outlines(doc.data(), key);
+    let divider = record(doc.data(), key).unwrap().plates[5].clone();
+    edit(
+        &mut doc,
+        key,
+        &[
+            (tool::LID, FieldValue::Bool(true)),
+            (tool::DIV_W, FieldValue::Count(1)),
+        ],
+    );
+    let d = doc.data();
+    let after = outlines(d, key);
+    for (side, id) in &before {
+        assert!(after.contains(&(*side, *id)), "{side:?} keeps its shape");
+    }
+    assert_eq!(after.len(), before.len() + 1, "and the lid is new");
+    let rec = record(d, key).unwrap();
+    assert_eq!(rec.plates.len(), 8);
+    assert_eq!(
+        rec.plates.iter().find(|p| p.panel == 7).map(|p| p.outline),
+        Some(divider.outline),
+        "the divider across the depth is still that divider, now last of eight"
+    );
+    assert!(plates_fit(d, key));
+    let boxes: Vec<[f64; 4]> = rec
+        .plates
+        .iter()
+        .filter_map(|pr| d.loops.iter().find(|l| l.id == pr.outline))
+        .filter_map(crate::shapes::bbox)
+        .collect();
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            assert!(
+                a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1],
+                "no plate lies over another: {a:?} {b:?}"
+            );
+        }
+    }
+    // and without them again, the same plates are left
+    edit(
+        &mut doc,
+        key,
+        &[
+            (tool::LID, FieldValue::Bool(false)),
+            (tool::DIV_W, FieldValue::Count(0)),
+        ],
+    );
+    assert_eq!(outlines(doc.data(), key), before);
+    let rec = record(doc.data(), key).unwrap();
+    assert_eq!(rec.plates.iter().find(|p| p.panel == 5), Some(&divider));
+}
+
+#[test]
+fn a_plate_made_again_keeps_what_the_person_set_on_it() {
+    let (mut doc, key) = doc();
+    let id = members(doc.data(), key)[1];
+    crate::commands::scripted::run(&mut doc, None, |d| {
+        let l = d.loops.iter_mut().find(|l| l.id == id).unwrap();
+        l.name = "Front".into();
+        l.lock = true;
+        l.hide = true;
+        l.start = Some(0.25);
+    })
+    .unwrap();
+    thickness(&mut doc, 9.0);
+    let l = doc.data().loops.iter().find(|l| l.id == id).unwrap();
+    assert_eq!(
+        (l.name.as_str(), l.lock, l.hide, l.start, l.grp),
+        ("Front", true, true, Some(0.25), Some(key))
+    );
+    assert_eq!(record(doc.data(), key).map(|r| r.t), Some(9.0));
+}
+
+#[test]
+fn a_cut_depth_set_by_hand_is_left_alone() {
+    let (mut doc, key) = doc();
+    let cut = record(doc.data(), key).unwrap().cut.unwrap();
+    let depth = |d: &ProjectData| d.ops.iter().find(|o| o.id == cut).unwrap().p.depth;
+    assert_eq!(depth(doc.data()), 12.0 + CUT_BELOW);
+    crate::commands::scripted::run(&mut doc, None, |d| {
+        d.ops.iter_mut().find(|o| o.id == cut).unwrap().p.depth = 12.5;
+    })
+    .unwrap();
+    edit(&mut doc, key, &[(tool::DIV_W, FieldValue::Count(1))]);
+    assert_eq!(depth(doc.data()), 12.5, "the thickness did not change");
+    thickness(&mut doc, 9.0);
+    assert_eq!(record(doc.data(), key).map(|r| r.t), Some(9.0));
+    assert_eq!(
+        depth(doc.data()),
+        12.5,
+        "nor is it the depth the box gave it"
+    );
+}
+
+#[test]
+fn copies_round_a_circle_or_along_a_path_are_loose_shapes_and_the_box_still_follows() {
+    let (mut doc, key) = doc();
+    let src: Vec<usize> = (0..doc.data().loops.len()).collect();
+    let copies = crate::commands::arrays::copy_steps(
+        &mut doc,
+        &src,
+        &[crate::commands::arrays::Step::Shift(0.0, 200.0)],
+        [0.0, 0.0],
+        [0.0, 0.0],
+    )
+    .unwrap()
+    .value;
+    let d = doc.data();
+    assert_eq!(copies.len(), src.len());
+    assert!(copies
+        .iter()
+        .all(|id| d.loops.iter().any(|l| l.id == *id && l.grp.is_none())));
+    assert!(record(d, key).is_some(), "the box is still a box");
+    thickness(&mut doc, 9.0);
+    assert_eq!(record(doc.data(), key).map(|r| r.t), Some(9.0));
+}

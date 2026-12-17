@@ -6,6 +6,10 @@
 //! Every record is internally tagged and versioned (`{"kind": "box", "v": 1, ...}`). A record whose references no longer hold
 //! (a plate deleted, a source gone, the shapes copied without their group) is dropped by [`repair`], never pointed at another
 //! shape: the set is then detached and its shapes stay as they are.
+//!
+//! A field added to a record raises that kind's version. An older build drops a record of a later version (the set is
+//! detached), but it keeps one of a version it knows and writes it back without the keys it does not know: a field added
+//! under the same version would be lost there without a word, and the set made again without it.
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -195,11 +199,22 @@ pub(crate) fn lenient<'de, D: serde::Deserializer<'de>>(
 /// something was dropped.
 pub fn repair(d: &mut ProjectData) -> bool {
     let ops: Vec<OperationId> = d.ops.iter().map(|o| o.id).collect();
-    let mut changed = repair_scope(&mut d.groups, &d.loops, &ops);
+    let mut changed = drop_recipes(&mut d.groups, &d.loops);
+    changed |= repair_scope(&mut d.groups, &d.loops, &ops);
     for p in &mut d.parts {
+        changed |= drop_recipes(&mut p.groups, &p.loops);
         changed |= repair_scope(&mut p.groups, &p.loops, &ops);
     }
     changed
+}
+
+/// Removes the groups of relief recipes that no longer hold: such a group has no shapes and is nothing without its record.
+fn drop_recipes(groups: &mut Vec<ShapeGroup>, loops: &[LoopData]) -> bool {
+    let before = groups.len();
+    groups.retain(
+        |g| !matches!(&g.generated, Some(r @ Generated::ReliefShapes(_)) if !r.holds(g.id, loops)),
+    );
+    groups.len() != before
 }
 
 fn repair_scope(groups: &mut [ShapeGroup], loops: &[LoopData], ops: &[OperationId]) -> bool {

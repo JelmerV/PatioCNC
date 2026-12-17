@@ -180,7 +180,12 @@ pub fn record_params(r: &ReliefRecord) -> Params {
 
 /// The fingerprint of what a relief is built from: each source shape as it is now, with its height, profile and edge, and
 /// the margin. A source that is not there counts as an empty shape.
+///
+/// It is saved in the project (`ReliefRecord::inputs`) and compared after a reload, so it must come out the same for the
+/// same project on every build: lengths go in as whole thousandths of a micrometre (a length read back from the file may
+/// differ from the one written in its last bit), the profile by a number of its own, and `inputs_are_pinned` holds the value.
 pub fn inputs(loops: &[LoopData], r: &ReliefRecord) -> u64 {
+    let len = |mm: f64| (mm * 1e6).round() as i64 as u64;
     let mut fp = crate::fingerprint::Fp::default();
     for s in &r.sources {
         match loops.iter().find(|l| l.id == s.shape) {
@@ -193,11 +198,16 @@ pub fn inputs(loops: &[LoopData], r: &ReliefRecord) -> u64 {
             }
             None => fp.u64(u64::MAX),
         }
-        fp.f64(s.height);
-        fp.u64(s.profile as u64);
-        fp.f64(s.edge);
+        fp.u64(len(s.height));
+        fp.u64(match s.profile {
+            ReliefProfile::Flat => 0,
+            ReliefProfile::Rounded => 1,
+            ReliefProfile::Dome => 2,
+            ReliefProfile::Cone => 3,
+        });
+        fp.u64(len(s.edge));
     }
-    fp.f64(r.margin);
+    fp.u64(len(r.margin));
     fp.finish()
 }
 

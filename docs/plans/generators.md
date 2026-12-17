@@ -138,6 +138,14 @@ keeps its record. Copies of a set's shapes are loose today, and a copied text no
 record to copies (remapped ids) comes with the generator that needs it (5h, 5i). The form values are saved by key
 (`Values::saved` and `Values::from_saved`): a missing or refused value takes the default.
 
+A stated departure from the approved shape above: the relief record stores `margin` and no resolution
+(`ReliefRecord { v, sources, margin, inputs }`), since `reliefshapes::Params` has no resolution to save.
+Its `inputs` fingerprint is written as 16 lower-case hex digits, not a JSON number (a reader that takes numbers for doubles
+would change it); the number earlier builds wrote still reads. A reference to an id that two shapes of a loaded file share is
+dropped before `ids::normalize` renumbers them (`model::generated::drop_ambiguous`), so it is never kept on the first.
+`break_into_shapes`, `make_unique` and Duplicate give the shapes new ids, so their result has no record (pinned in
+`src/model/generated/tests/detach.rs`); a Part edit session keeps ids and so keeps the record until a member is added or removed.
+
 ### Box (5h)
 
 The Box tool's commit writes the record. Thickness (O2) and explicit edits regenerate: `box_panels` with the saved settings

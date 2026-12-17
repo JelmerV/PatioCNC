@@ -23,7 +23,7 @@ fn save_in_place(path: &str) -> bool {
     !path.is_empty() && !patiocnc_core::legacy::is_project_path(Path::new(path))
 }
 
-fn import_dialog(kind: Kind, label: &str) -> rfd::FileDialog {
+fn import_file_dialog(kind: Kind, label: &str) -> rfd::FileDialog {
     let mut dlg =
         rfd::FileDialog::new().add_filter(label, &imports::extensions(imports::FORMATS, kind));
     for f in imports::FORMATS.iter().filter(|f| f.kind == kind) {
@@ -330,7 +330,7 @@ impl App {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Import, move || {
-            let mut dlg = import_dialog(Kind::Drawing, tr("Drawings (SVG, DXF)"));
+            let mut dlg = import_file_dialog(Kind::Drawing, tr("Drawings (SVG, DXF)"));
             if let Some(d) = dir {
                 dlg = dlg.set_directory(d);
             }
@@ -404,7 +404,7 @@ impl App {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Model, move || {
-            let mut dlg = import_dialog(Kind::Model, "3D models (STL, OBJ)");
+            let mut dlg = import_file_dialog(Kind::Model, "3D models (STL, OBJ)");
             if let Some(d) = dir {
                 dlg = dlg.set_directory(d);
             }
@@ -416,7 +416,7 @@ impl App {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Bitmap, move || {
-            let mut dlg = import_dialog(Kind::Bitmap, tr("Pictures (PNG, JPG, BMP)"));
+            let mut dlg = import_file_dialog(Kind::Bitmap, tr("Pictures (PNG, JPG, BMP)"));
             if let Some(d) = dir {
                 dlg = dlg.set_directory(d);
             }
@@ -454,9 +454,7 @@ impl App {
 
     /// Ask whether to trace the picture, show it as a backdrop, or V-carve it.
     pub fn import_bitmap(&mut self, path: &str) {
-        let result = Picture::from_file(path)
-            .map_err(|e| e.to_string())
-            .and_then(|picture| self.tools.pic.load(picture));
+        let result = Picture::from_file(path).and_then(|picture| self.tools.pic.load(picture));
         if let Err(e) = result {
             self.say(
                 Level::Error,
@@ -522,17 +520,7 @@ impl App {
     /// Import an STL model as a height map for relief operations. It is centred on the stock, and scaled
     /// down (keeping its proportions) when it is bigger than the stock.
     pub fn import_model(&mut self, path: &str) {
-        let bytes = match imports::read(path) {
-            Ok(b) => b,
-            Err(e) => {
-                self.tools.model3d.error = Some(tr_f(
-                    "Could not read {path}: {e}",
-                    &[("path", &path), ("e", &e)],
-                ));
-                return;
-            }
-        };
-        match imports::decode(imports::FORMATS, path, bytes) {
+        match imports::load(path, Kind::Model) {
             Ok(Artifact::Model { mesh, y_up }) => {
                 let saved = if y_up {
                     self.ui.prefs.model_orient_obj
@@ -541,13 +529,15 @@ impl App {
                 };
                 self.tools.model3d.load(path, mesh, y_up, saved);
             }
-            Err(e) => {
+            other => {
+                let e = other
+                    .err()
+                    .unwrap_or_else(|| tr("Unsupported file format.").into());
                 self.tools.model3d.error = Some(tr_f(
                     "Could not import {path}: {e}",
                     &[("path", &path), ("e", &e)],
                 ))
             }
-            _ => self.tools.model3d.error = Some(tr("Unsupported file format.").into()),
         }
     }
 

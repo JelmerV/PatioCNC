@@ -72,7 +72,7 @@ impl Strategy for Flute {
         // the tool (with this operation's own feeds and speeds) and its checks: after the shapes', so no shapes stays a note
         let op = input.resolved()?;
         let fs = op.flute().ok_or_else(|| {
-            GenError::Failed(format!("internal: Op {}: no flute settings", k + 1))
+            GenError::internal(format!("internal: Op {}: no flute settings", k + 1))
         })?;
         custom_feeds_note(&fs.held, &mut notes, &pre, "");
         let tool = fs.tool.clone();
@@ -125,7 +125,7 @@ impl Strategy for Flute {
                 }
             }
             let s = flute::sample(&pts, closed, f, depth, STEP).map_err(|e| match e {
-                SampleError::TooMany(n) => GenError::Failed(tr_f("Operation {n}: the pattern would need {pts} points on one path; make its waves longer", &[("n", &(k + 1)), ("pts", &n)])),
+                SampleError::TooMany(n) => GenError::from(tr_f("Operation {n}: the pattern would need {pts} points on one path; make its waves longer", &[("n", &(k + 1)), ("pts", &n)])),
             })?;
             if s.len() < 2 {
                 continue;
@@ -174,8 +174,8 @@ impl Strategy for Flute {
         _cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(fp) = prep.inner.downcast_ref::<FlutePrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Flute".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Flute",
             ));
         };
         let FlutePrep::Ready(ready) = fp else {

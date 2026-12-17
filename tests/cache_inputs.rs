@@ -87,7 +87,7 @@ fn resolved_inputs_project() -> ProjectData {
 
 fn outcome(r: Result<patiocnc_core::Output, GenError>) -> Result<patiocnc_core::Output, String> {
     r.map_err(|e| match e {
-        GenError::Failed(s) => s,
+        GenError::Failed(s) => s.text,
         GenError::Cancelled => "cancelled".into(),
     })
 }

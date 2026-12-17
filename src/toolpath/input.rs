@@ -330,11 +330,39 @@ impl OpInput<'_> {
     pub fn resolved(&self) -> Result<&ResolvedOp, super::oppath::GenError> {
         match &self.op {
             Ok(op) => Ok(op),
-            Err(diags) => Err(super::oppath::GenError::Failed(match diags.first() {
-                Some(d) => d.text(self.k),
-                None => format!("internal: Op {}: unresolved settings", self.k + 1),
-            })),
+            Err(diags) => Err(match diags.first() {
+                Some(d) => diag_note(*d, self.k).into(),
+                None => super::oppath::GenError::internal(format!(
+                    "internal: Op {}: unresolved settings",
+                    self.k + 1
+                )),
+            }),
         }
+    }
+}
+
+/// The diagnostic of a reason an operation's settings cannot be cut: its code, and the tool or setting the fix is made in. The
+/// sentence is `Diag::text`'s, unchanged.
+pub fn diag_note(d: Diag, k: usize) -> super::note::Note {
+    use super::note::{Note, NoteCode};
+    use crate::opkind::Setting;
+    use crate::role::ToolRole;
+    let code = match d {
+        Diag::NoPen => NoteCode::NoPen,
+        Diag::NotAPen => NoteCode::NotAPen,
+        Diag::PenSpeeds => NoteCode::PenSpeeds,
+        Diag::NoTool => NoteCode::NoTool,
+        Diag::PenCannotCut => NoteCode::PenCannotCut,
+        Diag::CutValues => NoteCode::CutValues,
+    };
+    let n = Note::error(code, d.text(k)).op(k);
+    match d {
+        // the tool's own numbers: edited in the tool library, reached from the operation's tool
+        Diag::PenSpeeds => n.tool(ToolRole::Main, None),
+        // the tool's diameter, pass depth, speeds or feeds, or the operation's depth: `Diag` does not say which, so the note names
+        // the tool, whose card row also shows the depth (splitting `Diag::CutValues` is an `opsettings` change, recorded in the log)
+        Diag::CutValues => n.tool(ToolRole::Main, None),
+        _ => n.setting(Setting::Tool),
     }
 }
 

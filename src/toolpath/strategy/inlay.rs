@@ -83,7 +83,7 @@ impl Strategy for Inlay {
             return Ok(Prepared::new(notes, InlayPrep::Empty, 0));
         };
         let (cut, inlay) = input.resolved()?.inlay().ok_or_else(|| {
-            GenError::Failed(format!("internal: Op {}: no inlay settings", k + 1))
+            GenError::internal(format!("internal: Op {}: no inlay settings", k + 1))
         })?;
         let tool = &setup.tool;
         let geo = &setup.geo;
@@ -300,8 +300,8 @@ impl Strategy for Inlay {
         _cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(ip) = prep.inner.downcast_ref::<InlayPrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Inlay".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Inlay",
             ));
         };
         let InlayPrep::Ready(ready) = ip else {

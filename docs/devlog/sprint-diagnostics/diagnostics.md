@@ -30,7 +30,43 @@ heights), #203 (workspace audit, docs only). Their hunks are left alone; a later
 
 ## Inventory
 
-Filled in by step 1 (sites, codes and consumers).
+Taken on `main` `918d4f0`. Line numbers there; the codes that replace the sites are in `src/toolpath/note.rs`.
+
+**Producers.** About 96 note sites in `src/toolpath/`. Strategies write sentences into `Prepared.notes` and `Planned.notes`
+(`Vec<String>`). `pipeline::plan_and_emit` turns them into `Note::of_op`, which finds the two codes it knows (`NoShapes`,
+`DepthExceedsStock`) by rebuilding the sentence and comparing. Pipeline, post, read-back and summary notes are built in
+`pipeline.rs` and `mod.rs`. Failures were `GenError::Failed(String)`. Sources: `parts::inlay_conflicts`, `linked::check_cutting`,
+`sanity`, `post::inch_refused`, `post::for_machine`, `opsettings::Diag`, strategy refusals (about 40 sites, half of them
+`internal:`), `toolnum::resolve`, `PostError` from rendering, and `crosscheck::Checker::finish` and `verify::AtcCheck::finish`
+(`String`).
+
+**Untranslated sentences**: `no_toolpath_reason` (`plan.rs`), `inch_refused`, post load and render errors, the V-carve depth
+limit (`depth.rs`), every `internal:` message and the role word of `custom_feeds_note`. Recorded only. Translation is a
+presentation change outside this session.
+
+**Consumers.** `gui/src/app/toolpaths.rs` turns generator warnings into `checks::Finding { kind: Setting, op }`. It is the only
+navigable path today, and it knows the operation only. Operation cards and the G-code panel filter by `level` and `code`.
+`pieces` and `split` drop `NoShapes` by code. Several consumers parse text:
+- the setup sheet keeps notes that start with `⚠`;
+- `finish_program` collects `starts_with("Op ")` for its "No toolpath" sentence;
+- the GUI's `widgets::localize` rewrites millimetre lengths inside error text;
+- `patio-gcode` prints `note: {text}` and `error: {text}`.
+
+None reads an operation or a setting out of a sentence. After the model change none needs to.
+
+**Cancellation.** Checks exist between stages and operations, in V-carve, relief, photo and pocket preparation, and in ring
+generation. None exists in:
+- the `plan` of profile, pocket, drill, draw, inlay, photo, relief and flute;
+- the `prepare` of drill and bore;
+- `plan.rs` ordering, jobs, starts and cuts (`mk_jobs` runs with `Cancel::never()`);
+- dressups, emission and `finish_program`;
+- the post render (arc fitting and the V-carve arc guard);
+- `verify::read`, `crosscheck`, `AtcCheck` and `motion::retime`.
+
+A cancellation during verification or retiming still returns `Ok`. The GUI is protected only because it drops the replaced job.
+`verify` and `crosscheck` may not import `toolpath`, so they cannot take `toolpath::Cancel`. The following run to completion once
+called and cannot be interrupted: `i_overlay` offsets and booleans (`clip.rs`), `boostvoronoi` `Builder::build`,
+`rest::cleanup_region`, `flute::sample` and `shapes::fit_circle`.
 
 ## Decisions and open questions
 

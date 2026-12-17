@@ -261,7 +261,7 @@ pub(super) fn prepare_cut_to<'a>(
     // the tool, its checks and this operation's own feeds and speeds (held to the machine's limits like the tool's), resolved once
     let op = input.resolved()?;
     let cut = op.cut().ok_or_else(|| {
-        GenError::Failed(format!(
+        GenError::internal(format!(
             "internal: Op {}: no cutting settings for {kind}",
             k + 1
         ))

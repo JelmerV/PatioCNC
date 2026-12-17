@@ -71,8 +71,8 @@ pub(in crate::toolpath) fn arc_ctx_from_prepared(
     input: &OpInput,
 ) -> Result<Option<VCarveOpArcCtx>, GenError> {
     let Some(vp) = prep.inner.downcast_ref::<VCarvePrep>() else {
-        return Err(GenError::Failed(
-            "internal: wrong prepared state for VCarve".into(),
+        return Err(GenError::internal(
+            "internal: wrong prepared state for VCarve",
         ));
     };
     let VCarvePrep::Ready(ready) = vp else {
@@ -114,7 +114,7 @@ pub(in crate::toolpath) fn arc_ctx_from_prepared(
 /// internal error, never a reason to plan without the checks.
 fn plan_env<'a>(input: &'a OpInput) -> Result<&'a PlanEnv, GenError> {
     input.plan.as_ref().ok_or_else(|| {
-        GenError::Failed(format!(
+        GenError::internal(format!(
             "internal: operation {} was resolved without its planning inputs",
             input.k + 1
         ))
@@ -325,7 +325,7 @@ impl Strategy for VCarve {
             return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         };
         let (cut, vc) = input.resolved()?.vcarve().ok_or_else(|| {
-            GenError::Failed(format!("internal: Op {}: no V-carve settings", k + 1))
+            GenError::internal(format!("internal: Op {}: no V-carve settings", k + 1))
         })?;
         let geo = &setup.geo;
         let region = &setup.region;
@@ -618,8 +618,8 @@ impl Strategy for VCarve {
         cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(vp) = prep.inner.downcast_ref::<VCarvePrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for VCarve".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for VCarve",
             ));
         };
         let VCarvePrep::Ready(ready) = vp else {
@@ -685,7 +685,10 @@ impl Strategy for VCarve {
             cancel,
         )
         .map_err(|e| match e {
-            GenError::Failed(m) => GenError::Failed(format!("Op {}: {m}", k + 1)),
+            GenError::Failed(mut m) => {
+                m.text = format!("Op {}: {}", k + 1, m.text);
+                GenError::Failed(m)
+            }
             other => other,
         })?;
         b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
@@ -755,7 +758,7 @@ fn validate_emitted_move_segments(
             return Err(GenError::Cancelled);
         }
         let obs = checkers[movement.role.index()].as_ref().ok_or_else(|| {
-            GenError::Failed(format!(
+            GenError::internal(format!(
                 "Op {}: internal V-carve movement has no resolved tool",
                 k + 1
             ))
@@ -820,7 +823,7 @@ fn stickout_check(m: &PlanEnv, ready: &VCarveReady, k: usize) -> Result<(), GenE
         // planner depths are below `z0` (the air-cut lift); the stock top is at Z = 0
         let real = depth - ready.z0;
         if tool.stick.is_finite() && tool.stick > 0.0 && real > 0.0 && real + 0.015 >= tool.stick {
-            return Err(GenError::Failed(tr_f(
+            return Err(GenError::from(tr_f(
                 "Op {n}: {tool} sticks out {stick} mm below its holder but cuts {depth} mm into the stock: the holder would reach the stock.",
                 &[("n", &(k + 1)), ("tool", &tool.name), ("stick", &num(to_fixed(tool.stick, 2))), ("depth", &num(to_fixed(real, 2)))],
             )));

@@ -510,6 +510,25 @@ mod tests {
         );
     }
 
+    /// The refusal carries the line its sentence names, and no event: the check does not take one from the post's source map.
+    /// A program move the text never wrote carries the program event instead.
+    #[test]
+    fn a_refusal_carries_its_line_or_its_event() {
+        let fail = |text: &str| {
+            let rb = ReadBack::default();
+            let events = prog();
+            let mut c = Checker::new(&events, &[], &rb, Tol::new(&rb, 1.0));
+            read(&l(text), &rb, &mut |f| c.fact(f));
+            c.finish().unwrap_err()
+        };
+        let e = fail(&TEXT.replace("G1 X20\n", ""));
+        assert_eq!((e.line, e.event), (Some(6), None), "{e}");
+        let e = fail(&TEXT.replace("G1 Y10\nG0 Z5\nM5\nG0 X0 Y0\nM30", ""));
+        assert_eq!(e.line, None, "{e}");
+        assert_eq!(e.event, Some(6), "{e}");
+        assert!(e.contains("event 6"), "{e}");
+    }
+
     #[test]
     fn two_swapped_moves_are_caught() {
         let e = check(&prog(), &TEXT.replace("G1 X20\nG1 Y10", "G1 Y10\nG1 X20")).unwrap_err();

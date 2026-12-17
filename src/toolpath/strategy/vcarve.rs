@@ -761,7 +761,7 @@ impl Strategy for VCarve {
                     &[("n", &(k + 1)), ("clamp", &(clamp + 1))],
                 ),
             )
-            .value("clamp", clamp as f64, Unit::Count)
+            .value("clamp", (clamp + 1) as f64, Unit::Count)
             .into());
         }
         stickout_check(env, ready, k)?;

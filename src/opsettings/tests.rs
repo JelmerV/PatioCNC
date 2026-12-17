@@ -216,10 +216,13 @@ fn cutting_kinds_refuse_what_they_cannot_cut_with() {
             Err(vec![Diag::CutValues])
         );
     }
-    for kind in [OpKind::Relief, OpKind::Photo, OpKind::Flute] {
+    // the kinds that cut a height map word their own refusals: the model comes first
+    for kind in [OpKind::Relief, OpKind::Photo] {
         let op = resolve(&new_op(kind), &with(None), &e).unwrap();
-        assert_eq!(op.kind, KindSettings::Unported);
+        assert!(op.cut().is_none(), "{kind:?}");
     }
+    let op = resolve(&new_op(OpKind::Flute), &with(None), &e).unwrap();
+    assert_eq!(op.kind, KindSettings::Unported);
 }
 
 #[test]
@@ -616,7 +619,8 @@ fn rs_files(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// The strategies ported to resolved settings (Ext 7b: Draw, Drill; Ext 7c: Profile, Pocket, V-carve, Inlay and Plug) read an operation's
+/// The strategies ported to resolved settings (Ext 7b: Draw, Drill; Ext 7c: Profile, Pocket, V-carve, Inlay and Plug, Relief,
+/// Photo) read an operation's
 /// settings, tool and job values only through its resolved operation (`OpInput::resolved`, `opsettings::ResolvedOp`), never from
 /// its authored parameters. Their prepare key hashes only the resolved operation (`opsettings::is_ported`), so a read past it
 /// would be a stale cache. A strategy with a folder of its own (`vcarve/`) is checked in every file of it.
@@ -632,6 +636,8 @@ fn ported_strategies_read_only_resolved_settings() {
         "pocket.rs",
         "vcarve.rs",
         "inlay.rs",
+        "relief.rs",
+        "photo.rs",
     ];
     for kind in OpKind::ALL {
         let file = match kind {
@@ -641,6 +647,8 @@ fn ported_strategies_read_only_resolved_settings() {
             OpKind::Drill => "drill.rs",
             OpKind::VCarve => "vcarve.rs",
             OpKind::Inlay | OpKind::Plug => "inlay.rs",
+            OpKind::Relief => "relief.rs",
+            OpKind::Photo => "photo.rs",
             _ => "",
         };
         assert_eq!(is_ported(kind), ported.contains(&file), "{kind:?}");

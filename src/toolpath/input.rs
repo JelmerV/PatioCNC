@@ -493,5 +493,10 @@ pub fn held_tool_notes(data: &ProjectData, limits: &Limits, units: Units) -> Vec
 /// How deep a relief operation cuts: what was typed in, or else the model's height at its current size (never more than the stock is
 /// thick). For the window, which has the whole project; a strategy reads the same from its [`OpInput`].
 pub fn relief_depth(data: &ProjectData, p: &OpParams) -> f64 {
-    super::strategy::relief::depth_of(data.relief.as_ref().map(HeightMap::of), data.stock.t, p)
+    super::strategy::relief::depth_of(
+        data.relief.as_ref().map(HeightMap::of),
+        data.stock.t,
+        p.d_man.then_some(p.depth),
+        p.depth,
+    )
 }

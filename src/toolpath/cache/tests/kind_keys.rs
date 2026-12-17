@@ -1,4 +1,4 @@
-//! The prepare keys of the kinds ported in the later Ext 7c families: a setting the kind does not use keeps the key, one it uses
+//! The prepare keys of the kinds ported in the later Ext 7c families (Inlay and Plug, Relief and Photo): a setting the kind does not use keeps the key, one it uses
 //! changes it.
 use super::super::*;
 use crate::model::{CustomFeeds, OpParams, Operation};
@@ -141,4 +141,125 @@ fn an_inlay_and_a_plug_are_keyed_by_the_settings_they_use() {
         )],
         vec![],
     );
+}
+
+/// A relief is keyed by its resolved settings: the roughing end mill's values only while roughing, the detail tool and the
+/// finishing values only while finishing.
+#[test]
+fn a_relief_is_keyed_by_the_settings_it_uses() {
+    let mut base = one_op_project(OpKind::Relief, "ball", Some("flat"));
+    base.ops[0].p.rest = Some(base.ops[0].p.tool.clone());
+    let unused: Vec<(&str, Edit)> = vec![
+        (
+            "tabs, lead and corners",
+            Box::new(|p| {
+                p.tabs = true;
+                p.lead = Some(1.0);
+                p.corners = Some("dogbone".into());
+            }),
+        ),
+        ("pocket clearing", Box::new(|p| p.adaptive = true)),
+        (
+            "glue gap and flat depth",
+            Box::new(|p| {
+                p.fit = Some(0.3);
+                p.flat = Some(1.0);
+            }),
+        ),
+        (
+            "ramp and cut direction",
+            Box::new(|p| {
+                p.ramp = !p.ramp;
+                p.dir = "conv".into();
+            }),
+        ),
+        // (the depth as entered stays in the key while the model sets it: an air cut lifts by it, `Heights::z0`)
+    ];
+    let used: Vec<(&str, Edit)> = vec![
+        ("roughing end mill", Box::new(|p| p.tool2 = None)),
+        ("roughing feeds", Box::new(|p| p.custom2 = feeds(321.0))),
+        ("finishing feeds", Box::new(|p| p.custom = feeds(321.0))),
+        ("detail tool", Box::new(|p| p.rest = None)),
+        ("pass depth", Box::new(|p| p.pass_depth = Some(0.5))),
+        ("roughing stepover", Box::new(|p| p.r_so = Some(33.0))),
+        ("finishing stepover", Box::new(|p| p.f_so = Some(9.0))),
+        ("detail stepover", Box::new(|p| p.d_so = Some(9.0))),
+        ("finishing lines", Box::new(|p| p.f_dir = Some("y".into()))),
+        ("stock to leave", Box::new(|p| p.r_leave = Some(0.6))),
+        ("depth by hand", Box::new(|p| p.d_man = true)),
+        ("roughing off", Box::new(|p| p.r_off = true)),
+        ("finishing off", Box::new(|p| p.f_off = true)),
+        ("pause", Box::new(|p| p.pause = Some(String::new()))),
+    ];
+    assert_keyed_by(&base, unused, used);
+    // roughing off: its end mill, feeds, pass depth and stepover are not used
+    let mut off = base.clone();
+    off.ops[0].p.r_off = true;
+    assert_keyed_by(
+        &off,
+        vec![
+            ("roughing end mill", Box::new(|p| p.tool2 = None)),
+            ("roughing feeds", Box::new(|p| p.custom2 = feeds(321.0))),
+            ("pass depth", Box::new(|p| p.pass_depth = Some(0.5))),
+            ("roughing stepover", Box::new(|p| p.r_so = Some(33.0))),
+        ],
+        vec![],
+    );
+    // finishing off: the finishing feeds, stepover and lines and the detail tool are not used
+    let mut off = base.clone();
+    off.ops[0].p.f_off = true;
+    assert_keyed_by(
+        &off,
+        vec![
+            ("finishing feeds", Box::new(|p| p.custom = feeds(321.0))),
+            ("finishing stepover", Box::new(|p| p.f_so = Some(9.0))),
+            ("finishing lines", Box::new(|p| p.f_dir = Some("y".into()))),
+            ("detail tool", Box::new(|p| p.rest = None)),
+            ("detail stepover", Box::new(|p| p.d_so = Some(9.0))),
+        ],
+        vec![(
+            "finishing tool (still sets the margins)",
+            Box::new(|p| p.tool = "gone".into()),
+        )],
+    );
+}
+
+/// A photo V-carve is keyed by its resolved settings.
+#[test]
+fn a_photo_is_keyed_by_the_settings_it_uses() {
+    let base = one_op_project(OpKind::Photo, "vbit", None);
+    let unused: Vec<(&str, Edit)> = vec![
+        (
+            "a leftover second tool and its feeds",
+            Box::new(|p| {
+                p.tool2 = Some(p.tool.clone());
+                p.custom2 = feeds(321.0);
+            }),
+        ),
+        ("pass depth", Box::new(|p| p.pass_depth = Some(0.5))),
+        (
+            "relief stepovers and stock",
+            Box::new(|p| {
+                p.r_so = Some(33.0);
+                p.d_so = Some(9.0);
+                p.r_leave = Some(0.6);
+            }),
+        ),
+        (
+            "ramp and cut direction",
+            Box::new(|p| {
+                p.ramp = !p.ramp;
+                p.dir = "conv".into();
+            }),
+        ),
+    ];
+    let used: Vec<(&str, Edit)> = vec![
+        ("feeds", Box::new(|p| p.custom = feeds(321.0))),
+        ("line spacing", Box::new(|p| p.f_so = Some(150.0))),
+        ("lines", Box::new(|p| p.f_dir = Some("xy".into()))),
+        ("depth", Box::new(|p| p.depth += 0.5)),
+        ("air cut", Box::new(|p| p.air = true)),
+        ("pause", Box::new(|p| p.pause = Some(String::new()))),
+    ];
+    assert_keyed_by(&base, unused, used);
 }

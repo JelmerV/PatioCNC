@@ -1,25 +1,25 @@
 //! 3D relief operation: roughing layers, finishing lines (X, Y or both) and detail rest machining.
 use super::super::input::HeightMap;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
-use super::super::{air_lift, custom_tool, num, to_fixed, ToolGeo};
-use super::{OpInput, Planned, Prepared, ResolvedTools, Strategy};
+use super::super::{num, to_fixed, ToolGeo};
+use super::{custom_feeds_note, OpInput, Planned, Prepared, ResolvedTools, Strategy};
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::OpKind;
+use crate::opsettings::Lines;
 
-/// Stock left for the finishing pass after roughing a relief, mm.
-const RELIEF_LEAVE: f64 = 0.3;
-
-/// How deep a relief operation cuts: what was typed in, or else the model's height at its current size (never more than the stock is
-/// thick). `toolpath::relief_depth` is the same for a whole project.
+/// How deep a relief operation cuts: `manual` (the depth typed in, when it is set by hand), or else the model's height at its
+/// current size (never more than the stock is thick, `stock_t`). `toolpath::relief_depth` is the same for a whole project.
 pub(in crate::toolpath) fn depth_of(
     relief: Option<HeightMap>,
     stock_t: f64,
-    p: &crate::model::OpParams,
+    manual: Option<f64>,
+    depth: f64,
 ) -> f64 {
-    match (relief, p.d_man) {
-        (Some(r), false) => (r.height().max(0.1)).min(stock_t),
-        _ => p.depth,
+    match (relief, manual) {
+        (_, Some(d)) => d,
+        (Some(r), None) => (r.height().max(0.1)).min(stock_t),
+        (None, None) => depth,
     }
 }
 
@@ -71,7 +71,7 @@ impl Strategy for Relief {
             detail_lines_cancel, dilate, finish_lines_cancel, leftover_mask_cancel, Cleared,
             Footprint, Rough,
         };
-        let (env, o, k) = (&input.env, &input.params, input.k);
+        let k = input.k;
         let pre = format!("Op {}: ", k + 1);
         let un = input.units.name();
         let ku = input.units.factor();
@@ -86,21 +86,24 @@ impl Strategy for Relief {
             )
             .into());
         };
-        let depth = depth_of(Some(rel), env.stock_t, o);
-        let tool_opt = input.tools.main.as_ref();
-        let rough = if o.r_off {
-            None
-        } else {
-            input.tools.second.as_ref()
-        };
-        if o.r_off && o.f_off {
+        let op = input.resolved()?;
+        let rs = op.relief().ok_or_else(|| {
+            GenError::Failed(format!("internal: Op {}: no relief settings", k + 1))
+        })?;
+        let (f_off, r_off) = (rs.finish.is_none(), rs.rough.is_none());
+        let depth = depth_of(Some(rel), rs.stock.t, rs.manual_depth, op.common.depth);
+        let tool_opt = rs.main.as_ref();
+        // the roughing end mill, with its own custom feeds (`custom2`) applied
+        let rough_mill = rs.rough.as_ref().and_then(|r| r.mill.as_ref());
+        let rough = rough_mill.map(|m| &m.tool);
+        if r_off && f_off {
             return Err(tr_f("Operation {n}: roughing and finishing are both switched off, so there is nothing to cut", &[("n", &(k + 1))]).into());
         }
         if !(depth > 0.0) {
             return Err(tr_f("Operation {n}: check the depth", &[("n", &(k + 1))]).into());
         }
         // the finishing tool is only needed when finishing; without it the roughing tool sets the margins
-        let tool = match (tool_opt, o.f_off) {
+        let tool = match (tool_opt, f_off) {
             (Some(t), _) => t,
             (None, true) => rough
                 .ok_or_else(|| tr_f("Operation {n}: choose a roughing tool", &[("n", &(k + 1))]))?,
@@ -112,39 +115,24 @@ impl Strategy for Relief {
                 .into())
             }
         };
-        if !o.f_off && !(tool.dia > 0.0 && tool.so > 0.0 && tool.feed > 0.0 && tool.plunge > 0.0) {
+        // the finishing tool's own values, before its custom feeds
+        if rs.finish.as_ref().is_some_and(|f| !f.usable) {
             return Err(tr_f(
                 "Operation {n}: check the finishing tool's values",
                 &[("n", &(k + 1))],
             )
             .into());
         }
-        // custom feeds and speeds: the finishing tool's are `custom`, the roughing tool's `custom2` (the stepovers have their own fields)
-        let (tool_own, rough_own);
-        let tool = match &o.custom {
-            Some(cf) if !o.f_off => {
-                tool_own = custom_tool(cf, tool, &env.limits, &mut notes, &pre, "finishing");
-                &tool_own
-            }
-            _ => tool,
-        };
-        let rough = match (&o.custom2, rough) {
-            (Some(cf), Some(rt)) => {
-                rough_own = custom_tool(cf, rt, &env.limits, &mut notes, &pre, "roughing");
-                Some(&rough_own)
-            }
-            (_, r) => r,
-        };
-        let leave = o.r_leave.unwrap_or(RELIEF_LEAVE).clamp(0.0, 5.0);
-        let z0 = if o.air || env.air {
-            air_lift(o.depth)
-        } else {
-            0.0
-        };
-        let sz = env.safe + z0;
-        let hop = env.safe.min(1.0);
+        // custom feeds and speeds (already applied): the finishing tool's are `custom`, the roughing tool's `custom2` (the stepovers
+        // have their own fields)
+        custom_feeds_note(&rs.held, &mut notes, &pre, "finishing");
+        if let Some(m) = rough_mill {
+            custom_feeds_note(&m.held, &mut notes, &pre, "roughing");
+        }
+        let leave = rs.leave;
+        let (z0, sz, hop) = (rs.heights.z0, rs.heights.safe_z, rs.heights.hop);
 
-        if depth > env.stock_t + 1e-6 {
+        if depth > rs.stock.t + 1e-6 {
             notes.push(tr_f(
                 "⚠ {pre}depth exceeds stock thickness.",
                 &[("pre", &pre)],
@@ -153,8 +141,8 @@ impl Strategy for Relief {
         let (mw, mh) = rel.size();
         if rel.x() < -1e-6
             || rel.y() < -1e-6
-            || rel.x() + mw > env.stock_w + 1e-6
-            || rel.y() + mh > env.stock_h + 1e-6
+            || rel.x() + mw > rs.stock.w + 1e-6
+            || rel.y() + mh > rs.stock.h + 1e-6
         {
             notes.push(tr_f(
                 "⚠ {pre}the model ({mw} x {mh} mm) extends beyond the stock.",
@@ -176,7 +164,8 @@ impl Strategy for Relief {
         let mut rough_plan: Option<RoughPlan> = None;
         // how far out from the model the roughing cutter's edge reaches (mm): the finishing lines must reach as far, or a ledge is left around the pocket
         let mut rough_reach = 0.0f64;
-        if let Some(rt) = rough {
+        if let Some(rm) = rough_mill {
+            let rt = &rm.tool;
             if !(rt.dia > 0.0 && rt.so > 0.0 && rt.feed > 0.0 && rt.plunge > 0.0 && rt.pd > 0.0) {
                 return Err(tr_f(
                     "Operation {n}: check the roughing tool's values",
@@ -193,7 +182,7 @@ impl Strategy for Relief {
             let margin =
                 (((rt.dia / 2.0 + 0.2 + 0.7 * kc as f64 * g) / g).ceil() as usize).min(f.pad);
             // no further out than the finishing tool cleans (its edge at the end of its lines), so the roughing does not cut more than is finished
-            let margin = if o.f_off {
+            let margin = if f_off {
                 margin
             } else {
                 let allowed = (tool.dia + 0.2 - rt.dia / 2.0).max(0.0) + 0.2 + 0.7 * kc as f64 * g;
@@ -212,10 +201,10 @@ impl Strategy for Relief {
             .ok_or(GenError::Cancelled)?;
             let range = -(rp.min_t as f64);
             if range > 1e-6 {
-                let pdr = o.pass_depth.filter(|v| *v > 0.0).unwrap_or(rt.pd);
+                let pdr = rm.pass;
                 let n = ((range / pdr) - 1e-9).ceil().max(1.0) as usize;
                 let dz = range / n as f64;
-                let rstep = ((rt.dia * o.r_so.filter(|v| *v > 0.0).unwrap_or(rt.so) / 100.0 / rp.gc).round() as usize).max(1);
+                let rstep = ((rt.dia * rm.stepover / 100.0 / rp.gc).round() as usize).max(1);
                 let (rr, rise) = (rt.dia / 2.0, |rho: f64| rg.rise(rho));
                 let mut cleared = Cleared::new(&rp);
                 let mut layers = Vec::with_capacity(n);
@@ -314,18 +303,18 @@ impl Strategy for Relief {
                     &[("pre", &pre)],
                 ));
             }
-        } else if !o.r_off {
+        } else if !r_off {
             notes.push(tr_f("{pre}no roughing tool chosen: the finishing tool cuts everything (slow, and hard on the tool). Pick a flat end mill as the roughing tool.", &[("pre", &pre)]));
         }
 
         // 2. finishing with the main tool, lines along X following the surface
         let mut finish_plan: Option<FinishPlan> = None;
-        if !o.f_off {
+        if let Some(fin) = &rs.finish {
             if cancel.is_cancelled() {
                 return Err(GenError::Cancelled);
             }
             let fp = Footprint::new(g, tool.dia / 2.0, |rho| fgeo.rise(rho));
-            let fso = o.f_so.filter(|v| *v > 0.0).unwrap_or(tool.so);
+            let fso = fin.stepover;
             let step = ((tool.dia * fso / 100.0 / g).round() as usize).max(1);
             if step as f64 * g > tool.dia * fso / 100.0 * 1.6 {
                 notes.push(tr_f("{pre}the model's resolution ({v} {un}) limits the finishing line spacing; re-import it finer for a smoother surface.", &[("pre", &pre), ("v", &fnum(g)), ("un", &un)]));
@@ -343,9 +332,9 @@ impl Strategy for Relief {
                 )
                 .min(f.pad);
             // the lines along X, along Y (the surface turned, and the lines turned back), or both, X first
-            let dir = o.f_dir.as_deref().unwrap_or("x");
+            let lines = fin.lines;
             let mut sets: Vec<Vec<Vec<[f64; 3]>>> = Vec::new();
-            if dir != "y" {
+            if lines != Lines::Y {
                 sets.push(
                     finish_lines_cancel(&f, &fp, margin, step, 0.01, cancel.flag())
                         .ok_or(GenError::Cancelled)?,
@@ -354,7 +343,7 @@ impl Strategy for Relief {
             if cancel.is_cancelled() {
                 return Err(GenError::Cancelled);
             }
-            if dir == "y" || dir == "xy" {
+            if matches!(lines, Lines::Y | Lines::Both) {
                 let ft = f.transposed();
                 let mut ls = finish_lines_cancel(&ft, &fp, margin, step, 0.01, cancel.flag())
                     .ok_or(GenError::Cancelled)?;
@@ -371,7 +360,7 @@ impl Strategy for Relief {
                 step_mm: step as f64 * g,
                 sets,
             });
-            if dir == "xy" {
+            if lines == Lines::Both {
                 notes.push(tr_f("{pre}finishing in both directions takes twice as long; the second pass evens out the ridges the first one leaves between its lines.", &[("pre", &pre)]));
             }
             if tool.shape == "flat" {
@@ -381,12 +370,9 @@ impl Strategy for Relief {
 
         // 3. detail: a smaller ball finishes only what the finishing ball could not reach
         let mut detail_plan: Option<DetailPlan> = None;
-        let detail = if o.f_off {
-            None
-        } else {
-            input.tools.detail.as_ref()
-        };
-        if let Some(dt) = detail {
+        // only while finishing (`ReliefSettings::detail`)
+        if let Some(detail) = &rs.detail {
+            let dt = &detail.tool;
             if !(dt.dia > 0.0 && dt.so > 0.0 && dt.feed > 0.0 && dt.plunge > 0.0) {
                 return Err(tr_f(
                     "Operation {n}: check the detail tool's values",
@@ -416,7 +402,7 @@ impl Strategy for Relief {
                     let rc = ((dt.dia / 2.0 / g).ceil() as usize).max(1);
                     let need = dilate(&mask, f.nx, f.ny, rc);
                     let small = Footprint::new(g, dt.dia / 2.0, |rho| dgeo.rise(rho));
-                    let dso = o.d_so.filter(|v| *v > 0.0).unwrap_or(dt.so);
+                    let dso = detail.stepover;
                     let step = ((dt.dia * dso / 100.0 / g).round() as usize).max(1);
                     let rows =
                         detail_lines_cancel(&f, &small, &need, step, 2 * rc, 0.01, cancel.flag())

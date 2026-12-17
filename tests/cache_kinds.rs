@@ -147,3 +147,132 @@ fn cached_matches_uncached_when_each_inlay_and_plug_setting_changes() {
         assert_cached_follows_each_edit(label, &base, edits);
     }
 }
+
+/// Relief and Photo are keyed by their resolved settings (Ext 7c): after an edit of any of their settings, used or not, the cached
+/// generation equals the uncached one.
+#[test]
+fn cached_matches_uncached_when_each_relief_and_photo_setting_changes() {
+    use patiocnc_core::sample::Kind;
+    let base = super::cache::sample_project(Kind::Relief);
+    assert_eq!(base.ops.len(), 1);
+    assert_eq!(base.ops[0].p.kind, OpKind::Relief);
+    let edits: Vec<(&str, Edit)> = vec![
+        ("no roughing", Box::new(|d| d.ops[0].p.r_off = true)),
+        ("no finishing", Box::new(|d| d.ops[0].p.f_off = true)),
+        (
+            "no roughing end mill",
+            Box::new(|d| d.ops[0].p.tool2 = None),
+        ),
+        (
+            "roughing feeds held by the machine",
+            Box::new(|d| {
+                d.ops[0].p.custom2 = Some(CustomFeeds {
+                    feed: Some(90000.0),
+                    ..Default::default()
+                });
+                d.machine.as_mut().unwrap().feed_max = Some(2000.0);
+            }),
+        ),
+        (
+            "finishing feeds",
+            Box::new(|d| {
+                d.ops[0].p.custom = Some(CustomFeeds {
+                    feed: Some(321.0),
+                    ..Default::default()
+                })
+            }),
+        ),
+        (
+            "detail tool",
+            Box::new(|d| d.ops[0].p.rest = d.ops[0].p.tool2.clone()),
+        ),
+        (
+            "pass depth",
+            Box::new(|d| d.ops[0].p.pass_depth = Some(1.5)),
+        ),
+        (
+            "roughing stepover",
+            Box::new(|d| d.ops[0].p.r_so = Some(60.0)),
+        ),
+        (
+            "finishing stepover",
+            Box::new(|d| d.ops[0].p.f_so = Some(30.0)),
+        ),
+        (
+            "finishing lines",
+            Box::new(|d| d.ops[0].p.f_dir = Some("y".into())),
+        ),
+        (
+            "stock to leave",
+            Box::new(|d| d.ops[0].p.r_leave = Some(0.8)),
+        ),
+        (
+            "depth by hand",
+            Box::new(|d| {
+                d.ops[0].p.d_man = true;
+                d.ops[0].p.depth = 2.0;
+            }),
+        ),
+        ("stock thickness", Box::new(|d| d.stock.t -= 2.0)),
+        (
+            "pause",
+            Box::new(|d| d.ops[0].p.pause = Some("Check".into())),
+        ),
+        (
+            "cut direction (unused)",
+            Box::new(|d| d.ops[0].p.dir = "conv".into()),
+        ),
+        (
+            "no finishing tool",
+            Box::new(|d| d.ops[0].p.tool = "gone".into()),
+        ),
+    ];
+    assert_cached_follows_each_edit("relief settings", &base, edits);
+
+    let mut photo = base.clone();
+    let vbit = tool_id(&photo, "vbit");
+    let p = &mut photo.ops[0].p;
+    p.kind = OpKind::Photo;
+    p.tool = vbit;
+    p.depth = 1.5;
+    let edits: Vec<(&str, Edit)> = vec![
+        ("line spacing", Box::new(|d| d.ops[0].p.f_so = Some(150.0))),
+        ("lines", Box::new(|d| d.ops[0].p.f_dir = Some("xy".into()))),
+        (
+            "lines unknown",
+            Box::new(|d| d.ops[0].p.f_dir = Some("z".into())),
+        ),
+        ("depth", Box::new(|d| d.ops[0].p.depth = 1.0)),
+        ("air cut", Box::new(|d| d.ops[0].p.air = true)),
+        (
+            "feeds held by the machine",
+            Box::new(|d| {
+                d.ops[0].p.custom = Some(CustomFeeds {
+                    feed: Some(90000.0),
+                    ..Default::default()
+                });
+                d.machine.as_mut().unwrap().feed_max = Some(2000.0);
+            }),
+        ),
+        (
+            "pause",
+            Box::new(|d| d.ops[0].p.pause = Some("Check".into())),
+        ),
+        (
+            "relief settings (unused)",
+            Box::new(|d| {
+                d.ops[0].p.r_so = Some(60.0);
+                d.ops[0].p.d_so = Some(10.0);
+            }),
+        ),
+        (
+            "not a V-bit",
+            Box::new(|d| d.ops[0].p.tool = d.ops[0].p.tool2.clone().unwrap()),
+        ),
+        (
+            "photo to relief",
+            Box::new(|d| d.ops[0].p.kind = OpKind::Relief),
+        ),
+    ];
+    assert_cached_follows_each_edit("photo settings", &photo, edits);
+}

@@ -528,28 +528,42 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
             })
             .map(|(i, _)| i)
             .collect();
-        if let Some(&i) = bad.first() {
-            let m = &out.moves[i];
+        // one finding for each operation that leaves the area, at its first move out, so the Checks list names them all
+        let mut ops: Vec<(usize, usize, usize)> = vec![]; // (operation, first move, moves out)
+        for &i in &bad {
+            let op = out.moves[i].op;
+            match ops.iter_mut().find(|e| e.0 == op) {
+                Some(e) => e.2 += 1,
+                None => ops.push((op, i, 1)),
+            }
+        }
+        for (op, i, count) in ops {
             found.push(Finding {
                 clamps: vec![],
                 kind: Kind::OutOfArea,
-                op: Some(m.op),
+                op: Some(op),
                 mv: Some(i),
-                at: m.to,
-                count: bad.len(),
+                at: out.moves[i].to,
+                count,
                 msg: tr_f(
                     "{op} moves outside the machine's work area ({x} × {y} mm).",
                     &[
-                        ("op", &op_name(data, m.op)),
+                        ("op", &op_name(data, op)),
                         ("x", &format!("{:.0}", mc.x)),
                         ("y", &format!("{:.0}", mc.y)),
                     ],
                 ),
             });
         }
-        if mc.z > 0.0 && t_stock + data.job.safe > mc.z + 1e-6 {
+        // the highest the program lifts above the stock: the safe height, or an air cut's lift above it
+        let lift = out
+            .moves
+            .iter()
+            .flat_map(|m| [m.from[2], m.to[2]])
+            .fold(data.job.safe, f64::max);
+        if mc.z > 0.0 && t_stock + lift > mc.z + 1e-6 {
             found.push(Finding { clamps: vec![], kind: Kind::ZTravel, op: None, mv: None, at: [0.0, 0.0, 0.0], count: 1,
-                msg: tr_f("The stock ({t} mm) plus the safe height ({safe} mm) is more than the machine's Z travel ({z} mm).", &[("t", &format!("{:.1}", t_stock)), ("safe", &format!("{:.1}", data.job.safe)), ("z", &format!("{:.1}", mc.z))]) });
+                msg: tr_f("The stock ({t} mm) plus the highest the tool lifts above it ({lift} mm) is more than the machine's Z travel ({z} mm).", &[("t", &format!("{:.1}", t_stock)), ("lift", &format!("{:.1}", lift)), ("z", &format!("{:.1}", mc.z))]) });
         }
     }
 
@@ -977,9 +991,8 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
             ));
             continue;
         }
-        // the generator skips open paths in every operation but Profile on-line and Drill
-        let kind = o.p.kind;
-        if kind == OpKind::Online || kind == OpKind::Drill {
+        // the generator skips open paths in every operation that does not take them as they are
+        if o.p.kind.takes_open_shapes() {
             continue;
         }
         let open: Vec<&&crate::model::LoopData> = mine.iter().filter(|l| !l.closed()).collect();
@@ -1068,6 +1081,30 @@ mod drawing_tests {
             vec![(Kind::OpenContour, Some(0))]
         );
         assert!(f[0].msg.contains("Operation 1"), "{}", f[0].msg);
+    }
+
+    /// A flute and a pen follow an open line, so the drawing check does not call it skipped (it said a fluted open line was);
+    /// the same line in a pocket is skipped and reported.
+    #[test]
+    fn an_open_line_in_a_kind_that_follows_lines_is_not_reported_skipped() {
+        for (kind, skipped) in [
+            (OpKind::Flute, false),
+            (OpKind::Draw, false),
+            (OpKind::Online, false),
+            (OpKind::Pocket, true),
+        ] {
+            let mut d = project();
+            let pocket = d.ops[0].id;
+            d.ops[0].p.kind = kind;
+            let k = d
+                .loops
+                .iter()
+                .position(|l| l.uses_operation(pocket))
+                .unwrap();
+            d.loops[k].c = 0;
+            let open = drawing(&d).iter().any(|f| f.kind == Kind::OpenContour);
+            assert_eq!(open, skipped, "{kind:?}");
+        }
     }
 
     #[test]

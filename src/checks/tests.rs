@@ -121,6 +121,58 @@ fn work_outside_the_machine_area_is_found() {
     assert!(kinds(&d).contains(&Kind::OutOfArea));
 }
 
+/// Two operations that both leave the work area each get their own finding (it named only the first), at their own first move out,
+/// and the counts add up to every move out; one that stays inside gets none.
+#[test]
+fn every_operation_outside_the_machine_area_is_named() {
+    let mut d = proj("pocket", 3.0);
+    let mut m = d
+        .machine
+        .clone()
+        .unwrap_or_else(|| crate::machines::Machines::default().list[0].clone());
+    m.x = 40.0;
+    m.y = 100.0;
+    d.machine = Some(m);
+    // the first operation's square is inside the 40 mm wide area, the other two reach past x 40
+    let keep = d.loops[0].id;
+    d.loops[0] = shapes::new_rect([5.0, 5.0], [13.0, 13.0], 0.0, Some(d.ops[0].id));
+    d.loops[0].id = keep;
+    for (wire, y0) in [(2, 5.0), (3, 20.0)] {
+        let id = crate::ids::OperationId::from_wire(wire);
+        let mut op = d.ops[0].clone();
+        op.id = id.unwrap();
+        d.ops.push(op);
+        d.oid = wire;
+        d.loops
+            .push(shapes::new_rect([36.0, y0], [44.0, y0 + 8.0], 0.0, id));
+    }
+    let o = generate(&d, Units::Metric).unwrap();
+    let out: Vec<Finding> = run(&d, &o)
+        .into_iter()
+        .filter(|f| f.kind == Kind::OutOfArea)
+        .collect();
+    assert_eq!(
+        out.iter().map(|f| f.op).collect::<Vec<_>>(),
+        vec![Some(1), Some(2)],
+        "{out:?}"
+    );
+    for f in &out {
+        let mv = &o.moves[f.mv.unwrap()];
+        assert_eq!(Some(mv.op), f.op);
+        assert!(f.msg.contains(&op_name(&d, mv.op)), "{}", f.msg);
+    }
+    let total = o
+        .moves
+        .iter()
+        .filter(|m| {
+            [m.from, m.to]
+                .iter()
+                .any(|p| p[0] > 40.01 || p[0] < -0.01 || p[1] < -0.01 || p[1] > 100.01)
+        })
+        .count();
+    assert_eq!(out.iter().map(|f| f.count).sum::<usize>(), total);
+}
+
 #[test]
 fn a_clamp_in_the_way_is_found_and_one_far_away_is_not() {
     let mut d = proj("pocket", 3.0);
@@ -534,4 +586,27 @@ fn run_reports_limits_before_contacts_and_drawing_runs_alone() {
     for f in &drawn {
         assert!(!k.contains(&f.kind), "{:?} also in run: {k:?}", f.kind);
     }
+}
+
+/// The Z travel check counts how high the program really lifts: an air cut runs its whole operation at least 10 mm higher,
+/// so a machine with room for the stock plus the safe height can still run out of travel.
+#[test]
+fn z_travel_counts_an_air_cuts_lift() {
+    let mut d = proj("pocket", 3.0);
+    let mut m = d
+        .machine
+        .clone()
+        .unwrap_or_else(|| crate::machines::Machines::default().list[0].clone());
+    m.z = d.stock.t + d.job.safe + 1.0;
+    d.machine = Some(m);
+    assert!(!kinds(&d).contains(&Kind::ZTravel));
+    d.ops[0].p.air = true;
+    let o = generate(&d, Units::Metric).unwrap();
+    let found = run(&d, &o);
+    let z = found
+        .iter()
+        .find(|f| f.kind == Kind::ZTravel)
+        .expect("air lift exceeds the travel");
+    let lift = d.job.safe + crate::opsettings::air_lift(3.0);
+    assert!(z.msg.contains(&format!("{lift:.1}")), "{}", z.msg);
 }

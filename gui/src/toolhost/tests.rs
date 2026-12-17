@@ -488,6 +488,57 @@ fn fit_joints_makes_a_set_in_one_step_and_opened_on_it_fits_it_again_with_a_new_
 }
 
 #[test]
+fn fit_joints_choices_for_single_joints_start_again_on_another_selection() {
+    use patiocnc_core::tools::fit_joints::{self as fj};
+    let mut a = crate::fitjoints::box_sample();
+    let all = a.doc.selection().clone();
+    let features = |a: &App| match a
+        .tools
+        .host
+        .values_of(fj::ID)
+        .and_then(|v| v.get(fj::FEATURES).cloned())
+    {
+        Some(FieldValue::Text(s)) => s,
+        other => panic!("{other:?}"),
+    };
+    let switch_first_off = |a: &mut App| {
+        let key = a.joint_marks().as_ref().as_ref().expect("joints").rows[0].key;
+        let v = a.tools.host.values_of(fj::ID).expect("values");
+        let text = fj::with_feature(&v, key, false, None);
+        let ctx = FieldContext::default();
+        assert!(a
+            .tools
+            .host
+            .set(fj::ID, fj::FEATURES, FieldValue::Text(text.clone()), &ctx));
+        text
+    };
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    frame(&mut a);
+    let off = switch_first_off(&mut a);
+    assert!(!off.is_empty());
+    frame(&mut a);
+    assert_eq!(features(&a), off, "the same selection keeps the choice");
+    // shut and opened again on the same shapes: still there
+    a.tools.host.close();
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    frame(&mut a);
+    assert_eq!(features(&a), off);
+    // other shapes: the choice made on the first ones is gone
+    let three: Selection = all.iter().copied().take(3).collect();
+    a.doc.set_selection(three);
+    frame(&mut a);
+    assert_eq!(features(&a), "");
+    // fitted with a joint off, then selected with the rest: the set's choice comes with its shapes
+    let off = switch_first_off(&mut a);
+    assert!(a.apply_shape_tool(fj::ID));
+    a.doc.set_selection(all);
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    frame(&mut a);
+    assert_eq!(a.tools.host.editing(), None, "a set and more: a new set");
+    assert_eq!(features(&a), off);
+}
+
+#[test]
 fn fit_joints_says_why_a_changed_set_shows_nothing_and_fits_it_afresh() {
     use patiocnc_core::tools::fit_joints::{self as fj, Lost};
     let mut a = crate::fitjoints::box_sample();

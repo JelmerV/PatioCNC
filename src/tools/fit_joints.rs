@@ -341,6 +341,17 @@ impl Params {
             .len()
     }
 
+    /// The settings of a fitted set made of `design`: the same for each thickness group detection finds in it, and the
+    /// per-feature choices of the features it finds only. The form's choices outlive the selection and the project they
+    /// were made in, so a key that no feature of this design has is left out of the set's record.
+    pub fn for_design(&self, design: &[LoopData]) -> FitParams {
+        let det = fitted::memo::detected(design, &self.settings());
+        let mut p = self.fit_params(det.analysis.thickness.groups.len());
+        p.overrides
+            .retain(|k, _| det.features.iter().any(|f| f.key == *k));
+        p
+    }
+
     /// The settings of a fitted set whose design has `groups` thickness groups: the same for each.
     pub fn fit_params(&self, groups: usize) -> FitParams {
         FitParams {
@@ -622,7 +633,7 @@ impl TypedTool for FitJoints {
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
         let d = ctx.data;
         let seed = fitted::seed(&d.loops, &d.groups, &closed(ctx));
-        let fp = p.fit_params(p.groups_in(&seed.design));
+        let fp = p.for_design(&seed.design);
         let (rec, made, done) = fitted::make(&seed.design, &fp, d.stock.t);
         let (det, out) = (&done.detection, &done.fitted);
         if det.features.is_empty() {

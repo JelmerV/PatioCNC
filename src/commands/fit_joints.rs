@@ -347,17 +347,17 @@ pub fn edit_fit_set(
             })
         }
     };
-    let groups = doc
+    let p = doc
         .data()
         .groups
         .iter()
         .find(|g| g.id == key)
         .and_then(|g| match &g.generated {
-            Some(Generated::FitJoints(rec)) => Some(tp.groups_in(&fitted::design_of(rec))),
+            Some(Generated::FitJoints(rec)) => Some(tp.for_design(&fitted::design_of(rec))),
             _ => None,
         })
-        .unwrap_or(1);
-    refit_set(doc, SetScope::Drawing, key, &tp.fit_params(groups))
+        .unwrap_or_else(|| tp.fit_params(1));
+    refit_set(doc, SetScope::Drawing, key, &p)
 }
 
 /// The Fit joints window's way out for a set it cannot fit again from its drawing: [`fit_afresh`] for the set of group `key`
@@ -385,7 +385,7 @@ pub fn afresh_fit_set(
         .filter(|l| l.grp == Some(key))
         .cloned()
         .collect();
-    let p = tp.fit_params(tp.groups_in(&shapes));
+    let p = tp.for_design(&shapes);
     let o = fit_afresh(doc, key, &p)?;
     Ok(Outcome {
         value: o.value.err(),

@@ -11,7 +11,8 @@
 //! what it made: the Box tool opened on a selected box shows the settings it was made with, and its OK makes that box again
 //! (`commands::regen::edit_box`) instead of adding one; the person's own values come back once the box is no longer selected.
 //! Fit joints uses all three of its own kind: [`lead`] puts what it found after the window's first line, [`extras`] lists the
-//! joints one by one, and [`reopen`] edits a fitted set (`commands::fit_joints::edit_fit_set`).
+//! joints one by one, and [`reopen`] edits a fitted set (`commands::fit_joints::edit_fit_set`). A fourth, [`fresh`], starts
+//! its choices for single joints again when the window meets another selection.
 use crate::app::{App, Level};
 use crate::widgets::Tip;
 use eframe::egui;
@@ -38,6 +39,8 @@ pub struct ToolHost {
     pub anchor: Option<egui::Rect>,
     /// What the open tool is editing ([`reopen`]): the set's key, and the person's own values to give back afterwards.
     editing: Option<(i64, Values)>,
+    /// The selection a tool's own values were last made ready for ([`fresh`]).
+    readied: Option<(ToolId, Selection)>,
 }
 
 impl ToolHost {
@@ -120,6 +123,15 @@ fn extras(id: ToolId) -> Option<fn(&mut egui::Ui, &mut App)> {
 fn lead(id: ToolId) -> Option<fn(&mut App) -> Option<String>> {
     match id {
         tools::fit_joints::ID => Some(|app| app.fit_joints_found()),
+        _ => None,
+    }
+}
+
+/// What a tool does to its own values when its window meets a selection it was not open on before: Fit joints' choices
+/// for single joints belong to the shapes they were made on, so they start again from what those shapes bring.
+fn fresh(id: ToolId) -> Option<fn(&mut App)> {
+    match id {
+        tools::fit_joints::ID => Some(|app| app.fit_joints_fresh()),
         _ => None,
     }
 }
@@ -445,6 +457,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     }
     let owner = d.id.0;
     let edit = app.follow_reopen(t);
+    if let Some(f) = fresh(d.id).filter(|_| edit.is_none()) {
+        let now = (d.id, app.doc.selection().clone());
+        if app.tools.host.readied.as_ref() != Some(&now) {
+            f(app);
+            app.tools.host.readied = Some(now);
+        }
+    }
     app.tool_values(t);
     if edit.is_some() {
         // the ghost would be a new box beside the drawing: OK makes the selected one again instead

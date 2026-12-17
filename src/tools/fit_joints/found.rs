@@ -332,7 +332,7 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
             };
             let design = fitted::design_of(rec);
             let p = match &typed {
-                Some(t) => t.fit_params(t.groups_in(&design)),
+                Some(t) => t.for_design(&design),
                 None => saved,
             };
             let members = d.loops.iter().filter(|l| l.grp == Some(key)).collect();
@@ -356,7 +356,7 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
             }
             // as the plan takes them: shapes fitted before start from their drawing
             let design = fitted::seed(&d.loops, &d.groups, &members).design;
-            let p = t.fit_params(t.groups_in(&design));
+            let p = t.for_design(&design);
             (design, members, Ok(false), p, None)
         }
     };

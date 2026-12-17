@@ -163,6 +163,21 @@ impl App {
 }
 
 impl App {
+    /// The window on a selection it was not open on before: the choices for single joints made on other shapes go, and
+    /// those of the fitted sets these shapes were in come (`commands::fit_joints::carried_overrides`).
+    pub(crate) fn fit_joints_fresh(&mut self) {
+        let carried = patiocnc_core::commands::fit_joints::carried_overrides(
+            self.doc.data(),
+            self.doc.selection(),
+        );
+        self.tools.host.set(
+            fj::ID,
+            fj::FEATURES,
+            FieldValue::Text(fj::encode(&carried)),
+            &FieldContext::default(),
+        );
+    }
+
     /// "Fit afresh from the shapes as they are" for the fitted set of group `key`: one step; the window closes when it
     /// changed something, and says why when it did not.
     pub(crate) fn fit_joints_afresh(&mut self, key: i64) -> bool {
@@ -170,8 +185,7 @@ impl App {
             return false;
         };
         let ver = self.doc.edit_ver();
-        let done =
-            patiocnc_core::commands::fit_joints::afresh_fit_set(&mut self.doc, key, &values);
+        let done = patiocnc_core::commands::fit_joints::afresh_fit_set(&mut self.doc, key, &values);
         let note = self.command(done).flatten();
         let changed = self.doc.edit_ver() != ver;
         if let Some(m) = note {

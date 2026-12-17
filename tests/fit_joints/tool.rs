@@ -413,3 +413,25 @@ fn a_changed_set_says_why_it_shows_nothing_and_is_fitted_afresh_from_its_shapes_
     assert!(o.value.is_err());
     assert_eq!(doc.history().undo_len(), steps);
 }
+
+#[test]
+fn choices_for_features_the_design_does_not_have_stay_out_of_the_record() {
+    // the form's choices outlive the selection they were made on: a key from another design is not this set's
+    let mut doc = doc_of(imported("box-3mm.svg"), 4.0);
+    let v = values(&[]);
+    let row = found(doc.data(), doc.selection(), Some(&v)).unwrap().rows[0].clone();
+    let text = format!(
+        "{} 123456789abcdef:off,fit=loose",
+        tool::with_feature(&v, row.key, false, None)
+    );
+    let stale = values(&[(tool::FEATURES, FieldValue::Text(text))]);
+    assert_eq!(tool::params(&stale).unwrap().overrides.len(), 2);
+    commit_plan(&mut doc, &stale).unwrap();
+    let sel = doc.selection().clone();
+    let (key, p) = selected_fit_set(doc.data(), &sel).unwrap();
+    assert_eq!(p.overrides.keys().copied().collect::<Vec<_>>(), [row.key]);
+    // and editing the set with such a choice in the form leaves it out too
+    assert_eq!(edit_fit_set(&mut doc, key, &stale).unwrap().value, None);
+    let (_, p) = selected_fit_set(doc.data(), &sel).unwrap();
+    assert_eq!(p.overrides.keys().copied().collect::<Vec<_>>(), [row.key]);
+}

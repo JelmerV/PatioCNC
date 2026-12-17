@@ -67,6 +67,10 @@ leaves room for them.
   an optional overcut) instead of a number, so a thickness change carries it. To decide: the stored form beside today's
   number, what an older version reads, and how the form shows the resolved value.
 
+## Future parametric design (not scheduled)
+
+- **Parametric sketches and constraints**: after the native curve geometry sprint, plan driving dimensions, geometric/dimensional constraints (coincident, tangent, parallel, perpendicular, equal, etc.), expressions, robust solver diagnostics and an appropriate parametric feature/dependency model. A separate proposal must cover stable sub-geometry references, over/under-constrained sketches, regeneration, edit/undo, file migration, GUI affordances and verified CAM invalidation. Do not build a solver, driving dimension fields, a feature tree or a parametric schema in the native curves sprint. Existing linked features remain supported.
+
 ## Deferred interaction and design ideas
 
 Coordinate layout changes with the [workspace plan](workspace.md).
@@ -77,7 +81,7 @@ Coordinate layout changes with the [workspace plan](workspace.md).
 - Maybe later: dimension lines (linear, radius, diameter, angle; display only, attached to their points). Left out for now: operations already group shapes by what is cut.
 - Text: manual kerning handles on the canvas.
 - Text along an open path.
-- Bezier and arc node editing: on hold. Judged messy for the users PatioCNC is for; Smooth and Simplify cover the common cases.
+- **Native curve design and machining accuracy**: the maintainer reversed the inherited decision to defer Bézier/arc editing on 17 December 2026. [Proposed sprint](native-curves.md) after the workspace work: mixed native paths, editable handles and arcs, curve-preserving import and measurable end-to-end CAM accuracy. Implementation needs the sprint authorization and plan decisions; not a redesign of the workspace.
 - Other ideas from the feature comparison: nesting that uses the wasted space of an open pocket (nesting by outline, holes cut through included, exists: Modify → Nest on the stock). (More post-processors: the item above. Dogbone and T-bone corners exist: Modify → Fillet and chamfer, and in the box generator.)
 - Plotter mode, next: a servo or solenoid pen (`M3 S<angle>` / `M5` as a machine setting); try the pen test on the real machine and adjust the wording.
 - Mac: how the all-scroll (four-way) move cursor looks.

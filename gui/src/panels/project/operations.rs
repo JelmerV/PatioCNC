@@ -578,7 +578,7 @@ pub(super) fn operations_section(
                         let off = hidden_now.contains(&id);
                         if small_toggle_button(ui,Icon::Solo,*solo_op==Some(id),tr("Solo this operation in 2D and 3D; click again to show all")).clicked() { *solo_op=if *solo_op==Some(id) {None} else {Some(id)}; }
                         if in3d {
-                        let tip = if off { tr("Hidden in the 3D preview. Click to show it (Alt-click: show only this one)") } else { tr("Shown in the 3D preview. Click to hide it (Alt-click: show only this one)") };
+                        let tip = if off { tr("Hidden in the 3D preview only: it is still exported. Click to show it (Alt-click: show only this one)") } else { tr("Shown in the 3D preview. Click to hide it (Alt-click: show only this one)") };
                         if small_icon_button(ui, if off { Icon::EyeOff } else { Icon::Eye }, true, tip).clicked() { act_eye = Some((id, ui.input(|x| x.modifiers.alt))); }
                         }
                         if crate::icons::small_icon_button_why(ui, Icon::Up, patiocnc_core::why::move_op(i, n_ops, true).map(tr), tr("Move up (runs earlier)")).clicked() { act_move = Some((i, -1)); }

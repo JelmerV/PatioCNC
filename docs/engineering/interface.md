@@ -1,7 +1,7 @@
 # Interface standards
 
 The rules every change to the desktop app follows, whatever plan it belongs to. They are permanent; a plan such as the
-[workspace proposal](../plans/workspace.md) says where things go, this page says what any of it must look and behave like.
+[workspace plan](../plans/workspace.md) says where things go, this page says what any of it must look and behave like.
 Shipped behaviour is in the [feature reference](../features/interface.md), the brand in
 [`assets/brand`](../../assets/brand/README.md).
 

@@ -402,8 +402,7 @@ pub(super) fn show_card_body(
                             if crate::widgets::check(ui, &mut on, tr("Finishing pass")).tip(tr("Cut the walls 0.2 mm oversize in the depth passes, then to size in one last pass: cleaner walls and a more accurate size, especially in hard materials")).changed() { p.w_leave = if on { opkind::default(k, Setting::WallLeave) } else { None }; changed = true; }
                             if let Some(v) = p.w_leave.as_mut() {
                                 ui.weak(tr("leave"));
-                                let (lo, hi) = opkind::range(k, Setting::WallLeave);
-                                if dl_w(ui, 48.0, v, lo, hi, "") { changed = true; }
+                                if crate::fields::setting_len(ui, 48.0, k, Setting::WallLeave, v).changed() { changed = true; }
                                 ui.weak(crate::widgets::len_unit(ui));
                             }
                         });
@@ -425,8 +424,7 @@ pub(super) fn show_card_body(
                                     changed = true;
                                 }
                                 if let Some(v) = p.f_pass.as_mut().filter(|v| **v > 1e-6) {
-                                    let (lo, hi) = opkind::range(k, Setting::FinishPass);
-                                    if dl_w(ui, 58.0, v, lo, hi, "") { changed = true; }
+                                    if crate::fields::setting_len(ui, 58.0, k, Setting::FinishPass, v).changed() { changed = true; }
                                     ui.weak(crate::widgets::len_unit(ui));
                                 }
                             });
@@ -440,8 +438,7 @@ pub(super) fn show_card_body(
                             ui.spacing_mut().item_spacing.x = sp;
                             rlabel(ui, lw3, tr("Pen down"));
                             rec(Setting::Depth);
-                            let (lo, hi) = opkind::range(k, Setting::Depth);
-                            changed |= dl_r(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, &mut p.depth, lo, hi, "").tip(tr("How far below Z0 the pen goes. 0 puts the tip on the paper; a spring-loaded pen holder can go a little lower to press")).changed();
+                            changed |= crate::fields::setting_len(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, k, Setting::Depth, &mut p.depth).tip(tr("How far below Z0 the pen goes. 0 puts the tip on the paper; a spring-loaded pen holder can go a little lower to press")).changed();
                             ui.weak(tr_f("{unit} below Z0", &[("unit", &crate::widgets::len_unit(ui))]));
                         });
             ui.add_space(4.0);
@@ -450,8 +447,7 @@ pub(super) fn show_card_body(
                             rlabel(ui, lw3, tr("Pen up"));
                             rec(Setting::Lift);
                             let mut v = p.lift.unwrap_or(dflt(k, Setting::Lift));
-                            let (lo, hi) = opkind::range(k, Setting::Lift);
-                            if dl_r(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, &mut v, lo, hi, "").tip(tr("How high the pen lifts between strokes. A small lift saves time; it must clear the paper and anything on it")).changed() { p.lift = Some(v); changed = true; }
+                            if crate::fields::setting_len(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, k, Setting::Lift, &mut v).tip(tr("How high the pen lifts between strokes. A small lift saves time; it must clear the paper and anything on it")).changed() { p.lift = Some(v); changed = true; }
                             ui.weak(tr_f("{unit} above Z0", &[("unit", &crate::widgets::len_unit(ui))]));
                             if p.lift.is_some() && reset_button(ui, tr("Back to 2 mm")) { p.lift = None; changed = true; }
                         });
@@ -483,8 +479,7 @@ pub(super) fn show_card_body(
                             let mut on = p.join.is_some();
                             if crate::widgets::check(ui, &mut on, tr("under")).tip(tr("When the next stroke starts this close to where the last one ended, the pen stays down and draws a short line across instead of lifting. Saves time with single-line text and dashed lines; the marks it leaves are as long as the gap")).changed() { p.join = if on { opkind::default(k, Setting::Join) } else { None }; changed = true; }
                             if let Some(v) = p.join.as_mut() {
-                                let (lo, hi) = opkind::range(k, Setting::Join);
-                                changed |= dl_r(ui, 48.0, v, lo, hi, "").changed();
+                                changed |= crate::fields::setting_len(ui, 48.0, k, Setting::Join, v).changed();
                                 ui.weak(crate::widgets::len_unit(ui));
                             }
                         });
@@ -527,8 +522,7 @@ pub(super) fn show_card_body(
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, lw3, tr("Spacing"));
                                 let mut v = h.gap.unwrap_or(pen_w);
-                                let (lo, hi) = opkind::range(k, Setting::HatchGap);
-                                if dl_r(ui, 48.0, &mut v, lo, hi, "").tip(tr("Distance between the lines. The pen's own line width makes them just touch; more leaves paper showing (a lighter shade)")).changed() { h.gap = Some(v); changed = true; }
+                                if crate::fields::setting_len(ui, 48.0, k, Setting::HatchGap, &mut v).tip(tr("Distance between the lines. The pen's own line width makes them just touch; more leaves paper showing (a lighter shade)")).changed() { h.gap = Some(v); changed = true; }
                                 ui.weak(crate::widgets::len_unit(ui));
                                 if h.gap.is_some() && reset_button(ui, tr("Back to the pen's line width")) { h.gap = None; changed = true; }
                             });
@@ -616,8 +610,7 @@ pub(super) fn show_card_body(
                                 rlabel(ui, l1, tr("Gap"));
                                 rec(Setting::Fit);
                                 let mut g = p.fit.unwrap_or(dflt(k, Setting::Fit));
-                                let (lo, hi) = opkind::range(k, Setting::Fit);
-                                if dl_w(ui, 54.0, &mut g, lo, hi, "") { p.fit = Some(g); changed = true; }
+                                if crate::fields::setting_len(ui, 54.0, k, Setting::Fit, &mut g).changed() { p.fit = Some(g); changed = true; }
                                 ui.weak(crate::widgets::len_unit(ui)).tip(tr("How much smaller the plug is than the pocket, sideways. 0 is a press fit; add a little for glue."));
                                 if crate::widgets::card_notes(ui) {
                                     let hint = tr("smaller than the pocket, for glue");
@@ -773,8 +766,8 @@ pub(super) fn show_card_body(
                 if sp < 8.0 {
                     ui.add_space(4.0);
                 }
-                let (lo, hi) = opkind::range(k, Setting::Depth);
-                changed |= dl_w(ui, fw, &mut p.depth, lo, hi, "");
+                changed |=
+                    crate::fields::setting_len(ui, fw, k, Setting::Depth, &mut p.depth).changed();
                 ui.weak(crate::widgets::len_unit(ui));
                 ui.add_space(gap);
                 let pass_tip = tip_of(k, Setting::PassDepth);
@@ -785,8 +778,10 @@ pub(super) fn show_card_body(
                     .pass_depth
                     .or(tool_pd)
                     .unwrap_or(dflt(k, Setting::PassDepth));
-                let (lo, hi) = opkind::range(k, Setting::PassDepth);
-                if dl_r(ui, fw, &mut v, lo, hi, "").tip(pass_tip).changed() {
+                if crate::fields::setting_len(ui, fw, k, Setting::PassDepth, &mut v)
+                    .tip(pass_tip)
+                    .changed()
+                {
                     p.pass_depth = if tool_pd.is_some_and(|t| (t - v).abs() < 1e-9) {
                         None
                     } else {
@@ -841,8 +836,7 @@ pub(super) fn show_card_body(
                         rlabel(ui, l1, tr("Flat depth")).tip(tr("How deep the flat floor is. Below it nothing is cut; the V-bit's edges slope down to it"));
                         rec(Setting::Flat);
                         let mut v = p.flat.unwrap_or(p.depth).min(p.depth);
-                        let (lo, hi) = opkind::range(k, Setting::Flat);
-                        let r = dl_w(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, &mut v, lo, hi, "");
+                        let r = crate::fields::setting_len(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, k, Setting::Flat, &mut v).changed();
                         if r { p.flat = Some(v); changed = true; }
                         ui.weak(crate::widgets::len_unit(ui));
                         if p.flat.is_some() && reset_button(ui, tr("Back to the full depth")) { p.flat = None; changed = true; }
@@ -953,14 +947,12 @@ pub(super) fn show_card_body(
                                 ui.add_space(gap);
                             }
                             let wl = ui.label(tr("Width")).tip(tr("Length of each tab along the outline"));
-                            let (lo, hi) = opkind::range(k, Setting::TabWidth);
-                            let wr = dl_r(ui, fw, &mut w, lo, hi, "");
+                            let wr = crate::fields::setting_len(ui, fw, k, Setting::TabWidth, &mut w);
                             if wr.changed() { p.tab_w = Some(w); changed = true; }
                             ui.weak(crate::widgets::len_unit(ui));
                             ui.add_space(gap);
                             let hl = ui.label(tr("Height")).tip(tr("How tall each tab is, measured up from the bottom of the cut"));
-                            let (lo, hi) = opkind::range(k, Setting::TabHeight);
-                            let hr = dl_r(ui, fw, &mut h, lo, hi, "");
+                            let hr = crate::fields::setting_len(ui, fw, k, Setting::TabHeight, &mut h);
                             if hr.changed() { p.tab_h = Some(h); changed = true; }
                             // the helical entry's Circle and Angle sit below as a grid with Width and Height: the right edges of the labels, the left
                             // edges and the widths of the fields

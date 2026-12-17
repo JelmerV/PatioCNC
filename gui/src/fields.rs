@@ -6,6 +6,7 @@
 //! `Values::set`, so a form never holds a value its field refuses.
 use eframe::egui::{self, Ui};
 use patiocnc_core::i18n::tr;
+use patiocnc_core::opkind::{self, OpKind, Setting};
 use patiocnc_core::settings::{FieldContext, FieldKind, FieldSpec, FieldValue, Values, When};
 
 use crate::widgets::FIELD_W;
@@ -68,7 +69,7 @@ pub fn form(ui: &mut Ui, id: &str, values: &mut Values, ctx: &FieldContext) -> b
     changed
 }
 
-/// One control: `Some(new value)` when the user changed it.
+/// One row's control in a settings form: the shared [`value`] control, then the unit of a length or an angle.
 fn control(
     ui: &mut Ui,
     form_id: &str,
@@ -76,47 +77,74 @@ fn control(
     v: &FieldValue,
     ctx: &FieldContext,
 ) -> Option<FieldValue> {
-    let size = [FIELD_W, 24.0];
-    match (f.kind, v) {
-        (
-            FieldKind::Length {
-                min,
-                max,
-                speed,
-                decimals,
-            },
-            FieldValue::Length(x),
-        ) => {
-            let mut x2 = *x;
-            crate::widgets::len(ui, size, &mut x2, min, max, speed, decimals, "");
+    let width = match f.kind {
+        FieldKind::Text { .. } => FIELD_W * 2.0,
+        _ => FIELD_W,
+    };
+    let (_, nv) = value(ui, (form_id, f.key), [width, 24.0], f.kind, v, ctx);
+    match f.kind {
+        FieldKind::Length { .. } => {
             ui.weak(crate::widgets::len_unit(ui));
-            (x2 != *x).then_some(FieldValue::Length(x2))
+        }
+        FieldKind::Angle { .. } => {
+            ui.weak("°");
+        }
+        _ => {}
+    }
+    nv
+}
+
+/// The control for one value of a field of kind `kind`, `size` wide and high (a choice and a tool size to their options): the
+/// one every settings form, operation card and the multi-operation card draws for that kind. Lengths are in mm and show in
+/// the display units; numbers stay within the kind's limits. Returns the control's response and `Some(new value)` when the user
+/// changed it. A value of another kind than `kind` draws nothing.
+pub fn value(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug + Copy,
+    size: [f32; 2],
+    kind: FieldKind,
+    v: &FieldValue,
+    ctx: &FieldContext,
+) -> (egui::Response, Option<FieldValue>) {
+    match (kind, v) {
+        (FieldKind::Length { .. }, FieldValue::Length(x)) => {
+            let mut x2 = *x;
+            let r = length(ui, size, kind, &mut x2);
+            let nv = (x2 != *x).then_some(FieldValue::Length(x2));
+            (r, nv)
         }
         (FieldKind::Angle { min, max }, FieldValue::Angle(x)) => {
             let mut x2 = *x;
-            crate::widgets::num(ui, size, &mut x2, min, max, 1.0, 1, "");
-            ui.weak("°");
-            (x2 != *x).then_some(FieldValue::Angle(x2))
+            let r = crate::widgets::num(ui, size, &mut x2, min, max, 1.0, 1, "");
+            (r, (x2 != *x).then_some(FieldValue::Angle(x2)))
         }
         (FieldKind::Count { min, max }, FieldValue::Count(n)) => {
             let mut x = *n as f64;
-            crate::widgets::num(ui, size, &mut x, min as f64, max as f64, 1.0, 0, "");
+            let r = crate::widgets::num(ui, size, &mut x, min as f64, max as f64, 1.0, 0, "");
             let n2 = (x.round() as i64).clamp(min, max);
-            (n2 != *n).then_some(FieldValue::Count(n2))
+            (r, (n2 != *n).then_some(FieldValue::Count(n2)))
+        }
+        (FieldKind::Bool, FieldValue::Bool(b)) => {
+            let mut on = *b;
+            let r = crate::theme::components::field(ui, egui::Checkbox::without_text(&mut on));
+            (r, (on != *b).then_some(FieldValue::Bool(on)))
         }
         (FieldKind::Choice(opts), FieldValue::Choice(k)) => {
             let sel = opts.iter().position(|o| o.key == *k).unwrap_or(0);
             if let [a, b] = opts {
-                let (c, _) = crate::zoomcard::seg2(
+                let (c, r) = crate::zoomcard::seg2(
                     ui,
                     [tr(a.label), tr(b.label)],
                     [a.tip.map_or("", tr), b.tip.map_or("", tr)],
                     sel,
                 );
-                c.filter(|i| *i != sel)
-                    .map(|i| FieldValue::Choice(opts[i].key))
+                (
+                    r,
+                    c.filter(|i| *i != sel)
+                        .map(|i| FieldValue::Choice(opts[i].key)),
+                )
             } else if let [a, b, c3] = opts {
-                let (c, _) = crate::zoomcard::seg3(
+                let (c, r) = crate::zoomcard::seg3(
                     ui,
                     [tr(a.label), tr(b.label), tr(c3.label)],
                     [
@@ -126,11 +154,14 @@ fn control(
                     ],
                     sel,
                 );
-                c.filter(|i| *i != sel)
-                    .map(|i| FieldValue::Choice(opts[i].key))
+                (
+                    r,
+                    c.filter(|i| *i != sel)
+                        .map(|i| FieldValue::Choice(opts[i].key)),
+                )
             } else {
                 let mut pick = sel;
-                egui::ComboBox::from_id_salt((form_id, f.key))
+                let r = egui::ComboBox::from_id_salt(id)
                     .selected_text(opts.get(sel).map_or("", |o| tr(o.label)))
                     .show_ui(ui, |ui| {
                         for (i, o) in opts.iter().enumerate() {
@@ -139,12 +170,13 @@ fn control(
                                 r.on_hover_text(tr(t));
                             }
                         }
-                    });
-                (pick != sel).then(|| FieldValue::Choice(opts[pick].key))
+                    })
+                    .response;
+                (r, (pick != sel).then(|| FieldValue::Choice(opts[pick].key)))
             }
         }
-        (FieldKind::Tool, FieldValue::Tool(id)) => {
-            let mut pick = id.clone();
+        (FieldKind::Tool, FieldValue::Tool(cur)) => {
+            let mut pick = cur.clone();
             let name = |id: &Option<String>| match id {
                 Some(id) => ctx
                     .tools
@@ -153,7 +185,7 @@ fn control(
                     .map_or_else(|| id.clone(), |t| t.name.clone()),
                 None => tr("None").to_string(),
             };
-            egui::ComboBox::from_id_salt((form_id, f.key))
+            let r = egui::ComboBox::from_id_salt(id)
                 .selected_text(name(&pick))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut pick, None, tr("None"));
@@ -161,22 +193,56 @@ fn control(
                     for t in ctx.tools.iter().filter(|t| t.shape != "pen" && t.dia > 0.0) {
                         ui.selectable_value(&mut pick, Some(t.id.clone()), t.name.as_str());
                     }
-                });
-            (pick != *id).then_some(FieldValue::Tool(pick))
+                })
+                .response;
+            (r, (pick != *cur).then_some(FieldValue::Tool(pick)))
         }
-        (FieldKind::Text { max_chars }, FieldValue::Text(s)) => {
-            let mut s2 = s.clone();
-            crate::theme::components::field(
+        (FieldKind::Text { max_chars }, FieldValue::Text(t)) => {
+            let mut t2 = t.clone();
+            let r = crate::theme::components::field(
                 ui,
-                egui::TextEdit::singleline(&mut s2)
+                egui::TextEdit::singleline(&mut t2)
                     .char_limit(max_chars)
-                    .desired_width(FIELD_W * 2.0),
+                    .desired_width(size[0]),
             );
-            (s2 != *s).then_some(FieldValue::Text(s2))
+            (r, (t2 != *t).then_some(FieldValue::Text(t2)))
         }
-        // the values are built from the form, so a kind always meets its own value
-        _ => None,
+        // the caller pairs a kind with its own value
+        _ => (ui.label(""), None),
     }
+}
+
+/// The length control of a [`FieldKind::Length`] (any other kind: a length with no limits), editing `v` in mm.
+fn length(ui: &mut Ui, size: [f32; 2], kind: FieldKind, v: &mut f64) -> egui::Response {
+    let (min, max, speed, decimals) = match kind {
+        FieldKind::Length {
+            min,
+            max,
+            speed,
+            decimals,
+        } => (min, max, speed, decimals),
+        _ => (0.0, f64::INFINITY, 0.25, 2),
+    };
+    crate::widgets::len(ui, size, v, min, max, speed, decimals, "")
+}
+
+/// The length field of operation setting `s` on a card of an operation of `kind`, `w` wide: the shared length control with the
+/// setting's limits ([`Setting::field_kind`]), editing `v` in mm. A setting without a length kind of its own (never asked for)
+/// keeps its table range.
+pub fn setting_len(ui: &mut Ui, w: f32, kind: OpKind, s: Setting, v: &mut f64) -> egui::Response {
+    let field = match s.field_kind(kind) {
+        Ok(k @ FieldKind::Length { .. }) => k,
+        _ => {
+            let (min, max) = opkind::range(kind, s);
+            FieldKind::Length {
+                min,
+                max,
+                speed: 0.25,
+                decimals: 2,
+            }
+        }
+    };
+    length(ui, [w, ui.spacing().interact_size.y], field, v)
 }
 
 #[cfg(test)]

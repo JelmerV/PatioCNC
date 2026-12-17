@@ -78,7 +78,12 @@ fn describe(d: &ProjectData, out: &Output, plug: Option<usize>) -> Value {
         "contours":contours,"operations":ops,"notes":notes,"findings":findings})
 }
 
-pub fn inspect(d: &ProjectData, hash: &str, import: &[String]) -> Result<Value> {
+pub fn inspect(
+    d: &ProjectData,
+    hash: &str,
+    import: &[String],
+    dest: Option<&std::path::Path>,
+) -> Result<Value> {
     for op in &d.ops {
         for id in ToolRoles::of(&op.p).ids() {
             if d.tools.iter().filter(|t| t.id == id).count() != 1 {
@@ -100,13 +105,16 @@ pub fn inspect(d: &ProjectData, hash: &str, import: &[String]) -> Result<Value> 
     let generated = pieces::generate_parts(d, Units::Metric)?;
     let (main, _) = pieces::split(d);
     let mut reports = vec![];
-    for part in &generated {
+    if let Some(dir) = dest {
+        std::fs::create_dir(dir).map_err(|e| format!("need a new preview directory: {e}"))?;
+    }
+    for (index, part) in generated.iter().enumerate() {
         let data = part.piece.as_ref().map_or(&main, |p| &p.data);
-        reports.push(describe(
-            data,
-            &part.out,
-            part.piece.as_ref().map(|p| p.op_index),
-        ));
+        let mut report = describe(data, &part.out, part.piece.as_ref().map(|p| p.op_index));
+        if let Some(dir) = dest {
+            report["views"] = super::preview::render(dir, index, data, &part.out)?;
+        }
+        reports.push(report);
     }
     let drawing = checks::drawing(d)
         .into_iter()

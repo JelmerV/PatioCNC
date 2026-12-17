@@ -41,7 +41,7 @@ fn invalid_or_ambiguous_edits_do_not_commit() {
 fn report_separates_the_plug_and_keeps_operation_ids() {
     let (file, hash, notes) =
         load("website/gallery/diamond-inlay-sign.project.json", None).unwrap();
-    let report = report::inspect(&file.data, &hash, &notes).unwrap();
+    let report = report::inspect(&file.data, &hash, &notes, None).unwrap();
     assert_eq!(report["sha256"], hash);
     let pieces = report["pieces"].as_array().unwrap();
     assert_eq!(pieces.len(), 2);
@@ -61,12 +61,12 @@ fn missing_tool_and_no_cut_are_distinct() {
     let doc = tray::create(240).unwrap();
     let mut f = doc.file().clone();
     f.data.tools.clear();
-    assert!(report::inspect(&f.data, "test", &[])
+    assert!(report::inspect(&f.data, "test", &[], None)
         .unwrap_err()
         .contains("tool"));
     let mut f = doc.file().clone();
     f.data.loops.truncate(1);
-    let r = report::inspect(&f.data, "test", &[]).unwrap();
+    let r = report::inspect(&f.data, "test", &[], None).unwrap();
     assert!(r["machine"].is_null());
     assert_eq!(r["pieces"][0]["operations"][0]["no_cut_moves"], true);
     assert_eq!(r["pieces"][0]["operations"][1]["no_cut_moves"], false);

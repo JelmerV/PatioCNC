@@ -1,4 +1,5 @@
 //! Local designer exercises. See the patio-designer skill for dimensions and review criteria.
+mod preview;
 mod report;
 mod tray;
 
@@ -54,11 +55,26 @@ fn run(args: &[String]) -> Result<Value> {
         s.parse()
             .map_err(|_| "expected a whole width in mm".to_owned())
     };
-    let usage="usage: inspect FILE | tray WIDTH NEW_DIR | resize FILE SHA256 WIDTH NEW_DIR | pass FILE SHA256 OP_ID MM NEW_DIR";
+    let usage = concat!(
+        "usage: inspect FILE | preview FILE NEW_DIR | verify FILE VIEW_DIR | ",
+        "tray WIDTH NEW_DIR | resize FILE SHA256 WIDTH NEW_DIR | pass FILE SHA256 OP_ID MM NEW_DIR"
+    );
     let (doc, dest) = match args {
         [cmd, path] if cmd == "inspect" => {
             let (file, hash, notes) = load(path, None)?;
-            return report::inspect(&file.data, &hash, &notes);
+            return report::inspect(&file.data, &hash, &notes, None);
+        }
+        [cmd, path, dir] if cmd == "verify" => {
+            let (file, hash, _) = load(path, None)?;
+            return preview::verify(Path::new(dir), &hash, &file.data);
+        }
+        [cmd, path, out] if cmd == "preview" => {
+            let (file, hash, notes) = load(path, None)?;
+            let dir = Path::new(out);
+            let report = report::inspect(&file.data, &hash, &notes, Some(dir))?;
+            let bytes = serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?;
+            persist::write_atomic(&dir.join("report.json"), &bytes).map_err(|e| e.to_string())?;
+            return Ok(report);
         }
         [cmd, w, out] if cmd == "tray" => (tray::create(width(w)?)?, out),
         [cmd, path, hash, w, out] if cmd == "resize" => {

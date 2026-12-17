@@ -563,13 +563,7 @@ pub fn decode(s: &str) -> BTreeMap<u64, Override> {
 
 /// The [`FEATURES`] text with feature `key` switched on or off and given its own fit (`None`: the set's). `starts_off`:
 /// the feature is left as drawn unless the person switches it on ([`Row::starts_off`]), so "on" is the choice to keep.
-pub fn with_feature(
-    v: &Values,
-    key: u64,
-    on: bool,
-    fit: Option<Fit>,
-    starts_off: bool,
-) -> String {
+pub fn with_feature(v: &Values, key: u64, on: bool, fit: Option<Fit>, starts_off: bool) -> String {
     let mut m = match v.get(FEATURES) {
         Some(FieldValue::Text(s)) => decode(s),
         _ => BTreeMap::new(),

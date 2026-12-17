@@ -619,7 +619,10 @@ fn a_lone_feature_is_fitted_once_switched_on_and_the_choice_is_kept() {
     let plain = fit_selection(&mut doc, &sel, &params(Fit::Snug, Target::Stock))
         .unwrap()
         .value;
-    assert!(plain.as_ref().map_or(true, |r| r.adjusted == 0), "{plain:?}");
+    assert!(
+        plain.as_ref().map_or(true, |r| r.adjusted == 0),
+        "{plain:?}"
+    );
     let mut doc = doc_of(loops, 4.0);
     let mut p = params(Fit::Snug, Target::Stock);
     p.overrides.insert(

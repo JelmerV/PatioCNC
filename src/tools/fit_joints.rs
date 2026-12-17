@@ -34,6 +34,8 @@ pub const ID: ToolId = ToolId("fit_joints");
 pub const NONE: &str = "fit_joints.none";
 pub const FITTED: &str = "fit_joints.fitted";
 pub const REFUSED: &str = "fit_joints.refused";
+/// Shapes of a fitted set changed since it was fitted, taken as they are.
+pub const CHANGED: &str = "fit_joints.changed";
 
 /// Field keys of the form.
 pub const DESIGN: &str = "design";
@@ -618,9 +620,9 @@ impl TypedTool for FitJoints {
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
         let d = ctx.data;
-        let shapes: Vec<LoopData> = closed(ctx).into_iter().cloned().collect();
-        let fp = p.fit_params(p.groups_in(&shapes));
-        let (rec, made, done) = fitted::make(&shapes, &fp, d.stock.t);
+        let seed = fitted::seed(&d.loops, &d.groups, &closed(ctx));
+        let fp = p.fit_params(p.groups_in(&seed.design));
+        let (rec, made, done) = fitted::make(&seed.design, &fp, d.stock.t);
         let (det, out) = (&done.detection, &done.fitted);
         if det.features.is_empty() {
             return Planned::nothing(ToolNote::warning(
@@ -648,6 +650,16 @@ impl TypedTool for FitJoints {
                 &[("a", &adjusted)],
             ),
         )];
+        if seed.changed > 0 {
+            notes.push(ToolNote::warning(
+                CHANGED,
+                tr_n(
+                    seed.changed as u64,
+                    "{n} shape was fitted before and changed since: it is taken as it is now, not as it was drawn.",
+                    "{n} shapes were fitted before and changed since: they are taken as they are now, not as they were drawn.",
+                ),
+            ));
+        }
         if refused > 0 {
             notes.push(ToolNote::warning(
                 REFUSED,

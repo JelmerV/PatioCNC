@@ -2859,6 +2859,7 @@
   "{n} shapes removed": "",
   "{n} shapes reshaped": "",
   "{n} shapes selected.": "",
+  "{n} shapes were fitted before and changed since: they are taken as they are now, not as they were drawn.": "",
   "{n} shapes, {sel} selected": "",
   "{n} shared shapes: edits update every linked operation": "",
   "{n} slots": "",

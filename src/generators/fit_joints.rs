@@ -19,6 +19,9 @@
 //! [`fit`], [`refit`] and [`FitParams`] with the generator. Fits are kept between calls ([`memo`]): a refit makes the shapes
 //! of the last fit again to find the set, and those are the shapes the fit before made.
 pub mod memo;
+mod seed;
+
+pub use seed::{seed, Seed};
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -328,15 +331,16 @@ pub fn fit(design: &[LoopData], p: &FitParams, stock_t: f64) -> (Detection, Fitt
     (d, out)
 }
 
-/// A new fitted set: the record of `shapes` (drawn, closed) fitted with `p` (completed with one entry for each detected
-/// group) for a stock `stock_t` mm thick, the fitted shapes (in the order given, each keeping its data but for its points
-/// and what made it a rectangle, a circle or an ellipse; finger specs dropped) and the detection and outcomes.
+/// A new fitted set: the record of the design `design` (closed shapes as drawn: [`seed`]) fitted with `p` (completed with
+/// one entry for each detected group) for a stock `stock_t` mm thick, the fitted shapes (in the order given, each keeping
+/// its data but for its points and what made it a rectangle, a circle or an ellipse; finger specs dropped) and the
+/// detection and outcomes.
 pub fn make(
-    shapes: &[LoopData],
+    design: &[LoopData],
     p: &FitParams,
     stock_t: f64,
 ) -> (FitRecord, Vec<LoopData>, Rc<memo::Done>) {
-    let design: Vec<LoopData> = shapes
+    let design: Vec<LoopData> = design
         .iter()
         .map(|l| LoopData {
             fj: None,

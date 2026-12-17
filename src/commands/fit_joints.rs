@@ -44,9 +44,12 @@ fn refuse(d: &ProjectData, sel: &Selection, shapes: &[&LoopData]) -> Option<&'st
     crate::tools::fit_joints::refusal(d, sel, shapes).map(tr)
 }
 
-/// Fit joints: the closed shapes of `sel` (drawn, imported, or the shapes of an earlier fitted set as they are now) become a
-/// fitted set: their joints are detected and fitted with `p` for the stock, and a shape group of their own keeps the
-/// design as drawn and the settings, so the set follows the stock's thickness from then on. Open paths and drill points in
+/// Fit joints: the closed shapes of `sel` (drawn or imported) become a fitted set: their joints are detected and fitted with
+/// `p` for the stock, and a shape group of their own keeps the design as drawn and the settings, so the set follows the
+/// stock's thickness from then on. A shape that is a member of a fitted set already starts from the shape that set's
+/// record says was drawn, not from the fitted one (`generators::fit_joints::seed`), so adding a shape to a fitted set
+/// keeps the drawing; only when that set was changed since it was fitted are its shapes taken as they are. The
+/// per-feature settings are those of `p` ([`carried_overrides`] gives the ones the earlier sets had). Open paths and drill points in
 /// the selection are left out. One undo step. The shapes forget their finger specs and become one group ([`regroup`]: a
 /// whole imported drawing stays its group; otherwise they leave the groups they were in, a box they belonged to is
 /// detached, and a group left empty goes). Returns why nothing was made, if so.
@@ -64,8 +67,8 @@ pub fn fit_selection(
         if let Some(why) = refuse(w, sel, &shapes) {
             return Err(why.to_string());
         }
-        let shapes: Vec<LoopData> = shapes.into_iter().cloned().collect();
-        let (rec, made, done) = fitted::make(&shapes, p, w.stock.t);
+        let seed = fitted::seed(&w.loops, &w.groups, &shapes);
+        let (rec, made, done) = fitted::make(&seed.design, p, w.stock.t);
         let (det, out) = (&done.detection, &done.fitted);
         if det.features.is_empty() {
             return Err(tr("No joints were found in these shapes.").to_string());
@@ -156,6 +159,23 @@ pub(crate) fn regroup(
         generated: Some(record),
     });
     key
+}
+
+/// The per-feature settings of the fitted sets the closed shapes of `sel` are members of: what the Fit joints window starts
+/// with when it opens on shapes fitted before together with others.
+pub fn carried_overrides(
+    d: &ProjectData,
+    sel: &Selection,
+) -> std::collections::BTreeMap<u64, crate::fit_joints::Override> {
+    let shapes: Vec<&LoopData> = d
+        .loops
+        .iter()
+        .filter(|l| sel.contains(&l.id) && l.closed() && l.pt.is_none())
+        .collect();
+    if shapes.iter().all(|l| l.grp.is_none()) {
+        return Default::default();
+    }
+    fitted::seed(&d.loops, &d.groups, &shapes).overrides
 }
 
 /// The group the selection is the shapes of, when it is `wanted`: shapes of that one group, in the drawing, and nothing else.

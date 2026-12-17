@@ -330,3 +330,34 @@ fn the_marks_lie_on_the_shapes_where_they_stand() {
     }
     assert_eq!(mirrored.summary, set.summary);
 }
+
+#[test]
+fn shapes_of_a_changed_fitted_set_are_taken_as_they_are_and_the_plan_warns_before_ok() {
+    let mut doc = doc_of(imported("egg-crate-3mm.dxf"), 4.0);
+    let v = values(&[]);
+    let all = design(doc.data());
+    let some: Selection = all.iter().copied().take(all.len() - 1).collect();
+    doc.set_selection(some);
+    commit_plan(&mut doc, &v).unwrap();
+    // the set and one more shape: the drawing is kept, nothing to warn of
+    doc.set_selection(all.clone());
+    let p = plan(&doc, &v);
+    assert_eq!(p.note_ids(), [tool::FITTED]);
+    assert_eq!(p.warning(), None);
+    // a member changed since: the plan says its shapes are taken as they are
+    let one = doc.data().loops[0].id;
+    patiocnc_core::commands::edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
+        l.pts[0] += 2000
+    })
+    .unwrap();
+    doc.set_selection(all);
+    let p = plan(&doc, &v);
+    assert_eq!(p.note_ids(), [tool::FITTED, tool::CHANGED]);
+    let n = doc.selection().len() - 1;
+    assert_eq!(
+        p.warning(),
+        Some(format!(
+            "{n} shapes were fitted before and changed since: they are taken as they are now, not as they were drawn."
+        ))
+    );
+}

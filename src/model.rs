@@ -597,6 +597,8 @@ impl Stock {
 pub struct Job {
     #[serde(default)]
     pub safe: f64,
+    /// The old project-wide air-cut switch. Loading moves it onto every operation and clears it (L-PROJ-01); data built
+    /// directly can still set it, and CAM honours it through [`Job::runs_in_air`] and [`Job::initial_safe_z`] (C01).
     #[serde(default)]
     pub air: bool,
     /// The work coordinate system the program runs in: 0 = G54 (the default) to 5 = G59, then G59.1 to G59.3 (Mach3 / LinuxCNC only).
@@ -1051,7 +1053,8 @@ pub struct OpParams {
     pub tool: String,
     #[serde(default)]
     pub tabs: bool,
-    /// Air cut: run this operation 10 mm above the stock, without cutting.
+    /// Air cut: run this operation above the stock without cutting, lifted by `opsettings::air_lift` (10 mm, more for an
+    /// operation deeper than 8 mm, so its lowest move stays 2 mm above the stock).
     #[serde(default, skip_serializing_if = "is_false")]
     pub air: bool,
     /// A surfacing pocket (made by the Surface tool): its rectangle is a cutter radius larger than the stock on purpose, so it is not warned about.

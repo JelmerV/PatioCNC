@@ -440,3 +440,141 @@ fn thousands_of_random_profiles_and_pockets_keep_their_pass_depth() {
         .unwrap_or(2000);
     run(0..n);
 }
+
+/// A stock warning does not truncate a through cut. Read the actual passes relative
+/// to the lifted surface, then check replay returns to stock coordinates: the cut's plan
+/// is the kept outline grown by the cutter's radius from every origin, and traverses after
+/// the first cut stay at the air lift plus the safe height.
+#[test]
+fn profile_depth_at_the_stock_boundary_across_origins_and_air_lifts() {
+    use patiocnc_core::toolpath::NoteCode;
+    let mut f =
+        patiocnc_core::load_project(include_str!("data/outside_holes.project.json")).unwrap();
+    f.data.loops.truncate(1);
+    f.data.stock.t = 3.0;
+    f.data.ops[0].p.ramp = false;
+    let mut rng = Rng::new(845);
+    // min x, min y, max x, max y of the kept outline, mm in stock coordinates
+    let outline = patiocnc_core::shapes::bbox_many(f.data.loops.iter()).unwrap();
+    let radius = f.data.tools[0].dia / 2.0;
+    for zr in ["ll", "lr", "ul", "ur", "c"] {
+        for (zm, zh) in [("top", 0.0), ("h", 0.0), ("h", 1.25)] {
+            for air in [false, true] {
+                for depth in [2.99, 3.0, 3.01] {
+                    let d = &mut f.data;
+                    d.stock.zr = zr.into();
+                    d.stock.zm = zm.into();
+                    d.stock.zh = zh;
+                    d.job.safe = rng.f(2.0, 7.0);
+                    let pass = rng.f(0.35, 1.25);
+                    d.tools[0].pd = pass;
+                    d.ops[0].p.depth = depth;
+                    d.ops[0].p.air = air;
+                    let units = *rng.pick(&[Units::Metric, Units::Imperial]);
+                    let out = generate(d, units).unwrap();
+                    let case = format!("{zr}/{zm}/{zh} air={air} depth={depth} {units:?}");
+                    assert_eq!(
+                        out.notes
+                            .iter()
+                            .any(|n| n.op == Some(0) && n.code == NoteCode::DepthExceedsStock),
+                        depth > d.stock.t,
+                        "{case}"
+                    );
+                    let lift = if air { 10.0 } else { 0.0 };
+                    let top = if zm == "top" { 0.0 } else { d.stock.t - zh };
+                    let bad = step_problems(&out.lines, top + lift, depth, pass);
+                    assert!(bad.is_empty(), "{case}: {bad:?}");
+                    let r = patiocnc_core::replay::replay(&out.lines, d);
+                    assert!(r.unknown.is_empty(), "{case}");
+                    let low = r
+                        .moves
+                        .iter()
+                        .filter(|m| m.cut)
+                        .map(|m| m.to[2])
+                        .fold(f64::INFINITY, f64::min);
+                    assert!((low - (lift - depth)).abs() <= TOL_MM, "{case}: {low}");
+                    let mut plan = [
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        f64::NEG_INFINITY,
+                    ];
+                    for m in r.moves.iter().filter(|m| m.cut) {
+                        plan = [
+                            plan[0].min(m.to[0]),
+                            plan[1].min(m.to[1]),
+                            plan[2].max(m.to[0]),
+                            plan[3].max(m.to[1]),
+                        ];
+                    }
+                    let want = [
+                        outline[0] - radius,
+                        outline[1] - radius,
+                        outline[2] + radius,
+                        outline[3] + radius,
+                    ];
+                    for (got, want) in plan.iter().zip(want) {
+                        assert!(
+                            (got - want).abs() <= TOL_MM,
+                            "{case}: plan {plan:?}, want {want:?}"
+                        );
+                    }
+                    let first_cut = r.moves.iter().position(|m| m.cut).unwrap();
+                    let mut traverses = 0;
+                    for (i, m) in r
+                        .moves
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, m)| !m.cut && m.from[..2] != m.to[..2])
+                    {
+                        traverses += 1;
+                        // the program's first lift is the job's safe height; after the first cut every traverse
+                        // is at the operation's own safe height, above the air lift
+                        let floor = if i < first_cut {
+                            d.job.safe
+                        } else {
+                            lift + d.job.safe
+                        };
+                        assert!(m.from[2].min(m.to[2]) >= floor - TOL_MM, "{case}: {m:?}");
+                    }
+                    assert!(traverses > 0, "{case}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn controller_rounding_on_both_sides_of_exact_half_steps() {
+    use patiocnc_core::toolpath::to_fixed;
+    // 1 / 2^(n+1) is exactly halfway between two decimal grid points
+    // because 10^n / 2^(n+1) = 5^n / 2. Ties take the exact path.
+    for decimals in 0..=6 {
+        let scale = 10_u64.pow(decimals);
+        let lower = 5_u64.pow(decimals) / 2;
+        let half = 1.0 / (2_u64 << decimals) as f64;
+        for sign in [-1.0, 1.0] {
+            for (input, expected) in [
+                (half.next_down(), lower),
+                (half, lower + 1),
+                (half.next_up(), lower + 1),
+            ] {
+                assert_eq!(
+                    to_fixed(sign * input, decimals as usize),
+                    sign * expected as f64 / scale as f64,
+                    "input={input:?}, sign={sign}, decimals={decimals}"
+                );
+            }
+        }
+    }
+    for raw in ["1.005", "-1.005", "2.675", "-2.675"] {
+        let v = raw.parse::<f64>().unwrap();
+        let expected: f64 = if v.abs() < 2.0 { 1.0 } else { 2.67 };
+        assert_eq!(to_fixed(v, 2), expected.copysign(v));
+    }
+    assert_eq!(to_fixed(f64::from_bits(1), 4), 0.0);
+    for v in [f64::MAX, f64::MIN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(to_fixed(v, 4), v);
+    }
+    assert!(to_fixed(f64::NAN, 4).is_nan());
+}

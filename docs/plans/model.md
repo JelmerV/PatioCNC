@@ -68,6 +68,7 @@ Already covered by arch_history, arch_settings, arch_ids and arch_persistence ar
 | M15 | Keep flat `OpParams` while porting the remaining operation kinds. Decide whether to retain it or move to a tagged payload after 7c using round-trip evidence, including inactive settings. | Ext 7e |
 | M16 | The automatic tool library and machine syncs record no undo step and are never reverted by undo or redo. A step whose replay would overwrite a synced value (the cutter list, a reassigned operation, the machine copy, safe Z) or put back a cutter that left the library is dropped from both lists instead, and the app tells the person (`Document::take_dropped_steps`). A sync that arrives during a gesture waits until the gesture closes. Pinned by `tests/arch_history.rs` (re-pinned at Ext 2a-0). | Ext 2a |
 | M17 | Keep reading a shape's `"ops"` as `"op"` and writing it back as `"op"` (L-PROJ-04, G4); a shape with both stays refused. | Ext 8.7 |
+| M18 | Generated boxes, texts along a path and reliefs from shapes keep their settings and sources (D1–D4), and a finger set turned or mirrored as a whole is not detached (D5). The new fields are optional records (approved wire format in the generators plan); defaults O1–O4 accepted. See [generators](generators.md#decisions-maintainer-2026-12-16). | Ext 5e–5j |
 
 ## R2.1c — Synthetic expansion identity
 

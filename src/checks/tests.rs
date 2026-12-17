@@ -499,10 +499,8 @@ fn check_ids_and_stages_are_stable() {
     );
 }
 
-fn key(f: &[Finding]) -> Vec<(Kind, Option<usize>, Option<usize>, usize, String)> {
-    f.iter()
-        .map(|x| (x.kind, x.op, x.mv, x.count, x.msg.clone()))
-        .collect()
+fn key(f: &[Finding]) -> Vec<String> {
+    f.iter().map(|x| format!("{x:?}")).collect()
 }
 
 /// `run` reports the limits before the contacts, both on the expanded cutting view, and no drawing-stage finding;

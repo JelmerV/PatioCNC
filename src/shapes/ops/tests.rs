@@ -346,3 +346,31 @@ fn save_load_generate_roundtrip() {
     assert!(out.lines.iter().any(|l| l.starts_with("G1")));
     assert!(out.cut_len_mm > 100.0);
 }
+
+#[test]
+fn a_new_operation_of_another_kind_does_not_take_a_through_cut_depth() {
+    // U0 audit P0-1: a pocket added after an 18 mm through-cut on 18 mm stock was 18 mm deep, and the checks stayed green
+    let mut d = blank_project().data;
+    d.stock.t = 18.0;
+    let tool = d.tools[0].id.clone();
+    let mut through = default_op_params(&tool);
+    through.depth = 18.0;
+    d.ops.push(Operation {
+        id: crate::ids::OperationId::from_wire(1).expect("an id"),
+        name: String::new(),
+        p: through,
+    });
+    for kind in [OpKind::Pocket, OpKind::VCarve, OpKind::Drill, OpKind::Flute] {
+        let p = new_op_params(&d, kind);
+        assert!(
+            p.depth < d.stock.t,
+            "{kind:?} took the through depth {}",
+            p.depth
+        );
+    }
+    // another profile may cut through like the last one did
+    assert_eq!(new_op_params(&d, OpKind::Inside).depth, 18.0);
+    // a through-cut deeper than the stock counts too
+    d.ops[0].p.depth = 18.5;
+    assert!(new_op_params(&d, OpKind::Pocket).depth < d.stock.t);
+}

@@ -336,10 +336,15 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
     let common = CommonSettings {
         op_kind: p.kind,
         depth: p.depth,
-        air: p.air || env.air,
+        air: p.runs_in_air(env.air),
         pause: p.pause.clone(),
     };
-    let z0 = if common.air { air_lift(p.depth) } else { 0.0 };
+    // A Plug's end mill cuts the plug free through the whole stock, deeper than its V depth: lift above that.
+    let deepest = match p.kind {
+        OpKind::Plug => p.depth.max(env.stock_t),
+        _ => p.depth,
+    };
+    let z0 = if common.air { air_lift(deepest) } else { 0.0 };
     let kind = match p.kind {
         OpKind::Draw => KindSettings::Draw(Box::new(draw(p, tools, env, z0)?)),
         OpKind::Drill => KindSettings::Drill(

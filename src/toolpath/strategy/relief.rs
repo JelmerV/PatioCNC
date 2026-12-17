@@ -131,7 +131,15 @@ impl Strategy for Relief {
             custom_feeds_note(&m.held, &mut notes, &pre, "roughing");
         }
         let leave = rs.leave;
-        let (z0, sz, hop) = (rs.heights.z0, rs.heights.safe_z, rs.heights.hop);
+        // With manual depth off the cut follows the model's height, which can be deeper than the entered depth. Preserve
+        // any higher existing lift and raise the retract by the same amount as the cutting plane.
+        let z0 = if op.common.air {
+            rs.heights.z0.max(crate::opsettings::air_lift(depth))
+        } else {
+            rs.heights.z0
+        };
+        let sz = rs.heights.safe_z + (z0 - rs.heights.z0);
+        let hop = rs.heights.hop;
 
         if depth > rs.stock.t + 1e-6 {
             notes.push(tr_f(

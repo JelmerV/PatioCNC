@@ -29,6 +29,8 @@ pub struct StockSize {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Heights {
     /// The top of the stock as the cut sees it: 0, or [`super::air_lift`] of the depth as entered above it for an air cut, mm.
+    /// A relief with manual depth off cuts to the model's height instead: its strategy raises `z0` and `safe_z` to the
+    /// lift of that depth when it is higher. A photo uses these heights as they are.
     pub z0: f64,
     /// The operation's safe height: the job's, above `z0`, mm.
     pub safe_z: f64,

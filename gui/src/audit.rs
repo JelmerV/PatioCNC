@@ -210,6 +210,22 @@ fn audit(label: &str, a: &mut App, screen: egui::Vec2) -> Vec<String> {
                     && t.rect.intersects(area)
             })
             .collect();
+        // a window taller than the screen is kept on it by egui and its bottom is cut away: a text clipped by the window itself
+        // (not by a scroll area inside it) that lies below the window's bottom cannot be seen, nor its button pressed (U0 audit P1-1)
+        for t in &all[from..] {
+            if !t.text.trim().is_empty()
+                && !over(t)
+                && area.expand(2.0).contains_rect(t.clip)
+                && t.clip.min.y <= area.min.y + 8.0
+                && t.clip.max.y >= area.max.y - 8.0
+                && t.rect.max.y > t.clip.max.y + 0.75
+            {
+                bad.push(at(format!(
+                    "\"{}\" is below the window's bottom ({:.0} > {:.0}): the dialog is taller than the screen",
+                    t.text, t.rect.max.y, t.clip.max.y
+                )));
+            }
+        }
         for t in &mine {
             if t.text.trim().is_empty() {
                 continue;
@@ -551,6 +567,23 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             );
             let diff = patiocnc_core::machines::post_difference(&copy, &a.libs.machines).unwrap();
             a.libs.post_question = Some(crate::postask::Question { diff, copy });
+        }),
+        // three operations whose depths no longer fit the stock: the review lists every operation and warning (U0 audit P1-1)
+        ("export with warnings", |a| {
+            tx35_project(a);
+            let t = a.doc.data().stock.t;
+            // thinner than the operations cut: each one is a warning in the review
+            a.edit(None, |d| d.stock.t = (t / 4.0).min(2.0));
+            let _ = crate::fuzz::settle(a);
+            for _ in 0..600 {
+                if !a.poll_checks() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            // a file per operation: the review lists each file and explains the split
+            a.ui.export_split = patiocnc_core::split::Split::PerOperation;
+            a.ui.win.export = true;
         }),
         ("export tool changer", |a| {
             tx35_project(a);

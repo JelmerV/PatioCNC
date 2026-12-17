@@ -32,11 +32,11 @@ fn reduce_pass(doc: &mut Document, id: i64, mm: f64) -> Result<()> {
     if found.next().is_some() || op.p.kind != OpKind::Outside {
         return Err("expected a unique outside profile id".into());
     }
-    let tool = d
-        .tools
-        .iter()
-        .find(|t| t.id == op.p.tool)
-        .ok_or("missing tool")?;
+    let mut tools = d.tools.iter().filter(|t| t.id == op.p.tool);
+    let tool = tools.next().ok_or("missing tool")?;
+    if tools.next().is_some() {
+        return Err("ambiguous profile tool".into());
+    }
     let previous = op.p.pass_depth.unwrap_or(tool.pd);
     if !(mm >= 0.1 && mm < previous && mm <= tool.pd && mm <= op.p.depth) {
         return Err(

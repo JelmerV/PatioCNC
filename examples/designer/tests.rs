@@ -71,3 +71,28 @@ fn missing_tool_and_no_cut_are_distinct() {
     assert_eq!(r["pieces"][0]["operations"][0]["no_cut_moves"], true);
     assert_eq!(r["pieces"][0]["operations"][1]["no_cut_moves"], false);
 }
+
+#[test]
+fn hidden_contours_remain_in_the_cut_and_are_not_silently_resized() {
+    let mut doc = tray::create(240).unwrap();
+    let mut draft = patiocnc_core::document::Draft::new(doc.data());
+    draft.loops_mut()[1].hide = true;
+    doc.apply(None, draft.finish()).unwrap();
+    let r = report::inspect(doc.data(), "test", &[], None).unwrap();
+    let piece = &r["pieces"][0];
+    assert_eq!(piece["contours"][1]["hidden"], true);
+    assert_eq!(piece["operations"][0]["shape_ids"], json!([2, 3]));
+    assert!(tray::resize(&mut doc, 250).is_err());
+}
+
+#[test]
+fn changing_pass_depth_does_not_change_the_part() {
+    let mut doc = tray::create(240).unwrap();
+    let before = doc.file().clone();
+    reduce_pass(&mut doc, 2, 1.5).unwrap();
+    assert_eq!(doc.data().loops, before.data.loops);
+    assert_eq!(doc.data().ops[1].p.depth, 18.);
+    assert_eq!(doc.data().ops[1].p.pass_depth, Some(1.5));
+    doc.undo(Scope::All).unwrap();
+    assert_eq!(doc.data().ops, before.data.ops);
+}

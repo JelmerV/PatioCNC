@@ -20,7 +20,7 @@ fn svg(d: &ProjectData, moves: Option<&[Move]>) -> Result<String> {
             "#103f46"
         };
         write!(s, r#"<path stroke="{color}" d="M"#).map_err(|e| e.to_string())?;
-        for [x, y] in shapes::points(l) {
+        for [x, y] in shapes::iter_points(l) {
             write!(s, "{x} {y} ").map_err(|e| e.to_string())?;
         }
         if l.closed() {

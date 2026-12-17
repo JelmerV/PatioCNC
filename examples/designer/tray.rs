@@ -91,6 +91,7 @@ pub fn resize(doc: &mut Document, width: u16) -> Result<(), String> {
         || (d.stock.w, d.stock.h, d.stock.t) != (300., 180., 18.)
         || pocket.p.kind != OpKind::Pocket
         || outside.p.kind != OpKind::Outside
+        || !outside.p.tabs
         || outside.p.tab_pts.is_some()
         || d.ops.iter().any(|op| !op.p.layers.is_empty())
     {

@@ -10,6 +10,12 @@ Follow [Document and geometry](../architecture/document.md) for all edits and [C
 
 Merge the plan, then phase 1. Phase 2 needs the R6 write path. Phase 3 may prepare read-only checks alongside phase 2 once R6 inspection exists, then test both together. Phase 4 consumes phase 3 results. Phase 5 can collect briefs early and publishes only after replay. Phase 6 is optional. Serialize changes to the shared command surface, CLI, project schema, skill entry point and roadmap with their owners. Split later increments into separate PRs when crossing these boundaries. Fill in the exact base, ownership conflicts and evidence for each [work contract](../engineering/development.md#work-contract) at claim time.
 
+## Standalone exercises before R6
+
+The [local recipes](../../.agents/skills/patio-designer/references/recipes.md) exercise phases 2–5 through the existing Rust API while the R6 front end is pending. Run the [example](../../examples/designer/main.rs) against trusted local files. The first supported edits are a constrained organizer resize and a smaller outside profile pass. Inspection and previews use one snapshot per invocation and regenerate all pieces. The example uses its own temporary command syntax and report fields. It adds no installed CLI, wire format for edits, machine output or GUI changes.
+
+Treat the exercises as acceptance cases for R6. Replace the example adapter when the corresponding reviewed commands and diagnostics land. Retain the measured fixtures and failure cases. General authoring, incremental regeneration, stable diagnostics and full GUI parity remain under the gates below. Keep the desktop decision separate.
+
 ## Phase 1 — Design skill
 
 Route project requests to a short skill with focused references for visual design, dimensioning, native construction, operation selection, material and tooling constraints, efficiency and verification. Support a design-only handoff when authoring is unavailable. Use one measured example throughout. Keep planned commands out of instructions. Removing the skill and its entry link rolls this phase back without touching projects.

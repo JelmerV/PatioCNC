@@ -13,6 +13,8 @@ Help a maker get from an idea to an editable part. Preserve what must fit, expla
 - **Build or revise.** Use the desktop app or a working integration with the existing Rust core. Save a separate editable `.patio` by default. For a revision, inspect the source first and preserve unrelated features and settings.
 - **Limited access.** If authoring is unavailable, give the construction dimensions, operation assignments, unresolved inputs and checks still needed. Identify the result as a proposal. A file, render or successful check requires actual evidence.
 
+For a local tray build, profile pass revision or review of a saved project, follow the [runnable recipes](references/recipes.md). Inspect every output piece. Verify that previews match the file before relying on them.
+
 ## Work in this order
 
 1. **Understand the object.** Extract purpose, quantity, units, fit, finished size, material and constraints. Separate measured facts from assumptions. Ask only for a missing fact that changes the next decision. Proceed with reversible choices and state them. Never scale a photograph by guesswork.

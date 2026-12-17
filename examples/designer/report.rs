@@ -15,12 +15,20 @@ fn describe(d: &ProjectData, out: &Output, plug: Option<usize>) -> Value {
     let mut time = vec![0.; d.ops.len()];
     let mut cuts = vec![0usize; d.ops.len()];
     let mut lowest = vec![0.0_f64; d.ops.len()];
+    let mut previous_tool = None;
+    let mut tool_changes = 0usize;
     for m in &out.moves {
         if m.op >= time.len() {
             continue;
         }
         time[m.op] += m.dt;
         if m.cut {
+            if let Some(id) = m.role.tool_id(&d.ops[m.op].p) {
+                if previous_tool.is_some_and(|last| last != id) {
+                    tool_changes += 1;
+                }
+                previous_tool = Some(id);
+            }
             cuts[m.op] += 1;
             lowest[m.op] = lowest[m.op].min(m.from[2]).min(m.to[2]);
         }
@@ -41,6 +49,7 @@ fn describe(d: &ProjectData, out: &Output, plug: Option<usize>) -> Value {
             .map(|id| {
                 let t = d.tools.iter().find(|t| t.id == id);
                 json!({"id":id,"name":t.map(|t|&t.name),"diameter_mm":t.map(|t|t.dia),
+                "default_pass_mm":t.map(|t|t.pd),
                 "flute_mm":t.filter(|t|t.flute>0.).map(|t|t.flute),
                 "stickout_mm":t.filter(|t|t.stick>0.).map(|t|t.stick)})
             })
@@ -74,7 +83,7 @@ fn describe(d: &ProjectData, out: &Output, plug: Option<usize>) -> Value {
     json!({"piece":plug.map_or_else(||"main".to_owned(),|k|format!("plug-{}",d.ops[k].id.get())),
         "stock_mm":[d.stock.w,d.stock.h,d.stock.t],"xy_zero":d.stock.zr,
         "z_zero":d.stock.zm,"z_height_mm":d.stock.zh,"clamps":d.clamps.len(),
-        "estimated_minutes":out.time_min,"cut_length_mm":out.cut_len_mm,
+        "tool_transitions":tool_changes,"estimated_minutes":out.time_min,"cut_length_mm":out.cut_len_mm,
         "contours":contours,"operations":ops,"notes":notes,"findings":findings})
 }
 
@@ -84,6 +93,22 @@ pub fn inspect(
     import: &[String],
     dest: Option<&std::path::Path>,
 ) -> Result<Value> {
+    let stock_ok = |s: &patiocnc_core::model::Stock| {
+        [s.w, s.h, s.t]
+            .iter()
+            .all(|mm| (0.1..=10_000.).contains(mm))
+            && s.w.max(s.h) <= 20. * s.w.min(s.h)
+    };
+    if !stock_ok(&d.stock)
+        || d.ops
+            .iter()
+            .filter_map(|op| op.p.piece.as_ref())
+            .any(|pc| !stock_ok(&pc.effective(&d.stock).stock()))
+    {
+        return Err(
+            "unsupported review stock: expected 0.1–10000 mm and aspect ratio at most 20".into(),
+        );
+    }
     for op in &d.ops {
         for id in ToolRoles::of(&op.p).ids() {
             if d.tools.iter().filter(|t| t.id == id).count() != 1 {

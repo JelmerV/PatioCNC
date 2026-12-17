@@ -8,15 +8,16 @@ use super::super::plan::{
 };
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
-    jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, Prepared,
-    ResolvedTools, Strategy,
+    jobs_bytes, no_toolpath_note, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned,
+    Prepared, ResolvedTools, Strategy,
 };
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{CommonCutSettings, ProfileSettings, ResolvedOp, WallSettings};
 use crate::role::ToolRole;
+use crate::toolpath::note::{Note, NoteCode, Unit};
 
 pub(in crate::toolpath) struct Profile;
 
@@ -65,7 +66,7 @@ pub(super) fn prepare_jobs(
     un: &str,
     imp: bool,
     pre: &str,
-    notes: &mut Vec<String>,
+    notes: &mut Vec<Note>,
     cancel: &Cancel,
 ) -> Result<(Vec<Job>, Vec<Job>), GenError> {
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
@@ -75,10 +76,16 @@ pub(super) fn prepare_jobs(
         rr
     };
     if rm < rr - 1e-6 && kind != OpKind::Online {
-        notes.push(tr_f(
-            "{pre}depth is below the ball radius, so the cut is narrower than the tool ({v} {un}).",
-            &[("pre", &pre), ("v", &num(fl(rm * 2.0))), ("un", &un)],
-        ));
+        notes.push(
+            Note::signed(tr_f(
+                "{pre}depth is below the ball radius, so the cut is narrower than the tool ({v} {un}).",
+                &[("pre", &pre), ("v", &num(fl(rm * 2.0))), ("un", &un)],
+            ))
+            .code(NoteCode::BallNarrowerThanTool)
+            .setting(Setting::Depth)
+            .tool(ToolRole::Main, Some(&tool.id))
+            .value("width", rm * 2.0, Unit::Mm),
+        );
     }
     let mut jobs = mk_jobs_cancel(ctx, region, closed, open, rm, cancel)?;
     let mut fin: Vec<Job> = Vec::new();
@@ -86,10 +93,15 @@ pub(super) fn prepare_jobs(
     if let Some(wl) = wall.finish.as_ref().map(|f| f.leave) {
         let rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
         if rough.is_empty() {
-            notes.push(tr_f(
-                "{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.",
-                &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)],
-            ));
+            notes.push(
+                Note::signed(tr_f(
+                    "{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.",
+                    &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)],
+                ))
+                .code(NoteCode::WallLeaveNoRoom)
+                .setting(Setting::WallLeave)
+                .value("leave", wl, Unit::Mm),
+            );
         } else {
             fin = if kind == OpKind::Pocket {
                 off(region, -rm * S)
@@ -106,9 +118,20 @@ pub(super) fn prepare_jobs(
                 std::mem::take(&mut jobs)
             };
             jobs = rough;
-            notes.push(tr_f("{pre}the walls are cut {v} {un} oversize in the depth passes, then to size in a finishing pass.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
+            notes.push(
+                Note::signed(tr_f("{pre}the walls are cut {v} {un} oversize in the depth passes, then to size in a finishing pass.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]))
+                    .code(NoteCode::WallFinishPass)
+                    .setting(Setting::WallLeave)
+                    .value("leave", wl, Unit::Mm),
+            );
             if fz_limited {
-                notes.push(tr_f("{pre}the finishing pass goes down in steps of at most {v} {un}: the tool's cut length.", &[("pre", &pre), ("v", &num(fl(tool.flute))), ("un", &un)]));
+                notes.push(
+                    Note::signed(tr_f("{pre}the finishing pass goes down in steps of at most {v} {un}: the tool's cut length.", &[("pre", &pre), ("v", &num(fl(tool.flute))), ("un", &un)]))
+                        .code(NoteCode::FinishStepFlute)
+                        .setting(Setting::FinishPass)
+                        .tool(ToolRole::Main, Some(&tool.id))
+                        .value("step", tool.flute, Unit::Mm),
+                );
             }
         }
     }
@@ -175,13 +198,7 @@ impl Strategy for Profile {
         let mut by_pass = false;
         let (mut jobs, mut fin) = if setup.geo.cone && kind != OpKind::Online {
             by_pass = true;
-            notes.push(tr_f(
-                "{pre}{label}: walls are sloped, with the top edge on the line.",
-                &[
-                    ("pre", &pre),
-                    ("label", &crate::i18n::tr_dyn(setup.geo.shape.label())),
-                ],
-            ));
+            notes.push(super::cone_walls_note(k, &pre, &setup.geo, &setup.tool));
             (Vec::new(), Vec::new())
         } else {
             prepare_jobs(
@@ -226,10 +243,19 @@ impl Strategy for Profile {
         }
 
         if setup.tabs_req && !setup.tabs_on {
-            notes.push(tr_f(
-                "{pre}tabs skipped: the tab height must be smaller than the cut depth.",
-                &[("pre", &pre)],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "{pre}tabs skipped: the tab height must be smaller than the cut depth.",
+                        &[("pre", &pre)],
+                    ),
+                )
+                .code(NoteCode::TabsSkipped)
+                .setting(Setting::TabHeight)
+                .value("height", setup.depth + setup.ctx.ztab, Unit::Mm)
+                .value("depth", setup.depth, Unit::Mm),
+            );
         }
         if setup.tabs_on {
             if let Some(pts) = &input.manual_tabs {
@@ -292,9 +318,7 @@ impl Strategy for Profile {
                         input.units.factor(),
                         input.units.name(),
                     )
-                    .unwrap_or_else(|| {
-                        tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])
-                    }),
+                    .unwrap_or_else(|| no_toolpath_note(k, &pre, &info.tool)),
                 );
                 return Ok(planned);
             }

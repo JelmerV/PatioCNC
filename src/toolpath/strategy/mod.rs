@@ -1,4 +1,5 @@
 //! Per-operation strategies: each operation kind prepares position-free geometry and plans an `OpPath`.
+use super::note::{Note, NoteCode, Unit};
 use super::oppath::{Cancel, GenError, OpPath};
 use super::plan::{finish_depths, OpCtx};
 use super::{no_shapes_note, num, to_fixed, TabMark, ToolGeo};
@@ -6,7 +7,7 @@ use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::{Tool, Units};
 use crate::modes::CutDir;
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{Clearing, Corners, KindSettings, WallSettings};
 use crate::role::ToolRole;
 use std::any::Any;
@@ -27,7 +28,7 @@ pub use super::input::OpInput;
 
 /// Expensive, position-free output of `Strategy::prepare` (cached per operation key).
 pub struct Prepared {
-    pub notes: Vec<String>,
+    pub notes: Vec<Note>,
     pub inner: Arc<dyn Any + Send + Sync>,
     /// Estimated heap size in bytes, used for the LRU cache budget.
     pub bytes: usize,
@@ -35,11 +36,11 @@ pub struct Prepared {
 
 impl Prepared {
     pub(super) fn new<T: Any + Send + Sync>(
-        notes: Vec<String>,
+        notes: Vec<Note>,
         inner: T,
         payload_bytes: usize,
     ) -> Self {
-        let nbytes: usize = notes.iter().map(|s| s.len() + 24).sum();
+        let nbytes: usize = notes.iter().map(|n| n.text.len() + 24).sum();
         Self {
             notes,
             inner: Arc::new(inner),
@@ -94,7 +95,7 @@ impl ResolvedTools {
 pub struct Planned {
     pub path: OpPath,
     pub tools: ResolvedTools,
-    pub notes: Vec<String>,
+    pub notes: Vec<Note>,
     pub marks: Vec<TabMark>,
     pub lead_skipped: usize,
     pub helix_skipped: usize,
@@ -138,7 +139,7 @@ impl Planned {
                 _ => 0,
             })
             .sum();
-        let notes: usize = self.notes.iter().map(|s| s.len() + 24).sum();
+        let notes: usize = self.notes.iter().map(|n| n.text.len() + 24).sum();
         let marks = self.marks.len() * std::mem::size_of::<TabMark>();
         256 + items + strs + notes + marks
     }
@@ -222,7 +223,7 @@ pub(super) fn prepare_cut<'a>(
     input: &OpInput<'a>,
     kind: OpKind,
     custom_which: &str,
-    notes: &mut Vec<String>,
+    notes: &mut Vec<Note>,
 ) -> Result<Option<CutSetup<'a>>, GenError> {
     prepare_cut_to(input, kind, custom_which, None, notes)
 }
@@ -234,7 +235,7 @@ pub(super) fn prepare_cut_to<'a>(
     kind: OpKind,
     custom_which: &str,
     cap: Option<f64>,
-    notes: &mut Vec<String>,
+    notes: &mut Vec<Note>,
 ) -> Result<Option<CutSetup<'a>>, GenError> {
     let (env, k) = (&input.env, input.k);
     let ku = input.units.factor();
@@ -248,14 +249,15 @@ pub(super) fn prepare_cut_to<'a>(
         let n = mine.len();
         mine.retain(|l| !l.is_point());
         if mine.len() < n {
-            notes.push(tr_f(
-                "{pre}{n} drill point(s) skipped: only Drill operations use points.",
-                &[("pre", &pre), ("n", &(n - mine.len()))],
-            ));
+            notes.push(points_skipped_note(k, &pre, n - mine.len()));
         }
     }
     if mine.is_empty() {
-        notes.push(no_shapes_note(k));
+        notes.push(
+            Note::of_op(k, no_shapes_note(k))
+                .code(NoteCode::NoShapes)
+                .setting(Setting::Shapes),
+        );
         return Ok(None);
     }
     // the tool, its checks and this operation's own feeds and speeds (held to the machine's limits like the tool's), resolved once
@@ -266,7 +268,7 @@ pub(super) fn prepare_cut_to<'a>(
             k + 1
         ))
     })?;
-    custom_feeds_note(&cut.held, notes, &pre, custom_which);
+    custom_feeds_note(&cut.held, notes, k, custom_which, Some(&cut.tool.id));
     let tool = cut.tool.clone();
     let (dia, so, pd, feed, plunge) = (tool.dia, tool.so, tool.pd, tool.feed, tool.plunge);
     let (depth, z0, sz) = (op.common.depth, cut.z0, cut.safe_z);
@@ -287,9 +289,11 @@ pub(super) fn prepare_cut_to<'a>(
         .map(|l| l.path())
         .collect();
     if depth > env.stock_t {
-        notes.push(tr_f(
-            "⚠ {pre}depth exceeds stock thickness.",
-            &[("pre", &pre)],
+        notes.push(depth_exceeds_note(
+            k,
+            tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)]),
+            depth,
+            env.stock_t,
         ));
     }
     // drilling and boring go by each shape's own circle; the union of the shapes (slow when there are many) is not needed
@@ -299,10 +303,7 @@ pub(super) fn prepare_cut_to<'a>(
         clip::simplify_even_odd(&closed)
     };
     if kind != OpKind::Online && kind != OpKind::Drill && !open.is_empty() {
-        notes.push(tr_f(
-            "{pre}{n} open path(s) skipped.",
-            &[("pre", &pre), ("n", &open.len())],
-        ));
+        notes.push(open_skipped_note(k, &pre, open.len()));
     }
 
     let requested_pd = cut.pass;
@@ -319,7 +320,7 @@ pub(super) fn prepare_cut_to<'a>(
     let nz = (pass_target / pd - 1e-9).ceil() as usize;
     // a pass depth of a thousandth of the depth would write millions of passes (and run the computer out of memory)
     if nz > 5000 {
-        return Err(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &num(pd / ku)), ("un", &un), ("v3", &num(fl(pass_target))), ("un2", &un), ("nz", &nz)]).into());
+        return Err(too_many_passes(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &num(pd / ku)), ("un", &un), ("v3", &num(fl(pass_target))), ("un2", &un), ("nz", &nz)]), pd, pass_target, nz));
     }
     let zs: Vec<f64> = (0..nz)
         .map(|i| -(pass_target / nz as f64) * (i as f64 + 1.0))
@@ -390,19 +391,118 @@ pub(super) fn prepare_cut_to<'a>(
     }))
 }
 
-/// The note that the machine's limits held an operation's custom feeds and speeds (`what`, as words), when they held any.
-pub(super) fn custom_feeds_note(what: &str, notes: &mut Vec<String>, pre: &str, which: &str) {
+/// The note that the machine's limits held an operation's custom feeds and speeds (`what`, as words), when they held any. `which`
+/// names the tool in the sentence: empty or `V-bit`/`finishing` for the main tool, `flat end mill`/`roughing` for the second; the
+/// note names that tool's role and `id`, and the custom feeds row (`Custom2` for a relief's roughing tool).
+pub(super) fn custom_feeds_note(
+    what: &str,
+    notes: &mut Vec<Note>,
+    k: usize,
+    which: &str,
+    id: Option<&str>,
+) {
     if !what.is_empty() {
+        let pre = format!("Op {}: ", k + 1);
         let who = if which.is_empty() {
             String::new()
         } else {
             format!(" ({which})")
         };
-        notes.push(tr_f(
-            "⚠ {pre}Custom feeds and speeds{who} held to the machine's limits: {what}.",
-            &[("pre", &pre), ("who", &who), ("what", &what)],
-        )); // the sign first, like every warning note
+        let (role, setting) = match which {
+            "flat end mill" => (ToolRole::Second, None),
+            "roughing" => (ToolRole::Second, Some(Setting::Custom2)),
+            _ => (ToolRole::Main, Some(Setting::Custom)),
+        };
+        let mut n = Note::of_op(
+            k,
+            tr_f(
+                "⚠ {pre}Custom feeds and speeds{who} held to the machine's limits: {what}.",
+                &[("pre", &pre), ("who", &who), ("what", &what)],
+            ), // the sign first, like every warning note
+        )
+        .code(NoteCode::CustomFeedsHeld)
+        .tool(role, id);
+        if let Some(s) = setting {
+            n = n.setting(s);
+        }
+        notes.push(n);
     }
+}
+
+/// `{pre}{n} drill point(s) skipped: only Drill operations use points.`
+pub(super) fn points_skipped_note(k: usize, pre: &str, n: usize) -> Note {
+    Note::of_op(
+        k,
+        tr_f(
+            "{pre}{n} drill point(s) skipped: only Drill operations use points.",
+            &[("pre", &pre), ("n", &n)],
+        ),
+    )
+    .code(NoteCode::PointsSkipped)
+    .setting(Setting::Shapes)
+    .value("points", n as f64, Unit::Count)
+}
+
+/// `{pre}{n} open path(s) skipped.`
+pub(super) fn open_skipped_note(k: usize, pre: &str, n: usize) -> Note {
+    Note::of_op(
+        k,
+        tr_f(
+            "{pre}{n} open path(s) skipped.",
+            &[("pre", &pre), ("n", &n)],
+        ),
+    )
+    .code(NoteCode::OpenPathsSkipped)
+    .setting(Setting::Shapes)
+    .value("paths", n as f64, Unit::Count)
+}
+
+/// The depth-exceeds-stock note (`text` is that sentence), with the depth and the stock thickness, mm.
+pub(super) fn depth_exceeds_note(k: usize, text: String, depth: f64, stock: f64) -> Note {
+    Note::of_op(k, text)
+        .code(NoteCode::DepthExceedsStock)
+        .setting(Setting::Depth)
+        .value("depth", depth, Unit::Mm)
+        .value("stock", stock, Unit::Mm)
+}
+
+/// The too-many-passes failure (`text` is its sentence): the pass depth and depth, mm, and the passes.
+pub(super) fn too_many_passes(text: String, pass: f64, depth: f64, passes: usize) -> GenError {
+    Note::error(NoteCode::TooManyPasses, text)
+        .setting(Setting::PassDepth)
+        .value("pass", pass, Unit::Mm)
+        .value("depth", depth, Unit::Mm)
+        .value("passes", passes as f64, Unit::Count)
+        .into()
+}
+
+/// `{pre}no toolpath (tool too large?).`
+pub(super) fn no_toolpath_note(k: usize, pre: &str, tool: &Tool) -> Note {
+    Note::of_op(
+        k,
+        tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)]),
+    )
+    .code(NoteCode::OpNoToolpath)
+    .setting(Setting::Tool)
+    .tool(ToolRole::Main, Some(&tool.id))
+    .value("diameter", tool.dia, Unit::Mm)
+}
+
+/// `{pre}{label}: walls are sloped, with the top edge on the line.` (a cone tool on a Profile or a Pocket).
+pub(super) fn cone_walls_note(k: usize, pre: &str, geo: &ToolGeo, tool: &Tool) -> Note {
+    Note::of_op(
+        k,
+        tr_f(
+            "{pre}{label}: walls are sloped, with the top edge on the line.",
+            &[
+                ("pre", &pre),
+                ("label", &crate::i18n::tr_dyn(geo.shape.label())),
+            ],
+        ),
+    )
+    .code(NoteCode::ConeSlopedWalls)
+    .setting(Setting::Tool)
+    .tool(ToolRole::Main, Some(&tool.id))
 }
 
 /// Standard operation header comment written for profile, pocket, vcarve, drill and bore operations.

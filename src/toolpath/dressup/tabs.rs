@@ -151,7 +151,7 @@ pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FSetIv>(
     rev: bool,
     jobs: &mut [T],
     tabs: &[[f64; 2]],
-    notes: &mut Vec<String>,
+    notes: &mut Vec<crate::toolpath::note::Note>,
     pre: &str,
     path_of: FPath,
     closed_of: FClosed,
@@ -227,12 +227,19 @@ pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FSetIv>(
         set_iv(&mut jobs[ji], Some(merged));
     }
     if skipped > 0 {
-        notes.push(tr_nf(
-            skipped as u64,
-            "{pre}{n} manual tab is not on the outline, skipped.",
-            "{pre}{n} manual tabs are not on the outline, skipped.",
-            &[("pre", &pre)],
-        ));
+        use crate::toolpath::note::{Note, NoteCode, Unit};
+        // the operation is named where the notes are gathered (`Note::for_op`)
+        notes.push(
+            Note::signed(tr_nf(
+                skipped as u64,
+                "{pre}{n} manual tab is not on the outline, skipped.",
+                "{pre}{n} manual tabs are not on the outline, skipped.",
+                &[("pre", &pre)],
+            ))
+            .code(NoteCode::ManualTabsOffOutline)
+            .setting(crate::opkind::Setting::TabLayout)
+            .value("tabs", skipped as f64, Unit::Count),
+        );
     }
 }
 

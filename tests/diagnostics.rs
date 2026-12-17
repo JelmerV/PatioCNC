@@ -197,3 +197,273 @@ fn setting_names_in_diagnostics_are_pinned() {
         assert!(!s.name().is_empty());
     }
 }
+
+// ---- strategies (R4.1a step 2) ----
+
+use patiocnc_core::ids::OperationId;
+use patiocnc_core::model::Operation;
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::role::ToolRole;
+use patiocnc_core::shapes;
+use patiocnc_core::toolpath::{Output, Unit};
+
+/// Every `*.project.json` file under `dir`, recursively.
+fn project_files(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+    let mut entries: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().collect();
+    entries.sort_by_key(|e| e.path());
+    for e in entries {
+        let p = e.path();
+        if p.is_dir() {
+            project_files(&p, out);
+        } else if p.to_string_lossy().ends_with(".project.json") {
+            out.push(p);
+        }
+    }
+}
+
+/// The projects the fixtures and the golden matrix generate: `tests/data/*.project.json` (the reference inputs of `tests/data/tx35/`
+/// included, read only), every example and every built-in sample.
+fn every_project() -> Vec<(String, ProjectData)> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    project_files(&root.join("tests/data"), &mut files);
+    project_files(&root.join("examples"), &mut files);
+    let mut v: Vec<(String, ProjectData)> = files
+        .into_iter()
+        .filter_map(|p| {
+            let d = load_project(&std::fs::read_to_string(&p).ok()?).ok()?.data;
+            let name = p.strip_prefix(&root).unwrap_or(&p).display().to_string();
+            Some((name, d))
+        })
+        .collect();
+    use patiocnc_core::sample::{fill_kind, Kind};
+    for k in [
+        Kind::NamePlate,
+        Kind::Box,
+        Kind::Relief,
+        Kind::ShapedRelief,
+        Kind::Oval,
+        Kind::DiamondSign,
+    ] {
+        let mut f = shapes::blank_project();
+        fill_kind(&mut f.data, false, k).unwrap();
+        v.push((format!("sample {k:?}"), f.data));
+    }
+    v
+}
+
+/// What every strategy note must be: coded, about its operation (by position and id) whenever it names a setting or a tool, and
+/// at the level its sign says.
+fn check_strategy_notes(name: &str, d: &ProjectData, notes: &[Note]) {
+    for n in notes {
+        if n.op.is_some() {
+            assert_ne!(n.code, NoteCode::Other, "{name}: `{n}` has a code");
+        }
+        let c = n.context();
+        if c.setting.is_some() || c.role.is_some() {
+            let k =
+                n.op.unwrap_or_else(|| panic!("{name}: `{n}` names its operation"));
+            assert_eq!(c.operation, Some(d.ops[k].id), "{name}: `{n}`");
+        }
+        let warn = n.text.starts_with('⚠');
+        assert_eq!(
+            n.level == NoteLevel::Warning,
+            warn,
+            "{name}: `{n}` is a warning iff signed"
+        );
+        assert_ne!(n.level, NoteLevel::Error, "{name}: `{n}`");
+    }
+}
+
+/// Every note of every fixture, example and sample that generates is typed; the failures of those that do not are coded too.
+#[test]
+fn every_strategy_note_is_typed() {
+    let all = every_project();
+    assert!(all.len() > 20, "{} projects", all.len());
+    let mut generated = 0;
+    for (name, d) in &all {
+        match generate_cached(d, Units::Metric, &Cache::new(), &Cancel::never()) {
+            Ok(out) => {
+                generated += 1;
+                check_strategy_notes(name, d, &out.notes);
+            }
+            Err(GenError::Failed(n)) => {
+                assert_eq!(n.level, NoteLevel::Error, "{name}");
+                if n.op.is_some() {
+                    assert_ne!(n.code, NoteCode::Other, "{name}: `{n}` has a code");
+                }
+            }
+            Err(GenError::Cancelled) => panic!("{name}: not cancelled"),
+        }
+    }
+    assert!(generated > 20, "{generated} projects generated");
+}
+
+fn generate_ok(d: &ProjectData) -> Output {
+    generate_cached(d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap()
+}
+
+fn find(out: &Output, code: NoteCode) -> Note {
+    out.notes
+        .iter()
+        .find(|n| n.code == code)
+        .cloned()
+        .unwrap_or_else(|| {
+            panic!(
+                "no {}: {:?}",
+                code.id(),
+                out.notes.iter().map(|n| &n.text).collect::<Vec<_>>()
+            )
+        })
+}
+
+fn value(n: &Note, name: &str) -> f64 {
+    n.context()
+        .values
+        .iter()
+        .find(|v| v.name == name)
+        .unwrap_or_else(|| panic!("`{n}` has no value {name}"))
+        .value
+}
+
+/// One operation of `kind` with the bundled tool `tool` on a blank project, cutting `loops`.
+fn one_op(
+    kind: OpKind,
+    tool: &str,
+    depth: f64,
+    loops: impl Fn(Option<OperationId>) -> Vec<patiocnc_core::model::LoopData>,
+) -> ProjectData {
+    let mut d = shapes::blank_project().data;
+    let id = d
+        .tools
+        .iter()
+        .find(|t| t.name == tool)
+        .unwrap_or_else(|| panic!("no {tool}"))
+        .id
+        .clone();
+    let mut p = shapes::default_op_params(&id);
+    p.kind = kind;
+    p.depth = depth;
+    let oid = OperationId::from_wire(1).unwrap();
+    d.ops.push(Operation {
+        name: String::new(),
+        id: oid,
+        p,
+    });
+    d.oid = 1;
+    d.act = Some(oid);
+    d.loops.extend(loops(Some(oid)));
+    d
+}
+
+/// A pocket's Corners tool that is not in the tool list: the note is about the Rest row and the second tool.
+#[test]
+fn pocket_rest_note_names_the_rest_row_and_the_second_tool() {
+    let mut d = one_op(OpKind::Pocket, "6 mm flat end mill", 4.0, |op| {
+        vec![shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, op)]
+    });
+    d.ops[0].p.rest = Some("no-such-tool".into());
+    let n = find(&generate_ok(&d), NoteCode::PocketRestMissing);
+    assert_eq!(n.level, NoteLevel::Info);
+    assert_eq!(n.op, Some(0));
+    assert_eq!(n.context().operation, Some(d.ops[0].id));
+    assert_eq!(n.context().setting, Some(Setting::Rest));
+    assert_eq!(n.context().role, Some(ToolRole::Second));
+    assert_eq!(
+        n.text,
+        "Op 1: rest machining skipped: its tool is not in the tool list."
+    );
+
+    // a Corners tool as large as the main tool: the note names that tool and both diameters, unrounded
+    let big = d
+        .tools
+        .iter()
+        .find(|t| t.name == "6 mm flat end mill")
+        .unwrap()
+        .id
+        .clone();
+    d.ops[0].p.rest = Some(big.clone());
+    let n = find(&generate_ok(&d), NoteCode::PocketRestNotSmaller);
+    assert_eq!(n.context().setting, Some(Setting::Rest));
+    assert_eq!(
+        (n.context().role, n.context().tool.as_deref()),
+        (Some(ToolRole::Second), Some(big.as_str()))
+    );
+    assert_eq!(value(&n, "diameter"), 6.0);
+    assert_eq!(n.context().values[0].unit, Unit::Mm);
+}
+
+/// Tabs at least as high as the cut is deep are skipped: the note points at the tab height and quotes both numbers.
+#[test]
+fn profile_tabs_skipped_note_names_the_tab_height() {
+    let mut d = one_op(OpKind::Outside, "3 mm flat end mill", 3.0, |op| {
+        vec![shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, op)]
+    });
+    d.ops[0].p.tabs = true;
+    d.ops[0].p.tab_h = Some(5.0);
+    let n = find(&generate_ok(&d), NoteCode::TabsSkipped);
+    assert_eq!(n.op, Some(0));
+    assert!(matches!(
+        n.context().setting,
+        Some(Setting::TabHeight | Setting::Tabs)
+    ));
+    assert_eq!(
+        n.text,
+        "Op 1: tabs skipped: the tab height must be smaller than the cut depth."
+    );
+    assert_eq!(value(&n, "depth"), 3.0);
+    assert_eq!(value(&n, "height"), 5.0);
+}
+
+/// A Drill on a shape that is not a circle drills its centre and says so, about the operation's shapes.
+#[test]
+fn drill_non_circle_note_is_coded() {
+    let d = one_op(OpKind::Drill, "3 mm flat end mill", 3.0, |op| {
+        vec![
+            shapes::new_circle([20.0, 20.0], 1.5, op),
+            shapes::new_rect([40.0, 40.0], [44.0, 43.0], 0.0, op),
+        ]
+    });
+    let n = find(&generate_ok(&d), NoteCode::DrillNonCircle);
+    assert_eq!(n.level, NoteLevel::Info);
+    assert_eq!(n.op, Some(0));
+    assert_eq!(n.context().operation, Some(d.ops[0].id));
+    assert_eq!(n.context().setting, Some(Setting::Shapes));
+    assert_eq!(value(&n, "shapes"), 1.0);
+    assert_eq!(
+        n.text,
+        "Op 1: 1 shape(s) are not circles; drilled at their centre."
+    );
+}
+
+/// A V-bit that sticks out less than it cuts deep, with the holder check on: the failure names the operation, the V-carve depth,
+/// the tool and both numbers, and keeps its sentence.
+#[test]
+fn vcarve_holder_reach_is_a_coded_failure() {
+    let mut d = project("vcarve_circle");
+    let k = d
+        .ops
+        .iter()
+        .position(|o| o.p.kind == OpKind::VCarve)
+        .expect("a V-carve");
+    let tool = d.ops[k].p.tool.clone();
+    generate_ok(&d);
+    let m = d.machine.get_or_insert_with(Default::default);
+    m.holder_on = true;
+    m.holder = Some(25.0);
+    d.tools.iter_mut().find(|t| t.id == tool).unwrap().stick = 0.2;
+    let n = failure(&d);
+    assert_eq!(n.code, NoteCode::HolderReach, "{n}");
+    assert_eq!(n.level, NoteLevel::Error);
+    assert_eq!(n.op, Some(k));
+    assert_eq!(n.context().operation, Some(d.ops[k].id));
+    assert_eq!(n.context().setting, Some(Setting::Depth));
+    assert_eq!(
+        (n.context().role, n.context().tool.as_deref()),
+        (Some(ToolRole::Main), Some(tool.as_str()))
+    );
+    assert_eq!(value(&n, "stick"), 0.2);
+    assert!(value(&n, "depth") > 0.2, "{n}");
+    assert!(n.text.contains("the holder would reach the stock"), "{n}");
+    assert_eq!(n.code.id(), "tool.holder-reach");
+}

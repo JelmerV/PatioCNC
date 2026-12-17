@@ -413,7 +413,7 @@ pub(super) fn plan_and_emit(
             prep.notes
                 .iter()
                 .chain(&planned.notes)
-                .map(|t| Note::of_op(k, t.clone()).for_op(k, id)),
+                .map(|n| n.clone().for_op(k, id)),
         );
         if planned.helix_skipped > 0 {
             out.notes.push(

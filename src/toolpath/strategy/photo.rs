@@ -1,12 +1,15 @@
 //! Photo V-carve operation: parallel variable-depth V-bit lines from a greyscale image.
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::{num, to_fixed, ToolGeo};
-use super::{custom_feeds_note, OpInput, Planned, Prepared, ResolvedTools, Strategy};
+use super::{
+    custom_feeds_note, depth_exceeds_note, OpInput, Planned, Prepared, ResolvedTools, Strategy,
+};
 use crate::i18n::tr_f;
 use crate::model::*;
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
 use crate::opsettings::Lines;
 use crate::role::ToolRole;
+use crate::toolpath::note::{Note, NoteCode, Unit};
 
 pub(in crate::toolpath) struct Photo;
 
@@ -35,11 +38,13 @@ impl Strategy for Photo {
         let ku = input.units.factor();
         let mut notes = Vec::new();
         let Some(rel) = input.relief else {
-            return Err(tr_f(
-                "Operation {n}: import a picture first (File menu, Import picture)",
-                &[("n", &(k + 1))],
-            )
-            .into());
+            return Err(GenError::failed(
+                NoteCode::PhotoNoPicture,
+                tr_f(
+                    "Operation {n}: import a picture first (File menu, Import picture)",
+                    &[("n", &(k + 1))],
+                ),
+            ));
         };
         let op = input.resolved()?;
         let ps = op.photo().ok_or_else(|| {
@@ -47,25 +52,42 @@ impl Strategy for Photo {
         })?;
         // with the operation's own feeds and speeds applied, which never change its shape
         let tool = ps.tool.as_ref().ok_or_else(|| {
-            tr_f(
-                "Operation {n}: choose a tool (Manage… to create one)",
-                &[("n", &(k + 1))],
+            GenError::from(
+                Note::error(
+                    NoteCode::NoTool,
+                    tr_f(
+                        "Operation {n}: choose a tool (Manage… to create one)",
+                        &[("n", &(k + 1))],
+                    ),
+                )
+                .setting(Setting::Tool)
+                .tool(ToolRole::Main, None),
             )
         })?;
         if !matches!(tool.shape.as_str(), "vbit" | "engrave" | "taper") {
-            return Err(tr_f(
-                "Operation {n}: Photo V-carve needs a V-bit or an engraving bit",
-                &[("n", &(k + 1))],
+            return Err(Note::error(
+                NoteCode::PhotoNeedsVbit,
+                tr_f(
+                    "Operation {n}: Photo V-carve needs a V-bit or an engraving bit",
+                    &[("n", &(k + 1))],
+                ),
             )
+            .setting(Setting::Tool)
+            .tool(ToolRole::Main, Some(&tool.id))
             .into());
         }
-        custom_feeds_note(&ps.held, &mut notes, &pre, "");
+        custom_feeds_note(&ps.held, &mut notes, k, "", Some(&tool.id));
         let depth = op.common.depth;
         if !(tool.dia > 0.0 && depth > 0.0 && tool.feed > 0.0 && tool.plunge > 0.0) {
-            return Err(tr_f(
-                "Operation {n}: check tool, depth and feed values",
-                &[("n", &(k + 1))],
+            return Err(Note::error(
+                NoteCode::CutValues,
+                tr_f(
+                    "Operation {n}: check tool, depth and feed values",
+                    &[("n", &(k + 1))],
+                ),
             )
+            .setting(Setting::Tool)
+            .tool(ToolRole::Main, Some(&tool.id))
             .into());
         }
         let (z0, sz, hop) = (ps.heights.z0, ps.heights.safe_z, ps.heights.hop);
@@ -73,19 +95,26 @@ impl Strategy for Photo {
         // the groove at full depth is as wide as the lines are far apart (at 100 %), so black leaves no flat wood between them
         let wmax = 2.0 * geo.r_at(depth);
         if !(wmax > 0.0) {
-            return Err(tr_f(
-                "Operation {n}: check tool, depth and feed values",
-                &[("n", &(k + 1))],
+            return Err(Note::error(
+                NoteCode::CutValues,
+                tr_f(
+                    "Operation {n}: check tool, depth and feed values",
+                    &[("n", &(k + 1))],
+                ),
             )
+            .setting(Setting::Tool)
+            .tool(ToolRole::Main, Some(&tool.id))
             .into());
         }
         let pct = ps.spacing_pct;
         let spacing = wmax * pct / 100.0;
 
         if depth > ps.stock.t + 1e-6 {
-            notes.push(tr_f(
-                "⚠ {pre}depth exceeds stock thickness.",
-                &[("pre", &pre)],
+            notes.push(depth_exceeds_note(
+                k,
+                tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)]),
+                depth,
+                ps.stock.t,
             ));
         }
         let (mw, mh) = rel.size();
@@ -94,17 +123,32 @@ impl Strategy for Photo {
             || rel.x() + mw > ps.stock.w + 1e-6
             || rel.y() + mh > ps.stock.h + 1e-6
         {
-            notes.push(tr_f(
-                "⚠ {pre}the picture ({mw} x {mh} mm) extends beyond the stock.",
-                &[
-                    ("pre", &pre),
-                    ("mw", &format!("{:.0}", mw)),
-                    ("mh", &format!("{:.0}", mh)),
-                ],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "⚠ {pre}the picture ({mw} x {mh} mm) extends beyond the stock.",
+                        &[
+                            ("pre", &pre),
+                            ("mw", &format!("{:.0}", mw)),
+                            ("mh", &format!("{:.0}", mh)),
+                        ],
+                    ),
+                )
+                .code(NoteCode::PhotoOutsideStock)
+                .at([rel.x(), rel.y(), 0.0])
+                .value("width", mw, Unit::Mm)
+                .value("height", mh, Unit::Mm),
+            );
         }
         if spacing < 0.15 {
-            notes.push(tr_f("⚠ {pre}the lines are only {v} {un} apart: that is finer than most machines can follow; use a bigger depth or a wider bit.", &[("pre", &pre), ("v", &format!("{:.2}", spacing / ku)), ("un", &un)]));
+            notes.push(
+                Note::of_op(k, tr_f("⚠ {pre}the lines are only {v} {un} apart: that is finer than most machines can follow; use a bigger depth or a wider bit.", &[("pre", &pre), ("v", &format!("{:.2}", spacing / ku)), ("un", &un)]))
+                    .code(NoteCode::PhotoLinesTooFine)
+                    .setting(Setting::FinishStepover)
+                    .tool(ToolRole::Main, Some(&tool.id))
+                    .value("spacing", spacing, Unit::Mm),
+            );
         }
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
@@ -141,13 +185,24 @@ impl Strategy for Photo {
         }
         let count: usize = sets.iter().map(|s| s.len()).sum();
         if count == 0 {
-            notes.push(tr_f(
-                "{pre}the picture is too light: nothing is cut.",
-                &[("pre", &pre)],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "{pre}the picture is too light: nothing is cut.",
+                        &[("pre", &pre)],
+                    ),
+                )
+                .code(NoteCode::PhotoNothingCut)
+                .setting(Setting::Depth),
+            );
         }
         if lines == Some(Lines::Both) {
-            notes.push(tr_f("{pre}lines in both directions: the second direction crosses only the darker parts, for deeper blacks.", &[("pre", &pre)]));
+            notes.push(
+                Note::of_op(k, tr_f("{pre}lines in both directions: the second direction crosses only the darker parts, for deeper blacks.", &[("pre", &pre)]))
+                    .code(NoteCode::PhotoBothDirections)
+                    .setting(Setting::FinishLines),
+            );
         }
         let bytes: usize = sets
             .iter()

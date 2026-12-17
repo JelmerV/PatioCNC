@@ -10,8 +10,9 @@ use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::modes::CutDir;
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
 use crate::role::ToolRole;
+use crate::toolpath::note::{Note, NoteCode, Unit};
 
 pub(in crate::toolpath) struct Inlay;
 
@@ -92,43 +93,83 @@ impl Strategy for Inlay {
         let (dia, so) = (tool.dia, tool.so);
 
         if !geo.cone {
-            return Err(tr_f("Operation {n}: an inlay needs a V-bit, engraving or tapered tool; choose one in Manage…", &[("n", &(k + 1))]).into());
+            return Err(Note::error(NoteCode::InlayNeedsVbit, tr_f("Operation {n}: an inlay needs a V-bit, engraving or tapered tool; choose one in Manage…", &[("n", &(k + 1))]))
+                .setting(Setting::Tool)
+                .tool(ToolRole::Main, Some(&tool.id))
+                .into());
         }
         let Some(mill) = inlay.mill.as_ref() else {
-            return Err(tr_f("Operation {n}: choose the flat end mill that clears the pocket and cuts the plug out", &[("n", &(k + 1))]).into());
+            return Err(Note::error(NoteCode::InlayNoFlatMill, tr_f("Operation {n}: choose the flat end mill that clears the pocket and cuts the plug out", &[("n", &(k + 1))]))
+                .setting(Setting::Tool2)
+                .tool(ToolRole::Second, None)
+                .into());
         };
         // the operation's own feeds do not change the tool's shape: checked on the resolved tool, as on the library's
         if ToolGeo::new(&mill.tool).cone {
-            return Err(tr_f(
-                "Operation {n}: the clearing tool of an inlay must be a flat end mill",
-                &[("n", &(k + 1))],
+            return Err(Note::error(
+                NoteCode::InlayMillNotFlat,
+                tr_f(
+                    "Operation {n}: the clearing tool of an inlay must be a flat end mill",
+                    &[("n", &(k + 1))],
+                ),
             )
+            .setting(Setting::Tool2)
+            .tool(ToolRole::Second, Some(&mill.tool.id))
             .into());
         }
         // this operation's own values for the flat end mill (the V-bit's are `custom`)
-        custom_feeds_note(&mill.held, &mut notes, &pre, "flat end mill");
+        custom_feeds_note(
+            &mill.held,
+            &mut notes,
+            k,
+            "flat end mill",
+            Some(&mill.tool.id),
+        );
         let ft = mill.tool.clone();
         if !(ft.dia > 0.0 && ft.pd > 0.0 && ft.so > 0.0 && ft.feed > 0.0 && ft.plunge > 0.0) {
-            return Err(tr_f(
-                "Operation {n}: check the clearing tool's values",
-                &[("n", &(k + 1))],
+            return Err(Note::error(
+                NoteCode::ToolValues,
+                tr_f(
+                    "Operation {n}: check the clearing tool's values",
+                    &[("n", &(k + 1))],
+                ),
             )
+            .setting(Setting::Tool2)
+            .tool(ToolRole::Second, Some(&ft.id))
             .into());
         }
         if region.is_empty() {
-            notes.push(tr_f("{pre}no closed shapes to cut.", &[("pre", &pre)]));
+            notes.push(
+                Note::of_op(k, tr_f("{pre}no closed shapes to cut.", &[("pre", &pre)]))
+                    .code(NoteCode::InlayNoClosedShapes)
+                    .setting(Setting::Shapes),
+            );
             return Ok(Prepared::new(notes, InlayPrep::Empty, 0));
         }
         if geo.rt > 1e-9 {
-            notes.push(tr_f("{pre}the inlay assumes a sharp V-bit tip; with a tip radius the plug will not fit exactly.", &[("pre", &pre)]));
+            notes.push(
+                Note::of_op(k, tr_f("{pre}the inlay assumes a sharp V-bit tip; with a tip radius the plug will not fit exactly.", &[("pre", &pre)]))
+                    .code(NoteCode::InlayTipRadius)
+                    .setting(Setting::Tool)
+                    .tool(ToolRole::Main, Some(&tool.id)),
+            );
         }
         let tn = geo.tn;
         let pdepth = depth.min(geo.z_full);
         if depth > geo.z_full + 1e-6 {
-            notes.push(tr_f(
-                "{pre}depth limited to {v} {un} (the V-bit diameter is reached).",
-                &[("pre", &pre), ("v", &num(fl(pdepth))), ("un", &un)],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "{pre}depth limited to {v} {un} (the V-bit diameter is reached).",
+                        &[("pre", &pre), ("v", &num(fl(pdepth))), ("un", &un)],
+                    ),
+                )
+                .code(NoteCode::InlayDepthLimited)
+                .setting(Setting::Depth)
+                .tool(ToolRole::Main, Some(&tool.id))
+                .value("depth", pdepth, Unit::Mm),
+            );
         }
         // how far the walls slope sideways over the whole depth
         let total = pdepth * tn;
@@ -233,10 +274,18 @@ impl Strategy for Inlay {
             rings.reverse();
         }
         if rings.is_empty() {
-            notes.push(tr_f(
-                "{pre}no V-bit toolpath: the shapes are too thin for this depth.",
-                &[("pre", &pre)],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "{pre}no V-bit toolpath: the shapes are too thin for this depth.",
+                        &[("pre", &pre)],
+                    ),
+                )
+                .code(NoteCode::InlayNoVbitPath)
+                .setting(Setting::Depth)
+                .value("depth", pdepth, Unit::Mm),
+            );
         }
 
         let (flat_ctx, flat_zs, flat_jobs) = if female {
@@ -245,10 +294,13 @@ impl Strategy for Inlay {
             let c = fctx(OpKind::Pocket, zsf.clone(), !conv);
             let jobs = mk_jobs_cancel(&c, &floor, &[], &[], rf, cancel)?;
             if jobs.is_empty() {
-                notes.push(tr_f(
-                    "{pre}the floor is too narrow for the flat end mill; the V-bit cuts all of it.",
-                    &[("pre", &pre)],
-                ));
+                notes.push(
+                    Note::of_op(k, tr_f("{pre}the floor is too narrow for the flat end mill; the V-bit cuts all of it.", &[("pre", &pre)]))
+                        .code(NoteCode::InlayFloorTooNarrow)
+                        .setting(Setting::Tool2)
+                        .tool(ToolRole::Second, Some(&ft.id))
+                        .value("diameter", ft.dia, Unit::Mm),
+                );
             }
             (c, zsf, jobs)
         } else {
@@ -261,9 +313,19 @@ impl Strategy for Inlay {
             let c = fctx(OpKind::Outside, zso.clone(), conv);
             let jobs = mk_jobs_cancel(&c, &base, &[], &[], rf, cancel)?;
             if jobs.is_empty() {
-                notes.push(tr_f("{pre}nothing to cut out.", &[("pre", &pre)]));
+                notes.push(
+                    Note::of_op(k, tr_f("{pre}nothing to cut out.", &[("pre", &pre)]))
+                        .code(NoteCode::InlayNothingToCutOut)
+                        .setting(Setting::Tool2)
+                        .tool(ToolRole::Second, Some(&ft.id)),
+                );
             } else {
-                notes.push(tr_f("{pre}the plug is cut free of the stock: hold it down, and it is sanded flush after gluing.", &[("pre", &pre)]));
+                notes.push(
+                    Note::of_op(k, tr_f("{pre}the plug is cut free of the stock: hold it down, and it is sanded flush after gluing.", &[("pre", &pre)]))
+                        .code(NoteCode::InlayPlugCutFree)
+                        .setting(Setting::Piece)
+                        .tool(ToolRole::Second, Some(&ft.id)),
+                );
             }
             (c, zso, jobs)
         };

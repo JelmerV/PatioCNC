@@ -8,7 +8,7 @@ use crate::shapes;
 use std::f64::consts::PI;
 
 /// A closed shape through the points (mm).
-fn poly(pts: &[P]) -> LoopData {
+pub(in crate::fit_joints) fn poly(pts: &[P]) -> LoopData {
     LoopData {
         c: 1,
         pts: pts
@@ -26,7 +26,7 @@ fn poly(pts: &[P]) -> LoopData {
 
 /// Points of an arc about `c` from angle `a0` to `a1` (radians, either way), flattened as the DXF importer does, both ends
 /// included.
-fn arc(c: P, r: f64, a0: f64, a1: f64) -> Vec<P> {
+pub(in crate::fit_joints) fn arc(c: P, r: f64, a0: f64, a1: f64) -> Vec<P> {
     let step = (2.0 * (1.0 - 0.02 / r).acos()).clamp(0.02, 0.5);
     let n = ((a1 - a0).abs() / step).ceil().max(1.0) as usize;
     (0..=n)
@@ -37,13 +37,21 @@ fn arc(c: P, r: f64, a0: f64, a1: f64) -> Vec<P> {
         .collect()
 }
 
-fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P> {
+pub(in crate::fit_joints) fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P> {
     vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
 }
 
 /// A plate `w` × `h` at `o` with a slot `slot_w` wide and `depth` deep down from the top edge at `x`; `bottom` gives the
 /// points between the walls' lower ends (right to left), none for a square bottom.
-fn slotted(o: P, w: f64, h: f64, x: f64, slot_w: f64, depth: f64, bottom: Vec<P>) -> Vec<P> {
+pub(in crate::fit_joints) fn slotted(
+    o: P,
+    w: f64,
+    h: f64,
+    x: f64,
+    slot_w: f64,
+    depth: f64,
+    bottom: Vec<P>,
+) -> Vec<P> {
     let (r, l, top, low) = (
         x + slot_w / 2.0,
         x - slot_w / 2.0,
@@ -59,7 +67,13 @@ fn slotted(o: P, w: f64, h: f64, x: f64, slot_w: f64, depth: f64, bottom: Vec<P>
 
 /// A plate `w` × `h` at `o` whose top edge is made of `pieces` (width, raised) read left to right: raised pieces at the
 /// top, the others `depth` lower.
-fn edge_plate(o: P, w: f64, h: f64, pieces: &[(f64, bool)], depth: f64) -> Vec<P> {
+pub(in crate::fit_joints) fn edge_plate(
+    o: P,
+    w: f64,
+    h: f64,
+    pieces: &[(f64, bool)],
+    depth: f64,
+) -> Vec<P> {
     let mut v = vec![o, [o[0] + w, o[1]]];
     let mut x = o[0] + w;
     for &(pw, raised) in pieces.iter().rev() {
@@ -79,19 +93,19 @@ const FINGERS: [(f64, bool); 5] = [
     (12.0, true),
 ];
 
-fn settings() -> Settings {
+pub(in crate::fit_joints) fn settings() -> Settings {
     Settings {
         design_mm: Some(3.0),
         ..Settings::default()
     }
 }
 
-fn det(loops: &[LoopData]) -> Detection {
+pub(in crate::fit_joints) fn det(loops: &[LoopData]) -> Detection {
     detect(loops, &settings())
 }
 
 /// Detection of fitted shapes, for their new thickness.
-fn redetect(loops: &[LoopData], design: f64) -> Detection {
+pub(in crate::fit_joints) fn redetect(loops: &[LoopData], design: f64) -> Detection {
     let s = Settings {
         design_mm: Some(design),
         ..Settings::default()
@@ -100,7 +114,13 @@ fn redetect(loops: &[LoopData], design: f64) -> Detection {
 }
 
 /// The shapes fitted to `target` with `fit` and the anchors.
-fn fitted(loops: &[LoopData], target: f64, fit: Fit, w: WidthAnchor, d: DepthAnchor) -> Fitted {
+pub(in crate::fit_joints) fn fitted(
+    loops: &[LoopData],
+    target: f64,
+    fit: Fit,
+    w: WidthAnchor,
+    d: DepthAnchor,
+) -> Fitted {
     let det = det(loops);
     let mut f = Fitting::to(target, det.analysis.thickness.groups.len());
     for g in &mut f.groups {
@@ -111,7 +131,7 @@ fn fitted(loops: &[LoopData], target: f64, fit: Fit, w: WidthAnchor, d: DepthAnc
     super::fit(loops, &det, &f, &settings())
 }
 
-fn um(pts: &[P]) -> Vec<i64> {
+pub(in crate::fit_joints) fn um(pts: &[P]) -> Vec<i64> {
     poly(pts).pts
 }
 
@@ -187,7 +207,7 @@ fn a_finger_edge_moves_its_inner_line_or_its_outer_line() {
 }
 
 /// The points of a fitted shape as its contour keeps them (mm).
-fn contour_mm(l: &LoopData) -> Vec<P> {
+pub(in crate::fit_joints) fn contour_mm(l: &LoopData) -> Vec<P> {
     order(l)
         .map(|o| {
             o.pts
@@ -198,7 +218,7 @@ fn contour_mm(l: &LoopData) -> Vec<P> {
         .unwrap_or_default()
 }
 
-fn dist(a: P, b: P) -> f64 {
+pub(in crate::fit_joints) fn dist(a: P, b: P) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
@@ -582,7 +602,7 @@ fn a_rectangle_keeps_rc_while_it_is_one_and_other_shape_data_goes() {
 }
 
 /// slotfit's samples as the import and Clean up leave them.
-fn sample(name: &str) -> Vec<LoopData> {
+pub(in crate::fit_joints) fn sample(name: &str) -> Vec<LoopData> {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/fit_joints")
         .join(name);

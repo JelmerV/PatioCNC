@@ -2109,6 +2109,7 @@
   "The number of cutting edges: with the feed and spindle speed it gives the chip load": "",
   "The outline follows changes to its source.": "",
   "The outline or offset distance is invalid.": "",
+  "The outline would cross itself or another outline of the part.": "",
   "The oval sign needs a work area of at least {v} x {v2} mm.": "",
   "The parts keep their orientation": "",
   "The picture could not be read: see the message above": "",

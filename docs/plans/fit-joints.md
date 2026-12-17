@@ -104,7 +104,7 @@ bit-identical; a box refitted from 6 to 9 mm re-detects as 9 mm and refitting ba
 Deviations: walls are squared only for features that move, so refused and unchanged features stay exactly as drawn;
 features left out keep their segments in place; rounded corners beside a straight slot bottom translate; a moved line
 meeting an untouched curve cuts into it; failures that touch no feature's move blame every feature moving that contour;
-the round limit is n + 1 instead of 64. A refitted shape loses `cr`, `el` and `fj` (and `rc` unless it is still that
+the round limit is n + 1 instead of 64. After the contours are rebuilt, each changed one is checked as a whole (`adjust/crossing.rs`): an outline that would cross or touch itself, or a hole that would leave its part or reach another hole, withdraws the features that moved there (slotfit has no such check). A refitted shape loses `cr`, `el` and `fj` (and `rc` unless it is still that
 rectangle): J4 takes over shapes the Fingers tool made, so their finger record must give way to the fitted set.
 
 ### As a generator (J4)

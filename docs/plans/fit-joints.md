@@ -78,6 +78,16 @@ again. Each feature has the record of slotfit §5.6 (kind, group, roles of its s
 moved or copied part keeps its keys and an override applies to every identical part. Confidence and **mates** as slotfit §5.7
 (cross-lap slots, a tab edge and its row of mortises, complementary finger edges); mates are recorded only when unambiguous.
 
+Done in J2 (`src/fit_joints/detect.rs`, `detect/runs.rs`, `mates.rs`; `fit_joints::detect`). Feature counts and enabled flags
+equal slotfit's on both samples (box: 24 finger edges; egg-crate: 24 slots) and on Box tool boxes at 6, 12 and 18 mm.
+Mates go further than slotfit, which records none on these samples because copies make every candidate ambiguous: a group
+of candidates that splits into two equal, fully matching sides is one joint (`Mate`: cross-lap, tab row, fingers), and
+candidates on a copy of the feature's own part are dropped when another kind of part offers one. Finger edges match by
+step positions measured from the edge's middle (a box bottom's edge is shorter than its wall's). Statuses: slotfit's
+ambiguous cases, plus not adjustable for a curved slot mouth, a curved slot bottom that is not a half circle, and a stadium
+with other ends; J3 adjusts features that are enabled and Ok. Left out: slotfit's split-run merge (captive nuts) and
+feature ids (keys and the order stand in).
+
 ### Adjustment (J3)
 
 As slotfit §6.1–§6.3 and §6.8, per thickness group: `target` (default: the stock's thickness), `fit` (press, snug, slip,

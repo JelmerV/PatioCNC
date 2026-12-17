@@ -9,9 +9,8 @@
 //! Ported so far: Draw ([`DrawSettings`]) and Drill ([`CommonCutSettings`], the values `prepare_cut` reads for every cutting kind,
 //! plus [`DrillSettings`]) in Ext 7b; Profile ([`ProfileSettings`]) and Pocket ([`PocketSettings`]), which share how their walls
 //! are cut ([`WallSettings`]), then V-carve ([`VCarveSettings`]), Inlay and Plug ([`InlaySettings`]), Relief
-//! ([`ReliefSettings`]) and Photo ([`PhotoSettings`]) in Ext 7c. The other kinds are resolved to their
-//! [`CommonSettings`] (and the cutting ones to their [`CommonCutSettings`]); their strategies still read the rest from
-//! `OpInput::params` until Ext 7c ports them ([`is_ported`]).
+//! ([`ReliefSettings`]), Photo ([`PhotoSettings`]) and Flute ([`FluteSettings`]) in Ext 7c. Bore, the one kind left, is resolved to
+//! its [`CommonCutSettings`]; its strategy still reads the rest from `OpInput::params` until it is ported ([`is_ported`]).
 //!
 //! [`resolve`] is a function of its three arguments only. For a ported kind the operation's prepare key
 //! (`toolpath::cache::prep_key`) hashes the [`ResolvedOp`] in place of those arguments' operation settings and tools, so a value
@@ -25,8 +24,10 @@ use crate::role::Second;
 use crate::toolpath::input::{OpEnv, OpTools};
 use serde::Serialize;
 
+mod flute;
 mod inlay;
 mod relief;
+pub use flute::FluteSettings;
 pub use inlay::{InlayMill, InlaySettings, PlugSettings};
 pub use relief::{
     Heights, Lines, PhotoSettings, ReliefDetail, ReliefFinish, ReliefRough, ReliefSettings,
@@ -62,6 +63,7 @@ pub fn is_ported(kind: OpKind) -> bool {
             | OpKind::Plug
             | OpKind::Relief
             | OpKind::Photo
+            | OpKind::Flute
     )
 }
 
@@ -100,8 +102,7 @@ pub enum KindSettings {
     Cut(Box<CommonCutSettings>),
     Relief(Box<ReliefSettings>),
     Photo(Box<PhotoSettings>),
-    /// Flute, not ported yet: its strategy reads `OpInput::params`.
-    Unported,
+    Flute(Box<FluteSettings>),
 }
 
 /// What `prepare_cut` reads for every cutting kind.
@@ -379,7 +380,7 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
         OpKind::Bore => KindSettings::Cut(Box::new(cut(p, tools, env, z0)?)),
         OpKind::Relief => KindSettings::Relief(Box::new(relief::relief(p, tools, env, &common))),
         OpKind::Photo => KindSettings::Photo(Box::new(relief::photo(p, tools, env, &common))),
-        OpKind::Flute => KindSettings::Unported,
+        OpKind::Flute => KindSettings::Flute(Box::new(flute::resolve(p, tools, env, &common)?)),
     };
     Ok(ResolvedOp { common, kind })
 }
@@ -591,7 +592,7 @@ impl ResolvedOp {
             KindSettings::Draw(_)
             | KindSettings::Relief(_)
             | KindSettings::Photo(_)
-            | KindSettings::Unported => None,
+            | KindSettings::Flute(_) => None,
         }
     }
     pub fn profile(&self) -> Option<(&CommonCutSettings, &ProfileSettings)> {
@@ -622,6 +623,12 @@ impl ResolvedOp {
     pub fn relief(&self) -> Option<&ReliefSettings> {
         match &self.kind {
             KindSettings::Relief(s) => Some(s.as_ref()),
+            _ => None,
+        }
+    }
+    pub fn flute(&self) -> Option<&FluteSettings> {
+        match &self.kind {
+            KindSettings::Flute(s) => Some(s.as_ref()),
             _ => None,
         }
     }

@@ -276,3 +276,98 @@ fn cached_matches_uncached_when_each_relief_and_photo_setting_changes() {
     ];
     assert_cached_follows_each_edit("photo settings", &photo, edits);
 }
+
+/// Flute is keyed by its resolved settings (Ext 7c): after an edit of any of its settings, used or not, the cached generation
+/// equals the uncached one.
+#[test]
+fn cached_matches_uncached_when_each_flute_setting_changes() {
+    use patiocnc_core::flute::{Flute, Profile, Wave};
+    let mut f = shapes::blank_project();
+    let d = &mut f.data;
+    machines::apply_to_project(d, &golden_machine());
+    let ball = tool_id(d, "ball");
+    let mut p = shapes::default_op_params(&ball);
+    p.kind = OpKind::Flute;
+    p.depth = 2.0;
+    d.ops.push(Operation {
+        name: String::new(),
+        id: OperationId::from_wire(1).unwrap(),
+        p,
+    });
+    let mut l = shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, OperationId::from_wire(1));
+    l.id = ObjectId::from_wire(1);
+    d.loops.push(l);
+    d.sid = 1;
+    d.oid = 2;
+    let base = f.data;
+    assert!(generate(&base, Units::Metric).unwrap().lines.len() > 20);
+    let edits: Vec<(&str, Edit)> = vec![
+        (
+            "a ramp deeper than the depth",
+            Box::new(|d| {
+                d.ops[0].p.flute = Some(Flute {
+                    profile: Profile::Ramp {
+                        start: 4.0,
+                        curve: Default::default(),
+                    },
+                    ..Flute::default()
+                })
+            }),
+        ),
+        (
+            "a rising pattern",
+            Box::new(|d| {
+                d.ops[0].p.flute = Some(Flute {
+                    rise: Some(Wave {
+                        shape: Default::default(),
+                        amp: 0.5,
+                        len: 10.0,
+                        phase: 0.0,
+                    }),
+                    ..Flute::default()
+                })
+            }),
+        ),
+        (
+            "pass depth",
+            Box::new(|d| d.ops[0].p.pass_depth = Some(0.4)),
+        ),
+        ("depth", Box::new(|d| d.ops[0].p.depth = 3.0)),
+        ("air cut", Box::new(|d| d.ops[0].p.air = true)),
+        (
+            "feeds held by the machine",
+            Box::new(|d| {
+                d.ops[0].p.custom = Some(CustomFeeds {
+                    feed: Some(90000.0),
+                    ..Default::default()
+                });
+                d.machine.as_mut().unwrap().feed_max = Some(2000.0);
+            }),
+        ),
+        (
+            "pause",
+            Box::new(|d| d.ops[0].p.pause = Some("Check".into())),
+        ),
+        ("stock thickness", Box::new(|d| d.stock.t = 1.0)),
+        (
+            "cut direction and ramp (unused)",
+            Box::new(|d| {
+                d.ops[0].p.dir = "conv".into();
+                d.ops[0].p.ramp = !d.ops[0].p.ramp;
+            }),
+        ),
+        (
+            "the tool is a pen",
+            Box::new(|d| {
+                let id = d.ops[0].p.tool.clone();
+                d.tools.iter_mut().find(|t| t.id == id).unwrap().shape = "pen".into();
+            }),
+        ),
+        ("no tool", Box::new(|d| d.ops[0].p.tool = "gone".into())),
+        (
+            "flute to on-line profile",
+            Box::new(|d| d.ops[0].p.kind = OpKind::Online),
+        ),
+    ];
+    assert_cached_follows_each_edit("flute settings", &base, edits);
+}

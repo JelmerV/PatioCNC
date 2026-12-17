@@ -2,7 +2,6 @@
 //! so the two produce the same output for the same project.
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::*;
-use crate::opsettings::air_lift;
 pub use crate::post::{number_lines, stop_message};
 use crate::post::{Post, PropValue, ToolChangeMode};
 use crate::program::{Event, Program, ToolRef};
@@ -474,20 +473,6 @@ impl ToolGeo {
         }
         self.r
     }
-}
-
-/// `tool` with an operation's custom feeds and speeds, held to the machine's limits (with a note when they were held).
-fn custom_tool(
-    cf: &CustomFeeds,
-    tool: &Tool,
-    limits: &crate::model::Limits,
-    notes: &mut Vec<String>,
-    pre: &str,
-    which: &str,
-) -> Tool {
-    let (held, what) = crate::opsettings::custom_feeds(cf, tool, limits);
-    strategy::custom_feeds_note(&what, notes, pre, which);
-    held
 }
 
 /// Numbers no machine could use: a damaged or hand-edited project file can hold them, and they would make the generator run for

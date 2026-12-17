@@ -472,3 +472,65 @@ fn two_arcs_that_meet_do_not_share_a_chord() {
         assert_eq!((w[0].first + w[0].edges) % n, w[1].first);
     }
 }
+
+#[test]
+fn keys_from_the_kept_frames_equal_keys_read_from_the_outline() {
+    // slotfit's samples as the import and Clean up leave them, and turned a quarter (other frames)
+    for name in ["box-3mm.svg", "egg-crate-3mm.dxf"] {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/fit_joints")
+            .join(name);
+        let data = std::fs::read(path).unwrap();
+        let loops = if name.ends_with(".svg") {
+            crate::svg::import(&data).unwrap().loops
+        } else {
+            crate::dxf::import(&data).unwrap().loops
+        };
+        let o = crate::cleanup::Options {
+            join: true,
+            duplicates: true,
+            tiny: true,
+            tol: 0.05,
+        };
+        let loops = crate::cleanup::clean(&loops, None, o).0;
+        let quarter: Vec<LoopData> = loops.iter().map(|l| turned(l, 1, [7, -3])).collect();
+        for loops in [loops, quarter] {
+            let d = detect(&loops, &Settings::default());
+            let mut n = 0;
+            for part in &d.analysis.parts {
+                for c in &part.contours {
+                    for s in &c.segs {
+                        let ends = c.ends(s);
+                        assert_eq!(
+                            parts::key(part, "edge", &ends),
+                            parts::key_from_outline(part, "edge", &ends)
+                        );
+                        n += 1;
+                    }
+                }
+                let all: Vec<[i64; 2]> = part.contours.iter().flat_map(|c| c.pts.clone()).collect();
+                assert_eq!(
+                    parts::part_key(part),
+                    parts::key_from_outline(part, "part", &all)
+                );
+            }
+            for f in &d.features {
+                let part = &d.analysis.parts[f.part];
+                let c = &part.contours[f.contour];
+                let pts: Vec<[i64; 2]> = f
+                    .roles
+                    .all()
+                    .iter()
+                    .flat_map(|id| c.ends(c.segs.iter().find(|s| s.id == *id).unwrap()))
+                    .collect();
+                assert_eq!(
+                    f.key,
+                    parts::key_from_outline(part, f.kind.as_str(), &pts),
+                    "{name}"
+                );
+                n += 1;
+            }
+            assert!(n > 100, "{name}: {n}");
+        }
+    }
+}

@@ -94,6 +94,8 @@ pub fn follow_edit(
 ) -> Result<Regenerated, CoordError> {
     let index = DependencyIndex::build(registry, staged);
     if index.is_empty() {
+        // settings for a set that is not there are still refused
+        check_params(registry, &index, staged, requested)?;
         return Ok(Regenerated::default());
     }
     let touched = Touched::between(before, staged, &index);
@@ -121,12 +123,19 @@ pub fn follow_ordinary_edit(
     follow_indexed(registry, &index, staged, &touched, &[], cancel, limits)
 }
 
-/// Refuses settings that do not fit their generator's form, before anything runs.
+/// Refuses, before anything runs, settings that do not fit their generator's form (its fields, and each value by the
+/// generator's own limits, whatever limits the request's form declares) and settings for a set that is not in the project:
+/// they would be dropped without a word. A request without settings for a set that is gone runs nothing.
 fn check_params(
     registry: &[&dyn DynGenerator],
+    index: &DependencyIndex,
     staged: &ProjectData,
     requested: &[Request],
 ) -> Result<(), CoordError> {
+    use crate::i18n::tr;
+    let ctx = FieldContext {
+        tools: &staged.tools,
+    };
     for r in requested {
         let Some(v) = &r.params else { continue };
         let refuse = |reason: String| CoordError::Params {
@@ -137,14 +146,14 @@ fn check_params(
             .iter()
             .find(|g| g.descriptor().id == r.key.generator)
             .and_then(|g| g.form())
-            .ok_or_else(|| refuse(crate::i18n::tr("it takes no settings").to_string()))?;
+            .ok_or_else(|| refuse(tr("it takes no settings").to_string()))?;
         if !same_form(v.form(), form) {
-            return Err(refuse(crate::i18n::tr("another form").to_string()));
+            return Err(refuse(tr("another form").to_string()));
         }
-        v.check(&FieldContext {
-            tools: &staged.tools,
-        })
-        .map_err(|e| refuse(e.message()))?;
+        v.check_as(form, &ctx).map_err(|e| refuse(e.message()))?;
+        if index.instance(&r.key).is_none() {
+            return Err(refuse(tr("that set is no longer there").to_string()));
+        }
     }
     Ok(())
 }
@@ -160,10 +169,10 @@ fn follow_indexed(
     limits: Limits,
 ) -> Result<Regenerated, CoordError> {
     let mut done = Regenerated::default();
+    check_params(registry, index, staged, requested)?;
     if index.is_empty() || (touched.is_empty() && requested.is_empty()) {
         return Ok(done);
     }
-    check_params(registry, staged, requested)?;
     let keys: Vec<InstanceKey> = requested.iter().map(|r| r.key).collect();
     let order = index.plan(touched, &keys)?;
     if order.len() > limits.instances {

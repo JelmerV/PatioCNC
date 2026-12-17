@@ -11,7 +11,8 @@
 //! what it made: the Box tool opened on a selected box shows the settings it was made with, and its OK makes that box again
 //! (`commands::regen::edit_box`) instead of adding one; the person's own values come back once the box is no longer selected.
 //! Fit joints uses all three of its own kind: [`lead`] puts what it found after the window's first line, [`extras`] lists the
-//! joints one by one, and [`reopen`] edits a fitted set (`commands::fit_joints::edit_fit_set`).
+//! joints one by one, and [`reopen`] edits a fitted set (`commands::fit_joints::edit_fit_set`). A fourth, [`fresh`], starts
+//! its choices for single joints again when the window meets another selection.
 use crate::app::{App, Level};
 use crate::widgets::Tip;
 use eframe::egui;
@@ -38,6 +39,8 @@ pub struct ToolHost {
     pub anchor: Option<egui::Rect>,
     /// What the open tool is editing ([`reopen`]): the set's key, and the person's own values to give back afterwards.
     editing: Option<(i64, Values)>,
+    /// The selection a tool's own values were last made ready for ([`fresh`]).
+    readied: Option<(ToolId, Selection)>,
 }
 
 impl ToolHost {
@@ -117,9 +120,18 @@ fn extras(id: ToolId) -> Option<fn(&mut egui::Ui, &mut App)> {
 }
 
 /// A tool's own first line, instead of what is selected: what it found (Fit joints' summary).
-fn lead(id: ToolId) -> Option<fn(&mut App) -> Option<String>> {
+fn lead(id: ToolId) -> Option<fn(&mut App, &egui::Ui) -> Option<String>> {
     match id {
-        tools::fit_joints::ID => Some(|app| app.fit_joints_found()),
+        tools::fit_joints::ID => Some(|app, ui| app.fit_joints_found(ui)),
+        _ => None,
+    }
+}
+
+/// What a tool does to its own values when its window meets a selection it was not open on before: Fit joints' choices
+/// for single joints belong to the shapes they were made on, so they start again from what those shapes bring.
+fn fresh(id: ToolId) -> Option<fn(&mut App)> {
+    match id {
+        tools::fit_joints::ID => Some(|app| app.fit_joints_fresh()),
         _ => None,
     }
 }
@@ -133,6 +145,8 @@ struct Reopen {
     find: fn(&ProjectData, &Selection) -> Option<(i64, Values)>,
     commit: Remake,
     line: &'static str,
+    /// Why there is no ghost preview while it edits (the Preview switch gives way to these words' tip).
+    no_preview: &'static str,
 }
 
 /// A tool that edits what it made when that is selected.
@@ -143,11 +157,13 @@ fn reopen(id: ToolId) -> Option<Reopen> {
             find: regen::selected_box,
             commit: regen::edit_box,
             line: n_("Editing the selected box: OK makes it again with these settings, where its plates stand."),
+            no_preview: n_("The selected box is made again where its plates stand when you press OK: nothing is shown before."),
         }),
         tools::fit_joints::ID => Some(Reopen {
             find: patiocnc_core::commands::fit_joints::selected_fit_values,
             commit: patiocnc_core::commands::fit_joints::edit_fit_set,
             line: n_("Editing the selected fitted shapes: OK fits their joints again with these settings, from the design as drawn."),
+            no_preview: n_("While you change fitted shapes, the joints drawn on them say what each becomes: hover one (View > Joints of fitted shapes)."),
         }),
         _ => None,
     }
@@ -415,9 +431,21 @@ fn status(app: &App, d: &ToolDescriptor, avail: &Result<(), Unavailable>) -> Str
     }
 }
 
-/// Whether the window leaves the tool's plan to Apply: a whole-drawing tool on more shapes than a preview takes.
-fn plans_on_apply_only(app: &App, d: &ToolDescriptor) -> bool {
-    d.scope == Scope::SelectionOrAll && app.doc.data().loops.len() > crate::preview::MAX_SHAPES
+/// A tool whose plan is too much work to make again for every value typed once many shapes are selected (Fit joints
+/// detects the joints of all of them).
+fn heavy(id: ToolId) -> bool {
+    id == tools::fit_joints::ID
+}
+
+/// Whether the window leaves the tool's plan to Apply: a whole-drawing tool on more shapes than a preview takes, or a
+/// [`heavy`] tool on a selection that large.
+pub(crate) fn plans_on_apply_only(app: &App, d: &ToolDescriptor) -> bool {
+    let n = match d.scope {
+        Scope::SelectionOrAll => app.doc.data().loops.len(),
+        Scope::Selection if heavy(d.id) => app.doc.selection().len(),
+        _ => 0,
+    };
+    n > crate::preview::MAX_SHAPES
 }
 
 /// The window (or other face) of the open registered tool.
@@ -445,6 +473,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     }
     let owner = d.id.0;
     let edit = app.follow_reopen(t);
+    if let Some(f) = fresh(d.id).filter(|_| edit.is_none()) {
+        let now = (d.id, app.doc.selection().clone());
+        if app.tools.host.readied.as_ref() != Some(&now) {
+            f(app);
+            app.tools.host.readied = Some(now);
+        }
+    }
     app.tool_values(t);
     if edit.is_some() {
         // the ghost would be a new box beside the drawing: OK makes the selected one again instead
@@ -453,18 +488,19 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         app.shape_tool_preview(t);
     }
     let avail = t.available(&app.tool_ctx(d));
-    let mut line = match &edit {
+    let line = match &edit {
         Some(r) => tr(r.line).to_string(),
         None => status(app, d, &avail),
     };
-    if let Some(found) = lead(d.id).filter(|_| avail.is_ok()).and_then(|f| f(app)) {
-        line = format!("{line} {found}");
-    }
     let note: Option<(Level, String)> = match avail {
         Err(why @ Unavailable::Refused(_)) => Some((Level::Warning, why.message().into())),
         Err(_) => None,
         // a tool that takes the whole drawing plans it only on Apply once the drawing is large: the plan would otherwise
         // run again on every value typed
+        Ok(()) if heavy(d.id) && plans_on_apply_only(app, d) => Some((
+            Level::Info,
+            tr("Too many shapes for a preview.").to_string(),
+        )),
         Ok(()) if plans_on_apply_only(app, d) || edit.is_some() => None,
         // only what the plan warns of: a note that tells what the tool did is true after Apply, and goes to the banner then
         Ok(()) => app
@@ -505,7 +541,11 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     close = true;
                 }
                 crate::csd::scroll(ui, 96.0, |ui| {
-                    ui.label(&line);
+                    // a tool's own lead follows the line: it needs the window to know the unit lengths are shown in
+                    match lead(d.id).filter(|_| ready).and_then(|f| f(app, ui)) {
+                        Some(found) => ui.label(format!("{line} {found}")),
+                        None => ui.label(&line),
+                    };
                     ui.add_space(6.0);
                     let fctx = FieldContext {
                         tools: &app.doc.data().tools,
@@ -531,10 +571,22 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                             close = true;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            crate::widgets::check(ui, &mut app.canvas.preview_on, tr("Preview"))
-                                .tip(tr(
-                                    "Show the result in the drawing while you change the values",
-                                ));
+                            match &edit {
+                                // no ghost while a set is edited: a switch that does nothing is not shown
+                                Some(r) => {
+                                    ui.weak(tr("No preview")).tip(tr(r.no_preview));
+                                }
+                                None => {
+                                    crate::widgets::check(
+                                        ui,
+                                        &mut app.canvas.preview_on,
+                                        tr("Preview"),
+                                    )
+                                    .tip(tr(
+                                        "Show the result in the drawing while you change the values",
+                                    ));
+                                }
+                            }
                         });
                     });
                 });

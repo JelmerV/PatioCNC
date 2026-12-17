@@ -189,7 +189,7 @@ fn a_record_in_a_part_holds_against_the_parts_shapes() {
 
 fn fitted(ids: &[u64]) -> Generated {
     Generated::FitJoints(FitRecord {
-        v: V1,
+        v: FIT_VERSION,
         design: ids
             .iter()
             .map(|id| DrawnShape {
@@ -218,6 +218,13 @@ fn fitted(ids: &[u64]) -> Generated {
         }],
         t: 6.0,
         fp: 0xdead_beef_dead_beef,
+        last: ids
+            .iter()
+            .map(|id| FittedShape {
+                id: ObjectId::from_wire(*id),
+                pts: vec![0, 0, 10_100, 0, 10_100, 10_000, 0, 10_000],
+            })
+            .collect(),
     })
 }
 
@@ -226,7 +233,9 @@ fn a_fitted_set_is_tagged_versioned_and_writes_only_what_it_has() {
     let g = group(3, Some(fitted(&[7, 8])));
     let json = serde_json::to_value(&g).unwrap();
     let r = &json["generated"];
-    assert_eq!((&r["kind"], &r["v"]), (&"fit_joints".into(), &1.into()));
+    assert_eq!((&r["kind"], &r["v"]), (&"fit_joints".into(), &2.into()));
+    assert_eq!(r["last"][1]["id"], 8);
+    assert_eq!(r["last"][0]["pts"][2], 10_100);
     assert_eq!(r["design"][1]["id"], 8);
     assert_eq!(r["design"][0]["rc"], 0.0);
     assert!(r["design"][0].get("cr").is_none());
@@ -236,10 +245,23 @@ fn a_fitted_set_is_tagged_versioned_and_writes_only_what_it_has() {
         "a group that follows the stock names no target"
     );
     assert_eq!(r["groups"][1]["fit"], serde_json::json!({"custom": 0.15}));
+    // 64-bit keys and fingerprints are written as hex digits: a JSON number that large does not survive every reader
     assert_eq!(
         r["overrides"][0],
-        serde_json::json!({"key": u64::MAX, "off": true})
+        serde_json::json!({"key": "ffffffffffffffff", "off": true})
     );
+    assert_eq!(r["fp"], "deadbeefdeadbeef");
+    // the numbers version 1 wrote read to the same values
+    let mut old = json.clone();
+    old["generated"]["overrides"][0]["key"] = u64::MAX.into();
+    old["generated"]["fp"] = 0xdead_beef_dead_beef_u64.into();
+    assert_eq!(serde_json::from_value::<ShapeGroup>(old).unwrap(), g);
+    for bad in ["", "xyz", "10000000000000000", "+1f"] {
+        let mut j = json.clone();
+        j["generated"]["fp"] = bad.into();
+        let g: ShapeGroup = serde_json::from_value(j).unwrap();
+        assert_eq!(g.generated, None, "{bad:?} is not a fingerprint");
+    }
     let back: ShapeGroup = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
     assert_eq!(back, g, "keys and fingerprints come back exactly");
     // empty settings are not written
@@ -247,13 +269,26 @@ fn a_fitted_set_is_tagged_versioned_and_writes_only_what_it_has() {
         panic!("a fitted set")
     };
     (bare.design_mm, bare.groups, bare.overrides) = (None, Vec::new(), Vec::new());
+    bare.last.clear();
     let json = serde_json::to_value(Generated::FitJoints(bare)).unwrap();
-    for k in ["design_mm", "groups", "overrides"] {
+    for k in ["design_mm", "groups", "overrides", "last"] {
         assert!(json.get(k).is_none(), "{k}: {json}");
     }
+    // a version 1 record (as written before `last`) is read, without last shapes
+    let v1 = serde_json::json!({"id": 3, "name": "Box", "generated": {
+        "kind": "fit_joints", "v": 1, "t": 6.0, "fp": 12345,
+        "design": [{"id": 7, "pts": [0, 0, 10000, 0, 10000, 10000]}],
+        "overrides": [{"key": 9, "off": true}],
+    }});
+    let old: ShapeGroup = serde_json::from_value(v1).unwrap();
+    let Some(Generated::FitJoints(r)) = &old.generated else {
+        panic!("{old:?}")
+    };
+    assert_eq!((r.v, r.fp, r.overrides[0].key), (1, 12345, 9));
+    assert!(r.last.is_empty());
     // a later version is dropped
     let mut json = serde_json::to_value(&g).unwrap();
-    json["generated"]["v"] = 2.into();
+    json["generated"]["v"] = 3.into();
     let g: ShapeGroup = serde_json::from_value(json).unwrap();
     assert_eq!(g.generated, None);
 }
@@ -289,4 +324,138 @@ fn a_fitted_set_holds_while_its_shapes_are_the_groups_own_and_follows_its_ids() 
         r.shapes(),
         [ObjectId::from_wire(107), ObjectId::from_wire(108)]
     );
+    let Generated::FitJoints(r) = r else {
+        panic!("a fitted set")
+    };
+    assert_eq!(
+        r.last.iter().map(|s| s.id.get()).collect::<Vec<_>>(),
+        [107, 108],
+        "the last shapes follow the ids too"
+    );
 }
+
+#[test]
+fn a_reference_to_an_id_two_shapes_share_is_dropped_on_load_not_kept_on_the_first() {
+    let relief = |shape: u64| {
+        Generated::ReliefShapes(ReliefRecord {
+            v: V1,
+            sources: vec![ReliefSource {
+                shape: ObjectId::from_wire(shape),
+                height: 3.0,
+                profile: ReliefProfile::Flat,
+                edge: 0.0,
+            }],
+            margin: 0.0,
+            inputs: 1,
+        })
+    };
+    let text = |src: u64| {
+        let mut g = group(9, None);
+        g.text = Some(
+            serde_json::from_value(serde_json::json!({
+                "content": "Hi", "font": "Hack", "size": 5.0, "spacing": 0.0, "align": "Left",
+                "flow": "Shape", "path_src": src
+            }))
+            .unwrap(),
+        );
+        g
+    };
+    let file = |groups: Vec<ShapeGroup>, loops: Vec<LoopData>| {
+        let mut f = crate::shapes::blank_project();
+        (f.data.groups, f.data.loops) = (groups, loops);
+        serde_json::to_string(&f).unwrap()
+    };
+    let groups = || {
+        vec![
+            text(5),
+            group(10, Some(relief(5))),
+            group(3, Some(boxed(&[5], None))),
+            group(11, Some(relief(6))),
+        ]
+    };
+    // each reference names one shape: all of it is kept
+    let json = file(groups(), vec![plate(5, 3), plate(6, 1)]);
+    let d = crate::load_project(&json).unwrap().data;
+    assert_eq!(d.groups, groups());
+    // two shapes of id 5: the second is renumbered, and nothing that named 5 is left on the first
+    let json = file(groups(), vec![plate(5, 3), plate(5, 3), plate(6, 1)]);
+    assert_eq!(json.matches("\"id\":5,").count(), 2, "{json}");
+    let d = crate::load_project(&json).unwrap().data;
+    let ids: Vec<u64> = d.loops.iter().map(|l| l.id.get()).collect();
+    assert_eq!((ids[0], ids[2]), (5, 6));
+    assert!(ids[1] != 5 && ids[1] != 6, "{ids:?}");
+    let by_id = |id: i64| d.groups.iter().find(|g| g.id == id);
+    assert_eq!(by_id(9).and_then(|g| g.text.as_ref()?.path_src), None);
+    assert!(by_id(10).is_none(), "the recipe that named 5 went");
+    assert_eq!(by_id(3).map(|g| &g.generated), Some(&None));
+    assert_eq!(by_id(11), Some(&group(11, Some(relief(6)))), "untouched");
+    // in a Part the same, by the Part's own shapes
+    let mut d = crate::shapes::blank_project().data;
+    d.parts.push(crate::model::PartDef {
+        id: ObjectId::from_wire(50),
+        name: "Box".into(),
+        loops: vec![plate(7, 3), plate(7, 3)],
+        groups: vec![group(3, Some(boxed(&[7], None))), text(7)],
+        tabs: Vec::new(),
+    });
+    crate::ids::normalize(&mut d);
+    assert_eq!(d.parts[0].groups[0].generated, None);
+    assert_eq!(d.parts[0].groups[1].text.as_ref().unwrap().path_src, None);
+}
+
+#[test]
+fn a_relief_fingerprint_is_written_as_hex_and_both_forms_read() {
+    let record = |inputs: u64| {
+        Generated::ReliefShapes(ReliefRecord {
+            v: V1,
+            sources: Vec::new(),
+            margin: 0.0,
+            inputs,
+        })
+    };
+    // above 2^53: a reader of doubles would not give this number back
+    let big = 0xfedc_ba98_7654_3211_u64;
+    let json = serde_json::to_value(record(big)).unwrap();
+    assert_eq!(json["inputs"], "fedcba9876543211");
+    assert_eq!(
+        serde_json::to_value(record(10)).unwrap()["inputs"],
+        "000000000000000a"
+    );
+    let back: Generated = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(back, record(big));
+    // the number an earlier build wrote
+    let mut old = json.clone();
+    old["inputs"] = serde_json::json!(big);
+    let back: Generated = serde_json::from_value(old).unwrap();
+    assert_eq!(back, record(big));
+    // a record without it, and one that is not a fingerprint
+    let mut none = json.clone();
+    none.as_object_mut().unwrap().remove("inputs");
+    assert_eq!(
+        serde_json::from_value::<Generated>(none).unwrap(),
+        record(0)
+    );
+    for bad in [
+        "",
+        "12",
+        "fedcba987654321g",
+        "+edcba9876543211",
+        "0fedcba9876543211",
+    ] {
+        let mut j = json.clone();
+        j["inputs"] = bad.into();
+        assert!(serde_json::from_value::<Generated>(j).is_err(), "{bad}");
+    }
+    // a project without a recipe is written as before
+    let plain = serde_json::to_string(&group(3, Some(boxed(&[7], None)))).unwrap();
+    assert!(!plain.contains("inputs"), "{plain}");
+    let f = crate::shapes::blank_project();
+    let saved = crate::save_project(&f).unwrap();
+    assert!(!saved.contains("inputs") && !saved.contains("generated"));
+    assert_eq!(
+        crate::save_project(&crate::load_project(&saved).unwrap()).unwrap(),
+        saved
+    );
+}
+
+mod detach;

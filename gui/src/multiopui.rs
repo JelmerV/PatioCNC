@@ -142,7 +142,8 @@ pub fn card(
         });
     });
     // a field typed into stays a field until the selection changes
-    editing.retain(|f| multiop::fields(d, &ids).contains(f));
+    let offered = multiop::fields(d, &ids);
+    editing.retain(|f| offered.contains(f));
     ui.data_mut(|x| x.insert_temp(editing_key, editing));
     ui.add_space(6.0);
 }

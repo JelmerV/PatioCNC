@@ -52,6 +52,11 @@ fn values(set: &[(&str, FieldValue)]) -> Values {
     v
 }
 
+/// A length as these tests write it.
+fn mm(v: f64) -> String {
+    format!("{v} mm")
+}
+
 fn plan(doc: &Document, v: &Values) -> ToolPlan {
     FIT_JOINTS.plan(&ToolContext::of(doc), v).unwrap()
 }
@@ -216,13 +221,18 @@ fn a_feature_switched_off_by_key_stays_as_drawn_on_every_copy() {
     let v = values(&[]);
     let first = found(doc.data(), doc.selection(), Some(&v)).unwrap();
     assert_eq!(first.set, None);
-    assert_eq!(first.summary, "3.0 mm design: 24 finger edges.");
+    assert_eq!(first.summary(&mm), "3 mm design: 24 finger edges.");
+    assert_eq!(
+        first.summary(&|v| format!("{:.3} in", v / 25.4)),
+        "0.118 in design: 24 finger edges.",
+        "the unit is the caller's"
+    );
     let copies: usize = first.rows.iter().map(|r| r.copies).sum();
     assert_eq!(copies, 24);
     let row = first.rows.iter().max_by_key(|r| r.copies).cloned().unwrap();
-    assert!(row.on && !row.unsure && row.fit.is_none(), "{row:?}");
+    assert!(row.on && !row.starts_off && row.fit.is_none(), "{row:?}");
     let mut off = v.clone();
-    let text = tool::with_feature(&v, row.key, false, None);
+    let text = tool::with_feature(&v, row.key, false, None, false);
     off.set(
         tool::FEATURES,
         FieldValue::Text(text),
@@ -283,9 +293,9 @@ fn the_marks_lie_on_the_shapes_where_they_stand() {
         f.marks.iter().all(|m| !m.mates.is_empty()),
         "finger edges join"
     );
-    let tip = f.marks[0].tip(&f.marks);
+    let tip = f.marks[0].tip(&f.marks, &mm);
     assert!(
-        tip.starts_with("Finger edge, 3.0 mm deep as drawn. Fitted: 4.0 mm deep. Joins "),
+        tip.starts_with("Finger edge, 3 mm deep as drawn. Fitted: 4 mm deep. Joins "),
         "{tip}"
     );
     commit_plan(&mut doc, &v).unwrap();
@@ -328,5 +338,116 @@ fn the_marks_lie_on_the_shapes_where_they_stand() {
                 && want.len() == got.len()
         );
     }
-    assert_eq!(mirrored.summary, set.summary);
+    assert_eq!(mirrored.summary(&mm), set.summary(&mm));
+    let inch = |v: f64| format!("{:.3} in", v / 25.4);
+    let tip = f.marks[0].tip(&f.marks, &inch);
+    assert!(
+        tip.starts_with("Finger edge, 0.118 in deep as drawn. Fitted: 0.157 in deep. Joins "),
+        "{tip}"
+    );
+}
+
+#[test]
+fn shapes_of_a_changed_fitted_set_are_taken_as_they_are_and_the_plan_warns_before_ok() {
+    let mut doc = doc_of(imported("egg-crate-3mm.dxf"), 4.0);
+    let v = values(&[]);
+    let all = design(doc.data());
+    let some: Selection = all.iter().copied().take(all.len() - 1).collect();
+    doc.set_selection(some);
+    commit_plan(&mut doc, &v).unwrap();
+    // the set and one more shape: the drawing is kept, nothing to warn of
+    doc.set_selection(all.clone());
+    let p = plan(&doc, &v);
+    assert_eq!(p.note_ids(), [tool::FITTED]);
+    assert_eq!(p.warning(), None);
+    // a member changed since: the plan says its shapes are taken as they are
+    let one = doc.data().loops[0].id;
+    patiocnc_core::commands::edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
+        l.pts[0] += 2000
+    })
+    .unwrap();
+    doc.set_selection(all);
+    let p = plan(&doc, &v);
+    assert_eq!(p.note_ids(), [tool::FITTED, tool::CHANGED]);
+    let n = doc.selection().len() - 1;
+    assert_eq!(
+        p.warning(),
+        Some(format!(
+            "{n} shapes were fitted before and changed since: they are taken as they are now, not as they were drawn."
+        ))
+    );
+}
+
+#[test]
+fn a_changed_set_says_why_it_shows_nothing_and_is_fitted_afresh_from_its_shapes_in_one_step() {
+    use patiocnc_core::commands::fit_joints::{afresh_fit_set, fit_afresh};
+    use patiocnc_core::tools::fit_joints::Lost;
+    let mut doc = doc_of(imported("egg-crate-3mm.dxf"), 4.0);
+    let v = values(&[]);
+    commit_plan(&mut doc, &v).unwrap();
+    let key = set_key(doc.data()).unwrap();
+    let sel = doc.selection().clone();
+    assert_eq!(found(doc.data(), &sel, None).unwrap().lost, None);
+    let one = doc.data().loops[0].id;
+    patiocnc_core::commands::edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
+        l.pts[0] += 2000
+    })
+    .unwrap();
+    // the overlay has nothing to draw, and the window can say why
+    let f = found(doc.data(), &sel, Some(&v)).unwrap();
+    assert_eq!(f.lost, Some(Lost::Changed));
+    assert!(f.marks.iter().all(|m| m.lines.is_empty()));
+    assert!(Lost::Changed.text().contains("changed since"));
+    // fitted afresh: the shapes as they are become the drawing, the group stays, one step
+    let before = doc.data().clone();
+    let steps = doc.history().undo_len();
+    assert_eq!(afresh_fit_set(&mut doc, key, &v).unwrap().value, None);
+    assert_eq!(doc.history().undo_len(), steps + 1);
+    assert_eq!(doc.history().undo_label(steps), "Fit joints afresh");
+    let d = doc.data();
+    assert_eq!(set_key(d), Some(key));
+    assert_eq!(d.groups.len(), before.groups.len());
+    let Some(Generated::FitJoints(rec)) = &d.groups[0].generated else {
+        panic!("a fitted set")
+    };
+    let design: Vec<&Vec<i64>> = rec.design.iter().map(|s| &s.pts).collect();
+    let were: Vec<&Vec<i64>> = before
+        .loops
+        .iter()
+        .filter(|l| l.grp == Some(key))
+        .map(|l| &l.pts)
+        .collect();
+    assert_eq!(design, were);
+    let f = found(d, &sel, None).unwrap();
+    assert_eq!(f.lost, None);
+    assert!(on_the_shapes(d, &sel, &f.marks));
+    doc.undo(Scope::All).unwrap();
+    assert_eq!(*doc.data(), before);
+    // not a fitted set: nothing, and it says so
+    let p = tool::params(&v).unwrap().fit_params(1);
+    let o = fit_afresh(&mut doc, key + 100, &p).unwrap();
+    assert!(o.value.is_err());
+    assert_eq!(doc.history().undo_len(), steps);
+}
+
+#[test]
+fn choices_for_features_the_design_does_not_have_stay_out_of_the_record() {
+    // the form's choices outlive the selection they were made on: a key from another design is not this set's
+    let mut doc = doc_of(imported("box-3mm.svg"), 4.0);
+    let v = values(&[]);
+    let row = found(doc.data(), doc.selection(), Some(&v)).unwrap().rows[0].clone();
+    let text = format!(
+        "{} 123456789abcdef:off,fit=loose",
+        tool::with_feature(&v, row.key, false, None, false)
+    );
+    let stale = values(&[(tool::FEATURES, FieldValue::Text(text))]);
+    assert_eq!(tool::params(&stale).unwrap().overrides.len(), 2);
+    commit_plan(&mut doc, &stale).unwrap();
+    let sel = doc.selection().clone();
+    let (key, p) = selected_fit_set(doc.data(), &sel).unwrap();
+    assert_eq!(p.overrides.keys().copied().collect::<Vec<_>>(), [row.key]);
+    // and editing the set with such a choice in the form leaves it out too
+    assert_eq!(edit_fit_set(&mut doc, key, &stale).unwrap().value, None);
+    let (_, p) = selected_fit_set(doc.data(), &sel).unwrap();
+    assert_eq!(p.overrides.keys().copied().collect::<Vec<_>>(), [row.key]);
 }

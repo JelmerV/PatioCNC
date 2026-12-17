@@ -47,17 +47,20 @@ impl App {
 
     /// Builds the relief from the selected closed shapes and puts it on the stock where the shapes are (replacing a relief the project has).
     pub fn make_relief(&mut self, p: &Params) -> Result<String, String> {
+        // the relief is made once, by the command: what the note says is read from the project afterwards
+        let n = self.closed_selection() as u64;
+        let replaced = self.doc.data().relief.is_some();
+        let sel = self.doc.selection().clone();
+        let r = patiocnc_core::commands::regen::build_relief(&mut self.doc, &sel, p);
+        self.command(r)
+            .unwrap_or_else(|| Err(tr("The relief could not be made.").to_string()))?;
         let d = self.doc.data();
-        let shapes: Vec<&patiocnc_core::model::LoopData> =
-            patiocnc_core::ids::positions(d, self.doc.selection())
-                .into_iter()
-                .filter_map(|i| d.loops.get(i))
-                .collect();
-        let name = tr("Shapes");
-        let rel = reliefshapes::from_shapes(&shapes, p, name)?;
+        let Some(rel) = d.relief.as_ref() else {
+            return Err(tr("The relief could not be made.").to_string());
+        };
         let (w, h) = rel.size();
         let mut note = patiocnc_core::i18n::tr_nf(
-            self.closed_selection() as u64,
+            n,
             "Relief made from {n} shape: {w} × {h} mm, {z} mm high.",
             "Relief made from {n} shapes: {w} × {h} mm, {z} mm high.",
             &[
@@ -73,12 +76,9 @@ impl App {
                 &[("t", &format!("{:.1}", d.stock.t))],
             );
         }
-        if d.relief.is_some() {
+        if replaced {
             note += tr(" It replaced the relief the project had.");
         }
-        let sel = self.doc.selection().clone();
-        let r = patiocnc_core::commands::regen::build_relief(&mut self.doc, &sel, p);
-        self.command(r).transpose()?;
         Ok(note)
     }
 
@@ -141,6 +141,41 @@ impl App {
     }
 }
 
+/// The settings a relief from shapes was built with and why it is out of date, as `commands::regen::shapes_relief` gives
+/// them.
+pub type Recipe = Option<(i64, Params, Option<String>)>;
+
+/// [`patiocnc_core::commands::regen::shapes_relief`] of the project at edit version `edit_ver`, worked out once per
+/// version: it fingerprints every point of the relief's shapes, too much for every frame of its card and window.
+pub fn recipe(ctx: &egui::Context, edit_ver: u64, d: &patiocnc_core::model::ProjectData) -> Recipe {
+    type Kept = std::sync::Arc<std::sync::Mutex<crate::memo::Memo<u64, Recipe>>>;
+    let kept: Kept = ctx.data_mut(|m| {
+        m.get_temp_mut_or_default::<Kept>(egui::Id::unique("relief_recipe"))
+            .clone()
+    });
+    let mut memo = kept.lock().unwrap_or_else(|e| e.into_inner());
+    memo.get(edit_ver, || {
+        patiocnc_core::commands::regen::shapes_relief(d)
+    })
+    .clone()
+}
+
+/// [`patiocnc_core::why::relief_out_of_date`] of the project at edit version `edit_ver`, worked out once per version
+/// (the export action asks every frame).
+pub fn out_of_date(
+    ctx: &egui::Context,
+    edit_ver: u64,
+    d: &patiocnc_core::model::ProjectData,
+) -> Option<&'static str> {
+    type Kept = std::sync::Arc<std::sync::Mutex<crate::memo::Memo<u64, Option<&'static str>>>>;
+    let kept: Kept = ctx.data_mut(|m| {
+        m.get_temp_mut_or_default::<Kept>(egui::Id::unique("relief_out_of_date"))
+            .clone()
+    });
+    let mut memo = kept.lock().unwrap_or_else(|e| e.into_inner());
+    *memo.get(edit_ver, || patiocnc_core::why::relief_out_of_date(d))
+}
+
 pub fn dialog(
     ctx: &egui::Context,
     tools: &mut crate::app::ToolWindows,
@@ -154,7 +189,7 @@ pub fn dialog(
     }
     let d = doc.data();
     // nothing selected and a relief built from shapes: the window edits it, starting from the settings it was built with
-    let saved = patiocnc_core::commands::regen::shapes_relief(d);
+    let saved = recipe(ctx, doc.edit_ver(), d);
     let n = patiocnc_core::ids::positions(d, doc.selection())
         .into_iter()
         .filter(|&i| {
@@ -177,7 +212,7 @@ pub fn dialog(
         if crate::csd::dialog_header_help(ui, tr("Relief from shapes"), true, |ui| {
             ui.label(tr("Turns the selected closed shapes into a 3D relief: each one is raised to the height you set, with the profile you choose. A shape inside another one is a hole in it, as in a pocket. Where shapes overlap, the higher one wins."));
             ui.add_space(4.0);
-            ui.label(tr("The relief is carved by a 3D relief operation, like an imported model. Make it again to change it."));
+            ui.label(tr("The relief is carved by a 3D relief operation, like an imported model. It remembers its shapes and settings: open this window with nothing selected (or Edit… in its card) to change the settings. When its shapes change, its card says it is out of date: Rebuild makes it again from the shapes as they are now, at their place and at full size."));
         }) { close = true; }
         crate::csd::scroll(ui, 96.0, |ui| {
         ui.label(if editing { tr("Editing the relief built from shapes: OK builds it again from its shapes with these settings.").to_string() } else if n == 0 { tr("Select one or more closed shapes first.").to_string() } else { tr_n(n as u64, "{n} closed shape selected.", "{n} closed shapes selected.") });

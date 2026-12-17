@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use super::{params, Params};
 use crate::commands::fit_joints::selected_fit_set;
 use crate::fit_joints::{segments, Detection, Feature, FeatureKind, Fit, Outcome, Skip, Status};
-use crate::generators::fit_joints::{self as fitted, FitParams};
+use crate::generators::fit_joints::{self as fitted, FitParams, Lost};
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::ids::ObjectId;
 use crate::model::{Generated, LoopData, ProjectData};
@@ -26,7 +26,8 @@ pub enum State {
     Fitted(f64),
     /// It has the asked size already.
     Fits,
-    /// Switched off: by the person, or found with too little confidence.
+    /// Switched off: by the person, or from the start (it meets nothing on another part, or was found with too little
+    /// confidence) and not switched on.
     Off,
     /// Left as drawn for another feature of its joint, or because its thickness group has no settings: the reason.
     Left(&'static str),
@@ -57,10 +58,11 @@ pub struct Row {
     pub measure_mm: f64,
     /// How many features have this key.
     pub copies: usize,
-    /// Fitted (not switched off by the person).
+    /// Fitted: not switched off by the person, or one that starts off switched on.
     pub on: bool,
-    /// Found with too little confidence: left as drawn whatever the switch says.
-    pub unsure: bool,
+    /// It meets nothing on another part, or was found with too little confidence: left as drawn unless the person
+    /// switches it on.
+    pub starts_off: bool,
     /// Its own fit, if the person gave it one.
     pub fit: Option<Fit>,
     /// Why it is not fitted, when that is a problem.
@@ -72,10 +74,15 @@ pub struct Row {
 pub struct Found {
     /// The fitted set the selection is, if it is one.
     pub set: Option<i64>,
-    /// "3.0 mm design: 24 finger edges, 4 slots.", and what cannot be fitted.
-    pub summary: String,
+    /// The design thickness of each thickness group detection found (mm).
+    pub designs_mm: Vec<f64>,
+    /// How many features of each kind were found, in kind order.
+    pub kinds: Vec<(FeatureKind, usize)>,
     pub marks: Vec<Mark>,
     pub rows: Vec<Row>,
+    /// Why the fitted set cannot be found where it stands, when it cannot: its marks are then not on the drawing, and it
+    /// can only be fitted afresh from its shapes as they are (`commands::fit_joints::fit_afresh`).
+    pub lost: Option<Lost>,
 }
 
 /// The name of a kind, as the window's list and the overlay's hover say it.
@@ -100,42 +107,31 @@ fn count_of(k: FeatureKind, n: usize) -> String {
     }
 }
 
-/// A length (mm) with up to two decimals and at least one: 3.0, 3.18, 4.1.
-pub fn mm(v: f64) -> String {
-    let s = format!("{:.2}", v);
-    let s = s.trim_end_matches('0');
-    if s.ends_with('.') {
-        format!("{s}0")
-    } else {
-        s.to_string()
-    }
-}
+/// How a length (mm) is written with its unit, in the unit the person works in ("3 mm", "1/8 in"): the window and the
+/// drawing give it, so every length they show reads in the same unit.
+pub type Len<'a> = &'a dyn Fn(f64) -> String;
 
 impl Mark {
-    /// What hovering it says: what it is and measures, what fitting does to it, and what it joins.
-    pub fn tip(&self, marks: &[Mark]) -> String {
+    /// What hovering it says: what it is and measures, what fitting does to it, and what it joins. Lengths as `len`
+    /// writes them.
+    pub fn tip(&self, marks: &[Mark], len: Len) -> String {
         let width = self.kind.is_width();
+        let drawn = len(self.measure_mm);
         let mut out = if width {
             tr_f(
-                "{kind}, {mm} mm wide as drawn.",
-                &[
-                    ("kind", &kind_name(self.kind)),
-                    ("mm", &mm(self.measure_mm)),
-                ],
+                "{kind}, {len} wide as drawn.",
+                &[("kind", &kind_name(self.kind)), ("len", &drawn)],
             )
         } else {
             tr_f(
-                "{kind}, {mm} mm deep as drawn.",
-                &[
-                    ("kind", &kind_name(self.kind)),
-                    ("mm", &mm(self.measure_mm)),
-                ],
+                "{kind}, {len} deep as drawn.",
+                &[("kind", &kind_name(self.kind)), ("len", &drawn)],
             )
         };
         out.push(' ');
         out.push_str(&match self.state {
-            State::Fitted(v) if width => tr_f("Fitted: {mm} mm wide.", &[("mm", &mm(v))]),
-            State::Fitted(v) => tr_f("Fitted: {mm} mm deep.", &[("mm", &mm(v))]),
+            State::Fitted(v) if width => tr_f("Fitted: {len} wide.", &[("len", &len(v))]),
+            State::Fitted(v) => tr_f("Fitted: {len} deep.", &[("len", &len(v))]),
             State::Fits => tr("It fits already.").to_string(),
             State::Off => tr("Switched off: left as drawn.").to_string(),
             State::Left(why) | State::Problem(why) => why.to_string(),
@@ -243,40 +239,43 @@ fn raw_of(design: &[LoopData]) -> BTreeMap<ObjectId, (&LoopData, Vec<usize>)> {
     out
 }
 
-/// The summary line of a detection.
-fn summary(det: &Detection, marks: &[Mark]) -> String {
-    if det.features.is_empty() {
-        return tr("No joints were found in these shapes.").to_string();
+impl Found {
+    /// The summary line: "3 mm design: 24 finger edges, 4 slots.", and what cannot be fitted. Lengths as `len` writes
+    /// them.
+    pub fn summary(&self, len: Len) -> String {
+        if self.marks.is_empty() {
+            return tr("No joints were found in these shapes.").to_string();
+        }
+        let designs: Vec<String> = self.designs_mm.iter().map(|t| len(*t)).collect();
+        let list: Vec<String> = self.kinds.iter().map(|(k, n)| count_of(*k, *n)).collect();
+        let mut out = tr_f(
+            "{t} design: {list}.",
+            &[("t", &designs.join(" + ")), ("list", &list.join(", "))],
+        );
+        let bad = self
+            .marks
+            .iter()
+            .filter(|m| matches!(m.state, State::Problem(_)))
+            .count();
+        if bad > 0 {
+            out.push(' ');
+            out.push_str(&tr_n(
+                bad as u64,
+                "{n} cannot be fitted (red in the drawing).",
+                "{n} cannot be fitted (red in the drawing).",
+            ));
+        }
+        out
     }
-    let designs: Vec<String> = det
-        .analysis
-        .thickness
-        .groups
-        .iter()
-        .map(|g| mm(g.design))
-        .collect();
+}
+
+/// How many features of each kind `det` found.
+fn kinds(det: &Detection) -> Vec<(FeatureKind, usize)> {
     let mut kinds: BTreeMap<FeatureKind, usize> = BTreeMap::new();
     for f in &det.features {
         *kinds.entry(f.kind).or_default() += 1;
     }
-    let list: Vec<String> = kinds.into_iter().map(|(k, n)| count_of(k, n)).collect();
-    let mut out = tr_f(
-        "{t} mm design: {list}.",
-        &[("t", &designs.join(" + ")), ("list", &list.join(", "))],
-    );
-    let bad = marks
-        .iter()
-        .filter(|m| matches!(m.state, State::Problem(_)))
-        .count();
-    if bad > 0 {
-        out.push(' ');
-        out.push_str(&tr_n(
-            bad as u64,
-            "{n} cannot be fitted (red in the drawing).",
-            "{n} cannot be fitted (red in the drawing).",
-        ));
-    }
-    out
+    kinds.into_iter().collect()
 }
 
 /// The rows of the window's list: the features by key, in the order they were found.
@@ -298,8 +297,8 @@ fn rows(det: &Detection, marks: &[Mark], p: &FitParams) -> Vec<Row> {
             kind: f.kind,
             measure_mm: f.measure_mm,
             copies: 1,
-            on: !o.is_some_and(|o| o.off),
-            unsure: !f.enabled,
+            on: o.map_or(f.enabled, |o| !o.off && (f.enabled || o.on)),
+            starts_off: !f.enabled,
             fit: o.and_then(|o| o.fit),
             problem: match m.state {
                 State::Problem(why) => Some(why),
@@ -315,24 +314,21 @@ fn rows(det: &Detection, marks: &[Mark], p: &FitParams) -> Vec<Row> {
 /// nothing to show.
 pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Option<Found> {
     let typed: Option<Params> = values.and_then(|v| params(v).ok());
-    let (design, members, reversed, p, set): (
-        Vec<LoopData>,
-        Vec<&LoopData>,
-        Option<bool>,
-        FitParams,
-        Option<i64>,
-    ) = match selected_fit_set(d, sel) {
+    let (design, members, reversed, p, set) = match selected_fit_set(d, sel) {
         Some((key, saved)) => {
             let g = d.groups.iter().find(|g| g.id == key)?;
             let Some(Generated::FitJoints(rec)) = &g.generated else {
                 return None;
             };
+            if !fitted::sound(rec) {
+                return None;
+            }
             let design = fitted::design_of(rec);
             let p = match &typed {
-                Some(t) => t.fit_params(t.groups_in(&design)),
+                Some(t) => t.for_design(&design),
                 None => saved,
             };
-            let members = d.loops.iter().filter(|l| l.grp == Some(key)).collect();
+            let members: Vec<&LoopData> = d.loops.iter().filter(|l| l.grp == Some(key)).collect();
             (
                 design,
                 members,
@@ -351,12 +347,14 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
             if members.is_empty() {
                 return None;
             }
-            let design: Vec<LoopData> = members.iter().map(|l| (*l).clone()).collect();
-            let p = t.fit_params(t.groups_in(&design));
-            (design, members, Some(false), p, None)
+            // as the plan takes them: shapes fitted before start from their drawing
+            let design = fitted::seed(&d.loops, &d.groups, &members).design;
+            let p = t.for_design(&design);
+            (design, members, Ok(false), p, None)
         }
     };
-    let (det, out) = fitted::fit(&design, &p, d.stock.t);
+    let done = fitted::memo::fitted(&design, &p, d.stock.t);
+    let (det, out) = (&*done.detection, &done.fitted);
     let raw = raw_of(&design);
     let marks: Vec<Mark> = det
         .features
@@ -365,7 +363,7 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
         .map(|(i, f)| Mark {
             kind: f.kind,
             key: f.key,
-            lines: reversed.map_or_else(Vec::new, |rev| lines(&det, f, &raw, &members, rev)),
+            lines: reversed.map_or_else(|_| Vec::new(), |rev| lines(det, f, &raw, &members, rev)),
             measure_mm: f.measure_mm,
             state: state(f, out.outcomes.get(i)),
             mates: f.mates.clone(),
@@ -373,8 +371,16 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
         .collect();
     Some(Found {
         set,
-        summary: summary(&det, &marks),
-        rows: rows(&det, &marks, &p),
+        designs_mm: det
+            .analysis
+            .thickness
+            .groups
+            .iter()
+            .map(|g| g.design)
+            .collect(),
+        kinds: kinds(det),
+        rows: rows(det, &marks, &p),
         marks,
+        lost: reversed.err(),
     })
 }

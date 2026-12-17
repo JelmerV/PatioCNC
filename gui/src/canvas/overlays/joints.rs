@@ -110,7 +110,7 @@ pub(super) fn paint(f: &OverlayFrame) {
             f.ui.ctx(),
             f.ui.layer_id(),
             egui::Id::unique(("joint_hover", marks[i].key, i)),
-            &marks[i].tip(marks),
+            &marks[i].tip(marks, &|mm| crate::widgets::fmt_len(f.ui, mm)),
         );
     }
 }

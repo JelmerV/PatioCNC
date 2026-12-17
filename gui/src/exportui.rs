@@ -287,9 +287,13 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         let checks_pending = app.tp.jobs.checks_job.is_some() || app.tp.state.checks_ver != app.tp.state.out_ver;
         let waiting = app.gen_stale() || (app.tp.state.output.is_some() && checks_pending);
         let exporting = app.tp.export.export_job.is_some();
-        let ready = app.tp.state.output.is_some() && !waiting && !exporting;
+        // the window may stay open while the drawing is edited: a relief that went out of date since holds the export
+        let relief_why = crate::reliefgen::out_of_date(ui.ctx(), app.doc.edit_ver(), app.doc.data());
+        let ready = app.tp.state.output.is_some() && !waiting && !exporting && relief_why.is_none();
         let why_not = if exporting {
             tr("An export is still being written").to_owned()
+        } else if let Some(why) = relief_why {
+            tr(why).to_owned()
         } else if app.gen_stale() {
             tr("The toolpath is still being worked out").to_owned()
         } else if checks_pending {
@@ -348,6 +352,52 @@ mod tests {
         a.finish_generation();
         assert!(a.tp.state.output.is_some(), "{:?}", a.ui.error);
         a
+    }
+
+    /// A relief built from shapes that changed since, carved by an operation: the export window's own button and the
+    /// snapshot it takes refuse, as the Export action does, also when the window was open before the shape moved.
+    #[test]
+    fn a_relief_out_of_date_holds_the_open_export_window_and_its_snapshot() {
+        let mut a = app("two_ops_toolchange.project.json");
+        a.edit(None, |d| {
+            d.loops
+                .push(patiocnc_core::shapes::new_circle([30.0, 30.0], 8.0, None));
+            patiocnc_core::ids::normalize(d);
+        });
+        let circle = a.doc.data().loops.last().map(|l| l.id).unwrap();
+        let one: patiocnc_core::selection::Selection = [circle].into_iter().collect();
+        a.doc.set_selection(one.clone());
+        a.make_relief(&Default::default()).unwrap();
+        a.edit(None, |d| {
+            let p = patiocnc_core::shapes::new_op_params(d, patiocnc_core::opkind::OpKind::Relief);
+            let id = patiocnc_core::ids::OperationId::from_wire(d.oid + 1).unwrap();
+            d.ops.push(patiocnc_core::model::Operation {
+                id,
+                name: String::new(),
+                p,
+            });
+        });
+        assert!(a.tp.state.output.is_some());
+        assert_eq!(a.export_blocked(), None);
+        assert!(a.capture_export_snapshot().is_some());
+        let r = patiocnc_core::commands::translate_selection(&mut a.doc, &one, 5.0, 0.0);
+        a.command(r);
+        let why = a.export_blocked().unwrap_or_default();
+        assert!(why.contains("rebuild it, or keep it as it is"), "{why}");
+        assert!(a.capture_export_snapshot().is_none());
+        assert_eq!(
+            crate::reliefgen::out_of_date(&a.ctx, a.doc.edit_ver(), a.doc.data()),
+            patiocnc_core::why::relief_out_of_date(a.doc.data())
+        );
+        // kept as it is: export goes on
+        let r = patiocnc_core::commands::regen::keep_relief_as_built(&mut a.doc);
+        a.command(r);
+        assert_eq!(a.export_blocked(), None);
+        assert!(a.capture_export_snapshot().is_some());
+        assert_eq!(
+            crate::reliefgen::out_of_date(&a.ctx, a.doc.edit_ver(), a.doc.data()),
+            None
+        );
     }
 
     #[test]

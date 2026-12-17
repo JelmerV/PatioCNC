@@ -334,7 +334,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             if !ops {
                 obj_action = crate::objlist::section(ui, d, sel, edit_ver, out);
                 if !in_ops {
-                    imports_section(ui, d, rebuilding, &mut group_act, out);
+                    imports_section(ui, d, edit_ver, rebuilding, &mut group_act, out);
                 }
             }
         });

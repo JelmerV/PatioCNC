@@ -257,3 +257,51 @@ fn a_relief_removed_or_replaced_takes_its_recipe_along() {
     crate::commands::set_relief(&mut doc, None, None).unwrap();
     assert!(doc.data().groups.iter().all(|g| g.generated.is_none()));
 }
+
+#[test]
+fn a_cancelled_rebuild_stops_before_the_raster_and_changes_nothing() {
+    let (mut doc, ids) = doc();
+    build_relief(&mut doc, &sel(&ids), &params()).unwrap();
+    translate_selection(&mut doc, &sel(&ids), 5.0, 5.0).unwrap();
+    let (key, ..) = shapes_relief(doc.data()).unwrap();
+    let cancelled = std::sync::atomic::AtomicBool::new(true);
+    // the generator itself stops: it does not make the relief first and leave the stopping to the coordinator
+    let ctx = GeneratorContext::new(doc.data(), &cancelled);
+    assert_eq!(
+        RELIEFS.regenerate(&ctx, key, None),
+        Err(RegenError::Cancelled)
+    );
+    // staged off the thread: no plan, and the project is as it was
+    let before = doc.data().clone();
+    let staged = plan_relief_rebuild(doc.data(), doc.edit_ver(), None, &cancelled);
+    assert_eq!(staged.err().as_deref(), Some("Cancelled: nothing changed."));
+    assert_eq!(*doc.data(), before);
+    assert!(shapes_relief(doc.data()).is_some_and(|(_, _, stale)| stale.is_some()));
+}
+
+#[test]
+fn many_sources_among_many_shapes_are_fingerprinted_as_one_by_one() {
+    // the fingerprint looks each source up by id: the same number whatever stands between the sources, a missing source
+    // and a source named twice included
+    let (mut doc, ids) = doc();
+    build_relief(&mut doc, &sel(&ids), &params()).unwrap();
+    let d = doc.data();
+    let rec = d.groups.iter().find_map(record_of).unwrap().clone();
+    let mut more = rec.clone();
+    more.sources.push(more.sources[0].clone());
+    more.sources.push(ReliefSource {
+        shape: ObjectId::from_wire(9_999),
+        ..more.sources[1].clone()
+    });
+    let fp = inputs(&d.loops, &more);
+    assert_ne!(fp, inputs(&d.loops, &rec));
+    let mut loops = d.loops.clone();
+    loops.reverse();
+    for k in 0..50 {
+        let mut l = shapes::new_circle([k as f64, 0.0], 2.0, None);
+        l.id = ObjectId::from_wire(1_000 + k);
+        loops.insert(1, l);
+    }
+    assert_eq!(inputs(&loops, &more), fp);
+    assert_eq!(inputs(&loops, &rec), rec.inputs);
+}

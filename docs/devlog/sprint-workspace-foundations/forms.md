@@ -74,3 +74,16 @@ Newest last. Each entry names the commit it is about.
   of the layout, help on hover and keyboard focus, a greyed-out row's reason on its focusable label). `fields::form` (the tool
   windows) draws through it; the card rows still use `setting_len` and the legacy helpers until PR 3. Gallery: a *Form rows*
   section at the top (360 beside, 220 stacked, mm, decimal and fractional inches).
+- **PR 2 review follow-up** (on the card branch, its own commit): `need_width` counts an open limit as the most digits; a
+  drop-down choice or tool name cut short reads in full on hover and keyboard focus (`fields::full_text`); a test draws a
+  field narrower than it needs and checks the text is clipped at the field's edge, not shrunk.
+- **PR 3 (`ai/workspace-foundations-card`).** The main card's rows (`show_card_body`) draw through `fields::row::Section`
+  in `cards/rows.rs` (`rows/pen.rs`, `rows/plug.rs`, `rows/tabs.rs`): Type and Cut, Tool, Ramp in, the Corners cutter,
+  corner relief, the finishing pass and its steps, the pen's rows, the second tool, the plug's gap and piece, Depth and Pass
+  (the pass count on a line below), the flat floor and its clearing pass, and the holding tabs (the count is a Count field).
+  The card's sections form a group (`Section::group`): one label column, and all stack when one must. Overrides keep their
+  meaning through `Section::overridden`, `Reset::Clear` and `RowOutput::reset` (taking one off stores `None`); every `rec`/
+  `rec_off` call stays. The manual width arithmetic (`INCH_EXTRA_W` sums, `dv_w`/`dl_w`/`combo_w2`/`spin_arrows` in this
+  file) is gone; `combo_w`, `spin_arrows` and the panel `DIRS` had no other caller and are deleted. `cards/mod.rs` went from
+  61 280 to about 15 300 bytes. Not yet migrated (PR 4): `advanced.rs`, `picture_relief.rs`, `bore.rs`, `flutecard.rs`, the
+  multi-operation card, and their `setting_len` callers.

@@ -162,4 +162,4 @@ pub fn number(ui: &mut Ui, width: f32, kind: FieldKind, v: &mut f64) -> Response
 }
 
 #[cfg(test)]
-pub(super) mod tests;
+pub(crate) mod tests;

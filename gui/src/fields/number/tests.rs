@@ -44,6 +44,23 @@ pub(crate) fn frames(
     texts
 }
 
+/// Draws the whole app `a` a few frames in a window tall enough for a whole operation card at text scale 1.5 (the panel draws
+/// only what is scrolled into view); returns the number texts of the last frame.
+pub(crate) fn frames_app(ctx: &egui::Context, a: &mut crate::app::App) -> Vec<drawn::Text> {
+    let mut texts = vec![];
+    for i in 0..8 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(2400.0, 1600.0))),
+            time: Some(0.1 * (i + 1) as f64),
+            ..Default::default()
+        };
+        drawn::take(ctx);
+        let _ = crate::headless::run_ui(ctx, input, |ui| a.ui_frame(ui));
+        texts = drawn::take(ctx);
+    }
+    texts
+}
+
 /// The default UI font size: text scale 1.
 const FONT_1: f32 = 11.0 * 96.0 / 72.0;
 

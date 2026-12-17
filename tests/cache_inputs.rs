@@ -221,7 +221,10 @@ fn cached_matches_uncached_when_each_resolved_input_changes() {
             }),
         ),
         ("safe height", Box::new(|d| d.job.safe += 2.0)),
-        ("air cut", Box::new(|d| d.job.air = true)),
+        (
+            "air cut",
+            Box::new(|d| d.ops.iter_mut().for_each(|o| o.p.air = true)),
+        ),
         ("stock thickness", Box::new(|d| d.stock.t = 5.0)),
         (
             "machine feed and spindle limits",

@@ -76,11 +76,13 @@ fn typed_id_migration_preserves_fixture_fingerprints() {
     let data = &project.data;
     let fingerprints = crate::history::part_fingerprints(data);
     let operation = op_key(data, data.machine.as_ref().unwrap(), 0, Units::Metric);
-    assert_eq!(fingerprints, (5545660861280991604, 3308572194209289611));
-    // re-pinned when the key's content changes on purpose (Ext 7c: a ported kind is keyed by its resolved settings)
+    // re-pinned when the hashed data changes on purpose (slice 8.4: the job has no air-cut switch, so its fingerprint changed)
+    assert_eq!(fingerprints, (5545660861280991604, 12429281366948859189));
+    // re-pinned when the key's content changes on purpose (Ext 7c: a ported kind is keyed by its resolved settings; slice 8.4:
+    // the operation environment has no air-cut switch)
     assert_eq!(
         operation,
-        OpKey([14832415115815903237, 6197093247711718705])
+        OpKey([15917613837966314575, 2208436566292335445])
     );
 }
 
@@ -592,7 +594,11 @@ fn every_resolved_input_changes_the_key() {
             [true, true],
         ),
         ("safe height", Box::new(|d| d.job.safe += 1.0), [true, true]),
-        ("air cut", Box::new(|d| d.job.air = true), [true, true]),
+        (
+            "air cut",
+            Box::new(|d| d.ops.iter_mut().for_each(|o| o.p.air = true)),
+            [true, true],
+        ),
         (
             "stock thickness",
             Box::new(|d| d.stock.t += 1.0),

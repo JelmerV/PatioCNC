@@ -529,7 +529,7 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
             .ops
             .iter()
             .enumerate()
-            .filter(|(_, o)| runs(data, o) && data.job.runs_in_air(&o.p))
+            .filter(|(_, o)| runs(data, o) && o.p.air)
             .map(|(i, _)| (i + 1).to_string())
             .collect();
         if !air.is_empty() {

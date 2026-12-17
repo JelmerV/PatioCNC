@@ -73,27 +73,32 @@ fn angle(a: P, b: P) -> f64 {
     cross(a, b).abs().atan2(dot(a, b))
 }
 
-/// Copies of one part (within the drawing's noise): the same shapes with the same numbers of segments, the same size
-/// either way round, about the same area.
-fn twins(p: &Part, q: &Part) -> bool {
-    if p.contours.len() != q.contours.len()
-        || p.contours
-            .iter()
-            .zip(&q.contours)
-            .any(|(a, b)| a.segs.len() != b.segs.len())
-    {
-        return false;
-    }
-    let dims = |x: &Part| {
-        let [x0, y0, x1, y1] = x.bbox();
+/// What tells copies of one part: the numbers of segments of its shapes, its size either way round and its area.
+struct Likeness {
+    segs: Vec<usize>,
+    dims: [f64; 2],
+    area: f64,
+}
+
+impl Likeness {
+    fn of(p: &Part) -> Likeness {
+        let [x0, y0, x1, y1] = p.bbox();
         let (w, h) = (mm([x1 - x0, 0])[0], mm([y1 - y0, 0])[0]);
-        [w.min(h), w.max(h)]
-    };
-    let (a, b) = (dims(p), dims(q));
-    let (pa, qa) = (p.outline().area_mm2, q.outline().area_mm2);
-    (a[0] - b[0]).abs() <= TWIN_SIZE_MM
-        && (a[1] - b[1]).abs() <= TWIN_SIZE_MM
-        && (pa - qa).abs() <= TWIN_AREA * pa.max(qa)
+        Likeness {
+            segs: p.contours.iter().map(|c| c.segs.len()).collect(),
+            dims: [w.min(h), w.max(h)],
+            area: p.outline().area_mm2,
+        }
+    }
+
+    /// Copies of one part (within the drawing's noise): the same shapes with the same numbers of segments, the same
+    /// size either way round, about the same area.
+    fn twins(&self, q: &Likeness) -> bool {
+        self.segs == q.segs
+            && (self.dims[0] - q.dims[0]).abs() <= TWIN_SIZE_MM
+            && (self.dims[1] - q.dims[1]).abs() <= TWIN_SIZE_MM
+            && (self.area - q.area).abs() <= TWIN_AREA * self.area.max(q.area)
+    }
 }
 
 /// The joints among candidate pairs of nodes (each node on part `part_of[node]`): the groups that split into two equal
@@ -106,7 +111,9 @@ fn joints(part_of: &[usize], pairs: &[(usize, usize)], parts: &[Part]) -> Vec<[V
         adj[a].insert(b);
         adj[b].insert(a);
     }
-    let twin = |a: usize, b: usize| twins(&parts[part_of[a]], &parts[part_of[b]]);
+    // read once per node: the candidates of a design of copies are many, and each pair is asked twice
+    let like: Vec<Likeness> = part_of.iter().map(|&p| Likeness::of(&parts[p])).collect();
+    let twin = |a: usize, b: usize| like[a].twins(&like[b]);
     let other: Vec<bool> = (0..n)
         .map(|a| adj[a].iter().any(|&b| !twin(a, b)))
         .collect();

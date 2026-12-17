@@ -312,13 +312,7 @@ fn rows(det: &Detection, marks: &[Mark], p: &FitParams) -> Vec<Row> {
 /// nothing to show.
 pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Option<Found> {
     let typed: Option<Params> = values.and_then(|v| params(v).ok());
-    let (design, members, reversed, p, set): (
-        Vec<LoopData>,
-        Vec<&LoopData>,
-        Result<bool, Lost>,
-        FitParams,
-        Option<i64>,
-    ) = match selected_fit_set(d, sel) {
+    let (design, members, reversed, p, set) = match selected_fit_set(d, sel) {
         Some((key, saved)) => {
             let g = d.groups.iter().find(|g| g.id == key)?;
             let Some(Generated::FitJoints(rec)) = &g.generated else {
@@ -332,7 +326,7 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
                 Some(t) => t.for_design(&design),
                 None => saved,
             };
-            let members = d.loops.iter().filter(|l| l.grp == Some(key)).collect();
+            let members: Vec<&LoopData> = d.loops.iter().filter(|l| l.grp == Some(key)).collect();
             (
                 design,
                 members,

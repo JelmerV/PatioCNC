@@ -503,8 +503,8 @@ fn the_command_refuses_what_the_tool_refuses() {
             l.grp = Some(7);
         }
     };
-    let cases: [(&str, &dyn Fn(&mut ProjectData)); 2] =
-        [("layer", &lock_layer), ("drawing", &lock_drawing)];
+    type Lock<'a> = &'a dyn Fn(&mut ProjectData);
+    let cases: [(&str, Lock); 2] = [("layer", &lock_layer), ("drawing", &lock_drawing)];
     for (name, lock) in cases {
         let mut f = doc_of(imported("box-3mm.svg"), 3.0).file().clone();
         lock(&mut f.data);

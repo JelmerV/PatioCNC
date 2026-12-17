@@ -6,7 +6,8 @@
 //! [`Setting`] has one variant per row (or field of a row) an operation card shows. The card in `gui/src/panels/project.rs` keeps its
 //! hand-written layout, but asks this table whether a row is on the card ([`shows`], [`visible`]), why it is greyed out ([`why_off`]),
 //! what its value may be ([`range`]), what it is when not set ([`default`]), whether it hides behind *Advanced options* ([`group`],
-//! [`folded`]) and what a change makes follow ([`on_change`]). The GUI holds no rule of its own about which kind shows what:
+//! [`folded`]), which section of the inspector it sits in ([`section`]) and what a change makes follow ([`on_change`]). The GUI holds
+//! no rule of its own about which kind shows what:
 //! `gui/src/panels/` compares no kind (`tests/opkind_cards.rs` checks both that and the table against `tests/data/op_card_rows.json`,
 //! the rows the card drew before the table existed). [`Setting::fields`] and [`WIRE_KEYS`] say which key of the project file a setting
 //! holds and who owns each key; [`Setting::spec`] is the setting as a typed field of `crate::settings` (Ext 7a, metadata only).
@@ -19,7 +20,9 @@ use crate::model::{CustomFeeds, OpParams, Tool};
 
 pub mod edit;
 mod fields;
+mod section;
 pub use fields::{KeyClass, NoSpec, WireKey, WIRE_KEYS};
+pub use section::{section, Section};
 
 /// The type of an operation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]

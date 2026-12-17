@@ -23,7 +23,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `arrays`, `parts` | Live grid arrays; linked Parts and their instances, transforms and in-place edit session. |
 | `deps` | What deleting shapes or instances takes from each operation. |
 | `workflow` | The three steps (Design, Operations, Export) and what each allows. |
-| `opkind` | Operation kinds and the settings table the operation card reads; `opkind::fields` maps every project-file key of an operation to its owner and setting (a new `OpParams` field needs a row there) and gives each setting its field kind (`Setting::field_kind`); `opkind::edit` reads and writes one setting as a checked `FieldValue`, with the card's follow-ups. |
+| `opkind` | Operation kinds and the settings table the operation card reads; `opkind::fields` maps every project-file key of an operation to its owner and setting (a new `OpParams` field needs a row there) and gives each setting its field kind (`Setting::field_kind`); `opkind::edit` reads and writes one setting as a checked `FieldValue`, with the card's follow-ups; `opkind::section` places each setting in one section of the operation inspector. |
 | `settings`, `tools` | Typed settings fields (`FieldKind`, `FieldSpec` with `When` conditions, `When::Own` for a value the tool's own controls set, validated `Values`); the shape tool registry (`ShapeTool`, `REGISTRY`, pure plans that `commands::tools::commit` writes): `tools/` holds Combine, Align, Fillet and chamfer (`corners`), Offset, Clean up (`clean`), Nest, Finger joint (`fingers`), Fit joints (`fit_joints`: makes a fitted set with `PlanEdit::Group`; per-feature overrides by key in its `FEATURES` value; `found` is what the joints overlay and its window show) and Box (`boxes`), each with its own notes. |
 | `opsettings` | An operation's settings as a cut uses them: `resolve(&OpParams, &OpTools, &OpEnv)` gives a `ResolvedOp` (effective values, the operation's custom feeds applied to its tool) or the `Diag`s why it cannot be cut. Built once per operation by `toolpath::input::resolve` into `OpInput::op`; every strategy reads only it and the prepare key hashes it in place of the parameters and tools. |
 | `multiop`, `op_presets` | Editing several operations at once, through `opkind::edit` with the limits every selected kind allows; operation presets. |
@@ -61,6 +61,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `replay`, `verify`, `crosscheck`, `summary` | The final text read back independently: 3D replay, safety and ATC checks, motion cross-check, summary. No shared code with `toolpath` or `post`. |
 | `checks` | Ordered drawing and CAM checks. `CHECKS` binds each stable ID to a typed stage. Drawing receives the document, CAM limits and contact replay share the expanded cutting view. The workspace Checks list (U4a) is to adapt these results; the verifier stays a separate reader. |
 | `stale`, `gcodelink`, `path_cues` | Which operations an edit made stale; G-code line ↔ preview step; direction cues for the canvas. |
+| `opstate` | One state per operation (Updating, Error, Warning, Nothing to cut, Up to date), first match wins, from `OpSignals`: the stale set, the findings and what generation reported. |
 
 **Machines, setup and translation**
 

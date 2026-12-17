@@ -154,11 +154,14 @@ fn a_kind_change_keeps_every_other_setting_and_a_save_keeps_them_too() {
     }
 }
 
-/// Ext 7e evidence (M15): with every setting of every kind set, a change to any kind and back leaves the operation's settings and
-/// what it cuts with as they were, and a save keeps them all. The flat store loses nothing on a kind change; the values it does lose
-/// are written by other paths (the model plan's 7e row and the sprint devlog's evidence note).
+/// Ext 7e evidence (M15), and what it does and does not show. The kind is changed by writing the `kind` field alone, in a
+/// document command, so the settings cannot differ through the write itself. What the round trip pins is everything around it:
+/// with every setting of every kind set, nothing else in a commit (repair, normalization, the journal) writes a setting when the
+/// kind changes, what the operation cuts with is the same once the kind is back, and the flat store keeps every field through a
+/// save. The values a kind change does lose are written by other paths (the card's follow-ups; the model plan's 7e row and the
+/// sprint devlog's evidence note).
 #[test]
-fn every_kind_keeps_every_setting_through_any_kind_change_and_back_and_a_save() {
+fn a_bare_kind_change_and_back_writes_no_other_setting_and_a_save_keeps_every_field() {
     let f = profile_project();
     let tool2 = f.data.tools[1].id.clone();
     let mut doc = Document::new(f, String::new());

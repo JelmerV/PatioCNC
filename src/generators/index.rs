@@ -249,9 +249,13 @@ impl DependencyIndex {
         self.order(&run)
     }
 
-    /// `run` in dependency order; ties go by registry order, then key.
+    /// `run` in dependency order; ties go by registry order, then scope (the drawing, then Parts by id), then key: never by
+    /// where a Part stands in the project's list.
     fn order(&self, run: &BTreeSet<usize>) -> Result<Vec<InstanceKey>, CoordError> {
-        let rank = |n: usize| (self.sets[n].1, self.sets[n].0.key, n);
+        let rank = |n: usize| {
+            let (key, order, ..) = &self.sets[n];
+            (*order, key.scope, key.key, n)
+        };
         let mut waiting: BTreeMap<usize, usize> = run
             .iter()
             .map(|&n| {
@@ -259,14 +263,14 @@ impl DependencyIndex {
                 (n, srcs.len())
             })
             .collect();
-        let mut ready: BTreeSet<(u16, i64, usize)> = waiting
+        let mut ready: BTreeSet<(u16, SetScope, i64, usize)> = waiting
             .iter()
             .filter(|(_, w)| **w == 0)
             .map(|(n, _)| rank(*n))
             .collect();
         let mut out = Vec::with_capacity(run.len());
         while let Some(first) = ready.pop_first() {
-            let n = first.2;
+            let n = first.3;
             waiting.remove(&n);
             out.push(self.sets[n].0);
             let readers: BTreeSet<usize> = self.readers(n).filter(|r| run.contains(r)).collect();

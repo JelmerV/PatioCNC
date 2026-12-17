@@ -98,6 +98,37 @@ fn the_order_follows_dependencies_then_registry_order_then_key_and_is_determinis
         .plan(&Touched::of([Dependency::Shape(m3)]), &[])
         .unwrap();
     assert_eq!(only, [key(8), key(9)]);
+    // two Parts holding a set of the same key: the Part with the lower id first, wherever the Parts stand in the list
+    let mut d = project(&[(6, "sq")]);
+    let six: crate::selection::Selection = d
+        .loops
+        .iter()
+        .filter(|l| l.grp == Some(6))
+        .map(|l| l.id)
+        .collect();
+    crate::parts::make_part(&mut d, &six, "six").unwrap();
+    let mut twin = d.parts[0].clone();
+    twin.id = crate::ids::fresh(&mut d);
+    for l in &mut twin.loops {
+        l.id = crate::ids::fresh(&mut d);
+    }
+    let (first, second) = (d.parts[0].id, twin.id);
+    assert!(first < second);
+    d.parts.push(twin);
+    let in_part = |part| InstanceKey {
+        generator: GeneratorId("sq"),
+        scope: SetScope::Part(part),
+        key: 6,
+    };
+    let order = DependencyIndex::build(&[&a, &b], &d)
+        .plan(&touched, &[])
+        .unwrap();
+    assert_eq!(order, [in_part(first), in_part(second)]);
+    d.parts.reverse();
+    let again = DependencyIndex::build(&[&a, &b], &d)
+        .plan(&touched, &[])
+        .unwrap();
+    assert_eq!(again, order, "the Parts in another order");
 }
 
 #[test]

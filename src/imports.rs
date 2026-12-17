@@ -130,6 +130,10 @@ pub fn load(path: &str, expected: Kind) -> Result<Artifact, String> {
     if kind(path) != Some(expected) {
         return Err(unsupported());
     }
+    decode(FORMATS, path, read(path)?)
+}
+
+pub fn read(path: &str) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     if file.metadata().is_ok_and(|m| m.len() > MAX_BYTES as u64) {
@@ -138,5 +142,8 @@ pub fn load(path: &str, expected: Kind) -> Result<Artifact, String> {
     file.take(MAX_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    decode(FORMATS, path, bytes)
+    Ok(bytes)
 }
+
+#[cfg(test)]
+mod tests;

@@ -532,7 +532,17 @@ impl App {
     /// Import an STL model as a height map for relief operations. It is centred on the stock, and scaled
     /// down (keeping its proportions) when it is bigger than the stock.
     pub fn import_model(&mut self, path: &str) {
-        match imports::load(path, Kind::Model) {
+        let bytes = match imports::read(path) {
+            Ok(b) => b,
+            Err(e) => {
+                self.tools.model3d.error = Some(tr_f(
+                    "Could not read {path}: {e}",
+                    &[("path", &path), ("e", &e)],
+                ));
+                return;
+            }
+        };
+        match imports::decode(imports::FORMATS, path, bytes) {
             Ok(Artifact::Model { mesh, y_up }) => {
                 let saved = if y_up {
                     self.ui.prefs.model_orient_obj
@@ -547,7 +557,7 @@ impl App {
                     &[("path", &path), ("e", &e)],
                 ))
             }
-            _ => unreachable!(),
+            _ => self.tools.model3d.error = Some(tr("Unsupported file format.").into()),
         }
     }
 

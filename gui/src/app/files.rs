@@ -4,6 +4,7 @@ use crate::clipboard::{read_artwork, Artwork};
 use crate::imagechoice::{Pick, Picture};
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::imports::{self, Artifact, Kind};
 use patiocnc_core::toolpath::GenError;
 use std::path::Path;
 
@@ -20,6 +21,17 @@ const PROJECT_EXTENSIONS: &[&str] = &[
 /// that file is never overwritten in the new format, so Save asks for a name, with `.patio` suggested beside it.
 fn save_in_place(path: &str) -> bool {
     !path.is_empty() && !patiocnc_core::legacy::is_project_path(Path::new(path))
+}
+
+fn import_file_dialog(kind: Kind, label: &str) -> rfd::FileDialog {
+    let mut dlg =
+        rfd::FileDialog::new().add_filter(label, &imports::extensions(imports::FORMATS, kind));
+    for f in imports::FORMATS.iter().filter(|f| f.kind == kind) {
+        if let Some(name) = f.filter {
+            dlg = dlg.add_filter(tr(name), f.extensions);
+        }
+    }
+    dlg.add_filter(tr("All files"), &["*"])
 }
 
 impl App {
@@ -304,15 +316,21 @@ impl App {
         }
     }
 
+    pub fn dispatch_import(&mut self, path: &str) -> bool {
+        match imports::kind(path) {
+            Some(Kind::Drawing) => self.import_file(path),
+            Some(Kind::Bitmap) => self.import_bitmap(path),
+            Some(Kind::Model) => self.import_model(path),
+            None => return false,
+        }
+        true
+    }
+
     pub fn import_dialog(&mut self) {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Import, move || {
-            let mut dlg = rfd::FileDialog::new()
-                .add_filter(tr("Drawings (SVG, DXF)"), &["svg", "svgz", "dxf"])
-                .add_filter(tr("SVG drawing"), &["svg", "svgz"])
-                .add_filter(tr("DXF drawing"), &["dxf"])
-                .add_filter(tr("All files"), &["*"]);
+            let mut dlg = import_file_dialog(Kind::Drawing, tr("Drawings (SVG, DXF)"));
             if let Some(d) = dir {
                 dlg = dlg.set_directory(d);
             }
@@ -386,9 +404,7 @@ impl App {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Model, move || {
-            let mut dlg = rfd::FileDialog::new()
-                .add_filter("3D models (STL, OBJ)", &["stl", "obj"])
-                .add_filter(tr("All files"), &["*"]);
+            let mut dlg = import_file_dialog(Kind::Model, "3D models (STL, OBJ)");
             if let Some(d) = dir {
                 dlg = dlg.set_directory(d);
             }
@@ -400,12 +416,7 @@ impl App {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Bitmap, move || {
-            let mut dlg = rfd::FileDialog::new()
-                .add_filter(
-                    tr("Pictures (PNG, JPG, BMP)"),
-                    &["png", "jpg", "jpeg", "bmp"],
-                )
-                .add_filter(tr("All files"), &["*"]);
+            let mut dlg = import_file_dialog(Kind::Bitmap, tr("Pictures (PNG, JPG, BMP)"));
             if let Some(d) = dir {
                 dlg = dlg.set_directory(d);
             }
@@ -413,15 +424,13 @@ impl App {
         });
     }
 
-    pub fn is_bitmap(path: &str) -> bool {
-        let p = path.to_lowercase();
-        p.ends_with(".png") || p.ends_with(".jpg") || p.ends_with(".jpeg") || p.ends_with(".bmp")
-    }
-
     pub fn paste_artwork(&mut self) {
         let result = match read_artwork() {
-            Ok(Some(Artwork::Svg(bytes))) => patiocnc_core::svg::import(&bytes)
-                .map(|drawing| self.place_import(drawing, "Clipboard drawing".into())),
+            Ok(Some(Artwork::Svg(bytes))) => {
+                imports::decode(imports::FORMATS, "clipboard.svg", bytes)
+                    .and_then(imports::drawing)
+                    .map(|drawing| self.place_import(drawing, "Clipboard drawing".into()))
+            }
             Ok(Some(Artwork::Picture(bytes))) => self.tools.pic.load(Picture {
                 name: "Clipboard picture".into(),
                 bytes,
@@ -445,9 +454,7 @@ impl App {
 
     /// Ask whether to trace the picture, show it as a backdrop, or V-carve it.
     pub fn import_bitmap(&mut self, path: &str) {
-        let result = Picture::from_file(path)
-            .map_err(|e| e.to_string())
-            .and_then(|picture| self.tools.pic.load(picture));
+        let result = Picture::from_file(path).and_then(|picture| self.tools.pic.load(picture));
         if let Err(e) = result {
             self.say(
                 Level::Error,
@@ -510,20 +517,28 @@ impl App {
         Ok(())
     }
 
-    pub fn is_model(path: &str) -> bool {
-        let p = path.to_lowercase();
-        p.ends_with(".stl") || p.ends_with(".obj")
-    }
-
     /// Import an STL model as a height map for relief operations. It is centred on the stock, and scaled
     /// down (keeping its proportions) when it is bigger than the stock.
     pub fn import_model(&mut self, path: &str) {
-        let saved = if path.to_lowercase().ends_with(".obj") {
-            self.ui.prefs.model_orient_obj
-        } else {
-            self.ui.prefs.model_orient_stl
-        };
-        self.tools.model3d.load(path, saved);
+        match imports::load(path, Kind::Model) {
+            Ok(Artifact::Model { mesh, y_up }) => {
+                let saved = if y_up {
+                    self.ui.prefs.model_orient_obj
+                } else {
+                    self.ui.prefs.model_orient_stl
+                };
+                self.tools.model3d.load(path, mesh, y_up, saved);
+            }
+            other => {
+                let e = other
+                    .err()
+                    .unwrap_or_else(|| tr("Unsupported file format.").into());
+                self.tools.model3d.error = Some(tr_f(
+                    "Could not import {path}: {e}",
+                    &[("path", &path), ("e", &e)],
+                ))
+            }
+        }
     }
 
     /// Put a height map on the stock, centred, and scaled down (keeping its proportions) when it is bigger than the stock.
@@ -556,26 +571,11 @@ impl App {
         self.say(Level::Info, note.join(" "));
     }
 
-    /// True for the drawing formats `import_file` understands.
-    pub fn is_drawing(path: &str) -> bool {
-        let p = path.to_lowercase();
-        p.ends_with(".svg") || p.ends_with(".svgz") || p.ends_with(".dxf")
-    }
-
     /// Import an SVG or DXF file into the current project. The drawing is centred on the stock when it
     /// fits, otherwise its lower-left corner is put at the stock origin. New shapes are put
     /// in no operation and become the selection.
     pub fn import_file(&mut self, path: &str) {
-        let dxf = path.to_lowercase().ends_with(".dxf");
-        let imp = match std::fs::read(path)
-            .map_err(|e| e.to_string())
-            .and_then(|b| {
-                if dxf {
-                    patiocnc_core::dxf::import(&b)
-                } else {
-                    patiocnc_core::svg::import(&b)
-                }
-            }) {
+        let imp = match imports::load(path, Kind::Drawing).and_then(imports::drawing) {
             Ok(i) => i,
             Err(e) => {
                 self.say(
@@ -1357,3 +1357,6 @@ mod project_name_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tests;

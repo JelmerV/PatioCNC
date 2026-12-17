@@ -597,11 +597,26 @@ impl Stock {
 pub struct Job {
     #[serde(default)]
     pub safe: f64,
+    /// The old project-wide air-cut switch. Loading moves it onto every operation and clears it (L-PROJ-01); data built
+    /// directly can still set it, and CAM honours it through [`Job::runs_in_air`] and [`Job::initial_safe_z`] (C01).
     #[serde(default)]
     pub air: bool,
     /// The work coordinate system the program runs in: 0 = G54 (the default) to 5 = G59, then G59.1 to G59.3 (Mach3 / LinuxCNC only).
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub wcs: u8,
+}
+
+impl Job {
+    /// Loaded projects start at plain safe Z even if every operation is an air cut.
+    /// A caller constructing a job directly can still request the higher initial lift.
+    pub(crate) fn initial_safe_z(&self) -> f64 {
+        self.safe + if self.air { 10.0 } else { 0.0 }
+    }
+
+    /// The same air-cut decision as CAM, for the summary and setup sheet.
+    pub(crate) fn runs_in_air(&self, p: &OpParams) -> bool {
+        p.runs_in_air(self.air)
+    }
 }
 
 fn is_zero_u8(v: &u8) -> bool {
@@ -982,6 +997,11 @@ pub struct Operation {
 }
 
 impl OpParams {
+    /// Import moves the job flag onto each operation. In-memory callers can still set it directly.
+    pub(crate) fn runs_in_air(&self, job_air: bool) -> bool {
+        self.air || job_air
+    }
+
     /// Flat-floor maximum stepdown. An explicit setting replaces the shared pass limit,
     /// while older projects keep using the smaller of the operation and tool limits.
     pub fn vcarve_clear_pass(&self, tool: &Tool) -> f64 {
@@ -1033,7 +1053,8 @@ pub struct OpParams {
     pub tool: String,
     #[serde(default)]
     pub tabs: bool,
-    /// Air cut: run this operation 10 mm above the stock, without cutting.
+    /// Air cut: run this operation above the stock without cutting, lifted by `opsettings::air_lift` (10 mm, more for an
+    /// operation deeper than 8 mm, so its lowest move stays 2 mm above the stock).
     #[serde(default, skip_serializing_if = "is_false")]
     pub air: bool,
     /// A surfacing pocket (made by the Surface tool): its rectangle is a cutter radius larger than the stock on purpose, so it is not warned about.

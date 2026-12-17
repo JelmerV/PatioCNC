@@ -432,6 +432,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
     // nor does it cut the layers the last one cuts
     p.layers.clear();
     let base_was_draw = p.kind == OpKind::Draw;
+    let base_kind = p.kind;
     p.kind = match kind {
         OpKind::Relief
         | OpKind::Photo
@@ -471,6 +472,12 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         }
         p.depth = 3.0;
         p.lift = None;
+    }
+    // a through-cut is not carried into another kind: a pocket after an outline would cut through the board (U0 audit P0-1)
+    let same_family = p.kind == base_kind || (p.kind.is_profile() && base_kind.is_profile());
+    if !same_family && d.stock.t > 0.0 && p.depth >= d.stock.t - 1e-9 {
+        p.depth = default_op_params("").depth.min(d.stock.t / 2.0);
+        p.pass_depth = None;
     }
     if kind == OpKind::Relief {
         // a ball nose to finish, a flat end mill to rough, and the model's height as the depth

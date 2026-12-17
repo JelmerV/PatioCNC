@@ -268,19 +268,33 @@ fn wave_row(
         if let Some(s) = pick(ui, (id.0, id.1, "shape"), 90.0, wv.shape, &Shape::ALL, |s| tr_dyn(s.name_key()), tr("The shape of the wave: smooth, straight lines between the peaks, a jump halfway, or a slow climb and a sudden drop")) { wv.shape = s; changed = true; }
     });
     if let Some(wv) = w.as_mut() {
-        ui.horizontal(|ui| {
+        // three label-field-unit groups that wrap as wholes when the card is narrower than the row (inches, longer languages): a
+        // fixed row ran past the panel's edge and left the whole panel cut off on its left (U0 workspace audit H8)
+        ui.horizontal_wrapped(|ui| {
             ui.add_space(22.0);
-            ui.label(size);
-            changed |= dl_w(ui, fw, &mut wv.amp, flute::AMP.0, flute::AMP.1, "");
-            ui.weak(crate::widgets::len_unit(ui));
-            ui.add_space(6.0);
-            ui.label(tr("every")).tip(tr("The length of one wave along the path"));
-            changed |= dl_w(ui, fw, &mut wv.len, flute::WAVE_LEN.0, flute::WAVE_LEN.1, "");
-            ui.weak(crate::widgets::len_unit(ui));
-            ui.add_space(6.0);
-            ui.label(tr("shift")).tip(tr("Where the first wave starts: 180° starts it halfway through, 90° a quarter of the way"));
-            changed |= dv_w(ui, 48.0, &mut wv.phase, flute::PHASE.0, flute::PHASE.1, "");
-            ui.weak("°");
+            ui.horizontal(|ui| {
+                ui.label(size);
+                changed |= dl_w(ui, fw, &mut wv.amp, flute::AMP.0, flute::AMP.1, "");
+                ui.weak(crate::widgets::len_unit(ui));
+            });
+            ui.horizontal(|ui| {
+                ui.label(tr("every")).tip(tr("The length of one wave along the path"));
+                changed |= dl_w(ui, fw, &mut wv.len, flute::WAVE_LEN.0, flute::WAVE_LEN.1, "");
+                ui.weak(crate::widgets::len_unit(ui));
+            });
+            // a group is never split, but neither does the wrapped row move one that does not fit: start a new line for the last
+            // group when it would run past the panel's edge (inches and longer translations do); available_width() here is the whole row's
+            let sp = ui.spacing().item_spacing.x;
+            let text = |ui: &Ui, s: &str| ui.painter().layout_no_wrap(s.to_owned(), egui::TextStyle::Body.resolve(ui.style()), Color32::WHITE).size().x;
+            if text(ui, tr("shift")) + text(ui, "°") + 48.0 + 3.0 * sp > ui.max_rect().right() - ui.cursor().min.x {
+                ui.end_row();
+                ui.add_space(22.0);
+            }
+            ui.horizontal(|ui| {
+                ui.label(tr("shift")).tip(tr("Where the first wave starts: 180° starts it halfway through, 90° a quarter of the way"));
+                changed |= dv_w(ui, 48.0, &mut wv.phase, flute::PHASE.0, flute::PHASE.1, "");
+                ui.weak("°");
+            });
         });
     }
     changed

@@ -13,6 +13,7 @@ mod gaps;
 mod normalize;
 mod old_air_cut;
 mod report;
+mod save;
 
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;

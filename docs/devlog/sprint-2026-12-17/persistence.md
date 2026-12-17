@@ -94,3 +94,14 @@ with that version or a newer one." The wording is mine: change it if you prefer 
 file. G5 is re-pinned under the recorded decision (`docs/plans/model.md`, M14). Baseline: the only CLI difference is the
 version-99 variant, now refused (exit 1, the message above); the `project_for_save` hash changes for the 9 inputs whose `v` is
 not 2 (the 8 version-1 files and the version-0 variant), and every other hash is identical.
+
+### 8.5 Save adapter in core
+
+Most of the save transform was already in core (`project_for_save`, #100); what the app still did itself, taking the name from the
+path's stem and writing atomically, moved too. `persistence::save_to(path, &ProjectFile)` is the whole save:
+`persistence::to_wire(p, stem)` (`save_project(&project_for_save(p, stem))`) written with `persist::write_atomic`. The app's
+`write_project` calls it and keeps only its own state (recovery, saved mark, recent files). `project_for_save` moved into
+`persistence` and stays re-exported at the crate root. Nothing is pruned that was kept before (tool, tool2, rest; G6).
+
+Gates: baseline comparison identical; `arch_persistence::save` checks `save_to` writes the pre-8.5 bytes for every checked-in
+project, and a GUI test checks Save writes the same bytes; 8.0 tests (G6 included) pass; goldens and `tests/data/` untouched.

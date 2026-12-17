@@ -2,7 +2,7 @@
 use eframe::egui::{Pos2, Vec2};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::shapes;
-use patiocnc_core::{save_project, Output, ProjectData, Units};
+use patiocnc_core::{Output, ProjectData, Units};
 pub mod actions;
 pub mod doc_memos;
 pub use doc_memos::DocMemos;

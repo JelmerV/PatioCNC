@@ -69,7 +69,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `toollib`, `setup`, `sample`, `setupsheet` | Tool libraries; first-run setup; sample projects; the printable setup sheet. |
 | `backup` | Export and import of the whole app setup (`.patiobackup`); [setup recovery](../user/recovery.md). |
 | `persist`, `legacy` | Atomic writes and unreadable-config protection; PutiaCNC name translation ([compatibility](../legacy.md)). |
-| `persistence/` | The one project loader, `load_project_with_report` (`load_project` without its notes), and `compat`, its rules for older shapes of a project file ([compatibility](../legacy.md), [persistence plan](../plans/persistence.md)). |
+| `persistence/` | The one project loader, `load_project_with_report` (`load_project` without its notes), with `compat`, its rules for older shapes of a project file, and `validate_and_normalize`, the current-format stage `Document::new` shares; the save adapter `save_to`/`to_wire` (name from the file stem, unused tools dropped) ([compatibility](../legacy.md), [persistence plan](../plans/persistence.md)). |
 | `i18n`, `i18n_tools` | Translated UI text (G-code comments stay English: the replay reads them); translator tooling. |
 | `bin/` | The CLIs: `patio-gcode` (project in, G-code out; `--check-post`) and `patio-i18n`. |
 

@@ -201,6 +201,14 @@ impl App {
 /// For tests: slotfit's box sample (drawn for 3 mm) joined with Clean up, on stock 4 mm thick, every shape selected.
 #[cfg(test)]
 pub(crate) fn box_sample() -> App {
+    let mut a = App::new(None);
+    load_box_sample(&mut a);
+    a
+}
+
+/// For tests: the drawing of `a` becomes [`box_sample`]'s.
+#[cfg(test)]
+pub(crate) fn load_box_sample(a: &mut App) {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../tests/fixtures/fit_joints/box-3mm.svg"
@@ -214,7 +222,6 @@ pub(crate) fn box_sample() -> App {
         tol: 0.05,
     };
     let (loops, _, _) = patiocnc_core::cleanup::clean(&loops, None, o);
-    let mut a = App::new(None);
     a.edit(None, |d| {
         d.loops = loops;
         d.stock.t = 4.0;
@@ -223,5 +230,26 @@ pub(crate) fn box_sample() -> App {
     });
     a.doc
         .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
-    a
+}
+
+/// For tests: [`load_box_sample`] fitted with one joint switched off, the set selected and the Fit joints window open on
+/// it, so the window shows every line it has: the set's settings and "Joints one by one" open.
+#[cfg(test)]
+pub(crate) fn open_on_fitted_sample(a: &mut App) {
+    use patiocnc_core::commands::fit_joints::{fit_selection, FitParams};
+    load_box_sample(a);
+    let sel = a.doc.selection().clone();
+    let v = patiocnc_core::settings::Values::defaults(fj::DESCRIPTOR.fields);
+    let key = fj::found(a.doc.data(), &sel, Some(&v)).expect("joints").rows[0].key;
+    let mut p = FitParams::default();
+    p.overrides.insert(
+        key,
+        patiocnc_core::fit_joints::Override {
+            off: true,
+            ..Default::default()
+        },
+    );
+    let done = fit_selection(&mut a.doc, &sel, &p);
+    a.command(done).expect("fitted").expect("a set");
+    a.open_tool_window(crate::app::ToolWin::Shape(fj::ID));
 }

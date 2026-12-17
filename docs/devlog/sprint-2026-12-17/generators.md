@@ -145,6 +145,13 @@ U-pattern and closed-shape measures, clustering, fit pairing and scoring. slotfi
 PatioCNC boxes at 6, 12 and 18 mm (fingers 2t wide) give t. Keys survive moves, quarter turns and copies. One importer fix:
 `dxf::join` keeps a line drawn twice once (the egg-crate sample did not close without it).
 
+### Fit joints J2 Detectors, keys, confidence, mates
+
+Ported into `src/fit_joints/{detect,detect/runs,mates}.rs` (by a subagent, reviewed here). Counts and enabled flags match
+slotfit on both samples and on Box tool boxes. Mates use a joint rule (two equal, fully matching sides) instead of slotfit's
+unique-pair rule, which mates nothing in the samples; every sample feature is mated. Curved slot mouths and bottoms that
+are not half circles are marked not adjustable.
+
 ## Waiting for the maintainer
 
 - Fit joints: a box with fingers narrower than the stock (the Box tool's default 10 mm fingers at 12 mm stock) reads as a

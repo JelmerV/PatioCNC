@@ -4,20 +4,29 @@
 //! cut from. Detection and adjustment are ported from slotfit, the maintainer's own Python program, following its
 //! specification (§5, §6); the plan is `docs/plans/fit-joints.md`.
 //!
-//! This first step (J1) is the detection front end: closed shapes become parts made of segments ([`segments`],
-//! [`parts`]), the parts give candidate measures ([`measures`]), and the measures give the design thickness ([`thickness`]).
-//! The detectors, keys of features and mates (J2) and the adjustment (J3) build on these.
+//! Detection ([`detect`](fn@detect)): closed shapes become parts made of segments ([`segments`](mod@segments), [`parts`]), the parts
+//! give candidate measures ([`measures`](mod@measures)), the measures give the design thickness ([`thickness`](mod@thickness)) (J1); the detectors
+//! find the features of each thickness group, each with its roles, measure, status and key ([`detect`](mod@detect)), and the
+//! features get their confidence and mates ([`mates`]) (J2). The adjustment (J3) builds on these.
 //!
 //! Keys ([`parts::key`]) differ from slotfit's in one way: slotfit takes points relative to the part's bounding box, so a
 //! turned part gets new keys. Here the part is first brought into a canonical frame (the quarter turn whose view of the
 //! part is the smallest), so a part keeps its keys when it is moved, turned by quarter turns or copied. Turns by other
 //! angles, and mirrors, give new keys.
+//!
+//! Mates also go further than slotfit's: slotfit records a mate only between two features that are each other's only
+//! candidate, so the copies in a design (a box's two ends, an egg-crate's strips) are never mated. Here a group of
+//! candidates that splits into two equal, fully matching sides is one joint (see [`mates`]).
+pub mod detect;
+pub mod mates;
 pub mod measures;
 pub mod parts;
 pub mod segments;
 pub mod thickness;
 
 use crate::model::LoopData;
+pub use detect::{Axis, Feature, FeatureKind, Reason, Roles, Status};
+pub use mates::{Mate, MateKind};
 pub use measures::{Measure, MeasureKind};
 pub use parts::Part;
 pub use segments::{Contour, Segment, SegmentId, SegmentKind};
@@ -51,6 +60,19 @@ pub struct Settings {
     pub stock_mm: Vec<f64>,
     /// The design thickness the person typed (mm), instead of the estimate.
     pub design_mm: Option<f64>,
+    /// A measure belongs to a thickness group when it is within max(this (mm), `match_tolerance_ratio` × design) of it.
+    pub match_tolerance_mm: f64,
+    pub match_tolerance_ratio: f64,
+    /// Features less sure than this start switched off.
+    pub min_confidence: f64,
+}
+
+impl Settings {
+    /// How far (mm) a measure may lie from a group's design thickness `design` and still belong to it.
+    pub fn match_tolerance(&self, design: f64) -> f64 {
+        self.match_tolerance_mm
+            .max(self.match_tolerance_ratio * design)
+    }
 }
 
 impl Default for Settings {
@@ -66,6 +88,9 @@ impl Default for Settings {
             group_score_ratio: 0.3,
             stock_mm: DEFAULT_STOCK_MM.to_vec(),
             design_mm: None,
+            match_tolerance_mm: 0.15,
+            match_tolerance_ratio: 0.05,
+            min_confidence: 0.5,
         }
     }
 }
@@ -102,6 +127,48 @@ pub fn analyse(loops: &[LoopData], s: &Settings) -> Analysis {
         parts,
         measures,
         thickness,
+    }
+}
+
+/// What detection found: the analysis, the features and the joints between them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Detection {
+    pub analysis: Analysis,
+    /// Ordered by part, contour, first and last segment, kind.
+    pub features: Vec<Feature>,
+    /// Ordered by kind, then by their first feature.
+    pub mates: Vec<Mate>,
+}
+
+/// The features of the parts in the thickness groups, with their keys, confidence and mates.
+pub fn features(
+    parts: &[Part],
+    groups: &[ThicknessGroup],
+    s: &Settings,
+) -> (Vec<Feature>, Vec<Mate>) {
+    let drafts = detect::detect(parts, groups, s);
+    let mates = mates::find(parts, &drafts, s);
+    let of_each = mates::of_each(&drafts, &mates);
+    let features = drafts
+        .into_iter()
+        .zip(of_each)
+        .map(|(d, m)| {
+            let c = mates::confidence(parts, groups, &d, !m.is_empty(), s);
+            let part = &parts[d.part];
+            d.finish(part, c, m, s)
+        })
+        .collect();
+    (features, mates)
+}
+
+/// Everything detection finds in `loops`: the analysis ([`analyse`]), then the features and their mates.
+pub fn detect(loops: &[LoopData], s: &Settings) -> Detection {
+    let analysis = analyse(loops, s);
+    let (features, mates) = features(&analysis.parts, &analysis.thickness.groups, s);
+    Detection {
+        analysis,
+        features,
+        mates,
     }
 }
 

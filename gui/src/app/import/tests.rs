@@ -135,7 +135,12 @@ fn fitting_an_import_requires_separate_confirmation() {
     assert_eq!(a.doc.data(), &before);
     assert_eq!(a.doc.history().undo_len(), steps);
     a.run_action(&eframe::egui::Context::default(), ActionId::FitJoints);
+    // the typed design thickness is still the tool's value when it opens again
+    let values = a.tools.host.values_of(fj::ID).unwrap();
+    assert_eq!(values.get(fj::DESIGN_MM), Some(&FieldValue::Length(3.05)));
+    assert_eq!(values.get(fj::DESIGN), Some(&FieldValue::Choice(fj::TYPED)));
     assert!(a.apply_shape_tool(fj::ID));
+    assert_ne!(a.doc.data(), &before);
     assert_eq!(a.doc.history().undo_len(), steps + 1);
     assert!(a.doc.undo(Scope::All).is_some());
     assert_eq!(a.doc.data(), &before);
@@ -245,4 +250,56 @@ fn dialog_rejects_unsupported_inputs_without_placing_an_object() {
     );
     a.finish_dialog(DlgKind::Import, path.into());
     assert!(!a.doc.selection().is_empty());
+}
+
+#[test]
+fn picker_filters_name_the_kind_and_list_the_catalogues_extensions() {
+    assert_eq!(filter_label(Kind::Drawing), "Drawings (SVG, SVGZ, DXF)");
+    assert_eq!(filter_label(Kind::Bitmap), "Pictures (PNG, JPG, JPEG, BMP)");
+    assert_eq!(filter_label(Kind::Model), "3D models (STL, OBJ)");
+}
+
+/// Offers last through whole frames of the window: nothing the frame does on its own (memos, deferred syncs, checks)
+/// may count as an edit that expires them.
+#[test]
+fn offers_survive_full_frames_after_an_import() {
+    use eframe::egui;
+    let mut a = App::new(None);
+    assert!(a.dispatch_import(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/fit_joints/box-3mm.svg"
+    )));
+    let ctx = egui::Context::default();
+    for i in 0..4 {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1500.0, 900.0),
+            )),
+            time: Some(f64::from(i) / 60.0),
+            ..Default::default()
+        };
+        let _ = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
+    }
+    assert_eq!(
+        a.ui.import_offers.as_ref().map(|o| o.2.clone()),
+        Some(vec![Preview::Clean])
+    );
+}
+
+/// An edit that leaves the selection as it was still expires the offers: they are bound to the document's version.
+#[test]
+fn offers_expire_after_an_edit_that_keeps_the_selection() {
+    let mut a = App::new(None);
+    assert!(a.dispatch_import(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/fit_joints/box-3mm.svg"
+    )));
+    let selection = a.doc.selection().clone();
+    a.edit(None, |d| d.stock.t += 1.0);
+    assert_eq!(a.doc.selection(), &selection);
+    assert!(a.ui.import_offers.is_some());
+    click_offer(&mut a);
+    assert!(a.ui.import_offers.is_none());
+    assert!(a.tools.host.open.is_none());
 }

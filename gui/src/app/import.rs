@@ -6,10 +6,20 @@ use crate::imagechoice::{Pick, Picture};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::imports::passes::{self, Finding, Preview};
 use patiocnc_core::imports::{self, Artifact, Kind};
-fn import_file_dialog(kind: Kind, label: &str) -> rfd::FileDialog {
+/// The picker's first filter: the kind's name (a plural noun, translated) and every extension the catalogue holds for it.
+fn filter_label(kind: Kind) -> String {
+    let name = match kind {
+        Kind::Drawing => tr("Drawings"),
+        Kind::Bitmap => tr("Pictures"),
+        Kind::Model => tr("3D models"),
+    };
+    let list = imports::extensions(imports::FORMATS, kind).join(", ");
+    format!("{name} ({})", list.to_ascii_uppercase())
+}
+
+fn import_file_dialog(kind: Kind) -> rfd::FileDialog {
     let extensions = imports::extensions(imports::FORMATS, kind);
-    let list = extensions.join(", ").to_ascii_uppercase();
-    let mut dlg = rfd::FileDialog::new().add_filter(format!("{label} ({list})"), &extensions);
+    let mut dlg = rfd::FileDialog::new().add_filter(filter_label(kind), &extensions);
     for f in imports::FORMATS.iter().filter(|f| f.kind == kind) {
         if let Some(name) = f.filter {
             dlg = dlg.add_filter(tr(name), f.extensions);
@@ -30,19 +40,19 @@ impl App {
     }
 
     pub fn import_dialog(&mut self) {
-        self.pick_import(DlgKind::Import, Kind::Drawing, tr("Drawing"));
+        self.pick_import(DlgKind::Import, Kind::Drawing);
     }
     pub fn import_model_dialog(&mut self) {
-        self.pick_import(DlgKind::Model, Kind::Model, tr("Import 3D model"));
+        self.pick_import(DlgKind::Model, Kind::Model);
     }
     pub fn import_bitmap_dialog(&mut self) {
-        self.pick_import(DlgKind::Bitmap, Kind::Bitmap, tr("Import picture"));
+        self.pick_import(DlgKind::Bitmap, Kind::Bitmap);
     }
-    fn pick_import(&mut self, dialog: DlgKind, kind: Kind, label: &'static str) {
+    fn pick_import(&mut self, dialog: DlgKind, kind: Kind) {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(dialog, move || {
-            let mut dlg = import_file_dialog(kind, label);
+            let mut dlg = import_file_dialog(kind);
             if let Some(d) = dir {
                 dlg = dlg.set_directory(d);
             }

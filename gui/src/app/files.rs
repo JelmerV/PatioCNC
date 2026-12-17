@@ -1,4 +1,4 @@
-//! Opening, saving, importing and exporting files.
+//! Opening, saving and exporting files (importing is in `app/import`).
 use super::*;
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{tr, tr_f};

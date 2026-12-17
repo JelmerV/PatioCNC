@@ -49,6 +49,8 @@ pub fn inspect(passes: &[Pass], drawing: &Imported) -> Vec<Report> {
     passes.iter().filter_map(|p| (p.inspect)(drawing)).collect()
 }
 
+/// Joints that Fit joints could adjust. Detection uses the default settings, not the tool's saved form: the offer says
+/// the tool is worth opening, and the tool, with the person's settings, decides what it changes.
 fn joints(d: &Imported) -> Option<Report> {
     // The J1 segment reader already excludes open paths and drill points.
     let detection = fit_joints::detect(&d.loops, &Default::default());
@@ -60,7 +62,10 @@ fn joints(d: &Imported) -> Option<Report> {
         .iter()
         .filter(|f| f.enabled && matches!(f.status, Status::Ok))
     {
-        let t = groups.get(f.group)?.design;
+        // a feature whose group is missing says nothing about the thickness: skip it, not the whole pass
+        let Some(t) = groups.get(f.group).map(|g| g.design) else {
+            continue;
+        };
         if !thickness_mm.contains(&t) {
             thickness_mm.push(t);
         }

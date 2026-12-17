@@ -6,7 +6,7 @@
 //! Records: a Box tool box (`Box`, Ext 5h), a relief made from shapes (`ReliefShapes`, Ext 5j) and a set whose joints were
 //! fitted to the stock (`FitJoints`, fit-joints plan J4; its format is in `fit`).
 //!
-//! Every record is internally tagged and versioned (`{"kind": "box", "v": 1, ...}`). A record whose references no longer hold
+//! Every record is internally tagged and versioned (`{"kind": "box", "v": 1, ...}`; a fitted set's is at version 2). A record whose references no longer hold
 //! (a plate deleted, a source gone, the shapes copied without their group) is dropped by [`repair`], never pointed at another
 //! shape: the set is then detached and its shapes stay as they are.
 //!
@@ -21,7 +21,11 @@ use super::{LoopData, ProjectData, ShapeGroup};
 use crate::ids::{ObjectId, OperationId};
 
 mod fit;
-pub use fit::{DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth};
+pub(crate) mod hex64;
+pub use fit::{
+    DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth, FittedShape,
+    FIT_VERSION,
+};
 
 /// The first version of every record kind.
 pub const V1: u32 = 1;
@@ -103,8 +107,9 @@ pub struct ReliefRecord {
     /// Background kept around the shapes, mm.
     #[serde(default)]
     pub margin: f64,
-    /// A fingerprint of the inputs the relief was built from, to tell when it is out of date.
-    #[serde(default)]
+    /// A fingerprint of the inputs the relief was built from, to tell when it is out of date. Written as 16 hex digits (a
+    /// reader that takes JSON numbers for doubles would change a 64-bit number); the number earlier builds wrote still reads.
+    #[serde(default, with = "hex64")]
     pub inputs: u64,
 }
 
@@ -140,6 +145,14 @@ impl Generated {
         }
     }
 
+    /// The latest version of the record's kind this build reads.
+    fn known(&self) -> u32 {
+        match self {
+            Generated::Box(_) | Generated::ReliefShapes(_) => V1,
+            Generated::FitJoints(_) => FIT_VERSION,
+        }
+    }
+
     /// Points every shape reference through `f` (a plan's local handles to the ids they were given).
     pub fn remap(&mut self, f: impl Fn(ObjectId) -> ObjectId) {
         match self {
@@ -160,11 +173,14 @@ impl Generated {
                 for s in &mut r.design {
                     s.id = f(s.id);
                 }
+                for s in &mut r.last {
+                    s.id = f(s.id);
+                }
             }
         }
     }
 
-    /// The shapes the record names.
+    /// The shapes the record names (a fitted set's drawn shapes; its last shapes are the same ones).
     pub fn shapes(&self) -> Vec<ObjectId> {
         match self {
             Generated::Box(b) => b
@@ -207,7 +223,7 @@ pub(crate) fn lenient<'de, D: serde::Deserializer<'de>>(
 ) -> Result<Option<Generated>, D::Error> {
     let v = Option::<serde_json::Value>::deserialize(d)?;
     Ok(v.and_then(|v| serde_json::from_value::<Generated>(v).ok())
-        .filter(|g| g.version() <= V1))
+        .filter(|g| g.version() <= g.known()))
 }
 
 /// Drops the records that no longer hold in their scope (the drawing, or a Part), the outside cut of a box when that
@@ -220,6 +236,48 @@ pub fn repair(d: &mut ProjectData) -> bool {
     for p in &mut d.parts {
         changed |= drop_recipes(&mut p.groups, &p.loops);
         changed |= repair_scope(&mut p.groups, &p.loops, &ops);
+    }
+    changed
+}
+
+/// Drops what names a shape id that more than one shape of its scope has: the records, and the source of a text along a
+/// shape. Run by `ids::normalize` before it renumbers the repeats: afterwards the first of them is alone with the id, and
+/// [`repair`] would take it for the shape that was meant. An ambiguous reference is dropped, never pointed at one of them.
+/// Returns true when something was dropped.
+pub(crate) fn drop_ambiguous(d: &mut ProjectData) -> bool {
+    let mut changed = forget_repeated(&mut d.groups, &d.loops);
+    for p in &mut d.parts {
+        changed |= forget_repeated(&mut p.groups, &p.loops);
+    }
+    changed
+}
+
+fn forget_repeated(groups: &mut Vec<ShapeGroup>, loops: &[LoopData]) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let repeated: std::collections::HashSet<ObjectId> = loops
+        .iter()
+        .map(|l| l.id)
+        .filter(|id| !seen.insert(*id))
+        .collect();
+    if repeated.is_empty() {
+        return false;
+    }
+    let before = groups.len();
+    let names = |r: &Generated| r.shapes().iter().any(|id| repeated.contains(id));
+    // a relief recipe's group has no shapes and is nothing without its record
+    groups.retain(|g| !matches!(&g.generated, Some(r @ Generated::ReliefShapes(_)) if names(r)));
+    let mut changed = groups.len() != before;
+    for g in groups.iter_mut() {
+        if g.generated.as_ref().is_some_and(names) {
+            g.generated = None;
+            changed = true;
+        }
+        if let Some(t) = &mut g.text {
+            if t.path_src.is_some_and(|s| repeated.contains(&s)) {
+                t.path_src = None;
+                changed = true;
+            }
+        }
     }
     changed
 }

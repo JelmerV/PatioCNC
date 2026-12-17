@@ -432,8 +432,12 @@ fn fit_joints_makes_a_set_in_one_step_and_opened_on_it_fits_it_again_with_a_new_
     a.open_tool_window(ToolWin::Shape(fj::ID));
     frame(&mut a);
     assert_eq!(a.tools.host.editing(), None, "loose shapes: a new set");
-    let found = a.fit_joints_found().expect("joints found");
-    assert_eq!(found, "3.0 mm design: 24 finger edges.");
+    let found = a.joint_marks();
+    let found = found.as_ref().as_ref().expect("joints found");
+    assert_eq!(
+        found.summary(&|mm| format!("{mm} mm")),
+        "3 mm design: 24 finger edges."
+    );
     let steps = a.doc.history().undo_len();
     assert!(a.apply_shape_tool(fj::ID), "OK fits them");
     assert_eq!(a.doc.history().undo_len(), steps + 1, "one step");
@@ -485,4 +489,157 @@ fn fit_joints_makes_a_set_in_one_step_and_opened_on_it_fits_it_again_with_a_new_
     assert_ne!(a.doc.data().loops, before, "deeper fingers");
     assert!(!a.tools.host.is_open(fj::ID), "OK closes it");
     assert_eq!(a.doc.selection(), &members);
+}
+
+#[test]
+fn fit_joints_choices_for_single_joints_start_again_on_another_selection() {
+    use patiocnc_core::tools::fit_joints::{self as fj};
+    let mut a = crate::fitjoints::box_sample();
+    let all = a.doc.selection().clone();
+    let features = |a: &App| match a
+        .tools
+        .host
+        .values_of(fj::ID)
+        .and_then(|v| v.get(fj::FEATURES).cloned())
+    {
+        Some(FieldValue::Text(s)) => s,
+        other => panic!("{other:?}"),
+    };
+    let switch_first_off = |a: &mut App| {
+        let key = a.joint_marks().as_ref().as_ref().expect("joints").rows[0].key;
+        let v = a.tools.host.values_of(fj::ID).expect("values");
+        let text = fj::with_feature(&v, key, false, None, false);
+        let ctx = FieldContext::default();
+        assert!(a
+            .tools
+            .host
+            .set(fj::ID, fj::FEATURES, FieldValue::Text(text.clone()), &ctx));
+        text
+    };
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    frame(&mut a);
+    let off = switch_first_off(&mut a);
+    assert!(!off.is_empty());
+    frame(&mut a);
+    assert_eq!(features(&a), off, "the same selection keeps the choice");
+    // shut and opened again on the same shapes: still there
+    a.tools.host.close();
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    frame(&mut a);
+    assert_eq!(features(&a), off);
+    // other shapes: the choice made on the first ones is gone
+    let three: Selection = all.iter().copied().take(3).collect();
+    a.doc.set_selection(three);
+    frame(&mut a);
+    assert_eq!(features(&a), "");
+    // fitted with a joint off, then selected with the rest: the set's choice comes with its shapes
+    let off = switch_first_off(&mut a);
+    assert!(a.apply_shape_tool(fj::ID));
+    a.doc.set_selection(all);
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    frame(&mut a);
+    assert_eq!(a.tools.host.editing(), None, "a set and more: a new set");
+    assert_eq!(features(&a), off);
+}
+
+#[test]
+fn fit_joints_says_why_a_changed_set_shows_nothing_and_fits_it_afresh() {
+    use patiocnc_core::tools::fit_joints::{self as fj, Lost};
+    let mut a = crate::fitjoints::box_sample();
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    frame(&mut a);
+    assert!(a.apply_shape_tool(fj::ID));
+    let members = a.doc.selection().clone();
+    let key = a.doc.data().groups[0].id;
+    a.edit(None, |d| d.loops[0].pts[0] += 2000);
+    a.doc.set_selection(members);
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    frame(&mut a);
+    assert_eq!(a.tools.host.editing(), Some(key));
+    let lost = a.joint_marks().as_ref().as_ref().and_then(|f| f.lost);
+    assert_eq!(lost, Some(Lost::Changed));
+    let steps = a.doc.history().undo_len();
+    assert!(a.fit_joints_afresh(key));
+    assert_eq!(a.doc.history().undo_len(), steps + 1, "one step");
+    assert!(!a.tools.host.is_open(fj::ID));
+    let f = a.joint_marks();
+    let f = f.as_ref().as_ref().expect("still a fitted set");
+    assert_eq!((f.set, f.lost), (Some(key), None));
+    assert!(f.marks.iter().all(|m| !m.lines.is_empty()));
+}
+
+/// The texts drawn in the last of a few frames of the open tool's window.
+fn window_texts(a: &mut App) -> Vec<String> {
+    let ctx = egui::Context::default();
+    let mut out = None;
+    for i in 0..3 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 800.0))),
+            time: Some(0.1 * (i + 1) as f64),
+            ..Default::default()
+        };
+        out = Some(crate::headless::run_pass(&ctx, input, |ctx| dialog(ctx, a)));
+    }
+    let mut texts = Vec::new();
+    for s in out.map(|o| o.shapes).unwrap_or_default() {
+        collect_texts(&s.shape, &mut texts);
+    }
+    texts
+}
+
+fn collect_texts(s: &egui::Shape, out: &mut Vec<String>) {
+    match s {
+        egui::Shape::Text(t) => out.push(t.galley.text().to_string()),
+        egui::Shape::Vec(v) => v.iter().for_each(|s| collect_texts(s, out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn the_preview_switch_gives_way_to_words_while_a_set_is_edited() {
+    use patiocnc_core::tools::fit_joints as fj;
+    let mut a = crate::fitjoints::box_sample();
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    let texts = window_texts(&mut a);
+    assert!(texts.iter().any(|t| t == "Preview"), "{texts:?}");
+    assert!(a.apply_shape_tool(fj::ID));
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    let texts = window_texts(&mut a);
+    assert!(a.tools.host.editing().is_some());
+    assert!(!texts.iter().any(|t| t == "Preview"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "No preview"), "{texts:?}");
+}
+
+#[test]
+fn fit_joints_on_more_shapes_than_a_preview_takes_plans_on_ok_only() {
+    use patiocnc_core::tools::fit_joints as fj;
+    let mut a = App::new(None);
+    a.edit(None, |d| {
+        d.loops = (0..crate::preview::MAX_SHAPES + 1)
+            .map(|i| {
+                let x = (i % 100) as f64 * 3.0;
+                let y = (i / 100) as f64 * 3.0;
+                patiocnc_core::shapes::new_rect([x, y], [x + 2.0, y + 2.0], 0.0, None)
+            })
+            .collect();
+        patiocnc_core::ids::normalize(d);
+    });
+    a.doc
+        .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    let texts = window_texts(&mut a);
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("Too many shapes for a preview.")),
+        "{texts:?}"
+    );
+    assert!(a.tools.host.plan.is_none(), "no plan for a typed value");
+    assert!(a.joint_marks().is_none(), "and no detection for the list");
+    // one shape fewer: planned and found as usual
+    let fewer: Selection = a.doc.selection().iter().copied().skip(1).collect();
+    a.doc.set_selection(fewer);
+    window_texts(&mut a);
+    assert!(a.tools.host.plan.is_some());
+    assert!(a.joint_marks().is_some());
 }

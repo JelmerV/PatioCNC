@@ -1904,7 +1904,6 @@
   "The radius of the bit's rounded edge": "Il raggio del bordo arrotondato della fresa",
   "The radius of the rounded tip; 0 for a sharp point": "Il raggio della punta arrotondata; 0 per una punta viva",
   "The recovery writer stopped unexpectedly.": "Il salvataggio di recupero si è interrotto in modo imprevisto.",
-  "The relief is carved by a 3D relief operation, like an imported model. Make it again to change it.": "Il rilievo viene scolpito da una lavorazione di rilievo 3D, come un modello importato. Rifallo per cambiarlo.",
   "The result takes the operation of the base shape. Open shapes are skipped.": "Il risultato prende la lavorazione della forma di base. Le forme aperte vengono saltate.",
   "The ring along the wall is cut as a string of small loops, so the tool is never buried in the full width of the slot. For narrow slots, hard material and small bits; the file has many short moves": "L'anello lungo la parete è tagliato come una serie di piccoli cerchi, così l'utensile non è mai immerso nell'intera larghezza della scanalatura. Per scanalature strette, materiali duri e punte piccole; il file ha molti movimenti brevi",
   "The safe Z is out of range.": "La Z di sicurezza è fuori intervallo.",

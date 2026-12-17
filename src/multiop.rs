@@ -71,31 +71,55 @@ impl Field {
     /// does not grey it out for every operation of it (`opkind::settings`, `opkind::why_off`; model plan M19), except the depth of a relief (it follows the model until typed), a photo (how deep
     /// the darkest point goes) and a drawing (how far the pen presses), which mean something else than a cut's depth.
     pub fn applies(self, kind: OpKind) -> bool {
-        let unlike =
-            self == Field::Depth && matches!(kind, OpKind::Relief | OpKind::Photo | OpKind::Draw);
-        // greyed out for the kind itself (a drill has no cut direction), judged on a new operation's settings: what greys a row
-        // only for one operation (a lead-in turns off the ramp) does not take the field away from the others
-        let fresh = crate::shapes::default_op_params("");
-        !unlike
-            && crate::opkind::settings(kind).contains(&self.setting())
-            && crate::opkind::why_off(kind, self.setting(), &fresh).is_none()
+        table().contains(&(kind, self))
     }
 }
 
-/// The settings every one of these operations has.
+/// Every kind with each field its card can offer ([`Field::applies`]). Worked out once: neither the card table nor what greys a
+/// row for a whole kind changes while the program runs.
+fn table() -> &'static [(OpKind, Field)] {
+    static TABLE: std::sync::OnceLock<Vec<(OpKind, Field)>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        // greyed out for the kind itself (a drill has no cut direction), judged on a new operation's settings: what greys a row
+        // only for one operation (a lead-in turns off the ramp) does not take the field away from the others
+        let fresh = crate::shapes::default_op_params("");
+        let mut out = Vec::new();
+        for kind in OpKind::ALL {
+            let rows = crate::opkind::settings(kind);
+            for f in Field::ALL {
+                let unlike = f == Field::Depth
+                    && matches!(kind, OpKind::Relief | OpKind::Photo | OpKind::Draw);
+                if !unlike
+                    && rows.contains(&f.setting())
+                    && crate::opkind::why_off(kind, f.setting(), &fresh).is_none()
+                {
+                    out.push((kind, f));
+                }
+            }
+        }
+        out
+    })
+}
+
+/// The settings every one of these operations has: those its kind can be offered ([`Field::applies`]) and its own card shows
+/// with the operation's settings ([`crate::opkind::shows`]: a relief with roughing off has no pass depth, one with finishing off
+/// no tool).
 pub fn fields(d: &ProjectData, ids: &[OperationId]) -> Vec<Field> {
-    let kinds: Vec<OpKind> = d
+    let ops: Vec<&OpParams> = d
         .ops
         .iter()
         .filter(|o| ids.contains(&o.id))
-        .map(|o| o.p.kind)
+        .map(|o| &o.p)
         .collect();
-    if kinds.is_empty() {
+    if ops.is_empty() {
         return vec![];
     }
     Field::ALL
         .into_iter()
-        .filter(|f| kinds.iter().all(|k| f.applies(*k)))
+        .filter(|f| {
+            ops.iter()
+                .all(|p| f.applies(p.kind) && crate::opkind::shows(p.kind, f.setting(), p))
+        })
         .collect()
 }
 
@@ -389,5 +413,38 @@ mod tests {
         assert_eq!(shared(&d, &[a, b], pass_depth), Some(Shared::Same(0.8)));
         assert!(tools_for(&d, &[a, b]).iter().all(|t| t.shape != "pen"));
         assert!(tools_note(&d, &[a, b]).is_none());
+    }
+
+    #[test]
+    fn a_setting_one_selected_operations_card_hides_is_not_offered() {
+        let (mut d, a, b, _) = project();
+        let relief = |d: &mut ProjectData, r_off: bool, f_off: bool| {
+            let p = &mut d.ops.iter_mut().find(|o| o.id == b).unwrap().p;
+            (p.kind, p.r_off, p.f_off) = (OpKind::Relief, r_off, f_off);
+        };
+        relief(&mut d, false, false);
+        let f = fields(&d, &[a, b]);
+        assert!(f.contains(&Field::PassDepth) && f.contains(&Field::Tool));
+        // roughing off: the relief's card has no pass depth row, so the shared card has none either
+        relief(&mut d, true, false);
+        let f = fields(&d, &[a, b]);
+        assert!(!f.contains(&Field::PassDepth) && f.contains(&Field::Tool));
+        // finishing off: no finishing tool
+        relief(&mut d, false, true);
+        let f = fields(&d, &[a, b]);
+        assert!(f.contains(&Field::PassDepth) && !f.contains(&Field::Tool));
+    }
+
+    #[test]
+    fn a_new_operation_of_any_kind_is_offered_every_field_of_its_kind() {
+        // the card's own rows take nothing away from what the table offers a kind (model plan M19)
+        let (mut d, a, _, _) = project();
+        for kind in OpKind::ALL {
+            let mut p = shapes::default_op_params(&d.tools[0].id);
+            p.kind = kind;
+            d.ops.iter_mut().find(|o| o.id == a).unwrap().p = p;
+            let want: Vec<Field> = Field::ALL.into_iter().filter(|f| f.applies(kind)).collect();
+            assert_eq!(fields(&d, &[a]), want, "{kind:?}");
+        }
     }
 }

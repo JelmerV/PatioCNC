@@ -100,8 +100,8 @@ fn a_slot_is_found_with_its_walls_bottom_and_mouth() {
     assert!((f.measure_mm - 3.0).abs() < 1e-9 && (f.length_mm - 20.0).abs() < 1e-9);
     assert_eq!(f.axis.direction, [0.0, -1.0], "into the slot");
     assert_eq!(f.status, Status::Ok);
-    assert!(f.enabled && f.confidence > 0.9, "{}", f.confidence);
-    assert!(f.mates.is_empty());
+    assert!(f.confidence > 0.9, "{}", f.confidence);
+    assert!(f.mates.is_empty() && !f.enabled, "nothing crosses it: off");
 }
 
 #[test]
@@ -124,7 +124,57 @@ fn a_slot_in_a_tiny_part_is_off() {
         "{}",
         tiny.confidence
     );
-    assert_eq!(d.features.iter().filter(|f| f.enabled).count(), 4);
+    // the others are sure, but nothing crosses them
+    assert_eq!(d.features.iter().filter(|f| f.confidence >= 0.5).count(), 4);
+}
+
+#[test]
+fn a_mated_slot_in_a_tiny_part_is_off_too() {
+    // two strips 8 mm high that cross: open slots at the design width, square and mated, so every bonus, and the
+    // penalty for a slot in a part less than three sheets across. 1.25 × 0.4 would be 0.5, the threshold.
+    let d = det(&[
+        slotted([0.0, 0.0], 30.0, 8.0, 15.0, 3.0, 4.0, vec![]),
+        slotted([0.0, 100.0], 40.0, 8.0, 10.0, 3.0, 4.0, vec![]),
+    ]);
+    assert_eq!(kinds(&d), vec![FeatureKind::Slot; 2]);
+    assert_eq!(d.mates.len(), 1);
+    for f in &d.features {
+        assert!((f.confidence - 0.4).abs() < 1e-12, "{}", f.confidence);
+        assert!(!f.enabled);
+    }
+}
+
+#[test]
+fn no_match_tolerance_gives_a_confidence_all_the_same() {
+    let loops = [poly(&slotted(
+        [0.0, 0.0],
+        100.0,
+        40.0,
+        50.0,
+        3.0,
+        20.0,
+        vec![],
+    ))];
+    let s = Settings {
+        design_mm: Some(3.0),
+        match_tolerance_mm: 0.0,
+        match_tolerance_ratio: 0.0,
+        ..Settings::default()
+    };
+    let d = detect_loops(&loops, &s);
+    assert_eq!(kinds(&d), vec![FeatureKind::Slot]);
+    assert!((d.features[0].confidence - 1.0).abs() < 1e-12);
+    // a slot that is not exactly the design width belongs to no group then
+    let loops = [poly(&slotted(
+        [0.0, 0.0],
+        100.0,
+        40.0,
+        50.0,
+        3.01,
+        20.0,
+        vec![],
+    ))];
+    assert!(detect_loops(&loops, &s).features.is_empty());
 }
 
 #[test]
@@ -178,7 +228,7 @@ fn a_round_slot_bottom_moves_with_its_walls_and_another_curve_is_not_adjustable(
     let f = &d.features[0];
     assert_eq!(f.status, Status::NotAdjustable(Reason::CurvedSlotBottom));
     assert!(Reason::CurvedSlotBottom.text().contains("half circle"));
-    assert!(f.enabled, "found and on, but not adjusted");
+    assert!(f.confidence >= 0.5, "found and sure, but not adjusted");
 }
 
 #[test]
@@ -233,6 +283,41 @@ fn mortises_rectangles_stadiums_and_their_statuses() {
 }
 
 #[test]
+fn a_long_hole_with_rounded_corners_is_no_slot_and_no_measure() {
+    // 3 × 20 mm with corners of 0.5 mm: closed, so no slot (it was one, with "the slot opens onto a curve"), and not
+    // one of the closed shapes read as mortises
+    let plate = poly(&rect(0.0, 0.0, 100.0, 60.0));
+    let hole = crate::shapes::new_rect([30.0, 10.0], [50.0, 13.0], 0.5, None);
+    let s = Settings {
+        design_mm: Some(3.0),
+        ..Settings::default()
+    };
+    let d = detect_loops(&[plate.clone(), hole], &s);
+    assert_eq!(d.analysis.parts.len(), 1);
+    assert_eq!(d.analysis.parts[0].contours[1].segs.len(), 8);
+    assert!(d.features.is_empty(), "{:?}", kinds(&d));
+    assert!(d.analysis.measures.is_empty(), "{:?}", d.analysis.measures);
+    // a slot cut from the side of a window is open: still a slot
+    let window = vec![
+        [20.0, 20.0],
+        [80.0, 20.0],
+        [80.0, 40.0],
+        [51.5, 40.0],
+        [51.5, 50.0],
+        [48.5, 50.0],
+        [48.5, 40.0],
+        [20.0, 40.0],
+    ];
+    let d = detect_loops(&[plate, poly(&window)], &s);
+    assert_eq!(kinds(&d), vec![FeatureKind::Slot]);
+    assert!(d
+        .analysis
+        .measures
+        .iter()
+        .any(|m| (m.value_mm - 3.0).abs() < 1e-9));
+}
+
+#[test]
 fn notches_and_a_notch_as_wide_as_the_sheet() {
     let d = det(&[edge_plate(
         [0.0, 0.0],
@@ -253,7 +338,10 @@ fn notches_and_a_notch_as_wide_as_the_sheet() {
     );
     assert!((f.measure_mm - 3.0).abs() < 1e-9 && (f.length_mm - 10.0).abs() < 1e-9);
     assert_eq!(f.status, Status::Ok);
-    assert!(f.enabled);
+    assert!(
+        f.confidence >= 0.5 && !f.enabled,
+        "no tab stands in it: off"
+    );
     assert_eq!(f.axis.direction, [0.0, 1.0], "out of the edge");
 
     let d = det(&[edge_plate(
@@ -367,6 +455,89 @@ fn complementary_finger_edges_are_mates() {
     ]);
     assert_eq!(kinds(&d), vec![FeatureKind::FingerEdge; 2]);
     assert!(d.mates.is_empty());
+}
+
+#[test]
+fn a_tab_and_the_notch_it_stands_in_are_mates() {
+    // one tab 20 wide in the middle of an edge 100 long, and a notch 20.1 wide in the middle of an edge 90 long
+    let tab = [(40.0, false), (20.0, true), (40.0, false)];
+    let notch = [(34.95, true), (20.1, false), (34.95, true)];
+    let d = det(&[
+        edge_plate([0.0, 100.0], 100.0, 40.0, &tab, 3.0),
+        edge_plate([0.0, 0.0], 90.0, 40.0, &notch, 3.0),
+    ]);
+    assert_eq!(kinds(&d), vec![FeatureKind::Tab, FeatureKind::Notch]);
+    assert_eq!(
+        d.mates,
+        vec![Mate {
+            kind: MateKind::TabNotch,
+            sides: [vec![0], vec![1]]
+        }]
+    );
+    assert_eq!(d.features[0].mates, vec![1]);
+    assert!(d.features.iter().all(|f| f.enabled));
+    // a notch elsewhere on its edge, or of another width, takes no tab; nor do two tabs or two notches meet
+    for other in [
+        [(20.0, true), (20.1, false), (49.9, true)],
+        [(30.0, true), (30.0, false), (30.0, true)],
+    ] {
+        let d = det(&[
+            edge_plate([0.0, 100.0], 100.0, 40.0, &tab, 3.0),
+            edge_plate([0.0, 0.0], 90.0, 40.0, &other, 3.0),
+        ]);
+        assert_eq!(kinds(&d), vec![FeatureKind::Tab, FeatureKind::Notch]);
+        assert!(d.mates.is_empty());
+        assert!(d.features.iter().all(|f| !f.enabled));
+    }
+    let d = det(&[
+        edge_plate([0.0, 100.0], 100.0, 40.0, &tab, 3.0),
+        edge_plate([0.0, 0.0], 90.0, 40.0, &tab, 3.0),
+    ]);
+    assert!(d.mates.is_empty());
+}
+
+#[test]
+fn a_feature_without_a_mate_starts_off_and_can_be_switched_on() {
+    // a plate with a 3 × 20 mm hole and a 3 mm step in its top edge, among parts that give a 3 mm group
+    let stepped = edge_plate([0.0, 0.0], 100.0, 60.0, &[(50.0, true), (50.0, false)], 3.0);
+    let hole = rect(30.0, 10.0, 50.0, 13.0);
+    let d = det(&[stepped.clone(), hole.clone()]);
+    let mut got = kinds(&d);
+    got.sort();
+    assert_eq!(got, vec![FeatureKind::Notch, FeatureKind::Mortise]);
+    for f in &d.features {
+        assert!(f.mates.is_empty() && f.status == Status::Ok);
+        assert!(f.confidence >= 0.5 && !f.enabled, "{:?}", f.kind);
+    }
+    // the same hole with the tab that goes into it is on
+    let tab = edge_plate(
+        [0.0, 100.0],
+        100.0,
+        40.0,
+        &[(40.0, false), (20.0, true), (40.0, false)],
+        3.0,
+    );
+    let d = det(&[stepped, hole, tab]);
+    let on: Vec<FeatureKind> = d
+        .features
+        .iter()
+        .filter(|f| f.enabled)
+        .map(|f| f.kind)
+        .collect();
+    assert_eq!(on.len(), 2, "{:?}", d.mates);
+    assert!(on.contains(&FeatureKind::Tab) && on.contains(&FeatureKind::Mortise));
+    assert_eq!(d.mates.len(), 1);
+    assert_eq!(d.mates[0].kind, MateKind::TabRow);
+    // the person switches the step on by its key
+    let mut d = d;
+    let step = d
+        .features
+        .iter()
+        .find(|f| f.kind == FeatureKind::Notch)
+        .unwrap()
+        .key;
+    d.switch_on(&[step].into_iter().collect());
+    assert_eq!(d.features.iter().filter(|f| f.enabled).count(), 3);
 }
 
 #[test]

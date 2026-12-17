@@ -849,3 +849,55 @@ fn text_set_along_a_picked_shape_follows_it_when_it_moves() {
     assert!(begin_edit(&mut a, gid));
     assert_eq!(a.tools.text.path_src, Some(oval));
 }
+
+#[test]
+fn a_text_placed_after_its_picked_shape_moved_is_set_along_the_shape_as_it_is_now() {
+    // the shape is picked (the tool remembers its outline), then moved before the text is placed
+    let mut a = oval_app();
+    let oval = a.doc.data().loops[0].id;
+    a.tools.text.path_src = Some(oval);
+    let picked = a.tools.text.path.clone();
+    let sel = [oval].into_iter().collect();
+    let r = patiocnc_core::commands::translate_selection(&mut a.doc, &sel, 30.0, 0.0);
+    a.command(r);
+    place(&mut a);
+    let gid = a.doc.data().groups[0].id;
+    let spec = a.doc.data().groups[0].text.clone().unwrap();
+    assert_eq!(spec.path_src, Some(oval));
+    assert_eq!(
+        Some(&spec.path),
+        shape_path(a.doc.data(), oval).as_ref(),
+        "the outline it follows is the shape's now"
+    );
+    assert_ne!(spec.path, picked);
+    let at_place = bbox(&a, gid);
+    // the same text placed along the shape where it stands
+    let mut b = oval_app();
+    b.tools.text.path_src = Some(b.doc.data().loops[0].id);
+    place(&mut b);
+    let there = bbox(&b, b.doc.data().groups[0].id);
+    for k in 0..4 {
+        let d = if k % 2 == 0 { 30.0 } else { 0.0 };
+        assert!(
+            (at_place[k] - there[k] - d).abs() < 0.01,
+            "{at_place:?} {there:?}"
+        );
+    }
+    // and it goes on following: the next move takes the letters along, with nothing to say
+    let r = patiocnc_core::commands::translate_selection(&mut a.doc, &sel, 0.0, 4.0);
+    a.command(r);
+    assert_eq!(a.doc.take_follow_note(), None);
+    let after = bbox(&a, gid);
+    assert!((after[1] - at_place[1] - 4.0).abs() < 0.01, "{after:?}");
+
+    // a shape that is gone: the text keeps the outline it was picked with, on its own
+    let mut a = oval_app();
+    let oval = a.doc.data().loops[0].id;
+    a.tools.text.path_src = Some(oval);
+    let sel = [oval].into_iter().collect();
+    let r = patiocnc_core::commands::delete_selection(&mut a.doc, &sel);
+    a.command(r);
+    place(&mut a);
+    let spec = a.doc.data().groups[0].text.clone().unwrap();
+    assert_eq!((spec.path_src, spec.path.len()), (None, picked.len()));
+}

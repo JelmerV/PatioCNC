@@ -361,7 +361,13 @@ impl App {
 
     /// Tells the person when the core refused a change this frame (it would have left the project inconsistent), from
     /// whichever window or tool asked for it. Nothing changed.
+    ///
+    /// Also what the shapes that follow an edit had to say about a step of this frame (a text that follows its shape no
+    /// longer, a font that is missing): once per step, and for a drag when it ends.
     pub fn report_refusal(&mut self) {
+        if let Some(note) = self.doc.take_follow_note() {
+            self.say(Level::Warning, note);
+        }
         if let Some(e) = self.doc.take_refusal() {
             let msg = tr_f(
                 "That change was not made: it would have left {why} in the project",

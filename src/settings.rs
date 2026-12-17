@@ -456,6 +456,31 @@ impl Values {
         Ok(())
     }
 
+    /// [`Values::check`] by the fields of `form` in place of the values' own: their limits, choices and conditions. For values
+    /// that came with a form of the same keys ([`same_form`]) that another declaration may have given other limits; a form
+    /// of other keys is refused.
+    pub fn check_as(
+        &self,
+        form: &'static [FieldSpec],
+        ctx: &FieldContext,
+    ) -> Result<(), FieldError> {
+        if let Some(f) = self.form.iter().zip(form).find(|(a, b)| a.key != b.key) {
+            return Err(FieldError::UnknownField(f.0.key.to_string()));
+        }
+        if self.form.len() != form.len() {
+            let n = self.form.len().min(form.len());
+            let extra = self.form.get(n).or(form.get(n));
+            return Err(FieldError::UnknownField(
+                extra.map_or_else(String::new, |f| f.key.to_string()),
+            ));
+        }
+        Values {
+            form,
+            vals: self.vals.clone(),
+        }
+        .check(ctx)
+    }
+
     /// Puts each value `ctx` now refuses back to its field's default (a cutter the project no longer has becomes "no tool").
     /// True when a value changed.
     pub fn refresh(&mut self, ctx: &FieldContext) -> bool {

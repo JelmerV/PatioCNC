@@ -303,8 +303,8 @@ pub enum PlanEdit {
         name: String,
         record: crate::model::Generated,
     },
-    /// The shapes `members` (already in the drawing, replaced by this plan or not) leave the groups they were in (a group
-    /// left empty goes) and become one new shape group named `name` that keeps `record`: a fitted set
+    /// The shapes `members` (already in the drawing, replaced by this plan or not) become one shape group that keeps
+    /// `record`, a fitted set: the group they all are, when it is nothing else, or a new one named after it or `name`
     /// (`commands::fit_joints::regroup`).
     Group {
         members: Vec<ObjectId>,

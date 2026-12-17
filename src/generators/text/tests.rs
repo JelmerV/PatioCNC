@@ -314,3 +314,77 @@ fn a_text_moved_together_with_its_shape_goes_on_following() {
     assert_eq!(spec(doc.data()).path_src, Some(src));
     same_letters(&letters(doc.data()), &expected(doc.data()));
 }
+
+#[test]
+fn what_a_following_text_has_to_say_reaches_the_document_once_per_step() {
+    // letters moved by hand: the next move of the shape says the text follows no longer, once
+    let (f, src) = project(futural().1);
+    let mut doc = Document::new(f, String::new());
+    crate::commands::scripted::run(&mut doc, None, |d| {
+        for l in d.loops.iter_mut().filter(|l| l.grp == Some(GID)) {
+            shapes::translate(l, 0.0, 3.0);
+        }
+    })
+    .unwrap();
+    assert_eq!(doc.take_follow_note(), None, "nothing to say yet");
+    translate_selection(&mut doc, &one(src), 10.0, 5.0).unwrap();
+    let note = doc.take_follow_note().unwrap_or_default();
+    assert!(note.contains("no longer follows the shape"), "{note}");
+    assert_eq!(doc.take_follow_note(), None, "said once");
+    translate_selection(&mut doc, &one(src), 10.0, 5.0).unwrap();
+    assert_eq!(doc.take_follow_note(), None, "it no longer follows");
+
+    // a font that is not here, through each kind of command that edits a shape
+    let (mut f, src) = project(futural().1);
+    f.data.groups[0].text.as_mut().unwrap().font = "No Such Font 5i".into();
+    let mut doc = Document::new(f, String::new());
+    translate_selection(&mut doc, &one(src), 10.0, 0.0).unwrap();
+    let note = doc.take_follow_note().unwrap_or_default();
+    assert!(note.contains("No Such Font 5i"), "{note}");
+    edit_shapes(&mut doc, None, &one(src), false, |l| l.pts[0] += 500).unwrap();
+    assert!(doc.take_follow_note().is_some(), "a point edit");
+    crate::commands::scripted::run(&mut doc, None, |d| d.loops[0].pts[0] += 500).unwrap();
+    assert!(
+        doc.take_follow_note().is_some(),
+        "a command on a working copy"
+    );
+    // a drag says it when it ends, not every frame
+    for _ in 0..3 {
+        crate::commands::drag_selection(&mut doc, &one(src), 1.0, 0.0).unwrap();
+        assert_eq!(doc.take_follow_note(), None, "the gesture is open");
+    }
+    doc.end_continuous();
+    let note = doc.take_follow_note().unwrap_or_default();
+    assert!(note.contains("No Such Font 5i"), "{note}");
+    assert_eq!(doc.take_follow_note(), None);
+    // a drag taken back has nothing to say
+    crate::commands::drag_selection(&mut doc, &one(src), 1.0, 0.0).unwrap();
+    doc.cancel_continuous();
+    assert_eq!(doc.take_follow_note(), None);
+}
+
+#[test]
+fn a_drag_of_the_shape_keeps_the_text_following_and_is_one_step() {
+    for font in [futural().1, "Inter"] {
+        let (f, src) = project(font);
+        let mut doc = Document::new(f, String::new());
+        let before = doc.data().clone();
+        let steps = doc.history().undo_len();
+        for _ in 0..4 {
+            crate::commands::drag_selection(&mut doc, &one(src), 2.5, 1.0).unwrap();
+            same_letters(&letters(doc.data()), &expected(doc.data()));
+        }
+        doc.end_continuous();
+        assert_eq!(doc.take_follow_note(), None, "{font}");
+        assert_eq!(doc.history().undo_len(), steps + 1, "{font}: one step");
+        let d = doc.data();
+        assert_eq!(spec(d).path_src, Some(src));
+        assert_eq!(spec(d).path[0], [10.0, 4.0], "{font}");
+        doc.undo(Scope::All);
+        let back = ProjectData {
+            sid: before.sid,
+            ..doc.data().clone()
+        };
+        assert_eq!(back, before, "{font}: one undo takes the whole drag back");
+    }
+}

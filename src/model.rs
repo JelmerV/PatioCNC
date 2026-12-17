@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 pub mod generated;
 pub use generated::{
     BoxRecord, DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth,
-    Generated, PlateRef, ReliefProfile, ReliefRecord, ReliefSource, SavedSettings, SavedValue,
+    FittedShape, Generated, PlateRef, ReliefProfile, ReliefRecord, ReliefSource, SavedSettings,
+    SavedValue, FIT_VERSION,
 };
 
 fn d_true() -> bool {

@@ -25,6 +25,12 @@ fn other(kind: FieldKind, v: &FieldValue, tools: &[Tool]) -> FieldValue {
         (FieldKind::Angle { min, max }, FieldValue::Angle(x)) => {
             FieldValue::Angle(if (*x - max).abs() < 1e-9 { min } else { max })
         }
+        (FieldKind::Percent { min, max }, FieldValue::Percent(x)) => {
+            FieldValue::Percent(if (*x - max).abs() < 1e-9 { min } else { max })
+        }
+        (FieldKind::Seconds { min, max }, FieldValue::Seconds(x)) => {
+            FieldValue::Seconds(if (*x - max).abs() < 1e-9 { min } else { max })
+        }
         (FieldKind::Count { max, .. }, FieldValue::Count(n)) => {
             FieldValue::Count(if *n == max { max - 1 } else { max })
         }

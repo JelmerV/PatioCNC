@@ -167,10 +167,6 @@ pub enum NoSpec {
     /// The row holds several values or a structure (a list, a sub-form, an on/off with a value): its fields are specced, or it
     /// needs a form of its own.
     Composite,
-    /// A percentage (of the tool diameter, of the feed): `FieldKind` has no percent yet.
-    Percent,
-    /// A duration in seconds: `FieldKind` has no time yet.
-    Seconds,
     /// No constant value to start from: it follows the depth, a tool or the pen (`default` gives none).
     NoConstantDefault,
     /// No upper limit of its own: the card caps it by a tool's value, which a static spec cannot hold.
@@ -288,8 +284,8 @@ impl Setting {
             | S::CornerSlow
             | S::RoughStepover
             | S::FinishStepover
-            | S::DetailStepover => return Err(NoSpec::Percent),
-            S::Dwell => return Err(NoSpec::Seconds),
+            | S::DetailStepover => FieldKind::Percent { min: lo, max: hi },
+            S::Dwell => FieldKind::Seconds { min: lo, max: hi },
             S::Dir => FieldKind::Choice(&DIRS),
             S::Corners => FieldKind::Choice(&CORNER_RELIEFS),
             S::FinishLines => FieldKind::Choice(&LINE_DIRS),
@@ -332,6 +328,8 @@ impl Setting {
             FieldKind::Tool => DefaultValue::NoTool,
             FieldKind::Angle { .. } => DefaultValue::Angle(num()?),
             FieldKind::Count { .. } => DefaultValue::Count(num()? as i64),
+            FieldKind::Percent { .. } => DefaultValue::Percent(num()?),
+            FieldKind::Seconds { .. } => DefaultValue::Seconds(num()?),
             FieldKind::Length { .. } => DefaultValue::Length(num()?),
             FieldKind::Text { .. } => return Err(NoSpec::Composite),
         };
@@ -434,7 +432,15 @@ const fn key(s: Setting) -> &'static str {
         S::TabWidth => "tab_width",
         S::TabHeight => "tab_height",
         S::HatchAngle => "hatch_angle",
-        // composite, percent and seconds settings have no spec, so no key
+        S::HelixCircle => "helix_circle",
+        S::Adaptive => "adaptive_stepover",
+        S::Trochoidal => "trochoidal_step",
+        S::CornerSlow => "corner_slow",
+        S::RoughStepover => "rough_stepover",
+        S::FinishStepover => "finish_stepover",
+        S::DetailStepover => "detail_stepover",
+        S::Dwell => "dwell",
+        // composite settings have no spec, so no key
         _ => "",
     }
 }
@@ -471,6 +477,12 @@ pub(super) const fn fixed_label(s: Setting, kind: OpKind) -> &'static str {
         S::TabCount => n_("Count"),
         S::TabWidth => n_("Width"),
         S::TabHeight => n_("Height"),
+        S::HelixCircle => n_("Circle"),
+        S::Trochoidal => n_("Step"),
+        S::CornerSlow => n_("Feed"),
+        S::FinishStepover if matches!(kind, OpKind::Photo) => n_("Spacing"),
+        S::Adaptive | S::RoughStepover | S::FinishStepover | S::DetailStepover => n_("Stepover"),
+        S::Dwell => n_("Rest"),
         _ => "",
     }
 }

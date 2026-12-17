@@ -4,15 +4,15 @@
 //! the CLI and scripting (R6) can too.
 //!
 //! Only the settings in [`SETTABLE`] are read and written here: one value of the shared vocabulary each, stored in one key. The
-//! others are a structure, a percentage or a time, or a value whose absence means something of its own (an automatic finishing
-//! step, round corners, along X), which the card still writes itself.
+//! others are a structure, a value that follows a tool's own (a relief's stepovers), or a value whose absence means something of
+//! its own (an automatic finishing step, round corners, along X, no slowing in corners), which the card still writes itself.
 use crate::model::OpParams;
 use crate::settings::{check_value, FieldContext, FieldError, FieldValue};
 
 use super::{default, label, on_change, Setting};
 
 /// The settings [`get`] reads and [`set`] writes.
-pub const SETTABLE: [Setting; 22] = [
+pub const SETTABLE: [Setting; 26] = [
     Setting::Tool,
     Setting::Tool2,
     Setting::Rest,
@@ -35,6 +35,10 @@ pub const SETTABLE: [Setting; 22] = [
     Setting::Join,
     Setting::Flat,
     Setting::RoughLeave,
+    Setting::Dwell,
+    Setting::HelixCircle,
+    Setting::Adaptive,
+    Setting::Trochoidal,
 ];
 
 /// What a [`set`] changed: the keys of the project file it wrote, its own and those [`super::on_change`] wrote after it, in
@@ -86,6 +90,10 @@ pub fn get(p: &OpParams, s: Setting, ctx: &FieldContext) -> Option<FieldValue> {
         S::WallLeave => len(p.w_leave)?,
         S::Join => len(p.join)?,
         S::Flat => len(p.flat)?,
+        S::Dwell => FieldValue::Seconds(or_default(p.dwell)?),
+        S::HelixCircle => FieldValue::Percent(or_default(p.helix_d)?),
+        S::Adaptive => FieldValue::Percent(or_default(p.adaptive_so)?),
+        S::Trochoidal => FieldValue::Percent(or_default(p.troch_so)?),
         _ => return None,
     })
 }
@@ -152,6 +160,10 @@ pub fn set(
         (S::WallLeave, FieldValue::Length(x)) => p.w_leave = Some(x),
         (S::Join, FieldValue::Length(x)) => p.join = Some(x),
         (S::Flat, FieldValue::Length(x)) => p.flat = Some(x),
+        (S::Dwell, FieldValue::Seconds(x)) => p.dwell = Some(x),
+        (S::HelixCircle, FieldValue::Percent(x)) => p.helix_d = Some(x),
+        (S::Adaptive, FieldValue::Percent(x)) => p.adaptive_so = Some(x),
+        (S::Trochoidal, FieldValue::Percent(x)) => p.troch_so = Some(x),
         // check_value matched the value to the setting's field kind, and every settable setting is handled above
         _ => return Err(FieldError::WrongKind { field }),
     }

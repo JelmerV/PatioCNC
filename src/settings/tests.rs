@@ -388,3 +388,57 @@ fn saved_settings_come_back_and_bad_ones_take_the_default() {
     }
     assert_eq!(got.get("ang"), v.get("ang"));
 }
+
+#[test]
+fn percentages_and_seconds_are_checked_like_numbers_and_come_back_from_saved_settings() {
+    const TIMED: &[FieldSpec] = &[
+        FieldSpec {
+            key: "so",
+            label: n_("Stepover"),
+            tip: None,
+            kind: FieldKind::Percent {
+                min: 2.0,
+                max: 40.0,
+            },
+            default: DefaultValue::Percent(12.0),
+            when: When::Always,
+        },
+        FieldSpec {
+            key: "rest",
+            label: n_("Rest"),
+            tip: None,
+            kind: FieldKind::Seconds {
+                min: 0.0,
+                max: 30.0,
+            },
+            default: DefaultValue::Seconds(0.0),
+            when: When::Always,
+        },
+    ];
+    assert_eq!(check_form(TIMED), Ok(()));
+    let ctx = FieldContext::default();
+    let mut v = Values::defaults(TIMED);
+    assert_eq!(v.get("so"), Some(&FieldValue::Percent(12.0)));
+    assert!(matches!(
+        v.set("so", FieldValue::Percent(41.0), &ctx),
+        Err(FieldError::OutOfRange { .. })
+    ));
+    assert!(matches!(
+        v.set("rest", FieldValue::Seconds(f64::NAN), &ctx),
+        Err(FieldError::NotFinite { .. })
+    ));
+    // a percentage is not a duration, nor a length
+    assert!(matches!(
+        v.set("rest", FieldValue::Percent(5.0), &ctx),
+        Err(FieldError::WrongKind { .. })
+    ));
+    assert!(matches!(
+        v.set("so", FieldValue::Length(5.0), &ctx),
+        Err(FieldError::WrongKind { .. })
+    ));
+    v.set("so", FieldValue::Percent(25.0), &ctx).unwrap();
+    v.set("rest", FieldValue::Seconds(1.5), &ctx).unwrap();
+    let back = Values::from_saved(TIMED, &v.saved(), &ctx);
+    assert_eq!(back, v);
+    assert_ne!(back.fingerprint(), Values::defaults(TIMED).fingerprint());
+}

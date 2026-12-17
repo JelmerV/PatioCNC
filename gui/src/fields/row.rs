@@ -332,7 +332,7 @@ impl Plan {
         let word = |r: &Row| {
             r.label
                 .split_whitespace()
-                .map(|w| width(w))
+                .map(&width)
                 .fold(0.0_f32, f32::max)
                 .ceil()
         };

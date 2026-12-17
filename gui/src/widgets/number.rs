@@ -87,7 +87,6 @@ pub mod drawn {
     use eframe::egui::{self, Pos2, Rect};
     #[derive(Clone, Debug)]
     pub struct Text {
-        pub id: egui::Id,
         /// The whole field and the part left of the arrows the text belongs in.
         pub field: Rect,
         pub text_area: Rect,
@@ -101,7 +100,6 @@ pub mod drawn {
     }
     pub(in crate::widgets) fn push(
         ctx: &egui::Context,
-        id: egui::Id,
         field: Rect,
         text_area: Rect,
         g: &egui::Galley,
@@ -113,7 +111,6 @@ pub mod drawn {
             .first()
             .map_or(0.0, |s| s.format.font_id.size);
         let t = Text {
-            id,
             field,
             text_area,
             rect: Rect::from_min_size(at, g.size()),

@@ -90,7 +90,7 @@ pub fn value(
         | (FieldKind::Seconds { min, max }, FieldValue::Seconds(x)) => {
             let mut x2 = *x;
             let r = crate::widgets::num(ui, size, &mut x2, min, max, 1.0, 2, "");
-            let nv = (x2 != *x).then(|| match kind {
+            let nv = (x2 != *x).then_some(match kind {
                 FieldKind::Percent { .. } => FieldValue::Percent(x2),
                 _ => FieldValue::Seconds(x2),
             });

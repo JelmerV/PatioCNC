@@ -885,7 +885,6 @@ fn num_impl(
     #[cfg(test)]
     number::drawn::push(
         ui.ctx(),
-        resp.id,
         rect,
         text_rect,
         &g,

@@ -43,6 +43,9 @@ pub fn section_gap(ui: &mut Ui) {
 pub enum Reset {
     Number(f64),
     Value(FieldValue),
+    /// The caller puts the default back when [`RowOutput::reset`] says the button was used (an override that is cleared, a
+    /// second tool that is taken off): the button shows while [`Section::overridden`] says so.
+    Clear,
 }
 
 impl From<f64> for Reset {
@@ -81,6 +84,10 @@ struct Row<'a> {
     tip: Option<String>,
     why: Option<String>,
     reset: Option<Reset>,
+    /// The words of the reset button, in place of "Back to the default, …".
+    reset_tip: Option<String>,
+    /// Whether the row holds an override: its reset button shows by this, not by the value.
+    overridden: Option<bool>,
     unit: Option<String>,
     beside: bool,
     control: Control<'a>,
@@ -99,6 +106,8 @@ struct Row<'a> {
 pub struct Section<'a> {
     salt: egui::Id,
     rows: Vec<Row<'a>>,
+    label_min: f32,
+    group: Option<egui::Id>,
 }
 
 /// What a row did this frame.
@@ -107,15 +116,16 @@ pub struct RowOutput {
     /// The row's key, as [`egui::Id::unique`] makes it from the key given to the row.
     pub key: egui::Id,
     pub changed: bool,
+    /// The row's reset button was used this frame (`changed` is set too).
+    pub reset: bool,
     /// Where the label and the control were drawn (a check row: the box and its words, twice).
-    #[cfg(test)]
     pub rects: (egui::Rect, egui::Rect),
     /// The control's id.
     #[cfg(test)]
     pub id: egui::Id,
     /// The reset slot, where the section has one.
     #[cfg(test)]
-    pub reset: Option<egui::Rect>,
+    pub reset_slot: Option<egui::Rect>,
 }
 
 /// What a section did this frame.
@@ -142,7 +152,23 @@ impl<'a> Section<'a> {
         Section {
             salt: egui::Id::unique(id_salt),
             rows: vec![],
+            label_min: 0.0,
+            group: None,
         }
+    }
+
+    /// Lays the section out with the other sections of `group` (the sections of one card): their labels share one column, and
+    /// when one of them puts its labels above its controls, all of them do (from the next frame; a repaint is asked for).
+    pub fn group(mut self, group: egui::Id) -> Self {
+        self.group = Some(group);
+        self
+    }
+
+    /// The label column is at least `w` wide while the rows are side by side, so the controls of neighbouring sections (the
+    /// sections of one card) start in one column.
+    pub fn label_min(mut self, w: f32) -> Self {
+        self.label_min = w;
+        self
     }
 
     fn push(
@@ -157,6 +183,8 @@ impl<'a> Section<'a> {
             tip: None,
             why: None,
             reset: None,
+            reset_tip: None,
+            overridden: None,
             unit: None,
             beside: false,
             control: c,
@@ -251,6 +279,18 @@ impl<'a> Section<'a> {
         self.last(|r| r.reset = Some(to))
     }
 
+    /// The words of the last row's reset button (its help), in place of "Back to the default, …".
+    pub fn reset_tip(self, text: impl Into<String>) -> Self {
+        let t = text.into();
+        self.last(|r| r.reset_tip = Some(t))
+    }
+
+    /// Whether the last row holds an override of a default: its reset button shows while it does, whatever the value (an
+    /// override that happens to equal the default can still be taken off).
+    pub fn overridden(self, on: bool) -> Self {
+        self.last(|r| r.overridden = Some(on))
+    }
+
     /// The unit after the last row's value, in place of its kind's own.
     pub fn unit(self, text: impl Into<String>) -> Self {
         let t = text.into();
@@ -265,7 +305,20 @@ impl<'a> Section<'a> {
 
     /// Measures every row and draws the section.
     pub fn show(self, ui: &mut Ui) -> SectionOutput {
-        let plan = Plan::new(ui, &self.rows, ui.available_width());
+        let avail = ui.available_width();
+        let mut plan = Plan::new(ui, &self.rows, avail, false);
+        let mut label_min = self.label_min;
+        if let Some(g) = self.group {
+            let shared = Group::meet(ui, g, plan.stacked, plan.label_w);
+            if shared.stacked && !plan.stacked {
+                plan = Plan::new(ui, &self.rows, avail, true);
+            }
+            label_min = label_min.max(shared.label_w);
+        }
+        if !plan.stacked && plan.label_w < label_min {
+            let room = avail - plan.gap - plan.need;
+            plan.label_w = plan.label_w.max(label_min.min(room));
+        }
         let id = ui.make_persistent_id(self.salt);
         let mut out = SectionOutput {
             stacked: plan.stacked,
@@ -296,6 +349,45 @@ impl<'a> Section<'a> {
     }
 }
 
+/// What the sections of a group ([`Section::group`]) found in the last frame: whether any put its labels above, and the widest
+/// label column side by side.
+#[derive(Clone, Copy, Default)]
+struct Group {
+    frame: u64,
+    stacked: bool,
+    label_w: f32,
+    last: (bool, f32),
+}
+
+impl Group {
+    /// Adds this section's own layout to the group's frame and returns what the group found in the frame before.
+    fn meet(ui: &Ui, id: egui::Id, stacked: bool, label_w: f32) -> Group {
+        let frame = ui.ctx().cumulative_frame_nr();
+        let mut g = ui.data(|d| d.get_temp::<Group>(id)).unwrap_or_default();
+        if g.frame != frame {
+            g = Group {
+                frame,
+                last: (g.stacked, g.label_w),
+                ..Default::default()
+            };
+        }
+        g.stacked |= stacked;
+        if !stacked {
+            g.label_w = g.label_w.max(label_w);
+        }
+        ui.data_mut(|d| d.insert_temp(id, g));
+        // a section that changes what the group found is laid out by it in the next frame
+        if (stacked && !g.last.0) || (!stacked && label_w > g.last.1 + 0.5) {
+            ui.ctx().request_repaint();
+        }
+        Group {
+            stacked: g.last.0,
+            label_w: g.last.1,
+            ..g
+        }
+    }
+}
+
 /// The layout of one section: measured once, before anything is drawn.
 struct Plan {
     stacked: bool,
@@ -314,10 +406,12 @@ struct Plan {
     inline: Vec<bool>,
     /// Each row's label width on one line.
     label_one: Vec<f32>,
+    /// The widest line of control, unit and reset slot.
+    need: f32,
 }
 
 impl Plan {
-    fn new(ui: &Ui, rows: &[Row], avail: f32) -> Plan {
+    fn new(ui: &Ui, rows: &[Row], avail: f32, stack: bool) -> Plan {
         let s = theme::text_scale(ui.ctx());
         let (gap, small_gap, row_gap) = (GAP * s, space::XS * s, ROW_GAP * s);
         let font = egui::TextStyle::Body.resolve(ui.style());
@@ -417,7 +511,7 @@ impl Plan {
             .map(word)
             .fold(0.0_f32, f32::max);
         let room = avail - gap - need;
-        let stacked = labelled().next().is_some() && room < shortest_wrap;
+        let stacked = labelled().next().is_some() && (stack || room < shortest_wrap);
         let label_w = if stacked {
             avail
         } else {
@@ -449,6 +543,7 @@ impl Plan {
             row_gap,
             inline,
             label_one,
+            need,
         }
     }
 }
@@ -476,20 +571,7 @@ fn control_width(ui: &Ui, r: &Row) -> f32 {
             (FieldKind::Choice(opts), _) => {
                 let labels: Vec<&str> = opts.iter().map(|o| tr(o.label)).collect();
                 if matches!(opts.len(), 2 | 3) {
-                    // as `zoomcard::seg2`/`seg3` size their halves
-                    let font = egui::TextStyle::Button.resolve(ui.style());
-                    let w = labels
-                        .iter()
-                        .map(|l| {
-                            ui.painter()
-                                .layout_no_wrap(l.to_string(), font.clone(), egui::Color32::WHITE)
-                                .size()
-                                .x
-                        })
-                        .fold(0.0_f32, f32::max)
-                        .ceil()
-                        + 22.0;
-                    w * labels.len() as f32
+                    seg_width(ui, &labels)
                 } else {
                     widgets::combo_fit(ui, &labels)
                 }
@@ -507,6 +589,23 @@ fn control_width(ui: &Ui, r: &Row) -> f32 {
         Control::Check(_) => 0.0,
         Control::Custom { width, .. } => *width,
     }
+}
+
+/// The width of a switch of two or three `labels` (`zoomcard::seg2`, `seg3`), as they size their parts.
+pub fn seg_width(ui: &Ui, labels: &[&str]) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let w = labels
+        .iter()
+        .map(|l| {
+            ui.painter()
+                .layout_no_wrap(l.to_string(), font.clone(), egui::Color32::WHITE)
+                .size()
+                .x
+        })
+        .fold(0.0_f32, f32::max)
+        .ceil()
+        + 22.0;
+    w * labels.len() as f32
 }
 
 /// The widest a tool picker grows before a name is cut short, before scaling with the text.
@@ -695,6 +794,7 @@ fn control_cells(
     }
     #[cfg(test)]
     let mut reset_slot = None;
+    let mut went_back = false;
     if row.reset.is_some() {
         ui.add_space(plan.small_gap);
         let side = plan.reset_w - plan.small_gap;
@@ -704,10 +804,15 @@ fn control_cells(
             reset_slot = Some(slot);
         }
         if let (Some(to), None) = (&row.reset, &row.why) {
-            if !at(&row.control, to) {
-                let text = reset_text(ui, &row.control, to);
+            if row.overridden.unwrap_or_else(|| !at(&row.control, to)) {
+                let text = match &row.reset_tip {
+                    Some(t) => t.clone(),
+                    None => reset_text(ui, &row.control, to),
+                };
                 if reset_button(ui, row_id.with("reset"), slot, &text) {
-                    changed |= put(&mut row.control, to);
+                    put(&mut row.control, to);
+                    went_back = true;
+                    changed = true;
                 }
             }
         }
@@ -715,12 +820,12 @@ fn control_cells(
     RowOutput {
         key: row.key,
         changed,
-        #[cfg(test)]
+        reset: went_back,
         rects: (label.rect, resp.rect),
         #[cfg(test)]
         id: resp.id,
         #[cfg(test)]
-        reset: reset_slot,
+        reset_slot,
     }
 }
 
@@ -895,12 +1000,12 @@ fn check_row(ui: &mut Ui, cx: &Ctx, mut row: Row) -> RowOutput {
     RowOutput {
         key: row.key,
         changed,
-        #[cfg(test)]
+        reset: false,
         rects: (resp.rect, resp.rect),
         #[cfg(test)]
         id: resp.id,
         #[cfg(test)]
-        reset: None,
+        reset_slot: None,
     }
 }
 

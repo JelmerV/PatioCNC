@@ -72,3 +72,36 @@ fn an_air_cut_lifts_to_the_safe_height_of_the_air_cut() {
         "G0 Z15"
     );
 }
+
+/// An air cut never reaches the stock: a Plug's cut-out goes through the stock, deeper than its V depth, so its lift is
+/// measured from the stock's thickness (18 mm stock, 3 mm V depth: the lowest move stays 2 mm above the stock, not at Z-8).
+#[test]
+fn an_air_cut_plug_stays_above_the_stock_through_its_cut_out() {
+    use patiocnc_core::{opkind::OpKind, shapes};
+    let mut f = shapes::blank_project();
+    let d = &mut f.data;
+    d.stock.t = 18.0;
+    d.loops
+        .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
+    patiocnc_core::ids::normalize(d);
+    let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
+    assert!(shapes::add_operation(d, &sel, OpKind::Inlay).is_none());
+    let k = d.ops.iter().position(|o| o.p.kind == OpKind::Plug).unwrap();
+    assert!(
+        d.ops[k].p.roles().second.id().is_some(),
+        "the plug has a cut-out end mill"
+    );
+    for o in &mut d.ops {
+        o.p.depth = 3.0;
+        o.p.air = true;
+    }
+    let out = generate(d, Units::Metric).unwrap();
+    let replay = patiocnc_core::replay::replay(&out.lines, d);
+    let low = replay
+        .moves
+        .iter()
+        .filter(|m| m.cut)
+        .map(|m| m.to[2])
+        .fold(f64::INFINITY, f64::min);
+    assert!(low >= 2.0 - 1e-6, "lowest cutting move at Z{low}");
+}

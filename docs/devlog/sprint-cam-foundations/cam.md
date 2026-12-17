@@ -99,3 +99,69 @@ checks cannot certify continuous coverage or real machine clearance.
 
 All three target main independently. Suggested review order is #200, #201,
 #202. The safety fix can land first. Exact head checks are recorded on each PR.
+
+## Release baseline
+
+Linux x86_64, AMD EPYC 9V74, two CPU quota, rustc 1.100.1, locked release
+with LTO at #196, RAYON_NUM_THREADS=2. Shared cloud host with concurrent
+builds. Compare trends only. No cycle-time or machine validation claims.
+
+Build with `cargo build --locked --release --bin patio-gcode --example bench_baseline`.
+Run `target/release/patio-gcode tests/data/NAME.project.json` five times with an
+empty isolated PATIOCNC_CONFIG_DIR. Hash stdout including the CLI summary.
+Child user plus system CPU in ms (median and range) includes startup and I/O.
+A sixth run with PATIOCNC_NO_CACHE=1 matched every hash.
+
+| Project | Bytes | CPU ms | SHA-256 |
+|---|---:|---:|---|
+| outside_holes | 13163 | 7.72 (7.07–26.14) | `947aab5f3674a89fabfe41a8e2298413f04fd1334bbb62c42f9d8717e7e44247` |
+| tx35_two_tools | 5871 | 6.4 (5.98–6.96) | `1cb4ec631367d6362d1d18051974196c22dc1a463f728a78ca1888a0487f305f` |
+| vcarve_circle | 98388 | 661.77 (616.6–684.41) | `78d3901b8a371c2592a75c45e9c0f05ba6b384e7db33ca5af84e38e92bd9dd23` |
+| oval_sign_phase5 | 721010 | 1671.64 (1485.38–1825.28) | `0c7c658b869a3d1579ae91d245e5ea22df5757fe92a071bd7dc59e5c700ff327` |
+| relief-ledges | 403157 | 41.15 (34.64–48.72) | `b78f7d400eab53cf7af5fbc96db8f67ebe747f312671ad587ad6d17cf792684d` |
+
+Run `target/release/examples/bench_baseline --only NAME --runs 5 --json NAME.json`
+separately for each row. Times are wall ms (median / IQR).
+Grid overrides to three runs. Readback is an additional verify, crosscheck
+and replay. The runner skips this extra pass on grid. RSS is process high water.
+
+| Name | Cold | Warm | Readback | Moves | Bytes | Peak KiB | Prepare / plan bytes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| large-relief | 499.05 / 111.53 | 5.78 / 2.44 | 2.36 / 0.97 | 7225 | 111527 | 14396 | 175409 / 312188 |
+| complex-vcarve | 3294.31 / 1226.33 | 70.74 / 32.29 | 60.04 / 41.90 | 33215 | 755190 | 49080 | 1974144 / 1330504 |
+| grid-5k | 1807.77 / 216.04 | 1638.22 / 553.06 | — | 505000 | 12481297 | 301036 | 3840256 / 20800371 |
+
+| Name | Fixture SHA-256 | Program SHA-256 |
+|---|---|---|
+| large-relief | `3831d75de18c0c1ddd610633336af18efa98164761f60073654475e8fb4f8f53` | `5ea99958563074d11da3ce66dce8ca4862fac53c2f80cc14547ae296978e8c68` |
+| complex-vcarve | `940f9daa3d04ef45c3c67999db791cda5fc09e7528c4787d041555471b996676` | `2f2698d49da353c2143b3b2cd39ba33174f49cf4f0e408ac5adbfa961594fdab` |
+| grid-5k | `7075c78e96743f73bdd49161015836639a580c2a08606b83cb033be0d9af5ca6` | `46eec7c7b12b6d23f0b7e3dabfe2edfe43520fc36e26bf9babb6825d009890be` |
+
+Every unchanged warm run hit all preparations and plans (1, 4 and 1).
+The stock runner cancelled all five relief jobs 8 ms after launch. Signal
+to join took 4.47 ms median, 5.63 ms p95, 24.87 ms maximum.
+
+### Locating the slow stages
+
+A separate local probe reused the runner's fixtures and release library. To
+repeat, loop five times per fixture, using a fresh `Cache::with_budget(256 << 20, 0)`
+twice and then a fresh `Cache::new()` twice. Time `generate_cached` on calls
+1, 2 and 4, verify cache counters and compare SHA-256 of every program.
+Run `readback_ms` separately on call 4. Then call `measure_cancellation`
+with each fixture's data and 20 runs (record the input name because the helper
+hardcodes its label). All 60 requests returned Cancelled. The runner uses
+the sorted sample at floor(0.95 × (n−1)).
+
+| Fixture | Cold / prepare hit only / both hits (median ms) | Extra readback ms | Cancel p50 / p95 / max ms |
+|---|---:|---:|---:|
+| Complex V-carve | 3913 / 1633 / 84 | 82 | 2.61 / 23.87 / 41.97 |
+| Large relief | 702 / 5.92 / 5.78 | 1.74 | 0.44 / 8.08 / 30.23 |
+| Grid 5k | 1373 / 1193 / 649 | 608 | 8.82 / 98.72 / 158.12 |
+
+All program hashes matched the table above. The biggest costs avoided by
+cache hits are V-carve preparation and planning, then relief preparation.
+Grid still spends substantial time after both hits, with independent reading
+and replay alone taking hundreds of milliseconds. These differences are
+indicators under contention, not isolated stage timings. Profile grid emission,
+rendering and verification separately before optimizing. Its slowest cancellation
+exceeded 100 ms. An early signal does not bound late-stage latency.

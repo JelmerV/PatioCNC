@@ -128,6 +128,9 @@ pub struct Document {
     dropped: Vec<String>,
     /// The last batch refused since [`Document::take_refusal`] last asked.
     refused: Option<EditError>,
+    /// What the shapes that follow an edit had to say about the last step or open gesture, since
+    /// [`Document::take_follow_note`] last answered.
+    followed: Option<String>,
     /// The last gesture that could not be closed as asked, since [`Document::take_gesture_failure`] last asked.
     gesture_failure: Option<GestureFailure>,
     /// A copy equal to the project, kept between frames for the commands that run a project helper on a working copy
@@ -166,6 +169,7 @@ impl Document {
             deferred: Vec::new(),
             dropped: Vec::new(),
             refused: None,
+            followed: None,
             gesture_failure: None,
             working: None,
             path,
@@ -362,6 +366,8 @@ impl Document {
         let mut changed = Changed::default();
         if let Some((gesture, before_modified)) = self.gesture.take() {
             self.working = None;
+            // what followed is taken back with the gesture: nothing to say about it
+            self.followed = None;
             let mut sel = self.sel.clone();
             match gesture.cancel(&mut self.file.data, &mut sel) {
                 Ok((c, revised)) => {
@@ -588,6 +594,25 @@ impl Document {
         self.refused.take()
     }
 
+    /// Keeps what the shapes that follow an edit said about it (`commands`: a text that no longer follows its shape, a
+    /// font that is missing, a set that could not be made again), for the app to show. A frame of a gesture
+    /// (`continuous`) replaces what the frame before said, so a gesture says what its last frame did; a step that has
+    /// nothing to say keeps an earlier step's note.
+    pub(crate) fn note_followed(&mut self, note: Option<String>, continuous: bool) {
+        if continuous || note.is_some() {
+            self.followed = note;
+        }
+    }
+
+    /// What the shapes that follow an edit said since the last call, if anything: one note per step. While a gesture is
+    /// open it waits (`None`), so a drag says it once, when it ends. Empties it.
+    pub fn take_follow_note(&mut self) -> Option<String> {
+        if self.gesture.is_some() {
+            return None;
+        }
+        self.followed.take()
+    }
+
     fn apply_sync(&mut self, sync: LibrarySync) -> journaled::SyncReport {
         if self.gesture.is_some() {
             // a typed gesture's inverse cannot be rebased: the sync waits until it closes (editing plan, phase 1c)
@@ -624,6 +649,7 @@ impl Document {
             deferred: Vec::new(),
             dropped: Vec::new(),
             refused: None,
+            followed: None,
             gesture_failure: None,
             working: None,
             path: self.path.clone(),

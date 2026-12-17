@@ -5,8 +5,8 @@
 //! features become `target + clearance` wide, depth features `target + depth_offset` deep. Each feature asks its segments to
 //! move (`moves`); the moves regenerate the contours (`regen`). Features adjust by joints (the features linked
 //! by mates): a joint with a feature that is off or not adjustable is left as drawn, and when a feature's moves conflict
-//! with another's or would collapse or flip a segment, its whole joint is withdrawn and keeps its geometry, with the
-//! reason. A withdrawn feature asks its segments to stay, which can withdraw a feature that shares one; this repeats until
+//! with another's or would collapse or flip a segment, or the outline would cross itself or another outline of its part
+//! (`crossing`), its whole joint is withdrawn and keeps its geometry, with the reason. A withdrawn feature asks its segments to stay, which can withdraw a feature that shares one; this repeats until
 //! nothing fails. Segments no move reaches keep their points exactly, and the result depends only on the input.
 //!
 //! Deviations from slotfit: walls are squared only for features that move (slotfit squares every enabled feature first,
@@ -17,6 +17,7 @@
 //! links, blind housings, captive nuts and slotfit's `slot_extra_depth` are not part of v1. Arcs are polylines here, so a
 //! round end keeps its points (scaled and moved onto its new walls) and a curve cut back by a moved line loses the points
 //! beyond the cut (`regen`).
+mod crossing;
 mod regen;
 
 use super::detect::{Feature, Roles, Status};
@@ -113,6 +114,9 @@ impl GroupFit {
 pub struct Override {
     /// Left as drawn, and with it its joint.
     pub off: bool,
+    /// Fitted though it starts switched off ([`super::Feature::enabled`]: it meets nothing on another part, or
+    /// detection is not sure of it): the person's choice. `off` wins.
+    pub on: bool,
     pub fit: Option<Fit>,
     pub width_anchor: Option<WidthAnchor>,
     pub depth_anchor: Option<DepthAnchor>,
@@ -184,6 +188,8 @@ pub enum Refusal {
     OffCurve,
     /// A curve beside a moved line would become too short or turn round.
     CurveTooShort,
+    /// The outline would cross or touch itself, or a hole would leave its part or run into another hole.
+    Crossing,
 }
 
 impl Refusal {
@@ -196,6 +202,9 @@ impl Refusal {
             Refusal::CurvesApart => tr("Two neighbouring curves would move apart."),
             Refusal::OffCurve => tr("A moved edge no longer meets the curve beside it."),
             Refusal::CurveTooShort => tr("A curve beside a moved edge is shorter than the move."),
+            Refusal::Crossing => {
+                tr("The outline would cross itself or another outline of the part.")
+            }
         }
     }
 }
@@ -331,7 +340,11 @@ pub fn fit(loops: &[LoopData], d: &Detection, fitting: &Fitting, s: &Settings) -
             let f = &fs[i];
             if roles[i].is_none() {
                 Some(Skip::Stale)
-            } else if !f.enabled || fitting.overrides.get(&f.key).is_some_and(|o| o.off) {
+            } else if fitting
+                .overrides
+                .get(&f.key)
+                .map_or(!f.enabled, |o| o.off || !(f.enabled || o.on))
+            {
                 Some(Skip::Off)
             } else if f.status != Status::Ok {
                 Some(Skip::NotOk)
@@ -409,11 +422,22 @@ pub fn fit(loops: &[LoopData], d: &Detection, fitting: &Fitting, s: &Settings) -
                         result.insert((pi, ci), pts);
                     }
                     Err(e) => {
-                        for x in blame(&table, fs, &roles, pi, ci, c.segs.len(), &e.segs) {
+                        let at = [(pi, ci, e.segs)];
+                        for x in blame(&table, fs, &roles, parts, &at) {
                             if !withdrawn.contains_key(&x) && skip[x].is_none() {
                                 failed.entry(x).or_insert(e.reason);
                             }
                         }
+                    }
+                }
+            }
+        }
+        if failed.is_empty() {
+            // every contour could be rebuilt: now the outlines as wholes (`crossing`)
+            for at in crossing::offending(parts, &result) {
+                for x in blame(&table, fs, &roles, parts, &at) {
+                    if !withdrawn.contains_key(&x) && skip[x].is_none() {
+                        failed.entry(x).or_insert(Refusal::Crossing);
                     }
                 }
             }
@@ -454,44 +478,57 @@ pub fn fit(loops: &[LoopData], d: &Detection, fitting: &Fitting, s: &Settings) -
     }
 }
 
-/// The features to blame for a failure at segments `segs` of a contour: those whose moves touch them or their
-/// neighbours, and those with moves whose roles hold them; every feature with moves there when none does.
+/// The features to blame for a failure at the given places (part, contour and segments there): those whose moves touch
+/// the segments or their neighbours, and those with moves whose roles hold them; every feature with moves on these
+/// contours when none does.
 fn blame(
     table: &Table,
     fs: &[Feature],
     roles: &[Option<Roles<usize>>],
-    part: usize,
-    contour: usize,
-    nsegs: usize,
-    segs: &[usize],
+    parts: &[Part],
+    places: &[crossing::Where],
 ) -> BTreeSet<usize> {
-    let near: BTreeSet<usize> = segs
-        .iter()
-        .flat_map(|&k| [k, (k + 1) % nsegs, (k + nsegs - 1) % nsegs])
-        .collect();
-    let here = |p: &Place| p.part == part && p.contour == contour;
-    let mut out: BTreeSet<usize> = table
-        .items
-        .iter()
-        .filter(|(p, r)| here(p) && near.contains(&p.seg) && r.mv.moves())
-        .map(|(_, r)| r.feature)
-        .collect();
-    let asking: BTreeSet<usize> = table
-        .items
-        .iter()
-        .filter(|(p, r)| here(p) && r.mv.moves())
-        .map(|(_, r)| r.feature)
-        .collect();
-    for (i, f) in fs.iter().enumerate() {
-        let holds = roles[i]
-            .as_ref()
-            .is_some_and(|r| r.all().iter().any(|k| segs.contains(k)));
-        if f.part == part && f.contour == contour && holds && asking.contains(&i) {
-            out.insert(i);
+    let mut out: BTreeSet<usize> = BTreeSet::new();
+    let mut all: BTreeSet<usize> = BTreeSet::new();
+    for (part, contour, segs) in places {
+        let (part, contour) = (*part, *contour);
+        let nsegs = parts
+            .get(part)
+            .and_then(|p| p.contours.get(contour))
+            .map_or(0, |c| c.segs.len());
+        if nsegs == 0 {
+            continue;
         }
+        let near: BTreeSet<usize> = segs
+            .iter()
+            .flat_map(|&k| [k, (k + 1) % nsegs, (k + nsegs - 1) % nsegs])
+            .collect();
+        let here = |p: &Place| p.part == part && p.contour == contour;
+        let asking: BTreeSet<usize> = table
+            .items
+            .iter()
+            .filter(|(p, r)| here(p) && r.mv.moves())
+            .map(|(_, r)| r.feature)
+            .collect();
+        out.extend(
+            table
+                .items
+                .iter()
+                .filter(|(p, r)| here(p) && near.contains(&p.seg) && r.mv.moves())
+                .map(|(_, r)| r.feature),
+        );
+        for (i, f) in fs.iter().enumerate() {
+            let holds = roles[i]
+                .as_ref()
+                .is_some_and(|r| r.all().iter().any(|k| segs.contains(k)));
+            if f.part == part && f.contour == contour && holds && asking.contains(&i) {
+                out.insert(i);
+            }
+        }
+        all.extend(asking);
     }
     if out.is_empty() {
-        out = asking;
+        out = all;
     }
     out
 }

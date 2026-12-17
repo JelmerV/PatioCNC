@@ -192,9 +192,13 @@ fn ids_for_allocation(d: &ProjectData) -> HashSet<ObjectId> {
 /// that is 0, `>= EXPANDED_ID`, or a repeat of an id an earlier slot already has is given the next free id, in slot order (shapes,
 /// then Parts with their shapes, then instances); the first slot with a given valid id keeps it. Then `sid` is kept below
 /// `EXPANDED_ID` and at least as large as every id in use, so [`fresh`] never hands one out again. The instances of a renumbered
-/// Part and the manual tabs on a renumbered Part shape follow it ([`follow_renumbered_parts`]). Deterministic, and a second call
-/// changes nothing.
+/// Part and the manual tabs on a renumbered Part shape follow it ([`follow_renumbered_parts`]); a generated set's record and a
+/// text's source that name a repeated shape id are dropped, not kept on the first (`model::generated::drop_ambiguous`).
+/// Deterministic, and a second call changes nothing.
 pub fn normalize(d: &mut ProjectData) {
+    // what names an id two shapes share is dropped while both still have it: once one is renumbered the other would pass for
+    // the shape that was meant
+    crate::model::generated::drop_ambiguous(d);
     let before = part_ids(d);
     let mut used = ids_for_allocation(d);
     // Hand out ids above everything already in the file (and above a valid `sid`), never from 1, so a repeated run sees

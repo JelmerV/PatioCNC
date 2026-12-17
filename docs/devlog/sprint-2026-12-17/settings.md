@@ -52,7 +52,7 @@ includes inactive settings. What the code shows after Ext 7c and this sprint's 7
 
 - **A kind change loses nothing.** For every pair of the 13 kinds, an operation with every setting set keeps its settings, its
   cache key and a save and load through a change of kind and back
-  (`tests/arch_settings.rs::every_kind_keeps_every_setting_through_any_kind_change_and_back_and_a_save`, 156 pairs;
+  (`tests/arch_settings.rs::a_bare_kind_change_and_back_writes_no_other_setting_and_a_save_keeps_every_field`, 156 pairs;
   `opsettings::tests::wall_settings_survive_a_kind_change` and `draw_settings_survive_a_kind_change_and_a_round_trip` for the
   resolved settings). Resolving never writes `OpParams`.
 - **Inactive values are most of the store.** Of the 44 setting keys, 25 (profiles, pocket) to 38 (drill) are inactive for a given

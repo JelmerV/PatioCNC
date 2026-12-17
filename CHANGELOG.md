@@ -51,6 +51,14 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ### Designing and editing
 
+- **Fit joints** (Modify menu): a flat-pack design drawn for one sheet thickness (a laser box, an egg-crate, tab-and-slot
+  furniture) fitted to the sheet you cut it from. Select its closed shapes: the window says what it found ("3 mm design: 24
+  finger edges, 4 slots") and fits the finger edges, slots, tabs, notches and mortises to the stock, or to a thickness you
+  type, with a fit (press, snug, slip, loose, or your own clearance); single joints can be switched off or given their own
+  fit. OK makes the shapes a fitted set that keeps the design as drawn, so it follows the stock's thickness from then on
+  and can be opened again to change its settings; an imported drawing keeps its name in the list. *View → Joints of fitted
+  shapes* draws the joints of the selected set in a colour for each kind, and hovering one tells its size, what the fit
+  does to it and what it joins. Detection and fitting are ported from [slotfit](https://github.com/JelmerV/slotfit).
 - **Modifier keys while dragging**, as in LightBurn, PowerPoint and Figma: hold `Shift` to move the selection (or a point in the
   node editor) only horizontally, vertically or at 45° from where the drag started, and hold `Alt` or `Ctrl` (`Cmd` on a Mac) to move
   it freely, without the grid, object snap or alignment guides. Turning with the rotate handles still steps by 15° with `Shift`. On a
@@ -92,6 +100,19 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **Operations by layer**: an operation can cut whole layers (Edit shapes… → *Cut whole layers* on its card). Everything on a ticked
   layer is cut, also what is drawn on it later, Part shapes and hidden layers included, and a shape that is also linked by hand is
   cut once. The Layers list says which operations cut each layer.
+- **A box remembers its settings.** The plates of a box made with Generate → Box are one group that keeps the settings it was made
+  with. Select a plate and open the Box window again to edit the box: OK makes it again with the new sizes, dividers or lid, each
+  plate where it stands (also one you moved, turned or mirrored), as one step to undo. A new plate goes to the right of the box,
+  clear of what is drawn there, and a note says so when larger plates came to lie over one another. With *Follow the stock's
+  thickness* (on by default) a new stock thickness makes the box again for it, its outside cut's depth too. A plate you changed
+  by hand leaves the box and keeps its outline.
+- **Text along a shape follows the shape.** A text set along a shape remembers that shape: move, resize or edit the shape and the
+  letters are laid along it again in the same step, also inside a Part. Letters you moved or edited yourself stay as they are; a
+  note says the text no longer follows, and one says so when the text's font is not on this computer.
+- **A relief from shapes keeps its recipe.** It remembers the shapes and settings it was built from. *Edit…* in its card (or the
+  Relief from shapes window with nothing selected) shows them, and OK builds it again. When its shapes change, the card says
+  the relief is out of date and offers *Rebuild* (worked out in the background, back at the shapes' place and at full size) or
+  *Keep as is*. Export waits while a 3D relief operation would carve an out-of-date relief, in the app and in `patio-gcode`.
 
 ### Operations
 

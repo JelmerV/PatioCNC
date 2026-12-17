@@ -28,6 +28,7 @@ pub(super) enum GroupAct {
 pub(super) fn imports_section(
     ui: &mut Ui,
     d: &patiocnc_core::model::ProjectData,
+    edit_ver: u64,
     rebuilding: bool,
     act: &mut Option<(Option<i64>, GroupAct)>,
     out: &mut Vec<Intent>,
@@ -177,7 +178,7 @@ pub(super) fn imports_section(
             }
             if !is_picture && crate::widgets::card_notes(ui) { ui.weak(crate::widgets::localize(ui, &tr_f("The model is {h} mm tall at this size; the 3D relief operation cuts that deep unless you set another depth.", &[("h", &format!("{:.1}", rel.zmax * rel.scale))]))); }
             // a relief built from shapes keeps its recipe: edit it, and rebuild it when its shapes changed
-            if let Some((_, _, stale)) = patiocnc_core::commands::regen::shapes_relief(d) {
+            if let Some((_, _, stale)) = crate::reliefgen::recipe(ui.ctx(), edit_ver, d) {
                 if rebuilding {
                     ui.weak(tr("Rebuilding the relief from its shapes…"));
                 } else if let Some(why) = &stale {

@@ -86,7 +86,7 @@ candidates on a copy of the feature's own part are dropped when another kind of 
 step positions measured from the edge's middle (a box bottom's edge is shorter than its wall's). Statuses: slotfit's
 ambiguous cases, plus not adjustable for a curved slot mouth, a curved slot bottom that is not a half circle, and a stadium
 with other ends; J3 adjusts features that are enabled and Ok. Left out: slotfit's split-run merge (captive nuts) and
-feature ids (keys and the order stand in).
+feature ids (keys and the order stand in). A tab and the notch it stands in on another part's edge are a joint too (`MateKind::TabNotch`, matched as finger edges are): the corners of a Box tool box whose edges hold one tab. A feature without a mate starts switched off whatever its confidence (S6); the person switches one on in the window ("Joints one by one"), kept as `on` in the record's override for its key. The two sides of a joint need not be of equal size, so part of a design selected keeps its joints. The confidence penalty applies to the sum clamped to 1, so a penalised feature is at most 0.4 and off (slotfit: 0.5 with every bonus, on).
 
 ### Adjustment (J3)
 
@@ -104,7 +104,7 @@ bit-identical; a box refitted from 6 to 9 mm re-detects as 9 mm and refitting ba
 Deviations: walls are squared only for features that move, so refused and unchanged features stay exactly as drawn;
 features left out keep their segments in place; rounded corners beside a straight slot bottom translate; a moved line
 meeting an untouched curve cuts into it; failures that touch no feature's move blame every feature moving that contour;
-the round limit is n + 1 instead of 64. A refitted shape loses `cr`, `el` and `fj` (and `rc` unless it is still that
+the round limit is n + 1 instead of 64. After the contours are rebuilt, each changed one is checked as a whole (`adjust/crossing.rs`): an outline that would cross or touch itself, or a hole that would leave its part or reach another hole, withdraws the features that moved there (slotfit has no such check). A refitted shape loses `cr`, `el` and `fj` (and `rc` unless it is still that
 rectangle): J4 takes over shapes the Fingers tool made, so their finger record must give way to the fitted set.
 
 ### As a generator (J4)
@@ -126,6 +126,24 @@ rebuilt last output (members and point order are known), so a whole-set move, an
 moved alone detaches it, as a hand edit does (boxes locate each plate on its own: per-part locating is a follow-up if
 designs rearranged for nesting should keep following). The explicit refit (`commands::fit_joints::refit_set`) takes the
 settings directly, not through a form. Copies are loose (as the box); a Part made from the whole set keeps its record.
+
+Record version 2 (maintainer decisions, 2026-12-17). The record also keeps the shapes as last fitted (`last`: id and
+points of each member, in the design's frame). A refit lays those onto the members to find the set, then fits the stored
+design at the new thickness and stores the new output, so a later build whose fit moves a point differently still finds
+the sets an earlier one made; the "fitted by another version" dead end is left only for version 1 records, which keep no
+last shapes: their last fit is made again once, the old way, and the first refit that finds the set writes version 2. The
+fingerprint `fp` and the override keys are written as 16 hex digits (`model::generated::hex64`; the numbers version 1
+wrote are still read). An older build drops a record of a version it does not know, and with it the drawn design: accepted
+([compatibility policy](../legacy.md)).
+
+Follow-ups done after J5 (`src/generators/fit_joints/{memo,seed}.rs`). The last detections and fits are kept per thread
+and found by comparing the whole design, the settings and the thickness, so the plan, the window and the overlay share
+one detection and one fit per typed value, and moving the selected set fits nothing. A new set made of shapes that are
+members of a fitted set starts from that set's drawn design, put where the set stands (`seed`), so adding a shape keeps
+the drawing; a set changed since is taken as it is, with a warning in the plan. A whole plain group that is fitted stays
+that group (`commands::fit_joints::regroup`). A member's point may lie 12 µm from where the frame puts it (the rounding of
+about a hundred turns since the last fit). A set that cannot be found says why in the window and can be fitted afresh
+from its shapes as they are (`commands::fit_joints::fit_afresh`).
 
 ### Interface (J5)
 
@@ -158,6 +176,9 @@ waits for Ext 6.
 - **S4 Name.** "Fit joints" in the app; `fit_joints` in the code (`src/fit_joints/`, `tools::fit_joints`, the `fit_joints` generator, the `joints` overlay).
 - **S5 Test corpus.** slotfit's sample designs (`box-3mm.svg`, `egg-crate-3mm.dxf`) and their expected counts
   in `tests/fixtures/fit_joints/`, plus designs made by PatioCNC's own Box and Fingers tools.
+- **S6 Features without a mate.** A feature without a mate starts switched off (maintainer, 2026-12-17): a lone hole,
+  step or boss about a sheet in size is more often a feature of its own than half a joint. slotfit goes by confidence
+  alone. Features in a recognised joint keep the confidence rule.
 
 ## Increments
 

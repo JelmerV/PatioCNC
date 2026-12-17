@@ -24,7 +24,13 @@ pub struct Part {
     /// The quarter turns (0–3, counter-clockwise) that bring the part into its canonical frame for keys: more than one
     /// when the part looks the same turned.
     pub turns: Vec<u8>,
+    /// The outline's lower-left corner and size (µm) after 0 to 3 quarter turns: what every key of the part starts from,
+    /// kept so that a key does not read the whole outline again.
+    frames: [Frame; 4],
 }
+
+/// A lower-left corner and a size (µm).
+type Frame = ([i64; 2], [i64; 2]);
 
 impl Part {
     pub fn outline(&self) -> &Contour {
@@ -85,8 +91,13 @@ pub fn build(loops: &[LoopData], parallel_tolerance_deg: f64) -> Vec<Part> {
         holes.sort_by(|a, b| reading_order(a.bbox(), b.bbox()).then(a.source.cmp(&b.source)));
         let mut contours = vec![outer];
         contours.extend(holes);
-        let turns = canonical_turns(&contours);
-        parts.push(Part { contours, turns });
+        let frames = [0u8, 1, 2, 3].map(|t| frame(&contours[0], t));
+        let turns = canonical_turns(&contours, &frames);
+        parts.push(Part {
+            contours,
+            turns,
+            frames,
+        });
     }
     parts.sort_by(|a, b| {
         reading_order(a.bbox(), b.bbox()).then(a.contours[0].source.cmp(&b.contours[0].source))
@@ -154,7 +165,7 @@ fn round_to(v: i64, step: i64) -> i64 {
 }
 
 /// The outline's lower-left corner and size (µm) after `turns` quarter turns.
-fn frame(outline: &Contour, turns: u8) -> ([i64; 2], [i64; 2]) {
+fn frame(outline: &Contour, turns: u8) -> Frame {
     let pts: Vec<[i64; 2]> = outline.pts.iter().map(|p| turned(*p, turns)).collect();
     let [x0, y0, x1, y1] = super::segments::bbox(&pts);
     ([x0, y0], [x1 - x0, y1 - y0])
@@ -178,14 +189,14 @@ fn key_points(pts: &[[i64; 2]], turns: u8, ll: [i64; 2]) -> Vec<[i64; 2]> {
 
 /// The quarter turns whose view of the part (size and every point, rounded as for keys) is the smallest. A turned copy of
 /// the part has the same views, in another order, so its canonical frame is the same.
-fn canonical_turns(contours: &[Contour]) -> Vec<u8> {
+fn canonical_turns(contours: &[Contour], frames: &[Frame; 4]) -> Vec<u8> {
     let all: Vec<[i64; 2]> = contours
         .iter()
         .flat_map(|c| c.pts.iter().copied())
         .collect();
     let views: Vec<([i64; 2], Vec<[i64; 2]>)> = (0..4u8)
         .map(|t| {
-            let (ll, size) = frame(&contours[0], t);
+            let (ll, size) = frames[t as usize];
             let size = [
                 round_to(size[0], KEY_SIZE_UM),
                 round_to(size[1], KEY_SIZE_UM),
@@ -204,10 +215,20 @@ fn canonical_turns(contours: &[Contour]) -> Vec<u8> {
 /// turned (by quarter turns) or copied part has the same key. When the part looks the same turned, the smallest key of
 /// those turns is used, so things that a symmetry swaps share a key, as identical parts do.
 pub fn key(part: &Part, kind: &str, points: &[[i64; 2]]) -> u64 {
-    part.turns
+    key_in(&part.turns, |t| part.frames[(t % 4) as usize], kind, points)
+}
+
+/// [`key`] with the frames read from the outline on every call, as it was before they were kept: the tests compare.
+#[cfg(test)]
+pub(crate) fn key_from_outline(part: &Part, kind: &str, points: &[[i64; 2]]) -> u64 {
+    key_in(&part.turns, |t| frame(part.outline(), t), kind, points)
+}
+
+fn key_in(turns: &[u8], frame_of: impl Fn(u8) -> Frame, kind: &str, points: &[[i64; 2]]) -> u64 {
+    turns
         .iter()
         .map(|&t| {
-            let (ll, size) = frame(part.outline(), t);
+            let (ll, size) = frame_of(t);
             let mut f = Fp::default();
             f.bytes(kind.as_bytes());
             f.u64(round_to(size[0], KEY_SIZE_UM) as u64);

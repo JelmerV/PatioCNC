@@ -11,11 +11,13 @@ use super::{
     RegenPlan, SetScope,
 };
 use crate::i18n::{n_, tr, tr_f};
+use crate::ids::ObjectId;
 use crate::model::{
     Generated, LoopData, ProjectData, ReliefProfile, ReliefRecord, ReliefSource, ShapeGroup,
 };
 use crate::reliefshapes::{self, Params, Profile};
 use crate::settings::{Choice, DefaultValue, FieldKind, FieldSpec, FieldValue, Values, When};
+use std::collections::HashMap;
 
 /// The relief generator.
 pub struct Reliefs;
@@ -186,9 +188,10 @@ pub fn record_params(r: &ReliefRecord) -> Params {
 /// differ from the one written in its last bit), the profile by a number of its own, and `inputs_are_pinned` holds the value.
 pub fn inputs(loops: &[LoopData], r: &ReliefRecord) -> u64 {
     let len = |mm: f64| (mm * 1e6).round() as i64 as u64;
+    let by_id = by_id(loops);
     let mut fp = crate::fingerprint::Fp::default();
     for s in &r.sources {
-        match loops.iter().find(|l| l.id == s.shape) {
+        match by_id.get(&s.shape) {
             Some(l) => {
                 fp.u64(l.pts.len() as u64);
                 for p in &l.pts {
@@ -211,15 +214,26 @@ pub fn inputs(loops: &[LoopData], r: &ReliefRecord) -> u64 {
     fp.finish()
 }
 
+/// The shapes by id (the first of an id, as a search from the front finds it): each source is looked up once, however
+/// many shapes and sources there are.
+fn by_id(loops: &[LoopData]) -> HashMap<ObjectId, &LoopData> {
+    let mut m = HashMap::with_capacity(loops.len());
+    for l in loops {
+        m.entry(l.id).or_insert(l);
+    }
+    m
+}
+
 /// The relief of the sources of `r` as they are now, and its record with the new fingerprint.
 pub fn build(
     loops: &[LoopData],
     r: &ReliefRecord,
 ) -> Result<(crate::model::Relief, ReliefRecord), String> {
+    let by_id = by_id(loops);
     let shapes: Vec<&LoopData> = r
         .sources
         .iter()
-        .filter_map(|s| loops.iter().find(|l| l.id == s.shape))
+        .filter_map(|s| by_id.get(&s.shape).copied())
         .collect();
     let relief = reliefshapes::from_shapes(&shapes, &record_params(r), tr("Shapes"))?;
     let rec = ReliefRecord {
@@ -316,12 +330,20 @@ impl DynGenerator for Reliefs {
             }
             r.margin = p.margin;
         }
+        // the raster is the heavy part and cannot be stopped halfway: a rebuild cancelled before it never starts it, and
+        // one cancelled during it stops here
+        if ctx.cancelled() {
+            return Err(RegenError::Cancelled);
+        }
         let (relief, rec) = build(ctx.loops(), &r).map_err(|e| {
             RegenError::Unfit(tr_f(
                 "The relief cannot be rebuilt: {why} It stays as it was.",
                 &[("why", &e)],
             ))
         })?;
+        if ctx.cancelled() {
+            return Err(RegenError::Cancelled);
+        }
         Ok(RegenPlan {
             relief: Some(relief),
             group: Some(ShapeGroup {

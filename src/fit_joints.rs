@@ -77,7 +77,7 @@ pub struct Settings {
     /// A measure belongs to a thickness group when it is within max(this (mm), `match_tolerance_ratio` × design) of it.
     pub match_tolerance_mm: f64,
     pub match_tolerance_ratio: f64,
-    /// Features less sure than this start switched off.
+    /// Features less sure than this start switched off (as do features without a mate, however sure).
     pub min_confidence: f64,
 }
 
@@ -152,6 +152,16 @@ pub struct Detection {
     pub features: Vec<Feature>,
     /// Ordered by kind, then by their first feature.
     pub mates: Vec<Mate>,
+}
+
+impl Detection {
+    /// Switches on the features with these keys (every copy of each): the person's choice for a feature that starts off,
+    /// one without a mate or one detection is not sure of. A fit of this detection then adjusts them.
+    pub fn switch_on(&mut self, keys: &std::collections::BTreeSet<u64>) {
+        for f in self.features.iter_mut().filter(|f| keys.contains(&f.key)) {
+            f.enabled = true;
+        }
+    }
 }
 
 /// The features of the parts in the thickness groups, with their keys, confidence and mates.

@@ -890,3 +890,64 @@ fn scripted_gcode_goes_through_the_independent_move_and_atc_checks() {
     }
     let _ = fs::remove_dir_all(&t);
 }
+
+/// A relief built from one circle and a 3D relief operation that carves it.
+fn relief_from_a_circle() -> (
+    patiocnc_core::document::Document,
+    patiocnc_core::selection::Selection,
+) {
+    use patiocnc_core::commands::{regen, scripted};
+    let mut f = patiocnc_core::shapes::blank_project();
+    f.data.loops = vec![patiocnc_core::shapes::new_circle([40.0, 40.0], 8.0, None)];
+    patiocnc_core::ids::normalize(&mut f.data);
+    let sel: patiocnc_core::selection::Selection = f.data.loops.iter().map(|l| l.id).collect();
+    let mut doc = patiocnc_core::document::Document::new(f, String::new());
+    regen::build_relief(&mut doc, &sel, &Default::default())
+        .unwrap()
+        .value
+        .unwrap();
+    scripted::run(&mut doc, None, |d| {
+        let p = patiocnc_core::shapes::new_op_params(d, patiocnc_core::opkind::OpKind::Relief);
+        let id = patiocnc_core::ids::OperationId::from_wire(d.oid + 1).unwrap();
+        d.ops.push(patiocnc_core::model::Operation {
+            id,
+            name: String::new(),
+            p,
+        });
+    })
+    .unwrap();
+    (doc, sel)
+}
+
+#[test]
+fn a_carved_relief_out_of_date_with_its_shapes_blocks_cli_export() {
+    let (mut doc, sel) = relief_from_a_circle();
+    let dir = temp("relief-out-of-date");
+    let input = dir.join("input.project.json");
+    let output = dir.join("out.nc");
+    let args = [input.to_str().unwrap(), "-o", output.to_str().unwrap()];
+    // up to date: the relief does not hold the export
+    fs::write(&input, patiocnc_core::save_project(doc.file()).unwrap()).unwrap();
+    let result = run(&args, &dir);
+    assert!(result.status.success(), "{}", stderr(&result));
+    assert!(output.exists());
+    fs::remove_file(&output).unwrap();
+    // its shape moved since it was built
+    patiocnc_core::commands::translate_selection(&mut doc, &sel, 5.0, 0.0).unwrap();
+    fs::write(&input, patiocnc_core::save_project(doc.file()).unwrap()).unwrap();
+    let result = run(&args, &dir);
+    let error = stderr(&result);
+    assert_eq!(result.status.code(), Some(1), "{error}");
+    assert!(
+        error.contains("The relief was built from shapes that have changed since"),
+        "{error}"
+    );
+    assert!(!output.exists());
+    assert!(result.stdout.is_empty());
+    // kept as it is: export goes on
+    patiocnc_core::commands::regen::keep_relief_as_built(&mut doc).unwrap();
+    fs::write(&input, patiocnc_core::save_project(doc.file()).unwrap()).unwrap();
+    let result = run(&args, &dir);
+    assert!(result.status.success(), "{}", stderr(&result));
+    assert!(output.exists());
+}

@@ -486,3 +486,29 @@ fn fit_joints_makes_a_set_in_one_step_and_opened_on_it_fits_it_again_with_a_new_
     assert!(!a.tools.host.is_open(fj::ID), "OK closes it");
     assert_eq!(a.doc.selection(), &members);
 }
+
+#[test]
+fn fit_joints_says_why_a_changed_set_shows_nothing_and_fits_it_afresh() {
+    use patiocnc_core::tools::fit_joints::{self as fj, Lost};
+    let mut a = crate::fitjoints::box_sample();
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    frame(&mut a);
+    assert!(a.apply_shape_tool(fj::ID));
+    let members = a.doc.selection().clone();
+    let key = a.doc.data().groups[0].id;
+    a.edit(None, |d| d.loops[0].pts[0] += 2000);
+    a.doc.set_selection(members);
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    frame(&mut a);
+    assert_eq!(a.tools.host.editing(), Some(key));
+    let lost = a.joint_marks().as_ref().as_ref().and_then(|f| f.lost);
+    assert_eq!(lost, Some(Lost::Changed));
+    let steps = a.doc.history().undo_len();
+    assert!(a.fit_joints_afresh(key));
+    assert_eq!(a.doc.history().undo_len(), steps + 1, "one step");
+    assert!(!a.tools.host.is_open(fj::ID));
+    let f = a.joint_marks();
+    let f = f.as_ref().as_ref().expect("still a fitted set");
+    assert_eq!((f.set, f.lost), (Some(key), None));
+    assert!(f.marks.iter().all(|m| !m.lines.is_empty()));
+}

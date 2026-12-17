@@ -58,41 +58,82 @@ pub fn fit_selection(
     sel: &Selection,
     p: &FitParams,
 ) -> Result<Outcome<Result<FitReport, String>>, EditError> {
-    super::run(doc, Some(tr("Fit joints")), |w| {
-        let shapes: Vec<&LoopData> = crate::ids::positions(w, sel)
-            .into_iter()
-            .filter_map(|i| w.loops.get(i))
-            .filter(|l| l.closed() && l.pt.is_none())
+    super::run(doc, Some(tr("Fit joints")), |w| fit_shapes(w, sel, p, true))
+}
+
+/// Fit afresh from the shapes as they are: the way out for a fitted set that can no longer be fitted again from its drawing
+/// (changed since it was fitted, or fitted by a version whose record this one cannot follow). The shapes of the fitted set
+/// of group `key` in the drawing, as they are now, become the set's design as drawn; their joints are detected and fitted
+/// with `p`, and the group keeps its id, name and lock with the new record in place of the old one. One undo step. Returns
+/// why nothing was made, if so.
+pub fn fit_afresh(
+    doc: &mut Document,
+    key: i64,
+    p: &FitParams,
+) -> Result<Outcome<Result<FitReport, String>>, EditError> {
+    super::run(doc, Some(tr("Fit joints afresh")), |w| {
+        let set = w
+            .groups
+            .iter()
+            .any(|g| g.id == key && matches!(g.generated, Some(Generated::FitJoints(_))));
+        if !set {
+            return Err(tr("These shapes are not a fitted set.").to_string());
+        }
+        let sel: Selection = w
+            .loops
+            .iter()
+            .filter(|l| l.grp == Some(key))
+            .map(|l| l.id)
             .collect();
-        if let Some(why) = refuse(w, sel, &shapes) {
-            return Err(why.to_string());
+        fit_shapes(w, &sel, p, false)
+    })
+}
+
+/// The closed shapes of `sel` made a fitted set with `p`; `drawn`: members of fitted sets start from their drawing
+/// (`generators::fit_joints::seed`), otherwise every shape is taken as it is.
+fn fit_shapes(
+    w: &mut ProjectData,
+    sel: &Selection,
+    p: &FitParams,
+    drawn: bool,
+) -> Result<FitReport, String> {
+    let shapes: Vec<&LoopData> = crate::ids::positions(w, sel)
+        .into_iter()
+        .filter_map(|i| w.loops.get(i))
+        .filter(|l| l.closed() && l.pt.is_none())
+        .collect();
+    if let Some(why) = refuse(w, sel, &shapes) {
+        return Err(why.to_string());
+    }
+    let design = if drawn {
+        fitted::seed(&w.loops, &w.groups, &shapes).design
+    } else {
+        shapes.into_iter().cloned().collect()
+    };
+    let (rec, made, done) = fitted::make(&design, p, w.stock.t);
+    let (det, out) = (&done.detection, &done.fitted);
+    if det.features.is_empty() {
+        return Err(tr("No joints were found in these shapes.").to_string());
+    }
+    let count = |f: fn(&FeatureOutcome) -> bool| out.outcomes.iter().filter(|o| f(o)).count();
+    let members: Vec<ObjectId> = made.iter().map(|l| l.id).collect();
+    for l in made {
+        if let Some(x) = w.loops.iter_mut().find(|x| x.id == l.id) {
+            *x = l;
         }
-        let seed = fitted::seed(&w.loops, &w.groups, &shapes);
-        let (rec, made, done) = fitted::make(&seed.design, p, w.stock.t);
-        let (det, out) = (&done.detection, &done.fitted);
-        if det.features.is_empty() {
-            return Err(tr("No joints were found in these shapes.").to_string());
-        }
-        let count = |f: fn(&FeatureOutcome) -> bool| out.outcomes.iter().filter(|o| f(o)).count();
-        let members: Vec<ObjectId> = made.iter().map(|l| l.id).collect();
-        for l in made {
-            if let Some(x) = w.loops.iter_mut().find(|x| x.id == l.id) {
-                *x = l;
-            }
-        }
-        let key = regroup(
-            w,
-            &members,
-            tr("Fit joints").to_string(),
-            Generated::FitJoints(rec),
-        );
-        Ok(FitReport {
-            key,
-            features: det.features.len(),
-            adjusted: count(|o| matches!(o, FeatureOutcome::Adjusted { .. })),
-            unchanged: count(|o| matches!(o, FeatureOutcome::Unchanged(_))),
-            refused: count(|o| matches!(o, FeatureOutcome::Refused { .. })),
-        })
+    }
+    let key = regroup(
+        w,
+        &members,
+        tr("Fit joints").to_string(),
+        Generated::FitJoints(rec),
+    );
+    Ok(FitReport {
+        key,
+        features: det.features.len(),
+        adjusted: count(|o| matches!(o, FeatureOutcome::Adjusted { .. })),
+        unchanged: count(|o| matches!(o, FeatureOutcome::Unchanged(_))),
+        refused: count(|o| matches!(o, FeatureOutcome::Refused { .. })),
     })
 }
 
@@ -317,4 +358,38 @@ pub fn edit_fit_set(
         })
         .unwrap_or(1);
     refit_set(doc, SetScope::Drawing, key, &tp.fit_params(groups))
+}
+
+/// The Fit joints window's way out for a set it cannot fit again from its drawing: [`fit_afresh`] for the set of group `key`
+/// with the form's `values` (the same settings for every thickness group its shapes have). One undo step. Returns the
+/// note: why nothing was made.
+pub fn afresh_fit_set(
+    doc: &mut Document,
+    key: i64,
+    values: &Values,
+) -> Result<Outcome<Option<String>>, EditError> {
+    let tp = match crate::tools::fit_joints::params(values) {
+        Ok(tp) => tp,
+        Err(e) => {
+            return Ok(Outcome {
+                value: Some(e.message()),
+                changed: Default::default(),
+                revision: doc.edit_ver(),
+            })
+        }
+    };
+    let shapes: Vec<LoopData> = doc
+        .data()
+        .loops
+        .iter()
+        .filter(|l| l.grp == Some(key))
+        .cloned()
+        .collect();
+    let p = tp.fit_params(tp.groups_in(&shapes));
+    let o = fit_afresh(doc, key, &p)?;
+    Ok(Outcome {
+        value: o.value.err(),
+        changed: o.changed,
+        revision: o.revision,
+    })
 }

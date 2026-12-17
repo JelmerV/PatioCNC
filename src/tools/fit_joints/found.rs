@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use super::{params, Params};
 use crate::commands::fit_joints::selected_fit_set;
 use crate::fit_joints::{segments, Detection, Feature, FeatureKind, Fit, Outcome, Skip, Status};
-use crate::generators::fit_joints::{self as fitted, FitParams};
+use crate::generators::fit_joints::{self as fitted, FitParams, Lost};
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::ids::ObjectId;
 use crate::model::{Generated, LoopData, ProjectData};
@@ -76,6 +76,9 @@ pub struct Found {
     pub summary: String,
     pub marks: Vec<Mark>,
     pub rows: Vec<Row>,
+    /// Why the fitted set cannot be found where it stands, when it cannot: its marks are then not on the drawing, and it
+    /// can only be fitted afresh from its shapes as they are (`commands::fit_joints::fit_afresh`).
+    pub lost: Option<Lost>,
 }
 
 /// The name of a kind, as the window's list and the overlay's hover say it.
@@ -318,7 +321,7 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
     let (design, members, reversed, p, set): (
         Vec<LoopData>,
         Vec<&LoopData>,
-        Option<bool>,
+        Result<bool, Lost>,
         FitParams,
         Option<i64>,
     ) = match selected_fit_set(d, sel) {
@@ -336,7 +339,7 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
             (
                 design,
                 members,
-                fitted::reversed(&d.loops, g, rec).ok(),
+                fitted::reversed(&d.loops, g, rec),
                 p,
                 Some(key),
             )
@@ -354,7 +357,7 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
             // as the plan takes them: shapes fitted before start from their drawing
             let design = fitted::seed(&d.loops, &d.groups, &members).design;
             let p = t.fit_params(t.groups_in(&design));
-            (design, members, Some(false), p, None)
+            (design, members, Ok(false), p, None)
         }
     };
     let done = fitted::memo::fitted(&design, &p, d.stock.t);
@@ -367,7 +370,7 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
         .map(|(i, f)| Mark {
             kind: f.kind,
             key: f.key,
-            lines: reversed.map_or_else(Vec::new, |rev| lines(&det, f, &raw, &members, rev)),
+            lines: reversed.map_or_else(|_| Vec::new(), |rev| lines(det, f, &raw, &members, rev)),
             measure_mm: f.measure_mm,
             state: state(f, out.outcomes.get(i)),
             mates: f.mates.clone(),
@@ -375,8 +378,9 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
         .collect();
     Some(Found {
         set,
-        summary: summary(&det, &marks),
-        rows: rows(&det, &marks, &p),
+        summary: summary(det, &marks),
+        rows: rows(det, &marks, &p),
         marks,
+        lost: reversed.err(),
     })
 }

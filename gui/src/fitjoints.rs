@@ -69,6 +69,20 @@ impl App {
         let Some(f) = found.as_ref() else {
             return;
         };
+        // a set that cannot be fitted again from its drawing: why, and the way out
+        if let (Some(lost), Some(key)) = (f.lost, f.set) {
+            crate::msg::line(ui, crate::app::Level::Warning, lost.text());
+            if ui
+                .button(tr("Fit afresh from the shapes as they are"))
+                .on_hover_text(tr(
+                    "Takes the shapes as they are now as the design and fits their joints with these settings. The earlier drawing of this set is given up; one step to undo.",
+                ))
+                .clicked()
+            {
+                self.fit_joints_afresh(key);
+                return;
+            }
+        }
         if f.rows.is_empty() {
             return;
         }
@@ -145,6 +159,28 @@ impl App {
                 &FieldContext::default(),
             );
         }
+    }
+}
+
+impl App {
+    /// "Fit afresh from the shapes as they are" for the fitted set of group `key`: one step; the window closes when it
+    /// changed something, and says why when it did not.
+    pub(crate) fn fit_joints_afresh(&mut self, key: i64) -> bool {
+        let Some(values) = self.tools.host.values_of(fj::ID) else {
+            return false;
+        };
+        let ver = self.doc.edit_ver();
+        let done =
+            patiocnc_core::commands::fit_joints::afresh_fit_set(&mut self.doc, key, &values);
+        let note = self.command(done).flatten();
+        let changed = self.doc.edit_ver() != ver;
+        if let Some(m) = note {
+            self.tools.note = Some((fj::ID.0, m));
+        }
+        if changed {
+            self.tools.host.close();
+        }
+        changed
     }
 }
 

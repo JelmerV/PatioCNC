@@ -1,7 +1,7 @@
 //! Built-in file inputs. Catalogue order is priority, including ties between probes.
 //! Drawing bounds and warnings live on Imported, model extents on Mesh::size.
 use crate::{
-    i18n::{n_, tr},
+    i18n::{n_, tr, tr_f},
     relief::Mesh,
     svg::Imported,
 };
@@ -57,7 +57,7 @@ pub static FORMATS: &[Importer] = &[
                 .with_guessed_format()
                 .map_err(|e| e.to_string())?
                 .into_dimensions()
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| tr_f("Could not read the picture: {e}", &[("e", &e)]))?;
             Ok(Artifact::Bitmap { bytes, pixels })
         },
     },
@@ -169,6 +169,8 @@ pub fn read(path: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| e.to_string())?;
     Ok(bytes)
 }
+
+pub mod passes;
 
 /// Unzip gzip-compressed SVG (`.svgz`, or any SVG that starts with the gzip header) under the same limit as a plain
 /// file: usvg would otherwise unzip it with no bound. Other bytes pass through.

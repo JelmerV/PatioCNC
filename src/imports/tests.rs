@@ -29,7 +29,15 @@ fn new_format_and_probe_ties_use_registration_order() {
         extensions: &["new"],
         filter: None,
         probe,
-        decode: |_| Err("first".into()),
+        decode: |_| {
+            Ok(Artifact::Drawing(Imported {
+                loops: vec![crate::shapes::new_rect([0., 0.], [2., 3.], 0., None)],
+                layers: vec![],
+                width_mm: 2.,
+                height_mm: 3.,
+                warnings: vec![],
+            }))
+        },
     };
     let formats = [
         fake("one", Some((|b: &[u8]| b == b"a") as fn(&[u8]) -> bool)),
@@ -39,10 +47,9 @@ fn new_format_and_probe_ties_use_registration_order() {
         },
     ];
     assert_eq!(extensions(&formats, Kind::Drawing), ["new"]);
-    assert_eq!(
-        decode(&formats, "p.NEW", vec![b'a']).err().unwrap(),
-        "first"
-    );
+    let imported = drawing(decode(&formats, "p.NEW", vec![b'a']).unwrap()).unwrap();
+    assert_eq!(imported.loops.len(), 1);
+    assert!(passes::inspect(passes::PASSES, &imported).is_empty());
     assert_eq!(decode(&formats, "p.new", vec![]).err().unwrap(), "second");
 }
 
@@ -99,6 +106,20 @@ fn oversized_file_rejected_before_decode() {
     drop(file);
     std::fs::remove_file(p).unwrap();
     assert_eq!(result.err(), Some(too_large()));
+}
+
+#[test]
+fn compressed_svg_uses_the_drawing_adapter() {
+    // A gzipped SVG containing one 8 by 6 rectangle.
+    let bytes = vec![
+        31, 139, 8, 0, 0, 0, 0, 0, 2, 3, 179, 41, 46, 75, 87, 168, 200, 205, 201, 43, 182, 85, 202,
+        40, 41, 41, 176, 210, 215, 47, 47, 47, 215, 43, 55, 214, 203, 47, 74, 215, 55, 50, 48, 48,
+        208, 7, 170, 80, 82, 40, 207, 76, 41, 201, 176, 85, 50, 52, 80, 82, 200, 72, 205, 76, 207,
+        40, 1, 179, 237, 108, 138, 82, 147, 75, 96, 146, 22, 8, 57, 51, 37, 125, 59, 27, 144, 78,
+        59, 0, 196, 168, 77, 38, 97, 0, 0, 0,
+    ];
+    let imported = drawing(decode(FORMATS, "compressed.SvGz", bytes).unwrap()).unwrap();
+    assert_eq!(imported.loops.len(), 1);
 }
 
 fn fake(id: &'static str, kind: Kind) -> Importer {

@@ -21,6 +21,7 @@ pub use chrome::Chrome;
 mod edit;
 mod files;
 mod generate;
+mod import;
 pub mod part_edit;
 pub mod session;
 pub use patiocnc_core::history::Scope;

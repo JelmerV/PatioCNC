@@ -54,9 +54,22 @@ Add per-path flip (which end a taper's `in` is on), the canvas showing the side 
 - **Keyframes**: `Profile::Points { pts: [(fraction, depth)] , curve }`, drawn on the side-view preview.
 - **Depth from a picture** along the path.
 
+## After the workspace work
+
+Proposed, asked for by the maintainer (16 December 2026); each changes the project model and CAM, so each needs its own plan,
+compatibility rule and goldens before it is claimed. Neither is part of the [workspace plan](workspace.md), which only
+leaves room for them.
+
+- **Skip an operation** ([Q1](workspace-layout.md#open-questions)): a per-operation switch that leaves the operation in the
+  project and out of the program, beside the eye that only hides it in the view. To decide: what the export review, the setup
+  sheet, the time and the checks say about a skipped operation, and how an older version reads the file.
+- **A depth that follows the stock** ([Q2](workspace-layout.md#open-questions)): a depth stored as "through the stock" (with
+  an optional overcut) instead of a number, so a thickness change carries it. To decide: the stored form beside today's
+  number, what an older version reads, and how the form shows the resolved value.
+
 ## Deferred interaction and design ideas
 
-Coordinate layout changes with the [workspace proposal](workspace.md).
+Coordinate layout changes with the [workspace plan](workspace.md).
 
 - Wayland: the maximized state is not read from the compositor (under X11 it is, `gui/src/wmstate.rs`, 0.7.5), so a window the compositor maximizes or restores can show the wrong title-bar button there.
 - A narrow window (tiled to half the screen, below about 914 points) hides both side panels and cannot show either; a panel could be shown over a narrower drawing.

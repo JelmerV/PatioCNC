@@ -1,0 +1,26 @@
+# Design and dimensioning
+
+## Understand what the object must do
+
+Record the object in use. For a tray, check insertion and finger access. For a sign, check the reading distance and exact lettering. For a joint, identify the mating face, insertion direction and measured material thickness. Mark which dimensions are fixed, which can vary and which depend on another feature.
+
+A reference image establishes style and relative placement. Recover dimensions only from reliable measurements in the same plane. For perspective views, ask for a dimensioned sketch if accuracy depends on it. Keep uncertainty visible instead of treating pixels as a tolerance.
+
+## Construct from a datum
+
+1. Declare units, orientation and a local datum such as the lower left of the finished outline. Record how it maps to the blank. The machine work zero is a separate setup choice.
+2. Sketch the largest functional envelope first. Include the case, fastener head, plug, cable or tool that needs room. Allow for insertion and removal as well as the final position.
+3. Derive shared edges from a small set of dimensions. For two pockets with equal side margins, `right width = finished width − 2 × margin − divider − left width`. Close the dimension chain in both axes. If the remainder is too small, show the shortfall and propose one change.
+4. Check the narrowest remaining web, the bottom under the deepest cut and any overlap between opposite faces. A positive remainder alone does not establish strength. Consider grain direction, tolerances, material defects, loads and any stock removed by surfacing.
+5. For a rounded pocket check the actual corner arcs. Bounding boxes alone can admit a square insert whose corners collide. Test the clearance envelope against the usable interior. For a straight-sided pocket milled with a cylindrical cutter, a smaller internal radius than the cutter radius needs a different solution.
+
+Keep these relationships in the handoff unless Patio stores them as a native feature. Do not promise that arbitrary formulas will regenerate on edit.
+
+## Give the design a visual structure
+
+- Choose a primary element. Align secondary features to its edges or centreline and let the negative space separate functions. Prefer a repeated inset over several nearly equal gaps.
+- Use a small family of radii. For a constant inset around a rounded corner, start with the outside radius minus the inset. Recheck the inner radius against the cutter and local wall thickness.
+- For lettering, confirm spelling and font availability. Review spacing, counters and stroke widths at finished scale. Compare the cut preview with the drawing because a V-bit changes line width with depth.
+- For a pattern, inspect both ends, count the repeats and check boundary fragments. Keep grain direction and part orientation fixed where they matter. Reject a denser nest if the tool or holding scheme needs the space.
+
+Evaluate alternatives against the same hard constraints. Pick the simplest workable layout. Show a second option only when it changes fit, appearance, material use or machining enough to matter.

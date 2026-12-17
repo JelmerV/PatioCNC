@@ -38,7 +38,7 @@ Inventory `plan.rs` job/ordering/cut routines, `geom`, `dressup`, pocket/profile
 
 ## R4.5 — Curve/kernel coordination and closeout
 
-The [curve work](#curve-proposal) (CV1–CV4: one authoritative curve model, bounded flattening, imports, native arc pilot) is independent feature work with its own correctness gates; do not block the R4 refactor on a complete curve kernel. [Bore](#bore-a-new-strategy-through-the-registry) is specified separately. Verify post capability and reader independence after any IR extension. Document new generation stages, cancellation boundaries, cache-key semantics and diagnostics contract; remove migration shims only after consumer audit.
+The [curve work](#curve-proposal) (CV1–CV4: one authoritative curve model with native Béziers, bounded flattening, design/import, and verified CAM accuracy) is independent feature work with its own correctness gates; do not block the R4 refactor on a complete curve kernel. [Bore](#bore-a-new-strategy-through-the-registry) is specified separately. Verify post capability and reader independence after any IR extension. Document new generation stages, cancellation boundaries, cache-key semantics and diagnostics contract; remove migration shims only after consumer audit.
 
 ## Roadmap and gates
 
@@ -139,95 +139,38 @@ Evidence:    <at the end>
 
 ## Curve proposal
 
-Requires the [R2.2 geometry vocabulary](model.md#r22--geometry-vocabulary-not-a-second-geometry-kernel). Coordinate import and editing with Document and Parts. Bore must land before CV3. Model and kernel decisions come first, then phases CV1–CV4. The kernel evaluation and any additional medial provider remain optional.
+The maintainer requested editable native Béziers and arcs together with measurable machining-accuracy improvements on 17 December 2026. The [native curves sprint](native-curves.md) supersedes this arc-only proposal. Its geometry/persistence, [package contracts](native-curves-work.md) and [accuracy specification](native-curves-accuracy.md) now own CV0–CV4. It preserves the R2.2, Document, polygon-kernel and existing Bore/native-arc contracts; no competing curve model or second toolpath pipeline. The headings below retain existing links. The sprint is proposed, not authorized to start.
 
 ### Curve model: one source of truth
 
-The useful new geometry proposal is a contour with straight segments and circular arcs. A bulge is `tan(sweep/4)` for the segment to the next vertex; positive is CCW in a right-handed Y-up frame. A full circle needs multiple non-degenerate arcs. Nonuniform scale/shear transforms a circle into an ellipse, so a circular-bulge representation must flatten or use an explicitly supported alternative, not pretend the transformed curve is still circular.
-
-Proposed types (adapt to current IDs, units and document schema):
-
-```rust
-struct CurveVertex { xy_mm: [f64; 2], bulge: f64 }
-struct CurveContour { vertices: Vec<CurveVertex>, closed: bool }
-// Existing ShapeId / u64 is reused, including reserved expanded-ID policy.
-```
-
-Use a transient curve representation in the first phases, and only introduce persistence after review. Keep integer-micrometre `LoopData.pts` as the existing production input until the relevant strategy explicitly opts in. If both representations are persisted, designate one authoritative per shape: native contour when present, polyline otherwise. The polyline is a derived compatibility/rendering cache for native curves, never an independently editable second geometry. All edits, transforms and import paths must preserve this invariant. A destructive operation unable to preserve curves must explicitly output a polyline and clear curve metadata, not leave stale native arcs. Document undo/redo and Parts/array expansion must preserve or invalidate curves atomically; stable shape ID is not a substitute for geometry identity.
-
-Implement validated finite input, bounded subdivisions, an explicit chord-error budget, endpoint continuity and deterministic quantization. No hardcoded minimum angular step may violate the requested tolerance. Reject nonfinite or invalid tolerances. Test positive/negative bulges, semicircles, arcs >180 degrees, very small/large radii, near-zero bulges, degenerate chords, reversing closed/open contours, mirrored transforms and full circles. Independent tests should measure maximum sagitta, not just check that points lie on the source circle. Include micrometre rounding in the error budget. Reuse existing curve math where sound; evaluate dependencies only after a gap is shown.
+See [geometry, persistence and editing](native-curves.md#geometry-persistence-and-editing-contract). The new model supports lines, exact circular arcs and cubic Béziers, with one authority per contour and approved versioned persistence.
 
 ### Kernel and native arc emission are incremental
 
-Keep `clip`/`i_overlay` and integer paths for polygon booleans, V-carve Voronoi and current offsets. A single `flatten_for_kernel(tolerance)` conversion should be shared once curve data is adopted. Do not import the old `clipper-sys` assumption or add an alternate geometry kernel merely for abstractness. `cavalier_contours` (arc-aware offsets/booleans) and `kurbo` (curve utilities) are evaluation candidates, not mandated dependencies. Benchmark robustness with islands, concave regions, tiny edges and realistic drawings before adoption.
-
-`Program::Event::Arc` already exists. `OpPath::Seg` currently represents straight moves; if a native arc pilot needs it, introduce a compact arc variant compatible with current `PathBuilder`, shared emitter, source maps and replay. Respect the existing 48-byte `Item` size guard (e.g. boxed arc payload if justified), post capabilities, helical support restrictions, chord tolerance, rounding, direction and max sweep. Derive time/move representations through a shared and tested expansion, and prevent arc fitting from refitting already exact arcs. For unsupported posts, lower to bounded line segments once, never emit unsupported syntax. Do not claim V-carve parabolic branches can be exported as exact circular arcs.
+See [curve-aware CAM and accuracy](native-curves-accuracy.md#cam-accuracy-is-a-release-gate-not-a-follow-up). Keep the existing polygon kernel and Bore arc IR; prove bounded lowering and independent readback. General curved kernel adoption remains conditional, but machining accuracy is mandatory.
 
 ### CV1 — Curve geometry foundation (M)
 
-**Dependencies:** R4.0 baseline; independent of R4.1–R4.3 where interfaces do not overlap. **Files:** suggested `src/geometry/contour.rs`, `src/geometry/flatten.rs`, `tests/curve_geometry.rs`; use the geometry crate if extraction has landed.
-
-- Implement validated line/arc contour types, segment iteration, length, signed area, reversal, rigid transforms, uniform scaling and reflection. Avoid duplicating existing ID and unit types.
-- Implement bounded flattening with chord and quantization tolerances, a vertex budget, and explicit error reporting. Test major arcs and signed bulges, near-zero bulges, exact semicircles, closed seams and invalid input.
-- Implement a polyline adapter from existing `LoopData.pts`; round-trip it without changing point order, duplicates policy or quantization. No persistence or CAM behavior change in this phase.
-- Evaluate whether existing dependencies provide enough curve math. Document any proposed dependency, license, Rust minimum version, binary size and platform/Flatpak impact; do not introduce a dependency solely for architectural symmetry.
-
-**Gate:** independent analytic area/length/sagitta tests; deterministic bounded flattening; existing import outputs and goldens unchanged. No new project schema.
+See [CV1a and CV1b](native-curves-work.md#cv1a--native-contour-math), after CV0 characterization.
 
 ### CV2 — Curve-aware import and design integration (L, split by source)
 
-**Dependencies:** CV1 and stable Document/Parts edit contracts. Coordinate with the importer registry ([editing phase 6](editing.md#phase-6--importers-import-passes-and-checks-m)).
-
-**6a: DXF pilot**
-
-- Add transient curve output for DXF LINE, ARC, CIRCLE and polyline bulges. Preserve existing imported polyline output and metadata exactly while the feature is inactive.
-- Handle INSERT, nested transforms, units, reflections and nonuniform scales; flatten unsupported transformed curves within an explicit tolerance. Preserve layers, path closure, shape assignment and document placement.
-- Add fixture tests for both native contours and legacy-equivalent `pts`. Retain existing protections against malformed angles, unbounded allocation and pathological DXF input.
-
-**6b: SVG pilot**
-
-- Preserve supported circular segments when identifiable reliably; use bounded line approximations for general cubic/quadratic curves, or retain transient source curve data for future work. Do not claim arbitrary Béziers are exact circular arcs.
-- Test transforms, viewBox, unit conversion, fill/closure semantics and existing imported-text behavior. Keep the existing flattening path as default until the integration gate is met.
-
-**6c: document and persistence proposal**
-
-- Write an explicit schema decision for native contours, authority and derived `pts`, including version policy and file-size impact. Obtain approval before changing saved files. Follow the current compatibility policy; do not restore obsolete readers.
-- Route translate/rotate/scale/mirror, duplicate, arrays, Parts, node edits, trim, boolean and offsets through the authoritative geometry contract. Operations that cannot preserve a curve must deliberately replace it with a polyline. Prevent stale curve metadata after every edit.
-- Integrate with stable IDs, command transactions, selection, start-point and tab anchoring, copy/paste, serialization, undo and redo. Use revisions/cache dependencies to invalidate native-curve changes.
-- Audit hit testing, bounds, previews, geometry exports and operation membership. The user must see the actual contour being machined within the documented flattening tolerance.
-
-**Gate:** unchanged default import and G-code output; native metadata retained through supported edits and save/load if persistence is approved; no dual-authority geometry. Existing project fixtures still load per current policy. Add an end-to-end mirrored DXF arc → document → undo/redo → save/reopen regression. Unsupported or lossy operations are explicit and tested.
+See [CV2a–CV2d](native-curves-work.md#cv2a--store-and-edit-native-contours): persistent geometry, curve-aware DXF/SVG import and actual curve authoring/interaction.
 
 ### CV3 — Native arc pilot through existing CAM pipeline (L)
 
-**Dependencies:** CV1/CV2 and [Bore](#bore-a-new-strategy-through-the-registry). Reuse Bore's native arc output if already available.
-
-- Choose a small opt-in pilot: circular on-line operation or existing Bore output, not V-carve or general curved offsets. Establish a fixture and independent expected radii, endpoints, direction and depth.
-- Extend existing `OpPath` only if necessary to represent an exact arc; retain compact item layout and current planner/emitter contracts. Lower to `Program::Event::Arc`; no new post engine.
-- Test metric/imperial conversion, non-default work zero, full circles split according to capabilities, CW/CCW, max sweep, unsupported arcs/helix, machine limits, air lift and split source maps. For posts that cannot emit arcs, use bounded tessellation and verify endpoints and chord error.
-- Keep generation, time estimation, simulation and replay aligned; independent text verification must not depend on generator or post internals. Compare tool-centre path and cutter swept area with reference geometry, not only G-code line counts.
-- Benchmark line count, generation CPU time, memory, output size and estimated motion time. Preserve existing output for non-opt-in operations.
-
-**Gate:** verified exact arcs on capable controllers, bounded fallback on others, correct replay and source mapping, unchanged existing goldens. Any new/changed opt-in goldens require documented rationale and review.
+See [CV3a–CV3d](native-curves-work.md#cv3a--cam-curve-input-and-accuracy-propagation). Native on-line arcs are a pilot, not the sprint endpoint; compensated profiles/pockets, V-carve/inlay and final-text accuracy must pass the new verification specification.
 
 ### CV4 — Geometry-kernel evaluation and closeout (optional M)
 
-**Dependencies:** CV1–CV3. This is a decision gate, not permission for a wholesale kernel replacement.
-
-- Compare current polygon kernel and one candidate arc-aware implementation on profile/pocket fixtures: lines/arcs, holes, acute corners, near-tangent and self-intersecting shapes, large coordinates, negative offsets and narrow channels.
-- Record failure modes, Hausdorff/area error, determinism, time, memory, dependency footprint and licensing. Set per-operation acceptance limits before selecting a candidate.
-- If a clear benefit exists, propose a separate scoped strategy pilot behind opt-in settings, with deliberate reviewed output changes. Otherwise keep `clip`/`i_overlay` and close the evaluation.
-- Assess whether the curve representation reduces preprocessing cost on dense V-carve inputs. V-carve continues to consume validated polygon paths unless a future separate project proves equal or better safety and coverage. Do not weaken the radial margin or change graph pruning as a side effect of curve import.
-- Update `docs/architecture/cam.md`, `docs/features.md`, `docs/testing.md`, roadmap and cross-links. Record the disposition of every historical proposal. The old `plugin-architecture` branch was archived by #55; deleting it is a maintainer decision.
-
-**Gate:** documented adoption/no-adoption decision, no unfinished experimental runtime paths, accepted regression report and all current CI gates green.
+See [CV4a and CV4b](native-curves-work.md#cv4a--kernel-evaluation-and-design-tool-closeout). A separate kernel adoption is optional; the evaluation, implementation closeout, accuracy evidence and integration gate are required.
 
 ## Verification matrix
 
 | ID | Verification | Required in phases | Acceptance |
 |---|---|---|---|
 | V1 | Existing golden matrix and fixtures | All | Byte-identical existing G-code and notes unless explicitly approved for a feature. |
-| V2 | Analytical geometry oracle | A1, Bore, CV1–CV4 | Independent depth, wall clearance, arc area/length and sagitta as appropriate. |
+| V2 | Analytical geometry oracle | A1, Bore, CV0–CV4 | Independent depth, wall clearance, arc area/length, sagitta and full-curve/chord deviation as appropriate. Native curve work also follows its [accuracy gates](native-curves-accuracy.md#verification-and-measurable-improvement). |
 | V3 | Replayed G-code machining safety | A1, R4.2–R4.4, Bore, CV3–CV4 | Tool roles, pass increments, clearance, floor coverage and machine frame correct; no silent incomplete output. |
 | V4 | Cancellation, caches and determinism | A1, R4.1–R4.3, Bore, CV2–CV4 | No stale/cancelled publication; every relevant input changes key; no unrelated invalidation. |
 | V5 | Descriptors and note formatting | R4.1–R4.2 | One source of requirements; conditional fallback and unit/language formatting preserved. |

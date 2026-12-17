@@ -487,6 +487,7 @@ pub fn put(
             locked: false,
             text: None,
             linked: Some(feature),
+            generated: None,
         });
         id
     };

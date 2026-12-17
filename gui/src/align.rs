@@ -332,6 +332,7 @@ mod tests {
                 name: "Text: AB".into(),
                 locked: false,
                 linked: None,
+                generated: None,
                 text: Some(TextSpec {
                     content: "AB".into(),
                     font: "Hack".into(),
@@ -348,6 +349,7 @@ mod tests {
                     shadow: [0.0, 0.0],
                     path: vec![],
                     outside: false,
+                    path_src: None,
                 }),
             })
         });

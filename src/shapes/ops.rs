@@ -58,6 +58,7 @@ pub fn tab_positions(
 /// Makes every reference inside a project point at something that exists: a shape of an operation that is gone belongs to none, hidden
 /// and active operations that are gone are forgotten, and tabs on shapes that are gone are dropped. Undo and redo can bring back a step
 /// that was made when an operation still existed (Edit > Redo of a drawing step after the operation was removed), so it runs after them.
+/// Generator records that no longer hold are dropped (`model::generated::repair`): the set is detached.
 pub fn repair_refs(d: &mut ProjectData) {
     let ids: Vec<OperationId> = d.ops.iter().map(|o| o.id).collect();
     for l in &mut d.loops {
@@ -80,6 +81,7 @@ pub fn repair_refs(d: &mut ProjectData) {
     crate::parts::repair_refs(d, &ids);
     crate::arrays::prune(d);
     repair_layer_refs(d);
+    crate::model::generated::repair(d);
 }
 
 /// Layer references point at layers that exist: a shape (top-level or in a Part) on a layer that is gone is on the first layer, an
@@ -753,17 +755,23 @@ impl GroupCopies {
 }
 
 /// A copy of a placed text's group, for the copy of its letters: same words and settings, a new number, not locked.
-/// `None` when `old` is not a text (a copy of an imported drawing is just loose shapes).
+/// `None` when `old` is not a text (a copy of an imported drawing is just loose shapes). The copy does not follow the
+/// shape the original text follows (it stands elsewhere): it keeps the outline it was set along, as a text made before Ext
+/// 5g does, and no generator record.
 pub fn copy_text_group(d: &mut ProjectData, old: i64) -> Option<i64> {
-    let g = d
+    let mut g = d
         .groups
         .iter()
         .find(|g| g.id == old && g.text.is_some())?
         .clone();
+    if let Some(t) = g.text.as_mut() {
+        t.path_src = None;
+    }
     let id = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
     d.groups.push(crate::model::ShapeGroup {
         id,
         locked: false,
+        generated: None,
         ..g
     });
     Some(id)
@@ -971,6 +979,7 @@ mod group_copy_tests {
             name: "Text: ab".into(),
             locked: true,
             linked: None,
+            generated: None,
             text: Some(spec),
         });
         f.data.groups.push(crate::model::ShapeGroup {
@@ -978,6 +987,7 @@ mod group_copy_tests {
             name: "file.dxf".into(),
             locked: false,
             linked: None,
+            generated: None,
             text: None,
         });
         let id = copy_text_group(&mut f.data, 4).unwrap();

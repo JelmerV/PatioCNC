@@ -353,3 +353,38 @@ fn a_tool_that_left_the_project_is_refused_and_refreshed_to_none() {
     h.set("flag", FieldValue::Bool(true), &ctx).unwrap();
     assert_eq!(h.check(&other), Ok(()));
 }
+
+/// Ext 5g: a form's values saved with a generated set come back as they were; a value the form no longer takes (out of
+/// range, an unknown choice, a cutter that is gone, the wrong kind) and a field the record lacks take the default.
+#[test]
+fn saved_settings_come_back_and_bad_ones_take_the_default() {
+    let tools = ctx_tools();
+    let ctx = FieldContext { tools: &tools };
+    let mut v = Values::defaults(FORM);
+    v.set("len", FieldValue::Length(3.5), &ctx).unwrap();
+    v.set("count", FieldValue::Count(4), &ctx).unwrap();
+    v.set("flag", FieldValue::Bool(false), &ctx).unwrap();
+    v.set("pick", FieldValue::Choice("b"), &ctx).unwrap();
+    v.set("cutter", FieldValue::Tool(Some(tools[0].id.clone())), &ctx)
+        .unwrap();
+    v.set("name", FieldValue::Text("xy".into()), &ctx).unwrap();
+    let saved = v.saved();
+    let json = serde_json::to_string(&saved).unwrap();
+    let back: crate::model::SavedSettings = serde_json::from_str(&json).unwrap();
+    assert_eq!(Values::from_saved(FORM, &back, &ctx), v);
+    let mut bad = saved.clone();
+    use crate::model::SavedValue as S;
+    bad.insert("len".into(), S::Number(1e9));
+    bad.insert("pick".into(), S::Text("zz".into()));
+    bad.insert("cutter".into(), S::Text("gone".into()));
+    bad.insert("flag".into(), S::Number(1.0));
+    bad.insert("count".into(), S::Number(2.5));
+    bad.remove("name");
+    bad.insert("later".into(), S::Bool(true));
+    let d = Values::defaults(FORM);
+    let got = Values::from_saved(FORM, &bad, &ctx);
+    for key in ["len", "pick", "cutter", "flag", "count", "name"] {
+        assert_eq!(got.get(key), d.get(key), "{key}");
+    }
+    assert_eq!(got.get("ang"), v.get("ang"));
+}

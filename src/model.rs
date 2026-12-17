@@ -6,6 +6,12 @@ use crate::modes::{CutDir, XyZero, ZZero};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod generated;
+pub use generated::{
+    BoxRecord, Generated, PlateRef, ReliefProfile, ReliefRecord, ReliefSource, SavedSettings,
+    SavedValue,
+};
+
 fn d_true() -> bool {
     true
 }
@@ -461,6 +467,13 @@ pub struct ShapeGroup {
     /// Settings and source references for a group of derived outlines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked: Option<crate::shapes::linked::Feature>,
+    /// What generated the group's shapes and with what settings, so they can be made again (`generated`, Ext 5g).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "generated::lenient"
+    )]
+    pub generated: Option<Generated>,
 }
 
 /// The settings a text was set with. The shapes of its group are these settings turned into outlines at the
@@ -499,6 +512,11 @@ pub struct TextSpec {
     /// Flow::Shape: the text goes round the outside of the shape instead of along the inside of its edge.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside: bool,
+    /// Flow::Shape: the shape the text follows (in the text's own scope), so it can follow that shape when it changes; `path`
+    /// stays the outline it was last set along. None: the text keeps its copy only (texts made before Ext 5g, or a source
+    /// that is gone).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_src: Option<ObjectId>,
 }
 
 /// A 3D model reduced to a height map (seen from above), carved by relief operations.

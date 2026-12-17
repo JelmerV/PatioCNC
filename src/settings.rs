@@ -388,6 +388,59 @@ impl Values {
         Ok(())
     }
 
+    /// The values as a generated set saves them (`model::SavedSettings`, Ext 5g): every field, by key.
+    pub fn saved(&self) -> crate::model::SavedSettings {
+        use crate::model::SavedValue as S;
+        self.iter()
+            .map(|(f, v)| {
+                let s = match v {
+                    FieldValue::Length(x) | FieldValue::Angle(x) => S::Number(*x),
+                    FieldValue::Count(n) => S::Number(*n as f64),
+                    FieldValue::Bool(b) => S::Bool(*b),
+                    FieldValue::Choice(k) => S::Text((*k).to_string()),
+                    FieldValue::Tool(Some(t)) | FieldValue::Text(t) => S::Text(t.clone()),
+                    FieldValue::Tool(None) => S::None,
+                };
+                (f.key.to_string(), s)
+            })
+            .collect()
+    }
+
+    /// The values of `form` from saved settings: each field takes its saved value when [`validate`] accepts it with `ctx`,
+    /// and its default otherwise (a field the record does not have, a value out of range, a cutter that is gone).
+    pub fn from_saved(
+        form: &'static [FieldSpec],
+        saved: &crate::model::SavedSettings,
+        ctx: &FieldContext,
+    ) -> Values {
+        use crate::model::SavedValue as S;
+        let mut v = Values::defaults(form);
+        for f in form {
+            let Some(s) = saved.get(f.key) else { continue };
+            let value = match (f.kind, s) {
+                (FieldKind::Length { .. }, S::Number(x)) => Some(FieldValue::Length(*x)),
+                (FieldKind::Angle { .. }, S::Number(x)) => Some(FieldValue::Angle(*x)),
+                (FieldKind::Count { .. }, S::Number(x)) if x.fract() == 0.0 => {
+                    Some(FieldValue::Count(*x as i64))
+                }
+                (FieldKind::Bool, S::Bool(b)) => Some(FieldValue::Bool(*b)),
+                (FieldKind::Choice(cs), S::Text(k)) => cs
+                    .iter()
+                    .find(|c| c.key == k.as_str())
+                    .map(|c| FieldValue::Choice(c.key)),
+                (FieldKind::Tool, S::Text(t)) => Some(FieldValue::Tool(Some(t.clone()))),
+                (FieldKind::Tool, S::None) => Some(FieldValue::Tool(None)),
+                (FieldKind::Text { .. }, S::Text(t)) => Some(FieldValue::Text(t.clone())),
+                _ => None,
+            };
+            if let Some(value) = value {
+                // refused: the field keeps its default
+                let _ = v.set(f.key, value, ctx);
+            }
+        }
+        v
+    }
+
     /// Checks the values of the fields that apply ([`Values::shown`]) again with `ctx`: a value was valid when it was set, but
     /// the project's tool list may have changed since (another project, a deleted cutter). The first refusal, in form order.
     /// A field that does not apply is not checked: the tool ignores it.

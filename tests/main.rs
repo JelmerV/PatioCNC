@@ -35,6 +35,7 @@ mod draw;
 mod feeds;
 mod finish_pass;
 mod flute;
+mod generated_records;
 mod golden;
 mod hardware_m0;
 mod helix;

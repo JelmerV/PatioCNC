@@ -50,6 +50,7 @@ fn add_text(
         name: format!("Text: {s}"),
         locked: false,
         linked: None,
+        generated: None,
         text: Some(TextSpec {
             content: s.into(),
             font: label.into(),
@@ -66,6 +67,7 @@ fn add_text(
             shadow: [0.0, 0.0],
             path: vec![],
             outside: false,
+            path_src: None,
         }),
     });
     d.loops.append(&mut t);
@@ -117,6 +119,7 @@ fn add_shape_text(
         name: format!("Text: {s}"),
         locked: false,
         linked: None,
+        generated: None,
         text: Some(TextSpec {
             content: s.into(),
             font: label.into(),
@@ -133,6 +136,7 @@ fn add_shape_text(
             shadow: [0.0, 0.0],
             path: path.to_vec(),
             outside: false,
+            path_src: None,
         }),
     });
     d.loops.append(&mut t);

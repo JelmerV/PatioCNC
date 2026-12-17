@@ -249,8 +249,8 @@ pub fn warn_line(ui: &mut egui::Ui, col: Color32, text: &str) -> egui::Response 
     .inner
 }
 
-/// "Before you export": the warnings about the toolpath, asked once (only while there are some). Export anyway goes on to the export
-/// window and remembers these warnings; Review opens the list; Cancel goes back.
+/// "Before you export": the warnings about the toolpath, asked once (only while there are some). Review warnings, the primary
+/// action, opens the list; Export anyway goes on to the export window and remembers these warnings; Cancel goes back.
 pub fn export_gate(ctx: &egui::Context, app: &mut App) {
     if !app.ui.win.export_warn {
         return;
@@ -280,8 +280,9 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(crate::theme::components::primary(ui, tr("Export anyway"))).clicked() { go = true; }
-                if ui.button(tr("Review warnings")).clicked() { review = true; }
+                // looking at the warnings is the action this window is for; writing the file without is the other way on
+                if ui.add(crate::theme::components::primary(ui, tr("Review warnings"))).clicked() { review = true; }
+                if ui.button(tr("Export anyway")).clicked() { go = true; }
                 if ui.button(tr("Cancel")).clicked() { close = true; }
             });
         });
@@ -327,6 +328,61 @@ mod tests {
             msg: msg.into(),
             clamps: vec![],
         }
+    }
+
+    /// Review warnings is the primary (accent-filled) button of "Before you export", not Export anyway (audit P1-5: a person
+    /// who presses the highlighted button should look at the warnings, not write past them).
+    #[test]
+    fn the_export_question_leads_to_the_warnings() {
+        fn walk(s: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match s {
+                egui::Shape::Vec(v) => v.iter().for_each(|x| walk(x, out)),
+                s => out.push(s.clone()),
+            }
+        }
+        let mut a = app();
+        a.tp.state
+            .checks
+            .set(vec![(0, finding(0, "Goes past the edge of the machine."))]);
+        a.tp.state.checks_ver = a.tp.state.out_ver;
+        a.ui.win.export_warn = true;
+        let ctx = egui::Context::default();
+        let mut last = None;
+        for i in 0..8 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1500.0, 1000.0),
+                )),
+                time: Some(0.1 * f64::from(i)),
+                ..Default::default()
+            };
+            last = Some(crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)));
+        }
+        let mut shapes = vec![];
+        for c in &last.unwrap().shapes {
+            walk(&c.shape, &mut shapes);
+        }
+        let accent = crate::theme::tokens(&ctx).selection_bg;
+        let filled = |label: &str| {
+            let text = shapes
+                .iter()
+                .find_map(|s| match s {
+                    egui::Shape::Text(t) if t.galley.text() == label => {
+                        Some(t.galley.rect.translate(t.pos.to_vec2()))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{label} is drawn"));
+            shapes.iter().any(|s| {
+                matches!(s, egui::Shape::Rect(r) if r.fill == accent && r.rect.contains(text.center()))
+            })
+        };
+        assert!(
+            filled(tr("Review warnings")),
+            "Review warnings is the primary button"
+        );
+        assert!(!filled(tr("Export anyway")), "Export anyway is not");
     }
 
     #[test]

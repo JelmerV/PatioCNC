@@ -1,5 +1,5 @@
-//! Ext 5b gate: the finger generator gives what `commands::generate::refit_fingers` gave, a stock-thickness edit refits in
-//! the same step, undo puts stock and fingers back together, redo is the same and cuts nothing again.
+//! Ext 5b gate: the finger generator gives what `commands::generate::refit_fingers` gave (and, since Ext 5e, says when it
+//! detaches a set), a stock-thickness edit refits in the same step, undo puts stock and fingers back together, redo is the same and cuts nothing again.
 use std::sync::atomic::AtomicBool;
 
 use super::*;
@@ -146,7 +146,15 @@ fn the_generator_gives_what_the_old_refit_gave() {
         let touched = Touched::of([Dependency::StockThickness]);
         let done = follow(REGISTRY, &mut got, &touched, &[], &never, Limits::default()).unwrap();
         assert_eq!(got, want, "thickness {t}");
-        assert_eq!(done.note(), want_msg, "thickness {t}");
+        // the note says what the old one said, and (Ext 5e) that set 3 was detached
+        let detached = (t != 12.0)
+            .then_some("The fingers of 1 shape were changed by hand and were not cut again.");
+        let want_note = [want_msg.as_deref(), detached]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(done.note().unwrap_or_default(), want_note, "thickness {t}");
     }
 }
 
@@ -172,7 +180,10 @@ fn a_thickness_edit_refits_in_one_step_and_undo_redo_never_cut_again() {
     stock.t = 9.0;
     let n = runs();
     let o = set_stock(&mut doc, stock.clone(), false).unwrap();
-    assert_eq!(o.value, None);
+    assert_eq!(
+        o.value.as_deref(),
+        Some("The fingers of 1 shape were changed by hand and were not cut again.")
+    );
     assert_eq!(runs() - n, 3, "each cut ran once");
     let after = doc.data().clone();
     assert_eq!(after.stock.t, 9.0);
@@ -283,4 +294,54 @@ fn a_project_without_fingers_changes_only_its_stock() {
     let mut want = before;
     want.stock = stock;
     assert_eq!(*doc.data(), want);
+}
+
+#[test]
+fn a_refit_keeps_what_the_person_set_on_a_plate() {
+    // an upright plate (set 1) and a moved one (set 2), each named, locked, hidden, with a start point and in a live array
+    let mut f = project();
+    let d = &mut f.data;
+    let marked: Vec<usize> = [1, 2]
+        .iter()
+        .filter_map(|id| {
+            d.loops
+                .iter()
+                .position(|l| l.fj.as_ref().is_some_and(|s| s.id == *id))
+        })
+        .collect();
+    assert_eq!(marked.len(), 2);
+    for &i in &marked {
+        let l = &mut d.loops[i];
+        l.name = "Side".into();
+        l.lock = true;
+        l.hide = true;
+        l.start = Some(0.25);
+        l.arr = Some(4);
+    }
+    let before = d.clone();
+    d.stock.t = 9.0;
+    let touched = Touched::of([Dependency::StockThickness]);
+    follow(
+        REGISTRY,
+        d,
+        &touched,
+        &[],
+        &AtomicBool::new(false),
+        Limits::default(),
+    )
+    .unwrap();
+    for &i in &marked {
+        let (l, old) = (&d.loops[i], &before.loops[i]);
+        assert_eq!(l.fj.as_ref().map(|s| s.depth), Some(9.0), "cut again");
+        assert_ne!(l.pts, old.pts);
+        assert_eq!(
+            (&l.name, l.lock, l.hide, l.start, l.arr),
+            (&old.name, old.lock, old.hide, old.start, old.arr),
+            "only the outline and the finger settings change"
+        );
+        assert_eq!(
+            (l.id, &l.ops, l.grp, l.ug, l.lay),
+            (old.id, &old.ops, old.grp, old.ug, old.lay)
+        );
+    }
 }

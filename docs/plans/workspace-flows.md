@@ -18,8 +18,10 @@ from reading the interface, the [feature reference](../features/interface.md) an
 | **Weekend maker.** Draws elsewhere (Inkscape, a CAD program), cuts a few times a month | Monthly | To find things again after weeks away: labels, not memory; the same place for the same thing |
 | **Small-shop regular.** Multi-tool jobs, a tool changer, presets | Weekly or daily | Speed: keyboard paths, multi-edit, no dialog in the way, trust that nothing is stale |
 
-A choice that helps the regular and costs the first-cut user a labelled, visible path is the wrong choice; the reverse is
-solved with shortcuts, the palette and presets, not with a second interface.
+When a choice helps one of them and costs another, the small-shop regular wins (the maintainer's decision, 16 December 2026):
+rows visible, speed and keyboard paths come first. The first-cut user is served by the assistant, the tour, the samples,
+the empty project's three actions and labels on every control, not by a second, roomier interface. A safe default or a
+warning is never traded for speed.
 
 ## What the smallest window shows today
 
@@ -154,11 +156,12 @@ point, save the result as a preset.
 
 1. Select. 2. Start the tool. 3. Set values while watching the ghost preview. 4. Apply, perhaps again. 5. Close.
 
-- **Today.** Seventeen tool windows open over the canvas; some have OK and Cancel, some Apply and Close.
+- **Today.** At `d8cfed2`, seventeen tool windows opened over the canvas; some had OK and Cancel, some Apply and Close. Since
+  Ext 4 seven of them share the tool host's shell and footer, still as a window; U0 counts again.
 - **Rubs.** S3: the window covers the preview it controls and has to be dragged away, every time, in a small window.
 - **Needs.** One host for tool forms with a fixed place beside the drawing, never over it, and one footer convention (P2, P8).
   The [editing plan's tool host](editing.md#extension-registries-phases-36) owns the mechanics; the layout owns the place.
-- **Measure.** Window drags per tool use (target: none after W5; no regression in this sprint); share of the selection visible while the tool is open.
+- **Measure.** Window drags per tool use (target: none for a hosted tool after U4c; no regression for the others); share of the selection visible while the tool is open.
 
 ### F8. Add a cutter or change the machine from inside a job
 
@@ -184,7 +187,7 @@ point, save the result as a preset.
 | One Checks surface with links to the cause | F4, F1 | [Header](workspace-layout.md#the-frame) |
 | One export button, with the summary | F1, F2 | [Preview stage](workspace-layout.md#preview) |
 | Stage names that say what is there | F1 | [Decision W6](workspace-layout.md#decisions-for-the-maintainer) |
-| Tool forms in a fixed place | F7 | Later: [decision W5](workspace-layout.md#decisions-for-the-maintainer) |
+| Tool forms in a fixed place | F7 | [Decision W5](workspace-layout.md#decisions-for-the-maintainer), package U4c |
 | Libraries where they are used | F8 | The tool and machine pickers, the menus and the palette; no place in the [frame](workspace-layout.md#the-frame) |
 | A first action on an empty project | F1 | [Design stage](workspace-layout.md#design) |
 
@@ -193,8 +196,13 @@ point, save the result as a preset.
 For U0, run F1 to F8 on the current build, and again in U5 to [validate the whole](workspace.md#validating-the-whole):
 
 - **Sizes.** [The matrix](workspace.md#the-matrix) of the proposal; text scale 1.5 is `PATIOCNC_FONT_SIZE=22`.
-- **Per flow.** Time, pointer clicks, keystrokes, stage switches, scrolls inside a panel, windows dragged, and wrong turns. One
-  run by someone who knows the program and, where possible, one by someone who does not.
+- **Who.** An agent takes the pictures of [the smallest window](#what-the-smallest-window-shows-today) again on current
+  `main` and records, for every flow, what can be counted without a person: pointer clicks, keystrokes, stage switches,
+  scrolls inside a panel, windows dragged and the per-screen measures. The maintainer times F1 and F2 on a real build and
+  notes wrong turns. Nobody new to the program takes part: the first-click and discovery hypotheses stay hypotheses and are
+  marked so.
+- **Per flow.** Time (F1 and F2), pointer clicks, keystrokes, stage switches, scrolls inside a panel, windows dragged, and
+  wrong turns.
 - **Per screen.** The share of the canvas that is free of chrome, the number of rows of a list that are visible, and whether the
   field the flow needs is above the fold.
 - **Rank** each friction by how many flows it is in and whether it risks a wrong cut (F4, F6) or only costs time.

@@ -1,8 +1,9 @@
 //! Finger joints as a generator (Ext 5b): each cut of the Fingers tool (the shapes whose `FingerSpec` share an id) is a
 //! generated set that reads the stock's thickness. A new thickness cuts the fingers again (`joints::refit`), in place: every
-//! shape keeps its id and its operations, so tabs and order stay. Shapes changed since they were cut (resized, turned,
-//! edited) are detached: they forget their fingers and keep their outline. Fingers that do not fit the new thickness stay
-//! as they were, and the note says so. The finger metadata in the project file is unchanged.
+//! shape keeps its id and its operations, so tabs and order stay. A set moved, turned or mirrored as a whole is cut again
+//! where and as it stands (Ext 5e, `joints::refit`). Shapes changed by hand since they were cut (resized, sheared, edited)
+//! are detached: they forget their fingers, keep their outline, and the note says so. Fingers that do not fit the new
+//! thickness stay as they were, and the note says so too. The finger metadata in the project file is unchanged.
 use std::collections::BTreeMap;
 
 use super::{
@@ -70,27 +71,37 @@ impl DynGenerator for Fingers {
         {
             return Ok(RegenPlan::default());
         }
+        let mut notes = Vec::new();
         let members = match joints::refit(&group, t) {
             Refit::Done(ls) if ls.len() == group.len() => group
                 .iter()
                 .zip(ls)
+                // only the outline and the finger settings are new: the name, lock, visibility, start point and array of the
+                // shape are the person's, as are its id and operations
                 .map(|(old, l)| {
                     Member::Replace(LoopData {
-                        id: old.id,
-                        ops: old.ops.clone(),
-                        ..l
-                    })
-                })
-                .collect(),
-            Refit::Done(_) | Refit::Stale => group
-                .iter()
-                .map(|old| {
-                    Member::Replace(LoopData {
-                        fj: None,
+                        pts: l.pts,
+                        fj: l.fj,
                         ..(*old).clone()
                     })
                 })
                 .collect(),
+            Refit::Done(_) | Refit::Stale => {
+                notes.push(crate::i18n::tr_n(
+                    group.len() as u64,
+                    "The fingers of {n} shape were changed by hand and were not cut again.",
+                    "The fingers of {n} shapes were changed by hand and were not cut again.",
+                ));
+                group
+                    .iter()
+                    .map(|old| {
+                        Member::Replace(LoopData {
+                            fj: None,
+                            ..(*old).clone()
+                        })
+                    })
+                    .collect()
+            }
             Refit::Unfit => {
                 return Err(RegenError::Unfit(crate::i18n::tr_f(
                     "The fingers do not fit a material {t} mm thick: they stay as they were.",
@@ -98,10 +109,7 @@ impl DynGenerator for Fingers {
                 )))
             }
         };
-        Ok(RegenPlan {
-            members,
-            notes: Vec::new(),
-        })
+        Ok(RegenPlan { members, notes })
     }
 }
 

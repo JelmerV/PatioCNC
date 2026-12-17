@@ -433,7 +433,8 @@ pub enum Refit {
 }
 
 /// Cuts the fingers of `group` (all the shapes that share one `FingerSpec`) again for a material `depth` mm thick. The shapes are only
-/// touched when they are still exactly what the first cut made (moving them is fine).
+/// touched when they are still what the first cut made, wherever the set stands: moved, turned by any angle or mirrored as a whole
+/// (`frame`). Each shape keeps its group, layer and operations.
 pub fn refit(group: &[&LoopData], depth: f64) -> Refit {
     let Some(spec) = group.first().and_then(|l| l.fj.clone()) else {
         return Refit::Stale;
@@ -441,28 +442,24 @@ pub fn refit(group: &[&LoopData], depth: f64) -> Refit {
     let Some(bb) = crate::shapes::bbox_many(group.iter().copied()) else {
         return Refit::Stale;
     };
-    let e = spec.edges;
-    let d = spec.depth;
     // the rectangle the fingers were cut into: the tabs stand out of it
-    let base = [
-        bb[0] + if e[3] == 1 { d } else { 0.0 },
-        bb[1] + if e[0] == 1 { d } else { 0.0 },
-        bb[2] - if e[1] == 1 { d } else { 0.0 },
-        bb[3] - if e[2] == 1 { d } else { 0.0 },
-    ];
+    let base = frame::base_of(bb, &spec);
     let op = group[0].first_operation();
-    let Some((old, _)) = make_fingers(base, &spec, op) else {
-        return Refit::Stale;
-    };
-    let same = old.len() == group.len()
-        && old.iter().all(|o| {
-            group.iter().any(|g| {
-                g.pts.len() == o.pts.len()
-                    && g.pts.iter().zip(&o.pts).all(|(a, b)| (a - b).abs() <= 3)
+    // upright and as cut: the shapes are compared point by point, and the new ones take their places in order
+    let upright = make_fingers(base, &spec, op).is_some_and(|(old, _)| {
+        old.len() == group.len()
+            && old.iter().all(|o| {
+                group.iter().any(|g| {
+                    g.pts.len() == o.pts.len()
+                        && g.pts
+                            .iter()
+                            .zip(&o.pts)
+                            .all(|(a, b)| (a - b).abs() as f64 <= frame::FINE)
+                })
             })
-        });
-    if !same {
-        return Refit::Stale;
+    });
+    if !upright {
+        return frame::refit_placed(group, &spec, depth).unwrap_or(Refit::Stale);
     }
     let new_spec = FingerSpec { depth, ..spec };
     match make_fingers(base, &new_spec, op) {
@@ -470,6 +467,7 @@ pub fn refit(group: &[&LoopData], depth: f64) -> Refit {
             for (l, g) in ls.iter_mut().zip(group.iter()) {
                 l.grp = g.grp;
                 l.ug = g.ug;
+                l.lay = g.lay;
                 l.ops = g.ops.clone();
             }
             Refit::Done(ls)
@@ -915,6 +913,8 @@ pub fn layout(panels: &[Panel], gap: f64, max_w: f64) -> Vec<[f64; 2]> {
     }
     out
 }
+
+mod frame;
 
 #[cfg(test)]
 mod tests;

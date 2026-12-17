@@ -36,9 +36,15 @@ pub struct Regenerated {
 }
 
 impl Regenerated {
-    /// The message of the last finding, as the app's one-line note shows it.
+    /// The findings' messages as the app's one-line note shows them: each once, in the order of the sets.
     pub fn note(&self) -> Option<String> {
-        self.findings.last().map(|f| f.message().to_string())
+        let mut seen: Vec<&str> = Vec::new();
+        for f in &self.findings {
+            if !seen.contains(&f.message()) {
+                seen.push(f.message());
+            }
+        }
+        (!seen.is_empty()).then(|| seen.join(" "))
     }
 }
 

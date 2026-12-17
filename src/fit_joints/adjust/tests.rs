@@ -772,3 +772,47 @@ fn mortises_in_a_row_keep_the_same_wall_whatever_steps_the_outline_has() {
         );
     }
 }
+
+#[test]
+fn a_round_slot_bottom_and_a_stadium_that_fit_already_keep_their_points() {
+    let mut stadium = vec![[30.0, 30.0]];
+    stadium.extend(arc([50.0, 31.5], 1.5, -PI / 2.0, PI / 2.0));
+    stadium.extend(arc([30.0, 31.5], 1.5, PI / 2.0, 1.5 * PI));
+    stadium.pop();
+    // drawn at odd places, so that rebuilding the round ends would round their points differently
+    let mut drawn = vec![
+        poly(&slotted(
+            [0.0, 0.0],
+            100.0,
+            60.0,
+            50.0,
+            3.0,
+            20.0,
+            arc([50.0, 40.0], 1.5, 0.0, -PI),
+        )),
+        poly(&stadium),
+    ];
+    // as drawn, at the design thickness with a press fit: nothing moves
+    for anchor in [WidthAnchor::Centre, WidthAnchor::Left] {
+        let out = fitted(&drawn, 3.0, Fit::Press, anchor, DepthAnchor::KeepOutside);
+        assert_eq!(out.outcomes, vec![Outcome::Unchanged(Skip::Fits); 2]);
+        assert_eq!(out.loops, drawn);
+        assert!(out.changed.is_empty());
+    }
+    // turned and moved, so that a rebuilt round end would round its points differently: each fitted to the width it has
+    for l in &mut drawn {
+        shapes::rotate_about(l, 0.0, 0.0, 17.0);
+        shapes::translate(l, 0.1234, 0.5678);
+    }
+    let d = det(&drawn);
+    assert_eq!(d.features.len(), 2);
+    for (i, x) in d.features.iter().enumerate() {
+        assert!(!x.roles.rigid.is_empty());
+        let mut f = Fitting::to(x.measure_mm, d.analysis.thickness.groups.len());
+        f.groups.iter_mut().for_each(|g| g.fit = Fit::Press);
+        let out = super::fit(&drawn, &d, &f, &settings());
+        assert_eq!(out.outcomes[i], Outcome::Unchanged(Skip::Fits));
+        let source = d.analysis.parts[x.part].contours[x.contour].source;
+        assert_eq!(out.loops[source], drawn[source], "{:?}", x.kind);
+    }
+}

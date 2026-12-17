@@ -229,13 +229,17 @@ pub(crate) fn requests(
         let v = snap(disp);
         [n[0] * v, n[1] * v]
     };
+    let still = snap(da) == 0.0 && snap(db) == 0.0 && dirs == [None, None];
     let n = c.segs.len();
     let next = |k: usize| (k + 1) % n;
     let prev = |k: usize| (k + n - 1) % n;
     for &k in &roles.rigid {
         let walls = [prev(k), next(k)];
         let round = !c.segs[k].is_line() && walls.contains(&a) && walls.contains(&b);
-        let mv = if round {
+        let mv = if round && still {
+            // nothing to rebuild between walls that stay: the round end keeps its points
+            Move::Translate([0.0, 0.0])
+        } else if round {
             Move::Rebuild
         } else if walls.contains(&a) {
             Move::Translate(wall_vec(a, da, dirs[0]))

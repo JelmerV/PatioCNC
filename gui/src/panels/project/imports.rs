@@ -34,11 +34,15 @@ pub(super) fn imports_section(
 ) {
     // a drawing whose shapes are all gone is not listed; the step that removed the last one forgot it (`delete_changes`)
     let used: std::collections::HashSet<i64> = d.loops.iter().filter_map(|l| l.grp).collect();
-    // a linked feature is not an import: it is changed through its sources and Edit Feature
+    // a linked feature is not an import: it is changed through its sources and Edit Feature. Nor is a box: it is changed
+    // with Edit box, and sizing it as a drawing would take every plate out of it
+    let boxed = |g: &patiocnc_core::model::ShapeGroup| {
+        matches!(g.generated, Some(patiocnc_core::model::Generated::Box(_)))
+    };
     let shown: Vec<_> = d
         .groups
         .iter()
-        .filter(|g| used.contains(&g.id) && g.linked.is_none())
+        .filter(|g| used.contains(&g.id) && g.linked.is_none() && !boxed(g))
         .cloned()
         .collect();
     if shown.is_empty() && d.relief.is_none() && d.backdrop.is_none() {

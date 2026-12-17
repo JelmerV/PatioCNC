@@ -99,6 +99,7 @@
   "A starting point for both waves, made to the depth and the tool. Change any value after it": "",
   "A starting point: make a test cut on scrap and raise the feed or the depth if the cut is clean and the machine is not struggling.": "",
   "A straight slope up to a ridge along the middle": "",
+  "A text was moved or edited since it was set along its shape: it stays as it is and no longer follows the shape.": "",
   "A tile fill or a linked inlay does not turn with its sources: nest it with turning off.": "",
   "A tool not in this library": "",
   "A tool that asks for more is held to the limit in the G-code, with a warning.": "",

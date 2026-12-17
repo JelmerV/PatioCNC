@@ -146,7 +146,8 @@ pub enum Skip {
     NotOk,
     /// Another feature of its joint is off or not adjustable.
     Joint,
-    /// Its thickness group has no settings.
+    /// Its thickness group has no settings, or none that are sizes (a thickness, fit or offset that is not a number, or
+    /// that leaves no gap or no depth).
     NoGroup,
     /// Its segments are not in the shapes given (the shapes changed since detection).
     Stale,
@@ -303,9 +304,21 @@ pub fn fit(loops: &[LoopData], d: &Detection, fitting: &Fitting, s: &Settings) -
         .map(|f| {
             let g = fitting.groups.get(f.group)?;
             let o = fitting.overrides.get(&f.key);
+            let clearance_mm = o.and_then(|o| o.fit).unwrap_or(g.fit).clearance_mm();
+            // sizes that are no sizes (not a number, no sheet, a gap or a depth of nothing or less) ask for nothing: the
+            // feature is left as drawn, as with a group without settings
+            let sound = [g.target_mm, clearance_mm, g.depth_offset_mm]
+                .iter()
+                .all(|v| v.is_finite())
+                && g.target_mm > 0.0
+                && g.target_mm + clearance_mm > 0.0
+                && g.target_mm + g.depth_offset_mm > 0.0;
+            if !sound {
+                return None;
+            }
             Some(Ask {
                 target_mm: g.target_mm,
-                clearance_mm: o.and_then(|o| o.fit).unwrap_or(g.fit).clearance_mm(),
+                clearance_mm,
                 depth_offset_mm: g.depth_offset_mm,
                 width_anchor: o.and_then(|o| o.width_anchor).unwrap_or(g.width_anchor),
                 depth_anchor: o.and_then(|o| o.depth_anchor).unwrap_or(g.depth_anchor),

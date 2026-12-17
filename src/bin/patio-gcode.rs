@@ -3,7 +3,7 @@
 //! file is written then.
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 use patiocnc_core::pieces::{file_suffix, generate_parts};
-use patiocnc_core::{load_project, machines, Units};
+use patiocnc_core::{load_project_with_report, machines, Units};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -93,8 +93,9 @@ fn main() {
     let input = input.unwrap_or_else(|| fail(&format!("No project file given.\n\n{USAGE}"), 2));
     let text = std::fs::read_to_string(&input)
         .unwrap_or_else(|e| fail(&format!("error: cannot read {input}: {e}"), 1));
-    let mut proj = load_project(&text).unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
-    if let Some(n) = machines::old_tab_note(&text) {
+    let (mut proj, load_notes) =
+        load_project_with_report(&text).unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
+    for n in &load_notes {
         eprintln!("note: {n}");
     }
     match &machine {

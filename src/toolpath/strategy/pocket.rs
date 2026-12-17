@@ -14,6 +14,7 @@ use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::OpKind;
 use crate::opsettings::{CommonCutSettings, PocketSettings, ResolvedOp, RestTool};
+use crate::role::ToolRole;
 
 pub(in crate::toolpath) struct Pocket;
 
@@ -169,8 +170,8 @@ fn emit_rest(
     let ku = units.factor();
     let un = units.name();
     let dia_txt = num(to_fixed(rp.tool.dia / ku, 4));
-    tools[1] = Some((rp.tool.clone(), Some(4)));
-    b.tool(1, sz);
+    tools.set(ToolRole::Second, rp.tool.clone(), Some(4));
+    b.tool(ToolRole::Second, sz);
     b.op_comment(format!(
         "Operation {}: pocket, corners and narrow parts, tool {} {}",
         k + 1,
@@ -365,7 +366,7 @@ impl Strategy for Pocket {
             PocketPrep::RestOnly(boxed) => {
                 let (rp, sz) = &**boxed;
                 let mut b = PathBuilder::new(k, from);
-                let mut tools: ResolvedTools = [None, None, None];
+                let mut tools = ResolvedTools::default();
                 emit_rest(&mut b, k, rp, *sz, input.units, &mut tools);
                 b.pause(tail()?.0, k, *sz);
                 let (path, marks, lead_skipped, helix_skipped) = b.finish();
@@ -382,8 +383,8 @@ impl Strategy for Pocket {
             PocketPrep::Ready(ready) => {
                 let (pause, own_step) = tail()?;
                 let mut b = PathBuilder::new(k, from);
-                let mut tools: ResolvedTools = [Some((ready.tool.clone(), None)), None, None];
-                b.tool(0, ready.ctx.sz);
+                let mut tools = ResolvedTools::main(ready.tool.clone());
+                b.tool(ToolRole::Main, ready.ctx.sz);
                 b.op_comment(op_header_comment(
                     k,
                     OpKind::Pocket,

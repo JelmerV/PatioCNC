@@ -2,6 +2,8 @@ use super::*;
 use crate::model::{GridArray, OpParams, Operation, TabPt};
 use crate::opkind::OpKind;
 
+mod kind_keys;
+
 #[test]
 fn lru_evicts_least_recently_used_and_respects_budget() {
     let mut lru: LruMap<u32, u32> = LruMap::new(100);

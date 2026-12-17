@@ -269,7 +269,6 @@ impl Store {
             Machines::default()
         } else {
             Machines {
-                v: 1,
                 def: index.def,
                 list,
             }
@@ -1108,7 +1107,6 @@ mod folder_tests {
             m
         };
         let installed = Machines {
-            v: 1,
             def: "tx".into(),
             list: vec![own(&src("A"))],
         };

@@ -101,6 +101,11 @@ fn fitting_an_import_requires_separate_confirmation() {
     );
     let a = App::new(Some(path.into()));
     assert_eq!(a.ui.import_offers.as_ref().unwrap().2, [Preview::Clean]);
+    // open contours to join: still a warning
+    assert_eq!(
+        a.ui.banner_level.as_ref().map(|(l, _)| *l),
+        Some(crate::app::Level::Warning)
+    );
     // Simulate importing a design exported with closed outlines.
     let mut drawing = imports::drawing(imports::load(path, Kind::Drawing).unwrap()).unwrap();
     let options = patiocnc_core::cleanup::Options {
@@ -111,10 +116,20 @@ fn fitting_an_import_requires_separate_confirmation() {
     };
     drawing.loops = patiocnc_core::cleanup::clean(&drawing.loops, None, options).0;
     let mut a = App::new(None);
-    a.edit(None, |d| d.stock.t = 4.);
+    a.edit(None, |d| {
+        d.stock.t = 4.;
+        // room for the whole drawing (905 × 120 mm): nothing else to say than the joints
+        d.stock.w = 1000.;
+        d.stock.h = 200.;
+    });
     a.place_import(drawing, "box".into());
     assert_eq!(a.ui.import_offers.as_ref().unwrap().2, [Preview::FitJoints]);
     assert!(a.ui.error.as_ref().unwrap().contains("3.00"));
+    // clean joinery that fits the stock is information, not a warning
+    assert_eq!(
+        a.ui.banner_level.as_ref().map(|(l, _)| *l),
+        Some(crate::app::Level::Info)
+    );
     let before = a.doc.data().clone();
     let steps = a.doc.history().undo_len();
     click_offer(&mut a);

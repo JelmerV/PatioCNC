@@ -262,6 +262,7 @@ impl App {
             .unwrap_or(0)
             + 1;
         let mut offers = Vec::new();
+        let mut joints_only = Vec::new();
         for report in passes::inspect(passes::PASSES, &imp) {
             offers.extend(report.offer);
             match report.finding {
@@ -283,6 +284,8 @@ impl App {
                         .collect::<Vec<_>>()
                         .join(" / ");
                     note.push(tr_f("Design thickness {mm} mm. Minimum joint confidence {pct}%. Check the thickness before fitting. Only enabled, adjustable joints can change.", &[("mm",&mm),("pct",&format!("{:.0}",min_confidence*100.))]));
+                    // found joinery is news, not a problem: alone it is said as information
+                    joints_only.push(note.len() - 1);
                 }
             }
         }
@@ -302,7 +305,14 @@ impl App {
         if note.is_empty() {
             self.ui.error = None;
         } else {
-            self.say(Level::Warning, note.join(" "));
+            // a warning when anything needs fixing (open contours, a drawing larger than the stock); the joints note alone is
+            // information (maintainer decision on the import offers review)
+            let level = if joints_only.len() == note.len() {
+                Level::Info
+            } else {
+                Level::Warning
+            };
+            self.say(level, note.join(" "));
         }
         self.ui.notes = sentences;
         self.ui.import_offers = (!offers.is_empty())

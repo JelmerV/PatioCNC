@@ -17,3 +17,8 @@ Base 4ba180ac. Session 1A owns file import, offers and check registration. No ch
 3. Offers use the existing action catalogue and tool host. The box sample contains open lines, so its original import gets cleanup only. Tests prepare a separate closed input to prove fitting, manual thickness, cancellation and undo. No cleanup or fitting runs as an edit during import.
 
 The image already had a working Cargo cache. The Linux setup script could not install missing system packages without sudo. GUI coverage uses headless egui.
+
+## Review fixes (catalogue)
+
+- A file whose suffix no importer claims (the dialogs' All files, scripted imports) decodes as the first entry of the kind the caller expects, as at baseline: `imports::decode_as`. A suffix of another kind is still refused.
+- `.svgz` is unzipped in core under the 128 MiB limit; usvg would unzip without one.

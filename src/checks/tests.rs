@@ -486,3 +486,54 @@ fn a_zone_answers_as_the_even_odd_rule_over_all_its_paths() {
     }
     assert!(zone.contains(1.0, 1.0) && !zone.contains(5.0, 5.0) && zone.contains(22.0, 2.0));
 }
+
+#[test]
+fn check_ids_and_stages_are_stable() {
+    let stages: Vec<_> = CHECKS
+        .iter()
+        .map(|c| (c.id, matches!(c.stage, Stage::Cam(_))))
+        .collect();
+    assert_eq!(
+        stages,
+        [("drawing", false), ("limits", true), ("contacts", true)]
+    );
+}
+
+fn key(f: &[Finding]) -> Vec<(Kind, Option<usize>, Option<usize>, usize, String)> {
+    f.iter()
+        .map(|x| (x.kind, x.op, x.mv, x.count, x.msg.clone()))
+        .collect()
+}
+
+/// `run` reports the limits before the contacts, both on the expanded cutting view, and no drawing-stage finding;
+/// `drawing` reports the drawing stage alone.
+#[test]
+fn run_reports_limits_before_contacts_and_drawing_runs_alone() {
+    let mut d = proj("pocket", 14.0);
+    d.clamps.push(crate::model::Clamp {
+        x: 40.0,
+        y: 5.0,
+        w: 10.0,
+        h: 10.0,
+        height: 20.0,
+    });
+    // a second rectangle off the stock: a drawing-stage finding that `run` must not repeat
+    d.loops
+        .push(shapes::new_rect([70.0, 10.0], [80.0, 20.0], 0.0, None));
+    let o = generate(&d, Units::Metric).unwrap();
+    let found = run(&d, &o);
+    let k: Vec<Kind> = found.iter().map(|f| f.kind).collect();
+    let lim = k.iter().position(|x| *x == Kind::Spoilboard);
+    let con = k.iter().position(|x| *x == Kind::Clamp);
+    assert!(lim.is_some() && con.is_some() && lim < con, "{k:?}");
+    let e = crate::expand::cutting(&d);
+    let mut want = limits(e.as_ref(), &o);
+    want.extend(contacts(e.as_ref(), &o));
+    assert_eq!(key(&found), key(&want));
+    let drawn = drawing(&d);
+    assert!(!drawn.is_empty());
+    assert_eq!(key(&drawn), key(&inspect_drawing(&d)));
+    for f in &drawn {
+        assert!(!k.contains(&f.kind), "{:?} also in run: {k:?}", f.kind);
+    }
+}

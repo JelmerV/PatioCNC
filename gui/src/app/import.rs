@@ -6,7 +6,7 @@ use crate::imagechoice::{Pick, Picture};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::imports::passes::{self, Finding, Preview};
 use patiocnc_core::imports::{self, Artifact, Kind};
-fn import_dialog(kind: Kind, label: &str) -> rfd::FileDialog {
+fn import_file_dialog(kind: Kind, label: &str) -> rfd::FileDialog {
     let extensions = imports::extensions(imports::FORMATS, kind);
     let list = extensions.join(", ").to_ascii_uppercase();
     let mut dlg = rfd::FileDialog::new().add_filter(format!("{label} ({list})"), &extensions);
@@ -42,7 +42,7 @@ impl App {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(dialog, move || {
-            let mut dlg = import_dialog(kind, label);
+            let mut dlg = import_file_dialog(kind, label);
             if let Some(d) = dir {
                 dlg = dlg.set_directory(d);
             }
@@ -146,17 +146,7 @@ impl App {
     /// Import a model as a height map for relief operations. It is centred on the stock, and scaled
     /// down (keeping its proportions) when it is bigger than the stock.
     pub fn import_model(&mut self, path: &str) {
-        let bytes = match imports::read(path) {
-            Ok(b) => b,
-            Err(e) => {
-                self.tools.model3d.error = Some(tr_f(
-                    "Could not read {path}: {e}",
-                    &[("path", &path), ("e", &e)],
-                ));
-                return;
-            }
-        };
-        match imports::decode(imports::FORMATS, path, bytes) {
+        match imports::load(path, Kind::Model) {
             Ok(Artifact::Model { mesh, y_up }) => {
                 let saved = if y_up {
                     self.ui.prefs.model_orient_obj
@@ -165,13 +155,13 @@ impl App {
                 };
                 self.tools.model3d.load(path, mesh, y_up, saved);
             }
-            Err(e) => {
+            other => {
+                let e = other.err().unwrap_or_else(|| tr("Unsupported file format.").into());
                 self.tools.model3d.error = Some(tr_f(
                     "Could not import {path}: {e}",
                     &[("path", &path), ("e", &e)],
                 ))
             }
-            _ => self.tools.model3d.error = Some(tr("Unsupported file format.").into()),
         }
     }
 

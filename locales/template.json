@@ -465,7 +465,6 @@
   "Could not read the answer: {e}": "",
   "Could not read the picture: {e}": "",
   "Could not read {file}: {e}": "",
-  "Could not read {path}: {e}": "",
   "Could not replace the AppImage: {e}": "",
   "Could not restore your setup: {e}": "",
   "Could not save the machines: {e}": "",

@@ -1,8 +1,8 @@
 # Workspace target layout
 
-The specification of where things go, for the [workspace proposal](workspace.md), which holds the scope, the work packages and
-how the result is validated. **Not approved**: the [decisions](#decisions-for-the-maintainer) and
-[open questions](#open-questions) are the maintainer's, and the audit (U0) measures before anything is built.
+The specification of where things go, for the [workspace plan](workspace.md), which holds the scope, the work packages and
+how the result is validated. The [decisions](#decisions-for-the-maintainer) are approved; the audit (U0) still measures
+before anything is built, and Q3 of the [open questions](#open-questions) is open.
 
 It rests on three pages and does not repeat them: the [interface standards](../engineering/interface.md) (how anything must
 look and behave, in any plan), the [user flows](workspace-flows.md) (F1 to F8, and S1 to S9 for what the smallest window shows
@@ -68,9 +68,10 @@ edits invalidate results through the existing core path. Do not retain an obsole
 Sections keep one order, are left out (not moved) when they do not apply, and remember whether they were open. A thing has one
 primary editor: do not duplicate settings in another dialog (A6); contextual shortcuts may open or focus that editor.
 
-*Later (W5).* A tool such as Offset running here as a task with its buttons pinned at the bottom, instead of in a window over
-the drawing. It needs the [tool host](editing.md#extension-registries-phases-36). Until then tool windows stay as they are;
-*recommended*: they open beside the inspector, not over the selection.
+*Required (W5, package U4c).* A tool of the [tool host](editing.md#extension-registries-phases-36), such as Offset, runs here
+as a task with its buttons pinned at the bottom, instead of in a window over the drawing; when it ends, the subject it
+replaced returns. Until U4c, and for the tools that keep a window of their own, *recommended*: the window opens beside the
+inspector, not over the selection.
 
 ## Stage by stage
 
@@ -237,13 +238,16 @@ A feature may not add a permanent control to the canvas or the header, a new kin
 Recommendation, the alternative weighed, and what the audit should measure. Numbered W so they are not confused with the
 rebrand's D decisions.
 
+**All thirteen were approved as recommended by the maintainer on 16 December 2026**, with one change: W5 is built in this
+work (package U4c), since the tool host it waited for has merged. The audit can still overturn a decision with evidence.
+
 | # | Recommendation | Alternative | Trade-off | Settled by |
 |---|---|---|---|---|
 | W1 | An inspector in every stage; the floating selection bar goes | Dock the bar in the context bar | One editing place and a clear drawing (S2), for 360 points of width in Design | Canvas share and time in F2 |
 | W2 | The operation list in the navigator, the active operation's settings in the inspector | (a) Keep today's cards and fix only widths and the button grid. (b) List above form on the right | List stays readable, form gets the height (S4). The largest change to habits; (a) is the fallback if U0 shows little pain | Scrolls and time in F2, F5 |
 | W3 | Job setup in the inspector when nothing is selected, from the job card in any stage | Keep Machine and Stock as a form on the left | Reachable everywhere (F6), Objects list gets its height (S5); the form leaves the side it is on today | Stage switches in F6 |
 | W4 | Drawing tools in a docked column, actions in a docked context bar | One docked horizontal strip with overflow | Never wraps (S2), costs 40 points of width | Canvas share |
-| W5 | *Later*: tool windows become tasks in the inspector | Keep floating windows for good | Never covers its preview (S3), but needs the tool host; not in this work | Window drags in F7 |
+| W5 | Tool windows become tasks in the inspector. **Changed**: was *later*, now package U4c | Keep floating windows for good | Never covers its preview (S3); the tools that are not in the tool host keep their windows | Window drags in F7 |
 | W6 | The third stage is labelled *Preview*; one *Export G-code…* in the header | Keep the label *Export* | The stage is where you look, the button is the act (F1); costs a renamed tab, new translations and a tour update | First-click test in F1 |
 | W7 | A two-way switch at the top of the navigator. **Changed**: the first draft had an icon rail | The rail | Canvas first: no permanent width for two views | Review |
 | W8 | One Checks list from the header | Keep the bar under the header for findings | Five surfaces become one (F4) | Surfaces visited in F4 |
@@ -259,11 +263,13 @@ Not decided here, because they change the project model or need a measurement.
 
 - **Q1. Switching an operation off.** Competing programs have a cut-or-skip toggle per operation beside the eye, and F5 would
   use one. PatioCNC has it per shape instance only. It is a model and CAM change, so it is outside this work; if wanted it goes
-  to the [product plan](product.md). The row leaves room for it.
+  to the [product plan](product.md#after-the-workspace-work), where the maintainer has asked for it as a proposed follow-up.
+  The row leaves room for it.
 - **Q2. A depth that follows the stock thickness.** Same: today a depth is a number. This work only shows when a depth reaches
-  the thickness (F6).
+  the thickness (F6); the model change is a proposed follow-up in the same place.
 - **Q3. Is 360 points enough for the inspector?** Today's cards are laid out for 440 with two controls on a row. The first
   package of the operations work proves it on the widest card (V-carve, Italian, fractional inches, text scale 1.5) or picks
   400; the nominal canvas width at 1354 and scale 1 is 690 or 650 respectively; verify actual unobstructed width including insets.
-- **Q4. Who runs the audit's flows.** One person who knows the program is the minimum; one who does not would make the
-  first-click and discovery measures mean something.
+- **Q4. Who runs the audit's flows.** Answered: an agent measures every flow and the maintainer times F1 and F2
+  ([how](workspace-flows.md#running-the-flows-as-the-audit)). Nobody new to the program takes part, so the first-click and
+  discovery measures are not evidence.

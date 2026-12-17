@@ -94,6 +94,32 @@ pub struct PlateRef {
     pub holes: Vec<ObjectId>,
 }
 
+/// A 64-bit value as a string of 16 lower-case hex digits; reads that, or a JSON number.
+mod hex_u64 {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &u64, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&format!("{v:016x}"))
+    }
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Wire {
+        Number(u64),
+        Hex(String),
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+        match Wire::deserialize(d)? {
+            Wire::Number(n) => Ok(n),
+            Wire::Hex(h) => u64::from_str_radix(&h, 16)
+                .ok()
+                .filter(|_| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+                .ok_or_else(|| serde::de::Error::custom("not 16 hex digits")),
+        }
+    }
+}
+
 /// A relief made from shapes (Ext 5j).
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct ReliefRecord {
@@ -103,8 +129,9 @@ pub struct ReliefRecord {
     /// Background kept around the shapes, mm.
     #[serde(default)]
     pub margin: f64,
-    /// A fingerprint of the inputs the relief was built from, to tell when it is out of date.
-    #[serde(default)]
+    /// A fingerprint of the inputs the relief was built from, to tell when it is out of date. Written as 16 hex digits (a
+    /// reader that takes JSON numbers for doubles would change a 64-bit number); the number earlier builds wrote still reads.
+    #[serde(default, with = "hex_u64")]
     pub inputs: u64,
 }
 
@@ -220,6 +247,48 @@ pub fn repair(d: &mut ProjectData) -> bool {
     for p in &mut d.parts {
         changed |= drop_recipes(&mut p.groups, &p.loops);
         changed |= repair_scope(&mut p.groups, &p.loops, &ops);
+    }
+    changed
+}
+
+/// Drops what names a shape id that more than one shape of its scope has: the records, and the source of a text along a
+/// shape. Run by `ids::normalize` before it renumbers the repeats: afterwards the first of them is alone with the id, and
+/// [`repair`] would take it for the shape that was meant. An ambiguous reference is dropped, never pointed at one of them.
+/// Returns true when something was dropped.
+pub(crate) fn drop_ambiguous(d: &mut ProjectData) -> bool {
+    let mut changed = forget_repeated(&mut d.groups, &d.loops);
+    for p in &mut d.parts {
+        changed |= forget_repeated(&mut p.groups, &p.loops);
+    }
+    changed
+}
+
+fn forget_repeated(groups: &mut Vec<ShapeGroup>, loops: &[LoopData]) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let repeated: std::collections::HashSet<ObjectId> = loops
+        .iter()
+        .map(|l| l.id)
+        .filter(|id| !seen.insert(*id))
+        .collect();
+    if repeated.is_empty() {
+        return false;
+    }
+    let before = groups.len();
+    let names = |r: &Generated| r.shapes().iter().any(|id| repeated.contains(id));
+    // a relief recipe's group has no shapes and is nothing without its record
+    groups.retain(|g| !matches!(&g.generated, Some(r @ Generated::ReliefShapes(_)) if names(r)));
+    let mut changed = groups.len() != before;
+    for g in groups.iter_mut() {
+        if g.generated.as_ref().is_some_and(names) {
+            g.generated = None;
+            changed = true;
+        }
+        if let Some(t) = &mut g.text {
+            if t.path_src.is_some_and(|s| repeated.contains(&s)) {
+                t.path_src = None;
+                changed = true;
+            }
+        }
     }
     changed
 }

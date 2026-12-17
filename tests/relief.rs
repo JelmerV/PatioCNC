@@ -643,6 +643,9 @@ fn the_air_cut_lift_follows_the_model_height_capped_by_the_stock() {
             .map(|m| m.to[2])
             .reduce(f64::min)
             .unwrap();
-        assert!((low - (lift - cut)).abs() < 1e-6, "scale={scale}: lowest {low}");
+        assert!(
+            (low - (lift - cut)).abs() < 1e-6,
+            "scale={scale}: lowest {low}"
+        );
     }
 }

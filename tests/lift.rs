@@ -87,7 +87,10 @@ fn an_air_cut_plug_stays_above_the_stock_through_its_cut_out() {
     let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, OpKind::Inlay).is_none());
     let k = d.ops.iter().position(|o| o.p.kind == OpKind::Plug).unwrap();
-    assert!(d.ops[k].p.roles().second.id().is_some(), "the plug has a cut-out end mill");
+    assert!(
+        d.ops[k].p.roles().second.id().is_some(),
+        "the plug has a cut-out end mill"
+    );
     for o in &mut d.ops {
         o.p.depth = 3.0;
         o.p.air = true;

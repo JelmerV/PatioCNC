@@ -739,3 +739,36 @@ fn a_thickness_fit_or_offset_that_is_no_size_leaves_everything_as_drawn() {
         );
     }
 }
+
+#[test]
+fn mortises_in_a_row_keep_the_same_wall_whatever_steps_the_outline_has() {
+    // the top edge steps down 7 mm at x = 40: the line of that short step passes through the first mortise, nearer its
+    // walls than any edge is. Both mortises are nearest the bottom edge and keep the wall towards it.
+    let plate = vec![
+        [0.0, 0.0],
+        [100.0, 0.0],
+        [100.0, 60.0],
+        [40.0, 60.0],
+        [40.0, 53.0],
+        [0.0, 53.0],
+    ];
+    let drawn = [
+        poly(&plate),
+        poly(&rect(30.0, 10.0, 50.0, 13.0)),
+        poly(&rect(60.0, 10.0, 80.0, 13.0)),
+    ];
+    for (anchor, y) in [(WidthAnchor::Left, 10.0), (WidthAnchor::Right, 8.0)] {
+        let out = fitted(&drawn, 5.0, Fit::Press, anchor, DepthAnchor::KeepOutside);
+        assert_eq!(out.changed, vec![1, 2]);
+        assert_eq!(
+            out.loops[1].pts,
+            um(&rect(30.0, y, 50.0, y + 5.0)),
+            "{anchor:?}"
+        );
+        assert_eq!(
+            out.loops[2].pts,
+            um(&rect(60.0, y, 80.0, y + 5.0)),
+            "{anchor:?}"
+        );
+    }
+}

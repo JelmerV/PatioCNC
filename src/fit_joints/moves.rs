@@ -251,8 +251,19 @@ pub(crate) fn requests(
     out
 }
 
-/// The left and right wall: looking into a slot from its mouth; for a mortise looking from the outline edge whose line is
-/// nearest, where for walls parallel to that edge the near wall is the left one (slotfit's rule).
+/// Distance of `p` from the piece of line between `a` and `b`.
+fn distance(a: P, b: P, p: P) -> f64 {
+    let (ab, ap) = (sub(b, a), sub(p, a));
+    let l2 = dot(ab, ab);
+    let t = if l2 > 0.0 {
+        (dot(ap, ab) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t)
+}
+
+/// The left and right wall: looking into a slot from its mouth; for a mortise looking from the nearest outline edge, where for walls parallel to that edge the near wall is the left one (slotfit's rule).
 fn left_right(f: &Feature, part: &Part, a: usize, b: usize) -> (usize, usize) {
     let c = &part.contours[f.contour];
     let (ma, mb) = (c.segs[a].midpoint(), c.segs[b].midpoint());
@@ -267,7 +278,8 @@ fn left_right(f: &Feature, part: &Part, a: usize, b: usize) -> (usize, usize) {
         if !s.is_line() {
             continue;
         }
-        let d = offset(outer, k, ma).abs();
+        // to the edge itself, not to its line: the line of a short step elsewhere on the outline can pass close by
+        let d = distance(s.a, s.b, ma);
         if best.is_none_or(|x| d < x.0) {
             best = Some((d, k));
         }

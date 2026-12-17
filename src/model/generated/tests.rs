@@ -414,3 +414,5 @@ fn a_relief_fingerprint_is_written_as_hex_and_both_forms_read() {
         saved
     );
 }
+
+mod detach;

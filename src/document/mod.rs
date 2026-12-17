@@ -149,11 +149,11 @@ impl Default for Document {
 }
 
 impl Document {
-    /// A document for a project just opened, made, recovered or loaded as a sample: ids normalized, references repaired, empty
+    /// A document for a project just opened, made, recovered or loaded as a sample: ids normalized and references repaired (the
+    /// loader's current-format stage, `persistence::validate_and_normalize`; a no-op on a project `load_project` gave), empty
     /// history, nothing selected, no unsaved changes.
     pub fn new(mut file: ProjectFile, path: String) -> Document {
-        ids::normalize(&mut file.data);
-        shapes::repair_refs(&mut file.data);
+        crate::persistence::validate_and_normalize(&mut file.data);
         let mut linked = shapes::linked::Memo::default();
         shapes::linked::refresh_with(&mut file.data, &mut linked);
         Document {

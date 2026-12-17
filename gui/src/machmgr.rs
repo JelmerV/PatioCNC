@@ -1019,7 +1019,6 @@ mod tests {
         let mut installed = copy.clone();
         installed.post = Some("builtin:mach".into());
         a.libs.machines = machs::Machines {
-            v: 1,
             def: installed.id.clone(),
             list: vec![installed],
         };
@@ -1099,7 +1098,6 @@ mod tests {
         let mut a = App::new(None);
         a.libs.mach_store = Store::none();
         a.libs.machines = machs::Machines {
-            v: 1,
             def: "keep-post".into(),
             list: vec![own("Installed")],
         };

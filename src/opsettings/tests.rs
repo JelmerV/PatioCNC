@@ -3,14 +3,14 @@ use crate::model::{Hatch, Limits, ProjectData};
 use crate::toolpath::input::{self, PlanEnv};
 use crate::toolpath::tests::test_module_start;
 
-fn tool(shape: &str) -> Tool {
+pub(super) fn tool(shape: &str) -> Tool {
     serde_json::from_value(serde_json::json!({
         "id": "t", "shape": shape, "dia": 0.5, "rpm": 10000.0, "feed": 1500.0, "plunge": 300.0, "so": 40.0, "pd": 1.5,
     }))
     .unwrap()
 }
 
-fn env(safe: f64) -> OpEnv {
+pub(super) fn env(safe: f64) -> OpEnv {
     OpEnv {
         stock_w: 200.0,
         stock_h: 100.0,
@@ -29,7 +29,7 @@ fn with(main: Option<Tool>) -> OpTools {
 }
 
 /// A new operation of `kind`, as the shape menu makes it.
-fn new_op(kind: OpKind) -> OpParams {
+pub(super) fn new_op(kind: OpKind) -> OpParams {
     let mut p = crate::shapes::default_op_params("t");
     p.kind = kind;
     p
@@ -201,6 +201,9 @@ fn cutting_kinds_refuse_what_they_cannot_cut_with() {
         OpKind::Pocket,
         OpKind::VCarve,
         OpKind::Bore,
+        OpKind::Inlay,
+        OpKind::Plug,
+        OpKind::Flute,
     ] {
         let mut p = new_op(kind);
         assert_eq!(resolve(&p, &with(None), &e), Err(vec![Diag::NoTool]));
@@ -214,10 +217,25 @@ fn cutting_kinds_refuse_what_they_cannot_cut_with() {
             Err(vec![Diag::CutValues])
         );
     }
-    for kind in [OpKind::Relief, OpKind::Photo, OpKind::Flute] {
+    // the kinds that cut a height map word their own refusals: the model comes first
+    for kind in [OpKind::Relief, OpKind::Photo] {
         let op = resolve(&new_op(kind), &with(None), &e).unwrap();
-        assert_eq!(op.kind, KindSettings::Unported);
+        assert!(op.cut().is_none(), "{kind:?}");
     }
+    // a flute needs no stepover; a cutting kind does
+    let mut no_so = tool("flat");
+    no_so.so = 0.0;
+    assert!(resolve(&new_op(OpKind::Flute), &with(Some(no_so.clone())), &e).is_ok());
+    assert_eq!(
+        resolve(&new_op(OpKind::Outside), &with(Some(no_so)), &e),
+        Err(vec![Diag::CutValues])
+    );
+    let mut no_pass = tool("flat");
+    no_pass.pd = 0.0;
+    assert_eq!(
+        resolve(&new_op(OpKind::Flute), &with(Some(no_pass)), &e),
+        Err(vec![Diag::CutValues])
+    );
 }
 
 #[test]
@@ -497,6 +515,28 @@ fn vcarve_settings_hold_their_effective_values() {
     );
 }
 
+/// A bore's helix angle, with its default and limits, beside its common cutting settings.
+#[test]
+fn bore_settings_hold_the_helix_angle() {
+    let e = env(5.0);
+    let mut p = new_op(OpKind::Bore);
+    let angle = |p: &OpParams| {
+        let op = resolve(p, &with(Some(tool("flat"))), &e).unwrap();
+        assert_eq!(op.cut(), op.bore().map(|(c, _)| c));
+        op.bore().unwrap().1.angle
+    };
+    assert_eq!(angle(&p), 3.0, "a new bore");
+    for (asked, got) in [
+        (Some(0.0), 3.0),
+        (Some(0.1), 0.5),
+        (Some(60.0), 45.0),
+        (Some(10.0), 10.0),
+    ] {
+        p.helix_a = asked;
+        assert_eq!(angle(&p), got, "{asked:?}");
+    }
+}
+
 /// Profile and Pocket settings survive a change of kind and back, as Draw's do: resolving never writes `OpParams`.
 #[test]
 fn wall_settings_survive_a_kind_change() {
@@ -614,36 +654,40 @@ fn rs_files(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// The strategies ported to resolved settings (Ext 7b: Draw, Drill; Ext 7c: Profile, Pocket, V-carve) read an operation's
-/// settings, tool and job values only through its resolved operation (`OpInput::resolved`, `opsettings::ResolvedOp`), never from
-/// its authored parameters. Their prepare key hashes only the resolved operation (`opsettings::is_ported`), so a read past it
-/// would be a stale cache. A strategy with a folder of its own (`vcarve/`) is checked in every file of it.
+/// Every strategy (Ext 7b: Draw, Drill; Ext 7c: the rest, the last being Bore) reads an operation's settings, tool and job values
+/// only through its resolved operation (`OpInput::resolved`, `opsettings::ResolvedOp`), never from its authored parameters. The
+/// prepare key hashes only the resolved operation, so a read past it would be a stale cache. A strategy with a folder of its own
+/// (`vcarve/`) is checked in every file of it, and every registered kind's strategy file is among those checked.
 #[test]
-fn ported_strategies_read_only_resolved_settings() {
+fn strategies_read_only_resolved_settings() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/toolpath/strategy");
     let forbidden = ["o.p.", "params", "OpParams", "input.tools", "input.env"];
     let mut bad = Vec::new();
-    let ported = [
-        "draw.rs",
-        "drill.rs",
-        "profile.rs",
-        "pocket.rs",
-        "vcarve.rs",
-    ];
+    // every strategy file beside `mod.rs`, which is checked below with the preamble every cutting kind shares
+    let mut strategies: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+        .expect("read dir")
+        .map(|e| e.expect("dir entry").path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("rs") && !p.ends_with("mod.rs"))
+        .collect();
+    strategies.sort();
     for kind in OpKind::ALL {
         let file = match kind {
             OpKind::Outside | OpKind::Inside | OpKind::Online => "profile.rs",
-            OpKind::Pocket => "pocket.rs",
-            OpKind::Draw => "draw.rs",
-            OpKind::Drill => "drill.rs",
-            OpKind::VCarve => "vcarve.rs",
-            _ => "",
+            OpKind::Inlay | OpKind::Plug => "inlay.rs",
+            k => &format!("{}.rs", k.as_str()),
         };
-        assert_eq!(is_ported(kind), ported.contains(&file), "{kind:?}");
+        assert!(
+            strategies.iter().any(|p| p.ends_with(file)),
+            "{kind:?}: no strategy file {file}"
+        );
     }
     let mut files = Vec::new();
-    for name in ported {
-        let path = dir.join(name);
+    for path in strategies {
+        let name = path
+            .strip_prefix(&dir)
+            .unwrap_or(&path)
+            .display()
+            .to_string();
         let src = std::fs::read_to_string(&path).expect("read source");
         let code = test_module_start(&src).map_or(src.as_str(), |at| &src[..at]);
         assert!(

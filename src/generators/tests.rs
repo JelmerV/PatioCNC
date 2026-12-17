@@ -365,4 +365,92 @@ fn added_members_get_fresh_ids_and_removed_ones_take_their_tabs() {
     assert_eq!(d.ops[0].p.tab_pts.as_deref(), Some(&[][..]));
 }
 
+/// A generator whose sets are given, for index shapes a real generator should never report.
+struct Given(GeneratorDescriptor, Vec<Instance>);
+
+impl DynGenerator for Given {
+    fn descriptor(&self) -> &GeneratorDescriptor {
+        &self.0
+    }
+    fn instances(&self, _: &ProjectData, scope: SetScope) -> Vec<Instance> {
+        match scope {
+            SetScope::Drawing => self.1.clone(),
+            SetScope::Part(_) => Vec::new(),
+        }
+    }
+    fn regenerate(
+        &self,
+        _: &GeneratorContext,
+        _: i64,
+        _: Option<&Values>,
+    ) -> Result<RegenPlan, RegenError> {
+        Ok(RegenPlan::default())
+    }
+}
+
+#[test]
+fn a_shape_two_sets_claim_orders_its_readers_once() {
+    // sets 1 and 2 both list shape 7 as theirs; set 3 reads it. The reader waits for the one owner the index keeps and
+    // is released once: counting it for both claimants took its wait count below zero
+    let shared = ObjectId::from_wire(7);
+    let set = |key, dependencies: Vec<Dependency>, members: Vec<ObjectId>| Instance {
+        key,
+        dependencies,
+        members,
+        ..Instance::default()
+    };
+    let g = Given(
+        Square::new("sq", 1, Mode::Automatic).desc,
+        vec![
+            set(1, vec![Dependency::StockThickness], vec![shared]),
+            set(2, vec![Dependency::StockThickness], vec![shared]),
+            set(
+                3,
+                vec![Dependency::StockThickness, Dependency::Shape(shared)],
+                vec![],
+            ),
+        ],
+    );
+    let d = project(&[]);
+    let index = DependencyIndex::build(&[&g], &d);
+    let order = index
+        .plan(&Touched::of([Dependency::StockThickness]), &[])
+        .unwrap();
+    assert_eq!(order, [key(1), key(2), key(3)]);
+}
+
+#[test]
+fn a_refused_edit_puts_back_added_and_removed_members_with_their_tabs() {
+    let g = Square::new("sq", 1, Mode::Automatic);
+    let bad = Square::faulty("zz", 2, Fault::Fail);
+    let mut d = project(&[(5, "sq"), (6, "sq"), (7, "zz")]);
+    // 5 has no square (one is added), 6 has a second one with a tab (it is removed), then "zz" fails
+    let m5 = member(&d, 5);
+    d.loops.retain(|l| l.id != m5);
+    let mut extra = square([9.0, 9.0], 1.0);
+    extra.grp = Some(6);
+    d.loops.insert(1, extra);
+    crate::ids::normalize(&mut d);
+    let extra = d.loops[1].id;
+    let tool = d.tools[0].id.clone();
+    let mut op = crate::shapes::default_op_params(&tool);
+    op.tab_pts = Some(vec![crate::model::TabPt {
+        s: extra,
+        u: 0.5,
+        v: 0.0,
+    }]);
+    d.ops.push(crate::model::Operation {
+        id: crate::ids::OperationId::from_wire(1).unwrap(),
+        name: String::new(),
+        p: op,
+    });
+    let touched = thicker(&mut d, 2.0);
+    let staged = d.clone();
+    let reg: [&dyn DynGenerator; 2] = [&g, &bad];
+    let e = follow(&reg, &mut d, &touched, &[], &never(), Limits::default()).unwrap_err();
+    assert!(matches!(e, CoordError::Failed { .. }), "{e:?}");
+    assert_eq!(g.calls(), 2, "both squares had been applied");
+    assert_eq!(d, staged, "shapes, their order, the tab and the id counter");
+}
+
 mod contract;

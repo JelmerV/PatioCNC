@@ -127,6 +127,24 @@ moved alone detaches it, as a hand edit does (boxes locate each plate on its own
 designs rearranged for nesting should keep following). The explicit refit (`commands::fit_joints::refit_set`) takes the
 settings directly, not through a form. Copies are loose (as the box); a Part made from the whole set keeps its record.
 
+Record version 2 (maintainer decisions, 2026-12-17). The record also keeps the shapes as last fitted (`last`: id and
+points of each member, in the design's frame). A refit lays those onto the members to find the set, then fits the stored
+design at the new thickness and stores the new output, so a later build whose fit moves a point differently still finds
+the sets an earlier one made; the "fitted by another version" dead end is left only for version 1 records, which keep no
+last shapes: their last fit is made again once, the old way, and the first refit that finds the set writes version 2. The
+fingerprint `fp` and the override keys are written as 16 hex digits (`model::generated::hex64`; the numbers version 1
+wrote are still read). An older build drops a record of a version it does not know, and with it the drawn design: accepted
+([compatibility policy](../legacy.md)).
+
+Follow-ups done after J5 (`src/generators/fit_joints/{memo,seed}.rs`). The last detections and fits are kept per thread
+and found by comparing the whole design, the settings and the thickness, so the plan, the window and the overlay share
+one detection and one fit per typed value, and moving the selected set fits nothing. A new set made of shapes that are
+members of a fitted set starts from that set's drawn design, put where the set stands (`seed`), so adding a shape keeps
+the drawing; a set changed since is taken as it is, with a warning in the plan. A whole plain group that is fitted stays
+that group (`commands::fit_joints::regroup`). A member's point may lie 12 µm from where the frame puts it (the rounding of
+about a hundred turns since the last fit). A set that cannot be found says why in the window and can be fitted afresh
+from its shapes as they are (`commands::fit_joints::fit_afresh`).
+
 ### Interface (J5)
 
 - **Fit joints…** (a registered shape tool on the selection, or on an imported group): shows what was found ("3.0 mm design,

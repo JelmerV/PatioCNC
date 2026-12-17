@@ -86,6 +86,76 @@ fn thickness(doc: &mut Document, t: f64) -> Option<String> {
     set_stock(doc, s, false).unwrap().value
 }
 
+/// The document of `doc` with the members of set `key` given what a refit must keep: each a name, a start point and the
+/// first operation; the first one locked, the second hidden, and a tab on the first.
+fn decorated(doc: &Document, key: i64) -> Document {
+    let mut f = doc.file().clone();
+    let op = patiocnc_core::ids::OperationId::from_wire(1).unwrap();
+    let tool = f.data.tools[0].id.clone();
+    f.data.ops.push(patiocnc_core::model::Operation {
+        id: op,
+        name: String::new(),
+        p: shapes::default_op_params(&tool),
+    });
+    let mut first = None;
+    for (k, l) in f
+        .data
+        .loops
+        .iter_mut()
+        .filter(|l| l.grp == Some(key))
+        .enumerate()
+    {
+        l.name = format!("Part {k}");
+        l.start = Some(0.25 + k as f64 / 100.0);
+        l.ops = vec![op];
+        l.lock = k == 0;
+        l.hide = k == 1;
+        first.get_or_insert(l.id);
+    }
+    f.data.ops[0].p.tab_pts = Some(vec![patiocnc_core::model::TabPt {
+        s: first.unwrap(),
+        u: 0.5,
+        v: 0.0,
+    }]);
+    let doc = Document::new(f, String::new());
+    let kept = kept_of(doc.data(), key);
+    assert!(kept
+        .0
+        .iter()
+        .all(|m| !m.0.is_empty() && m.3.is_some() && !m.4.is_empty()));
+    assert!(kept.0[0].1 && kept.0[1].2 && kept.1.is_some(), "{kept:?}");
+    doc
+}
+
+type Kept = (
+    String,
+    bool,
+    bool,
+    Option<f64>,
+    Vec<patiocnc_core::ids::OperationId>,
+    Option<i64>,
+);
+
+/// What a refit must leave alone: each member's name, lock, hidden flag, start, operations and array, and the tabs.
+fn kept_of(d: &ProjectData, key: i64) -> (Vec<Kept>, Option<Vec<patiocnc_core::model::TabPt>>) {
+    (
+        members(d, key)
+            .iter()
+            .map(|l| {
+                (
+                    l.name.clone(),
+                    l.lock,
+                    l.hide,
+                    l.start,
+                    l.ops.clone(),
+                    l.arr,
+                )
+            })
+            .collect(),
+        d.ops[0].p.tab_pts.clone(),
+    )
+}
+
 /// The design thickness detection finds in the set's shapes.
 fn design_mm(d: &ProjectData, key: i64) -> f64 {
     let loops: Vec<LoopData> = members(d, key).into_iter().cloned().collect();
@@ -103,6 +173,8 @@ fn a_thickness_change_refits_from_the_drawing_in_one_step_and_back_gives_the_dra
         let mut doc = doc_of(loops, t);
         let drawing: Vec<Vec<i64>> = doc.data().loops.iter().map(|l| l.pts.clone()).collect();
         let key = fitted(&mut doc, Fit::Press, Target::Stock);
+        // what the person gave the members since: a name, a lock, hidden, a start point, operations and a tab
+        let mut doc = decorated(&doc, key);
         let made = doc.data().clone();
         let rec = record(&made, key).unwrap();
         assert_eq!(
@@ -117,6 +189,7 @@ fn a_thickness_change_refits_from_the_drawing_in_one_step_and_back_gives_the_dra
         assert_eq!(doc.history().undo_len(), steps + 1, "{name}: one step");
         assert_eq!(ids(&d), ids(&made), "{name}: same shapes, same ids");
         assert_ne!(pts(&d, key), pts(&made, key), "{name}");
+        assert_eq!(kept_of(&d, key), kept_of(&made, key), "{name}");
         assert!((design_mm(&d, key) - t2).abs() < 0.03, "{name}");
         assert_eq!(record(&d, key).map(|r| r.t), Some(t2));
         // back: the shapes made for the first thickness, exactly; for the samples drawn at it, the drawing
@@ -228,7 +301,7 @@ fn a_hand_edit_of_one_member_detaches_the_set_with_a_note() {
     let note = thickness(&mut doc, 4.0);
     assert_eq!(
         note.as_deref(),
-        Some("A fitted set of 6 shapes was changed by hand: its joints were not fitted again.")
+        Some("A fitted set of 6 shapes was changed since it was fitted: its joints were not fitted again.")
     );
     let d = doc.data();
     assert_eq!(record(d, key), None, "detached");
@@ -373,28 +446,25 @@ fn a_copy_of_the_set_is_loose_and_a_part_of_the_whole_set_keeps_the_record() {
 }
 
 #[test]
-fn fitting_a_fitted_set_again_starts_from_its_shapes_as_they_are_and_nothing_is_refused_silently() {
+fn fitting_a_fitted_set_again_starts_from_its_drawing_and_nothing_is_refused_silently() {
+    let drawn: Vec<Vec<i64>> = imported("egg-crate-3mm.dxf")
+        .into_iter()
+        .map(|l| l.pts)
+        .collect();
     let mut doc = doc_of(imported("egg-crate-3mm.dxf"), 4.0);
     let first = fitted(&mut doc, Fit::Snug, Target::Stock);
-    let now = doc.data().clone();
-    let second = fitted(&mut doc, Fit::Snug, Target::Stock);
+    assert_ne!(pts(doc.data(), first), drawn, "fitted to 4 mm");
+    let second = fitted(&mut doc, Fit::Loose, Target::Stock);
     let d = doc.data();
-    assert_ne!(first, second);
-    assert!(
-        d.groups.iter().all(|g| g.id != first),
-        "the first set's group went with its shapes"
-    );
+    assert_eq!(first, second, "the set's group stays");
     let design: Vec<Vec<i64>> = record(d, second)
         .unwrap()
         .design
         .iter()
         .map(|s| s.pts.clone())
         .collect();
-    assert_eq!(
-        design,
-        pts(&now, first),
-        "the new design is the shapes as they were"
-    );
+    assert_eq!(design, drawn, "the design is still the drawing");
+    assert!((design_mm(d, second) - 4.4).abs() < 0.03);
     // nothing to fit: a loose square, or nothing, makes no set and says why
     let steps = doc.history().undo_len();
     let square = d.loops.last().map(|l| l.id).unwrap();
@@ -403,4 +473,229 @@ fn fitting_a_fitted_set_again_starts_from_its_shapes_as_they_are_and_nothing_is_
         assert!(o.value.is_err(), "{:?}", o.value);
     }
     assert_eq!(doc.history().undo_len(), steps);
+}
+
+#[test]
+fn the_command_refuses_what_the_tool_refuses() {
+    use patiocnc_core::tools::fit_joints::FIT_JOINTS;
+    use patiocnc_core::tools::{ShapeTool, ToolContext, Unavailable};
+    // a locked layer, and a locked drawing (an import's group)
+    let lock_layer = |d: &mut ProjectData| {
+        d.layers = vec![patiocnc_core::model::Layer {
+            id: patiocnc_core::ids::LayerId::FIRST,
+            name: "Layer 1".into(),
+            color: String::new(),
+            hidden: false,
+            locked: true,
+        }];
+    };
+    let lock_drawing = |d: &mut ProjectData| {
+        d.groups.push(patiocnc_core::model::ShapeGroup {
+            id: 7,
+            name: "box.svg".into(),
+            locked: true,
+            text: None,
+            linked: None,
+            generated: None,
+        });
+        let n = d.loops.len();
+        for l in &mut d.loops[..n - 1] {
+            l.grp = Some(7);
+        }
+    };
+    type Lock<'a> = &'a dyn Fn(&mut ProjectData);
+    let cases: [(&str, Lock); 2] = [("layer", &lock_layer), ("drawing", &lock_drawing)];
+    for (name, lock) in cases {
+        let mut f = doc_of(imported("box-3mm.svg"), 3.0).file().clone();
+        lock(&mut f.data);
+        let mut doc = Document::new(f, String::new());
+        let sel = design_sel(doc.data());
+        doc.set_selection(sel.clone());
+        let tool = FIT_JOINTS.available(&ToolContext::of(&doc));
+        let Err(why @ Unavailable::Refused(_)) = tool else {
+            panic!("{name}: {tool:?}");
+        };
+        let before = doc.data().clone();
+        let o = fit_selection(&mut doc, &sel, &FitParams::default()).unwrap();
+        assert_eq!(o.value, Err(why.message().to_string()), "{name}");
+        assert_eq!(*doc.data(), before, "{name}");
+        assert_eq!(doc.history().undo_len(), 0, "{name}");
+    }
+}
+
+/// The design's shapes (all but the loose square) put in a group named `name`; the first `n` of them when given.
+fn grouped(doc: &Document, name: &str, n: Option<usize>) -> Document {
+    let mut f = doc.file().clone();
+    f.data.groups.push(patiocnc_core::model::ShapeGroup {
+        id: 7,
+        name: name.into(),
+        locked: false,
+        text: None,
+        linked: None,
+        generated: None,
+    });
+    let all = f.data.loops.len() - 1;
+    for l in &mut f.data.loops[..n.unwrap_or(all)] {
+        l.grp = Some(7);
+    }
+    Document::new(f, String::new())
+}
+
+#[test]
+fn a_whole_imported_drawing_stays_its_group_and_a_part_of_one_is_named_after_it() {
+    let plain = doc_of(imported("box-3mm.svg"), 4.0);
+    // the whole drawing: the group stays, with its id and name, and takes the record
+    let mut doc = grouped(&plain, "box-3mm.svg", None);
+    let key = fitted(&mut doc, Fit::Snug, Target::Stock);
+    let d = doc.data();
+    assert_eq!(key, 7);
+    assert_eq!(d.groups.len(), 1);
+    assert_eq!(d.groups[0].name, "box-3mm.svg");
+    assert!(record(d, key).is_some());
+    assert_eq!(members(d, key).len(), d.loops.len() - 1);
+    doc.undo(Scope::All);
+    assert_eq!(
+        doc.data().groups,
+        grouped(&plain, "box-3mm.svg", None).data().groups
+    );
+    // fitted again as a whole, it is still that group
+    doc.redo(Scope::All);
+    assert_eq!(fitted(&mut doc, Fit::Loose, Target::Stock), 7);
+    assert_eq!(doc.data().groups.len(), 1);
+    assert_eq!(doc.data().groups[0].name, "box-3mm.svg");
+    // every shape of the design, but the drawing has more (the square too): a new group named after it; the drawing stays
+    let mut f = grouped(&plain, "box-3mm.svg", None).file().clone();
+    f.data.loops.last_mut().unwrap().grp = Some(7);
+    let mut doc = Document::new(f, String::new());
+    let key = fitted(&mut doc, Fit::Snug, Target::Stock);
+    let d = doc.data();
+    assert_ne!(key, 7);
+    let names: Vec<&str> = d.groups.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(names, ["box-3mm.svg", "box-3mm.svg (fitted)"]);
+    assert_eq!(members(d, 7).len(), 1, "the square stays in the drawing");
+    assert!(record(d, 7).is_none() && record(d, key).is_some());
+    // shapes of the drawing and loose ones together, or loose ones only: "Fit joints"
+    for n in [Some(2), Some(0)] {
+        let mut doc = grouped(&plain, "box-3mm.svg", n);
+        let key = fitted(&mut doc, Fit::Snug, Target::Stock);
+        let d = doc.data();
+        let g = d.groups.iter().find(|g| g.id == key).unwrap();
+        assert_eq!(g.name, "Fit joints", "{n:?}");
+        assert!(d
+            .groups
+            .iter()
+            .all(|g| g.id == key || g.id != 7 || n == Some(0)));
+    }
+}
+
+#[test]
+fn a_shape_added_to_a_fitted_set_keeps_the_drawing_of_the_others() {
+    let loops = imported("egg-crate-3mm.dxf");
+    let n = loops.len();
+    let drawn: Vec<Vec<i64>> = loops.iter().map(|l| l.pts.clone()).collect();
+    let key_off = fit_joints::detect(&loops[..n - 1], &Settings::default()).features[0].key;
+    let mut doc = doc_of(loops.clone(), 4.0);
+    let all = design_sel(doc.data());
+    let some: Selection = doc.data().loops[..n - 1].iter().map(|l| l.id).collect();
+    // all parts but one, fitted for 4 mm with one feature switched off
+    let mut p = params(Fit::Snug, Target::Stock);
+    p.overrides.insert(
+        key_off,
+        fit_joints::Override {
+            off: true,
+            ..Default::default()
+        },
+    );
+    let first = fit_selection(&mut doc, &some, &p).unwrap().value.unwrap();
+    assert!(first.adjusted > 0, "{first:?}");
+    let fitted_pts = pts(doc.data(), first.key);
+    assert_ne!(fitted_pts[..], drawn[..n - 1], "slots made wider");
+    // what the window starts with for the larger selection: the choices of the set
+    let carried = patiocnc_core::commands::fit_joints::carried_overrides(doc.data(), &all);
+    assert_eq!(carried, p.overrides);
+    // the last part added: the new set's design is the drawing of every part, not the fitted shapes of the first ones
+    let both = fit_selection(&mut doc, &all, &p).unwrap().value.unwrap();
+    let d = doc.data();
+    let rec = record(d, both.key).unwrap();
+    let design: Vec<Vec<i64>> = rec.design.iter().map(|s| s.pts.clone()).collect();
+    assert_eq!(design, drawn);
+    assert_eq!(d.groups.len(), 1, "one set");
+    // so a refit to the design thickness with a press fit gives what the drawing fitted so gives
+    assert_eq!(thickness(&mut doc, 3.0), None);
+    let press = params(Fit::Press, Target::Stock);
+    refit_set(&mut doc, SetScope::Drawing, both.key, &press).unwrap();
+    let mut fresh = doc_of(loops.clone(), 3.0);
+    let want = fitted(&mut fresh, Fit::Press, Target::Stock);
+    assert_eq!(pts(doc.data(), both.key), pts(fresh.data(), want));
+    // a set moved as a whole is found too: its drawing moves with it
+    let mut doc = doc_of(loops.clone(), 4.0);
+    let first = fit_selection(&mut doc, &some, &p).unwrap().value.unwrap();
+    translate_selection(&mut doc, &all, 25.0, -10.0).unwrap();
+    let both = fit_selection(&mut doc, &all, &p).unwrap().value.unwrap();
+    let rec = record(doc.data(), both.key).unwrap();
+    let moved: Vec<Vec<i64>> = drawn
+        .iter()
+        .map(|p| {
+            p.chunks(2)
+                .flat_map(|c| [c[0] + 25_000, c[1] - 10_000])
+                .collect()
+        })
+        .collect();
+    let design: Vec<Vec<i64>> = rec.design.iter().map(|s| s.pts.clone()).collect();
+    assert_eq!(design, moved);
+    // a set changed since it was fitted cannot give its drawing back: its shapes are taken as they are
+    let mut doc = doc_of(loops, 4.0);
+    let first2 = fit_selection(&mut doc, &some, &p).unwrap().value.unwrap();
+    assert_eq!(first2.key, first.key);
+    let one = members(doc.data(), first2.key)[0].id;
+    edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
+        l.pts[0] += 2000
+    })
+    .unwrap();
+    let as_they_are: Vec<Vec<i64>> = doc.data().loops[..n]
+        .iter()
+        .map(|l| l.pts.clone())
+        .collect();
+    let both = fit_selection(&mut doc, &all, &p).unwrap().value.unwrap();
+    let rec = record(doc.data(), both.key).unwrap();
+    let design: Vec<Vec<i64>> = rec.design.iter().map(|s| s.pts.clone()).collect();
+    assert_eq!(design, as_they_are);
+    assert!(
+        patiocnc_core::commands::fit_joints::carried_overrides(doc.data(), &Selection::new())
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_set_turned_thirty_times_by_odd_angles_still_refits() {
+    // each turn rounds every point to a whole µm: the set must still be found where it stands, and not taken for changed
+    let mut doc = doc_of(imported("box-3mm.svg"), 3.0);
+    let key = fitted(&mut doc, Fit::Snug, Target::Stock);
+    let sel = design_sel(doc.data());
+    let mut lost_at = None;
+    for k in 0..30 {
+        let deg = 7.3 + 11.17 * k as f64;
+        modify::rotate(&mut doc, &sel, [13.0 + k as f64, -5.5], deg).unwrap();
+        let members: Selection = members(doc.data(), key).iter().map(|l| l.id).collect();
+        let f = patiocnc_core::tools::fit_joints::found(doc.data(), &members, None).unwrap();
+        if f.lost.is_some() && lost_at.is_none() {
+            lost_at = Some(k + 1);
+        }
+    }
+    assert_eq!(lost_at, None, "lost after this many turns");
+    let turned = doc.data().clone();
+    assert_eq!(thickness(&mut doc, 4.0), None);
+    assert!(record(doc.data(), key).is_some(), "still a fitted set");
+    assert!((design_mm(doc.data(), key) - 4.0).abs() < 0.03);
+    // and back: where it stood, within the rounding the turns left in it
+    assert_eq!(thickness(&mut doc, 3.0), None);
+    assert!(off_by(doc.data(), &turned, key) <= 12);
+    // a real change is still one: a point moved by a twentieth of a millimetre
+    let one = members(doc.data(), key)[0].id;
+    edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
+        l.pts[0] += 50
+    })
+    .unwrap();
+    assert!(thickness(&mut doc, 4.0).is_some());
+    assert_eq!(record(doc.data(), key), None);
 }

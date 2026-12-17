@@ -417,6 +417,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("box", |a| {
             a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::boxes::ID))
         }),
+        ("fit joints", crate::fitjoints::open_on_fitted_sample),
         ("surface", |a| a.open_tool_window(ToolWin::Surface)),
         ("relief from shapes", |a| {
             all_sel(a);
@@ -832,6 +833,7 @@ fn tool_windows_have_the_agreed_buttons() {
         ("surface spoilboard", &["OK", "Cancel"]),
         ("fingers", &["OK", "Cancel"]),
         ("combine", &["OK", "Cancel"]),
+        ("fit joints", &["OK", "Cancel"]),
         ("offset", &["Apply", "Close"]),
         ("array", &["Apply", "Close"]),
         ("fillet", &["Apply", "Close"]),

@@ -55,12 +55,12 @@ fn row_text(ui: &egui::Ui, r: &Row) -> String {
 }
 
 impl App {
-    /// What the Fit joints window found in the selection (its summary line).
-    pub(crate) fn fit_joints_found(&mut self) -> Option<String> {
+    /// What the Fit joints window found in the selection (its summary line), lengths in the unit shown.
+    pub(crate) fn fit_joints_found(&mut self, ui: &egui::Ui) -> Option<String> {
         self.joint_marks()
             .as_ref()
             .as_ref()
-            .map(|f| f.summary.clone())
+            .map(|f| f.summary(&|mm| crate::widgets::fmt_len(ui, mm)))
     }
 
     /// The joints one by one, under the Fit joints form: on or off, and an own fit.
@@ -69,6 +69,20 @@ impl App {
         let Some(f) = found.as_ref() else {
             return;
         };
+        // a set that cannot be fitted again from its drawing: why, and the way out
+        if let (Some(lost), Some(key)) = (f.lost, f.set) {
+            crate::msg::line(ui, crate::app::Level::Warning, lost.text());
+            if ui
+                .button(tr("Fit afresh from the shapes as they are"))
+                .on_hover_text(tr(
+                    "Takes the shapes as they are now as the design and fits their joints with these settings. The earlier drawing of this set is given up; one step to undo.",
+                ))
+                .clicked()
+            {
+                self.fit_joints_afresh(key);
+                return;
+            }
+        }
         if f.rows.is_empty() {
             return;
         }
@@ -148,9 +162,53 @@ impl App {
     }
 }
 
+impl App {
+    /// The window on a selection it was not open on before: the choices for single joints made on other shapes go, and
+    /// those of the fitted sets these shapes were in come (`commands::fit_joints::carried_overrides`).
+    pub(crate) fn fit_joints_fresh(&mut self) {
+        let carried = patiocnc_core::commands::fit_joints::carried_overrides(
+            self.doc.data(),
+            self.doc.selection(),
+        );
+        self.tools.host.set(
+            fj::ID,
+            fj::FEATURES,
+            FieldValue::Text(fj::encode(&carried)),
+            &FieldContext::default(),
+        );
+    }
+
+    /// "Fit afresh from the shapes as they are" for the fitted set of group `key`: one step; the window closes when it
+    /// changed something, and says why when it did not.
+    pub(crate) fn fit_joints_afresh(&mut self, key: i64) -> bool {
+        let Some(values) = self.tools.host.values_of(fj::ID) else {
+            return false;
+        };
+        let ver = self.doc.edit_ver();
+        let done = patiocnc_core::commands::fit_joints::afresh_fit_set(&mut self.doc, key, &values);
+        let note = self.command(done).flatten();
+        let changed = self.doc.edit_ver() != ver;
+        if let Some(m) = note {
+            self.tools.note = Some((fj::ID.0, m));
+        }
+        if changed {
+            self.tools.host.close();
+        }
+        changed
+    }
+}
+
 /// For tests: slotfit's box sample (drawn for 3 mm) joined with Clean up, on stock 4 mm thick, every shape selected.
 #[cfg(test)]
 pub(crate) fn box_sample() -> App {
+    let mut a = App::new(None);
+    load_box_sample(&mut a);
+    a
+}
+
+/// For tests: the drawing of `a` becomes [`box_sample`]'s.
+#[cfg(test)]
+pub(crate) fn load_box_sample(a: &mut App) {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../tests/fixtures/fit_joints/box-3mm.svg"
@@ -164,7 +222,6 @@ pub(crate) fn box_sample() -> App {
         tol: 0.05,
     };
     let (loops, _, _) = patiocnc_core::cleanup::clean(&loops, None, o);
-    let mut a = App::new(None);
     a.edit(None, |d| {
         d.loops = loops;
         d.stock.t = 4.0;
@@ -173,5 +230,29 @@ pub(crate) fn box_sample() -> App {
     });
     a.doc
         .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
-    a
+}
+
+/// For tests: [`load_box_sample`] fitted with one joint switched off, the set selected and the Fit joints window open on
+/// it, so the window shows every line it has: the set's settings and "Joints one by one" open.
+#[cfg(test)]
+pub(crate) fn open_on_fitted_sample(a: &mut App) {
+    use patiocnc_core::commands::fit_joints::{fit_selection, FitParams};
+    load_box_sample(a);
+    let sel = a.doc.selection().clone();
+    let v = patiocnc_core::settings::Values::defaults(fj::DESCRIPTOR.fields);
+    let key = fj::found(a.doc.data(), &sel, Some(&v))
+        .expect("joints")
+        .rows[0]
+        .key;
+    let mut p = FitParams::default();
+    p.overrides.insert(
+        key,
+        patiocnc_core::fit_joints::Override {
+            off: true,
+            ..Default::default()
+        },
+    );
+    let done = fit_selection(&mut a.doc, &sel, &p);
+    a.command(done).expect("fitted").expect("a set");
+    a.open_tool_window(crate::app::ToolWin::Shape(fj::ID));
 }

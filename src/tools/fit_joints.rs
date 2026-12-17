@@ -19,13 +19,15 @@ use super::{
 use crate::fit_joints::{self as joints, DepthAnchor, Fit, Override, Settings, WidthAnchor};
 use crate::generators::fit_joints::{self as fitted, FitParams, SetGroup, Target};
 use crate::i18n::{n_, tr, tr_n, tr_nf};
-use crate::model::{Generated, LoopData};
+use crate::model::{Generated, LoopData, ProjectData};
+use crate::selection::Selection;
 use crate::settings::{
     Choice, DefaultValue, FieldContext, FieldError, FieldKind, FieldSpec, FieldValue, Values, When,
 };
 use crate::workflow::StepOf;
 
-pub use found::{found, kind_name, Found, Mark, Row, State};
+pub use crate::generators::fit_joints::Lost;
+pub use found::{found, kind_name, Found, Len, Mark, Row, State};
 
 pub const ID: ToolId = ToolId("fit_joints");
 
@@ -33,6 +35,8 @@ pub const ID: ToolId = ToolId("fit_joints");
 pub const NONE: &str = "fit_joints.none";
 pub const FITTED: &str = "fit_joints.fitted";
 pub const REFUSED: &str = "fit_joints.refused";
+/// Shapes of a fitted set changed since it was fitted, taken as they are.
+pub const CHANGED: &str = "fit_joints.changed";
 
 /// Field keys of the form.
 pub const DESIGN: &str = "design";
@@ -337,6 +341,17 @@ impl Params {
             .len()
     }
 
+    /// The settings of a fitted set made of `design`: the same for each thickness group detection finds in it, and the
+    /// per-feature choices of the features it finds only. The form's choices outlive the selection and the project they
+    /// were made in, so a key that no feature of this design has is left out of the set's record.
+    pub fn for_design(&self, design: &[LoopData]) -> FitParams {
+        let det = fitted::memo::detected(design, &self.settings());
+        let mut p = self.fit_params(det.analysis.thickness.groups.len());
+        p.overrides
+            .retain(|k, _| det.features.iter().any(|f| f.key == *k));
+        p
+    }
+
     /// The settings of a fitted set whose design has `groups` thickness groups: the same for each.
     pub fn fit_params(&self, groups: usize) -> FitParams {
         FitParams {
@@ -571,6 +586,25 @@ pub(crate) fn closed<'a>(ctx: &ToolContext<'a>) -> Vec<&'a LoopData> {
         .collect()
 }
 
+/// Why the closed shapes `shapes` of the selection `sel` of `d` cannot become a fitted set (a translation key): a linked
+/// result, a locked layer or drawing, or a placed text. One rule for the tool and for `commands::fit_joints::fit_selection`.
+pub(crate) fn refusal(
+    d: &ProjectData,
+    sel: &Selection,
+    shapes: &[&LoopData],
+) -> Option<&'static str> {
+    if let Some(why) = reshape_refusal(d, sel) {
+        return Some(why);
+    }
+    let text = |l: &&LoopData| {
+        l.grp
+            .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()))
+    };
+    shapes.iter().any(text).then_some(n_(
+        "A placed text cannot be fitted: its letters follow its words.",
+    ))
+}
+
 impl TypedTool for FitJoints {
     type Params = Params;
 
@@ -590,27 +624,18 @@ impl TypedTool for FitJoints {
         if shapes.is_empty() {
             return Err(Unavailable::Needs(DESCRIPTOR.needs));
         }
-        if let Some(why) = reshape_refusal(ctx.data, ctx.selection) {
+        if let Some(why) = refusal(ctx.data, ctx.selection, &shapes) {
             return Err(Unavailable::Refused(why));
-        }
-        let d = ctx.data;
-        let text = |l: &&LoopData| {
-            l.grp
-                .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()))
-        };
-        if shapes.iter().any(text) {
-            return Err(Unavailable::Refused(n_(
-                "A placed text cannot be fitted: its letters follow its words.",
-            )));
         }
         Ok(())
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
         let d = ctx.data;
-        let shapes: Vec<LoopData> = closed(ctx).into_iter().cloned().collect();
-        let fp = p.fit_params(p.groups_in(&shapes));
-        let (rec, made, det, out) = fitted::make(&shapes, &fp, d.stock.t);
+        let seed = fitted::seed(&d.loops, &d.groups, &closed(ctx));
+        let fp = p.for_design(&seed.design);
+        let (rec, made, done) = fitted::make(&seed.design, &fp, d.stock.t);
+        let (det, out) = (&done.detection, &done.fitted);
         if det.features.is_empty() {
             return Planned::nothing(ToolNote::warning(
                 NONE,
@@ -637,6 +662,16 @@ impl TypedTool for FitJoints {
                 &[("a", &adjusted)],
             ),
         )];
+        if seed.changed > 0 {
+            notes.push(ToolNote::warning(
+                CHANGED,
+                tr_n(
+                    seed.changed as u64,
+                    "{n} shape was fitted before and changed since: it is taken as it is now, not as it was drawn.",
+                    "{n} shapes were fitted before and changed since: they are taken as they are now, not as they were drawn.",
+                ),
+            ));
+        }
         if refused > 0 {
             notes.push(ToolNote::warning(
                 REFUSED,

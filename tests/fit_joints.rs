@@ -1,11 +1,11 @@
-//! Fit joints J1 and J2: the design thickness and the features of slotfit's two samples as slotfit finds them, the
-//! measures, clusters and features of boxes the Box tool makes, mates, and segment and feature keys that survive a move,
-//! a turn and a copy.
+//! Fit joints J1, J2 and J3: the design thickness and the features of slotfit's two samples as slotfit finds them, the
+//! measures, clusters and features of boxes the Box tool makes, mates, segment and feature keys that survive a move, a
+//! turn and a copy, and the samples and boxes refitted to other thicknesses.
 use patiocnc_core::cleanup;
 use patiocnc_core::document::Document;
 use patiocnc_core::fit_joints::{
-    self, parts, Analysis, Detection, Feature, FeatureKind, MateKind, MeasureKind, Part, SegmentId,
-    Settings, Status,
+    self, parts, Analysis, DepthAnchor, Detection, Feature, FeatureKind, Fit, Fitted, Fitting,
+    MateKind, MeasureKind, Outcome, Part, SegmentId, Settings, Skip, Status,
 };
 use patiocnc_core::model::LoopData;
 use patiocnc_core::settings::{FieldContext, FieldValue, Values};
@@ -467,5 +467,175 @@ fn feature_keys_are_shared_by_copies_and_survive_a_move_and_a_turn() {
         for part in 0..2 {
             assert_eq!(feature_keys(&d, part), want, "{turn}°");
         }
+    }
+}
+
+/// The shapes fitted to `target_mm` with the fit and depth anchor, every other setting slotfit's default.
+fn refit(loops: &[LoopData], target_mm: f64, fit: Fit, depth: DepthAnchor) -> (Detection, Fitted) {
+    let s = Settings::default();
+    let d = fit_joints::detect(loops, &s);
+    let mut f = Fitting::to(target_mm, d.analysis.thickness.groups.len());
+    for g in &mut f.groups {
+        g.fit = fit;
+        g.depth_anchor = depth;
+    }
+    let out = fit_joints::adjust(loops, &d, &f, &s);
+    (d, out)
+}
+
+/// Outline sizes of the parts (µm).
+fn sizes(a: &Analysis) -> Vec<[i64; 2]> {
+    a.parts
+        .iter()
+        .map(|p| {
+            let b = p.bbox();
+            [b[2] - b[0], b[3] - b[1]]
+        })
+        .collect()
+}
+
+#[test]
+fn the_box_sample_refitted_to_4_mm_has_fingers_4_mm_deep() {
+    let loops = imported("box-3mm.svg");
+    let before = fit_joints::analyse(&loops, &Settings::default());
+    for (depth, grow) in [
+        (DepthAnchor::KeepOutside, 0),
+        (DepthAnchor::KeepInside, 2000),
+    ] {
+        let (d, out) = refit(&loops, 4.0, Fit::Snug, depth);
+        assert!(out
+            .outcomes
+            .iter()
+            .all(|o| *o == Outcome::Adjusted { measure_mm: 4.0 }));
+        assert_eq!(out.changed, (0..loops.len()).collect::<Vec<_>>());
+        // every step is 4 mm; the one step Clean up left at 2.98 mm (see above) moved with its edge's 3 mm median
+        let after = fit_joints::analyse(&out.loops, &Settings::default());
+        assert_eq!(
+            tally(&after),
+            vec![(MeasureKind::Step, 3980, 1), (MeasureKind::Step, 4000, 79)],
+            "{depth:?}"
+        );
+        assert!((after.thickness.groups[0].design - 4.0).abs() < 0.01);
+        // keep outside: the parts keep their size; keep inside: they grow by a millimetre at each finger edge
+        for (a, b) in sizes(&before).iter().zip(sizes(&after)) {
+            assert!(
+                (b[0] - a[0] == grow || b[0] == a[0]) && (b[1] - a[1] == grow || b[1] == a[1]),
+                "{depth:?}: {a:?} {b:?}"
+            );
+        }
+        let again = fit_joints::detect(&out.loops, &Settings::default());
+        assert_eq!(feature_counts(&again), feature_counts(&d));
+        check_mates(&again);
+        check_finger_mates(&again);
+    }
+}
+
+#[test]
+fn the_egg_crate_refitted_to_4_mm_has_slots_4_mm_plus_the_clearance() {
+    let loops = imported("egg-crate-3mm.dxf");
+    for (fit, um) in [
+        (Fit::Press, 4000),
+        (Fit::Snug, 4100),
+        (Fit::Slip, 4200),
+        (Fit::Loose, 4400),
+        (Fit::Custom(0.05), 4050),
+    ] {
+        let (d, out) = refit(&loops, 4.0, fit, DepthAnchor::KeepOutside);
+        let w = um as f64 / 1000.0;
+        assert!(out.outcomes.iter().all(
+            |o| matches!(o, Outcome::Adjusted { measure_mm } if (measure_mm - w).abs() < 1e-9)
+        ));
+        let after = fit_joints::analyse(&out.loops, &Settings::default());
+        assert_eq!(tally(&after), vec![(MeasureKind::Gap, um, 24)], "{fit:?}");
+        let again = fit_joints::detect(&out.loops, &Settings::default());
+        assert_eq!(feature_counts(&again), feature_counts(&d));
+        assert_eq!(again.mates.len(), 1);
+        // the strips keep their size and their slots their depth
+        assert_eq!(sizes(&after), sizes(&d.analysis));
+        for (f, g) in d.features.iter().zip(&again.features) {
+            assert!((f.length_mm - g.length_mm).abs() < 0.002, "{f:?} {g:?}");
+        }
+    }
+}
+
+#[test]
+fn a_turned_design_is_refitted_with_square_walls() {
+    // the egg-crate turned by 30°: its walls are no longer exactly parallel in integer points; the moved walls are squared
+    let mut loops = imported("egg-crate-3mm.dxf");
+    for l in &mut loops {
+        shapes::rotate_about(l, 0.0, 0.0, 30.0);
+    }
+    let (_, out) = refit(&loops, 4.0, Fit::Snug, DepthAnchor::KeepOutside);
+    let after = fit_joints::analyse(&out.loops, &Settings::default());
+    assert_eq!(after.measures.len(), 24);
+    assert!(
+        after
+            .measures
+            .iter()
+            .all(|m| (m.value_mm - 4.1).abs() < 0.0015),
+        "{:?}",
+        tally(&after)
+    );
+}
+
+#[test]
+fn refitting_to_the_design_thickness_with_press_fit_gives_the_drawing_back() {
+    let mut designs = vec![(imported("box-3mm.svg"), 3.0)];
+    for t in [6.0, 12.0, 18.0] {
+        designs.push((box_loops(t, 2.0 * t), t));
+    }
+    for (loops, t) in designs {
+        let (_, out) = refit(&loops, t, Fit::Press, DepthAnchor::KeepOutside);
+        assert_eq!(out.loops, loops, "{t} mm");
+        assert!(out.changed.is_empty());
+        assert!(out
+            .outcomes
+            .iter()
+            .all(|o| *o == Outcome::Unchanged(Skip::Fits)));
+    }
+    // the egg-crate's slot that Clean up left 3.02 mm wide becomes 3 mm (slotfit makes every slot the width asked); the
+    // others stay as drawn
+    let loops = imported("egg-crate-3mm.dxf");
+    let (_, out) = refit(&loops, 3.0, Fit::Press, DepthAnchor::KeepOutside);
+    assert_eq!(out.changed.len(), 1);
+    let fits = out
+        .outcomes
+        .iter()
+        .filter(|o| **o == Outcome::Unchanged(Skip::Fits))
+        .count();
+    assert_eq!(fits, 23);
+}
+
+#[test]
+fn the_same_design_and_settings_give_the_same_points() {
+    for name in ["box-3mm.svg", "egg-crate-3mm.dxf"] {
+        let loops = imported(name);
+        let (_, a) = refit(&loops, 4.37, Fit::Slip, DepthAnchor::KeepInside);
+        let (_, b) = refit(&loops, 4.37, Fit::Slip, DepthAnchor::KeepInside);
+        assert_eq!(a, b, "{name}");
+        assert_ne!(a.loops, loops);
+    }
+}
+
+#[test]
+fn a_box_from_the_box_tool_refitted_from_6_to_9_mm_is_a_9_mm_design() {
+    // slotfit refits the same shapes to the same points (within 0.005 mm), either way round
+    let loops = box_loops(6.0, 12.0);
+    for depth in [DepthAnchor::KeepOutside, DepthAnchor::KeepInside] {
+        let (d, out) = refit(&loops, 9.0, Fit::Snug, depth);
+        assert!(out
+            .outcomes
+            .iter()
+            .all(|o| *o == Outcome::Adjusted { measure_mm: 9.0 }));
+        let again = fit_joints::detect(&out.loops, &Settings::default());
+        let g = &again.analysis.thickness.groups;
+        assert_eq!(g.len(), 1, "{depth:?}: {g:?}");
+        assert!((g[0].design - 9.0).abs() < 0.01, "{depth:?}: {g:?}");
+        assert_eq!(feature_counts(&again), feature_counts(&d));
+        check_mates(&again);
+        check_finger_mates(&again);
+        // and back to 6 mm gives the box tool's shapes again
+        let (_, back) = refit(&out.loops, 6.0, Fit::Snug, depth);
+        assert_eq!(back.loops, loops, "{depth:?}");
     }
 }

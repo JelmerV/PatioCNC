@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Fit joints J3–J5**: adjustment (J3), then the generator and the tool, ported from the maintainer's slotfit ([fit joints plan](docs/plans/fit-joints.md)); J1 (segments, measures, design thickness) and J2 (detectors, keys, confidence, mates) are done. Ext 5 (dependency-driven generators, 5a–5j, with the maintainer's decisions D1–D5 and the approved [saved records](docs/plans/generators.md#persisted-contract)) is done. Then Ext 6 (importers, import passes and checks). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Fit joints J4–J5**: the generator and saved record (J4), then the tool and overlay (J5), ported from the maintainer's slotfit ([fit joints plan](docs/plans/fit-joints.md)); J1 (segments, measures, design thickness), J2 (detectors, keys, confidence, mates) and J3 (adjustment) are done. Ext 5 (dependency-driven generators, 5a–5j, with the maintainer's decisions D1–D5 and the approved [saved records](docs/plans/generators.md#persisted-contract)) is done. Then Ext 6 (importers, import passes and checks). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

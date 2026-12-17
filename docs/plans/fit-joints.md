@@ -97,6 +97,16 @@ loose or custom clearance; router values, since PatioCNC cuts with a router), `w
 conflicts and collapsing segments (the feature and its joint keep their geometry, with the reason); untouched segments are
 unchanged. The result is deterministic: the same design and settings give the same points.
 
+Done in J3 (`src/fit_joints/adjust.rs`, `adjust/regen.rs`, `moves.rs`; `fit_joints::adjust`). On the samples and a Box tool
+box the points match slotfit within 0.005 mm with equal point counts (one contour per sample differs by up to 0.03 mm
+where Clean up closed slotfit's 0.02 mm gaps differently). Press fit at the design thickness returns the shapes
+bit-identical; a box refitted from 6 to 9 mm re-detects as 9 mm and refitting back gives the Box tool's shapes again.
+Deviations: walls are squared only for features that move, so refused and unchanged features stay exactly as drawn;
+features left out keep their segments in place; rounded corners beside a straight slot bottom translate; a moved line
+meeting an untouched curve cuts into it; failures that touch no feature's move blame every feature moving that contour;
+the round limit is n + 1 instead of 64. A refitted shape loses `cr`, `el` and `fj` (and `rc` unless it is still that
+rectangle): J4 takes over shapes the Fingers tool made, so their finger record must give way to the fitted set.
+
 ### As a generator (J4)
 
 A `fit_joints` generator (registry, [generators plan](generators.md)): one set per fitted group of shapes (a group or a Part

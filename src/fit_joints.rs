@@ -7,7 +7,13 @@
 //! Detection ([`detect`](fn@detect)): closed shapes become parts made of segments ([`segments`](mod@segments), [`parts`]), the parts
 //! give candidate measures ([`measures`](mod@measures)), the measures give the design thickness ([`thickness`](mod@thickness)) (J1); the detectors
 //! find the features of each thickness group, each with its roles, measure, status and key ([`detect`](mod@detect)), and the
-//! features get their confidence and mates ([`mates`]) (J2). The adjustment (J3) builds on these.
+//! features get their confidence and mates ([`mates`]) (J2).
+//!
+//! Adjustment ([`adjust`](fn@adjust), J3): each thickness group gets a target, a fit and anchors ([`Fitting`]), a feature
+//! may have its own by key; width features become `target + clearance` wide and depth features `target + depth_offset`
+//! deep by edge moves (`moves`): lines move along their normals and the contours are regenerated
+//! ([`adjust`](mod@adjust)). A joint (features linked by mates) adjusts as a whole or keeps its geometry with the reason;
+//! points no move reaches stay exactly as drawn, and each shape keeps its order, direction and start.
 //!
 //! Keys ([`parts::key`]) differ from slotfit's in one way: slotfit takes points relative to the part's bounding box, so a
 //! turned part gets new keys. Here the part is first brought into a canonical frame (the quarter turn whose view of the
@@ -17,14 +23,19 @@
 //! Mates also go further than slotfit's: slotfit records a mate only between two features that are each other's only
 //! candidate, so the copies in a design (a box's two ends, an egg-crate's strips) are never mated. Here a group of
 //! candidates that splits into two equal, fully matching sides is one joint (see [`mates`]).
+pub mod adjust;
 pub mod detect;
 pub mod mates;
 pub mod measures;
+mod moves;
 pub mod parts;
 pub mod segments;
 pub mod thickness;
 
 use crate::model::LoopData;
+pub use adjust::{
+    DepthAnchor, Fit, Fitted, Fitting, GroupFit, Outcome, Override, Refusal, Skip, WidthAnchor,
+};
 pub use detect::{Axis, Feature, FeatureKind, Reason, Roles, Status};
 pub use mates::{Mate, MateKind};
 pub use measures::{Measure, MeasureKind};
@@ -170,6 +181,13 @@ pub fn detect(loops: &[LoopData], s: &Settings) -> Detection {
         features,
         mates,
     }
+}
+
+/// The shapes `loops` with the features `d` found in them fitted as `fitting` asks: width features `target + clearance`
+/// wide, depth features `target + depth_offset` deep, a joint as a whole or not at all ([`adjust`](mod@adjust)). `d` is
+/// the detection of `loops` with the settings `s`.
+pub fn adjust(loops: &[LoopData], d: &Detection, fitting: &Fitting, s: &Settings) -> Fitted {
+    adjust::fit(loops, d, fitting, s)
 }
 
 #[cfg(test)]

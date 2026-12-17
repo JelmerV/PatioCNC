@@ -100,29 +100,8 @@ impl Contour {
         if !l.closed() || l.pt.is_some() {
             return None;
         }
-        let mut pts: Vec<[i64; 2]> = Vec::with_capacity(l.pts.len() / 2);
-        for c in l.pts.chunks_exact(2) {
-            let p = [c[0], c[1]];
-            if pts.last() != Some(&p) {
-                pts.push(p);
-            }
-        }
-        while pts.len() > 1 && pts.first() == pts.last() {
-            pts.pop();
-        }
-        if pts.len() < 3 {
-            return None;
-        }
-        let twice = twice_area(&pts);
-        if twice == 0 {
-            return None;
-        }
-        if twice < 0 {
-            pts.reverse();
-        }
-        let start = canonical_start(&pts);
-        pts.rotate_left(start);
-        let segs = split(&pts, l.id, parallel_tolerance_deg);
+        let o = order(l)?;
+        let segs = split(&o.pts, l.id, parallel_tolerance_deg);
         if segs.is_empty() {
             return None;
         }
@@ -130,9 +109,9 @@ impl Contour {
             shape: l.id,
             source,
             hole: false,
-            pts,
+            pts: o.pts,
             segs,
-            area_mm2: twice.unsigned_abs() as f64 / 2.0 / (S * S),
+            area_mm2: o.twice_area.unsigned_abs() as f64 / 2.0 / (S * S),
         })
     }
 
@@ -151,6 +130,61 @@ impl Contour {
         let n = self.pts.len();
         [self.pts[s.first % n], self.pts[(s.first + s.edges) % n]]
     }
+}
+
+/// A closed shape's points as its contour keeps them, and where each of the shape's own points went.
+pub(crate) struct Order {
+    /// Counter-clockwise from the canonical start, without repeated points.
+    pub pts: Vec<[i64; 2]>,
+    /// For each point of the shape (`LoopData::pts`), the index in `pts` of the point it became.
+    pub of_raw: Vec<usize>,
+    /// Twice the shape's signed area as drawn (µm²): negative when it was drawn clockwise.
+    pub twice_area: i128,
+}
+
+/// The points of a closed shape counter-clockwise from the canonical start, without repeated points; `None` for fewer
+/// than three points or no area.
+pub(crate) fn order(l: &LoopData) -> Option<Order> {
+    let mut pts: Vec<[i64; 2]> = Vec::with_capacity(l.pts.len() / 2);
+    let mut of_raw: Vec<usize> = Vec::with_capacity(l.pts.len() / 2);
+    for c in l.pts.chunks_exact(2) {
+        let p = [c[0], c[1]];
+        if pts.last() != Some(&p) {
+            pts.push(p);
+        }
+        of_raw.push(pts.len() - 1);
+    }
+    while pts.len() > 1 && pts.first() == pts.last() {
+        pts.pop();
+        let gone = pts.len();
+        for m in of_raw.iter_mut().filter(|m| **m == gone) {
+            *m = 0;
+        }
+    }
+    let n = pts.len();
+    if n < 3 {
+        return None;
+    }
+    let twice = twice_area(&pts);
+    if twice == 0 {
+        return None;
+    }
+    if twice < 0 {
+        pts.reverse();
+        for m in &mut of_raw {
+            *m = n - 1 - *m;
+        }
+    }
+    let start = canonical_start(&pts);
+    pts.rotate_left(start);
+    for m in &mut of_raw {
+        *m = (*m + n - start) % n;
+    }
+    Some(Order {
+        pts,
+        of_raw,
+        twice_area: twice,
+    })
 }
 
 pub(crate) fn mm(p: [i64; 2]) -> P {

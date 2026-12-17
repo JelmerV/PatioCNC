@@ -1,7 +1,8 @@
 //! Checks on a finished toolpath: things that would hurt the machine, the tool or the work. Some read the
 //! moves and the settings alone (too deep for the tool, outside the machine); the others replay the moves on
 //! the height-field simulation and look at what the tool touches (a rapid through material, a shank rubbing
-//! the walls, a clamp in the way).
+//! the walls, a clamp in the way). [`CHECKS`] registers them in order by stage: [`drawing`] runs the drawing stage on the
+//! document, [`run`] the CAM stages (limits, then contacts) on the expanded cutting view and the generated output.
 use crate::clip::{self, Path};
 use crate::i18n::{tr, tr_f, tr_n, tr_nf};
 use crate::model::{ProjectData, Stock, Tool};
@@ -432,10 +433,50 @@ fn seg_near_rect(a: [f64; 2], b: [f64; 2], c: &crate::model::Clamp, r: f64) -> b
     t0 <= t1
 }
 
+/// Stage and input contract travel together. Drawing checks receive the original
+/// document, CAM checks the expanded cutting view and the corresponding output.
+/// When a check runs and what it reads.
+pub enum Stage {
+    /// On the document alone, before any toolpath: [`drawing`].
+    Drawing(fn(&ProjectData) -> Vec<Finding>),
+    /// On the expanded cutting view and the generated output: [`run`].
+    Cam(fn(&ProjectData, &Output) -> Vec<Finding>),
+}
+/// One registered check.
+pub struct Check {
+    /// Stable identifier, for adapters and the interface.
+    pub id: &'static str,
+    pub stage: Stage,
+}
+/// Registration order is presentation order within each stage.
+pub static CHECKS: &[Check] = &[
+    Check {
+        id: "drawing",
+        stage: Stage::Drawing(inspect_drawing),
+    },
+    Check {
+        id: "limits",
+        stage: Stage::Cam(limits),
+    },
+    Check {
+        id: "contacts",
+        stage: Stage::Cam(contacts),
+    },
+];
+
 pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
     let expanded = crate::expand::cutting(data);
-    let data = expanded.as_ref();
-    let mut found: Vec<Finding> = Vec::new();
+    let mut findings = Vec::new();
+    for check in CHECKS {
+        if let Stage::Cam(run) = check.stage {
+            findings.extend(run(expanded.as_ref(), out));
+        }
+    }
+    findings
+}
+
+fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
+    let mut found = Vec::new();
     let t_stock = data.stock.t;
 
     // ---- from the settings and the moves alone ----
@@ -512,6 +553,11 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
         }
     }
 
+    found
+}
+
+fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
+    let mut found = Vec::new();
     // ---- against the drawing ----
     let n_ops = data.ops.len();
     let kinds: Vec<&str> = (0..n_ops).map(|op| data.ops[op].p.kind.as_str()).collect();
@@ -813,6 +859,16 @@ pub fn stock_exceeds_machine(st: &Stock, m: &crate::model::Machine) -> bool {
 /// What is wrong with the drawing itself, found without a toolpath, for Design (cheap: run it per edit). The marks are at the
 /// first point of the first shape concerned (mm, stock coordinates).
 pub fn drawing(d: &ProjectData) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for check in CHECKS {
+        if let Stage::Drawing(run) = check.stage {
+            findings.extend(run(d));
+        }
+    }
+    findings
+}
+
+fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
     // a Part placed only by skipped instances is not cut at all: said once per Part, before the expansion drops it
     let all_skipped: Vec<&str> = d
         .parts

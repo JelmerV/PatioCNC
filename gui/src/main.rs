@@ -333,13 +333,7 @@ impl App {
                 .map(|f| f.path().display().to_string())
         });
         if let Some(p) = dropped {
-            if App::is_drawing(&p) {
-                self.import_file(&p);
-            } else if App::is_model(&p) {
-                self.import_model(&p);
-            } else if App::is_bitmap(&p) {
-                self.import_bitmap(&p);
-            } else {
+            if !self.dispatch_import(&p) {
                 self.request(app::Action::Open(p));
             }
         }
@@ -424,7 +418,10 @@ impl App {
                     bar_frame(ctx, self.ui.theme.header())
                         .inner_margin(egui::Margin::symmetric(9, 5)),
                 )
-                .show(root, |ui| panels::message_bar(ui, &mut self.ui));
+                .show(root, |ui| {
+                    panels::message_bar(ui, &mut self.ui);
+                    self.import_buttons(ui);
+                });
         }
         // a clamp the toolpath runs into is the most serious warning: it has a bar of its own for as long as it is so
         if !self.tp.state.clamp_hits.is_empty() && self.tp.state.output.is_some() {

@@ -1,0 +1,306 @@
+use super::*;
+use patiocnc_core::history::Scope;
+fn temp_file(name: &str, bytes: &[u8]) -> String {
+    let dir = std::env::temp_dir().join(format!("patio-gui-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join(name);
+    std::fs::write(&p, bytes).unwrap();
+    p.display().to_string()
+}
+const SVG: &[u8] = include_bytes!("../../../../tests/fixtures/fit_joints/box-3mm.svg");
+const STL: &[u8] = b"solid x\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 1\nendsolid";
+/// A 2 × 3 black RGB PNG.
+fn png() -> Vec<u8> {
+    vec![
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 3, 8, 2,
+        0, 0, 0, 54, 136, 73, 214, 0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 192, 2, 0, 0, 21,
+        0, 1, 170, 101, 151, 196, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ]
+}
+
+/// The startup argument goes through the catalogue: a picture opens the picture chooser, a model the 3D import window,
+/// a drawing is placed, and anything else is opened as a project.
+#[test]
+fn startup_argument_dispatches_by_kind() {
+    let a = App::new(Some(temp_file("start.PNG", &png())));
+    assert!(a.tools.pic.is_open() && a.ui.error.is_none());
+    let a = App::new(Some(temp_file("start.stl", STL)));
+    assert!(a.tools.model3d.open && a.tools.model3d.error.is_none());
+    let before = App::new(None).doc.data().loops.len();
+    let a = App::new(Some(temp_file("start.svg", SVG)));
+    assert!(a.doc.data().loops.len() > before);
+    let a = App::new(Some(temp_file("start.unknown", b"not a project")));
+    assert!(a.ui.error.is_some());
+    assert_eq!(a.doc.data().loops.len(), before);
+}
+
+/// "All files" in the dialogs: a file whose suffix no importer claims still imports as the kind the dialog was for.
+#[test]
+fn files_without_a_known_suffix_import_as_the_dialogs_kind() {
+    let mut a = App::new(None);
+    let before = a.doc.data().loops.len();
+    a.import_file(&temp_file("drawing-no-suffix", SVG));
+    assert!(a.doc.data().loops.len() > before, "{:?}", a.ui.error);
+    a.import_model(&temp_file("model-no-suffix", STL));
+    assert!(a.tools.model3d.open, "{:?}", a.tools.model3d.error);
+    a.import_bitmap(&temp_file("picture.jfif", &png()));
+    assert!(a.tools.pic.is_open(), "{:?}", a.ui.error);
+    let mut a = App::new(None);
+    a.import_model(&temp_file("picture-as-model.png", &png()));
+    assert!(!a.tools.model3d.open && a.tools.model3d.error.is_some());
+}
+
+#[test]
+fn import_open_path_is_one_reversible_group() {
+    let mut a = App::new(None);
+    let before = a.doc.data().loops.len();
+    let drawing=patiocnc_core::svg::import(br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><path stroke="black" d="M0 0 L50 50"/></svg>"#).unwrap();
+    a.place_import(drawing, "line".into());
+    let d = a.doc.data();
+    assert_eq!(d.loops.len(), before + 1);
+    let b = shapes::bbox_many(d.loops[before..].iter()).unwrap();
+    assert!((b[0] + b[2] - d.stock.w).abs() < 0.01);
+    assert!(d.loops[before].grp.is_some());
+    assert!(a.canvas.overlays.open_ends && a.ui.error.is_some());
+    let before_preview = a.doc.edit_ver();
+    click_offer(&mut a);
+    assert!(a.tools.host.is_open(patiocnc_core::tools::clean::ID));
+    assert_eq!(a.doc.edit_ver(), before_preview);
+    a.tools.host.close();
+    assert!(a.doc.undo(Scope::All).is_some());
+    assert_eq!(a.doc.data().loops.len(), before);
+    assert!(a.doc.redo(Scope::All).is_some());
+    assert_eq!(a.doc.data().loops.len(), before + 1);
+}
+fn click_offer(a: &mut App) {
+    use eframe::egui;
+    let ctx = egui::Context::default();
+    for pressed in [None, Some(true), Some(false)] {
+        let mut input = egui::RawInput::default();
+        if let Some(pressed) = pressed {
+            let pos = egui::pos2(12., 10.);
+            input.events.push(egui::Event::PointerMoved(pos));
+            input.events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            });
+        }
+        let _ = crate::headless::run_ui(&ctx, input, |ui| a.import_buttons(ui));
+    }
+}
+
+#[test]
+fn fitting_an_import_requires_separate_confirmation() {
+    use patiocnc_core::settings::{FieldContext, FieldValue};
+    use patiocnc_core::tools::fit_joints as fj;
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/fit_joints/box-3mm.svg"
+    );
+    let a = App::new(Some(path.into()));
+    assert_eq!(a.ui.import_offers.as_ref().unwrap().2, [Preview::Clean]);
+    // Simulate importing a design exported with closed outlines.
+    let mut drawing = imports::drawing(imports::load(path, Kind::Drawing).unwrap()).unwrap();
+    let options = patiocnc_core::cleanup::Options {
+        join: true,
+        duplicates: true,
+        tiny: true,
+        tol: 0.05,
+    };
+    drawing.loops = patiocnc_core::cleanup::clean(&drawing.loops, None, options).0;
+    let mut a = App::new(None);
+    a.edit(None, |d| d.stock.t = 4.);
+    a.place_import(drawing, "box".into());
+    assert_eq!(a.ui.import_offers.as_ref().unwrap().2, [Preview::FitJoints]);
+    assert!(a.ui.error.as_ref().unwrap().contains("3.00"));
+    let before = a.doc.data().clone();
+    let steps = a.doc.history().undo_len();
+    click_offer(&mut a);
+    assert!(a.tools.host.is_open(fj::ID));
+    let ctx = FieldContext::default();
+    let tool = patiocnc_core::tools::find(fj::ID).unwrap();
+    a.tools.host.values(tool);
+    assert!(a
+        .tools
+        .host
+        .set(fj::ID, fj::DESIGN, FieldValue::Choice(fj::TYPED), &ctx));
+    assert!(a
+        .tools
+        .host
+        .set(fj::ID, fj::DESIGN_MM, FieldValue::Length(3.05), &ctx));
+    a.shape_tool_preview(tool);
+    a.tools.host.close();
+    assert_eq!(a.doc.data(), &before);
+    assert_eq!(a.doc.history().undo_len(), steps);
+    a.run_action(&eframe::egui::Context::default(), ActionId::FitJoints);
+    // the typed design thickness is still the tool's value when it opens again
+    let values = a.tools.host.values_of(fj::ID).unwrap();
+    assert_eq!(values.get(fj::DESIGN_MM), Some(&FieldValue::Length(3.05)));
+    assert_eq!(values.get(fj::DESIGN), Some(&FieldValue::Choice(fj::TYPED)));
+    assert!(a.apply_shape_tool(fj::ID));
+    assert_ne!(a.doc.data(), &before);
+    assert_eq!(a.doc.history().undo_len(), steps + 1);
+    assert!(a.doc.undo(Scope::All).is_some());
+    assert_eq!(a.doc.data(), &before);
+    assert!(a.doc.redo(Scope::All).is_some());
+}
+
+#[test]
+fn cancelled_pickers_and_pending_pictures_are_read_only() {
+    let mut a = App::new(Some(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../assets/icons/patiocnc-16.png"
+        )
+        .into(),
+    ));
+    assert!(a.tools.pic.is_open());
+    let before = a.doc.edit_ver();
+    for kind in [DlgKind::Import, DlgKind::Model, DlgKind::Bitmap] {
+        a.spawn_dialog(kind, || None);
+        let d = a.ui.dlg.take().unwrap();
+        a.ui.dlg = Some(Dlg {
+            kind,
+            job: d.job.finished(),
+        });
+        a.poll_dialog();
+        assert!(a.ui.dlg.is_none());
+        assert_eq!(a.doc.edit_ver(), before);
+    }
+}
+
+#[test]
+fn stale_offers_expire_and_oversize_placement_honours_explicit_origin() {
+    let mut a = App::new(None);
+    for origin in [None, Some([12., 15.])] {
+        let width = a.doc.data().stock.w + 100.;
+        let imp = patiocnc_core::svg::Imported {
+            loops: vec![shapes::new_rect([0., 0.], [width, 10.], 0., None)],
+            width_mm: width,
+            height_mm: 10.,
+            layers: vec![],
+            warnings: vec![],
+        };
+        a.tools.place_origin = origin;
+        a.place_import(imp, "wide".into());
+        let b = shapes::bbox_many(a.doc.data().loops.last()).unwrap();
+        assert_eq!([b[0], b[1]], origin.unwrap_or_default());
+        assert!(a.ui.import_offers.is_none());
+        assert!(a.ui.error.is_some());
+    }
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/fit_joints/box-3mm.svg"
+    );
+    assert!(a.dispatch_import(path));
+    assert!(a.ui.import_offers.is_some());
+    a.doc.set_selection(Default::default());
+    click_offer(&mut a);
+    assert!(a.ui.import_offers.is_none());
+    assert!(a.tools.host.open.is_none());
+}
+
+#[test]
+fn model_picker_waits_for_placement_and_remembers_orientation() {
+    use patiocnc_core::relief::{Orient, Up};
+    let mut a = App::new(None);
+    let path = std::env::temp_dir().join(format!("patio-model-{}.OBJ", std::process::id()));
+    let data = b"v 0 0 0\nv 10000 0 0\nv 0 10000 1\nf 1 2 3\n";
+    std::fs::write(&path, data).unwrap();
+    let orientation = Orient {
+        up: Up::Z,
+        flip: false,
+    };
+    a.ui.prefs.model_orient_obj = Some(orientation);
+    let before = a.doc.data().clone();
+    a.finish_dialog(DlgKind::Model, path.clone());
+    std::fs::remove_file(path).unwrap();
+    assert!(a.tools.model3d.open);
+    assert_eq!(a.tools.model3d.orient, orientation);
+    assert_eq!(a.doc.data(), &before);
+    let mesh = patiocnc_core::relief::Mesh::parse(data).unwrap();
+    a.place_relief(mesh.relief("sample", 10000, orientation).unwrap());
+    let d = a.doc.data();
+    let r = d.relief.as_ref().unwrap();
+    assert!(r.scale < 1.);
+    assert_eq!(r.x, (d.stock.w - r.size().0) / 2.);
+    assert_eq!(r.y, (d.stock.h - r.size().1) / 2.);
+    assert!(a.doc.undo(Scope::All).is_some());
+    assert_eq!(a.doc.data(), &before);
+    assert!(a.doc.redo(Scope::All).is_some());
+}
+
+#[test]
+fn dialog_rejects_unsupported_inputs_without_placing_an_object() {
+    let mut a = App::new(None);
+    let before = a.doc.edit_ver();
+    // a picture's suffix in the drawing picker is refused before reading; an unknown suffix would be read as SVG
+    a.finish_dialog(DlgKind::Import, "unsupported.png".into());
+    assert!(a
+        .ui
+        .error
+        .as_ref()
+        .unwrap()
+        .contains(tr("Unsupported file format.")));
+    assert_eq!(a.doc.edit_ver(), before);
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/fit_joints/egg-crate-3mm.dxf"
+    );
+    a.finish_dialog(DlgKind::Import, path.into());
+    assert!(!a.doc.selection().is_empty());
+}
+
+#[test]
+fn picker_filters_name_the_kind_and_list_the_catalogues_extensions() {
+    assert_eq!(filter_label(Kind::Drawing), "Drawings (SVG, SVGZ, DXF)");
+    assert_eq!(filter_label(Kind::Bitmap), "Pictures (PNG, JPG, JPEG, BMP)");
+    assert_eq!(filter_label(Kind::Model), "3D models (STL, OBJ)");
+}
+
+/// Offers last through whole frames of the window: nothing the frame does on its own (memos, deferred syncs, checks)
+/// may count as an edit that expires them.
+#[test]
+fn offers_survive_full_frames_after_an_import() {
+    use eframe::egui;
+    let mut a = App::new(None);
+    assert!(a.dispatch_import(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/fit_joints/box-3mm.svg"
+    )));
+    let ctx = egui::Context::default();
+    for i in 0..4 {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1500.0, 900.0),
+            )),
+            time: Some(f64::from(i) / 60.0),
+            ..Default::default()
+        };
+        let _ = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
+    }
+    assert_eq!(
+        a.ui.import_offers.as_ref().map(|o| o.2.clone()),
+        Some(vec![Preview::Clean])
+    );
+}
+
+/// An edit that leaves the selection as it was still expires the offers: they are bound to the document's version.
+#[test]
+fn offers_expire_after_an_edit_that_keeps_the_selection() {
+    let mut a = App::new(None);
+    assert!(a.dispatch_import(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/fit_joints/box-3mm.svg"
+    )));
+    let selection = a.doc.selection().clone();
+    a.edit(None, |d| d.stock.t += 1.0);
+    assert_eq!(a.doc.selection(), &selection);
+    assert!(a.ui.import_offers.is_some());
+    click_offer(&mut a);
+    assert!(a.ui.import_offers.is_none());
+    assert!(a.tools.host.open.is_none());
+}

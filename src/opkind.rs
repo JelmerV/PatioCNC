@@ -17,6 +17,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::i18n::{n_, tr_dyn};
 use crate::model::{CustomFeeds, OpParams, Tool};
 
+pub mod edit;
 mod fields;
 pub use fields::{KeyClass, NoSpec, WireKey, WIRE_KEYS};
 

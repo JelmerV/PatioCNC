@@ -171,3 +171,38 @@ fn a_field_whose_condition_does_not_hold_is_not_drawn() {
     let (_, nums) = draw(&mut v, false);
     assert_eq!(nums.len(), 1);
 }
+
+/// Every length the operation cards draw with [`super::setting_len`] has a length field of its own on every kind whose card shows
+/// it, so its limits come from the setting's field and never from the fallback.
+#[test]
+fn every_card_length_has_its_own_length_field() {
+    use patiocnc_core::opkind::{self, OpKind, Setting as S};
+    let card_lengths = [
+        S::Depth,
+        S::PassDepth,
+        S::WallLeave,
+        S::FinishPass,
+        S::Lift,
+        S::Join,
+        S::HatchGap,
+        S::Fit,
+        S::Flat,
+        S::FlatStock,
+        S::FlatCusp,
+        S::TabWidth,
+        S::TabHeight,
+        S::Lead,
+        S::RoughLeave,
+    ];
+    for kind in OpKind::ALL {
+        for s in card_lengths {
+            if opkind::settings(kind).contains(&s.row()) {
+                assert!(
+                    matches!(s.field_kind(kind), Ok(FieldKind::Length { .. })),
+                    "{kind:?} {s:?}: {:?}",
+                    s.field_kind(kind)
+                );
+            }
+        }
+    }
+}

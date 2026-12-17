@@ -4,7 +4,8 @@
 use crate::ids::OperationId;
 use crate::model::{OpParams, ProjectData, Tool};
 use crate::modes::CutDir;
-use crate::opkind::OpKind;
+use crate::opkind::{edit, OpKind, Setting};
+use crate::settings::{FieldContext, FieldError, FieldKind, FieldValue};
 
 /// The value of a setting across the selected operations.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,26 +53,32 @@ impl Field {
         Field::Helix,
         Field::Air,
     ];
-    /// The setting means the same thing for an operation of this kind.
-    pub fn applies(self, kind: OpKind) -> bool {
-        let cut = matches!(
-            kind,
-            OpKind::Outside | OpKind::Inside | OpKind::Online | OpKind::Pocket
-        );
+    /// The operation card's setting this field edits: its limits, checks and follow-ups are that setting's
+    /// ([`Setting::field_kind`], [`edit::set`]).
+    pub fn setting(self) -> Setting {
         match self {
-            Field::Tool => true,
-            Field::Depth => {
-                cut || matches!(
-                    kind,
-                    OpKind::Drill | OpKind::Bore | OpKind::Inlay | OpKind::Plug
-                )
-            }
-            Field::PassDepth | Field::Direction => cut || kind == OpKind::Bore,
-            Field::Ramp => cut,
-            Field::Tabs => matches!(kind, OpKind::Outside | OpKind::Inside),
-            Field::Helix => matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket),
-            Field::Air => kind != OpKind::Draw,
+            Field::Tool => Setting::Tool,
+            Field::Depth => Setting::Depth,
+            Field::PassDepth => Setting::PassDepth,
+            Field::Direction => Setting::Dir,
+            Field::Ramp => Setting::Ramp,
+            Field::Tabs => Setting::Tabs,
+            Field::Helix => Setting::Helix,
+            Field::Air => Setting::Air,
         }
+    }
+    /// The card can offer this field for an operation of this kind: the operation card's table has its setting for the kind and
+    /// does not grey it out for every operation of it (`opkind::settings`, `opkind::why_off`; model plan M19), except the depth of a relief (it follows the model until typed), a photo (how deep
+    /// the darkest point goes) and a drawing (how far the pen presses), which mean something else than a cut's depth.
+    pub fn applies(self, kind: OpKind) -> bool {
+        let unlike =
+            self == Field::Depth && matches!(kind, OpKind::Relief | OpKind::Photo | OpKind::Draw);
+        // greyed out for the kind itself (a drill has no cut direction), judged on a new operation's settings: what greys a row
+        // only for one operation (a lead-in turns off the ramp) does not take the field away from the others
+        let fresh = crate::shapes::default_op_params("");
+        !unlike
+            && crate::opkind::settings(kind).contains(&self.setting())
+            && crate::opkind::why_off(kind, self.setting(), &fresh).is_none()
     }
 }
 
@@ -114,9 +121,50 @@ pub fn shared<T: PartialEq + Clone>(
 
 /// The pass depth an operation really uses: its own, else its cutter's.
 pub fn pass_depth(d: &ProjectData, p: &OpParams) -> f64 {
-    p.pass_depth
-        .or_else(|| d.tools.iter().find(|t| t.id == p.tool).map(|t| t.pd))
-        .unwrap_or(1.0)
+    match edit::get(p, Setting::PassDepth, &FieldContext { tools: &d.tools }) {
+        Some(FieldValue::Length(v)) => v,
+        _ => 1.0,
+    }
+}
+
+/// The field `f` is for every one of these operations: its kind with the limits all of their kinds allow (the highest lower
+/// limit and the lowest upper one). `None` when no selected operation exists or the field has no kind of its own.
+pub fn limits(d: &ProjectData, ids: &[OperationId], f: Field) -> Option<FieldKind> {
+    let mut out: Option<FieldKind> = None;
+    for o in d.ops.iter().filter(|o| ids.contains(&o.id)) {
+        let k = f.setting().field_kind(o.p.kind).ok()?;
+        out = Some(match (out, k) {
+            (None, k) => k,
+            (
+                Some(FieldKind::Length {
+                    min,
+                    max,
+                    speed,
+                    decimals,
+                }),
+                FieldKind::Length {
+                    min: lo, max: hi, ..
+                },
+            ) => FieldKind::Length {
+                min: min.max(lo),
+                max: max.min(hi),
+                speed,
+                decimals,
+            },
+            (Some(k), _) => k,
+        });
+    }
+    out
+}
+
+/// Sets `e` on every selected operation ([`Edit::apply`]); an operation that refuses the value keeps its own. True when any of
+/// them changed.
+pub fn apply(d: &mut ProjectData, ids: &[OperationId], e: &Edit) -> bool {
+    let tools = d.tools.clone();
+    let ctx = FieldContext { tools: &tools };
+    set(d, ids, |p| {
+        let _ = e.apply(p, &ctx);
+    })
 }
 
 /// Changes every selected operation with `f`. True when any of them changed.
@@ -145,29 +193,37 @@ pub enum Edit {
 }
 
 impl Edit {
-    /// Writes the value into one operation's settings.
-    pub fn apply(&self, p: &mut OpParams) {
-        match self {
-            Edit::Tool(id) => p.tool = id.clone(),
-            Edit::Depth(v) => {
-                p.depth = *v;
-                p.d_man = true;
-            }
-            Edit::PassDepth(v) => p.pass_depth = Some(*v),
+    /// The field and value this edit sets; `None` for a flag on a field that is not on/off.
+    pub fn value(&self) -> Option<(Field, FieldValue)> {
+        Some(match self {
+            Edit::Tool(id) => (Field::Tool, FieldValue::Tool(Some(id.clone()))),
+            Edit::Depth(v) => (Field::Depth, FieldValue::Length(*v)),
+            Edit::PassDepth(v) => (Field::PassDepth, FieldValue::Length(*v)),
             Edit::Conventional(conv) => {
                 let dir = if *conv {
                     CutDir::Conventional
                 } else {
                     CutDir::Climb
                 };
-                p.dir = dir.wire().into()
+                (Field::Direction, FieldValue::Choice(dir.wire()))
             }
-            Edit::Flag(Field::Ramp, v) => p.ramp = *v,
-            Edit::Flag(Field::Tabs, v) => p.tabs = *v,
-            Edit::Flag(Field::Helix, v) => p.helix = *v,
-            Edit::Flag(Field::Air, v) => p.air = *v,
-            Edit::Flag(Field::Tool | Field::Depth | Field::PassDepth | Field::Direction, _) => {}
-        }
+            Edit::Flag(f @ (Field::Ramp | Field::Tabs | Field::Helix | Field::Air), v) => {
+                (*f, FieldValue::Bool(*v))
+            }
+            Edit::Flag(Field::Tool | Field::Depth | Field::PassDepth | Field::Direction, _) => {
+                return None
+            }
+        })
+    }
+
+    /// Writes the value into one operation's settings through the operation card's setter ([`edit::set`]): checked against
+    /// the setting's limits for the operation's kind and `ctx.tools`, with the card's follow-up changes and no others (a typed
+    /// depth marks `dMan` only on a relief, as on the card; model plan M20). A refused value leaves the operation unchanged.
+    pub fn apply(&self, p: &mut OpParams, ctx: &FieldContext) -> Result<edit::Change, FieldError> {
+        let Some((f, v)) = self.value() else {
+            return Ok(edit::Change::default());
+        };
+        edit::set(p, f.setting(), v, ctx)
     }
 }
 
@@ -274,13 +330,45 @@ mod tests {
         let f = fields(&d, &[a, b, c]);
         assert_eq!(
             f,
-            vec![Field::Tool, Field::Depth, Field::Air],
-            "a drill has no direction, passes or ramp"
+            vec![Field::Tool, Field::Depth, Field::PassDepth, Field::Air],
+            "a drill has no direction or ramp; its pass depth is its peck"
         );
         // a bore spirals down in passes, in a direction, but takes no ramp or tabs of its own
         let bore = |f: Field| f.applies(OpKind::Bore);
         assert!(bore(Field::Depth) && bore(Field::PassDepth) && bore(Field::Direction));
         assert!(!bore(Field::Ramp) && !bore(Field::Tabs));
+        // a relief's, a photo's and a pen's depth mean something else than a cut's (M19)
+        for k in [OpKind::Relief, OpKind::Photo, OpKind::Draw] {
+            assert!(!Field::Depth.applies(k), "{k:?}");
+        }
+        assert!(Field::Depth.applies(OpKind::VCarve) && Field::PassDepth.applies(OpKind::Relief));
+    }
+
+    #[test]
+    fn the_limits_are_what_every_selected_kind_allows_and_a_refused_value_changes_nothing() {
+        let (mut d, a, b, c) = project();
+        // a pocket, a profile and a drill all take 0.01 to 1000 mm
+        let want = crate::opkind::range(OpKind::Pocket, Setting::Depth);
+        match limits(&d, &[a, b, c], Field::Depth) {
+            Some(FieldKind::Length { min, max, .. }) => assert_eq!((min, max), want),
+            other => panic!("{other:?}"),
+        }
+        // a pen goes down at most 20 mm: a drawing narrows the depth of every operation edited with it
+        d.ops.iter_mut().find(|o| o.id == c).unwrap().p.kind = OpKind::Draw;
+        match limits(&d, &[a, c], Field::Depth) {
+            Some(FieldKind::Length { min, max, .. }) => assert_eq!((min, max), (0.01, 20.0)),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(limits(&d, &[], Field::Depth), None);
+        let before = d.clone();
+        assert!(
+            !apply(&mut d, &[a, b], &Edit::PassDepth(0.0)),
+            "below the limit"
+        );
+        assert!(!apply(&mut d, &[a, b], &Edit::Tool("no such tool".into())));
+        assert_eq!(d, before);
+        assert!(apply(&mut d, &[a, b], &Edit::PassDepth(0.6)));
+        assert_eq!(shared(&d, &[a, b], pass_depth), Some(Shared::Same(0.6)));
     }
 
     #[test]

@@ -167,3 +167,92 @@ fn mach3_gets_a_bracketed_message_because_it_has_no_semicolon_comments() {
         "no semicolon comments outside the bracketed header"
     );
 }
+
+/// The lines of the program that stop for the pause asked for, `M0 ; Check`, after checking that each one lifts and stops the
+/// spindle first, as `PathBuilder::pause` and the emitter write it.
+fn check_stops(l: &[String]) -> Vec<usize> {
+    let at: Vec<usize> = (0..l.len()).filter(|&i| l[i] == "M0 ; Check").collect();
+    for &i in &at {
+        assert_eq!(l[i - 1], "M5", "the spindle stops before the pause");
+        assert!(l[i - 2].starts_with("G0 Z"), "lifts first: {}", l[i - 2]);
+    }
+    assert!(verify::hazards(l).is_empty(), "{:?}", verify::hazards(l));
+    at
+}
+
+#[test]
+fn inlay_pocket_and_plug_stop_after_themselves_when_asked() {
+    let mut d = patiocnc_core::shapes::blank_project().data;
+    d.loops.push(patiocnc_core::shapes::new_rect(
+        [30.0, 40.0],
+        [50.0, 50.0],
+        0.0,
+        None,
+    ));
+    patiocnc_core::ids::normalize(&mut d);
+    let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
+    assert!(patiocnc_core::shapes::add_operation(
+        &mut d,
+        &sel,
+        patiocnc_core::opkind::OpKind::Inlay
+    )
+    .is_none());
+    assert_eq!(
+        d.ops.iter().map(|o| o.p.kind).collect::<Vec<_>>(),
+        [
+            patiocnc_core::opkind::OpKind::Inlay,
+            patiocnc_core::opkind::OpKind::Plug
+        ]
+    );
+    for o in &mut d.ops {
+        o.p.pause = Some("Check".into());
+    }
+    let o = generate(&d, Units::Metric).unwrap();
+    let l = &o.lines;
+    let stops = check_stops(l);
+    assert_eq!(
+        stops.len(),
+        2,
+        "one pause after the pocket, one after the plug"
+    );
+    let second = l
+        .iter()
+        .position(|x| x.starts_with("(Operation 2"))
+        .expect("the plug");
+    assert!(
+        l[..stops[0]].iter().any(|x| x.starts_with("G1")) && stops[0] < second,
+        "the pocket stops before the plug starts"
+    );
+    assert!(
+        l[stops[0]..second].iter().all(|x| !x.starts_with("G1")),
+        "the pocket stops after its last cut, not between its two tools"
+    );
+    assert!(
+        l[stops[1]..].iter().all(|x| !x.starts_with("G1")),
+        "the plug stops after its last cut"
+    );
+    assert!(super::common::replay_problems(&d, &o, Units::Metric).is_empty());
+}
+
+#[test]
+fn a_relief_stops_after_itself_when_asked() {
+    let mut d = super::common::pyramid();
+    let plain = generate(&d, Units::Metric).unwrap();
+    assert!(check_stops(&plain.lines).is_empty());
+    d.ops[0].p.pause = Some("Check".into());
+    let o = generate(&d, Units::Metric).unwrap();
+    let l = &o.lines;
+    let stops = check_stops(l);
+    assert_eq!(stops.len(), 1, "one pause");
+    assert!(
+        l[stops[0]..].iter().all(|x| !x.starts_with("G1")),
+        "after the last cut"
+    );
+    assert_eq!(
+        l.len(),
+        plain.lines.len() + 2,
+        "only M5 and M0: the relief already ends at its safe height, so the pause's lift adds no line: {:?}",
+        &l[stops[0] - 3..]
+    );
+    assert!(super::common::replay_problems(&d, &o, Units::Metric).is_empty());
+}

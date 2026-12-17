@@ -1,7 +1,7 @@
 //! Collapsible Advanced options section and custom feed/speed override grid for operation cards.
 
 use crate::icons::{paint_icon, Icon};
-use crate::panels::{clean, dl_r, dl_w, dv_w, tw};
+use crate::panels::{clean, dv_w, tw};
 use crate::toolmgr::rlabel;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Ui};
@@ -171,8 +171,10 @@ pub(super) fn show_advanced(
             let label = tr("Wall stock");
             rlabel(ui, l1.max(tw_of(ui, label)), label).tip(tip);
             rec(Setting::FlatStock);
-            let (lo, hi) = opkind::range(k, Setting::FlatStock);
-            if dl_r(ui, 58.0, &mut stock, lo, hi, "").tip(tip).changed() {
+            if crate::fields::setting_len(ui, 58.0, k, Setting::FlatStock, &mut stock)
+                .tip(tip)
+                .changed()
+            {
                 p.flat_stock = Some(stock);
                 opkind::on_change(k, Setting::FlatStock, p);
                 changed = true;
@@ -196,8 +198,10 @@ pub(super) fn show_advanced(
             let label = tr("Floor cusp");
             rlabel(ui, l1.max(tw_of(ui, label)), label).tip(tip);
             rec(Setting::FlatCusp);
-            let (lo, hi) = opkind::range(k, Setting::FlatCusp);
-            if dl_r(ui, 58.0, &mut cusp, lo, hi, "").tip(tip).changed() {
+            if crate::fields::setting_len(ui, 58.0, k, Setting::FlatCusp, &mut cusp)
+                .tip(tip)
+                .changed()
+            {
                 p.flat_cusp = Some(cusp);
                 opkind::on_change(k, Setting::FlatCusp, p);
                 changed = true;
@@ -352,8 +356,7 @@ pub(super) fn show_advanced(
                         if let Some(r) = p.lead.as_mut() {
                             ui.add_space(10.0);
                             ui.label(tr("Radius"));
-                            let (lo, hi) = opkind::range(k, Setting::Lead);
-                            if dl_w(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, r, lo, hi, "") { changed = true; }
+                            if crate::fields::setting_len(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, k, Setting::Lead, r).changed() { changed = true; }
                             ui.weak(crate::widgets::len_unit(ui));
                         }
                     });

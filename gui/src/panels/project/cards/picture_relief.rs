@@ -1,6 +1,6 @@
 //! Photo V-carve (`Card::Picture`) and 3D relief (`Card::Relief`) operation card sections.
 
-use crate::panels::{clean, dl_r, dl_w, dv_w, elide, tool_pd_of};
+use crate::panels::{clean, dv_w, elide, tool_pd_of};
 use crate::toolmgr::rlabel;
 use crate::widgets::Tip;
 use eframe::egui::{self, Ui};
@@ -95,8 +95,7 @@ pub(super) fn show_picture(
         ui.spacing_mut().item_spacing.x = sp;
         rlabel(ui, l1, tr("Depth"));
         rec(Setting::Depth);
-        let (lo, hi) = opkind::range(k, Setting::Depth);
-        if dl_w(ui, 58.0, &mut p.depth, lo, hi, "") {
+        if crate::fields::setting_len(ui, 58.0, k, Setting::Depth, &mut p.depth).changed() {
             changed = true;
         }
         ui.weak(crate::widgets::len_unit(ui));
@@ -168,8 +167,7 @@ pub(super) fn show_relief(
         ui.spacing_mut().item_spacing.x = sp;
         rlabel(ui, l1, tr("Depth"));
         rec(Setting::Depth);
-        let (lo, hi) = opkind::range(k, Setting::Depth);
-        if dl_w(ui, 58.0, &mut p.depth, lo, hi, "") {
+        if crate::fields::setting_len(ui, 58.0, k, Setting::Depth, &mut p.depth).changed() {
             opkind::on_change(k, Setting::Depth, p);
             changed = true;
         }
@@ -277,8 +275,7 @@ pub(super) fn show_relief(
                                 rlabel(ui, lw2, tr("Pass"));
                                 rec(Setting::PassDepth);
                                 let mut v = p.pass_depth.or(tool_pd).unwrap_or(dflt(k, Setting::PassDepth));
-                                let (lo, hi) = opkind::range(k, Setting::PassDepth);
-                                if dl_r(ui, if crate::widgets::inches(ui) { 56.0 } else { 48.0 }, &mut v, lo, hi, "").tip(tr("Maximum depth of a single pass of the clearing and cut-out tool: it goes down in passes of this depth until the full depth is reached")).changed() { p.pass_depth = Some(v); changed = true; }
+                                if crate::fields::setting_len(ui, if crate::widgets::inches(ui) { 56.0 } else { 48.0 }, k, Setting::PassDepth, &mut v).tip(tr("Maximum depth of a single pass of the clearing and cut-out tool: it goes down in passes of this depth until the full depth is reached")).changed() { p.pass_depth = Some(v); changed = true; }
                                 ui.weak(crate::widgets::len_unit(ui));
                                 let n = ((p.depth / p.pass_depth.or(tool_pd).unwrap_or(dflt(k, Setting::PassDepth)).max(0.001)) - 1e-9).ceil().max(1.0) as usize;
                                 ui.weak(tr_n(n as u64, "{n} layer", "{n} layers"));
@@ -299,8 +296,7 @@ pub(super) fn show_relief(
                                 rlabel(ui, lw2, tr("Leave"));
                                 rec(Setting::RoughLeave);
                                 let mut v = p.r_leave.unwrap_or(dflt(k, Setting::RoughLeave));
-                                let (lo, hi) = opkind::range(k, Setting::RoughLeave);
-                                if dl_w(ui, 48.0, &mut v, lo, hi, "") { p.r_leave = Some(v); changed = true; }
+                                if crate::fields::setting_len(ui, 48.0, k, Setting::RoughLeave, &mut v).changed() { p.r_leave = Some(v); changed = true; }
                                 ui.weak(crate::widgets::len_unit(ui));
                                 ui.weak(tr("left for the finishing step"));
                             });

@@ -218,7 +218,8 @@ needs are measured for baseline/no regression, not treated as delivered features
 
 **Build and conditions.** `main` at `12234c4` (merge of #196), debug build, Xvfb, a fresh config made by the setup assistant
 (mm, Genmitsu 3018-PRO, starter tools), dark theme unless stated. **Participant:** an agent driving the app with xdotool, not a
-person and not a newcomer; F1 and F2 are not yet timed. Method, ranked findings and the review of W1 to W13 are in the
+person and not a newcomer. The maintainer's recorded F1 and F2 sessions (17 December) add sub-task times and twelve
+observations ([H1–H12](../devlog/sprint-workspace-audit/audit.md#the-maintainers-recorded-session)) but no clean F1 or F2 time. Method, ranked findings and the review of W1 to W13 are in the
 [session report](../devlog/sprint-workspace-audit/audit.md); what still needs a person is in the
 [human-validation kit](../devlog/sprint-workspace-audit/human-kit.md).
 

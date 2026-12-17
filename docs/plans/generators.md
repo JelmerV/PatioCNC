@@ -92,7 +92,8 @@ direction and start corner of the shape it replaces.
   path in the same Part. Ids of Part shapes are in the same id space, so `Dependency::Shape` is unchanged.
 - **Owned things beyond shapes.** `Instance` lists the operations it owns (`owned_ops`) and whether it owns the relief;
   `RegenPlan` gains `operations: Vec<Operation>` (replacements of owned operations only) and `relief: Option<Relief>`.
-  Anything else is `CoordError::Invalid`, as a foreign shape is now.
+  Anything else is `CoordError::NotOwned` (it names the operation, the group or the relief the plan tried to take); a
+  foreign shape stays `CoordError::Invalid`.
 - **Explicit regeneration with parameters.** `DynGenerator::regenerate` takes `params: Option<&Values>` (the typed
   settings of `crate::settings`, validated against the generator's form, the same vocabulary the tool registry uses).
   `None` is a dependency-driven run with the saved settings; `Some` is an explicit edit, which also rewrites the saved

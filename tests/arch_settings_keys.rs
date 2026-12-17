@@ -1,7 +1,7 @@
 //! Ext 7a: the operation settings matrix as tests (model plan R2.3). Every serde key of `OpParams` is in
 //! `opkind::WIRE_KEYS` and held by a `Setting` or classed as the kind, project-owned or derived; and the places that still keep
 //! their own list of settings are pinned where they disagree with the table: the multi-operation card (`multiop::Field`, which
-//! follows the table since Ext 7d but for M17's exceptions), the change list's labels (`changes::setting_label`) and the
+//! follows the table since Ext 7d but for M19's exceptions), the change list's labels (`changes::setting_label`) and the
 //! inheritance of a new operation of another kind (M13).
 //!
 //! These tests assert what the code does now; a pinned disagreement says so in a
@@ -347,7 +347,7 @@ fn the_multi_operation_card_and_the_operation_card_disagree_on_these_kinds() {
     }
     use Field as F;
     use OpKind as K;
-    // M17 (Ext 7d): the multi-operation card offers what the operation card shows, except the depth of a relief, a photo and a
+    // M19 (Ext 7d): the multi-operation card offers what the operation card shows, except the depth of a relief, a photo and a
     // drawing, which mean something else than a cut's depth
     assert_eq!(
         only_card,
@@ -389,7 +389,7 @@ fn a_multi_operation_edit_writes_its_settings_keys_and_a_relief_depth_also_marks
                 .map(|w| w.key.to_string())
                 .collect();
             if *f == Field::Depth && kind == OpKind::Relief {
-                // M18 (Ext 7d): a typed depth marks `dMan` only on a relief, as the card's on_change does
+                // M20 (Ext 7d): a typed depth marks `dMan` only on a relief, as the card's on_change does
                 want.insert("dMan".into());
             }
             assert_eq!(diff(&base, &p), want, "{kind:?} {e:?}");

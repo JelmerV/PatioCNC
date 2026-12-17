@@ -68,7 +68,7 @@ impl Field {
         }
     }
     /// The card can offer this field for an operation of this kind: the operation card's table has its setting for the kind and
-    /// does not grey it out for every operation of it (`opkind::settings`, `opkind::why_off`; model plan M17), except the depth of a relief (it follows the model until typed), a photo (how deep
+    /// does not grey it out for every operation of it (`opkind::settings`, `opkind::why_off`; model plan M19), except the depth of a relief (it follows the model until typed), a photo (how deep
     /// the darkest point goes) and a drawing (how far the pen presses), which mean something else than a cut's depth.
     pub fn applies(self, kind: OpKind) -> bool {
         let unlike =
@@ -218,7 +218,7 @@ impl Edit {
 
     /// Writes the value into one operation's settings through the operation card's setter ([`edit::set`]): checked against
     /// the setting's limits for the operation's kind and `ctx.tools`, with the card's follow-up changes and no others (a typed
-    /// depth marks `dMan` only on a relief, as on the card; model plan M18). A refused value leaves the operation unchanged.
+    /// depth marks `dMan` only on a relief, as on the card; model plan M20). A refused value leaves the operation unchanged.
     pub fn apply(&self, p: &mut OpParams, ctx: &FieldContext) -> Result<edit::Change, FieldError> {
         let Some((f, v)) = self.value() else {
             return Ok(edit::Change::default());
@@ -337,7 +337,7 @@ mod tests {
         let bore = |f: Field| f.applies(OpKind::Bore);
         assert!(bore(Field::Depth) && bore(Field::PassDepth) && bore(Field::Direction));
         assert!(!bore(Field::Ramp) && !bore(Field::Tabs));
-        // a relief's, a photo's and a pen's depth mean something else than a cut's (M17)
+        // a relief's, a photo's and a pen's depth mean something else than a cut's (M19)
         for k in [OpKind::Relief, OpKind::Photo, OpKind::Draw] {
             assert!(!Field::Depth.applies(k), "{k:?}");
         }

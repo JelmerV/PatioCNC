@@ -26,12 +26,12 @@ Plan rows: [model plan, 7c and 7d](../../plans/model.md#r23-settings-and-resolve
 - **The operator pause is ignored by Inlay, Plug and Relief.** The card shows *Pause after* for every kind, but `inlay.rs` and
   `relief.rs` never call `PathBuilder::pause`. The maintainer reports it fixed in another session's PR; nothing here changes it.
 
-- **Ext 7d's two decisions, answered after the sprint and recorded as M17 and M18 in the
+- **Ext 7d's two decisions, answered after the sprint and recorded as M19 and M20 in the
   [model plan](../../plans/model.md#maintainer-decisions):**
-  1. *Which kinds the multi-operation card offers a setting for* (M17): what the operation card shows and does not grey out for the
+  1. *Which kinds the multi-operation card offers a setting for* (M19): what the operation card shows and does not grey out for the
      kind, except the depth of a Relief, a Photo and a Draw operation. It now also offers, among others, the depth of V-carve and
      Flute, the pass depth (peck) of Drill and of Relief, Inlay and Plug, and the direction of V-carve, Inlay and Plug.
-  2. *A typed depth marks `dMan` only on a relief* (M18), as on the card; the multi-operation card adds no follow-ups of its own.
+  2. *A typed depth marks `dMan` only on a relief* (M20), as on the card; the multi-operation card adds no follow-ups of its own.
   Both re-pin `tests/arch_settings_keys.rs`. While doing it, `opkind::edit::get` was found to read an unset pass depth from the
   main tool for every kind; a relief and an inlay cut in passes with their second tool, as their cards show, so it now does too.
 
@@ -43,7 +43,7 @@ Plan rows: [model plan, 7c and 7d](../../plans/model.md#r23-settings-and-resolve
 | 7c Relief/Photo | `ai/gracious-lovelace-ow6lej-relief` | PR #169 |
 | 7c Flute | `ai/gracious-lovelace-ow6lej-flute` | PR #171 |
 | 7c cleanup (ToolRole, Bore) | `ai/gracious-lovelace-ow6lej-roles` | PR #173 |
-| 7d setters and shared control | `ai/gracious-lovelace-ow6lej-forms` | PR #180, with M17 and M18 |
+| 7d setters and shared control | `ai/gracious-lovelace-ow6lej-forms` | PR #180, with M19 and M20 |
 
 ## Evidence for Ext 7e
 
@@ -61,12 +61,12 @@ includes inactive settings. What the code shows after Ext 7c and this sprint's 7
   `OpParams` (Ext 7c, PR #173). So the stored representation is now a question for the editors and files alone: the GUI cards
   (34 files under `gui/src` read `OpParams` fields), `opkind`, `multiop`, `op_presets`, `changes`, `shapes::new_op_params` and
   the file format, not the generator.
-- **What does lose or invent values are three write-backs, none of them a kind change** (the second is gone since M18):
+- **What does lose or invent values are three write-backs, none of them a kind change** (the second is gone since M20):
   1. *A relief that follows the model writes the model's height into `depth`* whenever another of its settings is edited: the
      card edits a copy whose depth it set to the model's (`gui/src/panels/project/operations.rs`, after `depth_follows_model`), and
      `commands::panel::settle` keeps it. The typed depth is lost; the cut is unchanged (`dMan` stays off).
   2. *A depth typed on the multi-operation card marked `dMan` on every kind*, where the card marks it only on a relief; on the
-     other kinds nothing reads it. Removed in PR #180 (M18).
+     other kinds nothing reads it. Removed in PR #180 (M20).
   3. *A new operation inherits every key of the last one* except the links to the project and what its kind resets
      (`shapes::new_op_params`, M13; `a_new_operation_of_another_kind_inherits_every_key_but_these`), so it starts with other
      kinds' inactive values. Whether that cross-kind inheritance is intended is the 7e row's open question.

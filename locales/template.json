@@ -2810,6 +2810,7 @@
   "{n} joint features could not be fitted and keep their drawn shape.": "",
   "{n} layers": "",
   "{n} lines": "",
+  "{n} lines or curves were drawn twice in the file: each was imported once.": "",
   "{n} lines, generated in {ms} ms": "",
   "{n} loose ends": "",
   "{n} machines": "",

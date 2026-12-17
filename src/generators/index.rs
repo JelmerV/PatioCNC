@@ -2,7 +2,7 @@
 //! them in.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::{CoordError, Dependency, DynGenerator, Instance, InstanceKey, Mode};
+use super::{CoordError, Dependency, DynGenerator, Instance, InstanceKey, Mode, SetScope};
 use crate::ids::ObjectId;
 use crate::model::ProjectData;
 
@@ -21,7 +21,8 @@ impl Touched {
 
     /// The dependencies that differ between `before` and `after`, of the kinds `index` watches (so an index that reads
     /// only the stock never compares the drawing): shapes, groups and operations by stable id, added and removed ones
-    /// included.
+    /// included. Shapes and groups are compared in the drawing and in every Part: shape ids are one id space, and a group
+    /// id that is in two scopes touches the readers in both (they find nothing to change in the scope that did not).
     pub fn between(before: &ProjectData, after: &ProjectData, index: &DependencyIndex) -> Self {
         let mut t = BTreeSet::new();
         let w = &index.watched;
@@ -33,21 +34,26 @@ impl Touched {
         }
         if w.shapes {
             diff(
-                &before.loops,
-                &after.loops,
+                &all_scopes(before, |p| &p.loops, &before.loops),
+                &all_scopes(after, |p| &p.loops, &after.loops),
                 |l| l.id,
                 Dependency::Shape,
                 &mut t,
             );
         }
         if w.groups {
-            diff(
-                &before.groups,
-                &after.groups,
-                |g| g.id,
-                Dependency::Group,
-                &mut t,
-            );
+            let scopes: BTreeSet<SetScope> =
+                SetScope::all(before).chain(SetScope::all(after)).collect();
+            for scope in scopes {
+                let none = &[][..];
+                diff(
+                    scope.groups(before).unwrap_or(none),
+                    scope.groups(after).unwrap_or(none),
+                    |g| g.id,
+                    Dependency::Group,
+                    &mut t,
+                );
+            }
         }
         if w.operations {
             diff(
@@ -60,6 +66,17 @@ impl Touched {
         }
         Self(t)
     }
+}
+
+/// The items of the drawing (`own`) and of every Part (`of`), in that order.
+fn all_scopes<'a, T>(
+    d: &'a ProjectData,
+    of: impl Fn(&'a crate::model::PartDef) -> &'a Vec<T>,
+    own: &'a [T],
+) -> Vec<&'a T> {
+    own.iter()
+        .chain(d.parts.iter().flat_map(|p| of(p).iter()))
+        .collect()
 }
 
 /// Adds `dep(id)` to `out` for every item of `a` and `b` that is in one but not the other, or differs.
@@ -98,7 +115,7 @@ struct Watched {
 
 /// Every generated set of a project, what each depends on, and which set made each generated shape.
 pub struct DependencyIndex {
-    /// In registry order, then by key.
+    /// In registry order, then scope (the drawing, then each Part), then by key.
     sets: Vec<(InstanceKey, u16, Mode, Instance)>,
     by_dep: BTreeMap<Dependency, Vec<usize>>,
     owner: HashMap<ObjectId, usize>,
@@ -112,14 +129,17 @@ impl DependencyIndex {
         let mut sets = Vec::new();
         for g in registry {
             let desc = g.descriptor();
-            let mut found = g.instances(d);
-            found.sort_by_key(|i| i.key);
-            for i in found {
-                let key = InstanceKey {
-                    generator: desc.id,
-                    key: i.key,
-                };
-                sets.push((key, desc.order, desc.mode, i));
+            for scope in SetScope::all(d) {
+                let mut found = g.instances(d, scope);
+                found.sort_by_key(|i| i.key);
+                for i in found {
+                    let key = InstanceKey {
+                        generator: desc.id,
+                        scope,
+                        key: i.key,
+                    };
+                    sets.push((key, desc.order, desc.mode, i));
+                }
             }
         }
         let mut by_dep: BTreeMap<Dependency, Vec<usize>> = BTreeMap::new();

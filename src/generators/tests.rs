@@ -21,10 +21,7 @@ fn follows(d: &mut ProjectData, gid: i64, src: ObjectId) {
 }
 
 fn key(gid: i64) -> InstanceKey {
-    InstanceKey {
-        generator: GeneratorId("sq"),
-        key: gid,
-    }
+    InstanceKey::drawing(GeneratorId("sq"), gid)
 }
 
 #[test]
@@ -86,10 +83,7 @@ fn the_order_follows_dependencies_then_registry_order_then_key_and_is_determinis
     let index = DependencyIndex::build(&[&a, &b], &d);
     let touched = Touched::of([Dependency::StockThickness]);
     let order = index.plan(&touched, &[]).unwrap();
-    let zz = InstanceKey {
-        generator: GeneratorId("zz"),
-        key: 4,
-    };
+    let zz = InstanceKey::drawing(GeneratorId("zz"), 4);
     assert_eq!(order, [key(2), key(3), key(8), key(9), zz]);
     // the same project with its lists in another order plans the same
     let mut shuffled = d.clone();
@@ -239,16 +233,13 @@ fn an_explicit_generator_runs_only_when_asked_and_its_readers_follow() {
     let reg: [&dyn DynGenerator; 2] = [&manual, &auto];
     let touched = thicker(&mut d, 4.0);
     let r = follow(&reg, &mut d, &touched, &[], &never(), Limits::default()).unwrap();
-    let zz = InstanceKey {
-        generator: GeneratorId("zz"),
-        key: 6,
-    };
+    let zz = InstanceKey::drawing(GeneratorId("zz"), 6);
     assert_eq!(r.ran, [zz], "the explicit set waits to be asked");
     let r = follow(
         &reg,
         &mut d,
         &Touched::default(),
-        &[key(5)],
+        &[key(5).into()],
         &never(),
         Limits::default(),
     )
@@ -381,10 +372,18 @@ impl DynGenerator for Given {
     fn descriptor(&self) -> &GeneratorDescriptor {
         &self.0
     }
-    fn instances(&self, _: &ProjectData) -> Vec<Instance> {
-        self.1.clone()
+    fn instances(&self, _: &ProjectData, scope: SetScope) -> Vec<Instance> {
+        match scope {
+            SetScope::Drawing => self.1.clone(),
+            SetScope::Part(_) => Vec::new(),
+        }
     }
-    fn regenerate(&self, _: &GeneratorContext, _: i64) -> Result<RegenPlan, RegenError> {
+    fn regenerate(
+        &self,
+        _: &GeneratorContext,
+        _: i64,
+        _: Option<&Values>,
+    ) -> Result<RegenPlan, RegenError> {
         Ok(RegenPlan::default())
     }
 }
@@ -398,6 +397,7 @@ fn a_shape_two_sets_claim_orders_its_readers_once() {
         key,
         dependencies,
         members,
+        ..Instance::default()
     };
     let g = Given(
         Square::new("sq", 1, Mode::Automatic).desc,
@@ -452,3 +452,5 @@ fn a_refused_edit_puts_back_added_and_removed_members_with_their_tabs() {
     assert_eq!(g.calls(), 2, "both squares had been applied");
     assert_eq!(d, staged, "shapes, their order, the tab and the id counter");
 }
+
+mod contract;

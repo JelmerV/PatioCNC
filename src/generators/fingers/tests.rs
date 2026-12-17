@@ -161,7 +161,7 @@ fn the_generator_gives_what_the_old_refit_gave() {
 #[test]
 fn each_cut_is_a_set_that_reads_only_the_thickness() {
     let d = project().data;
-    let sets = FINGERS.instances(&d);
+    let sets = FINGERS.instances(&d, SetScope::Drawing);
     assert_eq!(sets.iter().map(|i| i.key).collect::<Vec<_>>(), [1, 2, 3]);
     for i in &sets {
         assert_eq!(i.dependencies, [Dependency::StockThickness]);

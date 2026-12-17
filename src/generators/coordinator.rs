@@ -1,13 +1,16 @@
-//! The coordinator: regenerates the sets an edit touched against the staged project, all or nothing.
+//! The coordinator: regenerates the sets an edit touched against the staged project, all or nothing. A set's plan is applied
+//! in the set's scope (the drawing, or a Part's definition) and may change only what the set owns.
 use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 
 use super::{
-    Bound, CoordError, DependencyIndex, DynGenerator, Finding, FindingKind, GeneratorContext,
-    InstanceKey, Member, RegenError, RegenPlan, Touched,
+    Bound, CoordError, DependencyIndex, DynGenerator, Finding, FindingKind, Fonts,
+    GeneratorContext, Instance, InstanceKey, Member, Owned, RegenError, RegenPlan, Request,
+    SetScope, Touched,
 };
 use crate::ids::ObjectId;
-use crate::model::{LoopData, Operation, ProjectData};
+use crate::model::{LoopData, Operation, PartTabPt, ProjectData, Relief, ShapeGroup};
+use crate::settings::{same_form, FieldContext, Values};
 
 /// How much one edit may regenerate: more is refused as a whole ([`CoordError::Bounds`]), never cut short.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,21 +53,24 @@ impl Regenerated {
 
 /// What applying a plan changed, so a refused edit can put `staged` back.
 enum Undo {
-    Replaced(usize, LoopData),
-    Added(ObjectId),
-    Removed(usize, LoopData, Vec<Operation>),
+    Replaced(SetScope, usize, LoopData),
+    Added(SetScope, ObjectId),
+    Removed(SetScope, usize, LoopData, Vec<Operation>, Vec<PartTabPt>),
     Sid(u64),
+    Operation(usize, Box<Operation>),
+    Group(SetScope, usize, ShapeGroup),
+    Relief(Option<Relief>),
 }
 
 /// Regenerates, on `staged` (the project with the originating edit already in it), every set the edit `touched` and every
-/// set in `requested`, with the sets that read their shapes, in the order [`DependencyIndex::plan`] gives. Each generator
+/// set `requested`, with the sets that read their shapes, in the order [`DependencyIndex::plan`] gives. Each generator
 /// sees the staged project with what the earlier ones made. On success every plan is applied; on any error none is and
 /// `staged` is as it was. Nothing touched or requested costs nothing; nothing to run, one index.
 pub fn follow(
     registry: &[&dyn DynGenerator],
     staged: &mut ProjectData,
     touched: &Touched,
-    requested: &[InstanceKey],
+    requested: &[Request],
     cancel: &AtomicBool,
     limits: Limits,
 ) -> Result<Regenerated, CoordError> {
@@ -82,7 +88,7 @@ pub fn follow_edit(
     registry: &[&dyn DynGenerator],
     before: &ProjectData,
     staged: &mut ProjectData,
-    requested: &[InstanceKey],
+    requested: &[Request],
     cancel: &AtomicBool,
     limits: Limits,
 ) -> Result<Regenerated, CoordError> {
@@ -96,13 +102,41 @@ pub fn follow_edit(
     )
 }
 
+/// Refuses settings that do not fit their generator's form, before anything runs.
+fn check_params(
+    registry: &[&dyn DynGenerator],
+    staged: &ProjectData,
+    requested: &[Request],
+) -> Result<(), CoordError> {
+    for r in requested {
+        let Some(v) = &r.params else { continue };
+        let refuse = |reason: String| CoordError::Params {
+            instance: r.key,
+            reason,
+        };
+        let form = registry
+            .iter()
+            .find(|g| g.descriptor().id == r.key.generator)
+            .and_then(|g| g.form())
+            .ok_or_else(|| refuse(crate::i18n::tr("it takes no settings").to_string()))?;
+        if !same_form(v.form(), form) {
+            return Err(refuse(crate::i18n::tr("another form").to_string()));
+        }
+        v.check(&FieldContext {
+            tools: &staged.tools,
+        })
+        .map_err(|e| refuse(e.message()))?;
+    }
+    Ok(())
+}
+
 /// [`follow`] with the index already built from `staged`.
 fn follow_indexed(
     registry: &[&dyn DynGenerator],
     index: &DependencyIndex,
     staged: &mut ProjectData,
     touched: &Touched,
-    requested: &[InstanceKey],
+    requested: &[Request],
     cancel: &AtomicBool,
     limits: Limits,
 ) -> Result<Regenerated, CoordError> {
@@ -110,13 +144,16 @@ fn follow_indexed(
     if index.is_empty() || (touched.is_empty() && requested.is_empty()) {
         return Ok(done);
     }
-    let order = index.plan(touched, requested)?;
+    check_params(registry, staged, requested)?;
+    let keys: Vec<InstanceKey> = requested.iter().map(|r| r.key).collect();
+    let order = index.plan(touched, &keys)?;
     if order.len() > limits.instances {
         return Err(CoordError::Bounds(Bound::Instances(limits.instances)));
     }
     let pass = Pass {
         registry,
         index,
+        requested,
         cancel,
         limits,
     };
@@ -132,6 +169,7 @@ fn follow_indexed(
 struct Pass<'a> {
     registry: &'a [&'a dyn DynGenerator],
     index: &'a DependencyIndex,
+    requested: &'a [Request],
     cancel: &'a AtomicBool,
     limits: Limits,
 }
@@ -147,6 +185,7 @@ impl Pass<'_> {
         let Pass {
             registry,
             index,
+            requested,
             cancel,
             limits,
         } = *self;
@@ -158,9 +197,13 @@ impl Pass<'_> {
             let Some(g) = registry.iter().find(|g| g.descriptor().id == key.generator) else {
                 continue;
             };
+            let params: Option<&Values> = requested
+                .iter()
+                .find(|r| r.key == *key)
+                .and_then(|r| r.params.as_ref());
             let plan = {
-                let ctx = GeneratorContext::new(staged, cancel);
-                g.regenerate(&ctx, key.key)
+                let ctx = GeneratorContext::scoped(staged, key.scope, &Fonts, cancel);
+                g.regenerate(&ctx, key.key, params)
             };
             done.ran.push(*key);
             let plan = match plan {
@@ -184,15 +227,18 @@ impl Pass<'_> {
             if members > limits.members {
                 return Err(CoordError::Bounds(Bound::Members(limits.members)));
             }
-            let own: HashSet<ObjectId> = index
-                .instance(key)
-                .map(|i| i.members.iter().copied().collect())
-                .unwrap_or_default();
+            let empty = Instance::default();
+            let inst = index.instance(key).unwrap_or(&empty);
             let RegenPlan {
                 members: edits,
+                operations,
+                group,
+                relief,
                 notes,
             } = plan;
-            if apply(staged, *key, &own, edits, log)? {
+            let mut changed = apply(staged, *key, inst, edits, log)?;
+            changed |= apply_owned(staged, *key, inst, operations, group, relief, log)?;
+            if changed {
                 done.changed.push(*key);
             }
             done.findings.extend(notes.into_iter().map(|n| Finding {
@@ -204,16 +250,41 @@ impl Pass<'_> {
     }
 }
 
-/// Applies one set's member changes to `staged`, logging what it overwrote; true when one changed a shape. A change to a
-/// shape that is not one of `own`, or to the same member twice, is refused.
+/// The shapes of `scope` in `d`, to change.
+fn loops_mut(d: &mut ProjectData, scope: SetScope) -> Option<&mut Vec<LoopData>> {
+    match scope {
+        SetScope::Drawing => Some(&mut d.loops),
+        SetScope::Part(id) => d
+            .parts
+            .iter_mut()
+            .find(|p| p.id == id)
+            .map(|p| &mut p.loops),
+    }
+}
+
+fn groups_mut(d: &mut ProjectData, scope: SetScope) -> Option<&mut Vec<ShapeGroup>> {
+    match scope {
+        SetScope::Drawing => Some(&mut d.groups),
+        SetScope::Part(id) => d
+            .parts
+            .iter_mut()
+            .find(|p| p.id == id)
+            .map(|p| &mut p.groups),
+    }
+}
+
+/// Applies one set's member changes to its scope in `staged`, logging what it overwrote; true when one changed a shape. A
+/// change to a shape that is not one of the set's members, or to the same member twice, is refused.
 fn apply(
     staged: &mut ProjectData,
     key: InstanceKey,
-    own: &HashSet<ObjectId>,
+    inst: &Instance,
     edits: Vec<Member>,
     log: &mut Vec<Undo>,
 ) -> Result<bool, CoordError> {
     let invalid = |id| CoordError::Invalid { instance: key, id };
+    let own: HashSet<ObjectId> = inst.members.iter().copied().collect();
+    let scope = key.scope;
     let mut seen = HashSet::new();
     let mut changed = false;
     for e in edits {
@@ -222,14 +293,14 @@ fn apply(
                 if !own.contains(&l.id) || !seen.insert(l.id) {
                     return Err(invalid(l.id));
                 }
-                let i = staged
-                    .loops
+                let loops = loops_mut(staged, scope).ok_or_else(|| invalid(l.id))?;
+                let i = loops
                     .iter()
                     .position(|x| x.id == l.id)
                     .ok_or_else(|| invalid(l.id))?;
-                if staged.loops[i] != l {
-                    let old = std::mem::replace(&mut staged.loops[i], l);
-                    log.push(Undo::Replaced(i, old));
+                if loops[i] != l {
+                    let old = std::mem::replace(&mut loops[i], l);
+                    log.push(Undo::Replaced(scope, i, old));
                     changed = true;
                 }
             }
@@ -237,29 +308,37 @@ fn apply(
                 if !own.contains(&id) || !seen.insert(id) {
                     return Err(invalid(id));
                 }
-                let i = staged
-                    .loops
+                let loops = loops_mut(staged, scope).ok_or_else(|| invalid(id))?;
+                let i = loops
                     .iter()
                     .position(|x| x.id == id)
                     .ok_or_else(|| invalid(id))?;
+                let old = loops.remove(i);
                 let ops = staged.ops.clone();
-                let old = staged.loops.remove(i);
                 crate::shapes::tabs_drop(&mut staged.ops, &[id]);
-                log.push(Undo::Removed(i, old, ops));
+                let mut part_tabs = Vec::new();
+                if let SetScope::Part(pid) = scope {
+                    if let Some(p) = staged.parts.iter_mut().find(|p| p.id == pid) {
+                        part_tabs = p.tabs.clone();
+                        p.tabs.retain(|t| t.s != id);
+                    }
+                }
+                log.push(Undo::Removed(scope, i, old, ops, part_tabs));
                 changed = true;
             }
             Member::Add(mut l) => {
-                // after the set's last member, so the drawing order keeps the set together
-                let at = staged
-                    .loops
-                    .iter()
-                    .rposition(|x| own.contains(&x.id) || seen.contains(&x.id))
-                    .map_or(staged.loops.len(), |i| i + 1);
                 log.push(Undo::Sid(staged.sid));
                 l.id = crate::ids::fresh(staged);
-                seen.insert(l.id);
-                log.push(Undo::Added(l.id));
-                staged.loops.insert(at, l);
+                let id = l.id;
+                let loops = loops_mut(staged, scope).ok_or_else(|| invalid(id))?;
+                // after the set's last member, so the drawing order keeps the set together
+                let at = loops
+                    .iter()
+                    .rposition(|x| own.contains(&x.id) || seen.contains(&x.id))
+                    .map_or(loops.len(), |i| i + 1);
+                seen.insert(id);
+                log.push(Undo::Added(scope, id));
+                loops.insert(at, l);
                 changed = true;
             }
         }
@@ -267,21 +346,104 @@ fn apply(
     Ok(changed)
 }
 
-/// Puts back what [`apply`] changed, newest first.
+/// Applies a plan's replacements of what the set owns besides its shapes; anything it does not own is refused.
+fn apply_owned(
+    staged: &mut ProjectData,
+    key: InstanceKey,
+    inst: &Instance,
+    operations: Vec<Operation>,
+    group: Option<ShapeGroup>,
+    relief: Option<Relief>,
+    log: &mut Vec<Undo>,
+) -> Result<bool, CoordError> {
+    let refuse = |what| CoordError::NotOwned {
+        instance: key,
+        what,
+    };
+    let mut changed = false;
+    let mut seen = HashSet::new();
+    for o in operations {
+        let what = Owned::Operation(o.id);
+        if !inst.owned_ops.contains(&o.id) || !seen.insert(o.id) {
+            return Err(refuse(what));
+        }
+        let i = staged
+            .ops
+            .iter()
+            .position(|x| x.id == o.id)
+            .ok_or_else(|| refuse(what))?;
+        if staged.ops[i] != o {
+            let old = std::mem::replace(&mut staged.ops[i], o);
+            log.push(Undo::Operation(i, Box::new(old)));
+            changed = true;
+        }
+    }
+    if let Some(g) = group {
+        let what = Owned::Group(g.id);
+        if inst.group != Some(g.id) {
+            return Err(refuse(what));
+        }
+        let groups = groups_mut(staged, key.scope).ok_or_else(|| refuse(what))?;
+        let i = groups
+            .iter()
+            .position(|x| x.id == g.id)
+            .ok_or_else(|| refuse(what))?;
+        if groups[i] != g {
+            let old = std::mem::replace(&mut groups[i], g);
+            log.push(Undo::Group(key.scope, i, old));
+            changed = true;
+        }
+    }
+    if let Some(r) = relief {
+        if !inst.owns_relief || key.scope != SetScope::Drawing {
+            return Err(refuse(Owned::Relief));
+        }
+        if staged.relief.as_ref() != Some(&r) {
+            let old = staged.relief.replace(r);
+            log.push(Undo::Relief(old));
+            changed = true;
+        }
+    }
+    Ok(changed)
+}
+
+/// Puts back what [`apply`] and [`apply_owned`] changed, newest first.
 fn rollback(staged: &mut ProjectData, log: Vec<Undo>) {
     for u in log.into_iter().rev() {
         match u {
-            Undo::Replaced(i, l) => {
-                if let Some(x) = staged.loops.get_mut(i) {
+            Undo::Replaced(scope, i, l) => {
+                if let Some(x) = loops_mut(staged, scope).and_then(|v| v.get_mut(i)) {
                     *x = l;
                 }
             }
-            Undo::Added(id) => staged.loops.retain(|x| x.id != id),
-            Undo::Removed(i, l, ops) => {
-                staged.loops.insert(i.min(staged.loops.len()), l);
+            Undo::Added(scope, id) => {
+                if let Some(v) = loops_mut(staged, scope) {
+                    v.retain(|x| x.id != id);
+                }
+            }
+            Undo::Removed(scope, i, l, ops, part_tabs) => {
+                if let Some(v) = loops_mut(staged, scope) {
+                    v.insert(i.min(v.len()), l);
+                }
                 staged.ops = ops;
+                if let SetScope::Part(pid) = scope {
+                    if let Some(p) = staged.parts.iter_mut().find(|p| p.id == pid) {
+                        p.tabs = part_tabs;
+                    }
+                }
             }
             Undo::Sid(sid) => staged.sid = sid,
+            Undo::Operation(i, o) => {
+                if let Some(x) = staged.ops.get_mut(i) {
+                    *x = *o;
+                }
+            }
+            Undo::Group(scope, i, g) => {
+                if let Some(x) = groups_mut(staged, scope).and_then(|v| v.get_mut(i)) {
+                    *x = g;
+                }
+            }
+            Undo::Relief(r) => staged.relief = r,
         }
     }
 }

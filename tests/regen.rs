@@ -95,10 +95,7 @@ fn ids(d: &ProjectData) -> Vec<ObjectId> {
 }
 
 fn fingers_key(key: i64) -> InstanceKey {
-    InstanceKey {
-        generator: GeneratorId("fingers"),
-        key,
-    }
+    InstanceKey::drawing(GeneratorId("fingers"), key)
 }
 
 #[test]
@@ -309,21 +306,42 @@ fn a_turned_set_that_is_then_stretched_is_detached() {
     assert_eq!(depth(doc.data(), 2), Some(9.0));
 }
 
+/// O1 (Ext 5f): a finger set inside a Part follows the thickness in the Part's definition, so every instance follows; the
+/// shapes keep their ids, and undo puts the Part back with the stock.
 #[test]
-fn fingers_in_a_part_stay_as_they_were_cut() {
+fn fingers_in_a_part_follow_the_thickness_and_every_instance_with_them() {
     let mut doc = doc();
     let set2: Selection = set(doc.data(), 2).iter().map(|l| l.id).collect();
     let inst = parts::make_part(&mut doc, &set2).unwrap().value;
     assert!(inst.is_some());
-    let part_before = doc.data().parts.clone();
-    assert!(part_before[0].loops.iter().any(|l| l.fj.is_some()));
-    thickness(&mut doc, 9.0);
-    assert_eq!(depth(doc.data(), 1), Some(9.0));
-    assert_eq!(
-        doc.data().parts,
-        part_before,
-        "the generator reads the drawing's own shapes, not a Part's (see the sprint log)"
+    let before = doc.data().clone();
+    let part = &before.parts[0];
+    let ids2: Vec<ObjectId> = part.loops.iter().map(|l| l.id).collect();
+    assert!(part
+        .loops
+        .iter()
+        .all(|l| l.fj.as_ref().is_some_and(|s| s.id == 2)));
+    let expanded = |d: &ProjectData| patiocnc_core::expand::cutting(d).loops.clone();
+    let steps = doc.history().undo_len();
+    let shown_before = expanded(&before);
+    assert_eq!(thickness(&mut doc, 9.0), None);
+    let d = doc.data();
+    assert_eq!(depth(d, 1), Some(9.0));
+    let part = &d.parts[0];
+    assert_eq!(part.loops.iter().map(|l| l.id).collect::<Vec<_>>(), ids2);
+    assert!(part
+        .loops
+        .iter()
+        .all(|l| l.fj.as_ref().is_some_and(|s| s.depth == 9.0)));
+    assert_ne!(part.loops, before.parts[0].loops, "cut again");
+    assert_ne!(
+        expanded(d),
+        shown_before,
+        "the instance shows the new fingers"
     );
+    assert_eq!(doc.history().undo_len(), steps + 1, "one step");
+    doc.undo(Scope::All);
+    assert_eq!(*doc.data(), before, "stock and Part come back together");
 }
 
 #[test]
@@ -336,7 +354,7 @@ fn fingers_that_do_not_fit_keep_their_shapes_and_the_thickness_is_set() {
     assert_eq!(doc.data().loops, before.loops);
     assert_eq!(doc.history().undo_len(), 1);
     // asked for again at the same thickness, they still do not fit: nothing changes, no step
-    let o = regenerate(&mut doc, None, &[fingers_key(1)]).unwrap();
+    let o = regenerate(&mut doc, None, &[fingers_key(1).into()]).unwrap();
     let r = o.value.unwrap();
     assert_eq!(
         (r.changed.len(), r.findings.len(), o.changed.any()),
@@ -352,7 +370,12 @@ fn an_out_of_date_set_is_brought_up_to_date_when_asked() {
     f.data.stock.t = 9.0;
     let mut doc = Document::new(f, String::new());
     let before = doc.data().clone();
-    let o = regenerate(&mut doc, Some("Cut the fingers again"), &[fingers_key(2)]).unwrap();
+    let o = regenerate(
+        &mut doc,
+        Some("Cut the fingers again"),
+        &[fingers_key(2).into()],
+    )
+    .unwrap();
     assert_eq!(o.value.unwrap().changed, [fingers_key(2)]);
     assert_eq!(
         (depth(doc.data(), 1), depth(doc.data(), 2)),

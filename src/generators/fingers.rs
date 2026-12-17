@@ -3,16 +3,19 @@
 //! shape keeps its id and its operations, so tabs and order stay. A set moved, turned or mirrored as a whole is cut again
 //! where and as it stands (Ext 5e, `joints::refit`). Shapes changed by hand since they were cut (resized, sheared, edited)
 //! are detached: they forget their fingers, keep their outline, and the note says so. Fingers that do not fit the new
-//! thickness stay as they were, and the note says so too. The finger metadata in the project file is unchanged.
+//! thickness stay as they were, and the note says so too. A set inside a Part follows like one in the drawing (O1, Ext 5f):
+//! it is cut again in the Part's definition, so every instance of the Part follows. The finger metadata in the project file
+//! is unchanged.
 use std::collections::BTreeMap;
 
 use super::{
     Dependency, DynGenerator, GeneratorContext, GeneratorDescriptor, GeneratorId, Instance, Member,
-    Mode, RegenError, RegenPlan,
+    Mode, RegenError, RegenPlan, SetScope,
 };
 use crate::ids::ObjectId;
 use crate::joints::{self, Refit};
 use crate::model::{LoopData, ProjectData};
+use crate::settings::Values;
 
 /// The finger joint generator.
 pub struct Fingers;
@@ -38,9 +41,9 @@ impl DynGenerator for Fingers {
         &DESCRIPTOR
     }
 
-    fn instances(&self, d: &ProjectData) -> Vec<Instance> {
+    fn instances(&self, d: &ProjectData, scope: SetScope) -> Vec<Instance> {
         let mut sets: BTreeMap<i64, Vec<ObjectId>> = BTreeMap::new();
-        for l in &d.loops {
+        for l in scope.loops(d).unwrap_or(&[]) {
             if let Some(s) = &l.fj {
                 sets.entry(s.id).or_default().push(l.id);
             }
@@ -50,17 +53,23 @@ impl DynGenerator for Fingers {
                 key,
                 dependencies: vec![Dependency::StockThickness],
                 members,
+                ..Instance::default()
             })
             .collect()
     }
 
-    fn regenerate(&self, ctx: &GeneratorContext, key: i64) -> Result<RegenPlan, RegenError> {
+    fn regenerate(
+        &self,
+        ctx: &GeneratorContext,
+        key: i64,
+        _params: Option<&Values>,
+    ) -> Result<RegenPlan, RegenError> {
         #[cfg(test)]
         RUNS.with(|n| n.set(n.get() + 1));
         let d = ctx.data;
         let t = d.stock.t;
-        let group: Vec<&LoopData> = d
-            .loops
+        let group: Vec<&LoopData> = ctx
+            .loops()
             .iter()
             .filter(|l| l.fj.as_ref().is_some_and(|s| s.id == key))
             .collect();
@@ -109,7 +118,11 @@ impl DynGenerator for Fingers {
                 )))
             }
         };
-        Ok(RegenPlan { members, notes })
+        Ok(RegenPlan {
+            members,
+            notes,
+            ..RegenPlan::default()
+        })
     }
 }
 

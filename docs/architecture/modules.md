@@ -58,7 +58,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `relief`, `photo`, `flute`, `rest`, `feeds` | 3D relief passes; photo V-carve; Flute math; pocket rest machining; feeds and speeds. |
 | `pieces`, `split` | Inlay plug pieces; splitting a program into files. |
 | `replay`, `verify`, `crosscheck`, `summary` | The final text read back independently: 3D replay, safety and ATC checks, motion cross-check, summary. No shared code with `toolpath` or `post`. |
-| `checks` | Warnings from the generated toolpath (clamps, depth beyond stock). |
+| `checks` | Ordered drawing and CAM checks. `CHECKS` binds each stable ID to a typed stage. Drawing receives the document, CAM limits and contact replay share the expanded cutting view. R4.1 can adapt the ordered `Finding` results for workspace Checks alongside separately read verifier results. |
 | `stale`, `gcodelink`, `path_cues` | Which operations an edit made stale; G-code line ↔ preview step; direction cues for the canvas. |
 
 **Machines, setup and translation**

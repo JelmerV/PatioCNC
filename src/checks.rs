@@ -432,10 +432,45 @@ fn seg_near_rect(a: [f64; 2], b: [f64; 2], c: &crate::model::Clamp, r: f64) -> b
     t0 <= t1
 }
 
+/// Stage and input contract travel together. Drawing checks receive the original
+/// document, CAM checks the expanded cutting view and the corresponding output.
+pub enum Stage {
+    Drawing(fn(&ProjectData) -> Vec<Finding>),
+    Cam(fn(&ProjectData, &Output) -> Vec<Finding>),
+}
+pub struct Check {
+    pub id: &'static str,
+    pub stage: Stage,
+}
+/// Registration order is presentation order within each stage.
+pub static CHECKS: &[Check] = &[
+    Check {
+        id: "drawing",
+        stage: Stage::Drawing(inspect_drawing),
+    },
+    Check {
+        id: "limits",
+        stage: Stage::Cam(limits),
+    },
+    Check {
+        id: "contacts",
+        stage: Stage::Cam(contacts),
+    },
+];
+
 pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
     let expanded = crate::expand::cutting(data);
-    let data = expanded.as_ref();
-    let mut found: Vec<Finding> = Vec::new();
+    let mut findings = Vec::new();
+    for check in CHECKS {
+        if let Stage::Cam(run) = check.stage {
+            findings.extend(run(expanded.as_ref(), out));
+        }
+    }
+    findings
+}
+
+fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
+    let mut found = Vec::new();
     let t_stock = data.stock.t;
 
     // ---- from the settings and the moves alone ----
@@ -512,6 +547,11 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
         }
     }
 
+    found
+}
+
+fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
+    let mut found = Vec::new();
     // ---- against the drawing ----
     let n_ops = data.ops.len();
     let kinds: Vec<&str> = (0..n_ops).map(|op| data.ops[op].p.kind.as_str()).collect();
@@ -813,6 +853,16 @@ pub fn stock_exceeds_machine(st: &Stock, m: &crate::model::Machine) -> bool {
 /// What is wrong with the drawing itself, found without a toolpath, for Design (cheap: run it per edit). The marks are at the
 /// first point of the first shape concerned (mm, stock coordinates).
 pub fn drawing(d: &ProjectData) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for check in CHECKS {
+        if let Stage::Drawing(run) = check.stage {
+            findings.extend(run(d));
+        }
+    }
+    findings
+}
+
+fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
     // a Part placed only by skipped instances is not cut at all: said once per Part, before the expansion drops it
     let all_skipped: Vec<&str> = d
         .parts
@@ -951,6 +1001,18 @@ mod tests;
 #[cfg(test)]
 mod drawing_tests {
     use super::*;
+
+    #[test]
+    fn check_ids_and_stages_are_stable() {
+        let stages: Vec<_> = CHECKS
+            .iter()
+            .map(|c| (c.id, matches!(c.stage, Stage::Cam(_))))
+            .collect();
+        assert_eq!(
+            stages,
+            [("drawing", false), ("limits", true), ("contacts", true)]
+        );
+    }
 
     fn project() -> ProjectData {
         crate::load_project(include_str!(

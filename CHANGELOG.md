@@ -120,6 +120,9 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   longer leaves the part without one while the preview shows a tab. Manual tabs stay where they were put when the spiral entry
   moves the start of a pass, and a pass that starts inside a tab no longer plunges to full depth there. Programs with tabs and a
   finishing pass, or with a manual tab over the start of a pass or manual tabs and the spiral entry, change; others are the same.
+- **Inlay pocket, Inlay plug and 3D relief now stop when *Pause afterwards* is ticked.** These three operations showed the
+  setting, and the setup sheet listed the pause, but the program never stopped after them. They now lift to their safe height,
+  stop the spindle and wait with `M0` like every other operation. Only programs with a pause on one of these operations change.
 - **Drill points a hole wider than the tool to Bore.** The note for such a hole now reads "use Bore to cut them to size" (it
   named Pocket or Profile inside before).
 - **A project with an inlay on a live array no longer exports until the array is flattened** (Array → Flatten). A plug is made for

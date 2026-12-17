@@ -11,6 +11,6 @@ The GUI draws, reads input and calls core functions. An `if` that changes the pr
 - How a screen must look and behave (neutral surfaces, one place per function, every state designed, both modes): the [interface standards](../docs/engineering/interface.md). Read them before adding or moving a control.
 - GUI tests live next to the code and run as threads of one process: give anything a test writes its own config folder (`toolmgr::config_dir`).
 
-**Plans.** Layout and interaction changes: the [workspace proposal](../docs/plans/workspace.md) (not approved yet). Writer migration and tool registries: the matching phase of the [editing plan](../docs/plans/editing.md).
+**Plans.** Layout and interaction changes: the [workspace plan](../docs/plans/workspace.md) (decisions approved; not authorised to build yet). Writer migration and tool registries: the matching phase of the [editing plan](../docs/plans/editing.md).
 
 **Focused checks.** `cargo test -p patiocnc-gui <module>::`, then look at the window: `scripts/shot.sh` ([screenshots](../docs/testing.md#looking-at-the-window-without-a-screen)); a missing picture is a failure. `scripts/shot-sweep.py` when many windows change.

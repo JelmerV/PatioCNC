@@ -602,7 +602,8 @@ pub(super) fn operations_section(
             // the card edits a copy of the operation; what it leaves different is asked for below
             let mut edited = d.ops[i].clone();
             if let Some((_, edit)) = shared_edit.as_ref().filter(|(ids, _)| ids.contains(&id)) {
-                edit.apply(&mut edited.p);
+                let ctx = patiocnc_core::settings::FieldContext { tools: &d.tools };
+                let _ = edit.apply(&mut edited.p, &ctx);
             }
             // a relief follows the model's height until a depth is typed in: the card shows that depth without asking for an
             // edit (generation works it out itself), so drawing the card never makes an undo step

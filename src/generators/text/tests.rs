@@ -242,3 +242,75 @@ fn in_a_part_the_text_follows_its_shape_there() {
         "the text's path is its source's in the Part"
     );
 }
+
+#[test]
+fn a_text_that_follows_keeps_what_the_person_set_on_its_letters() {
+    let (f, src) = project(futural().1);
+    let mut doc = Document::new(f, String::new());
+    let ids: Vec<ObjectId> = letters(doc.data()).iter().map(|l| l.id).collect();
+    crate::commands::scripted::run(&mut doc, None, |d| {
+        for l in d.loops.iter_mut().filter(|l| l.grp == Some(GID)) {
+            if l.id == ids[0] {
+                l.name = "Greeting".into();
+            }
+            if l.id == ids[1] {
+                (l.start, l.hide) = (Some(0.5), true);
+            }
+        }
+    })
+    .unwrap();
+    let before = doc.data().clone();
+    translate_selection(&mut doc, &one(src), 10.0, 5.0).unwrap();
+    let d = doc.data();
+    assert_ne!(letters(d)[0].pts, letters(&before)[0].pts, "it followed");
+    let set = |d: &ProjectData| -> Vec<(ObjectId, String, Option<f64>, bool, bool)> {
+        letters(d)
+            .iter()
+            .map(|l| (l.id, l.name.clone(), l.start, l.hide, l.lock))
+            .collect()
+    };
+    assert_eq!(set(d), set(&before));
+    assert_eq!(letters(d)[0].name, "Greeting");
+}
+
+#[test]
+fn letters_moved_or_edited_by_hand_stay_and_the_text_follows_no_longer() {
+    for edit in ["moved", "edited"] {
+        let (f, src) = project(futural().1);
+        let mut doc = Document::new(f, String::new());
+        let first = letters(doc.data())[0].id;
+        crate::commands::scripted::run(&mut doc, None, |d| {
+            for l in d.loops.iter_mut().filter(|l| l.grp == Some(GID)) {
+                match edit {
+                    "moved" => shapes::translate(l, 0.0, 3.0),
+                    _ if l.id == first => l.pts[1] += S as i64,
+                    _ => {}
+                }
+            }
+        })
+        .unwrap();
+        let before: Vec<LoopData> = letters(doc.data()).into_iter().cloned().collect();
+        let steps = doc.history().undo_len();
+        translate_selection(&mut doc, &one(src), 10.0, 5.0).unwrap();
+        let d = doc.data();
+        assert_eq!(doc.history().undo_len(), steps + 1, "{edit}");
+        same_letters(&letters(d), &before);
+        assert_eq!(spec(d).path_src, None, "{edit}: it follows no longer");
+        // and stays so: the next move of the shape is the shape's alone
+        translate_selection(&mut doc, &one(src), 10.0, 5.0).unwrap();
+        same_letters(&letters(doc.data()), &before);
+    }
+}
+
+#[test]
+fn a_text_moved_together_with_its_shape_goes_on_following() {
+    let (f, src) = project(futural().1);
+    let mut doc = Document::new(f, String::new());
+    let all: Selection = doc.data().loops.iter().map(|l| l.id).collect();
+    translate_selection(&mut doc, &all, 20.0, 0.0).unwrap();
+    assert_eq!(spec(doc.data()).path_src, Some(src));
+    same_letters(&letters(doc.data()), &expected(doc.data()));
+    translate_selection(&mut doc, &one(src), 0.0, 7.0).unwrap();
+    assert_eq!(spec(doc.data()).path_src, Some(src));
+    same_letters(&letters(doc.data()), &expected(doc.data()));
+}

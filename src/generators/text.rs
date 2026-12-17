@@ -156,6 +156,28 @@ impl DynGenerator for Texts {
         let assets = ctx.assets();
         let font = assets.font(&label).ok_or_else(|| missing(&label))?;
         let old_font = assets.font(&spec.font);
+        let own: Vec<&LoopData> = loops.iter().filter(|l| l.grp == Some(key)).collect();
+        if let (None, Some(was)) = (params, &old_font) {
+            // following on its own: only while the letters still are where the text was set along the shape. Moved, turned
+            // or edited by hand since, they stay as they are and the text follows no longer
+            let here = |path: &[[f64; 2]]| as_set(g, spec, path, &own, relay_font(was, &spec.font));
+            // (moved together with the shape, they already are where the shape now puts them)
+            if !here(&spec.path) && !along.as_deref().is_some_and(here) {
+                let mut plan = RegenPlan::default();
+                plan.group = Some(ShapeGroup {
+                    text: Some(crate::model::TextSpec {
+                        path_src: None,
+                        ..spec.clone()
+                    }),
+                    ..g.clone()
+                });
+                plan.notes.push(
+                    crate::i18n::tr("A text was moved or edited since it was set along its shape: it stays as it is and no longer follows the shape.")
+                        .to_string(),
+                );
+                return Ok(plan);
+            }
+        }
         // the text alone, with the path it follows now, set again by the Text tool's own rules
         let mut w = ProjectData {
             loops: loops
@@ -184,8 +206,20 @@ impl DynGenerator for Texts {
         .map_err(unfit)?;
         let mut plan = RegenPlan::default();
         if w.loops.len() == old.len() {
+            // as many letters, each in the place of the old one: its outline is new, the shape and what was set on it (its
+            // name, start, array, and its own hidden and locked state) stay
             plan.members
-                .extend(w.loops.into_iter().map(Member::Replace));
+                .extend(w.loops.into_iter().zip(&old).map(|(l, was)| {
+                    Member::Replace(LoopData {
+                        pts: l.pts,
+                        c: l.c,
+                        rc: l.rc,
+                        cr: l.cr,
+                        el: l.el,
+                        pt: l.pt,
+                        ..was.clone()
+                    })
+                }));
         } else {
             plan.members
                 .extend(old.iter().map(|l| Member::Remove(l.id)));
@@ -197,6 +231,42 @@ impl DynGenerator for Texts {
         plan.group = w.groups.into_iter().next();
         Ok(plan)
     }
+}
+
+/// How far a letter's point may be from where the text's settings put it and still be as it was set (thousandths of a mm).
+const AS_SET: i64 = 20;
+
+/// True when the letters `own` of group `g` still are what its settings `spec` lay along `path`: not moved, turned or edited
+/// since. Also true when that cannot be told (the settings no longer set a text).
+fn as_set(
+    g: &ShapeGroup,
+    spec: &crate::model::TextSpec,
+    path: &[[f64; 2]],
+    own: &[&LoopData],
+    font: RelayFont,
+) -> bool {
+    let mut w = ProjectData {
+        loops: own.iter().map(|l| (*l).clone()).collect(),
+        groups: vec![ShapeGroup {
+            text: Some(crate::model::TextSpec {
+                path: path.to_vec(),
+                ..spec.clone()
+            }),
+            ..g.clone()
+        }],
+        ..crate::shapes::blank_project().data
+    };
+    if relay_group(&mut w, g.id, font, &spec.content, None).is_err() {
+        return true;
+    }
+    w.loops.len() == own.len()
+        && w.loops.iter().zip(own).all(|(a, b)| {
+            a.pts.len() == b.pts.len()
+                && a.pts
+                    .iter()
+                    .zip(&b.pts)
+                    .all(|(p, q)| (p - q).abs() <= AS_SET)
+        })
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ use super::{
 };
 use crate::ids::ObjectId;
 use crate::joints::frame::locate;
+use crate::joints::{Panel, Side};
 use crate::model::{BoxRecord, Generated, LoopData, PlateRef, ProjectData, ShapeGroup};
 use crate::settings::{FieldContext, FieldSpec, Values};
 use crate::tools::boxes::{self as tool, CUT_BELOW};
@@ -37,6 +38,22 @@ fn records(groups: &[ShapeGroup]) -> impl Iterator<Item = (&ShapeGroup, &BoxReco
         Some(Generated::Box(b)) => Some((g, b)),
         _ => None,
     })
+}
+
+/// Which plate of the box each panel is: its side, for a divider the way it splits the box, and its turn among those. A
+/// panel's place in the list shifts when a lid or a divider comes or goes (the lid is second, the dividers across the width
+/// come before those across the depth); this does not.
+fn plate_ids(panels: &[Panel]) -> Vec<(Side, Option<bool>, usize)> {
+    let mut ids: Vec<(Side, Option<bool>, usize)> = Vec::with_capacity(panels.len());
+    for p in panels {
+        let (side, split) = (p.side, p.pos.map(|(across_w, _)| across_w));
+        let nth = ids
+            .iter()
+            .filter(|(s, a, _)| (*s, *a) == (side, split))
+            .count();
+        ids.push((side, split, nth));
+    }
+    ids
 }
 
 fn unfit(why: impl std::fmt::Display) -> RegenError {
@@ -115,6 +132,12 @@ impl DynGenerator for Boxes {
         let new_panels = crate::joints::box_panels(tool::spec_of(&new_p, t)).map_err(unfit)?;
         let (old_up, _) = tool::plates(&old_panels, old_dog, &[]);
         let (new_up, _) = tool::plates(&new_panels, new_dog, &[]);
+        let (old_ids, new_ids) = (plate_ids(&old_panels), plate_ids(&new_panels));
+        // where the plate that was panel `i` is among the new panels
+        let now = |i: usize| {
+            let id = old_ids.get(i)?;
+            new_ids.iter().position(|n| n == id)
+        };
         let loops = ctx.loops();
         let find = |id: ObjectId| loops.iter().find(|l| l.id == id);
         let mut plan = RegenPlan::default();
@@ -146,7 +169,7 @@ impl DynGenerator for Boxes {
                 }));
                 continue;
             };
-            let Some(new) = new_up.get(pr.panel) else {
+            let Some((panel, new)) = now(pr.panel).and_then(|n| Some((n, new_up.get(n)?))) else {
                 plan.members
                     .extend(set.iter().map(|l| Member::Remove(l.id)));
                 continue;
@@ -158,15 +181,31 @@ impl DynGenerator for Boxes {
                     .get(k)
                     .and(loc.placed_index(k))
                     .and_then(|i| set.get(i).map(|s| (i, *s)));
-                let like = was.map_or(set[0], |(_, s)| s);
-                (l.grp, l.ug, l.lay, l.ops) = (Some(key), like.ug, like.lay, like.ops.clone());
-                l.id = match was {
+                match was {
+                    // made again: the outline is new, the shape and all that was set on it (its name, lock, start,
+                    // operations, array) stay
                     Some((i, s)) => {
                         used[i] = true;
-                        s.id
+                        l = LoopData {
+                            pts: l.pts,
+                            c: l.c,
+                            rc: l.rc,
+                            cr: l.cr,
+                            el: l.el,
+                            pt: l.pt,
+                            fj: l.fj,
+                            grp: Some(key),
+                            ..s.clone()
+                        };
                     }
-                    None => handle(),
-                };
+                    None => {
+                        let like = set[0];
+                        (l.grp, l.ug, l.lay, l.ops) =
+                            (Some(key), like.ug, like.lay, like.ops.clone());
+                        (l.hide, l.lock) = (like.hide, like.lock);
+                        l.id = handle();
+                    }
+                }
                 ids.push(l.id);
                 plan.members.push(match was {
                     Some(_) => Member::Replace(l),
@@ -181,19 +220,19 @@ impl DynGenerator for Boxes {
             );
             if let Some((outline, holes)) = ids.split_first() {
                 refs.push(PlateRef {
-                    panel: pr.panel,
+                    panel,
                     outline: *outline,
                     holes: holes.to_vec(),
                 });
             }
         }
         // plates the box did not have (more dividers): in a row to the right of the box
-        let had = old_panels.len();
-        if new_up.len() > had {
+        let added = |panel: &usize| new_ids.get(*panel).is_some_and(|n| !old_ids.contains(n));
+        if (0..new_up.len()).any(|p| added(&p)) {
             let bb = crate::shapes::bbox_many(loops.iter().filter(|l| l.grp == Some(key)))
                 .unwrap_or([0.0, 0.0, 0.0, 0.0]);
             let mut x = bb[2] + 12.0;
-            for (panel, shapes) in new_up.iter().enumerate().skip(had) {
+            for (panel, shapes) in new_up.iter().enumerate().filter(|(p, _)| added(p)) {
                 let w = new_panels.get(panel).map_or(0.0, |p| p.w);
                 let mut ids = Vec::new();
                 for l in shapes {
@@ -218,8 +257,10 @@ impl DynGenerator for Boxes {
             }
         }
         if let Some(op) = rec.cut.and_then(|c| d.ops.iter().find(|o| o.id == c)) {
+            // it follows while it is still the depth the box gave it: one set by hand stays
             let depth = t + CUT_BELOW;
-            if (op.p.depth - depth).abs() > 1e-9 {
+            let as_made = (op.p.depth - (rec.t + CUT_BELOW)).abs() <= 1e-9;
+            if as_made && (op.p.depth - depth).abs() > 1e-9 {
                 let mut op = op.clone();
                 op.p.depth = depth;
                 plan.operations.push(op);

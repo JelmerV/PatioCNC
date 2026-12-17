@@ -49,6 +49,8 @@ fn file() -> ProjectFile {
             plates,
             cut: None,
             follow: true,
+            t: 12.0,
+            dia: None,
         })),
     });
     f

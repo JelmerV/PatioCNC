@@ -107,6 +107,56 @@ pub(crate) fn regenerate_with(
     })
 }
 
+/// The box the selection is ("Edit box", Ext 5h): shapes of one box the Box tool made, in the drawing, and nothing else. Its
+/// group and the Box form's values it was made with (a value the record lacks or this project refuses takes the default).
+pub fn selected_box(
+    d: &ProjectData,
+    sel: &crate::selection::Selection,
+) -> Option<(i64, crate::settings::Values)> {
+    use crate::model::Generated;
+    let mut grp = None;
+    for id in sel {
+        let g = d.loops.iter().find(|l| l.id == *id)?.grp?;
+        if grp.is_some_and(|k| k != g) {
+            return None;
+        }
+        grp = Some(g);
+    }
+    let g = d.groups.iter().find(|g| Some(g.id) == grp)?;
+    let Some(Generated::Box(rec)) = &g.generated else {
+        return None;
+    };
+    let ctx = crate::settings::FieldContext { tools: &d.tools };
+    let v = crate::settings::Values::from_saved(crate::tools::boxes::FIELDS, &rec.settings, &ctx);
+    Some((g.id, v))
+}
+
+/// Edit box: the box of group `key` made again with the Box form's `values`, which it keeps from then on; one undo step.
+/// Its plates stay where they are (each one found where it stands now); a plate changed by hand leaves the box. Returns the
+/// note: what could not be made again, or why nothing changed.
+pub fn edit_box(
+    doc: &mut Document,
+    key: i64,
+    values: &crate::settings::Values,
+) -> Result<Outcome<Option<String>>, EditError> {
+    let request = Request {
+        key: crate::generators::InstanceKey::drawing(
+            crate::generators::boxes::BOXES.descriptor().id,
+            key,
+        ),
+        params: Some(values.clone()),
+    };
+    let o = regenerate(doc, Some(crate::i18n::tr("Edit box")), &[request])?;
+    Ok(Outcome {
+        value: match o.value {
+            Ok(r) => r.note(),
+            Err(e) => Some(e.to_string()),
+        },
+        changed: o.changed,
+        revision: o.revision,
+    })
+}
+
 /// An edit and what followed it, worked out on a snapshot of edit version `revision`, ready for [`commit_plan`].
 #[derive(Clone, Debug)]
 pub struct StagedPlan {

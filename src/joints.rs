@@ -914,7 +914,7 @@ pub fn layout(panels: &[Panel], gap: f64, max_w: f64) -> Vec<[f64; 2]> {
     out
 }
 
-mod frame;
+pub(crate) mod frame;
 
 #[cfg(test)]
 mod tests;

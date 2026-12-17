@@ -132,6 +132,13 @@ pub fn copy_steps(
     run(doc, Some(tr("Array and copy")), |d| {
         let first_new = d.loops.len();
         let mut gc = shapes::GroupCopies::new(&d.loops);
+        // a copy of a generated set's shape is a loose shape, as a duplicate of it is: in the set's group it would end the set
+        let generated: Vec<i64> = d
+            .groups
+            .iter()
+            .filter(|g| g.generated.is_some())
+            .map(|g| g.id)
+            .collect();
         for st in steps {
             gc.next_batch();
             for &i in src {
@@ -139,6 +146,9 @@ pub fn copy_steps(
                     continue;
                 };
                 gc.apply(&mut l);
+                if l.grp.is_some_and(|g| generated.contains(&g)) {
+                    l.grp = None;
+                }
                 match *st {
                     Step::Shift(dx, dy) => shapes::translate(&mut l, dx, dy),
                     Step::Turn(th) => shapes::rotate_about(&mut l, centre[0], centre[1], th),

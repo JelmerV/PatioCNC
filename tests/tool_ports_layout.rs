@@ -622,7 +622,27 @@ fn box_equals_the_command_before_the_registry() {
         old_box(&mut old, b, dog, cut);
         let mut new = document(base, &[1]);
         let p = run(&mut new, &boxes::BOX, &values(&boxes::BOX, &set));
-        same(&old, &new);
+        // since Ext 5h the plates are a group that keeps the box's record; without it they are what the command made
+        let mut plain = new.data().clone();
+        let g = plain.groups.pop().expect("the box's group");
+        let Some(patiocnc_core::model::Generated::Box(rec)) = &g.generated else {
+            panic!("no box record")
+        };
+        assert_eq!(rec.t, 3.0);
+        assert_eq!(rec.cut.is_some(), cut && !pens);
+        let made: Vec<_> = plain
+            .loops
+            .iter()
+            .filter(|l| l.grp == Some(g.id))
+            .map(|l| l.id)
+            .collect();
+        assert_eq!(g.generated.as_ref().map(|r| r.shapes()), Some(made));
+        for l in &mut plain.loops {
+            l.grp = None;
+        }
+        assert_eq!(old.data(), &plain);
+        assert_eq!(old.selection(), new.selection());
+        assert_eq!(old.history().undo_len(), new.history().undo_len());
         assert_eq!(new.history().undo_label(0), "Add box");
         let ids = p.note_ids();
         assert_eq!(ids[0], boxes::PLATES);

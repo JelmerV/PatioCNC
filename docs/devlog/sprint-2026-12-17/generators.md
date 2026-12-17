@@ -113,6 +113,15 @@ when absent (every checked-in project still saves byte-identical). Unknown kinds
 text source; Delete does the same in its typed changes. Copies are loose (carrying records to copies waits for 5h/5i).
 `Values::saved`/`from_saved` save a form by key.
 
+### 5h Box generator
+
+The Box tool writes a `Box` record on a new group of its plates (`PlanEdit::Record`). The `box` generator makes the box
+again for a new thickness (unless "Follow the stock's thickness" is off) or for new settings ("Edit box": the Box window
+opened on a selected box, OK runs `commands::regen::edit_box`). Each plate is found against the plate as it was made
+(`joints::frame::locate`, so the record also keeps `t` and the relief `dia`) and the new one put in its place, ids, operations
+and tabs kept; extra plates go, new ones are added to the right; a hand-edited plate leaves the box with a note; the outside
+cut's depth follows. Copies of plates stay loose; no ghost while editing.
+
 ## Waiting for the maintainer
 
 - Nothing for the plans.

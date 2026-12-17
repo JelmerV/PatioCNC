@@ -319,27 +319,122 @@ fn try_frame(
     // each new shape takes the place, the direction and the start of the shape it replaces
     let mut out: Vec<Option<LoopData>> = vec![None; group.len()];
     for ((mut l, a), &(j, o, back)) in cut.into_iter().zip(&tool).zip(&m) {
-        let upright = points(&l);
-        let n = upright.len();
-        // the tool's point that the shape's first point matches, and the new point nearest to it
-        let first = a[if back { o } else { (a.len() - o) % a.len() }];
-        let start = (0..n)
-            .min_by(|&x, &y| dist2(upright[x], first).total_cmp(&dist2(upright[y], first)))
-            .unwrap_or(0);
-        l.pts = (0..n)
-            .flat_map(|k| {
-                let i = if back {
-                    (start + n - k) % n
-                } else {
-                    (start + k) % n
-                };
-                let p = f.place(upright[i]);
-                [p[0].round() as i64, p[1].round() as i64]
-            })
-            .collect();
+        l.pts = put(&f, a, o, back, &points(&l));
         let g = group[j];
         (l.grp, l.ug, l.lay, l.ops) = (g.grp, g.ug, g.lay, g.ops.clone());
         out[j] = Some(l);
     }
     Some(Refit::Done(out.into_iter().collect::<Option<Vec<_>>>()?))
+}
+
+/// The points of `upright` (a new shape that replaces tool shape `a`, matched at offset `o`, backwards or not) placed by
+/// `f`: running the way the replaced shape runs and starting at the new point nearest to where it started.
+fn put(f: &Frame, a: &[P], o: usize, back: bool, upright: &[P]) -> Vec<i64> {
+    let n = upright.len();
+    if n == 0 || a.is_empty() {
+        return Vec::new();
+    }
+    // the tool's point that the shape's first point matches, and the new point nearest to it
+    let first = a[if back { o } else { (a.len() - o) % a.len() }];
+    let start = (0..n)
+        .min_by(|&x, &y| dist2(upright[x], first).total_cmp(&dist2(upright[y], first)))
+        .unwrap_or(0);
+    (0..n)
+        .flat_map(|k| {
+            let i = if back {
+                (start + n - k) % n
+            } else {
+                (start + k) % n
+            };
+            let p = f.place(upright[i]);
+            [p[0].round() as i64, p[1].round() as i64]
+        })
+        .collect()
+}
+
+/// Where a set of upright shapes stands in a drawing: the turn, mirror and shift that lay them onto the placed shapes,
+/// and which placed shape each one is (Ext 5h: a box plate moved or turned on its own).
+pub(crate) struct Located {
+    frame: Frame,
+    tool: Vec<Vec<P>>,
+    matches: Matches,
+}
+
+/// Finds `tool` (upright shapes, made the way the set was made) in `set` (the shapes as they stand), moved, turned by any
+/// angle or mirrored: every point within 3 µm once the frame is fitted. `None`: the set is not the tool's shapes any more
+/// (edited by hand).
+pub(crate) fn locate(tool: &[LoopData], set: &[&LoopData]) -> Option<Located> {
+    let tool = shapes_of(tool);
+    let placed: Vec<Vec<P>> = set.iter().map(|l| points(l)).collect();
+    let n = placed.iter().flatten().count() as f64;
+    if n < 3.0 || tool.iter().flatten().count() as f64 != n {
+        return None;
+    }
+    let mean = |v: &[Vec<P>]| {
+        v.iter()
+            .flatten()
+            .fold([0.0; 2], |m, p| [m[0] + p[0] / n, m[1] + p[1] / n])
+    };
+    let (c_set, c_tool) = (mean(&placed), mean(&tool));
+    let turn0 = turn(&placed);
+    for k in 0..4 {
+        let a = turn0 + k as f64 * std::f64::consts::FRAC_PI_2;
+        for mirror in [false, true] {
+            let mut rough = Frame {
+                mirror,
+                c: a.cos(),
+                s: a.sin(),
+                t: [0.0; 2],
+            };
+            let at = rough.place(c_tool);
+            rough.t = [c_set[0] - at[0], c_set[1] - at[1]];
+            let upright: Vec<Vec<P>> = placed
+                .iter()
+                .map(|p| p.iter().map(|&q| rough.upright(q)).collect())
+                .collect();
+            let Some(m) = match_all(&tool, &upright, COARSE) else {
+                continue;
+            };
+            let Some(f) = fit(&tool, &placed, &m, mirror) else {
+                continue;
+            };
+            let fine = pairs(&tool, &placed, &m).all(|(a, b)| {
+                let p = f.place(a);
+                (p[0] - b[0]).abs() <= FINE && (p[1] - b[1]).abs() <= FINE
+            });
+            if fine {
+                return Some(Located {
+                    frame: f,
+                    tool,
+                    matches: m,
+                });
+            }
+        }
+    }
+    None
+}
+
+impl Located {
+    /// Which placed shape each tool shape is (an index into the `set` given to [`locate`]).
+    pub(crate) fn placed_index(&self, tool_shape: usize) -> Option<usize> {
+        self.matches.get(tool_shape).map(|m| m.0)
+    }
+
+    /// `new` (upright shapes; new shape `k` replaces tool shape `k` when there is one) put where the set stands. A replacing
+    /// shape runs the way the replaced one runs and starts near where it started; a shape with no counterpart keeps its own
+    /// order (mirrored ones turned round, so they run the same way as the others).
+    pub(crate) fn place(&self, new: &[LoopData]) -> Vec<LoopData> {
+        new.iter()
+            .enumerate()
+            .map(|(k, l)| {
+                let mut l = l.clone();
+                let upright = points(&l);
+                l.pts = match (self.tool.get(k), self.matches.get(k)) {
+                    (Some(a), Some(&(_, o, back))) => put(&self.frame, a, o, back, &upright),
+                    _ => put(&self.frame, &upright, 0, self.frame.mirror, &upright),
+                };
+                l
+            })
+            .collect()
+    }
 }

@@ -296,6 +296,17 @@ pub enum PlanEdit {
     /// One outside cut `depth` mm deep round the shapes the plan adds, as `commands::generate::add_box` makes it (none when
     /// the tool list has only pens).
     OutsideCut { depth: f64 },
+    /// The shapes the plan adds become one shape group named `name` that keeps `record` (a generated set, Ext 5h). The record
+    /// names the added shapes by [`added_handle`]; a box's outside cut is the one this plan makes.
+    Record {
+        name: String,
+        record: crate::model::Generated,
+    },
+}
+
+/// How a plan's [`PlanEdit::Record`] names the `k`-th shape the plan adds (a reserved id, never saved).
+pub fn added_handle(k: usize) -> ObjectId {
+    ObjectId::from_wire(crate::ids::EXPANDED_ID + k as u64)
 }
 
 /// What is selected after a plan is applied.
@@ -367,6 +378,7 @@ impl ToolPlan {
         let mut moves: Vec<(Selection, f64, f64)> = vec![];
         let mut places: Vec<crate::commands::modify::Placement> = vec![];
         let mut cut: Option<f64> = None;
+        let mut record: Option<(String, crate::model::Generated)> = None;
         for e in &self.edits {
             match e {
                 PlanEdit::Replace { id, shape } => {
@@ -382,6 +394,7 @@ impl ToolPlan {
                 PlanEdit::PlainText { group } => texts.push(*group),
                 PlanEdit::Place(p) => places.push(p.clone()),
                 PlanEdit::OutsideCut { depth } => cut = Some(*depth),
+                PlanEdit::Record { name, record: r } => record = Some((name.clone(), r.clone())),
             }
         }
         if !moves.is_empty() {
@@ -401,9 +414,38 @@ impl ToolPlan {
         let start = d.loops.len();
         d.loops.extend(added);
         ids::normalize(d);
+        let mut cut_op = None;
         if let Some(depth) = cut {
             let new: Selection = d.loops[start..].iter().map(|l| l.id).collect();
-            crate::commands::generate::outside_cut(d, &new, depth);
+            if crate::commands::generate::outside_cut(d, &new, depth)
+                == crate::commands::generate::BoxCut::Added
+            {
+                cut_op = d.ops.last().map(|o| o.id);
+            }
+        }
+        if let Some((name, mut r)) = record {
+            let ids: Vec<ObjectId> = d.loops[start..].iter().map(|l| l.id).collect();
+            r.remap(|h| {
+                h.get()
+                    .checked_sub(crate::ids::EXPANDED_ID)
+                    .and_then(|k| ids.get(k as usize).copied())
+                    .unwrap_or(ObjectId::NONE)
+            });
+            if let crate::model::Generated::Box(b) = &mut r {
+                b.cut = cut_op;
+            }
+            let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0).max(0) + 1;
+            for l in &mut d.loops[start..] {
+                l.grp = Some(gid);
+            }
+            d.groups.push(crate::model::ShapeGroup {
+                id: gid,
+                name,
+                locked: false,
+                text: None,
+                linked: None,
+                generated: Some(r),
+            });
         }
         match self.select {
             AfterSelect::Results => replaced

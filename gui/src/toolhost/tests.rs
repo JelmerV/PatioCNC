@@ -347,3 +347,78 @@ fn a_kept_cutter_the_project_no_longer_has_goes_back_to_none() {
     let v = a.tools.host.values_of(corners::ID).unwrap();
     assert_eq!(v.get(corners::TOOL), Some(&FieldValue::Tool(None)));
 }
+
+#[test]
+fn the_box_tool_opened_on_a_box_edits_it_and_gives_the_own_values_back() {
+    use patiocnc_core::model::Generated;
+    use patiocnc_core::tools::boxes;
+    let mut a = App::new(None);
+    a.edit(None, |d| d.loops.clear());
+    let t = tools::find(boxes::ID).expect("registered");
+    let ctx = FieldContext::default();
+    let size = |a: &mut App, k: &str, mm: f64| {
+        assert!(a.tools.host.set(boxes::ID, k, FieldValue::Length(mm), &ctx));
+    };
+    a.open_tool_window(ToolWin::Shape(boxes::ID));
+    size(&mut a, boxes::WIDTH, 120.0);
+    size(&mut a, boxes::DEPTH, 80.0);
+    size(&mut a, boxes::HEIGHT, 100.0);
+    assert!(a.apply_shape_tool(boxes::ID), "a new box");
+    let key = a
+        .doc
+        .data()
+        .groups
+        .last()
+        .map(|g| g.id)
+        .expect("the box's group");
+    let plates = |a: &App| match a
+        .doc
+        .data()
+        .groups
+        .iter()
+        .find(|g| g.id == key)
+        .and_then(|g| g.generated.as_ref())
+    {
+        Some(Generated::Box(b)) => b.plates.len(),
+        _ => 0,
+    };
+    assert_eq!(plates(&a), 5);
+    // the person's own values differ from the box's
+    a.open_tool_window(ToolWin::Shape(boxes::ID));
+    size(&mut a, boxes::WIDTH, 200.0);
+    let width = |a: &App| {
+        a.tools
+            .host
+            .values_of(boxes::ID)
+            .and_then(|v| v.length(boxes::WIDTH))
+    };
+    let one: Selection = a
+        .doc
+        .data()
+        .loops
+        .iter()
+        .filter(|l| l.grp == Some(key))
+        .map(|l| l.id)
+        .take(1)
+        .collect();
+    a.doc.set_selection(one);
+    frame(&mut a);
+    assert_eq!(a.tools.host.editing(), Some(key));
+    assert_eq!(width(&a), Some(120.0), "the box's own settings");
+    assert!(a
+        .tools
+        .host
+        .set(boxes::ID, boxes::DIV_W, FieldValue::Count(1), &ctx));
+    let steps = a.doc.history().undo_len();
+    let r = a.follow_reopen(t).expect("editing");
+    assert!(a.apply_reopen(t, &r));
+    assert_eq!(plates(&a), 6, "a divider more");
+    assert_eq!(a.doc.history().undo_len(), steps + 1, "one step");
+    assert!(!a.tools.host.is_open(boxes::ID), "OK closes it");
+    assert_eq!(width(&a), Some(200.0), "the person's own values are back");
+    // nothing selected: the tool adds a new box again
+    a.doc.set_selection(Selection::new());
+    a.open_tool_window(ToolWin::Shape(boxes::ID));
+    frame(&mut a);
+    assert_eq!(a.tools.host.editing(), None);
+}

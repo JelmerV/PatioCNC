@@ -654,7 +654,6 @@ mod tests_4c {
             m
         };
         let installed = Machines {
-            v: 1,
             def: "tx35".into(),
             list: vec![own(&tx)],
         };

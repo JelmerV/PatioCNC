@@ -1,14 +1,16 @@
-//! The persistence characterization gaps G4, G5, G8, G11, G12 and G13 of the [model plan](../../docs/plans/model.md#r24-persistence):
-//! what loading does today with the `ops` alias, the project version, an embedded post package, a backup's machine index, the
-//! second normalization in `Document::new` and a non-string operation type. G1 is in `old_air_cut.rs`, G2 and G3 in
+//! The persistence characterization gaps G4, G5, G8, G11, G12 and G13 of the
+//! [model plan](../../docs/plans/model.md#r24-persistence): what loading does today with the `ops` alias, the project version
+//! (re-pinned by decision M14), an embedded post package, a backup's machine index, the second normalization in `Document::new`
+//! and a non-string operation type. G1 is in `old_air_cut.rs`, G2 and G3 in
 //! `arch_persistence.rs`; G6, G7, G9 and G10 are GUI tests (`gui/src/app/tests/persistence.rs`).
 use super::{diff, project_files, root, value};
 use patiocnc_core::backup::{Bundle, Manifest, MANIFEST};
 use patiocnc_core::document::Document;
 use patiocnc_core::machines::{machine_json, Store, MACHINE_JSON};
 use patiocnc_core::model::{Machine, ProjectFile};
+use patiocnc_core::persistence::CURRENT_VERSION;
 use patiocnc_core::post::machine::package_hash;
-use patiocnc_core::{load_project, save_project, shapes};
+use patiocnc_core::{load_project, project_for_save, save_project, shapes};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -55,27 +57,61 @@ fn g4_the_ops_alias_loads_like_op_and_is_saved_as_op() {
 }
 
 #[test]
-fn g5_the_project_version_is_not_checked() {
-    for version in [0, 2, 99] {
+fn g5_the_project_version_is_checked_on_load_and_stamped_on_save() {
+    // decision M14 (model plan): the current version is 2. An older or current file loads with its version as read, and a file save
+    // writes the current one; `save_project` alone (the wire encoder the recovery snapshot also uses) passes it through.
+    assert_eq!(CURRENT_VERSION, 2);
+    assert_eq!(
+        shapes::blank_project().v,
+        CURRENT_VERSION,
+        "a new project starts at the current version"
+    );
+    for version in [0, 1, 2] {
         let mut v = outside_holes();
         v["v"] = json!(version);
         let f = load_project(&v.to_string()).unwrap_or_else(|e| panic!("v {version}: {e}"));
-        // P11: the version is read and written back as it was, never compared with anything
         assert_eq!(f.v, version);
         assert_eq!(value(&save_project(&f).unwrap())["v"], json!(version));
+        assert_eq!(project_for_save(&f, "stamped").v, CURRENT_VERSION);
     }
+    let mut old = outside_holes();
+    old["v"] = json!(1);
     let mut plain = outside_holes();
     plain["v"] = json!(2);
-    let mut future = outside_holes();
-    future["v"] = json!(99);
     let (a, b) = (
+        load_project(&old.to_string()).unwrap(),
         load_project(&plain.to_string()).unwrap(),
-        load_project(&future.to_string()).unwrap(),
     );
-    assert_eq!(a.data, b.data, "the version changes nothing that is read");
-    // characterization: current behaviour, see `ProjectFile::v` (a `u32`): what bounds the version is its type, not a policy; a
-    // negative or text version refuses the file as malformed.
-    for bad in [json!(-1), json!("2")] {
+    assert_eq!(
+        a.data, b.data,
+        "version 1 and 2 files are read the same way"
+    );
+    // a newer file is refused with the versions named, also when its content no longer decodes as this version's
+    let newer = |v: u32| {
+        format!(
+            "This project was saved by a newer version of PatioCNC (project format {v}; this version reads formats up to 2). \
+             Open it with that version or a newer one."
+        )
+    };
+    for version in [3, 99] {
+        let mut v = outside_holes();
+        v["v"] = json!(version);
+        assert_eq!(load_project(&v.to_string()).unwrap_err(), newer(version));
+        v["data"]["ops"][0]["p"]["type"] = json!("a kind of the future");
+        assert_eq!(load_project(&v.to_string()).unwrap_err(), newer(version));
+        v["data"] = json!("no longer an object");
+        assert_eq!(load_project(&v.to_string()).unwrap_err(), newer(version));
+    }
+    // ... but a file of another program stays refused as one
+    let mut other = outside_holes();
+    other["v"] = json!(99);
+    other["app"] = json!("another-program");
+    assert_eq!(
+        load_project(&other.to_string()).unwrap_err(),
+        "This is not a PatioCNC project file."
+    );
+    // a negative or text version is no version: the file is refused as malformed
+    for bad in [json!(-1), json!("2"), json!("99")] {
         let mut v = outside_holes();
         v["v"] = bad.clone();
         let e = load_project(&v.to_string()).unwrap_err();

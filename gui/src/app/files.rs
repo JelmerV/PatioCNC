@@ -27,14 +27,14 @@ impl App {
         self.ui.error = None;
         match std::fs::read_to_string(path)
             .map_err(|e| e.to_string())
-            .and_then(|s| {
-                let tab_note = patiocnc_core::machines::old_tab_note(&s);
-                load_project(&s).map(|p| (p, tab_note))
-            }) {
-            Ok((p, tab_note)) => {
+            .and_then(|s| patiocnc_core::load_project_with_report(&s))
+        {
+            Ok((p, notes)) => {
                 self.doc.replace(p, path.to_string());
                 self.reset_after_load();
-                if let Some(note) = tab_note {
+                // what loading changed in an older file (core's load report), each as a warning
+                for note in notes {
+                    let note = note.to_string();
                     let msg = match &self.ui.error {
                         Some(prev) => format!("{prev} {note}"),
                         None => note,
@@ -1032,16 +1032,8 @@ impl App {
     fn write_project(&mut self, path: &str) -> bool {
         // a value still being typed or dragged is written too: it becomes its undo step first
         self.doc.end_continuous();
-        // the name follows the file name, and the file carries only the tools its operations reference (decided in core)
-        let stem = Path::new(path)
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let p = patiocnc_core::project_for_save(self.doc.file(), &stem);
-        match save_project(&p).and_then(|s| {
-            patiocnc_core::persist::write_atomic(Path::new(path), s.as_bytes())
-                .map_err(|e| e.to_string())
-        }) {
+        // the name follows the file name, and the file carries only the tools its operations reference (core's save adapter)
+        match patiocnc_core::persistence::save_to(Path::new(path), self.doc.file()) {
             Ok(()) => {
                 self.ui.recovery.clear();
                 self.doc.mark_saved(path);
@@ -1076,6 +1068,7 @@ fn project_save_path(mut path: std::path::PathBuf) -> std::path::PathBuf {
 #[cfg(test)]
 mod project_extension_tests {
     use super::*;
+    use patiocnc_core::{load_project, save_project};
     #[test]
     fn new_project_extension_and_older_file_names_round_trip() {
         for name in [
@@ -1106,6 +1099,30 @@ mod project_extension_tests {
 #[cfg(test)]
 mod saved_project_tests {
     use super::*;
+    use patiocnc_core::{load_project, save_project};
+
+    #[test]
+    fn save_writes_core_s_wire_text_named_after_the_file() {
+        // the bytes the app wrote before the save adapter moved to core: `save_project(&project_for_save(file, stem))`
+        let mut a = App::new(None);
+        a.doc.replace(
+            load_project(include_str!(
+                "../../../tests/data/rack_two_tools.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
+        let dir = std::env::temp_dir().join(format!("patio-save-wire-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Rack 2.patio");
+        a.doc.set_path(path.display().to_string());
+        a.save();
+        let want = save_project(&patiocnc_core::project_for_save(a.doc.file(), "Rack 2")).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), want);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn save_as_writes_patio_and_older_file_names_still_open() {
         let mut a = App::new(None);
@@ -1260,6 +1277,7 @@ mod saved_project_tests {
 #[cfg(test)]
 mod project_name_tests {
     use super::*;
+    use patiocnc_core::load_project;
     #[test]
     fn save_as_switches_to_the_new_filename_and_save_writes_there() {
         let unique = std::time::SystemTime::now()
@@ -1317,6 +1335,13 @@ mod project_name_tests {
                 .is_some_and(|e| e.contains("Outer profile")),
             "expected warning banner naming Outer profile, got: {:?}",
             a.ui.error
+        );
+        // the banner is the note the file's text gives, word for word (the load report says the same as before it existed)
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            a.ui.error,
+            patiocnc_core::machines::old_tab_note(&text),
+            "banner text"
         );
         let saved = a.doc.saved_data().expect("saved_data set on open");
         assert!(

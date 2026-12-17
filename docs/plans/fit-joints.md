@@ -117,6 +117,16 @@ settings; a thickness change refits in the same step, ids kept; an explicit edit
 new settings. A member changed by hand since (other than moved, turned or mirrored as a whole, found as for fingers) detaches
 the set with a note, or with "Fit joints…" again detects afresh from the shapes as they are.
 
+Done in J4 (`src/model/generated/fit.rs`, `src/generators/fit_joints.rs`, `src/commands/fit_joints.rs`). The record
+(`{"kind": "fit_joints", "v": 1, ...}`) keeps the drawn design (id, points, and `rc`/`cr`/`el` where drawn), the typed
+design thickness, one settings entry per thickness group (no `target_mm` means the stock), overrides by feature key, the
+thickness it was last fitted at (`t`) and a fingerprint of that output. Detected features are not saved: they are detected
+again from the drawn design, which is deterministic. The set's frame is found by a point-by-point least-squares fit of the
+rebuilt last output (members and point order are known), so a whole-set move, any turn or a mirror keeps the set; a member
+moved alone detaches it, as a hand edit does (boxes locate each plate on its own: per-part locating is a follow-up if
+designs rearranged for nesting should keep following). The explicit refit (`commands::fit_joints::refit_set`) takes the
+settings directly, not through a form. Copies are loose (as the box); a Part made from the whole set keeps its record.
+
 ### Interface (J5)
 
 - **Fit joints…** (a registered shape tool on the selection, or on an imported group): shows what was found ("3.0 mm design,

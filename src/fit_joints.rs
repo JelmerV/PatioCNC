@@ -15,6 +15,9 @@
 //! ([`adjust`](mod@adjust)). A joint (features linked by mates) adjusts as a whole or keeps its geometry with the reason;
 //! points no move reaches stay exactly as drawn, and each shape keeps its order, direction and start.
 //!
+//! A fitted set (J4) keeps its drawn design and settings in its group's record and follows the stock's thickness through
+//! the generator `generators::fit_joints`; the commands that make and change one are in `commands::fit_joints`.
+//!
 //! Keys ([`parts::key`]) differ from slotfit's in one way: slotfit takes points relative to the part's bounding box, so a
 //! turned part gets new keys. Here the part is first brought into a canonical frame (the quarter turn whose view of the
 //! part is the smallest), so a part keeps its keys when it is moved, turned by quarter turns or copied. Turns by other

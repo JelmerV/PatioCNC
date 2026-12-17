@@ -708,6 +708,7 @@ pub fn drag_selection(
 
 pub mod arrays;
 pub mod drawing;
+pub mod fit_joints;
 pub mod generate;
 pub mod linked;
 pub mod modify;

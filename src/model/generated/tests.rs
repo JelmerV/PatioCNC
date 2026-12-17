@@ -186,3 +186,107 @@ fn a_record_in_a_part_holds_against_the_parts_shapes() {
     assert!(repair(&mut d));
     assert_eq!(d.parts[0].groups[0].generated, None);
 }
+
+fn fitted(ids: &[u64]) -> Generated {
+    Generated::FitJoints(FitRecord {
+        v: V1,
+        design: ids
+            .iter()
+            .map(|id| DrawnShape {
+                id: ObjectId::from_wire(*id),
+                pts: vec![0, 0, 10_000, 0, 10_000, 10_000, 0, 10_000],
+                rc: Some(0.0),
+                cr: None,
+                el: None,
+            })
+            .collect(),
+        design_mm: Some(3.0),
+        groups: vec![
+            FitGroup::default(),
+            FitGroup {
+                target_mm: Some(4.0),
+                fit: FitChoice::Custom(0.15),
+                width: FitWidth::Left,
+                depth: FitDepth::KeepInside,
+                depth_offset_mm: 0.5,
+            },
+        ],
+        overrides: vec![FitOverride {
+            key: u64::MAX,
+            off: true,
+            ..FitOverride::default()
+        }],
+        t: 6.0,
+        fp: 0xdead_beef_dead_beef,
+    })
+}
+
+#[test]
+fn a_fitted_set_is_tagged_versioned_and_writes_only_what_it_has() {
+    let g = group(3, Some(fitted(&[7, 8])));
+    let json = serde_json::to_value(&g).unwrap();
+    let r = &json["generated"];
+    assert_eq!((&r["kind"], &r["v"]), (&"fit_joints".into(), &1.into()));
+    assert_eq!(r["design"][1]["id"], 8);
+    assert_eq!(r["design"][0]["rc"], 0.0);
+    assert!(r["design"][0].get("cr").is_none());
+    assert_eq!(
+        r["groups"][0],
+        serde_json::json!({"fit": "snug", "width": "centre", "depth": "keep_outside"}),
+        "a group that follows the stock names no target"
+    );
+    assert_eq!(r["groups"][1]["fit"], serde_json::json!({"custom": 0.15}));
+    assert_eq!(
+        r["overrides"][0],
+        serde_json::json!({"key": u64::MAX, "off": true})
+    );
+    let back: ShapeGroup = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+    assert_eq!(back, g, "keys and fingerprints come back exactly");
+    // empty settings are not written
+    let Generated::FitJoints(mut bare) = fitted(&[7]) else {
+        panic!("a fitted set")
+    };
+    (bare.design_mm, bare.groups, bare.overrides) = (None, Vec::new(), Vec::new());
+    let json = serde_json::to_value(Generated::FitJoints(bare)).unwrap();
+    for k in ["design_mm", "groups", "overrides"] {
+        assert!(json.get(k).is_none(), "{k}: {json}");
+    }
+    // a later version is dropped
+    let mut json = serde_json::to_value(&g).unwrap();
+    json["generated"]["v"] = 2.into();
+    let g: ShapeGroup = serde_json::from_value(json).unwrap();
+    assert_eq!(g.generated, None);
+}
+
+#[test]
+fn a_fitted_set_holds_while_its_shapes_are_the_groups_own_and_follows_its_ids() {
+    let ok = project(
+        vec![group(3, Some(fitted(&[7, 8])))],
+        vec![plate(7, 3), plate(8, 3)],
+    );
+    let mut d = ok.clone();
+    assert!(!repair(&mut d));
+    assert_eq!(d, ok);
+    let mut n = ok.clone();
+    crate::ids::normalize(&mut n);
+    assert_eq!(
+        (n.loops, n.groups),
+        (ok.loops, ok.groups),
+        "normalized ids keep the record"
+    );
+    for loops in [
+        vec![plate(7, 3)],
+        vec![plate(7, 3), plate(8, 3), plate(9, 3)],
+        vec![plate(7, 3), plate(8, 4)],
+    ] {
+        let mut d = project(vec![group(3, Some(fitted(&[7, 8])))], loops);
+        assert!(repair(&mut d));
+        assert_eq!(d.groups[0].generated, None);
+    }
+    let mut r = fitted(&[7, 8]);
+    r.remap(|id| ObjectId::from_wire(id.get() + 100));
+    assert_eq!(
+        r.shapes(),
+        [ObjectId::from_wire(107), ObjectId::from_wire(108)]
+    );
+}

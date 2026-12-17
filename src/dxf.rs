@@ -4,7 +4,7 @@
 //! closed or open shapes. Text, dimensions, hatches and images are skipped and reported.
 //!
 //! Like the SVG import the result keeps the drawing's own frame (Y up); the caller places it.
-use crate::i18n::{tr, tr_f};
+use crate::i18n::{tr, tr_f, tr_n};
 use crate::ids::LayerId;
 use crate::shapes;
 use crate::svg::{ImpLayer, Imported};
@@ -593,8 +593,9 @@ fn near(a: P, b: P) -> bool {
         && ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt() <= JOIN
 }
 
-/// Join open paths whose ends touch into longer paths; a chain that returns to its start is closed.
-fn join(paths: Vec<Path>) -> Vec<Path> {
+/// Join open paths whose ends touch into longer paths; a chain that returns to its start is closed. Also the number of
+/// pieces left out because they were drawn twice.
+fn join(paths: Vec<Path>) -> (Vec<Path>, usize) {
     let (mut done, open): (Vec<Path>, Vec<Path>) = paths.into_iter().partition(|p| p.closed);
     // a piece drawn twice (either way round) is kept once: chaining both would run out and back along it, and the
     // outline it belongs to would never close
@@ -604,8 +605,11 @@ fn join(paths: Vec<Path>) -> Vec<Path> {
                 || a.iter().zip(b.iter().rev()).all(|(p, q)| near(*p, *q)))
     };
     let mut kept: Vec<Path> = Vec::with_capacity(open.len());
+    let mut twice = 0;
     for p in open.into_iter().filter(|p| p.pts.len() >= 2) {
-        if !kept.iter().any(|k| same(&k.pts, &p.pts)) {
+        if kept.iter().any(|k| same(&k.pts, &p.pts)) {
+            twice += 1;
+        } else {
             kept.push(p);
         }
     }
@@ -656,7 +660,7 @@ fn join(paths: Vec<Path>) -> Vec<Path> {
         }
         done.push(chain);
     }
-    done
+    (done, twice)
 }
 
 pub fn import(data: &[u8]) -> Result<Imported, String> {
@@ -718,9 +722,12 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
         }
     }
     // lines and arcs are joined into outlines within their layer only
+    let mut twice = 0;
     for lay in order {
         let id = lay_of(&lay);
-        for p in join(by_layer.remove(&lay).unwrap_or_default()) {
+        let (paths, n) = join(by_layer.remove(&lay).unwrap_or_default());
+        twice += n;
+        for p in paths {
             if let Some(mut l) = shapes::new_poly(&p.pts, p.closed, None) {
                 l.lay = id;
                 loops.push(l);
@@ -745,6 +752,13 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
         warnings.push(format!(
             "Skipped entities that cannot be cut: {}.",
             list.join(", ")
+        ));
+    }
+    if twice > 0 {
+        warnings.push(tr_n(
+            twice as u64,
+            "{n} line or curve was drawn twice in the file: it was imported once.",
+            "{n} lines or curves were drawn twice in the file: each was imported once.",
         ));
     }
     if loops.is_empty() {
@@ -823,6 +837,26 @@ mod tests {
         assert_eq!(r.loops.len(), 1);
         assert!(r.loops[0].closed());
         assert_eq!(r.loops[0].pts.len(), 8, "{:?}", r.loops[0].pts);
+        // and the import says so
+        assert_eq!(
+            r.warnings,
+            vec!["1 line or curve was drawn twice in the file: it was imported once."]
+        );
+        // each layer counts its own; a file without such pieces says nothing
+        let again = body.replace("LINE\n8\n0\n", "LINE\n8\nB\n");
+        let r = import(&dxf(4, &[body.clone(), again].concat())).unwrap();
+        assert_eq!(r.loops.len(), 2);
+        assert_eq!(
+            r.warnings,
+            vec!["2 lines or curves were drawn twice in the file: each was imported once."]
+        );
+        let clean = [
+            line([0.0, 0.0], [10.0, 0.0]),
+            line([10.0, 0.0], [10.0, 5.0]),
+            line([10.0, 5.0], [0.0, 0.0]),
+        ]
+        .concat();
+        assert!(import(&dxf(4, &clean)).unwrap().warnings.is_empty());
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::shapes;
 use std::f64::consts::PI;
 
 /// A closed shape through the points (mm).
-fn poly(pts: &[P]) -> LoopData {
+pub(in crate::fit_joints) fn poly(pts: &[P]) -> LoopData {
     LoopData {
         c: 1,
         pts: pts
@@ -26,7 +26,7 @@ fn poly(pts: &[P]) -> LoopData {
 
 /// Points of an arc about `c` from angle `a0` to `a1` (radians, either way), flattened as the DXF importer does, both ends
 /// included.
-fn arc(c: P, r: f64, a0: f64, a1: f64) -> Vec<P> {
+pub(in crate::fit_joints) fn arc(c: P, r: f64, a0: f64, a1: f64) -> Vec<P> {
     let step = (2.0 * (1.0 - 0.02 / r).acos()).clamp(0.02, 0.5);
     let n = ((a1 - a0).abs() / step).ceil().max(1.0) as usize;
     (0..=n)
@@ -37,13 +37,21 @@ fn arc(c: P, r: f64, a0: f64, a1: f64) -> Vec<P> {
         .collect()
 }
 
-fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P> {
+pub(in crate::fit_joints) fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P> {
     vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
 }
 
 /// A plate `w` × `h` at `o` with a slot `slot_w` wide and `depth` deep down from the top edge at `x`; `bottom` gives the
 /// points between the walls' lower ends (right to left), none for a square bottom.
-fn slotted(o: P, w: f64, h: f64, x: f64, slot_w: f64, depth: f64, bottom: Vec<P>) -> Vec<P> {
+pub(in crate::fit_joints) fn slotted(
+    o: P,
+    w: f64,
+    h: f64,
+    x: f64,
+    slot_w: f64,
+    depth: f64,
+    bottom: Vec<P>,
+) -> Vec<P> {
     let (r, l, top, low) = (
         x + slot_w / 2.0,
         x - slot_w / 2.0,
@@ -59,7 +67,13 @@ fn slotted(o: P, w: f64, h: f64, x: f64, slot_w: f64, depth: f64, bottom: Vec<P>
 
 /// A plate `w` × `h` at `o` whose top edge is made of `pieces` (width, raised) read left to right: raised pieces at the
 /// top, the others `depth` lower.
-fn edge_plate(o: P, w: f64, h: f64, pieces: &[(f64, bool)], depth: f64) -> Vec<P> {
+pub(in crate::fit_joints) fn edge_plate(
+    o: P,
+    w: f64,
+    h: f64,
+    pieces: &[(f64, bool)],
+    depth: f64,
+) -> Vec<P> {
     let mut v = vec![o, [o[0] + w, o[1]]];
     let mut x = o[0] + w;
     for &(pw, raised) in pieces.iter().rev() {
@@ -79,19 +93,33 @@ const FINGERS: [(f64, bool); 5] = [
     (12.0, true),
 ];
 
-fn settings() -> Settings {
+pub(in crate::fit_joints) fn settings() -> Settings {
     Settings {
         design_mm: Some(3.0),
         ..Settings::default()
     }
 }
 
-fn det(loops: &[LoopData]) -> Detection {
-    detect(loops, &settings())
+/// Switches on the features without a mate that detection is sure of: they start off, and these tests fit single shapes.
+pub(in crate::fit_joints) fn lone_on(d: &mut Detection) {
+    let min = settings().min_confidence;
+    let keys = d
+        .features
+        .iter()
+        .filter(|f| f.mates.is_empty() && f.confidence >= min)
+        .map(|f| f.key)
+        .collect();
+    d.switch_on(&keys);
+}
+
+pub(in crate::fit_joints) fn det(loops: &[LoopData]) -> Detection {
+    let mut d = detect(loops, &settings());
+    lone_on(&mut d);
+    d
 }
 
 /// Detection of fitted shapes, for their new thickness.
-fn redetect(loops: &[LoopData], design: f64) -> Detection {
+pub(in crate::fit_joints) fn redetect(loops: &[LoopData], design: f64) -> Detection {
     let s = Settings {
         design_mm: Some(design),
         ..Settings::default()
@@ -100,7 +128,13 @@ fn redetect(loops: &[LoopData], design: f64) -> Detection {
 }
 
 /// The shapes fitted to `target` with `fit` and the anchors.
-fn fitted(loops: &[LoopData], target: f64, fit: Fit, w: WidthAnchor, d: DepthAnchor) -> Fitted {
+pub(in crate::fit_joints) fn fitted(
+    loops: &[LoopData],
+    target: f64,
+    fit: Fit,
+    w: WidthAnchor,
+    d: DepthAnchor,
+) -> Fitted {
     let det = det(loops);
     let mut f = Fitting::to(target, det.analysis.thickness.groups.len());
     for g in &mut f.groups {
@@ -111,7 +145,7 @@ fn fitted(loops: &[LoopData], target: f64, fit: Fit, w: WidthAnchor, d: DepthAnc
     super::fit(loops, &det, &f, &settings())
 }
 
-fn um(pts: &[P]) -> Vec<i64> {
+pub(in crate::fit_joints) fn um(pts: &[P]) -> Vec<i64> {
     poly(pts).pts
 }
 
@@ -187,7 +221,7 @@ fn a_finger_edge_moves_its_inner_line_or_its_outer_line() {
 }
 
 /// The points of a fitted shape as its contour keeps them (mm).
-fn contour_mm(l: &LoopData) -> Vec<P> {
+pub(in crate::fit_joints) fn contour_mm(l: &LoopData) -> Vec<P> {
     order(l)
         .map(|o| {
             o.pts
@@ -198,7 +232,7 @@ fn contour_mm(l: &LoopData) -> Vec<P> {
         .unwrap_or_default()
 }
 
-fn dist(a: P, b: P) -> f64 {
+pub(in crate::fit_joints) fn dist(a: P, b: P) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
@@ -582,7 +616,7 @@ fn a_rectangle_keeps_rc_while_it_is_one_and_other_shape_data_goes() {
 }
 
 /// slotfit's samples as the import and Clean up leave them.
-fn sample(name: &str) -> Vec<LoopData> {
+pub(in crate::fit_joints) fn sample(name: &str) -> Vec<LoopData> {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/fit_joints")
         .join(name);
@@ -717,5 +751,127 @@ fn a_thickness_fit_or_offset_that_is_no_size_leaves_everything_as_drawn() {
             "{target} {fit:?} {offset}: {:?}",
             out.outcomes
         );
+    }
+}
+
+#[test]
+fn mortises_in_a_row_keep_the_same_wall_whatever_steps_the_outline_has() {
+    // the top edge steps down 7 mm at x = 40: the line of that short step passes through the first mortise, nearer its
+    // walls than any edge is. Both mortises are nearest the bottom edge and keep the wall towards it.
+    let plate = vec![
+        [0.0, 0.0],
+        [100.0, 0.0],
+        [100.0, 60.0],
+        [40.0, 60.0],
+        [40.0, 53.0],
+        [0.0, 53.0],
+    ];
+    let drawn = [
+        poly(&plate),
+        poly(&rect(30.0, 10.0, 50.0, 13.0)),
+        poly(&rect(60.0, 10.0, 80.0, 13.0)),
+    ];
+    for (anchor, y) in [(WidthAnchor::Left, 10.0), (WidthAnchor::Right, 8.0)] {
+        let out = fitted(&drawn, 5.0, Fit::Press, anchor, DepthAnchor::KeepOutside);
+        assert_eq!(out.changed, vec![1, 2]);
+        assert_eq!(
+            out.loops[1].pts,
+            um(&rect(30.0, y, 50.0, y + 5.0)),
+            "{anchor:?}"
+        );
+        assert_eq!(
+            out.loops[2].pts,
+            um(&rect(60.0, y, 80.0, y + 5.0)),
+            "{anchor:?}"
+        );
+    }
+}
+
+#[test]
+fn a_round_slot_bottom_and_a_stadium_that_fit_already_keep_their_points() {
+    let mut stadium = vec![[30.0, 30.0]];
+    stadium.extend(arc([50.0, 31.5], 1.5, -PI / 2.0, PI / 2.0));
+    stadium.extend(arc([30.0, 31.5], 1.5, PI / 2.0, 1.5 * PI));
+    stadium.pop();
+    // drawn at odd places, so that rebuilding the round ends would round their points differently
+    let mut drawn = vec![
+        poly(&slotted(
+            [0.0, 0.0],
+            100.0,
+            60.0,
+            50.0,
+            3.0,
+            20.0,
+            arc([50.0, 40.0], 1.5, 0.0, -PI),
+        )),
+        poly(&stadium),
+    ];
+    // as drawn, at the design thickness with a press fit: nothing moves
+    for anchor in [WidthAnchor::Centre, WidthAnchor::Left] {
+        let out = fitted(&drawn, 3.0, Fit::Press, anchor, DepthAnchor::KeepOutside);
+        assert_eq!(out.outcomes, vec![Outcome::Unchanged(Skip::Fits); 2]);
+        assert_eq!(out.loops, drawn);
+        assert!(out.changed.is_empty());
+    }
+    // turned and moved, so that a rebuilt round end would round its points differently: each fitted to the width it has
+    for l in &mut drawn {
+        shapes::rotate_about(l, 0.0, 0.0, 17.0);
+        shapes::translate(l, 0.1234, 0.5678);
+    }
+    let d = det(&drawn);
+    assert_eq!(d.features.len(), 2);
+    for (i, x) in d.features.iter().enumerate() {
+        assert!(!x.roles.rigid.is_empty());
+        let mut f = Fitting::to(x.measure_mm, d.analysis.thickness.groups.len());
+        f.groups.iter_mut().for_each(|g| g.fit = Fit::Press);
+        let out = super::fit(&drawn, &d, &f, &settings());
+        assert_eq!(out.outcomes[i], Outcome::Unchanged(Skip::Fits));
+        let source = d.analysis.parts[x.part].contours[x.contour].source;
+        assert_eq!(out.loops[source], drawn[source], "{:?}", x.kind);
+    }
+}
+
+#[test]
+fn a_kept_wall_with_a_rounded_corner_stays_as_drawn_when_the_walls_are_not_quite_parallel() {
+    let mut bottom = arc([51.0, 20.5], 0.5, 0.0, -PI / 2.0);
+    bottom.extend(arc([49.0, 20.5], 0.5, -PI / 2.0, -PI));
+    let mut pts = slotted([0.0, 0.0], 100.0, 40.0, 50.0, 3.0, 19.5, bottom);
+    // the mouth 0.02 mm wider than the bottom: each wall leans 0.03 degrees
+    assert_eq!(pts[3], [51.5, 40.0]);
+    pts[3][0] += 0.01;
+    let last = pts.len() - 2;
+    assert_eq!(pts[last], [48.5, 40.0]);
+    pts[last][0] -= 0.01;
+    let drawn = [poly(&pts)];
+    let d = det(&drawn);
+    assert_eq!(d.features.len(), 1);
+    assert_eq!(d.features[0].roles.rigid.len(), 2);
+    let before = contour_mm(&drawn[0]);
+    for anchor in [WidthAnchor::Left, WidthAnchor::Right] {
+        let out = fitted(&drawn, 4.0, Fit::Press, anchor, DepthAnchor::KeepOutside);
+        assert_eq!(
+            out.outcomes,
+            vec![Outcome::Adjusted { measure_mm: 4.0 }],
+            "{anchor:?}"
+        );
+        let after = contour_mm(&out.loops[0]);
+        assert_eq!(after.len(), before.len(), "{anchor:?}");
+        // one wall with its corner stays exactly; the other wall, its corner and the ends of the bottom and of the
+        // edge beside it move about 1 mm (the wall is 3.01 mm from the kept one at its middle, and is made parallel)
+        let moved: Vec<f64> = before
+            .iter()
+            .zip(&after)
+            .map(|(p, q)| dist(*p, *q))
+            .collect();
+        let kept = moved.iter().filter(|m| **m == 0.0).count();
+        let shifted = moved.iter().filter(|m| (**m - 0.99).abs() < 0.011).count();
+        assert_eq!(kept + shifted, before.len(), "{anchor:?}: {moved:?}");
+        assert!(
+            kept > before.len() / 2 - 2 && shifted > before.len() / 2 - 4,
+            "{anchor:?}: {moved:?}"
+        );
+        let again = redetect(&out.loops, 4.0);
+        // the moved wall's lower end goes with its corner, which only translates: within the 0.005 mm the wall leaned
+        assert!((again.features[0].measure_mm - 4.0).abs() < 6e-3);
     }
 }

@@ -1,8 +1,9 @@
 //! Confidence and mates (slotfit §5.7).
 //!
 //! **Mates** join features of one thickness group on different parts: two slots that cross (a cross-lap), a tab edge and
-//! the row of mortises its tabs go into, two finger edges that close into each other. They are recorded only when the
-//! match is unambiguous. slotfit asks that each of the two features has exactly one candidate, the other; designs made of
+//! the row of mortises its tabs go into, two finger edges that close into each other, a tab and the notch it stands in
+//! (not in slotfit, which has no such pairing: a box with one tab an edge would have no joints). They are recorded only
+//! when the match is unambiguous. slotfit asks that each of the two features has exactly one candidate, the other; designs made of
 //! identical copies (the two ends of a box, the strips of an egg-crate) then never get a mate, since every copy is a
 //! candidate. Here the candidates of a feature form a group with those of its partners, and a group is unambiguous when
 //! it splits into two sides of equal size where every feature of one side is a candidate of every feature of the other
@@ -12,8 +13,10 @@
 //! feature has no candidate on another kind of part: the strips of an egg-crate cross the other strips, not each other.
 //!
 //! **Confidence** is slotfit's sum: how close the measure is to its group, square walls, an open slot or a regular finger
-//! pitch, a mate; times 0.4 for a short wall or a slot or mortise in a tiny part. Existing corner reliefs and position
-//! links (slotfit's other bonuses) are not detected here.
+//! pitch, a mate, at most 1; times 0.4 for a short wall or a slot or mortise in a tiny part (slotfit applies the penalty
+//! to the unclamped sum, so a penalised feature with every bonus lands on the 0.5 threshold and is on). Existing corner
+//! reliefs and position links (slotfit's other bonuses) are not detected here. A feature without a mate starts switched
+//! off whatever its confidence (the maintainer's decision, 2026-12-17; slotfit goes by confidence alone).
 use super::detect::runs::{canonical_dir, tabs_fit_row, ROW_TOL_MM};
 use super::detect::{parallel, Draft, FeatureKind};
 use super::measures::Ring;
@@ -52,6 +55,9 @@ pub enum MateKind {
     TabRow,
     /// Finger edges that close into each other.
     Fingers,
+    /// A tab (or a tab edge) and the notch it stands in, on the edge of another part: the corner joints of a box whose
+    /// edges hold too few fingers for a finger edge.
+    TabNotch,
 }
 
 /// A joint: every feature of one side mates with every feature of the other side on another part.
@@ -67,27 +73,32 @@ fn angle(a: P, b: P) -> f64 {
     cross(a, b).abs().atan2(dot(a, b))
 }
 
-/// Copies of one part (within the drawing's noise): the same shapes with the same numbers of segments, the same size
-/// either way round, about the same area.
-fn twins(p: &Part, q: &Part) -> bool {
-    if p.contours.len() != q.contours.len()
-        || p.contours
-            .iter()
-            .zip(&q.contours)
-            .any(|(a, b)| a.segs.len() != b.segs.len())
-    {
-        return false;
-    }
-    let dims = |x: &Part| {
-        let [x0, y0, x1, y1] = x.bbox();
+/// What tells copies of one part: the numbers of segments of its shapes, its size either way round and its area.
+struct Likeness {
+    segs: Vec<usize>,
+    dims: [f64; 2],
+    area: f64,
+}
+
+impl Likeness {
+    fn of(p: &Part) -> Likeness {
+        let [x0, y0, x1, y1] = p.bbox();
         let (w, h) = (mm([x1 - x0, 0])[0], mm([y1 - y0, 0])[0]);
-        [w.min(h), w.max(h)]
-    };
-    let (a, b) = (dims(p), dims(q));
-    let (pa, qa) = (p.outline().area_mm2, q.outline().area_mm2);
-    (a[0] - b[0]).abs() <= TWIN_SIZE_MM
-        && (a[1] - b[1]).abs() <= TWIN_SIZE_MM
-        && (pa - qa).abs() <= TWIN_AREA * pa.max(qa)
+        Likeness {
+            segs: p.contours.iter().map(|c| c.segs.len()).collect(),
+            dims: [w.min(h), w.max(h)],
+            area: p.outline().area_mm2,
+        }
+    }
+
+    /// Copies of one part (within the drawing's noise): the same shapes with the same numbers of segments, the same
+    /// size either way round, about the same area.
+    fn twins(&self, q: &Likeness) -> bool {
+        self.segs == q.segs
+            && (self.dims[0] - q.dims[0]).abs() <= TWIN_SIZE_MM
+            && (self.dims[1] - q.dims[1]).abs() <= TWIN_SIZE_MM
+            && (self.area - q.area).abs() <= TWIN_AREA * self.area.max(q.area)
+    }
 }
 
 /// The joints among candidate pairs of nodes (each node on part `part_of[node]`): the groups that split into two equal
@@ -100,7 +111,9 @@ fn joints(part_of: &[usize], pairs: &[(usize, usize)], parts: &[Part]) -> Vec<[V
         adj[a].insert(b);
         adj[b].insert(a);
     }
-    let twin = |a: usize, b: usize| twins(&parts[part_of[a]], &parts[part_of[b]]);
+    // read once per node: the candidates of a design of copies are many, and each pair is asked twice
+    let like: Vec<Likeness> = part_of.iter().map(|&p| Likeness::of(&parts[p])).collect();
+    let twin = |a: usize, b: usize| like[a].twins(&like[b]);
     let other: Vec<bool> = (0..n)
         .map(|a| adj[a].iter().any(|&b| !twin(a, b)))
         .collect();
@@ -352,12 +365,17 @@ fn finger_signature(parts: &[Part], f: &Draft, s: &Settings) -> (Vec<f64>, Vec<b
     (steps, fingers)
 }
 
-/// Finger edges that close into each other: their steps coincide (from the middle of each edge, read the same way or the
-/// other way round) and each finger of one stands where the other has a notch.
-fn fingers(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
-    let ids: Vec<usize> = (0..fs.len())
-        .filter(|&i| fs[i].kind == FeatureKind::FingerEdge)
-        .collect();
+/// Edges that close into each other among the features `ids`: their steps coincide (from the middle of each edge, read
+/// the same way or the other way round) and each raised piece of one stands where the other has a lowered one. `pair`
+/// says which kinds may meet.
+fn closing(
+    parts: &[Part],
+    fs: &[Draft],
+    s: &Settings,
+    ids: &[usize],
+    pair: impl Fn(FeatureKind, FeatureKind) -> bool,
+    kind: MateKind,
+) -> Vec<Mate> {
     let sigs: Vec<(Vec<f64>, Vec<bool>)> = ids
         .iter()
         .map(|&i| finger_signature(parts, &fs[i], s))
@@ -369,6 +387,7 @@ fn fingers(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
             let ((sa, pa), (sb, pb)) = (&sigs[x], &sigs[y]);
             if a.part == b.part
                 || a.group != b.group
+                || !pair(a.kind, b.kind)
                 || sa.len() != sb.len()
                 || pa.len() != pb.len()
             {
@@ -393,7 +412,7 @@ fn fingers(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
     joints(&part_of, &pairs, parts)
         .into_iter()
         .map(|[a, b]| Mate {
-            kind: MateKind::Fingers,
+            kind,
             sides: [
                 a.iter().map(|&x| ids[x]).collect(),
                 b.iter().map(|&x| ids[x]).collect(),
@@ -402,11 +421,29 @@ fn fingers(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
         .collect()
 }
 
+/// Finger edges that close into each other.
+fn fingers(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
+    let ids: Vec<usize> = (0..fs.len())
+        .filter(|&i| fs[i].kind == FeatureKind::FingerEdge)
+        .collect();
+    closing(parts, fs, s, &ids, |_, _| true, MateKind::Fingers)
+}
+
+/// Tabs and the notches they stand in: an edge with a tab and an edge of another part with a notch where the tab is, as
+/// finger edges close, one a tab and the other a notch.
+fn tab_notches(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
+    let ids: Vec<usize> = (0..fs.len())
+        .filter(|&i| matches!(fs[i].kind, FeatureKind::Tab | FeatureKind::Notch))
+        .collect();
+    closing(parts, fs, s, &ids, |a, b| a != b, MateKind::TabNotch)
+}
+
 /// The joints among the features, ordered by kind, then by their first feature.
 pub(crate) fn find(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
     let mut out = cross_laps(parts, fs);
     out.extend(tab_rows(parts, fs, s));
     out.extend(fingers(parts, fs, s));
+    out.extend(tab_notches(parts, fs, s));
     out.sort_by(|a, b| (a.kind, &a.sides).cmp(&(b.kind, &b.sides)));
     out
 }
@@ -502,8 +539,19 @@ pub(crate) fn confidence(
     } else {
         g.design
     };
-    let mut c = BASE
-        + MEASURE_WEIGHT * (1.0 - (f.measure_mm - reference).abs() / s.match_tolerance(g.design));
+    // with no tolerance at all only an exact measure is in the group, and it is as close as can be
+    let (off, tol) = (
+        (f.measure_mm - reference).abs(),
+        s.match_tolerance(g.design),
+    );
+    let close = if tol > 0.0 {
+        1.0 - off / tol
+    } else if off == 0.0 {
+        1.0
+    } else {
+        0.0
+    };
+    let mut c = BASE + MEASURE_WEIGHT * close;
     if square(&r, f) {
         c += SQUARE_BONUS;
     }
@@ -526,8 +574,10 @@ pub(crate) fn confidence(
         .fold(f64::INFINITY, f64::min);
     let [x0, y0, x1, y1] = parts[f.part].bbox();
     let small = mm([(x1 - x0).min(y1 - y0), 0])[0] < SMALL_PART * g.design;
+    // the bonuses cannot outweigh the penalty: a sum over 1 counts as 1, so a penalised feature is at most 0.4
+    c = c.clamp(0.0, 1.0);
     if shortest < g.design / 2.0 || (f.kind.is_width() && small) {
         c *= PENALTY;
     }
-    c.clamp(0.0, 1.0)
+    c
 }

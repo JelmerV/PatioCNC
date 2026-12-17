@@ -86,7 +86,7 @@ candidates on a copy of the feature's own part are dropped when another kind of 
 step positions measured from the edge's middle (a box bottom's edge is shorter than its wall's). Statuses: slotfit's
 ambiguous cases, plus not adjustable for a curved slot mouth, a curved slot bottom that is not a half circle, and a stadium
 with other ends; J3 adjusts features that are enabled and Ok. Left out: slotfit's split-run merge (captive nuts) and
-feature ids (keys and the order stand in).
+feature ids (keys and the order stand in). A tab and the notch it stands in on another part's edge are a joint too (`MateKind::TabNotch`, matched as finger edges are): the corners of a Box tool box whose edges hold one tab. A feature without a mate starts switched off whatever its confidence (S6); `Detection::switch_on` turns features on by key, and the saved record and the tool do not offer that yet. The confidence penalty applies to the sum clamped to 1, so a penalised feature is at most 0.4 and off (slotfit: 0.5 with every bonus, on).
 
 ### Adjustment (J3)
 
@@ -104,7 +104,7 @@ bit-identical; a box refitted from 6 to 9 mm re-detects as 9 mm and refitting ba
 Deviations: walls are squared only for features that move, so refused and unchanged features stay exactly as drawn;
 features left out keep their segments in place; rounded corners beside a straight slot bottom translate; a moved line
 meeting an untouched curve cuts into it; failures that touch no feature's move blame every feature moving that contour;
-the round limit is n + 1 instead of 64. A refitted shape loses `cr`, `el` and `fj` (and `rc` unless it is still that
+the round limit is n + 1 instead of 64. After the contours are rebuilt, each changed one is checked as a whole (`adjust/crossing.rs`): an outline that would cross or touch itself, or a hole that would leave its part or reach another hole, withdraws the features that moved there (slotfit has no such check). A refitted shape loses `cr`, `el` and `fj` (and `rc` unless it is still that
 rectangle): J4 takes over shapes the Fingers tool made, so their finger record must give way to the fitted set.
 
 ### As a generator (J4)
@@ -176,6 +176,9 @@ waits for Ext 6.
 - **S4 Name.** "Fit joints" in the app; `fit_joints` in the code (`src/fit_joints/`, `tools::fit_joints`, the `fit_joints` generator, the `joints` overlay).
 - **S5 Test corpus.** slotfit's sample designs (`box-3mm.svg`, `egg-crate-3mm.dxf`) and their expected counts
   in `tests/fixtures/fit_joints/`, plus designs made by PatioCNC's own Box and Fingers tools.
+- **S6 Features without a mate.** A feature without a mate starts switched off (maintainer, 2026-12-17): a lone hole,
+  step or boss about a sheet in size is more often a feature of its own than half a joint. slotfit goes by confidence
+  alone. Features in a recognised joint keep the confidence rule.
 
 ## Increments
 

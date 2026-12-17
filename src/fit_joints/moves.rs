@@ -212,14 +212,36 @@ pub(crate) fn requests(
             measured = width;
         }
     }
-    let dw = w - measured;
     let (left, _right) = left_right(f, part, a, b);
-    let (da, db) = match ask.width_anchor {
-        WidthAnchor::Centre => (dw / 2.0, dw / 2.0),
-        WidthAnchor::Left if left == a => (0.0, dw),
-        WidthAnchor::Left => (dw, 0.0),
-        WidthAnchor::Right if left == a => (dw, 0.0),
-        WidthAnchor::Right => (0.0, dw),
+    // the wall that stays, if one does
+    let kept = match ask.width_anchor {
+        WidthAnchor::Centre => None,
+        WidthAnchor::Left => Some(left == a),
+        WidthAnchor::Right => Some(left != a),
+    };
+    let n = c.segs.len();
+    let next = |k: usize| (k + 1) % n;
+    let prev = |k: usize| (k + n - 1) % n;
+    // a wall that stays is not turned when it carries a curve (a rounded bottom corner): the curve stays too, and the
+    // two would no longer meet. The other wall is made parallel to it instead.
+    if let (Some(keep_a), true) = (kept, dirs[0].is_some()) {
+        let (keep, other, i) = if keep_a { (a, b, 0) } else { (b, a, 1) };
+        let carries = roles.rigid.iter().any(|&k| {
+            let walls = [prev(k), next(k)];
+            !c.segs[k].is_line() && walls.contains(&keep) && !walls.contains(&other)
+        });
+        if carries {
+            let d = c.segs[keep].dir();
+            dirs[i] = None;
+            dirs[1 - i] = Some([-d[0], -d[1]]);
+            measured = cross(d, sub(c.segs[other].midpoint(), c.segs[keep].a)).abs();
+        }
+    }
+    let dw = w - measured;
+    let (da, db) = match kept {
+        None => (dw / 2.0, dw / 2.0),
+        Some(true) => (0.0, dw),
+        Some(false) => (dw, 0.0),
     };
     out.push(line(a, da, dirs[0]));
     out.push(line(b, db, dirs[1]));
@@ -229,13 +251,14 @@ pub(crate) fn requests(
         let v = snap(disp);
         [n[0] * v, n[1] * v]
     };
-    let n = c.segs.len();
-    let next = |k: usize| (k + 1) % n;
-    let prev = |k: usize| (k + n - 1) % n;
+    let still = snap(da) == 0.0 && snap(db) == 0.0 && dirs == [None, None];
     for &k in &roles.rigid {
         let walls = [prev(k), next(k)];
         let round = !c.segs[k].is_line() && walls.contains(&a) && walls.contains(&b);
-        let mv = if round {
+        let mv = if round && still {
+            // nothing to rebuild between walls that stay: the round end keeps its points
+            Move::Translate([0.0, 0.0])
+        } else if round {
             Move::Rebuild
         } else if walls.contains(&a) {
             Move::Translate(wall_vec(a, da, dirs[0]))
@@ -251,8 +274,19 @@ pub(crate) fn requests(
     out
 }
 
-/// The left and right wall: looking into a slot from its mouth; for a mortise looking from the outline edge whose line is
-/// nearest, where for walls parallel to that edge the near wall is the left one (slotfit's rule).
+/// Distance of `p` from the piece of line between `a` and `b`.
+fn distance(a: P, b: P, p: P) -> f64 {
+    let (ab, ap) = (sub(b, a), sub(p, a));
+    let l2 = dot(ab, ab);
+    let t = if l2 > 0.0 {
+        (dot(ap, ab) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t)
+}
+
+/// The left and right wall: looking into a slot from its mouth; for a mortise looking from the nearest outline edge, where for walls parallel to that edge the near wall is the left one (slotfit's rule).
 fn left_right(f: &Feature, part: &Part, a: usize, b: usize) -> (usize, usize) {
     let c = &part.contours[f.contour];
     let (ma, mb) = (c.segs[a].midpoint(), c.segs[b].midpoint());
@@ -267,7 +301,8 @@ fn left_right(f: &Feature, part: &Part, a: usize, b: usize) -> (usize, usize) {
         if !s.is_line() {
             continue;
         }
-        let d = offset(outer, k, ma).abs();
+        // to the edge itself, not to its line: the line of a short step elsewhere on the outline can pass close by
+        let d = distance(s.a, s.b, ma);
         if best.is_none_or(|x| d < x.0) {
             best = Some((d, k));
         }

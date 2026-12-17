@@ -189,6 +189,60 @@ fn a_deleted_source_detaches_the_relief() {
         "and no longer has a recipe"
     );
     assert_eq!(crate::why::relief_out_of_date(doc.data()), None);
+    assert!(doc.data().groups.is_empty(), "nor a group left behind");
+    doc.undo(Scope::All);
+    assert!(shapes_relief(doc.data()).is_some(), "undo brings both back");
+}
+
+#[test]
+fn a_saved_relief_is_not_out_of_date_when_the_project_is_opened_again() {
+    // lengths typed in inches are not round in mm, and a number read back from the file may differ in its last bit
+    let (mut doc, ids) = doc();
+    for (height, edge, margin) in [
+        (0.4 * 25.4, 0.07 * 25.4, 0.3 * 25.4),
+        (0.1 + 0.2, 1.0 / 3.0, 2.0 / 3.0),
+    ] {
+        let p = Params {
+            height,
+            edge,
+            margin,
+            profile: Profile::Rounded,
+        };
+        build_relief(&mut doc, &sel(&ids), &p).unwrap();
+        let text = crate::save_project(doc.file()).unwrap();
+        let back = crate::load_project(&text).unwrap();
+        let (_, _, stale) = shapes_relief(&back.data).expect("the recipe is saved");
+        assert_eq!(stale, None, "{height} {edge} {margin}");
+    }
+}
+
+#[test]
+fn inputs_are_pinned() {
+    // the value is in saved projects: when this changes, every saved relief reads as out of date
+    // (rectangles: their points are the same whole numbers on every computer)
+    let mut loops = vec![
+        shapes::new_rect([10.0, 10.0], [40.0, 30.0], 0.0, None),
+        shapes::new_rect([60.0, 10.0], [20.0, 20.0], 0.0, None),
+    ];
+    for (i, l) in loops.iter_mut().enumerate() {
+        l.id = ObjectId::from_wire(i as u64 + 1);
+    }
+    let ids: Vec<ObjectId> = loops.iter().map(|l| l.id).collect();
+    let rec = ReliefRecord {
+        v: 1,
+        sources: ids
+            .iter()
+            .map(|id| crate::model::ReliefSource {
+                shape: *id,
+                height: 4.0,
+                profile: ReliefProfile::Dome,
+                edge: 2.0,
+            })
+            .collect(),
+        margin: 3.0,
+        inputs: 0,
+    };
+    assert_eq!(inputs(&loops, &rec), 4_910_451_767_318_806_195);
 }
 
 #[test]

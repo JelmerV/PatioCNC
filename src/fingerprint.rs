@@ -7,7 +7,10 @@ use std::fmt;
 const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const PRIME: u64 = 0x0000_0100_0000_01b3;
 
-/// The running hash: four lanes that take the words in turn, so the multiplies of neighbouring words do not wait on each other
+/// The running hash. Its values are saved in project files (a relief recipe's `inputs`, the keys of fitted joints), so a change
+/// to how it mixes makes every saved one stale: `generators::relief::tests::inputs_are_pinned` fails when it does.
+///
+/// Four lanes that take the words in turn, so the multiplies of neighbouring words do not wait on each other
 /// (a 5,000-shape drawing is about a million words, hashed every frame of a panel's continuous edit).
 #[derive(Clone, Copy)]
 pub struct Fp([u64; 4]);

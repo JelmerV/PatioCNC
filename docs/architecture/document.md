@@ -50,7 +50,7 @@ Shapes, Parts, Part shapes and instances share one `ObjectId` space. The wire va
 
 Use src/persist.rs for atomic replacement. A project save is `persistence::save_to` (core decides the file's name and which tools it carries; the app only picks the path). Project saves, abandoned-session snapshots (gui/src/recovery.rs, separate locks) and [setup restore](../user/recovery.md) have distinct lifetimes. A setup restore replaces local configuration and keeps the previous state. It excludes screen placement, recent projects and the open project’s copies.
 
-Unreadable settings and tool libraries are reported and moved aside by `persist::read_config`. If both moving and copying fail, a subsequent save can replace the original. Protect the original before retrying.
+Unreadable settings and tool libraries are reported and moved aside by `persist::read_config`; core words the report (`SetAside::note`) and the app only shows it. If both moving and copying fail, the file stays where it is and the note says the next save replaces it with the defaults. Protect the original before retrying.
 
 
 ## Editing and saved state

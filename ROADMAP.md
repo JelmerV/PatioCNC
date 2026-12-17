@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 5e, finger frame**: a finger set turned or mirrored as a whole is cut again in its own frame instead of being detached, and a detached set says why ([generators plan](docs/plans/generators.md#increments)); 5f (Part scope, owned operations, parameters and fonts for generators) can run beside it. The maintainer decided D1–D5 (box, text, text along a path, relief from shapes, finger frame) and approved the [saved records](docs/plans/generators.md#persisted-contract); 5g–5j follow. Fit joints J1–J3 (core detection and adjustment) can run beside them. Then Ext 6 (importers, import passes and checks). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Ext 5f, coordinator contract**: Part scope (fingers in Parts follow the thickness, O1), plans that edit their own operations and the relief, explicit regeneration with validated parameters, and a font store the generators read ([generators plan](docs/plans/generators.md#coordinator-contract-5f)). Ext 5e (finger frame: turned and mirrored sets keep their fingers, a detached set says why) is done. The maintainer decided D1–D5 (box, text, text along a path, relief from shapes, finger frame) and approved the [saved records](docs/plans/generators.md#persisted-contract); 5g–5j follow. Fit joints J1–J3 (core detection and adjustment) can run beside them. Then Ext 6 (importers, import passes and checks). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

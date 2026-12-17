@@ -31,7 +31,7 @@ Defaults, accepted by the maintainer:
 
 ## Scope
 
-- 5e: rotation- and mirror-invariant finger refit (D5), the detach note (O4).
+- 5e (done): rotation- and mirror-invariant finger refit (D5), the detach note (O4).
 - 5f: the coordinator's contract grows: Part scope, plans that edit their own operations and the relief, explicit
   regeneration with validated parameters, and a font store the generators read.
 - 5g: the persisted provenance record and its format review.
@@ -78,8 +78,11 @@ no field is added and every existing project gains it:
    today. A set that was only moved takes the identity frame, so today's results are unchanged (the 5b equivalence test
    keeps passing).
 
-Tests: every turn in 15° steps and every mirror of each set in `tests/regen.rs` refits and comes back exactly after a
-round trip; a sheared or hand-edited set still detaches; goldens unchanged.
+Tests: every turn in 15° steps and every mirror of each set in `tests/regen.rs` refits and comes back after a round trip
+within 2 µm (the new points are rounded to whole µm in the turned frame; 1 µm measured); a sheared or hand-edited set still
+detaches; goldens unchanged. Done in 5e (`src/joints/frame.rs`): the frame is fitted by least squares over every point, so
+the turn, the shift and the rectangle's size do not drift over many thickness changes, and each new shape keeps the
+direction and start corner of the shape it replaces.
 
 ### Coordinator contract (5f)
 

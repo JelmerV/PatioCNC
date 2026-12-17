@@ -175,8 +175,9 @@ fn a_hand_edited_set_is_detached_and_keeps_its_outline() {
     let edited = doc.data().clone();
     let note = thickness(&mut doc, 9.0);
     assert_eq!(
-        note, None,
-        "today a detached set says nothing (see the sprint log)"
+        note.as_deref(),
+        Some("The fingers of 1 shape were changed by hand and were not cut again."),
+        "a detached set says why (O4)"
     );
     let d = doc.data();
     assert!(set(d, 2).is_empty(), "set 2 forgot its fingers");
@@ -194,8 +195,27 @@ fn a_hand_edited_set_is_detached_and_keeps_its_outline() {
     assert_eq!(outline(doc.data()), outline(&edited));
 }
 
+fn pts_of(d: &ProjectData, ids: &[ObjectId]) -> Vec<Vec<i64>> {
+    ids.iter()
+        .filter_map(|id| d.loops.iter().find(|l| l.id == *id))
+        .map(|l| l.pts.clone())
+        .collect()
+}
+
+/// The largest difference (µm) between two lists of shapes with the same points, or `None` when the points differ in number.
+fn off_by(a: &[Vec<i64>], b: &[Vec<i64>]) -> Option<i64> {
+    (a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.len() == y.len())).then(|| {
+        a.iter()
+            .flatten()
+            .zip(b.iter().flatten())
+            .map(|(x, y)| (x - y).abs())
+            .max()
+            .unwrap_or(0)
+    })
+}
+
 #[test]
-fn a_moved_set_follows_and_a_turned_one_is_detached() {
+fn a_moved_set_follows_where_it_is() {
     let mut doc = doc();
     let set2: Selection = set(doc.data(), 2).iter().map(|l| l.id).collect();
     edit_shapes(&mut doc, None, &set2, false, |l| {
@@ -210,17 +230,82 @@ fn a_moved_set_follows_and_a_turned_one_is_detached() {
     );
     let b = shapes::bbox_many(set(doc.data(), 2)).unwrap();
     assert!((b[1] - 25.0).abs() < 1e-6, "{b:?}");
-    // turned a quarter: today the refit cannot match it any more (the spec keeps no frame), so it is detached
-    let mut doc = self::doc();
-    let set1: Selection = set(doc.data(), 1).iter().map(|l| l.id).collect();
-    modify::rotate(&mut doc, &set1, [50.0, 25.0], 90.0).unwrap();
-    let turned = doc.data().clone();
-    thickness(&mut doc, 9.0);
-    assert!(set(doc.data(), 1).is_empty());
-    for id in &set1 {
-        let pts = |d: &ProjectData| d.loops.iter().find(|l| l.id == *id).map(|l| l.pts.clone());
-        assert_eq!(pts(doc.data()), pts(&turned));
+}
+
+/// Ext 5e: every turn in 15° steps, each mirrored left to right, top to bottom or not, of both sets at once (turned about a
+/// point off their centres): the fingers follow a thinner stock in place, every shape keeps its id, and back at 12 mm the
+/// sets are where they were, within 2 µm (the new points are rounded to whole µm in the turned frame).
+#[test]
+fn a_set_turned_or_mirrored_as_a_whole_keeps_its_fingers() {
+    let ids1: Vec<ObjectId> = set(&file().data, 1).iter().map(|l| l.id).collect();
+    let ids2: Vec<ObjectId> = set(&file().data, 2).iter().map(|l| l.id).collect();
+    let both: Selection = ids1.iter().chain(&ids2).copied().collect();
+    let all: Vec<ObjectId> = ids1.iter().chain(&ids2).copied().collect();
+    for k in 0..24 {
+        let deg = 15.0 * k as f64;
+        for mirror in [None, Some(true), Some(false)] {
+            let mut doc = doc();
+            if k > 0 {
+                modify::rotate(&mut doc, &both, [70.0, -20.0], deg).unwrap();
+            }
+            if let Some(left_right) = mirror {
+                modify::mirror(&mut doc, &both, left_right).unwrap();
+            }
+            let placed = doc.data().clone();
+            let case = format!("{deg}° mirrored {mirror:?}");
+            assert_eq!(thickness(&mut doc, 9.0), None, "{case}");
+            let d = doc.data();
+            assert_eq!((depth(d, 1), depth(d, 2)), (Some(9.0), Some(9.0)), "{case}");
+            assert_eq!(ids(d), ids(&placed), "{case}");
+            assert_ne!(pts_of(d, &all), pts_of(&placed, &all), "{case}: cut again");
+            let tab = d.ops[0].p.tab_pts.as_ref().map(|v| v[0].s);
+            assert_eq!(tab, Some(ids1[0]), "{case}: the tab stays on its plate");
+            // turned back by the same frame, the 9 mm sets are the upright ones, moved
+            assert_eq!(thickness(&mut doc, 12.0), None, "{case}");
+            let back = pts_of(doc.data(), &all);
+            let off = off_by(&back, &pts_of(&placed, &all));
+            assert!(off.is_some_and(|o| o <= 2), "{case}: back off by {off:?}");
+            assert_eq!(
+                set(doc.data(), 1).len() + set(doc.data(), 2).len(),
+                all.len(),
+                "{case}"
+            );
+        }
     }
+}
+
+#[test]
+fn a_turned_set_follows_many_times_without_drifting() {
+    let mut doc = doc();
+    let set1: Selection = set(doc.data(), 1).iter().map(|l| l.id).collect();
+    let ids1: Vec<ObjectId> = set(doc.data(), 1).iter().map(|l| l.id).collect();
+    modify::rotate(&mut doc, &set1, [10.0, 10.0], 33.0).unwrap();
+    modify::mirror(&mut doc, &set1, true).unwrap();
+    let placed = pts_of(doc.data(), &ids1);
+    for t in [9.0, 15.5, 6.0, 12.0, 9.0, 12.0, 3.0, 12.0] {
+        thickness(&mut doc, t);
+        assert_eq!(depth(doc.data(), 1), Some(t));
+    }
+    let off = off_by(&pts_of(doc.data(), &ids1), &placed);
+    assert!(off.is_some_and(|o| o <= 2), "off by {off:?}");
+}
+
+#[test]
+fn a_turned_set_that_is_then_stretched_is_detached() {
+    let mut doc = doc();
+    let set1: Selection = set(doc.data(), 1).iter().map(|l| l.id).collect();
+    let ids1: Vec<ObjectId> = set1.iter().copied().collect();
+    modify::rotate(&mut doc, &set1, [50.0, 25.0], 30.0).unwrap();
+    // stretched along x after the turn: sheared in the set's own frame
+    edit_shapes(&mut doc, None, &set1, false, |l| {
+        shapes::scale_about(l, 0.0, 0.0, 1.05, 1.0)
+    })
+    .unwrap();
+    let sheared = doc.data().clone();
+    let note = thickness(&mut doc, 9.0);
+    assert!(note.is_some_and(|n| n.contains("changed by hand")));
+    assert!(set(doc.data(), 1).is_empty());
+    assert_eq!(pts_of(doc.data(), &ids1), pts_of(&sheared, &ids1));
     assert_eq!(depth(doc.data(), 2), Some(9.0));
 }
 

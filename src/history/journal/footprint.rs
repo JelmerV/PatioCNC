@@ -1,6 +1,6 @@
 use crate::document::edit::{Change, ListEdit};
 use crate::ids::{LayerId, ObjectId, OperationId};
-use crate::model::LoopData;
+use crate::model::{Generated, LoopData, ShapeGroup};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Collection {
@@ -95,7 +95,9 @@ impl Footprint {
                 }
             }
             Change::Group(edit) => {
-                self.list(edit, Groups, Key::Group, |g| g.id);
+                if let Some(group) = self.list(edit, Groups, Key::Group, |g| g.id) {
+                    self.group_refs(group);
+                }
             }
             Change::Layer(edit) => {
                 self.list(edit, Layers, Key::Layer, |l| l.id);
@@ -112,6 +114,9 @@ impl Footprint {
                     }
                     self.reads
                         .extend(part.tabs.iter().map(|tab| Key::OperationExists(tab.op)));
+                    for group in &part.groups {
+                        self.group_refs(group);
+                    }
                 }
             }
             Change::Instance(edit) => {
@@ -196,6 +201,14 @@ impl Footprint {
         if top_level {
             self.reads.extend(shape.grp.map(Key::Group));
             self.array_use(shape.arr);
+        }
+    }
+
+    /// A box's record names the outside cut the box made: a step that puts the record there reads that the operation exists,
+    /// so it cannot be undone or redone on its own around the operation's removal and bring back a record whose cut is gone.
+    fn group_refs(&mut self, group: &ShapeGroup) {
+        if let Some(Generated::Box(record)) = &group.generated {
+            self.reads.extend(record.cut.map(Key::OperationExists));
         }
     }
 

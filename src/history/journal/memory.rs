@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use crate::document::edit::{Change, ListEdit};
-use crate::model::{LoopData, Machine, Operation, PartDef, ShapeGroup};
+use crate::model::{Generated, LoopData, Machine, Operation, PartDef, SavedValue, ShapeGroup};
 use crate::post::PropValue;
 use crate::shapes::linked::Feature;
 use crate::shapes::tile_fill::Pattern;
@@ -75,6 +75,34 @@ fn group_bytes(group: &ShapeGroup) -> usize {
             strings(&[&text.content, &text.font]) + buffer_bytes(&text.path)
         })
         + group.linked.as_ref().map_or(0, linked_bytes)
+        + group.generated.as_ref().map_or(0, generated_bytes)
+}
+
+/// What the saved record of a generated set keeps on the heap: a box's settings and plates, a relief's sources, a fitted
+/// set's drawn shapes with their points, its groups and overrides.
+fn generated_bytes(record: &Generated) -> usize {
+    match record {
+        Generated::Box(b) => {
+            map_bytes(&b.settings)
+                + b.settings
+                    .iter()
+                    .map(|(key, value)| {
+                        key.capacity()
+                            + match value {
+                                SavedValue::Text(text) => text.capacity(),
+                                _ => 0,
+                            }
+                    })
+                    .sum::<usize>()
+                + items_bytes(&b.plates, |plate| buffer_bytes(&plate.holes))
+        }
+        Generated::ReliefShapes(r) => buffer_bytes(&r.sources),
+        Generated::FitJoints(r) => {
+            items_bytes(&r.design, |shape| buffer_bytes(&shape.pts))
+                + buffer_bytes(&r.groups)
+                + buffer_bytes(&r.overrides)
+        }
+    }
 }
 
 /// The source lists a linked feature keeps on the heap.

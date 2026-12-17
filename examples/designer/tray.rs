@@ -109,10 +109,7 @@ pub fn resize(doc: &mut Document, width: u16) -> Result<(), String> {
         .zip(layout(width)?)
         .zip([outside, pocket, pocket])
     {
-        let mut matches = draft
-            .loops_mut()
-            .iter_mut()
-            .filter(|l| l.name == new.name);
+        let mut matches = draft.loops_mut().iter_mut().filter(|l| l.name == new.name);
         let shape = matches.next().ok_or("missing tray contour")?;
         expected.id = shape.id;
         expected.add_operation(op.id);

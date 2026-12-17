@@ -36,3 +36,38 @@ fn invalid_or_ambiguous_edits_do_not_commit() {
     assert_eq!(before, doc.edit_ver());
     assert!(load("website/gallery/oval-sign.project.json", Some("stale")).is_err());
 }
+
+#[test]
+fn report_separates_the_plug_and_keeps_operation_ids() {
+    let (file, hash, notes) =
+        load("website/gallery/diamond-inlay-sign.project.json", None).unwrap();
+    let report = report::inspect(&file.data, &hash, &notes).unwrap();
+    assert_eq!(report["sha256"], hash);
+    let pieces = report["pieces"].as_array().unwrap();
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(pieces[0]["stock_mm"][2], 12.);
+    assert_eq!(pieces[1]["stock_mm"][2], 6.);
+    assert_eq!(pieces[1]["operations"][0]["id"], 4);
+    assert_eq!(pieces[1]["operations"].as_array().unwrap().len(), 1);
+    assert!(pieces[0]["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|op| op["id"] != 4));
+}
+
+#[test]
+fn missing_tool_and_no_cut_are_distinct() {
+    let doc = tray::create(240).unwrap();
+    let mut f = doc.file().clone();
+    f.data.tools.clear();
+    assert!(report::inspect(&f.data, "test", &[])
+        .unwrap_err()
+        .contains("tool"));
+    let mut f = doc.file().clone();
+    f.data.loops.truncate(1);
+    let r = report::inspect(&f.data, "test", &[]).unwrap();
+    assert!(r["machine"].is_null());
+    assert_eq!(r["pieces"][0]["operations"][0]["no_cut_moves"], true);
+    assert_eq!(r["pieces"][0]["operations"][1]["no_cut_moves"], false);
+}

@@ -1,4 +1,5 @@
 //! Local designer exercises. See the patio-designer skill for dimensions and review criteria.
+mod report;
 mod tray;
 
 use patiocnc_core::{
@@ -53,20 +54,28 @@ fn run(args: &[String]) -> Result<Value> {
         s.parse()
             .map_err(|_| "expected a whole width in mm".to_owned())
     };
+    let usage="usage: inspect FILE | tray WIDTH NEW_DIR | resize FILE SHA256 WIDTH NEW_DIR | pass FILE SHA256 OP_ID MM NEW_DIR";
     let (doc, dest) = match args {
-        [cmd,w,out] if cmd=="tray" => (tray::create(width(w)?)?, out),
-        [cmd,path,hash,w,out] if cmd=="resize" => {
-            let mut doc = Document::new(load(path, Some(hash))?.0, String::new());
-            tray::resize(&mut doc,width(w)?)?;
-            (doc,out)
+        [cmd, path] if cmd == "inspect" => {
+            let (file, hash, notes) = load(path, None)?;
+            return report::inspect(&file.data, &hash, &notes);
         }
-        [cmd,path,hash,id,pass,out] if cmd=="pass" => {
+        [cmd, w, out] if cmd == "tray" => (tray::create(width(w)?)?, out),
+        [cmd, path, hash, w, out] if cmd == "resize" => {
             let mut doc = Document::new(load(path, Some(hash))?.0, String::new());
-            reduce_pass(&mut doc, id.parse().map_err(|_| "expected an operation id")?,
-                pass.parse().map_err(|_| "expected mm per pass")?)?;
-            (doc,out)
+            tray::resize(&mut doc, width(w)?)?;
+            (doc, out)
         }
-        _ => return Err("usage: tray WIDTH NEW_DIR | resize FILE SHA256 WIDTH NEW_DIR | pass FILE SHA256 OP_ID MM NEW_DIR".into())
+        [cmd, path, hash, id, pass, out] if cmd == "pass" => {
+            let mut doc = Document::new(load(path, Some(hash))?.0, String::new());
+            reduce_pass(
+                &mut doc,
+                id.parse().map_err(|_| "expected an operation id")?,
+                pass.parse().map_err(|_| "expected mm per pass")?,
+            )?;
+            (doc, out)
+        }
+        _ => return Err(usage.into()),
     };
     let wire = persistence::to_wire(doc.file(), "design")?;
     let (file, notes) = load_project_with_report(&wire)?;

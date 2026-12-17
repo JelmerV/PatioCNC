@@ -34,16 +34,6 @@ impl ToolRole {
         self as usize
     }
 
-    /// The role in slot `i`; `None` past the third.
-    pub const fn from_index(i: usize) -> Option<ToolRole> {
-        match i {
-            0 => Some(ToolRole::Main),
-            1 => Some(ToolRole::Second),
-            2 => Some(ToolRole::Detail),
-            _ => None,
-        }
-    }
-
     /// The id of the tool this role names in an operation with settings `p`, when the operation's kind has one ([`ToolRoles`]).
     pub fn tool_id(self, p: &OpParams) -> Option<&str> {
         ToolRoles::of(p).id(self)
@@ -153,12 +143,8 @@ mod tests {
     use crate::shapes::default_op_params;
 
     #[test]
-    fn every_role_has_its_own_slot_and_comes_back_from_it() {
+    fn every_role_has_its_own_slot() {
         assert_eq!(ToolRole::ALL.map(ToolRole::index), [0, 1, 2]);
-        for role in ToolRole::ALL {
-            assert_eq!(ToolRole::from_index(role.index()), Some(role));
-        }
-        assert_eq!(ToolRole::from_index(3), None);
         assert_eq!(ToolRole::default(), ToolRole::Main);
         // one byte, like the flags it replaces in the move record
         assert_eq!(std::mem::size_of::<ToolRole>(), 1);

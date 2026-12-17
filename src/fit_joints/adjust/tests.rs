@@ -673,3 +673,49 @@ fn a_mortise_keeps_the_wall_nearest_the_edge_with_the_left_anchor() {
         assert_eq!(out.loops[1].pts, um(&want), "{anchor:?}");
     }
 }
+
+#[test]
+fn a_thickness_fit_or_offset_that_is_no_size_leaves_everything_as_drawn() {
+    let drawn = vec![
+        poly(&slotted([0.0, 0.0], 100.0, 40.0, 50.0, 3.0, 20.0, vec![])),
+        // a round slot bottom: its width is rebuilt from the walls, whatever they are
+        poly(&slotted(
+            [0.0, 60.0],
+            100.0,
+            40.0,
+            50.0,
+            3.0,
+            20.0,
+            arc([50.0, 80.0], 1.5, PI, 2.0 * PI),
+        )),
+    ];
+    let det = det(&drawn);
+    let groups = det.analysis.thickness.groups.len();
+    assert!(groups > 0 && !det.features.is_empty());
+    let asks: [(f64, Fit, f64); 7] = [
+        (f64::NAN, Fit::Snug, 0.0),
+        (f64::INFINITY, Fit::Snug, 0.0),
+        (0.0, Fit::Snug, 0.0),
+        (-3.0, Fit::Snug, 0.0),
+        (3.0, Fit::Custom(f64::NAN), 0.0),
+        (3.0, Fit::Custom(-5.0), 0.0),
+        (3.0, Fit::Snug, f64::NEG_INFINITY),
+    ];
+    for (target, fit, offset) in asks {
+        let mut f = Fitting::to(target, groups);
+        for g in &mut f.groups {
+            g.fit = fit;
+            g.depth_offset_mm = offset;
+        }
+        let out = super::fit(&drawn, &det, &f, &settings());
+        assert_eq!(out.loops, drawn, "{target} {fit:?} {offset}");
+        assert!(out.changed.is_empty());
+        assert!(
+            out.outcomes
+                .iter()
+                .all(|o| matches!(o, Outcome::Unchanged(_))),
+            "{target} {fit:?} {offset}: {:?}",
+            out.outcomes
+        );
+    }
+}

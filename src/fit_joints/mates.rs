@@ -12,7 +12,8 @@
 //! feature has no candidate on another kind of part: the strips of an egg-crate cross the other strips, not each other.
 //!
 //! **Confidence** is slotfit's sum: how close the measure is to its group, square walls, an open slot or a regular finger
-//! pitch, a mate; times 0.4 for a short wall or a slot or mortise in a tiny part. Existing corner reliefs and position
+//! pitch, a mate, at most 1; times 0.4 for a short wall or a slot or mortise in a tiny part (slotfit applies the penalty
+//! to the unclamped sum, so a penalised feature with every bonus lands on the 0.5 threshold and is on). Existing corner reliefs and position
 //! links (slotfit's other bonuses) are not detected here.
 use super::detect::runs::{canonical_dir, tabs_fit_row, ROW_TOL_MM};
 use super::detect::{parallel, Draft, FeatureKind};
@@ -502,8 +503,19 @@ pub(crate) fn confidence(
     } else {
         g.design
     };
-    let mut c = BASE
-        + MEASURE_WEIGHT * (1.0 - (f.measure_mm - reference).abs() / s.match_tolerance(g.design));
+    // with no tolerance at all only an exact measure is in the group, and it is as close as can be
+    let (off, tol) = (
+        (f.measure_mm - reference).abs(),
+        s.match_tolerance(g.design),
+    );
+    let close = if tol > 0.0 {
+        1.0 - off / tol
+    } else if off == 0.0 {
+        1.0
+    } else {
+        0.0
+    };
+    let mut c = BASE + MEASURE_WEIGHT * close;
     if square(&r, f) {
         c += SQUARE_BONUS;
     }
@@ -526,8 +538,10 @@ pub(crate) fn confidence(
         .fold(f64::INFINITY, f64::min);
     let [x0, y0, x1, y1] = parts[f.part].bbox();
     let small = mm([(x1 - x0).min(y1 - y0), 0])[0] < SMALL_PART * g.design;
+    // the bonuses cannot outweigh the penalty: a sum over 1 counts as 1, so a penalised feature is at most 0.4
+    c = c.clamp(0.0, 1.0);
     if shortest < g.design / 2.0 || (f.kind.is_width() && small) {
         c *= PENALTY;
     }
-    c.clamp(0.0, 1.0)
+    c
 }

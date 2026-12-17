@@ -128,6 +128,55 @@ fn a_slot_in_a_tiny_part_is_off() {
 }
 
 #[test]
+fn a_mated_slot_in_a_tiny_part_is_off_too() {
+    // two strips 8 mm high that cross: open slots at the design width, square and mated, so every bonus, and the
+    // penalty for a slot in a part less than three sheets across. 1.25 × 0.4 would be 0.5, the threshold.
+    let d = det(&[
+        slotted([0.0, 0.0], 30.0, 8.0, 15.0, 3.0, 4.0, vec![]),
+        slotted([0.0, 100.0], 40.0, 8.0, 10.0, 3.0, 4.0, vec![]),
+    ]);
+    assert_eq!(kinds(&d), vec![FeatureKind::Slot; 2]);
+    assert_eq!(d.mates.len(), 1);
+    for f in &d.features {
+        assert!((f.confidence - 0.4).abs() < 1e-12, "{}", f.confidence);
+        assert!(!f.enabled);
+    }
+}
+
+#[test]
+fn no_match_tolerance_gives_a_confidence_all_the_same() {
+    let loops = [poly(&slotted(
+        [0.0, 0.0],
+        100.0,
+        40.0,
+        50.0,
+        3.0,
+        20.0,
+        vec![],
+    ))];
+    let s = Settings {
+        design_mm: Some(3.0),
+        match_tolerance_mm: 0.0,
+        match_tolerance_ratio: 0.0,
+        ..Settings::default()
+    };
+    let d = detect_loops(&loops, &s);
+    assert_eq!(kinds(&d), vec![FeatureKind::Slot]);
+    assert!((d.features[0].confidence - 1.0).abs() < 1e-12);
+    // a slot that is not exactly the design width belongs to no group then
+    let loops = [poly(&slotted(
+        [0.0, 0.0],
+        100.0,
+        40.0,
+        50.0,
+        3.01,
+        20.0,
+        vec![],
+    ))];
+    assert!(detect_loops(&loops, &s).features.is_empty());
+}
+
+#[test]
 fn crossing_slots_are_mates() {
     let d = det(&[
         slotted([0.0, 0.0], 100.0, 40.0, 50.0, 3.0, 20.0, vec![]),

@@ -339,23 +339,23 @@ nothing are left out as an artefact of the recording.
 |---|---|---|---|
 | H1 | A new Profile was created with the Drill's **tool**, its 3 mm depth and 0.5 mm passes (10 min 31 s for a 3 mm groove); the depth was then fixed to exactly the stock thickness ([picture](../../images/workspace/audit/h-profile-inherits-drill.png)) | P0 | Confirms P0-1 and shows the tool is copied too |
 | H2 | *+ Add operation* in Design: with no operations it shows only a tooltip; once a Drill exists it lists **only existing operations to join** ("Drill"), never a new kind. Twice the maintainer gave up and pressed Ctrl+2 ([picture](../../images/workspace/audit/h-add-operation-offers-only-existing.png)) | P2 | Extends P2-5; the "set a toolpath in Design" confusion |
-| H3 | In Operations, Offset 1 mm outward on the text: the 23 copies joined the V-carve. With the 23 copies selected, *Edit shapes → Remove selected shapes* took the **text** out of the V-carve and kept the copies (4 → 3 shapes). The saved project confirms it: the editable text has no operation, and the V-carve cuts the 1 mm offset outlines ([before](../../images/workspace/audit/h-remove-selected-shapes-before.png), [after](../../images/workspace/audit/h-remove-selected-shapes-after.png)) | P1 (H: a bug) | New. Needs a reproduction test; P2-4 again |
+| H3 | To make the engraving wider and deeper, the maintainer offset the text 1 mm outward in Operations (the 23 copies joined the V-carve), then used *Edit shapes → Replace with selection* to cut the copies instead of the text. It worked as intended, but the editable text is no longer cut: editing it later changes nothing in the carve, and nothing on the text or the operation row says so ([before](../../images/workspace/audit/h-offset-text-replaces-before.png), [after](../../images/workspace/audit/h-offset-text-replaces-after.png)) | P2 | Not a bug (the maintainer confirmed the intent). A missing setting (V-carve wider or deeper than the letters) worked around with geometry; P2-4 again |
 | H4 | The tool library has no drill-bit shape (the Shape list was opened four times). The new "drillbit, 6mm" kept the 1 mm end mill's feed 500, plunge 150, 0.5 mm pecks and 18000 rpm | P2 | Confirms P2-11 |
 | H5 | TX-35 is not in the assistant or the machine list. It ships in `examples/machines/tx35` and is reachable only through File → Import machine… with that file. The hand-made machine uses the generic Mach3 post and numbers tools T1–T4 in order; the export review warns "Check the tool rack's slots (T1–T4)" | P2 | New; on an ATC, wrong slot numbers load the wrong tool |
 | H6 | The canvas fits to the machine, so a large machine shows the stock at 4 % | P2 | New |
 | H7 | The summary says an air cut runs "10 mm above the stock", but `air_lift` raises by 10 mm or by depth + 2 mm, so a through-cut's lowest move is **2 mm** above the top ([picture](../../images/workspace/audit/h-air-cut-profile-z2.png)) | P2 | New; a clamp 2–10 mm high is hit in the run meant to prove the job safe |
-| H8 | Ticking *Pattern* on the Flute card widened the card, and the right panel stayed clipped by about 20 px on its left edge for the rest of the session ("peration presets", "ame") ([picture](../../images/workspace/audit/h-panel-clipped-after-pattern.png)) | P2 | Likely the "broken layout" the maintainer reported; Q3 and U3a |
+| H8 | Ticking *Pattern* on the Flute card widened the card, and the right panel stayed clipped by about 20 px on its left edge for the rest of the session ("peration presets", "ame") ([picture](../../images/workspace/audit/h-panel-clipped-after-pattern.png)) | P1 | The "crash" the maintainer reported (confirmed by them): the panel stays broken until restart; Q3 and U3a |
 | H9 | Things moved under the pointer: the "N shapes have no operation" banner counts glyphs ("24 shapes" for one text) and pushes the left panel 15–20 px down and back; "checking…" and "generating…" shift the status bar; a *Generate* button appears in the header; entering Operations jumped the zoom 92 → 42 → 87 % | P2 | Confirms P2-19 and P2-20; U1b, U4a |
 | H10 | A Flute on an open line, which is cut, raised "1 open shape is skipped (it needs closed shapes)" in Design, while the export review said "No unresolved toolpath warnings" | P2 | New: a false warning, the reverse of P1-2 |
 | H11 | At 1:50 the stage flipped from Operations to Design while the tool library was open; the cause is not visible | P3 | Needs a reproduction |
 | H12 | The drill was left at its default 3 mm on 18 mm stock (the task asked for through) with no prompt; the 6 mm end mill's max pass was raised to 10 mm with no comment | J | Judgement: defaults and limits deserve a check (P0-2) |
 
-**The crash.** The maintainer reports a broken layout after switching stage while the 3D simulation ran. It is **not in either
-recording**: the one switch during playback (15:18) left the layout intact. H8 is the only lasting layout fault recorded.
-The crash stays pending until it is reproduced or a crash report (`crash-*.txt` in the config folder) is found.
+**The crash.** The maintainer confirmed that the "crash" they reported is H8: after ticking *Pattern* on the Flute card the
+right panel stayed clipped for the rest of the session. No panic or crash dialog was recorded, and the one stage switch during
+playback (15:18) left the layout intact.
 
-**For the decisions.** The maintainer's confusion went both ways: setting a toolpath in Design (H2) and drawing or offsetting
-in Operations (H3). **J.** This supports W1 and W11, one inspector in every stage and one *Add operation* that works from
+**For the decisions.** The maintainer's confusion went both ways: setting a toolpath in Design (H2) and offsetting the text in Operations to
+change the carve (H3). **J.** This supports W1 and W11, one inspector in every stage and one *Add operation* that works from
 Design, and it is evidence for the maintainer to judge how firm the stage boundary should be. The target layout keeps the
 drawing tools in Operations (W4) and adds the gallery to Design. H3 shows that a design edit in Operations changes membership
 without saying so, and that needs a state on the row (U3b) as much as a layout.
@@ -365,8 +365,6 @@ without saying so, and that needs a state on the row (U3b) as much as a layout.
 None of these blocks U0's agent part. They stay open in the [kit](human-kit.md):
 
 - Clean F1 and F2 times: the recordings above give sub-task times but no complete F1 and an F2 with a changed task.
-- The crash after a stage switch during the simulation (not recorded).
-- A reproduction of H3 (*Remove selected shapes* took out the text instead of the selection).
 - First-click and discovery evidence for W6 and for "Cut whole layers" (needs a newcomer; Q4 says none takes part).
 - Window drags in F7 (the harness could not drag by the header).
 - Drag and drop of a file onto the canvas.

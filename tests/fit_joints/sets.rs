@@ -452,3 +452,68 @@ fn the_command_refuses_what_the_tool_refuses() {
         assert_eq!(doc.history().undo_len(), 0, "{name}");
     }
 }
+
+/// The design's shapes (all but the loose square) put in a group named `name`; the first `n` of them when given.
+fn grouped(doc: &Document, name: &str, n: Option<usize>) -> Document {
+    let mut f = doc.file().clone();
+    f.data.groups.push(patiocnc_core::model::ShapeGroup {
+        id: 7,
+        name: name.into(),
+        locked: false,
+        text: None,
+        linked: None,
+        generated: None,
+    });
+    let all = f.data.loops.len() - 1;
+    for l in &mut f.data.loops[..n.unwrap_or(all)] {
+        l.grp = Some(7);
+    }
+    Document::new(f, String::new())
+}
+
+#[test]
+fn a_whole_imported_drawing_stays_its_group_and_a_part_of_one_is_named_after_it() {
+    let plain = doc_of(imported("box-3mm.svg"), 4.0);
+    // the whole drawing: the group stays, with its id and name, and takes the record
+    let mut doc = grouped(&plain, "box-3mm.svg", None);
+    let key = fitted(&mut doc, Fit::Snug, Target::Stock);
+    let d = doc.data();
+    assert_eq!(key, 7);
+    assert_eq!(d.groups.len(), 1);
+    assert_eq!(d.groups[0].name, "box-3mm.svg");
+    assert!(record(d, key).is_some());
+    assert_eq!(members(d, key).len(), d.loops.len() - 1);
+    doc.undo(Scope::All);
+    assert_eq!(
+        doc.data().groups,
+        grouped(&plain, "box-3mm.svg", None).data().groups
+    );
+    // fitted again as a whole, it is still that group
+    doc.redo(Scope::All);
+    assert_eq!(fitted(&mut doc, Fit::Loose, Target::Stock), 7);
+    assert_eq!(doc.data().groups.len(), 1);
+    assert_eq!(doc.data().groups[0].name, "box-3mm.svg");
+    // every shape of the design, but the drawing has more (the square too): a new group named after it; the drawing stays
+    let mut f = grouped(&plain, "box-3mm.svg", None).file().clone();
+    f.data.loops.last_mut().unwrap().grp = Some(7);
+    let mut doc = Document::new(f, String::new());
+    let key = fitted(&mut doc, Fit::Snug, Target::Stock);
+    let d = doc.data();
+    assert_ne!(key, 7);
+    let names: Vec<&str> = d.groups.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(names, ["box-3mm.svg", "box-3mm.svg (fitted)"]);
+    assert_eq!(members(d, 7).len(), 1, "the square stays in the drawing");
+    assert!(record(d, 7).is_none() && record(d, key).is_some());
+    // shapes of the drawing and loose ones together, or loose ones only: "Fit joints"
+    for n in [Some(2), Some(0)] {
+        let mut doc = grouped(&plain, "box-3mm.svg", n);
+        let key = fitted(&mut doc, Fit::Snug, Target::Stock);
+        let d = doc.data();
+        let g = d.groups.iter().find(|g| g.id == key).unwrap();
+        assert_eq!(g.name, "Fit joints", "{n:?}");
+        assert!(d
+            .groups
+            .iter()
+            .all(|g| g.id == key || g.id != 7 || n == Some(0)));
+    }
+}

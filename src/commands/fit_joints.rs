@@ -10,7 +10,7 @@ use crate::document::Document;
 use crate::fit_joints::Outcome as FeatureOutcome;
 use crate::generators::fit_joints::{self as fitted, params_of};
 use crate::generators::{Member, RegenError, RegenPlan, SetScope, REGISTRY};
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_f};
 use crate::ids::ObjectId;
 use crate::model::{Generated, LoopData, ProjectData, ShapeGroup};
 use crate::selection::Selection;
@@ -47,8 +47,9 @@ fn refuse(d: &ProjectData, sel: &Selection, shapes: &[&LoopData]) -> Option<&'st
 /// Fit joints: the closed shapes of `sel` (drawn, imported, or the shapes of an earlier fitted set as they are now) become a
 /// fitted set: their joints are detected and fitted with `p` for the stock, and a shape group of their own keeps the
 /// design as drawn and the settings, so the set follows the stock's thickness from then on. Open paths and drill points in
-/// the selection are left out. One undo step. The shapes leave the groups they were in (a box or a fitted set they belonged
-/// to is detached; a group left empty goes) and forget their finger specs. Returns why nothing was made, if so.
+/// the selection are left out. One undo step. The shapes forget their finger specs and become one group ([`regroup`]: a
+/// whole imported drawing stays its group; otherwise they leave the groups they were in, a box they belonged to is
+/// detached, and a group left empty goes). Returns why nothing was made, if so.
 pub fn fit_selection(
     doc: &mut Document,
     sel: &Selection,
@@ -92,18 +93,54 @@ pub fn fit_selection(
     })
 }
 
-/// The shapes `members` of `w` leave the groups they were in (a group left empty goes) and become one new shape group named
-/// `name` that keeps `record`; its key. How a fitted set is made, by [`fit_selection`] and by the Fit joints tool's plan
-/// (`tools::PlanEdit::Group`).
+/// The shapes `members` of `w` become one shape group that keeps `record`; its key. How a fitted set is made, by
+/// [`fit_selection`] and by the Fit joints tool's plan (`tools::PlanEdit::Group`).
+///
+/// When the members are all the shapes of one group that is nothing else (an imported drawing, a group made by hand, or a
+/// fitted set fitted again: no text, linked feature or other record), that group stays, with its id, name and lock, and
+/// takes the record: an imported drawing keeps its file name in the list. Otherwise the members leave the groups they were
+/// in (a group left empty goes) for a new group: named after the one group they all came from ("box.svg (fitted)"), or
+/// `name` when they came from several or none.
 pub(crate) fn regroup(
     w: &mut ProjectData,
     members: &[ObjectId],
     name: String,
     record: Generated,
 ) -> i64 {
+    let ids: std::collections::HashSet<ObjectId> = members.iter().copied().collect();
+    let from: BTreeSet<Option<i64>> = w
+        .loops
+        .iter()
+        .filter(|l| ids.contains(&l.id))
+        .map(|l| l.grp)
+        .collect();
+    let one = match from.iter().next() {
+        Some(Some(g)) if from.len() == 1 => w.groups.iter().position(|x| x.id == *g),
+        _ => None,
+    };
+    let fitted_before = |g: &ShapeGroup| matches!(g.generated, Some(Generated::FitJoints(_)));
+    if let Some(i) = one {
+        let g = &w.groups[i];
+        let plain =
+            g.text.is_none() && g.linked.is_none() && (g.generated.is_none() || fitted_before(g));
+        let whole = w
+            .loops
+            .iter()
+            .filter(|l| l.grp == Some(g.id))
+            .all(|l| ids.contains(&l.id));
+        if plain && whole {
+            w.groups[i].generated = Some(record);
+            return w.groups[i].id;
+        }
+    }
+    let name = match one.map(|i| &w.groups[i]) {
+        Some(g) if fitted_before(g) => g.name.clone(),
+        Some(g) if !g.name.is_empty() => tr_f("{name} (fitted)", &[("name", &g.name)]),
+        _ => name,
+    };
     let key = w.groups.iter().map(|g| g.id).max().unwrap_or(0).max(0) + 1;
     let mut left: BTreeSet<i64> = BTreeSet::new();
-    for l in w.loops.iter_mut().filter(|l| members.contains(&l.id)) {
+    for l in w.loops.iter_mut().filter(|l| ids.contains(&l.id)) {
         left.extend(l.grp);
         l.grp = Some(key);
     }

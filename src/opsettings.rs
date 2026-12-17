@@ -336,7 +336,7 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
     let common = CommonSettings {
         op_kind: p.kind,
         depth: p.depth,
-        air: p.air || env.air,
+        air: p.runs_in_air(env.air),
         pause: p.pause.clone(),
     };
     let z0 = if common.air { air_lift(p.depth) } else { 0.0 };

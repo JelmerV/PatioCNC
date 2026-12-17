@@ -99,8 +99,6 @@ pub(super) fn new_emitter(
     props: &Props,
 ) -> Em {
     let st = &data.stock;
-    // air cut is per operation; an old project-level flag still applies to every operation
-    let sz_init = data.job.safe + if data.job.air { 10.0 } else { 0.0 };
     let (ox, oy) = zero_offsets(st);
     let zt = st.top_z();
     // what the controller can do decides what is emitted; the post writes the text at the end
@@ -108,7 +106,7 @@ pub(super) fn new_emitter(
     let manual_spindle = caps.spindle == SpindleCtl::Manual;
     Em {
         ev: vec![],
-        cur: [ox, oy, sz_init],
+        cur: [ox, oy, data.job.initial_safe_z()],
         lf: None,
         time: 0.0,
         tc: 0.0,

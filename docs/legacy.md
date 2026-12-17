@@ -52,8 +52,14 @@ Pinned as they are, to decide in later slices (each a `// characterization:` com
 - **Recovery skips the text rules** (G7). A recovery snapshot holds its project as a `ProjectFile`, so the rules that read the file's
   text (P05, tab anchors) never see it. A snapshot whose project keeps the dialect in `job.post` recovers with the default machine
   (GRBL) and no note, while the same project opened as a file cannot export. Snapshots this version writes are not affected.
-- **CAM still reads `job.air`** (C01, G1). Load always clears it, but the same data with it set makes a different program (`sz_init`
-  and the strategies). An air cut lifts the operation by 10 mm: its feed moves stay above the stock but below safe height + 10.
+- **Directly constructed air cuts** (C01, G1, Ext 8.4). Import always clears `job.air`. The G1 fixture's program starts at Z5, then
+  rapids up to Z15 and feeds down to Z7. Saving writes `"air":false` on the job and `true` on each operation. Reopening regenerates the same
+  text. The profile lift is the greater of 10 mm and depth + 2 mm. The independent replay test includes the 8 mm boundary.
+  Direct callers can still set `Job.air`. The G1 fixture's program then starts at Z15 even when every operation already
+  requests air. Ignoring
+  the flag with the operation switches off would lower the feed from Z7 to Z−3 and lose the air warnings. That
+  override stays in `OpEnv` and its cache key; every read goes through `OpParams::runs_in_air`, `Job::runs_in_air` and
+  `Job::initial_safe_z`. Removing it is the open part of slice 8.4 ([plan](plans/persistence.md)).
 - **Machine index versions** (M06, G11). `Store::load` reads a `v: 1` index; a backup holding it is refused on restore.
 - **Settings presets** (G9). One invalid operation preset makes the whole `settings.json` unreadable: it is kept aside and every
   setting falls back to its default.

@@ -1,0 +1,177 @@
+//! The Fit joints window's own lines (`patiocnc_core::tools::fit_joints`, drawn by `toolhost`): what was found in the
+//! selection, after the window's first line, and under the form the joints one by one, each switched on or off and given
+//! its own fit. A choice is kept by the feature's key, so it reaches every copy of the feature; it is a value of the form
+//! (`tools::fit_joints::FEATURES`), so the preview, OK and the fitted set's record all have it. Both read the joints worked
+//! out once per document version, selection and setting (`App::joint_marks`), as the joints overlay does.
+use crate::app::App;
+use eframe::egui;
+use patiocnc_core::fit_joints::Fit;
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::settings::{FieldContext, FieldValue};
+use patiocnc_core::tools::fit_joints::{self as fj, kind_name, Row};
+
+/// The fits a joint can have of its own: none (the set's), or one of the presets.
+const OWN_FITS: [Option<Fit>; 5] = [
+    None,
+    Some(Fit::Press),
+    Some(Fit::Snug),
+    Some(Fit::Slip),
+    Some(Fit::Loose),
+];
+
+/// The label of an own fit.
+fn fit_label(f: Option<Fit>) -> &'static str {
+    match f {
+        None => tr("The set's fit"),
+        Some(f) => {
+            let key = fj::fit_key(f).0;
+            fj::FITS
+                .iter()
+                .find(|c| c.key == key)
+                .map_or("", |c| tr(c.label))
+        }
+    }
+}
+
+/// A row's text: kind, measure as drawn, copies.
+fn row_text(ui: &egui::Ui, r: &Row) -> String {
+    let mm = crate::widgets::fmt_len(ui, r.measure_mm);
+    let text = if r.kind.is_width() {
+        tr_f(
+            "{kind}, {mm} wide",
+            &[("kind", &kind_name(r.kind)), ("mm", &mm)],
+        )
+    } else {
+        tr_f(
+            "{kind}, {mm} deep",
+            &[("kind", &kind_name(r.kind)), ("mm", &mm)],
+        )
+    };
+    if r.copies > 1 {
+        format!("{text} ×{}", r.copies)
+    } else {
+        text
+    }
+}
+
+impl App {
+    /// What the Fit joints window found in the selection (its summary line).
+    pub(crate) fn fit_joints_found(&mut self) -> Option<String> {
+        self.joint_marks()
+            .as_ref()
+            .as_ref()
+            .map(|f| f.summary.clone())
+    }
+
+    /// The joints one by one, under the Fit joints form: on or off, and an own fit.
+    pub(crate) fn fit_joints_list(&mut self, ui: &mut egui::Ui) {
+        let found = self.joint_marks();
+        let Some(f) = found.as_ref() else {
+            return;
+        };
+        if f.rows.is_empty() {
+            return;
+        }
+        let changed = f.rows.iter().filter(|r| !r.on || r.fit.is_some()).count();
+        let mut edit: Option<(u64, bool, Option<Fit>)> = None;
+        ui.add_space(4.0);
+        egui::CollapsingHeader::new(tr_f(
+            "Joints one by one ({n} changed)",
+            &[("n", &changed)],
+        ))
+        .id_salt("fit_joints_rows")
+        .default_open(changed > 0)
+        .show(ui, |ui| {
+            ui.weak(tr(
+                "A choice holds for every copy of the joint. View > Joints of fitted shapes shows them in the drawing.",
+            ));
+            egui::ScrollArea::vertical()
+                .id_salt("fit_joints_scroll")
+                .max_height(200.0)
+                .show(ui, |ui| {
+                    for r in &f.rows {
+                        ui.horizontal(|ui| {
+                            let mut on = r.on && !r.unsure;
+                            let text = row_text(ui, r);
+                            if r.unsure {
+                                // nothing to switch: detection left it out
+                                ui.weak(text).on_hover_text(tr(
+                                    "Found with too little confidence: it stays as drawn.",
+                                ));
+                            } else {
+                                crate::widgets::check(ui, &mut on, text);
+                                if on != r.on {
+                                    edit = Some((r.key, on, r.fit));
+                                }
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let mut pick = r.fit;
+                                    egui::ComboBox::from_id_salt(("fit_joints_fit", r.key))
+                                        .selected_text(fit_label(r.fit))
+                                        .width(crate::widgets::combo_fit(
+                                            ui,
+                                            &OWN_FITS.map(fit_label),
+                                        ))
+                                        .show_ui(ui, |ui| {
+                                            for o in OWN_FITS {
+                                                ui.selectable_value(&mut pick, o, fit_label(o));
+                                            }
+                                        })
+                                        .response
+                                        .on_hover_text(tr("This joint's own fit"));
+                                    if pick != r.fit {
+                                        edit = Some((r.key, r.on, pick));
+                                    }
+                                },
+                            );
+                        });
+                        if let Some(why) = r.problem {
+                            crate::msg::line(ui, crate::app::Level::Error, why);
+                        }
+                    }
+                });
+        });
+        if let Some((key, on, fit)) = edit {
+            let Some(values) = self.tools.host.values_of(fj::ID) else {
+                return;
+            };
+            let text = fj::with_feature(&values, key, on, fit);
+            self.tools.host.set(
+                fj::ID,
+                fj::FEATURES,
+                FieldValue::Text(text),
+                &FieldContext::default(),
+            );
+        }
+    }
+}
+
+/// For tests: slotfit's box sample (drawn for 3 mm) joined with Clean up, on stock 4 mm thick, every shape selected.
+#[cfg(test)]
+pub(crate) fn box_sample() -> App {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/fit_joints/box-3mm.svg"
+    );
+    let data = std::fs::read(path).expect("the sample");
+    let loops = patiocnc_core::svg::import(&data).expect("an svg").loops;
+    let o = patiocnc_core::cleanup::Options {
+        join: true,
+        duplicates: true,
+        tiny: true,
+        tol: 0.05,
+    };
+    let (loops, _, _) = patiocnc_core::cleanup::clean(&loops, None, o);
+    let mut a = App::new(None);
+    a.edit(None, |d| {
+        d.loops = loops;
+        d.stock.t = 4.0;
+        d.stock.w = 1200.0;
+        d.stock.h = 1200.0;
+    });
+    a.doc
+        .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+    a
+}

@@ -114,3 +114,58 @@ fn a_frame_paints_the_shown_overlays_in_registry_order() {
     );
     assert!(of("check_markers").is_some_and(|o| !o.shown(&a)));
 }
+
+/// The joints overlay reads joints found once per document version, selection and window setting: idle frames find
+/// nothing again, a new selection or an edit does.
+#[test]
+fn the_joints_are_found_once_per_edit_selection_and_setting() {
+    use patiocnc_core::settings::{FieldContext, FieldValue};
+    use patiocnc_core::tools::fit_joints as fj;
+    use std::sync::Arc;
+    let mut a = crate::fitjoints::box_sample();
+    a.canvas.fit_pending = false;
+    a.canvas.view_touched = true;
+    a.canvas.scale = 1.0;
+    a.canvas.offset = Vec2::new(0.0, 700.0);
+    // loose shapes, the window shut: nothing to show
+    assert!(a.joint_marks().is_none());
+    a.tools.host.open = Some(fj::ID);
+    let open = a.joint_marks();
+    assert_eq!(open.as_ref().as_ref().map(|f| f.marks.len()), Some(24));
+    assert!(painted(&mut a).contains(&"joints"));
+    painted(&mut a);
+    assert!(Arc::ptr_eq(&open, &a.joint_marks()), "idle frames reuse it");
+    let ctx = FieldContext::default();
+    assert!(a
+        .tools
+        .host
+        .set(fj::ID, fj::DEPTH_OFFSET, FieldValue::Length(0.5), &ctx));
+    let deeper = a.joint_marks();
+    assert!(
+        !Arc::ptr_eq(&open, &deeper),
+        "a new setting finds them again"
+    );
+    // OK: a fitted set, shown with the window shut while it is selected
+    assert!(a.apply_shape_tool(fj::ID));
+    let set = a.joint_marks();
+    assert!(set.as_ref().as_ref().is_some_and(|f| f.set.is_some()));
+    painted(&mut a);
+    painted(&mut a);
+    assert!(Arc::ptr_eq(&set, &a.joint_marks()), "idle frames reuse it");
+    let one: patiocnc_core::selection::Selection =
+        a.doc.data().loops.iter().take(1).map(|l| l.id).collect();
+    a.doc.set_selection(one);
+    let part = a.joint_marks();
+    assert!(
+        !Arc::ptr_eq(&set, &part),
+        "a new selection finds them again"
+    );
+    a.edit(None, |d| d.stock.t = 6.0);
+    assert!(
+        !Arc::ptr_eq(&part, &a.joint_marks()),
+        "an edit finds them again"
+    );
+    // the switch hides it
+    a.canvas.overlays.joints = false;
+    assert!(!painted(&mut a).contains(&"joints"));
+}

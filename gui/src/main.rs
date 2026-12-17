@@ -35,6 +35,7 @@ mod dynin;
 mod editpoints;
 mod exportui;
 mod fields;
+mod fitjoints;
 #[cfg(test)]
 mod fuzz;
 mod gallery;

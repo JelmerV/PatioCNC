@@ -1,6 +1,6 @@
 //! Canvas overlays (editing plan step 4d): what is drawn over the design to inform, never to edit: the grid and the machine
 //! area, clamps and the clamps the toolpath runs into, operation badges, holding tabs, the toolpath and its cues, Design's
-//! check markers, loose ends and Clean up's Simplify dots, guides, the snap marker, the axes and the rulers.
+//! check markers, the joints Fit joints finds, loose ends and Clean up's Simplify dots, guides, the snap marker, the axes and the rulers.
 //!
 //! [`OVERLAYS`] lists every overlay in paint order with its stable id, the [`Layer`] of the canvas's own painting it goes
 //! in, the steps that show it, its visibility predicate, the View menu switch that turns it on and off, if it has one, and
@@ -25,6 +25,7 @@ mod checks;
 mod clamps;
 mod cleanup;
 mod hover;
+mod joints;
 mod marks;
 mod sheet;
 mod snap;
@@ -275,6 +276,22 @@ pub(crate) const CHECKS: Overlay = Overlay {
     paint: checks::paint,
 };
 
+/// The joints of the selected fitted set, or of the shapes the Fit joints window is fitting: coloured by kind, dimmed when
+/// left as drawn, red with a sign when they cannot be fitted; hovering one tells its measure and what it joins.
+pub(crate) const JOINTS: Overlay = Overlay {
+    id: "joints",
+    layer: Layer::Marks,
+    steps: &[Step::Design],
+    visible: |a| a.canvas.overlays.joints,
+    switch: shown!(
+        ShowJoints,
+        n_("Joints of fitted shapes"),
+        "show hide view toggle fit joints slots fingers",
+        joints
+    ),
+    paint: joints::paint,
+};
+
 /// The start point of the selected cut, over the handles and the cues.
 pub(crate) const START_POINT: Overlay = Overlay {
     id: "start_point",
@@ -369,6 +386,7 @@ pub(crate) static OVERLAYS: &[Overlay] = &[
     CUT_CUES,
     UPDATING,
     CHECKS,
+    JOINTS,
     START_POINT,
     LOOSE_ENDS,
     SIMPLIFY_DOTS,

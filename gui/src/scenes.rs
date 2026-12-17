@@ -153,6 +153,8 @@ pub struct Scenes {
     pub show_reliefgen: bool,
     /// `PATIOCNC_SHOW_OFFSET`: open the Offset tool window with all shapes selected.
     pub show_offset: bool,
+    /// `PATIOCNC_SHOW_FITJOINTS`: open the Fit joints window with all shapes selected.
+    pub show_fitjoints: bool,
     /// `PATIOCNC_DESELECT`: clear the selection after opening any tool window above.
     pub deselect: bool,
     /// `PATIOCNC_APPLY_NOTHING=array|combine|corners`: open a tool on a no-op case and run Apply once.
@@ -341,6 +343,7 @@ impl Scenes {
             show_align: flag("PATIOCNC_SHOW_ALIGN"),
             show_reliefgen: flag("PATIOCNC_SHOW_RELIEFGEN"),
             show_offset: flag("PATIOCNC_SHOW_OFFSET"),
+            show_fitjoints: flag("PATIOCNC_SHOW_FITJOINTS"),
             deselect: flag("PATIOCNC_DESELECT"),
             apply_nothing: var("PATIOCNC_APPLY_NOTHING"),
             polygon: var("PATIOCNC_POLYGON"),
@@ -669,10 +672,15 @@ impl App {
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         }
-        if s.show_offset {
-            a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::offset::ID));
-            a.doc
-                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        for (on, id) in [
+            (s.show_offset, patiocnc_core::tools::offset::ID),
+            (s.show_fitjoints, patiocnc_core::tools::fit_joints::ID),
+        ] {
+            if on {
+                a.open_tool_window(ToolWin::Shape(id));
+                a.doc
+                    .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+            }
         }
         if s.deselect {
             a.doc.sel_mut().clear();

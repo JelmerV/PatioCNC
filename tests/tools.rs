@@ -147,7 +147,17 @@ fn the_registry_is_sound() {
     let ids: Vec<&str> = REGISTRY.iter().map(|t| t.descriptor().id.0).collect();
     assert_eq!(
         ids,
-        ["combine", "align", "corners", "offset", "clean", "nest", "fingers", "box"]
+        [
+            "combine",
+            "align",
+            "corners",
+            "offset",
+            "clean",
+            "nest",
+            "fingers",
+            "fit_joints",
+            "box"
+        ]
     );
     assert!(find(offset::ID).is_some());
     assert!(find(ToolId("nope")).is_none());

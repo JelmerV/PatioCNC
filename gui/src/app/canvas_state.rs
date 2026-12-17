@@ -21,6 +21,8 @@ pub struct Overlays {
     pub clamps: bool,
     /// Mark the loose ends of open contours on the drawing. Not saved with the workspace.
     pub open_ends: bool,
+    /// Mark the joints of the selected fitted set (Fit joints). Not saved with the workspace.
+    pub joints: bool,
 }
 
 impl Default for Overlays {
@@ -35,6 +37,7 @@ impl Default for Overlays {
             badges: true,
             clamps: true,
             open_ends: false,
+            joints: true,
         }
     }
 }
@@ -53,7 +56,7 @@ impl Overlays {
         }
     }
 
-    /// Takes the saved subset back; `open_ends` is not part of it and is left alone.
+    /// Takes the saved subset back; `open_ends` and `joints` are not part of it and are left alone.
     pub fn set_shown(&mut self, s: &patiocnc_core::workspace::Shown) {
         self.toolpath = s.toolpath;
         self.rapids = s.rapids;

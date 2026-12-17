@@ -138,6 +138,16 @@ settings directly, not through a form. Copies are loose (as the box); a Part mad
 - **Import pass** (after Ext 6): an import whose shapes hold at least one thickness group with enabled features offers
   "Fit joints to the stock" (never applied automatically).
 
+Done in J5 (`src/tools/fit_joints.rs`, `src/tools/fit_joints/found.rs`, `gui/src/fitjoints.rs`,
+`gui/src/canvas/overlays/joints.rs`). OK on a selection commits the tool's plan (a new `PlanEdit::Group` with the record,
+the same edit as `commands::fit_joints::fit_selection`), so preview and OK agree and a stale plan is refused; opened on a
+fitted set it shows the saved settings and OK refits it (`refit_set`). One form for every thickness group. Per-feature
+on/off and a preset fit are chosen in the window's "Joints one by one" list, by key (every copy follows), and are kept as
+a form value the renderer leaves out (`settings::When::Own`). Not yet: clicking a feature in the drawing to switch it (a
+canvas session would take clicks from selection) and a custom clearance per feature. The overlay colours kinds with the
+operation hues; dashed and dimmed when left as drawn, the error colour when not adjustable or refused. The import offer
+waits for Ext 6.
+
 ## Decisions
 
 - **S1 Where it applies.** On any closed shapes, through the tool; plus the import offer once Ext 6 has import

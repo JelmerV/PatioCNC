@@ -243,6 +243,7 @@ pub struct Failure {
 }
 
 impl Failure {
+    /// A refusal of text line `line` (1-based), the line its sentence names.
     pub fn at_line(line: usize, text: String) -> Self {
         Failure {
             line: Some(line),
@@ -250,6 +251,7 @@ impl Failure {
             text,
         }
     }
+    /// A refusal of the text as a whole (no one line).
     pub fn new(text: String) -> Self {
         Failure {
             line: None,

@@ -438,6 +438,10 @@ mod tests {
         let stock_t = a.doc.data().stock.t;
         a.edit(None, |d| {
             d.ops[0].p.depth = stock_t + 4.0;
+            // a cutter that reaches: with no cutting length set, a cut past three diameters also asks about the flutes
+            for t in d.tools.iter_mut() {
+                t.flute = 30.0;
+            }
         });
         settled(&mut a);
         let out = a.tp.state.output.clone().unwrap();

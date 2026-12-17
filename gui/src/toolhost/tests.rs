@@ -508,7 +508,7 @@ fn fit_joints_choices_for_single_joints_start_again_on_another_selection() {
     let switch_first_off = |a: &mut App| {
         let key = a.joint_marks().as_ref().as_ref().expect("joints").rows[0].key;
         let v = a.tools.host.values_of(fj::ID).expect("values");
-        let text = fj::with_feature(&v, key, false, None);
+        let text = fj::with_feature(&v, key, false, None, false);
         let ctx = FieldContext::default();
         assert!(a
             .tools

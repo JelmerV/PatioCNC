@@ -114,6 +114,9 @@ impl GroupFit {
 pub struct Override {
     /// Left as drawn, and with it its joint.
     pub off: bool,
+    /// Fitted though it starts switched off ([`super::Feature::enabled`]: it meets nothing on another part, or
+    /// detection is not sure of it): the person's choice. `off` wins.
+    pub on: bool,
     pub fit: Option<Fit>,
     pub width_anchor: Option<WidthAnchor>,
     pub depth_anchor: Option<DepthAnchor>,
@@ -337,7 +340,11 @@ pub fn fit(loops: &[LoopData], d: &Detection, fitting: &Fitting, s: &Settings) -
             let f = &fs[i];
             if roles[i].is_none() {
                 Some(Skip::Stale)
-            } else if !f.enabled || fitting.overrides.get(&f.key).is_some_and(|o| o.off) {
+            } else if fitting
+                .overrides
+                .get(&f.key)
+                .map_or(!f.enabled, |o| o.off || !(f.enabled || o.on))
+            {
                 Some(Skip::Off)
             } else if f.status != Status::Ok {
                 Some(Skip::NotOk)

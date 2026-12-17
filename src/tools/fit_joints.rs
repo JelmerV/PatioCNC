@@ -474,7 +474,7 @@ pub fn values_of(p: &FitParams) -> Values {
 }
 
 /// The overrides as the [`FEATURES`] field keeps them: `key:token,token` entries (the key in hex) separated by spaces, in key
-/// order; tokens `off`, `fit=press|snug|slip|loose|<clearance mm>`, `w=c|l|r`, `d=o|i`. An override that changes nothing
+/// order; tokens `off`, `on` (a feature that starts off, fitted all the same), `fit=press|snug|slip|loose|<clearance mm>`, `w=c|l|r`, `d=o|i`. An override that changes nothing
 /// is left out.
 pub fn encode(overrides: &BTreeMap<u64, Override>) -> String {
     let mut out: Vec<String> = Vec::new();
@@ -482,6 +482,9 @@ pub fn encode(overrides: &BTreeMap<u64, Override>) -> String {
         let mut t: Vec<String> = Vec::new();
         if o.off {
             t.push("off".into());
+        }
+        if o.on {
+            t.push("on".into());
         }
         if let Some(f) = o.fit {
             t.push(match fit_key(f) {
@@ -529,6 +532,7 @@ pub fn decode(s: &str) -> BTreeMap<u64, Override> {
         for t in tokens.split(',') {
             match t.split_once('=') {
                 None if t == "off" => o.off = true,
+                None if t == "on" => o.on = true,
                 Some(("fit", f)) => {
                     o.fit = match f {
                         PRESS => Some(Fit::Press),
@@ -557,14 +561,22 @@ pub fn decode(s: &str) -> BTreeMap<u64, Override> {
     out
 }
 
-/// The [`FEATURES`] text with feature `key` switched on or off and given its own fit (`None`: the set's).
-pub fn with_feature(v: &Values, key: u64, on: bool, fit: Option<Fit>) -> String {
+/// The [`FEATURES`] text with feature `key` switched on or off and given its own fit (`None`: the set's). `starts_off`:
+/// the feature is left as drawn unless the person switches it on ([`Row::starts_off`]), so "on" is the choice to keep.
+pub fn with_feature(
+    v: &Values,
+    key: u64,
+    on: bool,
+    fit: Option<Fit>,
+    starts_off: bool,
+) -> String {
     let mut m = match v.get(FEATURES) {
         Some(FieldValue::Text(s)) => decode(s),
         _ => BTreeMap::new(),
     };
     let o = m.entry(key).or_default();
-    o.off = !on;
+    o.off = !on && !starts_off;
+    o.on = on && starts_off;
     o.fit = fit;
     if *o == Override::default() {
         m.remove(&key);

@@ -26,7 +26,8 @@ pub enum State {
     Fitted(f64),
     /// It has the asked size already.
     Fits,
-    /// Switched off: by the person, or found with too little confidence.
+    /// Switched off: by the person, or from the start (it meets nothing on another part, or was found with too little
+    /// confidence) and not switched on.
     Off,
     /// Left as drawn for another feature of its joint, or because its thickness group has no settings: the reason.
     Left(&'static str),
@@ -57,10 +58,11 @@ pub struct Row {
     pub measure_mm: f64,
     /// How many features have this key.
     pub copies: usize,
-    /// Fitted (not switched off by the person).
+    /// Fitted: not switched off by the person, or one that starts off switched on.
     pub on: bool,
-    /// Found with too little confidence: left as drawn whatever the switch says.
-    pub unsure: bool,
+    /// It meets nothing on another part, or was found with too little confidence: left as drawn unless the person
+    /// switches it on.
+    pub starts_off: bool,
     /// Its own fit, if the person gave it one.
     pub fit: Option<Fit>,
     /// Why it is not fitted, when that is a problem.
@@ -295,8 +297,8 @@ fn rows(det: &Detection, marks: &[Mark], p: &FitParams) -> Vec<Row> {
             kind: f.kind,
             measure_mm: f.measure_mm,
             copies: 1,
-            on: !o.is_some_and(|o| o.off),
-            unsure: !f.enabled,
+            on: o.map_or(f.enabled, |o| !o.off && (f.enabled || o.on)),
+            starts_off: !f.enabled,
             fit: o.and_then(|o| o.fit),
             problem: match m.state {
                 State::Problem(why) => Some(why),

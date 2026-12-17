@@ -80,6 +80,7 @@ fn a_record_keeps_the_settings_it_was_given() {
         7,
         Override {
             off: false,
+            on: true,
             fit: Some(Fit::Custom(0.05)),
             width_anchor: Some(WidthAnchor::Left),
             depth_anchor: Some(DepthAnchor::KeepInside),

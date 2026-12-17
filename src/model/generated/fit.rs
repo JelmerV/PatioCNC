@@ -98,6 +98,9 @@ pub struct FitOverride {
     /// Left as drawn, and its joint with it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub off: bool,
+    /// Fitted though it starts switched off (a feature that meets nothing on another part): the person's choice.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub on: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<FitChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

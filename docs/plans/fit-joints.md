@@ -86,7 +86,7 @@ candidates on a copy of the feature's own part are dropped when another kind of 
 step positions measured from the edge's middle (a box bottom's edge is shorter than its wall's). Statuses: slotfit's
 ambiguous cases, plus not adjustable for a curved slot mouth, a curved slot bottom that is not a half circle, and a stadium
 with other ends; J3 adjusts features that are enabled and Ok. Left out: slotfit's split-run merge (captive nuts) and
-feature ids (keys and the order stand in). A tab and the notch it stands in on another part's edge are a joint too (`MateKind::TabNotch`, matched as finger edges are): the corners of a Box tool box whose edges hold one tab. A feature without a mate starts switched off whatever its confidence (S6); `Detection::switch_on` turns features on by key, and the saved record and the tool do not offer that yet. The confidence penalty applies to the sum clamped to 1, so a penalised feature is at most 0.4 and off (slotfit: 0.5 with every bonus, on).
+feature ids (keys and the order stand in). A tab and the notch it stands in on another part's edge are a joint too (`MateKind::TabNotch`, matched as finger edges are): the corners of a Box tool box whose edges hold one tab. A feature without a mate starts switched off whatever its confidence (S6); the person switches one on in the window ("Joints one by one"), kept as `on` in the record's override for its key. The two sides of a joint need not be of equal size, so part of a design selected keeps its joints. The confidence penalty applies to the sum clamped to 1, so a penalised feature is at most 0.4 and off (slotfit: 0.5 with every bonus, on).
 
 ### Adjustment (J3)
 

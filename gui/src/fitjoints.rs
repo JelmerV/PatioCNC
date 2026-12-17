@@ -86,8 +86,12 @@ impl App {
         if f.rows.is_empty() {
             return;
         }
-        let changed = f.rows.iter().filter(|r| !r.on || r.fit.is_some()).count();
-        let mut edit: Option<(u64, bool, Option<Fit>)> = None;
+        let changed = f
+            .rows
+            .iter()
+            .filter(|r| r.on == r.starts_off || r.fit.is_some())
+            .count();
+        let mut edit: Option<(u64, bool, Option<Fit>, bool)> = None;
         ui.add_space(4.0);
         egui::CollapsingHeader::new(tr_f(
             "Joints one by one ({n} changed)",
@@ -105,18 +109,16 @@ impl App {
                 .show(ui, |ui| {
                     for r in &f.rows {
                         ui.horizontal(|ui| {
-                            let mut on = r.on && !r.unsure;
+                            let mut on = r.on;
                             let text = row_text(ui, r);
-                            if r.unsure {
-                                // nothing to switch: detection left it out
-                                ui.weak(text).on_hover_text(tr(
-                                    "Found with too little confidence: it stays as drawn.",
+                            let box_ = crate::widgets::check(ui, &mut on, text);
+                            if r.starts_off {
+                                box_.on_hover_text(tr(
+                                    "It meets nothing on another selected part, or may not be a joint: it stays as drawn unless you switch it on.",
                                 ));
-                            } else {
-                                crate::widgets::check(ui, &mut on, text);
-                                if on != r.on {
-                                    edit = Some((r.key, on, r.fit));
-                                }
+                            }
+                            if on != r.on {
+                                edit = Some((r.key, on, r.fit, r.starts_off));
                             }
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -136,7 +138,7 @@ impl App {
                                         .response
                                         .on_hover_text(tr("This joint's own fit"));
                                     if pick != r.fit {
-                                        edit = Some((r.key, r.on, pick));
+                                        edit = Some((r.key, r.on, pick, r.starts_off));
                                     }
                                 },
                             );
@@ -147,11 +149,11 @@ impl App {
                     }
                 });
         });
-        if let Some((key, on, fit)) = edit {
+        if let Some((key, on, fit, starts_off)) = edit {
             let Some(values) = self.tools.host.values_of(fj::ID) else {
                 return;
             };
-            let text = fj::with_feature(&values, key, on, fit);
+            let text = fj::with_feature(&values, key, on, fit, starts_off);
             self.tools.host.set(
                 fj::ID,
                 fj::FEATURES,

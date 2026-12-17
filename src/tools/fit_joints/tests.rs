@@ -82,11 +82,19 @@ fn the_form_gives_the_settings_back_that_a_set_keeps() {
         overrides,
         ..FitParams::default()
     });
-    assert_eq!(with_feature(&v, 3, true, None), "");
+    assert_eq!(with_feature(&v, 3, true, None, false), "");
     assert_eq!(
-        with_feature(&v, 3, false, Some(Fit::Loose)),
+        with_feature(&v, 3, false, Some(Fit::Loose), false),
         "3:off,fit=loose"
     );
+    // a feature that starts off: "on" is the choice that is kept, and off again leaves no override
+    let on = with_feature(&v, 3, true, None, true);
+    assert_eq!(on, "3:on");
+    assert!(decode(&on)[&3].on);
+    let mut w = v.clone();
+    w.set(FEATURES, FieldValue::Text(on), &FieldContext::default())
+        .unwrap();
+    assert_eq!(with_feature(&w, 3, false, None, true), "");
 }
 
 /// slotfit's box sample joined with Clean up, on stock 4 mm thick, every shape selected.

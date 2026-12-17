@@ -230,9 +230,9 @@ fn a_feature_switched_off_by_key_stays_as_drawn_on_every_copy() {
     let copies: usize = first.rows.iter().map(|r| r.copies).sum();
     assert_eq!(copies, 24);
     let row = first.rows.iter().max_by_key(|r| r.copies).cloned().unwrap();
-    assert!(row.on && !row.unsure && row.fit.is_none(), "{row:?}");
+    assert!(row.on && !row.starts_off && row.fit.is_none(), "{row:?}");
     let mut off = v.clone();
-    let text = tool::with_feature(&v, row.key, false, None);
+    let text = tool::with_feature(&v, row.key, false, None, false);
     off.set(
         tool::FEATURES,
         FieldValue::Text(text),
@@ -438,7 +438,7 @@ fn choices_for_features_the_design_does_not_have_stay_out_of_the_record() {
     let row = found(doc.data(), doc.selection(), Some(&v)).unwrap().rows[0].clone();
     let text = format!(
         "{} 123456789abcdef:off,fit=loose",
-        tool::with_feature(&v, row.key, false, None)
+        tool::with_feature(&v, row.key, false, None, false)
     );
     let stale = values(&[(tool::FEATURES, FieldValue::Text(text))]);
     assert_eq!(tool::params(&stale).unwrap().overrides.len(), 2);

@@ -606,6 +606,41 @@ fn six_of_the_seven_strips_of_an_egg_crate_still_have_their_joints_on() {
     assert!(alone.features.iter().all(|f| !f.enabled));
 }
 
+/// One strip on its own: its slots meet nothing, so nothing is fitted until the person switches a slot on; the choice
+/// is kept in the record and refits with the stock.
+#[test]
+fn a_lone_feature_is_fitted_once_switched_on_and_the_choice_is_kept() {
+    let loops: Vec<_> = imported("egg-crate-3mm.dxf").into_iter().take(1).collect();
+    let found = fit_joints::detect(&loops, &Settings::default());
+    let key = found.features[0].key;
+    let copies = found.features.iter().filter(|f| f.key == key).count();
+    let mut doc = doc_of(loops.clone(), 4.0);
+    let sel = design_sel(doc.data());
+    let plain = fit_selection(&mut doc, &sel, &params(Fit::Snug, Target::Stock))
+        .unwrap()
+        .value;
+    assert!(plain.as_ref().map_or(true, |r| r.adjusted == 0), "{plain:?}");
+    let mut doc = doc_of(loops, 4.0);
+    let mut p = params(Fit::Snug, Target::Stock);
+    p.overrides.insert(
+        key,
+        fit_joints::Override {
+            on: true,
+            ..Default::default()
+        },
+    );
+    let done = fit_selection(&mut doc, &sel, &p).unwrap().value.unwrap();
+    assert_eq!(done.adjusted, copies, "{done:?}");
+    let rec = record(doc.data(), done.key).unwrap();
+    assert!(rec.overrides.iter().any(|o| o.key == key && o.on && !o.off));
+    let json = serde_json::to_string(rec).unwrap();
+    assert!(json.contains("\"on\":true"), "{json}");
+    // the set follows the stock with the slot still on
+    let before = pts(doc.data(), done.key);
+    assert_eq!(thickness(&mut doc, 5.0), None);
+    assert_ne!(pts(doc.data(), done.key), before);
+}
+
 #[test]
 fn a_shape_added_to_a_fitted_set_keeps_the_drawing_of_the_others() {
     let loops = imported("egg-crate-3mm.dxf");

@@ -217,6 +217,7 @@ pub fn params_of(rec: &FitRecord) -> FitParams {
                     o.key,
                     Override {
                         off: o.off,
+                        on: o.on,
                         fit: o.fit.map(fit_of),
                         width_anchor: o.width.map(width_of),
                         depth_anchor: o.depth.map(depth_of),
@@ -251,6 +252,7 @@ fn with_params(rec: &FitRecord, p: &FitParams) -> FitRecord {
             .map(|(&key, o)| FitOverride {
                 key,
                 off: o.off,
+                on: o.on,
                 fit: o.fit.map(choice_of),
                 width: o.width_anchor.map(saved_width),
                 depth: o.depth_anchor.map(saved_depth),

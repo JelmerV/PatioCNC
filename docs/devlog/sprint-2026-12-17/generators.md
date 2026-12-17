@@ -152,6 +152,12 @@ slotfit on both samples and on Box tool boxes. Mates use a joint rule (two equal
 unique-pair rule, which mates nothing in the samples; every sample feature is mated. Curved slot mouths and bottoms that
 are not half circles are marked not adjustable.
 
+### Fit joints J3 Adjustment
+
+Ported into `src/fit_joints/{adjust,adjust/regen,moves}.rs` (by a subagent, reviewed here). Targets, fits (slotfit's router
+presets), anchors, depth offset and per-feature overrides; joints refit as a whole or roll back with the reason. Matches
+slotfit within 0.005 mm on the samples and a Box tool box; deviations are in the plan.
+
 ## Waiting for the maintainer
 
 - Fit joints: a box with fingers narrower than the stock (the Box tool's default 10 mm fingers at 12 mm stock) reads as a

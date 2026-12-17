@@ -18,7 +18,7 @@ pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Err
         Form::Number(v) => Ok(v),
         Form::Text(s) => u64::from_str_radix(&s, 16)
             .ok()
-            .filter(|_| !s.is_empty() && s.len() <= 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .filter(|_| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
             .ok_or_else(|| serde::de::Error::custom("not a 64-bit number in hex digits")),
     }
 }

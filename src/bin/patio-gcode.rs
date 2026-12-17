@@ -124,6 +124,9 @@ fn main() {
             }
         }
     }
+    if let Some(why) = patiocnc_core::why::relief_out_of_date(&proj.data) {
+        fail(&format!("error: {}", patiocnc_core::i18n::tr(why)), 1);
+    }
     let parts =
         generate_parts(&proj.data, units).unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
     if parts.len() > 1 && out_path.is_none() {

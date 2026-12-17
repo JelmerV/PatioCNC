@@ -17,6 +17,10 @@ pub(super) enum GroupAct {
     EditText,
     ToOutlines,
     SetScale,
+    /// The relief built from shapes: made again from its shapes, taken as it is, opened in its window.
+    RebuildRelief,
+    KeepRelief,
+    EditRelief,
 }
 
 /// The imported files (drawings and the 3D model) with their position and size, and what can be done with them. What
@@ -24,6 +28,7 @@ pub(super) enum GroupAct {
 pub(super) fn imports_section(
     ui: &mut Ui,
     d: &patiocnc_core::model::ProjectData,
+    rebuilding: bool,
     act: &mut Option<(Option<i64>, GroupAct)>,
     out: &mut Vec<Intent>,
 ) {
@@ -171,6 +176,21 @@ pub(super) fn imports_section(
                 rel.scale = (nb[2] / (rel.nx as f64 * rel.res)).max(0.001);
             }
             if !is_picture && crate::widgets::card_notes(ui) { ui.weak(crate::widgets::localize(ui, &tr_f("The model is {h} mm tall at this size; the 3D relief operation cuts that deep unless you set another depth.", &[("h", &format!("{:.1}", rel.zmax * rel.scale))]))); }
+            // a relief built from shapes keeps its recipe: edit it, and rebuild it when its shapes changed
+            if let Some((_, _, stale)) = patiocnc_core::commands::regen::shapes_relief(d) {
+                if rebuilding {
+                    ui.weak(tr("Rebuilding the relief from its shapes…"));
+                } else if let Some(why) = &stale {
+                    crate::msg::line(ui, crate::app::Level::Warning, &format!("{} {}", tr("Out of date."), why));
+                }
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!rebuilding, egui::Button::new(tr("Edit…"))).on_disabled_hover_text(tr("The relief is being rebuilt")).tip(tr("Open the Relief from shapes window with the settings it was built with")).clicked() { *act = Some((None, GroupAct::EditRelief)); }
+                    if stale.is_some() {
+                        if ui.add_enabled(!rebuilding, egui::Button::new(tr("Rebuild"))).on_disabled_hover_text(tr("The relief is being rebuilt")).tip(tr("Build the relief again from its shapes as they are now")).clicked() { *act = Some((None, GroupAct::RebuildRelief)); }
+                        if ui.add_enabled(!rebuilding, egui::Button::new(tr("Keep as is"))).on_disabled_hover_text(tr("The relief is being rebuilt")).tip(tr("Keep the relief as it was built: it counts as up to date with its shapes as they are now")).clicked() { *act = Some((None, GroupAct::KeepRelief)); }
+                    }
+                });
+            }
             if fit {
                 let k = (sw / (rel.nx as f64 * rel.res)).min(sh / (rel.ny as f64 * rel.res));
                 if rel.scale > k { rel.scale = k; }

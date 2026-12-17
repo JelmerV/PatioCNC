@@ -891,6 +891,10 @@ impl App {
     }
 
     pub fn export_gcode_dialog(&mut self) {
+        if let Some(why) = patiocnc_core::why::relief_out_of_date(self.doc.data()) {
+            self.say(crate::app::Level::Warning, tr(why).into());
+            return;
+        }
         if self.tp.state.output.is_none() && (self.doc.data().ops.is_empty() || !self.gen_stale()) {
             self.say(
                 crate::app::Level::Warning,

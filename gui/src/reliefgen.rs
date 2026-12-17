@@ -1,15 +1,34 @@
 //! Relief from shapes: closed shapes get a height and a profile (flat top, rounded edge, dome, slope) and become a height map, carved by
-//! the 3D relief operation like an imported model. Once made it is a relief of its own: change it by making it again.
+//! the 3D relief operation like an imported model. The relief keeps its recipe (Ext 5j): opened with no shapes selected, the
+//! window edits it (its saved settings, and OK rebuilds it); when its shapes change it is out of date, and its card offers to
+//! rebuild it or keep it as it is. A rebuild is worked out off the GUI thread and committed only if the project did not change
+//! meanwhile; a newer one cancels it.
 use crate::app::{App, Level};
 use crate::widgets::Tip;
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::reliefshapes::{self, Params, Profile};
 
+/// A rebuild being worked out off the GUI thread, and the switch that cancels it.
+type Rebuild = (
+    crate::jobs::Job<Result<patiocnc_core::commands::regen::StagedPlan, String>>,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+);
+
 #[derive(Default)]
 pub struct ReliefTool {
     pub open: bool,
     pub params: Params,
+    /// The window edits the project's relief from shapes (its settings were loaded): OK rebuilds it.
+    pub editing: bool,
+    rebuild: Option<Rebuild>,
+}
+
+impl ReliefTool {
+    /// A rebuild is being worked out.
+    pub fn rebuilding(&self) -> bool {
+        self.rebuild.is_some()
+    }
 }
 
 impl App {
@@ -57,9 +76,68 @@ impl App {
         if d.relief.is_some() {
             note += tr(" It replaced the relief the project had.");
         }
-        let r = patiocnc_core::commands::set_relief(&mut self.doc, None, Some(rel));
-        self.command(r);
+        let sel = self.doc.selection().clone();
+        let r = patiocnc_core::commands::regen::build_relief(&mut self.doc, &sel, p);
+        self.command(r).transpose()?;
         Ok(note)
+    }
+
+    /// Rebuilds the relief from shapes off the GUI thread, with its saved settings or `p`; a rebuild still running is cancelled.
+    /// [`App::poll_relief_rebuild`] commits it.
+    pub fn rebuild_relief(&mut self, p: Option<Params>) {
+        if let Some((_, cancel)) = self.tools.reliefgen.rebuild.take() {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let snapshot = self.doc.data().clone();
+        let revision = self.doc.edit_ver();
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = cancel.clone();
+        let job = crate::jobs::Job::spawn(&self.ctx, "relief-rebuild", move || {
+            patiocnc_core::commands::regen::plan_relief_rebuild(
+                &snapshot,
+                revision,
+                p.as_ref(),
+                &stop,
+            )
+        });
+        self.tools.reliefgen.rebuild = Some((job, cancel));
+    }
+
+    /// Commits a rebuild that is ready, when the project is still the one it was worked out on; says what happened.
+    pub fn poll_relief_rebuild(&mut self) {
+        let Some((job, _)) = &self.tools.reliefgen.rebuild else {
+            return;
+        };
+        let staged = match job.poll() {
+            crate::jobs::Poll::Running => return,
+            crate::jobs::Poll::Lost => Err(tr("The relief could not be rebuilt.").to_string()),
+            crate::jobs::Poll::Ready(r) => r,
+        };
+        self.tools.reliefgen.rebuild = None;
+        let plan = match staged {
+            Ok(plan) => plan,
+            Err(e) => return self.say(Level::Warning, e),
+        };
+        let r = patiocnc_core::commands::regen::commit_plan(
+            &mut self.doc,
+            Some(tr("Rebuild relief")),
+            plan,
+        );
+        match self.command(r) {
+            Some(Ok(done)) => match done.note() {
+                Some(n) => self.say(Level::Warning, n),
+                None => self.say(
+                    Level::Info,
+                    tr("The relief was rebuilt from its shapes.").into(),
+                ),
+            },
+            Some(Err(_)) => self.say(
+                Level::Warning,
+                tr("The drawing changed while the relief was being rebuilt: rebuild it again.")
+                    .into(),
+            ),
+            None => {}
+        }
     }
 }
 
@@ -71,9 +149,12 @@ pub fn dialog(
 ) -> Option<Params> {
     if !tools.reliefgen.open {
         tools.clear_note("relief");
+        tools.reliefgen.editing = false;
         return None;
     }
     let d = doc.data();
+    // nothing selected and a relief built from shapes: the window edits it, starting from the settings it was built with
+    let saved = patiocnc_core::commands::regen::shapes_relief(d);
     let n = patiocnc_core::ids::positions(d, doc.selection())
         .into_iter()
         .filter(|&i| {
@@ -82,6 +163,13 @@ pub fn dialog(
                 .is_some_and(|l| l.closed() && l.pts.len() >= 6)
         })
         .count();
+    let editing = n == 0 && saved.is_some();
+    if editing && !tools.reliefgen.editing {
+        if let Some((_, p, _)) = &saved {
+            tools.reliefgen.params = *p;
+        }
+    }
+    tools.reliefgen.editing = editing;
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Relief from shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Relief from shapes", anchor)).show(ctx, crate::csd::trapped(|ui| {
@@ -92,7 +180,7 @@ pub fn dialog(
             ui.label(tr("The relief is carved by a 3D relief operation, like an imported model. Make it again to change it."));
         }) { close = true; }
         crate::csd::scroll(ui, 96.0, |ui| {
-        ui.label(if n == 0 { tr("Select one or more closed shapes first.").to_string() } else { tr_n(n as u64, "{n} closed shape selected.", "{n} closed shapes selected.") });
+        ui.label(if editing { tr("Editing the relief built from shapes: OK builds it again from its shapes with these settings.").to_string() } else if n == 0 { tr("Select one or more closed shapes first.").to_string() } else { tr_n(n as u64, "{n} closed shape selected.", "{n} closed shapes selected.") });
         ui.add_space(6.0);
         let rounded = tools.reliefgen.params.profile == Profile::Rounded;
         let lw = [tr("Profile"), tr("Height"), tr("Background")].iter().copied().chain(rounded.then(|| tr("Edge width"))).map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
@@ -120,11 +208,11 @@ pub fn dialog(
         });
         let stock_t = doc.data().stock.t;
         if tools.reliefgen.params.height > stock_t + 1e-6 { crate::msg::line(ui, Level::Warning, &tr_f("Taller than the stock ({t}): the carving depth is held to the stock.", &[("t", &crate::widgets::fmt_len(ui, stock_t))])); }
-        if doc.data().relief.is_some() { ui.weak(tr("The project already has a relief: this replaces it.")); }
+        if doc.data().relief.is_some() && !editing { ui.weak(tr("The project already has a relief: this replaces it.")); }
         if let Some(m) = tools.note_for("relief") { crate::msg::line(ui, Level::Warning, m); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(n > 0, egui::Button::new(tr("OK"))).on_disabled_hover_text(tr("Select the closed outlines to raise first")).on_hover_text(tr("Make the relief and close the window")).clicked() { apply = true; }
+            if ui.add_enabled(n > 0 || editing, egui::Button::new(tr("OK"))).on_disabled_hover_text(tr("Select the closed outlines to raise first")).on_hover_text(tr("Make the relief and close the window")).clicked() { apply = true; }
             if ui.button(tr("Cancel")).clicked() { close = true; }
         });
         });
@@ -173,5 +261,55 @@ mod tests {
         });
         assert!(a.make_relief(&Params::default()).is_err());
         assert!(a.doc.data().relief.is_none());
+    }
+
+    #[test]
+    fn a_relief_from_shapes_is_rebuilt_off_the_thread_and_its_window_edits_it() {
+        let mut a = App::new(None);
+        a.edit(None, |d| {
+            d.loops = vec![patiocnc_core::shapes::new_circle([50.0, 50.0], 20.0, None)];
+            patiocnc_core::ids::normalize(d);
+        });
+        let id = a.doc.data().loops[0].id;
+        let one: patiocnc_core::selection::Selection = [id].into_iter().collect();
+        a.doc.set_selection(one.clone());
+        let p = Params {
+            height: 6.0,
+            profile: Profile::Rounded,
+            ..Params::default()
+        };
+        a.make_relief(&p).unwrap();
+        let built = a.doc.data().relief.clone();
+        let r = patiocnc_core::commands::translate_selection(&mut a.doc, &one, 10.0, 0.0);
+        a.command(r);
+        let (_, _, stale) = patiocnc_core::commands::regen::shapes_relief(a.doc.data()).unwrap();
+        assert!(stale.is_some(), "out of date once its shape moved");
+        a.rebuild_relief(None);
+        let t0 = std::time::Instant::now();
+        while a.tools.reliefgen.rebuilding() {
+            assert!(t0.elapsed().as_secs() < 30, "the rebuild finishes");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            a.poll_relief_rebuild();
+        }
+        let rel = a.doc.data().relief.clone().unwrap();
+        assert_ne!(Some(&rel), built.as_ref());
+        assert!(
+            (rel.x - 40.0).abs() < 0.5,
+            "it follows the moved shape: {}",
+            rel.x
+        );
+        let (_, _, stale) = patiocnc_core::commands::regen::shapes_relief(a.doc.data()).unwrap();
+        assert!(stale.is_none());
+        // opened with nothing selected, the window edits it with the settings it was built with
+        a.doc.set_selection(Default::default());
+        a.tools.reliefgen.params = Params::default();
+        a.tools.reliefgen.open = true;
+        let ctx = egui::Context::default();
+        let _ = crate::headless::run_pass(&ctx, egui::RawInput::default(), |ctx| {
+            dialog(ctx, &mut a.tools, &a.doc, egui::Pos2::ZERO);
+        });
+        assert!(a.tools.reliefgen.editing);
+        assert_eq!(a.tools.reliefgen.params.profile, Profile::Rounded);
+        assert!((a.tools.reliefgen.params.height - 6.0).abs() < 1e-9);
     }
 }

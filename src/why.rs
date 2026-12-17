@@ -190,6 +190,16 @@ pub fn drawing_step(h: &crate::history::History, undo: bool) -> Reason {
     }
 }
 
+/// Export (Ext 5j): no 3D relief operation may carve a relief built from shapes that changed since it was built.
+pub fn relief_out_of_date(d: &ProjectData) -> Reason {
+    let carved = d.ops.iter().any(|o| o.p.kind == OpKind::Relief);
+    let stale =
+        carved && crate::commands::regen::shapes_relief(d).is_some_and(|(_, _, why)| why.is_some());
+    stale.then_some(n_(
+        "The relief was built from shapes that have changed since: rebuild it, or keep it as it is, in its card",
+    ))
+}
+
 /// Export and the setup sheet: a toolpath that is up to date.
 pub fn toolpath(have: bool, stale: bool, error: Option<&str>) -> Reason {
     if error.is_some() {

@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 5j, relief from shapes**: the relief window's Build saves its sources and settings, Edit reopens them, Rebuild regenerates off the GUI thread, and a relief out of date with its sources says so and blocks export until rebuilt or kept ([generators plan](docs/plans/generators.md#relief-from-shapes-5j)). Ext 5e (finger frame), 5f (generator contract), 5g (saved record), 5h (box generator) and 5i (text generator) are done. The maintainer decided D1–D5 (box, text, text along a path, relief from shapes, finger frame) and approved the [saved records](docs/plans/generators.md#persisted-contract); 5g–5j follow. Fit joints J1–J3 (core detection and adjustment) can run beside them. Then Ext 6 (importers, import passes and checks). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+**Fit joints J1–J5**: find finger joints and slots in a drawing and make them adjustable (thickness, clearance, finger width), ported from the maintainer's slotfit ([fit joints plan](docs/plans/fit-joints.md)). Ext 5 (dependency-driven generators, 5a–5j, with the maintainer's decisions D1–D5 and the approved [saved records](docs/plans/generators.md#persisted-contract)) is done. Then Ext 6 (importers, import passes and checks). See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
 
 ## Coordinated work
 

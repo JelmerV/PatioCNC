@@ -130,6 +130,14 @@ and equals `relay_group`. For that, ordinary edit commands now follow their edit
 stays the stock commands'), and a generator never refuses an ordinary edit. Fonts: bundled Inter plus a resolver the app
 sets for the computer's fonts. The Text window's Edit text still writes through `place_text` (it edits placement too).
 
+### 5j Relief from shapes
+
+Build saves the recipe (a `ReliefShapes` record on a group of its own); the explicit `relief_shapes` generator rebuilds it
+with the saved or new settings. The window opened with nothing selected (or the card's Edit…) edits it; the card shows "out
+of date" with Rebuild (staged off the GUI thread, cancelled by a newer one, committed only at its revision) and Keep as is.
+Export (app and `patio-gcode`) waits while a relief operation carves an out-of-date relief. Removing or replacing the
+relief forgets the recipe. "Out of date" is on the relief's card only, not on the operation card (`opsettings`).
+
 ## Waiting for the maintainer
 
 - Nothing for the plans.

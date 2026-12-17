@@ -1,6 +1,6 @@
 # Compatibility at import
 
-Apply supported migrations once, centrally at import. Translate names in [src/legacy.rs](../src/legacy.rs), validate with current loaders and write only current formats. Keep compatibility out of editing, planning and export. Document each supported decision here with a regression test. The persistence plan covers remaining scattered field aliases.
+Apply supported migrations once, centrally at import. Translate names in [src/legacy.rs](../src/legacy.rs), validate with current loaders and write only current formats. Keep compatibility out of editing, planning and export. Document each supported decision here with a regression test. Each id in the tables below is marked `compat(<id>)` where the code applies it, and `tests/legacy_markers.rs` fails when a marker has no row or a row no marker. The persistence plan covers remaining scattered field aliases.
 
 Pre-0.8 projects require machine reselection. Do not silently interpret machines.json or guess a post. Preserve the project-wide air-cut conversion so a dry run cannot become a cut.
 
@@ -34,7 +34,7 @@ Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `
 | L-PROJ-01 | Air cut (P04) | `job.air: true` | `air` on every operation, `job.air` cleared; saved as `"air": false` | `persistence::compat::air_cut_onto_operations` | `arch_persistence::old_air_cut` (G1, fixture `tests/fixtures/old-project/air_cut_job.project.json`); `app::tests::persistence::g1e_*` |
 | L-PROJ-02 | Job dialect (P05) | no `data.machine`, `job.post` or `job.numbered` (any value but `null`; a job whose old keys cannot be read, such as a key given twice, counts too: the rule fails closed) | a machine copy without a post: export is refused until a machine is chosen | `persistence::compat::machine_for_job_dialect` (`Probe::job_names_a_dialect`) | `arch_persistence::a_job_dialect_*`; `arch_persistence::compat::*`; `app::tests::persistence::g7_*` |
 | L-PROJ-03 | Tab anchors by shape index | `tabPts[].l` without `s` | evenly spaced tabs, with a note naming the operation in the load report (`persistence::Note::OldTabs`) | `persistence::compat` (`even_tabs_for_lost_anchors`, `Probe::old_tab_ops`, `old_tab_note`; `machines` re-exports the last two) | `arch_persistence::old_positional_tabs_*` (G2); `arch_persistence::report::*` |
-| L-PROJ-04 | `ops` alias | a shape's `"ops"` | `"op"`, written back as `"op"`; a shape with both is refused | `model::LoopData::ops` | `arch_persistence::gaps::g4_*` |
+| L-PROJ-04 | `ops` alias (kept: decision M17) | a shape's `"ops"` | `"op"`, written back as `"op"`; a shape with both is refused | `model::LoopData::ops` | `arch_persistence::gaps::g4_*` |
 | — | Project version (P11, M14) | `v` 0 (or absent), 1 or 2 | read as it is, no migration; a file save writes the current version 2 (`project_for_save`). A `v` above 2 is refused as a newer version's file, also when the rest of it does not decode; `data.v` is dropped | `persistence::CURRENT_VERSION` | `arch_persistence::gaps::g5_*` |
 
 Pinned as they are, to decide in later slices (each a `// characterization:` comment in its test):

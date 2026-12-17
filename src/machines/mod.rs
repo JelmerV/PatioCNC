@@ -15,7 +15,6 @@ use crate::model::{Machine, ProjectData};
 use crate::post::machine::PostChoice;
 use crate::post::PropValue;
 use crate::toollib::new_id;
-use serde::{Deserialize, Serialize};
 
 mod manager;
 mod store;
@@ -30,18 +29,13 @@ pub use store::{
 };
 pub(crate) use store::{config_dir_named, parse_folder, Index};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// The installed machines as the app holds them: [`Store`] reads them from their folders and `machines/index.json` (the order and
+/// `def`), and writes them back there. Not a file format of its own (the pre-0.8 `machines.json` list is not read).
+#[derive(Debug, Clone)]
 pub struct Machines {
-    #[serde(default = "one")]
-    pub v: u32,
     /// Machine preselected for new projects (the last one the user picked).
-    #[serde(default)]
     pub def: String,
-    #[serde(default)]
     pub list: Vec<Machine>,
-}
-fn one() -> u32 {
-    1
 }
 
 /// What to tell the person about a project whose machine copy is from a version before 0.8.0 (its post is not `"builtin:<name>"` or
@@ -185,7 +179,6 @@ impl Default for Machines {
         let mut m = Machine::default();
         m.id = new_id("m");
         Machines {
-            v: 1,
             def: m.id.clone(),
             list: vec![m],
         }
@@ -247,7 +240,6 @@ impl Machines {
         if !self.list.iter().any(|m| m.id == self.def) {
             self.def = self.list[0].id.clone();
         }
-        self.v = 1;
     }
 
     pub fn get(&self, id: &str) -> Option<&Machine> {

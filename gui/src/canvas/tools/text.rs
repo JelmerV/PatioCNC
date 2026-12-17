@@ -31,6 +31,7 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
             if let Some(p) = crate::text::shape_path(app.doc.data(), h) {
                 app.doc.set_selection([h].into_iter().collect());
                 app.tools.text.path = p;
+                app.tools.text.path_src = Some(h);
             }
         }
     } else if let Some(w) = f.pointer {

@@ -165,6 +165,18 @@ outside cut" box does nothing on an edit (the box keeps the cut it has, or has n
   letters are laid straight and bent along the source as it is now (`along_shape`), with `path` updated. A source that is
   gone detaches the text (it keeps its letters and its copied path). In a Part, both are Part-scoped (5f).
 
+Done in 5i (`src/generators/text.rs`, `text::shape_path`, `commands::follow`). Following a shape needs the edit commands
+to run the generators, which until then only the stock commands and explicit runs did: every command that builds its batch
+on a working copy, and those that build it from the project (`edit_shapes`, translate, drag), now stage the edit and let the
+sets that read a shape, a group, an operation or the stock's size follow in the same step (`generators::follow_ordinary_edit`;
+the thickness stays the stock commands'). An ordinary edit is never refused by a generator: if the coordinator refuses, the
+edit applies and the sets keep their shapes. Fonts: the bundled Inter faces are always there, and the app gives the core a
+resolver for the computer's fonts (`set_font_resolver`, a font found is kept), so no registration step is needed.
+Departure: the Text window's Edit text still writes through `place_text`; it edits the place and turn as well, which the
+generator's settings (`FIELDS`: the words and the font) do not carry. Edit text through the registry
+(`commands::regen::regenerate` with those settings) gives what `relay_group` gives, and is tested; moving the window onto it
+waits for a form that can hold a placement. Copies of a text still do not follow the original's source.
+
 ### Relief from shapes (5j)
 
 The relief window's Build writes the record; Edit opens it with the saved settings and Rebuild is the explicit

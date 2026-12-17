@@ -51,6 +51,8 @@ pub struct TextTool {
     pub arc_in: bool,
     /// Along a shape: the outline of the shape (mm), and the distance from its edge to the letters.
     pub path: Vec<[f64; 2]>,
+    /// Along a shape: the shape the outline was taken from, which the placed text then follows (Ext 5i).
+    pub path_src: Option<ObjectId>,
     pub gap: f64,
     /// Along a shape: round its outside instead of along the inside of its edge.
     pub outside: bool,
@@ -91,6 +93,48 @@ pub struct TextTool {
 /// Width (points) a font name may take in the Font menu; longer names are drawn smaller to fit.
 const NAME_W: f64 = 280.0;
 
+/// The name the Text tool lists a font face under (and a text records): its family, then its weight, width and slant.
+fn face_label(f: &fontdb::FaceInfo) -> Option<String> {
+    let mut label = f.families.first()?.0.clone();
+    match f.weight.0 {
+        0..=299 => label += " Light",
+        500..=599 => label += " Medium",
+        600..=699 => label += " SemiBold",
+        700..=799 => label += " Bold",
+        800..=u16::MAX => label += " Black",
+        _ => {}
+    }
+    if f.stretch != fontdb::Stretch::Normal {
+        label += " Condensed";
+    }
+    if f.style != fontdb::Style::Normal {
+        label += " Italic";
+    }
+    Some(label)
+}
+
+/// The font a text names, for the texts that set themselves again (a text along a shape that moved): one of the two
+/// built into the app, else the computer's font of that name. The computer's fonts are listed the first time one is asked
+/// for (a moment, once per run); the core keeps each font it found.
+pub fn system_font(label: &str) -> Option<(Arc<[u8]>, u32)> {
+    match label {
+        "Hack" => return builtin("Hack").map(|b| (Arc::from(b), 0)),
+        "Ubuntu Light" => return builtin("Ubuntu-Light").map(|b| (Arc::from(b), 0)),
+        _ => {}
+    }
+    static DB: std::sync::OnceLock<fontdb::Database> = std::sync::OnceLock::new();
+    let db = DB.get_or_init(|| {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        db
+    });
+    let id = db
+        .faces()
+        .find(|f| face_label(f).as_deref() == Some(label))?
+        .id;
+    db.with_face_data(id, |data, index| (Arc::from(data), index))
+}
+
 fn builtin(name: &str) -> Option<Vec<u8>> {
     egui::FontDefinitions::default()
         .font_data
@@ -129,6 +173,7 @@ impl Default for TextTool {
             arc_deg: 90.0,
             arc_in: false,
             path: vec![],
+            path_src: None,
             gap: 6.0,
             outside: false,
             fit_on: false,
@@ -171,24 +216,8 @@ impl TextTool {
             let mut v: Vec<FontEntry> = db
                 .faces()
                 .filter_map(|f| {
-                    let fam = f.families.first()?.0.clone();
-                    let mut label = fam;
-                    match f.weight.0 {
-                        0..=299 => label += " Light",
-                        500..=599 => label += " Medium",
-                        600..=699 => label += " SemiBold",
-                        700..=799 => label += " Bold",
-                        800..=u16::MAX => label += " Black",
-                        _ => {}
-                    }
-                    if f.stretch != fontdb::Stretch::Normal {
-                        label += " Condensed";
-                    }
-                    if f.style != fontdb::Style::Normal {
-                        label += " Italic";
-                    }
                     Some(FontEntry {
-                        label,
+                        label: face_label(f)?,
                         id: Some(f.id),
                         line: None,
                     })
@@ -519,31 +548,18 @@ impl TextTool {
     }
 }
 
-/// The path of the one selected shape, when exactly one shape is selected and `shape_path` takes it.
-pub fn selected_shape_path(app: &App) -> Option<Vec<[f64; 2]>> {
+/// The one selected shape and its path, when exactly one shape is selected and `shape_path` takes it.
+fn selected_shape(app: &App) -> Option<(ObjectId, Vec<[f64; 2]>)> {
     let mut it = app.doc.selection().iter();
     match (it.next(), it.next()) {
-        (Some(&id), None) => shape_path(app.doc.data(), id),
+        (Some(&id), None) => shape_path(app.doc.data(), id).map(|p| (id, p)),
         _ => None,
     }
 }
 
 /// The outline of the shape with id `id` as a path to set text along: one closed outline that is not a point or a letter.
 pub fn shape_path(d: &patiocnc_core::ProjectData, id: ObjectId) -> Option<Vec<[f64; 2]>> {
-    let l = d.loops.iter().find(|l| l.id == id)?;
-    if !l.closed()
-        || shapes::is_point(l)
-        || l.grp
-            .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()))
-    {
-        return None;
-    }
-    Some(
-        l.pts
-            .chunks_exact(2)
-            .map(|p| [p[0] as f64 / shapes::S, p[1] as f64 / shapes::S])
-            .collect(),
-    )
+    patiocnc_core::text::shape_path(&d.loops, &d.groups, id)
 }
 
 /// Adds the previewed text to the drawing, in no operation, and selects it. The shapes form a group that
@@ -588,7 +604,11 @@ pub fn place(app: &mut App) {
             vec![]
         },
         outside: t.flow == Flow::Shape && t.outside,
-        path_src: None,
+        // the shape it was taken from, while that is still the outline it is set along: the text follows it
+        path_src: t
+            .path_src
+            .filter(|_| t.flow == Flow::Shape)
+            .filter(|id| shape_path(app.doc.data(), *id).is_some()),
     };
     let first = t
         .content
@@ -790,6 +810,7 @@ fn begin_edit(app: &mut App, gid: i64) -> bool {
     app.tools.text.picked = true;
     app.tools.text.bytes_for = None;
     app.tools.text.path = spec.path.clone();
+    app.tools.text.path_src = spec.path_src;
     app.tools.text.outside = spec.outside;
     let style = TextStyle {
         size_mm: spec.size,
@@ -1007,7 +1028,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let (mut do_place, mut cancel) = (false, false);
     let editing = app.tools.text.edit.is_some();
     // along a shape: the shape selected in the drawing (one closed outline that is not a letter) can be taken as the one to follow
-    let pick_shape = selected_shape_path(app);
+    let pick_shape = selected_shape(app);
     egui::Window::new("Text").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Text", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(376.0));
@@ -1139,8 +1160,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 if t.flow == Flow::Shape {
                     crate::toolmgr::rlabel(ui, lw, tr("Shape"));
                     ui.horizontal(|ui| {
-                        let b = ui.add_enabled(pick_shape.is_some(), egui::Button::new(tr("Use the selected shape"))).on_disabled_hover_text(tr("Select a closed shape in the drawing first")).on_hover_text(tr("Click a closed shape in the drawing (an oval, a rounded rectangle, any outline), or select it and press this: the text follows its edge, on the side chosen below. It is taken as it is now: if the shape changes, press again"));
-                        if b.clicked() { if let Some(p) = &pick_shape { t.path = p.clone(); } }
+                        let b = ui.add_enabled(pick_shape.is_some(), egui::Button::new(tr("Use the selected shape"))).on_disabled_hover_text(tr("Select a closed shape in the drawing first")).on_hover_text(tr("Click a closed shape in the drawing (an oval, a rounded rectangle, any outline), or select it and press this: the text follows its edge, on the side chosen below, and follows the shape when it is moved or changed"));
+                        if b.clicked() { if let Some((id, p)) = &pick_shape { t.path = p.clone(); t.path_src = Some(*id); } }
                         ui.weak(if t.path.len() >= 3 { tr("set") } else { tr("none yet") });
                     });
                     ui.end_row();

@@ -4,7 +4,8 @@
 //!
 //! Commands never take a closure over the project. The project panel, whose cards are drawn every frame, asks for its
 //! edits as [`panel::Intent`]s. A batch includes its own reference repairs (manual tabs on a deleted
-//! shape, an array or Part left without users), so its inverse puts them back.
+//! shape, an array or Part left without users), so its inverse puts them back. It also holds what the generated sets that
+//! read the edited shapes make of the edit (a text along a shape that moved, Ext 5i), so one undo takes both back.
 
 use crate::selection::Selection;
 use std::collections::HashSet;
@@ -23,6 +24,37 @@ pub struct Outcome<T> {
     pub value: T,
     pub changed: Changed,
     pub revision: u64,
+}
+
+/// What the generators make of an edit (Ext 5i): the sets that read what `w` changed against `before` (a text along a shape
+/// that moved) are made again on `w`, in the same step; the stock's thickness is the stock commands' to follow. An ordinary edit is never refused by a generator: when the
+/// coordinator refuses, `w` keeps the edit alone and every set its shapes. Projects whose sets read nothing an edit can
+/// change pay one index build. True when a set changed.
+fn follow(before: &ProjectData, w: &mut ProjectData) -> bool {
+    let never = std::sync::atomic::AtomicBool::new(false);
+    crate::generators::follow_ordinary_edit(
+        crate::generators::REGISTRY,
+        before,
+        w,
+        &never,
+        crate::generators::Limits::default(),
+    )
+    .is_ok_and(|r| !r.changed.is_empty())
+}
+
+/// `changes` with what the generators make of them ([`follow`]), for the commands that build their batch from the project
+/// rather than on a working copy. Only a project with a set that reads shapes, groups or operations is staged on a copy.
+fn followed(d: &ProjectData, changes: Vec<Change>) -> Vec<Change> {
+    if changes.is_empty() || !crate::generators::reads_edits(crate::generators::REGISTRY, d) {
+        return changes;
+    }
+    let mut w = d.clone();
+    if crate::document::edit::apply(&mut w, changes.clone()).is_err() || !follow(d, &mut w) {
+        return changes;
+    }
+    crate::ids::normalize(&mut w);
+    shapes::repair_refs(&mut w);
+    crate::document::derive_changes(d, &w)
 }
 
 fn outcome<T>(doc: &Document, value: T, changed: Changed) -> Outcome<T> {
@@ -81,6 +113,7 @@ pub(crate) fn derived<R>(
 ) -> (R, Vec<Change>) {
     let mut w = d.clone();
     let r = f(&mut w);
+    follow(d, &mut w);
     crate::ids::normalize(&mut w);
     shapes::repair_refs(&mut w);
     (r, crate::document::derive_changes(d, &w))
@@ -108,6 +141,7 @@ fn on_working_copy<R>(
         doc.keep_equal_working_copy(w);
         return Ok(outcome(doc, r, Changed::default()));
     }
+    follow(doc.data(), &mut w);
     crate::ids::normalize(&mut w);
     shapes::repair_refs(&mut w);
     let changes = crate::document::derive_changes(doc.data(), &w);
@@ -210,6 +244,7 @@ fn commit(
     changes: Vec<Change>,
     continuous: bool,
 ) -> Result<Outcome<()>, EditError> {
+    let changes = followed(doc.data(), changes);
     let changed = if continuous {
         doc.apply_continuous(label, changes)?
     } else {
@@ -448,7 +483,7 @@ pub fn translate_selection(
     dy: f64,
 ) -> Result<Outcome<()>, EditError> {
     doc.end_continuous();
-    let changes = translate_changes(doc.data(), sel, dx, dy);
+    let changes = followed(doc.data(), translate_changes(doc.data(), sel, dx, dy));
     let changed = doc.apply(None, changes)?;
     Ok(outcome(doc, (), changed))
 }
@@ -653,7 +688,7 @@ pub fn drag_selection(
     dx: f64,
     dy: f64,
 ) -> Result<Outcome<()>, EditError> {
-    let changes = translate_changes(doc.data(), sel, dx, dy);
+    let changes = followed(doc.data(), translate_changes(doc.data(), sel, dx, dy));
     let changed = doc.apply_continuous(None, changes)?;
     Ok(outcome(doc, (), changed))
 }

@@ -42,9 +42,10 @@ mod index;
 pub(crate) mod testgen;
 #[cfg(test)]
 mod tests;
+pub mod text;
 
-pub use assets::{register_font, Assets, FontData, Fonts};
-pub use coordinator::{follow, follow_edit, Limits, Regenerated};
+pub use assets::{register_font, set_font_resolver, Assets, FontData, FontResolver, Fonts};
+pub use coordinator::{follow, follow_edit, follow_ordinary_edit, Limits, Regenerated};
 pub use index::{DependencyIndex, Touched};
 
 /// A generator's stable id: never translated, never reused.
@@ -421,8 +422,14 @@ pub fn stale_sets(registry: &[&dyn DynGenerator], d: &ProjectData) -> Vec<(Insta
     out
 }
 
+/// Whether a set of `d` reads something an ordinary edit may change (a shape, a group, an operation or the stock's size), so
+/// an edit has to be staged for them (`commands`); the stock's thickness is followed by the stock commands.
+pub fn reads_edits(registry: &[&dyn DynGenerator], d: &ProjectData) -> bool {
+    DependencyIndex::build(registry, d).reads_edits()
+}
+
 /// The generators, in order (no runtime discovery).
-pub static REGISTRY: &[&dyn DynGenerator] = &[&fingers::FINGERS, &boxes::BOXES];
+pub static REGISTRY: &[&dyn DynGenerator] = &[&fingers::FINGERS, &boxes::BOXES, &text::TEXTS];
 
 /// What is wrong with a registry.
 #[derive(Clone, Debug, PartialEq, Eq)]

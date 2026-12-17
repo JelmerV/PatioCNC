@@ -519,14 +519,13 @@ fn the_selected_shape_is_found_by_id_not_by_list_position() {
     let oval = a.doc.data().loops[2].id;
     assert_ne!(oval.get(), 2);
     a.doc.set_selection([oval].into_iter().collect());
-    let p = selected_shape_path(&a).expect("the selected oval is a path");
+    let p = selected_shape(&a)
+        .map(|(_, p)| p)
+        .expect("the selected oval is a path");
     assert!(p.len() > 50);
     let line = a.doc.data().loops[0].id;
     a.doc.set_selection([line].into_iter().collect());
-    assert!(
-        selected_shape_path(&a).is_none(),
-        "an open line has no inside"
-    );
+    assert!(selected_shape(&a).is_none(), "an open line has no inside");
 }
 
 /// Tab and Shift+Tab, pressed over and over in the open Text window, never leave it.
@@ -823,4 +822,30 @@ fn make_vcarve_flat_sample() {
         serde_json::to_string(&f).unwrap(),
     )
     .unwrap();
+}
+
+#[test]
+fn text_set_along_a_picked_shape_follows_it_when_it_moves() {
+    let mut a = oval_app();
+    let oval = a.doc.data().loops[0].id;
+    a.tools.text.path_src = Some(oval);
+    place(&mut a);
+    let gid = a.doc.data().groups[0].id;
+    let spec = a.doc.data().groups[0].text.clone().unwrap();
+    assert_eq!(spec.path_src, Some(oval), "the text remembers its shape");
+    let before = bbox(&a, gid);
+    let sel = [oval].into_iter().collect();
+    let r = patiocnc_core::commands::translate_selection(&mut a.doc, &sel, 20.0, -5.0);
+    a.command(r);
+    let after = bbox(&a, gid);
+    for (k, d) in [(0, 20.0), (1, -5.0), (2, 20.0), (3, -5.0)] {
+        assert!(
+            (after[k] - before[k] - d).abs() < 0.01,
+            "{before:?} {after:?}"
+        );
+    }
+    // editing it keeps the link
+    a.edit_text(gid);
+    assert!(begin_edit(&mut a, gid));
+    assert_eq!(a.tools.text.path_src, Some(oval));
 }

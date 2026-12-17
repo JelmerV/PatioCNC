@@ -122,6 +122,14 @@ opened on a selected box, OK runs `commands::regen::edit_box`). Each plate is fo
 and tabs kept; extra plates go, new ones are added to the right; a hand-edited plate leaves the box with a note; the outside
 cut's depth follows. Copies of plates stay loose; no ghost while editing.
 
+### 5i Text generator
+
+The `text` generator sets a text along a shape again when the shape it names (`path_src`, now saved by the Text tool when
+the shape is picked) moves or changes, in the drawing or in a Part; Edit text by words and font runs through the registry
+and equals `relay_group`. For that, ordinary edit commands now follow their edit (`commands::follow`; the stock thickness
+stays the stock commands'), and a generator never refuses an ordinary edit. Fonts: bundled Inter plus a resolver the app
+sets for the computer's fonts. The Text window's Edit text still writes through `place_text` (it edits placement too).
+
 ## Waiting for the maintainer
 
 - Nothing for the plans.

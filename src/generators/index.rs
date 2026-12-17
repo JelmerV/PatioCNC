@@ -178,6 +178,12 @@ impl DependencyIndex {
         self.sets.is_empty()
     }
 
+    /// Whether a set reads a shape, a group, an operation or the stock's size.
+    pub fn reads_edits(&self) -> bool {
+        let w = &self.watched;
+        w.size || w.shapes || w.groups || w.operations
+    }
+
     /// The set `key` as the index found it.
     pub fn instance(&self, key: &InstanceKey) -> Option<&Instance> {
         self.position(key).map(|n| &self.sets[n].3)

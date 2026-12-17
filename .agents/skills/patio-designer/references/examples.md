@@ -33,3 +33,21 @@ Use the prompts independently. Compare the response to the expected findings.
 | Bore a 6.1 hole with the 6 mm cutter. | 6.1 is below the 6.12 threshold. Flag the skipped feature and preserve the specified diameter. |
 
 For a real-file review, inspect the [Diamond inlay sign](../../../../website/gallery/diamond-inlay-sign.project.json) without modifying it. Identify the border, diamond recesses, logo pocket, mirrored plug and outside cutout. The file records a 250 × 160 × 12 main blank and a 114 × 102 × 6 plug blank, both with lower-left XY and stock-top Z. No machine snapshot is present. Verify both setups and the machine selection before any export. Inspecting the file alone establishes neither generation nor simulation.
+
+## Stag wine cradle
+
+**Design exercise.** Make a free-standing, flat-pack deer for one 750 ml bottle. Keep the label visible. Use a 490 × 390 mm blank and a 3.175 mm flat end mill for this study. Treat the following dimensions as exercise inputs. For a real build measure the sheet and bottle. The local organizer command cannot construct this assembly.
+
+**Lay out the product.** Use X from nose toward tail, Y across the stand and Z up from the table. Put the spine A in the XZ plane at Y = 0. Slide forelegs B, hindlegs C and antlers D down over A at X = 144, 350 and 53 mm respectively. Face the ear grooves toward the nose. Locate all four feet on Z = 0. Compare silhouettes with and without the bottle.
+
+Place a 300 mm bottle from X = 100 to 400, neck toward the nose. Assume round sections of diameter 28 at B and 78 at C. For a level axis at Z = 155, start the seats at Z = 141 and 116. The lip projects 44 mm beyond B's centre. Check both seats across the plate thickness. Ask for the shoulder and rim profile if needed to confirm insertion or clearance. Test the stance empty and loaded using the [assembly checks](assembly.md).
+
+**Make three cross-laps.** Open A from above and B, C and D from below. Meet at Z = 84 for the legs and 224 for the crown. For 12.00 mm material and a trial 0.18 mm total clearance, all six slots start at 12.18 mm wide. Preserve their centrelines. Check residual material around the reliefs, the eye and the antler forks. Cut shallow details and internal features before tabbed outlines. Keep tabs away from bearing surfaces. Check the tool sweep and holding space after nesting.
+
+**Test the fit.** On a separate 150 × 75 mm offcut, try two 50 × 40 mm keys with matching centred slots 20 mm deep from opposite edges. Use the same relief and tool as the stand. Apply the [scrap test](joinery.md#test-on-scrap). Supply an editable project, a labelled layout and assembly directions for a build. Report untested assumptions.
+
+| Change or failure | Expected review |
+|---|---|
+| A 12.18 mm slot measures 12.16 near its seat after curve simplification. The exercise allows ±0.01 mm deviation from the target in the calculated cut. | Reject the taper even if the mouth passes. Restore the straight wall endpoints and remeasure the regenerated cut. The exercise tolerance concerns geometry only. |
+| Change all plates from 12 to 15 mm. | With the same trial clearance expect 15.18 mm slots. Each centred wall moves 1.5 mm out. Keep the support stations, bottle axis and meeting planes fixed. Recheck seat contact, remaining webs, relief, tool reach, cut depths, tabs, nesting, test keys and assembly. Reject unchanged plain slots or a uniformly scaled bottle cradle. |
+| Swap the two leg pairs. | The neck and body meet the wrong seats. Correct the part labels or placement and repeat the loading check. A valid sheet preview alone cannot detect this. |

@@ -16,6 +16,14 @@ A reference image establishes style and relative placement. Recover dimensions o
 
 Keep these relationships in the handoff unless Patio stores them as a native feature. Do not promise that arbitrary formulas will regenerate on edit.
 
+## Develop a distinctive shape
+
+When asked to improve a design, identify what the maker wants to keep and what could improve. If asked to find precedents, look for relevant examples, credit the sources used and distinguish observed features from your own decisions. Say when a requested reference could not be verified.
+
+Compare rough silhouettes under the same fit, stock and cutter constraints before detailing one. For a stag cradle, compare a continuous spine and separate antlers with paired side panels. Check the recognisable head shape, visible label area, stance and part count. Explain the choice in terms the maker can inspect.
+
+Use a few Bézier spans for long organic contours. Align handles for smooth tangents and reserve sharp changes for deliberate landmarks. Repeat or mirror load-bearing geometry where symmetry matters. Try small variations in decorative tips without weakening them. Inspect narrow branches, grain direction and cutter access at internal forks. After simplifying curves, remeasure straight mating edges and preserve their endpoints.
+
 ## Give the design a visual structure
 
 - Choose a primary element. Align secondary features to its edges or centreline and let the negative space separate functions. Prefer a repeated inset over several nearly equal gaps.

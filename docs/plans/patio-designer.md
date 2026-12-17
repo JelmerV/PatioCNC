@@ -16,9 +16,15 @@ The [local recipes](../../.agents/skills/patio-designer/references/recipes.md) e
 
 Treat the exercises as acceptance cases for R6. Replace the example adapter when the corresponding reviewed commands and diagnostics land. Retain the measured fixtures and failure cases. General authoring, incremental regeneration, stable diagnostics and full GUI parity remain under the gates below. Keep the desktop decision separate.
 
+## Assembly work across phases
+
+Use the [stag wine cradle exercise](../../.agents/skills/patio-designer/references/examples.md#stag-wine-cradle) as a second design brief alongside the organizer. The skill can guide a manual build and review now. The standalone example can inspect a saved design. Automated construction, fit measurements and assembled views are follow-up work under the gates below.
+
+Keep the component placements, joint pairs, load assumptions and expected measurements in the brief or scenario fixture. Use existing Parts, [Fit joints](../features/drawing.md) and shared operations where applicable. Keep any unsupported relationships explicit. This work adds no assembly file format or second toolpath engine. If a capability needs a new shared command, query or persisted record, agree it with the owner before relying on it.
+
 ## Phase 1 — Design skill
 
-Route project requests to a short skill with focused references for visual design, dimensioning, native construction, operation selection, material and tooling constraints, efficiency and verification. Support a design-only handoff when authoring is unavailable. Use one measured example throughout. Keep planned commands out of instructions. Removing the skill and its entry link rolls this phase back without touching projects.
+Route project requests to a short skill with focused references for visual design, dimensioning, native construction, operation selection, material and tooling constraints, efficiency and verification. Support a design-only handoff when authoring is unavailable. Use one measured example throughout. Keep planned commands out of instructions. For multi-part work, route to [assembly](../../.agents/skills/patio-designer/references/assembly.md), [joinery](../../.agents/skills/patio-designer/references/joinery.md) and [visual review](../../.agents/skills/patio-designer/references/visualization.md). Removing the skill and its entry link rolls this phase back without touching projects.
 
 ```text
 Target:      main
@@ -36,14 +42,16 @@ Evidence:    record checks and example outcomes on the candidate
 
 Exercise [R6.1](automation.md#r61--headless-commandquery-api-and-cli-pilot) with a small tray. Resolve named dimensions to native outlines, pockets and shared operation links in one checked batch. Reuse the [gallery](../../examples/gallery.rs) for construction examples. Agree the supported command subset with R6 before implementation. Retry from a fresh revision on conflict only after reconciling changes. Disable unsupported actions individually and retain the prior project.
 
+After the tray, exercise a pair of opposed slots and a separate scrap test in a follow-up batch. Preserve component identity, centres and operation membership on a thickness edit. Compare a stock-following fitted set with fixed outlines. Detect unsupported mates before applying an edit. Reopen each output and verify the intended dimensions. Keep the two projects independently recoverable.
+
 ```text
 Target:      main
 Base:        record at claim
-Scope:       Create and revise one editable project via shared commands. No new file schema.
+Scope:       Create and revise the tray first, then a joint pair and test keys via shared commands. No new file schema.
 Owns:        Designer construction examples and focused integration tests, coordinate registration in tests/main.rs
 Depends on:  phase 1 and R6.1b for the required commands
 Plan:        docs/plans/patio-designer.md#phase-2--editable-construction
-Acceptance:  Save, reopen, resize and undo. Reject ambiguous targets and invalid batches without partial writes. No golden drift.
+Acceptance:  Save, reopen, resize and undo. Preserve joint datums on refit. Reject ambiguous or invalid batches without partial writes. No golden drift.
 Verify:      shared contract
 Evidence:    record round trip, rollback and parity tests
 ```
@@ -52,6 +60,8 @@ Evidence:    record round trip, rollback and parity tests
 
 Use R6 queries and structured diagnostics to compare intended dimensions, membership, tools, depths, stock, zeros and operation order with actual results. Report missing setup separately from generation errors. For every piece show current findings and estimates where available. Invalidate outdated reports on change. Fall back to the app's inspection workflow if a query is unavailable.
 
+For each mate, compare intended and reopened dimensions with the opening left by the actual cutter sweep. Sample along the walls and check the seat and relief separately. Use existing motion or replay evidence at sufficient resolution. Mark inaccessible or under-resolved measurements unchecked. Include a tapered slot that passes a mouth-only check. Track insertion, contact and stability checks separately from CAM findings and physical test results.
+
 ```text
 Target:      main
 Base:        record at claim
@@ -59,7 +69,7 @@ Scope:       Explain existing checks and identify blockers. No new export path.
 Owns:        Designer inspection examples and R6 scenario tests agreed with the CLI owner
 Depends on:  R6.1a and R4 diagnostics, phase 2 for edit and recheck
 Plan:        docs/plans/patio-designer.md#phase-3--inspection-and-validation
-Acceptance:  Detect missing tool, wrong piece, skipped cut and stale revision. Match desktop findings. No golden drift.
+Acceptance:  Detect missing tool, wrong piece, skipped cut, stale revision and the taper case. Match desktop findings. No golden drift.
 Verify:      shared contract
 Evidence:    record positive and negative cases per piece
 ```
@@ -68,6 +78,8 @@ Evidence:    record positive and negative cases per piece
 
 Produce a 2D layout, toolpath view and simulated stock view from the same revision per piece. Check margins, islands, remaining material and unexpected travel. Connect findings to feature names. Rebuild only affected results after a correction. Choose a portable renderer and agreed image tolerances before adding image tests. Omit a failed view and mark the review incomplete.
 
+Add assembled projections as a separate exercise using reopened contours and the scenario's placements. Show the empty and loaded stand and label its parts. Bind freshness to the project, component transforms and bottle dimensions. Changing only those external inputs must invalidate the affected assembly views even when the per-blank previews still match. Check swapped leg pairs against the expected seat heights.
+
 ```text
 Target:      main
 Base:        record at claim
@@ -75,7 +87,7 @@ Scope:       Reuse existing drawing and replay semantics for offline previews. N
 Owns:        Preview adapter and render tests, coordinate shared renderer edits with GUI owner
 Depends on:  phase 3 and agreed rendering interface
 Plan:        docs/plans/patio-designer.md#phase-4--visual-review
-Acceptance:  Compare tray and separate inlay pieces against desktop views. Reject stale or missing images. No G-code golden drift.
+Acceptance:  Compare tray and separate inlay pieces against desktop views. Detect swapped supports. Reject stale or missing images, including assembly views. No G-code golden drift.
 Verify:      shared contract
 Evidence:    record inspected images, bounds, replay comparison and render cost
 ```
@@ -84,6 +96,8 @@ Evidence:    record inspected images, bounds, replay comparison and render cost
 
 Start with an organizer, a lettered sign and a jointed box. Give each a measured brief, design choices, expected features, operation dependencies, an edit and a failing variant. Reuse [R6 scenarios](automation.md#r62--reproducible-automation-scenarios) and gallery projects. Compare candidate layouts by stock use, tool changes and estimated time under identical settings after fit and holding pass. Retire a broken recipe independently.
 
+Replay the stag as a full assembly after the smaller cases pass. Include the separate test pair, a 12 to 15 mm stock revision and failures from the exercise. Require all six slots to agree with their mates, unchanged bottle and support datums, refreshed cuts and views, and a labelled assembly sequence. Record any missing setup, load or physical test evidence. Review silhouette and label visibility with the same bottle in each candidate.
+
 ```text
 Target:      main
 Base:        record at claim
@@ -91,7 +105,7 @@ Scope:       Publish reproducible design recipes and evaluation cases. No duplic
 Owns:        Designer recipes, their skill index and scenario fixtures
 Depends on:  phases 2–4 and R6.2
 Plan:        docs/plans/patio-designer.md#phase-5--recipes-and-evaluation
-Acceptance:  Replay each recipe and revision, compare dimensions and cuts, surface failures. No golden drift.
+Acceptance:  Replay each recipe and revision, compare dimensions and cuts, surface failures including stale mates and a scaled bottle. No golden drift.
 Verify:      integration
 Evidence:    record reproducibility, visual review and comparable estimates
 ```

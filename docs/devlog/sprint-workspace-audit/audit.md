@@ -93,7 +93,8 @@ Each finding gives the reproduction, the evidence, who it affects, the impact, t
 plan that should own it. *Owner* names a [workspace package](../../plans/workspace.md#roadmap) when the layout work fixes
 the finding. Otherwise it names a follow-up outside the layout work (core checks and CAM: [Ext 6](../../plans/editing.md),
 [R4.1](../../plans/cam.md#r41--structured-diagnostics-and-cancellation); model: [Q1, Q2](../../plans/workspace-layout.md#open-questions)).
-**These follow-ups are recommendations; this session changed no code and no plan scope.**
+**These follow-ups are recommendations; the audit changed no code and no plan scope.** At the maintainer's request, three
+quick fixes followed on a separate branch: see [Quick fixes after the audit](#quick-fixes-after-the-audit).
 
 ### P0: possible unsafe machining
 
@@ -359,6 +360,26 @@ change the carve (H3). **J.** This supports W1 and W11, one inspector in every s
 Design, and it is evidence for the maintainer to judge how firm the stage boundary should be. The target layout keeps the
 drawing tools in Operations (W4) and adds the gallery to Design. H3 shows that a design edit in Operations changes membership
 without saying so, and that needs a state on the row (U3b) as much as a layout.
+
+## Quick fixes after the audit
+
+After the recorded session the maintainer asked for the quick fixes. They are on branch `ai/workspace-audit-fixes`, from
+`main` at `12234c4`, each with a test that fails without it:
+
+| Finding | Fix | Test |
+|---|---|---|
+| P0-1, H1 (narrow) | A new operation of another kind never takes a depth at or past the stock thickness: it falls back to the default depth (at most half the stock) and the default pass. Another profile still may. Inheriting the tool and the other settings is unchanged: that is decision 7e of the model plan | `a_new_operation_of_another_kind_does_not_take_a_through_cut_depth` in `src/shapes/ops/tests.rs` |
+| P1-1 | The body of *Export G-code* scrolls between the header and the buttons, so Export… and Cancel stay on screen at 1354 × 640 | A new "export with warnings" case and a "below the window's bottom" rule in the dialog audit, `gui/src/audit.rs` |
+| H8 | The Flute card's wave row (size, every, shift) wraps, keeping each label with its field, so the right panel keeps its 440 points with a pattern on, in millimetres and inches | `a_flute_pattern_keeps_the_panel_width` in `gui/src/main.rs` |
+
+Not quick, and why:
+
+- **P0-2.** A tool's cutting length also changes generation (the pass plan, the single finishing pass, V-carve obstacles), so
+  seeding the starter tools changes G-code and golden files. The other half, a finding for an unknown length, is in
+  `src/checks.rs`, which an open PR owns.
+- **H7** (the air-cut summary's "10 mm above"), **P2-10** (one operation named in "outside the machine") and the **P1-4** tooltip
+  each touch a file an open PR owns, or need a new string in every locale.
+- **H2, H4, H5, H9–H11** need a design decision or a reproduction.
 
 ## Pending a real person
 

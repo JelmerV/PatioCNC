@@ -94,7 +94,7 @@ plan that should own it. *Owner* names a [workspace package](../../plans/workspa
 the finding. Otherwise it names a follow-up outside the layout work (core checks and CAM: [Ext 6](../../plans/editing.md),
 [R4.1](../../plans/cam.md#r41--structured-diagnostics-and-cancellation); model: [Q1, Q2](../../plans/workspace-layout.md#open-questions)).
 **These follow-ups are recommendations; the audit changed no code and no plan scope.** At the maintainer's request, three
-quick fixes followed on a separate branch: see [Quick fixes after the audit](#quick-fixes-after-the-audit).
+quick fixes followed in the same PR: see [Quick fixes after the audit](#quick-fixes-after-the-audit).
 
 ### P0: possible unsafe machining
 
@@ -363,8 +363,8 @@ without saying so, and that needs a state on the row (U3b) as much as a layout.
 
 ## Quick fixes after the audit
 
-After the recorded session the maintainer asked for the quick fixes. They are on branch `ai/workspace-audit-fixes`, from
-`main` at `12234c4`, each with a test that fails without it:
+After the recorded session the maintainer asked for the quick fixes. They were written on `main` at `12234c4` and merged
+into this branch with `main` at `918d4f0`. Each has a test that fails without it:
 
 | Finding | Fix | Test |
 |---|---|---|
@@ -375,10 +375,10 @@ After the recorded session the maintainer asked for the quick fixes. They are on
 Not quick, and why:
 
 - **P0-2.** A tool's cutting length also changes generation (the pass plan, the single finishing pass, V-carve obstacles), so
-  seeding the starter tools changes G-code and golden files. The other half, a finding for an unknown length, is in
-  `src/checks.rs`, which an open PR owns.
+  seeding the starter tools changes G-code and golden files. The other half, a finding for an unknown length, belongs to the
+  Ext 6 check registry in `src/checks.rs`.
 - **H7** (the air-cut summary's "10 mm above"), **P2-10** (one operation named in "outside the machine") and the **P1-4** tooltip
-  each touch a file an open PR owns, or need a new string in every locale.
+  each touch a file another PR was changing (#201), or need a new string in every locale.
 - **H2, H4, H5, H9–H11** need a design decision or a reproduction.
 
 ## Pending a real person

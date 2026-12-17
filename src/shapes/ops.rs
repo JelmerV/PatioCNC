@@ -473,8 +473,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         p.depth = 3.0;
         p.lift = None;
     }
-    // a through-cut is never carried into another kind of operation: a pocket, a V-carve or a drill that follows an outline cut
-    // through the stock would go through the board too, and nothing would say so (U0 audit P0-1); another profile may
+    // a through-cut is not carried into another kind: a pocket after an outline would cut through the board (U0 audit P0-1)
     let same_family = p.kind == base_kind || (p.kind.is_profile() && base_kind.is_profile());
     if !same_family && d.stock.t > 0.0 && p.depth >= d.stock.t - 1e-9 {
         p.depth = default_op_params("").depth.min(d.stock.t / 2.0);

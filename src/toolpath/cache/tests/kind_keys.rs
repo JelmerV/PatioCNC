@@ -1,4 +1,4 @@
-//! The prepare keys of the kinds ported in the later Ext 7c families (Inlay and Plug, Relief and Photo): a setting the kind does not use keeps the key, one it uses
+//! The prepare keys of the kinds ported in the later Ext 7c families (Inlay and Plug, Relief and Photo, Flute, Bore): a setting the kind does not use keeps the key, one it uses
 //! changes it.
 use super::super::*;
 use crate::model::{CustomFeeds, OpParams, Operation};
@@ -315,6 +315,47 @@ fn a_flute_is_keyed_by_the_settings_it_uses() {
                 })
             }),
         ),
+    ];
+    assert_keyed_by(&base, unused, used);
+}
+
+/// A bore is keyed by its resolved settings (the last kind ported).
+#[test]
+fn a_bore_is_keyed_by_the_settings_it_uses() {
+    let mut base = one_op_project(OpKind::Bore, "flat", None);
+    base.loops[0] =
+        crate::shapes::new_circle([20.0, 20.0], 6.0, crate::ids::OperationId::from_wire(1));
+    base.loops[0].id = crate::ids::ObjectId::from_wire(1);
+    let unused: Vec<(&str, Edit)> = vec![
+        (
+            "tabs, lead and corners",
+            Box::new(|p| {
+                p.tabs = true;
+                p.lead = Some(1.0);
+                p.corners = Some("dogbone".into());
+            }),
+        ),
+        (
+            "a leftover second tool and its feeds",
+            Box::new(|p| {
+                p.tool2 = Some(p.tool.clone());
+                p.custom2 = feeds(321.0);
+            }),
+        ),
+        (
+            "helix diameter and wall stock",
+            Box::new(|p| {
+                p.helix_d = Some(150.0);
+                p.w_leave = Some(0.2);
+            }),
+        ),
+    ];
+    let used: Vec<(&str, Edit)> = vec![
+        ("helix angle", Box::new(|p| p.helix_a = Some(8.0))),
+        ("cut direction", Box::new(|p| p.dir = "conv".into())),
+        ("feeds", Box::new(|p| p.custom = feeds(321.0))),
+        ("pass depth", Box::new(|p| p.pass_depth = Some(0.5))),
+        ("pause", Box::new(|p| p.pause = Some(String::new()))),
     ];
     assert_keyed_by(&base, unused, used);
 }

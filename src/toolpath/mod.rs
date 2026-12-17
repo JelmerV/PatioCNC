@@ -1420,7 +1420,7 @@ pub(crate) mod tests {
             length_offset: None,
         };
         let mut b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
-        b.tool(0, 5.0);
+        b.tool(crate::role::ToolRole::Main, 5.0);
         b.rapid(Some(10.0), Some(10.0), None, MoveKind::Approach);
         b.feed(None, None, Some(-1.0), 300.0, MoveKind::Plunge);
         b.pn = 1;
@@ -1464,7 +1464,7 @@ pub(crate) mod tests {
             arcs: emit::ArcOut::LINES,
         };
         let mut ts = ToolSt::default();
-        e.emit_op(&mut ts, &path, &[Some((tool, None)), None, None]);
+        e.emit_op(&mut ts, &path, &strategy::ResolvedTools::main(tool));
         assert_eq!(e.troch.len(), 1);
         let (from, to) = e.troch[0];
         assert!(

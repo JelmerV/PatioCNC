@@ -3,12 +3,15 @@ use super::super::geom::{clean_paths, off, off_raw, path_f, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::{cut, mk_jobs_cancel, Job, OpCtx};
 use super::super::{num, to_fixed, ToolGeo};
-use super::{custom_feeds_note, jobs_bytes, prepare_cut, OpInput, Planned, Prepared, Strategy};
+use super::{
+    custom_feeds_note, jobs_bytes, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy,
+};
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::modes::CutDir;
 use crate::opkind::OpKind;
+use crate::role::ToolRole;
 
 pub(in crate::toolpath) struct Inlay;
 
@@ -332,7 +335,7 @@ impl Strategy for Inlay {
             // 1. flat end mill clears the floor, up to where the walls begin
             if !ready.flat_jobs.is_empty() {
                 let mut jobs = ready.flat_jobs.clone();
-                b.tool(1, ready.sz);
+                b.tool(ToolRole::Second, ready.sz);
                 b.op_comment(format!(
                     "Operation {}: {}, clear the floor, {}",
                     k + 1,
@@ -346,7 +349,7 @@ impl Strategy for Inlay {
                 }
             }
             // 2. V-bit cuts the sloped walls
-            b.tool(0, ready.sz);
+            b.tool(ToolRole::Main, ready.sz);
             b.op_comment(format!(
                 "Operation {}: {}, sloped walls, {}",
                 k + 1,
@@ -365,7 +368,7 @@ impl Strategy for Inlay {
             );
         } else {
             // 1. V-bit carves the sloped sides of the plug
-            b.tool(0, ready.sz);
+            b.tool(ToolRole::Main, ready.sz);
             b.op_comment(format!(
                 "Operation {}: {}, sloped sides, {}",
                 k + 1,
@@ -385,7 +388,7 @@ impl Strategy for Inlay {
             // 2. flat end mill cuts the plug out, through the stock
             if !ready.flat_jobs.is_empty() {
                 let mut jobs = ready.flat_jobs.clone();
-                b.tool(1, ready.sz);
+                b.tool(ToolRole::Second, ready.sz);
                 b.op_comment(format!(
                     "Operation {}: {}, cut out through the stock, {}",
                     k + 1,
@@ -405,11 +408,11 @@ impl Strategy for Inlay {
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,
-            tools: [
-                Some((ready.vtool.clone(), None)),
-                Some((ready.ftool.clone(), None)),
+            tools: ResolvedTools::main(ready.vtool.clone()).with(
+                ToolRole::Second,
+                ready.ftool.clone(),
                 None,
-            ],
+            ),
             notes: vec![],
             marks,
             lead_skipped,

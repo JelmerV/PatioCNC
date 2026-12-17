@@ -9,12 +9,13 @@
 //! Ported so far: Draw ([`DrawSettings`]) and Drill ([`CommonCutSettings`], the values `prepare_cut` reads for every cutting kind,
 //! plus [`DrillSettings`]) in Ext 7b; Profile ([`ProfileSettings`]) and Pocket ([`PocketSettings`]), which share how their walls
 //! are cut ([`WallSettings`]), then V-carve ([`VCarveSettings`]), Inlay and Plug ([`InlaySettings`]), Relief
-//! ([`ReliefSettings`]), Photo ([`PhotoSettings`]) and Flute ([`FluteSettings`]) in Ext 7c. Bore, the one kind left, is resolved to
-//! its [`CommonCutSettings`]; its strategy still reads the rest from `OpInput::params` until it is ported ([`is_ported`]).
+//! ([`ReliefSettings`]), Photo ([`PhotoSettings`]), Flute ([`FluteSettings`]) and Bore ([`BoreSettings`]) in Ext 7c: every
+//! kind. Every strategy reads its settings and tools only through its [`ResolvedOp`]
+//! (`opsettings::tests::strategies_read_only_resolved_settings`).
 //!
-//! [`resolve`] is a function of its three arguments only. For a ported kind the operation's prepare key
-//! (`toolpath::cache::prep_key`) hashes the [`ResolvedOp`] in place of those arguments' operation settings and tools, so a value
-//! the kind does not use no longer invalidates it; for the other kinds it hashes the arguments. It is called only by
+//! [`resolve`] is a function of its three arguments only. The operation's prepare key (`toolpath::cache::prep_key`) hashes the
+//! [`ResolvedOp`] in place of those arguments' operation settings and tools, so a value the kind does not use does not invalidate
+//! it. It is called only by
 //! `toolpath::input::resolve`, once per operation and generation (`opsettings::tests::settings_are_resolved_once`).
 use crate::i18n::tr_f;
 use crate::model::{CustomFeeds, Limits, OpParams, Tool};
@@ -47,27 +48,8 @@ pub fn custom_feeds(cf: &CustomFeeds, tool: &Tool, limits: &Limits) -> (Tool, St
     (limits.hold(&asked), limits.hold_text(&asked))
 }
 
-/// The kinds whose strategies read their settings and tools only through their [`ResolvedOp`]: their prepare key hashes it in
-/// place of `OpInput::params` and `OpInput::tools` (`toolpath::input::OpInput`'s serialization).
-pub fn is_ported(kind: OpKind) -> bool {
-    matches!(
-        kind,
-        OpKind::Draw
-            | OpKind::Drill
-            | OpKind::Outside
-            | OpKind::Inside
-            | OpKind::Online
-            | OpKind::Pocket
-            | OpKind::VCarve
-            | OpKind::Inlay
-            | OpKind::Plug
-            | OpKind::Relief
-            | OpKind::Photo
-            | OpKind::Flute
-    )
-}
-
-/// An operation's settings as a cut uses them. Serialized only into the prepare key of a ported kind ([`is_ported`]).
+/// An operation's settings as a cut uses them. Serialized into the operation's prepare key in place of its authored settings and
+/// tools.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ResolvedOp {
     pub common: CommonSettings,
@@ -97,9 +79,7 @@ pub enum KindSettings {
     VCarve(Box<CommonCutSettings>, Box<VCarveSettings>),
     /// Inlay pocket and inlay plug.
     Inlay(Box<CommonCutSettings>, Box<InlaySettings>),
-    /// A cutting kind Ext 7c has not ported yet (Bore): only what `prepare_cut` reads for every cutting kind
-    /// is resolved; its strategy reads the rest from `OpInput::params`.
-    Cut(Box<CommonCutSettings>),
+    Bore(Box<CommonCutSettings>, BoreSettings),
     Relief(Box<ReliefSettings>),
     Photo(Box<PhotoSettings>),
     Flute(Box<FluteSettings>),
@@ -294,6 +274,13 @@ pub struct HatchSettings {
     pub outline: bool,
 }
 
+/// A Bore operation's own settings beside its [`CommonCutSettings`] (whose `pass` sets its depth passes).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoreSettings {
+    /// The helix's steepest descent, degrees: the operation's when positive, else 3; 0.5 to 45.
+    pub angle: f64,
+}
+
 /// A Drill operation's own settings beside its [`CommonCutSettings`] (whose `pass` is the peck).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DrillSettings {
@@ -377,7 +364,16 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
             let c = cut(p, tools, env, z0)?;
             KindSettings::Inlay(Box::new(c), Box::new(inlay::resolve(p, tools, env)))
         }
-        OpKind::Bore => KindSettings::Cut(Box::new(cut(p, tools, env, z0)?)),
+        OpKind::Bore => KindSettings::Bore(
+            Box::new(cut(p, tools, env, z0)?),
+            BoreSettings {
+                angle: p
+                    .helix_a
+                    .filter(|v| *v > 0.0)
+                    .unwrap_or(3.0)
+                    .clamp(0.5, 45.0),
+            },
+        ),
         OpKind::Relief => KindSettings::Relief(Box::new(relief::relief(p, tools, env, &common))),
         OpKind::Photo => KindSettings::Photo(Box::new(relief::photo(p, tools, env, &common))),
         OpKind::Flute => KindSettings::Flute(Box::new(flute::resolve(p, tools, env, &common)?)),
@@ -588,7 +584,7 @@ impl ResolvedOp {
             | KindSettings::Pocket(c, _)
             | KindSettings::VCarve(c, _)
             | KindSettings::Inlay(c, _)
-            | KindSettings::Cut(c) => Some(c.as_ref()),
+            | KindSettings::Bore(c, _) => Some(c.as_ref()),
             KindSettings::Draw(_)
             | KindSettings::Relief(_)
             | KindSettings::Photo(_)
@@ -649,6 +645,12 @@ impl ResolvedOp {
     pub fn draw(&self) -> Option<&DrawSettings> {
         match &self.kind {
             KindSettings::Draw(d) => Some(d.as_ref()),
+            _ => None,
+        }
+    }
+    pub fn bore(&self) -> Option<(&CommonCutSettings, &BoreSettings)> {
+        match &self.kind {
+            KindSettings::Bore(c, b) => Some((c.as_ref(), b)),
             _ => None,
         }
     }

@@ -1,4 +1,4 @@
-//! The kinds ported to resolved settings in the later Ext 7c families: after an edit of any of their settings, used or not by
+//! The kinds ported to resolved settings in the later Ext 7c families (Inlay and Plug, Relief and Photo, Flute, Bore): after an edit of any of their settings, used or not by
 //! their kind, the cached generation equals one without a cache. Split from `cache_inputs.rs`, whose helpers it shares.
 use super::cache::golden_machine;
 use super::cache_inputs::{assert_cached_follows_each_edit, Edit};
@@ -370,4 +370,74 @@ fn cached_matches_uncached_when_each_flute_setting_changes() {
         ),
     ];
     assert_cached_follows_each_edit("flute settings", &base, edits);
+}
+
+/// Bore is keyed by its resolved settings (Ext 7c, the last kind ported): after an edit of any of its settings, used or not, the
+/// cached generation equals the uncached one.
+#[test]
+fn cached_matches_uncached_when_each_bore_setting_changes() {
+    let mut f = shapes::blank_project();
+    let d = &mut f.data;
+    machines::apply_to_project(d, &golden_machine());
+    let flat = tool_id(d, "flat");
+    let mut p = shapes::default_op_params(&flat);
+    p.kind = OpKind::Bore;
+    p.depth = 4.0;
+    d.ops.push(Operation {
+        name: String::new(),
+        id: OperationId::from_wire(1).unwrap(),
+        p,
+    });
+    for (i, (c, r)) in [([20.0, 20.0], 6.0), ([50.0, 20.0], 2.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut l = shapes::new_circle(c, r, OperationId::from_wire(1));
+        l.id = ObjectId::from_wire(i as u64 + 1);
+        d.loops.push(l);
+    }
+    d.sid = 2;
+    d.oid = 2;
+    let base = f.data;
+    assert!(generate(&base, Units::Metric).unwrap().lines.len() > 20);
+    let edits: Vec<(&str, Edit)> = vec![
+        ("helix angle", Box::new(|d| d.ops[0].p.helix_a = Some(10.0))),
+        ("direction", Box::new(|d| d.ops[0].p.dir = "conv".into())),
+        (
+            "pass depth",
+            Box::new(|d| d.ops[0].p.pass_depth = Some(0.7)),
+        ),
+        (
+            "pause",
+            Box::new(|d| d.ops[0].p.pause = Some("Check".into())),
+        ),
+        (
+            "feeds held by the machine",
+            Box::new(|d| {
+                d.ops[0].p.custom = Some(CustomFeeds {
+                    feed: Some(90000.0),
+                    ..Default::default()
+                });
+                d.machine.as_mut().unwrap().feed_max = Some(2000.0);
+            }),
+        ),
+        (
+            "helix diameter, tabs and corners (unused)",
+            Box::new(|d| {
+                let p = &mut d.ops[0].p;
+                p.helix_d = Some(150.0);
+                p.tabs = true;
+                p.corners = Some("dogbone".into());
+            }),
+        ),
+        (
+            "a V-bit",
+            Box::new(|d| d.ops[0].p.tool = tool_id(&d.clone(), "vbit")),
+        ),
+        (
+            "bore to drill",
+            Box::new(|d| d.ops[0].p.kind = OpKind::Drill),
+        ),
+    ];
+    assert_cached_follows_each_edit("bore settings", &base, edits);
 }

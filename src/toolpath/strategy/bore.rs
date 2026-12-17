@@ -11,10 +11,12 @@
 use super::super::geom::nearest_order;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::ToolGeo;
-use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, Strategy};
+use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy};
 use crate::i18n::tr_f;
 use crate::model::Tool;
+use crate::modes::CutDir;
 use crate::opkind::OpKind;
+use crate::role::ToolRole;
 
 pub(in crate::toolpath) struct Bore;
 
@@ -133,7 +135,7 @@ impl Strategy for Bore {
     }
 
     fn prepare(&self, input: &OpInput, _cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (o, k) = (&input.params, input.k);
+        let k = input.k;
         let pre = format!("Op {}: ", k + 1);
         let mut notes = Vec::new();
         let Some(setup) = prepare_cut(input, OpKind::Bore, "", &mut notes)? else {
@@ -143,12 +145,12 @@ impl Strategy for Bore {
         if setup.geo.z_full > 1e-9 {
             return Err(tr_f("Operation {n}: Bore needs a flat end mill (a V-bit or a ball nose is narrower at its tip, so the hole would not come out to size); choose one, or use Pocket", &[("n", &(k + 1))]).into());
         }
+        let (cut, bore) = input
+            .resolved()?
+            .bore()
+            .ok_or_else(|| GenError::Failed(format!("internal: Op {}: no bore settings", k + 1)))?;
         let dia = setup.tool.dia;
-        let angle = o
-            .helix_a
-            .filter(|v| *v > 0.0)
-            .unwrap_or(3.0)
-            .clamp(0.5, 45.0);
+        let angle = bore.angle;
         // each ring must overlap the one before, whatever the tool's stepover says
         let step = (dia * setup.tool.so / 100.0).min(0.9 * dia);
         let pass = -setup.zs.first().copied().unwrap_or(-setup.depth);
@@ -236,7 +238,7 @@ impl Strategy for Bore {
                 pass,
                 angle,
                 // climb milling the inside of a hole with a clockwise spindle goes round counter-clockwise
-                ccw: o.dir != "conv",
+                ccw: cut.dir != CutDir::Conventional,
                 z0: setup.z0,
                 sz: setup.sz,
             })),
@@ -259,7 +261,8 @@ impl Strategy for Bore {
         let BorePrep::Ready(r) = bp else {
             return Ok(Planned::empty(from));
         };
-        let (o, k) = (&input.params, input.k);
+        let k = input.k;
+        let pause = input.resolved()?.common.pause.as_deref();
         // each hole starts on its helix, at the point towards +X: the nearest start next, from where the tool is
         let starts: Vec<[f64; 2]> = r
             .holes
@@ -268,7 +271,7 @@ impl Strategy for Bore {
             .collect();
         let feed = r.tool.feed;
         let mut b = PathBuilder::new(k, from);
-        b.tool(0, r.sz);
+        b.tool(ToolRole::Main, r.sz);
         b.op_comment(op_header_comment(
             k,
             OpKind::Bore,
@@ -330,11 +333,11 @@ impl Strategy for Bore {
             b.feed(Some(off), None, None, feed, MoveKind::Link);
             b.rapid(None, None, Some(r.sz), MoveKind::Retract);
         }
-        b.pause(o.pause.as_deref(), k, r.sz);
+        b.pause(pause, k, r.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,
-            tools: [Some((r.tool.clone(), None)), None, None],
+            tools: ResolvedTools::main(r.tool.clone()),
             notes: vec![],
             marks,
             lead_skipped,

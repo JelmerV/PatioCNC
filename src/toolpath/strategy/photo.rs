@@ -1,11 +1,12 @@
 //! Photo V-carve operation: parallel variable-depth V-bit lines from a greyscale image.
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::{num, to_fixed, ToolGeo};
-use super::{custom_feeds_note, OpInput, Planned, Prepared, Strategy};
+use super::{custom_feeds_note, OpInput, Planned, Prepared, ResolvedTools, Strategy};
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::OpKind;
 use crate::opsettings::Lines;
+use crate::role::ToolRole;
 
 pub(in crate::toolpath) struct Photo;
 
@@ -190,7 +191,7 @@ impl Strategy for Photo {
         let dec = if imp { 4 } else { 3 };
         let fnum = move |v: f64| num(to_fixed(v / ku, dec));
         let mut b = PathBuilder::new(k, from);
-        b.tool(0, pp.sz);
+        b.tool(ToolRole::Main, pp.sz);
         b.op_comment(format!(
             "Operation {}: photo V-carve, {} {} {}, lines {} {} apart, up to {} {} deep",
             k + 1,
@@ -254,7 +255,7 @@ impl Strategy for Photo {
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,
-            tools: [Some((pp.tool.clone(), None)), None, None],
+            tools: ResolvedTools::main(pp.tool.clone()),
             notes: vec![],
             marks,
             lead_skipped,

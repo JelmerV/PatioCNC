@@ -9,7 +9,7 @@
 //!
 //! The coordinator ([`follow`]) runs them for an edit: the [`DependencyIndex`] finds the instances whose dependencies the edit
 //! touched ([`Touched::between`]), adds the instances that read their outputs, orders them topologically (ties by registry
-//! order, then key: the order is deterministic) and refuses a cycle before anything runs. It regenerates each against the
+//! order, then scope, then key: the order is deterministic) and refuses a cycle before anything runs. It regenerates each against the
 //! staged project, which then includes what the earlier ones made, within [`Limits`], and either applies every plan or, on
 //! cancellation, a cycle, a broken plan or a bound, none (the staged project is put back as it was). An instance that does
 //! not fit keeps its shapes and says why ([`Finding`]). The application commands (`commands::regen`) stage the edit on a
@@ -334,7 +334,7 @@ pub enum Bound {
 
 impl std::fmt::Display for CoordError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        use crate::i18n::{tr, tr_f};
+        use crate::i18n::{n_, tr, tr_f};
         let name = |i: &InstanceKey| {
             REGISTRY
                 .iter()
@@ -358,11 +358,23 @@ impl std::fmt::Display for CoordError {
                 "{name} could not follow this change ({reason}). Nothing changed.",
                 &[("name", &name(instance)), ("reason", reason)],
             )),
-            CoordError::Invalid { instance, .. } | CoordError::NotOwned { instance, .. } => {
-                f.write_str(&tr_f(
-                    "{name} tried to change a shape it did not make. Nothing changed.",
-                    &[("name", &name(instance))],
-                ))
+            CoordError::Invalid { instance, .. } => f.write_str(&tr_f(
+                "{name} tried to change a shape it did not make. Nothing changed.",
+                &[("name", &name(instance))],
+            )),
+            CoordError::NotOwned { instance, what } => {
+                let msg = match what {
+                    Owned::Operation(_) => n_(
+                        "{name} tried to change an operation that is not its own. Nothing changed.",
+                    ),
+                    Owned::Group(_) => n_(
+                        "{name} tried to change a group of shapes that is not its own. Nothing changed.",
+                    ),
+                    Owned::Relief => n_(
+                        "{name} tried to change the relief, which is not its own. Nothing changed.",
+                    ),
+                };
+                f.write_str(&tr_f(msg, &[("name", &name(instance))]))
             }
             CoordError::Params { instance, reason } => f.write_str(&tr_f(
                 "These settings do not fit {name} ({reason}). Nothing changed.",

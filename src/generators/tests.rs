@@ -485,3 +485,4 @@ fn a_refused_edit_puts_back_added_and_removed_members_with_their_tabs() {
 }
 
 mod contract;
+mod owned;

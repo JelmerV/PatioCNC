@@ -90,7 +90,7 @@ pub struct Checker<'a> {
     stale: [bool; 3],
     /// The park's lift to its height has been matched; its move across comes next.
     lifted: bool,
-    err: Option<String>,
+    err: Option<crate::verify::Failure>,
     /// Moves found in the machine's own start and end code (not checked).
     pub machine_moves: usize,
     /// Text moves checked (for the tests).
@@ -231,8 +231,10 @@ impl<'a> Checker<'a> {
 
     fn fail(&mut self, m: &TextMove, why: String) {
         if self.err.is_none() {
-            self.err = Some(tr_f("G-code line {line} ({text}): {why} Export stopped: the post does not write the program's moves (check its move templates).",
-                                 &[("line", &m.line), ("text", &m.text.trim()), ("why", &why)]));
+            let text = tr_f("G-code line {line} ({text}): {why} Export stopped: the post does not write the program's moves (check its move templates).",
+                                 &[("line", &m.line), ("text", &m.text.trim()), ("why", &why)]);
+            // the line only: the event is not taken from the post's source map, which a broken post could get wrong
+            self.err = Some(crate::verify::Failure::at_line(m.line, text));
         }
     }
 
@@ -414,14 +416,18 @@ impl<'a> Checker<'a> {
     }
 
     /// The first mismatch; or, when the text ended, a program move that never came (one that goes somewhere).
-    pub fn finish(mut self) -> Result<(), String> {
+    pub fn finish(mut self) -> Result<(), crate::verify::Failure> {
         if let Some(e) = self.err.take() {
             return Err(e);
         }
         while let Some((j, want)) = self.next() {
             let w = self.apply(want.to());
             if !self.idle(&w) {
-                return Err(tr_f("The G-code ends before the program's move to {want} (mm, event {j}). Export stopped: the post does not write the program's moves (check its move templates).", &[("want", &mm(&w)), ("j", &j)]));
+                return Err(crate::verify::Failure {
+                    line: None,
+                    event: Some(j),
+                    text: tr_f("The G-code ends before the program's move to {want} (mm, event {j}). Export stopped: the post does not write the program's moves (check its move templates).", &[("want", &mm(&w)), ("j", &j)]),
+                });
             }
             self.take(j, &want, w);
         }
@@ -463,7 +469,7 @@ mod tests {
         let mut c = Checker::new(events, source, rb, Tol::new(rb, k));
         read(&lines, rb, &mut |f| c.fact(f));
         let n = c.checked;
-        c.finish().map(|_| n)
+        c.finish().map(|_| n).map_err(|e| e.text)
     }
     fn check(events: &[Event], text: &str) -> Result<usize, String> {
         check_with(events, text, &ReadBack::default(), 1.0, &[])

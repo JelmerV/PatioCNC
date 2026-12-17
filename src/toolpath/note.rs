@@ -174,8 +174,18 @@ note_codes! {
     FeedCapped => "machine.feed-capped", Machine;
 
     // ---- the independent read-back ----
-    /// A hazard the read-back found in the text.
-    ReadbackHazard => "verification.hazard", Verification;
+    /// A value in the text that is not a number. Do not run the program.
+    ReadbackNotANumber => "verification.not-a-number", Verification;
+    /// A cutting move while the spindle is off.
+    ReadbackSpindleOff => "verification.cut-spindle-off", Verification;
+    /// A cutting move with no feed rate set.
+    ReadbackNoFeed => "verification.cut-without-feed", Verification;
+    /// The spindle started without a speed.
+    ReadbackNoSpeed => "verification.spindle-without-speed", Verification;
+    /// A sideways move before the program has set the tool's height.
+    ReadbackNoFirstLift => "verification.no-first-lift", Verification;
+    /// The program ends with the spindle running.
+    ReadbackSpindleRunning => "verification.spindle-left-running", Verification;
     /// The text does not do what the program says (`crosscheck`).
     Crosscheck => "verification.crosscheck", Verification;
     /// A tool change of a tool-changer program is not safe (`verify::AtcCheck`).
@@ -590,11 +600,14 @@ impl Note {
             NoteCode::NoShapes | NoteCode::LinkedShape => Remedy::Shapes { op: self.op },
             // a kind no strategy of this version serves: nothing in the project fixes it
             NoteCode::UnknownKind => Remedy::Report,
+            // the machine's own start and end code holds the moves
+            NoteCode::UncheckedMachineMoves => Remedy::Machine,
             _ => match self.code.category() {
                 Category::Geometry => Remedy::Shapes { op: self.op },
                 Category::Stock => Remedy::Stock,
                 Category::Machine => Remedy::Machine,
-                Category::Post => Remedy::Post,
+                // the read-back judges the post's text: the post (or its properties) wrote it
+                Category::Post | Category::Verification => Remedy::Post,
                 Category::Internal => Remedy::Report,
                 Category::Operation if self.op.is_some() => Remedy::Shapes { op: self.op },
                 _ => Remedy::None,

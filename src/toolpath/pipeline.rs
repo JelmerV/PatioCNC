@@ -12,7 +12,8 @@
 //! 8. [`retime`]: with an acceleration set, the move times are what the machine really needs.
 //!
 //! Each stage takes what the previous ones made and nothing else. Cancellation is checked between stages and between operations (and
-//! inside `Strategy::prepare`); a prepared operation stays in the cache even when the generation is cancelled or fails later.
+//! inside `Strategy::prepare`); a prepared operation stays in the cache even when the generation is cancelled or fails later, but
+//! nothing computed after the cancellation is kept.
 use super::cache::{plan_key, prep_key, Cache, OpKey};
 use super::emit::{zero_offsets, zero_text, Em, ToolSt};
 use super::input::{self, OpEnv, OpInput, PlanEnv};
@@ -304,7 +305,11 @@ pub(super) fn prepare_ops<'a>(
         }
         cache.record_prep_run();
         let r = strat.prepare(&op.input, cancel).map(Arc::new);
-        // finished prepares stay in the cache even when another op cancels or fails
+        // a prepare that finished before the cancellation stays in the cache even when another op cancels or fails later; one
+        // that finished after it is not kept (a strategy that stopped early must not leave a partial result behind)
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         if let Ok(ref p) = r {
             cache.insert_prep(op.key, Arc::clone(p));
         }
@@ -391,12 +396,15 @@ pub(super) fn plan_and_emit(
             hit
         } else {
             cache.record_plan_run();
-            // a failed or cancelled plan is returned before it could be memoised
+            // a failed or cancelled plan is returned before it could be memoised, and so is one that finished after the cancellation
             let p = Arc::new(
                 strat
                     .plan(&prep, &op.input, from, cancel)
                     .map_err(|e| e.for_op(k, id))?,
             );
+            if cancel.is_cancelled() {
+                return Err(GenError::Cancelled);
+            }
             cache.insert_plan(op.key, op.plan_key, from, Arc::clone(&p));
             p
         };

@@ -600,7 +600,14 @@ pub fn generate_cached_with(
         return Err(GenError::Cancelled);
     }
     notes.extend(pipeline::verify(&program, &text, to)?);
+    if cancel.is_cancelled() {
+        return Err(GenError::Cancelled);
+    }
     let (time_min, cut_time_min) = pipeline::retime(&mut e.moves, &job.machine, e.time, e.tc);
+    // the last look: a generation cancelled at any point publishes no output, even a complete one
+    if cancel.is_cancelled() {
+        return Err(GenError::Cancelled);
+    }
     Ok(Output {
         lines: text.lines,
         source: text.source,

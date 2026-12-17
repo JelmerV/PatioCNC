@@ -336,7 +336,7 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
             (
                 design,
                 members,
-                fitted::reversed(&d.loops, g, rec),
+                fitted::reversed(&d.loops, g, rec).ok(),
                 p,
                 Some(key),
             )

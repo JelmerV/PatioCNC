@@ -124,6 +124,13 @@ stay ordinary shapes there; a project saved by an older version comes back witho
     outside cut it made, and whether it follows the thickness (O2).
   - `ReliefShapes { v, sources: Vec<ReliefSource>, params, inputs: u64 }`: each source shape's id with its height, profile
     and edge; the resolution and margin; a fingerprint of the inputs it was built from (for `stale`).
+  - `FitJoints { v, design, design_mm, groups, overrides, t, fp, last }` (approved by the maintainer, 2026-12-17; the
+    [fit-joints plan](fit-joints.md#as-a-generator-j4)): the design as drawn (each member's id, points and `rc`/`cr`/`el`),
+    the typed design thickness, one settings entry per thickness group (no `target_mm`: the stock), overrides by feature
+    key, the thickness last fitted at, a fingerprint of that output, and since version 2 the output itself (`last`: each
+    member's id and points in the design's frame), so finding where a set stands never depends on a later build fitting
+    the old design to the same points. `fp` and the override keys are written as 16 hex digits (a number is still read).
+    A version 1 record (no `last`) is read and becomes version 2 at the first refit that finds its set.
 - `TextSpec.path_src: Option<ObjectId>`: the shape a `Flow::Shape` text follows. `TextSpec.path` stays, as the outline it was
   last set along (older versions read it; the generator compares it with the source to know whether to follow).
 - Id normalization (`ids::normalize`) remaps `PlateRef`, `cut`, `ReliefSource` and `path_src` like manual tab references:

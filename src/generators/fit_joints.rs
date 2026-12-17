@@ -9,8 +9,10 @@
 //! the record and laid onto the members (each member's points against the same shape's, in order or, after a mirror,
 //! reversed), which finds a move, a turn by any angle and a mirror of the whole set. Every member keeps its id, operations,
 //! layer and tabs. A set that is not where its last shapes would be after such a move was changed by hand: it is detached
-//! (its group forgets the record, the shapes stay as they are) and the note says so; a set whose last shapes cannot be made
-//! again the same way (another version of the fit) keeps its shapes and its record, and says why. Features whose fit is
+//! (its group forgets the record, the shapes stay as they are) and the note says so. The record keeps the shapes of the
+//! last fit (version 2), so this never depends on fitting the old way again; only a version 1 record, which keeps none,
+//! has them made again, and when that gives other shapes (another version of the fit) the set keeps its shapes and its
+//! record, and says why. The first refit that finds such a set writes its record as version 2. Features whose fit is
 //! refused keep their drawn shape (`fit_joints::Outcome::Refused`); the note counts them.
 //!
 //! The commands that make a fitted set and fit it again with new settings are in `commands::fit_joints`; they share
@@ -31,8 +33,8 @@ use crate::fit_joints::{
 };
 use crate::i18n::{n_, tr, tr_n};
 use crate::model::{
-    DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth, Generated,
-    LoopData, ProjectData, ShapeGroup,
+    DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth, FittedShape,
+    Generated, LoopData, ProjectData, ShapeGroup, FIT_VERSION,
 };
 use crate::settings::Values;
 
@@ -282,6 +284,35 @@ fn drawn(l: &LoopData) -> DrawnShape {
     }
 }
 
+/// Fitted shapes as the record keeps them (`FitRecord::last`).
+fn kept(loops: &[LoopData]) -> Vec<FittedShape> {
+    loops
+        .iter()
+        .map(|l| FittedShape {
+            id: l.id,
+            pts: l.pts.clone(),
+        })
+        .collect()
+}
+
+/// The shapes the record says the set was last fitted to, in the design's frame; `None` when it keeps none (a version 1
+/// record) or they are not one for each drawn shape.
+fn kept_last(rec: &FitRecord) -> Option<Vec<LoopData>> {
+    let same = rec.last.len() == rec.design.len()
+        && rec.last.iter().zip(&rec.design).all(|(a, b)| a.id == b.id);
+    (same && !rec.last.is_empty()).then(|| {
+        rec.last
+            .iter()
+            .map(|s| LoopData {
+                id: s.id,
+                c: 1,
+                pts: s.pts.clone(),
+                ..LoopData::default()
+            })
+            .collect()
+    })
+}
+
 /// The fingerprint of fitted shapes: their points, in order.
 fn fingerprint(loops: &[LoopData]) -> u64 {
     crate::fingerprint::of(&loops.iter().map(|l| &l.pts).collect::<Vec<_>>())
@@ -321,13 +352,14 @@ pub fn make(
     let done = memo::fitted(&design, &p, stock_t);
     let out = &done.fitted;
     let empty = FitRecord {
-        v: crate::model::generated::V1,
+        v: FIT_VERSION,
         design: design.iter().map(drawn).collect(),
         design_mm: None,
         groups: Vec::new(),
         overrides: Vec::new(),
         t: stock_t,
         fp: fingerprint(&out.loops),
+        last: kept(&out.loops),
     };
     let rec = with_params(&empty, &p);
     let shapes = design
@@ -415,7 +447,7 @@ fn pairs(
 /// The frame that lays `last` (the shapes the set made last time, in the design's frame) onto `now` (its members, in the
 /// same order): a move and a turn with the points in order, or a mirror with them reversed (`shapes::mirror_x` keeps a
 /// closed shape running the same way round). Least squares over every point, so the rounding of turned points to whole µm
-/// averages out; every point must then lie within [`FINE`]. `None`: the set was changed by hand.
+/// averages out; every point must then lie within [`FINE`]. `None`: the set was changed since.
 fn locate(last: &[LoopData], now: &[&LoopData]) -> Option<Frame> {
     if last.len() != now.len() {
         return None;
@@ -468,21 +500,63 @@ fn locate(last: &[LoopData], now: &[&LoopData]) -> Option<Frame> {
     None
 }
 
-/// Whether the members of set `g` (record `rec`, among `loops`) run the other way round from the shapes the set made last
-/// time, as a mirror leaves them: the members' points are then those shapes' points in reverse order. `None` when the set
-/// does not stand where its last shapes would after a move, a turn or a mirror (changed by hand). What the joints overlay
-/// needs to put the features of the drawn design on the members.
-pub fn reversed(loops: &[LoopData], g: &ShapeGroup, rec: &FitRecord) -> Option<bool> {
-    if !(rec.t > 0.0) {
-        return None;
+/// Why a fitted set cannot be found where it stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lost {
+    /// A member is not where the shapes of the last fit would be after a move, a turn or a mirror of the whole set: it was
+    /// changed since.
+    Changed,
+    /// A record without its last shapes (version 1) whose last fit this build does not make the same way, or that does not
+    /// say what thickness it was fitted to.
+    Unknown,
+}
+
+impl Lost {
+    /// The reason, as the Fit joints window says it.
+    pub fn text(self) -> &'static str {
+        match self {
+            Lost::Changed => tr("These shapes were changed since their joints were fitted, so they cannot be fitted again from the design as drawn."),
+            Lost::Unknown => tr("These joints were fitted by another version, and the record does not say how the shapes were left: they cannot be fitted again from the design as drawn."),
+        }
     }
-    let last = memo::fitted(&design_of(rec), &params_of(rec), rec.t);
+}
+
+/// Where set `g` (record `rec`, members among `loops`) stands: its members in the design's order and the frame that lays
+/// the shapes of its last fit onto them. The last shapes are the record's (version 2); a version 1 record keeps none, so
+/// they are made again from the design at the thickness it was fitted to, and count only when their fingerprint is the
+/// record's.
+fn stand<'a>(
+    loops: &'a [LoopData],
+    g: &ShapeGroup,
+    rec: &FitRecord,
+) -> Result<(Vec<&'a LoopData>, Frame), Lost> {
     let now: Option<Vec<&LoopData>> = rec
         .design
         .iter()
         .map(|s| loops.iter().find(|l| l.id == s.id && l.grp == Some(g.id)))
         .collect();
-    locate(&last.fitted.loops, &now?).map(|f| f.reversed)
+    let found = |last: &[LoopData]| now.and_then(|now| locate(last, &now).map(|f| (now, f)));
+    if let Some(last) = kept_last(rec) {
+        return found(&last).ok_or(Lost::Changed);
+    }
+    if !(rec.t > 0.0) {
+        return Err(Lost::Unknown);
+    }
+    let last = memo::fitted(&design_of(rec), &params_of(rec), rec.t);
+    let last = &last.fitted.loops;
+    found(last).ok_or(if fingerprint(last) == rec.fp {
+        Lost::Changed
+    } else {
+        Lost::Unknown
+    })
+}
+
+/// Whether the members of set `g` (record `rec`, among `loops`) run the other way round from the shapes the set made last
+/// time, as a mirror leaves them: the members' points are then those shapes' points in reverse order. An error when the
+/// set does not stand where its last shapes would after a move, a turn or a mirror. What the joints overlay needs to put
+/// the features of the drawn design on the members.
+pub fn reversed(loops: &[LoopData], g: &ShapeGroup, rec: &FitRecord) -> Result<bool, Lost> {
+    stand(loops, g, rec).map(|(_, f)| f.reversed)
 }
 
 /// `v` as 0, 1 or -1 when it is that within rounding.
@@ -509,40 +583,35 @@ pub(crate) fn refit(
     stock_t: f64,
     new: Option<&FitParams>,
 ) -> Result<RegenPlan, RegenError> {
-    if !(rec.t > 0.0) {
-        return Err(unfit(tr(
-            "The fitted joints cannot be fitted again: their record does not say what thickness they were fitted to. They stay as they were.",
-        )));
-    }
     let design = design_of(rec);
     let old = params_of(rec);
-    // the shapes of the last fit: kept from when it was made, so a drag of the thickness fits once a frame
-    let last = memo::fitted(&design, &old, rec.t);
-    let last = &last.fitted;
-    let now: Option<Vec<&LoopData>> = rec
-        .design
-        .iter()
-        .map(|s| loops.iter().find(|l| l.id == s.id && l.grp == Some(g.id)))
-        .collect();
-    let Some((now, frame)) = now.and_then(|now| locate(&last.loops, &now).map(|f| (now, f))) else {
-        if fingerprint(&last.loops) != rec.fp {
+    let (now, frame) = match stand(loops, g, rec) {
+        Ok(found) => found,
+        Err(Lost::Unknown) if !(rec.t > 0.0) => {
+            return Err(unfit(tr(
+                "The fitted joints cannot be fitted again: their record does not say what thickness they were fitted to. They stay as they were.",
+            )));
+        }
+        Err(Lost::Unknown) => {
             return Err(unfit(tr(
                 "The fitted joints cannot be recognised (they were fitted by another version): they stay as they were.",
             )));
         }
-        // changed by hand: the set is detached and its shapes stay as they are
-        return Ok(RegenPlan {
-            group: Some(ShapeGroup {
-                generated: None,
-                ..g.clone()
-            }),
-            notes: vec![tr_n(
-                rec.design.len() as u64,
-                "A fitted set of {n} shape was changed since it was fitted: its joints were not fitted again.",
-                "A fitted set of {n} shapes was changed since it was fitted: its joints were not fitted again.",
-            )],
-            ..RegenPlan::default()
-        });
+        // changed since: the set is detached and its shapes stay as they are
+        Err(Lost::Changed) => {
+            return Ok(RegenPlan {
+                group: Some(ShapeGroup {
+                    generated: None,
+                    ..g.clone()
+                }),
+                notes: vec![tr_n(
+                    rec.design.len() as u64,
+                    "A fitted set of {n} shape was changed since it was fitted: its joints were not fitted again.",
+                    "A fitted set of {n} shapes was changed since it was fitted: its joints were not fitted again.",
+                )],
+                ..RegenPlan::default()
+            });
+        }
     };
     let p = match new {
         Some(p) => {
@@ -570,8 +639,10 @@ pub(crate) fn refit(
         }));
     }
     let record = FitRecord {
+        v: FIT_VERSION,
         t: stock_t,
         fp: fingerprint(&out.loops),
+        last: kept(&out.loops),
         ..with_params(rec, &p)
     };
     plan.group = Some(ShapeGroup {

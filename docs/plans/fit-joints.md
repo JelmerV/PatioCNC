@@ -127,6 +127,15 @@ moved alone detaches it, as a hand edit does (boxes locate each plate on its own
 designs rearranged for nesting should keep following). The explicit refit (`commands::fit_joints::refit_set`) takes the
 settings directly, not through a form. Copies are loose (as the box); a Part made from the whole set keeps its record.
 
+Record version 2 (maintainer decisions, 2026-12-17). The record also keeps the shapes as last fitted (`last`: id and
+points of each member, in the design's frame). A refit lays those onto the members to find the set, then fits the stored
+design at the new thickness and stores the new output, so a later build whose fit moves a point differently still finds
+the sets an earlier one made; the "fitted by another version" dead end is left only for version 1 records, which keep no
+last shapes: their last fit is made again once, the old way, and the first refit that finds the set writes version 2. The
+fingerprint `fp` and the override keys are written as 16 hex digits (`model::generated::hex64`; the numbers version 1
+wrote are still read). An older build drops a record of a version it does not know, and with it the drawn design: accepted
+([compatibility policy](../legacy.md)).
+
 ### Interface (J5)
 
 - **Fit joints…** (a registered shape tool on the selection, or on an imported group): shows what was found ("3.0 mm design,

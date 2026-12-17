@@ -189,7 +189,7 @@ fn a_record_in_a_part_holds_against_the_parts_shapes() {
 
 fn fitted(ids: &[u64]) -> Generated {
     Generated::FitJoints(FitRecord {
-        v: V1,
+        v: FIT_VERSION,
         design: ids
             .iter()
             .map(|id| DrawnShape {
@@ -218,6 +218,13 @@ fn fitted(ids: &[u64]) -> Generated {
         }],
         t: 6.0,
         fp: 0xdead_beef_dead_beef,
+        last: ids
+            .iter()
+            .map(|id| FittedShape {
+                id: ObjectId::from_wire(*id),
+                pts: vec![0, 0, 10_100, 0, 10_100, 10_000, 0, 10_000],
+            })
+            .collect(),
     })
 }
 
@@ -226,7 +233,9 @@ fn a_fitted_set_is_tagged_versioned_and_writes_only_what_it_has() {
     let g = group(3, Some(fitted(&[7, 8])));
     let json = serde_json::to_value(&g).unwrap();
     let r = &json["generated"];
-    assert_eq!((&r["kind"], &r["v"]), (&"fit_joints".into(), &1.into()));
+    assert_eq!((&r["kind"], &r["v"]), (&"fit_joints".into(), &2.into()));
+    assert_eq!(r["last"][1]["id"], 8);
+    assert_eq!(r["last"][0]["pts"][2], 10_100);
     assert_eq!(r["design"][1]["id"], 8);
     assert_eq!(r["design"][0]["rc"], 0.0);
     assert!(r["design"][0].get("cr").is_none());
@@ -242,7 +251,7 @@ fn a_fitted_set_is_tagged_versioned_and_writes_only_what_it_has() {
         serde_json::json!({"key": "ffffffffffffffff", "off": true})
     );
     assert_eq!(r["fp"], "deadbeefdeadbeef");
-    // the numbers written before read to the same values
+    // the numbers version 1 wrote read to the same values
     let mut old = json.clone();
     old["generated"]["overrides"][0]["key"] = u64::MAX.into();
     old["generated"]["fp"] = 0xdead_beef_dead_beef_u64.into();
@@ -260,13 +269,26 @@ fn a_fitted_set_is_tagged_versioned_and_writes_only_what_it_has() {
         panic!("a fitted set")
     };
     (bare.design_mm, bare.groups, bare.overrides) = (None, Vec::new(), Vec::new());
+    bare.last.clear();
     let json = serde_json::to_value(Generated::FitJoints(bare)).unwrap();
-    for k in ["design_mm", "groups", "overrides"] {
+    for k in ["design_mm", "groups", "overrides", "last"] {
         assert!(json.get(k).is_none(), "{k}: {json}");
     }
+    // a version 1 record (as written before `last`) is read, without last shapes
+    let v1 = serde_json::json!({"id": 3, "name": "Box", "generated": {
+        "kind": "fit_joints", "v": 1, "t": 6.0, "fp": 12345,
+        "design": [{"id": 7, "pts": [0, 0, 10000, 0, 10000, 10000]}],
+        "overrides": [{"key": 9, "off": true}],
+    }});
+    let old: ShapeGroup = serde_json::from_value(v1).unwrap();
+    let Some(Generated::FitJoints(r)) = &old.generated else {
+        panic!("{old:?}")
+    };
+    assert_eq!((r.v, r.fp, r.overrides[0].key), (1, 12345, 9));
+    assert!(r.last.is_empty());
     // a later version is dropped
     let mut json = serde_json::to_value(&g).unwrap();
-    json["generated"]["v"] = 2.into();
+    json["generated"]["v"] = 3.into();
     let g: ShapeGroup = serde_json::from_value(json).unwrap();
     assert_eq!(g.generated, None);
 }
@@ -301,5 +323,13 @@ fn a_fitted_set_holds_while_its_shapes_are_the_groups_own_and_follows_its_ids() 
     assert_eq!(
         r.shapes(),
         [ObjectId::from_wire(107), ObjectId::from_wire(108)]
+    );
+    let Generated::FitJoints(r) = r else {
+        panic!("a fitted set")
+    };
+    assert_eq!(
+        r.last.iter().map(|s| s.id.get()).collect::<Vec<_>>(),
+        [107, 108],
+        "the last shapes follow the ids too"
     );
 }

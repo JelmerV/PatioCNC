@@ -10,6 +10,7 @@
 //! probe of slice 8.2. G6, G7, G9 and G10 need the app: `gui/src/app/tests/persistence.rs`.
 mod compat;
 mod gaps;
+mod normalize;
 mod old_air_cut;
 mod report;
 

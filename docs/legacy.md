@@ -6,7 +6,7 @@ Pre-0.8 projects require machine reselection. Do not silently interpret machines
 
 ## PutiaCNC names (rebrand decision D2 and D5)
 
-Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). Name translation does not bypass format validation. The project loader, `load_project_with_report` in [src/persistence/](../src/persistence/mod.rs) (`load_project` is the same without its notes), rejects missing or unknown operation types and zero or duplicate operation IDs. It normalizes IDs before repairing references. If obsolete positional tab anchors leave an empty manual list, it uses evenly spaced tabs and its load report advises checking placement (the CLI prints it as a note, the app as a warning). Preserve this across save and reload (tests/arch_persistence.rs).
+Supported PutiaCNC names map to PatioCNC in [src/legacy.rs](../src/legacy.rs). Name translation does not bypass format validation. The project loader, `load_project_with_report` in [src/persistence/](../src/persistence/mod.rs) (`load_project` is the same without its notes), rejects missing or unknown operation types and zero or duplicate operation IDs. Its current-format stage, `persistence::validate_and_normalize`, normalizes IDs before repairing references; `Document::new` runs the same stage, a no-op on a loaded project. If obsolete positional tab anchors leave an empty manual list, it uses evenly spaced tabs and its load report advises checking placement (the CLI prints it as a note, the app as a warning). Preserve this across save and reload (tests/arch_persistence.rs).
 
 | id | Family | Old name | Read as | Where | Test |
 |---|---|---|---|---|---|
@@ -35,7 +35,7 @@ Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `
 | L-PROJ-02 | Job dialect (P05) | no `data.machine`, `job.post` or `job.numbered` (any value but `null`; a job whose old keys cannot be read, such as a key given twice, counts too: the rule fails closed) | a machine copy without a post: export is refused until a machine is chosen | `persistence::compat::machine_for_job_dialect` (`Probe::job_names_a_dialect`) | `arch_persistence::a_job_dialect_*`; `arch_persistence::compat::*`; `app::tests::persistence::g7_*` |
 | L-PROJ-03 | Tab anchors by shape index | `tabPts[].l` without `s` | evenly spaced tabs, with a note naming the operation in the load report (`persistence::Note::OldTabs`) | `persistence::compat` (`even_tabs_for_lost_anchors`, `Probe::old_tab_ops`, `old_tab_note`; `machines` re-exports the last two) | `arch_persistence::old_positional_tabs_*` (G2); `arch_persistence::report::*` |
 | L-PROJ-04 | `ops` alias | a shape's `"ops"` | `"op"`, written back as `"op"`; a shape with both is refused | `model::LoopData::ops` | `arch_persistence::gaps::g4_*` |
-| — | No version policy (P11) | any `v` that fits a `u32` | passed through unchecked; `data.v` is dropped | `model::ProjectFile` | `arch_persistence::gaps::g5_*` |
+| — | Project version (P11, M14) | `v` 0 (or absent), 1 or 2 | read as it is, no migration; a file save writes the current version 2 (`project_for_save`). A `v` above 2 is refused as a newer version's file, also when the rest of it does not decode; `data.v` is dropped | `persistence::CURRENT_VERSION` | `arch_persistence::gaps::g5_*` |
 
 Pinned as they are, to decide in later slices (each a `// characterization:` comment in its test):
 

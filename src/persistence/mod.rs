@@ -32,19 +32,27 @@ impl std::fmt::Display for Note {
 /// about the data, so it is not part of this report). One that has no machine copy but whose job names a dialect or line numbers
 /// (those versions kept them there) gets a machine copy with no post, for the same reason: it is never read as GRBL. An operation
 /// whose type names no kind refuses the file with a message that names the operation and the type; so does an operation with no
-/// type, no id (0) or the id of an earlier operation.
+/// type, no id (0) or the id of an earlier operation, and so does a file of a newer format version than [`CURRENT_VERSION`].
 pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), String> {
-    let f: ProjectFile =
-        serde_json::from_str(json).map_err(|e| match opkind::first_unknown_type(json) {
+    let f: ProjectFile = serde_json::from_str(json).map_err(|e| {
+        // a newer version's file may not decode at all: say that, not that it is malformed
+        if let Some(v) = newer_version_of(json) {
+            return newer_version(v);
+        }
+        match opkind::first_unknown_type(json) {
             Some((n, kind)) => i18n::tr_f(
                 "Operation {n} has an unknown type \"{kind}\".",
                 &[("n", &n), ("kind", &kind)],
             ),
             None => i18n::tr_f("Not a valid project file: {e}", &[("e", &e)]),
-        })?;
+        }
+    })?;
     // compat(L-PUTIA-01): a PutiaCNC project is read as a PatioCNC one and saved as one
     if legacy::current_tag(&f.app) != "patio-cnc" {
         return Err(i18n::tr("This is not a PatioCNC project file.").into());
+    }
+    if u64::from(f.v) > u64::from(CURRENT_VERSION) {
+        return Err(newer_version(f.v.into()));
     }
     if let Some(n) = opkind::first_missing_type(json) {
         return Err(i18n::tr_f("Operation {n} has no type.", &[("n", &n)]));
@@ -57,8 +65,7 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     let probe = compat::Probe::read(json);
     compat::air_cut_onto_operations(&mut f.data);
     compat::machine_for_job_dialect(&mut f.data, &probe);
-    ids::normalize(&mut f.data);
-    shapes::repair_refs(&mut f.data);
+    validate_and_normalize(&mut f.data);
     shapes::linked::refresh(&mut f.data);
     let mut notes = Vec::new();
     let old_tabs = probe.old_tab_ops();
@@ -69,6 +76,46 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
         ));
     }
     Ok((f, notes))
+}
+
+/// The current-format stage every project goes through on its way to a document, whether it was loaded (after the `compat` rules),
+/// made new, recovered or opened as a sample: ids normalized (`ids::normalize`: zero, duplicate and reserved shape ids renumbered,
+/// Part and tab references that follow them kept), then references repaired (`shapes::repair_refs`: links to operations, shapes and
+/// Parts that are not there dropped), in that order, which the loader always had. Data it has run on is a fixed point, so
+/// `Document::new` running it again on a loaded project changes nothing (P19, G12). What a file is refused for (no type, an unknown
+/// type, operation ids) is decided before this, on the file.
+pub fn validate_and_normalize(d: &mut ProjectData) {
+    ids::normalize(d);
+    shapes::repair_refs(d);
+}
+
+/// The project format version this PatioCNC writes (`ProjectFile::v`), decision M14: a file save stamps it
+/// ([`crate::project_for_save`]), a file of an older version (0, a file without `v`, or 1) is read as it always was, and a file of
+/// a newer version is refused, because this version cannot know what that one changed. Raise it with a change of format that older
+/// versions must not read.
+pub const CURRENT_VERSION: u32 = 2;
+
+/// The refusal of a file whose version `v` is newer than [`CURRENT_VERSION`].
+fn newer_version(v: u64) -> String {
+    i18n::tr_f(
+        "This project was saved by a newer version of PatioCNC (project format {v}; this version reads formats up to {current}). Open it with that version or a newer one.",
+        &[("v", &v), ("current", &CURRENT_VERSION)],
+    )
+}
+
+/// The version of a PatioCNC project file's text that did not decode, when it is newer than [`CURRENT_VERSION`]: read on its own (a
+/// PatioCNC or PutiaCNC `app` tag and a whole-number `v`), so a newer file is refused as newer whatever else changed in it.
+fn newer_version_of(json: &str) -> Option<u64> {
+    #[derive(serde::Deserialize)]
+    struct Head {
+        app: String,
+        v: u64,
+    }
+    serde_json::from_str::<Head>(json)
+        .ok()
+        .filter(|h| legacy::current_tag(&h.app) == "patio-cnc")
+        .map(|h| h.v)
+        .filter(|&v| v > u64::from(CURRENT_VERSION))
 }
 
 /// Refuses a project whose operations do not each have their own id: an id of 0 links no shape, and two operations with one id

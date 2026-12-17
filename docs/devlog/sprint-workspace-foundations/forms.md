@@ -25,11 +25,15 @@ Each PR is based on the previous one's branch; the first targets `main`. Merge i
 
 | # | Package | Branch | Base | PR | State |
 |---|---|---|---|---|---|
-| 1 | U3b core: setting sections and operation state | `ai/workspace-foundations-u3b` | `main` | – | in progress |
-| 2 | U3a/Ext 7d: shared field row, percent and seconds kinds, the main card rows | `ai/workspace-foundations-rows` | 1 | – | planned |
-| 3 | U3a/Ext 7d: the other card families and the multi-operation card; the four pixel-width helpers deleted | `ai/workspace-foundations-families` | 2 | – | planned |
-| 4 | U3a: width proof, sections and progressive disclosure on the card, the operation state on its header | `ai/workspace-foundations-width` | 3 | – | planned |
-| 5 | U1b: the three-zone status bar | `ai/workspace-foundations-status` | 4 | – | planned |
+| 1 | U3b core: setting sections and operation state | `ai/workspace-foundations-u3b` | `main` | #205 | review-ready |
+| 2 | U1b: the three-zone status bar | `ai/workspace-foundations-status` | 1 | – | in review |
+| 3 | U3a/Ext 7d: shared field rows, a numeric control that never shrinks, percent and seconds kinds | `ai/workspace-foundations-rows` | 2 | – | implemented |
+| 4 | U3a/Ext 7d: the main card rows | `ai/workspace-foundations-card` | 3 | – | in progress |
+| 5 | U3a/Ext 7d: the other card families and the multi-operation card; the pixel-width helpers deleted | `ai/workspace-foundations-families` | 4 | – | planned |
+| 6 | U3a: width proof and the inspector width | `ai/workspace-foundations-width` | 5 | – | planned |
+| 7 | U3a/U3b on the card: sections, progressive disclosure, the operation state | `ai/workspace-foundations-sections` | 6 | – | planned |
+
+U1b moved to second place because it was finished first and shares no file with the forms work except the locales and this log.
 
 ## Progress
 
@@ -46,3 +50,12 @@ Newest last. Each entry names the commit it is about.
   warning: `AllSkipped` when `opstate::all_skipped` finds its shapes only on skipped Part instances, else `NoShapes`. Core has no rule that a finding blocks export (every finding is an "Export anyway"
   warning today), so the caller passes `blocks`. R4.1 can later feed the same fields (`OpSignals::add(Weight::…)`, `refused`,
   `Nothing::NoToolpath`) from its typed diagnostics without this module holding a diagnostic model. No GUI, CAM or golden change.
+- **U1b status bar** (PR 2 of the stack, `ai/workspace-foundations-status`). Three zones from the bar width, text scale and units (`gui/src/panels/status.rs`; the middle and right zones are as wide as their widest content measured in the current font and units, the hint zone takes the rest) ; left the tool hint
+  (`gui/src/canvas/hint.rs`, the old precedence) or the 3D navigation hint; middle the pointer readout moved from the 2D
+  view's corner, else the shape and selection count and the six-second note; right the toolpath state (*Updating…*,
+  *checking…*, no G-code), the estimated time with the generator's figures in its tooltip (S8) and the save state. The hint
+  Areas over the 2D and 3D views are gone. *Update now* not added: Design waits only 0.4 s of quiet, so the button would flash
+  (H9); the existing Generate action stays the trigger. Tests: `panels::status::tests` (5), `audit::no_hint_text_is_drawn_inside_the_canvas`.
+  Gate on `b1099d33`: fmt, clippy, nextest 2315 passed / 22 skipped, `cargo test --workspace` 2315 passed, check-docs and
+  check-sizes clean. Follow-ups: the tour's status step still names the cut length (`gui/src/tour.rs`, serialized file);
+  the selection count moves to the context bar with U2b; the Checks chip moves to the header with U4a.

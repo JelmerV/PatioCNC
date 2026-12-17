@@ -173,3 +173,34 @@ fn an_unset_pass_depth_follows_the_tool_that_cuts_in_passes() {
         "the default, not the finishing tool's"
     );
 }
+
+#[test]
+fn a_pass_depth_equal_to_the_followed_tools_is_stored_as_not_set() {
+    let mut tools = tools();
+    let (main, second) = (tools[0].id.clone(), tools[1].id.clone());
+    (tools[0].pd, tools[1].pd) = (1.5, 0.7);
+    let ctx = FieldContext { tools: &tools };
+    let stored = |kind: OpKind, tool2: Option<&str>, v: f64| {
+        let mut p = op(kind, &tools);
+        (p.tool, p.tool2, p.pass_depth) = (main.clone(), tool2.map(str::to_string), Some(0.3));
+        set(&mut p, Setting::PassDepth, FieldValue::Length(v), &ctx).unwrap();
+        assert_eq!(
+            get(&p, Setting::PassDepth, &ctx),
+            Some(FieldValue::Length(v)),
+            "{kind:?}"
+        );
+        p.pass_depth
+    };
+    // the operation goes on following its tool, as after the same value typed on its card
+    assert_eq!(stored(OpKind::Pocket, None, 1.5), None);
+    assert_eq!(stored(OpKind::Pocket, Some(&second), 1.5), None);
+    assert_eq!(stored(OpKind::Pocket, Some(&second), 0.7), Some(0.7));
+    assert_eq!(stored(OpKind::Pocket, None, 2.0), Some(2.0));
+    // an inlay follows its second tool, else its own
+    assert_eq!(stored(OpKind::Inlay, Some(&second), 0.7), None);
+    assert_eq!(stored(OpKind::Inlay, Some(&second), 1.5), Some(1.5));
+    assert_eq!(stored(OpKind::Inlay, None, 1.5), None);
+    // a relief's card always keeps the typed value
+    assert_eq!(stored(OpKind::Relief, Some(&second), 0.7), Some(0.7));
+    assert_eq!(stored(OpKind::Relief, None, 1.5), Some(1.5));
+}

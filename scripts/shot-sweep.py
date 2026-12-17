@@ -13,7 +13,7 @@ What it checks in every picture:
   * egui's own error marker (a red 🔥 box around two widgets that share an ID) is not on screen;
   * against the baseline of an earlier run: the share of pixels that changed. Anything over 0.3 % is listed, with a picture of
     before | after | changes in shot-sweep/diff/ so you can look at it.
-(The status bar is left out of that comparison: it says how many milliseconds the toolpath took.)
+(The status bar is left out of that comparison: it shows the pointer position.)
 A change is not a failure of the program: it tells you where to look. Update the baseline when the new look is what you want.
 """
 import argparse, os, shutil, subprocess, sys, time
@@ -156,7 +156,7 @@ def changed_share(a, b):
     if a.size != b.size:
         return 1.0, None
     d = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > 24 else 0)
-    # the status bar says how many milliseconds the toolpath took: not part of the comparison
+    # the status bar shows the pointer position: not part of the comparison
     d.paste(0, (0, a.size[1] - 26, a.size[0], a.size[1]))
     n = d.histogram()[255]
     return n / (a.size[0] * a.size[1]), d

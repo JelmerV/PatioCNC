@@ -656,26 +656,8 @@ pub(super) fn paint(
                 th.hud(),
             );
         }
-        painter.text(
-            rect.right_bottom() + Vec2::new(-10.0, -6.0),
-            egui::Align2::RIGHT_BOTTOM,
-            {
-                let (k, d) = (
-                    crate::widgets::len_k(ui),
-                    if crate::widgets::inches(ui) { 4 } else { 2 },
-                );
-                format!(
-                    "X {:.*}  Y {:.*} {}",
-                    d,
-                    (c[0] - zero.0) / k,
-                    d,
-                    (c[1] - zero.1) / k,
-                    crate::widgets::len_unit(ui)
-                )
-            },
-            egui::FontId::monospace(12.0),
-            th.hud().gamma_multiply(0.6),
-        );
+        // where it is, from the work zero as the rulers and the X / Y fields count: the status bar's middle zone shows it
+        crate::panels::status::pointer_at(ui.ctx(), Some([c[0] - zero.0, c[1] - zero.1]));
     }
     overlays::paint(Layer::Frame, &of);
     // the rulers take a band along the top and the left: the floating overlays go inside it

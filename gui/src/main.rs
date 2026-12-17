@@ -477,6 +477,8 @@ impl App {
                     }
                 }
             });
+        // the status bar's hint and pointer position, now that the views have answered this frame's input
+        panels::status::fill(ctx, self);
         csd::edges(ctx);
         self.ui.show_op_advanced = widgets::op_advanced(ctx);
         panels::confirm_dialog(ctx, self);

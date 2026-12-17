@@ -21,6 +21,7 @@ pub use chrome::Chrome;
 mod edit;
 mod files;
 mod generate;
+mod import;
 pub mod part_edit;
 pub mod session;
 pub use patiocnc_core::history::Scope;
@@ -332,11 +333,7 @@ impl App {
         a.doc.clear_dirty();
         a.apply_scenes_before_open(scenes);
         if let Some(p) = arg {
-            if App::is_drawing(&p) {
-                a.import_file(&p);
-            } else if App::is_model(&p) {
-                a.import_model(&p);
-            } else {
+            if !a.dispatch_import(&p) {
                 a.open(&p);
             }
         }

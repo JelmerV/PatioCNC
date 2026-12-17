@@ -500,13 +500,11 @@ impl App {
     pub(crate) fn apply_scenes_after_open(&mut self, s: &Scenes) {
         let a = self;
         if let Some(p) = &s.import2 {
-            if App::is_bitmap(p) && s.trace_mode.is_some() {
+            if patiocnc_core::imports::kind(p) == Some(patiocnc_core::imports::Kind::Bitmap)
+                && s.trace_mode.is_some()
+            {
                 a.import_picture_as(p, crate::imagechoice::Pick::Trace);
-            } else if App::is_bitmap(p) {
-                a.import_bitmap(p);
-            } else if App::is_model(p) {
-                a.import_model(p);
-            } else {
+            } else if !a.dispatch_import(p) {
                 a.import_file(p);
             }
         }

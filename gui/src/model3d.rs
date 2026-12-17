@@ -29,28 +29,8 @@ pub struct ModelTool {
 }
 
 impl ModelTool {
-    pub fn load(&mut self, path: &str, saved: Option<Orient>) {
-        let bytes = match std::fs::read(path) {
-            Ok(b) => b,
-            Err(e) => {
-                self.error = Some(tr_f(
-                    "Could not read {path}: {e}",
-                    &[("path", &path), ("e", &e)],
-                ));
-                return;
-            }
-        };
-        let mesh = match Mesh::parse(&bytes) {
-            Ok(m) => m,
-            Err(e) => {
-                self.error = Some(tr_f(
-                    "Could not import {path}: {e}",
-                    &[("path", &path), ("e", &e)],
-                ));
-                return;
-            }
-        };
-        self.obj = path.to_lowercase().ends_with(".obj");
+    pub fn load(&mut self, path: &str, mesh: Mesh, y_up: bool, saved: Option<Orient>) {
+        self.obj = y_up;
         self.name = std::path::Path::new(path)
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())

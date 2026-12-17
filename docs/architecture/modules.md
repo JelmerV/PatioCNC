@@ -40,6 +40,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `shapes::LinkedOffset` | Resolves an inset or outset from the current drawing by stable source ID. |
 | `arcs` | Fits runs of short cuts as arcs, on the numbers as the post writes them. |
 | `trim`, `cleanup` | Trim and Extend; Clean up for imported drawings. |
+| `imports`, `imports::passes` | Add a core decoder and one `FORMATS` entry for a new drawing, pixel image or mesh. Registration order breaks probe ties within a suffix. The first matching extension determines the dialog family. `PASSES` inspects immutable drawings in order and returns findings with optional previews. |
 | `svg`, `dxf`, `bitmap`, `text`, `linetext`, `backdrop` | Importers, font outlines, single-line text, the picture behind the drawing. |
 | `drawing_export` | Export of the 2D contours in millimetres. |
 | `joints`, `nest`, `surface` | Dogbones, finger joints and box plates; nesting on the stock; the Surface tool. |
@@ -58,7 +59,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `relief`, `photo`, `flute`, `rest`, `feeds` | 3D relief passes; photo V-carve; Flute math; pocket rest machining; feeds and speeds. |
 | `pieces`, `split` | Inlay plug pieces; splitting a program into files. |
 | `replay`, `verify`, `crosscheck`, `summary` | The final text read back independently: 3D replay, safety and ATC checks, motion cross-check, summary. No shared code with `toolpath` or `post`. |
-| `checks` | Warnings from the generated toolpath (clamps, depth beyond stock). |
+| `checks` | Ordered drawing and CAM checks. `CHECKS` binds each stable ID to a typed stage. Drawing receives the document, CAM limits and contact replay share the expanded cutting view. The workspace Checks list (U4a) is to adapt these results; the verifier stays a separate reader. |
 | `stale`, `gcodelink`, `path_cues` | Which operations an edit made stale; G-code line ↔ preview step; direction cues for the canvas. |
 
 **Machines, setup and translation**
@@ -92,7 +93,7 @@ core; it decides nothing that changes the project.
 | Tool windows | Tools with a window of their own are registered adapters in `app/tool_windows.rs` (`WINDOWS`, each with why it stays): `tile_fill`, `array`, `surface`, `reliefgen`. Not tools, by design: `text` and `editpoints` (canvas modes, step 4c), `trace`, `imagechoice`, `model3d` and `picrelief` (importers, step 6). |
 | Managers | `toolmgr`, `machmgr`, `toolpick`, `posttab`, `racktab`, `testpost`, `postask`, `machimport`. |
 | Panels and cues | `objlist`, `histui`, `multiopui`, `startpt`, `layers`, `usedby`, `opdrag`, `presetui`, `hoverlink`, `cutcues`, `checkui`, `osnap`, `dynin`, `commands`. |
-| Files | `backup` (app setup export/import), `clipboard` (pasting artwork and pictures). |
+| Files | `app/import` binds catalogue filters, dispatch, placement and preview actions. `backup` (app setup export/import), `clipboard` (pasting artwork and pictures). |
 | Questions | `delask`, `groupask`, `compareui`, `wsui`, `setup`, `tour`, `exportui`, `timeui`, `units`. |
 | Shell | `icons`, `theme`, `widgets`, `csd`, `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
 | Tests only | `audit` (every dialog in every size and unit, machine-manager walk-through), `fuzz`, `perf`, `walkthrough`, `tips`, `gallery` (component gallery page). |

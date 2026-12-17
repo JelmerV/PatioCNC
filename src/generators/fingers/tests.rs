@@ -295,3 +295,53 @@ fn a_project_without_fingers_changes_only_its_stock() {
     want.stock = stock;
     assert_eq!(*doc.data(), want);
 }
+
+#[test]
+fn a_refit_keeps_what_the_person_set_on_a_plate() {
+    // an upright plate (set 1) and a moved one (set 2), each named, locked, hidden, with a start point and in a live array
+    let mut f = project();
+    let d = &mut f.data;
+    let marked: Vec<usize> = [1, 2]
+        .iter()
+        .filter_map(|id| {
+            d.loops
+                .iter()
+                .position(|l| l.fj.as_ref().is_some_and(|s| s.id == *id))
+        })
+        .collect();
+    assert_eq!(marked.len(), 2);
+    for &i in &marked {
+        let l = &mut d.loops[i];
+        l.name = "Side".into();
+        l.lock = true;
+        l.hide = true;
+        l.start = Some(0.25);
+        l.arr = Some(4);
+    }
+    let before = d.clone();
+    d.stock.t = 9.0;
+    let touched = Touched::of([Dependency::StockThickness]);
+    follow(
+        REGISTRY,
+        d,
+        &touched,
+        &[],
+        &AtomicBool::new(false),
+        Limits::default(),
+    )
+    .unwrap();
+    for &i in &marked {
+        let (l, old) = (&d.loops[i], &before.loops[i]);
+        assert_eq!(l.fj.as_ref().map(|s| s.depth), Some(9.0), "cut again");
+        assert_ne!(l.pts, old.pts);
+        assert_eq!(
+            (&l.name, l.lock, l.hide, l.start, l.arr),
+            (&old.name, old.lock, old.hide, old.start, old.arr),
+            "only the outline and the finger settings change"
+        );
+        assert_eq!(
+            (l.id, &l.ops, l.grp, l.ug, l.lay),
+            (old.id, &old.ops, old.grp, old.ug, old.lay)
+        );
+    }
+}

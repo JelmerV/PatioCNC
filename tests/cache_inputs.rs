@@ -94,7 +94,11 @@ fn outcome(r: Result<patiocnc_core::Output, GenError>) -> Result<patiocnc_core::
 
 /// With the cache warm from the project before an edit, the cached generation after the edit equals a generation without any cache,
 /// for every input the resolver hands a strategy (and for the values it leaves out).
-fn assert_cached_follows_each_edit(label: &str, base: &ProjectData, edits: Vec<(&str, Edit)>) {
+pub(super) fn assert_cached_follows_each_edit(
+    label: &str,
+    base: &ProjectData,
+    edits: Vec<(&str, Edit)>,
+) {
     let never = Cancel::never();
     for (what, edit) in edits {
         let cache = Cache::new();
@@ -120,7 +124,7 @@ fn assert_cached_follows_each_edit(label: &str, base: &ProjectData, edits: Vec<(
     }
 }
 
-type Edit = Box<dyn Fn(&mut ProjectData)>;
+pub(super) type Edit = Box<dyn Fn(&mut ProjectData)>;
 
 fn tool_mut(d: &mut ProjectData, op: usize) -> &mut Tool {
     let id = d.ops[op].p.tool.clone();

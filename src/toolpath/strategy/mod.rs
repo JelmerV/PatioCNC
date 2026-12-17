@@ -8,6 +8,7 @@ use crate::model::{Tool, Units};
 use crate::modes::CutDir;
 use crate::opkind::OpKind;
 use crate::opsettings::{Clearing, Corners, KindSettings, WallSettings};
+use crate::role::ToolRole;
 use std::any::Any;
 use std::sync::Arc;
 
@@ -61,9 +62,33 @@ pub(super) fn jobs_bytes(js: &[super::plan::Job]) -> usize {
         .sum()
 }
 
-/// Resolved tools (after custom feeds/speeds) for `Item::Tool { which, .. }`, paired with optional
-/// fixed decimal count for the tool-change prompt diameter (`None` = output-unit default).
-pub type ResolvedTools = [Option<(Tool, Option<usize>)>; 3];
+/// The tools an operation's path names by role (`Item::Tool { role, .. }`), after its custom feeds and speeds, each paired with
+/// an optional fixed decimal count for the tool-change prompt's diameter (`None`: the output unit's default).
+#[derive(Clone, Debug, Default)]
+pub struct ResolvedTools([Option<(Tool, Option<usize>)>; 3]);
+
+impl ResolvedTools {
+    /// Only the operation's tool, with the output unit's decimals.
+    pub fn main(tool: Tool) -> Self {
+        Self::default().with(ToolRole::Main, tool, None)
+    }
+    /// These tools with `tool` in `role` (and `dec` decimals for its diameter in the tool-change prompt).
+    pub fn with(mut self, role: ToolRole, tool: Tool, dec: Option<usize>) -> Self {
+        self.set(role, tool, dec);
+        self
+    }
+    pub fn set(&mut self, role: ToolRole, tool: Tool, dec: Option<usize>) {
+        self.0[role.index()] = Some((tool, dec));
+    }
+    /// The tool in `role`, if the path names one there.
+    pub fn get(&self, role: ToolRole) -> Option<&(Tool, Option<usize>)> {
+        self.0[role.index()].as_ref()
+    }
+    /// `f` of the tool in each role, in role order ([`ToolRole::index`]).
+    pub fn map<T>(&self, mut f: impl FnMut(&Tool) -> T) -> [Option<T>; 3] {
+        ToolRole::ALL.map(|role| self.get(role).map(|(t, _)| f(t)))
+    }
+}
 
 /// Position-dependent output of `Strategy::plan`, ready for the emitter.
 pub struct Planned {
@@ -84,7 +109,7 @@ impl Planned {
                 items: Vec::new(),
                 end: from,
             },
-            tools: [None, None, None],
+            tools: ResolvedTools::default(),
             notes: Vec::new(),
             marks: Vec::new(),
             lead_skipped: 0,
@@ -406,4 +431,32 @@ pub(super) fn op_header_comment(
             String::new()
         }
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A path names its tools by role: each role holds its own tool, and an empty role none.
+    #[test]
+    fn resolved_tools_are_found_by_role() {
+        let tool = |dia: f64| Tool {
+            dia,
+            ..crate::shapes::blank_project().data.tools[0].clone()
+        };
+        let none = ResolvedTools::default();
+        assert!(ToolRole::ALL.iter().all(|r| none.get(*r).is_none()));
+        let mut t = ResolvedTools::main(tool(1.0)).with(ToolRole::Detail, tool(3.0), Some(4));
+        assert_eq!(
+            t.get(ToolRole::Main).map(|(t, d)| (t.dia, *d)),
+            Some((1.0, None))
+        );
+        assert!(t.get(ToolRole::Second).is_none());
+        assert_eq!(
+            t.get(ToolRole::Detail).map(|(t, d)| (t.dia, *d)),
+            Some((3.0, Some(4)))
+        );
+        t.set(ToolRole::Second, tool(2.0), None);
+        assert_eq!(t.map(|t| t.dia), [Some(1.0), Some(2.0), Some(3.0)]);
+    }
 }

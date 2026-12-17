@@ -59,10 +59,10 @@ pub enum Item {
         kind: CommentKind,
         text: String,
     },
-    /// Use the operation's tool `which` (0 its tool, 1 its second tool, 2 the relief's detail tool);
-    /// the emitter writes the change, spindle start and wait. `safe_z`: stock coordinates, mm.
+    /// Use the operation's tool in `role` (its tool, its second tool or a relief's detail tool); the emitter writes the change,
+    /// spindle start and wait. `safe_z`: stock coordinates, mm.
     Tool {
-        which: u8,
+        role: crate::role::ToolRole,
         safe_z: f64,
     },
     /// An operator pause (`op_pause`): stop the spindle if it ran and emit `Stop` with `message`.
@@ -341,8 +341,8 @@ impl PathBuilder {
         });
     }
 
-    pub(super) fn tool(&mut self, which: u8, safe_z: f64) {
-        self.items.push(Item::Tool { which, safe_z });
+    pub(super) fn tool(&mut self, role: crate::role::ToolRole, safe_z: f64) {
+        self.items.push(Item::Tool { role, safe_z });
     }
 
     pub(super) fn dwell(&mut self, seconds: f64) {

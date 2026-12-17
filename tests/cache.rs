@@ -721,3 +721,113 @@ fn cancelled_big_vcarve_returns_within_100ms() {
         elapsed.as_secs_f64() * 1000.0
     );
 }
+
+#[test]
+fn switching_from_atc_to_manual_and_back_after_cancel_and_failure() {
+    let atc = load_rel("tests/data/tx35_two_tools.project.json");
+    let mut manual = atc.clone();
+    manual.machine = load_rel("tests/data/two_ops_toolchange.project.json").machine;
+    assert_eq!(stale::stale_ops(&atc, &manual), [0, 1].into());
+    let cache = Cache::new();
+    let run = |d: &ProjectData, c: &Cancel| generate_cached(d, Units::Metric, &cache, c);
+    let initial = run(&atc, &Cancel::never()).unwrap();
+    let offsets = |lines: &[String]| {
+        lines
+            .iter()
+            .filter_map(|line| {
+                let code = line.split('(').next()?.replace(' ', "");
+                code.split_once("G43H").map(|(_, h)| h.to_owned())
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(offsets(&initial.lines), ["11", "10"]);
+    let changed = run(&manual, &Cancel::never()).unwrap();
+    assert_outputs_identical(
+        "manual",
+        &generate(&manual, Units::Metric).unwrap(),
+        &changed,
+    );
+    assert!(offsets(&changed.lines).is_empty());
+    assert!(changed.lines.iter().any(|l| l.contains("Change tool to")));
+
+    let cancelled = Cancel::new();
+    cancelled.cancel();
+    assert!(matches!(run(&atc, &cancelled), Err(GenError::Cancelled)));
+    let mut broken = manual.clone();
+    broken.ops[1].p.tool.clear();
+    assert_eq!(stale::stale_ops(&manual, &broken), [1].into());
+    for _ in 0..2 {
+        assert!(matches!(
+            run(&broken, &Cancel::never()),
+            Err(GenError::Failed(_))
+        ));
+    }
+    assert_outputs_identical(
+        "restored ATC",
+        &initial,
+        &run(&atc, &Cancel::never()).unwrap(),
+    );
+    assert_outputs_identical(
+        "repaired manual",
+        &changed,
+        &run(&manual, &Cancel::never()).unwrap(),
+    );
+}
+
+/// Signal cancellation after rendering completes inside the post. This hits
+/// the publication boundary on every run, without racing a sleep.
+#[test]
+fn superseded_render_cannot_return_a_program_and_the_new_job_can_reuse_the_cache() {
+    use patiocnc_core::post::{self, Caps, Post, PostCtx, PostError, PropDef, Rendered};
+    use patiocnc_core::program::Program;
+    use patiocnc_core::toolpath::generate_cached_with;
+    use patiocnc_core::verify::ReadBack;
+
+    struct Superseded<'a>(&'a dyn Post, &'a Cancel);
+    impl Post for Superseded<'_> {
+        fn name(&self) -> &str {
+            self.0.name()
+        }
+        fn caps(&self) -> &Caps {
+            self.0.caps()
+        }
+        fn properties(&self) -> &[PropDef] {
+            self.0.properties()
+        }
+        fn render(&self, prog: &Program, ctx: &PostCtx) -> Result<Rendered, PostError> {
+            let text = self.0.render(prog, ctx)?;
+            self.1.cancel();
+            Ok(text)
+        }
+        fn read_back(&self, units: Units) -> ReadBack {
+            self.0.read_back(units)
+        }
+    }
+
+    let old = load_rel("tests/data/outside_holes.project.json");
+    let mut new = old.clone();
+    new.ops[0].p.air = true;
+    assert_eq!(stale::stale_ops(&old, &new), [0].into());
+    let cache = Cache::with_budget(16 << 20, 16 << 20);
+    let cancel = Cancel::new();
+    let post = post::for_machine(old.machine.as_ref().unwrap()).unwrap();
+    let result = generate_cached_with(
+        &old,
+        Units::Metric,
+        &Superseded(&*post, &cancel),
+        &Default::default(),
+        &cache,
+        &cancel,
+    );
+    assert!(matches!(result, Err(GenError::Cancelled)));
+    assert!(cancel.is_cancelled());
+    assert_eq!(cache.stats().plan_entries, 1);
+    for project in [&new, &old, &new] {
+        let out = generate_cached(project, Units::Metric, &cache, &Cancel::never()).unwrap();
+        assert_outputs_identical(
+            "after cancelled render",
+            &generate(project, Units::Metric).unwrap(),
+            &out,
+        );
+    }
+}

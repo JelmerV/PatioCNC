@@ -10,12 +10,10 @@ use crate::app::{fmt_time, App};
 use eframe::egui::{self, Align, Layout, Rect, Ui, UiBuilder};
 use patiocnc_core::i18n::{tr, tr_f};
 
-/// The right zone's width and the middle zone's at text scale 1, in points. Each grows with the text scale and is capped at a share of
-/// the bar (`RIGHT_SHARE`, `MIDDLE_SHARE`); the left zone, the hints, has the rest.
-const RIGHT_W: f32 = 440.0;
-const MIDDLE_W: f32 = 240.0;
-const RIGHT_SHARE: f32 = 0.42;
-const MIDDLE_SHARE: f32 = 0.2;
+/// The most of the bar the middle zone may take, and the least the left zone (the hints) keeps: in a bar too narrow for all of it
+/// the right zone gives way first. The hints are cut short with "…" (the whole hint on hover).
+const MIDDLE_SHARE: f32 = 0.4;
+const LEFT_SHARE: f32 = 0.2;
 
 /// Where the three zones are drawn this frame (screen points; each spans the bar's row).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,20 +23,90 @@ pub struct Zones {
     pub right: Rect,
 }
 
-/// The zones of a bar whose row is `row`, at text scale `k`: a pure function of the two, so no content can move them.
-pub fn zones(row: Rect, k: f32) -> Zones {
+/// The widths the middle and right zones need, measured in the bar's fonts at the current text size, language and units, never
+/// from what they show now: the widest pointer readout, and the widest toolpath state, a long time and the widest save state.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Needs {
+    pub middle: f32,
+    pub right: f32,
+}
+
+fn text_w(ui: &Ui, text: String, style: egui::TextStyle) -> f32 {
+    let font = style.resolve(ui.style());
+    ui.painter()
+        .layout_no_wrap(text, font, egui::Color32::PLACEHOLDER)
+        .size()
+        .x
+}
+
+/// The width of the save state's slot: its longest text.
+fn save_w(ui: &Ui) -> f32 {
+    [tr("Unsaved changes"), tr("New project"), tr("Saved")]
+        .into_iter()
+        .map(|t| text_w(ui, t.to_string(), egui::TextStyle::Body))
+        .fold(0.0, f32::max)
+}
+
+/// What the zones need in `ui`'s style and units (see [`Needs`]).
+pub fn needs(ui: &Ui) -> Needs {
+    let gap = ui.spacing().item_spacing.x;
+    // the widest readout: four figures before the point and a minus sign (two decimals in mm, four in inches)
+    let v = if crate::widgets::inches(ui) {
+        -999.9999
+    } else {
+        -9999.99
+    } * crate::widgets::len_k(ui);
+    let middle = text_w(ui, readout(ui, [v, v]), egui::TextStyle::Monospace) + 2.0;
+    let state = (12.0 + gap + text_w(ui, tr("Updating…").to_string(), egui::TextStyle::Body)).max(
+        text_w(ui, tr("checking…").to_string(), egui::TextStyle::Body),
+    );
+    let time = text_w(
+        ui,
+        tr_f("Estimated time {t}", &[("t", &fmt_time(599.99))]),
+        egui::TextStyle::Body,
+    );
+    // a separator takes its own 6 points and the spacing on both sides
+    let sep = 6.0 + 2.0 * gap;
+    Needs {
+        middle,
+        right: state + gap + sep + time + sep + save_w(ui) + 2.0,
+    }
+}
+
+/// The zones of a bar whose row is `row`: a pure function of the row and the measured [`Needs`], so no content can move them.
+pub fn zones(row: Rect, needs: Needs) -> Zones {
     let w = row.width().max(0.0);
-    let right = (RIGHT_W * k).min(w * RIGHT_SHARE);
-    let middle = (MIDDLE_W * k).min(w * MIDDLE_SHARE);
     let gap = crate::theme::space::L;
+    let middle = needs.middle.min(w * MIDDLE_SHARE);
+    let right = needs
+        .right
+        .min(w * (1.0 - LEFT_SHARE) - middle - 2.0 * gap)
+        .max(0.0);
     let x2 = row.max.x - right;
-    let x1 = x2 - middle;
+    let x1 = x2 - gap - middle;
     let span = |a: f32, b: f32| Rect::from_x_y_ranges(a..=b.max(a), row.y_range());
     Zones {
         left: span(row.min.x, x1 - gap),
-        middle: span(x1, x2 - gap),
+        middle: span(x1, x1 + middle),
         right: span(x2, row.max.x),
     }
+}
+
+/// The pointer readout: the point in the shown unit from the work zero, in fixed decimals.
+fn readout(ui: &Ui, [x, y]: [f64; 2]) -> String {
+    let (k, d) = (
+        crate::widgets::len_k(ui),
+        if crate::widgets::inches(ui) { 4 } else { 2 },
+    );
+    let num = |v: f64| unsigned_zero(&format!("{:.*}", d, v / k));
+    tr_f(
+        "X {x}  Y {y} {unit}",
+        &[
+            ("x", &num(x)),
+            ("y", &num(y)),
+            ("unit", &crate::widgets::len_unit(ui)),
+        ],
+    )
 }
 
 fn zones_id() -> egui::Id {
@@ -90,11 +158,10 @@ pub fn hint(ctx: &egui::Context, app: &App) -> Option<&'static str> {
 
 /// The status bar: lays out the three zones and draws the right one.
 pub fn status_bar(ui: &mut Ui, app: &mut App) {
-    let k = crate::theme::text_scale(ui.ctx());
     let h = ui.spacing().interact_size.y;
     let (row, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::hover());
-    let z = zones(row, k);
+    let z = zones(row, needs(ui));
     let pass = ui.ctx().cumulative_pass_nr();
     ui.ctx().data_mut(|d| d.insert_temp(zones_id(), (pass, z)));
     // a message about what just happened (copied, nothing to paste) stays in the middle zone for six seconds
@@ -138,16 +205,7 @@ fn right_zone(ui: &mut Ui, app: &mut App) -> bool {
         tr("Saved")
     };
     // the save state has the width of its longest text, so the time beside it stays where it is when the project is changed or saved
-    let font = egui::TextStyle::Body.resolve(ui.style());
-    let save_w = [tr("Unsaved changes"), tr("New project"), tr("Saved")]
-        .iter()
-        .map(|t| {
-            ui.painter()
-                .layout_no_wrap(t.to_string(), font.clone(), egui::Color32::PLACEHOLDER)
-                .size()
-                .x
-        })
-        .fold(0.0, f32::max);
+    let save_w = save_w(ui);
     let h = ui.available_height();
     ui.allocate_ui_with_layout(
         egui::vec2(save_w.min(ui.available_width()), h),
@@ -274,19 +332,8 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
     } else if let Some([x, y]) = pointer {
         // the point a click would use (snapped), in fixed decimals and figures of one width so the text keeps still as it changes
-        let (k, d) = (
-            crate::widgets::len_k(&ui),
-            if crate::widgets::inches(&ui) { 4 } else { 2 },
-        );
-        let num = |v: f64| unsigned_zero(&format!("{:.*}", d, v / k));
-        let text = tr_f(
-            "X {x}  Y {y} {unit}",
-            &[
-                ("x", &num(x)),
-                ("y", &num(y)),
-                ("unit", &crate::widgets::len_unit(&ui)),
-            ],
-        );
+        // (the middle zone is as wide as the widest readout: it is never cut)
+        let text = readout(&ui, [x, y]);
         ui.add(egui::Label::new(egui::RichText::new(text).monospace()).truncate())
             .on_hover_text(tr("Where the pointer is, measured from the work zero"));
     } else {

@@ -115,17 +115,86 @@ fn the_zones_start_at_the_same_x_in_every_step_and_at_both_text_scales() {
 }
 
 #[test]
-fn larger_text_widens_the_right_and_middle_zones() {
-    let row = Rect::from_min_size(Pos2::new(0.0, 600.0), egui::vec2(1340.0, 20.0));
-    let (a, b) = (zones(row, 1.0), zones(row, 1.5));
-    assert!(b.right.width() > a.right.width() && b.middle.width() > a.middle.width());
-    // the hints keep at least a third of the bar, however large the text
-    for k in [1.0, 1.25, 1.5] {
-        for w in [662.0, 940.0, 1340.0, 1900.0] {
-            let z = zones(Rect::from_min_size(Pos2::ZERO, egui::vec2(w, 20.0)), k);
-            assert!(z.left.width() >= w / 3.0, "{k} {w}: {z:?}");
-            assert!(z.left.max.x < z.middle.min.x && z.middle.max.x < z.right.min.x);
-        }
+fn the_middle_and_right_zones_get_what_they_need_and_the_hints_the_rest() {
+    let needs = Needs {
+        middle: 330.0,
+        right: 600.0,
+    };
+    let z = zones(
+        Rect::from_min_size(Pos2::new(7.0, 600.0), egui::vec2(1340.0, 20.0)),
+        needs,
+    );
+    assert_eq!((z.middle.width(), z.right.width()), (330.0, 600.0));
+    assert!((z.right.max.x - 1347.0).abs() < 0.01 && z.left.min.x == 7.0);
+    // a narrow bar: each is capped at its share, the hints keep at least a sixth of it
+    for w in [662.0, 940.0, 1340.0, 1900.0] {
+        let z = zones(Rect::from_min_size(Pos2::ZERO, egui::vec2(w, 20.0)), needs);
+        assert!(z.left.width() >= w / 6.0, "{w}: {z:?}");
+        assert!(
+            z.left.max.x < z.middle.min.x && z.middle.max.x < z.right.min.x,
+            "{w}: {z:?}"
+        );
+    }
+}
+
+/// The pointer readout is never cut: negative values in millimetres and in (fractional) inches, at text scale 1.5, fit the middle
+/// zone whole, with their unit.
+#[test]
+fn the_pointer_readout_fits_whole_at_the_largest_text() {
+    for inches in [false, true] {
+        let (mut a, ctx) = app(Some(22.0));
+        (a.ui.disp_in, a.ui.frac_in) = (inches, inches);
+        a.ui.step = Step::Operations;
+        let (z, _) = draw(&mut a, &ctx, 0.0);
+        // the bottom left of the drawing, left of and under the stock's corner: both values negative
+        let canvas = crate::canvas::central_rect(&ctx);
+        let over = canvas.left_bottom() + egui::vec2(30.0, -60.0);
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1354.0, 640.0))),
+            time: Some(1.0),
+            events: vec![egui::Event::PointerMoved(over)],
+            ..Default::default()
+        };
+        let out = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
+        let unit = if inches { " in" } else { " mm" };
+        let shown = out.shapes.into_iter().find_map(|s| match s.shape {
+            Shape::Text(t)
+                if t.galley.text().starts_with("X ") && t.galley.text().contains("  Y ") =>
+            {
+                Some((
+                    t.galley.text().to_string(),
+                    t.galley.rect.translate(t.pos.to_vec2()),
+                ))
+            }
+            _ => None,
+        });
+        let (text, r) = shown.unwrap_or_else(|| panic!("inches {inches}: no readout"));
+        assert!(
+            text.starts_with("X -") && text.contains("Y -") && text.ends_with(unit),
+            "{text}"
+        );
+        assert!(
+            z.middle.expand(0.5).contains_rect(r),
+            "inches {inches}: \"{text}\" {r:?} is not inside {:?}",
+            z.middle
+        );
+        // and the widest readout the zone is measured for fits too
+        let widest = if inches {
+            "X -999.9999  Y -999.9999 in"
+        } else {
+            "X -9999.99  Y -9999.99 mm"
+        };
+        let font = egui::TextStyle::Monospace.resolve(&ctx.global_style());
+        let w = ctx.fonts_mut(|f| {
+            f.layout_no_wrap(widest.into(), font, egui::Color32::WHITE)
+                .size()
+                .x
+        });
+        assert!(
+            w <= z.middle.width(),
+            "inches {inches}: {widest} is {w} wide, the zone {}",
+            z.middle.width()
+        );
     }
 }
 

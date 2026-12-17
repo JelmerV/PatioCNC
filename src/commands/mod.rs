@@ -597,6 +597,10 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
                     .as_ref()
                     .is_some_and(|r| r.shapes().iter().any(|id| gone.contains(id)))
                 {
+                    // a relief's recipe is all its group is (it has no shapes): the group goes with it
+                    if matches!(v.generated, Some(crate::model::Generated::ReliefShapes(_))) {
+                        return Some(Change::Group(ListEdit::Remove { id: v.id }));
+                    }
                     v.generated = None;
                 }
                 if let Some(t) = v.text.as_mut() {

@@ -167,6 +167,23 @@ pub(crate) fn u_patterns(ring: &Ring, s: &Settings) -> Vec<U> {
     out
 }
 
+/// The U patterns that are open at their mouth. In a hole, two concave Us on the same pair of walls, one at each end, are
+/// the two ends of one closed long hole (a rectangle with rounded corners, say): not a slot, which opens onto an edge, and
+/// not one of the closed shapes read as mortises either ([`closed_shape`]), so it gives no measure and no feature.
+pub(crate) fn open_u_patterns(ring: &Ring, s: &Settings) -> Vec<U> {
+    let us = u_patterns(ring, s);
+    if !ring.c.hole {
+        return us;
+    }
+    let closed = |u: &U| {
+        u.concave
+            && us
+                .iter()
+                .any(|v| v.concave && v.first == u.last && v.last == u.first)
+    };
+    us.iter().filter(|u| !closed(u)).copied().collect()
+}
+
 /// A protrusion stands on an edge line: the segments beyond both walls run the same way as its middle.
 fn on_base_line(ring: &Ring, u: &U) -> bool {
     let (a, b) = (u.first as isize, u.last as isize);
@@ -264,7 +281,7 @@ pub fn collect(parts: &[Part], s: &Settings) -> Vec<Measure> {
                 }
             }
             let ring = Ring::new(c, s.parallel_tolerance_deg);
-            let us = u_patterns(&ring, s);
+            let us = open_u_patterns(&ring, s);
             let slot_walls: Vec<usize> = us
                 .iter()
                 .filter(|u| u.concave && u.depth > u.width)

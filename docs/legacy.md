@@ -37,6 +37,16 @@ Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `
 | L-PROJ-04 | `ops` alias (kept: decision M17) | a shape's `"ops"` | `"op"`, written back as `"op"`; a shape with both is refused | `model::LoopData::ops` | `arch_persistence::gaps::g4_*` |
 | — | Project version (P11, M14) | `v` 0 (or absent), 1 or 2 | read as it is, no migration; a file save writes the current version 2 (`project_for_save`). A `v` above 2 is refused as a newer version's file, also when the rest of it does not decode; `data.v` is dropped | `persistence::CURRENT_VERSION` | `arch_persistence::gaps::g5_*` |
 
+**Generated records and older builds** (decision: maintainer, 2026-12-17). A build reads the saved records of generated
+sets (`ShapeGroup.generated`) leniently: a record of a kind or a version it does not know is dropped on load, the file still
+opens, and the shapes stay as ordinary shapes (`model::generated::lenient`). Saving from that build then writes the project
+without the record. For a fitted set (kind `fit_joints`) the record is the only copy of the design as drawn, so a build
+without that kind, or without its version 2, loses the drawing with it: the fitted shapes remain. This loss is accepted;
+the project version (`CURRENT_VERSION`) is not raised to make older builds refuse such a file. Within this build, the
+`fit_joints` record is read in both shapes it has had, neither of which a release has written: version 1 (no `last`
+shapes; fingerprint and feature keys as numbers) and version 2 (with `last`; those as hex digits). Version 2 is what is
+written; a version 1 record becomes version 2 at the first refit that finds its set.
+
 Pinned as they are, to decide in later slices (each a `// characterization:` comment in its test):
 
 - **Recovery skips the text rules** (G7). A recovery snapshot holds its project as a `ProjectFile`, so the rules that read the file's

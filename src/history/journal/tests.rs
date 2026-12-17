@@ -800,3 +800,112 @@ fn a_step_is_tried_on_a_copy_with_the_states_the_edit_menu_passes_next() {
     }));
     assert_eq!(seen, [done]);
 }
+
+/// A group holding a box's record with outside cut `cut`, a setting of `text` and `plates` plates.
+fn boxed_group(cut: Option<OperationId>, text: &str, plates: usize) -> crate::model::ShapeGroup {
+    use crate::model::{BoxRecord, Generated, PlateRef, SavedValue};
+    let mut settings = crate::model::SavedSettings::new();
+    settings.insert("cutter".into(), SavedValue::Text(text.to_string()));
+    crate::model::ShapeGroup {
+        id: 3,
+        name: "Box".into(),
+        locked: false,
+        text: None,
+        linked: None,
+        generated: Some(Generated::Box(BoxRecord {
+            v: 1,
+            settings,
+            plates: (0..plates)
+                .map(|panel| PlateRef {
+                    panel,
+                    outline: id(panel as u64 + 1),
+                    holes: vec![id(100), id(101)],
+                })
+                .collect(),
+            cut,
+            follow: true,
+            t: 6.0,
+            dia: None,
+        })),
+    }
+}
+
+#[test]
+fn scoped_redo_refuses_a_box_record_whose_outside_cut_is_not_there() {
+    let (mut h, mut sel) = (Journal::default(), Selection::new());
+    let mut data = shapes::blank_project().data;
+    let cut = cut(&data, 1);
+    h.record(
+        &mut data,
+        &mut sel,
+        "Add operation",
+        vec![operation(0, cut), Change::SetOpCounter(1)],
+        None,
+    )
+    .unwrap();
+    // a box whose record names that operation as its outside cut; its plate is not cut by it
+    let Change::Shape(ListEdit::Insert { at, mut value }) = shape(0, 1, None) else {
+        unreachable!()
+    };
+    value.grp = Some(3);
+    h.record(
+        &mut data,
+        &mut sel,
+        "Box",
+        vec![
+            Change::Group(ListEdit::Insert {
+                at: 0,
+                value: boxed_group(Some(op(1)), "", 1),
+            }),
+            Change::Shape(ListEdit::Insert { at, value }),
+            Change::SetShapeCounter(1),
+        ],
+        None,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    }
+    assert_eq!(
+        h.redo(&mut data, &mut sel, Scope::Drawing),
+        Err(StepError::Conflict {
+            intervening: "Add operation".into()
+        }),
+    );
+    assert!(data.ops.is_empty() && data.groups.is_empty() && data.loops.is_empty());
+    for _ in 0..2 {
+        h.redo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+    }
+    assert_eq!(data.groups, [boxed_group(Some(op(1)), "", 1)]);
+}
+
+#[test]
+fn the_budget_counts_what_a_generated_sets_record_keeps() {
+    let retained = |group: crate::model::ShapeGroup| {
+        let (mut h, mut sel) = (Journal::default(), Selection::new());
+        let mut data = shapes::blank_project().data;
+        h.record(
+            &mut data,
+            &mut sel,
+            "Box",
+            vec![Change::Group(ListEdit::Insert {
+                at: 0,
+                value: group,
+            })],
+            None,
+        )
+        .unwrap();
+        // taken back, the list keeps the group to put it in again
+        h.undo(&mut data, &mut sel, Scope::All).unwrap().unwrap();
+        h.retained_bytes()
+    };
+    let mut plain = boxed_group(None, "", 0);
+    plain.generated = None;
+    let small = retained(boxed_group(None, "", 0));
+    assert!(small > retained(plain), "the settings map");
+    let text = "x".repeat(4096);
+    let plates = 64;
+    let big = retained(boxed_group(None, &text, plates));
+    let plate = size_of::<crate::model::PlateRef>() + 2 * size_of::<ObjectId>();
+    assert!(big >= small + text.len() + plates * plate, "{big} {small}");
+}

@@ -12,13 +12,22 @@
   the machine list of those versions (`machines.json`) is not read. Another migration handles the project-wide air-cut switch, which
   goes onto each operation (dropping it would cut what was meant as an air cut).
 - Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
-- `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text, imports and linked features), `layers`, `arrays` (live grid
+- `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text, imports, linked features and generated sets), `layers`, `arrays` (live grid
   arrays: only their originals are shapes in `loops`), `parts` and `instances` (linked Parts: a `PartDef` holds shapes in its own
   coordinates, each `PartInstance` places it, moved, turned, mirrored, skipped or hidden), `ops` (operations), `tools`, `clamps`, the
   optional `backdrop` picture and 3D `relief`, and the machine.
 - Every shape, Part, Part shape and instance has an id from one id space (`ids`), so the selection is a set of ids and the kind of
   each follows from the id (`selection::SelItem`). Ids at or above `expand::EXPANDED_ID` belong to shapes the expansion makes and are
   never saved.
+- A shape group may carry the **saved record of a generated set** (`ShapeGroup::generated`, `model::generated`): what it takes
+  to make the set again with the settings it was made with (a box's form values and plates, the sources of a relief from shapes,
+  a fitted set's drawing). It is optional and not written when absent. It is read leniently: a record of a kind or version this
+  build does not know, or one that does not read, is dropped and the file still loads, the shapes staying ordinary shapes. A
+  record must name exactly its shapes in its scope (the drawing or one Part); `model::generated::repair` drops one that no longer
+  does, on load and after structural commands (it runs with `shapes::repair_refs`), and `ids::normalize` drops one that names an
+  id two shapes share before it renumbers them. A reference is dropped, never pointed at another shape. A field added to a record
+  raises that kind's version, because an older build writes a record of a version it knows back without the keys it does not
+  know.
 - **One expansion** (`expand`): live arrays and Parts become plain shapes before anything cuts them. `expand::for_cutting` (and
   `cutting`) gives the project as it is cut: array copies, the shapes of every instance that is not skipped, and the Part tabs of
   manual-tab operations, with no array, Part or instance left. An operation that cuts whole layers (`OpParams.layers`) is linked

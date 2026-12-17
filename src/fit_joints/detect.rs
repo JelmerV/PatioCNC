@@ -11,7 +11,7 @@
 //! [`Status::NotAdjustable`] with the reason. Captive nuts, housings and position links are not detected (v1).
 pub(super) mod runs;
 
-use super::measures::{antiparallel, closed_shape, u_patterns, Ring};
+use super::measures::{antiparallel, closed_shape, open_u_patterns, Ring};
 use super::parts::{self, Part};
 use super::segments::{cross, dot, SegmentId, P};
 use super::thickness::ThicknessGroup;
@@ -196,7 +196,8 @@ pub struct Feature {
     pub key: u64,
     /// 0 to 1 (slotfit §5.7).
     pub confidence: f64,
-    /// Confidence at least [`Settings::min_confidence`]. Adjustment takes features that are enabled and [`Status::Ok`].
+    /// It has a mate and its confidence is at least [`Settings::min_confidence`]; a feature without a mate starts off
+    /// ([`super::Detection::switch_on`] turns one on). Adjustment takes features that are enabled and [`Status::Ok`].
     pub enabled: bool,
     pub status: Status,
     /// Indices into the features of its mates (sorted): the features on other parts it joins ([`super::mates`]).
@@ -246,7 +247,8 @@ impl Draft {
             axis: self.axis,
             key: parts::key(part, self.kind.as_str(), &pts),
             confidence,
-            enabled: confidence >= s.min_confidence,
+            // a feature that joins nothing is more often a hole, a step or a boss of its own than half a joint
+            enabled: !mates.is_empty() && confidence >= s.min_confidence,
             status: self.status,
             mates,
         }
@@ -384,7 +386,7 @@ fn lead_in(ring: &Ring, wall: usize, before: bool, s: &Settings) -> Option<usize
 }
 
 /// Slots: concave U patterns about a sheet wide and deeper than wide, on the outline and in holes that are not closed
-/// rectangles or stadiums (those are mortises).
+/// rectangles or stadiums (those are mortises) nor other closed long holes (a rectangle with rounded corners: nothing).
 fn slots(cx: &PartCtx, claims: &mut Claims, out: &mut Vec<Draft>) {
     let (pi, part, groups, s) = (cx.pi, cx.part, cx.groups, cx.s);
     for (ci, c) in part.contours.iter().enumerate() {
@@ -393,7 +395,7 @@ fn slots(cx: &PartCtx, claims: &mut Claims, out: &mut Vec<Draft>) {
         }
         let ring = Ring::new(c, s.parallel_tolerance_deg);
         let n = ring.n;
-        for u in u_patterns(&ring, s) {
+        for u in open_u_patterns(&ring, s) {
             if !u.concave {
                 continue;
             }

@@ -72,15 +72,7 @@ pub fn get(p: &OpParams, s: Setting, ctx: &FieldContext) -> Option<FieldValue> {
         S::Air => FieldValue::Bool(p.air),
         S::Depth => FieldValue::Length(p.depth),
         S::PassDepth => {
-            // the tool whose pass depth the operation follows: a relief roughs with its second tool, an inlay clears and cuts out
-            // with it (its own tool when there is none), every other kind cuts with its tool
-            let pd = |id: &str| ctx.tools.iter().find(|t| t.id == id).map(|t| t.pd);
-            let second = p.tool2.as_deref().and_then(pd);
-            let tool_pd = match k {
-                super::OpKind::Relief => second,
-                _ if k.pass_from_tool2() => second.or_else(|| pd(&p.tool)),
-                _ => pd(&p.tool),
-            };
+            let tool_pd = followed_pass_depth(p, ctx);
             FieldValue::Length(p.pass_depth.or(tool_pd).or_else(|| default(k, s))?)
         }
         S::BoreAngle | S::HelixAngle => FieldValue::Angle(or_default(p.helix_a)?),
@@ -98,10 +90,25 @@ pub fn get(p: &OpParams, s: Setting, ctx: &FieldContext) -> Option<FieldValue> {
     })
 }
 
+/// The pass depth of the tool the operation follows while its own is unset: a relief roughs with its second tool, an inlay
+/// clears and cuts out with it (its own tool when there is none), every other kind cuts with its tool. `None` when that tool is
+/// not in `ctx.tools`.
+fn followed_pass_depth(p: &OpParams, ctx: &FieldContext) -> Option<f64> {
+    let pd = |id: &str| ctx.tools.iter().find(|t| t.id == id).map(|t| t.pd);
+    let second = p.tool2.as_deref().and_then(pd);
+    match p.kind {
+        super::OpKind::Relief => second,
+        k if k.pass_from_tool2() => second.or_else(|| pd(&p.tool)),
+        _ => pd(&p.tool),
+    }
+}
+
 /// Sets setting `s` of an operation with settings `p` to `v`: refused, with `p` unchanged, when `s` is outside [`SETTABLE`] or
 /// `v` is not a value of its [`Setting::field_kind`] for the operation's kind (another kind of value, not finite, out of the
 /// setting's [`super::range`], or a tool not in `ctx.tools`). Turns an off setting on (a finishing pass, joined gaps, a flat
-/// depth) and runs [`super::on_change`] for it, as the card does.
+/// depth) and runs [`super::on_change`] for it, as the card does. A pass depth equal to that of the tool the operation follows
+/// is stored as "not set", as the card stores it, so the operation keeps following the tool; a relief keeps the typed value
+/// (its card always does).
 pub fn set(
     p: &mut OpParams,
     s: Setting,
@@ -129,7 +136,11 @@ pub fn set(
         (S::Helix, FieldValue::Bool(b)) => p.helix = b,
         (S::Air, FieldValue::Bool(b)) => p.air = b,
         (S::Depth, FieldValue::Length(x)) => p.depth = x,
-        (S::PassDepth, FieldValue::Length(x)) => p.pass_depth = Some(x),
+        (S::PassDepth, FieldValue::Length(x)) => {
+            let follows = k != super::OpKind::Relief
+                && followed_pass_depth(p, ctx).is_some_and(|t| (t - x).abs() < 1e-9);
+            p.pass_depth = (!follows).then_some(x);
+        }
         (S::BoreAngle | S::HelixAngle, FieldValue::Angle(x)) => p.helix_a = Some(x),
         (S::TabCount, FieldValue::Count(n)) => p.tab_n = Some(n as f64),
         (S::TabWidth, FieldValue::Length(x)) => p.tab_w = Some(x),

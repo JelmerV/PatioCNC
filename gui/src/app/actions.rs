@@ -312,7 +312,13 @@ fn export_why(a: &App) -> Option<String> {
         false,
         a.tp.state.gen_error.as_deref(),
     ))
-    .or_else(|| some(patiocnc_core::why::relief_out_of_date(a.doc.data())))
+    .or_else(|| {
+        some(crate::reliefgen::out_of_date(
+            &a.ctx,
+            a.doc.edit_ver(),
+            a.doc.data(),
+        ))
+    })
 }
 fn drawing_export_why(a: &App) -> Option<String> {
     (!drawing_export::can_export(a.doc.data(), None))

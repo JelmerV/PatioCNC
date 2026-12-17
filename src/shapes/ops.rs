@@ -56,8 +56,8 @@ pub fn tab_positions(
 }
 
 /// Makes every reference inside a project point at something that exists: a shape of an operation that is gone belongs to none, hidden
-/// and active operations that are gone are forgotten, and tabs on shapes that are gone are dropped. Undo and redo can bring back a step
-/// that was made when an operation still existed (Edit > Redo of a drawing step after the operation was removed), so it runs after them.
+/// and active operations that are gone are forgotten, and tabs on shapes that are gone are dropped. Run on load and by structural
+/// commands, not after undo and redo (`Document::step` replays the recorded changes; the journal refuses a step that would dangle).
 /// Generator records that no longer hold are dropped (`model::generated::repair`): the set is detached.
 pub fn repair_refs(d: &mut ProjectData) {
     let ids: Vec<OperationId> = d.ops.iter().map(|o| o.id).collect();

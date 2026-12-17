@@ -2063,6 +2063,7 @@
   "The first layer cannot be deleted: every drawing has one": "",
   "The first tool is in the holder: {tool}.": "",
   "The fitted joints cannot be fitted again: their record does not say what thickness they were fitted to. They stay as they were.": "",
+  "The fitted joints cannot be fitted again: their record of the design as drawn cannot be read. They stay as they were.": "",
   "The fitted joints cannot be recognised (they were fitted by another version): they stay as they were.": "",
   "The five plates of a small box with finger joints, laid out on your stock; the Notes tab explains it": "",
   "The font \"{font}\" is not on this computer, so this text cannot be edited here. You can still convert it to outlines.": "",

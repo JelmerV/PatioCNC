@@ -276,6 +276,16 @@ pub fn design_of(rec: &FitRecord) -> Vec<LoopData> {
         .collect()
 }
 
+/// Whether the record's design can be read as closed shapes: every drawn shape has whole points, three or more. A record
+/// that fails this (a damaged or hand-written file) is never given to detection.
+pub fn sound(rec: &FitRecord) -> bool {
+    !rec.design.is_empty()
+        && rec
+            .design
+            .iter()
+            .all(|s| s.pts.len() >= 6 && s.pts.len() % 2 == 0)
+}
+
 /// A drawn shape as the record keeps it.
 fn drawn(l: &LoopData) -> DrawnShape {
     DrawnShape {
@@ -392,7 +402,13 @@ struct Frame {
 }
 
 /// How far (µm, each coordinate) a member's point may lie from where the frame puts the last shapes' point.
-const FINE: f64 = 3.0;
+///
+/// Every turn of the set by an angle that is not square rounds each coordinate to a whole µm, an error of up to half a µm
+/// that adds up from turn to turn as a random walk: about 0.3 µm times the root of the number of turns, and over the
+/// thousand coordinates of a design the worst one lies near four times that (6 µm after 30 turns, 11 µm after 100).
+/// A refit puts every point back exactly, so only the turns since the last fit count. 12 µm takes about a hundred of
+/// them; a change by hand smaller than that is far below any clearance a joint has (0.1 mm and up) and is not kept.
+const FINE: f64 = 12.0;
 
 impl Frame {
     fn place(&self, q: [f64; 2]) -> [f64; 2] {
@@ -511,7 +527,7 @@ pub enum Lost {
     /// changed since.
     Changed,
     /// A record without its last shapes (version 1) whose last fit this build does not make the same way, or that does not
-    /// say what thickness it was fitted to.
+    /// say what thickness it was fitted to; or a record whose design cannot be read ([`sound`]).
     Unknown,
 }
 
@@ -539,6 +555,9 @@ fn stand<'a>(
         .iter()
         .map(|s| loops.iter().find(|l| l.id == s.id && l.grp == Some(g.id)))
         .collect();
+    if !sound(rec) {
+        return Err(Lost::Unknown);
+    }
     let found = |last: &[LoopData]| now.and_then(|now| locate(last, &now).map(|f| (now, f)));
     if let Some(last) = kept_last(rec) {
         return found(&last).ok_or(Lost::Changed);
@@ -587,6 +606,11 @@ pub(crate) fn refit(
     stock_t: f64,
     new: Option<&FitParams>,
 ) -> Result<RegenPlan, RegenError> {
+    if !sound(rec) {
+        return Err(unfit(tr(
+            "The fitted joints cannot be fitted again: their record of the design as drawn cannot be read. They stay as they were.",
+        )));
+    }
     let design = design_of(rec);
     let old = params_of(rec);
     let (now, frame) = match stand(loops, g, rec) {

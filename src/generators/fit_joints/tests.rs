@@ -408,3 +408,80 @@ fn a_thickness_drag_fits_once_a_frame_and_gives_what_fits_without_the_memo_give(
     assert!(note.is_some_and(|n| n.contains("changed since")));
     assert_eq!(record(doc.data(), key), None);
 }
+
+#[test]
+fn a_record_with_a_design_that_cannot_be_read_is_never_fitted_and_nothing_panics() {
+    let mut doc = box_doc();
+    let key = fitted(&mut doc, &FitParams::default());
+    let d = doc.data().clone();
+    let g = d.groups.iter().find(|g| g.id == key).unwrap().clone();
+    let rec = record(&d, key).unwrap().clone();
+    let sel: Selection = d.loops.iter().map(|l| l.id).collect();
+    type Damage = fn(&mut FitRecord);
+    let unreadable: [(&str, Damage); 5] = [
+        ("odd-length points", |r| {
+            r.design[0].pts.pop();
+        }),
+        ("no points", |r| r.design[1].pts.clear()),
+        ("two points", |r| r.design[0].pts.truncate(4)),
+        ("no shapes", |r| r.design.clear()),
+        ("every shape empty", |r| {
+            r.design.iter_mut().for_each(|s| s.pts.clear())
+        }),
+    ];
+    for (name, damage) in unreadable {
+        // with and without the last shapes (version 1), and with those damaged the same way
+        for last in [true, false] {
+            let mut r = rec.clone();
+            damage(&mut r);
+            if !last {
+                r.last.clear();
+                r.v = 1;
+            }
+            assert!(!sound(&r), "{name}");
+            let e = refit(&d.loops, &g, &r, 9.0, None);
+            assert!(matches!(e, Err(RegenError::Unfit(_))), "{name}: {e:?}");
+            assert_eq!(reversed(&d.loops, &g, &r), Err(Lost::Unknown), "{name}");
+            // what the window and the overlay ask, and a new set made of these shapes
+            let mut w = d.clone();
+            let i = w.groups.iter().position(|x| x.id == key).unwrap();
+            w.groups[i].generated = Some(Generated::FitJoints(r));
+            assert!(
+                crate::tools::fit_joints::found(&w, &sel, None).is_none(),
+                "{name}"
+            );
+            let shapes: Vec<&LoopData> = w.loops.iter().collect();
+            let s = seed(&w.loops, &w.groups, &shapes);
+            assert_eq!(s.changed, rec.design.len(), "{name}: taken as they are");
+        }
+    }
+    // readable but degenerate or disagreeing data: no panic; fitted, detached or refused, never half done
+    let odd: [(&str, Damage); 5] = [
+        ("a shape of one point three times", |r| {
+            r.design[0].pts = vec![5, 5, 5, 5, 5, 5];
+        }),
+        ("a shape on one line", |r| {
+            r.design[0].pts = vec![0, 0, 1000, 0, 2000, 0, 3000, 0];
+        }),
+        ("last shapes of odd length", |r| {
+            r.last[0].pts.pop();
+        }),
+        ("last shapes for other ids", |r| r.last.reverse()),
+        ("fewer last shapes", |r| {
+            r.last.pop();
+        }),
+    ];
+    for (name, damage) in odd {
+        let mut r = rec.clone();
+        damage(&mut r);
+        match refit(&d.loops, &g, &r, 9.0, None) {
+            Ok(plan) => assert!(
+                plan.members.len() == rec.design.len()
+                    || (plan.members.is_empty() && plan.group.is_some()),
+                "{name}: {plan:?}"
+            ),
+            Err(e) => assert!(matches!(e, RegenError::Unfit(_)), "{name}: {e:?}"),
+        }
+        let _ = reversed(&d.loops, &g, &r);
+    }
+}

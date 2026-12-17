@@ -324,6 +324,9 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
             let Some(Generated::FitJoints(rec)) = &g.generated else {
                 return None;
             };
+            if !fitted::sound(rec) {
+                return None;
+            }
             let design = fitted::design_of(rec);
             let p = match &typed {
                 Some(t) => t.for_design(&design),

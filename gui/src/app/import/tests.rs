@@ -143,7 +143,7 @@ fn stale_offers_expire_and_oversize_placement_honours_explicit_origin() {
         };
         a.tools.place_origin = origin;
         a.place_import(imp, "wide".into());
-        let b = shapes::bbox_many(a.doc.data().loops.last().into_iter()).unwrap();
+        let b = shapes::bbox_many(a.doc.data().loops.last()).unwrap();
         assert_eq!([b[0], b[1]], origin.unwrap_or_default());
         assert!(a.ui.import_offers.is_none());
         assert!(a.ui.error.is_some());
@@ -158,4 +158,54 @@ fn stale_offers_expire_and_oversize_placement_honours_explicit_origin() {
     click_offer(&mut a);
     assert!(a.ui.import_offers.is_none());
     assert!(a.tools.host.open.is_none());
+}
+
+#[test]
+fn model_picker_waits_for_placement_and_remembers_orientation() {
+    use patiocnc_core::relief::{Orient, Up};
+    let mut a = App::new(None);
+    let path = std::env::temp_dir().join(format!("patio-model-{}.OBJ", std::process::id()));
+    let data = b"v 0 0 0\nv 10000 0 0\nv 0 10000 1\nf 1 2 3\n";
+    std::fs::write(&path, data).unwrap();
+    let orientation = Orient {
+        up: Up::Z,
+        flip: false,
+    };
+    a.ui.prefs.model_orient_obj = Some(orientation);
+    let before = a.doc.data().clone();
+    a.finish_dialog(DlgKind::Model, path.clone());
+    std::fs::remove_file(path).unwrap();
+    assert!(a.tools.model3d.open);
+    assert_eq!(a.tools.model3d.orient, orientation);
+    assert_eq!(a.doc.data(), &before);
+    let mesh = patiocnc_core::relief::Mesh::parse(data).unwrap();
+    a.place_relief(mesh.relief("sample", 10000, orientation).unwrap());
+    let d = a.doc.data();
+    let r = d.relief.as_ref().unwrap();
+    assert!(r.scale < 1.);
+    assert_eq!(r.x, (d.stock.w - r.size().0) / 2.);
+    assert_eq!(r.y, (d.stock.h - r.size().1) / 2.);
+    assert!(a.doc.undo(Scope::All).is_some());
+    assert_eq!(a.doc.data(), &before);
+    assert!(a.doc.redo(Scope::All).is_some());
+}
+
+#[test]
+fn dialog_rejects_unsupported_inputs_without_placing_an_object() {
+    let mut a = App::new(None);
+    let before = a.doc.edit_ver();
+    a.finish_dialog(DlgKind::Import, "unsupported.step".into());
+    assert!(a
+        .ui
+        .error
+        .as_ref()
+        .unwrap()
+        .contains(tr("Unsupported file format.")));
+    assert_eq!(a.doc.edit_ver(), before);
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/fit_joints/egg-crate-3mm.dxf"
+    );
+    a.finish_dialog(DlgKind::Import, path.into());
+    assert!(!a.doc.selection().is_empty());
 }

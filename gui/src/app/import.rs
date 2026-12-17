@@ -7,8 +7,9 @@ use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::imports::passes::{self, Finding, Preview};
 use patiocnc_core::imports::{self, Artifact, Kind};
 fn import_dialog(kind: Kind, label: &str) -> rfd::FileDialog {
-    let mut dlg =
-        rfd::FileDialog::new().add_filter(label, &imports::extensions(imports::FORMATS, kind));
+    let extensions = imports::extensions(imports::FORMATS, kind);
+    let list = extensions.join(", ").to_ascii_uppercase();
+    let mut dlg = rfd::FileDialog::new().add_filter(format!("{label} ({list})"), &extensions);
     for f in imports::FORMATS.iter().filter(|f| f.kind == kind) {
         if let Some(name) = f.filter {
             dlg = dlg.add_filter(tr(name), f.extensions);
@@ -29,17 +30,13 @@ impl App {
     }
 
     pub fn import_dialog(&mut self) {
-        self.pick_import(DlgKind::Import, Kind::Drawing, tr("Drawings (SVG, DXF)"));
+        self.pick_import(DlgKind::Import, Kind::Drawing, tr("Drawing"));
     }
     pub fn import_model_dialog(&mut self) {
         self.pick_import(DlgKind::Model, Kind::Model, tr("Import 3D model"));
     }
     pub fn import_bitmap_dialog(&mut self) {
-        self.pick_import(
-            DlgKind::Bitmap,
-            Kind::Bitmap,
-            tr("Pictures (PNG, JPG, BMP)"),
-        );
+        self.pick_import(DlgKind::Bitmap, Kind::Bitmap, tr("Import picture"));
     }
     fn pick_import(&mut self, dialog: DlgKind, kind: Kind, label: &'static str) {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
@@ -146,7 +143,7 @@ impl App {
         Ok(())
     }
 
-    /// Import an STL model as a height map for relief operations. It is centred on the stock, and scaled
+    /// Import a model as a height map for relief operations. It is centred on the stock, and scaled
     /// down (keeping its proportions) when it is bigger than the stock.
     pub fn import_model(&mut self, path: &str) {
         let bytes = match imports::read(path) {

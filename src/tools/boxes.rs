@@ -354,9 +354,7 @@ pub fn edits(d: &ProjectData, p: &Params, dogbone: Option<(f64, Relief)>) -> Pla
     } else {
         600.0
     };
-    // room for the cutter, the dogbone reliefs and a strip of stock between two plates: with the plates 6 mm apart two cuts
-    // side by side left a sliver, and the holding tabs had nothing to hold to
-    let gap = 12.0_f64.max(dogbone.map_or(0.0, |(dia, _)| dia * 4.0));
+    let gap = gap(dogbone);
     let at = joints::layout(&panels, gap, max_w);
     let placed: Vec<[f64; 2]> = at
         .iter()
@@ -438,6 +436,13 @@ pub fn edits(d: &ProjectData, p: &Params, dogbone: Option<(f64, Relief)>) -> Pla
         label: Some(n_("Add box")),
         ..Planned::results(edits, notes)
     }
+}
+
+/// The room between two plates, mm: for the cutter, the dogbone reliefs (`dogbone`: the cutter's diameter and the style) and
+/// a strip of stock. With the plates 6 mm apart two cuts side by side left a sliver, and the holding tabs had nothing to
+/// hold to.
+pub(crate) fn gap(dogbone: Option<(f64, Relief)>) -> f64 {
+    12.0_f64.max(dogbone.map_or(0.0, |(dia, _)| dia * 4.0))
 }
 
 /// The box of `p` for material `t` mm thick.

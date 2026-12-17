@@ -15,9 +15,11 @@ use super::{
 };
 use crate::generators::FontData;
 use crate::i18n::{n_, tr_f};
+use crate::ids::ObjectId;
 use crate::model::{LoopData, ProjectData, ShapeGroup};
 use crate::settings::{DefaultValue, FieldKind, FieldSpec, Values, When};
 use crate::text::{relay_group, shape_path, Flow, RelayFont};
+use std::collections::HashMap;
 
 /// The text generator.
 pub struct Texts;
@@ -76,6 +78,17 @@ fn relay_font<'a>(data: &'a FontData, label: &'a str) -> RelayFont<'a> {
     }
 }
 
+/// The shapes of each group of `loops`, in order: one pass, however many groups there are.
+pub(super) fn group_members(loops: &[LoopData]) -> HashMap<i64, Vec<ObjectId>> {
+    let mut members: HashMap<i64, Vec<ObjectId>> = HashMap::new();
+    for l in loops {
+        if let Some(g) = l.grp {
+            members.entry(g).or_default().push(l.id);
+        }
+    }
+    members
+}
+
 fn unfit(why: impl std::fmt::Display) -> RegenError {
     RegenError::Unfit(tr_f(
         "The text cannot be set again: {why} Its letters stay as they were.",
@@ -99,6 +112,10 @@ impl DynGenerator for Texts {
         let (Some(groups), Some(loops)) = (scope.groups(d), scope.loops(d)) else {
             return Vec::new();
         };
+        if groups.iter().all(|g| g.text.is_none()) {
+            return Vec::new();
+        }
+        let mut members = group_members(loops);
         groups
             .iter()
             .filter_map(|g| Some((g, g.text.as_ref()?)))
@@ -108,11 +125,7 @@ impl DynGenerator for Texts {
                     (Flow::Shape, Some(src)) => vec![Dependency::Shape(src)],
                     _ => Vec::new(),
                 },
-                members: loops
-                    .iter()
-                    .filter(|l| l.grp == Some(g.id))
-                    .map(|l| l.id)
-                    .collect(),
+                members: members.remove(&g.id).unwrap_or_default(),
                 group: Some(g.id),
                 ..Instance::default()
             })

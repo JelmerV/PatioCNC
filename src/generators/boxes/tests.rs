@@ -438,3 +438,130 @@ fn copies_round_a_circle_or_along_a_path_are_loose_shapes_and_the_box_still_foll
     thickness(&mut doc, 9.0);
     assert_eq!(record(doc.data(), key).map(|r| r.t), Some(9.0));
 }
+
+#[test]
+fn a_plate_mirrored_on_its_own_is_made_again_where_and_as_it_stands() {
+    // a wall of an open box has fingers along its bottom and a straight top: top to bottom it is not the plate it was
+    let (mut doc, key) = doc();
+    let rec = record(doc.data(), key).unwrap();
+    let plate = rec.plates[1].outline;
+    let made = doc.data().loops.iter().find(|l| l.id == plate).cloned();
+    let sel = crate::selection::Selection::from([plate]);
+    crate::commands::modify::mirror(&mut doc, &sel, false).unwrap();
+    let mirrored = doc.data().loops.iter().find(|l| l.id == plate).cloned();
+    let (made, mirrored) = (made.unwrap(), mirrored.unwrap());
+    let points = |l: &LoopData| {
+        let mut p: Vec<[i64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+        p.sort_unstable();
+        p
+    };
+    assert_ne!(points(&mirrored), points(&made), "another outline");
+    assert_eq!(
+        thickness(&mut doc, 9.0),
+        None,
+        "it is found: no plate left the box"
+    );
+    let d = doc.data();
+    assert_eq!(members(d, key).len(), rec.plates.len());
+    assert!(plates_fit(d, key));
+    let at_9 = d.loops.iter().find(|l| l.id == plate).unwrap();
+    let (now, was) = (
+        crate::shapes::bbox(at_9).unwrap(),
+        crate::shapes::bbox(&mirrored).unwrap(),
+    );
+    assert!(
+        now.iter().zip(&was).all(|(a, b)| (a - b).abs() < 5.0),
+        "{was:?} {now:?}"
+    );
+    // and back: the mirrored plate, not the plate as the tool made it
+    thickness(&mut doc, 12.0);
+    let back = doc.data().loops.iter().find(|l| l.id == plate).unwrap();
+    assert_eq!(back.pts.len(), mirrored.pts.len());
+    let off =
+        |a: &LoopData, b: &LoopData| a.pts.iter().zip(&b.pts).map(|(x, y)| (x - y).abs()).max();
+    assert!(
+        off(back, &mirrored).is_some_and(|o| o <= 2),
+        "{:?}",
+        off(back, &mirrored)
+    );
+}
+
+fn overlap(a: &[f64; 4], b: &[f64; 4]) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+#[test]
+fn larger_plates_that_come_to_overlap_are_named_in_the_note() {
+    let (mut doc, key) = doc();
+    let ctx = FieldContext::default();
+    let (_, mut v) = crate::commands::regen::selected_box(
+        doc.data(),
+        &members(doc.data(), key).into_iter().collect(),
+    )
+    .unwrap();
+    // the same box again: nothing overlaps, nothing to say
+    assert_eq!(
+        crate::commands::regen::edit_box(&mut doc, key, &v)
+            .unwrap()
+            .value,
+        None
+    );
+    v.set(tool::WIDTH, FieldValue::Length(200.0), &ctx).unwrap();
+    let note = crate::commands::regen::edit_box(&mut doc, key, &v)
+        .unwrap()
+        .value;
+    assert_eq!(
+        note.as_deref(),
+        Some("Plates of the box now lie over one another: move them apart before you cut.")
+    );
+    assert!(plates_fit(doc.data(), key), "the box is made all the same");
+    // made again as it stands (thinner stock): they overlapped before, so it is not said again
+    assert_eq!(thickness(&mut doc, 9.0), None);
+}
+
+#[test]
+fn a_new_plate_goes_clear_of_the_shapes_that_are_there() {
+    let (mut doc, key) = doc_with(&[
+        (tool::DOGBONE, FieldValue::Bool(true)),
+        (
+            tool::CUTTER,
+            FieldValue::Choice(crate::tools::corners::FROM_SIZE),
+        ),
+        (tool::DIAMETER, FieldValue::Length(6.0)),
+    ]);
+    let d = doc.data();
+    let bb = crate::shapes::bbox_many(d.loops.iter()).unwrap();
+    // a shape right where the lid used to go, and one further on
+    let mut others = Vec::new();
+    for x in [bb[2] + 5.0, bb[2] + 60.0] {
+        let l = crate::shapes::new_rect([x, bb[1]], [x + 40.0, bb[1] + 30.0], 0.0, None);
+        others.push(
+            crate::commands::modify::add_shape(&mut doc, l)
+                .unwrap()
+                .value,
+        );
+    }
+    let before = members(doc.data(), key);
+    edit(&mut doc, key, &[(tool::LID, FieldValue::Bool(true))]);
+    let d = doc.data();
+    let new: Vec<&LoopData> = d
+        .loops
+        .iter()
+        .filter(|l| l.grp == Some(key) && !before.contains(&l.id))
+        .collect();
+    assert!(!new.is_empty());
+    let lid = crate::shapes::bbox_many(new.iter().copied()).unwrap();
+    // the Box tool's gap with a 6 mm cutter's dogbones: 24 mm
+    let gap = 24.0 - 1e-6;
+    let grown = [lid[0] - gap, lid[1] - gap, lid[2] + gap, lid[3] + gap];
+    for l in d.loops.iter().filter(|l| !new.iter().any(|n| n.id == l.id)) {
+        let b = crate::shapes::bbox(l).unwrap();
+        assert!(!overlap(&grown, &b), "{lid:?} is clear of {b:?}");
+    }
+    let last = crate::shapes::bbox(d.loops.iter().find(|l| l.id == others[1]).unwrap()).unwrap();
+    assert!(
+        (lid[0] - (last[2] + 24.0)).abs() < 1e-6,
+        "right after the last shape in its way"
+    );
+    assert_eq!(record(d, key).map(|r| r.plates.len()), Some(6));
+}

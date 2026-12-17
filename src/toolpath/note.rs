@@ -3,8 +3,7 @@
 //! the same thing: the level, the stable [`NoteCode`] (its [`NoteCode::id`] never changes once released), the operation it is
 //! about, and a [`Context`] naming the setting, tool, shapes, place, program line or post file involved, with the numbers in
 //! millimetres. `text` is the sentence the generator has always written, translated, with its `⚠ ` sign and its `Op 3: ` prefix, so
-//! the golden `.notes.txt` files stay byte for byte; a program never parses it. The contract is written up in
-//! `docs/architecture/diagnostics.md`.
+//! the golden `.notes.txt` files stay byte for byte; a program never parses it.
 use crate::i18n::tr_f;
 use crate::ids::{ObjectId, OperationId};
 use crate::opkind::Setting;
@@ -391,6 +390,8 @@ impl Note {
         }
         match self.code {
             NoteCode::NoShapes | NoteCode::LinkedShape => Remedy::Shapes { op: self.op },
+            // a kind no strategy of this version serves: nothing in the project fixes it
+            NoteCode::UnknownKind => Remedy::Report,
             _ => match self.code.category() {
                 Category::Geometry => Remedy::Shapes { op: self.op },
                 Category::Stock => Remedy::Stock,
@@ -460,7 +461,8 @@ impl Serialize for Value {
     }
 }
 
-/// The serialized form external consumers read (`docs/architecture/diagnostics.md`): stable ids, never the translated text alone.
+/// The serialized form external consumers read: stable ids, never the translated text alone. `setting` is the `opkind::Setting`
+/// name, pinned by `tests/diagnostics.rs`.
 /// Fields without a value are left out; `op` is 1-based like the text.
 impl Serialize for Note {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {

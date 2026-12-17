@@ -131,7 +131,9 @@ pub fn generate_parts(data: &ProjectData, units: Units) -> Result<Vec<PartOutput
 pub(crate) fn split_for_generation(
     data: &ProjectData,
 ) -> Result<(ProjectData, Vec<PieceJob>), crate::toolpath::GenError> {
-    crate::shapes::linked::check_cutting(data).map_err(crate::toolpath::GenError::from)?;
+    crate::shapes::linked::check_cutting(data).map_err(|e| {
+        crate::toolpath::GenError::failed(crate::toolpath::NoteCode::LinkedShape, e)
+    })?;
     let (mut main, mut pieces) = split(data);
     for group in main
         .groups

@@ -142,3 +142,58 @@ fn cancellation_is_not_a_failure() {
     assert_eq!(e, GenError::Cancelled);
     assert!(e.note().is_none());
 }
+
+/// The linked-shape refusal has its code whichever entry point runs it: the pieces split (the GUI and CLI path) checks it first.
+#[test]
+fn a_linked_shape_refusal_is_coded_on_every_entry_point() {
+    use patiocnc_core::shapes::linked::Feature;
+    let mut d = project("parts");
+    let mut g: patiocnc_core::model::ShapeGroup =
+        serde_json::from_value(serde_json::json!({"id": 900, "name": "g"})).unwrap();
+    g.linked = Some(Feature::Fillet {
+        source: patiocnc_core::ids::ObjectId::from_wire(1),
+        radius_mm: 1.0,
+        corners: None,
+        point_count: None,
+    });
+    d.parts[0].groups.push(g);
+    let n = failure(&d);
+    assert_eq!(n.code, NoteCode::LinkedShape, "{n}");
+    match patiocnc_core::pieces::generate_parts_cached(
+        &d,
+        Units::Metric,
+        &Cache::new(),
+        &Cancel::never(),
+    ) {
+        Err(GenError::Failed(p)) => {
+            assert_eq!(p.code, NoteCode::LinkedShape, "{p}");
+            assert_eq!(p.text, n.text);
+            assert_eq!(p.remedy(), Remedy::Shapes { op: None });
+        }
+        other => panic!("expected the linked refusal: {:?}", other.map(|_| ())),
+    }
+}
+
+/// The serialized `setting` is the setting's name: external consumers key on it, so a rename is a contract change.
+#[test]
+fn setting_names_in_diagnostics_are_pinned() {
+    let names: Vec<String> = Setting::ROWS.iter().map(|s| s.name()).collect();
+    assert_eq!(
+        names.join(" "),
+        "Shapes Layers Preset Dir Tool Ramp Rest Corners WallLeave FinishPass Depth PassDepth BoreAngle Lift Repeat Dwell Join \
+         Hatch HatchLines Tool2 Fit Piece PieceStock Flat FlatPass FlatStock FlatCusp Tabs TabLayout Helix Clearing Adaptive \
+         Trochoidal CornerSlow Lead Air Pause Custom Custom2 Rough RoughStepover RoughLeave Finish FinishStepover FinishLines \
+         DetailStepover FluteProfile FlutePattern"
+    );
+    for s in [
+        Setting::HelixCircle,
+        Setting::HelixAngle,
+        Setting::TabCount,
+        Setting::TabWidth,
+        Setting::TabHeight,
+        Setting::HatchAngle,
+        Setting::HatchGap,
+    ] {
+        assert!(!s.name().is_empty());
+    }
+}

@@ -1,6 +1,6 @@
 # Workspace research: how other software lays out this work
 
-Background for the [workspace proposal](workspace.md). The [target layout](workspace-layout.md) cites the pattern and
+Background for the [workspace plan](workspace.md). The [target layout](workspace-layout.md) cites the pattern and
 anti-pattern numbers below; the [user flows](workspace-flows.md) say where PatioCNC meets the same problems.
 
 **Evidence quality.** Collected in December 2026 from search-result extracts of the linked pages. The session could not open the

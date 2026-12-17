@@ -10,6 +10,7 @@ use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::multiop::{self, Edit, Field, Shared};
 use patiocnc_core::objects;
+use patiocnc_core::settings::{FieldContext, FieldValue};
 use std::collections::BTreeSet;
 
 fn mixed_tip<T>(d: &ProjectData, s: &Shared<T>, show: impl Fn(&T) -> String) -> String {
@@ -93,9 +94,12 @@ pub fn card(
                             if s.is_mixed() && !editing.contains(&f) {
                                 if mixed_button(ui, 90.0, &tip) { editing.push(f); }
                             } else {
-                                let mut v = *s.first();
-                                let r = crate::widgets::len(ui, [72.0, 22.0], &mut v, 0.01, 1000.0, 0.1, 2, "").on_hover_text(&tip);
-                                if r.changed() {
+                                // the limits every selected kind allows, from the setting's field (`multiop::limits`)
+                                let Some(kind) = multiop::limits(d, &ids, f) else { return };
+                                let ctx = FieldContext { tools: &d.tools };
+                                let (r, nv) = crate::fields::value(ui, ("multiop_len", f == Field::Depth), [72.0, 22.0], kind, &FieldValue::Length(*s.first()), &ctx);
+                                r.on_hover_text(&tip);
+                                if let Some(FieldValue::Length(v)) = nv {
                                     out.push(Intent::Operations(ids.clone(), if f == Field::Depth { Edit::Depth(v) } else { Edit::PassDepth(v) }));
                                 }
                             }

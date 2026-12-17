@@ -1,7 +1,8 @@
 //! Ext 7a: the operation settings matrix as tests (model plan R2.3). Every serde key of `OpParams` is in
 //! `opkind::WIRE_KEYS` and held by a `Setting` or classed as the kind, project-owned or derived; and the places that still keep
-//! their own list of settings are pinned where they disagree with the table: `multiop::Field`, the change list's labels
-//! (`changes::setting_label`) and the inheritance of a new operation of another kind (M13).
+//! their own list of settings are pinned where they disagree with the table: the multi-operation card (`multiop::Field`, which
+//! follows the table since Ext 7d but for M19's exceptions), the change list's labels (`changes::setting_label`) and the
+//! inheritance of a new operation of another kind (M13).
 //!
 //! These tests assert what the code does now; a pinned disagreement says so in a
 //! `// characterization: current behaviour, see ...` comment. Changing one needs a decision in the model plan.
@@ -346,36 +347,21 @@ fn the_multi_operation_card_and_the_operation_card_disagree_on_these_kinds() {
     }
     use Field as F;
     use OpKind as K;
-    // characterization: current behaviour, see multiop::Field::applies: it keeps its own list. The multi-operation card
-    // offers fewer kinds than the operation card shows the row for (Ext 7d derives `applies` from the table).
+    // M19 (Ext 7d): the multi-operation card offers what the operation card shows, except the depth of a relief, a photo and a
+    // drawing, which mean something else than a cut's depth
     assert_eq!(
         only_card,
         [
-            (F::Depth, K::VCarve),
-            (F::Depth, K::Flute),
             (F::Depth, K::Relief),
             (F::Depth, K::Photo),
-            (F::Depth, K::Draw),
-            (F::PassDepth, K::VCarve),
-            (F::PassDepth, K::Flute),
-            (F::PassDepth, K::Drill),
-            (F::PassDepth, K::Inlay),
-            (F::PassDepth, K::Plug),
-            (F::PassDepth, K::Relief),
-            (F::Direction, K::VCarve),
-            (F::Direction, K::Inlay),
-            (F::Direction, K::Plug),
-            (F::Ramp, K::Inlay),
-            (F::Ramp, K::Plug),
-            (F::Tabs, K::Online),
-            (F::Air, K::Draw),
+            (F::Depth, K::Draw)
         ]
     );
     assert!(only_multi.is_empty(), "{only_multi:?}");
 }
 
 #[test]
-fn a_multi_operation_edit_writes_its_settings_keys_and_a_depth_also_marks_it_typed() {
+fn a_multi_operation_edit_writes_its_settings_keys_and_a_relief_depth_also_marks_it_typed() {
     let (d, t) = project();
     let edits = [
         (Edit::Tool(t[1].clone()), Field::Tool),
@@ -392,15 +378,18 @@ fn a_multi_operation_edit_writes_its_settings_keys_and_a_depth_also_marks_it_typ
         base.d_man = false;
         for (e, f) in &edits {
             let mut p = base.clone();
-            e.apply(&mut p);
+            e.apply(
+                &mut p,
+                &patiocnc_core::settings::FieldContext { tools: &d.tools },
+            )
+            .unwrap();
             let mut want: BTreeSet<String> = setting_of(*f)
                 .fields()
                 .iter()
                 .map(|w| w.key.to_string())
                 .collect();
-            if *f == Field::Depth {
-                // characterization: current behaviour, see multiop::Edit::apply: a typed depth sets `dMan` on every kind,
-                // not only on a relief as the card's on_change does (a write-back the plan removes before 7e)
+            if *f == Field::Depth && kind == OpKind::Relief {
+                // M20 (Ext 7d): a typed depth marks `dMan` only on a relief, as the card's on_change does
                 want.insert("dMan".into());
             }
             assert_eq!(diff(&base, &p), want, "{kind:?} {e:?}");

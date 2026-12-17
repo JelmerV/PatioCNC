@@ -11,6 +11,8 @@ use crate::theme::components::{self, Tone};
 use crate::theme::{self, button, icon, radius, space, type_scale};
 use eframe::egui::{self, Color32, RichText, Ui, Vec2};
 
+mod rows;
+
 /// Whether the gallery was asked for (read once).
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -107,6 +109,8 @@ fn page(ui: &mut Ui) {
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(760.0);
+            components::section_header(ui, "Form rows");
+            rows::show(ui);
             states(ui);
             components::section_header(ui, "Icon buttons by tier");
             ui.horizontal(|ui| {

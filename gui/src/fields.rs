@@ -1,5 +1,5 @@
-//! The one renderer for typed settings forms (`patiocnc_core::settings`): a two-column grid of labelled controls, then the
-//! on/off fields as check boxes under it. Lengths use the length field (mm or inches as the display units say), angles and
+//! The one renderer for typed settings forms (`patiocnc_core::settings`): a section of labelled rows laid out together
+//! ([`row::Section`]: labels beside or above their controls, units after the values), then the on/off fields as check boxes. Lengths use the length field (mm or inches as the display units say), angles and
 //! counts the number field, a choice of two or three options the segmented switch and a longer one a drop-down, a tool the
 //! project's cutters. A field whose condition (`settings::When`) does not hold is left out, and so is one the tool sets with
 //! its own controls (`When::Own`). Every change goes through
@@ -9,89 +9,57 @@ use patiocnc_core::i18n::tr;
 use patiocnc_core::opkind::{self, OpKind, Setting};
 use patiocnc_core::settings::{FieldContext, FieldKind, FieldSpec, FieldValue, Values, When};
 
-use crate::widgets::FIELD_W;
+pub mod number;
+pub mod row;
 
-/// Draws the fields of `values` and applies the user's changes. True when a value changed.
+/// Draws the fields of `values` as one [`row::Section`] (the fields with a value first, then the on/off fields as check boxes)
+/// and applies the user's changes. True when a value changed.
 pub fn form(ui: &mut Ui, id: &str, values: &mut Values, ctx: &FieldContext) -> bool {
     let form = values.form();
     // a field whose condition does not hold is not shown (it keeps its value)
-    let rows: Vec<&'static FieldSpec> = form
+    let shown = |f: &FieldSpec| f.when != When::Own && values.shown(f.key);
+    let mut rows: Vec<(&'static FieldSpec, FieldValue)> = form
         .iter()
-        .filter(|f| f.kind != FieldKind::Bool && f.when != When::Own && values.shown(f.key))
+        .filter(|f| f.kind != FieldKind::Bool && shown(f))
+        .chain(
+            form.iter()
+                .filter(|f| f.kind == FieldKind::Bool && shown(f)),
+        )
+        .filter_map(|f| values.get(f.key).map(|v| (f, v.clone())))
         .collect();
-    let mut changes: Vec<(&'static str, FieldValue)> = vec![];
-    if !rows.is_empty() {
-        let lw = rows
-            .iter()
-            .map(|f| crate::panels::tw(ui, tr(f.label)))
-            .fold(0.0, f32::max);
-        egui::Grid::new(id)
-            .num_columns(2)
-            .spacing([10.0, 8.0])
-            .show(ui, |ui| {
-                for f in &rows {
-                    let r = crate::toolmgr::rlabel(ui, lw, tr(f.label));
-                    if let Some(t) = f.tip {
-                        r.on_hover_text(tr(t));
-                    }
-                    let Some(v) = values.get(f.key) else {
-                        continue;
-                    };
-                    if let Some(nv) = ui.horizontal(|ui| control(ui, id, f, v, ctx)).inner {
-                        changes.push((f.key, nv));
-                    }
-                    ui.end_row();
-                }
-            });
-    }
-    let checks: Vec<&'static FieldSpec> = form
+    let mut flags: Vec<bool> = rows
         .iter()
-        .filter(|f| f.kind == FieldKind::Bool && f.when != When::Own && values.shown(f.key))
+        .map(|(_, v)| matches!(v, FieldValue::Bool(true)))
         .collect();
-    if !checks.is_empty() {
-        ui.add_space(4.0);
-        for f in checks {
-            let mut on = values.flag(f.key).unwrap_or(false);
-            let r = crate::widgets::check(ui, &mut on, tr(f.label));
-            if let Some(t) = f.tip {
-                r.on_hover_text(tr(t));
-            }
-            if Some(on) != values.flag(f.key) {
-                changes.push((f.key, FieldValue::Bool(on)));
-            }
+    let mut section = row::Section::new(("form", id));
+    for ((f, v), on) in rows.iter_mut().zip(flags.iter_mut()) {
+        section = if f.kind == FieldKind::Bool {
+            section.check(f.key, tr(f.label), on)
+        } else {
+            section.value(f.key, tr(f.label), f.kind, v, ctx)
+        };
+        if let Some(t) = f.tip {
+            section = section.tip(tr(t));
         }
     }
+    let out = section.show(ui);
     let mut changed = false;
-    for (k, v) in changes {
-        // a control only offers values its field takes; a refused one (none expected) leaves the old value
-        changed |= values.set(k, v, ctx).is_ok();
+    for ((f, v), on) in rows.into_iter().zip(flags) {
+        let key = egui::Id::unique(f.key);
+        if !out.rows.iter().any(|r| r.key == key && r.changed) {
+            continue;
+        }
+        let v = if f.kind == FieldKind::Bool {
+            FieldValue::Bool(on)
+        } else {
+            v
+        };
+        if values.get(f.key) != Some(&v) {
+            // a control only offers values its field takes; a refused one (none expected) leaves the old value
+            changed |= values.set(f.key, v, ctx).is_ok();
+        }
     }
     changed
-}
-
-/// One row's control in a settings form: the shared [`value`] control, then the unit of a length or an angle.
-fn control(
-    ui: &mut Ui,
-    form_id: &str,
-    f: &'static FieldSpec,
-    v: &FieldValue,
-    ctx: &FieldContext,
-) -> Option<FieldValue> {
-    let width = match f.kind {
-        FieldKind::Text { .. } => FIELD_W * 2.0,
-        _ => FIELD_W,
-    };
-    let (_, nv) = value(ui, (form_id, f.key), [width, 24.0], f.kind, v, ctx);
-    match f.kind {
-        FieldKind::Length { .. } => {
-            ui.weak(crate::widgets::len_unit(ui));
-        }
-        FieldKind::Angle { .. } => {
-            ui.weak("°");
-        }
-        _ => {}
-    }
-    nv
 }
 
 /// The control for one value of a field of kind `kind`, `size` wide and high (a choice and a tool size to their options): the
@@ -117,6 +85,16 @@ pub fn value(
             let mut x2 = *x;
             let r = crate::widgets::num(ui, size, &mut x2, min, max, 1.0, 1, "");
             (r, (x2 != *x).then_some(FieldValue::Angle(x2)))
+        }
+        (FieldKind::Percent { min, max }, FieldValue::Percent(x))
+        | (FieldKind::Seconds { min, max }, FieldValue::Seconds(x)) => {
+            let mut x2 = *x;
+            let r = crate::widgets::num(ui, size, &mut x2, min, max, 1.0, 2, "");
+            let nv = (x2 != *x).then(|| match kind {
+                FieldKind::Percent { .. } => FieldValue::Percent(x2),
+                _ => FieldValue::Seconds(x2),
+            });
+            (r, nv)
         }
         (FieldKind::Count { min, max }, FieldValue::Count(n)) => {
             let mut x = *n as f64;
@@ -161,8 +139,10 @@ pub fn value(
                 )
             } else {
                 let mut pick = sel;
+                let text = opts.get(sel).map_or("", |o| tr(o.label));
                 let r = egui::ComboBox::from_id_salt(id)
-                    .selected_text(opts.get(sel).map_or("", |o| tr(o.label)))
+                    .width(size[0])
+                    .selected_text(crate::widgets::combo_elide(ui, text, size[0]))
                     .show_ui(ui, |ui| {
                         for (i, o) in opts.iter().enumerate() {
                             let r = ui.selectable_value(&mut pick, i, tr(o.label));
@@ -185,8 +165,11 @@ pub fn value(
                     .map_or_else(|| id.clone(), |t| t.name.clone()),
                 None => tr("None").to_string(),
             };
+            // a long name is cut short to the box and shown whole on hover
+            let full = name(&pick);
             let r = egui::ComboBox::from_id_salt(id)
-                .selected_text(name(&pick))
+                .width(size[0])
+                .selected_text(crate::widgets::combo_elide(ui, &full, size[0]))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut pick, None, tr("None"));
                     // cutters only: a pen has no diameter to cut with
@@ -194,7 +177,8 @@ pub fn value(
                         ui.selectable_value(&mut pick, Some(t.id.clone()), t.name.as_str());
                     }
                 })
-                .response;
+                .response
+                .on_hover_text(full);
             (r, (pick != *cur).then_some(FieldValue::Tool(pick)))
         }
         (FieldKind::Text { max_chars }, FieldValue::Text(t)) => {

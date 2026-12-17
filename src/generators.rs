@@ -37,6 +37,7 @@ mod assets;
 pub mod boxes;
 mod coordinator;
 pub mod fingers;
+pub mod fit_joints;
 mod index;
 pub mod relief;
 #[cfg(test)]
@@ -435,6 +436,7 @@ pub static REGISTRY: &[&dyn DynGenerator] = &[
     &boxes::BOXES,
     &text::TEXTS,
     &relief::RELIEFS,
+    &fit_joints::FIT_JOINTS,
 ];
 
 /// What is wrong with a registry.

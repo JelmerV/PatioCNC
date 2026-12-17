@@ -1,0 +1,320 @@
+//! Fit joints J4, inside the crate: the record keeps the settings it was given, the frame is found for a move, a turn and a
+//! mirror and not for a stretched set, the set reads the stock only while a group follows it, undo and redo never fit again,
+//! idle follows run nothing, and a set the fit cannot recognise, or whose features are refused, says so.
+use std::sync::atomic::AtomicBool;
+
+use super::*;
+use crate::commands::fit_joints::fit_selection;
+use crate::commands::project::set_stock;
+use crate::document::Document;
+use crate::generators::{follow, Limits, Touched, REGISTRY};
+use crate::history::Scope;
+use crate::selection::Selection;
+use crate::settings::{FieldContext, FieldValue};
+use crate::tools::{boxes, ShapeTool, ToolContext};
+
+fn runs() -> usize {
+    RUNS.with(std::cell::Cell::get)
+}
+
+/// A box 160 × 120 × 100 from the Box tool for 6 mm stock, fingers 12 mm wide, and a loose square.
+fn box_doc() -> Document {
+    let mut f = crate::shapes::blank_project();
+    f.data.loops.clear();
+    f.data.stock.t = 6.0;
+    f.data.stock.w = 1200.0;
+    f.data.stock.h = 1200.0;
+    let mut doc = Document::new(f, String::new());
+    let mut v = Values::defaults(boxes::BOX.descriptor().fields);
+    let ctx = FieldContext::default();
+    for (k, x) in [
+        (boxes::WIDTH, 160.0),
+        (boxes::DEPTH, 120.0),
+        (boxes::HEIGHT, 100.0),
+        (boxes::FINGER, 12.0),
+    ] {
+        v.set(k, FieldValue::Length(x), &ctx).unwrap();
+    }
+    let plan = boxes::BOX.plan(&ToolContext::of(&doc), &v).unwrap();
+    crate::commands::tools::commit(&mut doc, &plan).unwrap();
+    crate::commands::modify::add_shape(
+        &mut doc,
+        crate::shapes::new_rect([-50.0, -50.0], [-40.0, -40.0], 0.0, None),
+    )
+    .unwrap();
+    doc
+}
+
+/// The box fitted with `p`; its group.
+fn fitted(doc: &mut Document, p: &FitParams) -> i64 {
+    let d = doc.data();
+    let sel: Selection = d.loops[..d.loops.len() - 1].iter().map(|l| l.id).collect();
+    let r = fit_selection(doc, &sel, p).unwrap().value.unwrap();
+    r.key
+}
+
+fn record(d: &ProjectData, key: i64) -> Option<&FitRecord> {
+    match &d.groups.iter().find(|g| g.id == key)?.generated {
+        Some(Generated::FitJoints(r)) => Some(r),
+        _ => None,
+    }
+}
+
+fn thickness(doc: &mut Document, t: f64) -> Option<String> {
+    let mut s = doc.data().stock.clone();
+    s.t = t;
+    set_stock(doc, s, false).unwrap().value
+}
+
+#[test]
+fn a_record_keeps_the_settings_it_was_given() {
+    let mut overrides = BTreeMap::new();
+    overrides.insert(
+        u64::MAX - 5,
+        Override {
+            off: true,
+            ..Override::default()
+        },
+    );
+    overrides.insert(
+        7,
+        Override {
+            off: false,
+            fit: Some(Fit::Custom(0.05)),
+            width_anchor: Some(WidthAnchor::Left),
+            depth_anchor: Some(DepthAnchor::KeepInside),
+        },
+    );
+    let p = FitParams {
+        design_mm: Some(3.0),
+        groups: vec![
+            SetGroup::default(),
+            SetGroup {
+                target: Target::Fixed(4.5),
+                fit: Fit::Loose,
+                width_anchor: WidthAnchor::Right,
+                depth_anchor: DepthAnchor::KeepInside,
+                depth_offset_mm: 0.2,
+            },
+        ],
+        overrides,
+    };
+    let rec = with_params(
+        &FitRecord {
+            v: 1,
+            design: Vec::new(),
+            design_mm: None,
+            groups: Vec::new(),
+            overrides: Vec::new(),
+            t: 6.0,
+            fp: u64::MAX,
+        },
+        &p,
+    );
+    assert_eq!(params_of(&rec), p);
+    assert!(p.follows_stock());
+    let json = serde_json::to_value(Generated::FitJoints(rec.clone())).unwrap();
+    assert_eq!(json["kind"], "fit_joints");
+    assert_eq!(
+        json["groups"][0],
+        serde_json::json!({"fit": "snug", "width": "centre", "depth": "keep_outside"})
+    );
+    assert_eq!(json["groups"][1]["target_mm"], 4.5);
+    assert_eq!(json["groups"][1]["fit"], "loose");
+    assert_eq!(
+        json["overrides"][0]["fit"],
+        serde_json::json!({"custom": 0.05})
+    );
+    // the largest keys and fingerprints come back exactly
+    let text = serde_json::to_string(&json).unwrap();
+    let back: Generated = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, Generated::FitJoints(rec));
+}
+
+#[test]
+fn the_frame_is_found_for_a_move_a_turn_and_a_mirror_and_not_for_a_stretch() {
+    let doc = box_doc();
+    let last: Vec<LoopData> = doc.data().loops.clone();
+    let check = |f: &dyn Fn(&mut LoopData), found: bool| {
+        let now: Vec<LoopData> = last
+            .iter()
+            .map(|l| {
+                let mut l = l.clone();
+                f(&mut l);
+                l
+            })
+            .collect();
+        let refs: Vec<&LoopData> = now.iter().collect();
+        let frame = locate(&last, &refs);
+        assert_eq!(frame.is_some(), found);
+        if let Some(fr) = frame {
+            for (a, b) in last.iter().zip(&now) {
+                let off = fr
+                    .put(a)
+                    .iter()
+                    .zip(&b.pts)
+                    .map(|(p, q)| (p - q).abs())
+                    .max();
+                assert!(off.is_some_and(|o| o <= 1), "{off:?}");
+            }
+        }
+    };
+    check(&|_| {}, true);
+    check(&|l| crate::shapes::translate(l, 13.25, -7.0), true);
+    check(&|l| crate::shapes::rotate_about(l, 5.0, 5.0, 90.0), true);
+    check(&|l| crate::shapes::rotate_about(l, 5.0, 5.0, 123.4), true);
+    check(&|l| crate::shapes::mirror_x(l, 30.0), true);
+    check(
+        &|l| {
+            crate::shapes::mirror_y(l, 30.0);
+            crate::shapes::rotate_about(l, 0.0, 0.0, 17.0);
+        },
+        true,
+    );
+    check(
+        &|l| crate::shapes::scale_about(l, 0.0, 0.0, 1.01, 1.0),
+        false,
+    );
+    // the identity is exact
+    let refs: Vec<&LoopData> = last.iter().collect();
+    let f = locate(&last, &refs).unwrap();
+    assert_eq!((f.c, f.s, f.mirror, f.reversed), (1.0, 0.0, false, false));
+}
+
+#[test]
+fn a_set_reads_the_stock_only_while_a_group_follows_it() {
+    let mut doc = box_doc();
+    let key = fitted(&mut doc, &FitParams::default());
+    let d = doc.data();
+    let inst = FIT_JOINTS.instances(d, SetScope::Drawing);
+    assert_eq!(inst.len(), 1);
+    assert_eq!(inst[0].key, key);
+    assert_eq!(inst[0].dependencies, [Dependency::StockThickness]);
+    assert_eq!(inst[0].group, Some(key));
+    assert_eq!(
+        inst[0].members.len(),
+        d.loops.len() - 1,
+        "every plate, not the square"
+    );
+    assert!(
+        d.groups
+            .iter()
+            .all(|g| !matches!(g.generated, Some(Generated::Box(_)))),
+        "the box's plates left it: its group went"
+    );
+    assert!(d.loops.iter().all(|l| l.fj.is_none()));
+    let mut doc = box_doc();
+    let fixed = FitParams {
+        groups: vec![SetGroup {
+            target: Target::Fixed(9.0),
+            ..SetGroup::default()
+        }],
+        ..FitParams::default()
+    };
+    fitted(&mut doc, &fixed);
+    let inst = FIT_JOINTS.instances(doc.data(), SetScope::Drawing);
+    assert!(inst[0].dependencies.is_empty());
+}
+
+#[test]
+fn undo_and_redo_never_fit_again_and_an_idle_follow_runs_nothing() {
+    let mut doc = box_doc();
+    fitted(&mut doc, &FitParams::default());
+    let before = doc.data().clone();
+    let n = runs();
+    assert_eq!(thickness(&mut doc, 9.0), None);
+    assert_eq!(runs(), n + 1, "one set, one run");
+    let after = doc.data().clone();
+    for _ in 0..3 {
+        assert!(doc.undo(Scope::All).is_some_and(|c| c.any()));
+        assert_eq!(*doc.data(), before);
+        assert!(doc.redo(Scope::All).is_some_and(|c| c.any()));
+        assert_eq!(*doc.data(), after);
+    }
+    assert_eq!(runs(), n + 1, "undo and redo replay the recorded step");
+    // nothing touched: nothing runs, nothing changes
+    let mut w = after.clone();
+    let never = AtomicBool::new(false);
+    let done = follow(
+        REGISTRY,
+        &mut w,
+        &Touched::default(),
+        &[],
+        &never,
+        Limits::default(),
+    )
+    .unwrap();
+    assert!(done.ran.is_empty());
+    assert_eq!(w, after);
+    // asked to follow the thickness it has: it runs and changes nothing
+    let done = follow(
+        REGISTRY,
+        &mut w,
+        &Touched::of([Dependency::StockThickness]),
+        &[],
+        &never,
+        Limits::default(),
+    )
+    .unwrap();
+    assert!(done.changed.is_empty() && done.findings.is_empty());
+    assert_eq!(w, after);
+    // an edit that moves a loose shape stages nothing for the set
+    let square = after.loops.last().map(|l| l.id).unwrap();
+    let n = runs();
+    crate::commands::translate_selection(&mut doc, &Selection::from([square]), 3.0, 0.0).unwrap();
+    assert_eq!(runs(), n);
+}
+
+#[test]
+fn a_set_the_fit_cannot_recognise_keeps_its_shapes_and_its_record() {
+    let mut doc = box_doc();
+    let key = fitted(&mut doc, &FitParams::default());
+    let d = doc.data().clone();
+    let g = d.groups.iter().find(|g| g.id == key).unwrap().clone();
+    let rec = record(&d, key).unwrap().clone();
+    // made by another version: its last shapes are not what this one makes, and the members do not match them
+    let mut loops = d.loops.clone();
+    loops[0].pts[0] += 500;
+    let other = FitRecord {
+        fp: rec.fp ^ 1,
+        ..rec.clone()
+    };
+    let e = refit(&loops, &g, &other, 9.0, None).unwrap_err();
+    assert!(
+        matches!(e, RegenError::Unfit(ref m) if m.contains("another version")),
+        "{e:?}"
+    );
+    // the same members with the record as made: changed by hand, detached
+    let plan = refit(&loops, &g, &rec, 9.0, None).unwrap();
+    assert!(plan.members.is_empty());
+    assert_eq!(plan.group.map(|g| g.generated), Some(None));
+    // a record that does not say its thickness
+    let none = FitRecord { t: 0.0, ..rec };
+    assert!(matches!(
+        refit(&d.loops, &g, &none, 9.0, None),
+        Err(RegenError::Unfit(_))
+    ));
+}
+
+#[test]
+fn refused_features_keep_their_shape_and_the_note_counts_them() {
+    // the box's fingers are 12 mm wide: 13 mm deep notches leave webs too short for the moves at the corners
+    let mut doc = box_doc();
+    let key = fitted(&mut doc, &FitParams::default());
+    let note = thickness(&mut doc, 40.0);
+    let d = doc.data();
+    let rec = record(d, key).unwrap();
+    let (_, out) = fit(&design_of(rec), &params_of(rec), 40.0);
+    let refused = out
+        .outcomes
+        .iter()
+        .filter(|o| matches!(o, Outcome::Refused { .. }))
+        .count();
+    assert!(refused > 0, "{:?}", out.outcomes);
+    assert_eq!(rec.t, 40.0, "the rest is fitted");
+    let note = note.unwrap_or_default();
+    assert!(
+        note.contains(&format!("{refused} joint features could not be fitted")),
+        "{note}"
+    );
+}

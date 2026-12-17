@@ -158,8 +158,19 @@ Ported into `src/fit_joints/{adjust,adjust/regen,moves}.rs` (by a subagent, revi
 presets), anchors, depth offset and per-feature overrides; joints refit as a whole or roll back with the reason. Matches
 slotfit within 0.005 mm on the samples and a Box tool box; deviations are in the plan.
 
+### Fit joints J4 Generator and record
+
+`fit_joints` generator, the `fit_joints` record and the commands the tool will call (by a subagent, reviewed here). A
+thickness change refits from the drawn design in one undo step with ids kept; 3 → 4 → 3 mm gives the drawing back; whole-set
+moves, turns and mirrors keep the set, a hand edit or one member moved alone detaches it with a note; the record round-trips
+and a project without one saves byte-identical.
+
 ## Waiting for the maintainer
 
 - Fit joints: a box with fingers narrower than the stock (the Box tool's default 10 mm fingers at 12 mm stock) reads as a
   10.5 mm design, because slotfit counts a notch deeper than wide as a slot. Ported faithfully; a rule for such boxes (or a
-  typed design thickness, which already works) is a decision for J2.
+  typed design thickness, which already works) is still open; J2–J4 keep slotfit's rule.
+- Fit joints: a fitted set whose parts are moved apart one by one (for nesting) detaches today; locating each part on its
+  own, as boxes do, is a follow-up if wanted.
+- Fit joints: J2's mate rule goes further than slotfit's (two equal, fully matching sides form a joint), which mates every
+  feature of the samples where slotfit mates none.

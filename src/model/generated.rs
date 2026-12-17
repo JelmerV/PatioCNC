@@ -3,6 +3,9 @@
 //! (`ShapeGroup::generated`), is optional and skipped when absent, so a project without generated sets saves as before; an
 //! older version ignores it and keeps the shapes as ordinary shapes.
 //!
+//! Records: a Box tool box (`Box`, Ext 5h), a relief made from shapes (`ReliefShapes`, Ext 5j) and a set whose joints were
+//! fitted to the stock (`FitJoints`, fit-joints plan J4; its format is in `fit`).
+//!
 //! Every record is internally tagged and versioned (`{"kind": "box", "v": 1, ...}`). A record whose references no longer hold
 //! (a plate deleted, a source gone, the shapes copied without their group) is dropped by [`repair`], never pointed at another
 //! shape: the set is then detached and its shapes stay as they are.
@@ -12,6 +15,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{LoopData, ProjectData, ShapeGroup};
 use crate::ids::{ObjectId, OperationId};
+
+mod fit;
+pub use fit::{DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth};
 
 /// The first version of every record kind.
 pub const V1: u32 = 1;
@@ -43,6 +49,9 @@ pub enum Generated {
     Box(BoxRecord),
     /// A relief made from shapes: the record sits on a group of its own, with no shapes; the sources keep their groups.
     ReliefShapes(ReliefRecord),
+    /// Shapes whose joints were fitted to the stock (fit-joints plan J4): its members are the group's shapes, one for each
+    /// drawn shape of the record.
+    FitJoints(FitRecord),
 }
 
 /// A box (Ext 5h).
@@ -123,6 +132,7 @@ impl Generated {
         match self {
             Generated::Box(b) => b.v,
             Generated::ReliefShapes(r) => r.v,
+            Generated::FitJoints(r) => r.v,
         }
     }
 
@@ -142,6 +152,11 @@ impl Generated {
                     s.shape = f(s.shape);
                 }
             }
+            Generated::FitJoints(r) => {
+                for s in &mut r.design {
+                    s.id = f(s.id);
+                }
+            }
         }
     }
 
@@ -154,11 +169,12 @@ impl Generated {
                 .flat_map(|p| std::iter::once(p.outline).chain(p.holes.iter().copied()))
                 .collect(),
             Generated::ReliefShapes(r) => r.sources.iter().map(|s| s.shape).collect(),
+            Generated::FitJoints(r) => r.design.iter().map(|s| s.id).collect(),
         }
     }
 
     /// Whether the record still holds in a scope with shapes `loops`, for group `group`: every shape it names is there once,
-    /// and a box's plates are the group's own shapes, all of them.
+    /// and a box's plates (a fitted set's drawn shapes) are the group's own shapes, all of them.
     fn holds(&self, group: i64, loops: &[LoopData]) -> bool {
         let named = self.shapes();
         let mut seen = std::collections::HashSet::new();
@@ -167,7 +183,7 @@ impl Generated {
         }
         let count = |id: &ObjectId| loops.iter().filter(|l| l.id == *id).count();
         match self {
-            Generated::Box(_) => {
+            Generated::Box(_) | Generated::FitJoints(_) => {
                 let members: std::collections::HashSet<ObjectId> = loops
                     .iter()
                     .filter(|l| l.grp == Some(group))

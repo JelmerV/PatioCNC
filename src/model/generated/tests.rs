@@ -236,10 +236,23 @@ fn a_fitted_set_is_tagged_versioned_and_writes_only_what_it_has() {
         "a group that follows the stock names no target"
     );
     assert_eq!(r["groups"][1]["fit"], serde_json::json!({"custom": 0.15}));
+    // 64-bit keys and fingerprints are written as hex digits: a JSON number that large does not survive every reader
     assert_eq!(
         r["overrides"][0],
-        serde_json::json!({"key": u64::MAX, "off": true})
+        serde_json::json!({"key": "ffffffffffffffff", "off": true})
     );
+    assert_eq!(r["fp"], "deadbeefdeadbeef");
+    // the numbers written before read to the same values
+    let mut old = json.clone();
+    old["generated"]["overrides"][0]["key"] = u64::MAX.into();
+    old["generated"]["fp"] = 0xdead_beef_dead_beef_u64.into();
+    assert_eq!(serde_json::from_value::<ShapeGroup>(old).unwrap(), g);
+    for bad in ["", "xyz", "10000000000000000", "+1f"] {
+        let mut j = json.clone();
+        j["generated"]["fp"] = bad.into();
+        let g: ShapeGroup = serde_json::from_value(j).unwrap();
+        assert_eq!(g.generated, None, "{bad:?} is not a fingerprint");
+    }
     let back: ShapeGroup = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
     assert_eq!(back, g, "keys and fingerprints come back exactly");
     // empty settings are not written

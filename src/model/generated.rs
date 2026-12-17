@@ -21,6 +21,7 @@ use super::{LoopData, ProjectData, ShapeGroup};
 use crate::ids::{ObjectId, OperationId};
 
 mod fit;
+pub(crate) mod hex64;
 pub use fit::{DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth};
 
 /// The first version of every record kind.

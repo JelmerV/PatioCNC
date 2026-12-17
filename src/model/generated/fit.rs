@@ -4,7 +4,7 @@
 //! own, so the file format does not follow a rename in the algorithm.
 use serde::{Deserialize, Serialize};
 
-use super::v1;
+use super::{hex64, v1};
 use crate::ids::ObjectId;
 
 /// A fitted set: its shapes are the group's shapes, one for each drawn shape.
@@ -28,8 +28,8 @@ pub struct FitRecord {
     #[serde(default)]
     pub t: f64,
     /// A fingerprint of the shapes the set was last fitted to, in the design's frame (their points, in order): it tells a
-    /// set made by another version of the fit from a set changed by hand.
-    #[serde(default)]
+    /// set made by another version of the fit from a set changed by hand. Saved as hex digits ([`hex64`]).
+    #[serde(default, with = "hex64")]
     pub fp: u64,
 }
 
@@ -74,6 +74,8 @@ fn is_false(v: &bool) -> bool {
 /// A feature's own settings; none takes its group's.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct FitOverride {
+    /// Saved as hex digits ([`hex64`]).
+    #[serde(with = "hex64")]
     pub key: u64,
     /// Left as drawn, and its joint with it.
     #[serde(default, skip_serializing_if = "is_false")]

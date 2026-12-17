@@ -74,7 +74,7 @@ M4 uses exact drawing and project content equality. Selection, preview view fiel
 
 ### Phase 6 — Importers, import passes and checks (M)
 
-- Register SVG/DXF first; use one catalogue for supported extension filters, format dispatch and `App::is_drawing`/startup/drop paths. Keep existing import/place code as adapters initially.
+- Register SVG/DXF first; use one catalogue for supported extension filters, format dispatch and the startup, drop and scripted paths (formerly `App::is_drawing` and friends; done in Ext 6, `src/imports.rs`). Keep existing import/place code as adapters initially.
 - Register bitmap and STL/OBJ model input via typed artifacts; retain trace/backdrop/model UI choices. No parsing in a GUI widget; no project edits inside decoders.
 - Register open-contour inspection as an import pass returning a finding/offer; ensure clicking an offer opens the appropriate preview and never auto-applies it.
 - Register existing core drawing/CAM checks with explicit stage and typed notes; keep independent verifier as separate reader, with UI result adapter only.

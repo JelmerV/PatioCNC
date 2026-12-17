@@ -2643,6 +2643,7 @@ name = "patiocnc-core"
 version = "0.8.0"
 dependencies = [
  "boostvoronoi",
+ "flate2",
  "i_overlay",
  "image",
  "rayon",

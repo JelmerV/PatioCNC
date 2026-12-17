@@ -36,7 +36,7 @@ pub static FORMATS: &[Importer] = &[
         extensions: &["svg", "svgz"],
         filter: Some(n_("SVG drawing")),
         probe: None,
-        decode: |b| crate::svg::import(&b).map(Artifact::Drawing),
+        decode: |b| crate::svg::import(&gunzip(b)?).map(Artifact::Drawing),
     },
     Importer {
         id: "dxf",
@@ -119,6 +119,28 @@ pub fn decode(formats: &[Importer], path: &str, bytes: Vec<u8>) -> Result<Artifa
         .ok_or_else(unsupported)?;
     (f.decode)(bytes)
 }
+
+/// Decode a file the caller expects to be of `kind`. A suffix of another kind is refused. A file whose suffix no entry
+/// claims (the dialogs' "All files" choice, scripted imports) goes to the first entry of `kind` whose probe accepts it,
+/// as before the catalogue: SVG for drawings, the image decoder's own guess for pictures, STL's reader (which also
+/// reads OBJ) for models.
+pub fn decode_as(
+    formats: &[Importer],
+    kind: Kind,
+    path: &str,
+    bytes: Vec<u8>,
+) -> Result<Artifact, String> {
+    if bytes.len() > MAX_BYTES {
+        return Err(too_large());
+    }
+    let claimed = formats.iter().any(|f| matches_path(f, path));
+    let f = formats
+        .iter()
+        .filter(|f| f.kind == kind && (!claimed || matches_path(f, path)))
+        .find(|f| f.probe.is_none_or(|probe| probe(&bytes)))
+        .ok_or_else(unsupported)?;
+    (f.decode)(bytes)
+}
 fn unsupported() -> String {
     tr("Unsupported file format.").into()
 }
@@ -126,23 +148,43 @@ fn too_large() -> String {
     tr("The file exceeds the 128 MiB import limit.").into()
 }
 
+/// Read and decode `path` as `expected`; see [`decode_as`] for files with an unknown suffix.
 pub fn load(path: &str, expected: Kind) -> Result<Artifact, String> {
-    if kind(path) != Some(expected) {
+    if kind(path).is_some_and(|k| k != expected) {
         return Err(unsupported());
     }
-    decode(FORMATS, path, read(path)?)
+    decode_as(FORMATS, expected, path, read(path)?)
 }
 
 pub fn read(path: &str) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    if file.metadata().is_ok_and(|m| m.len() > MAX_BYTES as u64) {
+    let len = file.metadata().map_or(0, |m| m.len());
+    if len > MAX_BYTES as u64 {
         return Err(too_large());
     }
+    // The reported length only sizes the buffer: a file that grows meanwhile stops one byte past the limit.
+    let mut bytes = Vec::with_capacity(len as usize + 1);
     file.take(MAX_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     Ok(bytes)
+}
+
+/// Unzip gzip-compressed SVG (`.svgz`, or any SVG that starts with the gzip header) under the same limit as a plain
+/// file: usvg would otherwise unzip it with no bound. Other bytes pass through.
+fn gunzip(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    if !bytes.starts_with(&[0x1f, 0x8b]) {
+        return Ok(bytes);
+    }
+    let mut out = Vec::with_capacity(bytes.len().saturating_mul(4).min(MAX_BYTES + 1));
+    flate2::read::GzDecoder::new(bytes.as_slice())
+        .take(MAX_BYTES as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(|e| e.to_string())?;
+    if out.len() > MAX_BYTES {
+        return Err(too_large());
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

@@ -316,6 +316,16 @@ impl App {
         }
     }
 
+    pub fn dispatch_import(&mut self, path: &str) -> bool {
+        match imports::kind(path) {
+            Some(Kind::Drawing) => self.import_file(path),
+            Some(Kind::Bitmap) => self.import_bitmap(path),
+            Some(Kind::Model) => self.import_model(path),
+            None => return false,
+        }
+        true
+    }
+
     pub fn import_dialog(&mut self) {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
@@ -394,9 +404,7 @@ impl App {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Model, move || {
-            let mut dlg = rfd::FileDialog::new()
-                .add_filter("3D models (STL, OBJ)", &["stl", "obj"])
-                .add_filter(tr("All files"), &["*"]);
+            let mut dlg = import_dialog(Kind::Model, "3D models (STL, OBJ)");
             if let Some(d) = dir {
                 dlg = dlg.set_directory(d);
             }
@@ -408,12 +416,7 @@ impl App {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Bitmap, move || {
-            let mut dlg = rfd::FileDialog::new()
-                .add_filter(
-                    tr("Pictures (PNG, JPG, BMP)"),
-                    &["png", "jpg", "jpeg", "bmp"],
-                )
-                .add_filter(tr("All files"), &["*"]);
+            let mut dlg = import_dialog(Kind::Bitmap, tr("Pictures (PNG, JPG, BMP)"));
             if let Some(d) = dir {
                 dlg = dlg.set_directory(d);
             }
@@ -421,19 +424,16 @@ impl App {
         });
     }
 
+    #[cfg(test)]
     pub fn is_bitmap(path: &str) -> bool {
-        let p = path.to_lowercase();
-        p.ends_with(".png") || p.ends_with(".jpg") || p.ends_with(".jpeg") || p.ends_with(".bmp")
+        imports::kind(path) == Some(Kind::Bitmap)
     }
 
     pub fn paste_artwork(&mut self) {
         let result = match read_artwork() {
             Ok(Some(Artwork::Svg(bytes))) => {
                 imports::decode(imports::FORMATS, "clipboard.svg", bytes)
-                    .and_then(|a| match a {
-                        Artifact::Drawing(d) => Ok(d),
-                        _ => Err(tr("Unsupported file format.").into()),
-                    })
+                    .and_then(imports::drawing)
                     .map(|drawing| self.place_import(drawing, "Clipboard drawing".into()))
             }
             Ok(Some(Artwork::Picture(bytes))) => self.tools.pic.load(Picture {
@@ -524,20 +524,31 @@ impl App {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn is_model(path: &str) -> bool {
-        let p = path.to_lowercase();
-        p.ends_with(".stl") || p.ends_with(".obj")
+        imports::kind(path) == Some(Kind::Model)
     }
 
     /// Import an STL model as a height map for relief operations. It is centred on the stock, and scaled
     /// down (keeping its proportions) when it is bigger than the stock.
     pub fn import_model(&mut self, path: &str) {
-        let saved = if path.to_lowercase().ends_with(".obj") {
-            self.ui.prefs.model_orient_obj
-        } else {
-            self.ui.prefs.model_orient_stl
-        };
-        self.tools.model3d.load(path, saved);
+        match imports::load(path, Kind::Model) {
+            Ok(Artifact::Model { mesh, y_up }) => {
+                let saved = if y_up {
+                    self.ui.prefs.model_orient_obj
+                } else {
+                    self.ui.prefs.model_orient_stl
+                };
+                self.tools.model3d.load(path, mesh, y_up, saved);
+            }
+            Err(e) => {
+                self.tools.model3d.error = Some(tr_f(
+                    "Could not import {path}: {e}",
+                    &[("path", &path), ("e", &e)],
+                ))
+            }
+            _ => unreachable!(),
+        }
     }
 
     /// Put a height map on the stock, centred, and scaled down (keeping its proportions) when it is bigger than the stock.
@@ -571,6 +582,7 @@ impl App {
     }
 
     /// True for the drawing formats `import_file` understands.
+    #[cfg(test)]
     pub fn is_drawing(path: &str) -> bool {
         imports::kind(path) == Some(Kind::Drawing)
     }
@@ -579,9 +591,8 @@ impl App {
     /// fits, otherwise its lower-left corner is put at the stock origin. New shapes are put
     /// in no operation and become the selection.
     pub fn import_file(&mut self, path: &str) {
-        let imp = match imports::load(path, Kind::Drawing) {
-            Ok(Artifact::Drawing(i)) => i,
-            Ok(_) => return,
+        let imp = match imports::load(path, Kind::Drawing).and_then(imports::drawing) {
+            Ok(i) => i,
             Err(e) => {
                 self.say(
                     crate::app::Level::Error,

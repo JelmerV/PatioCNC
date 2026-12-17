@@ -1,6 +1,10 @@
 //! Built-in file inputs. Catalogue order is priority, including ties between probes.
 //! Drawing bounds and warnings live on Imported, model extents on Mesh::size.
-use crate::{i18n::tr, relief::Mesh, svg::Imported};
+use crate::{
+    i18n::{n_, tr},
+    relief::Mesh,
+    svg::Imported,
+};
 use std::io::Read;
 
 pub const MAX_BYTES: usize = 128 * 1024 * 1024;
@@ -30,7 +34,7 @@ pub static FORMATS: &[Importer] = &[
         id: "svg",
         kind: Kind::Drawing,
         extensions: &["svg", "svgz"],
-        filter: Some("SVG drawing"),
+        filter: Some(n_("SVG drawing")),
         probe: None,
         decode: |b| crate::svg::import(&b).map(Artifact::Drawing),
     },
@@ -38,11 +42,49 @@ pub static FORMATS: &[Importer] = &[
         id: "dxf",
         kind: Kind::Drawing,
         extensions: &["dxf"],
-        filter: Some("DXF drawing"),
+        filter: Some(n_("DXF drawing")),
         probe: None,
         decode: |b| crate::dxf::import(&b).map(Artifact::Drawing),
     },
+    Importer {
+        id: "bitmap",
+        kind: Kind::Bitmap,
+        extensions: &["png", "jpg", "jpeg", "bmp"],
+        filter: None,
+        probe: None,
+        decode: |bytes| {
+            let pixels = image::ImageReader::new(std::io::Cursor::new(&bytes))
+                .with_guessed_format()
+                .map_err(|e| e.to_string())?
+                .into_dimensions()
+                .map_err(|e| e.to_string())?;
+            Ok(Artifact::Bitmap { bytes, pixels })
+        },
+    },
+    Importer {
+        id: "stl",
+        kind: Kind::Model,
+        extensions: &["stl"],
+        filter: None,
+        probe: None,
+        decode: |b| Mesh::parse(&b).map(|mesh| Artifact::Model { mesh, y_up: false }),
+    },
+    Importer {
+        id: "obj",
+        kind: Kind::Model,
+        extensions: &["obj"],
+        filter: None,
+        probe: None,
+        decode: |b| Mesh::parse(&b).map(|mesh| Artifact::Model { mesh, y_up: true }),
+    },
 ];
+
+pub fn drawing(a: Artifact) -> Result<Imported, String> {
+    match a {
+        Artifact::Drawing(d) => Ok(d),
+        _ => Err(unsupported()),
+    }
+}
 
 fn matches_path(f: &Importer, path: &str) -> bool {
     path.rsplit_once('.')

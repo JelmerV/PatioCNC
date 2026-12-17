@@ -332,11 +332,7 @@ impl App {
         a.doc.clear_dirty();
         a.apply_scenes_before_open(scenes);
         if let Some(p) = arg {
-            if App::is_drawing(&p) {
-                a.import_file(&p);
-            } else if App::is_model(&p) {
-                a.import_model(&p);
-            } else {
+            if !a.dispatch_import(&p) {
                 a.open(&p);
             }
         }

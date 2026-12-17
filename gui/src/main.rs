@@ -333,13 +333,7 @@ impl App {
                 .map(|f| f.path().display().to_string())
         });
         if let Some(p) = dropped {
-            if App::is_drawing(&p) {
-                self.import_file(&p);
-            } else if App::is_model(&p) {
-                self.import_model(&p);
-            } else if App::is_bitmap(&p) {
-                self.import_bitmap(&p);
-            } else {
+            if !self.dispatch_import(&p) {
                 self.request(app::Action::Open(p));
             }
         }

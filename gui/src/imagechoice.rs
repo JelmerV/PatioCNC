@@ -26,14 +26,17 @@ pub struct Picture {
 }
 
 impl Picture {
-    pub fn from_file(path: &str) -> std::io::Result<Self> {
+    pub fn from_file(path: &str) -> Result<Self, String> {
         let name = std::path::Path::new(path).file_stem().map_or_else(
             || "picture".into(),
             |stem| stem.to_string_lossy().into_owned(),
         );
         Ok(Self {
             name,
-            bytes: std::fs::read(path)?,
+            bytes: match patiocnc_core::imports::load(path, patiocnc_core::imports::Kind::Bitmap)? {
+                patiocnc_core::imports::Artifact::Bitmap { bytes, .. } => bytes,
+                _ => return Err(tr("Unsupported file format.").into()),
+            },
         })
     }
 }

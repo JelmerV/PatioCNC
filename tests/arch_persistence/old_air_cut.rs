@@ -1,10 +1,14 @@
 //! G1 of the persistence characterization ([model plan R2.4](../../docs/plans/model.md#r24-persistence)): a project that still
 //! carries the project-wide air-cut switch (`tests/fixtures/old-project/air_cut_job.project.json`, `outside_holes` with
 //! `job.air: true`). Loading moves the switch onto every operation and clears it (P04); CAM still reads `job.air` (C01), so these
-//! tests pin what the program is before slice 8.4 removes that read. The GUI half (G1(e)) is in
+//! tests distinguish imported jobs from in-memory overrides. The GUI half (G1(e)) is in
 //! `gui/src/app/tests/persistence.rs`.
 use super::{root, value};
 use patiocnc_core::model::ProjectFile;
+use patiocnc_core::pieces::generate_parts;
+use patiocnc_core::replay::replay;
+use patiocnc_core::setupsheet::{html, SheetInfo};
+use patiocnc_core::toolpath::{generate_cached, Cache, Cancel};
 use patiocnc_core::{generate, load_project, save_project, Units};
 use serde_json::json;
 use std::process::Command;
@@ -82,15 +86,27 @@ fn g1b_the_program_is_the_one_of_per_operation_air_cut() {
         "after load the two projects are the same data"
     );
     let a = generate(&old.data, Units::Metric).unwrap().gcode();
-    // C01 for slice 8.4: a project whose `job.air` were still set when it reaches CAM (only possible by building one in memory,
-    // since load clears it) starts 10 mm higher (`sz_init`) and raises the strategies that read the switch.
-    let mut leaked = old.data.clone();
-    leaked.job.air = true;
-    let c = generate(&leaked, Units::Metric).unwrap().gcode();
-    // characterization: current behaviour, see `toolpath::pipeline::new_emitter` (`sz_init`) and C01 in the model plan: CAM
-    // still reads `job.air`, so the same operations with the old switch left on make a different program. Load is what keeps
-    // the two from meeting today; slice 8.4 removes the read.
-    assert_ne!(a, c, "the C01 read of job.air still changes the program");
+    // characterization: C01. Even with identical air operations, an in-memory override raises
+    // the initial lift. Silently ignoring the flag could also turn a dry run into a cut.
+    let mut direct = old.data.clone();
+    direct.job.air = true;
+    let c = generate(&direct, Units::Metric).unwrap().gcode();
+    assert_eq!(a.lines().find(|l| l.starts_with("G0 Z")), Some("G0 Z5"));
+    assert_eq!(c.lines().find(|l| l.starts_with("G0 Z")), Some("G0 Z15"));
+    direct.ops[0].p.air = false;
+    let parts = generate_parts(&direct, Units::Metric).unwrap();
+    let export = parts[0].out.gcode();
+    assert!(export.contains("Air cut") && export.ends_with(&c));
+    let sheet = html(
+        &direct,
+        &parts,
+        Units::Metric,
+        &SheetInfo {
+            version: "0".into(),
+        },
+        "G1",
+    );
+    assert!(sheet.contains("air cut: nothing is cut"));
 }
 
 #[test]
@@ -107,6 +123,42 @@ fn g1c_a_save_keeps_the_per_operation_air_cut() {
         .all(|o| o["p"]["air"] == json!(true)));
     let back = load_project(&text).unwrap();
     assert_eq!(back, f);
+    assert_eq!(save_project(&back).unwrap(), text);
+}
+
+#[test]
+fn imported_air_cuts_regenerate_above_stock_even_after_a_cached_cut() {
+    let cache = Cache::with_budget(16 << 20, 8 << 20);
+    let cancel = Cancel::never();
+    for depth in [3.0, 7.999, 8.0, 8.001, 12.0] {
+        let mut raw = value(&fixture_text());
+        raw["data"]["ops"][0]["p"]["depth"] = json!(depth);
+        let imported = load_project(&raw.to_string()).unwrap();
+        let reopened = load_project(&save_project(&imported).unwrap()).unwrap();
+        let mut cutting = imported.data.clone();
+        cutting.ops[0].p.air = false;
+        let cached = |d| generate_cached(d, Units::Metric, &cache, &cancel).unwrap();
+        let low = |d: &patiocnc_core::ProjectData, lines: &[String]| {
+            replay(lines, d)
+                .moves
+                .into_iter()
+                .filter(|m| m.cut)
+                .map(|m| m.to[2])
+                .reduce(f64::min)
+                .expect("feed motion")
+        };
+        assert!((low(&cutting, &cached(&cutting).lines) + depth).abs() < 1e-6);
+        let expected = generate(&imported.data, Units::Metric).unwrap();
+        for d in [&imported.data, &reopened.data] {
+            let out = cached(d);
+            assert_eq!(out.gcode(), expected.gcode());
+            let z = low(d, &out.lines);
+            assert!(
+                (z - (10.0 - depth).max(2.0)).abs() < 1e-6,
+                "depth {depth}, Z{z}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -138,7 +190,7 @@ fn g1d_the_cli_exports_it_as_an_air_cut() {
     // characterization: current behaviour, see `ops[].p.air` in the toolpath strategies and C01 in the model plan. The plan expected
     // every cutting move at safe + 10 or above; an air cut instead lifts the whole operation by 10 mm: the 3 mm cut runs from
     // Z10 down to Z7, above the stock top (Z0) but below safe + 10, and the rapids rise to safe + 10. The first move of the
-    // program goes to plain safe height (Z5): `sz_init` reads the `job.air` that load cleared.
+    // program goes to plain safe height (Z5): `Job::initial_safe_z` sees the cleared switch.
     assert!(
         lowest > 0.0,
         "a feed move reaches into the stock: Z{lowest}"

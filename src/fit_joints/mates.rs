@@ -1,8 +1,9 @@
 //! Confidence and mates (slotfit §5.7).
 //!
 //! **Mates** join features of one thickness group on different parts: two slots that cross (a cross-lap), a tab edge and
-//! the row of mortises its tabs go into, two finger edges that close into each other. They are recorded only when the
-//! match is unambiguous. slotfit asks that each of the two features has exactly one candidate, the other; designs made of
+//! the row of mortises its tabs go into, two finger edges that close into each other, a tab and the notch it stands in
+//! (not in slotfit, which has no such pairing: a box with one tab an edge would have no joints). They are recorded only
+//! when the match is unambiguous. slotfit asks that each of the two features has exactly one candidate, the other; designs made of
 //! identical copies (the two ends of a box, the strips of an egg-crate) then never get a mate, since every copy is a
 //! candidate. Here the candidates of a feature form a group with those of its partners, and a group is unambiguous when
 //! it splits into two sides of equal size where every feature of one side is a candidate of every feature of the other
@@ -13,8 +14,9 @@
 //!
 //! **Confidence** is slotfit's sum: how close the measure is to its group, square walls, an open slot or a regular finger
 //! pitch, a mate, at most 1; times 0.4 for a short wall or a slot or mortise in a tiny part (slotfit applies the penalty
-//! to the unclamped sum, so a penalised feature with every bonus lands on the 0.5 threshold and is on). Existing corner reliefs and position
-//! links (slotfit's other bonuses) are not detected here.
+//! to the unclamped sum, so a penalised feature with every bonus lands on the 0.5 threshold and is on). Existing corner
+//! reliefs and position links (slotfit's other bonuses) are not detected here. A feature without a mate starts switched
+//! off whatever its confidence (the maintainer's decision, 2026-12-17; slotfit goes by confidence alone).
 use super::detect::runs::{canonical_dir, tabs_fit_row, ROW_TOL_MM};
 use super::detect::{parallel, Draft, FeatureKind};
 use super::measures::Ring;
@@ -53,6 +55,9 @@ pub enum MateKind {
     TabRow,
     /// Finger edges that close into each other.
     Fingers,
+    /// A tab (or a tab edge) and the notch it stands in, on the edge of another part: the corner joints of a box whose
+    /// edges hold too few fingers for a finger edge.
+    TabNotch,
 }
 
 /// A joint: every feature of one side mates with every feature of the other side on another part.
@@ -353,12 +358,17 @@ fn finger_signature(parts: &[Part], f: &Draft, s: &Settings) -> (Vec<f64>, Vec<b
     (steps, fingers)
 }
 
-/// Finger edges that close into each other: their steps coincide (from the middle of each edge, read the same way or the
-/// other way round) and each finger of one stands where the other has a notch.
-fn fingers(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
-    let ids: Vec<usize> = (0..fs.len())
-        .filter(|&i| fs[i].kind == FeatureKind::FingerEdge)
-        .collect();
+/// Edges that close into each other among the features `ids`: their steps coincide (from the middle of each edge, read
+/// the same way or the other way round) and each raised piece of one stands where the other has a lowered one. `pair`
+/// says which kinds may meet.
+fn closing(
+    parts: &[Part],
+    fs: &[Draft],
+    s: &Settings,
+    ids: &[usize],
+    pair: impl Fn(FeatureKind, FeatureKind) -> bool,
+    kind: MateKind,
+) -> Vec<Mate> {
     let sigs: Vec<(Vec<f64>, Vec<bool>)> = ids
         .iter()
         .map(|&i| finger_signature(parts, &fs[i], s))
@@ -370,6 +380,7 @@ fn fingers(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
             let ((sa, pa), (sb, pb)) = (&sigs[x], &sigs[y]);
             if a.part == b.part
                 || a.group != b.group
+                || !pair(a.kind, b.kind)
                 || sa.len() != sb.len()
                 || pa.len() != pb.len()
             {
@@ -394,7 +405,7 @@ fn fingers(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
     joints(&part_of, &pairs, parts)
         .into_iter()
         .map(|[a, b]| Mate {
-            kind: MateKind::Fingers,
+            kind,
             sides: [
                 a.iter().map(|&x| ids[x]).collect(),
                 b.iter().map(|&x| ids[x]).collect(),
@@ -403,11 +414,29 @@ fn fingers(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
         .collect()
 }
 
+/// Finger edges that close into each other.
+fn fingers(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
+    let ids: Vec<usize> = (0..fs.len())
+        .filter(|&i| fs[i].kind == FeatureKind::FingerEdge)
+        .collect();
+    closing(parts, fs, s, &ids, |_, _| true, MateKind::Fingers)
+}
+
+/// Tabs and the notches they stand in: an edge with a tab and an edge of another part with a notch where the tab is, as
+/// finger edges close, one a tab and the other a notch.
+fn tab_notches(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
+    let ids: Vec<usize> = (0..fs.len())
+        .filter(|&i| matches!(fs[i].kind, FeatureKind::Tab | FeatureKind::Notch))
+        .collect();
+    closing(parts, fs, s, &ids, |a, b| a != b, MateKind::TabNotch)
+}
+
 /// The joints among the features, ordered by kind, then by their first feature.
 pub(crate) fn find(parts: &[Part], fs: &[Draft], s: &Settings) -> Vec<Mate> {
     let mut out = cross_laps(parts, fs);
     out.extend(tab_rows(parts, fs, s));
     out.extend(fingers(parts, fs, s));
+    out.extend(tab_notches(parts, fs, s));
     out.sort_by(|a, b| (a.kind, &a.sides).cmp(&(b.kind, &b.sides)));
     out
 }

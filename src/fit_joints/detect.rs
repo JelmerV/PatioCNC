@@ -196,7 +196,8 @@ pub struct Feature {
     pub key: u64,
     /// 0 to 1 (slotfit §5.7).
     pub confidence: f64,
-    /// Confidence at least [`Settings::min_confidence`]. Adjustment takes features that are enabled and [`Status::Ok`].
+    /// It has a mate and its confidence is at least [`Settings::min_confidence`]; a feature without a mate starts off
+    /// ([`super::Detection::switch_on`] turns one on). Adjustment takes features that are enabled and [`Status::Ok`].
     pub enabled: bool,
     pub status: Status,
     /// Indices into the features of its mates (sorted): the features on other parts it joins ([`super::mates`]).
@@ -246,7 +247,8 @@ impl Draft {
             axis: self.axis,
             key: parts::key(part, self.kind.as_str(), &pts),
             confidence,
-            enabled: confidence >= s.min_confidence,
+            // a feature that joins nothing is more often a hole, a step or a boss of its own than half a joint
+            enabled: !mates.is_empty() && confidence >= s.min_confidence,
             status: self.status,
             mates,
         }

@@ -1,7 +1,7 @@
 //! Fit joints J1, J2 and J3: the design thickness and the features of slotfit's two samples as slotfit finds them, the
 //! measures, clusters and features of boxes the Box tool makes, mates, segment and feature keys that survive a move, a
 //! turn and a copy, and the samples and boxes refitted to other thicknesses. J4's fitted sets, through the commands, are in
-//! `sets`; J5's tool in `tool`.
+//! `sets`; J5's tool in `tool`; tabs, notches and tab rows refitted in `refits`.
 use patiocnc_core::cleanup;
 use patiocnc_core::document::Document;
 use patiocnc_core::fit_joints::{
@@ -13,6 +13,7 @@ use patiocnc_core::settings::{FieldContext, FieldValue, Values};
 use patiocnc_core::shapes;
 use patiocnc_core::tools::{boxes, ShapeTool, ToolContext};
 
+mod refits;
 mod sets;
 mod tool;
 
@@ -268,15 +269,22 @@ fn feature_counts(d: &Detection) -> Vec<(String, usize)> {
     v
 }
 
-/// Mates go both ways, join features of one group on different parts, and every one is listed in a joint of the
-/// detection.
+/// Mates go both ways, join features of one group on different parts whose kinds can meet (two finger edges, two slots,
+/// a tab and its mortise or its notch), and every one is listed in a joint of the detection.
 fn check_mates(d: &Detection) {
     for (i, f) in d.features.iter().enumerate() {
         for &m in &f.mates {
             let g = &d.features[m];
             assert!(g.mates.contains(&i), "{i} ↔ {m}");
+            let meet = matches!(
+                (f.kind.min(g.kind), f.kind.max(g.kind)),
+                (FeatureKind::FingerEdge, FeatureKind::FingerEdge)
+                    | (FeatureKind::Slot, FeatureKind::Slot)
+                    | (FeatureKind::Tab, FeatureKind::Notch)
+                    | (FeatureKind::Tab, FeatureKind::Mortise)
+            );
             assert!(
-                g.part != f.part && g.group == f.group && g.kind == f.kind,
+                g.part != f.part && g.group == f.group && meet,
                 "{f:?} {g:?}"
             );
             assert!(d.mates.iter().any(|j| {
@@ -402,7 +410,17 @@ fn a_box_from_the_box_tool_has_its_finger_edges_mated() {
         let want: Vec<(String, usize)> =
             want.into_iter().map(|(k, n)| (k.to_string(), n)).collect();
         assert_eq!(feature_counts(&d), want, "{t} mm");
-        assert!(d.features.iter().all(|f| f.enabled), "{t} mm");
+        // each tab stands in a notch of another wall or of the bottom: every feature is in a joint, so all are on
+        assert!(
+            d.features.iter().all(|f| f.enabled && !f.mates.is_empty()),
+            "{t} mm"
+        );
+        let tab_notch = d
+            .mates
+            .iter()
+            .filter(|m| m.kind == MateKind::TabNotch)
+            .count();
+        assert_eq!(tab_notch, if t == 12.0 { 1 } else { 3 }, "{t} mm");
         check_mates(&d);
         check_finger_mates(&d);
     }

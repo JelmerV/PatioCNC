@@ -100,8 +100,22 @@ pub(in crate::fit_joints) fn settings() -> Settings {
     }
 }
 
+/// Switches on the features without a mate that detection is sure of: they start off, and these tests fit single shapes.
+pub(in crate::fit_joints) fn lone_on(d: &mut Detection) {
+    let min = settings().min_confidence;
+    let keys = d
+        .features
+        .iter()
+        .filter(|f| f.mates.is_empty() && f.confidence >= min)
+        .map(|f| f.key)
+        .collect();
+    d.switch_on(&keys);
+}
+
 pub(in crate::fit_joints) fn det(loops: &[LoopData]) -> Detection {
-    detect(loops, &settings())
+    let mut d = detect(loops, &settings());
+    lone_on(&mut d);
+    d
 }
 
 /// Detection of fitted shapes, for their new thickness.

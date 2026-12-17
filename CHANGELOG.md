@@ -51,6 +51,14 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ### Designing and editing
 
+- **Fit joints** (Modify menu): a flat-pack design drawn for one sheet thickness (a laser box, an egg-crate, tab-and-slot
+  furniture) fitted to the sheet you cut it from. Select its closed shapes: the window says what it found ("3 mm design: 24
+  finger edges, 4 slots") and fits the finger edges, slots, tabs, notches and mortises to the stock, or to a thickness you
+  type, with a fit (press, snug, slip, loose, or your own clearance); single joints can be switched off or given their own
+  fit. OK makes the shapes a fitted set that keeps the design as drawn, so it follows the stock's thickness from then on
+  and can be opened again to change its settings; an imported drawing keeps its name in the list. *View → Joints of fitted
+  shapes* draws the joints of the selected set in a colour for each kind, and hovering one tells its size, what the fit
+  does to it and what it joins. Detection and fitting are ported from [slotfit](https://github.com/JelmerV/slotfit).
 - **Modifier keys while dragging**, as in LightBurn, PowerPoint and Figma: hold `Shift` to move the selection (or a point in the
   node editor) only horizontally, vertically or at 45° from where the drag started, and hold `Alt` or `Ctrl` (`Cmd` on a Mac) to move
   it freely, without the grid, object snap or alignment guides. Turning with the rotate handles still steps by 15° with `Shift`. On a

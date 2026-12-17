@@ -1,6 +1,7 @@
 //! Atomic file writes: every file written by PatioCNC or `patio-gcode` is staged in a temporary
 //! file in the same folder, flushed and synced to disk, and renamed over the target. A failed or
 //! interrupted write leaves the previous file intact and cleans up its temporary file.
+use crate::i18n::tr_f;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -209,9 +210,28 @@ pub struct SetAside {
     pub error: String,
 }
 
+impl SetAside {
+    /// What to tell the person: the file could not be read, and either where it was kept (PatioCNC starts from the defaults) or,
+    /// when it could not be moved or copied, that the next save replaces it with the defaults. The app shows it once it runs.
+    pub fn note(&self) -> String {
+        let file = self.file.display().to_string();
+        match &self.kept {
+            Some(k) => tr_f(
+                "{file} could not be read ({e}): it was kept as {kept} and PatioCNC starts from the defaults.",
+                &[("file", &file), ("e", &self.error), ("kept", &k.display())],
+            ),
+            None => tr_f(
+                "{file} could not be read ({e}), nor kept aside: it will be replaced by the defaults.",
+                &[("file", &file), ("e", &self.error)],
+            ),
+        }
+    }
+}
+
 /// Reads the config file at `path` with `parse`. `Ok(None)` when there is no file. A file that cannot be read or parsed is not
 /// left for the next save to overwrite with defaults: it is renamed to `<name>.unreadable` (`<name>.unreadable-2` and so on when
-/// that is taken), and the error says where it went.
+/// that is taken), and the error says where it went ([`SetAside::note`] words it; when it could be neither moved nor copied, the
+/// note says the next save replaces it).
 pub fn read_config<T>(
     path: &Path,
     parse: impl FnOnce(&str) -> Result<T, String>,
@@ -314,6 +334,70 @@ mod tests {
             entries(&d),
             vec!["settings.json.unreadable", "settings.json.unreadable-2"]
         );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_note_says_where_the_file_was_kept() {
+        let d = temp_dir("note-kept");
+        let p = d.join("tool-libraries.json");
+        fs::write(&p, "{ broken").unwrap();
+        let e = read_config(&p, |_| Err::<(), _>("bad".to_string())).unwrap_err();
+        let kept = d.join("tool-libraries.json.unreadable");
+        assert_eq!(
+            e.note(),
+            format!(
+                "{} could not be read (bad): it was kept as {} and PatioCNC starts from the defaults.",
+                p.display(),
+                kept.display()
+            )
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_kept_aside_stays_and_the_note_says_the_next_save_replaces_it() {
+        // a rename and a copy cannot be made to fail portably (permissions do not bind root), so every name `set_aside` would
+        // keep the file under is taken: the same report
+        let d = temp_dir("note-lost");
+        let p = d.join("settings.json");
+        fs::write(&p, "{ broken").unwrap();
+        fs::write(d.join("settings.json.unreadable"), "").unwrap();
+        for n in 2..1000 {
+            fs::write(d.join(format!("settings.json.unreadable-{n}")), "").unwrap();
+        }
+        let e = read_config(&p, |_| Err::<(), _>("bad".to_string())).unwrap_err();
+        assert_eq!(e.kept, None);
+        assert_eq!(
+            fs::read_to_string(&p).unwrap(),
+            "{ broken",
+            "left where it is"
+        );
+        assert_eq!(
+            e.note(),
+            format!(
+                "{} could not be read (bad), nor kept aside: it will be replaced by the defaults.",
+                p.display()
+            )
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_readable_config_file_is_left_exactly_as_it_is() {
+        let d = temp_dir("valid");
+        let p = d.join("settings.json");
+        fs::write(&p, "{\"ok\": true}").unwrap();
+        let before = fs::metadata(&p).unwrap().modified().unwrap();
+        for _ in 0..3 {
+            let v = read_config(&p, |s| {
+                serde_json::from_str::<serde_json::Value>(s).map_err(|e| e.to_string())
+            });
+            assert!(matches!(v, Ok(Some(_))));
+        }
+        assert_eq!(fs::read_to_string(&p).unwrap(), "{\"ok\": true}");
+        assert_eq!(fs::metadata(&p).unwrap().modified().unwrap(), before);
+        assert_eq!(entries(&d), ["settings.json"], "nothing set aside");
         let _ = fs::remove_dir_all(&d);
     }
 

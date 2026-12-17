@@ -167,11 +167,13 @@ impl DependencyIndex {
         self.at.get(key).copied()
     }
 
-    /// The sets that read a shape set `n` made, other than `n` itself.
+    /// The sets that read a shape set `n` made, other than `n` itself. A shape two sets list as theirs counts for the one
+    /// set [`Self::sources`] names (`owner`), so a reader waits for, and is released by, the same set.
     fn readers(&self, n: usize) -> impl Iterator<Item = usize> + '_ {
         let members = &self.sets[n].3.members;
         members
             .iter()
+            .filter(move |m| self.owner.get(*m) == Some(&n))
             .filter_map(|m| self.by_dep.get(&Dependency::Shape(*m)))
             .flatten()
             .copied()

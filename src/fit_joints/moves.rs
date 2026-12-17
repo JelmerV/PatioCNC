@@ -212,14 +212,36 @@ pub(crate) fn requests(
             measured = width;
         }
     }
-    let dw = w - measured;
     let (left, _right) = left_right(f, part, a, b);
-    let (da, db) = match ask.width_anchor {
-        WidthAnchor::Centre => (dw / 2.0, dw / 2.0),
-        WidthAnchor::Left if left == a => (0.0, dw),
-        WidthAnchor::Left => (dw, 0.0),
-        WidthAnchor::Right if left == a => (dw, 0.0),
-        WidthAnchor::Right => (0.0, dw),
+    // the wall that stays, if one does
+    let kept = match ask.width_anchor {
+        WidthAnchor::Centre => None,
+        WidthAnchor::Left => Some(left == a),
+        WidthAnchor::Right => Some(left != a),
+    };
+    let n = c.segs.len();
+    let next = |k: usize| (k + 1) % n;
+    let prev = |k: usize| (k + n - 1) % n;
+    // a wall that stays is not turned when it carries a curve (a rounded bottom corner): the curve stays too, and the
+    // two would no longer meet. The other wall is made parallel to it instead.
+    if let (Some(keep_a), true) = (kept, dirs[0].is_some()) {
+        let (keep, other, i) = if keep_a { (a, b, 0) } else { (b, a, 1) };
+        let carries = roles.rigid.iter().any(|&k| {
+            let walls = [prev(k), next(k)];
+            !c.segs[k].is_line() && walls.contains(&keep) && !walls.contains(&other)
+        });
+        if carries {
+            let d = c.segs[keep].dir();
+            dirs[i] = None;
+            dirs[1 - i] = Some([-d[0], -d[1]]);
+            measured = cross(d, sub(c.segs[other].midpoint(), c.segs[keep].a)).abs();
+        }
+    }
+    let dw = w - measured;
+    let (da, db) = match kept {
+        None => (dw / 2.0, dw / 2.0),
+        Some(true) => (0.0, dw),
+        Some(false) => (dw, 0.0),
     };
     out.push(line(a, da, dirs[0]));
     out.push(line(b, db, dirs[1]));
@@ -230,9 +252,6 @@ pub(crate) fn requests(
         [n[0] * v, n[1] * v]
     };
     let still = snap(da) == 0.0 && snap(db) == 0.0 && dirs == [None, None];
-    let n = c.segs.len();
-    let next = |k: usize| (k + 1) % n;
-    let prev = |k: usize| (k + n - 1) % n;
     for &k in &roles.rigid {
         let walls = [prev(k), next(k)];
         let round = !c.segs[k].is_line() && walls.contains(&a) && walls.contains(&b);

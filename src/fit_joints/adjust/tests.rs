@@ -816,3 +816,48 @@ fn a_round_slot_bottom_and_a_stadium_that_fit_already_keep_their_points() {
         assert_eq!(out.loops[source], drawn[source], "{:?}", x.kind);
     }
 }
+
+#[test]
+fn a_kept_wall_with_a_rounded_corner_stays_as_drawn_when_the_walls_are_not_quite_parallel() {
+    let mut bottom = arc([51.0, 20.5], 0.5, 0.0, -PI / 2.0);
+    bottom.extend(arc([49.0, 20.5], 0.5, -PI / 2.0, -PI));
+    let mut pts = slotted([0.0, 0.0], 100.0, 40.0, 50.0, 3.0, 19.5, bottom);
+    // the mouth 0.02 mm wider than the bottom: each wall leans 0.03 degrees
+    assert_eq!(pts[3], [51.5, 40.0]);
+    pts[3][0] += 0.01;
+    let last = pts.len() - 2;
+    assert_eq!(pts[last], [48.5, 40.0]);
+    pts[last][0] -= 0.01;
+    let drawn = [poly(&pts)];
+    let d = det(&drawn);
+    assert_eq!(d.features.len(), 1);
+    assert_eq!(d.features[0].roles.rigid.len(), 2);
+    let before = contour_mm(&drawn[0]);
+    for anchor in [WidthAnchor::Left, WidthAnchor::Right] {
+        let out = fitted(&drawn, 4.0, Fit::Press, anchor, DepthAnchor::KeepOutside);
+        assert_eq!(
+            out.outcomes,
+            vec![Outcome::Adjusted { measure_mm: 4.0 }],
+            "{anchor:?}"
+        );
+        let after = contour_mm(&out.loops[0]);
+        assert_eq!(after.len(), before.len(), "{anchor:?}");
+        // one wall with its corner stays exactly; the other wall, its corner and the ends of the bottom and of the
+        // edge beside it move about 1 mm (the wall is 3.01 mm from the kept one at its middle, and is made parallel)
+        let moved: Vec<f64> = before
+            .iter()
+            .zip(&after)
+            .map(|(p, q)| dist(*p, *q))
+            .collect();
+        let kept = moved.iter().filter(|m| **m == 0.0).count();
+        let shifted = moved.iter().filter(|m| (**m - 0.99).abs() < 0.011).count();
+        assert_eq!(kept + shifted, before.len(), "{anchor:?}: {moved:?}");
+        assert!(
+            kept > before.len() / 2 - 2 && shifted > before.len() / 2 - 4,
+            "{anchor:?}: {moved:?}"
+        );
+        let again = redetect(&out.loops, 4.0);
+        // the moved wall's lower end goes with its corner, which only translates: within the 0.005 mm the wall leaned
+        assert!((again.features[0].measure_mm - 4.0).abs() < 6e-3);
+    }
+}

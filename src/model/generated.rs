@@ -6,6 +6,10 @@
 //! Every record is internally tagged and versioned (`{"kind": "box", "v": 1, ...}`). A record whose references no longer hold
 //! (a plate deleted, a source gone, the shapes copied without their group) is dropped by [`repair`], never pointed at another
 //! shape: the set is then detached and its shapes stay as they are.
+//!
+//! A field added to a record raises that kind's version. An older build drops a record of a later version (the set is
+//! detached), but it keeps one of a version it knows and writes it back without the keys it does not know: a field added
+//! under the same version would be lost there without a word, and the set made again without it.
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

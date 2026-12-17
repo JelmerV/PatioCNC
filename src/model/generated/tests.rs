@@ -86,6 +86,29 @@ fn a_record_of_a_later_version_or_kind_is_dropped_and_the_file_still_loads() {
     assert_eq!((g.id, g.generated), (3, None));
 }
 
+#[test]
+fn a_record_that_does_not_read_is_dropped_and_a_key_this_version_does_not_know_is_not_written_back()
+{
+    // a known kind and version with a field missing or of another type: detached, and the file still loads
+    let mut json = serde_json::to_value(group(3, Some(boxed(&[7], None)))).unwrap();
+    for broken in [
+        serde_json::json!({"kind": "box", "v": 1}),
+        serde_json::json!({"kind": "box", "v": 1, "settings": {}, "plates": [{"panel": -1, "outline": 7}], "t": 6.0}),
+    ] {
+        json["generated"] = broken;
+        let g: ShapeGroup = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!((g.id, &g.generated), (3, &None));
+        assert!(serde_json::to_value(&g).unwrap().get("generated").is_none());
+    }
+    // why a new field raises the version: under the same one it is read past and gone after a save
+    let mut json = serde_json::to_value(group(3, Some(boxed(&[7], None)))).unwrap();
+    json["generated"]["lining"] = 2.into();
+    let g: ShapeGroup = serde_json::from_value(json).unwrap();
+    assert_eq!(g.generated, Some(boxed(&[7], None)));
+    let saved = serde_json::to_value(&g).unwrap();
+    assert!(saved["generated"].get("lining").is_none());
+}
+
 fn project(groups: Vec<ShapeGroup>, loops: Vec<LoopData>) -> ProjectData {
     let mut d = crate::shapes::blank_project().data;
     d.loops = loops;

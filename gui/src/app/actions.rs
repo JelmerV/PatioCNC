@@ -83,6 +83,7 @@ pub enum ActionId {
     Corners,
     Combine,
     Fingers,
+    FitJoints,
     Clean,
     // Generate
     GenBox,
@@ -111,6 +112,7 @@ pub enum ActionId {
     ShowRulers,
     ShowAxes,
     ShowOpenEnds,
+    ShowJoints,
     ShowLeft,
     ShowRight,
     Arrange,
@@ -501,6 +503,11 @@ pub static ACTIONS: &[Action] = &[
     tool_act!(Corners, patiocnc_core::tools::corners::DESCRIPTOR, Modify),
     tool_act!(Combine, patiocnc_core::tools::combine::DESCRIPTOR, Modify),
     tool_act!(Fingers, patiocnc_core::tools::fingers::DESCRIPTOR, Modify),
+    tool_act!(
+        FitJoints,
+        patiocnc_core::tools::fit_joints::DESCRIPTOR,
+        Modify
+    ),
     tool_act!(Clean, patiocnc_core::tools::clean::DESCRIPTOR, Modify),
     // Generate
     tool_act!(GenBox, patiocnc_core::tools::boxes::DESCRIPTOR, Generate),
@@ -534,6 +541,7 @@ pub static ACTIONS: &[Action] = &[
     overlay_act!(RULERS),
     overlay_act!(AXES),
     overlay_act!(LOOSE_ENDS),
+    overlay_act!(JOINTS),
     toggle!(
         ShowLeft,
         n_("Project panel"),

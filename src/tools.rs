@@ -33,6 +33,7 @@ pub mod clean;
 pub mod combine;
 pub mod corners;
 pub mod fingers;
+pub mod fit_joints;
 pub mod nest;
 pub mod offset;
 
@@ -302,6 +303,14 @@ pub enum PlanEdit {
         name: String,
         record: crate::model::Generated,
     },
+    /// The shapes `members` (already in the drawing, replaced by this plan or not) leave the groups they were in (a group
+    /// left empty goes) and become one new shape group named `name` that keeps `record`: a fitted set
+    /// (`commands::fit_joints::regroup`).
+    Group {
+        members: Vec<ObjectId>,
+        name: String,
+        record: crate::model::Generated,
+    },
 }
 
 /// How a plan's [`PlanEdit::Record`] names the `k`-th shape the plan adds (a reserved id, never saved).
@@ -379,6 +388,7 @@ impl ToolPlan {
         let mut places: Vec<crate::commands::modify::Placement> = vec![];
         let mut cut: Option<f64> = None;
         let mut record: Option<(String, crate::model::Generated)> = None;
+        let mut regroup: Option<(&[ObjectId], String, crate::model::Generated)> = None;
         for e in &self.edits {
             match e {
                 PlanEdit::Replace { id, shape } => {
@@ -395,6 +405,11 @@ impl ToolPlan {
                 PlanEdit::Place(p) => places.push(p.clone()),
                 PlanEdit::OutsideCut { depth } => cut = Some(*depth),
                 PlanEdit::Record { name, record: r } => record = Some((name.clone(), r.clone())),
+                PlanEdit::Group {
+                    members,
+                    name,
+                    record: r,
+                } => regroup = Some((members, name.clone(), r.clone())),
             }
         }
         if !moves.is_empty() {
@@ -446,6 +461,9 @@ impl ToolPlan {
                 linked: None,
                 generated: Some(r),
             });
+        }
+        if let Some((members, name, r)) = regroup {
+            crate::commands::fit_joints::regroup(d, members, name, r);
         }
         match self.select {
             AfterSelect::Results => replaced
@@ -588,6 +606,7 @@ pub static REGISTRY: &[&dyn ShapeTool] = &[
     &clean::CLEAN,
     &nest::NEST,
     &fingers::FINGERS,
+    &fit_joints::FIT_JOINTS,
     &boxes::BOX,
 ];
 

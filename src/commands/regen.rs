@@ -114,15 +114,9 @@ pub fn selected_box(
     sel: &crate::selection::Selection,
 ) -> Option<(i64, crate::settings::Values)> {
     use crate::model::Generated;
-    let mut grp = None;
-    for id in sel {
-        let g = d.loops.iter().find(|l| l.id == *id)?.grp?;
-        if grp.is_some_and(|k| k != g) {
-            return None;
-        }
-        grp = Some(g);
-    }
-    let g = d.groups.iter().find(|g| Some(g.id) == grp)?;
+    let g = crate::commands::fit_joints::selected_set(d, sel, |g| {
+        matches!(g.generated, Some(Generated::Box(_)))
+    })?;
     let Some(Generated::Box(rec)) = &g.generated else {
         return None;
     };

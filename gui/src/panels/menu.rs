@@ -208,7 +208,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             }
             ui.separator();
             // joinery and tidy-up
-            for id in [A::Fingers, A::Clean] {
+            for id in [A::Fingers, A::FitJoints, A::Clean] {
                 app.menu_item(ui, id);
             }
         });
@@ -255,7 +255,13 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 app.menu_item(ui, id);
             }
             ui.separator();
-            for id in [A::ShowGrid, A::ShowRulers, A::ShowAxes, A::ShowOpenEnds] {
+            for id in [
+                A::ShowGrid,
+                A::ShowRulers,
+                A::ShowAxes,
+                A::ShowOpenEnds,
+                A::ShowJoints,
+            ] {
                 app.menu_item(ui, id);
             }
             ui.separator();

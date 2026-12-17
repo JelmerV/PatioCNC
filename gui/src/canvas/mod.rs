@@ -387,6 +387,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         simplify_dots: overlays::SIMPLIFY_DOTS
             .shown(app)
             .then(|| app.simplify_marks()),
+        joints: overlays::JOINTS.shown(app).then(|| app.joint_marks()),
     };
     let orect = render::paint(ui, &painter, &resp, app, &frame, &inter, &prep);
 

@@ -13,7 +13,7 @@ use patiocnc_core::opkind::OpKind;
 use patiocnc_core::settings::{FieldContext, FieldValue, Values};
 use patiocnc_core::shapes;
 use patiocnc_core::tools::{
-    boxes, corners, find, fingers, nest, ShapeTool, ToolContext, ToolPlan, Unavailable,
+    boxes, corners, find, fingers, fit_joints, nest, ShapeTool, ToolContext, ToolPlan, Unavailable,
 };
 
 fn with_id(mut l: LoopData, id: u64) -> LoopData {
@@ -671,7 +671,7 @@ fn box_works_with_nothing_selected_and_says_why_it_cannot_be_made() {
 
 #[test]
 fn every_layout_tool_is_registered() {
-    for id in [nest::ID, fingers::ID, boxes::ID] {
+    for id in [nest::ID, fingers::ID, fit_joints::ID, boxes::ID] {
         assert!(find(id).is_some(), "{id:?}");
     }
 }

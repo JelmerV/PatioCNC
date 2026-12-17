@@ -54,6 +54,24 @@ impl PartialEq<(u64, &Selection, u64)> for SimplifyKey {
     }
 }
 
+/// Key for `joints_memo`: the document version, the selection, and the Fit joints window's values (their fingerprint)
+/// while it is open.
+#[derive(Clone, PartialEq, Eq)]
+pub struct JointsKey {
+    pub edit_ver: u64,
+    pub sel: Selection,
+    pub values: Option<u64>,
+}
+
+impl PartialEq<(u64, &Selection, Option<u64>)> for JointsKey {
+    fn eq(&self, other: &(u64, &Selection, Option<u64>)) -> bool {
+        self.edit_ver == other.0 && &self.sel == other.1 && self.values == other.2
+    }
+}
+
+/// The features of the selection (`tools::fit_joints::found`), for the joints overlay and the Fit joints window.
+pub type Joints = Arc<Option<patiocnc_core::tools::fit_joints::Found>>;
+
 /// The memos themselves.
 #[derive(Default)]
 pub struct DocMemos {
@@ -65,6 +83,8 @@ pub struct DocMemos {
     pub loose_ends_memo: crate::memo::Memo<(u64, u64), Arc<Vec<Mark>>>,
     /// Simplify's preview: every point of the shapes it may change, and whether it stays.
     pub simplify_memo: crate::memo::Memo<SimplifyKey, Arc<Vec<Mark>>>,
+    /// The joints of the selection: found again per edit, selection or change in the Fit joints window.
+    pub joints_memo: crate::memo::Memo<JointsKey, Joints>,
 }
 
 /// More loose ends than this are not marked.
@@ -230,6 +250,39 @@ impl App {
                 tol: *t,
             },
             || Arc::new(simplify_marks_of(doc, tol)),
+        ))
+    }
+
+    /// The joints of the selection, for the joints overlay and the Fit joints window: those of the fitted set it is, or,
+    /// while the window is open, of its shapes with the window's settings. Found again per edit, selection or setting, never
+    /// per frame (detection is expensive).
+    pub fn joint_marks(&mut self) -> Joints {
+        use patiocnc_core::tools::fit_joints;
+        let values = if self.tools.host.is_open(fit_joints::ID) {
+            self.tools.host.values_of(fit_joints::ID)
+        } else {
+            None
+        };
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        let key = (
+            doc.edit_ver(),
+            doc.selection(),
+            values.as_ref().map(|v| v.fingerprint()),
+        );
+        Arc::clone(memos.joints_memo.get_by(
+            &key,
+            |(v, s, f)| JointsKey {
+                edit_ver: *v,
+                sel: (*s).clone(),
+                values: *f,
+            },
+            || {
+                Arc::new(fit_joints::found(
+                    doc.data(),
+                    doc.selection(),
+                    values.as_ref(),
+                ))
+            },
         ))
     }
 

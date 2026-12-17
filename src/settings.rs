@@ -96,6 +96,9 @@ pub enum When {
         key: &'static str,
         is: bool,
     },
+    /// Always applies, but the form renderer leaves it out: the tool's own controls under the form set it (Fit joints'
+    /// per-feature overrides, a list as long as the design has features).
+    Own,
 }
 
 /// A default that can live in a `const` (a [`FieldValue`] holds a `String` for text and tools).
@@ -316,7 +319,7 @@ pub fn check_form(form: &[FieldSpec]) -> Result<(), FormError> {
             .map_err(|e| FormError::BadDefault(f.key, e))?;
         let earlier = |k: &str| form[..i].iter().find(|g| g.key == k);
         let sound = match f.when {
-            When::Always => true,
+            When::Always | When::Own => true,
             When::Choice { key, any } => match earlier(key).map(|g| g.kind) {
                 Some(FieldKind::Choice(opts)) => {
                     !any.is_empty() && any.iter().all(|a| opts.iter().any(|o| o.key == *a))
@@ -474,7 +477,7 @@ impl Values {
         };
         // a condition names an earlier field (`check_form`), so this ends
         match f.when {
-            When::Always => true,
+            When::Always | When::Own => true,
             When::Choice { key, any } => {
                 self.choice(key).is_some_and(|k| any.contains(&k)) && self.shown(key)
             }

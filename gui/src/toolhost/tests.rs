@@ -422,3 +422,67 @@ fn the_box_tool_opened_on_a_box_edits_it_and_gives_the_own_values_back() {
     frame(&mut a);
     assert_eq!(a.tools.host.editing(), None);
 }
+
+#[test]
+fn fit_joints_makes_a_set_in_one_step_and_opened_on_it_fits_it_again_with_a_new_fit() {
+    use patiocnc_core::model::Generated;
+    use patiocnc_core::tools::fit_joints::{self as fj, FIT, LOOSE, SNUG};
+    let mut a = crate::fitjoints::box_sample();
+    let t = tools::find(fj::ID).expect("registered");
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    frame(&mut a);
+    assert_eq!(a.tools.host.editing(), None, "loose shapes: a new set");
+    let found = a.fit_joints_found().expect("joints found");
+    assert_eq!(found, "3.0 mm design: 24 finger edges.");
+    let steps = a.doc.history().undo_len();
+    assert!(a.apply_shape_tool(fj::ID), "OK fits them");
+    assert_eq!(a.doc.history().undo_len(), steps + 1, "one step");
+    assert!(!a.tools.host.is_open(fj::ID), "OK closes the window");
+    let set = |a: &App| {
+        a.doc.data().groups.iter().find_map(|g| match &g.generated {
+            Some(Generated::FitJoints(r)) => Some((g.id, r.groups[0].fit)),
+            _ => None,
+        })
+    };
+    let (key, fit) = set(&a).expect("a fitted set");
+    assert_eq!(fit, patiocnc_core::model::FitChoice::Snug);
+    // the person's own values differ from the set's
+    a.open_tool_window(ToolWin::Shape(fj::ID));
+    let ctx = FieldContext::default();
+    a.doc.set_selection(Selection::new());
+    frame(&mut a);
+    assert!(a
+        .tools
+        .host
+        .set(fj::ID, FIT, FieldValue::Choice(LOOSE), &ctx));
+    // the set selected (as a click selects it): the window edits it with its own settings
+    let members: Selection = a
+        .doc
+        .data()
+        .loops
+        .iter()
+        .filter(|l| l.grp == Some(key))
+        .map(|l| l.id)
+        .collect();
+    a.doc.set_selection(members.clone());
+    frame(&mut a);
+    assert_eq!(a.tools.host.editing(), Some(key));
+    let fit_of = |a: &App| a.tools.host.values_of(fj::ID).and_then(|v| v.choice(FIT));
+    assert_eq!(fit_of(&a), Some(SNUG), "the set's own settings");
+    assert!(a
+        .tools
+        .host
+        .set(fj::ID, FIT, FieldValue::Choice(LOOSE), &ctx));
+    // the sample has finger edges only, whose depth the fit leaves alone: an offset makes them deeper
+    let deeper = FieldValue::Length(0.5);
+    assert!(a.tools.host.set(fj::ID, fj::DEPTH_OFFSET, deeper, &ctx));
+    let steps = a.doc.history().undo_len();
+    let before = a.doc.data().loops.clone();
+    let r = a.follow_reopen(t).expect("editing");
+    assert!(a.apply_reopen(t, &r));
+    assert_eq!(a.doc.history().undo_len(), steps + 1, "one step");
+    assert_eq!(set(&a), Some((key, patiocnc_core::model::FitChoice::Loose)));
+    assert_ne!(a.doc.data().loops, before, "deeper fingers");
+    assert!(!a.tools.host.is_open(fj::ID), "OK closes it");
+    assert_eq!(a.doc.selection(), &members);
+}

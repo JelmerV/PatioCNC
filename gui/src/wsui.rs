@@ -165,6 +165,7 @@ mod tests {
             badges: false,
             clamps: false,
             open_ends: true,
+            joints: false,
         };
         let shown = o.shown();
         // the saved subset, field by field
@@ -232,6 +233,7 @@ mod tests {
             badges: true,
             clamps: false,
             open_ends: false,
+            joints: true,
         };
         let ws = a.capture_workspace();
         let mut b = App::new(None);

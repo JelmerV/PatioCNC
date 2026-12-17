@@ -11,8 +11,10 @@ use crate::fit_joints::Outcome as FeatureOutcome;
 use crate::generators::fit_joints::{self as fitted, params_of};
 use crate::generators::{Member, RegenError, RegenPlan, SetScope, REGISTRY};
 use crate::i18n::tr;
+use crate::ids::ObjectId;
 use crate::model::{Generated, LoopData, ProjectData, ShapeGroup};
 use crate::selection::Selection;
+use crate::settings::Values;
 
 pub use crate::generators::fit_joints::{FitParams, SetGroup, Target};
 
@@ -76,27 +78,18 @@ pub fn fit_selection(
             return Err(tr("No joints were found in these shapes.").to_string());
         }
         let count = |f: fn(&FeatureOutcome) -> bool| out.outcomes.iter().filter(|o| f(o)).count();
-        let key = w.groups.iter().map(|g| g.id).max().unwrap_or(0).max(0) + 1;
-        let left: BTreeSet<i64> = shapes.iter().filter_map(|l| l.grp).collect();
+        let members: Vec<ObjectId> = made.iter().map(|l| l.id).collect();
         for l in made {
             if let Some(x) = w.loops.iter_mut().find(|x| x.id == l.id) {
-                *x = LoopData {
-                    grp: Some(key),
-                    ..l
-                };
+                *x = l;
             }
         }
-        let loops = &w.loops;
-        w.groups
-            .retain(|g| !left.contains(&g.id) || loops.iter().any(|l| l.grp == Some(g.id)));
-        w.groups.push(ShapeGroup {
-            id: key,
-            name: tr("Fit joints").to_string(),
-            locked: false,
-            text: None,
-            linked: None,
-            generated: Some(Generated::FitJoints(rec)),
-        });
+        let key = regroup(
+            w,
+            &members,
+            tr("Fit joints").to_string(),
+            Generated::FitJoints(rec),
+        );
         Ok(FitReport {
             key,
             features: det.features.len(),
@@ -107,17 +100,64 @@ pub fn fit_selection(
     })
 }
 
+/// The shapes `members` of `w` leave the groups they were in (a group left empty goes) and become one new shape group named
+/// `name` that keeps `record`; its key. How a fitted set is made, by [`fit_selection`] and by the Fit joints tool's plan
+/// (`tools::PlanEdit::Group`).
+pub(crate) fn regroup(
+    w: &mut ProjectData,
+    members: &[ObjectId],
+    name: String,
+    record: Generated,
+) -> i64 {
+    let key = w.groups.iter().map(|g| g.id).max().unwrap_or(0).max(0) + 1;
+    let mut left: BTreeSet<i64> = BTreeSet::new();
+    for l in w.loops.iter_mut().filter(|l| members.contains(&l.id)) {
+        left.extend(l.grp);
+        l.grp = Some(key);
+    }
+    let loops = &w.loops;
+    w.groups
+        .retain(|g| !left.contains(&g.id) || loops.iter().any(|l| l.grp == Some(g.id)));
+    w.groups.push(ShapeGroup {
+        id: key,
+        name,
+        locked: false,
+        text: None,
+        linked: None,
+        generated: Some(record),
+    });
+    key
+}
+
+/// The group the selection is the shapes of, when it is `wanted`: shapes of that one group, in the drawing, and nothing else.
+/// Asked every frame a tool window is open and for the joints overlay, with any selection: the first shape's group settles
+/// most of them, and the rest are looked up once (not each among all the shapes).
+pub(crate) fn selected_set<'a>(
+    d: &'a ProjectData,
+    sel: &Selection,
+    wanted: impl Fn(&ShapeGroup) -> bool,
+) -> Option<&'a ShapeGroup> {
+    let first = sel.iter().next()?;
+    let grp = d.loops.iter().find(|l| l.id == *first)?.grp?;
+    let g = d
+        .groups
+        .iter()
+        .find(|g| g.id == grp)
+        .filter(|g| wanted(g))?;
+    let members: std::collections::HashSet<ObjectId> = d
+        .loops
+        .iter()
+        .filter(|l| l.grp == Some(grp))
+        .map(|l| l.id)
+        .collect();
+    sel.iter().all(|id| members.contains(id)).then_some(g)
+}
+
 /// The fitted set the selection is: shapes of one fitted set, in the drawing, and nothing else. Its group and its settings.
 pub fn selected_fit_set(d: &ProjectData, sel: &Selection) -> Option<(i64, FitParams)> {
-    let mut grp = None;
-    for id in sel {
-        let g = d.loops.iter().find(|l| l.id == *id)?.grp?;
-        if grp.is_some_and(|k| k != g) {
-            return None;
-        }
-        grp = Some(g);
-    }
-    let g = d.groups.iter().find(|g| Some(g.id) == grp)?;
+    let g = selected_set(d, sel, |g| {
+        matches!(g.generated, Some(Generated::FitJoints(_)))
+    })?;
     match &g.generated {
         Some(Generated::FitJoints(rec)) => Some((g.id, params_of(rec))),
         _ => None,
@@ -191,4 +231,41 @@ pub fn refit_set(
         changed: o.changed,
         revision: o.revision,
     })
+}
+
+/// The fitted set the selection is, with the Fit joints form's values it keeps (`tools::fit_joints`): what the tool shows
+/// when it is opened on a fitted set.
+pub fn selected_fit_values(d: &ProjectData, sel: &Selection) -> Option<(i64, Values)> {
+    selected_fit_set(d, sel).map(|(key, p)| (key, crate::tools::fit_joints::values_of(&p)))
+}
+
+/// The Fit joints tool's OK on a fitted set: the set of group `key` in the drawing fitted again from its drawn design with
+/// the form's `values` (the same settings for every thickness group its design has), which it keeps from then on, as
+/// [`refit_set`]. One undo step. Returns the note: what could not be fitted, or why nothing changed.
+pub fn edit_fit_set(
+    doc: &mut Document,
+    key: i64,
+    values: &Values,
+) -> Result<Outcome<Option<String>>, EditError> {
+    let tp = match crate::tools::fit_joints::params(values) {
+        Ok(tp) => tp,
+        Err(e) => {
+            return Ok(Outcome {
+                value: Some(e.message()),
+                changed: Default::default(),
+                revision: doc.edit_ver(),
+            })
+        }
+    };
+    let groups = doc
+        .data()
+        .groups
+        .iter()
+        .find(|g| g.id == key)
+        .and_then(|g| match &g.generated {
+            Some(Generated::FitJoints(rec)) => Some(tp.groups_in(&fitted::design_of(rec))),
+            _ => None,
+        })
+        .unwrap_or(1);
+    refit_set(doc, SetScope::Drawing, key, &tp.fit_params(groups))
 }

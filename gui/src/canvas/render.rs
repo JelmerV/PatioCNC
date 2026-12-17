@@ -30,6 +30,8 @@ pub(crate) struct RenderPrep {
     pub loose_ends: Option<Arc<Vec<crate::app::doc_memos::Mark>>>,
     /// Simplify's preview, when its overlay is shown.
     pub simplify_dots: Option<Arc<Vec<crate::app::doc_memos::Mark>>>,
+    /// The joints of the selection, when their overlay is shown.
+    pub joints: Option<crate::app::doc_memos::Joints>,
 }
 
 /// Lazily synchronizes cached GPU textures for backdrop and relief before immutable rendering.

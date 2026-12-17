@@ -10,6 +10,8 @@
 //! window (Align's row of buttons under the palette, which commits a plan per button). A third, [`reopen`], lets a tool edit
 //! what it made: the Box tool opened on a selected box shows the settings it was made with, and its OK makes that box again
 //! (`commands::regen::edit_box`) instead of adding one; the person's own values come back once the box is no longer selected.
+//! Fit joints uses all three of its own kind: [`lead`] puts what it found after the window's first line, [`extras`] lists the
+//! joints one by one, and [`reopen`] edits a fitted set (`commands::fit_joints::edit_fit_set`).
 use crate::app::{App, Level};
 use crate::widgets::Tip;
 use eframe::egui;
@@ -109,6 +111,15 @@ fn open_tool(app: &App) -> Option<&'static dyn ShapeTool> {
 fn extras(id: ToolId) -> Option<fn(&mut egui::Ui, &mut App)> {
     match id {
         tools::clean::ID => Some(crate::cleanup::extras),
+        tools::fit_joints::ID => Some(|ui, app| app.fit_joints_list(ui)),
+        _ => None,
+    }
+}
+
+/// A tool's own first line, instead of what is selected: what it found (Fit joints' summary).
+fn lead(id: ToolId) -> Option<fn(&mut App) -> Option<String>> {
+    match id {
+        tools::fit_joints::ID => Some(|app| app.fit_joints_found()),
         _ => None,
     }
 }
@@ -132,6 +143,11 @@ fn reopen(id: ToolId) -> Option<Reopen> {
             find: regen::selected_box,
             commit: regen::edit_box,
             line: n_("Editing the selected box: OK makes it again with these settings, where its plates stand."),
+        }),
+        tools::fit_joints::ID => Some(Reopen {
+            find: patiocnc_core::commands::fit_joints::selected_fit_values,
+            commit: patiocnc_core::commands::fit_joints::edit_fit_set,
+            line: n_("Editing the selected fitted shapes: OK fits their joints again with these settings, from the design as drawn."),
         }),
         _ => None,
     }
@@ -437,10 +453,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         app.shape_tool_preview(t);
     }
     let avail = t.available(&app.tool_ctx(d));
-    let line = match &edit {
+    let mut line = match &edit {
         Some(r) => tr(r.line).to_string(),
         None => status(app, d, &avail),
     };
+    if let Some(found) = lead(d.id).filter(|_| avail.is_ok()).and_then(|f| f(app)) {
+        line = format!("{line} {found}");
+    }
     let note: Option<(Level, String)> = match avail {
         Err(why @ Unavailable::Refused(_)) => Some((Level::Warning, why.message().into())),
         Err(_) => None,

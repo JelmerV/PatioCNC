@@ -1,7 +1,7 @@
 //! Fit joints J1, J2 and J3: the design thickness and the features of slotfit's two samples as slotfit finds them, the
 //! measures, clusters and features of boxes the Box tool makes, mates, segment and feature keys that survive a move, a
 //! turn and a copy, and the samples and boxes refitted to other thicknesses. J4's fitted sets, through the commands, are in
-//! `sets`.
+//! `sets`; J5's tool in `tool`.
 use patiocnc_core::cleanup;
 use patiocnc_core::document::Document;
 use patiocnc_core::fit_joints::{
@@ -14,6 +14,7 @@ use patiocnc_core::shapes;
 use patiocnc_core::tools::{boxes, ShapeTool, ToolContext};
 
 mod sets;
+mod tool;
 
 fn fixture(name: &str) -> Vec<u8> {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

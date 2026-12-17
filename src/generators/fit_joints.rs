@@ -462,6 +462,23 @@ fn locate(last: &[LoopData], now: &[&LoopData]) -> Option<Frame> {
     None
 }
 
+/// Whether the members of set `g` (record `rec`, among `loops`) run the other way round from the shapes the set made last
+/// time, as a mirror leaves them: the members' points are then those shapes' points in reverse order. `None` when the set
+/// does not stand where its last shapes would after a move, a turn or a mirror (changed by hand). What the joints overlay
+/// needs to put the features of the drawn design on the members.
+pub fn reversed(loops: &[LoopData], g: &ShapeGroup, rec: &FitRecord) -> Option<bool> {
+    if !(rec.t > 0.0) {
+        return None;
+    }
+    let (_, last) = fit(&design_of(rec), &params_of(rec), rec.t);
+    let now: Option<Vec<&LoopData>> = rec
+        .design
+        .iter()
+        .map(|s| loops.iter().find(|l| l.id == s.id && l.grp == Some(g.id)))
+        .collect();
+    locate(&last.loops, &now?).map(|f| f.reversed)
+}
+
 /// `v` as 0, 1 or -1 when it is that within rounding.
 fn snap(v: f64) -> f64 {
     for x in [0.0, 1.0, -1.0] {

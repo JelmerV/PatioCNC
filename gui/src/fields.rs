@@ -1,12 +1,13 @@
 //! The one renderer for typed settings forms (`patiocnc_core::settings`): a two-column grid of labelled controls, then the
 //! on/off fields as check boxes under it. Lengths use the length field (mm or inches as the display units say), angles and
 //! counts the number field, a choice of two or three options the segmented switch and a longer one a drop-down, a tool the
-//! project's cutters. A field whose condition (`settings::When`) does not hold is left out. Every change goes through
+//! project's cutters. A field whose condition (`settings::When`) does not hold is left out, and so is one the tool sets with
+//! its own controls (`When::Own`). Every change goes through
 //! `Values::set`, so a form never holds a value its field refuses.
 use eframe::egui::{self, Ui};
 use patiocnc_core::i18n::tr;
 use patiocnc_core::opkind::{self, OpKind, Setting};
-use patiocnc_core::settings::{FieldContext, FieldKind, FieldSpec, FieldValue, Values};
+use patiocnc_core::settings::{FieldContext, FieldKind, FieldSpec, FieldValue, Values, When};
 
 use crate::widgets::FIELD_W;
 
@@ -16,7 +17,7 @@ pub fn form(ui: &mut Ui, id: &str, values: &mut Values, ctx: &FieldContext) -> b
     // a field whose condition does not hold is not shown (it keeps its value)
     let rows: Vec<&'static FieldSpec> = form
         .iter()
-        .filter(|f| f.kind != FieldKind::Bool && values.shown(f.key))
+        .filter(|f| f.kind != FieldKind::Bool && f.when != When::Own && values.shown(f.key))
         .collect();
     let mut changes: Vec<(&'static str, FieldValue)> = vec![];
     if !rows.is_empty() {
@@ -45,7 +46,7 @@ pub fn form(ui: &mut Ui, id: &str, values: &mut Values, ctx: &FieldContext) -> b
     }
     let checks: Vec<&'static FieldSpec> = form
         .iter()
-        .filter(|f| f.kind == FieldKind::Bool && values.shown(f.key))
+        .filter(|f| f.kind == FieldKind::Bool && f.when != When::Own && values.shown(f.key))
         .collect();
     if !checks.is_empty() {
         ui.add_space(4.0);

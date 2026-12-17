@@ -165,6 +165,12 @@ thickness change refits from the drawn design in one undo step with ids kept; 3 
 moves, turns and mirrors keep the set, a hand edit or one member moved alone detaches it with a note; the record round-trips
 and a project without one saves byte-identical.
 
+### Fit joints J5 Tool and overlay
+
+"Fit joints…" (Modify menu) and the `joints` overlay (View, on by default), by a subagent, reviewed here; screenshots of the
+window and the overlay in both themes looked at. Per-feature choices live in the window's list; clicking a feature in the
+drawing and a custom clearance per feature are not done.
+
 ## Waiting for the maintainer
 
 - Fit joints: a box with fingers narrower than the stock (the Box tool's default 10 mm fingers at 12 mm stock) reads as a
@@ -174,3 +180,5 @@ and a project without one saves byte-identical.
   own, as boxes do, is a follow-up if wanted.
 - Fit joints: J2's mate rule goes further than slotfit's (two equal, fully matching sides form a joint), which mates every
   feature of the samples where slotfit mates none.
+- Fit joints: the overlay reuses the operation hues for feature kinds (finger edges look like operation 1); a theme set of
+  joint colours would avoid the confusion. `settings::When::Own` (a form value the renderer leaves out) is new.

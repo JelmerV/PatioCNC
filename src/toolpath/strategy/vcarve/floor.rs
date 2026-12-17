@@ -123,13 +123,6 @@ impl FloorStrategies {
     }
 }
 
-/// Derive the end-to-end sharp-cone floor tolerance budget (stepover, simplification XY limit,
-/// and legal residual perimeter inset) from cutter geometry (`geo.tn`), accounting explicitly
-/// for simplification deviation and metric/imperial postprocessor rounding.
-///
-/// Never silently clamps a strict requested tolerance up to a coarser stepover; returns an
-/// actionable generation error when the requested tolerance + tool angle cannot be satisfied
-/// above `MIN_STEP_MM`.
 /// The failure of a V-carve floor that needs more than `limit` clearing rings (`text` is its sentence): a flat clearing tool
 /// (`Tool2`) or a wider V-bit clears it.
 pub(super) fn too_many_rings(text: String, limit: usize) -> GenError {
@@ -139,6 +132,13 @@ pub(super) fn too_many_rings(text: String, limit: usize) -> GenError {
         .into()
 }
 
+/// Derive the end-to-end sharp-cone floor tolerance budget (stepover, simplification XY limit,
+/// and legal residual perimeter inset) from cutter geometry (`geo.tn`), accounting explicitly
+/// for simplification deviation and metric/imperial postprocessor rounding.
+///
+/// Never silently clamps a strict requested tolerance up to a coarser stepover; returns an
+/// actionable generation error when the requested tolerance + tool angle cannot be satisfied
+/// above `MIN_STEP_MM`.
 pub(super) fn derive_floor_budget(
     geo: &ToolGeo,
     tool: &Tool,

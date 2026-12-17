@@ -409,7 +409,8 @@ pub(super) fn custom_feeds_note(
             format!(" ({which})")
         };
         let (role, setting) = match which {
-            "flat end mill" => (ToolRole::Second, None),
+            // the Custom row also holds the flat end mill's feeds (`custom2` of a two-tool kind)
+            "flat end mill" => (ToolRole::Second, Some(Setting::Custom)),
             "roughing" => (ToolRole::Second, Some(Setting::Custom2)),
             _ => (ToolRole::Main, Some(Setting::Custom)),
         };

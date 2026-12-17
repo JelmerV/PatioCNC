@@ -151,11 +151,11 @@ impl RetractHazard {
                 .value("y", y, Unit::Mm),
             RetractHazard::InvalidClamp { clamp } => {
                 n.code(NoteCode::ClampInvalid)
-                    .value("clamp", clamp as f64, Unit::Count)
+                    .value("clamp", (clamp + 1) as f64, Unit::Count)
             }
             RetractHazard::ClampCutter { clamp } | RetractHazard::ClampHolder { clamp } => n
                 .code(NoteCode::ClampCollision)
-                .value("clamp", clamp as f64, Unit::Count),
+                .value("clamp", (clamp + 1) as f64, Unit::Count),
             RetractHazard::InsufficientStickout { stick, depth } => n
                 .code(NoteCode::HolderReach)
                 .value("stick", stick, Unit::Mm)

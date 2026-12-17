@@ -87,7 +87,7 @@ Each event has milliseconds since the session started, not a wall-clock time. Th
 - The app has no code that sends the journal. The only way out is Help → *Usage data* → *Save bundle…*: a zip of the journal, the version information and the crash reports, written where the user chooses. They send that file to the maintainer by mail or any other way.
 - The same window lists the journal in readable lines, so anyone can see what a bundle holds before sending it, and has *Delete*.
 - Preferences has one switch, *Record usage and performance on this computer*, on by default ([D1](#decisions)).
-- The bundle carries a random install id made at first start and kept in `settings.json`, so several bundles from one person can be joined ([D2](#decisions)).
+- The bundle carries a random install id, so several bundles from one install can be joined ([D2](#decisions)). An id is unique per install: it is made at first start and kept in its own file, `usage/install-id`, beside the journal. It is never in `settings.json` or any other part of *Export app setup…* (`src/backup.rs`), so a setup restored on another computer or handed to a colleague carries no id, and that install makes its own. Restoring a setup leaves the id of the install it is restored into as it is.
 
 ### Core decides, the GUI hooks
 
@@ -110,7 +110,7 @@ Settled the same day, after the first revision:
 | | Decision | Outcome |
 |---|---|---|
 | D1 | A switch in Preferences | Yes: one checkbox, on by default |
-| D2 | A random install id in the bundle | Yes: not derived from the machine; *Delete* replaces it |
+| D2 | A random install id in the bundle | Yes: one per install, not derived from the machine, kept in `usage/install-id` and never part of an exported app setup; *Delete* replaces it |
 
 ## Increments
 
@@ -159,7 +159,7 @@ Evidence:
 
 ### UM3 — Journal, window and bundle
 
-The "usage-write" job, the `usage/` folder with one file per day and the 50 MB / 90 day rule, Help → *Usage data* (an entry in `ACTIONS` and in `WINDOWS`), the Preferences switch, the install id and *Save bundle…* (the core already has `zip`). The window reads a large journal on a job and shows the newest lines first, so 50 MB never blocks a frame.
+The "usage-write" job, the `usage/` folder with one file per day and the 50 MB / 90 day rule, Help → *Usage data* (an entry in `ACTIONS` and in `WINDOWS`), the Preferences switch, the install id (its own file `usage/install-id`, outside the app-setup backup) and *Save bundle…* (the core already has `zip`). The window reads a large journal on a job and shows the newest lines first, so 50 MB never blocks a frame.
 
 ```text
 Scope:       Local journal, the window that shows it, delete, the bundle, the install id and the recording switch. No network.
@@ -168,7 +168,9 @@ Owns:        gui/src/usageui.rs, journal code in gui/src/usage.rs, gui/src/prefs
 Depends on:  UM2
 Plan:        docs/plans/usage.md#um3--journal-window-and-bundle
 Acceptance:  Tests with their own config folder: a session writes lines that core reads back; over 50 MB or 90 days the
-             oldest day file goes; Delete empties the folder and replaces the id; switch off writes nothing; an unwritable
+             oldest day file goes; Delete empties the folder and replaces the id; an exported app setup holds no install id, and
+             restoring one into another config folder leaves that folder's id unchanged (a new folder makes its own);
+             switch off writes nothing; an unwritable
              folder shows no banner; the bundle unzips to the journal, version and crash reports; a 50 MB journal opens
              without a frame over the budget. A lint or test shows gui/src/usage*.rs names no `ureq`. Screenshot of the
              window in both themes.
@@ -194,7 +196,7 @@ Evidence:
 
 ### UM5 — Reading the bundles
 
-A subcommand of the existing CLI, `patio-gcode usage <bundle.zip>…` (or an example binary if the CLI should stay about G-code: the implementer proposes, the reviewer decides). It reads one or many bundles through core's `from_lines`, joins them by install id and prints the standing reports as text and CSV: actions by frequency and the actions nobody ran, palette misses, the step funnel, undo-after-action ranking, refusals and banner errors by action, generation and frame p50/p95 by version and platform, sessions by version. An unknown schema version is named and skipped, never guessed at.
+A subcommand of the existing CLI, `patio-gcode usage <bundle.zip>…` (or an example binary if the CLI should stay about G-code: the implementer proposes, the reviewer decides). It reads one or many bundles through core's `from_lines`, joins them by install id (one per install, so a person with two computers counts as two) and prints the standing reports as text and CSV: actions by frequency and the actions nobody ran, palette misses, the step funnel, undo-after-action ranking, refusals and banner errors by action, generation and frame p50/p95 by version and platform, sessions by version. An unknown schema version is named and skipped, never guessed at.
 
 ```text
 Scope:       Offline reader of usage bundles and the reports that answer this plan's questions. Nothing in the app.
@@ -202,7 +204,7 @@ Owns:        src/usage/report.rs, the subcommand in src/bin/ (or examples/usage_
              small fixture bundle in tests/data/usage/, docs/engineering/usage-reports.md
 Depends on:  UM1
 Plan:        docs/plans/usage.md#um5--reading-the-bundles
-Acceptance:  On the fixture: each report's numbers match hand-counted values; two bundles with one id count as one user; a
+Acceptance:  On the fixture: each report's numbers match hand-counted values; two bundles with one id count as one install; a
              bundle of a newer schema is skipped with its name; a damaged zip is an error message, not a panic.
 Verify:      leaf
 Evidence:

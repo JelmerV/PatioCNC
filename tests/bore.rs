@@ -709,7 +709,11 @@ fn helical_quarters_keep_pitch_and_direction_in_the_program_text_and_replay() {
     let mut wrong = out.lines.clone();
     let at = wrong.iter().position(|l| l.starts_with("G3 ")).unwrap();
     wrong[at].replace_range(..2, "G2");
+    // refused for the arc on the edited line, not for anything else
     let err = format!("{:?}", check(&wrong).unwrap_err());
-    eprintln!("BORE-NEG: {err}");
-    assert!(!err.is_empty());
+    let line = format!("G-code line {}", at + 1);
+    assert!(
+        err.contains(&line) && err.contains("the arc does not match"),
+        "{err}"
+    );
 }

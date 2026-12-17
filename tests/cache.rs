@@ -781,7 +781,10 @@ fn switching_from_atc_to_manual_and_back_after_an_early_cancel_and_failure() {
         ));
     }
     // both earlier jobs come back from the cache: every operation a hit, nothing prepared or planned again
-    for (name, d, want) in [("restored ATC", &atc, &initial), ("repaired manual", &manual, &changed)] {
+    for (name, d, want) in [
+        ("restored ATC", &atc, &initial),
+        ("repaired manual", &manual, &changed),
+    ] {
         let mut out = None;
         let (prep_runs, plan_runs, prep_hits, plan_hits) =
             work(&cache, || out = Some(run(d, &Cancel::never()).unwrap()));

@@ -454,6 +454,7 @@ fn profile_depth_at_the_stock_boundary_across_origins_and_air_lifts() {
     f.data.stock.t = 3.0;
     f.data.ops[0].p.ramp = false;
     let mut rng = Rng::new(845);
+    // min x, min y, max x, max y of the kept outline, mm in stock coordinates
     let outline = patiocnc_core::shapes::bbox_many(f.data.loops.iter()).unwrap();
     let radius = f.data.tools[0].dia / 2.0;
     for zr in ["ll", "lr", "ul", "ur", "c"] {
@@ -492,7 +493,12 @@ fn profile_depth_at_the_stock_boundary_across_origins_and_air_lifts() {
                         .map(|m| m.to[2])
                         .fold(f64::INFINITY, f64::min);
                     assert!((low - (lift - depth)).abs() <= TOL_MM, "{case}: {low}");
-                    let mut plan = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+                    let mut plan = [
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        f64::NEG_INFINITY,
+                    ];
                     for m in r.moves.iter().filter(|m| m.cut) {
                         plan = [
                             plan[0].min(m.to[0]),
@@ -504,11 +510,14 @@ fn profile_depth_at_the_stock_boundary_across_origins_and_air_lifts() {
                     let want = [
                         outline[0] - radius,
                         outline[1] - radius,
-                        outline[0] + outline[2] + radius,
-                        outline[1] + outline[3] + radius,
+                        outline[2] + radius,
+                        outline[3] + radius,
                     ];
                     for (got, want) in plan.iter().zip(want) {
-                        assert!((got - want).abs() <= TOL_MM, "{case}: plan {plan:?}, want {want:?}");
+                        assert!(
+                            (got - want).abs() <= TOL_MM,
+                            "{case}: plan {plan:?}, want {want:?}"
+                        );
                     }
                     let first_cut = r.moves.iter().position(|m| m.cut).unwrap();
                     let mut traverses = 0;
@@ -521,11 +530,12 @@ fn profile_depth_at_the_stock_boundary_across_origins_and_air_lifts() {
                         traverses += 1;
                         // the program's first lift is the job's safe height; after the first cut every traverse
                         // is at the operation's own safe height, above the air lift
-                        let floor = if i < first_cut { d.job.safe } else { lift + d.job.safe };
-                        assert!(
-                            m.from[2].min(m.to[2]) >= floor - TOL_MM,
-                            "{case}: {m:?}"
-                        );
+                        let floor = if i < first_cut {
+                            d.job.safe
+                        } else {
+                            lift + d.job.safe
+                        };
+                        assert!(m.from[2].min(m.to[2]) >= floor - TOL_MM, "{case}: {m:?}");
                     }
                     assert!(traverses > 0, "{case}");
                 }

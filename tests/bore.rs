@@ -630,3 +630,84 @@ fn cold_warm_and_uncached_generation_write_the_same_program() {
         assert!(generate_cached(&d, Units::Metric, &Cache::new(), &stop).is_err());
     }
 }
+
+#[test]
+fn helical_quarters_keep_pitch_and_direction_in_the_program_text_and_replay() {
+    use patiocnc_core::crosscheck::{Checker, Tol};
+    use patiocnc_core::post::Post;
+    use patiocnc_core::program::Event;
+    use patiocnc_core::verify::{read, Fact, Motion};
+
+    // 10 mm hole, 6 mm tool. The 0.5 mm pass limit wins over the helix angle:
+    // five turns from +0.5 to -2 and one level turn, split into quarters.
+    let mut d = project("6 mm flat end mill", &HOLES[..1], 2.0, 0.5, true);
+    d.stock.zr = "ur".into();
+    d.stock.zm = "top".into();
+    let package = post("helical", 90);
+    let out = generate_with(&d, Units::Metric, &package, &arcs_on()).unwrap();
+    let rb = package.read_back(Units::Metric);
+    let mut arcs = out
+        .program
+        .events
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| match e {
+            Event::Arc(a) => Some((i, a)),
+            _ => None,
+        });
+    let mut quarters = 0;
+    let trace = read(&out.lines, &rb, &mut |fact| {
+        let Fact::Move(m) = fact else { return };
+        if m.center.is_none() {
+            return;
+        }
+        let (index, arc) = arcs.next().unwrap();
+        assert_eq!(out.source[m.line - 1], Some(index));
+        assert!(!arc.cw);
+        assert_eq!(m.motion, Motion::Ccw);
+        // Work coordinates have the upper right stock corner as zero.
+        assert_eq!(m.center, Some([-100.0, -60.0]));
+        quarters += 1;
+        let z = (0.5 - 0.125 * quarters as f64).max(-2.0);
+        assert_eq!(m.to[2], Some(z));
+        assert_eq!(arc.to.z(), (quarters <= 20).then_some(z));
+    });
+    assert!(trace.hazards.is_empty(), "{:?}", trace.hazards);
+    assert_eq!(quarters, 24);
+    assert!(arcs.next().is_none());
+
+    // Chord counts can differ. Integrate the signed sweep in stock coordinates
+    // and check the depth at each endpoint, not just the final depth.
+    let played = replay(&out.lines, &d);
+    assert!(played.unknown.is_empty());
+    for path in [&out.moves, &played.moves] {
+        let mut turns = 0.0;
+        for m in path.iter().filter(|m| m.cut) {
+            let [x, y, z] = m.to;
+            let (x, y) = (x - 20.0, y - 20.0);
+            if x.hypot(y) < 1e-9 {
+                continue; // exit to centre
+            }
+            let (a, b) = (m.from[0] - 20.0, m.from[1] - 20.0);
+            // The fitted circle and the rounded text can differ by half a micron.
+            assert!((x.hypot(y) - 2.0).abs() <= 0.0005, "{m:?}");
+            let angle = (a * y - b * x).atan2(a * x + b * y);
+            assert!(angle > 0.0);
+            turns += angle / std::f64::consts::TAU;
+            assert!((z - (0.5 - 0.5 * turns).max(-2.0)).abs() < 1e-8);
+        }
+        assert!((turns - 6.0).abs() < 1e-8);
+    }
+
+    // Same endpoints, centre, depth and line map, but the wrong way round.
+    let check = |lines: &[String]| {
+        let mut checker = Checker::new(&out.program.events, &out.source, &rb, Tol::new(&rb, 1.0));
+        read(lines, &rb, &mut |fact| checker.fact(fact));
+        checker.finish()
+    };
+    check(&out.lines).unwrap();
+    let mut wrong = out.lines.clone();
+    let line = wrong.iter_mut().find(|l| l.starts_with("G3 ")).unwrap();
+    line.replace_range(..2, "G2");
+    assert!(check(&wrong).is_err());
+}

@@ -2205,6 +2205,7 @@
   "This project had another version of the post of \"{name}\": the one in the machine's folder is used now.": "",
   "This project was made with an older version of PutiaCNC: choose its machine again (File → Machines). It cannot be exported until then.": "",
   "This project was saved by PutiaCNC. It is open as a PatioCNC project; Save writes it as a new .patio file and leaves this file as it is.": "",
+  "This project was saved by a newer version of PatioCNC (project format {v}; this version reads formats up to {current}). Open it with that version or a newer one.": "",
   "This recovery copy is already open in another window.": "",
   "This setup backup is from a newer version of PatioCNC.": "",
   "This single-line font has no kerning information": "",

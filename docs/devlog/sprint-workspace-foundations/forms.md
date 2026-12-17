@@ -1,0 +1,36 @@
+# Workspace foundations, session 2B: operation forms, setting sections, states and the status bar
+
+The maintainer authorized this session on 17 December 2026: the workspace packages
+[U3a (with the rest of Ext 7d), U3b and U1b](../../plans/workspace.md#roadmap), delivered as stacked PRs that are not merged
+by the session. A parallel session owns core CAM diagnostics and cancellation (R4.1, PR #204); this one owns the operation
+forms, the shared field controls, the setting sections, how an operation's state is shown and the status bar. Out of bounds:
+the CAM pipeline, diagnostic definitions, persistence, machining behaviour, the navigation redesign (U1a, U2a–U2b, U3c),
+Preview, Checks (U4a) and new persisted settings.
+
+## Before the work
+
+- **Prerequisites on `main` at `8172a8b`:** U0 audit merged (#203), with its findings in the
+  [audit report](../sprint-workspace-audit/audit.md); Ext 5 (#175–#185) and Ext 7c (#163, #169, #171, #173) merged; the first
+  part of Ext 7d (setters and the shared control, #180, with decisions M19 and M20) merged. Workspace decisions W1–W13 approved
+  on 16 December 2026 ([layout page](../../plans/workspace-layout.md#decisions-for-the-maintainer)).
+- **Ownership.** One other open PR: #204 (R4.1a, draft) owns `src/toolpath/*` diagnostics, `src/pieces.rs`,
+  `gui/src/app/generate.rs` (GenError payload lines) and registers `tests/diagnostics.rs` in `tests/main.rs`. This session
+  edits none of those; it adds no file under `tests/` that needs registration, so `tests/main.rs` is left to #204.
+- **Builds.** One build directory at a time (4 cores): increments are implemented one after another, each branched from the
+  previous one's head.
+
+## The stack
+
+Each PR is based on the previous one's branch; the first targets `main`. Merge in this order.
+
+| # | Package | Branch | Base | PR | State |
+|---|---|---|---|---|---|
+| 1 | U3b core: setting sections and operation state | `ai/workspace-foundations-u3b` | `main` | – | in progress |
+| 2 | U3a/Ext 7d: shared field row, percent and seconds kinds, the main card rows | `ai/workspace-foundations-rows` | 1 | – | planned |
+| 3 | U3a/Ext 7d: the other card families and the multi-operation card; the four pixel-width helpers deleted | `ai/workspace-foundations-families` | 2 | – | planned |
+| 4 | U3a: width proof, sections and progressive disclosure on the card, the operation state on its header | `ai/workspace-foundations-width` | 3 | – | planned |
+| 5 | U1b: the three-zone status bar | `ai/workspace-foundations-status` | 4 | – | planned |
+
+## Progress
+
+Newest last. Each entry names the commit it is about.

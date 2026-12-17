@@ -34,3 +34,68 @@ for 3 mm depth) from constructed jobs with the override (first lift Z15).
 Dropping the latter also makes an unflagged operation cut at Z−3. Removing the
 public override requires a caller migration decision. Inferring it from all
 operations being flagged would change the first lift of saved projects.
+
+## Stage contract and remaining gaps
+
+| Stage | Inputs, order and observable result |
+|---|---|
+| Resolve and start | Expand cutting geometry, normalize a machine copy and resolve post capabilities first. Work zero translates XY, top Z is 0 or thickness minus origin height. The initial lift and spindle/tool ordering depend on the post. Rack numbers and H offsets are machine-specific. |
+| Prepare | Resolve contours, role tools held to limits, settings, stock, safe height, air, units, selected tabs, applicable alternative cutters and height map. Hash serialized input plus language, excluding PlanEnv. Parallel misses may finish out of order. Completed preparations survive a sibling error. |
+| Plan and emit | Consume results in operation order, reporting the first failure. V-carve additionally keys raw and normalized travel, holder, clamps, stock and motion. Plans include the exact incoming XYZ bits. Passes, links and dressups produce OpPath items. Em assigns roles, changes tools and emits events, moves and timing. |
+| Finish and render | Append operation notes to job notes. Rebuild V-carve arc guards even on hits. Render with current post, properties, units and numbering, recording line-to-event sources. Append speed-cap and verifier notes. Retiming adds the acceleration delta. |
+| Verify and replay | Match ordered motion against independent final-text facts. Check ATC sequencing separately. Bore can emit native split arcs while estimates use 0.01 mm chords. Replay reconstructs stock coordinates from rounded words. Compare signed sweep, pitch and endpoints rather than move counts. Source maps alone cannot prove geometry. |
+
+No new missing serialized strategy input identified. Stale marks compare operation
+IDs, order and combined prepare/plan fingerprints. Stock, machine or job edits mark
+all old operations. The exact incoming XYZ belongs to the plan memo only. An
+upstream edit can therefore change downstream travel even if its own fingerprint
+stays current. Keep export tied to the current complete job.
+
+The existing V-carve optimization suite supplies rectangle and circle oracles,
+thin arms, islands, disjoint paths, fallback, clamps, link hazards, arc guarding
+and negative controls. Flat and budget tests cover no-room and refusal cases.
+Additional replay checks exercise zero wall stock and both tools. These sampled
+checks cannot certify continuous coverage or real machine clearance.
+
+## R4.1 handoff
+
+- Extend GenError and Note in place. Retain string wrappers, ordering, operation
+  identity, tool role and source errors. Distinguish cancellation, empty work,
+  invalid input, geometry, post and verification failures. The summary's fixed
+  10 mm wording does not describe deep lifts. Coordinate translated text separately.
+- Check cancellation inside long planning loops (including relief), ordering,
+  links, clearing, dressups, rendering and verification. Check again before
+  publication and after verification/retiming. Today a cancellation during the
+  last two stages can still return success. Measure external calls separately.
+- Cache complete successes only. Both inserts follow successful computation
+  without an intervening flag check. Preserve completed sibling entries and
+  deterministic note order. Exercise stage-controlled cancellation, retry on
+  the same cache, replaced GUI jobs, lost workers and export after failure.
+  The GUI drops the superseded receiver. A failed replacement clears old output.
+- Preserve half-away ties and binary decimal behavior. Bound public precision
+  before indexing the 40-digit buffer (40 reads past the end, large scaled
+  values can overflow u128 earlier). Nonfinite passthrough is not validation.
+
+## Evidence and disposition
+
+- [#200](https://github.com/JelmerV/PatioCNC/pull/200) adds characterization.
+  The A1 replay check failed on three discarded mutations of the starting tree.
+  Removing the cap reached 2.222 mm instead of 2. Skipping the first clearing
+  layer reached 1 mm against a 0.6 mm limit. Removing clearance padding changed
+  the nearest margin outside 0.040 ± 0.004 mm. The Bore control reverses a G3
+  without changing its endpoints or source map and requires readback rejection.
+  A test post cancels during render, then alternates real and air jobs on one cache.
+- [#201](https://github.com/JelmerV/PatioCNC/pull/201) at `596ef516` shares
+  the air decision. G1 primes a real-cut cache and checks reopened dry runs
+  including the 8 mm lift threshold.
+- [#202](https://github.com/JelmerV/PatioCNC/pull/202) at `8a4a2032` addresses
+  an actual dry run cutting stock. For the pyramid scaled to 12 mm, automatic
+  depth on and stored depth 1 mm, replay reached Z−2. Applying the established
+  2 mm air margin to the effective depth gives Z2 and retract Z19. Retain any
+  greater existing lift. This changes previously unsafe air programs only.
+  **Checks owner follow-up** — `checks::Kind::ZTravel` compares stock plus
+  ordinary safe height (17 mm here) against travel. It can miss even the
+  19 mm above-stock retract. Verify actual machine headroom independently.
+
+All three target main independently. Suggested review order is #200, #201,
+#202. The safety fix can land first. Exact head checks are recorded on each PR.

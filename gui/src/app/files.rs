@@ -424,11 +424,6 @@ impl App {
         });
     }
 
-    #[cfg(test)]
-    pub fn is_bitmap(path: &str) -> bool {
-        imports::kind(path) == Some(Kind::Bitmap)
-    }
-
     pub fn paste_artwork(&mut self) {
         let result = match read_artwork() {
             Ok(Some(Artwork::Svg(bytes))) => {
@@ -524,11 +519,6 @@ impl App {
         Ok(())
     }
 
-    #[cfg(test)]
-    pub fn is_model(path: &str) -> bool {
-        imports::kind(path) == Some(Kind::Model)
-    }
-
     /// Import an STL model as a height map for relief operations. It is centred on the stock, and scaled
     /// down (keeping its proportions) when it is bigger than the stock.
     pub fn import_model(&mut self, path: &str) {
@@ -589,12 +579,6 @@ impl App {
         );
         self.command(r);
         self.say(Level::Info, note.join(" "));
-    }
-
-    /// True for the drawing formats `import_file` understands.
-    #[cfg(test)]
-    pub fn is_drawing(path: &str) -> bool {
-        imports::kind(path) == Some(Kind::Drawing)
     }
 
     /// Import an SVG or DXF file into the current project. The drawing is centred on the stock when it
@@ -1384,15 +1368,15 @@ mod import_tests {
     #[test]
     fn import_suffixes() {
         for p in ["a.SvG", "x.svgZ", "a.DXF"] {
-            assert!(App::is_drawing(p));
+            assert_eq!(imports::kind(p), Some(Kind::Drawing));
         }
         for p in ["a.PNG", "x.jpg", "a.JpEg", "a.bmp"] {
-            assert!(App::is_bitmap(p));
+            assert_eq!(imports::kind(p), Some(Kind::Bitmap));
         }
         for p in ["a.OBJ", "x.stl"] {
-            assert!(App::is_model(p));
+            assert_eq!(imports::kind(p), Some(Kind::Model));
         }
-        assert!(!App::is_drawing("a.svg.tmp"));
+        assert_eq!(imports::kind("a.svg.tmp"), None);
     }
     #[test]
     fn import_open_path_is_one_reversible_group() {

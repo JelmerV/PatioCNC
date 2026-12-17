@@ -115,7 +115,7 @@ operation (cut whole layers). 4. Set tools and depths, add tabs. 5. Check and ex
 
 - **Today.** Warnings are a bar under the header, a centred *Toolpath warnings* window, markers in the 3D view, a section of the
   `Export` panel and a line of the export review.
-- **Rubs.** Five surfaces for one list; the window is centred over the drawing it is about and cannot be moved (seen in the
+- **Rubs.** Five surfaces for one list (U0: six, [P2-9](../devlog/sprint-workspace-audit/audit.md#p2-repeated-confusion-extra-interaction-lost-workspace)); the window is centred over the drawing it is about and cannot be moved (seen in the
   code: `movable(false)`). Going from a finding to the field that fixes it is manual (U0: confirmed; *Go to operation* does not focus the field,
   [P2-9](../devlog/sprint-workspace-audit/audit.md#p2-repeated-confusion-extra-interaction-lost-workspace)).
 - **Needs.** One Checks entry point that is in the same place in every stage, counts by severity, and opens one list (P12).
@@ -233,7 +233,7 @@ so F7 records whether one was needed):
 | F3 | 41 + 10 hovers | 14 / 6 | 2 | 7 | 0 | 5 |
 | F4 | 3 (from the warning to Export) | 1 | 2 | 1 | cannot move | 0; six surfaces carry findings |
 | F5 | reorder last → first: 1 drag; one depth on four: 6 | 1 field | 0 | 2 | 0 | 0 |
-| F6 | thickness 2, cutter 2, machine 9 | 2 / 8 | 1 each | 3 (machine) | 0 | 1 |
+| F6 | thickness 2, cutter 2, machine 9 | 5 / 8 | 1 each | 3 (machine) | 0 | 1 |
 | F7 | Offset 5, Array 4 | 2 / 2 | 0 | 0 | needed, not measurable | 1 |
 | F8 | 9 | ~24 chars | 0 | 2 | 0 | 1 |
 
@@ -241,7 +241,7 @@ so F7 records whether one was needed):
 
 | # | U0 (`12234c4`) |
 |---|---|
-| S1 | Confirmed: panels 395 + 439 = 834 px (62 %); the drawing gets 520 |
+| S1 | Confirmed: panels 394 + 440 = 834 px (62 %); the drawing gets 520 |
 | S2 | Confirmed: three toolbar rows plus the selection bar cover the top ~230 px of the Operations drawing ([picture](../images/workspace/audit/s2-operations-canvas-covered.png)) |
 | S3 | Changed: the drawing shows, but Offset hides 54 % of the selected outline and Array 100 % of the selected hole ([picture](../images/workspace/audit/s3-array-hides-hole.png)) |
 | S4 | Nine buttons in three rows (~135 px); Depth is now above the fold, tabs below; 8 of 10 rows visible only with every card folded, 1–2 with one open |

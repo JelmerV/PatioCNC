@@ -64,7 +64,8 @@ pub fn fit_selection(
             return Err(why.to_string());
         }
         let shapes: Vec<LoopData> = shapes.into_iter().cloned().collect();
-        let (rec, made, det, out) = fitted::make(&shapes, p, w.stock.t);
+        let (rec, made, done) = fitted::make(&shapes, p, w.stock.t);
+        let (det, out) = (&done.detection, &done.fitted);
         if det.features.is_empty() {
             return Err(tr("No joints were found in these shapes.").to_string());
         }

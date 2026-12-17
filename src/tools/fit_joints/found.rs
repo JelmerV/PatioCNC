@@ -356,7 +356,8 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
             (design, members, Some(false), p, None)
         }
     };
-    let (det, out) = fitted::fit(&design, &p, d.stock.t);
+    let done = fitted::memo::fitted(&design, &p, d.stock.t);
+    let (det, out) = (&*done.detection, &done.fitted);
     let raw = raw_of(&design);
     let marks: Vec<Mark> = det
         .features

@@ -318,3 +318,40 @@ fn refused_features_keep_their_shape_and_the_note_counts_them() {
         "{note}"
     );
 }
+
+#[test]
+fn a_thickness_drag_fits_once_a_frame_and_gives_what_fits_without_the_memo_give() {
+    let frames = [6.5, 7.0, 7.5, 8.0, 7.5];
+    let adjusts = || memo::ADJUSTS.with(std::cell::Cell::get);
+    let detections = || memo::DETECTIONS.with(std::cell::Cell::get);
+    let mut doc = box_doc();
+    fitted(&mut doc, &FitParams::default());
+    memo::clear();
+    let (a, d) = (adjusts(), detections());
+    let mut kept = Vec::new();
+    for t in frames {
+        assert_eq!(thickness(&mut doc, t), None);
+        kept.push(doc.data().clone());
+    }
+    // at most one more: finding the set the first time
+    assert!(adjusts() - a <= frames.len() + 1, "{}", adjusts() - a);
+    assert!(detections() - d <= 1, "the design is detected once");
+    // the same shapes and records as when nothing is kept between the frames
+    let mut doc = box_doc();
+    let key = fitted(&mut doc, &FitParams::default());
+    for (t, want) in frames.iter().zip(&kept) {
+        memo::clear();
+        assert_eq!(thickness(&mut doc, *t), None);
+        assert_eq!(doc.data().loops, want.loops, "{t}");
+        assert_eq!(doc.data().groups, want.groups, "{t}");
+    }
+    // a change to a member between two frames is still noticed
+    let one = doc.data().loops[1].id;
+    crate::commands::edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
+        l.pts[1] += 700
+    })
+    .unwrap();
+    let note = thickness(&mut doc, 8.0);
+    assert!(note.is_some_and(|n| n.contains("changed since")));
+    assert_eq!(record(doc.data(), key), None);
+}

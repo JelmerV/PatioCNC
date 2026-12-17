@@ -14,8 +14,12 @@
 //! refused keep their drawn shape (`fit_joints::Outcome::Refused`); the note counts them.
 //!
 //! The commands that make a fitted set and fit it again with new settings are in `commands::fit_joints`; they share
-//! [`fit`], [`refit`] and [`FitParams`] with the generator.
+//! [`fit`], [`refit`] and [`FitParams`] with the generator. Fits are kept between calls ([`memo`]): a refit makes the shapes
+//! of the last fit again to find the set, and those are the shapes the fit before made.
+pub mod memo;
+
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use super::{
     Dependency, DynGenerator, GeneratorContext, GeneratorDescriptor, GeneratorId, Instance, Member,
@@ -283,7 +287,8 @@ fn fingerprint(loops: &[LoopData]) -> u64 {
     crate::fingerprint::of(&loops.iter().map(|l| &l.pts).collect::<Vec<_>>())
 }
 
-/// The design `design` detected with `p`'s settings and fitted with them for a stock `stock_t` mm thick.
+/// The design `design` detected with `p`'s settings and fitted with them for a stock `stock_t` mm thick, worked out
+/// here and now ([`memo::fitted`] keeps the result).
 pub fn fit(design: &[LoopData], p: &FitParams, stock_t: f64) -> (Detection, Fitted) {
     let s = p.settings();
     let d = fit_joints::detect(design, &s);
@@ -299,7 +304,7 @@ pub fn make(
     shapes: &[LoopData],
     p: &FitParams,
     stock_t: f64,
-) -> (FitRecord, Vec<LoopData>, Detection, Fitted) {
+) -> (FitRecord, Vec<LoopData>, Rc<memo::Done>) {
     let design: Vec<LoopData> = shapes
         .iter()
         .map(|l| LoopData {
@@ -307,13 +312,14 @@ pub fn make(
             ..l.clone()
         })
         .collect();
-    let groups = fit_joints::detect(&design, &p.settings())
+    let groups = memo::detected(&design, &p.settings())
         .analysis
         .thickness
         .groups
         .len();
     let p = p.complete(groups);
-    let (d, out) = fit(&design, &p, stock_t);
+    let done = memo::fitted(&design, &p, stock_t);
+    let out = &done.fitted;
     let empty = FitRecord {
         v: crate::model::generated::V1,
         design: design.iter().map(drawn).collect(),
@@ -335,7 +341,7 @@ pub fn make(
             ..l.clone()
         })
         .collect();
-    (rec, shapes, d, out)
+    (rec, shapes, done)
 }
 
 /// How a set stands: the turn, mirror and shift that lay the shapes it made last time onto its members, and whether each
@@ -470,13 +476,13 @@ pub fn reversed(loops: &[LoopData], g: &ShapeGroup, rec: &FitRecord) -> Option<b
     if !(rec.t > 0.0) {
         return None;
     }
-    let (_, last) = fit(&design_of(rec), &params_of(rec), rec.t);
+    let last = memo::fitted(&design_of(rec), &params_of(rec), rec.t);
     let now: Option<Vec<&LoopData>> = rec
         .design
         .iter()
         .map(|s| loops.iter().find(|l| l.id == s.id && l.grp == Some(g.id)))
         .collect();
-    locate(&last.loops, &now?).map(|f| f.reversed)
+    locate(&last.fitted.loops, &now?).map(|f| f.reversed)
 }
 
 /// `v` as 0, 1 or -1 when it is that within rounding.
@@ -510,7 +516,9 @@ pub(crate) fn refit(
     }
     let design = design_of(rec);
     let old = params_of(rec);
-    let (_, last) = fit(&design, &old, rec.t);
+    // the shapes of the last fit: kept from when it was made, so a drag of the thickness fits once a frame
+    let last = memo::fitted(&design, &old, rec.t);
+    let last = &last.fitted;
     let now: Option<Vec<&LoopData>> = rec
         .design
         .iter()
@@ -538,7 +546,7 @@ pub(crate) fn refit(
     };
     let p = match new {
         Some(p) => {
-            let groups = fit_joints::detect(&design, &p.settings())
+            let groups = memo::detected(&design, &p.settings())
                 .analysis
                 .thickness
                 .groups
@@ -547,7 +555,8 @@ pub(crate) fn refit(
         }
         None => old,
     };
-    let (_, out) = fit(&design, &p, stock_t);
+    let out = memo::fitted(&design, &p, stock_t);
+    let out = &out.fitted;
     let mut plan = RegenPlan::default();
     for (member, o) in now.iter().zip(&out.loops) {
         let square = frame.square();

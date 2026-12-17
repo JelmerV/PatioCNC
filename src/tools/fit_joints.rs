@@ -620,7 +620,8 @@ impl TypedTool for FitJoints {
         let d = ctx.data;
         let shapes: Vec<LoopData> = closed(ctx).into_iter().cloned().collect();
         let fp = p.fit_params(p.groups_in(&shapes));
-        let (rec, made, det, out) = fitted::make(&shapes, &fp, d.stock.t);
+        let (rec, made, done) = fitted::make(&shapes, &fp, d.stock.t);
+        let (det, out) = (&done.detection, &done.fitted);
         if det.features.is_empty() {
             return Planned::nothing(ToolNote::warning(
                 NONE,

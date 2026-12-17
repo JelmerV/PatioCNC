@@ -588,6 +588,24 @@ fn a_whole_imported_drawing_stays_its_group_and_a_part_of_one_is_named_after_it(
     }
 }
 
+/// Part of a design selected: the slots still meet slots of the other strips, so they are joints and start on, though
+/// one side of the joint has more slots than the other.
+#[test]
+fn six_of_the_seven_strips_of_an_egg_crate_still_have_their_joints_on() {
+    let loops = imported("egg-crate-3mm.dxf");
+    let n = loops.len();
+    let found = fit_joints::detect(&loops[..n - 1], &Settings::default());
+    assert_eq!(found.features.len(), 21);
+    assert!(found
+        .features
+        .iter()
+        .all(|f| f.enabled && !f.mates.is_empty()));
+    // a strip on its own meets nothing: nothing is on
+    let alone = fit_joints::detect(&loops[..1], &Settings::default());
+    assert!(!alone.features.is_empty());
+    assert!(alone.features.iter().all(|f| !f.enabled));
+}
+
 #[test]
 fn a_shape_added_to_a_fitted_set_keeps_the_drawing_of_the_others() {
     let loops = imported("egg-crate-3mm.dxf");
@@ -597,12 +615,13 @@ fn a_shape_added_to_a_fitted_set_keeps_the_drawing_of_the_others() {
     let mut doc = doc_of(loops.clone(), 4.0);
     let all = design_sel(doc.data());
     let some: Selection = doc.data().loops[..n - 1].iter().map(|l| l.id).collect();
-    // all parts but one, fitted for 4 mm with one feature switched off
+    // all parts but one, fitted for 4 mm with one feature given a fit of its own (switching a slot off would leave
+    // the whole crate as drawn: every slot of it is one joint with that slot, and a joint is fitted or left as one)
     let mut p = params(Fit::Snug, Target::Stock);
     p.overrides.insert(
         key_off,
         fit_joints::Override {
-            off: true,
+            fit: Some(Fit::Loose),
             ..Default::default()
         },
     );

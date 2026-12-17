@@ -6,9 +6,11 @@
 //! when the match is unambiguous. slotfit asks that each of the two features has exactly one candidate, the other; designs made of
 //! identical copies (the two ends of a box, the strips of an egg-crate) then never get a mate, since every copy is a
 //! candidate. Here the candidates of a feature form a group with those of its partners, and a group is unambiguous when
-//! it splits into two sides of equal size where every feature of one side is a candidate of every feature of the other
-//! (on another part): whichever copy goes where, each feature meets one of the other side, so the whole group is one
-//! joint and each feature is mated with every feature of the other side. A pair with one candidate each is the smallest
+//! it splits into two sides where every feature of one side is a candidate of every feature of the other (on another
+//! part): whichever copy goes where, each feature of the smaller side meets one of the other side, so the whole group
+//! is one joint and each feature is mated with every feature of the other side. The sides need not be of equal size:
+//! with part of a design selected (six of the seven strips of an egg-crate) some features of the larger side stay
+//! open, and they are joints of that design all the same, so they must not start switched off. A pair with one candidate each is the smallest
 //! such group. A candidate on a copy of the feature's own part (same size and segment counts) is only taken when the
 //! feature has no candidate on another kind of part: the strips of an egg-crate cross the other strips, not each other.
 //!
@@ -101,7 +103,7 @@ impl Likeness {
     }
 }
 
-/// The joints among candidate pairs of nodes (each node on part `part_of[node]`): the groups that split into two equal
+/// The joints among candidate pairs of nodes (each node on part `part_of[node]`): the groups that split into two
 /// sides, every node a candidate of every node of the other side on another part. Candidates between copies of one part
 /// are dropped when either node has a candidate on another kind of part.
 fn joints(part_of: &[usize], pairs: &[(usize, usize)], parts: &[Part]) -> Vec<[Vec<usize>; 2]> {
@@ -157,7 +159,9 @@ fn joints(part_of: &[usize], pairs: &[(usize, usize)], parts: &[Part]) -> Vec<[V
                 .iter()
                 .all(|&b| part_of[a] == part_of[b] || kept[a].contains(&b))
         });
-        if two_sided && sides[0].len() == sides[1].len() && complete {
+        // sides of unequal size are a joint too: part of a design was selected (six of the seven strips of an
+        // egg-crate), and the features of the larger side that stay open are still joints of that design
+        if two_sided && !sides[1].is_empty() && complete {
             out.push(sides);
         }
     }

@@ -2,11 +2,12 @@
 use super::super::geom::path_f;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::{no_shapes_note, num, to_fixed, tool_label};
-use super::{OpInput, Planned, Prepared, Strategy};
+use super::{OpInput, Planned, Prepared, ResolvedTools, Strategy};
 use crate::i18n::tr_f;
 use crate::model::{Tool, Units};
 use crate::opkind::OpKind;
 use crate::opsettings::{CommonSettings, DrawSettings, ResolvedOp};
+use crate::role::ToolRole;
 
 pub(in crate::toolpath) struct Draw;
 
@@ -161,7 +162,7 @@ impl Strategy for Draw {
             let (path, marks, lead_skipped, helix_skipped) = b.finish();
             return Ok(Planned {
                 path,
-                tools: [None, None, None],
+                tools: ResolvedTools::default(),
                 notes: vec![],
                 marks,
                 lead_skipped,
@@ -172,7 +173,7 @@ impl Strategy for Draw {
         let ku = input.units.factor();
         let imp = input.units == Units::Imperial;
         let dec = if imp { 4 } else { 3 };
-        b.tool(0, sz);
+        b.tool(ToolRole::Main, sz);
         b.op_comment(format!(
             "Operation {}: draw with {}, pen down at {} {} below Z0, up at {} {} above it",
             k + 1,
@@ -288,7 +289,7 @@ impl Strategy for Draw {
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,
-            tools: [Some((tool.clone(), None)), None, None],
+            tools: ResolvedTools::main(tool.clone()),
             notes: vec![],
             marks,
             lead_skipped,

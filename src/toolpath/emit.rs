@@ -443,7 +443,7 @@ impl Em {
         &mut self,
         ts: &mut ToolSt,
         path: &super::oppath::OpPath,
-        tools: &[Option<(Tool, Option<usize>)>; 3],
+        tools: &super::strategy::ResolvedTools,
     ) {
         use super::oppath::{Item, MoveKind};
         self.ev.reserve(path.items.len());
@@ -485,9 +485,9 @@ impl Em {
                     self.arc(a);
                 }
                 Item::Comment { kind, text } => self.comment(*kind, text.clone()),
-                Item::Tool { which, safe_z } => {
+                Item::Tool { role, safe_z } => {
                     self.role = ToolRole::Main;
-                    if let Some((tool, dec)) = &tools[*which as usize] {
+                    if let Some((tool, dec)) = tools.get(*role) {
                         if tool.shape == "pen" {
                             select_pen(self, ts, tool, *safe_z);
                         } else {
@@ -497,8 +497,7 @@ impl Em {
                             select_tool(self, ts, tool, *safe_z, &dia_txt, un);
                         }
                     }
-                    // the slot indexed above exists, so it names a role
-                    self.role = ToolRole::from_index(*which as usize).unwrap_or_default();
+                    self.role = *role;
                 }
                 Item::Stop { message } => {
                     self.role = ToolRole::Main;

@@ -638,14 +638,10 @@ impl Strategy for VCarve {
         }
         stickout_check(env, ready, k)?;
         let mut b = PathBuilder::new(k, from);
-        let tools: ResolvedTools = [
-            Some((ready.tool.clone(), None)),
-            ready
-                .flat_clear
-                .as_ref()
-                .map(|fc| (fc.tool.clone(), Some(4))),
-            None,
-        ];
+        let mut tools = ResolvedTools::main(ready.tool.clone());
+        if let Some(fc) = &ready.flat_clear {
+            tools.set(ToolRole::Second, fc.tool.clone(), Some(4));
+        }
         let cell = ready
             .flat_clear
             .as_ref()
@@ -664,7 +660,7 @@ impl Strategy for VCarve {
             );
             b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
         }
-        b.tool(0, ready.sz);
+        b.tool(ToolRole::Main, ready.sz);
         b.op_comment(op_header_comment(
             k,
             OpKind::VCarve,
@@ -753,10 +749,7 @@ fn validate_emitted_move_segments(
     cancel: &Cancel,
 ) -> Result<(), GenError> {
     use stock::obstacles::RetractHazard;
-    let checkers = tools.each_ref().map(|slot| {
-        slot.as_ref()
-            .map(|(tool, _)| stock::ObstacleChecker::new(env, tool, z0, sz))
-    });
+    let checkers = tools.map(|tool| stock::ObstacleChecker::new(env, tool, z0, sz));
     for (i, movement) in moves.iter().enumerate() {
         if i.is_multiple_of(256) && cancel.is_cancelled() {
             return Err(GenError::Cancelled);
@@ -839,7 +832,7 @@ fn stickout_check(m: &PlanEnv, ready: &VCarveReady, k: usize) -> Result<(), GenE
 fn cut_floor(b: &mut PathBuilder, ready: &VCarveReady, fc: &FlatClear, input: &OpInput) {
     let diameter = num(to_fixed(fc.tool.dia / input.units.factor(), 4));
     let unit = input.units.name();
-    b.tool(1, ready.sz);
+    b.tool(ToolRole::Second, ready.sz);
     b.op_comment(format!(
         "Operation {}: V-carve, flat floor, tool {diameter} {unit}",
         input.k + 1
@@ -954,11 +947,7 @@ mod tests {
             number: None,
             length_offset: None,
         };
-        let tools = [
-            Some((main.clone(), None)),
-            Some((flat.clone(), Some(4))),
-            None,
-        ];
+        let tools = ResolvedTools::main(main.clone()).with(ToolRole::Second, flat.clone(), Some(4));
         let input = PlanEnv::of(&data, &machine);
         let cases = [
             ([10.0, 20.0, -1.0], [30.0, 20.0, -1.0], MoveKind::Cut),

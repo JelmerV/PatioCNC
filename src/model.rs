@@ -1350,6 +1350,7 @@ pub struct LoopData {
     pub c: u8,
     /// Operations using this one geometry: a single id (0 = none) for a shape used by at most one operation, as every project file
     /// of earlier versions has it too, or an array for an outline that several operations share, in the same `op` field.
+    // compat(L-PROJ-04): see docs/legacy.md. `"ops"` is read as `"op"` and written back as `"op"`.
     #[serde(default, rename = "op", alias = "ops", with = "operation_ids")]
     pub ops: Vec<OperationId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

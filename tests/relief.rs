@@ -590,3 +590,35 @@ fn the_finishing_lines_clean_the_floor_as_far_out_as_the_roughing_cut() {
         );
     }
 }
+
+#[test]
+fn the_air_cut_lifts_above_the_effective_model_depth() {
+    // The resized pyramid is 12 mm tall. Its stored depth is ignored for cutting, but
+    // must not cause a 10 mm lift (Z-2), or lose a previously higher retract.
+    for rough in [false, true] {
+        for (entered, lift) in [(1.0, 14.0), (15.0, 17.0)] {
+            let mut d = project(rough);
+            d.ops[0].p.d_man = false;
+            d.ops[0].p.depth = entered;
+            d.ops[0].p.air = true;
+            d.relief.as_mut().unwrap().scale = 1.2;
+            let out = generate(&d, Units::Metric).unwrap();
+            let replay = patiocnc_core::replay::replay(&out.lines, &d);
+            let low = replay
+                .moves
+                .iter()
+                .filter(|m| m.cut)
+                .map(|m| m.to[2])
+                .reduce(f64::min)
+                .unwrap();
+            assert_eq!(low, lift - 12.0, "rough={rough}, entered={entered}");
+            let high = replay
+                .moves
+                .iter()
+                .map(|m| m.to[2])
+                .reduce(f64::max)
+                .unwrap();
+            assert_eq!(high, lift + d.job.safe, "rough={rough}, entered={entered}");
+        }
+    }
+}

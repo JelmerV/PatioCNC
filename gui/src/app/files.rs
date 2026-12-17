@@ -1369,4 +1369,4 @@ mod project_name_tests {
 }
 
 #[cfg(test)]
-mod import_tests;
+mod tests;

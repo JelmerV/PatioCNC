@@ -98,32 +98,6 @@ pub struct PlateRef {
     pub holes: Vec<ObjectId>,
 }
 
-/// A 64-bit value as a string of 16 lower-case hex digits; reads that, or a JSON number.
-mod hex_u64 {
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub fn serialize<S: Serializer>(v: &u64, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&format!("{v:016x}"))
-    }
-
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Wire {
-        Number(u64),
-        Hex(String),
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
-        match Wire::deserialize(d)? {
-            Wire::Number(n) => Ok(n),
-            Wire::Hex(h) => u64::from_str_radix(&h, 16)
-                .ok()
-                .filter(|_| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
-                .ok_or_else(|| serde::de::Error::custom("not 16 hex digits")),
-        }
-    }
-}
-
 /// A relief made from shapes (Ext 5j).
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct ReliefRecord {
@@ -135,7 +109,7 @@ pub struct ReliefRecord {
     pub margin: f64,
     /// A fingerprint of the inputs the relief was built from, to tell when it is out of date. Written as 16 hex digits (a
     /// reader that takes JSON numbers for doubles would change a 64-bit number); the number earlier builds wrote still reads.
-    #[serde(default, with = "hex_u64")]
+    #[serde(default, with = "hex64")]
     pub inputs: u64,
 }
 

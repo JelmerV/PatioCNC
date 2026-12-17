@@ -99,6 +99,7 @@ fn generated_bytes(record: &Generated) -> usize {
         Generated::ReliefShapes(r) => buffer_bytes(&r.sources),
         Generated::FitJoints(r) => {
             items_bytes(&r.design, |shape| buffer_bytes(&shape.pts))
+                + items_bytes(&r.last, |shape| buffer_bytes(&shape.pts))
                 + buffer_bytes(&r.groups)
                 + buffer_bytes(&r.overrides)
         }

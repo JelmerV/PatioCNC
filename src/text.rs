@@ -1253,7 +1253,7 @@ impl RelayFont<'_> {
 }
 
 /// How the app gives the texts that regenerate (along a shape, `generators::text`) the fonts of the computer.
-pub use crate::generators::{set_font_resolver, FontResolver};
+pub use crate::generators::{bundled_font, set_font_resolver, FontResolver};
 
 /// The outline (mm) of shape `id` as a path to set text along: one closed outline that is not a point or a letter of a text.
 /// `loops` and `groups` are one scope's (the drawing's, or a Part's).

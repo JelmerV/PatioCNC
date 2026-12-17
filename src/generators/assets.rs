@@ -1,9 +1,11 @@
 //! The fonts a generator may set text in (Ext 5f). Generators never look for fonts themselves: they ask [`Assets`] by the name
 //! a text records (`TextSpec::font`), so the same project regenerates the same way in the app and headless. [`Fonts`] is the
 //! process's store: the built-in single-line fonts always, and the outline fonts the app registered ([`register_font`]) from
-//! the ones it loaded for the Text tool. The Inter faces the program ships with are always there too, so a text set in one
-//! regenerates the same headless. A font nobody registered is missing, and a text that needs it keeps its letters.
-use std::collections::HashMap;
+//! the ones it loaded for the Text tool. The Inter faces the program ships with are always there too, and a text set in one
+//! gets that face in the app as headless: they are asked before the computer's fonts. A font nobody registered is missing,
+//! and a text that needs it keeps its letters. A lookup is cheap enough for every frame of a drag: a font's bytes are
+//! shared, never copied, and a name the resolver did not find is remembered, so the computer's fonts are searched once.
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock, RwLock};
 
 /// A font's data.
@@ -34,10 +36,20 @@ fn resolver() -> &'static OnceLock<FontResolver> {
     &RESOLVER
 }
 
+/// The names the resolver did not find: it is not asked for them again.
+fn missed() -> &'static RwLock<HashSet<String>> {
+    static MISSED: OnceLock<RwLock<HashSet<String>>> = OnceLock::new();
+    MISSED.get_or_init(Default::default)
+}
+
 /// Lets generators find outline fonts by name with `f` (the app's system fonts), when nobody registered them; a font found
-/// is kept for the rest of the run. The first call wins.
+/// is kept for the rest of the run, and so is a name it did not find. The first call wins.
 pub fn set_font_resolver(f: FontResolver) {
-    let _ = resolver().set(f);
+    if resolver().set(f).is_ok() {
+        if let Ok(mut m) = missed().write() {
+            m.clear();
+        }
+    }
 }
 
 /// Makes the outline font `label` (as the Text tool lists it) available to generators. A later registration of the same
@@ -45,6 +57,9 @@ pub fn set_font_resolver(f: FontResolver) {
 pub fn register_font(label: &str, bytes: Arc<[u8]>, index: u32) {
     if let Ok(mut m) = registered().write() {
         m.insert(label.to_string(), FontData::Outline { bytes, index });
+    }
+    if let Ok(mut m) = missed().write() {
+        m.remove(label);
     }
 }
 
@@ -64,8 +79,17 @@ const BUNDLED: &[(&str, &[u8])] = &[
     ),
 ];
 
-/// The process's fonts: the built-in single-line fonts, then the registered outline fonts, those the app's resolver finds,
-/// then the bundled Inter.
+/// The font the program ships with under the name `label` (file and face), if it is one: the Text tool sets a text of
+/// that name in it too, so the text is set the same when it follows. Its bytes are shared from the first lookup on.
+pub fn bundled_font(label: &str) -> Option<(Arc<[u8]>, u32)> {
+    static SHARED: OnceLock<Vec<Arc<[u8]>>> = OnceLock::new();
+    let at = BUNDLED.iter().position(|(name, _)| *name == label)?;
+    let shared = SHARED.get_or_init(|| BUNDLED.iter().map(|(_, b)| Arc::from(*b)).collect());
+    Some((shared.get(at)?.clone(), 0))
+}
+
+/// The process's fonts: the built-in single-line fonts, then the bundled Inter, the registered outline fonts and those the
+/// app's resolver finds.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Fonts;
 
@@ -77,20 +101,28 @@ impl Assets for Fonts {
         {
             return Some(FontData::Line(id));
         }
+        if let Some((bytes, index)) = bundled_font(label) {
+            return Some(FontData::Outline { bytes, index });
+        }
         if let Some(f) = registered().read().ok()?.get(label) {
             return Some(f.clone());
         }
-        if let Some((bytes, index)) = resolver().get().and_then(|f| f(label)) {
-            register_font(label, bytes.clone(), index);
-            return Some(FontData::Outline { bytes, index });
+        let find = resolver().get()?;
+        if missed().read().ok()?.contains(label) {
+            return None;
         }
-        BUNDLED
-            .iter()
-            .find(|(name, _)| *name == label)
-            .map(|(_, bytes)| FontData::Outline {
-                bytes: Arc::from(*bytes),
-                index: 0,
-            })
+        match find(label) {
+            Some((bytes, index)) => {
+                register_font(label, bytes.clone(), index);
+                Some(FontData::Outline { bytes, index })
+            }
+            None => {
+                if let Ok(mut m) = missed().write() {
+                    m.insert(label.to_string());
+                }
+                None
+            }
+        }
     }
 }
 
@@ -108,6 +140,36 @@ mod tests {
         assert_eq!(
             Fonts.font("Registered In 5f"),
             Some(FontData::Outline { bytes, index: 2 })
+        );
+    }
+
+    #[test]
+    fn a_bundled_font_is_shared_and_never_asked_of_the_resolver_and_a_miss_is_asked_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        // the only resolver of the unit tests: it finds nothing, and counts what this test asks
+        set_font_resolver(|label| {
+            if label == "Inter" || label == "Missing In 6b" {
+                ASKED.fetch_add(1, Ordering::SeqCst);
+            }
+            None
+        });
+        let (Some(FontData::Outline { bytes: a, .. }), Some(FontData::Outline { bytes: b, .. })) =
+            (Fonts.font("Inter"), Fonts.font("Inter"))
+        else {
+            panic!("Inter is bundled");
+        };
+        assert!(Arc::ptr_eq(&a, &b), "the same bytes, not a copy");
+        assert_eq!(ASKED.load(Ordering::SeqCst), 0, "bundled comes first");
+        assert_eq!(Fonts.font("Missing In 6b"), None);
+        assert_eq!(Fonts.font("Missing In 6b"), None);
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1, "a miss is remembered");
+        // registered after all: found from then on
+        let bytes: Arc<[u8]> = Arc::from(&b"late"[..]);
+        register_font("Missing In 6b", bytes.clone(), 0);
+        assert_eq!(
+            Fonts.font("Missing In 6b"),
+            Some(FontData::Outline { bytes, index: 0 })
         );
     }
 }

@@ -46,7 +46,9 @@ pub(crate) mod testgen;
 mod tests;
 pub mod text;
 
-pub use assets::{register_font, set_font_resolver, Assets, FontData, FontResolver, Fonts};
+pub use assets::{
+    bundled_font, register_font, set_font_resolver, Assets, FontData, FontResolver, Fonts,
+};
 pub use coordinator::{follow, follow_edit, follow_ordinary_edit, Limits, Regenerated};
 pub use index::{DependencyIndex, Touched};
 

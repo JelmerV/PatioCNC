@@ -113,20 +113,24 @@ fn face_label(f: &fontdb::FaceInfo) -> Option<String> {
     Some(label)
 }
 
+/// The computer's fonts, listed once per run: by the Text tool on its thread when it opens first, else by [`system_font`]
+/// the first time a text names one.
+static SYSTEM_FONTS: std::sync::OnceLock<Arc<fontdb::Database>> = std::sync::OnceLock::new();
+
 /// The font a text names, for the texts that set themselves again (a text along a shape that moved): one of the two
-/// built into the app, else the computer's font of that name. The computer's fonts are listed the first time one is asked
-/// for (a moment, once per run); the core keeps each font it found.
+/// built into the app, else the computer's font of that name (the core asks its own bundled fonts first, and keeps each
+/// font this finds and each name it does not). The computer's fonts are the Text tool's list when it has one; else they
+/// are listed here the first time one is asked for (a moment, once per run).
 pub fn system_font(label: &str) -> Option<(Arc<[u8]>, u32)> {
     match label {
         "Hack" => return builtin("Hack").map(|b| (Arc::from(b), 0)),
         "Ubuntu Light" => return builtin("Ubuntu-Light").map(|b| (Arc::from(b), 0)),
         _ => {}
     }
-    static DB: std::sync::OnceLock<fontdb::Database> = std::sync::OnceLock::new();
-    let db = DB.get_or_init(|| {
+    let db = SYSTEM_FONTS.get_or_init(|| {
         let mut db = fontdb::Database::new();
         db.load_system_fonts();
-        db
+        Arc::new(db)
     });
     let id = db
         .faces()
@@ -249,6 +253,9 @@ impl TextTool {
                 let first_outline = fonts.len();
                 fonts.extend(all);
                 self.fonts = fonts;
+                // the texts that follow a shape look their fonts up in this list too, rather than listing them again
+                // (the list's ids are this database's, so the tool keeps its own when another was there first)
+                let _ = SYSTEM_FONTS.set(db.clone());
                 self.db = Some(db);
                 self.job = None;
                 // keep the chosen font; a fresh tool starts on a plain, sturdy sans if there is one
@@ -388,10 +395,14 @@ impl TextTool {
         if self.bytes_for != Some(self.sel) {
             let e = self.fonts.get(self.sel)?.clone();
             self.bytes = match e.id {
-                Some(id) => self
-                    .db
-                    .as_ref()
-                    .and_then(|d| d.with_face_data(id, |data, idx| (data.to_vec(), idx))),
+                // a name the program ships a font for is that font, here as when the text follows a shape later
+                Some(id) => match patiocnc_core::text::bundled_font(&e.label) {
+                    Some((bytes, idx)) => Some((bytes.to_vec(), idx)),
+                    None => self
+                        .db
+                        .as_ref()
+                        .and_then(|d| d.with_face_data(id, |data, idx| (data.to_vec(), idx))),
+                },
                 None => builtin(if e.label == "Hack" {
                     "Hack"
                 } else {
@@ -565,6 +576,16 @@ pub fn shape_path(d: &patiocnc_core::ProjectData, id: ObjectId) -> Option<Vec<[f
 /// Adds the previewed text to the drawing, in no operation, and selects it. The shapes form a group that
 /// remembers the settings, so the text can be edited later; when a text is being edited its letters are replaced.
 pub fn place(app: &mut App) {
+    // along a shape that moved or changed since it was picked: the letters go along the shape as it is now, which is the
+    // outline the text follows from then on. A shape that is gone leaves the text along the outline it had, on its own
+    if app.tools.text.flow == Flow::Shape {
+        if let Some(id) = app.tools.text.path_src {
+            match shape_path(app.doc.data(), id) {
+                Some(path) => app.tools.text.path = path,
+                None => app.tools.text.path_src = None,
+            }
+        }
+    }
     app.tools.text.key.clear();
     app.tools.text.refresh();
     let loops = std::mem::take(&mut app.tools.text.preview);

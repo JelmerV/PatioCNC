@@ -4,9 +4,11 @@
 //!
 //! Each plate is found where it stands now (moved, turned or mirrored on its own: `joints::frame::locate` against the plate
 //! as it was made) and the new plate is put in the same place; its shapes keep their ids, operations and tabs while their
-//! number stays. A plate the box no longer has (fewer dividers) goes; a new one is added to the right of the box. A plate
-//! changed by hand is detached from the box (it leaves the group and keeps its outline) and the note says so. The outside
-//! cut the box made follows the thickness (`t + CUT_BELOW`).
+//! number stays. A plate the box no longer has (fewer dividers) goes; a new one is added to the right of the box, clear of
+//! the shapes that are there (`place`). A plate changed by hand is detached from the box (it leaves the group and keeps its
+//! outline) and the note says so, as it does when larger plates came to lie over one another. A locked plate follows like
+//! any other (the lock stops changes by hand, as for finger joints). The outside cut the box made follows the thickness
+//! (`t + CUT_BELOW`).
 use super::{
     Dependency, DynGenerator, GeneratorContext, GeneratorDescriptor, GeneratorId, Instance, Member,
     Mode, RegenError, RegenPlan, SetScope,
@@ -20,6 +22,8 @@ use crate::tools::boxes::{self as tool, CUT_BELOW};
 use crate::tools::TypedTool;
 
 /// The box generator.
+mod place;
+
 pub struct Boxes;
 
 /// Its registry entry.
@@ -72,6 +76,10 @@ impl DynGenerator for Boxes {
         let (Some(groups), Some(loops)) = (scope.groups(d), scope.loops(d)) else {
             return Vec::new();
         };
+        if records(groups).next().is_none() {
+            return Vec::new();
+        }
+        let mut members = super::text::group_members(loops);
         records(groups)
             .map(|(g, b)| Instance {
                 key: g.id,
@@ -80,11 +88,7 @@ impl DynGenerator for Boxes {
                 } else {
                     Vec::new()
                 },
-                members: loops
-                    .iter()
-                    .filter(|l| l.grp == Some(g.id))
-                    .map(|l| l.id)
-                    .collect(),
+                members: members.remove(&g.id).unwrap_or_default(),
                 owned_ops: b.cut.into_iter().collect(),
                 group: Some(g.id),
                 owns_relief: false,
@@ -148,6 +152,8 @@ impl DynGenerator for Boxes {
             crate::tools::added_handle(handles)
         };
         let mut detached = 0u64;
+        // each plate's bounding box before and after, for the note about plates that came to overlap
+        let mut stand: Vec<(Option<place::Bb>, place::Bb)> = Vec::new();
         let first = rec.plates.first().and_then(|p| find(p.outline));
         for pr in &rec.plates {
             let set: Vec<&LoopData> = std::iter::once(pr.outline)
@@ -176,7 +182,11 @@ impl DynGenerator for Boxes {
             };
             let mut ids = Vec::new();
             let mut used = vec![false; set.len()];
-            for (k, mut l) in loc.place(new).into_iter().enumerate() {
+            let placed = loc.place(new);
+            if let Some(bb) = crate::shapes::bbox_many(placed.iter()) {
+                stand.push((crate::shapes::bbox_many(set.iter().copied()), bb));
+            }
+            for (k, mut l) in placed.into_iter().enumerate() {
                 let was = old_up[pr.panel]
                     .get(k)
                     .and(loc.placed_index(k))
@@ -231,9 +241,33 @@ impl DynGenerator for Boxes {
         if (0..new_up.len()).any(|p| added(&p)) {
             let bb = crate::shapes::bbox_many(loops.iter().filter(|l| l.grp == Some(key)))
                 .unwrap_or([0.0, 0.0, 0.0, 0.0]);
-            let mut x = bb[2] + 12.0;
+            let gap = tool::gap(new_dog);
+            // what a new plate keeps clear of: the scope's shapes as this plan leaves them
+            let mut taken: Vec<place::Bb> = loops
+                .iter()
+                .filter(|l| {
+                    !plan.members.iter().any(|m| match m {
+                        Member::Replace(r) => r.id == l.id,
+                        Member::Remove(id) => *id == l.id,
+                        Member::Add(_) => false,
+                    })
+                })
+                .chain(plan.members.iter().filter_map(|m| match m {
+                    Member::Replace(l) | Member::Add(l) => Some(l),
+                    Member::Remove(_) => None,
+                }))
+                .filter_map(crate::shapes::bbox)
+                .collect();
+            let mut x = bb[2] + gap;
             for (panel, shapes) in new_up.iter().enumerate().filter(|(p, _)| added(p)) {
-                let w = new_panels.get(panel).map_or(0.0, |p| p.w);
+                let Some(up) = crate::shapes::bbox_many(shapes.iter()) else {
+                    continue;
+                };
+                let up = [up[0], up[1] + bb[1], up[2], up[3] + bb[1]];
+                x = place::clear_dx(&up, x, &taken, gap);
+                let at = [up[0] + x, up[1], up[2] + x, up[3]];
+                taken.push(at);
+                stand.push((None, at));
                 let mut ids = Vec::new();
                 for l in shapes {
                     let mut l = l.clone();
@@ -246,7 +280,7 @@ impl DynGenerator for Boxes {
                     ids.push(l.id);
                     plan.members.push(Member::Add(l));
                 }
-                x += w + 12.0;
+                x = at[2] + gap - up[0];
                 if let Some((outline, holes)) = ids.split_first() {
                     refs.push(PlateRef {
                         panel,
@@ -291,6 +325,14 @@ impl DynGenerator for Boxes {
                 "{n} plate of the box was changed by hand and was not made again.",
                 "{n} plates of the box were changed by hand and were not made again.",
             ));
+        }
+        if place::came_to_overlap(&stand) {
+            plan.notes.push(
+                crate::i18n::tr(
+                    "Plates of the box now lie over one another: move them apart before you cut.",
+                )
+                .to_string(),
+            );
         }
         Ok(plan)
     }

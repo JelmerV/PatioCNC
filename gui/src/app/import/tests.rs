@@ -236,7 +236,8 @@ fn model_picker_waits_for_placement_and_remembers_orientation() {
 fn dialog_rejects_unsupported_inputs_without_placing_an_object() {
     let mut a = App::new(None);
     let before = a.doc.edit_ver();
-    a.finish_dialog(DlgKind::Import, "unsupported.step".into());
+    // a picture's suffix in the drawing picker is refused before reading; an unknown suffix would be read as SVG
+    a.finish_dialog(DlgKind::Import, "unsupported.png".into());
     assert!(a
         .ui
         .error

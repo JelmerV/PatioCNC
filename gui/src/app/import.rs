@@ -166,7 +166,9 @@ impl App {
                 self.tools.model3d.load(path, mesh, y_up, saved);
             }
             other => {
-                let e = other.err().unwrap_or_else(|| tr("Unsupported file format.").into());
+                let e = other
+                    .err()
+                    .unwrap_or_else(|| tr("Unsupported file format.").into());
                 self.tools.model3d.error = Some(tr_f(
                     "Could not import {path}: {e}",
                     &[("path", &path), ("e", &e)],

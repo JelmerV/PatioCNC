@@ -120,6 +120,7 @@ fn compressed_svg_uses_the_drawing_adapter() {
     ];
     let imported = drawing(decode(FORMATS, "compressed.SvGz", bytes).unwrap()).unwrap();
     assert_eq!(imported.loops.len(), 1);
+}
 
 fn fake(id: &'static str, kind: Kind) -> Importer {
     Importer {

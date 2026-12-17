@@ -8,13 +8,15 @@ use super::super::plan::{
 };
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
-    jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, Prepared, Strategy,
+    jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, Prepared,
+    ResolvedTools, Strategy,
 };
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
 use crate::opkind::OpKind;
 use crate::opsettings::{CommonCutSettings, ProfileSettings, ResolvedOp, WallSettings};
+use crate::role::ToolRole;
 
 pub(in crate::toolpath) struct Profile;
 
@@ -301,7 +303,7 @@ impl Strategy for Profile {
         let op = input.resolved()?;
         let (_, ps) = settings(op)?;
         let mut b = PathBuilder::new(k, from);
-        b.tool(0, ready.ctx.sz);
+        b.tool(ToolRole::Main, ready.ctx.sz);
         b.op_comment(op_header_comment(
             k,
             ready.kind,
@@ -351,7 +353,7 @@ impl Strategy for Profile {
         corner_slow::apply(&mut path, ready.ctx.dia * 0.75, ready.ctx.slow);
         Ok(Planned {
             path,
-            tools: [Some((ready.tool.clone(), None)), None, None],
+            tools: ResolvedTools::main(ready.tool.clone()),
             notes: vec![],
             marks,
             lead_skipped,

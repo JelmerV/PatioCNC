@@ -1,0 +1,172 @@
+//! Project files in and out: the one loader that reads a project file's text into the current format ([`load_project_with_report`]),
+//! with the notes it reports about what it had to change on the way ([`Note`]); and the save adapter ([`save_to`], [`to_wire`]) that
+//! writes the current format, named after the file and carrying the tools its operations use. `crate::load_project` is the loader
+//! without the notes.
+//!
+//! The rules that read older shapes of the file are in [`compat`]; the [compatibility policy](../../docs/legacy.md) lists them. The
+//! [persistence plan](../../docs/plans/persistence.md) moves the rest of the loader's historical rules here slice by slice.
+
+pub mod compat;
+
+use crate::model::{ProjectData, ProjectFile};
+use crate::{i18n, ids, legacy, opkind, persist, shapes};
+use std::path::Path;
+
+/// What loading changed in a project that the person should be told about. The text is its `Display`, worded for the person (the
+/// CLI prints it after `note: `, the app shows it as a warning).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Note {
+    /// The manual tabs of these operations (their labels, in file order) were anchored by shape index, as versions before stable
+    /// shape ids wrote them. Those anchors cannot be read: an operation left without a manual tab gets evenly spaced tabs instead.
+    OldTabs(Vec<String>),
+}
+
+impl std::fmt::Display for Note {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Note::OldTabs(ops) => f.write_str(&compat::old_tab_text(ops)),
+        }
+    }
+}
+
+/// Loads a project file and reports what the person should know about the changes loading made ([`Note`]). Keys this version does
+/// not know are ignored. A project from a version before 0.8.0 keeps its machine copy as it was (not converted): its post is not a
+/// reference, so it cannot export until its machine is chosen again (`machines::old_machine_note` says so; that note is a question
+/// about the data, so it is not part of this report). One that has no machine copy but whose job names a dialect or line numbers
+/// (those versions kept them there) gets a machine copy with no post, for the same reason: it is never read as GRBL. An operation
+/// whose type names no kind refuses the file with a message that names the operation and the type; so does an operation with no
+/// type, no id (0) or the id of an earlier operation, and so does a file of a newer format version than [`CURRENT_VERSION`].
+pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), String> {
+    let f: ProjectFile = serde_json::from_str(json).map_err(|e| {
+        // a newer version's file may not decode at all: say that, not that it is malformed
+        if let Some(v) = newer_version_of(json) {
+            return newer_version(v);
+        }
+        match opkind::first_unknown_type(json) {
+            Some((n, kind)) => i18n::tr_f(
+                "Operation {n} has an unknown type \"{kind}\".",
+                &[("n", &n), ("kind", &kind)],
+            ),
+            None => i18n::tr_f("Not a valid project file: {e}", &[("e", &e)]),
+        }
+    })?;
+    // compat(L-PUTIA-01): a PutiaCNC project is read as a PatioCNC one and saved as one
+    if legacy::current_tag(&f.app) != "patio-cnc" {
+        return Err(i18n::tr("This is not a PatioCNC project file.").into());
+    }
+    if u64::from(f.v) > u64::from(CURRENT_VERSION) {
+        return Err(newer_version(f.v.into()));
+    }
+    if let Some(n) = opkind::first_missing_type(json) {
+        return Err(i18n::tr_f("Operation {n} has no type.", &[("n", &n)]));
+    }
+    check_operation_ids(&f.data)?;
+    let mut f = f;
+    f.app = "patio-cnc".into();
+    // the historical shapes, translated once here (`compat`, each rule a row in docs/legacy.md): the rules that read the text read
+    // it through one probe
+    let probe = compat::Probe::read(json);
+    compat::air_cut_onto_operations(&mut f.data);
+    compat::machine_for_job_dialect(&mut f.data, &probe);
+    validate_and_normalize(&mut f.data);
+    shapes::linked::refresh(&mut f.data);
+    let mut notes = Vec::new();
+    let old_tabs = probe.old_tab_ops();
+    compat::even_tabs_for_lost_anchors(&mut f.data, &old_tabs);
+    if !old_tabs.is_empty() {
+        notes.push(Note::OldTabs(
+            old_tabs.into_iter().map(|(_, label)| label).collect(),
+        ));
+    }
+    Ok((f, notes))
+}
+
+/// The current-format stage every project goes through on its way to a document, whether it was loaded (after the `compat` rules),
+/// made new, recovered or opened as a sample: ids normalized (`ids::normalize`: zero, duplicate and reserved shape ids renumbered,
+/// Part and tab references that follow them kept), then references repaired (`shapes::repair_refs`: links to operations, shapes and
+/// Parts that are not there dropped), in that order, which the loader always had. Data it has run on is a fixed point, so
+/// `Document::new` running it again on a loaded project changes nothing (P19, G12). What a file is refused for (no type, an unknown
+/// type, operation ids) is decided before this, on the file.
+pub fn validate_and_normalize(d: &mut ProjectData) {
+    ids::normalize(d);
+    shapes::repair_refs(d);
+}
+
+/// The project format version this PatioCNC writes (`ProjectFile::v`), decision M14: a file save stamps it
+/// ([`project_for_save`]), a file of an older version (0, a file without `v`, or 1) is read as it always was, and a file of
+/// a newer version is refused, because this version cannot know what that one changed. Raise it with a change of format that older
+/// versions must not read.
+pub const CURRENT_VERSION: u32 = 2;
+
+/// The refusal of a file whose version `v` is newer than [`CURRENT_VERSION`].
+fn newer_version(v: u64) -> String {
+    i18n::tr_f(
+        "This project was saved by a newer version of PatioCNC (project format {v}; this version reads formats up to {current}). Open it with that version or a newer one.",
+        &[("v", &v), ("current", &CURRENT_VERSION)],
+    )
+}
+
+/// The version of a PatioCNC project file's text that did not decode, when it is newer than [`CURRENT_VERSION`]: read on its own (a
+/// PatioCNC or PutiaCNC `app` tag and a whole-number `v`), so a newer file is refused as newer whatever else changed in it.
+fn newer_version_of(json: &str) -> Option<u64> {
+    #[derive(serde::Deserialize)]
+    struct Head {
+        app: String,
+        v: u64,
+    }
+    serde_json::from_str::<Head>(json)
+        .ok()
+        .filter(|h| legacy::current_tag(&h.app) == "patio-cnc")
+        .map(|h| h.v)
+        .filter(|&v| v > u64::from(CURRENT_VERSION))
+}
+
+/// Refuses a project whose operations do not each have their own id: an id of 0 links no shape, and two operations with one id
+/// would both cut every shape linked to it. Operation ids are not renumbered on load (a shape names its operations by id, so
+/// renumbering could hand a shape to the wrong operation); the file is refused with a message that names the operation instead.
+fn check_operation_ids(d: &ProjectData) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::new();
+    for (i, o) in d.ops.iter().enumerate() {
+        let n = i + 1;
+        if o.id.get() == 0 {
+            return Err(i18n::tr_f("Operation {n} has no id.", &[("n", &n)]));
+        }
+        if !seen.insert(o.id) {
+            return Err(i18n::tr_f(
+                "Operation {n} has the id {id}, which an earlier operation has too.",
+                &[("n", &n), ("id", &o.id)],
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The project as it is written to a file named `stem`: in the current format version ([`CURRENT_VERSION`], M14), its name follows
+/// the file name, and its tool list keeps only the tools an operation references, through any of `tool`, `tool2` (inlay/plug flat,
+/// V-carve clearing mill, relief roughing) or `rest` (pocket rest tool, relief detail tool). Dropping a referenced tool would change
+/// the program the file makes on another computer (#100).
+pub fn project_for_save(p: &ProjectFile, stem: &str) -> ProjectFile {
+    let mut out = p.clone();
+    out.name = stem.to_string();
+    out.v = CURRENT_VERSION;
+    let used: std::collections::BTreeSet<&str> =
+        p.data.ops.iter().flat_map(|o| o.p.tool_refs()).collect();
+    out.data.tools.retain(|t| used.contains(t.id.as_str()));
+    out
+}
+
+/// The text of `p` saved as a file named `stem` ([`project_for_save`], then `save_project`): what [`save_to`] writes.
+pub fn to_wire(p: &ProjectFile, stem: &str) -> Result<String, String> {
+    crate::save_project(&project_for_save(p, stem))
+}
+
+/// Saves `p` as the project file at `path`: [`to_wire`] with the file's stem (no stem: an empty name), written atomically
+/// (`persist::write_atomic`, so a failed save leaves the old file whole). The error is the text to show after "Save failed: ".
+pub fn save_to(path: &Path, p: &ProjectFile) -> Result<(), String> {
+    let stem = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let text = to_wire(p, &stem)?;
+    persist::write_atomic(path, text.as_bytes()).map_err(|e| e.to_string())
+}

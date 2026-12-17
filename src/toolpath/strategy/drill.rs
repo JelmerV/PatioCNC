@@ -1,11 +1,12 @@
 //! Drill operation: nearest-first hole ordering and peck drilling.
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::ToolGeo;
-use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, Strategy};
+use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy};
 use crate::i18n::tr_f;
 use crate::model::Tool;
 use crate::opkind::OpKind;
 use crate::opsettings::{CommonSettings, DrillSettings, ResolvedOp};
+use crate::role::ToolRole;
 
 pub(in crate::toolpath) struct Drill;
 
@@ -128,7 +129,7 @@ impl Strategy for Drill {
         }
 
         let mut b = PathBuilder::new(k, from);
-        b.tool(0, ready.sz);
+        b.tool(ToolRole::Main, ready.sz);
         b.op_comment(op_header_comment(
             k,
             OpKind::Drill,
@@ -172,7 +173,7 @@ impl Strategy for Drill {
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,
-            tools: [Some((ready.tool.clone(), None)), None, None],
+            tools: ResolvedTools::main(ready.tool.clone()),
             notes: vec![],
             marks,
             lead_skipped,

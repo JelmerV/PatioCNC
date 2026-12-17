@@ -866,6 +866,45 @@ mod layout_tests {
         }
     }
 
+    /// A Flute with its pattern on and the advanced settings shown: the maintainer's recorded session saw the right panel
+    /// cut off on its left after ticking *Pattern*, for the rest of the session (U0 workspace audit H8).
+    #[test]
+    fn a_flute_pattern_keeps_the_panel_width() {
+        patiocnc_core::i18n::set_language("en");
+        let ctx = egui::Context::default();
+        theme::apply_style(
+            &ctx,
+            &theme::Theme {
+                dark: true,
+                desktop_accent: egui::Color32::from_rgb(0x35, 0x84, 0xe4),
+                size: 14.0,
+                colours: theme::Colours::Brand,
+            },
+        );
+        for inches in [false, true] {
+            let mut app = App::new(None);
+            app.ui.disp_in = inches;
+            app.ui.show_op_advanced = true;
+            app.ui.step = app::Step::Operations;
+            app.edit(None, |d| {
+                let tool = d.tools[0].id.clone();
+                let mut p = patiocnc_core::shapes::default_op_params(&tool);
+                p.kind = patiocnc_core::opkind::OpKind::Flute;
+                let mut f = patiocnc_core::flute::Flute::default();
+                (f.rise, f.side) = patiocnc_core::flute::Pattern::Zigzag.waves(3.0, 1.5);
+                p.flute = Some(f);
+                let id = d.new_operation_id();
+                d.ops.push(Operation {
+                    name: String::new(),
+                    id,
+                    p,
+                });
+                d.act = Some(id);
+            });
+            check(&ctx, &mut app, "a flute with a pattern");
+        }
+    }
+
     /// The child process of `panels_keep_their_width`: does nothing unless it is told which language to try.
     #[test]
     fn panel_width_in_one_language() {

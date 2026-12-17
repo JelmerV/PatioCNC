@@ -64,10 +64,14 @@ pub(in super::super) fn pen_rows(
             let mut r = widgets::check(ui, &mut join_on, tr("under"));
             ui.add_space(GAP * scale(ui) - ui.spacing().item_spacing.x);
             let w = number::need_width(ui, join_kind, join);
-            let n = ui.add_enabled_ui(join_on, |ui| number::number(ui, w, join_kind, &mut join)).inner;
-            // the gap's field has the row's help too; the check box is the row's control
-            if n.tip(join_tip).changed() {
-                r.mark_changed();
+            // the gap's field shows while joining is on (its room is kept); it has the row's help too, the check box is
+            // the row's control
+            if join_on {
+                if number::number(ui, w, join_kind, &mut join).tip(join_tip).changed() {
+                    r.mark_changed();
+                }
+            } else {
+                ui.add_space(w);
             }
             r
         })

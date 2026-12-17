@@ -11,7 +11,15 @@ const FONT_1: f32 = 11.0 * 96.0 / 72.0;
 
 /// The project of the audits with its operation made a two-tool V-carve (V-bit and flat end mill) `depth` deep, or a plug cut
 /// from a piece of its own at `x` (mm).
-fn card(kind: OpKind, depth: f64, x: f64, inches: bool, fractions: bool) -> crate::app::App {
+/// (Whether it is the V-carve is given, not compared: the panels ask `opkind` about kinds, `opkind_cards` checks.)
+fn card(
+    kind: OpKind,
+    vcarve: bool,
+    depth: f64,
+    x: f64,
+    inches: bool,
+    fractions: bool,
+) -> crate::app::App {
     let mut a = crate::audit::project_for_tests();
     a.ui.disp_in = inches;
     a.ui.frac_in = fractions;
@@ -25,18 +33,13 @@ fn card(kind: OpKind, depth: f64, x: f64, inches: bool, fractions: bool) -> crat
         let (flat, vbit) = (id("flat"), id("vbit"));
         let o = &mut d.ops[0];
         o.p.kind = kind;
-        o.p.tool = if kind == OpKind::VCarve {
-            vbit
-        } else {
-            flat.clone()
-        }
-        .unwrap_or_default();
+        o.p.tool = if vcarve { vbit } else { flat.clone() }.unwrap_or_default();
         o.p.tool2 = flat;
         o.p.depth = depth;
-        if kind == OpKind::VCarve {
+        if vcarve {
             o.p.flat = Some(depth / 2.0);
         }
-        if kind == OpKind::Plug {
+        if !vcarve {
             o.p.piece = Some(PlugPiece {
                 x,
                 y: 20.0,
@@ -59,17 +62,25 @@ fn card(kind: OpKind, depth: f64, x: f64, inches: bool, fractions: bool) -> crat
 #[test]
 fn the_card_draws_its_numbers_whole_at_the_field_font() {
     crate::widgets::set_mm_decimals(2);
-    // (kind, depth in mm, piece x in mm, inches, fractions, a text the card must show)
+    // (kind, whether it is the V-carve, depth in mm, piece x in mm, inches, fractions, a text the card must show)
     let cases = [
-        (OpKind::VCarve, 10.5, 0.0, false, false, "10.5"),
-        (OpKind::VCarve, 0.2067 * 25.4, 0.0, true, false, "0.2067"),
-        (OpKind::VCarve, 405.60625, 0.0, true, true, "15 31/32"),
-        (OpKind::Plug, 6.0, -12.5, false, false, "-12.5"),
+        (OpKind::VCarve, true, 10.5, 0.0, false, false, "10.5"),
+        (
+            OpKind::VCarve,
+            true,
+            0.2067 * 25.4,
+            0.0,
+            true,
+            false,
+            "0.2067",
+        ),
+        (OpKind::VCarve, true, 405.60625, 0.0, true, true, "15 31/32"),
+        (OpKind::Plug, false, 6.0, -12.5, false, false, "-12.5"),
     ];
     for size in [FONT_1, 22.0] {
-        for (kind, depth, x, inches, fractions, want) in cases {
+        for (kind, vcarve, depth, x, inches, fractions, want) in cases {
             crate::widgets::set_inch_precision(4, 64);
-            let mut a = card(kind, depth, x, inches, fractions);
+            let mut a = card(kind, vcarve, depth, x, inches, fractions);
             let ctx = styled(size);
             let font = ctx.global_style().text_styles[&eframe::egui::TextStyle::Button].size;
             let texts = frames_app(&ctx, &mut a);

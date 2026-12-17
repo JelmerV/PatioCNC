@@ -282,7 +282,7 @@ fn an_override_shows_its_reset_button_and_says_when_it_was_used() {
     let ctx = styled(11.0 * 96.0 / 72.0);
     let mut v = 3.0;
     let mut out = SectionOutput::default();
-    let mut frame = |events: Vec<Event>, t: f64, out: &mut SectionOutput, v: &mut f64| {
+    let frame = |events: Vec<Event>, t: f64, out: &mut SectionOutput, v: &mut f64| {
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 600.0))),
             time: Some(t),

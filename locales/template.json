@@ -2811,6 +2811,7 @@
   "{n} cannot be fitted (red in the drawing).": "",
   "{n} changes since the last save: click to compare": "",
   "{n} closed shapes selected.": "",
+  "{n} closed shapes: too many to look for joints while importing. To fit joints, select the parts and use Modify > Fit joints.": "",
   "{n} corners were too tight for that size and got the largest that fits.": "",
   "{n} cutter changed": "",
   "{n} cutter edited": "",

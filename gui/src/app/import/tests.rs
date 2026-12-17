@@ -319,3 +319,34 @@ fn offers_expire_after_an_edit_that_keeps_the_selection() {
     assert!(a.ui.import_offers.is_none());
     assert!(a.tools.host.open.is_none());
 }
+
+/// A drawing with more closed shapes than joints are looked for in on import says so, as information, and offers nothing.
+#[test]
+fn a_large_drawing_says_joints_were_not_looked_for() {
+    let n = patiocnc_core::imports::passes::MAX_JOINT_SHAPES + 1;
+    let drawing = patiocnc_core::svg::Imported {
+        loops: (0..n)
+            .map(|i| {
+                patiocnc_core::shapes::new_circle(
+                    [(i % 40) as f64 * 20.0 + 10.0, (i / 40) as f64 * 20.0 + 10.0],
+                    8.0,
+                    None,
+                )
+            })
+            .collect(),
+        layers: vec![],
+        width_mm: 800.0,
+        height_mm: 520.0,
+        warnings: vec![],
+    };
+    let mut a = App::new(None);
+    a.edit(None, |d| {
+        d.stock.w = 1000.;
+        d.stock.h = 1000.;
+    });
+    a.place_import(drawing, "circles".into());
+    let (level, msg) = a.ui.banner_level.clone().expect("a message");
+    assert!(msg.contains("too many to look for joints"), "{msg}");
+    assert_eq!(level, crate::app::Level::Info);
+    assert!(a.ui.import_offers.is_none());
+}

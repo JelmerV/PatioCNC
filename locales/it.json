@@ -2457,6 +2457,7 @@
   "{n} arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.": "{n} arco scritto come G2/G3: file più corto; fai prima un taglio a vuoto se questa macchina non ha mai eseguito archi.|{n} archi scritti come G2/G3: file più corto; fai prima un taglio a vuoto se questa macchina non ha mai eseguito archi.",
   "{n} changes since the last save: click to compare": "{n} modifiche dall'ultimo salvataggio: clicca per confrontare",
   "{n} closed shapes selected.": "{n} forma chiusa selezionata.|{n} forme chiuse selezionate.",
+  "{n} closed shapes: too many to look for joints while importing. To fit joints, select the parts and use Modify > Fit joints.": "{n} forme chiuse: troppe per cercare gli incastri durante l'importazione. Per adattare gli incastri, seleziona le parti e usa Modifica forme > Fit joints.",
   "{n} corners were too tight for that size and got the largest that fits.": "{n} angolo era troppo stretto per quella misura e ha avuto la più grande possibile.|{n} angoli erano troppo stretti per quella misura e hanno avuto la più grande possibile.",
   "{n} cutter changed": "{n} fresa cambiata",
   "{n} cutter edited": "{n} fresa modificata",

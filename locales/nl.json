@@ -1124,6 +1124,7 @@
   "{n} T-bones added.": "{n} T-bone toegevoegd.|{n} T-bones toegevoegd.",
   "{n} arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.": "{n} boog als G2/G3 geschreven voor een korter bestand. Voer eerst een droogloop uit als deze machine nog nooit bogen heeft gefreesd.|{n} bogen als G2/G3 geschreven voor een korter bestand. Voer eerst een droogloop uit als deze machine nog nooit bogen heeft gefreesd.",
   "{n} closed shapes selected.": "{n} gesloten vorm geselecteerd.|{n} gesloten vormen geselecteerd.",
+  "{n} closed shapes: too many to look for joints while importing. To fit joints, select the parts and use Modify > Fit joints.": "{n} gesloten vormen: te veel om bij het importeren naar verbindingen te zoeken. Om verbindingen aan te passen, selecteer de onderdelen en gebruik Wijzigen > Fit joints.",
   "{n} corners were too tight for that size and got the largest that fits.": "{n} hoek was te krap voor deze maat en kreeg de grootst passende maat.|{n} hoeken waren te krap voor deze maat en kregen de grootst passende maat.",
   "{n} cutters edited": "{n} frees bewerkt|{n} frezen bewerkt",
   "{n} cutting moves asked for more than the machine's top speed on an axis; the time estimate holds them down to it, as the controller does.": "{n} freesbeweging vroeg meer dan de maximale snelheid van een as. De tijdschatting begrenst de snelheid net als de besturing.|{n} freesbewegingen vroegen meer dan de maximale snelheid van een as. De tijdschatting begrenst de snelheid net als de besturing.",

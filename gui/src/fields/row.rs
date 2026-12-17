@@ -631,7 +631,7 @@ fn help_text(tip: Option<&str>, why: Option<&str>) -> String {
 }
 
 /// Shows `text` beside `rect` for as long as this is called each frame (help for a control that has keyboard focus).
-fn focus_help(ui: &Ui, id: egui::Id, rect: egui::Rect, text: &str) {
+pub(crate) fn focus_help(ui: &Ui, id: egui::Id, rect: egui::Rect, text: &str) {
     egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), id, rect).show(|ui| {
         ui.label(text);
     });

@@ -159,3 +159,50 @@ fn larger_text_gets_a_wider_field_not_smaller_text() {
     }
     assert!(w[1] > w[0] * 1.3, "{w:?}");
 }
+
+/// A field drawn narrower than its text needs (a caller that gives too little room) clips the text at the field's edge: the
+/// value keeps every decimal and its font size, it is never shrunk to fit.
+#[test]
+fn a_field_too_narrow_clips_its_text_and_never_shrinks_it() {
+    crate::widgets::set_mm_decimals(2);
+    let ctx = styled(FONT_1);
+    let mut font = 0.0;
+    let mut x = 999.99;
+    let texts = frames(&ctx, 360.0, false, false, |ui| {
+        font = egui::TextStyle::Button.resolve(ui.style()).size;
+        let need = need_width(ui, LENGTH, x);
+        let _ = crate::widgets::num_whole(ui, need - 24.0, &mut x, 0.01, 1000.0, 2, Some(1.0));
+    });
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    let t = &texts[0];
+    assert_eq!(t.text, "999.99", "every decimal stays");
+    assert_eq!(t.size, font, "the field's own font, not a smaller one");
+    assert!(
+        t.rect.left() < t.field.left(),
+        "the text {:?} is wider than the field {:?}",
+        t.rect,
+        t.field
+    );
+    assert_eq!(
+        t.clip, t.field,
+        "what does not fit is clipped at the field's edge"
+    );
+}
+
+/// A length with no maximum (an open limit such as a clearing pass's) measures as the most digits, and does not overflow.
+#[test]
+fn an_open_limit_measures_as_the_most_digits() {
+    let ctx = styled(FONT_1);
+    let mut w = [0.0_f32; 2];
+    let open = FieldKind::Length {
+        min: f64::NEG_INFINITY,
+        max: f64::INFINITY,
+        speed: 0.25,
+        decimals: 2,
+    };
+    let _ = frames(&ctx, 360.0, false, false, |ui| {
+        w[0] = need_width(ui, open, 1.0);
+        w[1] = need_width(ui, LENGTH, 1.0);
+    });
+    assert!(w[0].is_finite() && w[0] >= w[1], "{w:?}");
+}

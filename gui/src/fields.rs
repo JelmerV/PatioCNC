@@ -140,9 +140,11 @@ pub fn value(
             } else {
                 let mut pick = sel;
                 let text = opts.get(sel).map_or("", |o| tr(o.label));
+                let shown = crate::widgets::combo_elide(ui, text, size[0]);
+                let cut = shown != text;
                 let r = egui::ComboBox::from_id_salt(id)
                     .width(size[0])
-                    .selected_text(crate::widgets::combo_elide(ui, text, size[0]))
+                    .selected_text(shown)
                     .show_ui(ui, |ui| {
                         for (i, o) in opts.iter().enumerate() {
                             let r = ui.selectable_value(&mut pick, i, tr(o.label));
@@ -152,6 +154,8 @@ pub fn value(
                         }
                     })
                     .response;
+                // a choice cut short is readable in full on hover and while the box has keyboard focus
+                let r = if cut { full_text(ui, r, text) } else { r };
                 (r, (pick != sel).then(|| FieldValue::Choice(opts[pick].key)))
             }
         }
@@ -177,8 +181,8 @@ pub fn value(
                         ui.selectable_value(&mut pick, Some(t.id.clone()), t.name.as_str());
                     }
                 })
-                .response
-                .on_hover_text(full);
+                .response;
+            let r = full_text(ui, r, &full);
             (r, (pick != *cur).then_some(FieldValue::Tool(pick)))
         }
         (FieldKind::Text { max_chars }, FieldValue::Text(t)) => {
@@ -194,6 +198,14 @@ pub fn value(
         // the caller pairs a kind with its own value
         _ => (ui.label(""), None),
     }
+}
+
+/// `r` with `text` as help on hover and, while it has keyboard focus, beside it: the whole of a name cut short in a drop-down.
+pub fn full_text(ui: &Ui, r: egui::Response, text: &str) -> egui::Response {
+    if r.has_focus() && !r.hovered() {
+        row::focus_help(ui, r.id.with("full"), r.rect, text);
+    }
+    r.on_hover_text(text)
 }
 
 /// The length control of a [`FieldKind::Length`] (any other kind: a length with no limits), editing `v` in mm.

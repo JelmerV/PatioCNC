@@ -82,6 +82,8 @@ pub struct Chrome {
     pub banner_level: Option<(Level, String)>,
     /// A message for the status bar, taken (and shown for a few seconds) the next time it is drawn.
     pub note: Option<String>,
+    /// Preview actions are valid only for the revision and selection just imported.
+    pub import_offers: Option<(u64, Selection, Vec<patiocnc_core::imports::passes::Preview>)>,
     /// Sentences of the banner that describe the state of a drawing, with the condition that makes each obsolete: they leave the
     /// banner as soon as the problem is fixed.
     pub notes: Vec<(NoteUntil, String)>,
@@ -180,6 +182,7 @@ impl Chrome {
                 .and_then(|d| crate::crash::pending_report(&d)),
             banner_level: None,
             note: None,
+            import_offers: None,
             notes: Vec::new(),
             empty_ops: Vec::new(),
             esc_request: false,
@@ -222,6 +225,7 @@ impl Chrome {
 
     /// Shows `msg` in the banner at the given level.
     pub fn say(&mut self, level: Level, msg: String) {
+        self.import_offers = None;
         self.banner_level = Some((level, msg.clone()));
         self.error = Some(msg);
     }

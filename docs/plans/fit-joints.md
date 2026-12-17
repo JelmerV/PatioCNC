@@ -135,7 +135,7 @@ settings directly, not through a form. Copies are loose (as the box); a Part mad
   record and the fitted shapes as one undo step.
 - **Overlay** `joints`: the detected features of the selected fitted set, coloured by kind, dimmed when off, red with the
   reason when not adjustable; hovering shows the measure and its mates.
-- **Import pass** (after Ext 6): an import whose shapes hold at least one thickness group with enabled features offers
+- **Import pass** (Ext 6): an import whose shapes hold at least one thickness group with enabled features offers
   "Fit joints to the stock" (never applied automatically).
 
 Done in J5 (`src/tools/fit_joints.rs`, `src/tools/fit_joints/found.rs`, `gui/src/fitjoints.rs`,
@@ -145,13 +145,11 @@ fitted set it shows the saved settings and OK refits it (`refit_set`). One form 
 on/off and a preset fit are chosen in the window's "Joints one by one" list, by key (every copy follows), and are kept as
 a form value the renderer leaves out (`settings::When::Own`). Not yet: clicking a feature in the drawing to switch it (a
 canvas session would take clicks from selection) and a custom clearance per feature. The overlay colours kinds with the
-operation hues; dashed and dimmed when left as drawn, the error colour when not adjustable or refused. The import offer
-waits for Ext 6.
+operation hues; dashed and dimmed when left as drawn, the error colour when not adjustable or refused. The import offer opens this same tool from the import banner.
 
 ## Decisions
 
-- **S1 Where it applies.** On any closed shapes, through the tool; plus the import offer once Ext 6 has import
-  passes.
+- **S1 Where it applies.** On any closed shapes, through the tool; plus the import offer through Ext 6 import passes.
 - **S2 What a fitted set saves.** The drawn design (original outlines) in the record, so refits never drift. It
   doubles the saved points of a fitted design; the alternative (refit from the current shapes) drifts with rounding.
 - **S3 Fit presets.** Slotfit's router values (press 0.00, snug +0.10, slip +0.20, loose +0.40 mm).
@@ -171,6 +169,6 @@ Each one PR, in order. J1–J3 are core only (no GUI, no file format); J4 needs 
 | J3 adjustment | J2 | `src/fit_joints/{adjust,moves}.rs` | box sample refitted to 4 mm: every slot width `4 + clearance`, finger depth 4, untouched segments identical; anchors; a conflict rolls back its joint with the reason; deterministic output |
 | J4 generator and record | J3, generators 5f and 5g | `src/generators/fit_joints.rs`, `src/model.rs` (record variant) | thickness change refits from the drawn design in one undo step, ids kept; round trip 3 → 4 → 3 mm gives the drawing back; hand edit detaches; record round-trips |
 | J5 tool, overlay | J4 | `src/tools/fit_joints.rs`, `gui/src/canvas/overlays/joints.rs`, toolhost form | tool contract tests (E1, E2); overlay memo; screenshots of the window and overlay in both themes |
-| J6 later | J5 | — | captive nuts, position links, blind housings, corner allowance and `auto` relief placement, the import offer |
+| J6 later | J5 | — | captive nuts, position links, blind housings, corner allowance and `auto` relief placement |
 
 Rollback: J1–J3 add a module nothing else calls; J4 and J5 are one registry entry and one tool entry each.

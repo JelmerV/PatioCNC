@@ -145,5 +145,6 @@ pub fn read(path: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+pub mod passes;
 #[cfg(test)]
 mod tests;

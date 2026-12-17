@@ -8,6 +8,8 @@
   " It replaced the relief the project had.": " Ha sostituito il rilievo che il progetto aveva.",
   " and waits {s} s": " e aspetta {s} s",
   " at {rpm} rpm": " a {rpm} giri/min",
+  "Design thickness {mm} mm. Minimum joint confidence {pct}%. Check the thickness before fitting. Only enabled, adjustable joints can change.": "Spessore di progetto {mm} mm. Affidabilità minima degli incastri {pct}%. Controlla lo spessore prima di adattare gli incastri. Possono cambiare solo gli incastri attivi e regolabili.",
+  "Fit joints to the stock": "Adatta gli incastri al grezzo",
   "The file exceeds the 128 MiB import limit.": "Il file supera il limite di importazione di 128 MiB.",
   "Unsupported file format.": "Formato di file non supportato.",
   "\"added\" marks libraries you already have.": "\"aggiunta\" segna le librerie che hai già.",

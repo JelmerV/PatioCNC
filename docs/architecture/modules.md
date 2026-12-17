@@ -40,6 +40,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `shapes::LinkedOffset` | Resolves an inset or outset from the current drawing by stable source ID. |
 | `arcs` | Fits runs of short cuts as arcs, on the numbers as the post writes them. |
 | `trim`, `cleanup` | Trim and Extend; Clean up for imported drawings. |
+| `imports`, `imports::passes` | Add a core decoder and one `FORMATS` entry for a new drawing, pixel image or mesh. Registration order breaks probe ties within a suffix. The first matching extension determines the dialog family. `PASSES` inspects immutable drawings in order and returns findings with optional previews. |
 | `svg`, `dxf`, `bitmap`, `text`, `linetext`, `backdrop` | Importers, font outlines, single-line text, the picture behind the drawing. |
 | `drawing_export` | Export of the 2D contours in millimetres. |
 | `joints`, `nest`, `surface` | Dogbones, finger joints and box plates; nesting on the stock; the Surface tool. |
@@ -92,7 +93,7 @@ core; it decides nothing that changes the project.
 | Tool windows | Tools with a window of their own are registered adapters in `app/tool_windows.rs` (`WINDOWS`, each with why it stays): `tile_fill`, `array`, `surface`, `reliefgen`. Not tools, by design: `text` and `editpoints` (canvas modes, step 4c), `trace`, `imagechoice`, `model3d` and `picrelief` (importers, step 6). |
 | Managers | `toolmgr`, `machmgr`, `toolpick`, `posttab`, `racktab`, `testpost`, `postask`, `machimport`. |
 | Panels and cues | `objlist`, `histui`, `multiopui`, `startpt`, `layers`, `usedby`, `opdrag`, `presetui`, `hoverlink`, `cutcues`, `checkui`, `osnap`, `dynin`, `commands`. |
-| Files | `backup` (app setup export/import), `clipboard` (pasting artwork and pictures). |
+| Files | `app/import` binds catalogue filters, dispatch, placement and preview actions.  `backup` (app setup export/import), `clipboard` (pasting artwork and pictures). |
 | Questions | `delask`, `groupask`, `compareui`, `wsui`, `setup`, `tour`, `exportui`, `timeui`, `units`. |
 | Shell | `icons`, `theme`, `widgets`, `csd`, `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
 | Tests only | `audit` (every dialog in every size and unit, machine-manager walk-through), `fuzz`, `perf`, `walkthrough`, `tips`, `gallery` (component gallery page). |

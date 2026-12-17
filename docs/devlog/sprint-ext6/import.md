@@ -9,3 +9,11 @@ Base 4ba180ac. Session 1A owns file import, offers and check registration. No ch
 - Clipboard SVG and bitmap bypass path matching. SVG, DXF and traced outlines reach place_import. Explicit origin wins over centring and oversized lower-left alignment. Document places one selected group and reuses layers. Parser warnings, empty imports, marked open ends and oversized stock notes appear in the banner. Read and parse failures precede placement.
 - ImageChoice previews before trace, centred backdrop or photo. ModelTool remembers orientation per format before centred, scaled relief placement. Cancellation leaves the document alone.
 - checks::drawing feeds document memos. checks::run feeds output and plug checks. The final-text verifier reads independently.
+
+## Implementation and evidence
+
+1. [Catalogue](https://github.com/JelmerV/PatioCNC/pull/197) at 9ba4cf5e. The two GUI characterization tests passed before replacement. Four core import tests and workspace Clippy passed during the increment. Startup now recognizes pictures. Path reads are limited to 128 MiB plus one sentinel byte. Model content still uses the mesh parser's sniffing and the suffix still selects orientation preferences.
+2. [Checks](https://github.com/JelmerV/PatioCNC/pull/198) at c009262c. Workspace check passed. The two CAM registrations preserve limits before simulation and expand cutting instances once. Drawing checks still see unexpanded parts. R4.1 can consume these typed findings and separate verifier results without routing final text through CAM.
+3. Offers use the existing action catalogue and tool host. The box sample contains open lines, so its original import gets cleanup only. Tests prepare a separate closed input to prove fitting, manual thickness, cancellation and undo. No cleanup or fitting runs as an edit during import.
+
+The image already had a working Cargo cache. The Linux setup script could not install missing system packages without sudo. GUI coverage uses headless egui.

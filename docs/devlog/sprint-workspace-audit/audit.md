@@ -103,7 +103,7 @@ the finding. Otherwise it names a follow-up outside the layout work (core checks
   - **F.** The Export checks show "No warnings: nothing too deep…", while the 3D shows the letters cut through the board.
   - **F.** Agent A saw the same with 12 mm; agent B saw a Pocket preset at full depth.
   - **F.** Root cause in code: `new_op_params` in `src/shapes/ops.rs` copies the last operation's parameters and resets depth only
-    for Draw and for a pen-to-cutter change.
+    for Draw, a pen-to-cutter change and Photo (1.5 mm).
 - Who: everyone, beginners most. **Impact:** a ruined part, or a part that comes loose and is thrown when it should only have been engraved.
 - Recommendation:
   - A new operation's depth should come from its kind and not from the previous operation (product follow-up; the doc comment
@@ -121,7 +121,7 @@ the finding. Otherwise it names a follow-up outside the layout work (core checks
 - Evidence:
   - **F.** No finding appears.
   - **F.** `src/checks.rs` raises `TooDeep` only when `flute > 0`. All eight starter tools in the assistant's library have no
-    flute length (checked in `tool-libraries.json`).
+    flute length: `tool()` in `src/toollib.rs` seeds every tool with `flute: 0.0`.
 - Who: beginners with the starter library. **Impact:** a broken cutter, or a holder that rubs the work.
 - Recommendation:
   - Give the starter tools real cutting lengths.
@@ -140,7 +140,8 @@ the finding. Otherwise it names a follow-up outside the layout work (core checks
   - **F.** The dialog does not scroll, and Return and Tab do nothing.
   - **F.** Seen in F1, F3 and F6. Agents finished only by resizing the window to 800–900 px.
 - Who: the laptop users the plan names as its target. **Impact:** export cannot be completed by pointer at the size the plan promises.
-- Recommendation: a scrolling body with pinned buttons, which is the dialog rule of the [standards](../../engineering/interface.md).
+- Recommendation: a scrolling body with pinned buttons. The dialog breaks rule 6 of the [standards](../../engineering/interface.md)
+  ("Every screen works at 1354 × 640 and at a 1.5 text scale").
   This needs no layout decision and could be fixed before U4b. Owner: U4b, or a standalone fix.
 
 ![Export review at 640 px: no buttons](../../images/workspace/audit/p1-export-dialog-640.png)
@@ -157,10 +158,13 @@ the finding. Otherwise it names a follow-up outside the layout work (core checks
 
 ![Gate omits the skipped outline](../../images/workspace/audit/p1-skipped-outline-not-in-gate.png)
 
-**P1-3. Hiding an object also hides its toolpath, but the object is still cut.**
+**P1-3. Hiding a drill point hides every sign of its hole, but the hole is still drilled.**
 - Repro: hide one drill circle or its layer in Objects.
 - Evidence:
-  - **F.** Its marker and path vanish from the canvas, but the G-code drills all four holes.
+  - **F.** Its marker vanishes from the canvas (a drill's path is a plunge with no extent on the plan), but the G-code drills
+    all four holes.
+  - **F.** In code, hiding skips only the shape (`gui/src/canvas/render.rs`); the toolpath overlay has no filter for hidden
+    shapes, so a Profile's or Pocket's path should stay drawn. Not retested with those kinds.
   - **F.** A note says "Hidden layers and objects are still cut", and the export summary repeats it.
   - **J.** The canvas contradicts the note.
 - Who: anyone who tidies the drawing. **Impact:** a cut the person believes was removed.
@@ -169,13 +173,13 @@ the finding. Otherwise it names a follow-up outside the layout work (core checks
 
 ![Hidden circle: toolpath gone, still drilled](../../images/workspace/audit/p1-hidden-object-toolpath-hidden.png)
 
-**P1-4. The eye in the Export list hides an operation from the preview only, with no tooltip.**
+**P1-4. The eye in the Export list hides an operation from the preview only; its tooltip does not say it is still exported.**
 - Evidence:
   - **F.** "1 operation hidden" shows the simulation at 17:36, while the status bar says 22:31.
   - **F.** The review and the file still contain the Pocket, with no note.
   - **H.** People will use the eye to skip an operation.
 - Recommendation:
-  - Add a tooltip saying "Hide from preview; still exported".
+  - Extend the tooltip ("Shown in the 3D preview. Click to hide it") to say the operation is still exported.
   - Add a line in the review when a hidden operation is exported.
   - A real skip is Q1.
 - Owner: U4b, product Q1.
@@ -195,12 +199,15 @@ the finding. Otherwise it names a follow-up outside the layout work (core checks
 
 ![Export anyway as primary](../../images/workspace/audit/p1-export-anyway-primary.png)
 
-**P1-6. At text scale 1.25 and above, the operations panel disappears at 1354 and 1920 wide.**
+**P1-6. At text scale 1.25 and above, the operations panel disappears at 1354 wide.**
 - Evidence:
-  - **F.** At scale 1.25 and above the operations panel is missing at 1354 wide (matrix table above).
+  - **F.** At scale 1.25 and above the operations panel is missing at 1354 wide (matrix table above). Both panels fit at
+    1920: `fit_panels` needs 520 + 834 × scale px, 1563 at 1.25 and 1771 at 1.5.
+  - **F.** The way back is weak: the header's operations toggle shows as off, and its tooltip offers to show the panel in
+    place of the project panel (`gui/src/csd.rs`).
   - **F.** At scale 1.5 and 1354 × 640, the Stock Height field is clipped, *Export G-code…* folds away, "What this will do"
     is entirely below the fold and the status bar is clipped.
-- Who: the 125–150 % laptop users of goal 2. **Impact:** the main panel of the Operations stage is gone, with no visible way back.
+- Who: the 125–150 % laptop users of goal 2. **Impact:** the main panel of the Operations stage is gone; getting it back costs the project panel.
 - Recommendation: W10 as approved; U1a's "opens over the canvas from its header toggle".
 
 ### P2: repeated confusion, extra interaction, lost workspace
@@ -259,7 +266,7 @@ This is judgement: the evidence supports or weakens a decision, and **no decisio
 | W7 two-way navigator switch | Not exercised | No evidence |
 | W8 one Checks list | Six surfaces; immovable window; badge counts 1 of 3; skipped paths only in Notes | Supported; **reconsider scope**: the list must include what is now only an info note (P1-2), and the gate's primary action (P1-5) |
 | W9 status bar zones | S8 confirmed; time not greyed while stale | Supported |
-| W10 navigator gives way first | Today the operations panel goes first at scale ≥ 1.25, even at 1920 | Strongly supported |
+| W10 navigator gives way first | Today the operations panel goes first at scale ≥ 1.25 at 1354 wide; the header toggle swaps it for the project panel | Strongly supported |
 | W11 one Add-operation gallery | Nine buttons in three rows; the Design entry is a dead end with no operations | Supported; the gallery must also work from Design (P2-5) |
 | W12 Advanced as a filter | Air cut needs Advanced plus 3 scrolls; not otherwise tested | Weak evidence |
 | W13 active operation holds the inspector | Panel scrolled back to op 1 on a shape click | Supported |

@@ -71,6 +71,8 @@ fn ordinary_jobs_raise_nothing() {
     ] {
         let mut d = proj(k, depth);
         d.machine = None;
+        // a tool whose cutting length is known and reaches (with none set, a through cut past three diameters is asked about)
+        d.tools[0].flute = 15.0;
         assert_eq!(kinds(&d), vec![], "{k}");
     }
 }
@@ -82,6 +84,40 @@ fn a_tool_that_is_too_short_for_the_depth_is_found() {
     assert!(kinds(&d).contains(&Kind::TooDeep));
     d.tools[0].flute = 12.0;
     assert!(!kinds(&d).contains(&Kind::TooDeep));
+}
+
+/// An end mill whose cutting length is not set raises the too-deep finding only past three diameters (it raised nothing at
+/// any depth); a V-bit with no length set does not.
+#[test]
+fn an_end_mill_with_no_cutting_length_is_asked_about_past_three_diameters() {
+    for (dia, depth, shape, want) in [
+        (2.0, 6.5, "flat", true),
+        (2.0, 5.5, "flat", false),
+        (2.0, 6.5, "ball", true),
+        (2.0, 6.5, "vbit", false),
+    ] {
+        let mut d = proj("pocket", depth);
+        d.tools[0].flute = 0.0;
+        d.tools[0].dia = dia;
+        d.tools[0].shape = shape.into();
+        let o = generate(&d, Units::Metric).unwrap();
+        let deep: Vec<Finding> = run(&d, &o)
+            .into_iter()
+            .filter(|f| f.kind == Kind::TooDeep)
+            .collect();
+        assert_eq!(
+            !deep.is_empty(),
+            want,
+            "{shape} Ø{dia} at {depth}: {deep:?}"
+        );
+        if want {
+            assert!(
+                deep[0].msg.contains("cutting length is not set"),
+                "{}",
+                deep[0].msg
+            );
+        }
+    }
 }
 
 #[test]

@@ -475,6 +475,10 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
     findings
 }
 
+/// How deep an end mill whose cutting length is not set may cut, in diameters, before the too-deep check asks about its flutes
+/// (maintainer decision on workspace audit P0-2): common end mills cut about three diameters deep.
+const UNKNOWN_FLUTE_DIAS: f64 = 3.0;
+
 fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
     let mut found = Vec::new();
     let t_stock = data.stock.t;
@@ -502,10 +506,25 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
         let Some(t) = tool_of(data, op, ToolRole::Main) else {
             continue;
         };
+        let tool = if t.name.is_empty() {
+            tr("tool")
+        } else {
+            &t.name
+        };
         if t.flute > 0.0 && -z > t.flute + 0.01 {
             let m = &out.moves[i];
             found.push(Finding { clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
-                msg: tr_f("{op} cuts {d} mm deep, but the {tool} has a cutting length of {flute} mm: the shank would rub the work.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &if t.name.is_empty() { tr("tool") } else { &t.name }), ("flute", &format!("{:.1}", t.flute))]) });
+                msg: tr_f("{op} cuts {d} mm deep, but the {tool} has a cutting length of {flute} mm: the shank would rub the work.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("flute", &format!("{:.1}", t.flute))]) });
+        } else if t.flute <= 0.0
+            && matches!(t.shape.as_str(), "flat" | "ball" | "bull")
+            && t.dia > 0.0
+            && -z > UNKNOWN_FLUTE_DIAS * t.dia + 0.01
+        {
+            // the cutting length is not set (the starter tools have none): an end mill this deep for its size may well be past its
+            // flutes, so say so rather than nothing
+            let m = &out.moves[i];
+            found.push(Finding { clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
+                msg: tr_f("{op} cuts {d} mm deep with the {tool}, more than {n} times its diameter, and its cutting length is not set: check that the flutes reach, or set the cutting length in the tool library.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("n", &UNKNOWN_FLUTE_DIAS)]) });
         }
     }
     if let Some((z, i)) = lowest {

@@ -58,7 +58,7 @@
   "A divider came out in pieces: try a different finger width.": "",
   "A downcut bit packs the chips into the slot in this material: an upcut or O-flute cutter clears them better.": "",
   "A file for each run of operations with the same tool: change the tool between files, not in the middle.": "",
-  "A fitted set of {n} shapes was changed by hand: its joints were not fitted again.": "",
+  "A fitted set of {n} shapes was changed since it was fitted: its joints were not fitted again.": "",
   "A flat top at the full height, with straight sides": "",
   "A flat top with a rounded rim": "",
   "A framed sign with a V-engraved diamond pattern and a contrasting PatioCNC logo inlay": "",

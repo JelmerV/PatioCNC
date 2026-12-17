@@ -228,7 +228,7 @@ fn a_hand_edit_of_one_member_detaches_the_set_with_a_note() {
     let note = thickness(&mut doc, 4.0);
     assert_eq!(
         note.as_deref(),
-        Some("A fitted set of 6 shapes was changed by hand: its joints were not fitted again.")
+        Some("A fitted set of 6 shapes was changed since it was fitted: its joints were not fitted again.")
     );
     let d = doc.data();
     assert_eq!(record(d, key), None, "detached");

@@ -530,8 +530,8 @@ pub(crate) fn refit(
             }),
             notes: vec![tr_n(
                 rec.design.len() as u64,
-                "A fitted set of {n} shape was changed by hand: its joints were not fitted again.",
-                "A fitted set of {n} shapes was changed by hand: its joints were not fitted again.",
+                "A fitted set of {n} shape was changed since it was fitted: its joints were not fitted again.",
+                "A fitted set of {n} shapes was changed since it was fitted: its joints were not fitted again.",
             )],
             ..RegenPlan::default()
         });

@@ -148,3 +148,57 @@ fn a_typed_value_costs_one_detection_and_one_fit_for_the_plan_and_the_window_tog
         deeper
     );
 }
+
+#[test]
+fn moving_the_selected_set_places_its_marks_again_without_detecting_or_fitting() {
+    use crate::commands::{modify, tools::commit, translate_selection};
+    use crate::tools::ShapeTool;
+    let mut doc = sample();
+    let v = Values::defaults(FIELDS);
+    let plan = FIT_JOINTS.plan(&ToolContext::of(&doc), &v).unwrap();
+    commit(&mut doc, &plan).unwrap();
+    let sel = doc.selection().clone();
+    // the overlay's marks of the selected set, and the window's while it edits the set
+    let at = |doc: &crate::document::Document| {
+        (
+            found(doc.data(), &sel, None).unwrap(),
+            found(doc.data(), &sel, Some(&v)).unwrap(),
+        )
+    };
+    let (first, _) = at(&doc);
+    let (d, a) = runs();
+    // each frame of a drag is an edit: a nudge, a move, a turn, a mirror of the whole set
+    for step in 0..6 {
+        match step {
+            0..=2 => {
+                translate_selection(&mut doc, &sel, 1.5, -0.25).unwrap();
+            }
+            3 => {
+                modify::rotate(&mut doc, &sel, [0.0, 0.0], 33.0).unwrap();
+            }
+            4 => {
+                modify::mirror(&mut doc, &sel, true).unwrap();
+            }
+            _ => {
+                translate_selection(&mut doc, &sel, -40.0, 12.0).unwrap();
+            }
+        }
+        let (set, edited) = at(&doc);
+        assert_eq!(set.lost, None, "step {step}");
+        assert!(set.marks.iter().all(|m| !m.lines.is_empty()), "step {step}");
+        assert_ne!(
+            set.marks, first.marks,
+            "step {step}: where the set stands now"
+        );
+        assert_eq!(set.rows, first.rows);
+        assert_eq!(edited.rows, first.rows);
+    }
+    assert_eq!(runs(), (d, a), "nothing detected or fitted again");
+    // a change of what the fit reads does fit again
+    let mut s = doc.data().stock.clone();
+    s.t = 5.0;
+    crate::commands::project::set_stock(&mut doc, s, false).unwrap();
+    at(&doc);
+    assert_eq!(runs().0, d, "the design is the same");
+    assert!(runs().1 > a);
+}

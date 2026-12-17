@@ -255,7 +255,9 @@ impl App {
 
     /// The joints of the selection, for the joints overlay and the Fit joints window: those of the fitted set it is, or,
     /// while the window is open, of its shapes with the window's settings. Found again per edit, selection or setting, never
-    /// per frame (detection is expensive).
+    /// per frame; and an edit that leaves the design and the settings alone (the set moved, turned or nudged, another
+    /// shape changed) only places the marks again: core keeps the last detections and fits
+    /// (`generators::fit_joints::memo`), so a drag of the selected set detects and fits nothing.
     pub fn joint_marks(&mut self) -> Joints {
         use patiocnc_core::tools::fit_joints;
         // on a selection too large to preview the window's settings are not tried out: a fitted set shows its own, and

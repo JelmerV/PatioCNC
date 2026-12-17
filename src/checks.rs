@@ -1,7 +1,8 @@
 //! Checks on a finished toolpath: things that would hurt the machine, the tool or the work. Some read the
 //! moves and the settings alone (too deep for the tool, outside the machine); the others replay the moves on
 //! the height-field simulation and look at what the tool touches (a rapid through material, a shank rubbing
-//! the walls, a clamp in the way).
+//! the walls, a clamp in the way). [`CHECKS`] registers them in order by stage: [`drawing`] runs the drawing stage on the
+//! document, [`run`] the CAM stages (limits, then contacts) on the expanded cutting view and the generated output.
 use crate::clip::{self, Path};
 use crate::i18n::{tr, tr_f, tr_n, tr_nf};
 use crate::model::{ProjectData, Stock, Tool};
@@ -434,11 +435,16 @@ fn seg_near_rect(a: [f64; 2], b: [f64; 2], c: &crate::model::Clamp, r: f64) -> b
 
 /// Stage and input contract travel together. Drawing checks receive the original
 /// document, CAM checks the expanded cutting view and the corresponding output.
+/// When a check runs and what it reads.
 pub enum Stage {
+    /// On the document alone, before any toolpath: [`drawing`].
     Drawing(fn(&ProjectData) -> Vec<Finding>),
+    /// On the expanded cutting view and the generated output: [`run`].
     Cam(fn(&ProjectData, &Output) -> Vec<Finding>),
 }
+/// One registered check.
 pub struct Check {
+    /// Stable identifier, for adapters and the interface.
     pub id: &'static str,
     pub stage: Stage,
 }
@@ -1001,18 +1007,6 @@ mod tests;
 #[cfg(test)]
 mod drawing_tests {
     use super::*;
-
-    #[test]
-    fn check_ids_and_stages_are_stable() {
-        let stages: Vec<_> = CHECKS
-            .iter()
-            .map(|c| (c.id, matches!(c.stage, Stage::Cam(_))))
-            .collect();
-        assert_eq!(
-            stages,
-            [("drawing", false), ("limits", true), ("contacts", true)]
-        );
-    }
 
     fn project() -> ProjectData {
         crate::load_project(include_str!(

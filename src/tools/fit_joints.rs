@@ -19,7 +19,8 @@ use super::{
 use crate::fit_joints::{self as joints, DepthAnchor, Fit, Override, Settings, WidthAnchor};
 use crate::generators::fit_joints::{self as fitted, FitParams, SetGroup, Target};
 use crate::i18n::{n_, tr, tr_n, tr_nf};
-use crate::model::{Generated, LoopData};
+use crate::model::{Generated, LoopData, ProjectData};
+use crate::selection::Selection;
 use crate::settings::{
     Choice, DefaultValue, FieldContext, FieldError, FieldKind, FieldSpec, FieldValue, Values, When,
 };
@@ -571,6 +572,25 @@ pub(crate) fn closed<'a>(ctx: &ToolContext<'a>) -> Vec<&'a LoopData> {
         .collect()
 }
 
+/// Why the closed shapes `shapes` of the selection `sel` of `d` cannot become a fitted set (a translation key): a linked
+/// result, a locked layer or drawing, or a placed text. One rule for the tool and for `commands::fit_joints::fit_selection`.
+pub(crate) fn refusal(
+    d: &ProjectData,
+    sel: &Selection,
+    shapes: &[&LoopData],
+) -> Option<&'static str> {
+    if let Some(why) = reshape_refusal(d, sel) {
+        return Some(why);
+    }
+    let text = |l: &&LoopData| {
+        l.grp
+            .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()))
+    };
+    shapes.iter().any(text).then_some(n_(
+        "A placed text cannot be fitted: its letters follow its words.",
+    ))
+}
+
 impl TypedTool for FitJoints {
     type Params = Params;
 
@@ -590,18 +610,8 @@ impl TypedTool for FitJoints {
         if shapes.is_empty() {
             return Err(Unavailable::Needs(DESCRIPTOR.needs));
         }
-        if let Some(why) = reshape_refusal(ctx.data, ctx.selection) {
+        if let Some(why) = refusal(ctx.data, ctx.selection, &shapes) {
             return Err(Unavailable::Refused(why));
-        }
-        let d = ctx.data;
-        let text = |l: &&LoopData| {
-            l.grp
-                .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()))
-        };
-        if shapes.iter().any(text) {
-            return Err(Unavailable::Refused(n_(
-                "A placed text cannot be fitted: its letters follow its words.",
-            )));
         }
         Ok(())
     }

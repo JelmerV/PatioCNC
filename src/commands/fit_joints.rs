@@ -33,24 +33,15 @@ pub struct FitReport {
     pub refused: usize,
 }
 
-/// Why the selected shapes cannot become a fitted set, if they cannot.
-fn refuse(d: &ProjectData, shapes: &[&LoopData]) -> Option<&'static str> {
+/// Why the closed shapes `shapes` of the selection `sel` cannot become a fitted set, if they cannot: what the Fit joints
+/// tool refuses (`tools::fit_joints::refusal`).
+fn refuse(d: &ProjectData, sel: &Selection, shapes: &[&LoopData]) -> Option<&'static str> {
     if shapes.is_empty() {
         return Some(tr(
             "Select the closed shapes of a design to fit its joints.",
         ));
     }
-    if let Some(why) = shapes.iter().find_map(|l| crate::why::reshape(d, l)) {
-        return Some(tr(why));
-    }
-    let text = |l: &&LoopData| {
-        l.grp
-            .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()))
-    };
-    shapes
-        .iter()
-        .any(text)
-        .then(|| tr("A placed text cannot be fitted: its letters follow its words."))
+    crate::tools::fit_joints::refusal(d, sel, shapes).map(tr)
 }
 
 /// Fit joints: the closed shapes of `sel` (drawn, imported, or the shapes of an earlier fitted set as they are now) become a
@@ -69,7 +60,7 @@ pub fn fit_selection(
             .filter_map(|i| w.loops.get(i))
             .filter(|l| l.closed() && l.pt.is_none())
             .collect();
-        if let Some(why) = refuse(w, &shapes) {
+        if let Some(why) = refuse(w, sel, &shapes) {
             return Err(why.to_string());
         }
         let shapes: Vec<LoopData> = shapes.into_iter().cloned().collect();

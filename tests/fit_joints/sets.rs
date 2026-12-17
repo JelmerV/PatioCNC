@@ -404,3 +404,51 @@ fn fitting_a_fitted_set_again_starts_from_its_shapes_as_they_are_and_nothing_is_
     }
     assert_eq!(doc.history().undo_len(), steps);
 }
+
+#[test]
+fn the_command_refuses_what_the_tool_refuses() {
+    use patiocnc_core::tools::fit_joints::FIT_JOINTS;
+    use patiocnc_core::tools::{ShapeTool, ToolContext, Unavailable};
+    // a locked layer, and a locked drawing (an import's group)
+    let lock_layer = |d: &mut ProjectData| {
+        d.layers = vec![patiocnc_core::model::Layer {
+            id: patiocnc_core::ids::LayerId::FIRST,
+            name: "Layer 1".into(),
+            color: String::new(),
+            hidden: false,
+            locked: true,
+        }];
+    };
+    let lock_drawing = |d: &mut ProjectData| {
+        d.groups.push(patiocnc_core::model::ShapeGroup {
+            id: 7,
+            name: "box.svg".into(),
+            locked: true,
+            text: None,
+            linked: None,
+            generated: None,
+        });
+        let n = d.loops.len();
+        for l in &mut d.loops[..n - 1] {
+            l.grp = Some(7);
+        }
+    };
+    let cases: [(&str, &dyn Fn(&mut ProjectData)); 2] =
+        [("layer", &lock_layer), ("drawing", &lock_drawing)];
+    for (name, lock) in cases {
+        let mut f = doc_of(imported("box-3mm.svg"), 3.0).file().clone();
+        lock(&mut f.data);
+        let mut doc = Document::new(f, String::new());
+        let sel = design_sel(doc.data());
+        doc.set_selection(sel.clone());
+        let tool = FIT_JOINTS.available(&ToolContext::of(&doc));
+        let Err(why @ Unavailable::Refused(_)) = tool else {
+            panic!("{name}: {tool:?}");
+        };
+        let before = doc.data().clone();
+        let o = fit_selection(&mut doc, &sel, &FitParams::default()).unwrap();
+        assert_eq!(o.value, Err(why.message().to_string()), "{name}");
+        assert_eq!(*doc.data(), before, "{name}");
+        assert_eq!(doc.history().undo_len(), 0, "{name}");
+    }
+}

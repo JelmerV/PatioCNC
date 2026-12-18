@@ -24,7 +24,10 @@ impl Default for Cancel {
 
 struct Flag {
     set: AtomicBool,
-    /// Checks left before the flag sets itself; negative for never.
+    /// Whether the flag counts its checks ([`Cancel::after_checks`]); fixed at creation, so a budget run below zero by checks on
+    /// several threads still trips every later check.
+    armed: bool,
+    /// Checks left before the flag sets itself.
     budget: AtomicI64,
 }
 
@@ -32,7 +35,8 @@ impl Cancel {
     pub fn never() -> Self {
         Self(Arc::new(Flag {
             set: AtomicBool::new(false),
-            budget: AtomicI64::new(-1),
+            armed: false,
+            budget: AtomicI64::new(0),
         }))
     }
     pub fn new() -> Self {
@@ -41,14 +45,11 @@ impl Cancel {
     /// A flag that sets itself at its `n`-th check ([`Cancel::is_cancelled`]; 0: already set). For tests and measurements:
     /// with parallel preparation the order of the checks between operations is not fixed.
     pub fn after_checks(n: u64) -> Self {
-        let c = Self::never();
-        if n == 0 {
-            c.cancel();
-        } else {
-            c.0.budget
-                .store(i64::try_from(n).unwrap_or(i64::MAX), Ordering::Relaxed);
-        }
-        c
+        Self(Arc::new(Flag {
+            set: AtomicBool::new(n == 0),
+            armed: true,
+            budget: AtomicI64::new(i64::try_from(n).unwrap_or(i64::MAX)),
+        }))
     }
     pub fn cancel(&self) {
         self.0.set.store(true, Ordering::Relaxed);
@@ -57,10 +58,10 @@ impl Cancel {
         if self.0.set.load(Ordering::Relaxed) {
             return true;
         }
-        if self.0.budget.load(Ordering::Relaxed) < 0 {
+        if !self.0.armed {
             return false;
         }
-        // the check that takes the budget to 0 sets the flag
+        // the check that takes the budget to 0 sets the flag, and so does any after it (on another thread, before it sees the flag)
         if self.0.budget.fetch_sub(1, Ordering::Relaxed) <= 1 {
             self.cancel();
             return true;
@@ -522,6 +523,10 @@ mod tests {
         assert!(c.is_cancelled() && c.flag().load(Ordering::Relaxed));
         let n = Cancel::never();
         assert!((0..1000).all(|_| !n.is_cancelled()));
+        // a budget taken below zero (checks on several threads at once) still reads as cancelled, even before the flag is seen
+        let c = Cancel::after_checks(1);
+        c.0.budget.store(-5, Ordering::Relaxed);
+        assert!(c.is_cancelled());
     }
 
     #[test]

@@ -567,7 +567,7 @@ fn describe_until(
             .ops
             .iter()
             .enumerate()
-            .filter(|(_, o)| runs(data, o) && data.job.runs_in_air(&o.p))
+            .filter(|(_, o)| runs(data, o) && o.p.air)
             .map(|(i, _)| (i + 1).to_string())
             .collect();
         if !air.is_empty() {
@@ -575,8 +575,8 @@ fn describe_until(
                 tr("Air cut"),
                 crate::i18n::tr_nf(
                     air.len() as u64,
-                    "Operation {ops} runs 10 mm above the stock: nothing is cut.",
-                    "Operations {ops} run 10 mm above the stock: nothing is cut.",
+                    "Operation {ops} runs lifted off the stock: its lowest move stays at least 2 mm above it, so nothing is cut.",
+                    "Operations {ops} run lifted off the stock: their lowest moves stay at least 2 mm above it, so nothing is cut.",
                     &[("ops", &air.join(", "))],
                 ),
                 true,
@@ -898,6 +898,24 @@ mod tests {
         let air = get(&r, "Air cut").unwrap();
         assert!(air.warn && air.text.contains("Operation 1 runs"));
         assert!(get(&r, "Cutting").unwrap().text.contains(" in of cutting"));
+    }
+
+    /// The air lift is 10 mm or the depth + 2 mm: the summary must not promise 10 mm of clearance, only the 2 mm the lowest
+    /// move keeps (a clamp between 2 and 10 mm high is still hit).
+    #[test]
+    fn the_air_cut_row_states_the_clearance_the_lowest_move_keeps() {
+        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data/outside_holes.project.json");
+        let mut f = load_project(&std::fs::read_to_string(p).unwrap()).unwrap();
+        f.data.ops[0].p.air = true;
+        f.data.ops[0].p.depth = 12.0;
+        let out = generate(&f.data, Units::Metric).unwrap();
+        let text = get(&describe(&f.data, &out, Units::Metric, false), "Air cut")
+            .unwrap()
+            .text
+            .clone();
+        assert!(!text.contains("10 mm"), "{text}");
+        assert!(text.contains("at least 2 mm above"), "{text}");
     }
 
     #[test]

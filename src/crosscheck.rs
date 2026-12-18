@@ -233,8 +233,11 @@ impl<'a> Checker<'a> {
         if self.err.is_none() {
             let text = tr_f("G-code line {line} ({text}): {why} Export stopped: the post does not write the program's moves (check its move templates).",
                                  &[("line", &m.line), ("text", &m.text.trim()), ("why", &why)]);
-            // the line only: the event is not taken from the post's source map, which a broken post could get wrong
-            self.err = Some(crate::verify::Failure::at_line(m.line, text));
+            // the event is the one this checker's own walk expected next, never one taken from the post's source map, which a
+            // broken post could get wrong
+            let mut f = crate::verify::Failure::at_line(m.line, text);
+            f.event = self.next().map(|(j, _)| j);
+            self.err = Some(f);
         }
     }
 
@@ -510,8 +513,8 @@ mod tests {
         );
     }
 
-    /// The refusal carries the line its sentence names, and no event: the check does not take one from the post's source map.
-    /// A program move the text never wrote carries the program event instead.
+    /// The refusal carries the line its sentence names and the program event this checker's own walk expected there (never one
+    /// from the post's source map: the test passes no map). A program move the text never wrote carries that event alone.
     #[test]
     fn a_refusal_carries_its_line_or_its_event() {
         let fail = |text: &str| {
@@ -522,7 +525,8 @@ mod tests {
             c.finish().unwrap_err()
         };
         let e = fail(&TEXT.replace("G1 X20\n", ""));
-        assert_eq!((e.line, e.event), (Some(6), None), "{e}");
+        // line 6 wrote G1 Y10 where the program's cut to X20 (event 5) was due
+        assert_eq!((e.line, e.event), (Some(6), Some(5)), "{e}");
         let e = fail(&TEXT.replace("G1 Y10\nG0 Z5\nM5\nG0 X0 Y0\nM30", ""));
         assert_eq!(e.line, None, "{e}");
         assert_eq!(e.event, Some(6), "{e}");

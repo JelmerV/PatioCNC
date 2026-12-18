@@ -19,8 +19,9 @@ use super::emit::{zero_offsets, zero_text, Em, ToolSt};
 use super::input::{self, OpEnv, OpInput, PlanEnv};
 use super::note::{Note, NoteCode, Unit};
 use super::oppath::{Cancel, GenError};
+use super::sanity::sanity;
 use super::strategy::{self, Prepared, Strategy};
-use super::{num, sanity, to_fixed, Move, TabMark};
+use super::{num, to_fixed, Move, TabMark};
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::{Machine, ProjectData, Tool, Units};
 use crate::opkind::Setting;
@@ -112,7 +113,7 @@ pub(super) fn new_emitter(
     let manual_spindle = caps.spindle == SpindleCtl::Manual;
     Em {
         ev: vec![],
-        cur: [ox, oy, data.job.initial_safe_z()],
+        cur: [ox, oy, data.job.safe],
         lf: None,
         time: 0.0,
         tc: 0.0,
@@ -234,6 +235,24 @@ pub(super) fn start_program(job: &Job, to: Target, job_notes: Vec<Note>) -> Star
         notes,
         start_at,
     }
+}
+
+/// Keeps a note pointing at a row the user can reach: a setting the operation's card hides for its tools (`opkind::visible`: rest
+/// machining without a flat main tool, wall stock with a V-bit…) gives way to the main tool, whose shape is what hides the row.
+pub(super) fn on_card(n: &mut Note, data: &ProjectData) {
+    let Some(o) = n.op.and_then(|k| data.ops.get(k)) else {
+        return;
+    };
+    let Some(c) = n.ctx.as_deref_mut() else {
+        return;
+    };
+    let Some(s) = c.setting else { return };
+    if crate::opkind::visible(o.p.kind, s, &o.p, &data.tools) {
+        return;
+    }
+    c.setting = Some(Setting::Tool);
+    c.role = Some(ToolRole::Main);
+    c.tool = Some(o.p.tool.clone()).filter(|t| !t.is_empty());
 }
 
 /// Stage 3: one operation, resolved, keyed and prepared.
@@ -397,14 +416,13 @@ pub(super) fn plan_and_emit(
         } else {
             cache.record_plan_run();
             // a failed or cancelled plan is returned before it could be memoised, and so is one that finished after the cancellation
-            let p = Arc::new(
-                strat
-                    .plan(&prep, &op.input, from, cancel)
-                    .map_err(|e| e.for_op(k, id))?,
-            );
+            let r = strat.plan(&prep, &op.input, from, cancel);
+            // a plan that ends after the cancellation, failed or not, is the cancellation's: an inner loop that stopped early may
+            // report a failure it would not have had
             if cancel.is_cancelled() {
                 return Err(GenError::Cancelled);
             }
+            let p = Arc::new(r.map_err(|e| e.for_op(k, id))?);
             cache.insert_plan(op.key, op.plan_key, from, Arc::clone(&p));
             p
         };
@@ -798,6 +816,61 @@ mod tests {
         assert!(ops[0].prep.is_ok() && ops[1].prep.is_err() && ops[2].prep.is_err());
         let mut started = start_program(&job, to, Vec::new());
         assert!(plan_and_emit(&mut started.em, ops, &cache, &Cancel::never()).is_err());
+    }
+
+    /// Profile, but its plan sets the cancel flag as it ends and returns its complete plan, or (`fail`) a failure.
+    struct CancelsWhilePlanning {
+        fail: bool,
+    }
+    static PLAN_THEN_CANCEL: CancelsWhilePlanning = CancelsWhilePlanning { fail: false };
+    static FAIL_THEN_CANCEL: CancelsWhilePlanning = CancelsWhilePlanning { fail: true };
+    impl Strategy for CancelsWhilePlanning {
+        fn kinds(&self) -> &'static [OpKind] {
+            &[]
+        }
+        fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
+            strategy::find(OpKind::Outside, 0)?.prepare(input, cancel)
+        }
+        fn plan(
+            &self,
+            prep: &Prepared,
+            input: &OpInput,
+            from: [f64; 3],
+            cancel: &Cancel,
+        ) -> Result<super::super::strategy::Planned, GenError> {
+            let r = strategy::find(OpKind::Outside, 0)?.plan(prep, input, from, &Cancel::never());
+            cancel.cancel();
+            if self.fail {
+                Err(GenError::internal("stopped early"))
+            } else {
+                r
+            }
+        }
+    }
+
+    /// A plan that ends after the cancellation is not memoised, even complete, and one that fails then is the cancellation.
+    #[test]
+    fn a_plan_that_ends_after_the_cancellation_is_not_kept() {
+        let d = project();
+        let post = crate::post::for_machine(&Machine::default()).unwrap();
+        let props = Props::new();
+        let to = Target {
+            post: &*post,
+            props: &props,
+            units: Units::Metric,
+        };
+        for fake in [&PLAN_THEN_CANCEL, &FAIL_THEN_CANCEL] {
+            let cache = Cache::new();
+            let job = resolve_job(&d, Units::Metric, &*post, &Cancel::never()).unwrap();
+            let mut ops = prepare_ops(&job, Units::Metric, &cache, &Cancel::never()).unwrap();
+            ops[0].strategy = Ok(fake);
+            let mut started = start_program(&job, to, Vec::new());
+            let cancel = Cancel::new();
+            let r = plan_and_emit(&mut started.em, ops, &cache, &cancel);
+            assert!(matches!(r, Err(GenError::Cancelled)), "fail: {}", fake.fail);
+            let s = cache.stats();
+            assert_eq!((s.plan_runs, s.plan_entries), (1, 0), "{s:?}");
+        }
     }
 
     #[test]

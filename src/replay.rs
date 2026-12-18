@@ -1,7 +1,6 @@
 //! Core adapter over [`patio_verify::replay`]: builds the neutral [`ReplayContext`] from a project
 //! and plays the final G-code text back independently of `toolpath` and `post`.
 use crate::model::ProjectData;
-use crate::verify::Dwell;
 
 pub use patio_verify::replay::{
     replay_with_context, Info, Kind, OpTools, Replay, ReplayContext, StockFrame,

@@ -184,6 +184,12 @@ fn the_pointer_readout_fits_whole_at_the_largest_text() {
             z.middle
         );
         assert!(!text.contains('…'), "{text}");
+        // fixed decimals whatever the Fractions preference (on here with inches): 4 in inches, 2 in mm
+        let decimals = if inches { 4 } else { 2 };
+        assert!(!text.contains('/'), "no fraction: {text}");
+        for v in text.split_whitespace().filter(|w| w.starts_with('-')) {
+            assert_eq!(v.split('.').nth(1).map(str::len), Some(decimals), "{text}");
+        }
         // and the widest readout the zone is measured for fits too: twice this machine's 300 mm, three figures (23.6 in: two)
         let [x, y] = if inches {
             ["X -99.9999 in", "Y -99.9999 in"]
@@ -563,4 +569,44 @@ fn a_picked_part_feature_is_named_while_the_pointer_is_over_the_drawing() {
             .any(|(t, r)| t.starts_with(&label) && z.left.contains(r.center())),
         "{label:?} in the left zone: {texts:?}"
     );
+}
+
+#[test]
+fn a_note_takes_the_left_and_middle_zones_whole_while_it_lasts() {
+    let (mut a, ctx) = app(None);
+    a.ui.step = Step::Design;
+    a.choose_tool(Mode::Rect);
+    let msg = "The tool list has only pens, and every operation but drawing needs a cutter: add an end mill or a V-bit \
+               in the tool library to cut this job.";
+    let (z, _) = draw(&mut a, &ctx, 0.0);
+    a.ui.note = Some(msg.to_string());
+    let (_, texts) = draw(&mut a, &ctx, 1.0);
+    let both = z.left.union(z.middle);
+    let (shown, r) = texts
+        .iter()
+        .find(|(t, _)| t.starts_with("The tool list"))
+        .unwrap_or_else(|| panic!("no note: {texts:?}"));
+    assert_eq!(
+        shown.replace('\n', " "),
+        msg.replace("\n", " "),
+        "drawn whole"
+    );
+    assert!(both.expand(0.5).contains_rect(*r), "{r:?} not in {both:?}");
+    assert!(
+        r.width() > z.middle.width(),
+        "wider than the readout's zone"
+    );
+    // the hint gives way to it, and comes back when it goes
+    let hint = crate::canvas::tool_hint(&a).expect("the tool's instructions");
+    assert!(
+        !texts
+            .iter()
+            .any(|(t, _)| hint.starts_with(t.trim_end_matches('…'))),
+        "{texts:?}"
+    );
+    let (_, later) = draw(&mut a, &ctx, 8.0);
+    assert!(later
+        .iter()
+        .any(|(t, r)| hint.starts_with(t.trim_end_matches('…')) && z.left.contains(r.center())));
+    assert!(!later.iter().any(|(t, _)| t.starts_with("The tool list")));
 }

@@ -56,8 +56,10 @@ impl Change {
 
 /// The value of setting `s` of an operation with settings `p`, as the card shows it: a value left unset reads as the one the cut
 /// uses (the default, or for the pass depth that of the tool it follows, in `ctx.tools`: the second tool of a relief or an
-/// inlay). `None` for a setting outside [`SETTABLE`], and for
-/// one that is off (no finishing pass, no joined gaps, no flat depth).
+/// inlay). `None` for a setting outside [`SETTABLE`], and for one whose absence is what turns it off (no finishing pass, no
+/// joined gaps, no flat depth). A value that belongs to a mode switched on by a setting of its own (the helix's circle and angle,
+/// the tabs' count and size, the adaptive and trochoidal stepovers) reads the same whether its mode is on or off: the card keeps
+/// it for when the mode is switched on again.
 pub fn get(p: &OpParams, s: Setting, ctx: &FieldContext) -> Option<FieldValue> {
     use Setting as S;
     let k = p.kind;
@@ -114,7 +116,9 @@ fn followed_pass_depth(p: &OpParams, ctx: &FieldContext) -> Option<f64> {
 /// Sets setting `s` of an operation with settings `p` to `v`: refused, with `p` unchanged, when `s` is outside [`SETTABLE`] or
 /// `v` is not a value of its [`Setting::field_kind`] for the operation's kind (another kind of value, not finite, out of the
 /// setting's [`super::range`], or a tool not in `ctx.tools`). Turns an off setting on (a finishing pass, joined gaps, a flat
-/// depth) and runs [`super::on_change`] for it, as the card does. A pass depth equal to that of the tool the operation follows
+/// depth) and runs [`super::on_change`] for it, as the card does. A value of a mode with a switch of its own (see [`get`]) is
+/// written with its mode left as it is: switching the mode is a change of that setting ([`Setting::Helix`], [`Setting::Tabs`])
+/// or of the clearing. A pass depth equal to that of the tool the operation follows
 /// is stored as "not set", as the card stores it, so the operation keeps following the tool; a relief keeps the typed value
 /// (its card always does).
 pub fn set(

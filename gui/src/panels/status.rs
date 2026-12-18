@@ -1,6 +1,7 @@
 //! The status bar (workspace decision W9): three zones that never move. Left: what the active tool expects (the hints that were
 //! drawn over the drawing). Middle: where the pointer is on the drawing (the point a click would use), from the work zero, or else
-//! what the drawing holds and how much of it is selected. Right: the toolpath's state, the estimated time (a click opens the
+//! what the drawing holds and how much of it is selected. A note about what just happened takes the left and middle zones while it
+//! lasts. Right: the toolpath's state, the estimated time (a click opens the
 //! breakdown; the generator's figures are in its tooltip) and the save state.
 //!
 //! The layout ([`plan`]) comes from the bar's width, the text size, the language, the units and the project's machine and stock
@@ -160,7 +161,8 @@ pub fn plan(ui: &Ui, app: &App, x: egui::Rangef, top: f32) -> Zones {
     }
 }
 
-/// The pointer readout, X and Y: the point in the shown unit from the work zero, in fixed decimals.
+/// The pointer readout, X and Y: the point in the shown unit from the work zero, in fixed decimals (2 in mm, 4 in inches) whatever
+/// the Fractions and inch-decimals preferences say: a fraction or a changing number of decimals would make the figures jump.
 fn readout(ui: &Ui, [x, y]: [f64; 2]) -> [String; 2] {
     let (k, d) = (
         crate::widgets::len_k(ui),
@@ -239,7 +241,7 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
     };
     let pass = ui.ctx().cumulative_pass_nr();
     ui.ctx().data_mut(|d| d.insert_temp(zones_id(), (pass, z)));
-    // a message about what just happened (copied, nothing to paste) stays in the middle zone for six seconds
+    // a message about what just happened (copied, nothing to paste) stays in the left and middle zones for six seconds
     if let Some(msg) = app.ui.note.take() {
         let now = ui.input(|i| i.time);
         ui.ctx().data_mut(|x| x.insert_temp(note_id(), (msg, now)));
@@ -435,19 +437,34 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
         (None, Some(f)) => Some(f.to_string()),
         (None, None) => None,
     };
+    // a message about what just happened takes the left and middle zones while it lasts, in as many lines as the bar has (the
+    // hint and the readout come back when it goes): a note is a sentence or two, wider than the readout's zone
+    let note: Option<(String, f64)> = ctx.data(|x| x.get_temp(note_id()));
+    let now = ctx.input(|i| i.time);
+    if let Some((msg, _)) = note.filter(|(_, t0)| now - t0 < 6.0) {
+        let mut ui = zone(z.left.union(z.middle), "note");
+        let ink = ui.visuals().strong_text_color();
+        let font = TextStyle::Body.resolve(ui.style());
+        let mut job = egui::text::LayoutJob::simple(msg.clone(), font, ink, ui.available_width());
+        job.wrap.max_rows = z.lines;
+        let galley = ui.fonts_mut(|f| f.layout_job(job));
+        let cut = galley.elided;
+        let r = ui.add(egui::Label::new(galley));
+        // cut short only where the bar's lines do not hold it: the whole of it on hover
+        if cut {
+            r.on_hover_text(msg);
+        }
+        // On-screen status note expiry timer (clears after 6 s).
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        return;
+    }
     if let Some(h) = hint_text {
         let mut ui = zone(z.left, "left");
         let weak = ui.visuals().weak_text_color();
         lines(&mut ui, h, weak);
     }
     let mut ui = zone(z.middle, "middle");
-    let note: Option<(String, f64)> = ctx.data(|x| x.get_temp(note_id()));
-    let now = ctx.input(|i| i.time);
-    if let Some((msg, _)) = note.filter(|(_, t0)| now - t0 < 6.0) {
-        ui.add(egui::Label::new(egui::RichText::new(msg).strong()).truncate());
-        // On-screen status note expiry timer (clears after 6 s).
-        ctx.request_repaint_after(std::time::Duration::from_millis(500));
-    } else if let Some([x, y]) = pointer {
+    if let Some([x, y]) = pointer {
         // the point a click would use (snapped), in fixed decimals and figures of one width so the text keeps still as it changes
         // (the middle zone is as wide as the widest readout within twice this machine's and stock's extent; a point farther out, or
         // a bar too narrow for it, is cut short with the whole of it on hover)

@@ -172,33 +172,53 @@ fn a_field_whose_condition_does_not_hold_is_not_drawn() {
     assert_eq!(nums.len(), 1);
 }
 
-/// Every length the operation cards draw with [`super::row::Section::setting`] has a length field of its own on every kind whose card shows
-/// it, so its limits come from the setting's field and never from the fallback.
+/// Every setting the panels draw with [`super::row::Section::setting`] has a numeric field of its own on every kind whose card
+/// shows it: `setting` draws nothing for any other (the card would record the row and show no control), and a length's limits
+/// come from its own field. The calls are read from the panels' source, so a new one is covered.
 #[test]
-fn every_card_length_has_its_own_length_field() {
-    use patiocnc_core::opkind::{self, OpKind, Setting as S};
-    let card_lengths = [
-        S::Depth,
-        S::PassDepth,
-        S::WallLeave,
-        S::FinishPass,
-        S::Lift,
-        S::Join,
-        S::HatchGap,
-        S::Fit,
-        S::Flat,
-        S::FlatStock,
-        S::FlatCusp,
-        S::TabWidth,
-        S::TabHeight,
-        S::Lead,
-        S::RoughLeave,
-    ];
-    for kind in OpKind::ALL {
-        for s in card_lengths {
+fn every_setting_a_card_draws_has_a_numeric_field() {
+    use patiocnc_core::opkind::{self, OpKind, Setting};
+    fn sources(dir: &std::path::Path, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                sources(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(std::fs::read_to_string(&p).unwrap());
+            }
+        }
+    }
+    let mut files = vec![];
+    sources(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    let mut drawn = std::collections::BTreeSet::new();
+    for f in &files {
+        for (at, _) in f.match_indices(".setting(") {
+            let call: String = f[at..].chars().take(120).collect();
+            let call = call.split_once(')').map_or(call.as_str(), |c| c.0);
+            if let Some((_, rest)) = call.split_once("Setting::") {
+                let name: String = rest.chars().take_while(|c| c.is_alphanumeric()).collect();
+                drawn.insert(name);
+            }
+        }
+    }
+    assert!(drawn.len() >= 20, "the calls were found: {drawn:?}");
+    let named = |n: &str| Setting::ALL.into_iter().find(|s| format!("{s:?}") == n);
+    for n in &drawn {
+        let s = named(n).unwrap_or_else(|| panic!("Setting::{n} is a setting"));
+        for kind in OpKind::ALL {
             if opkind::settings(kind).contains(&s.row()) {
                 assert!(
-                    matches!(s.field_kind(kind), Ok(FieldKind::Length { .. })),
+                    matches!(
+                        s.field_kind(kind),
+                        Ok(FieldKind::Length { .. }
+                            | FieldKind::Angle { .. }
+                            | FieldKind::Count { .. }
+                            | FieldKind::Percent { .. }
+                            | FieldKind::Seconds { .. })
+                    ),
                     "{kind:?} {s:?}: {:?}",
                     s.field_kind(kind)
                 );

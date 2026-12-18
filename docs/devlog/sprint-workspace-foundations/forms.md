@@ -108,3 +108,9 @@ Newest last. Each entry names the commit it is about.
   `canvas/palette`, `canvas/handles`, `canvas/backdrop`, `tips`, `racktab`, `picrelief`, `setup` and the gallery. New string:
   "Shift" (the wave's phase); "every" and "shift" left the locales. The helical entry no longer lines up with
   the tab columns (its own section), so `rows::tabs::tab_columns` is gone.
+- **PR 4 review follow-up** (#213): `fields/row.rs` split into `row/plan.rs` (layout) and `row/draw.rs` (drawing), the
+  split of #216 taken early because the row file passed the size ceiling. A custom feed typed as the field shows the tool's
+  (three decimals in the shown unit, e.g. 70.866 in/min) follows the tool again; before, only an exact mm/min match did.
+  Tests: the families' resets (helix circle and angle, adaptive and trochoidal stepovers, bore angle, a custom feed, a
+  relief's depth, pass and stepovers), typed custom feeds in mm/min and in/min, and every `Section::setting` call read from
+  the panels' source has a numeric field on every kind whose card shows it.

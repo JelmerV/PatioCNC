@@ -147,7 +147,7 @@ impl Contour {
     /// repeats and an explicit closing point, so legacy shapes pass through native consumers
     /// unchanged. An odd number of values is refused.
     pub fn from_kernel(pts: &[i64], closed: bool) -> Result<Contour, CurveError> {
-        if pts.len() % 2 != 0 {
+        if !pts.len().is_multiple_of(2) {
             return Err(CurveError::OddCoordinates);
         }
         let mut it = pts

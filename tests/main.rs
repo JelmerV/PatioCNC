@@ -29,6 +29,7 @@ mod cli;
 mod coincident;
 mod corner_relief;
 mod corner_slow;
+mod curve_baseline;
 mod custom_feeds;
 mod dependency_boundary;
 mod diagnostics;

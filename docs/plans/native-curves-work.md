@@ -123,7 +123,7 @@ Scope:       Native arcs for on-line Profile and Draw, adaptive cubic lowering, 
 Owns:        src/toolpath/strategy/profile.rs and draw.rs, oppath.rs, emit.rs, motion/plan seams, src/post/ only where necessary, independent reader/check tests; shared IR/post owners serialized. Overlap with open PRs: verify at claim.
 Depends on:  CV3a, Bore native arc path, CVD5.
 Plan:        docs/plans/native-curves-work.md#cv3b--native-motion-and-post-gate
-Acceptance:  Independent replay endpoints/depth/sweep/clearance, exact capable arcs and verified fallback, G-code quantization/units, post too coarse refusal, source map/arc guard/legacy Bore and golden regressions. New on-line fixtures meet preregistered improvement.
+Acceptance:  Independent replay endpoints/depth/sweep/clearance, exact capable arcs and verified fallback, G-code quantization/units, post too coarse refusal, source map/arc guard/legacy Bore and golden regressions. New on-line fixtures meet preregistered improvement. Thresholds: the approved on-line rows of the [CV0 record](../devlog/sprint-native-curves/cv0.md#improvement-thresholds-for-cv3), with paired-run latency evidence.
 Verify:      shared contract
 Evidence:    <commands, exact SHA, outputs, skips, accuracy and golden diff at completion>
 ```
@@ -137,7 +137,7 @@ Scope:       Analytic circular compensation and eligible verified mixed segments
 Owns:        Profile/Pocket strategy leaves and shared geometry/dressup only if explicitly claimed; compensated oracle fixtures/tests. Overlap with open PRs: verify at claim.
 Depends on:  CV3a/b (shared motion frozen).
 Plan:        docs/plans/native-curves-work.md#cv3c--compensated-profile-and-pocket-accuracy
-Acceptance:  Circle/mixed profile inside/outside with allowance/tabs/pass/ramp, circular pocket finishing and islands/narrow channels; replayed cutter wall and topology, actual numeric improvement gate; no silent overcut or old golden drift.
+Acceptance:  Circle/mixed profile inside/outside with allowance/tabs/pass/ramp, circular pocket finishing and islands/narrow channels; replayed cutter wall and topology, actual numeric improvement gate; no silent overcut or old golden drift. Thresholds: the approved compensated rows of the [CV0 record](../devlog/sprint-native-curves/cv0.md#improvement-thresholds-for-cv3), with paired-run latency evidence.
 Verify:      shared contract
 Evidence:    <commands, exact SHA, outputs, skips, accuracy and golden diff at completion>
 ```
@@ -149,7 +149,7 @@ Target:      <authorized sprint integration branch, or main for approved standal
 Base:        <origin/target SHA at claim>
 Scope:       Preserve guard/stock evidence, account for curve uncertainty in wall/depth/clearance and audit all other contour strategies, no V-carve algorithm rewrite.
 Owns:        V-carve/inlay strategy leaves, arc guard and other audited consumers where required, shared math only by serialized claim, analytical fixtures/tests. Overlap with open PRs: verify at claim.
-Depends on:  CV3a/b and reviewed accuracy contract; parallel with CV3c only if files/contracts disjoint.
+Depends on:  CV3a/b and reviewed accuracy contract; parallel with CV3c only if files/contracts disjoint. First, on the unchanged parent, measure the curved V-carve baseline that CV0 left owed and have its ≥ 25 % threshold approved ([CV0 record](../devlog/sprint-native-curves/cv0.md#still-owed-by-cv0)).
 Plan:        docs/plans/native-curves-work.md#cv3d--v-carveinlay-and-remaining-contour-consumers
 Acceptance:  Curved V-carve width/depth/wall improvement and floor coverage, inlay/plug gap, narrow/concave cases, independent replay/clamps/stock safety, guards and goldens; explicit refusal case.
 Verify:      shared contract

@@ -592,3 +592,15 @@ fn length_and_arc_conversion_refuse_bad_input() {
         "segment 3 has no length"
     );
 }
+
+#[test]
+fn unvalidated_arcs_terminate() {
+    // Constructible but invalid: bounds must return (no extrema), length must refuse.
+    for b in [f64::NAN, 0.0, f64::INFINITY, -f64::INFINITY, 1e-310] {
+        let c = Contour::new([0.0, 0.0]).arc([1.0, 0.0], b);
+        assert!(c.validate().is_err());
+        let bb = c.bounds();
+        assert!(bb[0] <= 0.0 && bb[2] >= 1.0, "{b}: {bb:?}");
+        assert!(c.length(0.01).is_err(), "{b}");
+    }
+}

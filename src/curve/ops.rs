@@ -291,7 +291,13 @@ impl Contour {
             heap.push(a);
             heap.push(b);
         }
-        Ok(exact + heap.iter().map(|p| p.mid).sum::<f64>())
+        let total = exact + heap.iter().map(|p| p.mid).sum::<f64>();
+        // Unvalidated non-finite input: refused, never Ok(NaN).
+        if total.is_finite() {
+            Ok(total)
+        } else {
+            Err(CurveError::NotFinite { seg: None })
+        }
     }
 
     /// Signed area enclosed (counter-clockwise positive), exact up to rounding: lines and the
@@ -445,27 +451,24 @@ pub fn arc_to_cubics(from: Pt, to: Pt, b: f64, tol_mm: f64) -> Result<(Vec<Seg>,
 
 /// Parameters in (0, 1) where an arc crosses an axis direction (its x or y extrema).
 fn arc_axis_params(g: &ArcGeom) -> Vec<f64> {
-    let mut out = Vec::new();
+    // An unvalidated arc (zero or non-finite bulge) has no finite angles: no extrema, and no
+    // loop over an unbounded range.
+    if !(g.a0.is_finite() && g.sweep.is_finite()) || g.sweep == 0.0 {
+        return Vec::new();
+    }
     let (lo, hi) = if g.sweep > 0.0 {
         (g.a0, g.a0 + g.sweep)
     } else {
         (g.a0 + g.sweep, g.a0)
     };
-    let mut k = (lo / FRAC_PI_2).floor() as i64;
-    loop {
-        let a = k as f64 * FRAC_PI_2;
-        if a > hi {
-            break;
-        }
-        if a > lo {
-            out.push((a - g.a0) / g.sweep);
-        }
-        k += 1;
-        if out.len() > 8 {
-            break;
-        }
-    }
-    out
+    let first = (lo / FRAC_PI_2).floor() as i64;
+    // |a0| <= π and |sweep| < 2π, so at most five multiples of π/2 lie in (lo, hi]; a fixed
+    // count bounds the work whatever the input.
+    (first..first + 6)
+        .map(|k| k as f64 * FRAC_PI_2)
+        .filter(|&a| a > lo && a <= hi)
+        .map(|a| (a - g.a0) / g.sweep)
+        .collect()
 }
 
 /// Real roots of `a t² + b t + c`, robust when `a` is tiny (linear) or zero.

@@ -1,6 +1,6 @@
 //! Toolpath and G-code generation. This is a direct port of the browser app's `build()`
 //! so the two produce the same output for the same project.
-use crate::i18n::{tr, tr_f, tr_n};
+use crate::i18n::tr_n;
 use crate::model::*;
 pub use crate::post::{number_lines, stop_message};
 use crate::post::{Post, PropValue, ToolChangeMode};
@@ -15,6 +15,7 @@ pub mod note;
 pub mod oppath;
 mod pipeline;
 mod plan;
+mod sanity;
 mod strategy;
 
 pub use cache::{op_key, op_keys, Cache, CacheStats, OpKey};
@@ -23,7 +24,7 @@ pub(crate) use emit::zero_offsets;
 pub(crate) use emit::zero_text;
 pub(crate) use geom::inside_eo;
 pub use input::relief_depth;
-pub use note::{Note, NoteCode, NoteLevel};
+pub use note::{Category, Context, Note, NoteCode, NoteLevel, PostRef, Remedy, Unit, Value};
 pub use oppath::{Cancel, GenError};
 pub use plan::finish_depths;
 pub use strategy::STRATEGIES;
@@ -482,51 +483,9 @@ impl ToolGeo {
     }
 }
 
-/// Numbers no machine could use: a damaged or hand-edited project file can hold them, and they would make the generator run for
-/// hours, use all the memory or write infinite times. They are refused with a message instead.
-fn sanity(data: &ProjectData) -> Result<(), String> {
-    let ok = |v: f64, max: f64| v.is_finite() && v.abs() <= max;
-    let st = &data.stock;
-    if !(ok(st.w, 1e5) && ok(st.h, 1e5) && ok(st.t, 1e5)) {
-        return Err(tr("The stock size is out of range (up to 100 m).").into());
-    }
-    if !ok(data.job.safe, 1e4) {
-        return Err(tr("The safe Z is out of range.").into());
-    }
-    for t in &data.tools {
-        if !(ok(t.dia, 1e3)
-            && ok(t.pd, 1e4)
-            && ok(t.so, 1e4)
-            && ok(t.feed, 1e6)
-            && ok(t.plunge, 1e6)
-            && ok(t.rpm, 1e6))
-        {
-            return Err(tr_f(
-                "Tool {v}: a value is out of range.",
-                &[("v", &(if t.name.is_empty() { &t.id } else { &t.name }))],
-            ));
-        }
-    }
-    if data
-        .loops
-        .iter()
-        .any(|l| l.pts.iter().any(|v| !ok(*v as f64, 1e9)))
-    {
-        return Err(tr("A shape has a point far outside any work area.").into());
-    }
-    for o in &data.ops {
-        if !ok(o.p.depth, 1e4) {
-            return Err(tr("An operation's depth is out of range.").into());
-        }
-    }
-    Ok(())
-}
-
+/// The sentence of a failure, `Cancelled` when cancelled: for the callers that still want a string.
 pub(crate) fn gen_err_string(e: GenError) -> String {
-    match e {
-        GenError::Failed(s) => s,
-        GenError::Cancelled => "Cancelled".into(),
-    }
+    e.to_string()
 }
 
 /// The program for a project, written with its machine's post (`post::for_machine`: the built-in the machine copy names, or the
@@ -544,7 +503,7 @@ pub fn generate_cached(
     cancel: &Cancel,
 ) -> Result<Output, GenError> {
     let m = input::machine_of(data);
-    let post = crate::post::for_machine(&m).map_err(GenError::Failed)?;
+    let post = crate::post::for_machine(&m).map_err(|e| GenError::failed(NoteCode::PostLoad, e))?;
     generate_cached_with(data, units, &*post, &m.post_props, cache, cancel)
 }
 
@@ -603,7 +562,7 @@ pub fn generate_cached_with(
         &mut notes,
     )?;
     if e.capped > 0 {
-        notes.push(Note::info(tr_n(e.capped as u64, "{n} cutting move asked for more than the machine's top speed on an axis; the time estimate holds it down to it, as the controller does.", "{n} cutting moves asked for more than the machine's top speed on an axis; the time estimate holds them down to it, as the controller does.")));
+        notes.push(Note::info(tr_n(e.capped as u64, "{n} cutting move asked for more than the machine's top speed on an axis; the time estimate holds it down to it, as the controller does.", "{n} cutting moves asked for more than the machine's top speed on an axis; the time estimate holds them down to it, as the controller does.")).code(NoteCode::FeedCapped).value("moves", e.capped as f64, Unit::Count));
     }
     if cancel.is_cancelled() {
         return Err(GenError::Cancelled);
@@ -638,7 +597,7 @@ fn read_back(
     post: &dyn Post,
     props: &std::collections::BTreeMap<String, PropValue>,
     units: Units,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<Note>, GenError> {
     let caps = post.caps();
     let mut rb = post.read_back(units);
     rb.numbered = numbered;
@@ -679,13 +638,19 @@ fn read_back(
         }
     });
     let machine_moves = cc.machine_moves;
-    cc.finish()?;
+    cc.finish()
+        .map_err(|e| GenError::failed(NoteCode::Crosscheck, e))?;
     if let Some(a) = atc {
-        a.finish()?;
+        a.finish()
+            .map_err(|e| GenError::failed(NoteCode::ToolChangeCheck, e))?;
     }
-    let mut notes = trace.hazards;
+    let mut notes: Vec<Note> = trace
+        .hazards
+        .into_iter()
+        .map(|h| Note::signed(h).code(NoteCode::ReadbackHazard))
+        .collect();
     if machine_moves > 0 {
-        notes.push(tr_n(machine_moves as u64, "The machine's own start or end code has {n} move: it is not checked against the toolpath; make sure it is safe.", "The machine's own start or end code has {n} moves: they are not checked against the toolpath; make sure they are safe."));
+        notes.push(Note::signed(tr_n(machine_moves as u64, "The machine's own start or end code has {n} move: it is not checked against the toolpath; make sure it is safe.", "The machine's own start or end code has {n} moves: they are not checked against the toolpath; make sure they are safe.")).code(NoteCode::UncheckedMachineMoves).value("moves", machine_moves as f64, Unit::Count));
     }
     Ok(notes)
 }

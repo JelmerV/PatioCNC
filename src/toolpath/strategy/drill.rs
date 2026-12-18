@@ -101,8 +101,8 @@ impl Strategy for Drill {
         _cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(dp) = prep.inner.downcast_ref::<DrillPrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Drill".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Drill",
             ));
         };
         let DrillPrep::Ready(ready) = dp else {
@@ -186,7 +186,7 @@ impl Strategy for Drill {
 /// The common and Drill settings of a resolved Drill operation (its cutting settings are `prepare_cut`'s).
 fn settings(op: &ResolvedOp) -> Result<(&CommonSettings, &DrillSettings), GenError> {
     let (_, d) = op.drill().ok_or_else(|| {
-        GenError::Failed(format!(
+        GenError::internal(format!(
             "internal: no Drill settings for {}",
             op.common.op_kind
         ))

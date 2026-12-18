@@ -326,13 +326,13 @@ fn checked_rough_levels(d_max: f64, pass_depth: f64) -> Result<usize, GenError> 
         return Ok(0);
     }
     if !(pass_depth.is_finite() && pass_depth > 0.0) {
-        return Err(GenError::Failed(
-            "V-carve pass depth must be positive and finite.".into(),
+        return Err(GenError::from(
+            "V-carve pass depth must be positive and finite.".to_string(),
         ));
     }
     let levels = ((d_max - pass_depth) / pass_depth - 1e-9).ceil().max(1.0) as usize;
     if levels > MAX_ROUGH_LEVELS {
-        return Err(GenError::Failed(format!(
+        return Err(GenError::from(format!(
             "V-carve depth planning would require {levels} roughing levels (limit {MAX_ROUGH_LEVELS}); raise the pass depth."
         )));
     }

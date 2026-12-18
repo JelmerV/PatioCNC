@@ -1,30 +1,253 @@
-//! A generator note: what the generator says about the job, typed (`Output.notes`). `text` is the sentence the generator has always
-//! written (with its `⚠ ` sign and its `Op 3: ` prefix), so the golden `.notes.txt` files stay byte for byte; the rest is for the
-//! program: the level, the operation it is about, and a code for the notes the program acts on.
+//! A generator note: what the generator says about the job, typed (`Output.notes`), and the failure a generation stops with
+//! (`GenError::Failed` carries one at [`NoteLevel::Error`]). One model for both, so the workspace, the CLI and later adapters read
+//! the same thing: the level, the stable [`NoteCode`] (its [`NoteCode::id`] never changes once released), the operation it is
+//! about, and a [`Context`] naming the setting, tool, shapes, place, program line or post file involved, with the numbers in
+//! millimetres. `text` is the sentence the generator has always written, translated, with its `⚠ ` sign and its `Op 3: ` prefix, so
+//! the golden `.notes.txt` files stay byte for byte; a program never parses it.
 use crate::i18n::tr_f;
+use crate::ids::{ObjectId, OperationId};
+use crate::opkind::Setting;
+use crate::role::ToolRole;
+use serde::ser::{SerializeStruct, Serializer};
+use serde::Serialize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How much a note matters: `Info` explains, `Warning` asks to look before cutting, `Error` stopped the generation (only the
+/// note of a `GenError::Failed` has it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum NoteLevel {
     Info,
     Warning,
+    Error,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoteCode {
+impl NoteLevel {
+    /// The stable name in serialized diagnostics.
+    pub const fn id(self) -> &'static str {
+        match self {
+            NoteLevel::Info => "info",
+            NoteLevel::Warning => "warning",
+            NoteLevel::Error => "error",
+        }
+    }
+}
+
+/// What part of the job a diagnostic is about, which says where a fix is made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Category {
+    /// An operation's settings or shapes.
+    Operation,
+    /// A tool in the library (its geometry, speeds or type).
+    Tool,
+    /// The shapes themselves (open, too small, self-touching, linked).
+    Geometry,
+    /// The stock: its size, thickness, zero or clamps (edited in the Stock panel).
+    Stock,
+    /// The machine: its work area, travel and limits.
+    Machine,
+    /// The post processor or its properties.
+    Post,
+    /// The final text read back by the independent checker.
+    Verification,
+    /// A fault in the generator itself: report it.
+    Internal,
+    /// Not tied to one place.
+    General,
+}
+
+impl Category {
+    pub const fn id(self) -> &'static str {
+        match self {
+            Category::Operation => "operation",
+            Category::Tool => "tool",
+            Category::Geometry => "geometry",
+            Category::Stock => "stock",
+            Category::Machine => "machine",
+            Category::Post => "post",
+            Category::Verification => "verification",
+            Category::Internal => "internal",
+            Category::General => "general",
+        }
+    }
+}
+
+macro_rules! note_codes {
+    ($( $(#[$doc:meta])* $name:ident => $id:literal, $cat:ident; )*) => {
+        /// What a note says, as a stable code: the program acts on it instead of on the text. New codes are added; a released
+        /// [`NoteCode::id`] is never renamed or reused (`tests::ids_are_unique_and_stable`).
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum NoteCode {
+            $( $(#[$doc])* $name, )*
+        }
+
+        impl NoteCode {
+            /// Every code, in declaration order.
+            pub const ALL: &'static [NoteCode] = &[ $( NoteCode::$name, )* ];
+
+            /// The stable identifier (`category.name`, kebab case) external consumers and the Checks surface key on.
+            pub const fn id(self) -> &'static str {
+                match self { $( NoteCode::$name => $id, )* }
+            }
+
+            /// Where the fix is made.
+            pub const fn category(self) -> Category {
+                match self { $( NoteCode::$name => Category::$cat, )* }
+            }
+
+            /// The code with this identifier.
+            pub fn from_id(id: &str) -> Option<NoteCode> {
+                Self::ALL.iter().copied().find(|c| c.id() == id)
+            }
+        }
+    };
+}
+
+note_codes! {
     /// An operation has no shapes (`pieces` and `split` leave these out).
-    NoShapes,
+    NoShapes => "operation.no-shapes", Operation;
     /// An operation cuts deeper than the stock is thick (the toolpath checks say it too).
-    DepthExceedsStock,
+    DepthExceedsStock => "stock.depth-exceeds-thickness", Stock;
     /// Shapes reach beyond the stock (`checks::drawing` says it in Design).
-    OutsideStock,
+    OutsideStock => "stock.shapes-outside", Stock;
     /// The stock is larger than the machine's work area (`checks::drawing` says it in Design).
-    StockExceedsMachine,
+    StockExceedsMachine => "machine.stock-exceeds-area", Machine;
     /// Shapes that no operation cuts (`checks::drawing` says it in Design).
-    NoOperation,
+    NoOperation => "general.shapes-without-operation", General;
     /// Feeds or speeds held to the machine's limits.
-    MachineLimits,
-    /// Anything else: the text says it.
-    Other,
+    MachineLimits => "machine.limits-held", Machine;
+    /// Anything not yet given a code of its own: the text says it.
+    Other => "general.other", General;
+
+    // ---- the job as a whole (stage 1) ----
+    /// An inlay on a repeated Part or a live array: it has no one placement.
+    InlayPlacement => "operation.inlay-placement", Operation;
+    /// A linked shape (offset, fillet, tile, inlay) cannot be cut as it stands.
+    LinkedShape => "geometry.linked-shape", Geometry;
+    /// A number no machine could use (a coordinate, a size or a depth out of range).
+    OutOfRange => "general.out-of-range", General;
+    /// Inches asked of a post that writes none.
+    InchesUnsupported => "post.no-inches", Post;
+    /// The machine's own post is missing or does not load.
+    PostLoad => "post.load", Post;
+
+    // ---- an operation's settings (`opsettings::Diag`) ----
+    /// Draw without a pen.
+    NoPen => "operation.no-pen", Operation;
+    /// Draw with a tool that is not a pen.
+    NotAPen => "operation.not-a-pen", Operation;
+    /// A pen without a draw speed or pen-down speed.
+    PenSpeeds => "tool.pen-speeds", Tool;
+    /// A cutting operation without a tool.
+    NoTool => "operation.no-tool", Operation;
+    /// A cutting operation with a pen.
+    PenCannotCut => "operation.pen-cannot-cut", Operation;
+    /// A tool, depth or feed that is not a positive number.
+    CutValues => "operation.cut-values", Operation;
+    /// An operation kind no strategy serves.
+    UnknownKind => "operation.unknown-kind", Operation;
+
+    // ---- planning ----
+    /// Helical entry skipped on some paths: no room for the circle.
+    HelixSkipped => "operation.helix-skipped", Operation;
+    /// Lead-in/out skipped on some paths: no room for the arc.
+    LeadSkipped => "operation.lead-skipped", Operation;
+    /// No operation produced a toolpath.
+    NoToolpath => "general.no-toolpath", General;
+
+    // ---- the program, the post and the machine ----
+    /// The post's park height is below the last lift: it parks higher.
+    ParkRaised => "post.park-raised", Post;
+    /// A tool-changer post that writes no length offsets.
+    NoLengthOffsets => "post.no-length-offsets", Post;
+    /// The tools cannot be numbered (rack, tool numbers).
+    ToolNumbers => "machine.tool-numbers", Machine;
+    /// The post could not write the program.
+    PostRender => "post.render", Post;
+    /// Arcs written as G2/G3.
+    ArcsWritten => "post.arcs-written", Post;
+    /// Trochoidal loops written as arcs.
+    TrochoidArcs => "post.trochoid-arcs", Post;
+    /// A note of the post itself.
+    PostNote => "post.note", Post;
+    /// The machine's own start or end lines were added.
+    MachineCode => "post.machine-code", Post;
+    /// Cutting moves faster than an axis can go: the estimate holds them down.
+    FeedCapped => "machine.feed-capped", Machine;
+
+    // ---- the independent read-back ----
+    /// A hazard the read-back found in the text.
+    ReadbackHazard => "verification.hazard", Verification;
+    /// The text does not do what the program says (`crosscheck`).
+    Crosscheck => "verification.crosscheck", Verification;
+    /// A tool change of a tool-changer program is not safe (`verify::AtcCheck`).
+    ToolChangeCheck => "verification.tool-change", Verification;
+    /// Moves in the machine's own start or end code, not checked against the toolpath.
+    UncheckedMachineMoves => "verification.unchecked-machine-moves", Verification;
+
+    /// A fault in the generator (an `internal:` message): report it with the project.
+    Internal => "internal.fault", Internal;
+}
+
+/// The unit of a [`Value`]. Lengths are always millimetres, whatever the output units: the presentation converts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unit {
+    Mm,
+    MmPerMin,
+    Degrees,
+    Seconds,
+    Count,
+}
+
+impl Unit {
+    pub const fn id(self) -> &'static str {
+        match self {
+            Unit::Mm => "mm",
+            Unit::MmPerMin => "mm/min",
+            Unit::Degrees => "deg",
+            Unit::Seconds => "s",
+            Unit::Count => "count",
+        }
+    }
+}
+
+/// One named number a diagnostic is about (`depth`, `stock`, `limit`…), unrounded, in its [`Unit`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Value {
+    pub name: &'static str,
+    pub value: f64,
+    pub unit: Unit,
+}
+
+/// A post package file and line a diagnostic points at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PostRef {
+    pub file: String,
+    /// 1-based, when known.
+    pub line: Option<usize>,
+}
+
+/// Where a diagnostic happened and what it is about, beyond its operation. Every field is optional: a note says what it knows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Context {
+    /// The operation's stable id, as in the project (survives reordering, unlike `Note::op`).
+    pub operation: Option<OperationId>,
+    /// The setting to change: the row of the operation's card (`opkind::Setting`).
+    pub setting: Option<Setting>,
+    /// The operation's tool it is about.
+    pub role: Option<ToolRole>,
+    /// That tool's library id.
+    pub tool: Option<String>,
+    /// The shapes involved (ids of the cutting view: `ids::EXPANDED_ID` and above are copies made by `expand`).
+    pub shapes: Vec<ObjectId>,
+    /// A place, mm, stock coordinates (x, y from the work origin of the stock, z up from its top).
+    pub at: Option<[f64; 3]>,
+    /// A 1-based line of the G-code text.
+    pub line: Option<usize>,
+    /// An index into `Output.program.events`.
+    pub event: Option<usize>,
+    /// The numbers the sentence quotes, unrounded.
+    pub values: Vec<Value>,
+    /// The post package file it comes from.
+    pub post: Option<PostRef>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -33,25 +256,52 @@ pub struct Note {
     /// The operation's position, as in `Move::op` and `checks::Finding::op`; `None` for the job as a whole.
     pub op: Option<usize>,
     pub code: NoteCode,
+    /// The sentence, translated, as the generator writes it (sign and operation prefix included).
     pub text: String,
+    /// The rest of what is known; boxed so a note without it stays small.
+    pub ctx: Option<Box<Context>>,
+}
+
+/// What would resolve a diagnostic, derived from its code and context: where the workspace takes the user.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Remedy {
+    /// Change this setting of the operation.
+    Setting { op: Option<usize>, setting: Setting },
+    /// Choose or edit the tool in this role of the operation.
+    Tool { op: Option<usize>, role: ToolRole },
+    /// Edit the shapes (or attach some to the operation).
+    Shapes { op: Option<usize> },
+    /// Change the stock.
+    Stock,
+    /// Change the machine (its work area, limits, post).
+    Machine,
+    /// Change the post or its properties.
+    Post,
+    /// Report it: the generator is at fault.
+    Report,
+    /// Read the sentence: nothing specific to change.
+    None,
 }
 
 impl Note {
-    pub fn info(text: impl Into<String>) -> Self {
+    pub fn new(level: NoteLevel, code: NoteCode, text: impl Into<String>) -> Self {
         Note {
-            level: NoteLevel::Info,
+            level,
             op: None,
-            code: NoteCode::Other,
+            code,
             text: text.into(),
+            ctx: None,
         }
     }
+    pub fn info(text: impl Into<String>) -> Self {
+        Self::new(NoteLevel::Info, NoteCode::Other, text)
+    }
     pub fn warning(text: impl Into<String>) -> Self {
-        Note {
-            level: NoteLevel::Warning,
-            op: None,
-            code: NoteCode::Other,
-            text: text.into(),
-        }
+        Self::new(NoteLevel::Warning, NoteCode::Other, text)
+    }
+    /// The failure a generation stops with (`GenError::Failed`).
+    pub fn error(code: NoteCode, text: impl Into<String>) -> Self {
+        Self::new(NoteLevel::Error, code, text)
     }
     pub fn code(mut self, code: NoteCode) -> Self {
         self.code = code;
@@ -60,6 +310,98 @@ impl Note {
     pub fn op(mut self, k: usize) -> Self {
         self.op = Some(k);
         self
+    }
+    fn ctx_mut(&mut self) -> &mut Context {
+        self.ctx.get_or_insert_with(Default::default)
+    }
+    pub fn operation(mut self, id: OperationId) -> Self {
+        self.ctx_mut().operation = Some(id);
+        self
+    }
+    pub fn setting(mut self, s: Setting) -> Self {
+        self.ctx_mut().setting = Some(s);
+        self
+    }
+    /// The operation's tool in `role`, and its library id when known.
+    pub fn tool(mut self, role: ToolRole, id: Option<&str>) -> Self {
+        let c = self.ctx_mut();
+        c.role = Some(role);
+        c.tool = id.map(str::to_string);
+        self
+    }
+    pub fn shape(mut self, id: ObjectId) -> Self {
+        self.ctx_mut().shapes.push(id);
+        self
+    }
+    pub fn at(mut self, p: [f64; 3]) -> Self {
+        self.ctx_mut().at = Some(p);
+        self
+    }
+    pub fn line(mut self, n: usize) -> Self {
+        self.ctx_mut().line = Some(n);
+        self
+    }
+    pub fn event(mut self, i: usize) -> Self {
+        self.ctx_mut().event = Some(i);
+        self
+    }
+    pub fn value(mut self, name: &'static str, value: f64, unit: Unit) -> Self {
+        self.ctx_mut().values.push(Value { name, value, unit });
+        self
+    }
+    pub fn post_file(mut self, file: impl Into<String>, line: Option<usize>) -> Self {
+        self.ctx_mut().post = Some(PostRef {
+            file: file.into(),
+            line,
+        });
+        self
+    }
+    /// Fills in the operation (position and id) when the note does not name one yet: what the pipeline knows about the operation
+    /// whose stage produced it.
+    pub fn for_op(mut self, k: usize, id: OperationId) -> Self {
+        if self.op.is_none() {
+            self.op = Some(k);
+        }
+        if self.op == Some(k) && self.ctx.as_ref().and_then(|c| c.operation).is_none() {
+            self.ctx_mut().operation = Some(id);
+        }
+        self
+    }
+
+    /// The context, empty when the note has none.
+    pub fn context(&self) -> &Context {
+        static EMPTY: std::sync::OnceLock<Context> = std::sync::OnceLock::new();
+        self.ctx
+            .as_deref()
+            .unwrap_or_else(|| EMPTY.get_or_init(Context::default))
+    }
+
+    /// What would resolve it: the setting or tool when the note names one, else where its category says.
+    pub fn remedy(&self) -> Remedy {
+        let c = self.context();
+        if let Some(setting) = c.setting {
+            return Remedy::Setting {
+                op: self.op,
+                setting,
+            };
+        }
+        if let Some(role) = c.role {
+            return Remedy::Tool { op: self.op, role };
+        }
+        match self.code {
+            NoteCode::NoShapes | NoteCode::LinkedShape => Remedy::Shapes { op: self.op },
+            // a kind no strategy of this version serves: nothing in the project fixes it
+            NoteCode::UnknownKind => Remedy::Report,
+            _ => match self.code.category() {
+                Category::Geometry => Remedy::Shapes { op: self.op },
+                Category::Stock => Remedy::Stock,
+                Category::Machine => Remedy::Machine,
+                Category::Post => Remedy::Post,
+                Category::Internal => Remedy::Report,
+                Category::Operation if self.op.is_some() => Remedy::Shapes { op: self.op },
+                _ => Remedy::None,
+            },
+        }
     }
 
     /// A note of operation `k` as the strategies write it (`{pre}…`, `⚠ {pre}…`): they write one sentence per finding and sign a
@@ -109,6 +451,50 @@ impl std::fmt::Display for Note {
     }
 }
 
+impl Serialize for Value {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("Value", 3)?;
+        st.serialize_field("name", self.name)?;
+        st.serialize_field("value", &self.value)?;
+        st.serialize_field("unit", self.unit.id())?;
+        st.end()
+    }
+}
+
+/// The serialized form external consumers read: stable ids, never the translated text alone. `setting` is the `opkind::Setting`
+/// name, pinned by `tests/diagnostics.rs`.
+/// Every field is always written: context fields without a value are `null` (or `[]`); `op` is 1-based like the text.
+impl Serialize for Note {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let c = self.context();
+        let mut st = s.serialize_struct("Diagnostic", 16)?;
+        st.serialize_field("code", self.code.id())?;
+        st.serialize_field("category", self.code.category().id())?;
+        st.serialize_field("level", self.level.id())?;
+        st.serialize_field("op", &self.op.map(|k| k + 1))?;
+        st.serialize_field("operation", &c.operation)?;
+        st.serialize_field("setting", &c.setting.map(Setting::name))?;
+        st.serialize_field(
+            "role",
+            &c.role.map(|r| match r {
+                ToolRole::Main => "main",
+                ToolRole::Second => "second",
+                ToolRole::Detail => "detail",
+            }),
+        )?;
+        st.serialize_field("tool", &c.tool)?;
+        st.serialize_field("shapes", &c.shapes)?;
+        st.serialize_field("at", &c.at)?;
+        st.serialize_field("line", &c.line)?;
+        st.serialize_field("event", &c.event)?;
+        st.serialize_field("values", &c.values)?;
+        st.serialize_field("post_file", &c.post.as_ref().map(|p| p.file.as_str()))?;
+        st.serialize_field("post_line", &c.post.as_ref().and_then(|p| p.line))?;
+        st.serialize_field("text", self.plain())?;
+        st.end()
+    }
+}
+
 /// The note for an operation without shapes.
 pub fn no_shapes_note(k: usize) -> String {
     tr_f("Op {n} has no shapes.", &[("n", &(k + 1))])
@@ -135,5 +521,77 @@ mod tests {
         assert_eq!((e.level, e.code), (NoteLevel::Info, NoteCode::NoShapes));
         assert_eq!(format!("{e}"), "Op 1 has no shapes.");
         assert!(e.contains("no shapes"), "a note reads as its text");
+    }
+
+    /// The identifiers are the public contract: unique, `category.kebab-name`, the category's own prefix, and the released ones
+    /// unchanged. A new code is appended to this list; an entry is never edited or removed.
+    #[test]
+    fn ids_are_unique_and_stable() {
+        let mut seen = std::collections::BTreeSet::new();
+        for c in NoteCode::ALL {
+            let id = c.id();
+            assert!(seen.insert(id), "duplicate id {id}");
+            let (cat, name) = id.split_once('.').unwrap();
+            assert_eq!(cat, c.category().id(), "{id} is filed under its category");
+            assert!(
+                !name.is_empty()
+                    && name
+                        .chars()
+                        .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-'),
+                "{id} is kebab case"
+            );
+            assert_eq!(NoteCode::from_id(id), Some(*c));
+        }
+        // released identifiers (append only)
+        for id in [
+            "operation.no-shapes",
+            "stock.depth-exceeds-thickness",
+            "stock.shapes-outside",
+            "machine.stock-exceeds-area",
+            "general.shapes-without-operation",
+            "machine.limits-held",
+            "general.other",
+        ] {
+            assert!(NoteCode::from_id(id).is_some(), "{id} was removed");
+        }
+    }
+
+    #[test]
+    fn context_and_remedy_and_serialized_form() {
+        let n = Note::warning("⚠ Op 2: tabs too high.")
+            .op(1)
+            .setting(Setting::TabHeight)
+            .value("height", 3.25, Unit::Mm);
+        assert_eq!(
+            n.remedy(),
+            Remedy::Setting {
+                op: Some(1),
+                setting: Setting::TabHeight
+            }
+        );
+        let j = serde_json::to_value(&n).unwrap();
+        assert_eq!(j["code"], "general.other");
+        assert_eq!(j["level"], "warning");
+        assert_eq!(j["op"], 2);
+        assert_eq!(j["setting"], "TabHeight");
+        assert_eq!(j["values"][0]["unit"], "mm");
+        assert_eq!(j["text"], "tabs too high.");
+        // the documented shape: every field present, absent context `null` or `[]`
+        assert_eq!(j.as_object().map(|o| o.len()), Some(16));
+        assert!(j["operation"].is_null() && j["post_line"].is_null());
+        assert_eq!(j["shapes"], serde_json::json!([]));
+
+        let id = OperationId::from_wire(7).unwrap();
+        let e = Note::error(NoteCode::NoTool, "x").for_op(0, id);
+        assert_eq!((e.op, e.context().operation), (Some(0), Some(id)));
+        // an operation already named stays
+        let other = Note::error(NoteCode::Internal, "y").op(3).for_op(0, id);
+        assert_eq!((other.op, other.context().operation), (Some(3), None));
+        assert_eq!(other.remedy(), Remedy::Report);
+        assert_eq!(
+            Note::info("z").code(NoteCode::PostNote).remedy(),
+            Remedy::Post
+        );
+        assert!(Note::info("z").ctx.is_none(), "no context, no allocation");
     }
 }

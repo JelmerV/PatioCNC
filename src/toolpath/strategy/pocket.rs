@@ -327,8 +327,8 @@ impl Strategy for Pocket {
         _cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(pp) = prep.inner.downcast_ref::<PocketPrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Pocket".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Pocket",
             ));
         };
         let k = input.k;
@@ -440,7 +440,7 @@ impl Strategy for Pocket {
 /// The common and Pocket settings of a resolved Pocket operation (its cutting settings are `prepare_cut`'s).
 fn settings(op: &ResolvedOp) -> Result<(&CommonCutSettings, &PocketSettings), GenError> {
     op.pocket().ok_or_else(|| {
-        GenError::Failed(format!(
+        GenError::internal(format!(
             "internal: no Pocket settings for {}",
             op.common.op_kind
         ))

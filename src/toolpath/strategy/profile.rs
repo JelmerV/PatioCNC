@@ -271,8 +271,8 @@ impl Strategy for Profile {
         _cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(pp) = prep.inner.downcast_ref::<ProfilePrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Profile".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Profile",
             ));
         };
         let k = input.k;
@@ -366,7 +366,7 @@ impl Strategy for Profile {
 /// The common and Profile settings of a resolved Profile operation (its cutting settings are `prepare_cut`'s).
 fn settings(op: &ResolvedOp) -> Result<(&CommonCutSettings, &ProfileSettings), GenError> {
     op.profile().ok_or_else(|| {
-        GenError::Failed(format!(
+        GenError::internal(format!(
             "internal: no Profile settings for {}",
             op.common.op_kind
         ))

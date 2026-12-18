@@ -139,8 +139,8 @@ impl Strategy for Draw {
         _cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(dp) = prep.inner.downcast_ref::<DrawPrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Draw".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Draw",
             ));
         };
         let DrawPrep::Ready(ready) = dp else {
@@ -302,7 +302,7 @@ impl Strategy for Draw {
 /// The common and Draw settings of a resolved Draw operation.
 fn settings(op: &ResolvedOp) -> Result<(&CommonSettings, &DrawSettings), GenError> {
     let d = op.draw().ok_or_else(|| {
-        GenError::Failed(format!(
+        GenError::internal(format!(
             "internal: no Draw settings for {}",
             op.common.op_kind
         ))

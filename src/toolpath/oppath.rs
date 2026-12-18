@@ -2,6 +2,7 @@
 //!
 //! All coordinates are in millimetres in stock coordinates (before work-zero offsets), feeds in mm/min,
 //! and dwells in seconds.
+use super::note::{Note, NoteCode, NoteLevel};
 use super::TabMark;
 pub use crate::program::CommentKind;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,18 +30,74 @@ impl Cancel {
     }
 }
 
-/// Failure of a strategy's `prepare` or `plan`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Why a generation (or a strategy's `prepare` or `plan`) produced no program. `Cancelled` is not a failure: the caller asked to
+/// stop, and nothing of the run is published. `Failed` carries the diagnostic at [`NoteLevel::Error`]: its stable code, the
+/// operation and setting when known, and the sentence (read it through `Deref<Target = str>` or `Display`).
+#[derive(Debug, Clone, PartialEq)]
 pub enum GenError {
-    Failed(String),
+    Failed(Box<Note>),
     Cancelled,
 }
 
-impl From<String> for GenError {
-    fn from(s: String) -> Self {
-        Self::Failed(s)
+impl GenError {
+    /// A failure with `code` and its sentence.
+    pub fn failed(code: NoteCode, text: impl Into<String>) -> Self {
+        Self::Failed(Box::new(Note::error(code, text)))
+    }
+    /// A fault in the generator itself (`internal: …`).
+    pub fn internal(text: impl Into<String>) -> Self {
+        Self::failed(NoteCode::Internal, text)
+    }
+    /// The diagnostic of a failure; `None` when cancelled.
+    pub fn note(&self) -> Option<&Note> {
+        match self {
+            Self::Failed(n) => Some(n),
+            Self::Cancelled => None,
+        }
+    }
+    /// Names the operation the failure belongs to, unless it names one already (see [`Note::for_op`]).
+    pub fn for_op(self, k: usize, id: crate::ids::OperationId) -> Self {
+        match self {
+            Self::Failed(n) => Self::Failed(Box::new(n.for_op(k, id))),
+            c => c,
+        }
+    }
+    /// Adds to the failure's diagnostic (a no-op when cancelled).
+    pub fn map_note(self, f: impl FnOnce(Note) -> Note) -> Self {
+        match self {
+            Self::Failed(n) => Self::Failed(Box::new(f(*n))),
+            c => c,
+        }
     }
 }
+
+impl From<Note> for GenError {
+    fn from(n: Note) -> Self {
+        Self::Failed(Box::new(Note {
+            level: NoteLevel::Error,
+            ..n
+        }))
+    }
+}
+
+/// A sentence without a code of its own (`NoteCode::Other`): for callers outside the generator (an export that cannot write its
+/// file) and for producers not yet given one. A generator fault uses [`GenError::internal`].
+impl From<String> for GenError {
+    fn from(s: String) -> Self {
+        Self::failed(NoteCode::Other, s)
+    }
+}
+
+impl std::fmt::Display for GenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(n) => f.write_str(&n.text),
+            Self::Cancelled => f.write_str("Cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for GenError {}
 
 /// What a strategy and its dressups decided for one operation, before the emitter applies modal rules.
 #[derive(Debug, Clone)]

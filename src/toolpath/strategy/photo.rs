@@ -43,7 +43,7 @@ impl Strategy for Photo {
         };
         let op = input.resolved()?;
         let ps = op.photo().ok_or_else(|| {
-            GenError::Failed(format!("internal: Op {}: no photo settings", k + 1))
+            GenError::internal(format!("internal: Op {}: no photo settings", k + 1))
         })?;
         // with the operation's own feeds and speeds applied, which never change its shape
         let tool = ps.tool.as_ref().ok_or_else(|| {
@@ -179,8 +179,8 @@ impl Strategy for Photo {
         _cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(pp) = prep.inner.downcast_ref::<PhotoPrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Photo".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Photo",
             ));
         };
         let k = input.k;

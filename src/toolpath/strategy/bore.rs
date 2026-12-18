@@ -145,10 +145,9 @@ impl Strategy for Bore {
         if setup.geo.z_full > 1e-9 {
             return Err(tr_f("Operation {n}: Bore needs a flat end mill (a V-bit or a ball nose is narrower at its tip, so the hole would not come out to size); choose one, or use Pocket", &[("n", &(k + 1))]).into());
         }
-        let (cut, bore) = input
-            .resolved()?
-            .bore()
-            .ok_or_else(|| GenError::Failed(format!("internal: Op {}: no bore settings", k + 1)))?;
+        let (cut, bore) = input.resolved()?.bore().ok_or_else(|| {
+            GenError::internal(format!("internal: Op {}: no bore settings", k + 1))
+        })?;
         let dia = setup.tool.dia;
         let angle = bore.angle;
         // each ring must overlap the one before, whatever the tool's stepover says
@@ -254,8 +253,8 @@ impl Strategy for Bore {
         cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(bp) = prep.inner.downcast_ref::<BorePrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Bore".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Bore",
             ));
         };
         let BorePrep::Ready(r) = bp else {

@@ -811,7 +811,7 @@ impl RouteError {
     pub(super) fn into_gen(self) -> GenError {
         match self {
             RouteError::Gen(e) => e,
-            RouteError::NoTransition(f) => GenError::Failed(f.to_string()),
+            RouteError::NoTransition(f) => GenError::from(f.to_string()),
         }
     }
 }

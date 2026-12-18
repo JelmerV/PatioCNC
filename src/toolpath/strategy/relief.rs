@@ -89,7 +89,7 @@ impl Strategy for Relief {
         };
         let op = input.resolved()?;
         let rs = op.relief().ok_or_else(|| {
-            GenError::Failed(format!("internal: Op {}: no relief settings", k + 1))
+            GenError::internal(format!("internal: Op {}: no relief settings", k + 1))
         })?;
         let (f_off, r_off) = (rs.finish.is_none(), rs.rough.is_none());
         let depth = depth_of(Some(rel), rs.stock.t, rs.manual_depth, op.common.depth);
@@ -471,8 +471,8 @@ impl Strategy for Relief {
         _cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(rp) = prep.inner.downcast_ref::<ReliefPrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Relief".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Relief",
             ));
         };
         let k = input.k;

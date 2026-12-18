@@ -578,7 +578,7 @@ fn cached_matches_uncached_and_stale_matches_keys_over_random_edits() {
             // 2. Cached generation matches uncached byte for byte.
             let plain = generate(&d, Units::Metric);
             let cached = generate_cached(&d, Units::Metric, &cache, &never).map_err(|e| match e {
-                GenError::Failed(s) => s,
+                GenError::Failed(s) => s.text,
                 GenError::Cancelled => "Cancelled".into(),
             });
             match (plain, cached) {

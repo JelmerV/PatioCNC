@@ -16,12 +16,14 @@
 use super::cache::{plan_key, prep_key, Cache, OpKey};
 use super::emit::{zero_offsets, zero_text, Em, ToolSt};
 use super::input::{self, OpEnv, OpInput, PlanEnv};
-use super::note::{Note, NoteCode};
+use super::note::{Note, NoteCode, Unit};
 use super::oppath::{Cancel, GenError};
+use super::sanity::sanity;
 use super::strategy::{self, Prepared, Strategy};
-use super::{num, sanity, to_fixed, Move, TabMark};
+use super::{num, to_fixed, Move, TabMark};
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::{Machine, ProjectData, Tool, Units};
+use crate::opkind::Setting;
 use crate::post::{DwellUnit, Post, PostCtx, PropValue, SpindleCtl, ToolChangeMode, ToolNumbers};
 use crate::program::{CommentKind, Event, Meta, Program, Xyz};
 use crate::role::ToolRole;
@@ -65,17 +67,21 @@ pub(super) fn resolve_job<'a>(
 ) -> Result<Job<'a>, GenError> {
     // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
     if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() {
-        return Err(GenError::Failed(e));
+        return Err(GenError::failed(NoteCode::InlayPlacement, e));
     }
-    crate::shapes::linked::check_cutting(data).map_err(GenError::Failed)?;
+    crate::shapes::linked::check_cutting(data)
+        .map_err(|e| GenError::failed(NoteCode::LinkedShape, e))?;
     let data = crate::expand::cutting(data);
-    sanity(&data).map_err(GenError::Failed)?;
+    sanity(&data).map_err(|e| GenError::failed(NoteCode::OutOfRange, e))?;
     if cancel.is_cancelled() {
         return Err(GenError::Cancelled);
     }
     let machine = input::machine_of(&data);
     if units == Units::Imperial && !post.writes_inches() {
-        return Err(GenError::Failed(crate::post::inch_refused(post, &machine)));
+        return Err(GenError::failed(
+            NoteCode::InchesUnsupported,
+            crate::post::inch_refused(post, &machine),
+        ));
     }
     // the tools themselves are held when each operation's inputs are resolved (`input::resolve`); here only what was held is said
     let notes = input::held_tool_notes(&data, &machine.limits(), units)
@@ -233,6 +239,8 @@ pub(super) fn start_program(job: &Job, to: Target, job_notes: Vec<Note>) -> Star
 /// Stage 3: one operation, resolved, keyed and prepared.
 pub(super) struct PreparedOp<'a> {
     pub input: OpInput<'a>,
+    /// The operation's id, which its diagnostics name.
+    pub id: crate::ids::OperationId,
     /// The prepare key ([`prep_key`]).
     pub key: OpKey,
     /// The plan key ([`plan_key`]): what the plan reads beyond the prepare key.
@@ -260,14 +268,13 @@ pub(super) fn prepare_ops<'a>(
     for (k, o) in data.ops.iter().enumerate() {
         let strategy = strategy::find(o.p.kind, k);
         let Some(input) = input::resolve(data, env, &plan_env, k, units) else {
-            return Err(GenError::Failed(format!(
-                "operation {} was not resolved",
-                k + 1
-            )));
+            return Err(
+                GenError::internal(format!("operation {} was not resolved", k + 1)).for_op(k, o.id),
+            );
         };
         let (key, plan_key) = (prep_key(&input), plan_key(&input));
         // a miss keeps this until it is prepared below; one left over would be reported instead of panicking on it
-        let mut prep = Err(GenError::Failed(format!(
+        let mut prep = Err(GenError::internal(format!(
             "operation {} was not prepared",
             k + 1
         )));
@@ -276,10 +283,11 @@ pub(super) fn prepare_ops<'a>(
                 Some(hit) => prep = Ok(hit),
                 None => misses.push(k),
             },
-            Err(msg) => prep = Err(GenError::Failed(msg.clone())),
+            Err(msg) => prep = Err(GenError::failed(NoteCode::UnknownKind, msg.clone())),
         }
         ops.push(PreparedOp {
             input,
+            id: o.id,
             key,
             plan_key,
             strategy,
@@ -369,11 +377,15 @@ pub(super) fn plan_and_emit(
         });
         e.oi = k;
         let pre = format!("Op {}: ", k + 1);
-        let strat = op.strategy.map_err(GenError::Failed)?;
-        let prep = op.prep?;
+        let id = op.id;
+        let strat = op
+            .strategy
+            .map_err(|e| GenError::failed(NoteCode::UnknownKind, e).for_op(k, id))?;
+        let prep = op.prep.map_err(|e| e.for_op(k, id))?;
         let guarded = input::reads_plan_env(kind);
         if guarded {
-            out.arc_ctxs[k] = strategy::vcarve::arc_ctx_from_prepared(&prep, &op.input)?;
+            out.arc_ctxs[k] = strategy::vcarve::arc_ctx_from_prepared(&prep, &op.input)
+                .map_err(|e| e.for_op(k, id))?;
         }
         let from = e.cur;
         let planned = if let Some(hit) = cache.get_plan(op.key, op.plan_key, from) {
@@ -381,24 +393,35 @@ pub(super) fn plan_and_emit(
         } else {
             cache.record_plan_run();
             // a failed or cancelled plan is returned before it could be memoised
-            let p = Arc::new(strat.plan(&prep, &op.input, from, cancel)?);
+            let p = Arc::new(
+                strat
+                    .plan(&prep, &op.input, from, cancel)
+                    .map_err(|e| e.for_op(k, id))?,
+            );
             cache.insert_plan(op.key, op.plan_key, from, Arc::clone(&p));
             p
         };
         if guarded && planned.produced && out.arc_ctxs[k].is_none() {
-            return Err(GenError::Failed(format!(
+            return Err(GenError::internal(format!(
                 "internal: operation {} has no arc guard context",
                 k + 1
-            )));
+            ))
+            .for_op(k, id));
         }
         out.notes.extend(
             prep.notes
                 .iter()
                 .chain(&planned.notes)
-                .map(|t| Note::of_op(k, t.clone())),
+                .map(|t| Note::of_op(k, t.clone()).for_op(k, id)),
         );
         if planned.helix_skipped > 0 {
-            out.notes.push(Note::info(tr_f("{pre}helical entry skipped on {n} path(s): not enough room for the circle, so they enter as the Ramp in setting says.", &[("pre", &pre), ("n", &planned.helix_skipped)])).op(k));
+            out.notes.push(
+                Note::info(tr_f("{pre}helical entry skipped on {n} path(s): not enough room for the circle, so they enter as the Ramp in setting says.", &[("pre", &pre), ("n", &planned.helix_skipped)]))
+                    .code(NoteCode::HelixSkipped)
+                    .setting(Setting::Helix)
+                    .value("paths", planned.helix_skipped as f64, Unit::Count)
+                    .for_op(k, id),
+            );
         }
         if planned.lead_skipped > 0 {
             out.notes.push(
@@ -406,7 +429,10 @@ pub(super) fn plan_and_emit(
                     "{pre}lead-in/out skipped on {n} path(s): not enough room for the arc.",
                     &[("pre", &pre), ("n", &planned.lead_skipped)],
                 ))
-                .op(k),
+                .code(NoteCode::LeadSkipped)
+                .setting(Setting::Lead)
+                .value("paths", planned.lead_skipped as f64, Unit::Count)
+                .for_op(k, id),
             );
         }
         out.marks.extend(planned.marks.iter().cloned());
@@ -419,7 +445,8 @@ pub(super) fn plan_and_emit(
                 &op.input,
                 &prep,
                 cancel,
-            )?;
+            )
+            .map_err(|e| e.for_op(k, id))?;
         }
         debug_assert_eq!(
             planned.path.end,
@@ -458,11 +485,14 @@ pub(super) fn finish_program(
             .map(|n| n.text.as_str())
             .collect();
         let all: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
-        return Err(GenError::Failed(if why.is_empty() {
-            tr_f("No toolpath: attach closed shapes to an operation (or the tool is too large). {notes}", &[("notes", &all.join(" "))])
-        } else {
-            tr_f("No toolpath. {why}", &[("why", &why.join(" "))])
-        }));
+        return Err(GenError::failed(
+            NoteCode::NoToolpath,
+            if why.is_empty() {
+                tr_f("No toolpath: attach closed shapes to an operation (or the tool is too large). {notes}", &[("notes", &all.join(" "))])
+            } else {
+                tr_f("No toolpath. {why}", &[("why", &why.join(" "))])
+            },
+        ));
     }
     if emitted.ts.spun && e.manual_spindle {
         e.stop("Stop the spindle, then resume");
@@ -473,7 +503,12 @@ pub(super) fn finish_program(
     let park_z = crate::post::number_prop(post, props, crate::post::PARK_Z).map(|pz| {
         let last = e.cur[2] + e.zt;
         if pz < last - 1e-9 {
-            notes.push(Note::info(tr_f("The post's park height (park_z = {z} mm) is below the last lift of the program: it parks at {last} mm instead.", &[("z", &num(pz)), ("last", &num(to_fixed(last, 3)))])));
+            notes.push(
+                Note::info(tr_f("The post's park height (park_z = {z} mm) is below the last lift of the program: it parks at {last} mm instead.", &[("z", &num(pz)), ("last", &num(to_fixed(last, 3)))]))
+                    .code(NoteCode::ParkRaised)
+                    .value("park_z", pz, Unit::Mm)
+                    .value("last_lift", last, Unit::Mm),
+            );
         }
         pz.max(last)
     });
@@ -483,8 +518,8 @@ pub(super) fn finish_program(
     // tool numbers and length offsets: the machine's rack, the tool's own number, or the order of first use (`toolnum`)
     let caps = post.caps();
     let used: Vec<&Tool> = e.used.iter().collect();
-    let nums =
-        crate::toolnum::resolve(&used, machine, caps.tool_numbers).map_err(GenError::Failed)?;
+    let nums = crate::toolnum::resolve(&used, machine, caps.tool_numbers)
+        .map_err(|e| GenError::failed(NoteCode::ToolNumbers, e))?;
     for ev in e.ev.iter_mut() {
         if let Event::ToolChange { tool } = ev {
             if let Some(r) = e.used.iter().position(|t| t.id == tool.id).map(|i| nums[i]) {
@@ -499,7 +534,7 @@ pub(super) fn finish_program(
         && caps.tool_numbers == ToolNumbers::Required
         && used.len() > 1
     {
-        notes.push(Note::info(tr("This post writes no length offsets (G43 H): every tool after the first relies on the controller's own tool length handling.")));
+        notes.push(Note::info(tr("This post writes no length offsets (G43 H): every tool after the first relies on the controller's own tool length handling.")).code(NoteCode::NoLengthOffsets));
     }
     Ok(Program {
         meta: Meta {
@@ -549,17 +584,27 @@ pub(super) fn render(
     } else {
         post.render(program, &ctx)
     }
-    .map_err(|e| GenError::Failed(e.to_string()))?;
+    .map_err(|e| {
+        GenError::from(
+            Note::error(NoteCode::PostRender, e.to_string()).post_file(e.file.clone(), e.line),
+        )
+    })?;
     if r.troch_arcs > 0 {
-        notes.push(Note::info(tr_f("Trochoidal loops written as {n} G2/G3 arcs: run an air cut first if this machine has not done arcs before.", &[("n", &r.troch_arcs)])));
+        notes.push(Note::info(tr_f("Trochoidal loops written as {n} G2/G3 arcs: run an air cut first if this machine has not done arcs before.", &[("n", &r.troch_arcs)])).code(NoteCode::TrochoidArcs).value("arcs", r.troch_arcs as f64, Unit::Count));
     }
     if r.arcs > 0 {
-        notes.push(Note::info(tr_n(r.arcs as u64, "{n} arc written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.", "{n} arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.")));
+        notes.push(Note::info(tr_n(r.arcs as u64, "{n} arc written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.", "{n} arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.")).code(NoteCode::ArcsWritten).value("arcs", r.arcs as f64, Unit::Count));
     }
-    notes.extend(r.notes.iter().map(|t| Note::signed(t.clone())));
+    notes.extend(
+        r.notes
+            .iter()
+            .map(|t| Note::signed(t.clone()).code(NoteCode::PostNote)),
+    );
     if r.start_lines > 0 || r.end_lines > 0 {
         notes.push(Note::info(tr_f("{machine}: {start} and {end} of your own G-code added; the time estimate does not include any moves in them.", &[("machine", &machine.name),
-            ("start", &tr_n(r.start_lines as u64, "{n} start line", "{n} start lines")), ("end", &tr_n(r.end_lines as u64, "{n} end line", "{n} end lines"))])));
+            ("start", &tr_n(r.start_lines as u64, "{n} start line", "{n} start lines")), ("end", &tr_n(r.end_lines as u64, "{n} end line", "{n} end lines"))])).code(NoteCode::MachineCode)
+            .value("start_lines", r.start_lines as f64, Unit::Count)
+            .value("end_lines", r.end_lines as f64, Unit::Count));
     }
     Ok(Rendered {
         lines: r.lines,
@@ -578,7 +623,7 @@ pub(super) fn verify(
     to: Target,
 ) -> Result<Vec<Note>, GenError> {
     let Target { post, props, units } = to;
-    let found = super::read_back(
+    super::read_back(
         program,
         &text.lines,
         &text.source,
@@ -587,8 +632,6 @@ pub(super) fn verify(
         props,
         units,
     )
-    .map_err(GenError::Failed)?;
-    Ok(found.into_iter().map(Note::signed).collect())
 }
 
 /// Stage 8: with an acceleration set, the moves take what the machine really needs (the waits for the spindle stay as they were).

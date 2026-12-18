@@ -116,17 +116,123 @@ segments, 2 otherwise), and in **every** writer: `project_for_save` stamps the v
 `p.v` as it is, and the recovery snapshots (`gui/src/recovery.rs`) rely on that. `LoopData` does not deny unknown fields,
 so a file holding curves but stamped 2 would open in an older app and silently lose them. CV2a owns this.
 
+## Baseline measurements (CV0 part 2)
+
+`tests/curve_baseline.rs` takes analytic shapes through today's paths and measures the final G-code text. Base:
+`sprint/native-curves` at `6820be5`; nothing in it consumes `src/curve/` yet, so generation is `main`'s. Settings: GRBL
+built-in post, the blank project's stock and work zero, a 6 mm flat end mill, 3 mm depth in one pass, no tabs, arcs off
+and on, metric (`G21`) and inch (`G20`) output.
+
+- **Method.** The test's own reader decodes `G0`–`G3` with `I`/`J` centres and scales `G20` to mm. It keeps the moves at
+  the final depth; lines are sampled 64 times and arcs every 0.02 mm. The reference is exact: the circle's and slot's
+  distance formulas, and a cubic's distance by sampling plus golden-section refinement, with the inside found by bisection.
+  The implementation's flattening is never used. A first version against an 8192-point polygon gave the same numbers within
+  0.0001 mm.
+- **Columns, in mm.** *Source*: the stored loop's largest distance from the analytic boundary. *Gouge*: the cutter edge
+  past the boundary into the part; on line, the tool centre's largest distance from it. *Excess*: the cutter edge short of
+  the boundary; for a pocket or on-line cut, the largest distance from a wall point to the nearest cutter edge (or path).
+  The SVG pocket's wall leaves out the 27° corner where the curve meets the left edge, which a 6 mm cutter cannot reach.
+- **Not measured.** Ramps and moves above the final depth, lead-ins, tabs and several passes.
+
+| Fixture | Output | Arcs | Source | Gouge | Excess | Lines | G-code FNV-1a |
+|---|---|---|---|---|---|---|---|
+| drawn circle r25 outside | mm | off | 0.0006 | 0.0112 | 0.0009 | 274 | 73b37098ad9d2537 |
+| drawn circle r25 outside | mm | on | 0.0006 | -0.0003 | 0.0003 | 148 | 3a7ecd721ef85def |
+| drawn circle r25 outside | inch | off | 0.0006 | 0.0117 | 0.0024 | 274 | ab7d94f7fa5527f0 |
+| drawn circle r25 outside | inch | on | 0.0006 | -0.0011 | 0.0014 | 148 | dc1a0efa1cca172c |
+| drawn circle r25 inside | mm | off | 0.0006 | 0.0010 | 0.0092 | 274 | 544738aee2dd9f99 |
+| drawn circle r25 inside | mm | on | 0.0006 | -0.0002 | 0.0002 | 148 | 9df55e74f98a7e13 |
+| drawn circle r25 inside | inch | off | 0.0006 | 0.0017 | 0.0096 | 274 | acba964c9c434192 |
+| drawn circle r25 inside | inch | on | 0.0006 | 0.0005 | -0.0002 | 148 | 2e382df737b6fae8 |
+| drawn circle r25 pocket | mm | off | 0.0006 | 0.0010 | 0.0092 | 894 | a1eec32e58d67180 |
+| drawn circle r25 pocket | mm | on | 0.0006 | -0.0002 | 0.0002 | 190 | f5e76989ae267c41 |
+| drawn circle r25 pocket | inch | off | 0.0006 | 0.0017 | 0.0096 | 894 | a5659429ae6d2e2e |
+| drawn circle r25 pocket | inch | on | 0.0006 | 0.0005 | -0.0002 | 190 | 37e0620a09bb8c29 |
+| drawn circle r25 on line | mm | off | 0.0006 | 0.0006 | 0.0006 | 1590 | 37b913fbb2a082af |
+| drawn circle r25 on line | mm | on | 0.0006 | 0.0003 | 0.0003 | 808 | 0d3479819eaed8af |
+| drawn circle r25 on line | inch | off | 0.0006 | 0.0021 | 0.0018 | 1590 | 2b423be3dd59094b |
+| drawn circle r25 on line | inch | on | 0.0006 | 0.0019 | 0.0019 | 807 | 16bcfd9880f4cfc9 |
+| DXF circle mm | mm | off | 0.0007 | 0.0108 | 0.0008 | 274 | 76fffe87258d16ca |
+| DXF circle mm | mm | on | 0.0007 | -0.0003 | 0.0003 | 148 | de291249d29443b9 |
+| DXF circle mm | inch | off | 0.0007 | 0.0121 | 0.0019 | 274 | 0d4bd2c25c5864ff |
+| DXF circle mm | inch | on | 0.0007 | 0.0001 | 0.0002 | 148 | 02b2fdec0e9694e2 |
+| DXF circle inch | mm | off | 0.0007 | 0.0108 | 0.0008 | 274 | d34114f0d64b3087 |
+| DXF circle inch | mm | on | 0.0007 | -0.0003 | 0.0003 | 148 | 680879a7c775db24 |
+| DXF circle inch | inch | off | 0.0007 | 0.0115 | 0.0018 | 274 | f800f01f6324ff2c |
+| DXF circle inch | inch | on | 0.0007 | -0.0000 | 0.0000 | 148 | 476d4abbdd0ff36d |
+| DXF slot outside | mm | off | 0.0196 | 0.0351 | -0.0000 | 146 | 1e1d0e3172241abf |
+| DXF slot outside | mm | on | 0.0196 | 0.0042 | -0.0000 | 86 | b18991bb55c946a2 |
+| DXF slot outside | inch | off | 0.0196 | 0.0353 | 0.0011 | 146 | dcadc84810a92b27 |
+| DXF slot outside | inch | on | 0.0196 | 0.0053 | 0.0011 | 88 | 3d73d2e9b8b99a14 |
+| DXF slot pocket | mm | off | 0.0196 | 0.0000 | 0.0200 | 380 | 6857335a59ed829a |
+| DXF slot pocket | mm | on | 0.0196 | 0.0002 | 0.0189 | 125 | e209ae8436fd37ea |
+| DXF slot pocket | inch | off | 0.0196 | -0.0009 | 0.0206 | 380 | 45bc6f7fcc9a26fb |
+| DXF slot pocket | inch | on | 0.0196 | -0.0007 | 0.0193 | 125 | 5c888ea42611f9a2 |
+| SVG cubic outside | mm | off | 0.0009 | 0.0196 | 0.0194 | 228 | 142dde563e742ded |
+| SVG cubic outside | mm | on | 0.0009 | 0.0196 | 0.0186 | 174 | d6deb15dd7dd9f53 |
+| SVG cubic outside | inch | off | 0.0009 | 0.0202 | 0.0194 | 228 | dd3cc76e81e874e0 |
+| SVG cubic outside | inch | on | 0.0009 | 0.0202 | 0.0193 | 170 | 7e12a266887bb826 |
+| SVG cubic pocket | mm | off | 0.0009 | 0.0178 | 0.0180 | 380 | 1dcf05b1bff87599 |
+| SVG cubic pocket | mm | on | 0.0009 | 0.0164 | 0.0174 | 271 | 1ec219e36bc122d7 |
+| SVG cubic pocket | inch | off | 0.0009 | 0.0178 | 0.0174 | 380 | 804081385dea841a |
+| SVG cubic pocket | inch | on | 0.0009 | 0.0175 | 0.0173 | 275 | 95dadfeea9ae39cd |
+| SVG cubic on line | mm | off | 0.0009 | 0.0009 | 0.0008 | 824 | c1314528fcaf1fd7 |
+| SVG cubic on line | mm | on | 0.0009 | 0.0052 | 0.0052 | 444 | b9bfb38c7e20ec55 |
+| SVG cubic on line | inch | off | 0.0009 | 0.0021 | 0.0021 | 824 | a055770f42b53a5b |
+| SVG cubic on line | inch | on | 0.0009 | 0.0053 | 0.0048 | 445 | df907ca624a0bff6 |
+
+### What the baseline shows
+
+- **Circles are fine when they stay circles.** The circle's stored polygon is within 0.0007 mm. With arcs off, chords of
+  the compensated path cut 0.011–0.012 mm into an outside part and leave 0.009 mm on an inside one. With arcs on, the
+  post recognizes the circle and every row stays within 0.0003 mm (0.0019 mm in inches).
+- **A DXF arc is coarse at the source.** The slot's arcs are stored 0.0196 mm off: DXF chords at 0.02 drawing units.
+  With arcs off, the outside profile then gouges **0.035 mm**, over the whole 0.02 mm budget. With arcs on it is 0.004–0.005 mm.
+- **A cubic loses its budget in compensation.** The SVG curve is stored within 0.0009 mm, yet the outside profile gouges
+  0.0196 mm (0.0202 mm in inches) with arcs off and on: offset thinning at 0.02 mm spends the budget, and arc fitting
+  cannot recover it. The pocket gouges 0.016–0.018 mm and leaves 0.017–0.018 mm on the wall.
+- **On line** stays within 0.0009 mm with arcs off. Fitting arcs to the cubic adds up to 0.0053 mm.
+
+### Baseline failures
+
+Each fails the 0.02 mm budget today. None of these fixtures is refused.
+
+| Case | Measured | Cause |
+|---|---|---|
+| DXF slot, outside, arcs off (mm and inch) | gouge 0.0351 / 0.0353 | DXF arc chords (0.0196) plus compensation chords |
+| SVG cubic, outside, inch (arcs off and on) | gouge 0.0202 | Offset thinning at 0.02 mm, plus inch rounding |
+| DXF slot, pocket, inch, arcs off | excess 0.0206 (material left, not a gouge) | Source chords plus pocket wall thinning |
+
+Also refused or failing today, outside these fixtures: a DXF `SPLINE` with more than 750 control points panics (see below).
+
+### Inch-post feasibility (CVD3)
+
+The inch post writes four decimals: 0.0001 in, or ±0.00127 mm. Across every row, inch output moves gouge and excess by at
+most 0.0015 mm, and a circle with arcs on stays within 0.0019 mm. That fits the post stage's 0.005 mm share, so CVD3's
+0.02 mm budget is feasible for inch output. `tests/arcs.rs` already bounds the `I`/`J` radius mismatch at 0.008 mm.
+
+### Improvement thresholds for CV3
+
+These come from the plan's rule: ≥ 25 % lower maximum nominal wall deviation, within the 0.02 mm budget everywhere. They
+were set before any CV3 work, from the rows above. The maintainer confirms them on the consolidated draft (#226).
+
+| Fixture (metric unless stated) | Baseline | Threshold |
+|---|---|---|
+| DXF slot outside, arcs off (compensated) | gouge 0.0351 | ≤ 0.0200 (the budget; −43 %) |
+| SVG cubic outside, arcs off (compensated) | gouge 0.0196 | ≤ 0.0147 |
+| SVG cubic pocket, arcs off | gouge 0.0178, excess 0.0180 | ≤ 0.0134, ≤ 0.0135 |
+| SVG cubic on line, arcs on (curved, on line) | 0.0052 | ≤ 0.0039 |
+| Drawn circle outside, arcs off (circular, compensated) | gouge 0.0112 | ≤ 0.0084 |
+| Every row, mm and inch | as above | gouge and excess ≤ 0.0200; arcs-on circle rows no worse than baseline + 0.0005 |
+
+The on-line circle is already at 0.0006 mm, below the plan's 0.005 mm floor for a meaningful threshold. In its place, the
+plan's on-line circular case is shown by the circle rows not regressing, and the on-line improvement by the SVG cubic.
+
 ## Still owed by CV0
 
-- Baseline fixtures with measured errors through today's paths (a DXF arc and circle, an SVG cubic logo, a drawn circle, a
-  compensated circular Profile, a curved V-carve), with exact SHA, post, units and tolerance, against an independent analytic
-  reference. These set CV3's improvement thresholds (proposed ≥ 25 % lower maximum wall deviation) and must exist before CV3
-  implementation starts.
-- The baseline failures (cases today's paths get wrong or refuse), recorded as such.
-- The inch-post feasibility demonstration CVD3 asks for.
-- Benchmark workloads and thresholds for the ≤ 5 % median slowdown of legacy jobs.
-
-This PR is the first half of CV0 (the inventory); CV0 is complete only when these land in a second PR.
+- **Curved V-carve baseline.** A V-carve wall needs a cone-surface oracle that this harness does not have. CV3c measures it on
+  its unchanged parent commit before changing V-carve, using the same ≥ 25 % rule. CV3c already waits for Ext 9b.
+- **Benchmark baseline** (below, once recorded).
 
 Found on the way, for CV2b: `dxf::spline_pts` calls `clamp(n * 4, 3000)`, which panics when a SPLINE has more than 750
 control points (the lower bound exceeds the upper). CV2b adds the regression test and the fix.

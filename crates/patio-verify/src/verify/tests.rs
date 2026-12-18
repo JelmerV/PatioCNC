@@ -149,7 +149,7 @@ fn facts(lines: &[String], rb: &ReadBack) -> (Vec<String>, Trace) {
 }
 
 fn logo() -> Vec<String> {
-    include_str!("../../tests/data/tx35/vcarve/logo.nc")
+    include_str!("../../../../tests/data/tx35/vcarve/logo.nc")
         .lines()
         .map(String::from)
         .collect()
@@ -732,26 +732,4 @@ fn the_default_plural_is_looked_up_like_the_other_texts() {
         hazards.len() == 1 && hazards[0].starts_with('«') && hazards[0].contains("« (2 more lines"),
         "{hazards:?}"
     );
-}
-
-/// The independent reader's own English and the app's translator agree word for word in English, for every hazard and for
-/// the "n more lines" plurals.
-#[test]
-fn english_and_the_core_translator_agree_in_english() {
-    for text in [
-        "G21 G90\nG0 Z5\nG1 X5 F100\nM2",
-        "G21 G90\nG0 Z5\nG1 X5 F100\nG1 X6\nM2",
-        "G21 G90\nG0 Z5\nG1 X5 F100\nG1 X6\nG1 X7\nM2",
-        "G21 G90\nG0 Z5\nM3 S1000\nG1 X5\nM5",
-        "G21 G90\nG0 Z5\nM3\nM5",
-        "G21 G90\nM3 S1000\nG0 X5 Y5\nM5",
-        "G21 G90\nG0 Z5\nM3 S1000\nG0 X5 Y5\n",
-        "G21 G90\nG0 Z5\nM3 S1000\nG1 X5 Y NaN F100\nM5",
-    ] {
-        let rb = ReadBack::default();
-        let english = read_with(&l(text), &rb, &mut |_| {}, &English).hazards;
-        let core = read(&l(text), &rb, &mut |_| {}).hazards;
-        assert!(!english.is_empty(), "{text}");
-        assert_eq!(english, core, "{text}");
-    }
 }

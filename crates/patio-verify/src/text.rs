@@ -39,12 +39,16 @@ mod tests {
 
     #[test]
     fn english_translator_formats_placeholders_and_plurals() {
-        assert_eq!(ENGLISH.tr("hello"), "hello");
+        let plain = "hello";
+        let fmt = "line {n}: {msg}";
+        let one = "{n} item";
+        let many = "{n} items";
+        assert_eq!(ENGLISH.tr(plain), "hello");
         assert_eq!(
-            ENGLISH.tr_f("line {n}: {msg}", &[("n", &4), ("msg", &"bad")]),
+            ENGLISH.tr_f(fmt, &[("n", &4), ("msg", &"bad")]),
             "line 4: bad"
         );
-        assert_eq!(ENGLISH.tr_n(1, "{n} item", "{n} items"), "1 item");
-        assert_eq!(ENGLISH.tr_n(3, "{n} item", "{n} items"), "3 items");
+        assert_eq!(ENGLISH.tr_n(1, one, many), "1 item");
+        assert_eq!(ENGLISH.tr_n(3, one, many), "3 items");
     }
 }

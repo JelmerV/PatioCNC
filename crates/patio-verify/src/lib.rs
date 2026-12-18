@@ -12,9 +12,13 @@
 //! ```
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
+pub mod crosscheck;
 pub mod motion;
 pub mod moves;
 pub mod program;
+pub mod replay;
 pub mod role;
+pub mod summary;
 pub mod text;
 pub mod units;
+pub mod verify;

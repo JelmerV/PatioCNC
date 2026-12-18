@@ -8,11 +8,16 @@
 //! from `moves`, which is checked here too, so that neutral module stays free of both.
 
 /// The files that read the text on their own, and the neutral module they build on.
-const READERS: [&str; 4] = [
+const READERS: [&str; 8] = [
+    "crates/patio-verify/src/verify.rs",
+    "crates/patio-verify/src/replay.rs",
+    "crates/patio-verify/src/crosscheck.rs",
+    "crates/patio-verify/src/moves.rs",
+    "crates/patio-verify/src/summary.rs",
+    // core's facades over them: inside core `crate::toolpath` exists, so here the scan has teeth
     "src/verify.rs",
     "src/replay.rs",
     "src/crosscheck.rs",
-    "crates/patio-verify/src/moves.rs",
 ];
 /// The modules they must not reach.
 const FORBIDDEN: [&str; 2] = ["toolpath", "post"];
@@ -384,7 +389,7 @@ fn the_names_the_root_re_exports_from_them_count_as_paths_into_them() {
 }
 
 /// The source files below `dir` (a file or a folder), recursively. A module file comes with the folder of the same name, so code moved
-/// into a submodule stays checked: `src/verify.rs` also reads `src/verify/tests.rs`. Test files are read too, under the same rule.
+/// into a submodule stays checked: `crates/patio-verify/src/verify.rs` also reads `crates/patio-verify/src/verify/tests.rs`. Test files are read too, under the same rule.
 fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     if dir.is_file() {
         let mut out = vec![dir.to_path_buf()];
@@ -406,13 +411,16 @@ fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     out
 }
 
-/// A reader's tests moved out of its file (`src/verify/tests.rs`) are still read, so the rule covers the same code as before the move.
+/// A reader's tests moved out of its file (`crates/patio-verify/src/verify/tests.rs`) are still read, so the rule covers the same code as before the move.
 #[test]
 fn a_readers_module_folder_is_read_with_its_file() {
-    let files = rust_files(&root().join("src/verify.rs"));
-    assert!(files.contains(&root().join("src/verify.rs")), "{files:?}");
+    let files = rust_files(&root().join("crates/patio-verify/src/verify.rs"));
     assert!(
-        files.contains(&root().join("src/verify/tests.rs")),
+        files.contains(&root().join("crates/patio-verify/src/verify.rs")),
+        "{files:?}"
+    );
+    assert!(
+        files.contains(&root().join("crates/patio-verify/src/verify/tests.rs")),
         "{files:?}"
     );
 }
@@ -435,7 +443,7 @@ fn the_strategies_posts_and_readers_never_see_parts_or_arrays() {
         "src/replay.rs",
         "src/crosscheck.rs",
         "src/moves.rs",
-        "crates/patio-verify/src/moves.rs",
+        "crates/patio-verify/src",
     ] {
         for f in rust_files(&root().join(dir)) {
             n += 1;

@@ -144,7 +144,7 @@ golden files and read back by an independent G-code verifier. How the parts fit:
 | `src/sim.rs` | Height-field material-removal simulation used by the 3D preview. |
 | `crates/patio-verify/src/program.rs`, `src/post/` | The IR (`Program`, `Event`, re-exported as `patiocnc_core::program`) and the post processors: the engine, the package format, the five built-ins. |
 | `src/machines/`, `src/toolnum.rs` | Machine folders and `.patiomachine`; tool numbers and length offsets from the rack. |
-| `src/verify.rs`, `src/crosscheck.rs` | The independent read-back of the written G-code and the motion cross-check. |
+| `crates/patio-verify/src/{verify,crosscheck,replay}.rs` | The independent read-back of the written G-code, the motion cross-check and the 3D replay (core's `src/verify.rs`, `src/crosscheck.rs`, `src/replay.rs` are facades that add the app's language and the project). |
 | `src/bin/patio-gcode.rs` | Command line: `patio-gcode project.patio [--machine <folder>] [--imperial] [-o out.nc]`, `patio-gcode --check-post <post>` |
 | `src/i18n.rs`, `locales/` | The interface in other languages: texts go through `tr(...)`, translations are `locales/<code>.json`. See [docs/translating.md](docs/translating.md). |
 | `tests/golden.rs` | Golden tests: snapshots of the generator's own output, and the matrix of every built-in post (`tests/golden/`). |

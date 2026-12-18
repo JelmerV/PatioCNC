@@ -4,7 +4,7 @@ use super::super::geom::{off, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{
     apply_starts, assign_manual_tabs, finish_pass, mk_jobs_cancel, no_toolpath_reason, run_jobs,
-    start_points, tabs_on_size, Job, OpCtx,
+    start_points, tabs_on_size, FinishSteps, Job, OpCtx,
 };
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
@@ -372,9 +372,11 @@ impl Strategy for Profile {
                 &ready.ctx,
                 &mut fin,
                 &ready.region,
-                &ready.fz,
-                ps.wall.finish.as_ref().is_some_and(|f| f.step.is_some()),
-                k,
+                FinishSteps {
+                    depths: &ready.fz,
+                    own: ps.wall.finish.as_ref().is_some_and(|f| f.step.is_some()),
+                    op: k,
+                },
                 cancel,
             )?;
         }

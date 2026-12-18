@@ -2,7 +2,9 @@
 use super::super::dressup::corner_slow;
 use super::super::geom::narrowest_width;
 use super::super::oppath::{Cancel, GenError, PathBuilder};
-use super::super::plan::{finish_pass, mk_jobs_cancel, no_toolpath_reason, run_jobs, Job, OpCtx};
+use super::super::plan::{
+    finish_pass, mk_jobs_cancel, no_toolpath_reason, run_jobs, FinishSteps, Job, OpCtx,
+};
 use super::super::{num, to_fixed, tool_label, ToolGeo};
 use super::profile::{emit_by_pass, prepare_jobs};
 use super::{
@@ -476,9 +478,11 @@ impl Strategy for Pocket {
                         &ready.ctx,
                         &mut fin,
                         &ready.region,
-                        &ready.fz,
-                        own_step,
-                        k,
+                        FinishSteps {
+                            depths: &ready.fz,
+                            own: own_step,
+                            op: k,
+                        },
                         cancel,
                     )?;
                     corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);

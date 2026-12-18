@@ -264,12 +264,12 @@ fn check_strategy_notes(name: &str, d: &ProjectData, notes: &[Note]) {
             let k =
                 n.op.unwrap_or_else(|| panic!("{name}: `{n}` names its operation"));
             assert_eq!(c.operation, Some(d.ops[k].id), "{name}: `{n}`");
-            // the setting is one the operation's form shows: the workspace can take the user to it
+            // the setting is one the operation's card shows for its tools: the workspace can take the user to it
             if let Some(setting) = c.setting {
                 let op = &d.ops[k];
                 assert!(
-                    patiocnc_core::opkind::shows(op.p.kind, setting.row(), &op.p),
-                    "{name}: `{n}` names {setting:?}, which a {:?} does not show",
+                    patiocnc_core::opkind::visible(op.p.kind, setting.row(), &op.p, &d.tools),
+                    "{name}: `{n}` names {setting:?}, which this {:?} card does not show",
                     op.p.kind
                 );
             }
@@ -421,10 +421,7 @@ fn profile_tabs_skipped_note_names_the_tab_height() {
     d.ops[0].p.tab_h = Some(5.0);
     let n = find(&generate_ok(&d), NoteCode::TabsSkipped);
     assert_eq!(n.op, Some(0));
-    assert!(matches!(
-        n.context().setting,
-        Some(Setting::TabHeight | Setting::Tabs)
-    ));
+    assert_eq!(n.context().setting, Some(Setting::TabHeight));
     assert_eq!(
         n.text,
         "Op 1: tabs skipped: the tab height must be smaller than the cut depth."
@@ -547,8 +544,76 @@ fn a_move_refusal_names_its_text_line_but_not_an_event_from_the_post() {
     assert_eq!(n.code, NoteCode::Crosscheck, "{}", n.text);
     let line = n.context().line.expect("the line");
     assert_eq!(named_line(&n.text), Some(line), "{}", n.text);
-    // the cross-check does not trust the post's source map for the event
-    assert_eq!(n.context().event, None);
+    // the event is the one the cross-check's own walk expected: a move of the program, not one read from the post's source map
+    let d = project("tx35_two_tools");
+    let program = patiocnc_core::toolpath::generate_cached(
+        &d,
+        Units::Metric,
+        &Cache::new(),
+        &Cancel::never(),
+    )
+    .unwrap()
+    .program;
+    let j = n
+        .context()
+        .event
+        .expect("the event the text should have written");
+    assert!(
+        matches!(
+            program.events.get(j),
+            Some(
+                patiocnc_core::program::Event::Feed { .. }
+                    | patiocnc_core::program::Event::Rapid { .. }
+                    | patiocnc_core::program::Event::Arc(_)
+            )
+        ),
+        "{:?}",
+        program.events.get(j)
+    );
+}
+
+/// A note's line names the line of the text as exported: lines put in front of it (the summary header, split markers) move it.
+#[test]
+fn a_hazard_line_follows_lines_inserted_before_it() {
+    let post = tx35_with("?spindle_on: {S}M03", "?spindle_on: M03");
+    let props = std::collections::BTreeMap::new();
+    let mut o = patiocnc_core::toolpath::generate_cached_with(
+        &project("tx35_two_tools"),
+        Units::Metric,
+        &post,
+        &props,
+        &Cache::new(),
+        &Cancel::never(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let line_of = |o: &patiocnc_core::toolpath::Output| {
+        o.notes
+            .iter()
+            .find(|n| n.code == NoteCode::ReadbackNoSpeed)
+            .and_then(|n| n.context().line)
+            .unwrap()
+    };
+    let before = line_of(&o);
+    assert!(
+        o.lines[before - 1].contains("M03"),
+        "{}",
+        o.lines[before - 1]
+    );
+    o.insert_lines(0, vec!["(a)".into(), "(b)".into()]);
+    let after = line_of(&o);
+    assert_eq!(after, before + 2);
+    assert!(o.lines[after - 1].contains("M03"), "{}", o.lines[after - 1]);
+    // a line inserted after it leaves it where it is
+    let end = o.lines.len();
+    o.insert_lines(end, vec!["(c)".into()]);
+    assert_eq!(line_of(&o), after);
+}
+
+/// Moves in the machine's own start or end code are fixed in the machine's settings, where that code is.
+#[test]
+fn unchecked_machine_moves_resolve_to_the_machine() {
+    let n = Note::info("x").code(NoteCode::UncheckedMachineMoves);
+    assert_eq!(n.remedy(), Remedy::Machine);
 }
 
 #[test]
@@ -663,4 +728,40 @@ fn the_flat_end_mills_custom_feeds_note_names_the_custom_row() {
             setting: Setting::Custom
         }
     );
+}
+
+/// Rest machining with a ball-nose main tool: the card hides the Rest row (it needs a flat main tool), so the note points at the
+/// main tool, whose shape is the cause, not at the hidden row or the cleanup tool.
+#[test]
+fn a_note_about_a_hidden_row_points_at_the_main_tool() {
+    let mut d = one_op(OpKind::Pocket, "6 mm ball nose", 3.0, |op| {
+        vec![shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, op)]
+    });
+    let flat = d
+        .tools
+        .iter()
+        .find(|t| t.name == "2 mm flat end mill")
+        .unwrap()
+        .id
+        .clone();
+    d.ops[0].p.rest = Some(flat);
+    let n = find(&generate_ok(&d), NoteCode::PocketRestNeedsFlat);
+    let c = n.context();
+    assert!(!patiocnc_core::opkind::visible(
+        OpKind::Pocket,
+        Setting::Rest,
+        &d.ops[0].p,
+        &d.tools
+    ));
+    assert_eq!(c.setting, Some(Setting::Tool));
+    assert_eq!(c.role, Some(ToolRole::Main));
+    assert_eq!(c.tool.as_deref(), Some(d.ops[0].p.tool.as_str()));
+    // with a flat main tool and a ball cleanup tool the Rest row is on the card, and the note keeps it
+    let mut e = d.clone();
+    let ball = e.ops[0].p.tool.clone();
+    e.ops[0].p.tool = e.ops[0].p.rest.take().unwrap();
+    e.ops[0].p.rest = Some(ball);
+    let n = find(&generate_ok(&e), NoteCode::PocketRestNeedsFlat);
+    assert_eq!(n.context().setting, Some(Setting::Rest));
+    assert_eq!(n.context().role, Some(ToolRole::Second));
 }

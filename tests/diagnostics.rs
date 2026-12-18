@@ -301,6 +301,15 @@ fn every_strategy_note_is_typed() {
                 if n.op.is_some() {
                     assert_ne!(n.code, NoteCode::Other, "{name}: `{n}` has a code");
                 }
+                // a refusal that names a setting names one the operation's form shows
+                if let (Some(k), Some(setting)) = (n.op, n.context().setting) {
+                    let op = &d.ops[k];
+                    assert!(
+                        patiocnc_core::opkind::shows(op.p.kind, setting.row(), &op.p),
+                        "{name}: `{n}` names {setting:?}, which a {:?} does not show",
+                        op.p.kind
+                    );
+                }
             }
             Err(GenError::Cancelled) => panic!("{name}: not cancelled"),
         }

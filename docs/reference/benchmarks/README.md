@@ -98,3 +98,119 @@ Peak RSS (`VmHWM`): P0 18.9 MiB, stabilization 19.4 MiB, final 19.2 MiB.
 - Where the final pass does act, the arc output: `examples/projects/oval-sign` exported with arcs (FluidNC, metric, release
   CLI, 3 runs each) takes 0.70–0.78 s on both checkpoints. 373 → 370 arcs; machine time unchanged at 48.1 min. In the golden
   matrix, 165 of 10,230 arcs fall back to `G1` (above).
+
+
+## Cancellation latency
+
+`cargo run --locked --release --example cancel_latency -- --reps 3` (R4.1b), the base `e01afdf` with the example added against the
+branch that adds the loop checks, built in `--release` and run back to back on one container (4 rayon threads). Each fixture is
+generated once cold and once warm to get its time T, then cancelled from another thread at 11 fractions of T (0.02, 0.1 … 0.98),
+3 times each; latency is the time from `cancel()` to `generate_parts_cached` returning `Cancelled`. "cancelled" counts the cancels
+that came before the end. The stage label (cold prepare, cold plan, cold tail = render, read-back, retime and summary) comes from
+cache counters and is approximate near stage boundaries. Under about 3 ms the numbers are scheduler noise. What the remaining
+latency is made of: [diagnostics and cancellation](../../architecture/diagnostics.md#responsiveness).
+
+| fixture | stage | cold T ms before/after | cancelled before/after | median ms before → after | p95 ms before → after | max ms before → after |
+|---|---|---|---|---|---|---|
+| vcarve_circle | cold (all) | 477.6/457.4 | 32/33 | 3.39 → 4.28 | 11.75 → 11.86 | 15.14 → 12.37 |
+| vcarve_circle | cold prepare | 477.6/457.4 | 32/32 | 3.39 → 4.28 | 11.75 → 11.86 | 15.14 → 12.37 |
+| vcarve_circle | cold plan | –/457.4 | –/1 | – → 1.17 | – → 1.17 | – → 1.17 |
+| vcarve_circle | cold tail | 477.6/– | 0/– | – → – | – → – | – → – |
+| vcarve_circle | warm (all) | 477.6/457.4 | 33/33 | 1.12 → 0.55 | 2.03 → 1.67 | 2.31 → 2.10 |
+| oval_sign_phase5 | cold (all) | 724.6/720.2 | 33/32 | 3.02 → 2.04 | 5.66 → 9.59 | 11.33 → 13.09 |
+| oval_sign_phase5 | cold prepare | 724.6/720.2 | 23/20 | 3.19 → 2.79 | 5.66 → 12.23 | 11.33 → 13.09 |
+| oval_sign_phase5 | cold plan | 724.6/720.2 | 10/11 | 2.41 → 1.20 | 3.90 → 2.70 | 4.40 → 3.34 |
+| oval_sign_phase5 | cold tail | –/720.2 | –/1 | – → 2.46 | – → 2.46 | – → 2.46 |
+| oval_sign_phase5 | warm (all) | 724.6/720.2 | 33/33 | 6.27 → 2.04 | 18.28 → 3.29 | 21.11 → 3.57 |
+| relief-ledges | cold (all) | 24.5/22.7 | 33/33 | 1.88 → 0.73 | 7.26 → 1.57 | 10.75 → 2.13 |
+| relief-ledges | cold prepare | 24.5/22.7 | 11/7 | 0.38 → 0.51 | 0.80 → 0.57 | 1.25 → 0.59 |
+| relief-ledges | cold plan | –/22.7 | –/1 | – → 0.12 | – → 0.12 | – → 0.12 |
+| relief-ledges | cold tail | 24.5/22.7 | 22/25 | 3.31 → 0.87 | 7.26 → 1.57 | 10.75 → 2.13 |
+| relief-ledges | warm (all) | 24.5/22.7 | 33/33 | 4.17 → 1.19 | 9.72 → 2.08 | 10.77 → 2.18 |
+| flute_column | cold (all) | 12.6/9.3 | 28/30 | 1.25 → 0.64 | 4.90 → 1.64 | 6.79 → 1.82 |
+| flute_column | cold prepare | 12.6/9.3 | 3/3 | 0.22 → 0.17 | 0.22 → 0.17 | 1.25 → 0.33 |
+| flute_column | cold plan | 12.6/9.3 | 14/12 | 2.30 → 0.69 | 5.54 → 0.95 | 6.79 → 1.20 |
+| flute_column | cold tail | 12.6/9.3 | 11/15 | 0.83 → 0.75 | 2.20 → 1.81 | 2.50 → 1.82 |
+| flute_column | warm (all) | 12.6/9.3 | 32/27 | 0.79 → 0.61 | 2.13 → 1.90 | 2.70 → 3.33 |
+| pocket_island | cold (all) | 2.8/2.9 | 32/30 | 0.26 → 0.20 | 0.57 → 0.40 | 0.66 → 1.64 |
+| pocket_island | cold prepare | 2.8/2.9 | 30/27 | 0.26 → 0.20 | 0.57 → 0.40 | 0.66 → 1.64 |
+| pocket_island | cold plan | 2.8/2.9 | 2/2 | 0.16 → 0.09 | 0.16 → 0.09 | 0.20 → 0.10 |
+| pocket_island | cold tail | 2.8/2.9 | 0/1 | – → 0.22 | – → 0.22 | – → 0.22 |
+| pocket_island | warm (all) | 2.8/2.9 | 20/31 | 0.25 → 0.13 | 1.78 → 0.25 | 2.37 → 0.37 |
+| tabs | cold (all) | 0.6/0.6 | 19/23 | 0.09 → 0.06 | 0.17 → 0.19 | 0.50 → 0.32 |
+| tabs | cold prepare | 0.6/0.6 | 4/5 | 0.05 → 0.05 | 0.05 → 0.06 | 0.06 → 0.06 |
+| tabs | cold plan | –/0.6 | –/3 | – → 0.05 | – → 0.05 | – → 0.05 |
+| tabs | cold tail | 0.6/0.6 | 15/15 | 0.10 → 0.09 | 0.17 → 0.19 | 0.50 → 0.32 |
+| tabs | warm (all) | 0.6/0.6 | 18/28 | 0.09 → 0.07 | 0.18 → 0.19 | 0.23 → 0.21 |
+| two_ops_toolchange | cold (all) | 1.6/1.5 | 25/24 | 0.18 → 0.13 | 0.36 → 0.29 | 0.44 → 0.57 |
+| two_ops_toolchange | cold prepare | 1.6/1.5 | 12/13 | 0.21 → 0.24 | 0.38 → 0.52 | 0.44 → 0.57 |
+| two_ops_toolchange | cold plan | 1.6/– | 4/– | 0.08 → – | 0.09 → – | 0.10 → – |
+| two_ops_toolchange | cold tail | 1.6/1.5 | 9/11 | 0.20 → 0.10 | 0.27 → 0.14 | 0.30 → 0.19 |
+| two_ops_toolchange | warm (all) | 1.6/1.5 | 31/27 | 0.16 → 0.10 | 0.28 → 0.20 | 0.31 → 0.22 |
+| parts | cold (all) | 1.9/1.3 | 26/29 | 0.18 → 0.15 | 0.34 → 0.44 | 0.45 → 0.49 |
+| parts | cold prepare | 1.9/1.3 | 13/14 | 0.16 → 0.11 | 0.31 → 0.20 | 0.33 → 0.21 |
+| parts | cold plan | 1.9/1.3 | 1/2 | 0.11 → 0.06 | 0.11 → 0.06 | 0.11 → 0.06 |
+| parts | cold tail | 1.9/1.3 | 12/13 | 0.18 → 0.25 | 0.35 → 0.45 | 0.45 → 0.49 |
+| parts | warm (all) | 1.9/1.3 | 26/29 | 0.24 → 0.13 | 0.44 → 0.32 | 0.50 → 0.39 |
+| sample-oval-vcarve | cold (all) | 1049.4/1033.1 | 33/33 | 2.74 → 2.18 | 7.02 → 5.04 | 10.34 → 9.66 |
+| sample-oval-vcarve | cold prepare | 1049.4/1033.1 | 21/19 | 3.02 → 2.76 | 7.02 → 5.96 | 9.78 → 9.66 |
+| sample-oval-vcarve | cold plan | 1049.4/1033.1 | 11/11 | 2.38 → 1.17 | 3.17 → 2.84 | 6.86 → 4.56 |
+| sample-oval-vcarve | cold tail | 1049.4/1033.1 | 1/3 | 10.34 → 1.45 | 10.34 → 1.45 | 10.34 → 1.50 |
+| sample-oval-vcarve | warm (all) | 1049.4/1033.1 | 33/33 | 6.52 → 1.75 | 14.71 → 3.15 | 17.13 → 3.50 |
+| sample-shaped-relief | cold (all) | 130.4/122.6 | 33/32 | 0.79 → 0.60 | 1.54 → 1.17 | 5.21 → 2.36 |
+| sample-shaped-relief | cold prepare | 130.4/122.6 | 31/31 | 0.84 → 0.60 | 1.54 → 1.16 | 5.21 → 2.36 |
+| sample-shaped-relief | cold tail | 130.4/122.6 | 2/1 | 0.33 → 1.44 | 0.33 → 1.44 | 0.68 → 1.44 |
+| sample-shaped-relief | warm (all) | 130.4/122.6 | 30/30 | 0.98 → 0.53 | 2.51 → 1.16 | 4.75 → 1.35 |
+| sample-relief | cold (all) | 20.0/19.1 | 33/33 | 0.27 → 0.29 | 1.27 → 1.60 | 2.30 → 2.67 |
+| sample-relief | cold prepare | 20.0/19.1 | 28/25 | 0.25 → 0.27 | 0.83 → 0.66 | 1.27 → 0.81 |
+| sample-relief | cold plan | –/19.1 | –/1 | – → 0.08 | – → 0.08 | – → 0.08 |
+| sample-relief | cold tail | 20.0/19.1 | 5/7 | 0.59 → 0.81 | 1.40 → 1.95 | 2.30 → 2.67 |
+| sample-relief | warm (all) | 20.0/19.1 | 32/30 | 1.02 → 0.47 | 2.85 → 2.40 | 5.06 → 2.95 |
+| sample-diamond-inlay | cold (all) | 335.0/320.3 | 32/33 | 2.22 → 1.50 | 11.15 → 8.90 | 12.07 → 11.12 |
+| sample-diamond-inlay | cold prepare | 335.0/320.3 | 9/9 | 7.90 → 2.66 | 11.25 → 10.60 | 12.07 → 11.12 |
+| sample-diamond-inlay | cold plan | 335.0/320.3 | 23/24 | 2.22 → 1.35 | 4.28 → 3.12 | 5.15 → 3.66 |
+| sample-diamond-inlay | cold tail | 335.0/– | 0/– | – → – | – → – | – → – |
+| sample-diamond-inlay | warm (all) | 335.0/320.3 | 33/33 | 6.46 → 1.62 | 18.36 → 15.81 | 20.97 → 17.62 |
+| grid-5000-profile | cold (all) | 599.4/573.5 | 33/33 | 86.78 → 17.52 | 243.44 → 51.83 | 262.74 → 57.52 |
+| grid-5000-profile | cold prepare | 599.4/573.5 | 3/3 | 15.28 → 16.61 | 15.28 → 16.61 | 15.36 → 17.24 |
+| grid-5000-profile | cold tail | 599.4/573.5 | 30/30 | 97.19 → 19.41 | 243.44 → 51.83 | 262.74 → 57.52 |
+| grid-5000-profile | warm (all) | 599.4/573.5 | 33/33 | 107.73 → 17.97 | 221.60 → 55.41 | 227.00 → 60.18 |
+| grid-5000-drill | cold (all) | 155.9/151.8 | 30/31 | 22.53 → 1.81 | 91.97 → 3.91 | 97.35 → 8.98 |
+| grid-5000-drill | cold prepare | 155.9/151.8 | 6/6 | 1.81 → 1.85 | 10.08 → 8.26 | 11.77 → 8.98 |
+| grid-5000-drill | cold plan | 155.9/151.8 | 19/19 | 42.09 → 1.41 | 96.80 → 2.64 | 97.35 → 2.67 |
+| grid-5000-drill | cold tail | 155.9/151.8 | 5/6 | 7.06 → 2.47 | 9.78 → 2.92 | 13.03 → 2.92 |
+| grid-5000-drill | warm (all) | 155.9/151.8 | 29/29 | 4.81 → 2.23 | 9.83 → 8.26 | 11.98 → 11.69 |
+| grid-5000-draw | cold (all) | 91.6/90.7 | 32/30 | 13.69 → 0.59 | 43.17 → 2.43 | 45.78 → 3.67 |
+| grid-5000-draw | cold prepare | 91.6/90.7 | 3/3 | 0.97 → 0.69 | 0.97 → 0.69 | 2.44 → 1.11 |
+| grid-5000-draw | cold plan | 91.6/90.7 | 18/18 | 22.14 → 0.51 | 45.47 → 0.61 | 45.78 → 0.76 |
+| grid-5000-draw | cold tail | 91.6/90.7 | 11/9 | 8.69 → 2.11 | 16.76 → 2.82 | 17.60 → 3.67 |
+| grid-5000-draw | warm (all) | 91.6/90.7 | 32/30 | 4.43 → 1.87 | 19.21 → 3.09 | 20.89 → 3.29 |
+| grid-1000-bore | cold (all) | 407.6/424.2 | 33/32 | 71.02 → 11.68 | 162.10 → 38.74 | 164.64 → 42.82 |
+| grid-1000-bore | cold prepare | 407.6/424.2 | 3/2 | 3.28 → 0.29 | 3.28 → 0.29 | 3.94 → 0.41 |
+| grid-1000-bore | cold plan | –/424.2 | –/1 | – → 1.03 | – → 1.03 | – → 1.03 |
+| grid-1000-bore | cold tail | 407.6/424.2 | 30/29 | 77.11 → 11.99 | 162.10 → 38.74 | 164.64 → 42.82 |
+| grid-1000-bore | warm (all) | 407.6/424.2 | 33/33 | 68.49 → 11.52 | 139.65 → 35.97 | 158.58 → 39.50 |
+| rest-pocket | cold (all) | 18.6/18.2 | 28/32 | 1.08 → 0.82 | 3.83 → 2.33 | 4.94 → 3.27 |
+| rest-pocket | cold prepare | 18.6/18.2 | 12/9 | 0.33 → 0.45 | 3.16 → 3.04 | 4.94 → 3.27 |
+| rest-pocket | cold tail | 18.6/18.2 | 16/23 | 2.11 → 0.83 | 3.83 → 2.04 | 4.25 → 2.33 |
+| rest-pocket | warm (all) | 18.6/18.2 | 28/32 | 2.13 → 1.01 | 5.68 → 1.92 | 6.35 → 3.95 |
+| adaptive-ellipse | cold (all) | 316.1/300.6 | 31/31 | 2.06 → 3.09 | 7.86 → 7.85 | 8.61 → 8.82 |
+| adaptive-ellipse | cold prepare | 316.1/300.6 | 30/29 | 2.06 → 3.21 | 7.86 → 7.85 | 8.61 → 8.82 |
+| adaptive-ellipse | cold plan | 316.1/300.6 | 1/1 | 0.70 → 0.24 | 0.70 → 0.24 | 0.70 → 0.24 |
+| adaptive-ellipse | cold tail | 316.1/300.6 | 0/1 | – → 0.24 | – → 0.24 | – → 0.24 |
+| adaptive-ellipse | warm (all) | 316.1/300.6 | 33/33 | 1.24 → 0.82 | 3.80 → 1.53 | 5.80 → 1.77 |
+| busy-pocket-60 | cold (all) | 1462.5/1342.4 | 32/33 | 84.44 → 28.34 | 359.75 → 102.41 | 425.20 → 108.73 |
+| busy-pocket-60 | cold prepare | 1462.5/1342.4 | 6/6 | 2.35 → 0.95 | 3.78 → 4.59 | 4.21 → 8.37 |
+| busy-pocket-60 | cold plan | 1462.5/1342.4 | 3/3 | 46.24 → 3.78 | 46.24 → 3.78 | 49.65 → 20.26 |
+| busy-pocket-60 | cold tail | 1462.5/1342.4 | 23/24 | 156.57 → 35.81 | 359.75 → 102.41 | 425.20 → 108.73 |
+| busy-pocket-60 | warm (all) | 1462.5/1342.4 | 33/33 | 142.29 → 34.36 | 361.10 → 100.64 | 393.03 → 110.50 |
+| busy-pocket-20-arcs | cold (all) | 419.1/445.4 | 32/30 | 23.50 → 2.92 | 169.57 → 6.15 | 211.48 → 7.46 |
+| busy-pocket-20-arcs | cold prepare | 419.1/445.4 | 7/7 | 0.51 → 0.43 | 2.80 → 0.87 | 2.90 → 1.33 |
+| busy-pocket-20-arcs | cold plan | 419.1/445.4 | 2/2 | 15.98 → 0.28 | 15.98 → 0.28 | 16.49 → 1.52 |
+| busy-pocket-20-arcs | cold tail | 419.1/445.4 | 23/21 | 58.02 → 3.83 | 169.57 → 6.52 | 211.48 → 7.46 |
+| busy-pocket-20-arcs | warm (all) | 419.1/445.4 | 33/29 | 56.96 → 2.66 | 202.81 → 5.74 | 221.65 → 8.08 |
+| sample-oval-vcarve-arcs | cold (all) | 1081.2/1107.2 | 32/31 | 2.61 → 2.62 | 9.57 → 5.61 | 27.05 → 10.39 |
+| sample-oval-vcarve-arcs | cold prepare | 1081.2/1107.2 | 19/18 | 2.95 → 4.16 | 9.57 → 8.15 | 10.58 → 10.39 |
+| sample-oval-vcarve-arcs | cold plan | 1081.2/1107.2 | 11/11 | 1.22 → 1.32 | 4.31 → 3.97 | 7.21 → 4.07 |
+| sample-oval-vcarve-arcs | cold tail | 1081.2/1107.2 | 2/2 | 8.86 → 0.31 | 8.86 → 0.31 | 27.05 → 2.49 |
+| sample-oval-vcarve-arcs | warm (all) | 1081.2/1107.2 | 33/32 | 30.18 → 0.84 | 61.22 → 2.49 | 70.16 → 4.19 |

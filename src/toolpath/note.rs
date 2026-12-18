@@ -378,9 +378,9 @@ note_codes! {
     HolderUnknown => "tool.holder-unknown", Tool;
     /// The tool sticks out less than it cuts deep: the holder would reach the stock.
     HolderReach => "tool.holder-reach", Tool;
-    /// A clamp with an invalid position or dimensions.
+    /// A clamp with an invalid position or dimensions. Value `clamp`: the clamp's 1-based number, as the sentence says it.
     ClampInvalid => "stock.clamp-invalid", Stock;
-    /// The tool, shank or holder would hit a clamp.
+    /// The tool, shank or holder would hit a clamp. Value `clamp`: the clamp's 1-based number, as the sentence says it.
     ClampCollision => "stock.clamp-collision", Stock;
     /// A move outside the machine's X/Y travel.
     OutsideTravel => "machine.outside-travel", Machine;
@@ -674,7 +674,8 @@ impl Serialize for Value {
 
 /// The serialized form external consumers read: stable ids, never the translated text alone. `setting` is the `opkind::Setting`
 /// name, pinned by `tests/diagnostics.rs`.
-/// Fields without a value are left out; `op` is 1-based like the text.
+/// Context fields without a value are `null` (or `[]`); `op` is 1-based like the text, and `text` is the sentence without its
+/// `⚠ ` sign and `Op 3: ` prefix ([`Note::plain`]).
 impl Serialize for Note {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let c = self.context();

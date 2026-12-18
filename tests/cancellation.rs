@@ -56,10 +56,10 @@ fn sweep(
             Err(GenError::Failed(e)) => panic!("{name}: cancelled at check {n}, it failed: {e}"),
             // the first attempt with more checks than the generation makes: it must publish what a cold run does
             Ok(parts) => {
-                assert_eq!(
-                    published(&parts),
+                same(
+                    &published(&parts),
                     cold,
-                    "{name}: after {cancelled} cancelled attempts"
+                    &format!("{name}: after {cancelled} cancelled attempts"),
                 );
                 return (cancelled, n);
             }
@@ -76,9 +76,43 @@ fn cancel_everywhere(name: &str, step: impl Fn(u64) -> u64) {
     let cache = Cache::new();
     let (cancelled, _) = sweep(name, &d, &cache, &cold, step, |_| {});
     assert!(cancelled > 0, "{name}");
-    // and once more from the same cache, without cancellation
+    // and once more from the same cache, without cancellation: nothing left to prepare
+    let before = cache.stats().prepare_runs;
     let warm = generate_parts_cached(&d, Units::Metric, &cache, &Cancel::never()).unwrap();
-    assert_eq!(published(&warm), cold, "{name}");
+    same(&published(&warm), &cold, name);
+    assert_eq!(
+        cache.stats().prepare_runs,
+        before,
+        "{name}: the warm run prepared again"
+    );
+}
+
+/// Two publications are the same; on a difference, names the part and the first line that differs instead of printing both.
+fn same(got: &[String], want: &[String], what: &str) {
+    assert_eq!(
+        got.len(),
+        want.len(),
+        "{what}: {} parts, not {}",
+        got.len(),
+        want.len()
+    );
+    for (i, (g, w)) in got.iter().zip(want).enumerate() {
+        if g != w {
+            let (k, (gl, wl)) = g
+                .lines()
+                .zip(w.lines())
+                .enumerate()
+                .find(|(_, (a, b))| a != b)
+                .map_or(
+                    (g.lines().count().min(w.lines().count()), ("<end>", "<end>")),
+                    |(k, p)| (k, p),
+                );
+            panic!(
+                "{what}: part {i} differs at line {}: got `{gl}`, want `{wl}`",
+                k + 1
+            );
+        }
+    }
 }
 
 /// Every check, one after the other.
@@ -89,8 +123,11 @@ fn each(n: u64) -> u64 {
 fn spread(n: u64) -> u64 {
     if n < 64 {
         n + 1
-    } else {
+    } else if n < 4096 {
         n + n / 25
+    } else {
+        // past a few thousand checks the graph loops repeat the same kind of point: coarser
+        n + n / 8
     }
 }
 

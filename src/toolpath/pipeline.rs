@@ -396,15 +396,13 @@ pub(super) fn plan_and_emit(
             hit
         } else {
             cache.record_plan_run();
-            // a failed or cancelled plan is returned before it could be memoised, and so is one that finished after the cancellation
-            let p = Arc::new(
-                strat
-                    .plan(&prep, &op.input, from, cancel)
-                    .map_err(|e| e.for_op(k, id))?,
-            );
+            // a failed or cancelled plan is returned before it could be memoised, and so is one that finished after the cancellation;
+            // a plan that failed once the flag was set is reported as cancelled (it may have failed because it stopped early)
+            let r = strat.plan(&prep, &op.input, from, cancel);
             if cancel.is_cancelled() {
                 return Err(GenError::Cancelled);
             }
+            let p = Arc::new(r.map_err(|e| e.for_op(k, id))?);
             cache.insert_plan(op.key, op.plan_key, from, Arc::clone(&p));
             p
         };

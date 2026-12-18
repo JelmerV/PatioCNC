@@ -1,7 +1,8 @@
 //! Hostile values. The random-project tests build sensible projects; these take the sample projects and replace numbers anywhere in
 //! them with zero, negatives, tiny, huge and wrong-typed values, as a hand-edited or damaged project file could. Whatever loads must
 //! never panic or hang, and must not write NaN or inf into the G-code. Also: the same project gives the same program twice, and
-//! saving and loading a project does not change its program.
+//! saving and loading a project does not change its program. A refusal is a coded diagnostic (never `general.other` or an internal
+//! fault), and a note that names a setting names one its operation's form shows.
 //!   cargo test --release --test integration hostile::                 (150 cases)
 //!   COUNT=3000 SEED=7 cargo test --release --test integration hostile:: -- --ignored --nocapture
 use patiocnc_core::role::ToolRole;
@@ -85,6 +86,7 @@ fn exercise(json: &str) -> Vec<String> {
     let Ok(f) = load_project(json) else {
         return bad;
     };
+    bad.extend(diagnostics(&f.data));
     for units in [Units::Metric, Units::Imperial] {
         let Ok(o) = generate(&f.data, units) else {
             continue;
@@ -128,6 +130,47 @@ fn exercise(json: &str) -> Vec<String> {
                 }
             }
         }
+    }
+    bad
+}
+
+/// The diagnostics of a hostile project: a refusal says what it is (a code of its own, level Error, the operation's id when it is
+/// about one); a note naming a setting names one the operation's form shows, and is a warning exactly when it is signed.
+fn diagnostics(d: &patiocnc_core::model::ProjectData) -> Vec<String> {
+    use patiocnc_core::toolpath::{
+        generate_cached, Cache, Cancel, GenError, Note, NoteCode, NoteLevel,
+    };
+    let named = |n: &Note| -> Option<String> {
+        let c = n.context();
+        let k = n.op?;
+        let op = d.ops.get(k)?;
+        if c.operation != Some(op.id) {
+            return Some(format!("`{n}` does not carry its operation's id"));
+        }
+        let s = c.setting?;
+        (!patiocnc_core::opkind::shows(op.p.kind, s.row(), &op.p))
+            .then(|| format!("`{n}` names {s:?}, which a {:?} does not show", op.p.kind))
+    };
+    let mut bad = vec![];
+    match generate_cached(d, Units::Metric, &Cache::new(), &Cancel::never()) {
+        Ok(o) => {
+            for n in &o.notes {
+                if (n.level == NoteLevel::Warning) != n.text.starts_with('⚠')
+                    || n.level == NoteLevel::Error
+                {
+                    bad.push(format!("note level {:?} for `{n}`", n.level));
+                }
+                bad.extend(named(n));
+            }
+        }
+        Err(GenError::Failed(n)) => {
+            if n.level != NoteLevel::Error || matches!(n.code, NoteCode::Other | NoteCode::Internal)
+            {
+                bad.push(format!("refusal {} ({:?}): `{n}`", n.code.id(), n.level));
+            }
+            bad.extend(named(&n));
+        }
+        Err(GenError::Cancelled) => bad.push("cancelled without a cancel".into()),
     }
     bad
 }

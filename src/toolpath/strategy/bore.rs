@@ -15,8 +15,9 @@ use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, Resolved
 use crate::i18n::tr_f;
 use crate::model::Tool;
 use crate::modes::CutDir;
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
 use crate::role::ToolRole;
+use crate::toolpath::note::{Note, NoteCode, Unit};
 
 pub(in crate::toolpath) struct Bore;
 
@@ -143,12 +144,14 @@ impl Strategy for Bore {
         };
         // the wall comes out to size only where the cutter is as wide as its diameter says: at the tip of a straight cutter
         if setup.geo.z_full > 1e-9 {
-            return Err(tr_f("Operation {n}: Bore needs a flat end mill (a V-bit or a ball nose is narrower at its tip, so the hole would not come out to size); choose one, or use Pocket", &[("n", &(k + 1))]).into());
+            return Err(Note::error(NoteCode::BoreNeedsFlat, tr_f("Operation {n}: Bore needs a flat end mill (a V-bit or a ball nose is narrower at its tip, so the hole would not come out to size); choose one, or use Pocket", &[("n", &(k + 1))]))
+                .setting(Setting::Tool)
+                .tool(ToolRole::Main, Some(&setup.tool.id))
+                .into());
         }
-        let (cut, bore) = input
-            .resolved()?
-            .bore()
-            .ok_or_else(|| GenError::Failed(format!("internal: Op {}: no bore settings", k + 1)))?;
+        let (cut, bore) = input.resolved()?.bore().ok_or_else(|| {
+            GenError::internal(format!("internal: Op {}: no bore settings", k + 1))
+        })?;
         let dia = setup.tool.dia;
         let angle = bore.angle;
         // each ring must overlap the one before, whatever the tool's stepover says
@@ -190,7 +193,12 @@ impl Strategy for Bore {
                     let inner = CORE_FREE_RATIO * dia;
                     let rings = ring_count(inner, rho, step);
                     if rings > MAX_RINGS {
-                        return Err(tr_f("Operation {n}: with this stepover a hole would take {rings} rings at every depth; raise the tool's stepover.", &[("n", &(k + 1)), ("rings", &rings)]).into());
+                        return Err(Note::error(NoteCode::BoreTooManyRings, tr_f("Operation {n}: with this stepover a hole would take {rings} rings at every depth; raise the tool's stepover.", &[("n", &(k + 1)), ("rings", &rings)]))
+                            .setting(Setting::Tool)
+                            .tool(ToolRole::Main, Some(&setup.tool.id))
+                            .value("rings", rings as f64, Unit::Count)
+                            .value("hole", hole, Unit::Mm)
+                            .into());
                     }
                     (inner, ring_radii(inner, rho, step))
                 }
@@ -198,26 +206,53 @@ impl Strategy for Bore {
             let drop = setup.depth + START_ABOVE;
             let n = turns(drop, pitch(pass, helix_r, angle));
             if n > MAX_TURNS {
-                return Err(tr_f("Operation {n}: the helix into a hole would take {turns} turns. Raise the helix angle or the depth per pass; a hole barely wider than the tool is one for Drill.", &[("n", &(k + 1)), ("turns", &n)]).into());
+                return Err(Note::error(NoteCode::BoreTooManyTurns, tr_f("Operation {n}: the helix into a hole would take {turns} turns. Raise the helix angle or the depth per pass; a hole barely wider than the tool is one for Drill.", &[("n", &(k + 1)), ("turns", &n)]))
+                    .setting(Setting::BoreAngle)
+                    .value("turns", n as f64, Unit::Count)
+                    .value("hole", hole, Unit::Mm)
+                    .into());
             }
             holes.push(Hole { c, helix_r, rings });
         }
         if odd > 0 {
-            notes.push(tr_f(
-                "{pre}{n} shape(s) are not circles; skipped (Bore cuts circles only).",
-                &[("pre", &pre), ("n", &odd)],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "{pre}{n} shape(s) are not circles; skipped (Bore cuts circles only).",
+                        &[("pre", &pre), ("n", &odd)],
+                    ),
+                )
+                .code(NoteCode::BoreNonCircle)
+                .setting(Setting::Shapes)
+                .value("shapes", odd as f64, Unit::Count),
+            );
         }
         if tight > 0 {
-            notes.push(tr_f(
-                "{pre}{n} hole(s) are no wider than the tool; skipped (use Drill for them).",
-                &[("pre", &pre), ("n", &tight)],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "{pre}{n} hole(s) are no wider than the tool; skipped (use Drill for them).",
+                        &[("pre", &pre), ("n", &tight)],
+                    ),
+                )
+                .code(NoteCode::BoreHoleNotWider)
+                .setting(Setting::Tool)
+                .tool(ToolRole::Main, Some(&setup.tool.id))
+                .value("holes", tight as f64, Unit::Count)
+                .value("diameter", dia, Unit::Mm),
+            );
         }
         // a hole the cutter does not fit in cannot be made to size by any operation with this tool: leaving it out with a
         // note would read as "use Drill", which cuts it oversize, so the operation is refused until it is settled
         if narrow > 0 {
-            return Err(tr_f("Operation {n}: {k} hole(s) are smaller than the tool. Choose a smaller tool, or take them out of the operation.", &[("n", &(k + 1)), ("k", &narrow)]).into());
+            return Err(Note::error(NoteCode::BoreHoleSmaller, tr_f("Operation {n}: {k} hole(s) are smaller than the tool. Choose a smaller tool, or take them out of the operation.", &[("n", &(k + 1)), ("k", &narrow)]))
+                .setting(Setting::Tool)
+                .tool(ToolRole::Main, Some(&setup.tool.id))
+                .value("holes", narrow as f64, Unit::Count)
+                .value("diameter", dia, Unit::Mm)
+                .into());
         }
         if holes.is_empty() {
             // every shape left out has its note above
@@ -254,8 +289,8 @@ impl Strategy for Bore {
         cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(bp) = prep.inner.downcast_ref::<BorePrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Bore".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Bore",
             ));
         };
         let BorePrep::Ready(r) = bp else {

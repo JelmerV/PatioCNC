@@ -1,0 +1,122 @@
+//! Cancellation (R4.1b): a generation cancelled at any check it makes returns `Cancelled` and leaves nothing behind. Every
+//! attempt below shares one cache; whatever a cancelled attempt computed, the next complete generation is the same as a cold one.
+use patiocnc_core::pieces::{generate_parts_cached, PartOutput};
+use patiocnc_core::toolpath::{Cache, Cancel, GenError};
+use patiocnc_core::{load_project, ProjectData, Units};
+use std::path::PathBuf;
+
+fn project(name: &str) -> ProjectData {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(format!("{name}.project.json"));
+    load_project(&std::fs::read_to_string(p).unwrap())
+        .unwrap()
+        .data
+}
+
+/// What a generation publishes: each part's text, notes and times.
+fn published(parts: &[PartOutput]) -> Vec<String> {
+    parts
+        .iter()
+        .map(|p| {
+            format!(
+                "{}\n{:?}\n{:.9} {:.9} {:.9}",
+                p.out.lines.join("\n"),
+                p.out.notes,
+                p.out.time_min,
+                p.out.cut_time_min,
+                p.out.cut_len_mm
+            )
+        })
+        .collect()
+}
+
+/// The checks a generation of `d` makes with a warm `cache` (the cold run makes more): counted by cancelling at ever later checks.
+fn cancel_everywhere(name: &str, step: impl Fn(u64) -> u64) {
+    let d = project(name);
+    let cold = published(
+        &generate_parts_cached(&d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap(),
+    );
+    let cache = Cache::new();
+    let mut n = 1;
+    let mut cancelled = 0;
+    loop {
+        match generate_parts_cached(&d, Units::Metric, &cache, &Cancel::after_checks(n)) {
+            Err(GenError::Cancelled) => cancelled += 1,
+            Err(GenError::Failed(e)) => panic!("{name}: cancelled at check {n}, it failed: {e}"),
+            // the first attempt with more checks than the generation makes: it must publish what a cold run does
+            Ok(parts) => {
+                assert_eq!(
+                    published(&parts),
+                    cold,
+                    "{name}: after {cancelled} cancelled attempts"
+                );
+                break;
+            }
+        }
+        assert!(n < 1_000_000, "{name}: never finished");
+        n = step(n);
+    }
+    assert!(cancelled > 0, "{name}");
+    // and once more from the same cache, without cancellation
+    let warm = generate_parts_cached(&d, Units::Metric, &cache, &Cancel::never()).unwrap();
+    assert_eq!(published(&warm), cold, "{name}");
+}
+
+/// Every check, one after the other.
+fn each(n: u64) -> u64 {
+    n + 1
+}
+/// The first checks one by one, then about 4 % further each time (the V-carve and relief graphs check thousands of times).
+fn spread(n: u64) -> u64 {
+    if n < 64 {
+        n + 1
+    } else {
+        n + n / 25
+    }
+}
+
+#[test]
+fn a_cancelled_profile_and_pocket_job_leaves_nothing_behind() {
+    for name in [
+        "two_ops_toolchange",
+        "pocket_island",
+        "tabs",
+        "outside_holes",
+    ] {
+        cancel_everywhere(name, each);
+    }
+}
+
+#[test]
+fn a_cancelled_job_with_separate_pieces_leaves_nothing_behind() {
+    cancel_everywhere("parts", spread);
+}
+
+#[test]
+fn a_cancelled_vcarve_leaves_nothing_behind() {
+    for name in ["vcarve_circle", "oval_sign_phase5"] {
+        cancel_everywhere(name, spread);
+    }
+}
+
+#[test]
+fn a_cancelled_relief_and_flute_leave_nothing_behind() {
+    for name in ["relief-ledges", "flute_column"] {
+        cancel_everywhere(name, spread);
+    }
+}
+
+#[test]
+fn a_flag_set_before_the_start_does_nothing_at_all() {
+    let cache = Cache::new();
+    let r = generate_parts_cached(
+        &project("two_ops_toolchange"),
+        Units::Metric,
+        &cache,
+        &Cancel::after_checks(0),
+    );
+    assert!(matches!(r, Err(GenError::Cancelled)));
+    let s = cache.stats();
+    assert_eq!((s.prepare_runs, s.plan_runs), (0, 0), "{s:?}");
+}

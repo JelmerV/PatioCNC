@@ -102,3 +102,10 @@ Newest last. Each entry names the commit it is about.
   `reliefgen`, `trace`, `prefwin`, `machmgr`, `toolmgr`, `array`, `text`, `surface`, `tile_fill`, `panels/bottom`, `editpoints`,
   `canvas/palette`, `canvas/handles`, `canvas/backdrop`, `tips`, `racktab`, `picrelief`, `setup` and the gallery. New string:
   "Shift" (the wave's phase); "every" and "shift" left the locales.
+- **PR 3 review follow-up** (on the families branch, its own commit): an angle field shows two decimals, as the card's
+  angle fields did (a hatch angle of 22.25° read 22.3); the other migrated rows keep the old precision (lengths and
+  percentages 2, feeds 3, counts 0). A group of sections asks for one more frame when what it finds shrinks or stops
+  stacking, not only when it grows. The card rows read their outputs by key (`SectionOutput::changed`/`reset`), never by
+  position. New tests click the reset buttons of a pocket's pass depth, a V-carve's flat depth and clearing tool, a pen's
+  lift and its fill's spacing (each stores `None`), and step a plug piece's X, Y (puts the plug on the piece) and thickness
+  (an ordinary card edit).

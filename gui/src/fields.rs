@@ -82,7 +82,7 @@ pub fn value(
         }
         (FieldKind::Angle { min, max }, FieldValue::Angle(x)) => {
             let mut x2 = *x;
-            let r = crate::widgets::num(ui, size, &mut x2, min, max, 1.0, 1, "");
+            let r = crate::widgets::num(ui, size, &mut x2, min, max, 1.0, 2, "");
             (r, (x2 != *x).then_some(FieldValue::Angle(x2)))
         }
         (FieldKind::Percent { min, max }, FieldValue::Percent(x))

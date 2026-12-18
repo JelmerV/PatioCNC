@@ -76,11 +76,11 @@ pub(in super::super) fn second_tool_rows(
         Some(Picked::Manage) => res.open_tools = true,
         None => {}
     }
-    if out.rows[0].reset {
+    if out.reset("tool2") {
         p.tool2 = None;
         opkind::on_change(k, Setting::Tool2, p);
     }
-    if has_fit && out.rows.last().is_some_and(|r| r.changed) {
+    if out.changed(Setting::Fit.name()) {
         p.fit = Some(fit);
     }
     if has_fit && widgets::card_notes(ui) {

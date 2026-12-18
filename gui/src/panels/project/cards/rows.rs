@@ -135,12 +135,12 @@ pub(super) fn type_rows(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f3
         .tip(tr("Cut direction: climb or conventional"))
         .off(dir_off.map(tr))
         .show(ui);
-    if out.rows[0].changed {
+    if out.changed("kind") {
         if let Some(k) = OpKind::parse(&kind_s) {
             p.kind = k;
         }
     }
-    if out.rows[1].changed {
+    if out.changed("dir") {
         if let FieldValue::Choice(c) = dir {
             p.dir = c.to_string();
         }
@@ -376,9 +376,10 @@ pub(super) fn depth_rows(
         .reset_tip(tr("Use the tool's pass depth"))
         .beside()
         .show(ui);
-    if out.rows[1].reset {
+    let pass_key = Setting::PassDepth.name();
+    if out.reset(&pass_key) {
         p.pass_depth = None;
-    } else if out.rows[1].changed {
+    } else if out.changed(&pass_key) {
         p.pass_depth = if tool_pd.is_some_and(|t| (t - pass).abs() < 1e-9) {
             None
         } else {

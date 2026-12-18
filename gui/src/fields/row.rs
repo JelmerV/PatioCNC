@@ -148,10 +148,22 @@ impl SectionOutput {
         self.rows.iter().find(|r| r.key == key)
     }
 
+    /// Whether the row made with `key` changed its value this frame.
+    pub fn changed(&self, key: impl std::hash::Hash + std::fmt::Debug) -> bool {
+        self.row(key).is_some_and(|r| r.changed)
+    }
+
     /// Whether the reset button of the row made with `key` was used this frame.
     pub fn reset(&self, key: impl std::hash::Hash + std::fmt::Debug) -> bool {
         self.row(key).is_some_and(|r| r.reset)
     }
+}
+
+/// Where the row made with key `key` (as [`RowOutput::key`]) last drew its control and its reset slot, kept in the context's
+/// data for the tests that click them.
+#[cfg(test)]
+pub(crate) fn drawn_at(key: egui::Id) -> egui::Id {
+    egui::Id::unique("row_drawn_for_tests").with(key)
 }
 
 /// What every row of a section is drawn with.
@@ -380,7 +392,10 @@ struct Group {
     frame: u64,
     stacked: bool,
     label_w: f32,
+    /// The sections met this frame.
+    n: usize,
     last: (bool, f32),
+    last_n: usize,
 }
 
 impl Group {
@@ -392,16 +407,21 @@ impl Group {
             g = Group {
                 frame,
                 last: (g.stacked, g.label_w),
+                last_n: g.n,
                 ..Default::default()
             };
         }
+        g.n += 1;
         g.stacked |= stacked;
         if !stacked {
             g.label_w = g.label_w.max(label_w);
         }
         ui.data_mut(|d| d.insert_temp(id, g));
-        // a section that changes what the group found is laid out by it in the next frame
-        if (stacked && !g.last.0) || (!stacked && label_w > g.last.1 + 0.5) {
+        // a section that changes what the group found is laid out by it in the next frame; and once as many sections as
+        // in the last frame have met, a group that now finds less (a narrower column, nothing stacked) is laid out again too
+        let grew = (stacked && !g.last.0) || (!stacked && label_w > g.last.1 + 0.5);
+        let differs = g.stacked != g.last.0 || (g.label_w - g.last.1).abs() > 0.5;
+        if grew || (g.n == g.last_n && differs) {
             ui.ctx().request_repaint();
         }
         Group {
@@ -859,6 +879,9 @@ fn control_cells(
             }
         }
     }
+    #[cfg(test)]
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(drawn_at(row.key), (resp.rect, reset_slot)));
     let mut below = row.note.take();
     if let Some(n) = below.take_if(|n| {
         let font = egui::TextStyle::Body.resolve(ui.style());

@@ -44,7 +44,8 @@ Host: Linux `6.18.65` x86_64, 4 CPUs, `rustc 1.100.0 (0ef1bc386 2026-11-09)`, `c
 | 2 | #221 | `ai/verification-boundaries-9b-neutral-ir` | #220 (`53a7270`) | `015d20309bb4ce6cca84a9e89b25a181085e6499` | Ext 9b (1/3): zero-dependency `crates/patio-verify` crate with neutral types & IR (`units`, `role`, `moves`, `motion`, `program`, `text`) and transparent `patiocnc-core` re-exports. |
 | 3 | #222 | `ai/verification-boundaries-9b-extract-readers` | #221 (`015d203`) | `712146fe6b52105e415da96d47d1ea45f665e513` | Ext 9b (2/3): mechanical move of `verify` (+ tests), `crosscheck`, context-based `replay`, and read-side `summary` into `crates/patio-verify`; thin localized core facades; `patio-i18n` & `tests/i18n.rs` scan update (zero locale diff). |
 | 4 | #223 | `ai/verification-boundaries-9b-graph-guards` | #222 (`712146f`) | `19c0709185467984cb262d1cb52f516e151a8a60` | Ext 9b (3/3): expand `patio-verify` `compile_fail,E0432` doctests (5 forbidden targets), scan all of `crates/patio-verify/src` + `CORE_FACADES` in `tests/independence.rs`, and enforce `cargo metadata` transitive/normal/build/dev graph boundaries with negative tests. |
-| 5 | #225 | `ai/verification-boundaries-9c-measure-and-docs` | #223 (`19c0709`) | (this PR) | Ext 9c: post-extraction build/dependency measurements, objective evaluation of pure-geometry crate extraction, and architecture doc updates (`README.md`, `cam.md`, `modules.md`, devlog). |
+| 5 | #225 | `ai/verification-boundaries-9c-measure-and-docs` | #223 (`19c0709`) | `3f95789f5e7441bbe27a04c88c79d5ce0c586b04` | Ext 9c: post-extraction build/dependency measurements, objective evaluation of pure-geometry crate extraction, and architecture doc updates (`README.md`, `cam.md`, `modules.md`, devlog). |
+| 6 | PR 6 | `ai/verification-boundaries-9c-followups` | #225 (`3f95789`) | (this PR) | Non-blocking review follow-ups: harden `check_metadata_graph` fail-closed & normal-edge checks, add negative tests (manifest-only, cycles, renamed, malformed, dev-only), cover `super::` and `src/{motion,role}.rs` in `tests/independence.rs`, and tighten doc wording. |
 
 ## Before vs After Build and Dependency Metrics (Ext 9c)
 
@@ -84,17 +85,17 @@ Evaluated against `docs/plans/editing.md` Phase 9c and `docs/plans/structure.md#
 ### Pure geometry (`clip`, `arcs`, `nest`, `rest`) — **Defer until after R2.2**
 
 Measured production edges (`scripts/modgraph.py` on `19c0709`):
-- Acyclic pure-geometry subset: `clip` → (external `i_overlay` only), `arcs` → `crosscheck::ON_CIRCLE` (now `patio_verify::crosscheck::ON_CIRCLE`), `nest` → `clip`, `rest` → `clip`.
+- Acyclic pure-geometry subset: `clip` → (external `i_overlay`, `rayon`), `arcs` → `crosscheck::ON_CIRCLE` (now `patio_verify::crosscheck::ON_CIRCLE`), `nest` → `clip`, `rest` → `clip`.
 - Coupled geometry modules that **cannot** join without creating a cycle: `trim` → `model`, `shapes`; `cleanup` → `ids`, `model`, `shapes`; `fit_joints` → `model`, `shapes`, `ids`, `i18n`, `fingerprint`.
 
 Why extraction is **not justified now**:
 1. **Test execution dominates `clip::` wall time**: `cargo test --locked --lib clip::` takes `26.11s` after a `src/clip.rs` edit, of which **`15.18s` (58%)** is executing the 10 `clip::tests` themselves (warm run) and `10.93s` is incremental `patiocnc-core` compile/link. Even a zero-overhead `patio-geom` crate would only cut `clip::` to ~`17s`, while workspace `cargo check` (`5.21s`) would still rebuild `patiocnc-core` and `patiocnc-gui`.
 2. **No safety boundary gain**: unlike `patio-verify` (where compile-time isolation prevents verification from sharing generator/post code), geometry is used directly by both drawing tools and toolpath strategies — splitting it enforces no safety invariant.
-3. **Domain fragmentation before R2.2**: extracting `{clip, arcs, nest, rest}` now would split geometry across crates (`patio-geom` vs `src/{trim,cleanup,shapes}`), duplicate `i_overlay` boundary glue, and churn right before R2.2 introduces native curve/geometry types (`docs/plans/structure.md` S4 explicitly sequences geometry extraction *after R2.2*).
+3. **Domain fragmentation before R2.2**: extracting `{clip, arcs, nest, rest}` now would split geometry across crates (`patio-geom` vs `src/{trim,cleanup,shapes}`), duplicate `i_overlay`/`rayon` boundary glue, and churn right before R2.2 introduces native curve/geometry types (`docs/plans/structure.md` S4 explicitly sequences geometry extraction *after R2.2*).
 
 ### Optional follow-up splits (recorded separately; not started)
 
 - **`patio-geom` (after R2.2)**: revisit once R2.2 settles native curves/geometry types and if `trim`/`cleanup` can consume neutral geometry primitives without `model` cycles; re-measure `cargo test -p patio-geom` against the S4 ≥ 25% loop threshold.
-- **`patio-post` (after R4.1 / post-engine settling)**: possible once `post/engine.rs` diagnostics and `Caps`/`Post` interfaces settle; note `post/check.rs` (`machines`, `model`) and `post/describe.rs` (`toolpath`, `pieces`, `split`) would first need decoupling from the pure renderer.
+- **`patio-post` (after R4.1 / post-engine settling)**: possible once `post/engine.rs` diagnostics and `Caps`/`Post` interfaces settle; note `post/check.rs` (`machines`, `model`) and `post/describe.rs` (`i18n`, `model`, `program`, `toolpath` in production; `pieces` and `split` in tests) would first need decoupling from the pure renderer.
 - **`patio-model` (last, if ever)**: everything depends on `model` (fan-in 56 in production), so extracting it yields minimal incremental speedup for downstream edits and should wait until other boundaries prove worthwhile.
 

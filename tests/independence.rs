@@ -12,12 +12,14 @@
 /// The independent verification crate source tree (scanned recursively, including unit tests).
 const VERIFY_CRATE_SRC: &str = "crates/patio-verify/src";
 /// Thin core facade modules that wrap or re-export `patio_verify` and must stay free of `toolpath` and `post`.
-const CORE_FACADES: [&str; 5] = [
+const CORE_FACADES: [&str; 7] = [
     "src/verify.rs",
     "src/replay.rs",
     "src/crosscheck.rs",
     "src/moves.rs",
     "src/program.rs",
+    "src/motion.rs",
+    "src/role.rs",
 ];
 /// The modules they must not reach.
 const FORBIDDEN: [&str; 2] = ["toolpath", "post"];
@@ -181,39 +183,43 @@ fn group_items(code: &str, open: usize) -> Vec<(usize, String)> {
     items
 }
 
-/// Every path in `code` (already through `code_only`) that starts `crate::` and goes on with one of `names`, directly or as an item
-/// of a `crate::{…}` group: (byte position, the name).
+/// Every path in `code` (already through `code_only`) that starts `crate::` or `super::` and goes on with one of `names`, directly or
+/// as an item of a `{…}` group: (byte position, the name).
 fn crate_paths(code: &str, names: &[String]) -> Vec<(usize, String)> {
     let mut out = Vec::new();
-    let mut from = 0;
-    while let Some(k) = code[from..].find("crate") {
-        let pos = from + k;
-        from = pos + 5;
-        if code[..pos].chars().next_back().is_some_and(ident)
-            || code[pos + 5..].chars().next().is_some_and(ident)
-        {
-            continue;
-        }
-        let rest = &code[pos + 5..];
-        let after = rest.trim_start();
-        let Some(after) = after.strip_prefix("::") else {
-            continue;
-        };
-        let lead = after.len() - after.trim_start().len();
-        let at = code.len() - after.len() + lead;
-        if code[at..].starts_with('{') {
-            out.extend(
-                group_items(code, at)
-                    .into_iter()
-                    .filter(|(_, n)| names.contains(n)),
-            );
-        } else {
-            let name: String = code[at..].chars().take_while(|&c| ident(c)).collect();
-            if names.contains(&name) {
-                out.push((at, name));
+    for prefix in ["crate", "super"] {
+        let plen = prefix.len();
+        let mut from = 0;
+        while let Some(k) = code[from..].find(prefix) {
+            let pos = from + k;
+            from = pos + plen;
+            if code[..pos].chars().next_back().is_some_and(ident)
+                || code[pos + plen..].chars().next().is_some_and(ident)
+            {
+                continue;
+            }
+            let rest = &code[pos + plen..];
+            let after = rest.trim_start();
+            let Some(after) = after.strip_prefix("::") else {
+                continue;
+            };
+            let lead = after.len() - after.trim_start().len();
+            let at = code.len() - after.len() + lead;
+            if code[at..].starts_with('{') {
+                out.extend(
+                    group_items(code, at)
+                        .into_iter()
+                        .filter(|(_, n)| names.contains(n)),
+                );
+            } else {
+                let name: String = code[at..].chars().take_while(|&c| ident(c)).collect();
+                if names.contains(&name) {
+                    out.push((at, name));
+                }
             }
         }
     }
+    out.sort_by_key(|(pos, _)| *pos);
     out
 }
 
@@ -416,6 +422,11 @@ fn the_lint_finds_a_path_into_the_generator_or_a_post() {
         lines("use crate::toolpath::Move;\nfn f() { crate::post::x(); }"),
         [1, 2]
     );
+    assert_eq!(
+        lines("use super::toolpath::Move;\nfn f() { super::post::x(); }"),
+        [1, 2],
+        "super:: paths in top-level facade modules"
+    );
 }
 
 #[test]
@@ -589,16 +600,19 @@ fn check_metadata_graph(json: &str) -> Result<(), Vec<String>> {
     };
 
     let mut errors = Vec::new();
-    let workspace_members: BTreeSet<&str> = meta["workspace_members"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str())
-        .collect();
+    let Some(wm_arr) = meta["workspace_members"].as_array() else {
+        return Err(vec![
+            "cargo metadata missing `workspace_members` array".into()
+        ]);
+    };
+    let workspace_members: BTreeSet<&str> = wm_arr.iter().filter_map(|v| v.as_str()).collect();
 
+    let Some(pkg_arr) = meta["packages"].as_array() else {
+        return Err(vec!["cargo metadata missing `packages` array".into()]);
+    };
     let mut id_to_name: BTreeMap<&str, &str> = BTreeMap::new();
     let mut packages_by_name: BTreeMap<&str, &serde_json::Value> = BTreeMap::new();
-    for pkg in meta["packages"].as_array().into_iter().flatten() {
+    for pkg in pkg_arr {
         if let (Some(id), Some(name)) = (pkg["id"].as_str(), pkg["name"].as_str()) {
             id_to_name.insert(id, name);
             if workspace_members.contains(id) {
@@ -622,23 +636,31 @@ fn check_metadata_graph(json: &str) -> Result<(), Vec<String>> {
     let core_id = core_pkg["id"].as_str().unwrap_or("");
 
     // 1. Check declared manifest dependencies of `patio-verify` across ALL kinds (normal, build, dev).
-    for dep in verify_pkg["dependencies"].as_array().into_iter().flatten() {
-        let name = dep["name"].as_str().unwrap_or("<unknown>");
-        let kind = dep["kind"].as_str().unwrap_or("normal");
-        if FORBIDDEN_CRATES.contains(&name) {
-            errors.push(format!(
-                "patio-verify manifest declares forbidden {kind} dependency `{name}`"
-            ));
-        } else {
-            errors.push(format!(
-                "patio-verify manifest declares unapproved {kind} dependency `{name}` (must stay zero-dependency)"
-            ));
+    if let Some(deps) = verify_pkg["dependencies"].as_array() {
+        for dep in deps {
+            let name = dep["name"].as_str().unwrap_or("<unknown>");
+            let kind = dep["kind"].as_str().unwrap_or("normal");
+            if FORBIDDEN_CRATES.contains(&name) {
+                errors.push(format!(
+                    "patio-verify manifest declares forbidden {kind} dependency `{name}`"
+                ));
+            } else {
+                errors.push(format!(
+                    "patio-verify manifest declares unapproved {kind} dependency `{name}` (must stay zero-dependency)"
+                ));
+            }
         }
+    } else {
+        errors.push("patio-verify package entry missing `dependencies` array".into());
     }
 
     // 2. Build resolve graph adjacency map (`pkg_id -> Vec<(dep_id, kind)>`).
+    let Some(nodes_arr) = meta["resolve"]["nodes"].as_array() else {
+        errors.push("cargo metadata missing `resolve.nodes` array".into());
+        return Err(errors);
+    };
     let mut nodes: BTreeMap<&str, &serde_json::Value> = BTreeMap::new();
-    for node in meta["resolve"]["nodes"].as_array().into_iter().flatten() {
+    for node in nodes_arr {
         if let Some(id) = node["id"].as_str() {
             nodes.insert(id, node);
         }
@@ -650,6 +672,11 @@ fn check_metadata_graph(json: &str) -> Result<(), Vec<String>> {
         ));
         return Err(errors);
     };
+    if verify_node["deps"].as_array().is_none() || verify_node["dependencies"].as_array().is_none()
+    {
+        errors
+            .push("resolve node for `patio-verify` missing `deps` or `dependencies` array".into());
+    }
 
     let Some(core_node) = nodes.get(core_id).copied() else {
         errors.push(format!(
@@ -658,19 +685,27 @@ fn check_metadata_graph(json: &str) -> Result<(), Vec<String>> {
         return Err(errors);
     };
 
-    // 3. Verify one-way edge `patiocnc-core -> patio-verify`.
-    let core_uses_verify = core_node["deps"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|d| d["pkg"].as_str() == Some(verify_id))
-        || core_node["dependencies"]
+    // 3. Verify one-way normal edge `patiocnc-core -> patio-verify` (not dev/build-only).
+    let core_uses_verify = if let Some(deps) = core_node["deps"].as_array() {
+        deps.iter().any(|d| {
+            d["pkg"].as_str() == Some(verify_id)
+                && match d["dep_kinds"].as_array() {
+                    Some(kinds) if !kinds.is_empty() => kinds.iter().any(|dk| dk["kind"].is_null()),
+                    _ => true,
+                }
+        })
+    } else {
+        core_node["dependencies"]
             .as_array()
             .into_iter()
             .flatten()
-            .any(|d| d.as_str() == Some(verify_id));
+            .any(|d| d.as_str() == Some(verify_id))
+    };
     if !core_uses_verify {
-        errors.push("patiocnc-core does not depend on patio-verify in resolve graph".into());
+        errors.push(
+            "patiocnc-core does not have a normal dependency on patio-verify in resolve graph"
+                .into(),
+        );
     }
 
     // 4. Traverse full transitive dependency closure of `patio-verify` across normal, build, and dev edges.
@@ -884,16 +919,79 @@ fn metadata_graph_guard_rejects_forbidden_dependencies() {
     let err = check_metadata_graph(&arbitrary).unwrap_err().join("\n");
     assert!(err.contains("zero-dependency"), "{err}");
 
-    // 7. Missing one-way edge patiocnc-core -> patio-verify.
+    // 7. Missing or dev-only one-way edge patiocnc-core -> patio-verify.
     let missing_edge = make("", "", "", "", "");
     let err = check_metadata_graph(&missing_edge).unwrap_err().join("\n");
-    assert!(
-        err.contains("patiocnc-core does not depend on patio-verify"),
-        "{err}"
+    assert!(err.contains("normal dependency on patio-verify"), "{err}");
+    let dev_only_core = make(
+        "",
+        "",
+        r#"{"name": "patio_verify", "pkg": "pv-id", "dep_kinds": [{"kind": "dev"}]}"#,
+        "",
+        "",
     );
+    let err = check_metadata_graph(&dev_only_core).unwrap_err().join("\n");
+    assert!(err.contains("normal dependency on patio-verify"), "{err}");
 
     // 8. Missing patio-verify workspace member.
     let missing_pkg = r#"{"workspace_members": ["core-id"], "packages": [{"id": "core-id", "name": "patiocnc-core", "dependencies": []}], "resolve": {"nodes": []}}"#;
     let err = check_metadata_graph(missing_pkg).unwrap_err().join("\n");
     assert!(err.contains("patio-verify"), "{err}");
+
+    // 9. Manifest-only optional/target-gated dependency (not in resolve deps).
+    let manifest_only = make(
+        r#"{"name": "rhai", "kind": null, "optional": true, "target": "cfg(windows)"}"#,
+        "",
+        core_ok,
+        "",
+        "",
+    );
+    let err = check_metadata_graph(&manifest_only).unwrap_err().join("\n");
+    assert!(
+        err.contains("manifest declares forbidden normal dependency `rhai`"),
+        "{err}"
+    );
+
+    // 10. Transitive cycle (patio-verify -> a -> b -> a) terminates cleanly and still rejects.
+    let cyclic = make(
+        r#"{"name": "crate-a", "kind": null}"#,
+        r#"{"name": "crate_a", "pkg": "a-id", "dep_kinds": [{"kind": null}]}"#,
+        core_ok,
+        r#", {"id": "a-id", "name": "crate-a", "dependencies": []}, {"id": "b-id", "name": "crate-b", "dependencies": []}"#,
+        r#", {"id": "a-id", "dependencies": ["b-id"], "deps": [{"name": "crate_b", "pkg": "b-id", "dep_kinds": [{"kind": null}]}]}, {"id": "b-id", "dependencies": ["a-id"], "deps": [{"name": "crate_a", "pkg": "a-id", "dep_kinds": [{"kind": null}]}]}"#,
+    );
+    let err = check_metadata_graph(&cyclic).unwrap_err().join("\n");
+    assert!(
+        err.contains("crate-a") && err.contains("zero-dependency"),
+        "{err}"
+    );
+
+    // 11. Renamed forbidden dependency (`rename: "sneaky"`).
+    let renamed = make(
+        r#"{"name": "patiocnc-core", "rename": "sneaky", "kind": null}"#,
+        r#"{"name": "sneaky", "pkg": "core-id", "dep_kinds": [{"kind": null}]}"#,
+        core_ok,
+        "",
+        "",
+    );
+    let err = check_metadata_graph(&renamed).unwrap_err().join("\n");
+    assert!(err.contains("patiocnc-core"), "{err}");
+
+    // 12. Malformed JSON and truncated/non-array `dependencies` field fail closed.
+    assert!(check_metadata_graph("{not valid json").is_err());
+    let missing_deps_arr = r#"{
+      "workspace_members": ["pv-id", "core-id"],
+      "packages": [
+        {"id": "pv-id", "name": "patio-verify"},
+        {"id": "core-id", "name": "patiocnc-core", "dependencies": []}
+      ],
+      "resolve": {"nodes": [
+        {"id": "pv-id", "dependencies": [], "deps": []},
+        {"id": "core-id", "dependencies": [], "deps": [{"name": "patio_verify", "pkg": "pv-id", "dep_kinds": [{"kind": null}]}]}
+      ]}
+    }"#;
+    let err = check_metadata_graph(missing_deps_arr)
+        .unwrap_err()
+        .join("\n");
+    assert!(err.contains("missing `dependencies` array"), "{err}");
 }

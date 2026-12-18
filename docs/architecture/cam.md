@@ -36,7 +36,8 @@ neutral `ReplayContext`; the move record it builds, like the generator, is plain
 layers: compile-time crate boundaries (`patio-verify` has an empty `[dependencies]` table and `compile_fail` doctests proving
 `patiocnc_core::toolpath`, `patiocnc_core::post`, `patiocnc_core::ProjectData`, `rhai`, and `i_overlay` cannot be imported), and
 `tests/independence.rs` (which validates `cargo metadata --format-version 1 --locked --offline` across normal, build, dev, and
-transitive edges with negative tests, and scans all of `crates/patio-verify/src` and the core facades for forbidden paths).
+transitive edges with negative tests, and scans all of `crates/patio-verify/src` plus the seven core facade files
+`src/{verify,replay,crosscheck,moves,program,motion,role}.rs` for forbidden paths).
 
 
 ## Code layout

@@ -154,6 +154,15 @@ impl OpKind {
         }
     }
 
+    /// Takes an open shape as it is: a profile on the line, a flute and a pen follow the line, and a drill drills its points and
+    /// reports any other open shape itself. Every other kind skips open shapes, and the drawing check says so.
+    pub const fn takes_open_shapes(self) -> bool {
+        matches!(
+            self,
+            OpKind::Online | OpKind::Drill | OpKind::Flute | OpKind::Draw
+        )
+    }
+
     /// Cuts a model or a picture (3D relief, photo V-carve) rather than shapes of the drawing.
     pub const fn cuts_model(self) -> bool {
         matches!(self, OpKind::Relief | OpKind::Photo)

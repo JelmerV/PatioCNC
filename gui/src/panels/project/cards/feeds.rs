@@ -122,7 +122,9 @@ pub(super) fn custom_rows(
             changed = true;
         } else if o.changed {
             let stored = v * k;
-            *r.3 = if (stored - base).abs() < 1e-6 * base.abs().max(1.0) {
+            // the tool's own value as the field shows it (three decimals in the shown unit) follows the tool again
+            let as_shown = (v - base / k).abs() < 0.5e-3 + 1e-9 * (base / k).abs();
+            *r.3 = if as_shown || (stored - base).abs() < 1e-6 * base.abs().max(1.0) {
                 None
             } else {
                 Some(stored)

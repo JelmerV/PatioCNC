@@ -133,6 +133,8 @@ pub struct Section<'a> {
     rows: Vec<Row<'a>>,
     label_min: f32,
     group: Option<egui::Id>,
+    /// The last row asked for was not added (a setting without a numeric field): the modifiers after it change nothing.
+    skipped: bool,
 }
 
 /// What a row did this frame.
@@ -239,6 +241,7 @@ impl<'a> Section<'a> {
             rows: vec![],
             label_min: 0.0,
             group: None,
+            skipped: false,
         }
     }
 
@@ -262,6 +265,7 @@ impl<'a> Section<'a> {
         label: impl Into<String>,
         c: Control<'a>,
     ) -> Self {
+        self.skipped = false;
         self.rows.push(Row {
             key: egui::Id::unique(key),
             label: label.into(),
@@ -292,10 +296,25 @@ impl<'a> Section<'a> {
 
     /// Operation setting `s` of an operation of `op` (`v` in the setting's unit: mm, degrees, %, seconds or a count) with its
     /// field's limits (`Setting::field_kind`); a setting without a numeric field draws nothing.
-    pub fn setting(self, op: OpKind, s: Setting, label: impl Into<String>, v: &'a mut f64) -> Self {
+    pub fn setting(
+        mut self,
+        op: OpKind,
+        s: Setting,
+        label: impl Into<String>,
+        v: &'a mut f64,
+    ) -> Self {
         match s.field_kind(op) {
-            Ok(kind) => self.number(s.name(), label, kind, v),
-            Err(_) => self,
+            Ok(
+                kind @ (FieldKind::Length { .. }
+                | FieldKind::Angle { .. }
+                | FieldKind::Count { .. }
+                | FieldKind::Percent { .. }
+                | FieldKind::Seconds { .. }),
+            ) => self.number(s.name(), label, kind, v),
+            _ => {
+                self.skipped = true;
+                self
+            }
         }
     }
 
@@ -342,6 +361,9 @@ impl<'a> Section<'a> {
     }
 
     fn last(mut self, f: impl FnOnce(&mut Row<'a>)) -> Self {
+        if self.skipped {
+            return self;
+        }
         if let Some(r) = self.rows.last_mut() {
             f(r);
         }

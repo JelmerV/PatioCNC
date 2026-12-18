@@ -170,7 +170,7 @@ fn section(ui: &mut Ui, name: &str, st: &mut State) -> bool {
         .setting(OpKind::Draw, Setting::HatchAngle, "Angle", &mut st.angle)
         .reset(45.0)
         .number("stepover", "Stepover", percent, &mut st.stepover)
-        .setting(OpKind::Draw, Setting::Dwell, "Rest", &mut st.rest)
+        .setting(OpKind::Draw, Setting::Dwell, "Pause", &mut st.rest)
         .setting(OpKind::Pocket, Setting::TabWidth, "Width", &mut st.width)
         .setting(OpKind::Pocket, Setting::TabHeight, "Height", &mut st.height)
         .beside()

@@ -87,6 +87,7 @@ fn the_value_is_drawn_whole_at_the_field_font_inside_the_field() {
         (LENGTH, 999.99, false, false, "999.99"),
         (ANGLE, -45.5, false, false, "-45.5"),
         (ANGLE, -179.9, false, false, "-179.9"),
+        (ANGLE, 22.25, false, false, "22.25"),
     ];
     for size in [FONT_1, 22.0] {
         let ctx = styled(size);

@@ -44,10 +44,10 @@ Newest last. Each entry names the commit it is about.
   recommends; the one row it does not name, `BoreAngle`, is in Path. A test checks every row of `Setting::ROWS` has exactly one section and fields follow their row.
   `src/opstate.rs` decides one `OpState` per operation from a small boundary, `OpSignals { stale, refused, errors, warnings,
   nothing }`, first match wins (Updating > Error > Warning > Nothing to cut > Up to date; table-driven pairwise test).
-  `opstate::signals(now, drawing, Some(Made { data, stale, findings }), blocks)` fills it from `checks::drawing(now)` and the
+  `opstate::signals(now, drawing, Toolpath::Made(Made { data, stale, findings }), blocks)` fills it from `checks::drawing(now)` and the
   toolpath on screen (`stale::stale_ops` and `checks::run`, both indexed by the project the toolpath was made from), matching
   operations by id: one added since, or listed stale, is Updating. An `EmptyOperation` finding is "Nothing to cut", not a
-  warning: `AllSkipped` when `opstate::all_skipped` finds its shapes only on skipped Part instances, else `NoShapes`. Core has no rule that a finding blocks export (every finding is an "Export anyway"
+  warning: `AllSkipped` when `opstate::all_skipped` finds its shapes only on skipped Part instances, else `NoShapes`. Review of #205: `Toolpath::Pending` (every operation Updating) and `Toolpath::Failed` (none Updating; each is refused unless it cuts nothing for a reason of its own) keep the failed-job rule in core, and the findings of piece jobs count too (each part keeps every operation in order). Core has no rule that a finding blocks export (every finding is an "Export anyway"
   warning today), so the caller passes `blocks`. R4.1 can later feed the same fields (`OpSignals::add(Weight::…)`, `refused`,
   `Nothing::NoToolpath`) from its typed diagnostics without this module holding a diagnostic model. No GUI, CAM or golden change.
 - **U1b status bar** (PR #209, the second PR of the stack, branch `ai/workspace-foundations-status`, on #205). Three zones (`gui/src/panels/status.rs`):
@@ -63,7 +63,7 @@ Newest last. Each entry names the commit it is about.
   Review cycle 1 (hints were cut at the default size) fixed in `b959f048`; tests `panels::status::tests` (10),
   `canvas::hint::tests` (1). Follow-ups: the tour's status step still names the cut length (`gui/src/tour.rs`); the
   selection count moves to the context bar with U2b; the Checks chip moves to the header with U4a.
-- **PR 2 (`ai/workspace-foundations-rows`).** Core: `FieldKind::Percent`/`Seconds` with their `FieldValue`s and
+- **Shared field rows** (PR #211, the third PR of the stack, branch `ai/workspace-foundations-rows`, on #209). Core: `FieldKind::Percent`/`Seconds` with their `FieldValue`s and
   `DefaultValue`s (additive in `src/settings.rs`); the seven percentage settings and Dwell get a field kind, a key and a label
   from their existing `opkind::range`/`default` (`NoSpec::Percent`/`Seconds` are gone; a relief's detail stepover now reports
   `NoConstantDefault`, as it follows its tool); `edit::SETTABLE` gains Dwell, the helix circle and the adaptive and trochoidal
@@ -72,7 +72,7 @@ Newest last. Each entry names the commit it is about.
   shrinks the text or drops decimals; the old `num_with` keeps its fitting for callers not yet migrated) and `fields::row`
   (`Section`: one layout calculation per group of rows, labels beside or all above, unit column, reset slot, ids independent
   of the layout, help on hover and keyboard focus, a greyed-out row's reason on its focusable label). `fields::form` (the tool
-  windows) draws through it; the card rows still use `setting_len` and the legacy helpers until PR 3. Gallery: a *Form rows*
+  windows) draws through it; the card rows still use `setting_len` and the legacy helpers until #212. Gallery: a *Form rows*
   section at the top (360 beside, 220 stacked, mm, decimal and fractional inches).
 - **PR 2 review follow-up** (on the card branch, its own commit): `need_width` counts an open limit as the most digits; a
   drop-down choice or tool name cut short reads in full on hover and keyboard focus (`fields::full_text`); a test draws a
@@ -87,6 +87,11 @@ Newest last. Each entry names the commit it is about.
   file) is gone; `combo_w`, `spin_arrows` and the panel `DIRS` had no other caller and are deleted. `cards/mod.rs` went from
   61 280 to about 15 300 bytes. Not yet migrated (PR 4): `advanced.rs`, `picture_relief.rs`, `bore.rs`, `flutecard.rs`, the
   multi-operation card, and their `setting_len` callers.
+- **PR 3 review follow-up** (#212): the review's fixes from the families branch (`2f22b29`) moved here, so this PR stands
+  alone: angle fields show two decimals (a hatch angle of 22.25° read 22.3); a group lays itself out again when its column
+  shrinks or stops stacking (`Group::meet` counts the sections met); the card reads its rows by key
+  (`SectionOutput::changed`/`reset`); the reset and plug-piece tests (`cards::tests`, through `fields::row::drawn_at`). The
+  helical entry follows the tab columns only while the tab section is beside its fields (`rows::tabs::tab_columns`).
 - **PR 4 (`ai/workspace-foundations-families`).** Advanced options (`cards/advanced.rs`; the custom feeds block and its
   Spindle/Feed/Plunge/Stepover rows in the new `cards/feeds.rs`), the photo and relief cards (`picture_relief.rs`; the two
   steps share a label column through their own group), the bore's helix angle, the flute card's profile and pattern
@@ -101,16 +106,16 @@ Newest last. Each entry names the commit it is about.
   longer fit. Fixed-width numbers left outside the cards (dialogs, later packages): `widgets::num`/`len`/`num_kind` callers in
   `reliefgen`, `trace`, `prefwin`, `machmgr`, `toolmgr`, `array`, `text`, `surface`, `tile_fill`, `panels/bottom`, `editpoints`,
   `canvas/palette`, `canvas/handles`, `canvas/backdrop`, `tips`, `racktab`, `picrelief`, `setup` and the gallery. New string:
-  "Shift" (the wave's phase); "every" and "shift" left the locales.
-- **PR 3 review follow-up** (on the families branch, its own commit): an angle field shows two decimals, as the card's
-  angle fields did (a hatch angle of 22.25° read 22.3); the other migrated rows keep the old precision (lengths and
-  percentages 2, feeds 3, counts 0). A group of sections asks for one more frame when what it finds shrinks or stops
-  stacking, not only when it grows. The card rows read their outputs by key (`SectionOutput::changed`/`reset`), never by
-  position. New tests click the reset buttons of a pocket's pass depth, a V-carve's flat depth and clearing tool, a pen's
-  lift and its fill's spacing (each stores `None`), and step a plug piece's X, Y (puts the plug on the piece) and thickness
-  (an ordinary card edit).
+  "Shift" (the wave's phase); "every" and "shift" left the locales. The helical entry no longer lines up with
+  the tab columns (its own section), so `rows::tabs::tab_columns` is gone.
+- **PR 4 review follow-up** (#213): `fields/row.rs` split into `row/plan.rs` (layout) and `row/draw.rs` (drawing), the
+  split of #216 taken early because the row file passed the size ceiling. A custom feed typed as the field shows the tool's
+  (three decimals in the shown unit, e.g. 70.866 in/min) follows the tool again; before, only an exact mm/min match did.
+  Tests: the families' resets (helix circle and angle, adaptive and trochoidal stepovers, bore angle, a custom feed, a
+  relief's depth, pass and stepovers), typed custom feeds in mm/min and in/min, and every `Section::setting` call read from
+  the panels' source has a numeric field on every kind whose card shows it.
 - **PR 6 (`ai/workspace-foundations-width`).** `gui/src/fields/row.rs` split into `row/plan.rs` (the layout calculation)
-  and `row/draw.rs` (the drawing), no behaviour change. The [width proof](#inspector-width-proof) found four overflows,
+  and `row/draw.rs` (the drawing), no behaviour change (taken early by #213's review, which needed it for the size ceiling). The [width proof](#inspector-width-proof) found four overflows,
   fixed in the row: a shared line (`.beside()`) was judged to fit 3 gaps too early (a mm plug piece at 400 × 1.5 ran 12
   points out); a two- or three-way switch that does not fit becomes a drop-down within its width (`fields::choice`, used by
   Cut, Corners and the flute's Shape; `Row::narrows` for custom rows that may be narrower); a unit column no longer takes
@@ -161,12 +166,20 @@ from a piece (a negative X), two operations selected, and a pen with joining and
 Advanced is open through the context flag the cards read (`widgets::set_op_advanced`), and the proof checks that the
 V-carve's wall stock (0.35 mm, 0.0138 in) was drawn. The test fails when:
 
-- any text is cut by its clip or leaves the inspector, or any other shape leaves it;
+- any text is cut by its clip (sideways or from above or below) or leaves the inspector, or any other shape leaves it;
+- the card's last text comes within four lines of the bottom of the 6,000-point window it is drawn in (egui paints only what
+  is inside it, so rows below would go unchecked; `a_card_longer_than_the_window_fails_the_proof`);
+- the shipped `RIGHT_W` is not one of the widths it measures;
 - any form section lays out wider than the width it had;
 - any number is drawn in a font other than the field's (button) font, or outside its field's text area;
 - the case's representative value (10.5 mm, 0.2067 in or 15 31/32 in, as a depth) or, for the plug, its negative
   (the piece's X) is not shown whole at the display precision. Other numbers are shown at their own display precision
   (a floor cusp of 0.065 mm reads 0.07 at two decimals), as before this change.
+
+Texts drawn cut short with an ellipsis (egui's own elision or `widgets::elide_text`), cutter names aside, are counted in
+the printed table's "Cut short" column but do not fail it: a choice that does not fit is cut short, as everywhere (Q3).
+The only one is the rest-tool picker's "leave as they are" on the plug card, in the pseudo-locale at text scale 1 (both
+widths).
 
 It measures with the solid scroll bar's lane taken off, so the result holds with the bar showing. All 162 combinations
 pass at both widths. Bounds are in points from the inspector's inside left edge; the rendered edge is the rightmost

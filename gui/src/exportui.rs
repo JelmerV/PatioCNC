@@ -230,8 +230,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Export G-code"), true) { close = true; }
         // everything between the header and the buttons scrolls when the window is too short for it, so Export… and Cancel stay
-        // on screen at 1354 × 640 (U0 audit P1-1); the buttons' row, its spinner and the space around it take 40 points
-        crate::csd::scroll(ui, 96.0 + 40.0, |ui| {
+        // on screen at 1354 × 640 (U0 audit P1-1); the buttons' row, its spinner and the space around it take 60 points (with 40
+        // the window came out 2 points taller than the room below the program's header and its top went under it)
+        crate::csd::scroll(ui, 96.0 + 60.0, |ui| {
             ui.add_space(8.0);
             if review(ui,&app.doc,&mut app.tp){app.ui.win.checks=true;close=true;}
             // the post that writes the file, and what to know about it before saving
@@ -402,6 +403,79 @@ mod tests {
             crate::reliefgen::out_of_date(&a.ctx, a.doc.edit_ver(), a.doc.data()),
             None
         );
+    }
+
+    /// On a short screen the export window's body scrolls and its Cancel and Export… buttons stay on screen, whatever the review,
+    /// the split options and the file list add up to.
+    #[test]
+    fn the_export_buttons_stay_on_a_short_screen() {
+        fn find(
+            shapes: &[egui::epaint::ClippedShape],
+            text: &str,
+        ) -> Option<(egui::Rect, egui::Rect)> {
+            fn walk(
+                s: &egui::Shape,
+                clip: egui::Rect,
+                text: &str,
+                out: &mut Option<(egui::Rect, egui::Rect)>,
+            ) {
+                match s {
+                    egui::Shape::Text(t) if t.galley.text() == text => {
+                        *out = Some((t.galley.rect.translate(t.pos.to_vec2()), clip));
+                    }
+                    egui::Shape::Vec(v) => v.iter().for_each(|x| walk(x, clip, text, out)),
+                    _ => {}
+                }
+            }
+            let mut out = None;
+            shapes
+                .iter()
+                .for_each(|c| walk(&c.shape, c.clip_rect, text, &mut out));
+            out
+        }
+        for sh in [640.0, 480.0] {
+            let mut a = App::new(None);
+            crate::audit::tx35_project(&mut a);
+            a.ui.export_split = Split::PerOperation;
+            a.ui.win.export = true;
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1354.0, sh));
+            let ctx = egui::Context::default();
+            let mut last = None;
+            for i in 0..10 {
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(f64::from(i) * 0.1),
+                    ..Default::default()
+                };
+                last = Some(crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)));
+            }
+            let out = last.unwrap();
+            assert!(
+                find(&out.shapes, tr("Split into")).is_some(),
+                "the split options are shown"
+            );
+            // the window as a whole stays below the program's header: its own header is not pushed under it
+            let layer = crate::audit::take_notes(&ctx)
+                .into_iter()
+                .find(|n| n.title == tr("Export G-code"))
+                .expect("the window's header")
+                .layer;
+            let area = ctx.memory(|m| m.area_rect(layer)).expect("the window");
+            assert!(
+                area.min.y >= crate::csd::dialog_bounds(&ctx).min.y - 0.5,
+                "the window starts at {:.1}, under the program's header (it ends at {:.1}) on a screen {sh} high",
+                area.min.y,
+                crate::csd::dialog_bounds(&ctx).min.y
+            );
+            for label in [tr("Export…"), tr("Cancel")] {
+                let (r, clip) = find(&out.shapes, label)
+                    .unwrap_or_else(|| panic!("{label} is drawn at height {sh}"));
+                assert!(
+                    screen.contains_rect(r) && clip.contains_rect(r),
+                    "{label} at {r:?} (clip {clip:?}) is not fully shown on a screen {sh} high"
+                );
+            }
+        }
     }
 
     #[test]

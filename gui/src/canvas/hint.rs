@@ -2,6 +2,15 @@
 use super::*;
 use patiocnc_core::i18n::{n_, tr};
 
+/// Whether a 2D tool is chosen or in the middle of something (a drawing tool, a session, a drag or typed values): its instructions
+/// stay in the status bar even while the pointer is over the 3D half of the split view.
+pub fn tool_running(app: &App) -> bool {
+    app.canvas.mode != crate::app::Mode::Select
+        || super::tools::session(app).is_some()
+        || app.canvas.dyn_in.is_some()
+        || !matches!(app.canvas.drag, crate::app::Drag::None)
+}
+
 /// The 2D view's hint, in precedence: the running session's or the tool's own, the keys that change a running drag, picking the
 /// Array path, typing values. `None` for the navigation hint of the Select tool when Preferences hide it (a tool's own
 /// instructions and the drag keys always show).

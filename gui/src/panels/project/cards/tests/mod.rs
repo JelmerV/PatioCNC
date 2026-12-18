@@ -440,3 +440,196 @@ fn moving_the_plug_piece_puts_the_plug_on_it_and_other_piece_edits_are_card_edit
         );
     }
 }
+
+/// The other card families keep the override semantics: each reset stores "not set" (`None`, or for a relief's depth, not
+/// typed): the helical entry's circle and angle, the adaptive and trochoidal stepovers, a bore's helix angle, a custom feed,
+/// a relief's depth, pass depth and step stepovers.
+#[test]
+fn a_reset_button_takes_the_override_off_in_the_other_families() {
+    use patiocnc_core::model::{CustomFeeds, OpParams};
+    type Read = fn(&OpParams) -> bool;
+    type Setup = fn(&mut patiocnc_core::model::ProjectData);
+    fn pocket(d: &mut patiocnc_core::model::ProjectData) -> &mut OpParams {
+        let f = tool_of(d, "flat");
+        let p = &mut d.ops[0].p;
+        p.kind = OpKind::Pocket;
+        p.tool = f;
+        p
+    }
+    fn relief(d: &mut patiocnc_core::model::ProjectData) -> &mut OpParams {
+        let b = tool_of(d, "ball");
+        let p = &mut d.ops[0].p;
+        p.kind = OpKind::Relief;
+        p.tool = b.clone();
+        p.tool2 = Some(b);
+        p
+    }
+    let cases: [(&str, Setup, String, Read); 10] = [
+        (
+            "helix circle",
+            |d| {
+                let p = pocket(d);
+                p.helix = true;
+                p.helix_d = Some(60.0);
+            },
+            Setting::HelixCircle.name(),
+            |p| p.helix_d.is_none() && p.helix,
+        ),
+        (
+            "helix angle",
+            |d| {
+                let p = pocket(d);
+                p.helix = true;
+                p.helix_a = Some(2.25);
+            },
+            Setting::HelixAngle.name(),
+            |p| p.helix_a.is_none() && p.helix,
+        ),
+        (
+            "adaptive stepover",
+            |d| {
+                let p = pocket(d);
+                p.adaptive = true;
+                p.adaptive_so = Some(15.0);
+            },
+            Setting::Adaptive.name(),
+            |p| p.adaptive_so.is_none() && p.adaptive,
+        ),
+        (
+            "trochoidal step",
+            |d| {
+                let p = pocket(d);
+                p.troch = true;
+                p.troch_so = Some(25.0);
+            },
+            Setting::Trochoidal.name(),
+            |p| p.troch_so.is_none() && p.troch,
+        ),
+        (
+            "bore angle",
+            |d| {
+                let f = tool_of(d, "flat");
+                let p = &mut d.ops[0].p;
+                p.kind = OpKind::Bore;
+                p.tool = f;
+                p.helix_a = Some(4.5);
+            },
+            Setting::BoreAngle.name(),
+            |p| p.helix_a.is_none(),
+        ),
+        (
+            "custom feed",
+            |d| {
+                let p = pocket(d);
+                p.custom = Some(CustomFeeds {
+                    feed: Some(999.0),
+                    ..CustomFeeds::default()
+                });
+            },
+            "feed".into(),
+            |p| p.custom.as_ref().is_some_and(|c| c.feed.is_none()),
+        ),
+        (
+            "relief depth",
+            |d| {
+                let p = relief(d);
+                p.depth = 7.5;
+                p.d_man = true;
+            },
+            Setting::Depth.name(),
+            |p| !p.d_man,
+        ),
+        (
+            "relief pass",
+            |d| relief(d).pass_depth = Some(1.25),
+            Setting::PassDepth.name(),
+            |p| p.pass_depth.is_none(),
+        ),
+        (
+            "relief rough stepover",
+            |d| relief(d).r_so = Some(33.0),
+            Setting::RoughStepover.name(),
+            |p| p.r_so.is_none(),
+        ),
+        (
+            "relief finish stepover",
+            |d| relief(d).f_so = Some(7.5),
+            Setting::FinishStepover.name(),
+            |p| p.f_so.is_none(),
+        ),
+    ];
+    for (name, setup, key, done) in cases {
+        let (ctx, mut a, mut t) = card_app(setup);
+        let before = a.doc.data().ops[0].p.clone();
+        assert!(!done(&before), "{name}: set up with an override");
+        let slot = drawn(&ctx, &key)
+            .1
+            .unwrap_or_else(|| panic!("{name}: a reset slot"));
+        click(&ctx, &mut a, &mut t, slot.center());
+        let p = &a.doc.data().ops[0].p;
+        assert!(
+            done(p),
+            "{name}: the reset button takes the override off: {p:?}"
+        );
+    }
+}
+
+/// A custom feed is shown and typed in the tool library's speed unit and stored in mm/min; a value typed equal to the tool's
+/// follows the tool again (`None`).
+#[test]
+fn a_typed_custom_feed_is_stored_in_mm_per_minute_and_the_tools_own_follows_the_tool() {
+    use eframe::egui::{Event, Key, Modifiers};
+    use patiocnc_core::model::CustomFeeds;
+    // (speed unit: index in SPEED_UNITS, the text typed as a multiple of the tool's feed in that unit, what is stored)
+    let cases = [(0, 1.0, None), (3, 1.0, None), (3, 2.0, Some(2.0))];
+    for (unit, times, want) in cases {
+        let (ctx, mut a, mut t) = card_app(|d| {
+            let f = tool_of(d, "flat");
+            let p = &mut d.ops[0].p;
+            p.kind = OpKind::Pocket;
+            p.tool = f;
+            p.custom = Some(CustomFeeds {
+                feed: Some(777.0),
+                ..CustomFeeds::default()
+            });
+        });
+        a.ui.tool_speed_mm = unit;
+        run(&ctx, &mut a, &mut t, vec![]);
+        let tool_feed = {
+            let d = a.doc.data();
+            let id = &d.ops[0].p.tool;
+            d.tools
+                .iter()
+                .find(|x| &x.id == id)
+                .map(|x| x.feed)
+                .unwrap()
+        };
+        let k = patiocnc_core::toollib::SPEED_UNITS[unit].1;
+        let field = drawn(&ctx, "feed").0;
+        click(&ctx, &mut a, &mut t, field.center());
+        let key = |key, m| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: m,
+        };
+        run(&ctx, &mut a, &mut t, vec![key(Key::A, Modifiers::COMMAND)]);
+        let typed = format!("{:.3}", tool_feed * times / k);
+        run(&ctx, &mut a, &mut t, vec![Event::Text(typed.clone())]);
+        run(&ctx, &mut a, &mut t, vec![key(Key::Enter, Modifiers::NONE)]);
+        let got = a.doc.data().ops[0].p.custom.as_ref().and_then(|c| c.feed);
+        let case = format!("unit {unit}, typed {typed}");
+        match want {
+            None => assert_eq!(got, None, "{case}: the tool's own feed follows the tool"),
+            Some(m) => {
+                let g = got.unwrap_or_else(|| panic!("{case}: a feed of its own"));
+                assert!(
+                    (g - tool_feed * m).abs() < 1e-3 * k,
+                    "{case}: stored {g} mm/min, want {}",
+                    tool_feed * m
+                );
+            }
+        }
+    }
+}

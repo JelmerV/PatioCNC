@@ -113,14 +113,18 @@ Base: increment 1 (`1eb242c`).
 - **`LoopData::transform_native`.** It maps a native shape's contour by an affine map (CV1b's `Contour::transformed`),
   derives its points again at 0.005 mm and keeps it native. Lines and cubics map exactly; arcs stay arcs under a
   similarity (move, rotate, mirror, uniform scale). A non-uniform scale turns each arc into cubics within
-  `TRANSFORM_TOL_MM` (0.001 mm) and adds the error made to the shape's bound `ce`. A mirror reverses a closed contour, as it
+  `TRANSFORM_TOL_MM` (0.001 mm) and adds the error made to the shape's bound `ce`. A bound already spent is multiplied by
+  the map's largest stretch first, since a scale magnifies an earlier approximation with the shape. A mirror reverses a closed contour, as it
   reverses a polyline's points, so its direction (and climb or conventional milling) stays the same.
 - **Every transform primitive uses it:** `shapes::translate`, `rotate_about`, `mirror_x`, `mirror_y`, `scale_about`, and
   `parts::shape_world` and `shape_local`. So do all their callers: move, rotate, mirror, mirror copy, scale and fit to box,
   array copies (`arrays::place`), Part instance placement and the expansion for cutting and display (`expand`), and
-  editing a Part in place. A mirrored start point is measured again on the new points, as for a polyline.
+  editing a Part in place. A mirrored start point is measured again on the new points, as for a polyline. A mirrored
+  closed shape without a chosen start begins where its first node went; a mirrored polyline begins at its last point's
+  image. Both are valid starts; increment 3's start remapping and any later golden diff should expect the difference.
 - **When a map cannot keep it native** (singular, out of range, too many points), the shape's points are mapped instead and
-  it becomes a polyline, as in increment 1. No move, rotation or mirror of a valid shape gets there; a scale to zero does.
+  it becomes a polyline, as in increment 1. A scale to zero gets there, and so does any map that takes the contour out of
+  the coordinate range.
   Increment 3's commands say so before they commit.
 - **Points are always derived, never mapped.** A transformed shape's points are those its contour derives, so a project
   cuts the same after it is saved and opened again. Mapping the points instead is not possible within the budget: derived
@@ -128,7 +132,8 @@ Base: increment 1 (`1eb242c`).
 - **Cost.** The display expansion of arrays and Part instances asks for every copy each frame. Two things keep it close to
   a polyline's:
   - `derive_pts` keeps, per thread, the points of contours it has lowered, keyed by the contour's exact bits, up to
-    1,000,000 points. A hit returns what lowering would and is charged to the load budget the same way.
+    2,000,000 numbers (16 MB) of keys and points together. A hit returns what lowering would and is charged to the load
+    budget the same way.
   - The stale-geometry fingerprint hashes one step per coordinate, not per byte.
 
   Measured on this host (release, `for_display`, 10 circles of 20–110 mm radius, 2,476 points in all, in a 10 × 10 array
@@ -144,7 +149,8 @@ Base: increment 1 (`1eb242c`).
 
 ### From the increment 1 review
 
-- Budget charges count lowered points, as `LowerLimits` does, so a scope's limit and its charges agree exactly.
+- Budget charges count points as `LowerLimits` does (the points lowered, and a closed contour's closing point), so a
+  shape is refused at the same budget whether its points are cached or lowered afresh (tested).
 - A test checks that a panic inside a budget scope leaves the thread's budget as it was.
 - The arbitrary-decimals test now includes numbers that read back one step off without `float_roundtrip`, and 5,000
   random ones.

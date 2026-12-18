@@ -865,7 +865,8 @@ pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> 
 // ---------- Part features in the Operations step ----------
 
 /// Conservative world-space AABB for a Part's local bounding box under `inst`, padded by 0.002 mm
-/// to strictly enclose 1/1000 mm integer rounding in `shape_world`.
+/// to strictly enclose 1/1000 mm integer rounding in `shape_world`. (A native shape's placed points are derived again and
+/// can differ by a few µm more; only pick pruning reads this box.)
 fn inst_world_aabb(inst: &PartInstance, local_bb: [f64; 4]) -> [f64; 4] {
     let (s, c) = inst.rot_deg.to_radians().sin_cos();
     let corners = [

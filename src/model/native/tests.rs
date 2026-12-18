@@ -282,12 +282,16 @@ fn a_file_whose_curves_together_need_too_many_points_is_refused() {
 fn point_budgets_nest_and_are_spent_together() {
     let shape = || {
         let mut l = LoopData::default();
-        l.set_native(slot_like(), None).map(|()| l.pts.len() / 2)
+        l.set_native(slot_like(), None)
     };
-    let n = shape().expect("unbounded");
-    // charged as lowering counts them: a closed contour's closing point too, which the shape does not keep
-    let (inner, outer_left) = with_point_budget(3 * (n + 1), || {
-        let inner = with_point_budget(10 * n, || (shape(), shape(), shape(), shape()));
+    // what one shape costs, as lowering counts it (a closed contour's closing point too)
+    let cost = with_point_budget(usize::MAX, || {
+        shape().expect("unbounded");
+        usize::MAX - BUDGET.with(Cell::get).expect("in scope")
+    });
+    assert!(cost > 3);
+    let (inner, outer_left) = with_point_budget(3 * cost, || {
+        let inner = with_point_budget(10 * cost, || (shape(), shape(), shape(), shape()));
         (inner, BUDGET.with(Cell::get))
     });
     assert!(inner.0.is_ok() && inner.1.is_ok() && inner.2.is_ok());
@@ -298,10 +302,42 @@ fn point_budgets_nest_and_are_spent_together() {
     );
     assert_eq!(
         outer_left,
-        Some(3),
+        Some(0),
         "what the inner scope spent is spent for the outer"
     );
     assert_eq!(BUDGET.with(Cell::get), None);
+}
+
+#[test]
+fn a_cached_shape_is_refused_at_the_same_budget_as_a_fresh_one() {
+    // a contour no other test lowers, so the first derivation on this thread misses the cache
+    let c = Contour::new([0.0, 0.0])
+        .arc([31.7, 0.0], 1.0)
+        .arc([0.0, 0.0], 1.0)
+        .close()
+        .expect("closes");
+    let cost = with_point_budget(usize::MAX, || {
+        derive_pts(&c).expect("derives");
+        usize::MAX - BUDGET.with(Cell::get).expect("in scope")
+    });
+    // now cached: the same limits hold
+    assert_eq!(
+        with_point_budget(cost - 1, || derive_pts(&c)),
+        Err(NativeError::TooManyPoints)
+    );
+    assert!(with_point_budget(cost, || derive_pts(&c)).is_ok());
+    // and lowering afresh agrees: the limit `LowerLimits` is given is the same one
+    let fresh = c.lower(
+        DERIVE_TOL_MM,
+        LowerLimits {
+            max_points: cost - 1,
+        },
+        &|| false,
+    );
+    assert!(fresh.is_err());
+    assert!(c
+        .lower(DERIVE_TOL_MM, LowerLimits { max_points: cost }, &|| false)
+        .is_ok());
 }
 
 #[test]

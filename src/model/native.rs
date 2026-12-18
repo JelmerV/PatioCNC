@@ -20,7 +20,6 @@ use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
 
 /// The tolerance (mm, Hausdorff) a native shape's points are derived at: the source stage's share of the default 0.02 mm job
 /// accuracy (CV0's stage budget), approved with the CV2a schema.
@@ -129,15 +128,16 @@ fn fingerprint(pts: &[i64]) -> u64 {
     (h ^ pts.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
 }
 
-/// Most derived points [`derive_pts`] keeps per thread for contours it has already lowered (about 16 MB).
-const CACHE_POINTS: usize = 1_000_000;
+/// Most numbers (derived coordinates and key words together) [`derive_pts`] keeps per thread for contours it has already
+/// lowered: 16 MB.
+const CACHE_WORDS: usize = 2_000_000;
 
 /// Points already derived on this thread, by the exact contour (its bits): the display expansion of arrays and Part
 /// instances asks for the same copies every frame. A hit returns what lowering would, so it changes no result.
 #[derive(Default)]
 struct Derived {
-    map: HashMap<Vec<u64>, (usize, Rc<Vec<i64>>)>,
-    points: usize,
+    map: HashMap<Vec<u64>, (usize, Vec<i64>)>,
+    words: usize,
 }
 
 thread_local! {
@@ -161,12 +161,12 @@ fn contour_key(c: &Contour) -> Vec<u64> {
     k
 }
 
-/// Take `raw` lowered points from the [`with_point_budget`] scope, if there is one: refused when it has fewer left.
-fn charge(raw: usize) -> Result<(), NativeError> {
+/// Take `cost` lowered points from the [`with_point_budget`] scope, if there is one: refused when it has fewer left.
+fn charge(cost: usize) -> Result<(), NativeError> {
     match BUDGET.with(Cell::get) {
-        Some(b) if raw > b => Err(NativeError::TooManyPoints),
+        Some(b) if cost > b => Err(NativeError::TooManyPoints),
         Some(b) => {
-            BUDGET.with(|c| c.set(Some(b - raw)));
+            BUDGET.with(|c| c.set(Some(b - cost)));
             Ok(())
         }
         None => Ok(()),
@@ -174,13 +174,13 @@ fn charge(raw: usize) -> Result<(), NativeError> {
 }
 
 /// The points of `c` at [`DERIVE_TOL_MM`], on the 1/1000 mm grid: at most [`MAX_SHAPE_POINTS`], and inside a
-/// [`with_point_budget`] scope at most what it has left, which they are taken from (counted as lowering counts them, before
-/// rounding merges any).
+/// [`with_point_budget`] scope at most what it has left, which they are taken from. They are counted as `LowerLimits`
+/// counts them: the points lowered before rounding merges any, and a closed contour's closing point.
 pub fn derive_pts(c: &Contour) -> Result<Vec<i64>, NativeError> {
     let key = contour_key(c);
-    if let Some((raw, pts)) = DERIVED.with(|d| d.borrow().map.get(&key).cloned()) {
-        charge(raw)?;
-        return Ok(pts.as_ref().clone());
+    if let Some((cost, pts)) = DERIVED.with(|d| d.borrow().map.get(&key).cloned()) {
+        charge(cost)?;
+        return Ok(pts);
     }
     let left = BUDGET.with(Cell::get);
     let max_points = left.map_or(MAX_SHAPE_POINTS, |b| b.min(MAX_SHAPE_POINTS));
@@ -190,20 +190,21 @@ pub fn derive_pts(c: &Contour) -> Result<Vec<i64>, NativeError> {
             LowerError::TooMuchWork => NativeError::TooManyPoints,
             e => NativeError::Geometry(e.to_string()),
         })?;
-    let raw = lowered.pts.len();
-    charge(raw)?;
+    let cost = lowered.pts.len() + usize::from(c.closed);
     let (pts, _) = lowered
         .to_kernel()
         .map_err(|e| NativeError::Geometry(e.to_string()))?;
-    if raw <= CACHE_POINTS / 8 {
+    charge(cost)?;
+    let words = key.len() + pts.len();
+    if words <= CACHE_WORDS / 8 {
         DERIVED.with(|d| {
             let mut d = d.borrow_mut();
-            if d.points + raw > CACHE_POINTS {
+            if d.words + words > CACHE_WORDS {
                 d.map.clear();
-                d.points = 0;
+                d.words = 0;
             }
-            d.points += raw;
-            d.map.insert(key, (raw, Rc::new(pts.clone())));
+            d.words += words;
+            d.map.insert(key, (cost, pts.clone()));
         });
     }
     Ok(pts)
@@ -296,7 +297,9 @@ impl LoopData {
         if keep_direction && c.closed && m.det() < 0.0 {
             c = c.reversed().0;
         }
-        let ce = match (n.ce, t.converted_arcs) {
+        // what was spent before is stretched with the shape; a conversion made now adds its own error
+        let before = n.ce.map(|e| e * m.max_scale());
+        let ce = match (before, t.converted_arcs) {
             (ce, 0) => ce,
             (ce, _) => Some(ce.unwrap_or(0.0) + t.max_err_mm),
         };

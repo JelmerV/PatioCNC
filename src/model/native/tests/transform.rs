@@ -145,10 +145,18 @@ fn a_non_uniform_scale_turns_arcs_into_cubics_and_spends_the_bound() {
         .all(|s| !matches!(s, Seg::Arc { .. })));
     let ce = n.error_bound().expect("an approximation was made");
     assert!(ce > 0.0 && ce <= TRANSFORM_TOL_MM, "{ce}");
-    // a second one adds to it
+    // cubics map exactly, but what was spent stretches with the shape
     shapes::scale_about(&mut l, 0.0, 0.0, 1.0, 1.5);
     let ce2 = l.native().expect("native").error_bound().expect("bound");
-    assert_eq!(ce2, ce, "cubics map exactly: nothing more is spent");
+    assert!((ce2 - 1.5 * ce).abs() < 1e-15, "{ce2} vs {ce}");
+    shapes::scale_about(&mut l, 0.0, 0.0, 50.0, 50.0);
+    let ce3 = l.native().expect("native").error_bound().expect("bound");
+    assert!((ce3 - 50.0 * ce2).abs() < 1e-12, "{ce3} vs {ce2}");
+    // a move or a turn stretches nothing
+    shapes::rotate_about(&mut l, 3.0, 4.0, 33.0);
+    shapes::translate(&mut l, 1.0, 2.0);
+    let ce4 = l.native().expect("native").error_bound().expect("bound");
+    assert!((ce4 - ce3).abs() < 1e-12, "{ce4} vs {ce3}");
 }
 
 #[test]

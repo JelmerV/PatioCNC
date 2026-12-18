@@ -205,6 +205,9 @@ pub fn generate_parts_cached(
             out,
         });
     }
+    if cancel.is_cancelled() {
+        return Err(crate::toolpath::GenError::Cancelled);
+    }
     Ok(parts)
 }
 

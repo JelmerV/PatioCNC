@@ -342,6 +342,9 @@ pub fn generate_files_with(
             out,
         });
     }
+    if cancel.is_cancelled() {
+        return Err(GenError::Cancelled);
+    }
     progress(n, n);
     Ok(files)
 }

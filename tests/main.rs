@@ -22,6 +22,7 @@ mod bore;
 mod cache;
 mod cache_inputs;
 mod cache_kinds;
+mod cancellation;
 mod checks_samples;
 mod checks_sweep;
 mod cli;

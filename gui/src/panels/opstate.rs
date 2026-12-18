@@ -56,8 +56,8 @@ pub fn of_state(s: OpState, job_failed: bool) -> Badge {
             format!("{} {count}", s.label()),
             tr_n(
                 count as u64,
-                "{n} finding about this operation stops the export. The list of warnings says what and where",
-                "{n} findings about this operation stop the export. The list of warnings says what and where",
+                "{n} error about this operation: the cutter or its holder runs into a clamp. The list of warnings says where",
+                "{n} errors about this operation: the cutter or its holder runs into a clamp. The list of warnings says where",
             ),
         ),
         OpState::Warning { count } => (

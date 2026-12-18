@@ -62,13 +62,19 @@ fn a_failed_job_is_an_error_without_a_count_and_a_blocking_finding_counts() {
         "{}",
         failed.tip
     );
-    // findings that block export (none does today, `blocks_export`) are counted and named as findings
+    // a finding that is an error (a collision with a clamp) is counted, and the tip says what it is without claiming it stops
+    // the export (the export dialog only asks)
     let found = of_state(OpState::Error { count: 2 }, false);
     assert_eq!(found.word, "Error 2");
-    assert!(found.tip.starts_with("2 findings"), "{}", found.tip);
+    assert!(
+        found.tip.starts_with("2 errors") && found.tip.contains("clamp"),
+        "{}",
+        found.tip
+    );
+    assert!(!found.tip.contains("export"), "{}", found.tip);
     assert!(of_state(OpState::Error { count: 1 }, false)
         .tip
-        .starts_with("1 finding about"));
+        .starts_with("1 error about"));
 }
 
 #[test]
@@ -177,6 +183,23 @@ fn a_warning_about_a_plug_piece_counts_on_its_operation() {
         },
     );
     assert_eq!(*a.op_states(), [OpState::Warning { count: 1 }]);
+}
+
+#[test]
+fn a_collision_with_a_clamp_is_an_error_as_in_the_warnings_list() {
+    let mut a = settled();
+    let finding = |kind| Finding {
+        kind,
+        op: Some(0),
+        mv: None,
+        at: [0.0; 3],
+        count: 1,
+        msg: "hit".into(),
+        clamps: vec![],
+    };
+    a.tp.state.checks.push(0, finding(Kind::TooDeep));
+    a.tp.state.checks.push(0, finding(Kind::Clamp));
+    assert_eq!(*a.op_states(), [OpState::Error { count: 1 }]);
 }
 
 #[test]

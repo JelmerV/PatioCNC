@@ -113,7 +113,7 @@ and in the inspector header. First match wins:
 | State | When | Shown as |
 |---|---|---|
 | Updating | Its inputs changed and the new toolpath is not there yet (`stale::stale_ops`) | The old path greyed, as today; findings of the old result are not shown as current |
-| Error | A finding that blocks export, or generation refused it | Error sign and count |
+| Error | A finding that is an error (a collision with a clamp, as the warnings list signs it), or generation refused it | Error sign and count |
 | Warning | Other findings | Warning sign and count |
 | Nothing to cut | No shapes, every shape skipped, or no toolpath came out (with the reason the generator gives) | Sign and the reason |
 | Up to date | None of the above | A quiet tick |

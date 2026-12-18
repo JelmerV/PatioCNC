@@ -316,10 +316,10 @@ impl App {
     }
 }
 
-/// Which findings block export, for `opstate::states`. Maintainer decision (U3b): core has no such rule today (every finding is
-/// a warning the export dialog asks about once), so none does, and an operation's Error state comes only from generation.
-fn blocks_export(_: &patiocnc_core::checks::Finding) -> bool {
-    false
+/// Which findings are errors, for `opstate::signals`: a collision with a clamp, as the warnings list, the status bar and the
+/// export dialog sign it (maintainer decision on #217), so one finding has one sign everywhere. The rest are warnings.
+fn is_error(f: &patiocnc_core::checks::Finding) -> bool {
+    f.kind.about_clamps()
 }
 
 impl App {
@@ -367,7 +367,7 @@ impl App {
             None if key.failed && !pending => Toolpath::Failed,
             None => Toolpath::Pending,
         };
-        let mut signals = patiocnc_core::opstate::signals(now, &drawing, toolpath, blocks_export);
+        let mut signals = patiocnc_core::opstate::signals(now, &drawing, toolpath, is_error);
         for s in signals
             .iter_mut()
             .filter(|s| key.checking && s.state() == patiocnc_core::opstate::OpState::UpToDate)

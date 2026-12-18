@@ -4,13 +4,15 @@ use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::start_points;
 use super::super::{no_shapes_note, num, to_fixed, ToolGeo};
 use super::{
-    custom_feeds_note, op_header_comment, OpInput, Planned, Prepared, ResolvedTools, Strategy,
+    custom_feeds_note, depth_exceeds_note, op_header_comment, points_skipped_note, too_many_passes,
+    OpInput, Planned, Prepared, ResolvedTools, Strategy,
 };
 use crate::flute::{self, SampleError};
 use crate::i18n::tr_f;
 use crate::model::*;
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
 use crate::role::ToolRole;
+use crate::toolpath::note::{Note, NoteCode, Unit};
 
 pub(in crate::toolpath) struct Flute;
 
@@ -60,13 +62,14 @@ impl Strategy for Flute {
         let n = mine.len();
         mine.retain(|l| !l.is_point());
         if mine.len() < n {
-            notes.push(tr_f(
-                "{pre}{n} drill point(s) skipped: only Drill operations use points.",
-                &[("pre", &pre), ("n", &(n - mine.len()))],
-            ));
+            notes.push(points_skipped_note(k, &pre, n - mine.len()));
         }
         if mine.is_empty() {
-            notes.push(no_shapes_note(k));
+            notes.push(
+                Note::of_op(k, no_shapes_note(k))
+                    .code(NoteCode::NoShapes)
+                    .setting(Setting::Shapes),
+            );
             return Ok(Prepared::new(notes, FlutePrep::Empty, 0));
         }
         // the tool (with this operation's own feeds and speeds) and its checks: after the shapes', so no shapes stays a note
@@ -74,31 +77,42 @@ impl Strategy for Flute {
         let fs = op.flute().ok_or_else(|| {
             GenError::internal(format!("internal: Op {}: no flute settings", k + 1))
         })?;
-        custom_feeds_note(&fs.held, &mut notes, &pre, "");
+        custom_feeds_note(&fs.held, &mut notes, k, "", Some(&fs.tool.id));
         let tool = fs.tool.clone();
         let (f, depth) = (&fs.flute, op.common.depth);
         let deepest = fs.deepest;
         let pd = fs.pass;
         if (deepest / pd).ceil() > 5000.0 {
-            return Err(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &fl(pd)), ("un", &un), ("v3", &fl(deepest)), ("un2", &un), ("nz", &((deepest / pd).ceil() as usize))]).into());
+            return Err(too_many_passes(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &fl(pd)), ("un", &un), ("v3", &fl(deepest)), ("un2", &un), ("nz", &((deepest / pd).ceil() as usize))]), pd, deepest, (deepest / pd).ceil() as usize));
         }
         if deepest > fs.stock_t {
-            notes.push(tr_f(
-                "⚠ {pre}depth exceeds stock thickness.",
-                &[("pre", &pre)],
+            notes.push(depth_exceeds_note(
+                k,
+                tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)]),
+                deepest,
+                fs.stock_t,
             ));
         }
         let (z0, sz) = (fs.z0, fs.safe_z);
         let geo = ToolGeo::new(&tool);
         if geo.cone || matches!(geo.shape, super::super::ShapeKind::Ball) {
-            notes.push(tr_f(
-                "{pre}the groove is {w} {un} wide at its deepest.",
-                &[
-                    ("pre", &pre),
-                    ("w", &fl(geo.r_at(deepest) * 2.0)),
-                    ("un", &un),
-                ],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "{pre}the groove is {w} {un} wide at its deepest.",
+                        &[
+                            ("pre", &pre),
+                            ("w", &fl(geo.r_at(deepest) * 2.0)),
+                            ("un", &un),
+                        ],
+                    ),
+                )
+                .code(NoteCode::FluteGrooveWidth)
+                .setting(Setting::Tool)
+                .tool(ToolRole::Main, Some(&tool.id))
+                .value("width", geo.r_at(deepest) * 2.0, Unit::Mm),
+            );
         }
 
         let starts = start_points(&input.shapes);
@@ -125,7 +139,11 @@ impl Strategy for Flute {
                 }
             }
             let s = flute::sample(&pts, closed, f, depth, STEP).map_err(|e| match e {
-                SampleError::TooMany(n) => GenError::from(tr_f("Operation {n}: the pattern would need {pts} points on one path; make its waves longer", &[("n", &(k + 1)), ("pts", &n)])),
+                SampleError::TooMany(n) => GenError::from(
+                    Note::error(NoteCode::FlutePatternPoints, tr_f("Operation {n}: the pattern would need {pts} points on one path; make its waves longer", &[("n", &(k + 1)), ("pts", &n)]))
+                        .setting(Setting::FlutePattern)
+                        .value("points", n as f64, Unit::Count),
+                ),
             })?;
             if s.len() < 2 {
                 continue;
@@ -142,10 +160,17 @@ impl Strategy for Flute {
             });
         }
         if tracks.is_empty() {
-            notes.push(tr_f(
-                "{pre}nothing to cut: the depth along the paths never goes below the surface.",
-                &[("pre", &pre)],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "{pre}nothing to cut: the depth along the paths never goes below the surface.",
+                        &[("pre", &pre)],
+                    ),
+                )
+                .code(NoteCode::FluteNothingBelowSurface)
+                .setting(Setting::FluteProfile),
+            );
             return Ok(Prepared::new(notes, FlutePrep::Empty, 0));
         }
         let bytes = tracks

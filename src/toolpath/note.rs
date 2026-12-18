@@ -183,6 +183,204 @@ note_codes! {
     /// Moves in the machine's own start or end code, not checked against the toolpath.
     UncheckedMachineMoves => "verification.unchecked-machine-moves", Verification;
 
+    // ---- strategies ----
+    /// Drill points on an operation that is not a Drill: skipped.
+    PointsSkipped => "operation.points-skipped", Operation;
+    /// Open paths on an operation that cuts closed shapes only: skipped.
+    OpenPathsSkipped => "operation.open-paths-skipped", Operation;
+    /// An operation's custom feeds and speeds held to the machine's limits.
+    CustomFeedsHeld => "machine.custom-feeds-held", Machine;
+    /// The pass depth is so small that the depth would take too many passes.
+    TooManyPasses => "operation.too-many-passes", Operation;
+    /// An operation produced no toolpath (the tool is too large for its shapes).
+    OpNoToolpath => "operation.no-toolpath", Operation;
+    /// A Pocket or an inside Profile without closed shapes.
+    NeedsClosedShapes => "operation.needs-closed-shapes", Operation;
+    /// The tool is wider than the shapes it should cut.
+    ToolTooWideForShape => "geometry.tool-too-wide-for-shape", Geometry;
+    /// A cone tool on a Profile or a Pocket: the walls are sloped.
+    ConeSlopedWalls => "tool.cone-sloped-walls", Tool;
+    /// A ball nose shallower than its radius: the cut is narrower than the tool.
+    BallNarrowerThanTool => "operation.ball-narrower-than-tool", Operation;
+    /// No room to leave stock on the walls: cut to size in one go.
+    WallLeaveNoRoom => "geometry.wall-leave-no-room", Geometry;
+    /// The walls are cut oversize, then to size in a finishing pass.
+    WallFinishPass => "operation.wall-finish-pass", Operation;
+    /// The finishing pass steps down no more than the tool's cut length.
+    FinishStepFlute => "tool.finish-step-flute-length", Tool;
+    /// Tabs skipped: the tab height is not below the cut depth.
+    TabsSkipped => "operation.tabs-skipped", Operation;
+    /// Manual tabs that are not on the outline: skipped.
+    ManualTabsOffOutline => "geometry.manual-tabs-off-outline", Geometry;
+    /// Pocket rest machining skipped: its tool is not in the tool list.
+    PocketRestMissing => "tool.pocket-rest-missing", Tool;
+    /// Pocket rest machining needs flat end mills.
+    PocketRestNeedsFlat => "tool.pocket-rest-needs-flat-mills", Tool;
+    /// Pocket rest machining skipped: the cleanup tool is not smaller than the main tool.
+    PocketRestNotSmaller => "tool.pocket-rest-not-smaller", Tool;
+    /// Pocket rest machining skipped: the cleanup tool's values are not usable.
+    PocketRestValues => "tool.pocket-rest-values", Tool;
+    /// Pocket rest machining: nothing is left for the cleanup tool.
+    PocketRestNothingLeft => "operation.pocket-rest-nothing-left", Operation;
+    /// Pocket rest machining: what is left is too narrow for the cleanup tool.
+    PocketRestTooNarrow => "geometry.pocket-rest-too-narrow", Geometry;
+    /// The main tool is wider than the pocket: the cleanup tool cuts all of it.
+    PocketRestWholePocket => "geometry.pocket-rest-whole-pocket", Geometry;
+    /// A pocket cut with a cone tool has a ridged floor.
+    PocketConeFloor => "tool.pocket-cone-ridged-floor", Tool;
+    /// Drill holes wider than the tool come out the tool's size.
+    DrillHoleWider => "geometry.drill-hole-wider-than-tool", Geometry;
+    /// Shapes of a Drill that are not circles: drilled at their centre.
+    DrillNonCircle => "geometry.drill-non-circle", Geometry;
+    /// Bore needs a flat end mill.
+    BoreNeedsFlat => "tool.bore-needs-flat-mill", Tool;
+    /// The tool's stepover would take too many rings per hole.
+    BoreTooManyRings => "tool.bore-too-many-rings", Tool;
+    /// The helix into a hole would take too many turns.
+    BoreTooManyTurns => "operation.bore-too-many-turns", Operation;
+    /// Shapes of a Bore that are not circles: skipped.
+    BoreNonCircle => "geometry.bore-non-circle", Geometry;
+    /// Holes no wider than the tool: skipped.
+    BoreHoleNotWider => "geometry.bore-hole-not-wider-than-tool", Geometry;
+    /// Holes smaller than the tool.
+    BoreHoleSmaller => "geometry.bore-hole-smaller-than-tool", Geometry;
+    /// Draw fill without closed shapes.
+    DrawNoClosedShapes => "operation.draw-no-closed-shapes", Operation;
+    /// The Draw fill would need too many lines.
+    DrawTooManyLines => "operation.draw-too-many-lines", Operation;
+    /// Nothing to draw.
+    DrawNothing => "geometry.draw-nothing", Geometry;
+    /// The width of a flute's groove at its deepest.
+    FluteGrooveWidth => "operation.flute-groove-width", Operation;
+    /// The flute pattern would need too many points on one path.
+    FlutePatternPoints => "operation.flute-pattern-points", Operation;
+    /// The flute's depth never goes below the surface.
+    FluteNothingBelowSurface => "operation.flute-nothing-below-surface", Operation;
+    /// An inlay needs a V-bit, engraving or tapered tool.
+    InlayNeedsVbit => "tool.inlay-needs-vbit", Tool;
+    /// An inlay without the flat end mill that clears it.
+    InlayNoFlatMill => "operation.inlay-no-flat-mill", Operation;
+    /// An inlay's clearing tool is not a flat end mill.
+    InlayMillNotFlat => "tool.inlay-mill-not-flat", Tool;
+    /// A tool of the operation has values that cannot cut (the role says which).
+    ToolValues => "tool.check-values", Tool;
+    /// An inlay without closed shapes.
+    InlayNoClosedShapes => "operation.inlay-no-closed-shapes", Operation;
+    /// An inlay with a V-bit tip radius: the plug will not fit exactly.
+    InlayTipRadius => "tool.inlay-tip-radius", Tool;
+    /// An inlay's depth limited by the V-bit's diameter.
+    InlayDepthLimited => "tool.inlay-depth-limited", Tool;
+    /// An inlay's shapes are too thin for the V-bit at this depth.
+    InlayNoVbitPath => "geometry.inlay-no-vbit-toolpath", Geometry;
+    /// An inlay's floor is too narrow for the flat end mill.
+    InlayFloorTooNarrow => "geometry.inlay-floor-too-narrow", Geometry;
+    /// An inlay plug with nothing to cut out.
+    InlayNothingToCutOut => "geometry.inlay-nothing-to-cut-out", Geometry;
+    /// An inlay plug cut free of its stock.
+    InlayPlugCutFree => "operation.inlay-plug-cut-free", Operation;
+    /// A Photo V-carve without a picture.
+    PhotoNoPicture => "operation.photo-no-picture", Operation;
+    /// Photo V-carve needs a V-bit or an engraving bit.
+    PhotoNeedsVbit => "tool.photo-needs-vbit", Tool;
+    /// The picture extends beyond the stock.
+    PhotoOutsideStock => "stock.photo-outside", Stock;
+    /// The picture's lines are closer than most machines can follow.
+    PhotoLinesTooFine => "machine.photo-lines-too-fine", Machine;
+    /// The picture is too light: nothing is cut.
+    PhotoNothingCut => "operation.photo-nothing-cut", Operation;
+    /// Photo lines in both directions.
+    PhotoBothDirections => "operation.photo-both-directions", Operation;
+    /// A Relief without a 3D model.
+    ReliefNoModel => "operation.relief-no-model", Operation;
+    /// A Relief with roughing and finishing both off.
+    ReliefNothingOn => "operation.relief-rough-and-finish-off", Operation;
+    /// The relief model extends beyond the stock.
+    ReliefOutsideStock => "stock.relief-outside", Stock;
+    /// The relief model is flat: nothing to rough.
+    ReliefNothingToRough => "geometry.relief-nothing-to-rough", Geometry;
+    /// A Relief without a roughing tool: the finishing tool cuts everything.
+    ReliefNoRoughingTool => "tool.relief-no-roughing-tool", Tool;
+    /// The relief model's resolution limits the finishing line spacing.
+    ReliefResolution => "geometry.relief-resolution", Geometry;
+    /// Relief finishing in both directions.
+    ReliefBothDirections => "operation.relief-both-directions", Operation;
+    /// A flat end mill as a relief's finishing tool.
+    ReliefFlatFinishing => "tool.relief-flat-finishing-tool", Tool;
+    /// The relief detail tool is not smaller than the finishing tool.
+    ReliefDetailNotSmaller => "tool.relief-detail-not-smaller", Tool;
+    /// The relief detail tool is not needed.
+    ReliefDetailNotNeeded => "operation.relief-detail-not-needed", Operation;
+    /// The share of the relief surface the detail tool finishes.
+    ReliefDetailCoverage => "operation.relief-detail-coverage", Operation;
+    /// V-carve with a tool it cannot use.
+    VcarveUnsupportedTool => "tool.vcarve-unsupported-tool", Tool;
+    /// V-carve depth limited by the tool's diameter.
+    VcarveDepthLimited => "tool.vcarve-depth-limited", Tool;
+    /// The V-carve flat depth is deeper than the V-carve depth.
+    VcarveFlatDepthClamped => "operation.vcarve-flat-depth-clamped", Operation;
+    /// The V-carve clearing tool is not in the tool list.
+    VcarveFlatMillMissing => "tool.vcarve-flat-mill-missing", Tool;
+    /// The V-carve clearing tool is not a flat end mill with its values set.
+    VcarveFlatMillUnfit => "tool.vcarve-flat-mill-unfit", Tool;
+    /// The V-carve clearing tool would need too many passes.
+    VcarveFlatTooManyPasses => "operation.vcarve-flat-too-many-passes", Operation;
+    /// No room for the V-carve clearing tool with its wall stock.
+    VcarveFlatMillNoRoomWallStock => "geometry.vcarve-flat-mill-no-room-wall-stock", Geometry;
+    /// No room for the V-carve clearing tool at the clearing depths.
+    VcarveFlatMillNoRoom => "geometry.vcarve-flat-mill-no-room", Geometry;
+    /// The largest clearing tool that reaches every floor.
+    VcarveFlatMillFit => "geometry.vcarve-flat-mill-fit", Geometry;
+    /// The V-carve clearing tool reaches only part of the flat depth.
+    VcarveFlatMillPartial => "geometry.vcarve-flat-mill-partial-depth", Geometry;
+    /// The V-carve clearing tool clears the floor first.
+    VcarveFlatMillClears => "operation.vcarve-flat-mill-clears", Operation;
+    /// The effective V-carve depth limit.
+    VcarveEffectiveDepth => "operation.vcarve-effective-depth", Operation;
+    /// A V-carve clearing tool without a flat depth.
+    VcarveFlatDepthUnset => "operation.vcarve-flat-depth-unset", Operation;
+    /// The medial axis was unavailable: offset paths instead.
+    VcarveMedialUnavailable => "geometry.vcarve-medial-unavailable", Geometry;
+    /// The tool's profile uses offset paths.
+    VcarveOffsetPaths => "tool.vcarve-offset-paths", Tool;
+    /// The V-bit clears the floor the clearing tool cannot reach.
+    VcarveVbitClearsFloor => "operation.vcarve-vbit-clears-floor", Operation;
+    /// The depth the V-carve geometry reaches.
+    VcarveGeometryDepth => "geometry.vcarve-geometry-depth", Geometry;
+    /// The V-bit's passes stay within its stepdown limit.
+    VcarvePassDepthLimited => "tool.vcarve-pass-depth-limited", Tool;
+    /// The V-carve floor would need too many clearing rings.
+    VcarveFloorTooManyRings => "geometry.vcarve-floor-too-many-rings", Geometry;
+    /// The V-carve floor path could not be validated.
+    VcarveFloorPathInvalid => "geometry.vcarve-floor-path-invalid", Geometry;
+    /// The V-carve floor cusp tolerance is not positive.
+    VcarveFloorCuspInvalid => "operation.vcarve-floor-cusp-invalid", Operation;
+    /// The floor cusp with this V-bit needs a stepover below the limit.
+    VcarveFloorCuspStep => "tool.vcarve-floor-cusp-step", Tool;
+    /// A narrow-angle V-bit needs a floor stepover below the limit.
+    VcarveNarrowVbitStep => "tool.vcarve-narrow-vbit-step", Tool;
+    /// The V-carve pass depth is not a positive number.
+    VcarvePassDepthInvalid => "operation.vcarve-pass-depth-invalid", Operation;
+    /// The V-carve would need too many roughing levels.
+    VcarveTooManyRoughLevels => "operation.vcarve-too-many-rough-levels", Operation;
+    /// The machine's travel is not known: moves between cuts are not checked against it.
+    TravelUnknown => "machine.travel-unknown", Machine;
+    /// The holder diameter or the tool's stick-out is not known.
+    HolderUnknown => "tool.holder-unknown", Tool;
+    /// The tool sticks out less than it cuts deep: the holder would reach the stock.
+    HolderReach => "tool.holder-reach", Tool;
+    /// A clamp with an invalid position or dimensions.
+    ClampInvalid => "stock.clamp-invalid", Stock;
+    /// The tool, shank or holder would hit a clamp.
+    ClampCollision => "stock.clamp-collision", Stock;
+    /// A move outside the machine's X/Y travel.
+    OutsideTravel => "machine.outside-travel", Machine;
+    /// A move outside the machine's Z travel.
+    OutsideZTravel => "machine.outside-z-travel", Machine;
+    /// The stock thickness plus safe Z needs more Z travel than the machine has.
+    SafeZBeyondTravel => "machine.safe-z-beyond-travel", Machine;
+    /// The safe Z is below the stock top.
+    SafeZBelowStock => "stock.safe-z-below-top", Stock;
+
     /// A fault in the generator (an `internal:` message): report it with the project.
     Internal => "internal.fault", Internal;
 }
@@ -209,7 +407,8 @@ impl Unit {
     }
 }
 
-/// One named number a diagnostic is about (`depth`, `stock`, `limit`…), unrounded, in its [`Unit`].
+/// One named number a diagnostic is about (`depth`, `stock`, `limit`…), unrounded, in its [`Unit`]. A count that names something
+/// (`clamp`) is the number the sentence shows (1-based), not an index.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Value {
     pub name: &'static str,
@@ -385,6 +584,12 @@ impl Note {
                 setting,
             };
         }
+        // the stock and the machine are fixed where they are edited, whichever tool met them (a clamp, the travel)
+        match self.code.category() {
+            Category::Stock => return Remedy::Stock,
+            Category::Machine => return Remedy::Machine,
+            _ => {}
+        }
         if let Some(role) = c.role {
             return Remedy::Tool { op: self.op, role };
         }
@@ -392,10 +597,15 @@ impl Note {
             NoteCode::NoShapes | NoteCode::LinkedShape => Remedy::Shapes { op: self.op },
             // a kind no strategy of this version serves: nothing in the project fixes it
             NoteCode::UnknownKind => Remedy::Report,
+            // a relief or picture card has no shapes row: the model or picture is imported from the File menu
+            NoteCode::ReliefNoModel | NoteCode::PhotoNoPicture => Remedy::None,
             _ => match self.code.category() {
                 Category::Geometry => Remedy::Shapes { op: self.op },
-                Category::Stock => Remedy::Stock,
-                Category::Machine => Remedy::Machine,
+                // a tool's own value, its role not named: the operation's main tool
+                Category::Tool if self.op.is_some() => Remedy::Tool {
+                    op: self.op,
+                    role: ToolRole::Main,
+                },
                 Category::Post => Remedy::Post,
                 Category::Internal => Remedy::Report,
                 Category::Operation if self.op.is_some() => Remedy::Shapes { op: self.op },
@@ -591,6 +801,27 @@ mod tests {
         assert_eq!(
             Note::info("z").code(NoteCode::PostNote).remedy(),
             Remedy::Post
+        );
+        // the stock and the machine are fixed where they are edited, even when a tool met them
+        let travel = Note::error(NoteCode::OutsideTravel, "x")
+            .op(0)
+            .tool(ToolRole::Second, Some("t"));
+        assert_eq!(travel.remedy(), Remedy::Machine);
+        let clamp = Note::error(NoteCode::ClampCollision, "x")
+            .op(0)
+            .tool(ToolRole::Main, None);
+        assert_eq!(clamp.remedy(), Remedy::Stock);
+        // relief and picture cards have no shapes row
+        for c in [NoteCode::ReliefNoModel, NoteCode::PhotoNoPicture] {
+            assert_eq!(Note::error(c, "x").op(0).remedy(), Remedy::None);
+        }
+        // a tool's own value without a role: the main tool
+        assert_eq!(
+            Note::error(NoteCode::HolderReach, "x").op(2).remedy(),
+            Remedy::Tool {
+                op: Some(2),
+                role: ToolRole::Main
+            }
         );
         assert!(Note::info("z").ctx.is_none(), "no context, no allocation");
     }

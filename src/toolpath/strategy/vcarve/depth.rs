@@ -18,7 +18,9 @@ use super::route::{
 use super::simplify::{simplify_stage_tasks, simplify_vpath, SimplifyConfig};
 use super::stock::{ObstacleChecker, StockEvidence};
 use crate::model::Tool;
+use crate::opkind::Setting;
 use crate::toolpath::input::PlanEnv;
+use crate::toolpath::note::{Note, NoteCode, Unit};
 use crate::toolpath::oppath::{Cancel, GenError, PathBuilder};
 use crate::toolpath::ToolGeo;
 
@@ -326,15 +328,26 @@ fn checked_rough_levels(d_max: f64, pass_depth: f64) -> Result<usize, GenError> 
         return Ok(0);
     }
     if !(pass_depth.is_finite() && pass_depth > 0.0) {
-        return Err(GenError::from(
-            "V-carve pass depth must be positive and finite.".to_string(),
-        ));
+        return Err(Note::error(
+            NoteCode::VcarvePassDepthInvalid,
+            "V-carve pass depth must be positive and finite.",
+        )
+        .setting(Setting::PassDepth)
+        .value("pass", pass_depth, Unit::Mm)
+        .into());
     }
     let levels = ((d_max - pass_depth) / pass_depth - 1e-9).ceil().max(1.0) as usize;
     if levels > MAX_ROUGH_LEVELS {
-        return Err(GenError::from(format!(
-            "V-carve depth planning would require {levels} roughing levels (limit {MAX_ROUGH_LEVELS}); raise the pass depth."
-        )));
+        return Err(Note::error(
+            NoteCode::VcarveTooManyRoughLevels,
+            format!(
+                "V-carve depth planning would require {levels} roughing levels (limit {MAX_ROUGH_LEVELS}); raise the pass depth."
+            ),
+        )
+        .setting(Setting::PassDepth)
+        .value("levels", levels as f64, Unit::Count)
+        .value("pass", pass_depth, Unit::Mm)
+        .into());
     }
     Ok(levels)
 }

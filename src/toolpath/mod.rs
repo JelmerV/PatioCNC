@@ -537,7 +537,15 @@ pub fn generate_cached_with(
         start_at,
     } = pipeline::start_program(&job, to, job_notes);
     let ops = pipeline::prepare_ops(&job, units, cache, cancel)?;
-    let mut emitted = pipeline::plan_and_emit(&mut e, ops, cache, cancel)?;
+    let mut emitted = pipeline::plan_and_emit(&mut e, ops, cache, cancel).map_err(|er| {
+        er.map_note(|mut n| {
+            pipeline::on_card(&mut n, &job.data);
+            n
+        })
+    })?;
+    for n in &mut emitted.notes {
+        pipeline::on_card(n, &job.data);
+    }
     notes.append(&mut emitted.notes);
     let program = pipeline::finish_program(&mut e, &emitted, &mut notes, &job, start_at, to)?;
     let cut_len: f64 = e

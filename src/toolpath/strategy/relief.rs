@@ -5,9 +5,10 @@ use super::super::{num, to_fixed, ToolGeo};
 use super::{custom_feeds_note, OpInput, Planned, Prepared, ResolvedTools, Strategy};
 use crate::i18n::tr_f;
 use crate::model::*;
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
 use crate::opsettings::Lines;
 use crate::role::ToolRole;
+use crate::toolpath::note::{Note, NoteCode, Unit};
 
 /// How deep a relief operation cuts: `manual` (the depth typed in, when it is set by hand), or else the model's height at its
 /// current size (never more than the stock is thick, `stock_t`). `toolpath::relief_depth` is the same for a whole project.
@@ -81,11 +82,13 @@ impl Strategy for Relief {
         let fnum = move |v: f64| num(to_fixed(v / ku, dec));
         let mut notes = Vec::new();
         let Some(rel) = input.relief else {
-            return Err(tr_f(
-                "Operation {n}: import a 3D model first (File menu, Import 3D Model)",
-                &[("n", &(k + 1))],
-            )
-            .into());
+            return Err(GenError::failed(
+                NoteCode::ReliefNoModel,
+                tr_f(
+                    "Operation {n}: import a 3D model first (File menu, Import 3D Model)",
+                    &[("n", &(k + 1))],
+                ),
+            ));
         };
         let op = input.resolved()?;
         let rs = op.relief().ok_or_else(|| {
@@ -98,37 +101,63 @@ impl Strategy for Relief {
         let rough_mill = rs.rough.as_ref().and_then(|r| r.mill.as_ref());
         let rough = rough_mill.map(|m| &m.tool);
         if r_off && f_off {
-            return Err(tr_f("Operation {n}: roughing and finishing are both switched off, so there is nothing to cut", &[("n", &(k + 1))]).into());
+            return Err(Note::error(NoteCode::ReliefNothingOn, tr_f("Operation {n}: roughing and finishing are both switched off, so there is nothing to cut", &[("n", &(k + 1))]))
+                .setting(Setting::Finish)
+                .into());
         }
         if !(depth > 0.0) {
-            return Err(tr_f("Operation {n}: check the depth", &[("n", &(k + 1))]).into());
+            return Err(Note::error(
+                NoteCode::CutValues,
+                tr_f("Operation {n}: check the depth", &[("n", &(k + 1))]),
+            )
+            .setting(Setting::Depth)
+            .value("depth", depth, Unit::Mm)
+            .into());
         }
         // the finishing tool is only needed when finishing; without it the roughing tool sets the margins
         let tool = match (tool_opt, f_off) {
             (Some(t), _) => t,
-            (None, true) => rough
-                .ok_or_else(|| tr_f("Operation {n}: choose a roughing tool", &[("n", &(k + 1))]))?,
-            (None, false) => {
-                return Err(tr_f(
-                    "Operation {n}: choose a finishing tool (Manage… to create one)",
-                    &[("n", &(k + 1))],
+            (None, true) => rough.ok_or_else(|| {
+                GenError::from(
+                    Note::error(
+                        NoteCode::NoTool,
+                        tr_f("Operation {n}: choose a roughing tool", &[("n", &(k + 1))]),
+                    )
+                    .setting(Setting::Tool2)
+                    .tool(ToolRole::Second, None),
                 )
+            })?,
+            (None, false) => {
+                return Err(Note::error(
+                    NoteCode::NoTool,
+                    tr_f(
+                        "Operation {n}: choose a finishing tool (Manage… to create one)",
+                        &[("n", &(k + 1))],
+                    ),
+                )
+                .setting(Setting::Tool)
+                .tool(ToolRole::Main, None)
                 .into())
             }
         };
         // the finishing tool's own values, before its custom feeds
         if rs.finish.as_ref().is_some_and(|f| !f.usable) {
-            return Err(tr_f(
-                "Operation {n}: check the finishing tool's values",
-                &[("n", &(k + 1))],
+            return Err(Note::error(
+                NoteCode::ToolValues,
+                tr_f(
+                    "Operation {n}: check the finishing tool's values",
+                    &[("n", &(k + 1))],
+                ),
             )
+            .setting(Setting::Tool)
+            .tool(ToolRole::Main, Some(&tool.id))
             .into());
         }
         // custom feeds and speeds (already applied): the finishing tool's are `custom`, the roughing tool's `custom2` (the stepovers
         // have their own fields)
-        custom_feeds_note(&rs.held, &mut notes, &pre, "finishing");
+        custom_feeds_note(&rs.held, &mut notes, k, "finishing", Some(&tool.id));
         if let Some(m) = rough_mill {
-            custom_feeds_note(&m.held, &mut notes, &pre, "roughing");
+            custom_feeds_note(&m.held, &mut notes, k, "roughing", Some(&m.tool.id));
         }
         let leave = rs.leave;
         // With manual depth off the cut follows the model's height, which can be deeper than the entered depth. Preserve
@@ -142,9 +171,11 @@ impl Strategy for Relief {
         let hop = rs.heights.hop;
 
         if depth > rs.stock.t + 1e-6 {
-            notes.push(tr_f(
-                "⚠ {pre}depth exceeds stock thickness.",
-                &[("pre", &pre)],
+            notes.push(super::depth_exceeds_note(
+                k,
+                tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)]),
+                depth,
+                rs.stock.t,
             ));
         }
         let (mw, mh) = rel.size();
@@ -153,14 +184,23 @@ impl Strategy for Relief {
             || rel.x() + mw > rs.stock.w + 1e-6
             || rel.y() + mh > rs.stock.h + 1e-6
         {
-            notes.push(tr_f(
-                "⚠ {pre}the model ({mw} x {mh} mm) extends beyond the stock.",
-                &[
-                    ("pre", &pre),
-                    ("mw", &format!("{:.0}", mw)),
-                    ("mh", &format!("{:.0}", mh)),
-                ],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "⚠ {pre}the model ({mw} x {mh} mm) extends beyond the stock.",
+                        &[
+                            ("pre", &pre),
+                            ("mw", &format!("{:.0}", mw)),
+                            ("mh", &format!("{:.0}", mh)),
+                        ],
+                    ),
+                )
+                .code(NoteCode::ReliefOutsideStock)
+                .at([rel.x(), rel.y(), 0.0])
+                .value("width", mw, Unit::Mm)
+                .value("height", mh, Unit::Mm),
+            );
         }
         let fgeo = ToolGeo::new(tool);
         let rmax = tool.dia / 2.0 + 0.2;
@@ -176,10 +216,15 @@ impl Strategy for Relief {
         if let Some(rm) = rough_mill {
             let rt = &rm.tool;
             if !(rt.dia > 0.0 && rt.so > 0.0 && rt.feed > 0.0 && rt.plunge > 0.0 && rt.pd > 0.0) {
-                return Err(tr_f(
-                    "Operation {n}: check the roughing tool's values",
-                    &[("n", &(k + 1))],
+                return Err(Note::error(
+                    NoteCode::ToolValues,
+                    tr_f(
+                        "Operation {n}: check the roughing tool's values",
+                        &[("n", &(k + 1))],
+                    ),
                 )
+                .setting(Setting::Tool2)
+                .tool(ToolRole::Second, Some(&rt.id))
                 .into());
             }
             if cancel.is_cancelled() {
@@ -307,13 +352,26 @@ impl Strategy for Relief {
                     layers,
                 });
             } else {
-                notes.push(tr_f(
-                    "{pre}nothing to rough: the model is flat.",
-                    &[("pre", &pre)],
-                ));
+                notes.push(
+                    Note::of_op(
+                        k,
+                        tr_f(
+                            "{pre}nothing to rough: the model is flat.",
+                            &[("pre", &pre)],
+                        ),
+                    )
+                    .code(NoteCode::ReliefNothingToRough)
+                    .setting(Setting::Rough)
+                    .tool(ToolRole::Second, Some(&rt.id)),
+                );
             }
         } else if !r_off {
-            notes.push(tr_f("{pre}no roughing tool chosen: the finishing tool cuts everything (slow, and hard on the tool). Pick a flat end mill as the roughing tool.", &[("pre", &pre)]));
+            notes.push(
+                Note::of_op(k, tr_f("{pre}no roughing tool chosen: the finishing tool cuts everything (slow, and hard on the tool). Pick a flat end mill as the roughing tool.", &[("pre", &pre)]))
+                    .code(NoteCode::ReliefNoRoughingTool)
+                    .setting(Setting::Tool2)
+                    .tool(ToolRole::Second, None),
+            );
         }
 
         // 2. finishing with the main tool, lines along X following the surface
@@ -326,7 +384,12 @@ impl Strategy for Relief {
             let fso = fin.stepover;
             let step = ((tool.dia * fso / 100.0 / g).round() as usize).max(1);
             if step as f64 * g > tool.dia * fso / 100.0 * 1.6 {
-                notes.push(tr_f("{pre}the model's resolution ({v} {un}) limits the finishing line spacing; re-import it finer for a smoother surface.", &[("pre", &pre), ("v", &fnum(g)), ("un", &un)]));
+                notes.push(
+                    Note::of_op(k, tr_f("{pre}the model's resolution ({v} {un}) limits the finishing line spacing; re-import it finer for a smoother surface.", &[("pre", &pre), ("v", &fnum(g)), ("un", &un)]))
+                        .code(NoteCode::ReliefResolution)
+                        .setting(Setting::FinishStepover)
+                        .value("resolution", g, Unit::Mm),
+                );
             }
             let margin = (((tool.dia / 2.0 + 0.2) / g).ceil() as usize)
                 .max(
@@ -370,10 +433,19 @@ impl Strategy for Relief {
                 sets,
             });
             if lines == Lines::Both {
-                notes.push(tr_f("{pre}finishing in both directions takes twice as long; the second pass evens out the ridges the first one leaves between its lines.", &[("pre", &pre)]));
+                notes.push(
+                    Note::of_op(k, tr_f("{pre}finishing in both directions takes twice as long; the second pass evens out the ridges the first one leaves between its lines.", &[("pre", &pre)]))
+                        .code(NoteCode::ReliefBothDirections)
+                        .setting(Setting::FinishLines),
+                );
             }
             if tool.shape == "flat" {
-                notes.push(tr_f("{pre}a flat end mill as the finishing tool leaves a stepped surface; use a ball nose.", &[("pre", &pre)]));
+                notes.push(
+                    Note::of_op(k, tr_f("{pre}a flat end mill as the finishing tool leaves a stepped surface; use a ball nose.", &[("pre", &pre)]))
+                        .code(NoteCode::ReliefFlatFinishing)
+                        .setting(Setting::Tool)
+                        .tool(ToolRole::Main, Some(&tool.id)),
+                );
             }
         }
 
@@ -383,15 +455,27 @@ impl Strategy for Relief {
         if let Some(detail) = &rs.detail {
             let dt = &detail.tool;
             if !(dt.dia > 0.0 && dt.so > 0.0 && dt.feed > 0.0 && dt.plunge > 0.0) {
-                return Err(tr_f(
-                    "Operation {n}: check the detail tool's values",
-                    &[("n", &(k + 1))],
+                return Err(Note::error(
+                    NoteCode::ToolValues,
+                    tr_f(
+                        "Operation {n}: check the detail tool's values",
+                        &[("n", &(k + 1))],
+                    ),
                 )
+                .setting(Setting::Rest)
+                .tool(ToolRole::Detail, Some(&dt.id))
                 .into());
             }
             let dgeo = ToolGeo::new(dt);
             if dt.dia >= tool.dia {
-                notes.push(tr_f("{pre}the detail tool ({v} {un}) is not smaller than the finishing tool ({v2} {un2}): choose a smaller ball nose.", &[("pre", &pre), ("v", &fnum(dt.dia)), ("un", &un), ("v2", &fnum(tool.dia)), ("un2", &un)]));
+                notes.push(
+                    Note::of_op(k, tr_f("{pre}the detail tool ({v} {un}) is not smaller than the finishing tool ({v2} {un2}): choose a smaller ball nose.", &[("pre", &pre), ("v", &fnum(dt.dia)), ("un", &un), ("v2", &fnum(tool.dia)), ("un2", &un)]))
+                        .code(NoteCode::ReliefDetailNotSmaller)
+                        .setting(Setting::Rest)
+                        .tool(ToolRole::Detail, Some(&dt.id))
+                        .value("diameter", dt.dia, Unit::Mm)
+                        .value("finishing", tool.dia, Unit::Mm),
+                );
             } else {
                 if cancel.is_cancelled() {
                     return Err(GenError::Cancelled);
@@ -403,7 +487,12 @@ impl Strategy for Relief {
                 let total = ((f.nx - 2 * f.pad) * (f.ny - 2 * f.pad)).max(1);
                 let left = mask.iter().filter(|v| **v).count();
                 if left == 0 {
-                    notes.push(tr_f("{pre}the finishing tool reaches the whole surface: the detail tool is not needed.", &[("pre", &pre)]));
+                    notes.push(
+                        Note::of_op(k, tr_f("{pre}the finishing tool reaches the whole surface: the detail tool is not needed.", &[("pre", &pre)]))
+                            .code(NoteCode::ReliefDetailNotNeeded)
+                            .setting(Setting::Rest)
+                            .tool(ToolRole::Detail, Some(&dt.id)),
+                    );
                 } else {
                     if cancel.is_cancelled() {
                         return Err(GenError::Cancelled);
@@ -422,7 +511,12 @@ impl Strategy for Relief {
                         step_mm: step as f64 * g,
                         rows,
                     });
-                    notes.push(tr_f("{pre}the detail tool finishes the {pct}% of the surface the finishing tool could not reach.", &[("pre", &pre), ("pct", &format!("{:.0}", 100.0 * left as f64 / total as f64))]));
+                    notes.push(
+                        Note::of_op(k, tr_f("{pre}the detail tool finishes the {pct}% of the surface the finishing tool could not reach.", &[("pre", &pre), ("pct", &format!("{:.0}", 100.0 * left as f64 / total as f64))]))
+                            .code(NoteCode::ReliefDetailCoverage)
+                            .setting(Setting::Rest)
+                            .tool(ToolRole::Detail, Some(&dt.id)),
+                    );
                 }
             }
         }

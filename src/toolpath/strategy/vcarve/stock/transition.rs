@@ -125,6 +125,59 @@ impl std::fmt::Display for RetractHazard {
     }
 }
 
+impl RetractHazard {
+    /// The code and numbers of this hazard on the failure `n` that reports it (its sentence is [`RetractHazard`]'s `Display`).
+    pub(in crate::toolpath::strategy::vcarve) fn describe(
+        &self,
+        n: crate::toolpath::note::Note,
+    ) -> crate::toolpath::note::Note {
+        use super::obstacles::ConfigViolation;
+        use crate::toolpath::note::{NoteCode, Unit};
+        match *self {
+            RetractHazard::OutsideZTravel { z } => {
+                n.code(NoteCode::OutsideZTravel).value("z", z, Unit::Mm)
+            }
+            RetractHazard::Config(ConfigViolation::SafeZBeyondTravel { needed, travel }) => n
+                .code(NoteCode::SafeZBeyondTravel)
+                .value("needed", needed, Unit::Mm)
+                .value("travel", travel, Unit::Mm),
+            RetractHazard::Config(ConfigViolation::SafeZBelowStock { sz, z0 }) => n
+                .code(NoteCode::SafeZBelowStock)
+                .value("safe_z", sz, Unit::Mm)
+                .value("top", z0, Unit::Mm),
+            RetractHazard::OutsideTravel { x, y } => n
+                .code(NoteCode::OutsideTravel)
+                .value("x", x, Unit::Mm)
+                .value("y", y, Unit::Mm),
+            RetractHazard::InvalidClamp { clamp } => {
+                n.code(NoteCode::ClampInvalid)
+                    .value("clamp", (clamp + 1) as f64, Unit::Count)
+            }
+            RetractHazard::ClampCutter { clamp } | RetractHazard::ClampHolder { clamp } => n
+                .code(NoteCode::ClampCollision)
+                .value("clamp", (clamp + 1) as f64, Unit::Count),
+            RetractHazard::InsufficientStickout { stick, depth } => n
+                .code(NoteCode::HolderReach)
+                .value("stick", stick, Unit::Mm)
+                .value("depth", depth, Unit::Mm),
+            RetractHazard::NonFinite => n.code(NoteCode::OutOfRange),
+        }
+    }
+}
+
+impl TransitionFailure {
+    /// The failure: the hazard's code and numbers, the place the move starts (stock coordinates, mm) and where it was going.
+    pub(in crate::toolpath::strategy::vcarve) fn note(&self) -> crate::toolpath::note::Note {
+        use crate::toolpath::note::{Note, NoteCode, Unit};
+        self.hazard
+            .describe(Note::error(NoteCode::Other, self.to_string()))
+            .at(self.from)
+            .value("to_x", self.to[0], Unit::Mm)
+            .value("to_y", self.to[1], Unit::Mm)
+            .value("to_z", self.to[2], Unit::Mm)
+    }
+}
+
 impl ValidatedTransition {
     pub(in crate::toolpath::strategy::vcarve) fn path(&self) -> &TransitionPath {
         &self.0

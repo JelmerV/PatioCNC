@@ -236,6 +236,24 @@ pub(super) fn start_program(job: &Job, to: Target, job_notes: Vec<Note>) -> Star
     }
 }
 
+/// Keeps a note pointing at a row the user can reach: a setting the operation's card hides for its tools (`opkind::visible`: rest
+/// machining without a flat main tool, wall stock with a V-bit…) gives way to the main tool, whose shape is what hides the row.
+pub(super) fn on_card(n: &mut Note, data: &ProjectData) {
+    let Some(o) = n.op.and_then(|k| data.ops.get(k)) else {
+        return;
+    };
+    let Some(c) = n.ctx.as_deref_mut() else {
+        return;
+    };
+    let Some(s) = c.setting else { return };
+    if crate::opkind::visible(o.p.kind, s, &o.p, &data.tools) {
+        return;
+    }
+    c.setting = Some(Setting::Tool);
+    c.role = Some(ToolRole::Main);
+    c.tool = Some(o.p.tool.clone()).filter(|t| !t.is_empty());
+}
+
 /// Stage 3: one operation, resolved, keyed and prepared.
 pub(super) struct PreparedOp<'a> {
     pub input: OpInput<'a>,
@@ -412,7 +430,7 @@ pub(super) fn plan_and_emit(
             prep.notes
                 .iter()
                 .chain(&planned.notes)
-                .map(|t| Note::of_op(k, t.clone()).for_op(k, id)),
+                .map(|n| n.clone().for_op(k, id)),
         );
         if planned.helix_skipped > 0 {
             out.notes.push(

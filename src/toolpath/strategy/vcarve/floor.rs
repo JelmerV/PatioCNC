@@ -13,7 +13,10 @@ use super::route::{PathRole, SegmentKind, Stage, StageTask, VPath};
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::Tool;
+use crate::opkind::Setting;
+use crate::role::ToolRole;
 use crate::toolpath::geom::{clean_paths, dist2, inside_eo, off_raw, path_f, S};
+use crate::toolpath::note::{Note, NoteCode, Unit};
 use crate::toolpath::oppath::{Cancel, GenError};
 use crate::toolpath::ToolGeo;
 
@@ -120,6 +123,15 @@ impl FloorStrategies {
     }
 }
 
+/// The failure of a V-carve floor that needs more than `limit` clearing rings (`text` is its sentence): a flat clearing tool
+/// (`Tool2`) or a wider V-bit clears it.
+pub(super) fn too_many_rings(text: String, limit: usize) -> GenError {
+    Note::error(NoteCode::VcarveFloorTooManyRings, text)
+        .setting(Setting::Tool2)
+        .value("limit", limit as f64, Unit::Count)
+        .into()
+}
+
 /// Derive the end-to-end sharp-cone floor tolerance budget (stepover, simplification XY limit,
 /// and legal residual perimeter inset) from cutter geometry (`geo.tn`), accounting explicitly
 /// for simplification deviation and metric/imperial postprocessor rounding.
@@ -138,10 +150,15 @@ pub(super) fn derive_floor_budget(
     let tool_cap = (tool.dia * tool.so / 100.0).min((geo.r_at(zmax) * 1.8).max(0.05));
     if let Some(cusp) = requested_cusp {
         if !(cusp.is_finite() && cusp > 0.0) {
-            return Err(tr_f(
-                "Operation {n}: floor cusp tolerance must be greater than zero.",
-                &[("n", &(op_index + 1))],
+            return Err(Note::error(
+                NoteCode::VcarveFloorCuspInvalid,
+                tr_f(
+                    "Operation {n}: floor cusp tolerance must be greater than zero.",
+                    &[("n", &(op_index + 1))],
+                ),
             )
+            .setting(Setting::FlatCusp)
+            .value("cusp", cusp, Unit::Mm)
             .into());
         }
         // Budget XY simplification strictly proportional to both requested cusp and tan(theta/2)
@@ -152,7 +169,7 @@ pub(super) fn derive_floor_budget(
         // Worst-case cusp between parallel passes spaced `s`: (s / 2 + xy_err_budget) / tn + z_err_budget <= cusp.
         let raw_step = 2.0 * ((cusp - z_err_budget) * geo.tn - xy_err_budget);
         if raw_step < MIN_STEP_MM {
-            return Err(tr_f(
+            return Err(Note::error(NoteCode::VcarveFloorCuspStep, tr_f(
                 "Operation {n}: a {cusp} mm floor cusp with this V-bit needs a {step} mm stepover (below the {min} mm limit). Choose a flat clearing tool, a wider-angle V-bit, or a larger floor cusp.",
                 &[
                     ("n", &(op_index + 1)),
@@ -160,7 +177,12 @@ pub(super) fn derive_floor_budget(
                     ("step", &format!("{:.4}", raw_step.max(0.0))),
                     ("min", &format!("{MIN_STEP_MM:.3}")),
                 ],
-            )
+            ))
+            .setting(Setting::FlatCusp)
+            .tool(ToolRole::Main, Some(&tool.id))
+            .value("cusp", cusp, Unit::Mm)
+            .value("step", raw_step.max(0.0), Unit::Mm)
+            .value("min", MIN_STEP_MM, Unit::Mm)
             .into());
         }
         let step_mm = raw_step.min(tool_cap.max(MIN_STEP_MM));
@@ -179,14 +201,18 @@ pub(super) fn derive_floor_budget(
     };
     let raw_step = 2.0 * h_nom * geo.tn;
     if raw_step < MIN_STEP_MM {
-        return Err(tr_f(
+        return Err(Note::error(NoteCode::VcarveNarrowVbitStep, tr_f(
             "Operation {n}: this narrow-angle V-bit needs a {step} mm floor stepover (below the {min} mm limit). Choose a flat clearing tool or a wider-angle V-bit.",
             &[
                 ("n", &(op_index + 1)),
                 ("step", &format!("{raw_step:.4}")),
                 ("min", &format!("{MIN_STEP_MM:.3}")),
             ],
-        )
+        ))
+        .setting(Setting::Tool)
+        .tool(ToolRole::Main, Some(&tool.id))
+        .value("step", raw_step, Unit::Mm)
+        .value("min", MIN_STEP_MM, Unit::Mm)
         .into());
     }
     let step_mm = raw_step.min(tool_cap.max(MIN_STEP_MM));
@@ -276,11 +302,13 @@ fn ring_generations(
                 continue;
             }
             if total_rings == MAX_FLOOR_RINGS {
-                return Err(tr_f(
-                    "Operation {n}: the V-carve floor needs more than {limit} clearing rings. Choose a flat clearing tool or a wider-angle V-bit.",
-                    &[("n", &(op_index + 1)), ("limit", &MAX_FLOOR_RINGS)],
-                )
-                .into());
+                return Err(too_many_rings(
+                    tr_f(
+                        "Operation {n}: the V-carve floor needs more than {limit} clearing rings. Choose a flat clearing tool or a wider-angle V-bit.",
+                        &[("n", &(op_index + 1)), ("limit", &MAX_FLOOR_RINGS)],
+                    ),
+                    MAX_FLOOR_RINGS,
+                ));
             }
             // Fill vanished corridor/arm midlines on islands, splits, or pinched-off non-convex arms
             // so ridges never exceed the requested floor cusp tolerance. Using `1.65 * st` (> sqrt(2)*st)
@@ -1110,11 +1138,13 @@ pub(super) fn prepare_floor_strategies(
             }
             let pts = path_f(ring, rev, true);
             let Some(cp) = boundary.floor_path(&pts, geo, zmax, cancel)? else {
-                return Err(tr_f(
-                    "Operation {n}: could not validate the V-carve floor path.",
-                    &[("n", &(op_index + 1))],
-                )
-                .into());
+                return Err(GenError::failed(
+                    NoteCode::VcarveFloorPathInvalid,
+                    tr_f(
+                        "Operation {n}: could not validate the V-carve floor path.",
+                        &[("n", &(op_index + 1))],
+                    ),
+                ));
             };
             flat_rings.push(VPath::with_provenance(
                 cp.clone(),

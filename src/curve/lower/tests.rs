@@ -89,9 +89,10 @@ fn fixtures() -> Vec<(&'static str, Contour)> {
             Contour::new([0.0, 0.0]).cubic([30.0, 20.0], [-20.0, 20.0], [10.0, 0.0]),
         ),
         (
-            // Collinear backtracking: the curve overshoots both chord ends on the chord's own line.
-            "backtrack",
-            Contour::new([0.0, 0.0]).cubic([30.0, 0.0], [-10.0, 0.0], [20.0, 0.0]),
+            // Collinear overshoot: x runs from -11.38 to 31.38 on the chord's own line while the
+            // chord spans 0..20. Distance to the infinite line is 0; to the segment it is 11.38.
+            "overshoot",
+            Contour::new([0.0, 0.0]).cubic([100.0, 0.0], [-80.0, 0.0], [20.0, 0.0]),
         ),
         (
             "near-collinear",
@@ -277,5 +278,45 @@ fn legacy_points_round_trip_exactly() {
     assert_eq!(
         Contour::from_kernel(&[5, 5, 5, 5], false),
         Err(CurveError::Empty)
+    );
+}
+
+#[test]
+fn collinear_overshoot_is_followed_to_its_ends() {
+    // A lowering measured against the infinite chord line would return one chord 0..20.
+    let c = &fixtures()[3].1;
+    let l = lower(c, 0.01);
+    let (lo, hi) = l
+        .pts
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+    let (bx0, bx1) = (c.bounds()[0], c.bounds()[2]);
+    assert!(bx0 < -11.0 && bx1 > 31.0);
+    assert!(lo <= bx0 + 0.01 && hi >= bx1 - 0.01, "{lo} {hi}");
+}
+
+#[test]
+fn collapsed_results_are_refused() {
+    // Two arcs 0.6 µm across: valid, but nothing is left at 1/1000 mm.
+    let tiny = Contour::new([0.0, 0.0])
+        .arc([0.0006, 0.0], 1.0)
+        .arc([0.0, 0.0], 1.0)
+        .close()
+        .unwrap();
+    for tol in [0.0005, 0.00005] {
+        assert_eq!(lower(&tiny, tol).to_kernel(), Err(LowerError::Collapsed));
+    }
+    let short = Contour::new([0.0, 0.0]).line([0.0004, 0.0]);
+    assert_eq!(lower(&short, 0.001).to_kernel(), Err(LowerError::Collapsed));
+    // Three points on a line: closed, but no area.
+    let flat = Contour::from_kernel(&[0, 0, 5, 0, 10, 0], true).unwrap();
+    assert_eq!(lower(&flat, 0.001).to_kernel(), Err(LowerError::Collapsed));
+    assert_eq!(
+        Contour::from_kernel(&[0, 0, 5], false),
+        Err(CurveError::OddCoordinates)
+    );
+    assert_eq!(
+        LowerError::Collapsed.to_string(),
+        "the shape is too small to keep at 1/1000 mm"
     );
 }

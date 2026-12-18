@@ -13,6 +13,9 @@
 //!   positive in the Y-up frame. The centre and radius are derived, never stored.
 //! - A closed contour's last segment ends exactly (bitwise) on `start`; [`Contour::close`] makes it
 //!   so. Closure is checked by [`Contour::validate`], never assumed.
+//! - `bounds`, `signed_area` and `eval` assume a validated contour: on invalid input they
+//!   terminate but may return non-finite or partial results. `length`, `split`, `transformed`
+//!   and `lower` validate and refuse.
 //! - Nodes are addressed by index: node 0 is `start`, node `i` is the end of segment `i - 1`. A
 //!   closed contour has `segs.len()` nodes (its last end is node 0), an open one `segs.len() + 1`.
 
@@ -22,7 +25,7 @@ mod ops;
 mod tests;
 
 pub use lower::{LowerError, LowerLimits, Lowered, QUANT_ERR_MM};
-pub use ops::{arc_to_cubics, Affine, Remap, Transformed};
+pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
 
 /// A point or vector in millimetres.
 pub type Pt = [f64; 2];
@@ -97,6 +100,8 @@ pub enum CurveError {
     BadParam,
     /// A transform that collapses the plane (zero or near-zero determinant) or is not finite.
     SingularMap,
+    /// A flat coordinate list with an odd number of values.
+    OddCoordinates,
     /// Work limit reached (subdivision depth or piece count): refused, never a coarse result.
     TooMuchWork,
 }
@@ -125,6 +130,7 @@ impl std::fmt::Display for CurveError {
             CurveError::NoSuchSeg => write!(f, "no such segment"),
             CurveError::BadParam => write!(f, "the split position must lie inside the segment"),
             CurveError::SingularMap => write!(f, "the transform flattens the drawing"),
+            CurveError::OddCoordinates => write!(f, "a point is missing its Y coordinate"),
             CurveError::TooMuchWork => write!(f, "the curve needs more work than the limit allows"),
         }
     }
@@ -193,7 +199,9 @@ impl Contour {
     }
 
     /// Mark closed. The last segment's end must already equal `start` to within [`MIN_LEN_MM`];
-    /// it is then snapped bitwise onto `start`. Otherwise [`CurveError::NotClosed`].
+    /// it is then snapped bitwise onto `start`. Otherwise [`CurveError::NotClosed`]. Moving an
+    /// arc's end moves its circle by up to `|bulge| / 4` times the snap (about 0.0005 mm at
+    /// [`MAX_BULGE`]): callers closing near-full arcs should end them exactly.
     pub fn close(mut self) -> Result<Self, CurveError> {
         let start = self.start;
         let last = self.segs.last_mut().ok_or(CurveError::Empty)?;

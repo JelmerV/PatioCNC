@@ -14,7 +14,11 @@
 //!   (de Casteljau, exact) until that bound is within the tolerance. Measuring against the segment,
 //!   not the infinite line, keeps backtracking, loops and cusps honest.
 //!
-//! A floating-point rounding term is added to the reported bound. Work is bounded by
+//! A floating-point allowance (64 ε times the largest coordinate the arithmetic touches: curve
+//! bounds, arc centres plus radii, cubic control points) is reserved from the tolerance and added
+//! to the reported bound. It is an allowance, not a formal proof; exact-arithmetic checks found
+//! the arc error within it, and the arc step and sagitta use cancellation-free forms. Work is
+//! bounded by
 //! [`LowerLimits`]: exhausting it, or a cancellation, is an error, never a coarser result.
 use super::*;
 
@@ -49,7 +53,25 @@ pub enum LowerError {
     /// More points than [`LowerLimits::max_points`], or a piece deeper than the depth limit.
     TooMuchWork,
     Cancelled,
+    /// Rounding to the kernel grid left too little: an open contour of one point, or a closed
+    /// one of fewer than three points or no area. Refused, never handed on as a degenerate ring.
+    Collapsed,
 }
+
+impl std::fmt::Display for LowerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LowerError::Curve(e) => e.fmt(f),
+            LowerError::TooMuchWork => {
+                write!(f, "the curve needs more points than the limit allows")
+            }
+            LowerError::Cancelled => write!(f, "cancelled"),
+            LowerError::Collapsed => write!(f, "the shape is too small to keep at 1/1000 mm"),
+        }
+    }
+}
+
+impl std::error::Error for LowerError {}
 
 impl From<CurveError> for LowerError {
     fn from(e: CurveError) -> Self {
@@ -74,7 +96,8 @@ pub struct Lowered {
 impl Lowered {
     /// Round once to the kernel grid (1/1000 mm) as a flat `x, y, x, y, …` list, dropping
     /// consecutive duplicates that rounding creates (node indices are not kept by this view). The
-    /// returned bound adds [`QUANT_ERR_MM`] to [`Lowered::max_err_mm`].
+    /// returned bound adds [`QUANT_ERR_MM`] to [`Lowered::max_err_mm`]. A result that collapsed
+    /// (see [`LowerError::Collapsed`]) is refused.
     pub fn to_kernel(&self) -> Result<(Vec<i64>, f64), LowerError> {
         let mut out: Vec<i64> = Vec::with_capacity(self.pts.len() * 2);
         for p in &self.pts {
@@ -96,6 +119,23 @@ impl Lowered {
         if self.closed && out.len() >= 4 && out[..2] == out[out.len() - 2..] {
             out.truncate(out.len() - 2);
         }
+        let n = out.len() / 2;
+        let collapsed = if self.closed {
+            // Twice the area, exactly, in i128.
+            let area2: i128 = (0..n)
+                .map(|k| {
+                    let j = (k + 1) % n;
+                    out[2 * k] as i128 * out[2 * j + 1] as i128
+                        - out[2 * j] as i128 * out[2 * k + 1] as i128
+                })
+                .sum();
+            n < 3 || area2 == 0
+        } else {
+            n < 2
+        };
+        if collapsed {
+            return Err(LowerError::Collapsed);
+        }
         Ok((out, self.max_err_mm + QUANT_ERR_MM))
     }
 }
@@ -103,9 +143,13 @@ impl Lowered {
 impl Contour {
     /// The legacy adapter: integer kernel points (1/1000 mm, flat `x, y, …`, as `LoopData::pts`)
     /// as a contour of lines. Repeated consecutive points are skipped; a closed list gets its
-    /// closing line. Lowering the result and rounding gives the same points back, so legacy
-    /// shapes pass through native consumers unchanged.
+    /// closing line. Lowering the result and rounding gives the same points back, less those
+    /// repeats and an explicit closing point, so legacy shapes pass through native consumers
+    /// unchanged. An odd number of values is refused.
     pub fn from_kernel(pts: &[i64], closed: bool) -> Result<Contour, CurveError> {
+        if pts.len() % 2 != 0 {
+            return Err(CurveError::OddCoordinates);
+        }
         let mut it = pts
             .chunks_exact(2)
             .map(|c| [c[0] as f64 / S, c[1] as f64 / S]);
@@ -140,10 +184,24 @@ impl Contour {
             return Err(CurveError::BadTolerance.into());
         }
         self.validate()?;
-        // Rounding of the arithmetic below, relative to the coordinate size; kept out of the
-        // geometric budget and added to the reported bound.
+        // Floating-point allowance, relative to the largest magnitude the arithmetic touches;
+        // kept out of the geometric budget and added to the reported bound.
         let b = self.bounds();
-        let size = b.iter().fold(1.0f64, |m, v| m.max(v.abs()));
+        let mut size = b.iter().fold(1.0f64, |m, v| m.max(v.abs()));
+        for (i, s) in self.segs.iter().enumerate() {
+            match *s {
+                Seg::Line { .. } => {}
+                Seg::Arc { to, bulge } => {
+                    let g = arc_geom(self.seg_from(i), to, bulge);
+                    size = size.max(g.center[0].abs().max(g.center[1].abs()) + g.radius);
+                }
+                Seg::Cubic { c1, c2, .. } => {
+                    for v in [c1[0], c1[1], c2[0], c2[1]] {
+                        size = size.max(v.abs());
+                    }
+                }
+            }
+        }
         let round_err = 64.0 * f64::EPSILON * size;
         let geo_tol = tol_mm - round_err;
         if geo_tol <= 0.0 {
@@ -205,8 +263,9 @@ pub(crate) fn arc_chords(r: f64, sweep: f64, tol: f64) -> f64 {
     if tol >= 2.0 * r {
         return 1.0;
     }
-    // Largest step whose sagitta r (1 - cos(step / 2)) is within tol.
-    let step = 2.0 * (1.0 - tol / r).clamp(-1.0, 1.0).acos();
+    // Largest step whose sagitta 2 r sin²(step / 4) is within tol (no cancellation for small
+    // tol / r, unlike acos(1 - tol / r)).
+    let step = 4.0 * (tol / (2.0 * r)).sqrt().min(1.0).asin();
     (sweep.abs() / step).ceil().max(1.0)
 }
 
@@ -226,7 +285,7 @@ fn lower_arc(w: &mut Writer, from: Pt, to: Pt, b: f64, tol: f64) -> Result<(), L
         ])?;
     }
     w.push(to)?;
-    let sagitta = g.radius * (1.0 - (d / 2.0).cos());
+    let sagitta = 2.0 * g.radius * (d / 4.0).sin().powi(2);
     w.max_err = w.max_err.max(sagitta);
     Ok(())
 }

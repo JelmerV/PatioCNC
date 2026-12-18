@@ -16,10 +16,12 @@
 //! - Nodes are addressed by index: node 0 is `start`, node `i` is the end of segment `i - 1`. A
 //!   closed contour has `segs.len()` nodes (its last end is node 0), an open one `segs.len() + 1`.
 
+mod lower;
 mod ops;
 #[cfg(test)]
 mod tests;
 
+pub use lower::{LowerError, LowerLimits, Lowered, QUANT_ERR_MM};
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed};
 
 /// A point or vector in millimetres.
@@ -98,6 +100,37 @@ pub enum CurveError {
     /// Work limit reached (subdivision depth or piece count): refused, never a coarse result.
     TooMuchWork,
 }
+
+impl std::fmt::Display for CurveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let at =
+            |seg: &Option<usize>| seg.map_or(String::new(), |i| format!(" (segment {})", i + 1));
+        match self {
+            CurveError::Empty => write!(f, "the contour has no segments"),
+            CurveError::NotFinite { seg } => write!(f, "a coordinate is not a number{}", at(seg)),
+            CurveError::OutOfRange { seg } => {
+                write!(f, "geometry is outside the supported range{}", at(seg))
+            }
+            CurveError::Degenerate { seg } => write!(f, "segment {} has no length", seg + 1),
+            CurveError::BulgeTooSmall { seg } => write!(
+                f,
+                "segment {} is a straight line written as an arc",
+                seg + 1
+            ),
+            CurveError::BulgeTooLarge { seg } => {
+                write!(f, "segment {} is an arc of nearly a full turn", seg + 1)
+            }
+            CurveError::NotClosed => write!(f, "the contour does not end where it starts"),
+            CurveError::BadTolerance => write!(f, "the tolerance must be a positive number"),
+            CurveError::NoSuchSeg => write!(f, "no such segment"),
+            CurveError::BadParam => write!(f, "the split position must lie inside the segment"),
+            CurveError::SingularMap => write!(f, "the transform flattens the drawing"),
+            CurveError::TooMuchWork => write!(f, "the curve needs more work than the limit allows"),
+        }
+    }
+}
+
+impl std::error::Error for CurveError {}
 
 /// The circle an arc segment lies on.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -264,7 +297,8 @@ impl Contour {
         Some(seg_eval(self.seg_from(i), self.segs.get(i)?, t))
     }
 
-    /// Derivative with respect to `t` on segment `i` (not normalized).
+    /// Derivative with respect to `t` on segment `i` (not normalized). Unlike [`eval`](Self::eval)
+    /// it does not clamp arcs: past an arc's ends it is the derivative of the extended circle.
     pub fn deriv(&self, i: usize, t: f64) -> Option<Pt> {
         Some(seg_deriv(self.seg_from(i), self.segs.get(i)?, t))
     }

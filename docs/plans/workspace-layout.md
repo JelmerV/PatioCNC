@@ -25,7 +25,7 @@ the settings of the selected thing. Nothing permanent lies over the drawing. One
 
 | # | Slot | Its one job | Holds | Required rules |
 |---|---|---|---|---|
-| 1 | **Header** | The program and the job as a whole | Menus, Undo and Redo, project name; stage tabs; search, the two panel toggles, Checks, *Export G-code…*; window buttons | Undo, Redo, the tabs and the toggles stay where they are today (A4). Folding order when narrow: menus into `☰`, search to an icon, the name shortens; Checks and Export never fold |
+| 1 | **Header** | The program and the job as a whole | Menus, Undo and Redo, project name; stage tabs; search, the two panel toggles, Checks, *Export G-code…*; window buttons | Undo, Redo, the tabs and the toggles stay where they are today (A4). Folding order when narrow (as built in U1a): menus into `☰`, then the project name hides, then Undo and Redo, then *Export G-code…* becomes an icon, the tabs become numbers, Generate leaves the header, the palette last; Checks and Export never fold, Export may become an icon |
 | 2 | **Navigator** | What the job consists of | The job card (machine, stock, zero) on top; under it one of two views, *Objects* (the layer and object tree) or *Operations* (the list), chosen with a two-way switch | No forms. The stage picks the view on entry (Design: Objects; Operations and Preview: Operations); a manual switch is remembered per stage with the project's layout |
 | 3 | **Context bar** | What can be done to the selection, or the options of the active tool | Left: what is selected. Middle: the stage's actions (Design: Combine, Align, Fillet, Offset, Array; Operations: Edit tabs, Start point; Preview: where the replay is). Right: zoom | Fixed height, one row. Common actions keep their place and are greyed out with a reason when temporarily unavailable; they overflow into `⋯` by priority and never wrap (S2). A canvas mode (placing tabs, rotating, editing points, editing a Part) shows its own bar here instead of floating |
 | 4 | **Tools** | Choosing a drawing mode | Select, Edit points, Line, Rectangle, Ellipse, Polygon, Point, Text, Trim, Measure | Docked, one column. Present in Design and Operations so the drawing does not move between them; in Operations a drawing tool switches to Design, as today. Absent in Preview |
@@ -187,7 +187,9 @@ The table is for Design and Operations:
 | <920 | <960 | on demand | on demand |
 
 Only one on-demand panel opens at once; its width is clamped to available workspace space. Below an effective width of
-680, apply the same collapse order and keep the header actions accessible via overflow rather than clipping. The physical
+680, apply the same collapse order and keep the header actions accessible via overflow rather than clipping. U1a stops at
+the last fold: the header has no overflow menu yet, so at 680 wide with a text scale above 1.5 its right end can clip. The
+`⋯` overflow is built in U2b, with the context bar's, and the header uses it below its last fold. The physical
 minimum remains 680 × 360 points; the canvas budget is a docking threshold, not a promise below it.
 
 At 1354 × 640 and text scale 1 the drawing gets 690 × 500 points with nothing on it, against 521 wide before U3a with about

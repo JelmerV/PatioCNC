@@ -1,0 +1,264 @@
+//! The card draws the rows the core's table gives (`opkind::visible`, `opkind::folded`, `opkind::why_off`,
+//! `opkind::advanced_on`), for every kind and every case recorded in `tests/data/op_card_rows.json` (`tests/opkind_cards.rs`
+//! checks the table against the same file), and it draws them in the order of the core's sections (`opkind::section`).
+use super::{show_card_body, CardCtx};
+use crate::panels::project::CARD_ROWS;
+use eframe::egui;
+use patiocnc_core::model::{OpParams, Operation, Tool};
+use patiocnc_core::opkind::{self, OpKind, Setting};
+use serde_json::Value;
+use std::collections::BTreeSet;
+
+fn fixture() -> Value {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/data/op_card_rows.json"
+    );
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The main tool of the fixture's cases (as `tests/opkind_cards.rs` has it).
+fn main_tool(k: OpKind) -> &'static str {
+    match k {
+        OpKind::VCarve | OpKind::Photo | OpKind::Inlay | OpKind::Plug => "v60",
+        OpKind::Relief => "b6",
+        OpKind::Draw => "pen",
+        _ => "f6",
+    }
+}
+
+/// The operation of a fixture entry.
+pub(super) fn params(e: &Value) -> OpParams {
+    let k = OpKind::parse(e["kind"].as_str().unwrap()).expect("a known kind");
+    let mut p = patiocnc_core::shapes::default_op_params(main_tool(k));
+    p.kind = k;
+    let mut v = serde_json::to_value(&p).unwrap();
+    for (key, val) in e["set"].as_object().unwrap() {
+        v[key] = val.clone();
+    }
+    serde_json::from_value(v).unwrap()
+}
+
+/// What one frame of the card of `p` recorded: the rows in the order drawn, the greyed-out ones, the *Advanced options*
+/// count, the section headings drawn, and the operation as the card left it.
+pub(super) struct Drawn {
+    pub rows: Vec<Setting>,
+    pub off: Vec<Setting>,
+    pub n_on: usize,
+    pub headings: Vec<opkind::Section>,
+}
+
+/// Draws the card body of `p` for one frame with *Advanced options* `adv`.
+pub(super) fn draw(ctx: &egui::Context, p: &OpParams, tools: &[Tool], adv: bool) -> Drawn {
+    let stock = patiocnc_core::shapes::blank_project().data.stock;
+    let mut o = Operation {
+        id: patiocnc_core::ids::OperationId::from_wire(7).unwrap(),
+        name: String::new(),
+        p: p.clone(),
+    };
+    // a card made from a preset says so (`Setting::Preset`)
+    let pstatus = match &p.preset {
+        Some(name) => patiocnc_core::op_presets::Status::Matches(name.clone()),
+        None => patiocnc_core::op_presets::Status::None,
+    };
+    let card = CardCtx {
+        op_index: 0,
+        op_count_total: 1,
+        prev_id: None,
+        loops: &[],
+        features: &[],
+        by_layer: &[],
+        layer_names: &[],
+        tools,
+        rack_tools: &[],
+        job_tools: &[],
+        machine_now: None,
+        cut_mat: "",
+        main_stock: &stock,
+        stock_t: stock.t,
+        model_h: None,
+        held_tabs: 0,
+        flute_len: 100.0,
+        pstatus: &pstatus,
+        spd: ("mm/min", 1.0),
+        op_notes: &[],
+    };
+    CARD_ROWS.with(|r| *r.borrow_mut() = Default::default());
+    super::HEADINGS.with(|h| h.borrow_mut().clear());
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(360.0, 4000.0),
+        )),
+        ..Default::default()
+    };
+    let _ = crate::headless::run_ui(ctx, input, |ui| {
+        crate::widgets::set_op_advanced(ui.ctx(), adv);
+        egui::CentralPanel::default().show(ui, |ui| {
+            let mut sel = patiocnc_core::selection::Selection::default();
+            let mut tab_edit = None;
+            let _ = show_card_body(ui, &mut o, &mut sel, &mut tab_edit, &card);
+        });
+    });
+    let (rows, off, n_on) = CARD_ROWS.with(|r| r.borrow().clone());
+    Drawn {
+        rows,
+        off,
+        n_on,
+        headings: super::HEADINGS.with(|h| h.borrow().clone()),
+    }
+}
+
+fn names(v: &Value) -> BTreeSet<String> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap().to_string())
+        .collect()
+}
+
+fn set(rows: &[Setting]) -> BTreeSet<String> {
+    rows.iter().map(|s| s.name()).collect()
+}
+
+#[test]
+fn card_rows_follow_the_core_table() {
+    let fx = fixture();
+    let tools: Vec<Tool> = serde_json::from_value(fx["tools"].clone()).unwrap();
+    let ctx = crate::fields::number::tests::styled(11.0 * 96.0 / 72.0);
+    let mut bad = vec![];
+    let mut kinds = BTreeSet::new();
+    for e in fx["entries"].as_array().unwrap() {
+        let p = params(e);
+        let k = p.kind;
+        kinds.insert(k.as_str());
+        let case = format!("{} / {}", k.as_str(), e["case"].as_str().unwrap());
+        for (adv, key) in [(false, "basic"), (true, "advanced")] {
+            let d = draw(&ctx, &p, &tools, adv);
+            // the core's table, as `tests/opkind_cards.rs` reads it
+            let table: Vec<Setting> = Setting::ROWS
+                .into_iter()
+                .filter(|&s| opkind::visible(k, s, &p, &tools) && (adv || opkind::folded(k, s, &p)))
+                .collect();
+            let table_off: Vec<Setting> = table
+                .iter()
+                .copied()
+                .filter(|&s| opkind::why_off(k, s, &p).is_some())
+                .collect();
+            let (got, got_off) = (set(&d.rows), set(&d.off));
+            if got != set(&table) || got != names(&e[key]["rows"]) {
+                bad.push(format!(
+                    "{case} {key}: drew {got:?}, table {:?}",
+                    set(&table)
+                ));
+            }
+            if got_off != set(&table_off) || got_off != names(&e[key]["off"]) {
+                bad.push(format!(
+                    "{case} {key} off: drew {got_off:?}, table {:?}",
+                    set(&table_off)
+                ));
+            }
+            if d.n_on != opkind::advanced_on(&p, &tools) {
+                bad.push(format!("{case}: advanced count {}", d.n_on));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "the card and the core's table differ:\n{}",
+        bad.join("\n")
+    );
+    assert_eq!(kinds.len(), OpKind::ALL.len(), "every kind is drawn");
+}
+
+#[test]
+fn the_card_draws_its_rows_in_section_order_under_their_headings() {
+    use opkind::Section;
+    let fx = fixture();
+    let tools: Vec<Tool> = serde_json::from_value(fx["tools"].clone()).unwrap();
+    let ctx = crate::fields::number::tests::styled(11.0 * 96.0 / 72.0);
+    let mut bad = vec![];
+    for e in fx["entries"].as_array().unwrap() {
+        let p = params(e);
+        let case = format!("{} / {}", p.kind.as_str(), e["case"].as_str().unwrap());
+        for adv in [false, true] {
+            let d = draw(&ctx, &p, &tools, adv);
+            let at: Vec<Section> = d
+                .rows
+                .iter()
+                .map(|&s| super::sections::drawn_in(&p, s))
+                .collect();
+            if at.windows(2).any(|w| w[0] > w[1]) {
+                bad.push(format!(
+                    "{case} adv {adv}: rows out of section order {:?}",
+                    d.rows
+                ));
+            }
+            // a heading for each section with a row, in order; Shapes always (it has the type)
+            let mut want: Vec<Section> = at.into_iter().filter(|&x| x != Section::Header).collect();
+            want.push(Section::Shapes);
+            want.sort();
+            want.dedup();
+            if d.headings != want {
+                bad.push(format!(
+                    "{case} adv {adv}: headings {:?}, rows in {want:?}",
+                    d.headings
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn the_advanced_switch_counts_the_options_on_and_shows_them_in_their_section() {
+    use opkind::Section;
+    let tools: Vec<Tool> = serde_json::from_value(fixture()["tools"].clone()).unwrap();
+    let ctx = crate::fields::number::tests::styled(11.0 * 96.0 / 72.0);
+    let mut p = patiocnc_core::shapes::default_op_params("f6");
+    p.kind = OpKind::Pocket;
+    let d = draw(&ctx, &p, &tools, false);
+    assert_eq!(d.n_on, 0);
+    assert!(
+        !d.headings.contains(&Section::Machine),
+        "nothing at the machine is on"
+    );
+    assert!(!d.rows.contains(&Setting::Air));
+    // an air cut and a pause are on: their section shows while the switch is closed, and the switch counts them
+    p.air = true;
+    p.pause = Some(String::new());
+    let d = draw(&ctx, &p, &tools, false);
+    assert_eq!(d.n_on, 2);
+    assert_eq!(
+        super::advanced::toggle_text(false, d.n_on),
+        "Advanced options (2 on)"
+    );
+    assert_eq!(
+        super::advanced::toggle_text(true, d.n_on),
+        "Advanced options"
+    );
+    assert!(d.headings.contains(&Section::Machine));
+    assert!(d.rows.contains(&Setting::Air) && d.rows.contains(&Setting::Pause));
+    assert!(
+        !d.rows.contains(&Setting::Helix),
+        "an option that is off stays behind the switch"
+    );
+    // a two-tool V-carve's wall stock stays behind the switch even when set (`opkind::folded`, the plan's acceptance check),
+    // and the switch counts it
+    let mut v = patiocnc_core::shapes::default_op_params("v60");
+    v.kind = OpKind::VCarve;
+    v.tool2 = Some("f3".into());
+    v.flat = Some(1.0);
+    let d0 = draw(&ctx, &v, &tools, false);
+    assert!(!d0.rows.contains(&Setting::FlatStock));
+    v.flat_stock = Some(0.3);
+    let d1 = draw(&ctx, &v, &tools, false);
+    assert!(
+        !d1.rows.contains(&Setting::FlatStock),
+        "wall stock stays behind the switch"
+    );
+    assert_eq!(d1.n_on, d0.n_on + 1);
+    assert!(draw(&ctx, &v, &tools, true)
+        .rows
+        .contains(&Setting::FlatStock));
+}

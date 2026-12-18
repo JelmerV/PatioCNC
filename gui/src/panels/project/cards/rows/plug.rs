@@ -1,6 +1,6 @@
 //! The second tool, the plug's gap and the plug's own piece.
 use super::*;
-/// What the second-tool rows asked for besides their own values.
+/// What the second-tool and piece rows asked for besides their own values.
 #[derive(Default)]
 pub(in super::super) struct SecondOut {
     pub changed: bool,
@@ -8,7 +8,7 @@ pub(in super::super) struct SecondOut {
     pub piece_act: Option<(OperationId, OperationId, Option<PlugPiece>)>,
 }
 
-/// The second tool (a V-carve's floor, an inlay's flat end mill), the plug's gap and its separate piece.
+/// The second tool (Tool): a V-carve's floor, an inlay's flat end mill.
 pub(in super::super) fn second_tool_rows(
     ui: &mut Ui,
     id: OperationId,
@@ -23,9 +23,6 @@ pub(in super::super) fn second_tool_rows(
     let shown = tool_name(tools, p.tool2.as_deref(), tr("none"));
     let tool2 = p.tool2.clone();
     let can_clear = opkind::can_clear(k, Setting::Tool2) && tool2.is_some();
-    let has_ramp = opkind::shows(k, Setting::Ramp, p);
-    let has_fit = opkind::shows(k, Setting::Fit, p);
-    let mut fit = p.fit.unwrap_or(dflt(k, Setting::Fit));
     let mut pk = None;
     let mut s = card_section("op_tool2", id, lmin)
         .custom(
@@ -52,18 +49,6 @@ pub(in super::super) fn second_tool_rows(
             .overridden(can_clear)
             .reset_tip(tr("No clearing tool: the V-bit cuts the floor too"));
     }
-    if has_ramp {
-        rec(Setting::Ramp);
-        s = s
-            .check("ramp", tr("Ramp in"), &mut p.ramp)
-            .tip(tip_of(k, Setting::Ramp));
-    }
-    if has_fit {
-        rec(Setting::Fit);
-        s = s
-            .setting(k, Setting::Fit, tr("Gap"), &mut fit)
-            .tip(tr("How much smaller the plug is than the pocket, sideways. 0 is a press fit; add a little for glue."));
-    }
     let out = s.show(ui);
     res.changed = out.changed;
     // (the follow-up, such as a V-carve's flat floor, comes from the core)
@@ -80,17 +65,45 @@ pub(in super::super) fn second_tool_rows(
         p.tool2 = None;
         opkind::on_change(k, Setting::Tool2, p);
     }
+    res
+}
+
+/// The plug's gap (Path): how much smaller it is than the pocket. Returns whether it changed.
+pub(in super::super) fn fit_row(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f32) -> bool {
+    let k = p.kind;
+    if !opkind::shows(k, Setting::Fit, p) {
+        return false;
+    }
+    rec(Setting::Fit);
+    let mut fit = p.fit.unwrap_or(dflt(k, Setting::Fit));
+    let out = card_section("op_fit", id, lmin)
+        .setting(k, Setting::Fit, tr("Gap"), &mut fit)
+        .tip(tr("How much smaller the plug is than the pocket, sideways. 0 is a press fit; add a little for glue."))
+        .show(ui);
     if out.changed(Setting::Fit.name()) {
         p.fit = Some(fit);
     }
-    if has_fit && widgets::card_notes(ui) {
+    if widgets::card_notes(ui) {
         ui.weak(tr("smaller than the pocket, for glue"));
     }
+    out.changed
+}
+
+/// The plug's own piece (Shapes): cut from a separate piece of stock, and that piece.
+pub(in super::super) fn piece_rows(
+    ui: &mut Ui,
+    id: OperationId,
+    p: &mut OpParams,
+    ctx: &CardCtx<'_>,
+    lmin: f32,
+) -> SecondOut {
+    let k = p.kind;
+    let mut res = SecondOut::default();
     if opkind::shows(k, Setting::Piece, p) {
         // the plug can be cut from a piece of its own (a second G-code file, its own work zero)
         rec(Setting::Piece);
         let mut on = p.piece.is_some();
-        let out = Section::new(("op_piece", id))
+        let out = card_section("op_piece", id, lmin)
             .check("piece", tr("Cut from a separate piece"), &mut on)
             .tip(tr("The plug is cut from its own piece of stock, with its own G-code file and work zero. Use it when the plug is another wood than the pocket's."))
             .show(ui);

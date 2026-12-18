@@ -1,7 +1,40 @@
 //! The pen's rows of a Draw operation.
 use super::*;
-/// A pen: down at the paper (or a little into it, for a spring-loaded holder), up a few millimetres between strokes, how
-/// often, how long it rests, joined gaps and the fill.
+/// A pen's heights (Depth): down at the paper (or a little into it, for a spring-loaded holder) and up a few millimetres between
+/// strokes. Returns whether either changed.
+pub(in super::super) fn pen_depth_rows(
+    ui: &mut Ui,
+    id: OperationId,
+    p: &mut OpParams,
+    lmin: f32,
+) -> bool {
+    let k = p.kind;
+    let unit = len_unit(ui);
+    let mut lift = p.lift.unwrap_or(dflt(k, Setting::Lift));
+    let lift_set = p.lift.is_some();
+    rec(Setting::Depth);
+    rec(Setting::Lift);
+    let out = card_section("op_pen_z", id, lmin)
+        .setting(k, Setting::Depth, tr("Pen down"), &mut p.depth)
+        .tip(tr("How far below Z0 the pen goes. 0 puts the tip on the paper; a spring-loaded pen holder can go a little lower to press"))
+        .unit(tr_f("{unit} below Z0", &[("unit", &unit)]))
+        .setting(k, Setting::Lift, tr("Pen up"), &mut lift)
+        .tip(tr("How high the pen lifts between strokes. A small lift saves time; it must clear the paper and anything on it"))
+        .unit(tr_f("{unit} above Z0", &[("unit", &unit)]))
+        .reset(dflt(k, Setting::Lift))
+        .overridden(lift_set)
+        .reset_tip(tr("Back to 2 mm"))
+        .show(ui);
+    let lift_key = Setting::Lift.name();
+    if out.reset(&lift_key) {
+        p.lift = None;
+    } else if out.changed(&lift_key) {
+        p.lift = Some(lift);
+    }
+    out.changed
+}
+
+/// How the pen moves (Path): how often, how long it rests, joined gaps and the fill.
 pub(in super::super) fn pen_rows(
     ui: &mut Ui,
     id: OperationId,
@@ -11,7 +44,6 @@ pub(in super::super) fn pen_rows(
 ) -> bool {
     let k = p.kind;
     let unit = len_unit(ui);
-    let mut lift = p.lift.unwrap_or(dflt(k, Setting::Lift));
     let mut repeat = p.repeat.map_or(dflt(k, Setting::Repeat), f64::from);
     let mut dwell = p.dwell.unwrap_or(dflt(k, Setting::Dwell));
     let mut join_on = p.join.is_some();
@@ -34,10 +66,8 @@ pub(in super::super) fn pen_rows(
     };
     let join_tip = tr("When the next stroke starts this close to where the last one ended, the pen stays down and draws a short line across instead of lifting. Saves time with single-line text and dashed lines; the marks it leaves are as long as the gap");
     let times = tr_n(p.repeat.unwrap_or(1) as u64, "time", "times");
-    let (lift_set, has_lines) = (p.lift.is_some(), opkind::shows(k, Setting::HatchLines, p));
+    let has_lines = opkind::shows(k, Setting::HatchLines, p);
     for s in [
-        Setting::Depth,
-        Setting::Lift,
         Setting::Repeat,
         Setting::Dwell,
         Setting::Join,
@@ -46,15 +76,6 @@ pub(in super::super) fn pen_rows(
         rec(s);
     }
     let out = card_section("op_pen", id, lmin)
-        .setting(k, Setting::Depth, tr("Pen down"), &mut p.depth)
-        .tip(tr("How far below Z0 the pen goes. 0 puts the tip on the paper; a spring-loaded pen holder can go a little lower to press"))
-        .unit(tr_f("{unit} below Z0", &[("unit", &unit)]))
-        .setting(k, Setting::Lift, tr("Pen up"), &mut lift)
-        .tip(tr("How high the pen lifts between strokes. A small lift saves time; it must clear the paper and anything on it"))
-        .unit(tr_f("{unit} above Z0", &[("unit", &unit)]))
-        .reset(dflt(k, Setting::Lift))
-        .overridden(lift_set)
-        .reset_tip(tr("Back to 2 mm"))
         .setting(k, Setting::Repeat, tr("Repeat"), &mut repeat)
         .tip(tr("How many times the whole drawing is gone over: a darker, more even line from a thin or dry pen. Passes that do not line up exactly make the line a little wider"))
         .unit(times)
@@ -81,12 +102,6 @@ pub(in super::super) fn pen_rows(
         .check("hatch", tr("Fill closed shapes with lines"), &mut fill)
         .tip(tr("Draws parallel lines across every closed shape, as close together as the pen's line width unless you set it. A shape inside another is left empty"))
         .show(ui);
-    let lift_key = Setting::Lift.name();
-    if out.reset(&lift_key) {
-        p.lift = None;
-    } else if out.changed(&lift_key) {
-        p.lift = Some(lift);
-    }
     if out.changed(Setting::Repeat.name()) {
         let (lo, hi) = opkind::range(k, Setting::Repeat);
         p.repeat = Some(repeat.round().clamp(lo, hi) as u32);

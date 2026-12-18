@@ -310,6 +310,7 @@ impl App {
         let frame_start = std::time::Instant::now();
         let mut areas = usage::Areas::default();
         let ctx = &root.ctx().clone();
+        usage::input(ctx);
         self.canvas.solo_op = self
             .canvas
             .solo_op
@@ -626,7 +627,7 @@ impl App {
             self.ui.want_quit = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        usage::input(ctx, &areas);
+        usage::set_areas(areas);
         usage::take_crashes();
         usage::sample(self);
         usage::frame(frame_start.elapsed().as_micros().min(u128::from(u32::MAX)) as u32);

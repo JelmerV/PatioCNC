@@ -149,7 +149,8 @@ Evidence:
 ```text
 Scope:       The recorder in the app and its hooks at the seven choke points; nothing is written or sent.
 Owns:        gui/src/usage.rs, gui/src/lints/ (one new lint); hook lines in gui/src/app/{actions,edit,chrome,generate}.rs,
-             gui/src/{jobs,main,crash}.rs; docs/architecture/modules.md (one row)
+             gui/src/{jobs,main,crash}.rs; the surface and name lines in gui/src/{commands,csd}.rs, canvas/{mod,palette}.rs;
+             docs/architecture/modules.md (one row)
 Depends on:  UM1
 Plan:        docs/plans/usage.md#um2--hooks-and-the-sampler
 Acceptance:  GUI tests: running an action records it with its surface; a refused edit records the variant; a job records its

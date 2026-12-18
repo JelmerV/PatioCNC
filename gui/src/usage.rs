@@ -35,6 +35,8 @@ struct Recorder {
     hist: Histogram,
     /// A drag under way, and the part of the window it started in.
     drag: Option<&'static str>,
+    /// The parts of the window as the previous frame laid them out ([`set_areas`]).
+    areas: Areas,
     /// When the last scroll and zoom were seen: a pause longer than [`GESTURE_GAP`] starts a new one.
     scrolled: Option<Instant>,
     zoomed: Option<Instant>,
@@ -58,6 +60,7 @@ fn start_with(capacity: usize) {
             prev: None,
             hist: Histogram::default(),
             drag: None,
+            areas: Areas::default(),
             scrolled: None,
             zoomed: None,
         })
@@ -69,6 +72,7 @@ fn start_with(capacity: usize) {
 pub fn start() {
     if !cfg!(debug_assertions) {
         start_with(CAPACITY);
+        own_crashes();
     }
 }
 
@@ -76,6 +80,13 @@ pub fn start() {
 #[cfg(test)]
 pub fn start_for_test() {
     start_with(CAPACITY);
+}
+
+/// [`start_for_test`], and this thread takes the worker crashes.
+#[cfg(test)]
+pub fn start_for_test_with_crashes() {
+    start_with(CAPACITY);
+    own_crashes();
 }
 
 /// Stops recording and drops what was not taken.
@@ -98,7 +109,12 @@ pub fn record(e: Event) {
             if let Some(rec) = r.as_mut() {
                 let t = rec.start.elapsed().as_millis() as u64;
                 match e {
-                    Event::Action { refused: false, .. } => rec.actions_run += 1,
+                    // opening or closing the palette is not running something from it
+                    Event::Action {
+                        refused: false,
+                        action,
+                        ..
+                    } if action.as_str() != "Palette" => rec.actions_run += 1,
                     Event::Edit {
                         outcome: patiocnc_core::usage::EditOutcome::Changed,
                     } => rec.edits_changed += 1,
@@ -174,12 +190,25 @@ impl Areas {
 /// A scroll or zoom after a pause this long is a new one.
 const GESTURE_GAP: std::time::Duration = std::time::Duration::from_millis(400);
 
+/// Keeps the parts of the window this frame laid out, for the clicks of the next frame ([`input`]).
+pub fn set_areas(areas: Areas) {
+    REC.with(|r| {
+        if let Some(rec) = r.borrow_mut().as_mut() {
+            rec.areas = areas;
+        }
+    });
+}
+
 /// Records this frame's clicks, drags, scrolls and zooms with the part of the window each happened in. Never a position,
 /// never a key. Free when off.
-pub fn input(ctx: &egui::Context, areas: &Areas) {
-    if !is_on() {
+///
+/// Called at the start of the frame: the click landed on what the person saw, the previous frame's panels
+/// ([`set_areas`]) and floating windows. At the end, a menu the click itself opened would already cover the spot.
+pub fn input(ctx: &egui::Context) {
+    let Some(areas) = REC.with(|r| r.borrow().as_ref().map(|rec| rec.areas)) else {
         return;
-    }
+    };
+    let areas = &areas;
     // positions first, inside egui's input lock; the parts of the window after it (finding a floating window reads egui's
     // memory, which must not be locked inside the input)
     let mut found: [Option<(Gesture, Pos2)>; 8] = [None; 8];
@@ -233,7 +262,8 @@ pub fn input(ctx: &egui::Context, areas: &Areas) {
     }
     let origin_area = origin.map(|p| areas.at(ctx, p));
     let now = Instant::now();
-    let here = hover.map_or("other", |p| areas.at(ctx, p));
+    // where the pointer is, only when a scroll, a zoom or a drag needs it (finding a floating window locks egui's memory)
+    let here = || hover.map_or("other", |p| areas.at(ctx, p));
     let (drag_start, drag_end, new_scroll, new_zoom) = REC.with(|r| {
         let mut r = r.borrow_mut();
         let Some(rec) = r.as_mut() else {
@@ -241,7 +271,7 @@ pub fn input(ctx: &egui::Context, areas: &Areas) {
         };
         let start = match (rec.drag, dragging) {
             (None, true) => {
-                let a = origin_area.unwrap_or(here);
+                let a = origin_area.unwrap_or_else(here);
                 rec.drag = Some(a);
                 Some(a)
             }
@@ -279,10 +309,10 @@ pub fn input(ctx: &egui::Context, areas: &Areas) {
         put(Gesture::DragEnd, a);
     }
     if new_scroll {
-        put(Gesture::Scroll, here);
+        put(Gesture::Scroll, here());
     }
     if new_zoom {
-        put(Gesture::Zoom, here);
+        put(Gesture::Zoom, here());
     }
 }
 
@@ -302,6 +332,9 @@ pub fn action_code(id: ActionId) -> Code {
 /// Records that `id` was asked for from `surface` (refused: it could not run), and makes it the action later messages
 /// are attributed to.
 pub fn action(id: ActionId, surface: Surface, refused: bool) {
+    if !is_on() {
+        return;
+    }
     let code = action_code(id);
     record(Event::Action {
         action: code,
@@ -522,7 +555,7 @@ pub fn crash(main: bool, file: Option<Code>, line: u32) {
         file.unwrap_or(Code::new("unknown")),
         line,
     );
-    if main && is_on() {
+    if main && is_on_in_hook() {
         record(Event::Crash {
             thread: e.0,
             file: e.1,
@@ -539,9 +572,29 @@ pub fn crash(main: bool, file: Option<Code>, line: u32) {
     }
 }
 
-/// Records the worker crashes reported since the last frame (one atomic load when there are none).
+/// The thread that records the worker crashes: the UI thread of the window (`start`), or a test that asks.
+static CRASH_OWNER: Mutex<Option<std::thread::ThreadId>> = Mutex::new(None);
+
+fn own_crashes() {
+    if let Ok(mut o) = CRASH_OWNER.lock() {
+        *o = Some(std::thread::current().id());
+    }
+}
+
+/// [`is_on`] for the panic hook: never panics, even while the recorder is borrowed or the thread is ending.
+fn is_on_in_hook() -> bool {
+    REC.try_with(|r| r.try_borrow().is_ok_and(|r| r.is_some()))
+        .unwrap_or(false)
+}
+
+/// Records the worker crashes reported since the last frame (one atomic load when there are none). Only the recording
+/// thread that owns them takes them ([`CRASH_OWNER`]): in a test process, other tests' frames leave them alone.
 pub fn take_crashes() {
-    if !CRASHED.swap(false, Ordering::AcqRel) || !is_on() {
+    if !CRASHED.load(Ordering::Acquire) || !is_on() {
+        return;
+    }
+    let owner = CRASH_OWNER.lock().ok().and_then(|o| *o);
+    if owner != Some(std::thread::current().id()) || !CRASHED.swap(false, Ordering::AcqRel) {
         return;
     }
     let crashes: Vec<_> = match CRASHES.lock() {

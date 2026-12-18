@@ -38,12 +38,15 @@ impl App {
         r: Result<patiocnc_core::commands::Outcome<T>, patiocnc_core::document::edit::EditError>,
     ) -> Option<T> {
         use patiocnc_core::usage::{edit_error_code, EditOutcome, Event};
-        let outcome = match &r {
-            Ok(o) if o.changed.any() => EditOutcome::Changed,
-            Ok(_) => EditOutcome::NoOp,
-            Err(e) => EditOutcome::Refused(edit_error_code(e)),
-        };
-        crate::usage::record(Event::Edit { outcome });
+        // a tool's preview applies on a scratch copy: that is no edit of the person's
+        if !self.canvas.previewing {
+            let outcome = match &r {
+                Ok(o) if o.changed.any() => EditOutcome::Changed,
+                Ok(_) => EditOutcome::NoOp,
+                Err(e) => EditOutcome::Refused(edit_error_code(e)),
+            };
+            crate::usage::record(Event::Edit { outcome });
+        }
         let o = r.ok()?;
         if o.changed.any() {
             self.after_edit(&o.changed);
@@ -53,9 +56,11 @@ impl App {
 
     /// The reactions to an edit made straight on `self.doc` by a function that has only the document (Align, Trim).
     pub fn after_doc_edit(&mut self) {
-        crate::usage::record(patiocnc_core::usage::Event::Edit {
-            outcome: patiocnc_core::usage::EditOutcome::Changed,
-        });
+        if !self.canvas.previewing {
+            crate::usage::record(patiocnc_core::usage::Event::Edit {
+                outcome: patiocnc_core::usage::EditOutcome::Changed,
+            });
+        }
         self.after_edit(&Changed {
             drawing: true,
             rest: true,

@@ -374,7 +374,7 @@ fn nothing_is_recorded_when_off() {
 
 #[test]
 fn a_worker_crash_waits_for_the_next_frame() {
-    start_for_test();
+    start_for_test_with_crashes();
     let file = Code::source_location("/home/someone/PatioCNC/gui/src/trace.rs");
     std::thread::spawn(move || crash(false, file, 12))
         .join()
@@ -388,6 +388,92 @@ fn a_worker_crash_waits_for_the_next_frame() {
             line: 12
         }),
         "{ev:?}"
+    );
+    stop();
+}
+
+/// An app with one rectangle, selected.
+fn app_with_rect() -> App {
+    let mut a = App::new(None);
+    a.edit(None, |d| {
+        d.loops.clear();
+        d.loops.push(patiocnc_core::shapes::new_rect(
+            [0.0, 0.0],
+            [10.0, 4.0],
+            0.0,
+            None,
+        ));
+        patiocnc_core::ids::normalize(d);
+    });
+    a.doc
+        .set_selection([a.doc.data().loops[0].id].into_iter().collect());
+    a
+}
+
+fn window_events(ev: &[Event]) -> Vec<(&str, Phase)> {
+    ev.iter()
+        .filter_map(|e| match e {
+            Event::ToolWindow { window, phase } => Some((window.as_str(), *phase)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_tool_preview_is_not_an_edit_and_closing_after_it_is_a_cancel() {
+    start_for_test();
+    let ctx = egui::Context::default();
+    let mut a = app_with_rect();
+    let mut t = 0.0;
+    frame(&ctx, &mut a, &mut t, vec![]);
+    let _ = events();
+    a.tools.array.open = true;
+    frame(&ctx, &mut a, &mut t, vec![]);
+    a.tools.array.rows = 3.0;
+    frame(&ctx, &mut a, &mut t, vec![]);
+    assert!(!a.canvas.ghost.loops.is_empty(), "the preview ran");
+    a.tools.array.open = false;
+    frame(&ctx, &mut a, &mut t, vec![]);
+    let ev = events();
+    assert!(
+        !ev.iter().any(|e| matches!(e, Event::Edit { .. })),
+        "{ev:?}"
+    );
+    assert_eq!(
+        window_events(&ev),
+        vec![("array", Phase::Opened), ("array", Phase::Cancelled)]
+    );
+    stop();
+}
+
+#[test]
+fn a_tool_applied_from_its_window_is_an_edit_and_closing_after_it_is_applied() {
+    start_for_test();
+    let ctx = egui::Context::default();
+    let mut a = app_with_rect();
+    let mut t = 0.0;
+    frame(&ctx, &mut a, &mut t, vec![]);
+    let _ = events();
+    a.tools.array.open = true;
+    a.tools.array.rows = 2.0;
+    frame(&ctx, &mut a, &mut t, vec![]);
+    assert!(a.run_tool("array", |a| a.array_selection()));
+    a.tools.array.open = false;
+    frame(&ctx, &mut a, &mut t, vec![]);
+    let ev = events();
+    assert!(
+        ev.iter().any(|e| matches!(
+            e,
+            Event::Edit {
+                outcome: EditOutcome::Changed,
+                ..
+            }
+        )),
+        "{ev:?}"
+    );
+    assert_eq!(
+        window_events(&ev),
+        vec![("array", Phase::Opened), ("array", Phase::Applied)]
     );
     stop();
 }

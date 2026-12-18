@@ -12,7 +12,7 @@ The GUI draws, reads the mouse and keyboard, and calls core functions. If you fi
 changes the project inside a drawing function, it probably belongs in core.
 
 
-Follow a change through [document and geometry](document.md), [planning and independent verification](cam.md), then the [core and GUI module map](modules.md).
+Follow a change through [document and geometry](document.md), [planning and independent verification](cam.md) (what generation reports and how it stops: [diagnostics and cancellation](diagnostics.md)), then the [core and GUI module map](modules.md).
 
 ## How a change reaches the machine
 

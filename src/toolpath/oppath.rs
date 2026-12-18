@@ -10,8 +10,9 @@ use std::sync::Arc;
 
 /// Cancellation flag checked by strategies in long preparation loops, and by every stage before it publishes anything.
 ///
-/// A generation that sees it set returns [`GenError::Cancelled`] and leaves nothing behind: no cache entry computed while it was
-/// set, and no output. [`Cancel::after_checks`] trips it at a chosen check, so tests and measurements can cancel at every point
+/// A generation that sees it set returns [`GenError::Cancelled`] and leaves nothing behind: no output, and no cache entry whose
+/// computation saw the flag or finished after its thread saw it (a complete prepare that raced a cancellation on another thread
+/// may stay cached: it is valid). [`Cancel::after_checks`] trips it at a chosen check, so tests and measurements can cancel at every point
 /// a generation looks.
 #[derive(Clone)]
 pub struct Cancel(Arc<Flag>);

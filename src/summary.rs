@@ -741,17 +741,22 @@ mod tests {
         let mut whole = out.clone();
         add_header(&mut whole, &d, Units::Metric, false);
         let mut never = out.clone();
+        let total = std::cell::Cell::new(0);
         assert!(add_header_until(
             &mut never,
             &d,
             Units::Metric,
             false,
-            &|| false
+            &|| {
+                total.set(total.get() + 1);
+                false
+            }
         ));
         assert_eq!(never.lines, whole.lines);
         assert_eq!(never.source, whole.source);
+        assert!(total.get() > 1, "the header never looks at the flag");
         // stopped at each look it makes: before the reading, and between the parts of the summary
-        for after in 0..5 {
+        for after in 0..total.get() {
             let looks = std::cell::Cell::new(0);
             let mut part = out.clone();
             let stop = || {

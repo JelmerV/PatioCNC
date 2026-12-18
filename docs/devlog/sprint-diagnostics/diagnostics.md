@@ -40,7 +40,7 @@ step 2 was left out: #206 (another session) bounds `to_fixed_exact` already.
 | 3 | `0f380e8` | REQUEST_CHANGES on `1956879` (`mod.rs` over its size budget), APPROVE after the correction | nextest 2331 passed; shared-process run ok; CI green |
 | 4 | `e01afdf` | APPROVE | nextest 2337 passed; shared-process run ok; CI green; CLI output identical to `main` on 20 inputs |
 | 5 | `520e923` | APPROVE (optional items: summary test swept 5 of 6 looks, fixed in step 6; `finish_pass` allow) | nextest 2343 passed; shared-process run ok; CI green |
-| 6 | | in review | |
+| 6 | `61be3c8` | REQUEST_CHANGES on `92ae1cf` (clippy `map_or_identity` on the CI toolchain; "every check" overstated), APPROVE after the correction | nextest 2343 passed; shared-process run ok; CI green; CLI identical to `main` on 17 sample projects |
 
 ## Inventory
 

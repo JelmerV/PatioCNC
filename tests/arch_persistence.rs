@@ -523,13 +523,13 @@ fn project_wide_air_cut_moves_onto_every_operation_on_load() {
     );
     v["data"]["job"]["air"] = json!(true);
     let f = load_project(&v.to_string()).unwrap();
-    assert!(!f.data.job.air, "the project switch is cleared");
     assert!(
         f.data.ops.iter().all(|o| o.p.air),
         "each operation is an air cut"
     );
     let out = value(&save_project(&f).unwrap());
-    assert_eq!(out["data"]["job"]["air"], json!(false));
+    // the model has no project switch (slice 8.4): nothing writes it again
+    assert_eq!(out["data"]["job"].get("air"), None);
     assert!(out["data"]["ops"]
         .as_array()
         .unwrap()

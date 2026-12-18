@@ -1,6 +1,6 @@
 //! Toolpath and G-code generation. This is a direct port of the browser app's `build()`
 //! so the two produce the same output for the same project.
-use crate::i18n::{tr, tr_f, tr_n};
+use crate::i18n::tr_n;
 use crate::model::*;
 pub use crate::post::{number_lines, stop_message};
 use crate::post::{Post, PropValue, ToolChangeMode};
@@ -15,6 +15,7 @@ pub mod note;
 pub mod oppath;
 mod pipeline;
 mod plan;
+mod sanity;
 mod strategy;
 
 pub use cache::{op_key, op_keys, Cache, CacheStats, OpKey};
@@ -272,11 +273,18 @@ fn to_fixed_exact(v: f64, dec: usize) -> f64 {
     }
     let neg = v < 0.0;
     let s = format!("{:.40}", v.abs());
-    let (ip, fp) = s.split_once('.').unwrap();
+    let (ip, fp) = s.split_once('.').unwrap_or((&s, ""));
     let mut digits = String::from(ip);
-    digits.push_str(&fp[..dec]);
-    let next = fp.as_bytes()[dec];
-    let mut n: u128 = digits.parse().unwrap();
+    // Beyond the 40 decimals written, or more digits than a u128 holds (39), the number has more precision asked of it than
+    // a double carries: the formatted decimal rounds it (half to even, which differs from half up only on an exact tie far
+    // below a double's precision). Post output asks for at most 9 decimals and never comes here.
+    let (Some(tail), Some(&next)) = (fp.get(..dec), fp.as_bytes().get(dec)) else {
+        return format!("{:.*}", dec, v).parse().unwrap_or(v);
+    };
+    digits.push_str(tail);
+    let Ok(mut n) = digits.parse::<u128>() else {
+        return format!("{:.*}", dec, v).parse().unwrap_or(v);
+    };
     if next >= b'5' {
         n += 1;
     }
@@ -473,46 +481,6 @@ impl ToolGeo {
         }
         self.r
     }
-}
-
-/// Numbers no machine could use: a damaged or hand-edited project file can hold them, and they would make the generator run for
-/// hours, use all the memory or write infinite times. They are refused with a message instead.
-fn sanity(data: &ProjectData) -> Result<(), String> {
-    let ok = |v: f64, max: f64| v.is_finite() && v.abs() <= max;
-    let st = &data.stock;
-    if !(ok(st.w, 1e5) && ok(st.h, 1e5) && ok(st.t, 1e5)) {
-        return Err(tr("The stock size is out of range (up to 100 m).").into());
-    }
-    if !ok(data.job.safe, 1e4) {
-        return Err(tr("The safe Z is out of range.").into());
-    }
-    for t in &data.tools {
-        if !(ok(t.dia, 1e3)
-            && ok(t.pd, 1e4)
-            && ok(t.so, 1e4)
-            && ok(t.feed, 1e6)
-            && ok(t.plunge, 1e6)
-            && ok(t.rpm, 1e6))
-        {
-            return Err(tr_f(
-                "Tool {v}: a value is out of range.",
-                &[("v", &(if t.name.is_empty() { &t.id } else { &t.name }))],
-            ));
-        }
-    }
-    if data
-        .loops
-        .iter()
-        .any(|l| l.pts.iter().any(|v| !ok(*v as f64, 1e9)))
-    {
-        return Err(tr("A shape has a point far outside any work area.").into());
-    }
-    for o in &data.ops {
-        if !ok(o.p.depth, 1e4) {
-            return Err(tr("An operation's depth is out of range.").into());
-        }
-    }
-    Ok(())
 }
 
 /// The sentence of a failure, `Cancelled` when cancelled: for the callers that still want a string.
@@ -881,6 +849,15 @@ pub(crate) mod tests {
         assert_eq!(num(to_fixed(-0.0001, 3)), "0");
         assert_eq!(num(5.0), "5");
         assert_eq!(num(0.5), "0.5");
+    }
+    /// More decimals than the exact path writes, or more digits than its integer holds, used to panic.
+    #[test]
+    fn to_fixed_is_total_at_extreme_precision() {
+        assert_eq!(to_fixed(1.0, 40), 1.0);
+        assert_eq!(to_fixed(0.1, 60), 0.1);
+        assert_eq!(to_fixed(1e21, 18), 1e21);
+        assert_eq!(to_fixed(-123456789.125, 35), -123456789.125);
+        assert_eq!(to_fixed(1e-45, 40), 0.0);
     }
     fn drill_project(depth: f64, pass: Option<f64>) -> ProjectData {
         let mut d = crate::shapes::blank_project().data;

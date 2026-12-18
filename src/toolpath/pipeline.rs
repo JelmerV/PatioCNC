@@ -18,8 +18,9 @@ use super::emit::{zero_offsets, zero_text, Em, ToolSt};
 use super::input::{self, OpEnv, OpInput, PlanEnv};
 use super::note::{Note, NoteCode, Unit};
 use super::oppath::{Cancel, GenError};
+use super::sanity::sanity;
 use super::strategy::{self, Prepared, Strategy};
-use super::{num, sanity, to_fixed, Move, TabMark};
+use super::{num, to_fixed, Move, TabMark};
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::{Machine, ProjectData, Tool, Units};
 use crate::opkind::Setting;
@@ -111,7 +112,7 @@ pub(super) fn new_emitter(
     let manual_spindle = caps.spindle == SpindleCtl::Manual;
     Em {
         ev: vec![],
-        cur: [ox, oy, data.job.initial_safe_z()],
+        cur: [ox, oy, data.job.safe],
         lf: None,
         time: 0.0,
         tc: 0.0,

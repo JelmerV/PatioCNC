@@ -40,7 +40,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `shapes::LinkedOffset` | Resolves an inset or outset from the current drawing by stable source ID. |
 | `arcs` | Fits runs of short cuts as arcs, on the numbers as the post writes them. |
 | `trim`, `cleanup` | Trim and Extend; Clean up for imported drawings. |
-| `imports`, `imports::passes` | Add a core decoder and one `FORMATS` entry for a new drawing, pixel image or mesh. Registration order breaks probe ties within a suffix. The first matching extension determines the dialog family. `PASSES` inspects immutable drawings in order and returns findings with optional previews. |
+| `imports`, `imports::passes` | Add a core decoder and one `FORMATS` entry for a new drawing, pixel image or mesh. Registration order breaks probe ties within a suffix. The first matching extension determines the dialog family. `PASSES` inspects immutable drawings in order and returns findings with optional previews; the joints pass runs only up to `MAX_JOINT_SHAPES` closed shapes, because the import waits for it. |
 | `svg`, `dxf`, `bitmap`, `text`, `linetext`, `backdrop` | Importers, font outlines, single-line text, the picture behind the drawing. |
 | `drawing_export` | Export of the 2D contours in millimetres. |
 | `joints`, `nest`, `surface` | Dogbones, finger joints and box plates; nesting on the stock; the Surface tool. |

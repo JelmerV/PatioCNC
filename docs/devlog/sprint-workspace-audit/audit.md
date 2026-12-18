@@ -381,6 +381,23 @@ Not quick, and why:
   each touch a file another PR was changing (#201), or need a new string in every locale.
 - **H2, H4, H5, H9–H11** need a design decision or a reproduction.
 
+### Fixed in the review follow-up
+
+The review of PRs 197–203 fixed these on branch `ai/fervent-darwin-tysme7`, each with a test that fails without it. P0-2 and P1-5
+followed the maintainer's decisions on the reviewer's recommendations:
+
+| Finding | Fix | Test |
+|---|---|---|
+| H7 | The air-cut summary row says the lowest move stays at least 2 mm above the stock, which holds for every depth (`air_lift`), instead of "10 mm above" | `the_air_cut_row_states_the_clearance_the_lowest_move_keeps` in `src/summary.rs` |
+| P2-10 | "Outside the machine" is one finding per operation that leaves the area, at its own first move out | `every_operation_outside_the_machine_area_is_named` in `src/checks/tests.rs` |
+| H10 | No "open shape is skipped" for a Flute or Draw on an open line: both cut it (`OpKind::takes_open_shapes`) | `an_open_line_in_a_kind_that_follows_lines_is_not_reported_skipped` in `src/checks/tests/drawing.rs` |
+| P1-4 | The eye's tooltip says a hidden operation is still exported | a wording change; no test |
+| P0-2 (the finding half) | An end mill (flat, ball, bull nose) with no cutting length set raises the too-deep finding past three diameters, asking to check the flutes or set the length. Seeding the starter tools with real lengths, which changes G-code, stays open | `an_end_mill_with_no_cutting_length_is_asked_about_past_three_diameters` in `src/checks/tests.rs` |
+| P1-5 | *Before you export*: Review warnings is the primary button; Export anyway is a plain one | `the_export_question_leads_to_the_warnings` in `gui/src/checkui.rs` |
+
+It also corrected the P1-1 fix: with 40 points for the buttons' row the window came out 2 points too tall at 1354 × 640 and its
+top went under the program's header. The dialog audit now reports a window that starts under the header.
+
 ## Pending a real person
 
 None of these blocks U0's agent part. They stay open in the [kit](human-kit.md):

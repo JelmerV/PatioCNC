@@ -31,7 +31,7 @@ Core tests are in `tests/arch_persistence.rs` and its submodules; app tests in `
 
 | id | Rule | Old shape | Read as | Where | Test |
 |---|---|---|---|---|---|
-| L-PROJ-01 | Air cut (P04) | `job.air: true` | `air` on every operation, `job.air` cleared; saved as `"air": false` | `persistence::compat::air_cut_onto_operations` | `arch_persistence::old_air_cut` (G1, fixture `tests/fixtures/old-project/air_cut_job.project.json`); `app::tests::persistence::g1e_*` |
+| L-PROJ-01 | Air cut (P04) | `job.air: true` | `air` on every operation, read from the file's text; the model has no project switch and saving writes no `job.air` (M21) | `persistence::compat::air_cut_onto_operations` | `arch_persistence::old_air_cut` (G1, fixture `tests/fixtures/old-project/air_cut_job.project.json`); `app::tests::persistence::g1e_*` |
 | L-PROJ-02 | Job dialect (P05) | no `data.machine`, `job.post` or `job.numbered` (any value but `null`; a job whose old keys cannot be read, such as a key given twice, counts too: the rule fails closed) | a machine copy without a post: export is refused until a machine is chosen | `persistence::compat::machine_for_job_dialect` (`Probe::job_names_a_dialect`) | `arch_persistence::a_job_dialect_*`; `arch_persistence::compat::*`; `app::tests::persistence::g7_*` |
 | L-PROJ-03 | Tab anchors by shape index | `tabPts[].l` without `s` | evenly spaced tabs, with a note naming the operation in the load report (`persistence::Note::OldTabs`) | `persistence::compat` (`even_tabs_for_lost_anchors`, `Probe::old_tab_ops`, `old_tab_note`; `machines` re-exports the last two) | `arch_persistence::old_positional_tabs_*` (G2); `arch_persistence::report::*` |
 | L-PROJ-04 | `ops` alias (kept: decision M17) | a shape's `"ops"` | `"op"`, written back as `"op"`; a shape with both is refused | `model::LoopData::ops` | `arch_persistence::gaps::g4_*` |
@@ -52,14 +52,6 @@ Pinned as they are, to decide in later slices (each a `// characterization:` com
 - **Recovery skips the text rules** (G7). A recovery snapshot holds its project as a `ProjectFile`, so the rules that read the file's
   text (P05, tab anchors) never see it. A snapshot whose project keeps the dialect in `job.post` recovers with the default machine
   (GRBL) and no note, while the same project opened as a file cannot export. Snapshots this version writes are not affected.
-- **Directly constructed air cuts** (C01, G1, Ext 8.4). Import always clears `job.air`. The G1 fixture's program starts at Z5, then
-  rapids up to Z15 and feeds down to Z7. Saving writes `"air":false` on the job and `true` on each operation. Reopening regenerates the same
-  text. The profile lift is the greater of 10 mm and depth + 2 mm. The independent replay test includes the 8 mm boundary.
-  Direct callers can still set `Job.air`. The G1 fixture's program then starts at Z15 even when every operation already
-  requests air. Ignoring
-  the flag with the operation switches off would lower the feed from Z7 to Z−3 and lose the air warnings. That
-  override stays in `OpEnv` and its cache key; every read goes through `OpParams::runs_in_air`, `Job::runs_in_air` and
-  `Job::initial_safe_z`. Removing it is the open part of slice 8.4 ([plan](plans/persistence.md)).
 - **Machine index versions** (M06, G11). `Store::load` reads a `v: 1` index; a backup holding it is refused on restore.
 - **Settings presets** (G9). One invalid operation preset makes the whole `settings.json` unreadable: it is kept aside and every
   setting falls back to its default.

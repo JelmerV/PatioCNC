@@ -66,7 +66,7 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     // the historical shapes, translated once here (`compat`, each rule a row in docs/legacy.md): the rules that read the text read
     // it through one probe
     let probe = compat::Probe::read(json);
-    compat::air_cut_onto_operations(&mut f.data);
+    compat::air_cut_onto_operations(&mut f.data, &probe);
     compat::machine_for_job_dialect(&mut f.data, &probe);
     validate_and_normalize(&mut f.data);
     shapes::linked::refresh(&mut f.data);

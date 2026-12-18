@@ -40,9 +40,9 @@ pub enum Category {
     Tool,
     /// The shapes themselves (open, too small, self-touching, linked).
     Geometry,
-    /// The stock: its size, thickness or zero.
+    /// The stock: its size, thickness, zero or clamps (edited in the Stock panel).
     Stock,
-    /// The machine: its work area, travel, limits, clamps.
+    /// The machine: its work area, travel and limits.
     Machine,
     /// The post processor or its properties.
     Post,
@@ -661,7 +661,7 @@ impl Serialize for Value {
 
 /// The serialized form external consumers read: stable ids, never the translated text alone. `setting` is the `opkind::Setting`
 /// name, pinned by `tests/diagnostics.rs`.
-/// Fields without a value are left out; `op` is 1-based like the text.
+/// Every field is always written: context fields without a value are `null` (or `[]`); `op` is 1-based like the text.
 impl Serialize for Note {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let c = self.context();
@@ -774,6 +774,10 @@ mod tests {
         assert_eq!(j["setting"], "TabHeight");
         assert_eq!(j["values"][0]["unit"], "mm");
         assert_eq!(j["text"], "tabs too high.");
+        // the documented shape: every field present, absent context `null` or `[]`
+        assert_eq!(j.as_object().map(|o| o.len()), Some(16));
+        assert!(j["operation"].is_null() && j["post_line"].is_null());
+        assert_eq!(j["shapes"], serde_json::json!([]));
 
         let id = OperationId::from_wire(7).unwrap();
         let e = Note::error(NoteCode::NoTool, "x").for_op(0, id);

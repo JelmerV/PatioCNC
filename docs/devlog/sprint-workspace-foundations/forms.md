@@ -31,7 +31,7 @@ Each PR is based on the previous one's branch; the first targets `main`. Merge i
 | 4 | U3a/Ext 7d: the main card rows | `ai/workspace-foundations-card` | 3 | – | in progress |
 | 5 | U3a/Ext 7d: the other card families and the multi-operation card; the pixel-width helpers deleted | `ai/workspace-foundations-families` | 4 | – | planned |
 | 6 | U3a: width proof and the inspector width | `ai/workspace-foundations-width` | 5 | – | implemented |
-| 7 | U3a/U3b on the card: sections, progressive disclosure, the operation state | `ai/workspace-foundations-sections` | 6 | – | planned |
+| 7 | U3a/U3b on the card: sections, progressive disclosure, the operation state | `ai/workspace-foundations-sections` | 6 | – | implemented |
 
 U1b moved to second place because it was finished first and shares no file with the forms work except the locales and this log.
 
@@ -122,6 +122,24 @@ Newest last. Each entry names the commit it is about.
   it now sets it and checks an Advanced row was drawn (64 sections, not 47, all still passing). The table records the
   rendered text edge and margin beside the layout's line; each child process has its own settings folder;
   `csd::fit_tests` derive from `LEFT_W` and `RIGHT_W`; `fields::choice` documents its breakpoint.
+- **PR 7 (`ai/workspace-foundations-sections`).** On today's card list (not U3c's navigator). **Sections:** the card body
+  follows `opkind::section` with a heading per section that has rows (`fields::row::heading`, 12 points between sections,
+  heading face at the body size in the secondary colour; `cards/sections.rs` says which sections have rows, the relief's
+  steps counting as Path). The mixed row groups were split by section; the Advanced block is gone: each advanced row is in
+  its section, the switch follows the sections. Moved or relabelled: Cut (Path, after Depth), Ramp in (Entry; an inlay's
+  too), the finishing pass's steps (Depth, "Finishing steps"), corner relief (Path, "Corner relief" when the pocket has a
+  corner-clearing tool, which keeps the label "Corners" in Tool), a plug's piece (Shapes), the photo's tool, depth and
+  lines in their sections. `tests/data/op_card_rows.json` records arrays but its only reader compares sets, so the order
+  change leaves it untouched. **Disclosure:** the count and folding are unchanged (`opkind::advanced_on`/`folded`); a
+  V-carve's wall stock and floor cusp stay behind the switch even when set, as `opkind::folded` and the plan's acceptance
+  check say. The depth row notes "from stock top", "from stock top, cuts through" at the stock thickness (words only).
+  **State:** the header's second line has the `OpState` badge and the Air and Pause modes (`panels/opstate.rs`: sign,
+  word, hover text; a word without room gives way to its sign, the summary first), from `App::op_states` (memo in
+  `DocMemos`, keyed by edit, toolpath and checks versions, pending and failed). Warnings count once checked for the
+  toolpath on screen (main piece only); a failed generation makes every operation with something to cut an Error (the
+  message names no operation yet), one without shapes says Nothing to cut. `blocks_export` returns false: no finding
+  blocks export (maintainer decision; R4.1 may add a rule). Tests: `cards::rows_tests` (3, among them
+  `card_rows_follow_the_core_table` over every fixture case), `panels::opstate::tests` (5). Gallery: *Operation card*.
 
 ## Inspector width proof
 

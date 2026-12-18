@@ -11,6 +11,7 @@ use crate::theme::components::{self, Tone};
 use crate::theme::{self, button, icon, radius, space, type_scale};
 use eframe::egui::{self, Color32, RichText, Ui, Vec2};
 
+mod opcard;
 mod rows;
 
 /// Whether the gallery was asked for (read once).
@@ -153,6 +154,7 @@ fn page(ui: &mut Ui) {
                     components::badge(ui, name, tone);
                 }
             });
+            opcard::show(ui);
             components::section_header(ui, "Empty state");
             components::empty_state(ui, "No operations yet: add them in Operations.");
             components::section_header(ui, "Card and table");

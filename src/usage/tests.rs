@@ -7,6 +7,7 @@ fn st(t: u64, event: Event) -> Stamped {
 
 fn session() -> Session {
     Session::this_build(
+        0x1234_5678_9abc_def0,
         Day::from_ymd(2026, 12, 18).unwrap(),
         Renderer::Gpu,
         Code::new("en"),
@@ -437,7 +438,9 @@ fn kinds_write_their_names() {
     assert_eq!(serde_json::to_string(&k).unwrap(), r#"["outside","drill"]"#);
     let back: Kinds = serde_json::from_str(r#"["drill","outside"]"#).unwrap();
     assert_eq!(back, k);
-    assert!(serde_json::from_str::<Kinds>(r#"["laser"]"#).is_err());
+    // a kind from a newer build is left out, the line still reads
+    let newer: Kinds = serde_json::from_str(r#"["laser","drill"]"#).unwrap();
+    assert_eq!(newer.iter().collect::<Vec<_>>(), vec![OpKind::Drill]);
     // every kind has its own bit
     let all: Kinds = OpKind::ALL.into_iter().collect();
     assert_eq!(all.iter().count(), OpKind::ALL.len());
@@ -504,4 +507,170 @@ fn serialized_events_hold_only_codes_and_integers() {
         walk(&v, "event");
     }
     walk(&serde_json::to_value(session()).unwrap(), "session");
+}
+
+#[test]
+fn time_to_first_export_counts_from_the_start_of_the_session() {
+    let r = wire::Recording {
+        session: session(),
+        events: vec![
+            st(
+                5_000,
+                Event::Step {
+                    step: Code::new("design"),
+                },
+            ),
+            st(21_000, Event::FirstExport),
+        ],
+    };
+    let s = Summary::of([&r]);
+    assert_eq!(s.first_export_ms, vec![21_000]);
+    assert_eq!(s.duration_ms, 21_000);
+    assert_eq!(s.step_ms[&Code::new("design")], 16_000);
+}
+
+#[test]
+fn an_edit_of_its_own_ends_the_undo_attribution() {
+    let mirror = Code::new("MirrorX");
+    let r = wire::Recording {
+        session: session(),
+        events: vec![
+            st(
+                1_000,
+                Event::Action {
+                    action: mirror,
+                    surface: Surface::Menu,
+                    refused: false,
+                },
+            ),
+            // the action's own edit, in its frame
+            st(
+                1_010,
+                Event::Edit {
+                    outcome: EditOutcome::Changed,
+                },
+            ),
+            // a drag a second later
+            st(
+                2_000,
+                Event::Edit {
+                    outcome: EditOutcome::Changed,
+                },
+            ),
+            st(2_500, Event::Undo),
+        ],
+    };
+    assert!(Summary::of([&r]).undo_after.is_empty());
+    let mut kept = r.clone();
+    kept.events.remove(2);
+    assert_eq!(Summary::of([&kept]).undo_after.get(&mirror), Some(&1));
+}
+
+#[test]
+fn canvas_tools_and_windows_are_counted_apart() {
+    let r = wire::Recording {
+        session: session(),
+        events: vec![
+            st(
+                1,
+                Event::CanvasTool {
+                    tool: Code::new("array"),
+                    phase: Phase::Opened,
+                },
+            ),
+            st(
+                2,
+                Event::ToolWindow {
+                    window: Code::new("array"),
+                    phase: Phase::Cancelled,
+                },
+            ),
+        ],
+    };
+    let s = Summary::of([&r]);
+    assert_eq!(s.tools[&(false, Code::new("array"))], [1, 0, 0]);
+    assert_eq!(s.tools[&(true, Code::new("array"))], [0, 0, 1]);
+}
+
+#[test]
+fn a_damaged_header_takes_its_lines_with_it() {
+    let mut out = Vec::new();
+    wire::write_session(&mut out, &session());
+    wire::write_events(&mut out, &[st(1, Event::Undo)]);
+    // a header cut short, and a newer one whose version is no code: neither session's lines join the first
+    out.extend_from_slice(b"{\"session\":{\"schema\":1,\"run\":3\n{\"t\":2,\"e\":\"redo\"}\n");
+    out.extend_from_slice(
+        b"{\"session\":{\"schema\":7,\"version\":\"1.0 beta+x\"}}\n{\"t\":3,\"e\":\"redo\"}\n",
+    );
+    let (read, skipped) = wire::read(std::str::from_utf8(&out).unwrap());
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].events, vec![st(1, Event::Undo)]);
+    assert_eq!(skipped.bad_lines, 1);
+    assert_eq!(skipped.newer, vec![(7, Code::OVERFLOW)]);
+}
+
+#[test]
+fn a_session_past_midnight_is_joined_by_its_run() {
+    let mut late = session();
+    late.date = Day(late.date.0 + 1);
+    let other = Session {
+        run: 99,
+        ..session()
+    };
+    let parts = vec![
+        wire::Recording {
+            session: session(),
+            events: vec![st(1, Event::Undo)],
+        },
+        wire::Recording {
+            session: other,
+            events: vec![st(5, Event::Undo)],
+        },
+        wire::Recording {
+            session: late,
+            events: vec![st(2, Event::Redo)],
+        },
+    ];
+    let joined = wire::join_runs(parts);
+    assert_eq!(joined.len(), 2);
+    assert_eq!(joined[0].session, session());
+    assert_eq!(
+        joined[0].events,
+        vec![st(1, Event::Undo), st(2, Event::Redo)]
+    );
+    assert_eq!(joined[1].session.run, 99);
+}
+
+#[test]
+fn source_locations_keep_only_the_part_from_src() {
+    let cases = [
+        ("gui/src/main.rs", Some("src/main.rs")),
+        ("/home/alice/.cargo/registry/src/index.crates.io-6f17d22bba15001f/serde-1.0.229/src/de/mod.rs", Some("src/de/mod.rs")),
+        ("C:\\Users\\alice\\PatioCNC\\gui\\src\\app\\edit.rs", Some("src/app/edit.rs")),
+        ("/rustc/abc123/library/core/src/option.rs", Some("src/option.rs")),
+        ("/home/alice/notes/build.rs", Some("build.rs")),
+        ("mysrc/x.rs", Some("x.rs")),
+        ("src/a b.rs", None),
+        ("", None),
+    ];
+    for (file, want) in cases {
+        assert_eq!(
+            Code::source_location(file).map(Code::as_str),
+            want,
+            "{file}"
+        );
+    }
+}
+
+#[test]
+fn days_stay_within_the_years_a_file_name_holds() {
+    let last = Day::from_ymd(9999, 12, 31).unwrap();
+    assert_eq!(Day::from_unix_secs(u64::MAX), last);
+    assert_eq!(Day(i32::MAX).ymd(), (9999, 12, 31));
+    assert_eq!(Day::from_ymd(10_000, 1, 1), None);
+    assert_eq!(Day::from_compact(100_000_101), None);
+    assert_eq!(
+        Day::parse_file_name(&last.file_name().to_string()),
+        Some(last)
+    );
 }

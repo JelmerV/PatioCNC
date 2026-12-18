@@ -58,6 +58,32 @@ impl Code {
     }
 }
 
+impl Code {
+    /// The code of a panic's source location (`Location::file`): `\\` read as `/`, and only the part from the last `src/`
+    /// on (`gui/src/main.rs` becomes `src/main.rs`), so a path to a home folder or a registry checkout (which names the
+    /// user) never comes through. `None` when what is left is not a code. Kept once per distinct location, like
+    /// [`Code::intern`].
+    pub fn source_location(file: &str) -> Option<Code> {
+        let b = file.as_bytes();
+        let sep = |c: u8| c == b'/' || c == b'\\';
+        // the start of the last `src` followed by a separator, else the file name alone
+        let from = (0..b.len().saturating_sub(3))
+            .rev()
+            .find(|&i| &b[i..i + 3] == b"src" && sep(b[i + 3]) && (i == 0 || sep(b[i - 1])))
+            .or_else(|| b.iter().rposition(|c| sep(*c)).map(|i| i + 1))
+            .unwrap_or(0);
+        let tail = &b[from..];
+        if tail.len() > MAX_LEN {
+            return None;
+        }
+        let mut buf = [0u8; MAX_LEN];
+        for (d, s) in buf.iter_mut().zip(tail) {
+            *d = if *s == b'\\' { b'/' } else { *s };
+        }
+        Code::intern(std::str::from_utf8(&buf[..tail.len()]).ok()?)
+    }
+}
+
 impl std::fmt::Display for Code {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.0)

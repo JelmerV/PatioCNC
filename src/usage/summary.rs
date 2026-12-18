@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 /// An undo this soon after an action counts against that action ("it did not do what I expected").
 pub const UNDO_AFTER_MS: u64 = 5_000;
 
+/// An action's own edits are recorded in the frame it runs: an edit later than this is something else.
+pub const ACTION_EDIT_MS: u64 = 250;
+
 /// The actions that take a step back or forward: they are never "the action before the undo".
 const HISTORY_ACTIONS: [&str; 2] = ["Undo", "Redo"];
 
@@ -51,7 +54,7 @@ pub fn percentile(values: &[u32], p: u32) -> Option<u32> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Summary {
     pub sessions: u32,
-    /// The time from the first to the last event of each session, summed.
+    /// The time from the start of each session to its last event, summed.
     pub duration_ms: u64,
     pub active_ms: u64,
     /// Sessions that ended cleanly ([`Event::End`]).
@@ -82,8 +85,8 @@ pub struct Summary {
     pub refusals: BTreeMap<Code, u32>,
     pub files: BTreeMap<(FileKind, Code), Times>,
     pub posts: BTreeMap<Code, u32>,
-    /// Tools and windows: opened, applied, cancelled.
-    pub tools: BTreeMap<Code, [u32; 3]>,
+    /// Canvas tools (`false`) and tool windows (`true`) by name: opened, applied, cancelled.
+    pub tools: BTreeMap<(bool, Code), [u32; 3]>,
     pub crashes: BTreeMap<(Code, Code, u32), u32>,
     pub dropped: u64,
 }
@@ -101,9 +104,9 @@ impl Summary {
     /// Adds one session.
     pub fn add(&mut self, r: &Recording) {
         self.sessions += 1;
-        let start = r.events.first().map_or(0, |e| e.t);
+        // `t` counts from the start of the session, whatever was recorded first
         let end = r.events.last().map_or(0, |e| e.t);
-        self.duration_ms += end.saturating_sub(start);
+        self.duration_ms += end;
         // the step and when it began, for the time per step
         let mut step: Option<(Code, u64)> = None;
         let mut last_action: Option<(Code, u64)> = None;
@@ -139,24 +142,29 @@ impl Summary {
                 }
                 Event::FirstExport if !exported => {
                     exported = true;
-                    self.first_export_ms
-                        .push(t.saturating_sub(start).min(u64::from(u32::MAX)) as u32);
+                    self.first_export_ms.push(t.min(u64::from(u32::MAX)) as u32);
                 }
                 Event::FirstExport => {}
-                Event::CanvasTool { tool: name, phase }
-                | Event::ToolWindow {
-                    window: name,
-                    phase,
-                } => {
-                    self.tools.entry(name).or_default()[phase as usize] += 1;
+                Event::CanvasTool { tool, phase } => {
+                    self.tools.entry((false, tool)).or_default()[phase as usize] += 1;
+                }
+                Event::ToolWindow { window, phase } => {
+                    self.tools.entry((true, window)).or_default()[phase as usize] += 1;
                 }
                 Event::View3d { .. } | Event::Tour { .. } | Event::Onboarding { .. } => {}
                 Event::Preference { .. } => {}
-                Event::Edit { outcome } => match outcome {
-                    EditOutcome::Changed => self.edits_changed += 1,
-                    EditOutcome::NoOp => self.edits_no_op += 1,
-                    EditOutcome::Refused(c) => *self.edits_refused.entry(c).or_default() += 1,
-                },
+                Event::Edit { outcome } => {
+                    match outcome {
+                        EditOutcome::Changed => self.edits_changed += 1,
+                        EditOutcome::NoOp => self.edits_no_op += 1,
+                        EditOutcome::Refused(c) => *self.edits_refused.entry(c).or_default() += 1,
+                    }
+                    // an edit of its own (a drag on the canvas) later than the action's own edits: the next undo takes
+                    // that back, not the action
+                    if last_action.is_some_and(|(_, at)| t.saturating_sub(at) > ACTION_EDIT_MS) {
+                        last_action = None;
+                    }
+                }
                 Event::Undo => {
                     self.undos += 1;
                     if let Some((a, at)) = last_action {

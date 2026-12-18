@@ -27,7 +27,9 @@ use crate::opkind::OpKind;
 use serde::{Deserialize, Serialize};
 
 /// The version of the JSON-lines form this build writes. It rises when a field is removed or renamed, or a meaning changes;
-/// a reader skips a session of a newer schema and names it, never guesses.
+/// a reader skips a session of a newer schema and names it, never guesses. Adding an event variant or a field does not
+/// raise it: an older reader counts a line with an unknown event as unreadable and goes on (an unknown field is ignored, an
+/// unknown operation kind is left out of [`Kinds`]).
 pub const SCHEMA: u32 = 1;
 
 /// One recorded event with its time: milliseconds since the session started (never a wall-clock time).
@@ -125,6 +127,9 @@ impl FromIterator<OpKind> for Kinds {
     }
 }
 
+// one bit per kind: a 17th kind needs a wider set
+const _: () = assert!(OpKind::ALL.len() <= 16);
+
 fn kind_bit(k: OpKind) -> u32 {
     OpKind::ALL.iter().position(|x| *x == k).unwrap_or(0) as u32
 }
@@ -137,14 +142,12 @@ impl Serialize for Kinds {
 
 impl<'de> Deserialize<'de> for Kinds {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // a kind added after this build is left out, so the rest of the line still reads
         let names = Vec::<Code>::deserialize(d)?;
-        names
+        Ok(names
             .into_iter()
-            .map(|c| {
-                OpKind::parse(c.as_str())
-                    .ok_or_else(|| serde::de::Error::custom("an unknown operation kind"))
-            })
-            .collect()
+            .filter_map(|c| OpKind::parse(c.as_str()))
+            .collect())
     }
 }
 
@@ -318,6 +321,9 @@ impl Renderer {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Session {
     pub schema: u32,
+    /// A random number drawn when the session starts. A session that runs past midnight goes on in the next day's file
+    /// under a header with the same `run`, so a reader joins the parts ([`wire::join_runs`]). Not derived from the computer.
+    pub run: u64,
     pub date: Day,
     pub version: Code,
     pub os: Code,
@@ -332,6 +338,7 @@ pub struct Session {
 impl Session {
     /// A header for this build on this platform: version, OS and architecture filled in, the rest as given.
     pub fn this_build(
+        run: u64,
         date: Day,
         renderer: Renderer,
         language: Code,
@@ -340,6 +347,7 @@ impl Session {
     ) -> Self {
         Session {
             schema: SCHEMA,
+            run,
             date,
             version: Code::new(env!("CARGO_PKG_VERSION")),
             os: Code::new(std::env::consts::OS),

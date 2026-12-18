@@ -10,6 +10,9 @@ pub const MAX_DAYS: i32 = 90;
 /// The extension of a day file.
 pub const EXTENSION: &str = "jsonl";
 
+/// 9999-12-31, the last day a journal file name can hold: a later clock reads as this day.
+const LAST_DAY: Day = Day(2_932_896);
+
 /// A calendar day (UTC), counted in days since 1970-01-01. Written as the integer `YYYYMMDD`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Day(pub i32);
@@ -17,12 +20,12 @@ pub struct Day(pub i32);
 impl Day {
     /// The day of a time given in seconds since 1970-01-01 UTC.
     pub fn from_unix_secs(secs: u64) -> Day {
-        Day((secs / 86_400).min(i32::MAX as u64) as i32)
+        Day((secs / 86_400).min(LAST_DAY.0 as u64) as i32)
     }
 
     /// The day of a civil date; `None` for a date that does not exist.
     pub fn from_ymd(y: i32, m: u32, d: u32) -> Option<Day> {
-        if !(1..=12).contains(&m) || d == 0 || d > days_in_month(y, m) {
+        if !(0..=9999).contains(&y) || !(1..=12).contains(&m) || d == 0 || d > days_in_month(y, m) {
             return None;
         }
         // Howard Hinnant's days_from_civil
@@ -37,8 +40,8 @@ impl Day {
 
     /// The civil date of the day: year, month (1–12), day (1–31).
     pub fn ymd(self) -> (i32, u32, u32) {
-        // Howard Hinnant's civil_from_days
-        let z = self.0 + 719_468;
+        // Howard Hinnant's civil_from_days, on a day between year 0 and 9999
+        let z = self.0.clamp(-719_528, LAST_DAY.0) + 719_468;
         let era = z.div_euclid(146_097);
         let doe = z - era * 146_097;
         let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
@@ -53,7 +56,7 @@ impl Day {
     /// `YYYYMMDD` as an integer.
     pub fn compact(self) -> u32 {
         let (y, m, d) = self.ymd();
-        (y.clamp(0, 9999) as u32) * 10_000 + m * 100 + d
+        (y as u32) * 10_000 + m * 100 + d
     }
 
     pub fn from_compact(n: u32) -> Option<Day> {

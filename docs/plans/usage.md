@@ -1,6 +1,6 @@
 # Usage and performance monitoring
 
-**Status: approved in outline (2026-12-16); in progress.** UM1 (the core module `src/usage/`) is built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. No [decision](#decisions) is open: UM1 can be claimed.
+**Status: approved in outline (2026-12-16); in progress.** UM1 (the core module `src/usage/`) is built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. No [decision](#decisions) is open: UM2 is next.
 
 Once people use PatioCNC for real work, the questions change from "does it work" to "where do they get stuck, what is never used, and what is slow on their hardware". This plan records what the app is asked to do and how long it takes, without slowing the window, without a call in every file, and without ever holding what the user drew.
 

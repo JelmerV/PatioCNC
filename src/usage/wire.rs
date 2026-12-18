@@ -63,11 +63,22 @@ pub fn read(text: &str) -> (Vec<Recording>, Skipped) {
         if raw.is_empty() {
             continue;
         }
-        // A header of a newer schema may carry fields this build does not know: look at its schema number first.
-        if let Some((schema, version)) = newer_header(raw) {
-            skipped.newer.push((schema, version));
-            in_newer = true;
-            continue;
+        // A header of a newer schema may carry fields this build does not know: look at its schema number first. A header
+        // that cannot be read at all takes its session's lines with it, so they never join the session before.
+        if raw.starts_with(HEADER_START) {
+            match header(raw) {
+                Header::Newer(schema, version) => {
+                    skipped.newer.push((schema, version));
+                    in_newer = true;
+                    continue;
+                }
+                Header::Unreadable => {
+                    skipped.bad_lines += 1;
+                    in_newer = true;
+                    continue;
+                }
+                Header::Current => {}
+            }
         }
         match serde_json::from_str::<Line>(raw) {
             Ok(Line::Session { session }) => {
@@ -90,8 +101,17 @@ pub fn read(text: &str) -> (Vec<Recording>, Skipped) {
     (out, skipped)
 }
 
-/// For a session header line of a schema newer than [`SCHEMA`]: its schema number and version.
-fn newer_header(raw: &str) -> Option<(u32, Code)> {
+/// How every header line starts (`write_session` writes the `session` key first and alone).
+const HEADER_START: &str = "{\"session\":";
+
+enum Header {
+    Current,
+    Newer(u32, Code),
+    Unreadable,
+}
+
+/// A header line's schema: this build's (or older), a newer one with its version, or none that can be read.
+fn header(raw: &str) -> Header {
     #[derive(Deserialize)]
     struct Head {
         session: Probe,
@@ -99,13 +119,34 @@ fn newer_header(raw: &str) -> Option<(u32, Code)> {
     #[derive(Deserialize)]
     struct Probe {
         schema: u32,
-        version: Option<Code>,
+        // read as a plain value: a newer build may write a version this one would not take as a code
+        version: Option<serde_json::Value>,
     }
-    let h: Head = serde_json::from_str(raw).ok()?;
-    (h.session.schema > SCHEMA).then(|| {
-        (
+    match serde_json::from_str::<Head>(raw) {
+        Ok(h) if h.session.schema > SCHEMA => Header::Newer(
             h.session.schema,
-            h.session.version.unwrap_or(Code::OVERFLOW),
-        )
-    })
+            h.session
+                .version
+                .as_ref()
+                .and_then(serde_json::Value::as_str)
+                .and_then(Code::intern)
+                .unwrap_or(Code::OVERFLOW),
+        ),
+        Ok(_) if serde_json::from_str::<Line>(raw).is_ok() => Header::Current,
+        _ => Header::Unreadable,
+    }
+}
+
+/// Joins the parts of a session that ran past midnight (one per day file, each under a header with the same
+/// [`Session::run`]) into one recording, in the order given (read the day files oldest first). The first part's header
+/// stands for the whole.
+pub fn join_runs(parts: Vec<Recording>) -> Vec<Recording> {
+    let mut out: Vec<Recording> = Vec::new();
+    for p in parts {
+        match out.iter_mut().find(|r| r.session.run == p.session.run) {
+            Some(r) => r.events.extend(p.events),
+            None => out.push(p),
+        }
+    }
+    out
 }

@@ -1,6 +1,6 @@
 # Toolpath generation (`src/toolpath/`)
 
-Output reaches a real machine. Read [CAM and machine safety](../../docs/architecture/cam.md) first: its code layout, cache contracts and V-carve boundaries apply to every change here. The post engine (`src/post/`), the IR (`src/program.rs`) and the independent readers (`verify`, `replay`, `crosscheck`) follow the same page.
+Output reaches a real machine. Read [CAM and machine safety](../../docs/architecture/cam.md) first: its code layout, cache contracts and V-carve boundaries apply to every change here. The post engine (`src/post/`), the IR (`crates/patio-verify/src/program.rs`, re-exported as `program`) and the independent readers (`verify`, `replay`, `crosscheck`) follow the same page.
 
 - A strategy reads only its `OpInput` (`toolpath::tests::strategies_read_only_their_resolved_inputs`); `prepare` never reads `PlanEnv`. A new input must reach the cache keys in `cache.rs`.
 - Fail closed: refuse invalid geometry, settings or posts with a note; never substitute a default cut. Simulation and a successful readback are not machine validation.

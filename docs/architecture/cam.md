@@ -27,7 +27,8 @@ ProjectData ──► toolpath::generate ──► Program (IR: events) ──�
 or the posts (not even a number parser), so a mistake in the generator or a post cannot hide itself in the check. `crosscheck` gets
 the program's events from the generator, but pairs moves by order, never through the post's source map, which a broken post could
 get wrong. What the replay needs from the project (where the work zero is, how a stop line carries its message, a tool's name as a
-comment writes it) it works out itself; the move record it builds, like the generator, is plain data in `moves`. `tests/independence.rs`
+comment writes it) it works out itself; the move record it builds, like the generator, is plain data in `moves`. That plain data (the
+IR, `moves`, `role`, `motion` timing) lives in the `patio-verify` crate, which depends on nothing: neither core nor any external crate. `tests/independence.rs`
 reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on any path into `toolpath` or `post`, naming the line.
 
 

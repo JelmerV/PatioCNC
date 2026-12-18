@@ -44,3 +44,18 @@ Acceptance:  Only selection handles over drawing, field parity, Tab order, panel
 Verify:      integration
 Evidence:    Pending.
 ```
+
+### Handoff and U2a checkpoints
+
+- [#219](https://github.com/JelmerV/PatioCNC/pull/219) ready at ea2938a67c1293a0b2dfc126e5ecb1b8391487bf.
+  The correction passed 128 focused checks, both workspace suites (2450 passed each, 22 skipped or ignored),
+  formatting, Clippy, docs, sizes, fixture diff and CI. A fresh reviewer approved the correction.
+  [Frame evidence](https://github.com/JelmerV/PatioCNC/tree/91aefc5d2ceb9c0aceb44faea93812953bddc25b/U1a)
+  includes the failed and corrected Part scene. The sweep used a render-ready wait and the repository image
+  checks on 276 captures. The scale and language matrix was sampled visually, with some early frames.
+- [#224](https://github.com/JelmerV/PatioCNC/pull/224) follows #219. The other open contracts at handoff
+  (#220–#223) own verification and reader boundaries, with no GUI or workflow overlap. The Design sweep adds
+  a single selection and on-demand shape and setup scenes. W10 now uses the 264-point navigator and 360-point
+  inspector. The job card targets U0 F6, the shape inspector targets S2 and the object tree targets S5.
+- 8081a769 moves job setup. Its CI flagged a nested conditional, the Part overlay interaction and the tool-window
+  button audit. Check the subsequent inspector commit and PR evidence before relying on that intermediate build.

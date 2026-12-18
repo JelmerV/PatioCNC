@@ -1,12 +1,16 @@
 //! Drill operation: nearest-first hole ordering and peck drilling.
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::ToolGeo;
-use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy};
+use super::{
+    no_toolpath_note, op_header_comment, open_skipped_note, prepare_cut, OpInput, Planned,
+    Prepared, ResolvedTools, Strategy,
+};
 use crate::i18n::tr_f;
 use crate::model::Tool;
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{CommonSettings, DrillSettings, ResolvedOp};
 use crate::role::ToolRole;
+use crate::toolpath::note::{Note, NoteCode, Unit};
 
 pub(in crate::toolpath) struct Drill;
 
@@ -55,25 +59,34 @@ impl Strategy for Drill {
             }
         }
         if wide > 0 {
-            notes.push(tr_f("{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size).", &[("pre", &pre), ("n", &wide)]));
+            notes.push(
+                Note::of_op(k, tr_f("{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size).", &[("pre", &pre), ("n", &wide)]))
+                    .code(NoteCode::DrillHoleWider)
+                    .setting(Setting::Tool)
+                    .tool(ToolRole::Main, Some(&setup.tool.id))
+                    .value("holes", wide as f64, Unit::Count)
+                    .value("diameter", setup.tool.dia, Unit::Mm),
+            );
         }
         if odd > 0 {
-            notes.push(tr_f(
-                "{pre}{n} shape(s) are not circles; drilled at their centre.",
-                &[("pre", &pre), ("n", &odd)],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "{pre}{n} shape(s) are not circles; drilled at their centre.",
+                        &[("pre", &pre), ("n", &odd)],
+                    ),
+                )
+                .code(NoteCode::DrillNonCircle)
+                .setting(Setting::Shapes)
+                .value("shapes", odd as f64, Unit::Count),
+            );
         }
         if !setup.open.is_empty() {
-            notes.push(tr_f(
-                "{pre}{n} open path(s) skipped.",
-                &[("pre", &pre), ("n", &setup.open.len())],
-            ));
+            notes.push(open_skipped_note(k, &pre, setup.open.len()));
         }
         if holes.is_empty() {
-            notes.push(tr_f(
-                "{pre}no toolpath (tool too large?).",
-                &[("pre", &pre)],
-            ));
+            notes.push(no_toolpath_note(k, &pre, &setup.tool));
             return Ok(Prepared::new(notes, DrillPrep::Empty, 0));
         }
         let bytes = holes.len() * std::mem::size_of::<[f64; 2]>()
@@ -101,8 +114,8 @@ impl Strategy for Drill {
         _cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(dp) = prep.inner.downcast_ref::<DrillPrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Drill".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Drill",
             ));
         };
         let DrillPrep::Ready(ready) = dp else {
@@ -186,7 +199,7 @@ impl Strategy for Drill {
 /// The common and Drill settings of a resolved Drill operation (its cutting settings are `prepare_cut`'s).
 fn settings(op: &ResolvedOp) -> Result<(&CommonSettings, &DrillSettings), GenError> {
     let (_, d) = op.drill().ok_or_else(|| {
-        GenError::Failed(format!(
+        GenError::internal(format!(
             "internal: no Drill settings for {}",
             op.common.op_kind
         ))

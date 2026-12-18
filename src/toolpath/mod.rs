@@ -1,10 +1,10 @@
 //! Toolpath and G-code generation. This is a direct port of the browser app's `build()`
 //! so the two produce the same output for the same project.
-use crate::i18n::{tr, tr_f, tr_n};
+use crate::i18n::tr_n;
 use crate::model::*;
 pub use crate::post::{number_lines, stop_message};
-use crate::post::{Post, PropValue, ToolChangeMode};
-use crate::program::{Event, Program, ToolRef};
+use crate::post::{Post, PropValue};
+use crate::program::Program;
 
 pub mod cache;
 mod dressup;
@@ -15,6 +15,8 @@ pub mod note;
 pub mod oppath;
 mod pipeline;
 mod plan;
+mod readback;
+mod sanity;
 mod strategy;
 
 pub use cache::{op_key, op_keys, Cache, CacheStats, OpKey};
@@ -23,7 +25,7 @@ pub(crate) use emit::zero_offsets;
 pub(crate) use emit::zero_text;
 pub(crate) use geom::inside_eo;
 pub use input::relief_depth;
-pub use note::{Note, NoteCode, NoteLevel};
+pub use note::{Category, Context, Note, NoteCode, NoteLevel, PostRef, Remedy, Unit, Value};
 pub use oppath::{Cancel, GenError};
 pub use plan::finish_depths;
 pub use strategy::STRATEGIES;
@@ -129,6 +131,12 @@ impl Output {
         let n = new.len();
         self.lines.splice(at..at, new);
         self.source.splice(at..at, std::iter::repeat_n(None, n));
+        // a note's line (1-based) at or after the insertion point moves with its text
+        for c in self.notes.iter_mut().filter_map(|n| n.ctx.as_deref_mut()) {
+            if let Some(l) = c.line.as_mut().filter(|l| **l > at) {
+                *l += n;
+            }
+        }
     }
 
     /// `path` with the post's extension when it has none ("job" → "job.nc", "job.tap" stays).
@@ -482,51 +490,9 @@ impl ToolGeo {
     }
 }
 
-/// Numbers no machine could use: a damaged or hand-edited project file can hold them, and they would make the generator run for
-/// hours, use all the memory or write infinite times. They are refused with a message instead.
-fn sanity(data: &ProjectData) -> Result<(), String> {
-    let ok = |v: f64, max: f64| v.is_finite() && v.abs() <= max;
-    let st = &data.stock;
-    if !(ok(st.w, 1e5) && ok(st.h, 1e5) && ok(st.t, 1e5)) {
-        return Err(tr("The stock size is out of range (up to 100 m).").into());
-    }
-    if !ok(data.job.safe, 1e4) {
-        return Err(tr("The safe Z is out of range.").into());
-    }
-    for t in &data.tools {
-        if !(ok(t.dia, 1e3)
-            && ok(t.pd, 1e4)
-            && ok(t.so, 1e4)
-            && ok(t.feed, 1e6)
-            && ok(t.plunge, 1e6)
-            && ok(t.rpm, 1e6))
-        {
-            return Err(tr_f(
-                "Tool {v}: a value is out of range.",
-                &[("v", &(if t.name.is_empty() { &t.id } else { &t.name }))],
-            ));
-        }
-    }
-    if data
-        .loops
-        .iter()
-        .any(|l| l.pts.iter().any(|v| !ok(*v as f64, 1e9)))
-    {
-        return Err(tr("A shape has a point far outside any work area.").into());
-    }
-    for o in &data.ops {
-        if !ok(o.p.depth, 1e4) {
-            return Err(tr("An operation's depth is out of range.").into());
-        }
-    }
-    Ok(())
-}
-
+/// The sentence of a failure, `Cancelled` when cancelled: for the callers that still want a string.
 pub(crate) fn gen_err_string(e: GenError) -> String {
-    match e {
-        GenError::Failed(s) => s,
-        GenError::Cancelled => "Cancelled".into(),
-    }
+    e.to_string()
 }
 
 /// The program for a project, written with its machine's post (`post::for_machine`: the built-in the machine copy names, or the
@@ -544,7 +510,7 @@ pub fn generate_cached(
     cancel: &Cancel,
 ) -> Result<Output, GenError> {
     let m = input::machine_of(data);
-    let post = crate::post::for_machine(&m).map_err(GenError::Failed)?;
+    let post = crate::post::for_machine(&m).map_err(|e| GenError::failed(NoteCode::PostLoad, e))?;
     generate_cached_with(data, units, &*post, &m.post_props, cache, cancel)
 }
 
@@ -578,7 +544,15 @@ pub fn generate_cached_with(
         start_at,
     } = pipeline::start_program(&job, to, job_notes);
     let ops = pipeline::prepare_ops(&job, units, cache, cancel)?;
-    let mut emitted = pipeline::plan_and_emit(&mut e, ops, cache, cancel)?;
+    let mut emitted = pipeline::plan_and_emit(&mut e, ops, cache, cancel).map_err(|er| {
+        er.map_note(|mut n| {
+            pipeline::on_card(&mut n, &job.data);
+            n
+        })
+    })?;
+    for n in &mut emitted.notes {
+        pipeline::on_card(n, &job.data);
+    }
     notes.append(&mut emitted.notes);
     let program = pipeline::finish_program(&mut e, &emitted, &mut notes, &job, start_at, to)?;
     let cut_len: f64 = e
@@ -603,13 +577,20 @@ pub fn generate_cached_with(
         &mut notes,
     )?;
     if e.capped > 0 {
-        notes.push(Note::info(tr_n(e.capped as u64, "{n} cutting move asked for more than the machine's top speed on an axis; the time estimate holds it down to it, as the controller does.", "{n} cutting moves asked for more than the machine's top speed on an axis; the time estimate holds them down to it, as the controller does.")));
+        notes.push(Note::info(tr_n(e.capped as u64, "{n} cutting move asked for more than the machine's top speed on an axis; the time estimate holds it down to it, as the controller does.", "{n} cutting moves asked for more than the machine's top speed on an axis; the time estimate holds them down to it, as the controller does.")).code(NoteCode::FeedCapped).value("moves", e.capped as f64, Unit::Count));
     }
     if cancel.is_cancelled() {
         return Err(GenError::Cancelled);
     }
     notes.extend(pipeline::verify(&program, &text, to)?);
+    if cancel.is_cancelled() {
+        return Err(GenError::Cancelled);
+    }
     let (time_min, cut_time_min) = pipeline::retime(&mut e.moves, &job.machine, e.time, e.tc);
+    // the last look: a generation cancelled at any point publishes no output, even a complete one
+    if cancel.is_cancelled() {
+        return Err(GenError::Cancelled);
+    }
     Ok(Output {
         lines: text.lines,
         source: text.source,
@@ -625,69 +606,6 @@ pub fn generate_cached_with(
         line_ending: text.line_ending,
         comments: post.caps().comments,
     })
-}
-
-/// The final text read back by `verify` (which knows only the post's [`crate::verify::ReadBack`]): the hazards as notes, then the motion
-/// cross-check against the program's events (`crosscheck`) and, for a tool-changer post, the ATC checks, all in one pass. A
-/// cross-check or ATC failure is the error.
-fn read_back(
-    program: &Program,
-    lines: &[String],
-    source: &[Option<usize>],
-    numbered: bool,
-    post: &dyn Post,
-    props: &std::collections::BTreeMap<String, PropValue>,
-    units: Units,
-) -> Result<Vec<String>, String> {
-    let caps = post.caps();
-    let mut rb = post.read_back(units);
-    rb.numbered = numbered;
-    let tools: Vec<&ToolRef> = program
-        .events
-        .iter()
-        .filter_map(|e| match e {
-            Event::ToolChange { tool } => Some(&**tool),
-            _ => None,
-        })
-        .collect();
-    rb.pens = tools
-        .iter()
-        .filter(|t| t.shape == "pen")
-        .map(|t| t.number)
-        .collect();
-    let mut cc = crate::crosscheck::Checker::new(
-        &program.events,
-        source,
-        &rb,
-        crate::crosscheck::Tol::new(&rb, units.factor()),
-    );
-    let mut atc = (caps.tool_change == ToolChangeMode::Atc).then(|| {
-        crate::verify::AtcCheck::new(crate::verify::AtcExpect {
-            stop_before_change: crate::post::bool_prop_of(
-                post,
-                props,
-                crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE,
-            ),
-            length_offset: caps.length_offset,
-            tools: tools.iter().map(|t| (t.number, t.offset())).collect(),
-        })
-    });
-    let trace = crate::verify::read(lines, &rb, &mut |f| {
-        cc.fact(f);
-        if let Some(a) = atc.as_mut() {
-            a.fact(f);
-        }
-    });
-    let machine_moves = cc.machine_moves;
-    cc.finish()?;
-    if let Some(a) = atc {
-        a.finish()?;
-    }
-    let mut notes = trace.hazards;
-    if machine_moves > 0 {
-        notes.push(tr_n(machine_moves as u64, "The machine's own start or end code has {n} move: it is not checked against the toolpath; make sure it is safe.", "The machine's own start or end code has {n} moves: they are not checked against the toolpath; make sure they are safe."));
-    }
-    Ok(notes)
 }
 
 #[cfg(test)]

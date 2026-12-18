@@ -1,5 +1,6 @@
 //! Variable-depth V-carving, flat-floor clearing and rest machining.
 mod arc_guard;
+mod audit;
 mod clearing;
 mod depth;
 mod floor;
@@ -10,6 +11,10 @@ mod simplify;
 mod stock;
 
 pub(in crate::toolpath) use arc_guard::{VCarveArcGuard, VCarveOpArcCtx};
+use audit::stickout_check;
+#[cfg(test)]
+use audit::validate_emitted_move_segments;
+pub(in crate::toolpath) use audit::validate_emitted_moves;
 use std::sync::Arc;
 
 use super::super::geom::{clean_paths, off_raw, path_f, S};
@@ -26,9 +31,10 @@ use crate::i18n::{tr, tr_f};
 use crate::model::{Tool, Units};
 use crate::modes::CutDir;
 use crate::moves::Move;
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
 use crate::opsettings::FlatClearing;
 use crate::role::ToolRole;
+use crate::toolpath::note::{Note, NoteCode, Unit};
 use clearing::{
     clear_layer, components, deepest_layer, floor_area, floor_mill_fit, remaining_floor,
     split_untouched_floors, ClearLayer,
@@ -71,8 +77,8 @@ pub(in crate::toolpath) fn arc_ctx_from_prepared(
     input: &OpInput,
 ) -> Result<Option<VCarveOpArcCtx>, GenError> {
     let Some(vp) = prep.inner.downcast_ref::<VCarvePrep>() else {
-        return Err(GenError::Failed(
-            "internal: wrong prepared state for VCarve".into(),
+        return Err(GenError::internal(
+            "internal: wrong prepared state for VCarve",
         ));
     };
     let VCarvePrep::Ready(ready) = vp else {
@@ -114,7 +120,7 @@ pub(in crate::toolpath) fn arc_ctx_from_prepared(
 /// internal error, never a reason to plan without the checks.
 fn plan_env<'a>(input: &'a OpInput) -> Result<&'a PlanEnv, GenError> {
     input.plan.as_ref().ok_or_else(|| {
-        GenError::Failed(format!(
+        GenError::internal(format!(
             "internal: operation {} was resolved without its planning inputs",
             input.k + 1
         ))
@@ -202,7 +208,10 @@ fn floor_rings_cancel(
         // The skeleton does not clear a broad flat floor. Exhausting this
         // budget must refuse generation rather than export a partial floor.
         if rings == 4000 {
-            return Err(tr_f("Operation {n}: the V-carve floor needs more than {limit} clearing rings. Choose a flat clearing tool or a wider-angle V-bit.", &[("n", &(op_index + 1)), ("limit", &4000)]).into());
+            return Err(floor::too_many_rings(
+                tr_f("Operation {n}: the V-carve floor needs more than {limit} clearing rings. Choose a flat clearing tool or a wider-angle V-bit.", &[("n", &(op_index + 1)), ("limit", &4000)]),
+                4000,
+            ));
         }
         cur = next;
         out.extend(q.into_iter().map(|p| (p, z)));
@@ -302,6 +311,21 @@ fn offset_paths(
     Ok(vr)
 }
 
+/// `{pre}An end mill of {v} {un} or less reaches the floor of every shape.` (`shown` is `fit` in output units, rounded).
+fn fit_note(k: usize, pre: &str, fit: f64, shown: f64, un: &str, id: &str) -> Note {
+    Note::of_op(
+        k,
+        tr_f(
+            "{pre}An end mill of {v} {un} or less reaches the floor of every shape.",
+            &[("pre", &pre), ("v", &num(shown)), ("un", &un)],
+        ),
+    )
+    .code(NoteCode::VcarveFlatMillFit)
+    .setting(Setting::Tool2)
+    .tool(ToolRole::Second, Some(id))
+    .value("fit", fit, Unit::Mm)
+}
+
 impl Strategy for VCarve {
     fn kinds(&self) -> &'static [OpKind] {
         &[OpKind::VCarve]
@@ -325,7 +349,7 @@ impl Strategy for VCarve {
             return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         };
         let (cut, vc) = input.resolved()?.vcarve().ok_or_else(|| {
-            GenError::Failed(format!("internal: Op {}: no V-carve settings", k + 1))
+            GenError::internal(format!("internal: Op {}: no V-carve settings", k + 1))
         })?;
         let geo = &setup.geo;
         let region = &setup.region;
@@ -334,14 +358,26 @@ impl Strategy for VCarve {
 
         let mut flat_clear: Option<FlatClear> = None;
         if !(geo.cone || matches!(geo.shape, ShapeKind::Ball | ShapeKind::Arc)) {
-            return Err(tr_f("Operation {n}: V-carve needs a V-bit, engraving, tapered, ball nose or arc profile tool (choose one in Manage…)", &[("n", &(k + 1))]).into());
+            return Err(Note::error(NoteCode::VcarveUnsupportedTool, tr_f("Operation {n}: V-carve needs a V-bit, engraving, tapered, ball nose or arc profile tool (choose one in Manage…)", &[("n", &(k + 1))]))
+                .setting(Setting::Tool)
+                .tool(ToolRole::Main, Some(&setup.tool.id))
+                .into());
         }
         let mut zmax = depth.min(geo.z_full);
         if depth > geo.z_full + 1e-6 {
-            notes.push(tr_f(
-                "{pre}V-carve depth limited to {v} {un} (the tool diameter is reached).",
-                &[("pre", &pre), ("v", &num(fl(zmax))), ("un", &un)],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "{pre}V-carve depth limited to {v} {un} (the tool diameter is reached).",
+                        &[("pre", &pre), ("v", &num(fl(zmax))), ("un", &un)],
+                    ),
+                )
+                .code(NoteCode::VcarveDepthLimited)
+                .setting(Setting::Depth)
+                .tool(ToolRole::Main, Some(&setup.tool.id))
+                .value("depth", zmax, Unit::Mm),
+            );
         }
         let sv = (dia * so / 100.0 * 0.25).min(0.3).max(0.05);
         // Rough from the top down, then finish the slopes and any floor the end mill could not reach.
@@ -350,18 +386,25 @@ impl Strategy for VCarve {
             if fd < zmax - 1e-9 {
                 zmax = fd;
             } else if fd > zmax + 1e-9 {
-                notes.push(tr_f("{pre}the flat depth ({v} {un}) is deeper than the V-carve depth, so it is {v2} {un2}.", &[("pre", &pre), ("v", &num(fl(fd))), ("un", &un), ("v2", &num(fl(zmax))), ("un2", &un)]));
+                notes.push(
+                    Note::of_op(k, tr_f("{pre}the flat depth ({v} {un}) is deeper than the V-carve depth, so it is {v2} {un2}.", &[("pre", &pre), ("v", &num(fl(fd))), ("un", &un), ("v2", &num(fl(zmax))), ("un2", &un)]))
+                        .code(NoteCode::VcarveFlatDepthClamped)
+                        .setting(Setting::Flat)
+                        .value("flat", fd, Unit::Mm)
+                        .value("depth", zmax, Unit::Mm),
+                );
             }
             if let Some(clearing) = &vc.clear {
                 match clearing {
                     // a flat depth is set here, so the end mill is not idle
                     FlatClearing::Idle => {}
-                    FlatClearing::Missing => notes.push(tr_f("{pre}the flat end mill is not in the tool list: the V-bit clears the floor.", &[("pre", &pre)])),
-                    FlatClearing::Unfit =>
-                        notes.push(tr_f("{pre}\"Clear with\" needs a flat end mill with its values set: the V-bit clears the floor.", &[("pre", &pre)])),
+                    FlatClearing::Missing => notes.push(
+                        Note::of_op(k, tr_f("{pre}the flat end mill is not in the tool list: the V-bit clears the floor.", &[("pre", &pre)])).code(NoteCode::VcarveFlatMillMissing).setting(Setting::Tool2).tool(ToolRole::Second, None)),
+                    FlatClearing::Unfit => notes.push(
+                        Note::of_op(k, tr_f("{pre}\"Clear with\" needs a flat end mill with its values set: the V-bit clears the floor.", &[("pre", &pre)])).code(NoteCode::VcarveFlatMillUnfit).setting(Setting::Tool2).tool(ToolRole::Second, None)),
                     FlatClearing::Mill(mill) => {
                         // this operation's own values for the flat end mill (the V-bit's are `custom`)
-                        custom_feeds_note(&mill.held, &mut notes, &pre, "flat end mill");
+                        custom_feeds_note(&mill.held, &mut notes, k, "flat end mill", Some(&mill.tool.id));
                         let rt = mill.tool.clone();
                         let df = geo.r_at(zmax);
                         // r_at is linear for a sharp cone. Other cutter profiles
@@ -371,7 +414,12 @@ impl Strategy for VCarve {
                         let pd = mill.pass;
                         let nz = (zmax / pd - 1e-9).ceil().max(1.0) as usize;
                         if nz > 5000 {
-                            return Err(tr_f("Operation {n}: the flat end mill would need {passes} passes; raise its pass depth.", &[("n", &(k + 1)), ("passes", &nz)]).into());
+                            return Err(Note::error(NoteCode::VcarveFlatTooManyPasses, tr_f("Operation {n}: the flat end mill would need {passes} passes; raise its pass depth.", &[("n", &(k + 1)), ("passes", &nz)]))
+                                .setting(Setting::FlatPass)
+                                .tool(ToolRole::Second, Some(&rt.id))
+                                .value("passes", nz as f64, Unit::Count)
+                                .value("pass", pd, Unit::Mm)
+                                .into());
                         }
                         let zs: Vec<f64> = (1..=nz).map(|i| -zmax * (i as f64 / nz as f64)).collect();
                         let mut rctx = OpCtx { kind: OpKind::Pocket, dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: cut.dir != CutDir::Conventional, helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: Vec::new(),
@@ -394,22 +442,52 @@ impl Strategy for VCarve {
                             layers.push(layer);
                         }
                         if layers.is_empty() && wall_stock > 0.0 {
-                            notes.push(tr_f("{pre}The end mill has no room with {v} {un} of wall stock. The V-bit cuts the floor.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]));
+                            notes.push(
+                                Note::of_op(k, tr_f("{pre}The end mill has no room with {v} {un} of wall stock. The V-bit cuts the floor.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]))
+                                    .code(NoteCode::VcarveFlatMillNoRoomWallStock)
+                                    .setting(Setting::FlatStock)
+                                    .tool(ToolRole::Second, Some(&rt.id))
+                                    .value("wall_stock", wall_stock, Unit::Mm),
+                            );
                         } else if layers.is_empty() {
-                            notes.push(tr_f("{pre}There is no room for the {v} {un} end mill at the clearing depths. The V-bit carves it all.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un)]));
+                            notes.push(
+                                Note::of_op(k, tr_f("{pre}There is no room for the {v} {un} end mill at the clearing depths. The V-bit carves it all.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un)]))
+                                    .code(NoteCode::VcarveFlatMillNoRoom)
+                                    .setting(Setting::Tool2)
+                                    .tool(ToolRole::Second, Some(&rt.id))
+                                    .value("diameter", rt.dia, Unit::Mm),
+                            );
                             if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, &rctx, -zmax, cancel)? {
-                                notes.push(tr_f("{pre}An end mill of {v} {un} or less reaches the floor of every shape.", &[("pre", &pre), ("v", &num(fl(fit))), ("un", &un)]));
+                                notes.push(fit_note(k, &pre, fit, fl(fit), un, &rt.id));
                             }
                         } else {
                             if let Some(last) = layers.last().filter(|layer| layer.depth > -zmax) {
-                                notes.push(tr_f("{pre}The {v} {un} end mill does not fit on the floor at the flat depth: it clears down to {v2} {un2}, and the V-bit clears the floor.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un), ("v2", &num(fl(-last.depth))), ("un2", &un)]));
+                                notes.push(
+                                    Note::of_op(k, tr_f("{pre}The {v} {un} end mill does not fit on the floor at the flat depth: it clears down to {v2} {un2}, and the V-bit clears the floor.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un), ("v2", &num(fl(-last.depth))), ("un2", &un)]))
+                                        .code(NoteCode::VcarveFlatMillPartial)
+                                        .setting(Setting::Tool2)
+                                        .tool(ToolRole::Second, Some(&rt.id))
+                                        .value("diameter", rt.dia, Unit::Mm)
+                                        .value("depth", -last.depth, Unit::Mm),
+                                );
                                 if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, &rctx, -zmax, cancel)? {
-                                    notes.push(tr_f("{pre}An end mill of {v} {un} or less reaches the floor of every shape.", &[("pre", &pre), ("v", &num(fl(fit))), ("un", &un)]));
+                                    notes.push(fit_note(k, &pre, fit, fl(fit), un, &rt.id));
                                 }
                             } else if wall_stock > 0.0 {
-                                notes.push(tr_f("{pre}The end mill clears first, leaving {v} {un} at the floor walls for the V-bit.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]));
+                                notes.push(
+                                    Note::of_op(k, tr_f("{pre}The end mill clears first, leaving {v} {un} at the floor walls for the V-bit.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]))
+                                        .code(NoteCode::VcarveFlatMillClears)
+                                        .setting(Setting::FlatStock)
+                                        .tool(ToolRole::Second, Some(&rt.id))
+                                        .value("wall_stock", wall_stock, Unit::Mm),
+                                );
                             } else {
-                                notes.push(tr_f("{pre}The flat end mill clears the reachable floor first.", &[("pre", &pre)]));
+                                notes.push(
+                                    Note::of_op(k, tr_f("{pre}The flat end mill clears the reachable floor first.", &[("pre", &pre)]))
+                                        .code(NoteCode::VcarveFlatMillClears)
+                                        .setting(Setting::Tool2)
+                                        .tool(ToolRole::Second, Some(&rt.id)),
+                                );
                             }
                             rctx.zs = layers.iter().map(|layer| layer.depth).collect();
                             flat_clear = Some(FlatClear { tool: rt, pass: pd, wall_stock, ctx: rctx, layers });
@@ -418,15 +496,30 @@ impl Strategy for VCarve {
                 }
             }
         }
-        notes.push(tr_f(
-            "{pre}Effective V-carve depth limit: {v} {un}.",
-            &[("pre", &pre), ("v", &num(fl(zmax))), ("un", &un)],
-        ));
+        notes.push(
+            Note::of_op(
+                k,
+                tr_f(
+                    "{pre}Effective V-carve depth limit: {v} {un}.",
+                    &[("pre", &pre), ("v", &num(fl(zmax))), ("un", &un)],
+                ),
+            )
+            .code(NoteCode::VcarveEffectiveDepth)
+            .setting(Setting::Depth)
+            .value("depth", zmax, Unit::Mm),
+        );
         if vc.clear == Some(FlatClearing::Idle) {
-            notes.push(tr_f(
-                "{pre}Set a flat depth to use the clearing tool.",
-                &[("pre", &pre)],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "{pre}Set a flat depth to use the clearing tool.",
+                        &[("pre", &pre)],
+                    ),
+                )
+                .code(NoteCode::VcarveFlatDepthUnset)
+                .setting(Setting::Flat),
+            );
         }
         let sharp = geo.cone && geo.rt == 0.0;
         let floor_clear = flat_clear.as_ref().and_then(|fc| {
@@ -472,11 +565,13 @@ impl Strategy for VCarve {
                 }
                 let points = path_f(&p, ctx.rev, true);
                 let Some(path) = boundary.floor_path(&points, geo, zmax, cancel)? else {
-                    return Err(tr_f(
-                        "Operation {n}: could not validate the V-carve floor path.",
-                        &[("n", &(k + 1))],
-                    )
-                    .into());
+                    return Err(GenError::failed(
+                        NoteCode::VcarveFloorPathInvalid,
+                        tr_f(
+                            "Operation {n}: could not validate the V-carve floor path.",
+                            &[("n", &(k + 1))],
+                        ),
+                    ));
                 };
                 paths.push(VPath::with_role(path, PathRole::WallPerimeter, false));
             }
@@ -513,15 +608,29 @@ impl Strategy for VCarve {
             (graphs, paths, floor_strategies)
         } else {
             if sharp && !region.is_empty() {
-                notes.push(tr_f(
-                    "{pre}The medial axis was unavailable; using offset paths.",
-                    &[("pre", &pre)],
-                ));
+                notes.push(
+                    Note::of_op(
+                        k,
+                        tr_f(
+                            "{pre}The medial axis was unavailable; using offset paths.",
+                            &[("pre", &pre)],
+                        ),
+                    )
+                    .code(NoteCode::VcarveMedialUnavailable),
+                );
             } else if !sharp {
-                notes.push(tr_f(
-                    "{pre}This cutter profile uses offset paths.",
-                    &[("pre", &pre)],
-                ));
+                notes.push(
+                    Note::of_op(
+                        k,
+                        tr_f(
+                            "{pre}This cutter profile uses offset paths.",
+                            &[("pre", &pre)],
+                        ),
+                    )
+                    .code(NoteCode::VcarveOffsetPaths)
+                    .setting(Setting::Tool)
+                    .tool(ToolRole::Main, Some(&setup.tool.id)),
+                );
             }
             let dmax = if floor_clear.is_some() {
                 geo.r_at(zmax)
@@ -545,17 +654,18 @@ impl Strategy for VCarve {
             (Vec::new(), paths, FloorStrategies::empty())
         };
         if !left.is_empty() {
-            notes.push(tr_f("{pre}the V-bit clears the corners and narrow parts of the floor that the flat end mill is too big for.", &[("pre", &pre)]));
+            notes.push(
+                Note::of_op(k, tr_f("{pre}the V-bit clears the corners and narrow parts of the floor that the flat end mill is too big for.", &[("pre", &pre)]))
+                    .code(NoteCode::VcarveVbitClearsFloor)
+                    .setting(Setting::Tool2),
+            );
         }
         if medial_graphs.is_empty()
             && paths.is_empty()
             && floor_strategies.is_empty()
             && flat_clear.is_none()
         {
-            notes.push(tr_f(
-                "{pre}no toolpath (tool too large?).",
-                &[("pre", &pre)],
-            ));
+            notes.push(super::no_toolpath_note(k, &pre, &setup.tool));
             return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         }
 
@@ -581,15 +691,29 @@ impl Strategy for VCarve {
             .map_or(0.0, |layer| -layer.depth);
         let reached = v_depth.max(clear_depth);
         if reached < zmax - 0.02 {
-            notes.push(tr_f(
-                "{pre}The geometry reaches {v} {un}.",
-                &[("pre", &pre), ("v", &num(fl(reached))), ("un", &un)],
-            ));
+            notes.push(
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "{pre}The geometry reaches {v} {un}.",
+                        &[("pre", &pre), ("v", &num(fl(reached))), ("un", &un)],
+                    ),
+                )
+                .code(NoteCode::VcarveGeometryDepth)
+                .setting(Setting::Depth)
+                .value("depth", reached, Unit::Mm),
+            );
         }
         // the pass depth asked for (the operation's when positive, else the V-bit's), no deeper than the V-bit allows
         let pass_depth = cut.pass.min(setup.tool.pd);
         if cut.pass > pass_depth + 1e-6 && v_depth > pass_depth + 1e-6 {
-            notes.push(tr_f("{pre}The V-bit uses multiple passes where needed to stay within its {v} {un} stepdown limit.", &[("pre", &pre), ("v", &num(fl(pass_depth))), ("un", &un)]));
+            notes.push(
+                Note::of_op(k, tr_f("{pre}The V-bit uses multiple passes where needed to stay within its {v} {un} stepdown limit.", &[("pre", &pre), ("v", &num(fl(pass_depth))), ("un", &un)]))
+                    .code(NoteCode::VcarvePassDepthLimited)
+                    .setting(Setting::PassDepth)
+                    .tool(ToolRole::Main, Some(&setup.tool.id))
+                    .value("pass", pass_depth, Unit::Mm),
+            );
         }
         Ok(Prepared::new(
             notes,
@@ -618,8 +742,8 @@ impl Strategy for VCarve {
         cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(vp) = prep.inner.downcast_ref::<VCarvePrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for VCarve".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for VCarve",
             ));
         };
         let VCarvePrep::Ready(ready) = vp else {
@@ -630,10 +754,14 @@ impl Strategy for VCarve {
         let env = plan_env(input)?;
         let obs = stock::ObstacleChecker::new(env, &ready.tool, ready.z0, ready.sz);
         if let Some(clamp) = obs.invalid_clamp() {
-            return Err(tr_f(
-                "Op {n}: clamp {clamp} has an invalid position or dimensions.",
-                &[("n", &(k + 1)), ("clamp", &(clamp + 1))],
+            return Err(Note::error(
+                NoteCode::ClampInvalid,
+                tr_f(
+                    "Op {n}: clamp {clamp} has an invalid position or dimensions.",
+                    &[("n", &(k + 1)), ("clamp", &(clamp + 1))],
+                ),
             )
+            .value("clamp", (clamp + 1) as f64, Unit::Count)
             .into());
         }
         stickout_check(env, ready, k)?;
@@ -685,7 +813,10 @@ impl Strategy for VCarve {
             cancel,
         )
         .map_err(|e| match e {
-            GenError::Failed(m) => GenError::Failed(format!("Op {}: {m}", k + 1)),
+            GenError::Failed(mut m) => {
+                m.text = format!("Op {}: {}", k + 1, m.text);
+                GenError::Failed(m)
+            }
             other => other,
         })?;
         b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
@@ -694,16 +825,25 @@ impl Strategy for VCarve {
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         let mut notes = Vec::new();
         if let stock::MachineKnowledge::Unknown(why) = obs.knowledge() {
-            let what = match why {
-                stock::UnknownMachineInfo::Travel => tr("the machine's travel is not known"),
-                stock::UnknownMachineInfo::Holder => {
-                    tr("the holder diameter or the tool's stick-out is not known")
-                }
+            let (what, code) = match why {
+                stock::UnknownMachineInfo::Travel => (
+                    tr("the machine's travel is not known"),
+                    NoteCode::TravelUnknown,
+                ),
+                stock::UnknownMachineInfo::Holder => (
+                    tr("the holder diameter or the tool's stick-out is not known"),
+                    NoteCode::HolderUnknown,
+                ),
             };
-            notes.push(tr_f(
+            let mut n = Note::of_op(k, tr_f(
                 "Op {n}: {what}, so the V-carve retracts to safe Z between cuts without checking machine travel, and uses no stay-down links.",
                 &[("n", &(k + 1)), ("what", &what)],
-            ));
+            ))
+            .code(code);
+            if code == NoteCode::HolderUnknown {
+                n = n.tool(ToolRole::Main, Some(&ready.tool.id));
+            }
+            notes.push(n);
         }
         Ok(Planned {
             path,
@@ -715,118 +855,6 @@ impl Strategy for VCarve {
             produced: true,
         })
     }
-}
-
-/// Audit the actual operation slice, including emitter-added moves and cached paths.
-pub(in crate::toolpath) fn validate_emitted_moves(
-    moves: &[Move],
-    tools: &ResolvedTools,
-    input: &OpInput,
-    prep: &Prepared,
-    cancel: &Cancel,
-) -> Result<(), GenError> {
-    let Some(VCarvePrep::Ready(ready)) = prep.inner.downcast_ref::<VCarvePrep>() else {
-        return Ok(());
-    };
-    validate_emitted_move_segments(
-        moves,
-        tools,
-        plan_env(input)?,
-        ready.z0,
-        ready.sz,
-        input.k,
-        cancel,
-    )
-}
-
-fn validate_emitted_move_segments(
-    moves: &[Move],
-    tools: &ResolvedTools,
-    env: &PlanEnv,
-    z0: f64,
-    sz: f64,
-    k: usize,
-    cancel: &Cancel,
-) -> Result<(), GenError> {
-    use stock::obstacles::RetractHazard;
-    let checkers = tools.map(|tool| stock::ObstacleChecker::new(env, tool, z0, sz));
-    for (i, movement) in moves.iter().enumerate() {
-        if i.is_multiple_of(256) && cancel.is_cancelled() {
-            return Err(GenError::Cancelled);
-        }
-        let obs = checkers[movement.role.index()].as_ref().ok_or_else(|| {
-            GenError::Failed(format!(
-                "Op {}: internal V-carve movement has no resolved tool",
-                k + 1
-            ))
-        })?;
-        let (at, to) = (movement.from, movement.to);
-        let depth = (-at[2].min(to[2])).max(0.0);
-        if let Some(hazard) = obs.movement_hazard(at, to, depth) {
-            let (clamp, part) = match hazard {
-                RetractHazard::ClampCutter { clamp } => (clamp, tr("the tool or shank")),
-                RetractHazard::ClampHolder { clamp } => (clamp, tr("the tool holder")),
-                _ => {
-                    return Err(tr_f(
-                        "Op {n}: V-carve movement is unsafe: {reason}",
-                        &[("n", &(k + 1)), ("reason", &hazard.to_string())],
-                    )
-                    .into())
-                }
-            };
-            let stage = if movement.role == ToolRole::Second {
-                tr("flat clearing")
-            } else {
-                tr("V-bit machining")
-            };
-            return Err(tr_f(
-                "Op {n}: {part} would hit clamp {clamp} during {stage} between {from} and {to} (stock coordinates in mm).",
-                &[
-                    ("n", &(k + 1)),
-                    ("part", &part),
-                    ("clamp", &(clamp + 1)),
-                    ("stage", &stage),
-                    ("from", &format!("{at:.3?}")),
-                    ("to", &format!("{to:.3?}")),
-                ],
-            )
-            .into());
-        }
-    }
-    Ok(())
-}
-
-/// With the machine's holder check on, refuse an operation whose V-bit or flat end mill would cut
-/// deeper below the real stock top (Z = 0) than it sticks out of its holder: the holder would
-/// reach the stock during the cut itself, not only between cuts.
-fn stickout_check(m: &PlanEnv, ready: &VCarveReady, k: usize) -> Result<(), GenError> {
-    if !(m.holder_on && m.holder.is_some_and(|d| d.is_finite() && d > 0.0)) {
-        return Ok(());
-    }
-    let v_depth = ready
-        .medial_graphs
-        .iter()
-        .map(MedialGraph::max_depth)
-        .chain(ready.paths.iter().map(VPath::max_depth))
-        .chain(std::iter::once(ready.floor_strategies.max_depth()))
-        .fold(0.0_f64, f64::max);
-    let flat = ready.flat_clear.as_ref().map(|fc| {
-        (
-            &fc.tool,
-            fc.layers.iter().map(|l| -l.depth).fold(0.0_f64, f64::max),
-        )
-    });
-    for (tool, depth) in std::iter::once((&ready.tool, v_depth)).chain(flat) {
-        // planner depths are below `z0` (the air-cut lift); the stock top is at Z = 0
-        let real = depth - ready.z0;
-        if tool.stick.is_finite() && tool.stick > 0.0 && real > 0.0 && real + 0.015 >= tool.stick {
-            return Err(GenError::Failed(tr_f(
-                "Op {n}: {tool} sticks out {stick} mm below its holder but cuts {depth} mm into the stock: the holder would reach the stock.",
-                &[("n", &(k + 1)), ("tool", &tool.name), ("stick", &num(to_fixed(tool.stick, 2))), ("depth", &num(to_fixed(real, 2)))],
-            )));
-        }
-    }
-    Ok(())
 }
 
 fn cut_floor(b: &mut PathBuilder, ready: &VCarveReady, fc: &FlatClear, input: &OpInput) {

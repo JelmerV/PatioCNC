@@ -3,6 +3,21 @@
 Where to look, one line per module. A module's tests are in `<module>/tests.rs` or at the end of its file. Each module's own
 doc comment (`//!` at the top of the file) is the authority on what it does; [document and geometry](document.md) and [CAM and machine safety](cam.md) hold the cross-module contracts.
 
+## Independent verification crate (`crates/patio-verify/src/`)
+
+Zero external or workspace dependencies; enforced at compile time (`compile_fail` doctests in `lib.rs`) and by `tests/independence.rs` (`cargo metadata` graph check + source lint). `patiocnc-core` re-exports these items at their existing paths.
+
+| Module | Job |
+|---|---|
+| `units`, `role` | Neutral `Units` enum (`Metric`/`Imperial`) and `ToolRole` slot enum (`Main`/`Second`/`Detail`). |
+| `moves`, `motion` | Plain move records (`Move`, `OpRange`) and acceleration-aware retiming (`Motion`, `Rates`, `retime`, `retime_until`, `cap_speed`). |
+| `program` | Neutral IR between generator and post (`Program`, `Event`, `Meta`, `Xyz`, `Dir`, `ArcEvent`, `ToolChange`, `AtcAction`). |
+| `text` | Minimal `Translator` trait and pure-`std` `English` default (`ENGLISH`), so reader diagnostics localize in `patiocnc-core` without coupling `patio-verify` to `i18n`. |
+| `verify` | Independent final G-code parser, hazard detection, and ATC sequence verification (`read_with`, `read_until_with`, `trace_with`, `hazards_with`, `ReadBack`, `AtcCheck`, `Dwell`). |
+| `crosscheck` | Order-based motion cross-check comparing `verify` facts against `Program` events (`Checker`, `Tol`, `ON_CIRCLE`), never using the post's source map. |
+| `replay` | Independent 3D replay from final G-code text plus neutral `ReplayContext` (`StockFrame`, `OpTools`, `replay_with_context`, `Replay`, `Kind`). |
+| `summary` | Pure read-side G-code text inspection (`TextSummary`, `inspect_text`, `inspect_text_until`, `stop_message`, `stock_comment_at`, `strip_number`, `duration`). |
+
 ## Core crate (`src/`)
 
 **Project data and editing**
@@ -52,13 +67,13 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | Module | Job |
 |---|---|
 | `toolpath/` | Generation pipeline, strategies, cache and dressups ([code layout](cam.md#code-layout)). |
-| `program` | The IR between the generator and the text (`Program`, `Event`). |
+| `program` | Core re-export of the neutral IR between the generator and the text (`patio_verify::program`: `Program`, `Event`). |
 | `post/` | Post engine, packages, built-in dialects, checks and property forms ([code layout](cam.md#code-layout), [authoring](../posts/authoring.md)). |
 | `toolnum` | Tool numbers and length offsets from the machine's rack. |
-| `moves`, `role`, `motion`, `sim` | The move record and which of its operation's tools cuts it (`ToolRole`), and which tool id fills each role by kind (`ToolRoles`, `OpParams::roles`); acceleration-aware timing; material-removal simulation. |
+| `moves`, `role`, `motion`, `sim` | Core re-exports/adapters over `patio_verify::{moves, role, motion}` (`Move`, `ToolRole`, `Motion`, `Rates`, `retime`), plus `ToolRoles`/`OpParams::roles`, `Machine::{rates, motion}`, and material-removal simulation (`sim`). |
 | `relief`, `photo`, `flute`, `rest`, `feeds` | 3D relief passes; photo V-carve; Flute math; pocket rest machining; feeds and speeds. |
 | `pieces`, `split` | Inlay plug pieces; splitting a program into files. |
-| `replay`, `verify`, `crosscheck`, `summary` | The final text read back independently: 3D replay, safety and ATC checks, motion cross-check, summary. No shared code with `toolpath` or `post`. |
+| `replay`, `verify`, `crosscheck`, `summary` | Core facades over `patio_verify::{replay, verify, crosscheck, summary}`: builds `ReplayContext` from `ProjectData`, binds `CoreI18n` translation, and formats project-level summaries and G-code headers (`summary::describe`, `add_header`). |
 | `checks` | Ordered drawing and CAM checks. `CHECKS` binds each stable ID to a typed stage. Drawing receives the document, CAM limits and contact replay share the expanded cutting view. The workspace Checks list (U4a) is to adapt these results; the verifier stays a separate reader. |
 | `stale`, `gcodelink`, `path_cues` | Which operations an edit made stale; G-code line ↔ preview step; direction cues for the canvas. |
 | `opstate` | One state per operation (Updating, Error, Warning, Nothing to cut, Up to date), first match wins, from `OpSignals`: the stale set and findings of the toolpath on screen (matched to the current operations by id), the drawing findings and what generation reported. |

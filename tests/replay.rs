@@ -281,57 +281,126 @@ fn the_summary_at_the_top_is_comments_only_and_changes_nothing_else() {
     }
 }
 
+/// The adapter from a project to the neutral replay input, field by field against the project itself (not through the adapter),
+/// so a crossed or dropped field fails here.
 #[test]
-fn replay_with_context_matches_project_replay_across_posts_and_dwell_units() {
-    use patiocnc_core::replay::{context_from_project, replay_with_context};
+fn context_from_project_maps_every_field() {
+    use patiocnc_core::opkind::OpKind;
+    use patiocnc_core::post::Dialect;
+    use patiocnc_core::replay::{context_from_project, OpTools, StockFrame};
+    use patiocnc_core::verify::Dwell;
 
-    let mut cases: Vec<(&str, ProjectData, Units)> = Vec::new();
-    for (name, units) in [
-        ("outside_holes", Units::Metric),
-        ("imperial_center", Units::Imperial),
-        ("two_ops_toolchange", Units::Metric),
-    ] {
-        cases.push((name, sample(name), units));
-    }
-    let mut marlin = sample("outside_holes");
-    marlin.machine.get_or_insert_with(Default::default).post =
-        Some(patiocnc_core::post::Dialect::Marlin.post_ref());
-    cases.push(("marlin_ms_dwell", marlin, Units::Metric));
-
-    let mut mach = sample("two_ops_toolchange");
-    mach.machine.get_or_insert_with(Default::default).post =
-        Some(patiocnc_core::post::Dialect::Mach.post_ref());
-    cases.push(("mach_atc", mach, Units::Metric));
-
-    let mut tx = sample("tx35_two_tools");
-    tx.machine.get_or_insert_with(Default::default).accel = Some(250.0);
-    cases.push(("tx35_custom_post", tx, Units::Metric));
-
-    for (label, d, units) in cases {
-        let out = generate(&d, units).unwrap_or_else(|e| panic!("{label}: {e}"));
-        let direct = replay(&out.lines, &d);
-        let ctx = context_from_project(&d);
-        let neutral = replay_with_context(&out.lines, &ctx);
-        assert_eq!(
-            direct.moves.len(),
-            neutral.moves.len(),
-            "{label}: move count differs"
-        );
-        for (i, (a, b)) in direct.moves.iter().zip(&neutral.moves).enumerate() {
-            assert_eq!(a.from, b.from, "{label} move {i} from");
-            assert_eq!(a.to, b.to, "{label} move {i} to");
-            assert_eq!(a.cut, b.cut, "{label} move {i} cut");
-            assert_eq!(a.dt.to_bits(), b.dt.to_bits(), "{label} move {i} dt");
-            assert_eq!(a.feed.to_bits(), b.feed.to_bits(), "{label} move {i} feed");
-            assert_eq!(a.stop, b.stop, "{label} move {i} stop");
-            assert_eq!(a.pass, b.pass, "{label} move {i} pass");
-            assert_eq!(a.op, b.op, "{label} move {i} op");
-            assert_eq!(a.role, b.role, "{label} move {i} role");
-            assert_eq!(a.lap, b.lap, "{label} move {i} lap");
+    let mut d = sample("two_ops_toolchange");
+    d.stock.w = 210.0;
+    d.stock.h = 160.0;
+    d.stock.t = 13.0;
+    d.stock.zr = "ur".into();
+    d.stock.zm = "table".into();
+    d.stock.zh = 31.0;
+    // a relief with a roughing tool and a detail tool: the three roles of an operation
+    d.ops[0].p.kind = OpKind::Relief;
+    d.ops[0].p.tool2 = Some("tmve317ucjjb".into());
+    d.ops[0].p.rest = Some("tmve317ucph7".into());
+    let m = d.machine.get_or_insert_with(Default::default);
+    m.accel = Some(250.0);
+    m.rate = Some(3000.0);
+    let ctx = context_from_project(&d);
+    assert_eq!(
+        ctx.stock,
+        StockFrame {
+            width_mm: 210.0,
+            height_mm: 160.0,
+            thickness_mm: 13.0,
+            xy_zero: "ur".into(),
+            z_zero: "table".into(),
+            z_height_mm: 31.0,
         }
-        assert_eq!(direct.info, neutral.info, "{label}: info differs");
-        assert_eq!(direct.unknown, neutral.unknown, "{label}: unknown differs");
+    );
+    assert_eq!(
+        ctx.op_tools,
+        [
+            OpTools {
+                main: "1/8″ flat end mill".into(),
+                second: Some("6 mm flat end mill".into()),
+                detail: Some("1/8″ flat end mill".into()),
+            },
+            OpTools {
+                main: "6 mm flat end mill".into(),
+                second: None,
+                detail: None,
+            },
+        ]
+    );
+    assert_eq!((ctx.rapid_mm_min, ctx.tsc), (2000.0, 1.2));
+    assert_eq!(ctx.rates, [3000.0; 3]);
+    let motion = ctx.motion.expect("an acceleration gives motion limits");
+    assert_eq!(motion.accel, [250.0; 3]);
+    assert_eq!(ctx.dwell, Dwell::Seconds, "GRBL dwells in seconds");
+
+    let mut marlin = sample("outside_holes");
+    marlin.machine.get_or_insert_with(Default::default).post = Some(Dialect::Marlin.post_ref());
+    assert_eq!(context_from_project(&marlin).dwell, Dwell::Milliseconds);
+    // the TX-35 post cannot dwell: that is said, not rounded to seconds
+    assert_eq!(
+        context_from_project(&sample("tx35_two_tools")).dwell,
+        Dwell::None
+    );
+    // no machine: the defaults, and no motion limits
+    let mut bare = sample("outside_holes");
+    bare.machine = None;
+    let ctx = context_from_project(&bare);
+    assert!(ctx.motion.is_none());
+    assert_eq!(ctx.rates, [f64::INFINITY; 3]);
+}
+
+/// A context typed out by hand, with no project in sight, replays the generator's text exactly as the project's replay does.
+#[test]
+fn a_hand_built_context_replays_like_the_project() {
+    use patiocnc_core::replay::{replay_with_context, OpTools, ReplayContext, StockFrame};
+    use patiocnc_core::verify::Dwell;
+
+    let d = sample("two_ops_toolchange");
+    let out = generate(&d, Units::Metric).unwrap();
+    let ctx = ReplayContext {
+        stock: StockFrame {
+            width_mm: 200.0,
+            height_mm: 150.0,
+            thickness_mm: 12.0,
+            xy_zero: "ll".into(),
+            z_zero: "top".into(),
+            z_height_mm: 0.0,
+        },
+        rapid_mm_min: 2000.0,
+        tsc: 1.2,
+        rates: [f64::INFINITY; 3],
+        motion: None,
+        dwell: Dwell::Seconds,
+        op_tools: vec![
+            OpTools {
+                main: "1/8″ flat end mill".into(),
+                ..Default::default()
+            },
+            OpTools {
+                main: "6 mm flat end mill".into(),
+                ..Default::default()
+            },
+        ],
+    };
+    let by_hand = replay_with_context(&out.lines, &ctx);
+    let project = replay(&out.lines, &d);
+    assert!(!by_hand.moves.is_empty());
+    assert_eq!(by_hand.moves.len(), project.moves.len());
+    for (i, (a, b)) in by_hand.moves.iter().zip(&project.moves).enumerate() {
+        assert_eq!(
+            (a.from, a.to, a.cut, a.stop, a.pass, a.op, a.role, a.lap),
+            (b.from, b.to, b.cut, b.stop, b.pass, b.op, b.role, b.lap),
+            "move {i}"
+        );
+        assert_eq!(a.dt.to_bits(), b.dt.to_bits(), "move {i} dt");
+        assert_eq!(a.feed.to_bits(), b.feed.to_bits(), "move {i} feed");
     }
+    assert_eq!(by_hand.info, project.info);
+    assert_eq!(by_hand.unknown, project.unknown);
 }
 
 #[test]

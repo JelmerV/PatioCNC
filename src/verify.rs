@@ -743,9 +743,9 @@ pub struct AtcExpect {
 ///
 /// "Right before an `M6`": since the last move line, spindle start or stop for the operator. The first failure is the error
 /// ([`AtcCheck::finish`]); the checks go on, so that [`AtcCheck::failures`] lists every one (for tests).
-pub struct AtcCheck {
+pub struct AtcCheck<'t> {
     exp: AtcExpect,
-    tr: &'static dyn Translator,
+    tr: &'t dyn Translator,
     spindle: Option<usize>,
     tool: Option<(f64, usize)>,
     changes: usize,
@@ -762,12 +762,15 @@ pub struct AtcCheck {
     fails: Vec<Failure>,
 }
 
-impl AtcCheck {
-    pub fn new(exp: AtcExpect) -> AtcCheck {
+impl AtcCheck<'static> {
+    pub fn new(exp: AtcExpect) -> Self {
         Self::new_with(exp, &CORE_I18N)
     }
+}
 
-    pub fn new_with(exp: AtcExpect, tr: &'static dyn Translator) -> AtcCheck {
+impl<'t> AtcCheck<'t> {
+    /// [`AtcCheck::new`] with the failure texts in `tr`'s language; `tr` may be built at run time (a loaded locale table).
+    pub fn new_with(exp: AtcExpect, tr: &'t dyn Translator) -> Self {
         AtcCheck {
             exp,
             tr,

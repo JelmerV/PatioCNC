@@ -9,8 +9,10 @@ pub trait Translator: Sync {
     fn tr_f(&self, s: &'static str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
         fill(self.tr(s), args)
     }
+    /// The default picks the English form and looks it up with [`Translator::tr`], like `tr_f`; a language with more plural
+    /// forms overrides it.
     fn tr_n(&self, n: u64, one: &'static str, other: &'static str) -> String {
-        fill(if n == 1 { one } else { other }, &[("n", &n)])
+        fill(self.tr(if n == 1 { one } else { other }), &[("n", &n)])
     }
 }
 

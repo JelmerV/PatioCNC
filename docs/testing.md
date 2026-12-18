@@ -136,6 +136,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_PLAY=0..1` (or `-n`: at the n-th stop for the operator), `PATIOCNC_SPEED=n`, `PATIOCNC_T_FILE=path` | Playback position, speed index, or a file whose number sets the time. |
 | `PATIOCNC_PART=n`, `PATIOCNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
 | `PATIOCNC_ZOOM=f` | Scales the 3D camera distance. |
+| `PATIOCNC_PANEL=left\|right` | Opens the requested panel in the chosen step, over the drawing when it cannot dock. |
 | `PATIOCNC_HIDE=left,right,machine,toolpaths,step` | Hides the side panels, the machine area outline, the toolpath lines, or the highlight of the step the 3D preview is at (any mix). |
 | `PATIOCNC_OBJ_QUERY=text` | Sets the initial search query in the Objects panel. |
 | `PATIOCNC_SELECT=1,4,7` / `PATIOCNC_SELECT_ALL` / `PATIOCNC_SELECT_ONE` | Selects shapes by index (no expansion to their group), all shapes, or only shape 0. |
@@ -180,7 +181,7 @@ comparison (it shows the pointer position). A difference is where to look, not a
 cannot see still needs your eyes.
 
 Run `scripts/shot-sweep.py --narrow` for tiled windows at 960×640 and 680×640. Add `--full` for both themes.
-Check on-demand panels separately. In Operations open the project panel at 960, press Esc and check that the
+The narrow sweep includes each Operations panel opened from its own scene. Check dismissal separately. In Operations open the project panel at 960, press Esc and check that the
 operation settings stay visible. At 680 open each panel in turn, then click outside. Check that the drawing
 selection stays put and that Checks and Export are reachable in every step.
 

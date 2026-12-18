@@ -80,6 +80,11 @@ STATES = [
     ("ops-part-feature", "parts", {"PATIOCNC_STEP": "operations", "PATIOCNC_FEATURE": "1"}, 4),
 ]
 
+NARROW_STATES = [
+    ("ops-open-" + side, "outside_holes", {"PATIOCNC_STEP": "operations", "PATIOCNC_PANEL": side}, 4)
+    for side in ("left", "right")
+]
+
 QUICK_SIZES = ["1354x640", "1500x900"]
 FULL_SIZES = ["1354x640", "1500x900", "1920x985"]
 
@@ -115,6 +120,8 @@ def problems(path, size, state, env):
     visible = "hidden-panels" not in state
     has_right = visible and step != "design" and w >= 960
     has_left = visible and step != "export" and w >= (1354 if has_right else 960)
+    has_left |= env.get("PATIOCNC_PANEL") == "left"
+    has_right |= env.get("PATIOCNC_PANEL") == "right"
     bad = []
     full = Image.open(path).convert("RGB")
     # outside the window: the virtual screen is black there. Inside, the bottom row is the status bar, never black.
@@ -183,7 +190,8 @@ def main():
         sizes = ["960x640", "680x640"]
     themes = ["light", "dark"] if a.full else ["light"]
     only = [w for w in a.only.split(",") if w]
-    states = [s for s in STATES if not only or any(w in s[0] for w in only)]
+    available = STATES + NARROW_STATES if a.narrow else STATES
+    states = [s for s in available if not only or any(w in s[0] for w in only)]
     for d in ("out", "diff"):
         shutil.rmtree(os.path.join(OUT, d), ignore_errors=True)
         os.makedirs(os.path.join(OUT, d))

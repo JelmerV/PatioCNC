@@ -27,7 +27,7 @@ mod render;
 mod tabs;
 mod tools;
 use self::handles::*;
-pub use self::hint::{tool_hint, view3d_hint, HINTS};
+pub use self::hint::{tool_hint, tool_running, view3d_hint, HINTS};
 use self::interact::CanvasFrame;
 use self::nodes::*;
 use self::palette::*;

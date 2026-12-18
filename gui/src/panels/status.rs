@@ -212,9 +212,11 @@ fn pointer_now(ctx: &egui::Context) -> Option<[f64; 2]> {
         .and_then(|(p, at)| (p == pass).then_some(at).flatten())
 }
 
-/// The hint of the view the pointer is in: the 3D view's in `Export` and over the 3D half of the split, else the 2D tool's.
+/// The hint of the view the pointer is in: the 3D view's in `Export` and over the 3D half of the split, else the 2D tool's. A 2D tool
+/// that is running keeps its instructions while the pointer crosses into the 3D half.
 pub fn hint(ctx: &egui::Context, app: &App) -> Option<&'static str> {
-    if app.ui.only_3d() || app.pointer_in_3d(ctx) {
+    let running = !app.ui.only_3d() && crate::canvas::tool_running(app);
+    if app.ui.only_3d() || (app.pointer_in_3d(ctx) && !running) {
         crate::canvas::view3d_hint(app)
     } else {
         crate::canvas::tool_hint(app)
@@ -421,10 +423,22 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
         job.wrap.max_rows = z.lines;
         ui.add(egui::Label::new(job).wrap());
     };
-    if let Some(h) = hint(ctx, app) {
+    // a Part's feature is picked on every instance at once: the bar says on how many (in the left zone after the hint while the
+    // middle one reads the pointer, since the feature is picked by clicking in the drawing)
+    let feature = patiocnc_core::parts::feature_label(app.doc.data(), app.doc.selection());
+    let hint_text = match (
+        hint(ctx, app),
+        feature.as_ref().filter(|_| pointer.is_some()),
+    ) {
+        (Some(h), Some(f)) => Some(format!("{f}  \u{b7}  {h}")),
+        (Some(h), None) => Some(h.to_string()),
+        (None, Some(f)) => Some(f.to_string()),
+        (None, None) => None,
+    };
+    if let Some(h) = hint_text {
         let mut ui = zone(z.left, "left");
         let weak = ui.visuals().weak_text_color();
-        lines(&mut ui, h.to_string(), weak);
+        lines(&mut ui, h, weak);
     }
     let mut ui = zone(z.middle, "middle");
     let note: Option<(String, f64)> = ctx.data(|x| x.get_temp(note_id()));
@@ -435,7 +449,8 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
     } else if let Some([x, y]) = pointer {
         // the point a click would use (snapped), in fixed decimals and figures of one width so the text keeps still as it changes
-        // (the middle zone is as wide as the widest readout of this machine and stock: it is not cut)
+        // (the middle zone is as wide as the widest readout within twice this machine's and stock's extent; a point farther out, or
+        // a bar too narrow for it, is cut short with the whole of it on hover)
         let [tx, ty] = readout(&ui, [x, y]);
         let label = if z.lines == 1 {
             egui::Label::new(egui::RichText::new(format!("{tx}  {ty}")).monospace()).truncate()
@@ -454,7 +469,7 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
             &[("sel", &sel_n)],
         );
         // a Part's feature is picked on every instance at once: the bar says on how many
-        if let Some(f) = patiocnc_core::parts::feature_label(app.doc.data(), app.doc.selection()) {
+        if let Some(f) = feature {
             text = format!("{text}  \u{b7}  {f}");
         }
         let ink = ui.visuals().text_color();

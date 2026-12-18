@@ -196,7 +196,7 @@ The `Screenshots` workflow (started by hand from the Actions tab) does the same 
 
 ## Trying the pauses (`M0`) on a real machine
 
-`tests/data/hardware_m0_aircut.project.json` (made by `cargo run --release --example m0check -- <out.json>`, checked by `tests/hardware_m0.rs`) is a small project for the first time a program with pauses runs on a real machine. Stock 100 x 80 x 12 mm, zero at the lower-left corner, top surface. Every operation is an air cut: the tool stays 10 mm above the stock (the lowest cutting move is 7 mm above its top), so nothing is cut and a crash is not possible as long as Z0 is set to the stock top or higher. About 2.6 minutes.
+`tests/data/hardware_m0_aircut.project.json` (made by `cargo run --release --example m0check -- <out.json>`, checked by `tests/hardware_m0.rs`) is a small project for the first time a program with pauses runs on a real machine. Stock 100 x 80 x 12 mm, zero at the lower-left corner, top surface. Every operation is an air cut: it is lifted 10 mm, so its lowest cutting move stays 7 mm above the stock's top and nothing is cut and a crash is not possible as long as Z0 is set to the stock top or higher. About 2.6 minutes.
 
 1. Operation 1, the small tool (1/8"): a rectangle outside. Then a **Pause afterwards**: `M5`, then `M0 ; TEST 1: spindle off, tool up. Press Resume`.
 2. Operation 2, the same tool: a circular pocket. Starts again after the pause.

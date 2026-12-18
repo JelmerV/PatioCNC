@@ -213,7 +213,8 @@ fn random_project(seed: u64) -> ProjectFile {
         m.feed_max = Some(r.f(200.0, 1200.0).round());
     }
     d.machine = Some(m);
-    d.job.air = r.chance(0.05);
+    // drawn here, where the old project-wide switch was, so the other draws stay as they were; applied to every operation
+    let all_air = r.chance(0.05);
 
     for _ in 0..r.i(1, 3) {
         let kind = *r.pick(&[
@@ -378,6 +379,11 @@ fn random_project(seed: u64) -> ProjectFile {
         });
         d.act = OperationId::from_wire(id);
     }
+    if all_air {
+        for o in f.data.ops.iter_mut() {
+            o.p.air = true;
+        }
+    }
     f
 }
 
@@ -495,7 +501,7 @@ fn problems(f: &ProjectFile) -> Vec<String> {
         }
         // nothing cut below the stock bottom without a warning
         let bottom = -(if st.zm == "top" { st.t } else { st.zh });
-        let air = d.job.air || d.ops.iter().all(|op| op.p.air);
+        let air = d.ops.iter().all(|op| op.p.air);
         if let Some(deep) = t.deepest_cut_mm {
             if !air
                 && deep < bottom - 0.01
@@ -663,8 +669,8 @@ fn one_seed() {
     eprintln!("written to {}", path.display());
     let d = &f.data;
     eprintln!(
-        "stock {} x {} x {} zero {} Z0 {} {}; safe {}; air {}",
-        d.stock.w, d.stock.h, d.stock.t, d.stock.zr, d.stock.zm, d.stock.zh, d.job.safe, d.job.air
+        "stock {} x {} x {} zero {} Z0 {} {}; safe {}",
+        d.stock.w, d.stock.h, d.stock.t, d.stock.zr, d.stock.zm, d.stock.zh, d.job.safe
     );
     for o in &d.ops {
         let t = d.tools.iter().find(|t| t.id == o.p.tool).unwrap();

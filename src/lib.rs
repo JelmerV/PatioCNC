@@ -100,6 +100,8 @@ pub mod opkind;
 
 pub mod opsettings;
 
+pub mod opstate;
+
 pub mod changes;
 
 pub mod multiop;

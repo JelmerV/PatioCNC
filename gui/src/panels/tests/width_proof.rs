@@ -20,6 +20,8 @@ use patiocnc_core::opkind::OpKind;
 
 /// The candidate inspector widths at text scale 1 (layout page, *Sizes*).
 const WIDTHS: [f32; 2] = [360.0, 400.0];
+/// The height of the window the panel is drawn in: the card must end above its bottom, or rows below it were not painted.
+const WINDOW_H: f32 = 6000.0;
 /// The default UI font size: text scale 1; 1.25 and 1.5 follow.
 const FONT_1: f32 = 11.0 * 96.0 / 72.0;
 const SCALES: [f32; 3] = [1.0, 1.25, 1.5];
@@ -226,6 +228,9 @@ struct Measure {
     text_right: f32,
     stacked: usize,
     sections: usize,
+    /// Texts drawn cut short (egui's own elision, or `widgets::elide_text`), other than the cutters' names, which are long on
+    /// purpose: reported in the table, not failed (a choice that does not fit is cut short, as everywhere: layout plan Q3).
+    elided: Vec<String>,
     /// The panel content's width beside the panel's.
     failures: Vec<String>,
 }
@@ -250,8 +255,36 @@ fn texts(shapes: &[ClippedShape]) -> Vec<(Rect, String, Rect)> {
     out
 }
 
+/// The texts egui itself cut short (a label that truncates), whole as far as drawn.
+fn elided_galleys(shapes: &[ClippedShape]) -> Vec<String> {
+    fn walk(s: &egui::Shape, out: &mut Vec<String>) {
+        match s {
+            egui::Shape::Text(t) if t.galley.elided => out.push(t.galley.text().to_string()),
+            egui::Shape::Vec(v) => v.iter().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    for c in shapes {
+        walk(&c.shape, &mut out);
+    }
+    out
+}
+
 /// Draws the right panel `panel_w` wide a few frames and measures the last one.
 fn measure(a: &mut App, size: f32, panel_w: f32, want: &[&str], neg: bool) -> Measure {
+    measure_in(a, size, panel_w, want, neg, WINDOW_H)
+}
+
+/// [`measure`] in a window `window_h` tall.
+fn measure_in(
+    a: &mut App,
+    size: f32,
+    panel_w: f32,
+    want: &[&str],
+    neg: bool,
+    window_h: f32,
+) -> Measure {
     let ctx = styled(size);
     let font = ctx.global_style().text_styles[&egui::TextStyle::Button].size;
     let lane = {
@@ -261,18 +294,19 @@ fn measure(a: &mut App, size: f32, panel_w: f32, want: &[&str], neg: bool) -> Me
     let w = panel_w - lane;
     let (inches, fractions) = (a.ui.disp_in, a.ui.frac_in);
     let mut last = None;
-    let (mut nums, mut secs) = (vec![], vec![]);
+    let (mut nums, mut secs, mut cut) = (vec![], vec![], vec![]);
     for i in 0..8 {
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(
                 Pos2::ZERO,
-                egui::vec2(w + 40.0, 4000.0),
+                egui::vec2(w + 40.0, window_h),
             )),
             time: Some(0.1 * (i + 1) as f64),
             ..Default::default()
         };
         drawn::take(&ctx);
         seen::take(&ctx);
+        crate::widgets::tiplog::take(&ctx);
         let mut panel = None;
         let out = crate::headless::run_ui(&ctx, input, |ui| {
             crate::widgets::set_inches(ui.ctx(), inches);
@@ -283,9 +317,11 @@ fn measure(a: &mut App, size: f32, panel_w: f32, want: &[&str], neg: bool) -> Me
         });
         nums = drawn::take(&ctx);
         secs = seen::take(&ctx);
+        cut = crate::widgets::tiplog::take(&ctx).elided;
         last = Some((out, panel.expect("the panel was drawn")));
     }
     let (out, (panel, content)) = last.expect("frames ran");
+    let tool_names: Vec<String> = a.doc.data().tools.iter().map(|t| t.name.clone()).collect();
     let inner = panel.shrink(MARGIN);
     let mut m = Measure {
         used: secs.iter().map(|s| s.used).fold(0.0, f32::max),
@@ -297,10 +333,26 @@ fn measure(a: &mut App, size: f32, panel_w: f32, want: &[&str], neg: bool) -> Me
             .fold(0.0, f32::max),
         stacked: secs.iter().filter(|s| s.stacked).count(),
         sections: secs.len(),
+        elided: cut
+            .iter()
+            .chain(&elided_galleys(&out.shapes))
+            .filter(|t| !tool_names.contains(t))
+            .cloned()
+            .collect(),
         ..Default::default()
     };
     let mut failures = vec![];
     let mut fail = |s: String| failures.push(s);
+    // egui paints only what is inside the window: a card whose last text is within a row of its bottom may go on below it
+    let bottom = texts(&out.shapes)
+        .iter()
+        .map(|(r, ..)| r.max.y)
+        .fold(0.0, f32::max);
+    if bottom > window_h - 4.0 * size {
+        fail(format!(
+            "the card's text reaches {bottom:.0} of the {window_h} window: rows below it may not have been drawn"
+        ));
+    }
     if (panel.width() - w).abs() > 0.5 || content.width() > panel.width() + 0.5 {
         fail(format!(
             "the panel is {:.1} wide with content {:.1} (should be {w:.0})",
@@ -312,7 +364,11 @@ fn measure(a: &mut App, size: f32, panel_w: f32, want: &[&str], neg: bool) -> Me
         if t.trim().is_empty() {
             continue;
         }
-        if r.min.x < clip.min.x - 0.5 || r.max.x > clip.max.x + 0.5 {
+        if r.min.x < clip.min.x - 0.5
+            || r.max.x > clip.max.x + 0.5
+            || r.min.y < clip.min.y - 0.5
+            || r.max.y > clip.max.y + 0.5
+        {
             fail(format!("\"{t}\" {r:?} is cut by its clip {clip:?}"));
         }
         if r.min.x < inner.min.x - 0.5 || r.max.x > inner.max.x + 0.5 {
@@ -395,12 +451,13 @@ fn width_proof_in_one_language() {
                     let panel_w = (w * scale).round();
                     let m = measure(&mut a, FONT_1 * scale, panel_w, &want, case == CASES[5].0);
                     println!(
-                        "PROOF\t{w}\t{scale}\t{lang}\t{units}\t{case}\t{:.1}\t{:.1}\t{:.1}\t{}\t{}\t{}",
+                        "PROOF\t{w}\t{scale}\t{lang}\t{units}\t{case}\t{:.1}\t{:.1}\t{:.1}\t{}\t{}\t{}\t{}",
                         m.used,
                         m.inside,
                         m.text_right,
                         m.stacked,
                         m.sections,
+                        m.elided.join(" | "),
                         m.failures.join(" | ")
                     );
                 }
@@ -421,6 +478,7 @@ struct Line {
     text_right: f32,
     stacked: usize,
     sections: usize,
+    elided: String,
     fail: String,
 }
 
@@ -428,7 +486,7 @@ fn parse(out: &str) -> Vec<Line> {
     out.lines()
         .filter_map(|l| l.strip_prefix("PROOF\t"))
         .map(|l| {
-            let f: Vec<&str> = l.splitn(11, '\t').collect();
+            let f: Vec<&str> = l.splitn(12, '\t').collect();
             Line {
                 w: f[0].parse().unwrap(),
                 scale: f[1].into(),
@@ -440,7 +498,8 @@ fn parse(out: &str) -> Vec<Line> {
                 text_right: f[7].parse().unwrap(),
                 stacked: f[8].parse().unwrap(),
                 sections: f[9].parse().unwrap(),
-                fail: f.get(10).copied().unwrap_or("").into(),
+                elided: f.get(10).copied().unwrap_or("").into(),
+                fail: f.get(11).copied().unwrap_or("").into(),
             }
         })
         .collect()
@@ -452,7 +511,16 @@ fn parse(out: &str) -> Vec<Line> {
 /// and fails when the shipped width does not pass everywhere.
 #[test]
 fn the_operation_card_fits_the_inspector() {
+    // the shipped width is one of the candidates, or the proof below would measure nothing for it
+    assert!(
+        WIDTHS.contains(&crate::RIGHT_W),
+        "RIGHT_W {} is not among the widths the proof measures {WIDTHS:?}",
+        crate::RIGHT_W
+    );
     let exe = std::env::current_exe().unwrap();
+    let config = |code: &str| {
+        std::env::temp_dir().join(format!("patio-width-proof-{}-{code}", std::process::id()))
+    };
     let children: Vec<_> = LANGS
         .iter()
         .map(|code| {
@@ -463,11 +531,7 @@ fn the_operation_card_fits_the_inspector() {
                     "--nocapture",
                 ])
                 .env("PATIOCNC_WIDTH_LANG", code)
-                .env(
-                    "PATIOCNC_CONFIG_DIR",
-                    std::env::temp_dir()
-                        .join(format!("patio-width-proof-{}-{code}", std::process::id())),
-                )
+                .env("PATIOCNC_CONFIG_DIR", config(code))
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
                 .spawn()
@@ -478,6 +542,8 @@ fn the_operation_card_fits_the_inspector() {
     let mut lines = vec![];
     for (code, child) in children {
         let out = child.wait_with_output().unwrap();
+        // each child's own settings folder goes with it
+        let _ = std::fs::remove_dir_all(config(code));
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(
             out.status.success(),
@@ -492,8 +558,8 @@ fn the_operation_card_fits_the_inspector() {
         );
         lines.extend(got);
     }
-    println!("| Width | Scale | Language | Units | Inside width | Widest section line (layout) | Rightmost text edge | Least text margin | Stacked sections | Result |");
-    println!("|---|---|---|---|---|---|---|---|---|---|");
+    println!("| Width | Scale | Language | Units | Inside width | Widest section line (layout) | Rightmost text edge | Least text margin | Stacked sections | Cut short | Result |");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|");
     for w in WIDTHS {
         for scale in SCALES {
             for lang in LANGS {
@@ -517,6 +583,15 @@ fn the_operation_card_fits_the_inspector() {
                     let stacked: usize = row.iter().map(|l| l.stacked).sum();
                     let sections: usize = row.iter().map(|l| l.sections).sum();
                     let failed: Vec<&&Line> = row.iter().filter(|l| !l.fail.is_empty()).collect();
+                    // texts cut short with an ellipsis (cutter names aside): counted, with the first
+                    let cut: Vec<&str> = row
+                        .iter()
+                        .flat_map(|l| l.elided.split(" | ").filter(|t| !t.is_empty()))
+                        .collect();
+                    let cut = match cut.first() {
+                        None => "none".to_string(),
+                        Some(t) => format!("{} (\"{t}\")", cut.len()),
+                    };
                     let result = match failed.first() {
                         None => "pass".to_string(),
                         Some(l) => format!(
@@ -528,7 +603,7 @@ fn the_operation_card_fits_the_inspector() {
                         ),
                     };
                     println!(
-                        "| {w} | {scale} | {lang} | {units} | {inside:.1} | {used:.1} | {right:.1} | {margin:.1} | {stacked} of {sections} | {result} |"
+                        "| {w} | {scale} | {lang} | {units} | {inside:.1} | {used:.1} | {right:.1} | {margin:.1} | {stacked} of {sections} | {cut} | {result} |"
                     );
                 }
             }
@@ -554,5 +629,26 @@ fn the_operation_card_fits_the_inspector() {
         bad[0].units,
         bad[0].case,
         bad[0].fail
+    );
+}
+
+/// The proof cannot pass a card it did not see whole: in a window shorter than the card, the rows below it are not painted, and
+/// the proof says so instead of passing them unchecked.
+#[test]
+fn a_card_longer_than_the_window_fails_the_proof() {
+    crate::widgets::set_mm_decimals(2);
+    let (_, setup) = CASES[6];
+    let (_, inches, fractions, v, want, stock) = UNITS[0];
+    let mut a = app(setup, true, v, inches, fractions);
+    let whole = measure(&mut a, FONT_1, crate::RIGHT_W, &[want, stock], false);
+    assert!(whole.failures.is_empty(), "{:?}", whole.failures);
+    let short = measure_in(&mut a, FONT_1, crate::RIGHT_W, &[want], false, 600.0);
+    assert!(
+        short
+            .failures
+            .iter()
+            .any(|f| f.contains("may not have been drawn")),
+        "{:?}",
+        short.failures
     );
 }

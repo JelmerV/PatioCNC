@@ -140,12 +140,20 @@ from a piece (a negative X), two operations selected, and a pen with joining and
 Advanced is open through the context flag the cards read (`widgets::set_op_advanced`), and the proof checks that the
 V-carve's wall stock (0.35 mm, 0.0138 in) was drawn. The test fails when:
 
-- any text is cut by its clip or leaves the inspector, or any other shape leaves it;
+- any text is cut by its clip (sideways or from above or below) or leaves the inspector, or any other shape leaves it;
+- the card's last text comes within four lines of the bottom of the 6,000-point window it is drawn in (egui paints only what
+  is inside it, so rows below would go unchecked; `a_card_longer_than_the_window_fails_the_proof`);
+- the shipped `RIGHT_W` is not one of the widths it measures;
 - any form section lays out wider than the width it had;
 - any number is drawn in a font other than the field's (button) font, or outside its field's text area;
 - the case's representative value (10.5 mm, 0.2067 in or 15 31/32 in, as a depth) or, for the plug, its negative
   (the piece's X) is not shown whole at the display precision. Other numbers are shown at their own display precision
   (a floor cusp of 0.065 mm reads 0.07 at two decimals), as before this change.
+
+Texts drawn cut short with an ellipsis (egui's own elision or `widgets::elide_text`), cutter names aside, are counted in
+the printed table's "Cut short" column but do not fail it: a choice that does not fit is cut short, as everywhere (Q3).
+The only one is the rest-tool picker's "leave as they are" on the plug card, in the pseudo-locale at text scale 1 (both
+widths).
 
 It measures with the solid scroll bar's lane taken off, so the result holds with the bar showing. All 162 combinations
 pass at both widths. Bounds are in points from the inspector's inside left edge; the rendered edge is the rightmost

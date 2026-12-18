@@ -225,6 +225,15 @@ impl Chrome {
 
     /// Shows `msg` in the banner at the given level.
     pub fn say(&mut self, level: Level, msg: String) {
+        // the level and the action running now, never the text
+        crate::usage::record(patiocnc_core::usage::Event::Message {
+            level: match level {
+                Level::Error => patiocnc_core::usage::Level::Error,
+                Level::Warning => patiocnc_core::usage::Level::Warning,
+                Level::Info => patiocnc_core::usage::Level::Info,
+            },
+            action: crate::usage::current_action(),
+        });
         self.import_offers = None;
         self.banner_level = Some((level, msg.clone()));
         self.error = Some(msg);

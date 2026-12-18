@@ -1,7 +1,7 @@
 //! [`Summary`]: the counts and times of one or many sessions, the numbers the standard reports are made of.
 
 use super::wire::Recording;
-use super::{Code, EditOutcome, Event, FileKind, Histogram, Level};
+use super::{Code, EditOutcome, Event, FileKind, Gesture, Histogram, Level};
 use std::collections::BTreeMap;
 
 /// An undo this soon after an action counts against that action ("it did not do what I expected").
@@ -88,6 +88,8 @@ pub struct Summary {
     /// Canvas tools (`false`) and tool windows (`true`) by name: opened, applied, cancelled.
     pub tools: BTreeMap<(bool, Code), [u32; 3]>,
     pub crashes: BTreeMap<(Code, Code, u32), u32>,
+    /// Clicks, drags, scrolls and zooms by part of the window.
+    pub inputs: BTreeMap<(Code, Gesture), u32>,
     pub dropped: u64,
 }
 
@@ -159,9 +161,11 @@ impl Summary {
                         EditOutcome::NoOp => self.edits_no_op += 1,
                         EditOutcome::Refused(c) => *self.edits_refused.entry(c).or_default() += 1,
                     }
-                    // an edit of its own (a drag on the canvas) later than the action's own edits: the next undo takes
-                    // that back, not the action
-                    if last_action.is_some_and(|(_, at)| t.saturating_sub(at) > ACTION_EDIT_MS) {
+                    // a change of its own (a drag on the canvas) later than the action's own edits: the next undo takes
+                    // that back, not the action (a refused or empty edit leaves no undo step)
+                    if outcome == EditOutcome::Changed
+                        && last_action.is_some_and(|(_, at)| t.saturating_sub(at) > ACTION_EDIT_MS)
+                    {
                         last_action = None;
                     }
                 }
@@ -224,6 +228,9 @@ impl Summary {
                 Event::Post { post } => *self.posts.entry(post).or_default() += 1,
                 Event::Crash { thread, file, line } => {
                     *self.crashes.entry((thread, file, line)).or_default() += 1
+                }
+                Event::Input { gesture, area } => {
+                    *self.inputs.entry((area, gesture)).or_default() += 1
                 }
                 Event::Dropped { count } => self.dropped += u64::from(count),
                 Event::End { active_ms } => {

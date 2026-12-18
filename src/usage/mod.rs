@@ -32,6 +32,9 @@ use serde::{Deserialize, Serialize};
 /// unknown operation kind is left out of [`Kinds`]).
 pub const SCHEMA: u32 = 1;
 
+/// The largest [`Session::run`]: 2^53 - 1, the largest integer a double holds exactly.
+pub const MAX_RUN: u64 = (1 << 53) - 1;
+
 /// One recorded event with its time: milliseconds since the session started (never a wall-clock time).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stamped {
@@ -90,6 +93,23 @@ pub enum FileKind {
     Save,
     Import,
     Export,
+}
+
+/// A pointer or touch interaction, by kind. Never where on the screen, never which key: only what kind of thing the
+/// person did, and (in [`Event::Input`]) in which part of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gesture {
+    Click,
+    DoubleClick,
+    RightClick,
+    MiddleClick,
+    DragStart,
+    DragEnd,
+    /// A scroll, once per run of scrolling (a pause starts a new one).
+    Scroll,
+    /// A pinch or Ctrl+wheel zoom, once per run.
+    Zoom,
 }
 
 /// A first-run or help moment.
@@ -165,6 +185,12 @@ pub enum Event {
     /// The command palette closed: with no match for its search, or with Esc before anything was run (never the query).
     PaletteMiss {
         escaped: bool,
+    },
+    /// A click, drag, scroll or zoom in a part of the window (`canvas`, `view3d`, `left`, `right`, `header`, `toolbar`,
+    /// `status`, `window` for a dialog or menu over the rest, `other`). Its time says when; nothing says where in the part.
+    Input {
+        gesture: Gesture,
+        area: Code,
     },
     /// The workflow step changed to `step` (`workflow::Step::as_str`). The time in a step is the gap to the next change.
     Step {
@@ -322,7 +348,8 @@ impl Renderer {
 pub struct Session {
     pub schema: u32,
     /// A random number drawn when the session starts. A session that runs past midnight goes on in the next day's file
-    /// under a header with the same `run`, so a reader joins the parts ([`wire::join_runs`]). Not derived from the computer.
+    /// under a header with the same `run`, so a reader joins the parts ([`wire::join_runs`]). Not derived from the computer. Below 2^53 ([`MAX_RUN`]), so a
+    /// spreadsheet or script reading the JSON keeps it exact.
     pub run: u64,
     pub date: Day,
     pub version: Code,

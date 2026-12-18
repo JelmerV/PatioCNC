@@ -4,8 +4,14 @@
 //! thread, sends its result on a channel, and wakes the egui window with `ctx.request_repaint()`
 //! (even if the worker panics, via `WakeOnDrop`). The UI thread never needs a timed repaint loop
 //! just to notice that a worker finished.
+//!
+//! The usage recorder's job hook is here: the poll that sees the result records the job's name and the time from spawn
+//! to result (what the person waited, thread start included), or that its worker was lost. The time is taken on the UI
+//! thread at both ends, so nothing crosses threads for it.
 use eframe::egui;
+use std::cell::Cell;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::Instant;
 
 /// The most bytes of a thread name the kernel keeps (`PR_SET_NAME` is 16 bytes including the terminator).
 pub const THREAD_NAME_MAX: usize = 15;
@@ -28,6 +34,10 @@ impl Drop for WakeOnDrop {
 /// One background task producing a single `T`, waking the window when done.
 pub struct Job<T> {
     rx: Receiver<T>,
+    name: &'static str,
+    started: Instant,
+    /// The result or the loss was recorded already (a lost job may be polled again).
+    recorded: Cell<bool>,
 }
 
 impl<T: Send + 'static> Job<T> {
@@ -35,7 +45,11 @@ impl<T: Send + 'static> Job<T> {
     ///
     /// The name is truncated by Linux at 15 bytes (`PR_SET_NAME`), so callers must keep it short and static;
     /// a debug build asserts that it fits, so a dynamic `format!("gen-{}", …)` name fails loudly in development.
-    pub fn spawn(ctx: &egui::Context, name: &str, f: impl FnOnce() -> T + Send + 'static) -> Self {
+    pub fn spawn(
+        ctx: &egui::Context,
+        name: &'static str,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> Self {
         debug_assert!(
             name.len() <= THREAD_NAME_MAX,
             "job thread name {name:?} is {} bytes; the kernel keeps 15",
@@ -56,15 +70,41 @@ impl<T: Send + 'static> Job<T> {
         {
             crate::crash::record_worker_start_failure(name, &e);
         }
-        Self { rx }
+        Self::with(rx, name)
+    }
+
+    fn with(rx: Receiver<T>, name: &'static str) -> Self {
+        Self {
+            rx,
+            name,
+            started: Instant::now(),
+            recorded: Cell::new(false),
+        }
+    }
+
+    fn record(&self, lost: bool) {
+        if self.recorded.replace(true) {
+            return;
+        }
+        crate::usage::record(patiocnc_core::usage::Event::Job {
+            name: patiocnc_core::usage::Code::new(self.name),
+            ms: self.started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32,
+            lost,
+        });
     }
 
     /// Non-blocking check for the job's result.
     pub fn poll(&self) -> Poll<T> {
         match self.rx.try_recv() {
-            Ok(v) => Poll::Ready(v),
+            Ok(v) => {
+                self.record(false);
+                Poll::Ready(v)
+            }
             Err(TryRecvError::Empty) => Poll::Running,
-            Err(TryRecvError::Disconnected) => Poll::Lost,
+            Err(TryRecvError::Disconnected) => {
+                self.record(true);
+                Poll::Lost
+            }
         }
     }
 
@@ -93,14 +133,14 @@ impl<T: Send + 'static> Job<T> {
     pub fn lost() -> Self {
         let (tx, rx) = mpsc::channel();
         drop(tx);
-        Self { rx }
+        Self::with(rx, "test")
     }
 
     /// A job controlled manually by the returned sender (for tests).
     #[cfg(test)]
     pub fn pending() -> (mpsc::Sender<T>, Self) {
         let (tx, rx) = mpsc::channel();
-        (tx, Self { rx })
+        (tx, Self::with(rx, "test"))
     }
 }
 

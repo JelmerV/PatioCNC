@@ -89,6 +89,7 @@ mod tour;
 mod trace;
 mod units;
 mod update;
+mod usage;
 mod usedby;
 mod view3d;
 mod viewcube;
@@ -204,6 +205,10 @@ fn main() -> eframe::Result<()> {
                 app.ui.win_restore = saved_restore.map(app::session::WinRestore::new);
             }
             // first run: no settings file yet (or an assistant that was never finished); PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
+            // usage recording: the real window of a release build only, never a screenshot or scene run (`PATIOCNC_WIN`)
+            if scenes.win.is_none() && !scenes.skip_setup {
+                usage::start();
+            }
             let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
             if scenes.show_setup.is_none() && first_run && !scenes.skip_setup {
                 app.ui.setup.start(true);
@@ -301,6 +306,9 @@ impl eframe::App for App {
 impl App {
     /// One frame of the whole window: everything `update` does except the OpenGL information (so tests can run frames without a window).
     pub(crate) fn ui_frame(&mut self, root: &mut egui::Ui) {
+        // the frame's own CPU time, and the parts of the window its clicks fall in (`usage`)
+        let frame_start = std::time::Instant::now();
+        let mut areas = usage::Areas::default();
         let ctx = &root.ctx().clone();
         self.canvas.solo_op = self
             .canvas
@@ -382,31 +390,36 @@ impl App {
             want_right,
         );
         self.ui.squeezed = (want_left && !fit_left, want_right && !fit_right);
-        egui::Panel::top("menu")
+        let r = egui::Panel::top("menu")
             .frame(bar_frame(ctx, self.ui.theme.header()).corner_radius(csd::corners(ctx, true)))
             .show(root, |ui| {
                 ui.set_min_height(csd::HEADER_H);
                 csd::header(ui, self)
             });
+        areas.header = Some(r.response.rect);
         let r = egui::Panel::bottom("status")
             .frame(bar_frame(ctx, self.ui.theme.header()).corner_radius(csd::corners(ctx, false)))
             .show(root, |ui| panels::status_bar(ui, self));
         tour::note(ctx, "status", r.response.rect);
+        areas.status = Some(r.response.rect);
         if fit_left {
             let r = self.show_left(root);
             tour::note(ctx, "left", r.response.rect);
+            areas.left = Some(r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
         }
         if fit_right {
             let r = self.show_right(root);
             tour::note(ctx, "right", r.response.rect);
+            areas.right = Some(r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
         }
-        egui::Panel::bottom("toolbar")
+        let r = egui::Panel::bottom("toolbar")
             .frame(bar_frame(ctx, self.ui.theme.header()))
             .show(root, |ui| {
                 panels::tool_bar(ui, &mut self.canvas, &mut self.ui)
             });
+        areas.toolbar = Some(r.response.rect);
         let preview = self.ui.only_3d();
         if self.ui.crash_report.is_some() {
             egui::Panel::top("crashbar")
@@ -470,7 +483,14 @@ impl App {
                 });
             self.canvas.split_rect = Some(r.response.rect);
         }
-        canvas::set_central_rect(ctx, root.available_rect_before_wrap());
+        let central = root.available_rect_before_wrap();
+        canvas::set_central_rect(ctx, central);
+        areas.view3d = if preview {
+            Some(central)
+        } else {
+            self.canvas.split_rect
+        };
+        areas.canvas = (!preview).then_some(central);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(self.ui.theme.view()))
             .show(root, |ui| {
@@ -606,6 +626,10 @@ impl App {
             self.ui.want_quit = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        usage::input(ctx, &areas);
+        usage::take_crashes();
+        usage::sample(self);
+        usage::frame(frame_start.elapsed().as_micros().min(u128::from(u32::MAX)) as u32);
     }
 }
 

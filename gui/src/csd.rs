@@ -312,7 +312,7 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
         OpsBadge::None
     };
     if let Some(id) = step_tabs(ui, steps, app.ui.step, badge, warnings) {
-        app.run_action(&ctx, id);
+        app.run_action_from(&ctx, id, patiocnc_core::usage::Surface::Header);
     }
     crate::tour::note(&ctx, "steps", steps);
     let mut rx = steps.max.x + GAP;
@@ -323,7 +323,11 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
         );
         if search_button(ui, r, &format!("{} (Ctrl+K)", tr("Command palette"))) {
             let ctx = ctx.clone();
-            app.run_action(&ctx, ActionId::Palette);
+            app.run_action_from(
+                &ctx,
+                ActionId::Palette,
+                patiocnc_core::usage::Surface::Header,
+            );
         }
         out.command_center = Some(r);
         rx = r.max.x + GAP;

@@ -1,0 +1,557 @@
+//! The usage recorder in the app ([plan](../../docs/plans/usage.md)): [`record`] pushes one `Copy` event into a
+//! preallocated ring (`patiocnc_core::usage::Ring`) owned by the UI thread. No lock, no allocation, no I/O; off, it is one
+//! branch. Nothing here writes a file or sends anything.
+//!
+//! Only the choke points of the plan's table call [`record`] (`lints::usage` enforces it): running an action, an edit and
+//! its refusal, undo and redo, a banner message, a background job, generation, the frame, a crash. Everything else is seen
+//! by the **state sampler**: [`sample`] runs at the end of each frame, copies a small [`Snapshot`] (step, canvas tool, tool
+//! window, 3D view, palette, tour) and records what differs from the previous frame's, so a new step, tool or window is
+//! recorded without its author knowing the recorder exists.
+//!
+//! The recorder lives in a thread-local of the UI thread: started once by `main` in a release build of the real window,
+//! never in debug builds, tests, headless or scene runs. A test starts it on its own thread with [`start_for_test`].
+use crate::app::actions::{ActionId, ACTIONS};
+use crate::app::{App, ToolWin};
+use eframe::egui::{self, Pos2, Rect};
+use patiocnc_core::usage::{Code, Event, Gesture, Histogram, Phase, Ring, Stamped, Surface};
+use patiocnc_core::workflow::Step;
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
+
+/// Events kept in memory between writes: a busy minute is a few hundred.
+pub const CAPACITY: usize = 16_384;
+
+struct Recorder {
+    ring: Ring,
+    start: Instant,
+    /// The last action run: banner messages are attributed to it.
+    action: Option<Code>,
+    /// Actions run and changing edits so far, to tell an applied tool from a cancelled one and a palette miss.
+    actions_run: u32,
+    edits_changed: u32,
+    prev: Option<Snapshot>,
+    hist: Histogram,
+    /// A drag under way, and the part of the window it started in.
+    drag: Option<&'static str>,
+    /// When the last scroll and zoom were seen: a pause longer than [`GESTURE_GAP`] starts a new one.
+    scrolled: Option<Instant>,
+    zoomed: Option<Instant>,
+}
+
+thread_local! {
+    static REC: RefCell<Option<Recorder>> = const { RefCell::new(None) };
+    /// Where a menu row is drawn: the menu bar, or the right-click menu while [`MenuSurface`] is held.
+    static MENU_SURFACE: Cell<Surface> = const { Cell::new(Surface::Menu) };
+}
+
+/// Starts recording on this thread (the UI thread), with an empty ring.
+fn start_with(capacity: usize) {
+    REC.with(|r| {
+        *r.borrow_mut() = Some(Recorder {
+            ring: Ring::new(capacity),
+            start: Instant::now(),
+            action: None,
+            actions_run: 0,
+            edits_changed: 0,
+            prev: None,
+            hist: Histogram::default(),
+            drag: None,
+            scrolled: None,
+            zoomed: None,
+        })
+    });
+}
+
+/// Starts recording for the real window: only in a release build. `main` calls it once the window exists, and not for
+/// scene or screenshot runs.
+pub fn start() {
+    if !cfg!(debug_assertions) {
+        start_with(CAPACITY);
+    }
+}
+
+/// Starts recording on the calling test's thread, in any build.
+#[cfg(test)]
+pub fn start_for_test() {
+    start_with(CAPACITY);
+}
+
+/// Stops recording and drops what was not taken.
+#[cfg(test)]
+pub fn stop() {
+    REC.with(|r| *r.borrow_mut() = None);
+}
+
+/// Whether this thread records.
+pub fn is_on() -> bool {
+    REC.with(|r| r.borrow().is_some())
+}
+
+/// Records `e` with the time since the session started. One branch when off.
+#[inline]
+pub fn record(e: Event) {
+    REC.with(|r| {
+        // a crash during a record (the panic hook) finds the recorder borrowed: the event is let go
+        if let Ok(mut r) = r.try_borrow_mut() {
+            if let Some(rec) = r.as_mut() {
+                let t = rec.start.elapsed().as_millis() as u64;
+                match e {
+                    Event::Action { refused: false, .. } => rec.actions_run += 1,
+                    Event::Edit {
+                        outcome: patiocnc_core::usage::EditOutcome::Changed,
+                    } => rec.edits_changed += 1,
+                    _ => {}
+                }
+                rec.ring.push(Stamped { t, event: e });
+            }
+        }
+    });
+}
+
+/// Takes every event recorded so far, oldest first, with the frame histogram since the last take as an
+/// [`Event::Frames`] at the end. Empty when off. (The journal writer of the plan's UM3 is its caller.)
+#[cfg(test)]
+pub fn take() -> Vec<Stamped> {
+    REC.with(|r| {
+        let mut out = Vec::new();
+        if let Some(rec) = r.borrow_mut().as_mut() {
+            let t = rec.start.elapsed().as_millis() as u64;
+            rec.ring.drain_into(t, &mut out);
+            if !rec.hist.is_empty() {
+                out.push(Stamped {
+                    t,
+                    event: Event::Frames {
+                        hist: std::mem::take(&mut rec.hist),
+                    },
+                });
+            }
+        }
+        out
+    })
+}
+
+/// The parts of the window this frame, as the frame laid them out: what a click is attributed to. Only rectangles of
+/// panels; never kept, never written.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Areas {
+    pub header: Option<Rect>,
+    pub status: Option<Rect>,
+    pub toolbar: Option<Rect>,
+    pub left: Option<Rect>,
+    pub right: Option<Rect>,
+    /// The 3D view: the split's half, or the whole middle in Export.
+    pub view3d: Option<Rect>,
+    pub canvas: Option<Rect>,
+}
+
+impl Areas {
+    /// The name of the part of the window at `pos`: a floating window, menu or popup first, then the panels.
+    fn at(&self, ctx: &egui::Context, pos: Pos2) -> &'static str {
+        if ctx
+            .layer_id_at(pos)
+            .is_some_and(|l| l.order != egui::Order::Background)
+        {
+            return "window";
+        }
+        let parts = [
+            (self.header, "header"),
+            (self.status, "status"),
+            (self.toolbar, "toolbar"),
+            (self.left, "left"),
+            (self.right, "right"),
+            (self.view3d, "view3d"),
+            (self.canvas, "canvas"),
+        ];
+        parts
+            .iter()
+            .find(|(r, _)| r.is_some_and(|r| r.contains(pos)))
+            .map_or("other", |(_, n)| n)
+    }
+}
+
+/// A scroll or zoom after a pause this long is a new one.
+const GESTURE_GAP: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// Records this frame's clicks, drags, scrolls and zooms with the part of the window each happened in. Never a position,
+/// never a key. Free when off.
+pub fn input(ctx: &egui::Context, areas: &Areas) {
+    if !is_on() {
+        return;
+    }
+    // positions first, inside egui's input lock; the parts of the window after it (finding a floating window reads egui's
+    // memory, which must not be locked inside the input)
+    let mut found: [Option<(Gesture, Pos2)>; 8] = [None; 8];
+    let (dragging, origin, scroll, zoom, hover) = ctx.input(|i| {
+        let mut n = 0;
+        let mut push = |g: Gesture, p: Pos2| {
+            if n < found.len() {
+                found[n] = Some((g, p));
+                n += 1;
+            }
+        };
+        for e in &i.events {
+            if let egui::Event::PointerButton {
+                pos,
+                button,
+                pressed: true,
+                ..
+            } = e
+            {
+                let g = match button {
+                    egui::PointerButton::Primary => Gesture::Click,
+                    egui::PointerButton::Secondary => Gesture::RightClick,
+                    egui::PointerButton::Middle => Gesture::MiddleClick,
+                    _ => continue,
+                };
+                push(g, *pos);
+            }
+        }
+        if i.pointer
+            .button_double_clicked(egui::PointerButton::Primary)
+        {
+            if let Some(p) = i.pointer.interact_pos() {
+                push(Gesture::DoubleClick, p);
+            }
+        }
+        (
+            i.pointer.is_decidedly_dragging(),
+            i.pointer.press_origin(),
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::MouseWheel { .. })),
+            i.zoom_delta() != 1.0,
+            i.pointer.hover_pos(),
+        )
+    });
+    for (g, p) in found.into_iter().flatten() {
+        record(Event::Input {
+            gesture: g,
+            area: Code::new(areas.at(ctx, p)),
+        });
+    }
+    let origin_area = origin.map(|p| areas.at(ctx, p));
+    let now = Instant::now();
+    let here = hover.map_or("other", |p| areas.at(ctx, p));
+    let (drag_start, drag_end, new_scroll, new_zoom) = REC.with(|r| {
+        let mut r = r.borrow_mut();
+        let Some(rec) = r.as_mut() else {
+            return (None, None, false, false);
+        };
+        let start = match (rec.drag, dragging) {
+            (None, true) => {
+                let a = origin_area.unwrap_or(here);
+                rec.drag = Some(a);
+                Some(a)
+            }
+            _ => None,
+        };
+        let end = match (rec.drag, dragging) {
+            (Some(a), false) => {
+                rec.drag = None;
+                Some(a)
+            }
+            _ => None,
+        };
+        let fresh = |last: &mut Option<Instant>, on: bool| {
+            if !on {
+                return false;
+            }
+            let new = last.is_none_or(|t| now.duration_since(t) > GESTURE_GAP);
+            *last = Some(now);
+            new
+        };
+        let s = fresh(&mut rec.scrolled, scroll && !zoom);
+        let z = fresh(&mut rec.zoomed, zoom);
+        (start, end, s, z)
+    });
+    let put = |g, a| {
+        record(Event::Input {
+            gesture: g,
+            area: Code::new(a),
+        })
+    };
+    if let Some(a) = drag_start {
+        put(Gesture::DragStart, a);
+    }
+    if let Some(a) = drag_end {
+        put(Gesture::DragEnd, a);
+    }
+    if new_scroll {
+        put(Gesture::Scroll, here);
+    }
+    if new_zoom {
+        put(Gesture::Zoom, here);
+    }
+}
+
+/// The name of an action: its `ActionId` variant (`MirrorX`), the same in every language and release.
+pub fn action_code(id: ActionId) -> Code {
+    static NAMES: OnceLock<Vec<&'static str>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        // built once from the variants' own names: one short string per action, for the life of the process
+        ACTIONS
+            .iter()
+            .map(|a| -> &'static str { Box::leak(format!("{:?}", a.id).into_boxed_str()) })
+            .collect()
+    });
+    Code::new(names.get(id as usize).copied().unwrap_or("?"))
+}
+
+/// Records that `id` was asked for from `surface` (refused: it could not run), and makes it the action later messages
+/// are attributed to.
+pub fn action(id: ActionId, surface: Surface, refused: bool) {
+    let code = action_code(id);
+    record(Event::Action {
+        action: code,
+        surface,
+        refused,
+    });
+    if !refused {
+        REC.with(|r| {
+            if let Ok(mut r) = r.try_borrow_mut() {
+                if let Some(rec) = r.as_mut() {
+                    rec.action = Some(code);
+                }
+            }
+        });
+    }
+}
+
+/// The action that ran last, for a message that appears now.
+pub fn current_action() -> Option<Code> {
+    REC.with(|r| r.try_borrow().ok().and_then(|r| r.as_ref()?.action))
+}
+
+/// Counts one frame of `us` microseconds of CPU time.
+#[inline]
+pub fn frame(us: u32) {
+    REC.with(|r| {
+        if let Ok(mut r) = r.try_borrow_mut() {
+            if let Some(rec) = r.as_mut() {
+                rec.hist.add(us);
+            }
+        }
+    });
+}
+
+/// Held while a right-click menu is drawn: the menu rows inside it record [`Surface::RightClick`].
+pub struct MenuSurface(Surface);
+
+impl MenuSurface {
+    pub fn enter(s: Surface) -> MenuSurface {
+        MenuSurface(MENU_SURFACE.with(|c| c.replace(s)))
+    }
+}
+
+impl Drop for MenuSurface {
+    fn drop(&mut self) {
+        MENU_SURFACE.with(|c| c.set(self.0));
+    }
+}
+
+/// The surface of a menu row drawn now.
+pub fn menu_surface() -> Surface {
+    MENU_SURFACE.with(Cell::get)
+}
+
+/// What the sampler compares from one frame to the next. Small and `Copy`: reading it costs a few field loads.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Snapshot {
+    pub step: Step,
+    pub tool: &'static str,
+    pub window: Option<&'static str>,
+    pub view3d: bool,
+    pub palette: bool,
+    /// While the palette is open: whether its search is empty and how many rows it lists.
+    pub palette_query: bool,
+    pub palette_rows: usize,
+    pub tour: Option<usize>,
+    /// The counters at the time the current tool, window and palette were opened.
+    tool_mark: u32,
+    window_mark: u32,
+    palette_mark: u32,
+}
+
+/// The name of a tool window: a registered tool's id, or the window's own.
+pub fn window_code(w: ToolWin) -> &'static str {
+    match w {
+        ToolWin::Shape(id) => id.0,
+        ToolWin::TileFill => "tile_fill",
+        ToolWin::Array => "array",
+        ToolWin::Surface => "surface",
+        ToolWin::Relief => "relief",
+    }
+}
+
+fn open_window(app: &App) -> Option<&'static str> {
+    if let Some(id) = app.tools.host.open {
+        return Some(id.0);
+    }
+    crate::app::tool_windows::WINDOWS
+        .iter()
+        .find(|w| (w.is_open)(&app.tools))
+        .map(|w| window_code(w.id))
+}
+
+/// Compares the app's state at the end of a frame with the previous frame's and records what changed. Free when off.
+pub fn sample(app: &App) {
+    if !is_on() {
+        return;
+    }
+    let (actions_run, edits_changed) = REC.with(|r| {
+        r.borrow()
+            .as_ref()
+            .map_or((0, 0), |r| (r.actions_run, r.edits_changed))
+    });
+    let mut now = Snapshot {
+        step: app.ui.step,
+        tool: crate::canvas::tool_name(app.canvas.mode),
+        window: open_window(app),
+        view3d: app.ui.shows_3d(),
+        palette: app.ui.commands.open,
+        palette_query: app.ui.commands.has_query(),
+        palette_rows: app.ui.commands.shown,
+        tour: app.ui.tour.open.then_some(app.ui.tour.step),
+        tool_mark: edits_changed,
+        window_mark: edits_changed,
+        palette_mark: actions_run,
+    };
+    let prev = REC.with(|r| r.borrow().as_ref().and_then(|r| r.prev));
+    let Some(prev) = prev else {
+        // the first frame: where the session starts
+        record(Event::Step {
+            step: Code::new(now.step.as_str()),
+        });
+        record(Event::View3d { on: now.view3d });
+        set_prev(now);
+        return;
+    };
+    if now.step != prev.step {
+        record(Event::Step {
+            step: Code::new(now.step.as_str()),
+        });
+    }
+    if now.tool != prev.tool {
+        // the tool left behind was applied when an edit changed the project while it was up
+        if prev.tool != SELECT {
+            record(Event::CanvasTool {
+                tool: Code::new(prev.tool),
+                phase: done(edits_changed, prev.tool_mark),
+            });
+        }
+        if now.tool != SELECT {
+            record(Event::CanvasTool {
+                tool: Code::new(now.tool),
+                phase: Phase::Opened,
+            });
+        }
+    } else {
+        now.tool_mark = prev.tool_mark;
+    }
+    if now.window != prev.window {
+        if let Some(w) = prev.window {
+            record(Event::ToolWindow {
+                window: Code::new(w),
+                phase: done(edits_changed, prev.window_mark),
+            });
+        }
+        if let Some(w) = now.window {
+            record(Event::ToolWindow {
+                window: Code::new(w),
+                phase: Phase::Opened,
+            });
+        }
+    } else {
+        now.window_mark = prev.window_mark;
+    }
+    if now.view3d != prev.view3d {
+        record(Event::View3d { on: now.view3d });
+    }
+    if now.palette && prev.palette {
+        now.palette_mark = prev.palette_mark;
+    }
+    if prev.palette && !now.palette && actions_run == prev.palette_mark {
+        // closed without running anything: a search that found nothing, or one given up
+        record(Event::PaletteMiss {
+            escaped: !(prev.palette_query && prev.palette_rows == 0),
+        });
+    }
+    if now.tour != prev.tour {
+        if let Some(step) = now.tour {
+            record(Event::Tour {
+                step: step.min(u8::MAX as usize) as u8,
+            });
+        }
+    }
+    set_prev(now);
+}
+
+/// The Select tool's name: being in it is no tool at all.
+const SELECT: &str = "select";
+
+fn done(now: u32, mark: u32) -> Phase {
+    if now > mark {
+        Phase::Applied
+    } else {
+        Phase::Cancelled
+    }
+}
+
+fn set_prev(s: Snapshot) {
+    REC.with(|r| {
+        if let Some(rec) = r.borrow_mut().as_mut() {
+            rec.prev = Some(s);
+        }
+    });
+}
+
+/// A crash on a worker thread, waiting for the UI thread to record it ([`take_crashes`]).
+static CRASHED: AtomicBool = AtomicBool::new(false);
+static CRASHES: Mutex<Vec<(Code, Code, u32)>> = Mutex::new(Vec::new());
+/// The most worker crashes kept between two frames.
+const MAX_CRASHES: usize = 16;
+
+/// Records a panic at `file:line` (from the panic hook, on any thread). On the UI thread it is recorded at once; on a
+/// worker it waits for the next frame. Only names from code: `main` or `worker`, and the source file of the panic from its
+/// `src/` on (`Code::source_location`).
+pub fn crash(main: bool, file: Option<Code>, line: u32) {
+    let e = (
+        Code::new(if main { "main" } else { "worker" }),
+        file.unwrap_or(Code::new("unknown")),
+        line,
+    );
+    if main && is_on() {
+        record(Event::Crash {
+            thread: e.0,
+            file: e.1,
+            line: e.2,
+        });
+        return;
+    }
+    // a panic hook must never wait: a busy list loses the crash rather than block the worker
+    if let Ok(mut v) = CRASHES.try_lock() {
+        if v.len() < MAX_CRASHES {
+            v.push(e);
+            CRASHED.store(true, Ordering::Release);
+        }
+    }
+}
+
+/// Records the worker crashes reported since the last frame (one atomic load when there are none).
+pub fn take_crashes() {
+    if !CRASHED.swap(false, Ordering::AcqRel) || !is_on() {
+        return;
+    }
+    let crashes: Vec<_> = match CRASHES.lock() {
+        Ok(mut v) => std::mem::take(&mut *v),
+        Err(e) => std::mem::take(&mut *e.into_inner()),
+    };
+    for (thread, file, line) in crashes {
+        record(Event::Crash { thread, file, line });
+    }
+}
+
+#[cfg(test)]
+mod tests;

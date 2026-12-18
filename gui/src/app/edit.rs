@@ -37,6 +37,13 @@ impl App {
         &mut self,
         r: Result<patiocnc_core::commands::Outcome<T>, patiocnc_core::document::edit::EditError>,
     ) -> Option<T> {
+        use patiocnc_core::usage::{edit_error_code, EditOutcome, Event};
+        let outcome = match &r {
+            Ok(o) if o.changed.any() => EditOutcome::Changed,
+            Ok(_) => EditOutcome::NoOp,
+            Err(e) => EditOutcome::Refused(edit_error_code(e)),
+        };
+        crate::usage::record(Event::Edit { outcome });
         let o = r.ok()?;
         if o.changed.any() {
             self.after_edit(&o.changed);
@@ -46,6 +53,9 @@ impl App {
 
     /// The reactions to an edit made straight on `self.doc` by a function that has only the document (Align, Trim).
     pub fn after_doc_edit(&mut self) {
+        crate::usage::record(patiocnc_core::usage::Event::Edit {
+            outcome: patiocnc_core::usage::EditOutcome::Changed,
+        });
         self.after_edit(&Changed {
             drawing: true,
             rest: true,
@@ -248,6 +258,11 @@ impl App {
                 return;
             }
         };
+        crate::usage::record(if undo {
+            patiocnc_core::usage::Event::Undo
+        } else {
+            patiocnc_core::usage::Event::Redo
+        });
         self.doc.sel_mut().retain(|id| !group_selected.contains(id));
         self.after_history(&c);
         let d = self.doc.data();
@@ -376,6 +391,16 @@ impl App {
             self.say(Level::Error, msg);
         }
         if let Some(failure) = self.doc.take_gesture_failure() {
+            let code = match &failure {
+                GestureFailure::RolledBack { .. } => "GestureRolledBack",
+                GestureFailure::Kept { .. } => "GestureKept",
+                GestureFailure::Stranded { .. } => "GestureStranded",
+            };
+            crate::usage::record(patiocnc_core::usage::Event::Edit {
+                outcome: patiocnc_core::usage::EditOutcome::Refused(
+                    patiocnc_core::usage::Code::new(code),
+                ),
+            });
             let msg = match &failure {
                 GestureFailure::RolledBack { error } => tr_f(
                     "That change was taken back: it would have left {why} in the project",

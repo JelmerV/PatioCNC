@@ -158,7 +158,8 @@ impl App {
                 self.apply_generated(Err(e.text), ms);
                 false
             }
-            crate::jobs::Poll::Ready((Err(patiocnc_core::toolpath::GenError::Cancelled), _)) => {
+            crate::jobs::Poll::Ready((Err(patiocnc_core::toolpath::GenError::Cancelled), ms)) => {
+                self.record_generation(ms, true);
                 self.tp.jobs.gen_job = None;
                 self.tp.jobs.gen_cancel = None;
                 self.tp.jobs.gen_started = None;
@@ -249,6 +250,25 @@ impl App {
         self.apply_generated(r, t.elapsed().as_secs_f64() * 1000.0);
     }
 
+    /// The usage recorder's generation hook: how long, which operation kinds, and the size of the drawing and of the result
+    /// in powers of ten (never the project's own numbers).
+    fn record_generation(&self, ms: f64, cancelled: bool) {
+        use patiocnc_core::usage::{bucket, Event, Kinds};
+        // the project the toolpath was made from (kept as `out_from` once applied)
+        let d = (self.tp.state.out_from.as_deref())
+            .or(self.tp.state.gen_from.as_deref())
+            .unwrap_or(self.doc.data());
+        let moves = self.tp.state.output.as_ref().map_or(0, |o| o.moves.len());
+        crate::usage::record(Event::Generation {
+            ms: ms.clamp(0.0, f64::from(u32::MAX)) as u32,
+            cancelled,
+            kinds: d.ops.iter().map(|o| o.p.kind).collect::<Kinds>(),
+            shapes: bucket(d.loops.len() as u64),
+            moves: bucket(moves as u64),
+            cache_hit: false,
+        });
+    }
+
     pub(super) fn apply_generated(
         &mut self,
         r: Result<Vec<patiocnc_core::pieces::PartOutput>, String>,
@@ -303,6 +323,7 @@ impl App {
             }
         }
         self.tp.state.gen_ms = ms;
+        self.record_generation(ms, false);
         // the warnings are worked out beside the UI: they replay the whole program
         self.tp.state.checks.clear();
         self.ui.check_sel = None;

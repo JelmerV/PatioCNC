@@ -31,6 +31,14 @@ pub(crate) fn every_event() -> Vec<Event> {
             refused: true,
         },
         Event::PaletteMiss { escaped: true },
+        Event::Input {
+            gesture: Gesture::DoubleClick,
+            area: Code::new("canvas"),
+        },
+        Event::Input {
+            gesture: Gesture::Zoom,
+            area: Code::new("view3d"),
+        },
         Event::Step {
             step: Code::new("operations"),
         },

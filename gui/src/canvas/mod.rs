@@ -142,6 +142,11 @@ pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
 /// palette at the top and the hint at the bottom). Fit is independent of the actual-size zoom percentage.
 /// What the side panels and bars leave for the canvas this frame (egui's `Context::available_rect` before 0.34); the whole window
 /// until `main` has placed the panels.
+/// The name of the canvas tool of `m` (its `TOOLS` id), for the usage recorder's sampler.
+pub(crate) fn tool_name(m: Mode) -> &'static str {
+    tools::of(m).id
+}
+
 pub(crate) fn central_rect(ctx: &egui::Context) -> Rect {
     ctx.data(|d| d.get_temp(egui::Id::unique("central_rect")))
         .unwrap_or_else(|| ctx.content_rect())

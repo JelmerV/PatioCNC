@@ -1,6 +1,6 @@
 # Usage and performance monitoring
 
-**Status: approved in outline (2026-12-16); in progress.** UM1 (the core module `src/usage/`) is built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. No [decision](#decisions) is open: UM2 is next.
+**Status: approved in outline (2026-12-16); in progress.** UM1 (the core module `src/usage/`) and UM2 (the recorder and its hooks) are built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. No [decision](#decisions) is open: UM3 and UM4 are next.
 
 Once people use PatioCNC for real work, the questions change from "does it work" to "where do they get stuck, what is never used, and what is slow on their hardware". This plan records what the app is asked to do and how long it takes, without slowing the window, without a call in every file, and without ever holding what the user drew.
 
@@ -14,7 +14,7 @@ Once people use PatioCNC for real work, the questions change from "does it work"
 
 - No content. File names, paths, project, layer, tool and machine names, text, geometry, G-code, custom post source and clipboard data are never recorded. The event type cannot hold them ([contract](#the-event-carries-no-text)).
 - No recording in `patio-gcode`, in tests, in headless and screenshot runs, or in debug builds.
-- No session replay, screen capture, pointer tracks or keystroke logs.
+- No session replay, screen capture, pointer tracks or keystroke logs. Interactions are recorded as events (a click, a drag, a scroll, by part of the window and time), never as positions or keys (maintainer request, 2026-12-18).
 - No network. The app never sends the journal: no upload, no endpoint, no receiver. A user saves a bundle and sends it to the maintainer themselves.
 - No consent question, no page in the setup assistant, no first-run note.
 - No hardware fingerprint and no account.
@@ -30,6 +30,7 @@ Each row names the question it answers. A measurement without a question is left
 |---|---|---|
 | Session | version, OS and architecture, GL renderer class, language, units, display scale, duration, active time | which platforms matter; is a release adopted; do sessions end early |
 | Actions | `ActionId`, the surface (menu, palette, shortcut, right-click, header), whether it was refused | what is used, what is never found, which shortcuts are worth a key |
+| Interactions | each click, double-click, right-click, drag (start and end), scroll and zoom, with its time and the part of the window (canvas, 3D view, left or right panel, header, toolbar, status bar, a dialog or menu); never where in that part, never a key | what someone did just before a bug; where people click without result; how much of a session is spent dragging or zooming |
 | Palette | number of searches that end with no match or with Esc (never the query) | what people look for and do not find |
 | Workflow | step changes (Design, Operations, Export) with the time spent in each; first export of a session | where the funnel leaks; how long a job takes from open to G-code |
 | Tools | canvas tool and tool window opened, applied or cancelled | which tools are opened and abandoned |
@@ -54,13 +55,15 @@ The app already has single places everything passes through. The recorder hooks 
 | `App::command`, `App::report_refusal` | `gui/src/app/edit.rs` | every edit: changed, no-op, refused |
 | `Job::spawn`, `Job::poll` | `gui/src/jobs.rs` | all background work (about 15 call sites today) with its duration, and lost workers |
 | `Chrome::say` | `gui/src/app/chrome.rs` | every banner message, by level |
-| `App::ui_frame` | `gui/src/main.rs` | frame time, and the **state sampler** below |
+| `App::ui_frame` | `gui/src/main.rs` | frame time, the frame's clicks, drags, scrolls and zooms by part of the window, and the **state sampler** below |
 | `apply_generated` | `gui/src/app/generate.rs` | generation time (already measured there) and result size |
 | the panic hook | `gui/src/crash.rs` | crashes |
 
 **State sampler.** `self.ui.step` is assigned in more than 80 places, and tools and windows open from many. Instead of a call at each, `ui_frame` copies a small `Copy` snapshot at its end (step, canvas tool, open tool window, 2D or 3D view, palette open, tour step) and compares it with the previous frame's. A difference is an event. A new step, tool or window is recorded without its author knowing the recorder exists.
 
 Files (open, save, import, export) are the one area with several entry points in `app/files.rs`; they are covered by the job hook where they run as jobs and by at most four explicit calls where they do not.
+
+**How UM2 built it.** The recorder is a thread-local of the UI thread, so `Chrome::say` and `Job::poll`, which have no `App`, record without one, and each GUI test thread has its own. A job's time runs from `spawn` to the poll that sees its result, both taken on the UI thread: what the person waited, with nothing crossing threads. The surface of an action is passed by its caller (`App::run_action_from`); rows of the right-click menu learn theirs from a guard (`usage::MenuSurface`). A crash's file is cut to the part from `src/` (`Code::source_location`), so no home folder is recorded. Setup and tip events (Onboarding) and the post of an export wait for UM3 and UM4.
 
 **Enforced, not hoped for.** A source lint in `gui/src/lints/` allows `usage::record` only in the files of the table. A call anywhere else fails the test, with a message that points here.
 

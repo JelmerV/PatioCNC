@@ -449,11 +449,13 @@ pub struct Context {
     pub shapes: Vec<ObjectId>,
     /// A place, mm, stock coordinates (x, y from the work origin of the stock, z up from its top).
     pub at: Option<[f64; 3]>,
-    /// A 1-based line of the G-code text.
+    /// A 1-based line of the G-code text as it is now: `Output::insert_lines` moves it with its line. The sentence may quote the
+    /// line before a header was put in front (a known gap, see the session log).
     pub line: Option<usize>,
     /// An index into `Output.program.events`.
     pub event: Option<usize>,
-    /// The numbers the sentence quotes, unrounded.
+    /// The numbers the sentence quotes, unrounded, or counts it stands for (a hazard's `lines`: every line with it, where the
+    /// sentence names the first and how many more).
     pub values: Vec<Value>,
     /// The post package file it comes from.
     pub post: Option<PostRef>,

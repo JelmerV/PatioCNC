@@ -131,6 +131,12 @@ impl Output {
         let n = new.len();
         self.lines.splice(at..at, new);
         self.source.splice(at..at, std::iter::repeat_n(None, n));
+        // a note's line (1-based) at or after the insertion point moves with its text
+        for c in self.notes.iter_mut().filter_map(|n| n.ctx.as_deref_mut()) {
+            if let Some(l) = c.line.as_mut().filter(|l| **l > at) {
+                *l += n;
+            }
+        }
     }
 
     /// `path` with the post's extension when it has none ("job" → "job.nc", "job.tap" stays).

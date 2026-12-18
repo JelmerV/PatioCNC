@@ -535,8 +535,76 @@ fn a_move_refusal_names_its_text_line_but_not_an_event_from_the_post() {
     assert_eq!(n.code, NoteCode::Crosscheck, "{}", n.text);
     let line = n.context().line.expect("the line");
     assert_eq!(named_line(&n.text), Some(line), "{}", n.text);
-    // the cross-check does not trust the post's source map for the event
-    assert_eq!(n.context().event, None);
+    // the event is the one the cross-check's own walk expected: a move of the program, not one read from the post's source map
+    let d = project("tx35_two_tools");
+    let program = patiocnc_core::toolpath::generate_cached(
+        &d,
+        Units::Metric,
+        &Cache::new(),
+        &Cancel::never(),
+    )
+    .unwrap()
+    .program;
+    let j = n
+        .context()
+        .event
+        .expect("the event the text should have written");
+    assert!(
+        matches!(
+            program.events.get(j),
+            Some(
+                patiocnc_core::program::Event::Feed { .. }
+                    | patiocnc_core::program::Event::Rapid { .. }
+                    | patiocnc_core::program::Event::Arc(_)
+            )
+        ),
+        "{:?}",
+        program.events.get(j)
+    );
+}
+
+/// A note's line names the line of the text as exported: lines put in front of it (the summary header, split markers) move it.
+#[test]
+fn a_hazard_line_follows_lines_inserted_before_it() {
+    let post = tx35_with("?spindle_on: {S}M03", "?spindle_on: M03");
+    let props = std::collections::BTreeMap::new();
+    let mut o = patiocnc_core::toolpath::generate_cached_with(
+        &project("tx35_two_tools"),
+        Units::Metric,
+        &post,
+        &props,
+        &Cache::new(),
+        &Cancel::never(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let line_of = |o: &patiocnc_core::toolpath::Output| {
+        o.notes
+            .iter()
+            .find(|n| n.code == NoteCode::ReadbackNoSpeed)
+            .and_then(|n| n.context().line)
+            .unwrap()
+    };
+    let before = line_of(&o);
+    assert!(
+        o.lines[before - 1].contains("M03"),
+        "{}",
+        o.lines[before - 1]
+    );
+    o.insert_lines(0, vec!["(a)".into(), "(b)".into()]);
+    let after = line_of(&o);
+    assert_eq!(after, before + 2);
+    assert!(o.lines[after - 1].contains("M03"), "{}", o.lines[after - 1]);
+    // a line inserted after it leaves it where it is
+    let end = o.lines.len();
+    o.insert_lines(end, vec!["(c)".into()]);
+    assert_eq!(line_of(&o), after);
+}
+
+/// Moves in the machine's own start or end code are fixed in the machine's settings, where that code is.
+#[test]
+fn unchecked_machine_moves_resolve_to_the_machine() {
+    let n = Note::info("x").code(NoteCode::UncheckedMachineMoves);
+    assert_eq!(n.remedy(), Remedy::Machine);
 }
 
 #[test]

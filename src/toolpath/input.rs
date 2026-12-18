@@ -195,6 +195,24 @@ pub struct RawMachine {
     pub holder: Option<f64>,
 }
 
+fn serialize_opt_motion<S: serde::Serializer>(
+    motion: &Option<Motion>,
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(serde::Serialize)]
+    struct MotionWire {
+        accel: [f64; 3],
+        junction: f64,
+    }
+    serde::Serialize::serialize(
+        &motion.map(|m| MotionWire {
+            accel: m.accel,
+            junction: m.junction,
+        }),
+        s,
+    )
+}
+
 /// The machine's motion as a plan's time estimate reads it: the effective values of `Machine::rates` and `Machine::motion` (the same
 /// motion model the emitter and `motion::retime` use), the rapid rate and the time correction factor.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
@@ -206,6 +224,7 @@ pub struct MotionEnv {
     /// Top speed of each axis (`rate`, `rate_y`, `rate_z`), mm/min; infinite where there is none.
     rates: Rates,
     /// Acceleration per axis and junction deviation, when the machine has an acceleration set.
+    #[serde(serialize_with = "serialize_opt_motion")]
     motion: Option<Motion>,
 }
 
@@ -506,4 +525,25 @@ pub fn relief_depth(data: &ProjectData, p: &OpParams) -> f64 {
         p.d_man.then_some(p.depth),
         p.depth,
     )
+}
+
+#[cfg(test)]
+mod motion_env_tests {
+    use super::*;
+
+    #[test]
+    fn motion_env_serializes_motion_fields_stably() {
+        let mut m = Machine::default();
+        let none_json = serde_json::to_string(&MotionEnv::of(&m)).unwrap();
+        assert!(none_json.contains("\"motion\":null"), "{none_json}");
+
+        m.accel = Some(200.0);
+        m.accel_z = Some(50.0);
+        m.junction = Some(0.02);
+        let some_json = serde_json::to_string(&MotionEnv::of(&m)).unwrap();
+        assert!(
+            some_json.contains("\"motion\":{\"accel\":[200.0,200.0,50.0],\"junction\":0.02}"),
+            "{some_json}"
+        );
+    }
 }

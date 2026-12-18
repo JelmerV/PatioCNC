@@ -33,11 +33,6 @@ impl ToolRole {
     pub const fn index(self) -> usize {
         self as usize
     }
-
-    /// The id of the tool this role names in an operation with settings `p`, when the operation's kind has one ([`ToolRoles`]).
-    pub fn tool_id(self, p: &OpParams) -> Option<&str> {
-        ToolRoles::of(p).id(self)
-    }
 }
 
 /// Which tool fills each of an operation's roles: the one resolver of `tool`, `tool2` and `rest` by kind. The generator resolves
@@ -189,9 +184,9 @@ mod tests {
                 ("t1", second, detail),
                 "{kind:?}"
             );
-            assert_eq!(ToolRole::Main.tool_id(&p), Some("t1"), "{kind:?}");
-            assert_eq!(ToolRole::Second.tool_id(&p), second.id(), "{kind:?}");
-            assert_eq!(ToolRole::Detail.tool_id(&p), detail, "{kind:?}");
+            assert_eq!(r.id(ToolRole::Main), Some("t1"), "{kind:?}");
+            assert_eq!(r.id(ToolRole::Second), second.id(), "{kind:?}");
+            assert_eq!(r.id(ToolRole::Detail), detail, "{kind:?}");
             assert_eq!(
                 r.ids().collect::<Vec<_>>(),
                 std::iter::once("t1")
@@ -208,8 +203,9 @@ mod tests {
         p.kind = OpKind::Relief;
         p.rest = None;
         p.tool2 = None;
-        assert_eq!(ToolRole::Second.tool_id(&p), None);
-        assert_eq!(ToolRole::Detail.tool_id(&p), None);
+        let r = ToolRoles::of(&p);
+        assert_eq!(r.id(ToolRole::Second), None);
+        assert_eq!(r.id(ToolRole::Detail), None);
     }
 
     /// A V-carve's clearing tool is its second tool whether or not a flat depth is set (the strategy says to set one), but it is

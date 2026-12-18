@@ -280,3 +280,141 @@ fn the_summary_at_the_top_is_comments_only_and_changes_nothing_else() {
         assert!(common::replay_problems(&d, &parts[0].out, Units::Metric).is_empty());
     }
 }
+
+#[test]
+fn replay_with_context_matches_project_replay_across_posts_and_dwell_units() {
+    use patiocnc_core::replay::{context_from_project, replay_with_context};
+
+    let mut cases: Vec<(&str, ProjectData, Units)> = Vec::new();
+    for (name, units) in [
+        ("outside_holes", Units::Metric),
+        ("imperial_center", Units::Imperial),
+        ("two_ops_toolchange", Units::Metric),
+    ] {
+        cases.push((name, sample(name), units));
+    }
+    let mut marlin = sample("outside_holes");
+    marlin.machine.get_or_insert_with(Default::default).post =
+        Some(patiocnc_core::post::Dialect::Marlin.post_ref());
+    cases.push(("marlin_ms_dwell", marlin, Units::Metric));
+
+    let mut mach = sample("two_ops_toolchange");
+    mach.machine.get_or_insert_with(Default::default).post =
+        Some(patiocnc_core::post::Dialect::Mach.post_ref());
+    cases.push(("mach_atc", mach, Units::Metric));
+
+    let mut tx = sample("tx35_two_tools");
+    tx.machine.get_or_insert_with(Default::default).accel = Some(250.0);
+    cases.push(("tx35_custom_post", tx, Units::Metric));
+
+    for (label, d, units) in cases {
+        let out = generate(&d, units).unwrap_or_else(|e| panic!("{label}: {e}"));
+        let direct = replay(&out.lines, &d);
+        let ctx = context_from_project(&d);
+        let neutral = replay_with_context(&out.lines, &ctx);
+        assert_eq!(
+            direct.moves.len(),
+            neutral.moves.len(),
+            "{label}: move count differs"
+        );
+        for (i, (a, b)) in direct.moves.iter().zip(&neutral.moves).enumerate() {
+            assert_eq!(a.from, b.from, "{label} move {i} from");
+            assert_eq!(a.to, b.to, "{label} move {i} to");
+            assert_eq!(a.cut, b.cut, "{label} move {i} cut");
+            assert_eq!(a.dt.to_bits(), b.dt.to_bits(), "{label} move {i} dt");
+            assert_eq!(a.feed.to_bits(), b.feed.to_bits(), "{label} move {i} feed");
+            assert_eq!(a.stop, b.stop, "{label} move {i} stop");
+            assert_eq!(a.pass, b.pass, "{label} move {i} pass");
+            assert_eq!(a.op, b.op, "{label} move {i} op");
+            assert_eq!(a.role, b.role, "{label} move {i} role");
+            assert_eq!(a.lap, b.lap, "{label} move {i} lap");
+        }
+        assert_eq!(direct.info, neutral.info, "{label}: info differs");
+        assert_eq!(direct.unknown, neutral.unknown, "{label}: unknown differs");
+    }
+}
+
+#[test]
+fn independent_replay_respects_dwell_units_stock_frames_and_tool_roles() {
+    use patiocnc_core::replay::{replay_with_context, OpTools, ReplayContext, StockFrame};
+    use patiocnc_core::verify::Dwell;
+
+    let lines: Vec<String> = [
+        "(Operation 1: relief)",
+        "(Tool: 3 mm ball)",
+        "G21 G90 G0 Z5",
+        "M3 S12000",
+        "G4 P2000",
+        "G0 X10 Y20",
+        "G1 Z-2 F400",
+        "(Tool 2: 6 mm flat)",
+        "G1 X20 Y20 F800",
+        "(Tool: 1 mm detail)",
+        "G1 X25 Y20 F500",
+        "M5",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+
+    let base_ctx = ReplayContext {
+        stock: StockFrame {
+            width_mm: 200.0,
+            height_mm: 100.0,
+            thickness_mm: 18.0,
+            xy_zero: "c".into(),
+            z_zero: "bottom".into(),
+            z_height_mm: 0.0,
+        },
+        dwell: Dwell::Milliseconds,
+        op_tools: vec![OpTools {
+            main: "3 mm ball".into(),
+            second: Some("6 mm flat".into()),
+            detail: Some("1 mm detail".into()),
+        }],
+        ..ReplayContext::default()
+    };
+
+    let ms = replay_with_context(&lines, &base_ctx);
+    let wait_ms = ms
+        .info
+        .iter()
+        .find_map(|i| match i.kind {
+            Kind::Wait(s) => Some(s),
+            _ => None,
+        })
+        .expect("ms dwell recorded");
+    assert!(
+        (wait_ms - 2.0).abs() < 1e-9,
+        "expected 2.0 s, got {wait_ms}"
+    );
+
+    let sec = replay_with_context(
+        &lines,
+        &ReplayContext {
+            dwell: Dwell::Seconds,
+            ..base_ctx.clone()
+        },
+    );
+    let wait_sec = sec
+        .info
+        .iter()
+        .find_map(|i| match i.kind {
+            Kind::Wait(s) => Some(s),
+            _ => None,
+        })
+        .expect("sec dwell recorded");
+    assert!(
+        (wait_sec - 2000.0).abs() < 1e-9,
+        "expected 2000.0 s, got {wait_sec}"
+    );
+
+    // Center XY zero shifts X by +100 and Y by +50; bottom Z zero subtracts thickness 18 from Z.
+    let cuts: Vec<_> = ms.moves.iter().filter(|m| m.cut).collect();
+    assert_eq!(cuts.len(), 3);
+    assert!((cuts[0].to[0] - 110.0).abs() < 1e-6 && (cuts[0].to[1] - 70.0).abs() < 1e-6);
+    assert!((cuts[0].to[2] - (-20.0)).abs() < 1e-6);
+    assert_eq!(cuts[0].role, ToolRole::Main);
+    assert_eq!(cuts[1].role, ToolRole::Second);
+    assert_eq!(cuts[2].role, ToolRole::Detail);
+}

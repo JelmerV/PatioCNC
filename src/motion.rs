@@ -5,7 +5,7 @@ use crate::model::Machine;
 use crate::moves::Move;
 
 /// The machine's motion limits.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     /// mm/s² along X, Y and Z (Grbl's `$120` to `$122`).
     pub accel: [f64; 3],

@@ -21,9 +21,11 @@
 //!
 //! Tolerance per axis: half a unit of the output's last decimal, in mm (0.0005 mm for 3 decimals; 0.0254 × 0.5 × 10⁻⁴ mm for 4-decimal
 //! inches), plus 1e-9 for the arithmetic.
-use crate::i18n::{tr, tr_f};
 use crate::program::{Event, Xyz};
-use crate::verify::{Fact, Motion, ReadBack, TextMove};
+use crate::verify::{Fact, Failure, Motion, ReadBack, TextMove, Translator, CORE_I18N};
+
+/// Maximum distance a fitted arc's replaced points may sit from the circle (mm). Shared with the arc fitter (`arcs::ON_CIRCLE`).
+pub const ON_CIRCLE: f64 = 0.005;
 
 /// The tolerances of one output, in mm.
 #[derive(Debug, Clone, Copy)]
@@ -46,9 +48,7 @@ impl Tol {
         let ij = half(rb.ij_decimals);
         // the fitter puts the rounded points within ON_CIRCLE of a circle through the rounded start; the text's centre is that circle's
         // centre rounded (ij on each axis), so its radius differs by as much again; the program's point differs from its rounded form
-        let fit = crate::arcs::ON_CIRCLE
-            + std::f64::consts::SQRT_2 * (axis[0].max(axis[1]) + 2.0 * ij)
-            + 1e-9;
+        let fit = ON_CIRCLE + std::f64::consts::SQRT_2 * (axis[0].max(axis[1]) + 2.0 * ij) + 1e-9;
         let unit = rb.decimals.map(|d| d.map(|d| 10f64.powi(-(d as i32)) * k));
         Tol {
             axis,
@@ -90,7 +90,8 @@ pub struct Checker<'a> {
     stale: [bool; 3],
     /// The park's lift to its height has been matched; its move across comes next.
     lifted: bool,
-    err: Option<crate::verify::Failure>,
+    tr: &'static dyn Translator,
+    err: Option<Failure>,
     /// Moves found in the machine's own start and end code (not checked).
     pub machine_moves: usize,
     /// Text moves checked (for the tests).
@@ -117,6 +118,16 @@ impl<'a> Checker<'a> {
         rb: &ReadBack,
         tol: Tol,
     ) -> Checker<'a> {
+        Self::new_with(events, source, rb, tol, &CORE_I18N)
+    }
+
+    pub fn new_with(
+        events: &'a [Event],
+        source: &'a [Option<usize>],
+        rb: &ReadBack,
+        tol: Tol,
+        tr: &'static dyn Translator,
+    ) -> Checker<'a> {
         Checker {
             ev: events,
             i: 0,
@@ -126,6 +137,7 @@ impl<'a> Checker<'a> {
             source,
             stale: [false; 3],
             lifted: false,
+            tr,
             err: None,
             machine_moves: 0,
             checked: 0,
@@ -231,11 +243,11 @@ impl<'a> Checker<'a> {
 
     fn fail(&mut self, m: &TextMove, why: String) {
         if self.err.is_none() {
-            let text = tr_f("G-code line {line} ({text}): {why} Export stopped: the post does not write the program's moves (check its move templates).",
+            let text = self.tr.tr_f("G-code line {line} ({text}): {why} Export stopped: the post does not write the program's moves (check its move templates).",
                                  &[("line", &m.line), ("text", &m.text.trim()), ("why", &why)]);
             // the event is the one this checker's own walk expected next, never one taken from the post's source map, which a
             // broken post could get wrong
-            let mut f = crate::verify::Failure::at_line(m.line, text);
+            let mut f = Failure::at_line(m.line, text);
             f.event = self.next().map(|(j, _)| j);
             self.err = Some(f);
         }
@@ -266,7 +278,11 @@ impl<'a> Checker<'a> {
         let (from, to) = (fresh(m.from, self.stale), fresh(m.to, self.stale));
         self.checked += 1;
         if self.motion_always && !m.coded {
-            return self.fail(m, tr_f("a move with no motion code, but this post writes G0 to G3 on every move; the program moves to {want} here.", &[("want", &mm(&self.next().map_or(self.pos, |(_, w)| self.apply(w.to()))))]));
+            let msg = self.tr.tr_f(
+                "a move with no motion code, but this post writes G0 to G3 on every move; the program moves to {want} here.",
+                &[("want", &mm(&self.next().map_or(self.pos, |(_, w)| self.apply(w.to()))))],
+            );
+            return self.fail(m, msg);
         }
         match m.motion {
             Motion::Rapid | Motion::Feed => self.line(m, from, to),
@@ -278,13 +294,11 @@ impl<'a> Checker<'a> {
         let rapid = m.motion == Motion::Rapid;
         loop {
             let Some((j, want)) = self.next() else {
-                return self.fail(
-                    m,
-                    tr_f(
-                        "a move to {got} after the program's last move.",
-                        &[("got", &mm(&to))],
-                    ),
+                let msg = self.tr.tr_f(
+                    "a move to {got} after the program's last move.",
+                    &[("got", &mm(&to))],
                 );
+                return self.fail(m, msg);
             };
             let w = self.apply(want.to());
             let kind_ok = matches!(want, Want::Line { rapid: r, .. } if r == rapid);
@@ -306,25 +320,27 @@ impl<'a> Checker<'a> {
                 return;
             }
             let what = match want {
-                Want::Arc { .. } => tr("an arc"),
-                Want::Line { lift: true, .. } => tr("the lift to the park height"),
-                Want::Line { rapid: true, .. } => tr("a rapid (G0)"),
-                Want::Line { rapid: false, .. } => tr("a cut"),
+                Want::Arc { .. } => self.tr.tr("an arc"),
+                Want::Line { lift: true, .. } => self.tr.tr("the lift to the park height"),
+                Want::Line { rapid: true, .. } => self.tr.tr("a rapid (G0)"),
+                Want::Line { rapid: false, .. } => self.tr.tr("a cut"),
             };
-            return self.fail(
-                m,
-                tr_f(
-                    "the text goes to {got}, but the program's next move is {what} to {want} (mm).",
-                    &[("got", &mm(&to)), ("what", &what), ("want", &mm(&w))],
-                ),
+            let msg = self.tr.tr_f(
+                "the text goes to {got}, but the program's next move is {what} to {want} (mm).",
+                &[("got", &mm(&to)), ("what", &what), ("want", &mm(&w))],
             );
+            return self.fail(m, msg);
         }
     }
 
     fn arc(&mut self, m: &TextMove, from: [Option<f64>; 3], to: [Option<f64>; 3]) {
         let cw = m.motion == Motion::Cw;
         let (Some(c), Some(x0), Some(y0)) = (m.center, from[0], from[1]) else {
-            return self.fail(m, tr_f("an arc whose start or centre is not known from the text; the program's tool is at {want}.", &[("want", &mm(&self.pos))]));
+            let msg = self.tr.tr_f(
+                "an arc whose start or centre is not known from the text; the program's tool is at {want}.",
+                &[("want", &mm(&self.pos))],
+            );
+            return self.fail(m, msg);
         };
         // an arc of the program: one for one
         if let Some((
@@ -347,17 +363,15 @@ impl<'a> Checker<'a> {
                 self.i = j + 1;
                 return;
             }
-            return self.fail(
-                m,
-                tr_f(
-                    "the arc does not match the program's arc to {want} around X{cx} Y{cy}.",
-                    &[
-                        ("want", &mm(&w)),
-                        ("cx", &format!("{:.4}", center[0])),
-                        ("cy", &format!("{:.4}", center[1])),
-                    ],
-                ),
+            let msg = self.tr.tr_f(
+                "the arc does not match the program's arc to {want} around X{cx} Y{cy}.",
+                &[
+                    ("want", &mm(&w)),
+                    ("cx", &format!("{:.4}", center[0])),
+                    ("cy", &format!("{:.4}", center[1])),
+                ],
             );
+            return self.fail(m, msg);
         }
         // a fitted arc: it stands for a run of the program's cuts
         let r = (x0 - c[0]).hypot(y0 - c[1]);
@@ -365,32 +379,26 @@ impl<'a> Checker<'a> {
         let mut n = 0;
         loop {
             let Some((j, want)) = self.next() else {
-                return self.fail(
-                    m,
-                    tr_f(
-                        "an arc to {got} after the program's last move.",
-                        &[("got", &mm(&to))],
-                    ),
+                let msg = self.tr.tr_f(
+                    "an arc to {got} after the program's last move.",
+                    &[("got", &mm(&to))],
                 );
+                return self.fail(m, msg);
             };
             let w = self.apply(want.to());
             if !matches!(want, Want::Line { rapid: false, .. }) {
-                return self.fail(
-                    m,
-                    tr_f(
-                        "an arc where the program's next move is not a cut (it moves to {want}).",
-                        &[("want", &mm(&w))],
-                    ),
+                let msg = self.tr.tr_f(
+                    "an arc where the program's next move is not a cut (it moves to {want}).",
+                    &[("want", &mm(&w))],
                 );
+                return self.fail(m, msg);
             }
             let (Some(px), Some(py)) = (w[0], w[1]) else {
-                return self.fail(
-                    m,
-                    tr_f(
-                        "an arc, but the program's position {want} is not known in X and Y.",
-                        &[("want", &mm(&w))],
-                    ),
+                let msg = self.tr.tr_f(
+                    "an arc, but the program's position {want} is not known in X and Y.",
+                    &[("want", &mm(&w))],
                 );
+                return self.fail(m, msg);
             };
             let off = ((px - c[0]).hypot(py - c[1]) - r).abs();
             let cross = (prev[0] - c[0]) * (py - c[1]) - (prev[1] - c[1]) * (px - c[0]);
@@ -405,8 +413,22 @@ impl<'a> Checker<'a> {
                     .zip(self.pos[2])
                     .is_some_and(|(a, b)| (a - b).abs() > self.tol.axis[2])
             {
-                return self.fail(m, tr_f("the arc does not follow the program's cuts: its point {want} (cut {n} of the run) is {off} mm off the arc (allowed {tol} mm){way}.",
-                    &[("want", &mm(&w)), ("n", &(n + 1)), ("off", &format!("{off:.4}")), ("tol", &format!("{:.4}", self.tol.fit)), ("way", &if wrong_way { tr(", the other way round") } else { "" })]));
+                let way = if wrong_way {
+                    self.tr.tr(", the other way round")
+                } else {
+                    ""
+                };
+                let msg = self.tr.tr_f(
+                    "the arc does not follow the program's cuts: its point {want} (cut {n} of the run) is {off} mm off the arc (allowed {tol} mm){way}.",
+                    &[
+                        ("want", &mm(&w)),
+                        ("n", &(n + 1)),
+                        ("off", &format!("{off:.4}")),
+                        ("tol", &format!("{:.4}", self.tol.fit)),
+                        ("way", &way),
+                    ],
+                );
+                return self.fail(m, msg);
             }
             self.pos = w;
             self.i = j + 1;
@@ -419,17 +441,17 @@ impl<'a> Checker<'a> {
     }
 
     /// The first mismatch; or, when the text ended, a program move that never came (one that goes somewhere).
-    pub fn finish(mut self) -> Result<(), crate::verify::Failure> {
+    pub fn finish(mut self) -> Result<(), Failure> {
         if let Some(e) = self.err.take() {
             return Err(e);
         }
         while let Some((j, want)) = self.next() {
             let w = self.apply(want.to());
             if !self.idle(&w) {
-                return Err(crate::verify::Failure {
+                return Err(Failure {
                     line: None,
                     event: Some(j),
-                    text: tr_f("The G-code ends before the program's move to {want} (mm, event {j}). Export stopped: the post does not write the program's moves (check its move templates).", &[("want", &mm(&w)), ("j", &j)]),
+                    text: self.tr.tr_f("The G-code ends before the program's move to {want} (mm, event {j}). Export stopped: the post does not write the program's moves (check its move templates).", &[("want", &mm(&w)), ("j", &j)]),
                 });
             }
             self.take(j, &want, w);

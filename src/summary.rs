@@ -141,12 +141,24 @@ fn strip_number(l: &str) -> &str {
 /// Where the text of the stock comment ("Stock 200 x 150 x 12 mm; XY0 = ...", or "Plug piece ..." once `pieces` has named a plug's
 /// file) starts in a program line, in either comment style a post writes: `(Stock ...)` or `; Stock ...` (Marlin), numbered or not.
 /// `None` for any other line.
-pub(crate) fn stock_comment_at(line: &str) -> Option<usize> {
+pub fn stock_comment_at(line: &str) -> Option<usize> {
     let body = strip_number(line);
     let rest = body
         .strip_prefix('(')
         .or_else(|| body.strip_prefix(';').map(str::trim_start))?;
     (rest.starts_with("Stock ") || rest.starts_with("Plug piece ")).then(|| line.len() - rest.len())
+}
+
+/// The message of a stop line (`M0 ; msg`, `M0 (msg)`, or `M0 msg`), read independently of `post`.
+pub fn stop_message(line: &str) -> Option<&str> {
+    let line = line.trim_end();
+    if let Some(m) = line.strip_prefix("M0 ; ") {
+        return Some(m);
+    }
+    if let Some(m) = line.strip_prefix("M0 (") {
+        return Some(m.strip_suffix(')').unwrap_or(m));
+    }
+    line.strip_prefix("M0 ").filter(|m| !m.is_empty())
 }
 
 /// "2 min 8 s", "45 s", "1 h 05 min".
@@ -161,7 +173,43 @@ pub fn duration(min: f64) -> String {
     }
 }
 
-/// `piece`: the program is for a separate plug piece, so what is read from the project (tool names, air cut) is left out.
+/// Spindle start read from the G-code text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpindleStart {
+    pub rpm: Option<String>,
+    pub wait_p: Option<f64>,
+}
+
+/// A tool change read from ATC G-code with `G43 H#` length offsets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RackedTool {
+    pub number: i64,
+    pub offset: Option<i64>,
+    pub rpm: Option<String>,
+    pub name: String,
+}
+
+/// Pure read-side facts extracted independently from the finished G-code text (and optional tool-change names from `Program`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextSummary {
+    pub zero_comment: Option<String>,
+    pub selects_wcs: bool,
+    pub first_xy: Option<String>,
+    pub lifted_before_first_xy: bool,
+    pub spindle_start: Option<SpindleStart>,
+    pub spindle_by_hand: bool,
+    pub plotter: bool,
+    pub stop_tool_changes: Vec<String>,
+    pub m6_changes: usize,
+    pub racked: Vec<RackedTool>,
+    /// Operator pauses (other than tool-change stops): `Some(msg)` for named stops, `None` for bare `M0`.
+    pub pauses: Vec<Option<String>>,
+    pub deepest_cut_z: Option<f64>,
+    pub end_lift_z: Option<f64>,
+    pub end_spindle_stop: bool,
+    pub end_park_xy: Option<String>,
+}
+
 /// Whether the operation writes anything: it has shapes, or it is a relief. An operation with no shapes is skipped by the generator (as it is
 /// in a file of a split program, where the other operations keep their place in the list but have no shapes), so the summary leaves it out.
 fn runs(data: &ProjectData, o: &crate::model::Operation) -> bool {
@@ -175,12 +223,11 @@ fn runs(data: &ProjectData, o: &crate::model::Operation) -> bool {
 /// The tools of a program for a tool changer that writes length offsets, as its text loads them: for every `M6` followed by a `G43`,
 /// the tool number (`T`), its `H` and the speed of the spindle start that follows, before the next move; the name from the program's
 /// tool changes when the numbers agree. Empty when the text writes no `G43` (every built-in post).
-fn racked_tools(r: &[Read], out: &Output) -> Vec<(i64, Option<i64>, Option<String>, String)> {
+fn racked_tools(r: &[Read], program: &crate::program::Program) -> Vec<RackedTool> {
     if !r.iter().any(|x| x.has('G', 43.0)) {
         return vec![];
     }
-    let names: Vec<(u16, &str)> = out
-        .program
+    let names: Vec<(u16, &str)> = program
         .events
         .iter()
         .filter_map(|e| match e {
@@ -214,9 +261,165 @@ fn racked_tools(r: &[Read], out: &Output) -> Vec<(i64, Option<i64>, Option<Strin
             .get(found.len())
             .filter(|n| n.0 as f64 == number)
             .map_or(String::new(), |n| n.1.to_string());
-        found.push((number as i64, h, s, name));
+        found.push(RackedTool {
+            number: number as i64,
+            offset: h,
+            rpm: s,
+            name,
+        });
     }
     found
+}
+
+/// Independently inspects the finished G-code lines and returns plain read-side facts (`None` when cancelled by `stop`).
+pub fn inspect_text_until(
+    lines: &[String],
+    program: &crate::program::Program,
+    wcs: &str,
+    stop: &dyn Fn() -> bool,
+) -> Option<TextSummary> {
+    let plain: Vec<String> = lines
+        .iter()
+        .enumerate()
+        .map(|(n, x)| {
+            if n % STOP_EVERY == 0 && stop() {
+                return None;
+            }
+            Some(strip_number(x).to_string())
+        })
+        .collect::<Option<_>>()?;
+    let l = &plain;
+    let r = read(l, stop)?;
+
+    let zero_comment = l
+        .iter()
+        .find_map(|x| stock_comment_at(x).map(|i| x[i..].trim_end().trim_end_matches(')')))
+        .and_then(|h| h.split_once("; ").map(|(_, z)| z.to_string()));
+    let selects_wcs = l
+        .iter()
+        .any(|x| !x.starts_with(['(', ';']) && x.split_whitespace().any(|w| w == wcs));
+
+    let first_xy_idx = r
+        .iter()
+        .position(|x| x.is_move() && (x.get('X').is_some() || x.get('Y').is_some()));
+    let lifted_before_first_xy = first_xy_idx.is_some_and(|i| {
+        r[..i]
+            .iter()
+            .any(|x| (x.is_rapid() || x.has('G', 53.0)) && x.get('Z').is_some())
+    });
+    let first_xy = first_xy_idx.map(|i| r[i].xyz());
+
+    let spindle_start = r
+        .iter()
+        .position(|x| x.has('M', 3.0))
+        .map(|i| SpindleStart {
+            rpm: r[i].get('S').map(|v| format!("{}", v as i64)),
+            wait_p: r
+                .get(i + 1)
+                .filter(|x| x.has('G', 4.0))
+                .and_then(|x| x.get('P')),
+        });
+
+    if stop() {
+        return None;
+    }
+    let spindle_by_hand = l.iter().any(|x| x.contains("Spindle: by hand"));
+    let plotter = l.iter().any(|x| x.starts_with("(Pen:")) && !r.iter().any(|x| x.has('M', 3.0));
+
+    if stop() {
+        return None;
+    }
+    let stop_tool_changes: Vec<String> = l
+        .iter()
+        .filter_map(|x| stop_message(x))
+        .filter_map(|m| m.strip_prefix("Change tool to "))
+        .map(|m| m.split(", then").next().unwrap_or("").to_string())
+        .collect();
+    let m6_changes = r
+        .iter()
+        .filter(|x| x.has('M', 6.0))
+        .count()
+        .saturating_sub(1);
+    let racked = racked_tools(&r, program);
+
+    if stop() {
+        return None;
+    }
+    let mut pauses: Vec<Option<String>> = l
+        .iter()
+        .filter_map(|x| stop_message(x))
+        .filter(|m| !m.starts_with("Change tool to "))
+        .map(|m| Some(m.to_string()))
+        .collect();
+    for _ in l
+        .iter()
+        .zip(&r)
+        .filter(|(x, rd)| rd.has('M', 0.0) && stop_message(x).is_none())
+    {
+        pauses.push(None);
+    }
+
+    if stop() {
+        return None;
+    }
+    let deepest = r
+        .iter()
+        .filter(|x| x.motion == Some(1))
+        .filter_map(|x| x.get('Z'))
+        .fold(f64::MAX, f64::min);
+    let deepest_cut_z = (deepest < f64::MAX).then_some(deepest);
+
+    let tail = &r[r.len().saturating_sub(6)..];
+    let end_lift_z = tail
+        .iter()
+        .rev()
+        .filter(|x| x.is_rapid())
+        .find_map(|x| x.get('Z'));
+    let end_spindle_stop = tail.iter().any(|x| x.has('M', 5.0));
+    let end_park_xy = tail
+        .iter()
+        .rev()
+        .find(|x| x.is_rapid() && x.get('X').is_some())
+        .map(Read::xyz);
+
+    Some(TextSummary {
+        zero_comment,
+        selects_wcs,
+        first_xy,
+        lifted_before_first_xy,
+        spindle_start,
+        spindle_by_hand,
+        plotter,
+        stop_tool_changes,
+        m6_changes,
+        racked,
+        pauses,
+        deepest_cut_z,
+        end_lift_z,
+        end_spindle_stop,
+        end_park_xy,
+    })
+}
+
+/// Independently inspects the finished G-code lines and returns plain read-side facts.
+pub fn inspect_text(lines: &[String], program: &crate::program::Program, wcs: &str) -> TextSummary {
+    inspect_text_until(lines, program, wcs, &|| false).unwrap_or(TextSummary {
+        zero_comment: None,
+        selects_wcs: false,
+        first_xy: None,
+        lifted_before_first_xy: false,
+        spindle_start: None,
+        spindle_by_hand: false,
+        plotter: false,
+        stop_tool_changes: vec![],
+        m6_changes: 0,
+        racked: vec![],
+        pauses: vec![],
+        deepest_cut_z: None,
+        end_lift_z: None,
+        end_spindle_stop: false,
+        end_park_xy: None,
+    })
 }
 
 pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> Vec<Row> {
@@ -233,40 +436,20 @@ fn describe_until(
     stop: &dyn Fn() -> bool,
 ) -> Option<Vec<Row>> {
     let un = units.name();
-    // numbered programs ("N120 G0 Z5") are read without their numbers
-    let plain: Vec<String> = out
-        .lines
-        .iter()
-        .enumerate()
-        .map(|(n, x)| {
-            if n % STOP_EVERY == 0 && stop() {
-                return None;
-            }
-            Some(strip_number(x).to_string())
-        })
-        .collect::<Option<_>>()?;
-    let l = &plain;
-    let r = read(l, stop)?;
+    let wcs = data.wcs_name();
+    let ts = inspect_text_until(&out.lines, &out.program, wcs, stop)?;
     let mut rows = Vec::new();
 
     // zero: the header comment says it, for the main piece and for a plug piece alike; a post that writes no comments: the project
-    let wcs = data.wcs_name();
-    let zero = l
-        .iter()
-        .find_map(|x| stock_comment_at(x).map(|i| x[i..].trim_end().trim_end_matches(')')))
-        .and_then(|h| h.split_once("; ").map(|(_, z)| z.to_string()))
-        .or_else(|| {
-            (out.comments == crate::post::CommentStyle::None && !piece)
-                .then(|| crate::toolpath::zero_text(&data.stock, units))
-        });
+    let zero = ts.zero_comment.or_else(|| {
+        (out.comments == crate::post::CommentStyle::None && !piece)
+            .then(|| crate::toolpath::zero_text(&data.stock, units))
+    });
     if let Some(z) = zero {
         // "in G54" only when the program selects it: a post without coordinate systems (Marlin, zero set with G92) writes none
-        let selects = l
-            .iter()
-            .any(|x| !x.starts_with(['(', ';']) && x.split_whitespace().any(|w| w == wcs));
         rows.push(row(
             tr("Zero"),
-            if selects {
+            if ts.selects_wcs {
                 tr_f("{zero}, in {wcs}", &[("zero", &z), ("wcs", &wcs)])
             } else {
                 z
@@ -276,58 +459,36 @@ fn describe_until(
     }
 
     // the first sideways move with no lift before it: the tool goes wherever it stands
-    let first_xy = r
-        .iter()
-        .position(|x| x.is_move() && (x.get('X').is_some() || x.get('Y').is_some()));
-    // a lift counts when it is a rapid Z move, also in machine coordinates (G53) as a machine's own start code or a tool-changer post's
-    // header does it
-    let lifted = first_xy.is_some_and(|i| {
-        r[..i]
-            .iter()
-            .any(|x| (x.is_rapid() || x.has('G', 53.0)) && x.get('Z').is_some())
-    });
-    if first_xy.is_some() && !lifted {
+    if ts.first_xy.is_some() && !ts.lifted_before_first_xy {
         rows.push(row(tr("Before you start"), tr("Raise the tool clear of the stock and clamps. The program does not lift first: its first move travels sideways at the height the tool is at."), true));
     }
 
     // start: spindle (M3 S12000, M3S14000, S18000M03), dwell, first move
-    if let Some(i) = r.iter().position(|x| x.has('M', 3.0)) {
-        let rpm = r[i].get('S').map(|v| format!("{}", v as i64));
-        let wait = r
-            .get(i + 1)
-            .filter(|x| x.has('G', 4.0))
-            .and_then(|x| x.get('P'));
-        let mut t = match rpm {
-            Some(r) => tr_f("Starts the spindle at {rpm} rpm", &[("rpm", &r)]),
+    if let Some(start) = &ts.spindle_start {
+        let mut t = match &start.rpm {
+            Some(r) => tr_f("Starts the spindle at {rpm} rpm", &[("rpm", r)]),
             None => tr("Starts the spindle").to_string(),
         };
-        if let Some(w) = wait {
+        if let Some(w) = start.wait_p {
             t += &tr_f(" and waits {s} s", &[("s", &w)]);
         }
-        if let Some(f) = first_xy {
-            t += &tr_f(", then moves to {xy}", &[("xy", &r[f].xyz())]);
+        if let Some(xy) = &ts.first_xy {
+            t += &tr_f(", then moves to {xy}", &[("xy", xy)]);
         }
         rows.push(row(tr("Start"), t + ".", false));
     }
 
-    // each part below passes over the whole program again: a look at `stop` between them
-    if stop() {
-        return None;
-    }
     // Marlin without spindle control: the operator runs it
-    if l.iter().any(|x| x.contains("Spindle: by hand")) {
+    if ts.spindle_by_hand {
         rows.push(row(tr("Spindle"), tr("Not run by the program: it stops (M0) to ask you to start it at the speed shown, and again before a tool change and at the end to stop it. There is no work coordinate system: jog to the zero of the job and set it with G92 X0 Y0 Z0 first.").to_string(), true));
     }
 
     // a pen plotter: nothing spins
-    let plotter = l.iter().any(|x| x.starts_with("(Pen:")) && !r.iter().any(|x| x.has('M', 3.0));
+    let plotter = ts.plotter;
     if plotter {
         rows.push(row(tr("Spindle"), tr("Stays off: the pen draws. Put the paper under it, set Z0 on the paper's surface, and make sure the pen is held so that it can lift and lower by Z alone.").to_string(), false));
     }
 
-    if stop() {
-        return None;
-    }
     // tools: the names from the operations, and where the program stops for a change
     let mut names: Vec<String> = Vec::new();
     if !piece {
@@ -372,33 +533,21 @@ fn describe_until(
             }
         }
     }
-    let stops: Vec<&str> = l
-        .iter()
-        .filter_map(|x| crate::toolpath::stop_message(x))
-        .filter_map(|m| m.strip_prefix("Change tool to "))
-        .map(|m| m.split(", then").next().unwrap_or(""))
-        .collect();
-    // tool changes the controller makes (T5 M6, M06T10); the first M6 loads the first tool
-    let m6 = r
-        .iter()
-        .filter(|x| x.has('M', 6.0))
-        .count()
-        .saturating_sub(1);
-    let changes = stops.len().max(m6);
-    // a tool changer with length offsets (G43 H): each tool as the text loads it, with its offset and speed
-    let racked = racked_tools(&r, out);
+    let stops = &ts.stop_tool_changes;
+    let changes = stops.len().max(ts.m6_changes);
+    let racked = &ts.racked;
     if !racked.is_empty() && !piece {
         names = vec![racked
             .iter()
-            .map(|(t, h, s, name)| {
-                let mut x = format!("T{t}");
-                if !name.is_empty() {
-                    x += &format!(" {name}");
+            .map(|rt| {
+                let mut x = format!("T{}", rt.number);
+                if !rt.name.is_empty() {
+                    x += &format!(" {}", rt.name);
                 }
-                if let Some(s) = s {
+                if let Some(s) = &rt.rpm {
                     x += &tr_f(" at {rpm} rpm", &[("rpm", s)]);
                 }
-                if let Some(h) = h.filter(|h| h != t) {
+                if let Some(h) = rt.offset.filter(|&h| h != rt.number) {
                     x += &format!(" (H{h})");
                 }
                 x
@@ -444,32 +593,24 @@ fn describe_until(
     if !racked.is_empty() {
         let slots = racked
             .iter()
-            .map(|(t, h, ..)| match h {
-                Some(h) => format!("T{t}/H{h}"),
-                None => format!("T{t}"),
+            .map(|rt| match rt.offset {
+                Some(h) => format!("T{}/H{h}", rt.number),
+                None => format!("T{}", rt.number),
             })
             .collect::<Vec<_>>()
             .join(", ");
         rows.push(row(tr("Tool rack"), tr_f("The machine changes the tools itself and applies each tool's length offset (G43 H). Before you start, check that every tool is in its slot and its length is measured into its offset ({slots}): every depth after a tool change depends on it.", &[("slots", &slots)]), true));
     }
 
-    if stop() {
-        return None;
-    }
     // pauses the operator asked for (a tool change has its own row); a post that writes no comments writes a bare M0
-    let mut pauses: Vec<String> = l
+    let pauses: Vec<String> = ts
+        .pauses
         .iter()
-        .filter_map(|x| crate::toolpath::stop_message(x))
-        .filter(|m| !m.starts_with("Change tool to "))
-        .map(|m| format!("\u{201c}{m}\u{201d}"))
+        .map(|p| match p {
+            Some(m) => format!("\u{201c}{m}\u{201d}"),
+            None => tr("an M0 with no message").to_string(),
+        })
         .collect();
-    for _ in l
-        .iter()
-        .zip(&r)
-        .filter(|(x, rd)| rd.has('M', 0.0) && crate::toolpath::stop_message(x).is_none())
-    {
-        pauses.push(tr("an M0 with no message").to_string());
-    }
     if !pauses.is_empty() {
         let n = pauses.len() as u64;
         let text = if plotter {
@@ -485,18 +626,10 @@ fn describe_until(
         rows.push(row(tr("Pauses"), text, false));
     }
 
-    if stop() {
-        return None;
-    }
     // how deep, how much, how long
-    let deepest = r
-        .iter()
-        .filter(|x| x.motion == Some(1))
-        .filter_map(|x| x.get('Z'))
-        .fold(f64::MAX, f64::min);
     let k = units.factor();
     let mut t = String::new();
-    if deepest < f64::MAX {
+    if let Some(deepest) = ts.deepest_cut_z {
         let z: [(&str, &dyn std::fmt::Display); 2] =
             [("z", &crate::toolpath::num(deepest)), ("un", &un)];
         t += &if plotter {
@@ -530,28 +663,18 @@ fn describe_until(
     ));
 
     // the end: the last lift, the spindle stop and the park among the last six lines
-    let tail = &r[r.len().saturating_sub(6)..];
-    let lift = tail
-        .iter()
-        .rev()
-        .filter(|x| x.is_rapid())
-        .find_map(|x| x.get('Z'));
     let mut t = Vec::new();
-    if let Some(z) = lift {
+    if let Some(z) = ts.end_lift_z {
         t.push(tr_f(
             "lifts to Z {z} {un}",
             &[("z", &crate::toolpath::num(z)), ("un", &un)],
         ));
     }
-    if tail.iter().any(|x| x.has('M', 5.0)) {
+    if ts.end_spindle_stop {
         t.push(tr("stops the spindle").into());
     }
-    if let Some(x) = tail
-        .iter()
-        .rev()
-        .find(|x| x.is_rapid() && x.get('X').is_some())
-    {
-        t.push(tr_f("goes to {xy}", &[("xy", &x.xyz())]));
+    if let Some(xy) = &ts.end_park_xy {
+        t.push(tr_f("goes to {xy}", &[("xy", xy)]));
     }
     if !t.is_empty() {
         let mut s = t.join(", ");

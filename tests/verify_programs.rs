@@ -218,3 +218,121 @@ fn a_plug_on_its_own_piece_is_clean() {
         assert!(t.hazards.is_empty(), "{:?}", t.hazards);
     }
 }
+
+#[test]
+fn independent_readers_verify_custom_posts_dwell_units_and_text_summary() {
+    use patiocnc_core::crosscheck::{Checker, Tol};
+    use patiocnc_core::post::{for_machine, Post};
+    use patiocnc_core::summary::inspect_text;
+    use patiocnc_core::verify::{read_with, AtcCheck, AtcExpect, Comments, Dwell, English};
+
+    // 1. Marlin dwell in milliseconds vs GRBL dwell in seconds
+    let mut marlin = sample("outside_holes");
+    marlin.machine.get_or_insert_with(Default::default).post =
+        Some(patiocnc_core::post::Dialect::Marlin.post_ref());
+    let marlin_out = generate(&marlin, Units::Metric).unwrap();
+    let marlin_rb = for_machine(marlin.machine.as_ref().unwrap())
+        .unwrap()
+        .read_back(Units::Metric);
+    assert_eq!(marlin_rb.comments, Comments::Semicolon);
+    assert_eq!(marlin_rb.dwell, Dwell::Milliseconds);
+    let mut marlin_cc = Checker::new_with(
+        &marlin_out.program.events,
+        &marlin_out.source,
+        &marlin_rb,
+        Tol::new(&marlin_rb, Units::Metric.factor()),
+        &English,
+    );
+    let marlin_tr = read_with(
+        &marlin_out.lines,
+        &marlin_rb,
+        &mut |f| marlin_cc.fact(f),
+        &English,
+    );
+    assert!(marlin_tr.hazards.is_empty(), "{:?}", marlin_tr.hazards);
+    assert_eq!(marlin_cc.finish(), Ok(()));
+
+    let ms_lines: Vec<String> = [
+        "G21 G90",
+        "G0 Z5",
+        "M3 S12000",
+        "G4 P2500",
+        "G0 X10 Y10",
+        "G1 Z-1 F300",
+        "M5",
+        "M2",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    let tr_ms = read_with(&ms_lines, &marlin_rb, &mut |_| {}, &English);
+    assert!((tr_ms.dwell_s - 2.5).abs() < 1e-9, "got {}", tr_ms.dwell_s);
+    let tr_sec = read_with(
+        &ms_lines,
+        &patiocnc_core::verify::ReadBack::default(),
+        &mut |_| {},
+        &English,
+    );
+    assert!(
+        (tr_sec.dwell_s - 2500.0).abs() < 1e-9,
+        "got {}",
+        tr_sec.dwell_s
+    );
+
+    // 2. Custom ATC post (TX-35): modal G1, no comments, G43 H# length offsets, tool changes
+    let tx = sample("tx35_two_tools");
+    let tx_out = generate(&tx, Units::Metric).unwrap();
+    let tx_post = for_machine(tx.machine.as_ref().unwrap()).unwrap();
+    let tx_rb = tx_post.read_back(Units::Metric);
+    assert_eq!(tx_rb.comments, Comments::None);
+    assert!(!tx_rb.motion_always);
+    let tools: Vec<(u16, u16)> = tx_out
+        .program
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            patiocnc_core::program::Event::ToolChange { tool } => {
+                Some((tool.number, tool.offset()))
+            }
+            _ => None,
+        })
+        .collect();
+    let mut tx_cc = Checker::new_with(
+        &tx_out.program.events,
+        &tx_out.source,
+        &tx_rb,
+        Tol::new(&tx_rb, Units::Metric.factor()),
+        &English,
+    );
+    let mut tx_atc = AtcCheck::new_with(
+        AtcExpect {
+            stop_before_change: Some(true),
+            length_offset: tx_post.caps().length_offset,
+            tools: tools.clone(),
+        },
+        &English,
+    );
+    let tx_tr = read_with(
+        &tx_out.lines,
+        &tx_rb,
+        &mut |f| {
+            tx_cc.fact(f);
+            tx_atc.fact(f);
+        },
+        &English,
+    );
+    assert!(tx_tr.hazards.is_empty(), "{:?}", tx_tr.hazards);
+    assert_eq!(tx_cc.finish(), Ok(()));
+    assert_eq!(tx_atc.finish(), Ok(()));
+
+    // 3. Independent read-side TextSummary matches TX-35 racked tools and lift/spindle/end facts
+    let ts = inspect_text(&tx_out.lines, &tx_out.program, tx.wcs_name());
+    assert_eq!(ts.racked.len(), tools.len());
+    for (got, (num, off)) in ts.racked.iter().zip(&tools) {
+        assert_eq!(got.number, *num as i64);
+        assert_eq!(got.offset, Some(*off as i64));
+        assert!(!got.name.is_empty());
+    }
+    assert!(ts.end_spindle_stop);
+    assert!(ts.deepest_cut_z.is_some());
+}

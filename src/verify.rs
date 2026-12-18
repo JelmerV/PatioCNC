@@ -15,7 +15,53 @@
 //! as [`Fact`]s, line by line, for the motion cross-check (`crosscheck`) and the tool-changer checks ([`AtcCheck`]); one pass serves
 //! all three.
 
-use crate::i18n::{tr, tr_f};
+/// Translates user-facing messages produced by the independent reader.
+/// [`English`] formats English templates directly without any locale table.
+pub trait Translator: Sync {
+    fn tr(&self, s: &'static str) -> &'static str {
+        s
+    }
+    fn tr_f(&self, s: &'static str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
+        fill(self.tr(s), args)
+    }
+    fn tr_n(&self, n: u64, one: &'static str, other: &'static str) -> String {
+        fill(if n == 1 { one } else { other }, &[("n", &n)])
+    }
+}
+
+/// Plain English formatter (no locale table; used when running independent verification without `i18n`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct English;
+
+impl Translator for English {}
+
+/// Shared [`English`] translator instance.
+pub static ENGLISH: English = English;
+
+fn fill(t: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
+    let mut out = t.to_string();
+    for (k, v) in args {
+        out = out.replace(&format!("{{{k}}}"), &v.to_string());
+    }
+    out
+}
+
+pub(crate) struct CoreI18n;
+
+impl Translator for CoreI18n {
+    fn tr(&self, s: &'static str) -> &'static str {
+        crate::i18n::tr(s)
+    }
+    fn tr_f(&self, s: &'static str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
+        crate::i18n::tr_f(s, args)
+    }
+    fn tr_n(&self, n: u64, one: &'static str, other: &'static str) -> String {
+        crate::i18n::tr_n(n, one, other)
+    }
+}
+
+pub(crate) static CORE_I18N: CoreI18n = CoreI18n;
+
 /// Parse one G-code line's words (`X-1.5`, etc.) into `out`, reusing `stripped` when comments are present.
 fn parse_words(line: &str, has_comment: bool, out: &mut Vec<(char, f64)>, stripped: &mut String) {
     out.clear();
@@ -282,12 +328,27 @@ struct Found {
 
 /// Read the program. `lines` are the lines of the finished G-code, as written to the file.
 pub fn trace(lines: &[String]) -> Trace {
-    read(lines, &ReadBack::default(), &mut |_| {})
+    trace_with(lines, &CORE_I18N)
+}
+
+/// [`trace`] formatting hazard text with `translator`.
+pub fn trace_with(lines: &[String], translator: &dyn Translator) -> Trace {
+    read_with(lines, &ReadBack::default(), &mut |_| {}, translator)
 }
 
 /// Read the program written by a post described by `rb`, and tell `sink` what each line does ([`Fact`]).
 pub fn read(lines: &[String], rb: &ReadBack, sink: &mut dyn FnMut(&Fact)) -> Trace {
-    read_until(lines, rb, sink, &|| false).unwrap_or_default()
+    read_with(lines, rb, sink, &CORE_I18N)
+}
+
+/// [`read`] formatting hazard text with `translator`.
+pub fn read_with(
+    lines: &[String],
+    rb: &ReadBack,
+    sink: &mut dyn FnMut(&Fact),
+    translator: &dyn Translator,
+) -> Trace {
+    read_until_with(lines, rb, sink, &|| false, translator).unwrap_or_default()
 }
 
 /// Lines [`read_until`] reads between two looks at its `stop` (well under a millisecond of reading).
@@ -300,6 +361,17 @@ pub fn read_until(
     rb: &ReadBack,
     sink: &mut dyn FnMut(&Fact),
     stop: &dyn Fn() -> bool,
+) -> Option<Trace> {
+    read_until_with(lines, rb, sink, stop, &CORE_I18N)
+}
+
+/// [`read_until`] formatting hazard text with `translator`.
+pub fn read_until_with(
+    lines: &[String],
+    rb: &ReadBack,
+    sink: &mut dyn FnMut(&Fact),
+    stop: &dyn Fn() -> bool,
+    translator: &dyn Translator,
 ) -> Option<Trace> {
     let mut t = Trace::default();
     // one entry per kind of problem: the first line it happens on and how many lines have it
@@ -629,13 +701,13 @@ pub fn read_until(
     if spindle {
         flag("running", lines.len());
     }
-    Some(t.finish(found))
+    Some(t.finish(found, translator))
 }
 impl Trace {
-    fn finish(mut self, found: Vec<(&'static str, Found)>) -> Trace {
+    fn finish(mut self, found: Vec<(&'static str, Found)>, t: &dyn Translator) -> Trace {
         for (kind, f) in found {
             let more = if f.count > 1 {
-                crate::i18n::tr_n(
+                t.tr_n(
                     f.count as u64 - 1,
                     " ({n} more line like it)",
                     " ({n} more lines like it)",
@@ -644,12 +716,12 @@ impl Trace {
                 String::new()
             };
             let (msg, k) = match kind {
-                "nan" => (tr_f("⚠ G-code line {line}: a value that is not a number{more}. Do not run this program.", &[("line", &f.first), ("more", &more)]), HazardKind::NotANumber),
-                "spindle" => (tr_f("⚠ G-code line {line}: a cutting move while the spindle is off{more}.", &[("line", &f.first), ("more", &more)]), HazardKind::SpindleOff),
-                "feed" => (tr_f("⚠ G-code line {line}: a cutting move with no feed rate set{more}. Most controllers stop with an error.", &[("line", &f.first), ("more", &more)]), HazardKind::NoFeed),
-                "s0" => (tr_f("⚠ G-code line {line}: the spindle is started with no speed (S){more}.", &[("line", &f.first), ("more", &more)]), HazardKind::NoSpeed),
-                "nolift" => (tr_f("⚠ G-code line {line}: the first sideways move comes before the program has set the tool's height{more}: raise the tool clear of the stock and clamps before you start.", &[("line", &f.first), ("more", &more)]), HazardKind::NoFirstLift),
-                "running" => (tr("⚠ The program ends with the spindle still running (no M5, M2 or M30 after the last M3).").to_string(), HazardKind::SpindleRunning),
+                "nan" => (t.tr_f("⚠ G-code line {line}: a value that is not a number{more}. Do not run this program.", &[("line", &f.first), ("more", &more)]), HazardKind::NotANumber),
+                "spindle" => (t.tr_f("⚠ G-code line {line}: a cutting move while the spindle is off{more}.", &[("line", &f.first), ("more", &more)]), HazardKind::SpindleOff),
+                "feed" => (t.tr_f("⚠ G-code line {line}: a cutting move with no feed rate set{more}. Most controllers stop with an error.", &[("line", &f.first), ("more", &more)]), HazardKind::NoFeed),
+                "s0" => (t.tr_f("⚠ G-code line {line}: the spindle is started with no speed (S){more}.", &[("line", &f.first), ("more", &more)]), HazardKind::NoSpeed),
+                "nolift" => (t.tr_f("⚠ G-code line {line}: the first sideways move comes before the program has set the tool's height{more}: raise the tool clear of the stock and clamps before you start.", &[("line", &f.first), ("more", &more)]), HazardKind::NoFirstLift),
+                "running" => (t.tr("⚠ The program ends with the spindle still running (no M5, M2 or M30 after the last M3).").to_string(), HazardKind::SpindleRunning),
                 _ => continue,
             };
             self.hazards.push(msg);
@@ -666,6 +738,11 @@ impl Trace {
 /// The problems of a program, as warnings for the Notes tab.
 pub fn hazards(lines: &[String]) -> Vec<String> {
     trace(lines).hazards
+}
+
+/// [`hazards`] formatting hazard text with `translator`.
+pub fn hazards_with(lines: &[String], translator: &dyn Translator) -> Vec<String> {
+    trace_with(lines, translator).hazards
 }
 
 /// What the tool-changer checks expect, from the program and the post (plain data).
@@ -697,6 +774,7 @@ pub struct AtcExpect {
 /// ([`AtcCheck::finish`]); the checks go on, so that [`AtcCheck::failures`] lists every one (for tests).
 pub struct AtcCheck {
     exp: AtcExpect,
+    tr: &'static dyn Translator,
     spindle: Option<usize>,
     tool: Option<(f64, usize)>,
     changes: usize,
@@ -715,8 +793,13 @@ pub struct AtcCheck {
 
 impl AtcCheck {
     pub fn new(exp: AtcExpect) -> AtcCheck {
+        Self::new_with(exp, &CORE_I18N)
+    }
+
+    pub fn new_with(exp: AtcExpect, tr: &'static dyn Translator) -> AtcCheck {
         AtcCheck {
             exp,
+            tr,
             spindle: None,
             tool: None,
             changes: 0,
@@ -746,6 +829,7 @@ impl AtcCheck {
     }
 
     pub fn fact(&mut self, f: &Fact) {
+        let tr = self.tr;
         match f {
             Fact::Tool { line, text, number } => {
                 if !self.exp.tools.iter().any(|t| t.0 as f64 == *number) {
@@ -756,7 +840,7 @@ impl AtcCheck {
                         .map(|t| format!("T{}", t.0))
                         .collect::<Vec<_>>()
                         .join(", ");
-                    return self.fail(*line, tr_f("G-code line {line} ({text}): T{t} is not a tool of this program (its tools are {want}).", &[("line", line), ("text", &text.trim()), ("t", number), ("want", &want)]));
+                    return self.fail(*line, tr.tr_f("G-code line {line} ({text}): T{t} is not a tool of this program (its tools are {want}).", &[("line", line), ("text", &text.trim()), ("t", number), ("want", &want)]));
                 }
                 self.tool = Some((*number, *line));
             }
@@ -767,25 +851,25 @@ impl AtcCheck {
                 match self.exp.stop_before_change {
                     Some(true) => {
                         if let Some(on) = self.spindle {
-                            self.fail(*line, tr_f("G-code line {line} ({text}): M6 (tool change) while the spindle runs (started on line {on}, no M5 since). The post's stop_spindle_before_tool_change is on: write M5 before M6.", &[("line", line), ("text", &text), ("on", &on)]));
+                            self.fail(*line, tr.tr_f("G-code line {line} ({text}): M6 (tool change) while the spindle runs (started on line {on}, no M5 since). The post's stop_spindle_before_tool_change is on: write M5 before M6.", &[("line", line), ("text", &text), ("on", &on)]));
                         } else if let Some(at) = self.idle_stop {
-                            self.fail(*line, tr_f("G-code line {line} ({text}): the M5 on line {at} stops a spindle that is not running (stopped already, or never started) right before this M6. One M5 when the spindle runs, none when it does not: the post writes the stop twice.", &[("line", line), ("text", &text), ("at", &at)]));
+                            self.fail(*line, tr.tr_f("G-code line {line} ({text}): the M5 on line {at} stops a spindle that is not running (stopped already, or never started) right before this M6. One M5 when the spindle runs, none when it does not: the post writes the stop twice.", &[("line", line), ("text", &text), ("at", &at)]));
                         }
                     }
                     Some(false) if self.stops > 0 => {
-                        self.fail(*line, tr_f("G-code line {line} ({text}): M5 right before this M6, but the post's stop_spindle_before_tool_change is off (the controller's tool-change macro stops the spindle): leave the M5 out, or turn the property on.", &[("line", line), ("text", &text)]));
+                        self.fail(*line, tr.tr_f("G-code line {line} ({text}): M5 right before this M6, but the post's stop_spindle_before_tool_change is off (the controller's tool-change macro stops the spindle): leave the M5 out, or turn the property on.", &[("line", line), ("text", &text)]));
                     }
                     _ => {}
                 }
                 self.settle();
                 self.started = None;
                 let Some(&(number, offset)) = self.exp.tools.get(k) else {
-                    return self.fail(*line, tr_f("G-code line {line} ({text}): an M6 (tool change) the program does not have (it changes tools {n} times).", &[("line", line), ("text", &text), ("n", &self.exp.tools.len())]));
+                    return self.fail(*line, tr.tr_f("G-code line {line} ({text}): an M6 (tool change) the program does not have (it changes tools {n} times).", &[("line", line), ("text", &text), ("n", &self.exp.tools.len())]));
                 };
                 match self.tool {
                     Some((t, _)) if t == number as f64 => {}
-                    Some((t, tl)) => self.fail(*line, tr_f("G-code line {line} ({text}): M6 loads T{t} (line {tl}), but the program changes to T{want} here.", &[("line", line), ("text", &text), ("t", &t), ("tl", &tl), ("want", &number)])),
-                    None => self.fail(*line, tr_f("G-code line {line} ({text}): M6 with no T word before it; the program changes to T{want} here.", &[("line", line), ("text", &text), ("want", &number)])),
+                    Some((t, tl)) => self.fail(*line, tr.tr_f("G-code line {line} ({text}): M6 loads T{t} (line {tl}), but the program changes to T{want} here.", &[("line", line), ("text", &text), ("t", &t), ("tl", &tl), ("want", &number)])),
+                    None => self.fail(*line, tr.tr_f("G-code line {line} ({text}): M6 with no T word before it; the program changes to T{want} here.", &[("line", line), ("text", &text), ("want", &number)])),
                 }
                 if self.exp.length_offset {
                     self.pending = Some((offset, *line));
@@ -799,7 +883,7 @@ impl AtcCheck {
                 s,
             } => {
                 if let Some((at, _)) = self.started.filter(|(_, was)| was == s) {
-                    self.fail(*line, tr_f("G-code line {line} ({text}): the spindle is started again at the same speed (started on line {at}, with no M5 or M6 since): the post starts it twice for one tool.", &[("line", line), ("text", &text.trim()), ("at", &at)]));
+                    self.fail(*line, tr.tr_f("G-code line {line} ({text}): the spindle is started again at the same speed (started on line {at}, with no M5 or M6 since): the post starts it twice for one tool.", &[("line", line), ("text", &text.trim()), ("at", &at)]));
                 }
                 self.started = Some((*line, *s));
                 self.spindle = Some(*line);
@@ -821,7 +905,7 @@ impl AtcCheck {
                 if let Some((want, _)) = self.pending.take() {
                     if *h != Some(want as f64) {
                         let got = h.map_or("no H".to_string(), |h| format!("H{h}"));
-                        self.fail(*line, tr_f("G-code line {line} ({text}): G43 with {got}, but this tool's length offset is H{want}.", &[("line", line), ("text", &text.trim()), ("got", &got), ("want", &want)]));
+                        self.fail(*line, tr.tr_f("G-code line {line} ({text}): G43 with {got}, but this tool's length offset is H{want}.", &[("line", line), ("text", &text.trim()), ("got", &got), ("want", &want)]));
                     }
                 }
             }
@@ -832,21 +916,21 @@ impl AtcCheck {
                 let z = m.written & 4 != 0;
                 if let (Some((want, at)), true) = (self.pending, z) {
                     self.pending = None;
-                    self.fail(m.line, tr_f("G-code line {line} ({text}): a Z move after the M6 on line {at} with no G43 H{want} (length offset) before it.", &[("line", &m.line), ("text", &m.text.trim()), ("at", &at), ("want", &want)]));
+                    self.fail(m.line, tr.tr_f("G-code line {line} ({text}): a Z move after the M6 on line {at} with no G43 H{want} (length offset) before it.", &[("line", &m.line), ("text", &m.text.trim()), ("at", &at), ("want", &want)]));
                 } else if self.exp.length_offset && !self.z_free && self.changes == 0 && z {
                     self.z_free = true;
-                    self.fail(m.line, tr_f("G-code line {line} ({text}): a Z move in work coordinates before the first tool change and its G43 (length offset): no tool length is applied yet, so the height is off by the tool's length. Lift in machine coordinates (G53 G0 Z0) until the first tool change has set its offset.", &[("line", &m.line), ("text", &m.text.trim())]));
+                    self.fail(m.line, tr.tr_f("G-code line {line} ({text}): a Z move in work coordinates before the first tool change and its G43 (length offset): no tool length is applied yet, so the height is off by the tool's length. Lift in machine coordinates (G53 G0 Z0) until the first tool change has set its offset.", &[("line", &m.line), ("text", &m.text.trim())]));
                 }
                 if let (Some(at), true) = (self.approach, z) {
                     self.approach = None;
                     if m.written != 4 {
-                        self.fail(m.line, tr_f("G-code line {line} ({text}): Z moves together with X or Y after the M6 on line {at}. After a tool change the tool stands at the changer's height: move X and Y first, then Z alone.", &[("line", &m.line), ("text", &m.text.trim()), ("at", &at)]));
+                        self.fail(m.line, tr.tr_f("G-code line {line} ({text}): Z moves together with X or Y after the M6 on line {at}. After a tool change the tool stands at the changer's height: move X and Y first, then Z alone.", &[("line", &m.line), ("text", &m.text.trim()), ("at", &at)]));
                     }
                 }
                 if m.motion != Motion::Rapid && !m.spindle && !m.pen {
                     self.fail(
                         m.line,
-                        tr_f(
+                        tr.tr_f(
                             "G-code line {line} ({text}): a cutting move while the spindle is off.",
                             &[("line", &m.line), ("text", &m.text.trim())],
                         ),
@@ -862,7 +946,7 @@ impl AtcCheck {
             return Err(e);
         }
         if self.changes < self.exp.tools.len() {
-            return Err(Failure::new(tr_f(
+            return Err(Failure::new(self.tr.tr_f(
                 "The G-code has {got} tool changes (M6), but the program changes tools {n} times.",
                 &[("got", &self.changes), ("n", &self.exp.tools.len())],
             )));

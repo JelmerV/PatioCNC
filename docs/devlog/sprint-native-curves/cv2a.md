@@ -22,8 +22,13 @@ Base: `sprint/native-curves` after #233 (Ext 9a/9b from `main`), so this builds 
   unitless, tan(sweep/4), positive counter-clockwise in the Y-up frame (CV1a's `Seg::Arc`).
 - **Exact numbers.** Coordinates are written as the shortest text that reads back as the same `f64`, and serde_json's
   `float_roundtrip` feature makes reading exact too. So a saved contour reads back bit for bit, and its derived points with
-  it, whatever decimals an importer or a transform left.
-  Every way a shape is deserialized (project file, recovery snapshot, clipboard, history) goes through the same check.
+  it, whatever decimals an importer or a transform left. The feature changes how every number in every file is read, so a
+  float that the old parser read one step off is now read as the file has it. Two gallery projects save differently from
+  before because of this, each now matching its own file (`cutting-board`: a `size` of `…813`, not `…811`;
+  `relief-from-shapes`: an `rc` of `10.799999999999999`, not `10.8`). This is intended. With the feature on in both builds,
+  all 38 repository projects save byte-identically, and no golden file changed.
+  Every way a shape is deserialized (a project file or a recovery snapshot; the clipboard holds artwork and history lives
+  in memory) goes through the same check.
   So the derived points cannot be stale on arrival, and an invalid shape cannot get past it.
 - **Refused on read:**
   - `cv` together with `pts`, or with any of the four hints;
@@ -41,7 +46,7 @@ Base: `sprint/native-curves` after #233 (Ext 9a/9b from `main`), so this builds 
   a shape (top-level or in a Part) holds current native geometry, otherwise 2, as before. `save_project` and the recovery
   writer apply the same rule (`native::written_version`) to whatever they write; a recovery snapshot's project also passes
   through `save_project` and `load_project` on read. A native project is lifted to 3, a plain one stamped 3 is written as
-  2, and older versions pass through. New projects start at 2. A file without native geometry is byte-identical to before.
+  2, and older versions pass through. New projects start at 2. A file without native geometry is written as before, apart from the exact reading of numbers above.
 - **Older builds.** A build before CV2a refuses a format 3 file as a newer version's, and a recovery snapshot is stamped
   the same way. An older build's recovery scan skips a snapshot it cannot read without saying so: it offers nothing rather
   than a project without its curves.
@@ -118,11 +123,43 @@ Base: increment 1 (`1eb242c`).
   it becomes a polyline, as in increment 1. No move, rotation or mirror of a valid shape gets there; a scale to zero does.
   Increment 3's commands say so before they commit.
 - **Points are always derived, never mapped.** A transformed shape's points are those its contour derives, so a project
-  cuts the same after it is saved and opened again. The cost is a lowering per transformed shape; the display expansion
-  of arrays and Part instances does it each frame (measured below).
+  cuts the same after it is saved and opened again. Mapping the points instead is not possible within the budget: derived
+  points already use it (0.0053–0.0057 mm after rounding to the µm grid), and every rigid map would add up to 0.0007 mm.
+- **Cost.** The display expansion of arrays and Part instances asks for every copy each frame. Two things keep it close to
+  a polyline's:
+  - `derive_pts` keeps, per thread, the points of contours it has lowered, keyed by the contour's exact bits, up to
+    1,000,000 points. A hit returns what lowering would and is charged to the load budget the same way.
+  - The stale-geometry fingerprint hashes one step per coordinate, not per byte.
+
+  Measured on this host (release, `for_display`, 10 circles of 20–110 mm radius, 2,476 points in all, in a 10 × 10 array
+  with mirrored columns, so 990 copies; median of 7):
+
+  | Shapes | First frame | Later frames |
+  |---|---|---|
+  | legacy | 2.6 ms | 2.6 ms |
+  | native, before the cache and the faster fingerprint | 25.7 ms | 25.7 ms |
+  | native | 12.8 ms | 4.2 ms |
+
+  An array whose copies hold more than the cache keeps is lowered again every frame.
+
+### From the increment 1 review
+
+- Budget charges count lowered points, as `LowerLimits` does, so a scope's limit and its charges agree exactly.
+- A test checks that a panic inside a budget scope leaves the thread's budget as it was.
+- The arbitrary-decimals test now includes numbers that read back one step off without `float_roundtrip`, and 5,000
+  random ones.
+- The exact reading of numbers changes how two gallery projects save; this is recorded under increment 1.
+- Shapes are deserialized from a project file and a recovery copy only: the clipboard holds artwork and history lives in
+  memory. The module notes now say so.
 
 ### Not in this increment
 
+- A save does not yet check the total of derived points, so a project duplicated in memory past `MAX_LOAD_POINTS` would
+  save a file that does not open, and the recovery writer's read-back check runs outside a budget. Increment 3, whose
+  commands create native shapes, adds the check before any authoring is shown.
+- Expanded copies are not counted against a budget. An array of up to 10,000 cells multiplies a shape's points, as it
+  does for a polyline; with native geometry a smaller file can ask for it (up to `MAX_LOAD_POINTS` derived points, which
+  as a polyline would take a file of about 60 MB). Bounding expansion belongs with CV3a, which cuts from contours.
 - Typed commands for native editing, undo records for them, tab and start remapping by arclength, linked refresh and the
   pre-commit indication of destructive conversion: increment 3. Manual tabs follow transforms as before (by position).
 - Point edits, corner rounding, offset, boolean combine and the other writers in CV0's inventory still make a polyline,

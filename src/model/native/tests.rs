@@ -283,8 +283,8 @@ fn point_budgets_nest_and_are_spent_together() {
         l.set_native(slot_like(), None).map(|()| l.pts.len() / 2)
     };
     let n = shape().expect("unbounded");
-    // a few points to spare: lowering counts a closed contour's closing point, the shape does not keep it
-    let (inner, outer_left) = with_point_budget(3 * n + 3, || {
+    // charged as lowering counts them: a closed contour's closing point too, which the shape does not keep
+    let (inner, outer_left) = with_point_budget(3 * (n + 1), || {
         let inner = with_point_budget(10 * n, || (shape(), shape(), shape(), shape()));
         (inner, BUDGET.with(Cell::get))
     });
@@ -317,6 +317,26 @@ fn arbitrary_decimals_read_back_exactly() {
         .expect("closes");
     let f = with_native(c.clone());
     let text = save_project(&f).expect("saves");
+    // numbers serde_json reads one step off without `float_roundtrip` (two from the gallery projects)
+    for v in [
+        10.799_999_999_999_999_f64,
+        14.788_815_711_637_813,
+        911.285_847_333_333_3,
+    ] {
+        let back: f64 =
+            serde_json::from_str(&serde_json::to_string(&v).expect("writes")).expect("reads");
+        assert_eq!(back.to_bits(), v.to_bits(), "{v}");
+    }
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    for _ in 0..5000 {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let v = (seed >> 11) as f64 / (1u64 << 53) as f64 * 2000.0 - 1000.0;
+        let back: f64 =
+            serde_json::from_str(&serde_json::to_string(&v).expect("writes")).expect("reads");
+        assert_eq!(back.to_bits(), v.to_bits(), "{v}");
+    }
     let back = load_project(&text).expect("loads");
     let l = &back.data.loops[0];
     assert_eq!(
@@ -343,4 +363,20 @@ fn a_shape_the_reader_would_refuse_is_written_as_its_points() {
         let back = load_project(&j.to_string()).expect("loads");
         assert_eq!(back.data.loops[0].pts, f.data.loops[0].pts);
     }
+}
+
+#[test]
+fn a_panic_inside_a_budget_scope_leaves_no_budget_behind() {
+    let r = std::panic::catch_unwind(|| with_point_budget(10, || panic!("inside")));
+    assert!(r.is_err());
+    assert_eq!(BUDGET.with(Cell::get), None);
+    let outer = with_point_budget(100, || {
+        let _ = std::panic::catch_unwind(|| with_point_budget(10, || panic!("nested")));
+        BUDGET.with(Cell::get)
+    });
+    assert_eq!(
+        outer,
+        Some(100),
+        "the outer scope is restored, with nothing spent"
+    );
 }

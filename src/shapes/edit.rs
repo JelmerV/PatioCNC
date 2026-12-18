@@ -1,6 +1,7 @@
 //! Shape transforms, corner rounding, point editing, simplification, offset, and boolean combine.
 
 use crate::ids::ObjectId;
+use crate::model::native::affine;
 use crate::selection::Selection;
 use std::f64::consts::PI;
 
@@ -11,7 +12,7 @@ use super::ops::{tab_anchor, GroupCopies};
 use super::query::{bbox, bbox_many, corner_at, fraction_at, point_at_fraction, points, pts_mm};
 use super::{to_i, OFFSET_ARC_TOLERANCE, S};
 
-/// Move a shape by `dx`, `dy` (mm). A native shape (CV2a) moves its contour; its points are derived again.
+/// Move a shape by `dx`, `dy` (mm); a native one (CV2a) by its contour.
 pub fn translate(l: &mut LoopData, dx: f64, dy: f64) {
     if l.transform_native(&affine(1.0, 0.0, 0.0, 1.0, dx, dy), false) {
         return;
@@ -134,7 +135,6 @@ pub fn round_corners_at(
 /// axis-aligned, so it becomes a plain polygon; a circle stays a circle.
 pub fn rotate_about(l: &mut LoopData, cx: f64, cy: f64, deg: f64) {
     let (sn, cs) = deg.to_radians().sin_cos();
-    // about (cx, cy): x' = cx + (x - cx) cos - (y - cy) sin, y' = cy + (x - cx) sin + (y - cy) cos
     let m = affine(
         cs,
         sn,
@@ -153,11 +153,6 @@ pub fn rotate_about(l: &mut LoopData, cx: f64, cy: f64, deg: f64) {
     }
     l.rc = None;
     l.el = None;
-}
-
-/// The affine map `x' = a x + c y + e`, `y' = b x + d y + f` (mm).
-fn affine(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) -> crate::curve::Affine {
-    crate::curve::Affine { a, b, c, d, e, f }
 }
 
 /// Put a mirrored shape's start back where `start_mirrored` says it went.
@@ -192,11 +187,7 @@ pub fn mirror_x(l: &mut LoopData, cx: f64) {
         v.reverse();
     }
     l.pts = v.into_iter().flatten().collect();
-    if let Some(p) = start {
-        if let Some((f, _)) = fraction_at(l, p) {
-            l.start = Some(f);
-        }
-    }
+    restart(l, start);
 }
 
 /// Mirror a shape top to bottom about the horizontal line y = `cy` (mm).
@@ -215,17 +206,13 @@ pub fn mirror_y(l: &mut LoopData, cy: f64) {
         v.reverse();
     }
     l.pts = v.into_iter().flatten().collect();
-    if let Some(p) = start {
-        if let Some((f, _)) = fraction_at(l, p) {
-            l.start = Some(f);
-        }
-    }
+    restart(l, start);
 }
 
 /// Scale about an anchor point (mm). Rectangles are rebuilt from their new bounding box so the
 /// corner radius stays circular; a circle scaled non-uniformly becomes a plain ellipse.
 pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
-    // a native shape has no rectangle, circle or point mark to keep (CV2a), so it only maps
+    // a native shape has no rectangle, circle or point mark to keep
     if l.transform_native(&affine(sx, 0.0, 0.0, sy, ax - sx * ax, ay - sy * ay), false) {
         return;
     }

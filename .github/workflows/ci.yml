@@ -150,7 +150,7 @@ jobs:
           exit "$status"
       - name: Doc tests
         id: doctests
-        # Only the core has a library, so only it has doc tests.
+        # The libraries (core and patio-verify) have doc tests; the GUI is a binary.
         if: ${{ matrix.suite == 'core' && !cancelled() && steps.build.outcome == 'success' }}
         run: cargo test --locked --workspace --doc 2>&1 | tee "$DIAGNOSTICS/doc-tests.log"
       - name: Clippy

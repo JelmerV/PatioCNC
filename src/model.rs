@@ -1482,28 +1482,7 @@ impl LoopData {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Units {
-    Metric,
-    Imperial,
-}
-
-impl Units {
-    pub fn factor(self) -> f64 {
-        if self == Units::Imperial {
-            25.4
-        } else {
-            1.0
-        }
-    }
-    pub fn name(self) -> &'static str {
-        if self == Units::Imperial {
-            "in"
-        } else {
-            "mm"
-        }
-    }
-}
+pub use patio_verify::units::Units;
 
 fn is_false(b: &bool) -> bool {
     !*b

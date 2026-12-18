@@ -2639,6 +2639,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "patio-verify"
+version = "0.8.0"
+
+[[package]]
 name = "patiocnc-core"
 version = "0.8.0"
 dependencies = [
@@ -2646,6 +2650,7 @@ dependencies = [
  "flate2",
  "i_overlay",
  "image",
+ "patio-verify",
  "rayon",
  "rhai",
  "serde",

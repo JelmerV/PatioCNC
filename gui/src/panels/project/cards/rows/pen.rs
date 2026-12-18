@@ -57,7 +57,7 @@ pub(in super::super) fn pen_rows(
         .setting(k, Setting::Repeat, tr("Repeat"), &mut repeat)
         .tip(tr("How many times the whole drawing is gone over: a darker, more even line from a thin or dry pen. Passes that do not line up exactly make the line a little wider"))
         .unit(times)
-        .setting(k, Setting::Dwell, tr("Rest"), &mut dwell)
+        .setting(k, Setting::Dwell, tr("Pause"), &mut dwell)
         .tip(tr("How long the pen rests on the paper after it goes down, before the line starts: for gel pens and markers whose ink needs a moment to flow, and for a spring-loaded holder to settle. It is added to every stroke, so many strokes take longer"))
         .unit(tr("s after pen down"))
         .custom("join", tr("Join gaps"), join_w, |ui, _| {

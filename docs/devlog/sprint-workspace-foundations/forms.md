@@ -25,13 +25,13 @@ Each PR is based on the previous one's branch; the first targets `main`. Merge i
 
 | # | Package | Branch | Base | PR | State |
 |---|---|---|---|---|---|
-| 1 | U3b core: setting sections and operation state | `ai/workspace-foundations-u3b` | `main` | #205 | review-ready |
-| 2 | U1b: the three-zone status bar | `ai/workspace-foundations-status` | 1 | – | in review |
-| 3 | U3a/Ext 7d: shared field rows, a numeric control that never shrinks, percent and seconds kinds | `ai/workspace-foundations-rows` | 2 | – | implemented |
-| 4 | U3a/Ext 7d: the main card rows | `ai/workspace-foundations-card` | 3 | – | in progress |
-| 5 | U3a/Ext 7d: the other card families and the multi-operation card; the pixel-width helpers deleted | `ai/workspace-foundations-families` | 4 | – | planned |
-| 6 | U3a: width proof and the inspector width | `ai/workspace-foundations-width` | 5 | – | planned |
-| 7 | U3a/U3b on the card: sections, progressive disclosure, the operation state | `ai/workspace-foundations-sections` | 6 | – | planned |
+| 1 | U3b core: setting sections and operation state | `ai/workspace-foundations-u3b` | `main` | #205 | in review |
+| 2 | U1b: the three-zone status bar | `ai/workspace-foundations-status` | 1 | #209 | in review |
+| 3 | U3a/Ext 7d: shared field rows, a numeric control that never shrinks, percent and seconds kinds | `ai/workspace-foundations-rows` | 2 | #211 | in review |
+| 4 | U3a/Ext 7d: the main card rows | `ai/workspace-foundations-card` | 3 | #212 | in review |
+| 5 | U3a/Ext 7d: the other card families and the multi-operation card; the pixel-width helpers deleted | `ai/workspace-foundations-families` | 4 | #213 | in review |
+| 6 | U3a: width proof and the inspector width | `ai/workspace-foundations-width` | 5 | #216 | in review |
+| 7 | U3a/U3b on the card: sections, progressive disclosure, the operation state | `ai/workspace-foundations-sections` | 6 | #217 | in review |
 
 U1b moved to second place because it was finished first and shares no file with the forms work except the locales and this log.
 
@@ -44,10 +44,10 @@ Newest last. Each entry names the commit it is about.
   recommends; the one row it does not name, `BoreAngle`, is in Path. A test checks every row of `Setting::ROWS` has exactly one section and fields follow their row.
   `src/opstate.rs` decides one `OpState` per operation from a small boundary, `OpSignals { stale, refused, errors, warnings,
   nothing }`, first match wins (Updating > Error > Warning > Nothing to cut > Up to date; table-driven pairwise test).
-  `opstate::signals(now, drawing, Some(Made { data, stale, findings }), blocks)` fills it from `checks::drawing(now)` and the
+  `opstate::signals(now, drawing, Toolpath::Made(Made { data, stale, findings }), blocks)` fills it from `checks::drawing(now)` and the
   toolpath on screen (`stale::stale_ops` and `checks::run`, both indexed by the project the toolpath was made from), matching
   operations by id: one added since, or listed stale, is Updating. An `EmptyOperation` finding is "Nothing to cut", not a
-  warning: `AllSkipped` when `opstate::all_skipped` finds its shapes only on skipped Part instances, else `NoShapes`. Core has no rule that a finding blocks export (every finding is an "Export anyway"
+  warning: `AllSkipped` when `opstate::all_skipped` finds its shapes only on skipped Part instances, else `NoShapes`. Review of #205: `Toolpath::Pending` (every operation Updating) and `Toolpath::Failed` (none Updating; each is refused unless it cuts nothing for a reason of its own) keep the failed-job rule in core, and the findings of piece jobs count too (each part keeps every operation in order). Core has no rule that a finding blocks export (every finding is an "Export anyway"
   warning today), so the caller passes `blocks`. R4.1 can later feed the same fields (`OpSignals::add(Weight::…)`, `refused`,
   `Nothing::NoToolpath`) from its typed diagnostics without this module holding a diagnostic model. No GUI, CAM or golden change.
 - **U1b status bar** (PR #209, the second PR of the stack, branch `ai/workspace-foundations-status`, on #205). Three zones (`gui/src/panels/status.rs`):
@@ -63,7 +63,7 @@ Newest last. Each entry names the commit it is about.
   Review cycle 1 (hints were cut at the default size) fixed in `b959f048`; tests `panels::status::tests` (10),
   `canvas::hint::tests` (1). Follow-ups: the tour's status step still names the cut length (`gui/src/tour.rs`); the
   selection count moves to the context bar with U2b; the Checks chip moves to the header with U4a.
-- **PR 2 (`ai/workspace-foundations-rows`).** Core: `FieldKind::Percent`/`Seconds` with their `FieldValue`s and
+- **Shared field rows** (PR #211, the third PR of the stack, branch `ai/workspace-foundations-rows`, on #209). Core: `FieldKind::Percent`/`Seconds` with their `FieldValue`s and
   `DefaultValue`s (additive in `src/settings.rs`); the seven percentage settings and Dwell get a field kind, a key and a label
   from their existing `opkind::range`/`default` (`NoSpec::Percent`/`Seconds` are gone; a relief's detail stepover now reports
   `NoConstantDefault`, as it follows its tool); `edit::SETTABLE` gains Dwell, the helix circle and the adaptive and trochoidal
@@ -72,7 +72,7 @@ Newest last. Each entry names the commit it is about.
   shrinks the text or drops decimals; the old `num_with` keeps its fitting for callers not yet migrated) and `fields::row`
   (`Section`: one layout calculation per group of rows, labels beside or all above, unit column, reset slot, ids independent
   of the layout, help on hover and keyboard focus, a greyed-out row's reason on its focusable label). `fields::form` (the tool
-  windows) draws through it; the card rows still use `setting_len` and the legacy helpers until PR 3. Gallery: a *Form rows*
+  windows) draws through it; the card rows still use `setting_len` and the legacy helpers until #212. Gallery: a *Form rows*
   section at the top (360 beside, 220 stacked, mm, decimal and fractional inches).
 - **PR 2 review follow-up** (on the card branch, its own commit): `need_width` counts an open limit as the most digits; a
   drop-down choice or tool name cut short reads in full on hover and keyboard focus (`fields::full_text`); a test draws a
@@ -87,6 +87,11 @@ Newest last. Each entry names the commit it is about.
   file) is gone; `combo_w`, `spin_arrows` and the panel `DIRS` had no other caller and are deleted. `cards/mod.rs` went from
   61 280 to about 15 300 bytes. Not yet migrated (PR 4): `advanced.rs`, `picture_relief.rs`, `bore.rs`, `flutecard.rs`, the
   multi-operation card, and their `setting_len` callers.
+- **PR 3 review follow-up** (#212): the review's fixes from the families branch (`2f22b29`) moved here, so this PR stands
+  alone: angle fields show two decimals (a hatch angle of 22.25° read 22.3); a group lays itself out again when its column
+  shrinks or stops stacking (`Group::meet` counts the sections met); the card reads its rows by key
+  (`SectionOutput::changed`/`reset`); the reset and plug-piece tests (`cards::tests`, through `fields::row::drawn_at`). The
+  helical entry follows the tab columns only while the tab section is beside its fields (`rows::tabs::tab_columns`).
 - **PR 4 (`ai/workspace-foundations-families`).** Advanced options (`cards/advanced.rs`; the custom feeds block and its
   Spindle/Feed/Plunge/Stepover rows in the new `cards/feeds.rs`), the photo and relief cards (`picture_relief.rs`; the two
   steps share a label column through their own group), the bore's helix angle, the flute card's profile and pattern
@@ -101,11 +106,5 @@ Newest last. Each entry names the commit it is about.
   longer fit. Fixed-width numbers left outside the cards (dialogs, later packages): `widgets::num`/`len`/`num_kind` callers in
   `reliefgen`, `trace`, `prefwin`, `machmgr`, `toolmgr`, `array`, `text`, `surface`, `tile_fill`, `panels/bottom`, `editpoints`,
   `canvas/palette`, `canvas/handles`, `canvas/backdrop`, `tips`, `racktab`, `picrelief`, `setup` and the gallery. New string:
-  "Shift" (the wave's phase); "every" and "shift" left the locales.
-- **PR 3 review follow-up** (on the families branch, its own commit): an angle field shows two decimals, as the card's
-  angle fields did (a hatch angle of 22.25° read 22.3); the other migrated rows keep the old precision (lengths and
-  percentages 2, feeds 3, counts 0). A group of sections asks for one more frame when what it finds shrinks or stops
-  stacking, not only when it grows. The card rows read their outputs by key (`SectionOutput::changed`/`reset`), never by
-  position. New tests click the reset buttons of a pocket's pass depth, a V-carve's flat depth and clearing tool, a pen's
-  lift and its fill's spacing (each stores `None`), and step a plug piece's X, Y (puts the plug on the piece) and thickness
-  (an ordinary card edit).
+  "Shift" (the wave's phase); "every" and "shift" left the locales. The helical entry no longer lines up with
+  the tab columns (its own section), so `rows::tabs::tab_columns` is gone.

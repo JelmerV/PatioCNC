@@ -93,6 +93,8 @@ pub enum CurveError {
     NoSuchSeg,
     /// Split parameter outside the open interval (0, 1).
     BadParam,
+    /// A transform that collapses the plane (zero or near-zero determinant) or is not finite.
+    SingularMap,
     /// Work limit reached (subdivision depth or piece count): refused, never a coarse result.
     TooMuchWork,
 }
@@ -170,12 +172,12 @@ impl Contour {
         Ok(self)
     }
 
-    /// Start point of segment `i`.
+    /// Start point of segment `i` (for `i` past the end, the contour's end point).
     pub fn seg_from(&self, i: usize) -> Pt {
-        if i == 0 {
-            self.start
-        } else {
-            self.segs[i - 1].to()
+        match i.checked_sub(1).and_then(|k| self.segs.get(k)) {
+            Some(s) => s.to(),
+            None if i == 0 => self.start,
+            None => self.end(),
         }
     }
 
@@ -226,7 +228,10 @@ impl Contour {
                     if bulge.abs() > MAX_BULGE {
                         return Err(CurveError::BulgeTooLarge { seg: i });
                     }
-                    // The whole circle must stay in range, not only the end points.
+                    // The whole circle must stay in range, not only the end points: its centre is
+                    // written as I/J and offset. So an arc of radius above about MAX_ABS_MM is
+                    // refused even when nearly flat; importers turn such a bulge into a line and
+                    // report the deviation (at most the sagitta).
                     let g = arc_geom(from, to, bulge);
                     let reach = g.center[0].abs().max(g.center[1].abs()) + g.radius;
                     if !reach.is_finite() || reach > MAX_ABS_MM {
@@ -253,14 +258,15 @@ impl Contour {
         Ok(())
     }
 
-    /// Point on segment `i` at parameter `t` in [0, 1]. Arcs are parametrized by angle.
-    pub fn eval(&self, i: usize, t: f64) -> Pt {
-        seg_eval(self.seg_from(i), &self.segs[i], t)
+    /// Point on segment `i` at parameter `t` in [0, 1] (`None` past the last segment). Arcs are
+    /// parametrized by angle and clamp `t` to [0, 1]; lines and cubics extrapolate outside it.
+    pub fn eval(&self, i: usize, t: f64) -> Option<Pt> {
+        Some(seg_eval(self.seg_from(i), self.segs.get(i)?, t))
     }
 
     /// Derivative with respect to `t` on segment `i` (not normalized).
-    pub fn deriv(&self, i: usize, t: f64) -> Pt {
-        seg_deriv(self.seg_from(i), &self.segs[i], t)
+    pub fn deriv(&self, i: usize, t: f64) -> Option<Pt> {
+        Some(seg_deriv(self.seg_from(i), self.segs.get(i)?, t))
     }
 
     /// Unit tangent on segment `i` at `t`, or `None` where the derivative vanishes (a cusp or a
@@ -268,13 +274,14 @@ impl Contour {
     /// limit direction is used (towards the other handle, then the other end); an interior cusp
     /// has no tangent.
     pub fn tangent(&self, i: usize, t: f64) -> Option<Pt> {
+        let seg = *self.segs.get(i)?;
         let from = self.seg_from(i);
-        let d = seg_deriv(from, &self.segs[i], t);
+        let d = seg_deriv(from, &seg, t);
         if len(d) > 1e-12 {
             return Some(unit(d));
         }
         let at_end = t <= 0.0 || t >= 1.0;
-        if let (true, Seg::Cubic { c1, c2, to }) = (at_end, self.segs[i]) {
+        if let (true, Seg::Cubic { c1, c2, to }) = (at_end, seg) {
             // Limit direction at an end with a coincident handle. An interior cusp has none.
             let dir = if t <= 0.0 {
                 if dist(c2, from) > 1e-12 {

@@ -1,12 +1,13 @@
 //! Contour operations: split, reverse, affine transforms (with bounded arc conversion under
 //! non-similarity maps), bounds with extrema, length within a stated error, and signed area.
 use super::*;
+use std::collections::BinaryHeap;
 use std::f64::consts::FRAC_PI_2;
 
 /// Largest number of cubic pieces one arc may become in a conversion; more is refused.
 const MAX_ARC_PIECES: usize = 64;
-/// Subdivision depth limit for length estimation of one cubic.
-const MAX_LEN_DEPTH: u32 = 40;
+/// Most cubic pieces [`Contour::length`] keeps at once; more is refused.
+pub const MAX_LEN_PIECES: usize = 1 << 20;
 
 /// Where each old node index went after an edit that changes the node list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,14 +127,14 @@ impl Contour {
         let nodes = (0..self.node_count())
             .map(|k| if k <= i { k } else { k + 1 })
             .collect();
-        Ok((
-            Contour {
-                start: self.start,
-                segs,
-                closed: self.closed,
-            },
-            Remap { nodes },
-        ))
+        let out = Contour {
+            start: self.start,
+            segs,
+            closed: self.closed,
+        };
+        // A split too near an end leaves a degenerate piece: refused, not returned invalid.
+        out.validate()?;
+        Ok((out, Remap { nodes }))
     }
 
     /// Apply `m`. Lines and cubics map exactly (every control point). Arcs stay arcs under a
@@ -145,12 +146,13 @@ impl Contour {
             return Err(CurveError::BadTolerance);
         }
         let det = m.det();
-        if !det.is_finite() || det.abs() < 1e-15 {
-            return Err(CurveError::Degenerate { seg: 0 });
+        let scale = m.max_scale();
+        if !det.is_finite() || !scale.is_finite() || det.abs() <= 1e-12 * scale * scale {
+            return Err(CurveError::SingularMap);
         }
         let similar = m.is_similarity();
         let flip = det < 0.0;
-        let stretch = m.max_scale();
+        let stretch = scale;
         let mut segs = Vec::with_capacity(self.segs.len());
         let mut nodes = vec![0usize];
         let (mut converted, mut max_err) = (0usize, 0.0f64);
@@ -198,6 +200,8 @@ impl Contour {
             }
             nodes.pop();
         }
+        // A large scale can leave the range; refused rather than returned invalid.
+        contour.validate()?;
         Ok((
             Transformed {
                 contour,
@@ -246,32 +250,47 @@ impl Contour {
         b
     }
 
-    /// Length within `tol_mm` (exact for lines and arcs; cubics are bracketed between chord and
-    /// control polygon length and subdivided until the bracket is narrow enough).
+    /// Length within `tol_mm` (exact for lines and arcs). Each cubic piece's length lies between
+    /// its chord and its control polygon; the piece with the widest bracket is halved until the
+    /// summed half-brackets are within `tol_mm`. At most [`MAX_LEN_PIECES`] pieces in total are
+    /// kept, else [`CurveError::TooMuchWork`]: the work is bounded whatever the tolerance or the
+    /// number of cubics.
     pub fn length(&self, tol_mm: f64) -> Result<f64, CurveError> {
         if !(tol_mm.is_finite() && tol_mm > 0.0) {
             return Err(CurveError::BadTolerance);
         }
-        let cubics = self
-            .segs
-            .iter()
-            .filter(|s| matches!(s, Seg::Cubic { .. }))
-            .count()
-            .max(1);
-        let per = tol_mm / cubics as f64;
-        let mut total = 0.0;
+        let mut exact = 0.0;
+        let mut heap = BinaryHeap::new();
+        let mut slack = 0.0;
         for (i, s) in self.segs.iter().enumerate() {
             let from = self.seg_from(i);
-            total += match *s {
-                Seg::Line { to } => dist(from, to),
+            match *s {
+                Seg::Line { to } => exact += dist(from, to),
                 Seg::Arc { to, bulge } => {
                     let g = arc_geom(from, to, bulge);
-                    g.radius * g.sweep.abs()
+                    exact += g.radius * g.sweep.abs();
                 }
-                Seg::Cubic { c1, c2, to } => cubic_len([from, c1, c2, to], per, 0)?,
-            };
+                Seg::Cubic { c1, c2, to } => {
+                    let piece = LenPiece::new([from, c1, c2, to]);
+                    slack += piece.gap;
+                    heap.push(piece);
+                }
+            }
+            if heap.len() > MAX_LEN_PIECES {
+                return Err(CurveError::TooMuchWork);
+            }
         }
-        Ok(total)
+        while slack / 2.0 > tol_mm {
+            let Some(top) = heap.pop() else { break };
+            if heap.len() + 2 > MAX_LEN_PIECES {
+                return Err(CurveError::TooMuchWork);
+            }
+            let (a, b) = top.halves();
+            slack += a.gap + b.gap - top.gap;
+            heap.push(a);
+            heap.push(b);
+        }
+        Ok(exact + heap.iter().map(|p| p.mid).sum::<f64>())
     }
 
     /// Signed area enclosed (counter-clockwise positive), exact up to rounding: lines and the
@@ -279,9 +298,13 @@ impl Contour {
     /// quadrature that is exact for their degree-5 integrand. Open contours are closed by the
     /// straight line from end to start.
     pub fn signed_area(&self) -> f64 {
+        // Relative to `start`, so far coordinates cost no precision; open contours then close
+        // through the origin of that frame for free.
+        let o = self.start;
         let mut a = 0.0;
         for (i, s) in self.segs.iter().enumerate() {
-            let from = self.seg_from(i);
+            let from = sub(self.seg_from(i), o);
+            let s = &shift(s, o);
             a += match *s {
                 Seg::Line { to } => cross(from, to) / 2.0,
                 Seg::Arc { to, bulge } => {
@@ -303,10 +326,23 @@ impl Contour {
                 }
             };
         }
-        if !self.closed {
-            a += cross(self.end(), self.start) / 2.0;
-        }
         a
+    }
+}
+
+/// `s` with its points moved by `-o`.
+fn shift(s: &Seg, o: Pt) -> Seg {
+    match *s {
+        Seg::Line { to } => Seg::Line { to: sub(to, o) },
+        Seg::Arc { to, bulge } => Seg::Arc {
+            to: sub(to, o),
+            bulge,
+        },
+        Seg::Cubic { c1, c2, to } => Seg::Cubic {
+            c1: sub(c1, o),
+            c2: sub(c2, o),
+            to: sub(to, o),
+        },
     }
 }
 
@@ -353,7 +389,8 @@ pub(crate) fn split_seg(from: Pt, s: &Seg, t: f64) -> (Seg, Seg) {
 }
 
 /// Conservative upper bound on the distance from a unit-radius arc of sweep `phi` (|phi| <= π/2)
-/// to its standard cubic (handles `4/3 tan(phi/4)`), relative to the radius.
+/// to its standard cubic (handles `4/3 tan(phi/4)`), relative to the radius. This is twice the
+/// known exact maximum, kept as a safe margin (about 12 % more pieces).
 pub(crate) fn arc_cubic_rel_err(phi: f64) -> f64 {
     let q = phi.abs() / 4.0;
     4.0 / 27.0 * q.sin().powi(6) / q.cos().powi(2)
@@ -456,28 +493,53 @@ fn quad_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
     r
 }
 
-fn cubic_len(p: [Pt; 4], tol: f64, depth: u32) -> Result<f64, CurveError> {
-    let chord = dist(p[0], p[3]);
-    let poly = dist(p[0], p[1]) + dist(p[1], p[2]) + dist(p[2], p[3]);
-    // Arc length lies in [chord, poly]; the midpoint is within half the gap.
-    if (poly - chord) / 2.0 <= tol {
-        return Ok((poly + chord) / 2.0);
+/// One cubic piece in [`Contour::length`]: its length lies in `[chord, polygon]`.
+struct LenPiece {
+    p: [Pt; 4],
+    gap: f64,
+    mid: f64,
+}
+
+impl LenPiece {
+    fn new(p: [Pt; 4]) -> Self {
+        let chord = dist(p[0], p[3]);
+        let poly = dist(p[0], p[1]) + dist(p[1], p[2]) + dist(p[2], p[3]);
+        LenPiece {
+            p,
+            gap: (poly - chord).max(0.0),
+            mid: (poly + chord) / 2.0,
+        }
     }
-    if depth >= MAX_LEN_DEPTH {
-        return Err(CurveError::TooMuchWork);
+
+    fn halves(&self) -> (LenPiece, LenPiece) {
+        let p = self.p;
+        let (p01, p12, p23) = (
+            lerp(p[0], p[1], 0.5),
+            lerp(p[1], p[2], 0.5),
+            lerp(p[2], p[3], 0.5),
+        );
+        let (a, b) = (lerp(p01, p12, 0.5), lerp(p12, p23, 0.5));
+        let m = lerp(a, b, 0.5);
+        (
+            LenPiece::new([p[0], p01, a, m]),
+            LenPiece::new([m, b, p23, p[3]]),
+        )
     }
-    let (a, b) = split_seg(
-        p[0],
-        &Seg::Cubic {
-            c1: p[1],
-            c2: p[2],
-            to: p[3],
-        },
-        0.5,
-    );
-    let (Seg::Cubic { c1, c2, to: m }, Seg::Cubic { c1: d1, c2: d2, to }) = (a, b) else {
-        return Err(CurveError::TooMuchWork);
-    };
-    Ok(cubic_len([p[0], c1, c2, m], tol / 2.0, depth + 1)?
-        + cubic_len([m, d1, d2, to], tol / 2.0, depth + 1)?)
+}
+
+impl PartialEq for LenPiece {
+    fn eq(&self, o: &Self) -> bool {
+        self.gap.total_cmp(&o.gap).is_eq()
+    }
+}
+impl Eq for LenPiece {}
+impl PartialOrd for LenPiece {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for LenPiece {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        self.gap.total_cmp(&o.gap)
+    }
 }

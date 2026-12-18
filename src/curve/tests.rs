@@ -21,7 +21,9 @@ fn s_curve() -> Contour {
 
 /// Dense independent samples of one segment.
 fn samples(c: &Contour, i: usize, n: usize) -> Vec<Pt> {
-    (0..=n).map(|k| c.eval(i, k as f64 / n as f64)).collect()
+    (0..=n)
+        .map(|k| c.eval(i, k as f64 / n as f64).unwrap())
+        .collect()
 }
 
 #[test]
@@ -32,7 +34,7 @@ fn arc_geometry_matches_the_circle() {
     assert!(pclose(g.center, [0.0, 0.0], 1e-12));
     assert!(close(g.radius, 10.0, 1e-12));
     assert!(close(g.sweep, FRAC_PI_2, 1e-12));
-    let m = c.eval(0, 0.5);
+    let m = c.eval(0, 0.5).unwrap();
     assert!(pclose(
         m,
         [10.0 * FRAC_PI_4.cos(), 10.0 * FRAC_PI_4.sin()],
@@ -155,14 +157,22 @@ fn split_keeps_the_geometry() {
             let (s, remap) = mixed.split(i, t).unwrap();
             s.validate().unwrap();
             assert_eq!(s.segs.len(), 4);
-            assert!(pclose(s.node(i + 1).unwrap(), mixed.eval(i, t), 1e-9));
+            assert!(pclose(
+                s.node(i + 1).unwrap(),
+                mixed.eval(i, t).unwrap(),
+                1e-9
+            ));
             // Each half matches the original over its parameter range.
             for k in 0..=20 {
                 let u = k as f64 / 20.0;
-                assert!(pclose(s.eval(i, u), mixed.eval(i, t * u), 1e-9));
                 assert!(pclose(
-                    s.eval(i + 1, u),
-                    mixed.eval(i, t + (1.0 - t) * u),
+                    s.eval(i, u).unwrap(),
+                    mixed.eval(i, t * u).unwrap(),
+                    1e-9
+                ));
+                assert!(pclose(
+                    s.eval(i + 1, u).unwrap(),
+                    mixed.eval(i, t + (1.0 - t) * u).unwrap(),
                     1e-9
                 ));
             }
@@ -193,7 +203,11 @@ fn reverse_is_the_same_curve_backwards() {
     for i in 0..n {
         for k in 0..=10 {
             let t = k as f64 / 10.0;
-            assert!(pclose(r.eval(n - 1 - i, 1.0 - t), open.eval(i, t), 1e-9));
+            assert!(pclose(
+                r.eval(n - 1 - i, 1.0 - t).unwrap(),
+                open.eval(i, t).unwrap(),
+                1e-9
+            ));
         }
     }
     assert_eq!(remap.nodes, vec![3, 2, 1, 0]);
@@ -238,7 +252,11 @@ fn similarity_keeps_arcs_and_reflection_flips_them() {
     assert!(close(t.contour.signed_area(), PI * 100.0, 1e-8));
     for k in 0..=16 {
         let u = k as f64 / 16.0;
-        assert!(pclose(t.contour.eval(0, u), m.apply(c.eval(0, u)), 1e-9));
+        assert!(pclose(
+            t.contour.eval(0, u).unwrap(),
+            m.apply(c.eval(0, u).unwrap()),
+            1e-9
+        ));
     }
     // Mirror in Y: still arcs, opposite winding, the image of every point.
     let mirror = Affine {
@@ -252,8 +270,8 @@ fn similarity_keeps_arcs_and_reflection_flips_them() {
     for k in 0..=16 {
         let u = k as f64 / 16.0;
         assert!(pclose(
-            t.contour.eval(1, u),
-            mirror.apply(c.eval(1, u)),
+            t.contour.eval(1, u).unwrap(),
+            mirror.apply(c.eval(1, u).unwrap()),
             1e-9
         ));
     }
@@ -289,8 +307,8 @@ fn nonuniform_scale_converts_arcs_within_tolerance() {
         }
         // Distance from each converted piece to the exact image (the ellipse), densely sampled.
         let exact: Vec<Pt> = (0..=40_000)
-            .map(|k| m.apply(c.eval(1, k as f64 / 40_000.0)))
-            .chain((0..=40_000).map(|k| m.apply(c.eval(3, k as f64 / 40_000.0))))
+            .map(|k| m.apply(c.eval(1, k as f64 / 40_000.0).unwrap()))
+            .chain((0..=40_000).map(|k| m.apply(c.eval(3, k as f64 / 40_000.0).unwrap())))
             .collect();
         let mut worst = 0.0f64;
         for (i, s) in t.contour.segs.iter().enumerate() {
@@ -403,13 +421,13 @@ fn cusps_and_loops_have_defined_tangents() {
     // Handle on the start point: the derivative vanishes there; the tangent is the limit direction.
     let c = Contour::new([0.0, 0.0]).cubic([0.0, 0.0], [10.0, 10.0], [20.0, 0.0]);
     c.validate().unwrap();
-    assert_eq!(c.deriv(0, 0.0), [0.0, 0.0]);
+    assert_eq!(c.deriv(0, 0.0).unwrap(), [0.0, 0.0]);
     let t = c.tangent(0, 0.0).unwrap();
     assert!(pclose(t, [FRAC_PI_4.cos(), FRAC_PI_4.sin()], 1e-12));
     // A cusp: crossed handles make the derivative vanish at t = 0.5.
     let cusp = Contour::new([0.0, 0.0]).cubic([10.0, 10.0], [0.0, 10.0], [10.0, 0.0]);
     cusp.validate().unwrap();
-    let d = cusp.deriv(0, 0.5);
+    let d = cusp.deriv(0, 0.5).unwrap();
     assert!(len(d) < 1e-12);
     assert_eq!(cusp.tangent(0, 0.5), None);
     // Bounds still cover every sample around the cusp.
@@ -428,4 +446,134 @@ fn nodes_are_addressed_by_index() {
     let closed = open.line([0.0, 0.0]).close().unwrap();
     assert_eq!(closed.node_count(), 3);
     assert_eq!(closed.node(3), None);
+}
+
+#[test]
+fn length_work_is_bounded() {
+    // Many cubics and a hostile tolerance: refused quickly, never minutes of work.
+    let mut c = Contour::new([0.0, 0.0]);
+    for k in 0..10_000 {
+        let x = k as f64 * 20.0;
+        c = c.cubic([x + 30.0, 40.0], [x - 10.0, 40.0], [x + 20.0, 0.0]);
+    }
+    let started = std::time::Instant::now();
+    assert_eq!(c.length(1e-9), Err(CurveError::TooMuchWork));
+    assert!(started.elapsed().as_secs() < 30);
+    // A sensible tolerance on the same contour succeeds (0.01 mm per 67 mm cubic on average).
+    let one = s_curve().length(1e-6).unwrap();
+    assert!(close(c.length(100.0).unwrap(), 10_000.0 * one, 100.0 + 0.1));
+}
+
+#[test]
+fn splits_near_ends_and_at_the_seam() {
+    let c = Contour::new([0.0, 0.0]).line([10.0, 0.0]);
+    assert_eq!(c.split(0, 1e-9), Err(CurveError::Degenerate { seg: 0 }));
+    assert_eq!(
+        c.split(0, 1.0 - 1e-9),
+        Err(CurveError::Degenerate { seg: 1 })
+    );
+    let shallow = Contour::new([0.0, 0.0]).arc([10.0, 0.0], 1e-6);
+    assert!(shallow.split(0, 1e-4).is_err());
+    // Splitting a closed contour's last segment: the seam stays node 0, closure exact.
+    let sq = Contour::new([0.0, 0.0])
+        .line([2.0, 0.0])
+        .line([2.0, 2.0])
+        .cubic([1.0, 3.0], [-1.0, 1.0], [0.0, 0.0])
+        .close()
+        .unwrap();
+    let (s, remap) = sq.split(2, 0.5).unwrap();
+    assert_eq!(s.node_count(), 4);
+    assert_eq!(remap.nodes, vec![0, 1, 2]);
+    assert_eq!(s.end(), s.start);
+    assert!(close(s.signed_area(), sq.signed_area(), 1e-12));
+}
+
+#[test]
+fn open_major_arc_under_nonuniform_scale() {
+    let sweep = 1.5 * PI;
+    let c = Contour::new([10.0, 0.0]).arc(
+        [10.0 * sweep.cos(), 10.0 * sweep.sin()],
+        (sweep / 4.0).tan(),
+    );
+    let m = Affine {
+        a: 1.0,
+        b: 0.5,
+        c: 0.0,
+        d: 2.0,
+        e: 1.0,
+        f: 1.0,
+    };
+    let (t, remap) = c.transformed(&m, 0.001).unwrap();
+    assert_eq!(t.converted_arcs, 1);
+    assert!(t.contour.segs.len() >= 3);
+    assert_eq!(remap.nodes, vec![0, t.contour.segs.len()]);
+    assert_eq!(t.contour.end(), m.apply(c.end()));
+    let exact: Vec<Pt> = (0..=60_000)
+        .map(|k| m.apply(c.eval(0, k as f64 / 60_000.0).unwrap()))
+        .collect();
+    for i in 0..t.contour.segs.len() {
+        for p in samples(&t.contour, i, 40) {
+            let d = exact.iter().map(|&q| dist(p, q)).fold(f64::MAX, f64::min);
+            assert!(d <= 0.001 + 0.002, "{d}");
+        }
+    }
+}
+
+#[test]
+fn bounds_across_the_angle_wrap() {
+    // From 135° to 225° counter-clockwise: crosses ±π, so the leftmost point is (-r, 0).
+    let r = 5.0;
+    let (a0, a1) = (0.75 * PI, 1.25 * PI);
+    let c = Contour::new([r * a0.cos(), r * a0.sin()])
+        .arc([r * a1.cos(), r * a1.sin()], (FRAC_PI_2 / 4.0).tan());
+    c.validate().unwrap();
+    let b = c.bounds();
+    assert!(close(b[0], -r, 1e-12), "{b:?}");
+    assert!(close(b[2], r * a0.cos(), 1e-12));
+    assert!(close(b[3], r * a0.sin(), 1e-12) && close(b[1], r * a1.sin(), 1e-12));
+}
+
+#[test]
+fn singular_and_far_transforms_are_refused() {
+    let c = Contour::new([1.0, 1.0]).line([2.0, 3.0]);
+    let flat = Affine {
+        a: 1.0,
+        b: 2.0,
+        c: 2.0,
+        d: 4.0,
+        e: 0.0,
+        f: 0.0,
+    };
+    assert_eq!(c.transformed(&flat, 0.01), Err(CurveError::SingularMap));
+    // A tiny uniform scale is a legitimate similarity.
+    let tiny = Affine {
+        a: 1e-6,
+        d: 1e-6,
+        ..Affine::IDENTITY
+    };
+    assert!(c.transformed(&tiny, 0.01).is_ok());
+    let huge = Affine {
+        a: 1e6,
+        d: 1e6,
+        ..Affine::IDENTITY
+    };
+    assert_eq!(
+        c.transformed(&huge, 0.01),
+        Err(CurveError::OutOfRange { seg: None })
+    );
+}
+
+#[test]
+fn cubic_evaluation_matches_bernstein_by_hand() {
+    // (0,0) (30,40) (-10,40) (20,0) at t = 0.25: weights 27/64, 27/64, 9/64, 1/64.
+    let p = s_curve().eval(0, 0.25).unwrap();
+    assert!(pclose(
+        p,
+        [
+            (27.0 * 30.0 - 9.0 * 10.0 + 20.0) / 64.0,
+            (27.0 * 40.0 + 9.0 * 40.0) / 64.0
+        ],
+        1e-12
+    ));
+    assert_eq!(s_curve().eval(1, 0.5), None);
 }

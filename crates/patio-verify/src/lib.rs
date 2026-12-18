@@ -10,6 +10,14 @@
 //! ```compile_fail,E0432
 //! use patiocnc_core::post;
 //! ```
+//!
+//! ```compile_fail,E0432
+//! use rhai;
+//! ```
+//!
+//! ```compile_fail,E0432
+//! use i_overlay;
+//! ```
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
 pub mod crosscheck;

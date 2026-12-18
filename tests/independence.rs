@@ -1,23 +1,25 @@
-//! The independence rule (`docs/architecture/cam.md`): `verify`, `replay` and `crosscheck` read the final G-code text and share no code with
-//! `toolpath` or the posts, so a mistake in the generator or a post cannot hide itself in the check or the 3D preview. This test reads
-//! their source and fails on any path into `crate::toolpath` or `crate::post`, naming the file and the line: in a `use` line, inside a
-//! `use crate::{…}` group, or written out in the code (`crate::toolpath::num(…)`). The names the crate root re-exports from either module
-//! (`crate::generate`, `crate::Output`, read from `src/lib.rs`) count as paths into it. Comments and the text of strings are not code.
+//! The independence rule (`docs/architecture/cam.md`): `verify`, `replay`, `crosscheck`, and the read-side `summary` inspect the final
+//! G-code text on their own and share no code with `toolpath`, `post`, or the `patiocnc-core` facade, so a mistake in the generator or a
+//! post cannot hide itself in the check or the 3D preview.
 //!
-//! What they may use: `crosscheck` gets the program's events (`crate::program`) and reads with `verify`; `replay` builds the move record
-//! from `moves`, which is checked here too, so that neutral module stays free of both.
+//! Independence is enforced at two layers:
+//! 1. **Compile-time crate boundary (`crates/patio-verify`)**: `patio-verify` depends on nothing, and core depends on it by path
+//!    (`tests/dependency_boundary.rs`, from `cargo metadata --no-deps`).
+//! 2. **Source-level lint** (here): every `.rs` file under `crates/patio-verify/src` is scanned for `patiocnc_core` and for a
+//!    `#[path]` or `include!` that would compile someone else's source into the crate without a dependency; the core facade wrappers
+//!    (`CORE_FACADES`) for any path into `crate::toolpath`, `crate::post` or the names the root re-exports from them.
 
-/// The files that read the text on their own, and the neutral module they build on.
-const READERS: [&str; 8] = [
-    "crates/patio-verify/src/verify.rs",
-    "crates/patio-verify/src/replay.rs",
-    "crates/patio-verify/src/crosscheck.rs",
-    "crates/patio-verify/src/moves.rs",
-    "crates/patio-verify/src/summary.rs",
-    // core's facades over them: inside core `crate::toolpath` exists, so here the scan has teeth
+/// The independent verification crate source tree (scanned recursively, including unit tests).
+const VERIFY_CRATE_SRC: &str = "crates/patio-verify/src";
+/// Thin core facade modules that wrap or re-export `patio_verify` and must stay free of `toolpath` and `post`.
+const CORE_FACADES: [&str; 7] = [
     "src/verify.rs",
     "src/replay.rs",
     "src/crosscheck.rs",
+    "src/moves.rs",
+    "src/program.rs",
+    "src/motion.rs",
+    "src/role.rs",
 ];
 /// The modules they must not reach.
 const FORBIDDEN: [&str; 2] = ["toolpath", "post"];
@@ -273,6 +275,83 @@ fn violations(src: &str, reexports: &[String]) -> Vec<(usize, String)> {
     out
 }
 
+/// Every place in `src` where an external crate identifier `crate_name` appears in code (catching `use patiocnc_core`,
+/// `patiocnc_core::...`, `extern crate patiocnc_core`, while ignoring comments, strings, and longer identifiers).
+fn external_crate_violations(src: &str, crate_name: &str) -> Vec<(usize, String)> {
+    let code = code_only(src);
+    let lines: Vec<&str> = src.lines().collect();
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(k) = code[from..].find(crate_name) {
+        let pos = from + k;
+        from = pos + crate_name.len();
+        if code[..pos].chars().next_back().is_some_and(ident)
+            || code[from..].chars().next().is_some_and(ident)
+        {
+            continue;
+        }
+        let n = code[..pos].matches('\n').count();
+        out.push((
+            n + 1,
+            lines.get(n).map_or(String::new(), |l| l.trim().to_string()),
+        ));
+    }
+    out.dedup();
+    out
+}
+
+/// Every place in `src` that compiles another file's source into this one: a `#[path = …]` module or an `include!(…)` (code, not
+/// data: `include_str!` and `include_bytes!` read fixtures and stay allowed).
+fn inclusion_violations(src: &str) -> Vec<(usize, String)> {
+    let code = code_only(src);
+    let lines: Vec<&str> = src.lines().collect();
+    let mut out = Vec::new();
+    for (n, line) in code.lines().enumerate() {
+        let squeezed: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        let include = squeezed
+            .match_indices("include!")
+            .any(|(i, _)| !squeezed[..i].chars().next_back().is_some_and(ident));
+        if squeezed.contains("#[path=") || include {
+            out.push((
+                n + 1,
+                lines.get(n).map_or(String::new(), |l| l.trim().to_string()),
+            ));
+        }
+    }
+    out
+}
+
+#[test]
+fn the_lint_finds_source_compiled_in_without_a_dependency() {
+    let lines = |src: &str| {
+        inclusion_violations(src)
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        lines("#[path = \"../../../src/post/text.rs\"]\nmod t;"),
+        [1]
+    );
+    assert_eq!(
+        lines("fn f() {}\ninclude!(\"../../../src/toolpath/geom.rs\");"),
+        [2]
+    );
+    assert_eq!(
+        lines("include ! (concat!(env!(\"OUT_DIR\"), \"/core.rs\"));"),
+        [1]
+    );
+    for ok in [
+        "const T: &str = include_str!(\"../../../tests/data/x.nc\");",
+        "const B: &[u8] = include_bytes!(\"x.bin\");",
+        "// include!(\"x.rs\")\nfn f() {}",
+        "fn f() { let s = \"#[path = x]\"; }",
+        "#[cfg(test)]\nmod tests;",
+    ] {
+        assert!(inclusion_violations(ok).is_empty(), "{ok:?}");
+    }
+}
+
 fn root() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -281,27 +360,60 @@ fn root() -> std::path::PathBuf {
 fn the_readers_reach_neither_the_generator_nor_the_posts() {
     let reexports = root_reexports(&std::fs::read_to_string(root().join("src/lib.rs")).unwrap());
     let mut bad = Vec::new();
-    for reader in READERS {
-        let path = root().join(reader);
+
+    let verify_dir = root().join(VERIFY_CRATE_SRC);
+    assert!(
+        verify_dir.is_dir(),
+        "{VERIFY_CRATE_SRC}: not found (moved? update VERIFY_CRATE_SRC)"
+    );
+    let verify_files = rust_files(&verify_dir);
+    assert!(
+        verify_files.len() >= 10,
+        "only {} files in {VERIFY_CRATE_SRC}: expected full patio-verify crate sources",
+        verify_files.len()
+    );
+    for f in verify_files {
+        let file = f.strip_prefix(root()).unwrap().display().to_string();
+        let src = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert!(
+            src.contains("fn ") || src.contains("struct ") || src.contains("pub mod "),
+            "{file} holds no code: is {VERIFY_CRATE_SRC} out of date?"
+        );
+        // inside patio-verify `crate::` is patio-verify itself: what could reach the generator is core's name, or source pulled in
+        for (line, text) in external_crate_violations(&src, "patiocnc_core") {
+            bad.push(format!("{file}:{line}: references patiocnc_core: {text}"));
+        }
+        for (line, text) in inclusion_violations(&src) {
+            bad.push(format!(
+                "{file}:{line}: compiles another file's source in: {text}"
+            ));
+        }
+    }
+
+    for facade in CORE_FACADES {
+        let path = root().join(facade);
         assert!(
             path.is_file(),
-            "{reader}: not found (renamed? update READERS)"
+            "{facade}: not found (renamed? update CORE_FACADES)"
         );
         for f in rust_files(&path) {
             let file = f.strip_prefix(root()).unwrap().display().to_string();
             let src = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("{file}: {e}"));
             assert!(
-                src.contains("fn ") || src.contains("struct "),
-                "{file} holds no code: is READERS out of date?"
+                src.contains("fn ")
+                    || src.contains("struct ")
+                    || src.contains("pub use patio_verify::"),
+                "{file} holds no code or re-export: is CORE_FACADES out of date?"
             );
             for (line, text) in violations(&src, &reexports) {
                 bad.push(format!("{file}:{line}: {text}"));
             }
         }
     }
+
     assert!(bad.is_empty(),
-        "these read the G-code text on their own and must share no code with `toolpath` or the posts (docs/architecture/cam.md, the independence \
-         rule); write what they need in the module itself, or move plain data to a neutral module such as `moves`:\n{}", bad.join("\n"));
+        "these read the G-code text on their own and must share no code with `toolpath`, `post`, or `patiocnc_core` (docs/architecture/cam.md, the independence \
+         rule); write what they need in `patio-verify`, or move plain data to a neutral module such as `moves`:\n{}", bad.join("\n"));
 }
 
 #[test]
@@ -471,4 +583,32 @@ fn the_strategies_posts_and_readers_never_see_parts_or_arrays() {
         .len(),
         2
     );
+}
+
+#[test]
+fn the_lint_rejects_patiocnc_core_references_in_verify_crate() {
+    let lines = |src: &str| {
+        external_crate_violations(src, "patiocnc_core")
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines("use patiocnc_core::toolpath;"), [1]);
+    assert_eq!(lines("use patiocnc_core;"), [1]);
+    assert_eq!(lines("extern crate patiocnc_core;"), [1]);
+    assert_eq!(
+        lines("fn f() {\n    let _ = ::patiocnc_core::generate;\n}"),
+        [2]
+    );
+    for ok in [
+        "// patiocnc_core::toolpath\nfn f() {}",
+        "//! ```compile_fail,E0432\n//! use patiocnc_core::toolpath;\n//! ```",
+        "fn f() { let s = \"patiocnc_core::post\"; }",
+        "fn patiocnc_core_helper() {} fn my_patiocnc_core() {}",
+    ] {
+        assert!(
+            external_crate_violations(ok, "patiocnc_core").is_empty(),
+            "{ok:?}"
+        );
+    }
 }

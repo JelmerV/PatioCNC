@@ -8,11 +8,12 @@ shape geometry today, which tolerances exist, and what is still owed before CV1b
 
 - **Open PRs at claim:** #219 (U1a) and #224 (U2a, stacked on it) edit `gui/src/csd.rs`, `gui/src/main.rs`,
   `gui/src/wsui.rs`, the inspector, `gui/src/canvas/handles.rs` and `src/workflow.rs`. #220–#223 (Ext 9a/9b) move
-  `verify`, `crosscheck`, `replay` and the read-side summary into a new `patio-verify` crate. No open PR touches
+  `verify`, `crosscheck`, `replay` and the read-side summary into a new `patio-verify` crate; #225 (Ext 9c) documents
+  it. No open PR touches
   `src/model.rs`, `src/persistence/`, `src/dxf.rs`, `src/svg.rs` or `src/toolpath/input.rs`. CV2d waits for the workspace
   canvas packages; CV3b–CV3d wait for Ext 9b.
-- **GitHub access:** the first session had read access only (`push: false`), so the sprint branch, task PRs and the
-  consolidated draft could not be created from it. The work so far is local commits on the session branch.
+- **GitHub access:** read-only at first (`push: false`); after the maintainer restored it, `sprint/native-curves`, the
+  consolidated draft (#226) and the task PRs were opened.
 
 ## Finding: curves never reach the stored shape
 
@@ -63,33 +64,39 @@ persistence (serde on `pts`; `persistence/compat.rs` touches only `tab_pts`), GU
 
 | Where | Value | What it bounds |
 |---|---|---|
-| `dxf::TOL` | 0.02 mm | Arc chords (step clamped 0.02–0.5 rad, at most 4000 points); ellipses and splines use point counts derived from it (24–4000, n·4–3000), not a proven bound |
+| `dxf::TOL` | 0.02 **drawing units** | Applied before the unit transform: 0.508 mm in an inch file, and INSERT scales multiply it. Arc chords: step clamped 0.02–0.5 rad (at most 4000 points), so above r ≈ 400 units the sagitta is r · 5e-5 (0.05 mm at r = 1000 mm). Ellipses and splines use point counts derived from it (24–4000, n·4–3000), not a proven bound |
 | `dxf::JOIN` | 0.01 mm | Gap closed when chaining ends |
 | `svg` `steps` | 0.25 mm of control polygon per step, 2–400 steps | Quadratics and cubics; not a deviation bound |
-| `text` `steps` | 0.12 font units × scale, 3–40 steps | Font curves; `along_shape` resamples every 0.3 mm |
-| `bitmap::TOLERANCE_PX` | 0.4 px (0.05–50) | Cubic fit; `flatten` depth at most 12 |
-| `shapes/construct.rs` | 0.2 mm chord (rounded corners, 4–64 per corner); 0.2 mm arc length (ellipses, 32–2000 points) | Drawn circles and rounded rectangles |
-| `shapes::OFFSET_ARC_TOLERANCE` | 0.01 mm | Round joins in offsets |
+| `text` `steps` | 0.12 mm of control polygon per step, 3–40 steps | Font curves; `along_shape` resamples every 0.3 mm |
+| `bitmap::TOLERANCE_PX`, `flat_px` | 0.4 px fit (0.05–50); flattening 0.01 mm | Cubic fit, then flattening at depth at most 12 |
+| `shapes/construct.rs` | 0.2 mm arc length per step: ellipses and circles 32–2000 points; rounded-rectangle corners 4–64 per corner | Circle sagitta at most about 0.0048 mm (near r = 1 mm); corners grow coarser above r ≈ 8 mm (about 0.023 mm at r = 300 mm) |
+| `shapes::drawn_circle` | max(5e-4 · r, 0.005 mm), at least 16 points, a full turn | Decides whether an imported outline gets the circle hint (Bore, Drill) |
+| `shapes/edit.rs` `round_corners_at` | 0.02 mm chord, 2–64 steps | Fillets; the bound fails above r ≈ 266 mm |
+| `shapes::OFFSET_ARC_TOLERANCE` | 0.01 mm | Round joins in design offsets |
+| `toolpath/geom.rs` `off_raw`, `clean_paths`, `LEAN_TOL` | 0.01 mm round joins; **0.02 mm** Douglas-Peucker thinning after every compensating offset (`off`); 0.0005 mm lean thinning between pocket rings | Profile compensation, pocket rings and finishing, inlay and V-carve; `checks.rs` and `rest.rs` offset at 0.01 mm too |
 | `oppath::ARC_CHORD_TOL` | 0.01 mm | Bore's arc chords for moves and time |
 | `strategy/bore.rs` `ROUND_TOL` | 0.02 mm | Circle recognition |
 | `arcs::ON_CIRCLE` and friends | 0.005 mm; sagitta 0.12, radius gap 0.004, radius 0.05–1000 | Post arc fitting over straight runs |
 | Post `max_arc_sweep` | 180° default, (0, 180] | Arc splitting |
-| Post decimals | 3 (mm) / 4 (inch) | Final text rounding: 0.0005 mm and 0.00127 mm half-steps |
+| Post decimals | 3 (mm) / 4 (inch) built in; a custom post may set 0–9 | Final text rounding: 0.0005 mm and 0.00127 mm half-steps; 2 decimals would cost 0.007 mm in XY |
 | `replay.rs` | 0.01 mm chord, 0.02–0.5 rad | Literals, not constants |
-| V-carve | medial `CHORD_TOLERANCE` 0.015; arc guard ≤ 20,000 samples per arc, ≤ 4096 chords; floor cusp 0.065 | |
+| V-carve | medial `CHORD_TOLERANCE` 0.015; arc guard ≤ 20,000 samples per arc, ≤ 4096 chords; floor cusps 0.12 (full) and 0.065 (residual); `POST_ROUND_ALLOWANCE_MM` 0.003 | The post allowance is an existing XY budget term to align with |
 
-What this means for CVD3: a drawn circle today can deviate by its 0.2 mm arc-length step's sagitta (about 0.005 mm at
-r = 1 mm, less for larger radii), SVG curves have no deviation bound at all, and a DXF arc is within 0.02 mm. Post
-rounding at 3 decimals spends 0.0005 mm per coordinate (0.0007 mm in XY), well inside a 0.005 mm stage budget; inch output
-at 4 decimals spends 0.0013 mm (0.0018 mm in XY). Both fit the proposed 0.02 mm budget with its 0.005 mm post share, so no
-change to CVD3 is needed on these grounds; CV1b confirms with measured fixtures.
+What this means for CVD3. Post rounding at 3 decimals spends 0.0005 mm per coordinate (0.0007 mm in XY) and inch output at 4
+decimals 0.0013 mm (0.0018 mm in XY), inside a 0.005 mm post share; a custom post with fewer decimals must be refused or
+reported (CV3b). The real obstacle is elsewhere: **every compensated toolpath today is thinned to 0.02 mm after its offset,
+plus up to 0.01 mm of round-join chords**, which alone spends the whole proposed 0.02 mm job budget. Reaching 0.02 mm needs
+the compensation stage tightened (CV3a/CV3c), not only native input. Today's sources are no better: SVG curves have no
+deviation bound, DXF chords are 0.02 drawing units (0.5 mm in inch files) and coarser above 400 units of radius, rounded
+corners and fillets grow coarse at large radii. CVD3 stands; CV1b and CV3 measure against these numbers, and CV0 returns
+to the maintainer if the kernel stage cannot be brought within its share without a safety cost.
 
 ### Proposed stage budget for 0.02 mm (CV1b confirms)
 
 | Stage | Budget | Exact cases |
 |---|---|---|
 | Source, import and design conversions | 0.005 mm | Lines, cubics, quadratics (degree elevation), arcs under a similarity: 0 |
-| Kernel and compensation, with µm rounding | 0.005 mm | Rounding alone: 0.0007 mm |
+| Kernel and compensation, with µm rounding | 0.005 mm | Rounding alone: 0.0007 mm. Today this stage spends up to 0.02 mm (thinning) + 0.01 mm (joins): tightening it is owed by CV3a/CV3c |
 | Motion approximation (cubic lowering, arc chords on a post without arcs) | 0.005 mm | Exact arcs on a capable post: 0 |
 | Post rounding | 0.005 mm | 0.0007 mm (mm), 0.0018 mm (inch) |
 

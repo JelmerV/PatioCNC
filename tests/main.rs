@@ -89,6 +89,7 @@ mod tool_rack;
 mod tools;
 mod trochoidal;
 mod tx35;
+mod usage;
 mod vcarve_flat;
 mod vcarve_limits;
 mod vcarve_optimization;

@@ -1,0 +1,507 @@
+use super::wire::{self, Line};
+use super::*;
+
+fn st(t: u64, event: Event) -> Stamped {
+    Stamped { t, event }
+}
+
+fn session() -> Session {
+    Session::this_build(
+        Day::from_ymd(2026, 12, 18).unwrap(),
+        Renderer::Gpu,
+        Code::new("en"),
+        Code::new("mm"),
+        125,
+    )
+}
+
+/// One of every variant, with every inner enum used at least once.
+pub(crate) fn every_event() -> Vec<Event> {
+    let a = Code::new("Save");
+    vec![
+        Event::Action {
+            action: a,
+            surface: Surface::Menu,
+            refused: false,
+        },
+        Event::Action {
+            action: Code::new("ExportDrawingSvg"),
+            surface: Surface::RightClick,
+            refused: true,
+        },
+        Event::PaletteMiss { escaped: true },
+        Event::Step {
+            step: Code::new("operations"),
+        },
+        Event::FirstExport,
+        Event::CanvasTool {
+            tool: Code::new("rect"),
+            phase: Phase::Cancelled,
+        },
+        Event::ToolWindow {
+            window: Code::new("array"),
+            phase: Phase::Applied,
+        },
+        Event::View3d { on: true },
+        Event::Tour { step: 3 },
+        Event::Edit {
+            outcome: EditOutcome::Refused(Code::new("MissingId")),
+        },
+        Event::Edit {
+            outcome: EditOutcome::NoOp,
+        },
+        Event::Undo,
+        Event::Redo,
+        Event::Generation {
+            ms: 1234,
+            cancelled: false,
+            kinds: [crate::opkind::OpKind::Pocket, crate::opkind::OpKind::VCarve]
+                .into_iter()
+                .collect(),
+            shapes: bucket(42),
+            moves: bucket(12_345),
+            cache_hit: true,
+        },
+        Event::Job {
+            name: Code::new("toolpath"),
+            ms: 88,
+            lost: true,
+        },
+        Event::SlowFrame {
+            ms: 77,
+            step: Code::new("export"),
+            view3d: true,
+            shapes: bucket(500),
+        },
+        Event::Frames {
+            hist: {
+                let mut h = Histogram::default();
+                h.add(1_000);
+                h.add(70_000);
+                h
+            },
+        },
+        Event::Message {
+            level: Level::Warning,
+            action: Some(a),
+        },
+        Event::Message {
+            level: Level::Info,
+            action: None,
+        },
+        Event::Refusal {
+            code: Code::new("tool-too-big"),
+        },
+        Event::File {
+            kind: FileKind::Import,
+            format: Code::new("svg"),
+            size: bucket(40_000),
+            ms: 15,
+            error: Some(Code::new("parse")),
+        },
+        Event::Post {
+            post: Code::new("custom"),
+        },
+        Event::Onboarding {
+            what: Onboarding::TipDismissed,
+        },
+        Event::Preference {
+            key: Code::new("dark_mode"),
+        },
+        Event::Crash {
+            thread: Code::new("main"),
+            file: Code::new("gui/src/main.rs"),
+            line: 42,
+        },
+        Event::Dropped { count: 9 },
+        Event::End { active_ms: 5 },
+    ]
+}
+
+#[test]
+fn every_variant_round_trips_through_lines() {
+    let events: Vec<Stamped> = every_event()
+        .into_iter()
+        .enumerate()
+        .map(|(i, e)| st(i as u64 * 10, e))
+        .collect();
+    let mut out = Vec::new();
+    wire::write_session(&mut out, &session());
+    wire::write_events(&mut out, &events);
+    let text = std::str::from_utf8(&out).unwrap();
+    assert_eq!(text.lines().count(), events.len() + 1);
+    let (read, skipped) = wire::read(text);
+    assert_eq!(skipped, wire::Skipped::default(), "{text}");
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].session, session());
+    assert_eq!(read[0].events, events);
+}
+
+#[test]
+fn a_newer_schema_is_named_and_skipped_and_bad_lines_are_counted() {
+    let mut out = Vec::new();
+    wire::write_session(&mut out, &session());
+    wire::write_events(&mut out, &[st(1, Event::Undo)]);
+    out.extend_from_slice(
+        b"{\"session\":{\"schema\":99,\"version\":\"9.9.9\",\"new_field\":[1,2]}}\n{\"t\":5,\"e\":\"undo\"}\n{\"t\":6,\"e\":\"teleport\"}\n",
+    );
+    wire::write_session(&mut out, &session());
+    out.extend_from_slice(b"not json\n{\"t\":7,\"e\":\"refusal\",\"code\":\"has space\"}\n");
+    wire::write_events(&mut out, &[st(8, Event::Redo)]);
+    let (read, skipped) = wire::read(std::str::from_utf8(&out).unwrap());
+    assert_eq!(read.len(), 2);
+    assert_eq!(read[0].events, vec![st(1, Event::Undo)]);
+    assert_eq!(read[1].events, vec![st(8, Event::Redo)]);
+    assert_eq!(skipped.newer, vec![(99, Code::new("9.9.9"))]);
+    // "not json" and the refusal whose code has a space; the newer session's lines are not counted as bad
+    assert_eq!(skipped.bad_lines, 2);
+}
+
+#[test]
+fn event_lines_before_any_header_are_bad() {
+    let (read, skipped) = wire::read("{\"t\":1,\"e\":\"undo\"}\n");
+    assert!(read.is_empty());
+    assert_eq!(skipped.bad_lines, 1);
+}
+
+#[test]
+fn the_ring_drops_the_oldest_and_counts() {
+    let mut r = Ring::new(3);
+    for t in 0..5 {
+        r.push(st(t, Event::Undo));
+    }
+    assert_eq!(r.len(), 3);
+    assert_eq!(r.dropped(), 2);
+    let mut out = Vec::new();
+    r.drain_into(99, &mut out);
+    let times: Vec<u64> = out.iter().map(|e| e.t).collect();
+    assert_eq!(times, vec![2, 2, 3, 4]);
+    assert_eq!(out[0].event, Event::Dropped { count: 2 });
+    assert!(r.is_empty());
+    assert_eq!(r.dropped(), 0);
+    // empty again: the next drain has no gap
+    r.push(st(100, Event::Redo));
+    let mut out = Vec::new();
+    r.drain_into(101, &mut out);
+    assert_eq!(out, vec![st(100, Event::Redo)]);
+}
+
+#[test]
+fn the_ring_never_grows() {
+    let mut r = Ring::new(16);
+    let cap = r.capacity();
+    for t in 0..10_000 {
+        r.push(st(t, Event::Undo));
+    }
+    assert_eq!(r.capacity(), cap);
+    assert_eq!(r.len(), 16);
+}
+
+#[test]
+fn buckets_at_their_edges() {
+    let cases = [
+        (0, 0),
+        (1, 1),
+        (9, 1),
+        (10, 2),
+        (99, 2),
+        (100, 3),
+        (999_999, 6),
+        (1_000_000, 7),
+        (u64::MAX, 20),
+    ];
+    for (n, b) in cases {
+        assert_eq!(bucket(n), Bucket(b), "{n}");
+        let (lo, hi) = bucket(n).range();
+        assert!(lo <= n && n <= hi, "{n} in {lo}..={hi}");
+    }
+    assert_eq!(bucket(42).to_string(), "10-99");
+    assert_eq!(bucket(0).to_string(), "0");
+}
+
+#[test]
+fn histogram_bins_and_percentiles() {
+    let mut h = Histogram::default();
+    assert_eq!(h.percentile_us(50), None);
+    for _ in 0..90 {
+        h.add(10_000); // the 16.7 ms bin
+    }
+    for _ in 0..9 {
+        h.add(60_000); // the 100 ms bin
+    }
+    h.add(5_000_000); // past the last edge
+    assert_eq!(h.total(), 100);
+    assert_eq!(h.percentile_us(50), Some(16_700));
+    assert_eq!(h.percentile_us(90), Some(16_700));
+    assert_eq!(h.percentile_us(95), Some(100_000));
+    assert_eq!(h.percentile_us(100), Some(u32::MAX));
+    // an edge belongs to its own bin
+    let mut e = Histogram::default();
+    e.add(FRAME_EDGES_US[0]);
+    assert_eq!(e.0[0], 1);
+}
+
+#[test]
+fn percentiles_by_nearest_rank() {
+    let v: Vec<u32> = (1..=100).rev().collect();
+    assert_eq!(percentile(&v, 50), Some(50));
+    assert_eq!(percentile(&v, 95), Some(95));
+    assert_eq!(percentile(&v, 0), Some(1));
+    assert_eq!(percentile(&v, 100), Some(100));
+    assert_eq!(percentile(&[7], 95), Some(7));
+    assert_eq!(percentile(&[], 50), None);
+}
+
+#[test]
+fn summary_counts_steps_undos_and_work() {
+    let save = Code::new("Save");
+    let mirror = Code::new("MirrorX");
+    let act = |action, refused| Event::Action {
+        action,
+        surface: Surface::Shortcut,
+        refused,
+    };
+    let r = wire::Recording {
+        session: session(),
+        events: vec![
+            st(
+                0,
+                Event::Step {
+                    step: Code::new("design"),
+                },
+            ),
+            st(1_000, act(mirror, false)),
+            st(3_000, Event::Undo), // 2 s after MirrorX: counts
+            st(3_500, Event::Undo), // a second undo counts for nothing
+            st(4_000, act(save, true)),
+            st(
+                10_000,
+                Event::Step {
+                    step: Code::new("export"),
+                },
+            ),
+            st(11_000, act(save, false)),
+            st(20_000, Event::Undo), // 9 s after Save: does not count
+            st(21_000, Event::FirstExport),
+            st(
+                22_000,
+                Event::Generation {
+                    ms: 300,
+                    cancelled: false,
+                    kinds: Kinds::default(),
+                    shapes: bucket(1),
+                    moves: bucket(1),
+                    cache_hit: true,
+                },
+            ),
+            st(
+                23_000,
+                Event::Generation {
+                    ms: 0,
+                    cancelled: true,
+                    kinds: Kinds::default(),
+                    shapes: bucket(1),
+                    moves: bucket(1),
+                    cache_hit: false,
+                },
+            ),
+            st(
+                24_000,
+                Event::Job {
+                    name: Code::new("toolpath"),
+                    ms: 40,
+                    lost: false,
+                },
+            ),
+            st(
+                25_000,
+                Event::Job {
+                    name: Code::new("toolpath"),
+                    ms: 0,
+                    lost: true,
+                },
+            ),
+            st(30_000, Event::End { active_ms: 12_000 }),
+        ],
+    };
+    let s = Summary::of([&r, &r]);
+    assert_eq!(s.sessions, 2);
+    assert_eq!(s.duration_ms, 60_000);
+    assert_eq!(s.active_ms, 24_000);
+    assert_eq!(s.clean_ends, 2);
+    assert_eq!(s.actions[&save], summary_count(2, 2));
+    assert_eq!(s.actions[&mirror], summary_count(2, 0));
+    assert_eq!(s.step_ms[&Code::new("design")], 20_000);
+    assert_eq!(s.step_ms[&Code::new("export")], 40_000);
+    assert_eq!(s.undo_after.get(&mirror), Some(&2));
+    assert_eq!(s.undo_after.get(&save), None);
+    assert_eq!(s.undos, 6);
+    assert_eq!(s.first_export_ms, vec![21_000, 21_000]);
+    assert_eq!(s.generation.ms, vec![300, 300]);
+    assert_eq!(s.generation.failed, 2);
+    assert_eq!(s.generation_cache_hits, 2);
+    let tp = &s.jobs[&Code::new("toolpath")];
+    assert_eq!((tp.count(), tp.failed, tp.p(50)), (4, 2, Some(40)));
+}
+
+fn summary_count(run: u32, refused: u32) -> super::summary::ActionCount {
+    super::summary::ActionCount { run, refused }
+}
+
+#[test]
+fn days_round_trip_through_dates_and_file_names() {
+    let d = Day::from_ymd(2026, 12, 18).unwrap();
+    assert_eq!(d.ymd(), (2026, 12, 18));
+    assert_eq!(Day::from_ymd(1970, 1, 1), Some(Day(0)));
+    assert_eq!(Day::from_unix_secs(86_400 * 2 + 5), Day(2));
+    assert_eq!(d.compact(), 20261218);
+    assert_eq!(Day::from_compact(20261218), Some(d));
+    assert_eq!(Day::from_compact(20260230), None);
+    assert_eq!(
+        Day::from_ymd(2024, 2, 29).map(|d| d.ymd()),
+        Some((2024, 2, 29))
+    );
+    assert_eq!(Day::from_ymd(2100, 2, 29), None);
+    assert_eq!(d.file_name().to_string(), "2026-12-18.jsonl");
+    assert_eq!(Day::parse_file_name("2026-12-18.jsonl"), Some(d));
+    for bad in [
+        "install-id",
+        "2026-12-18.json",
+        "2026-1-18.jsonl",
+        "2026-13-01.jsonl",
+        "+026-12-18.jsonl",
+    ] {
+        assert_eq!(Day::parse_file_name(bad), None, "{bad}");
+    }
+    // every day of four years, both ways
+    for n in Day::from_ymd(2023, 1, 1).unwrap().0..Day::from_ymd(2027, 1, 1).unwrap().0 {
+        let (y, m, dd) = Day(n).ymd();
+        assert_eq!(Day::from_ymd(y, m, dd), Some(Day(n)));
+    }
+}
+
+#[test]
+fn rotation_drops_old_days_then_the_oldest_until_it_fits() {
+    let today = Day::from_ymd(2026, 12, 18).unwrap();
+    let ago = |n: i32| Day(today.0 - n);
+    // by age: 90 days or older goes, 89 stays
+    let files = [(ago(90), 1), (ago(89), 1), (ago(200), 1), (today, 1)];
+    assert_eq!(journal::to_delete(&files, today), vec![ago(200), ago(90)]);
+    // by size: oldest first until the rest fits in 100 bytes
+    let files = [(ago(1), 40), (ago(3), 40), (ago(2), 40), (today, 30)];
+    assert_eq!(
+        journal::to_delete_with(&files, today, 90, 100),
+        vec![ago(3), ago(2)]
+    );
+    // today is never deleted, even alone over the limit
+    assert!(journal::to_delete_with(&[(today, 500)], today, 90, 100).is_empty());
+    assert!(!journal::room_today(journal::MAX_BYTES));
+    assert!(journal::room_today(journal::MAX_BYTES - 1));
+    // a day in the future (a wrong clock) is not too old, and goes by size like any other
+    assert!(journal::to_delete(&[(Day(today.0 + 3), 1)], today).is_empty());
+}
+
+#[test]
+fn codes_refuse_text_and_reading_interns() {
+    for ok in [
+        "Save",
+        "tool-too-big",
+        "gui/src/main.rs",
+        "a:b_c.d",
+        "0.8.0",
+    ] {
+        assert!(Code::is_valid(ok), "{ok}");
+    }
+    let long = "x".repeat(super::code::MAX_LEN + 1);
+    for bad in [
+        "",
+        "two words",
+        "C:\\Users\\me",
+        "ünïcode",
+        "a\nb",
+        "\"q\"",
+        long.as_str(),
+    ] {
+        assert!(!Code::is_valid(bad), "{bad}");
+        assert_eq!(Code::intern(bad), None);
+    }
+    let a = Code::intern("SomeActionRead").unwrap();
+    let b = Code::intern("SomeActionRead").unwrap();
+    assert!(std::ptr::eq(a.as_str(), b.as_str()), "a name is kept once");
+}
+
+#[test]
+fn kinds_write_their_names() {
+    use crate::opkind::OpKind;
+    let k: Kinds = [OpKind::Drill, OpKind::Outside].into_iter().collect();
+    assert_eq!(serde_json::to_string(&k).unwrap(), r#"["outside","drill"]"#);
+    let back: Kinds = serde_json::from_str(r#"["drill","outside"]"#).unwrap();
+    assert_eq!(back, k);
+    assert!(serde_json::from_str::<Kinds>(r#"["laser"]"#).is_err());
+    // every kind has its own bit
+    let all: Kinds = OpKind::ALL.into_iter().collect();
+    assert_eq!(all.iter().count(), OpKind::ALL.len());
+}
+
+#[test]
+fn renderer_classes() {
+    assert_eq!(
+        Renderer::classify("llvmpipe (LLVM 15.0.7, 256 bits)"),
+        Renderer::Software
+    );
+    assert_eq!(
+        Renderer::classify("Microsoft Basic Render Driver"),
+        Renderer::Software
+    );
+    assert_eq!(
+        Renderer::classify("NVIDIA GeForce RTX 3060/PCIe/SSE2"),
+        Renderer::Gpu
+    );
+    assert_eq!(Renderer::classify(""), Renderer::Unknown);
+}
+
+#[test]
+fn edit_errors_are_named_by_variant_only() {
+    use crate::document::edit::EditError;
+    let e = EditError::FollowUp(Box::new(EditError::InvalidPosition {
+        collection: "shapes",
+        at: 7,
+    }));
+    assert_eq!(edit_error_code(&e).as_str(), "FollowUp");
+    assert_eq!(
+        edit_error_code(&EditError::MissingId("layers")).as_str(),
+        "MissingId"
+    );
+}
+
+#[test]
+fn a_line_is_one_of_two_shapes() {
+    let l: Line = serde_json::from_str(r#"{"t":3,"e":"view3d","on":false}"#).unwrap();
+    assert_eq!(l, Line::Event(st(3, Event::View3d { on: false })));
+}
+
+/// The contract of the plan: what an event writes holds no text but codes and no number but integers. Walks the serialized
+/// form of every variant.
+#[test]
+fn serialized_events_hold_only_codes_and_integers() {
+    fn walk(v: &serde_json::Value, path: &str) {
+        match v {
+            serde_json::Value::String(s) => {
+                assert!(Code::is_valid(s), "{path}: {s:?} is not a code")
+            }
+            serde_json::Value::Number(n) => {
+                assert!(n.is_u64() || n.is_i64(), "{path}: {n} is not an integer")
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|x| walk(x, path)),
+            serde_json::Value::Object(o) => {
+                o.iter().for_each(|(k, x)| walk(x, &format!("{path}.{k}")))
+            }
+            serde_json::Value::Bool(_) | serde_json::Value::Null => {}
+        }
+    }
+    for e in every_event() {
+        let v = serde_json::to_value(st(1, e)).unwrap();
+        walk(&v, "event");
+    }
+    walk(&serde_json::to_value(session()).unwrap(), "session");
+}

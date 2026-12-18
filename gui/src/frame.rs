@@ -265,6 +265,7 @@ mod tests {
         ctx: egui::Context,
         width: f32,
         time: f64,
+        labels: Vec<(String, egui::Pos2)>,
     }
 
     impl Rig {
@@ -287,6 +288,7 @@ mod tests {
                 ctx: crate::fields::number::tests::styled(scale * crate::theme::DEFAULT_FONT_SIZE),
                 width,
                 time: 0.,
+                labels: vec![],
             };
             rig.settle();
             rig
@@ -303,7 +305,30 @@ mod tests {
                 ..Default::default()
             };
             crate::csd::tab_hook(&self.ctx, &mut input);
-            let _ = crate::headless::run_ui(&self.ctx, input, |ui| self.app.ui_frame(ui));
+            let out = crate::headless::run_ui(&self.ctx, input, |ui| self.app.ui_frame(ui));
+            self.labels.clear();
+            for shape in out.shapes {
+                if let egui::Shape::Text(t) = shape.shape {
+                    self.labels
+                        .push((t.galley.text().into(), t.pos + t.galley.size() * 0.5));
+                }
+            }
+        }
+        fn label(&self, key: &'static str) -> Option<egui::Pos2> {
+            self.labels
+                .iter()
+                .find(|(text, _)| text == patiocnc_core::i18n::tr(key))
+                .map(|(_, pos)| *pos)
+        }
+        fn escape(&mut self) {
+            self.frame(vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            self.settle();
         }
         fn settle(&mut self) {
             for _ in 0..4 {
@@ -351,14 +376,7 @@ mod tests {
         assert!(rig.app.doc.selection().contains(&first));
         rig.click(header.right.unwrap().center());
         assert_eq!(rig.visible(), (false, true));
-        rig.frame(vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }]);
-        rig.settle();
+        rig.escape();
         assert_eq!(rig.visible(), (false, false));
         assert!(rig.app.doc.selection().contains(&first));
         rig.width = 960.;
@@ -376,19 +394,64 @@ mod tests {
     }
 
     #[test]
+    fn part_done_cannot_be_seen_or_pressed_through_the_navigator() {
+        let mut rig = Rig::new(680., 1.5);
+        rig.app.doc.replace(
+            patiocnc_core::load_project(include_str!("../../tests/data/parts.project.json"))
+                .unwrap(),
+            String::new(),
+        );
+        let instance = rig.app.doc.data().instances[0].id;
+        rig.app.enter_part_edit(instance);
+        rig.settle();
+        let done = rig.label("Done").expect("Part editor has a Done button");
+        assert!(done.x < crate::left_w(&rig.ctx));
+        rig.click(rig.header().left.unwrap().center());
+        assert_eq!(rig.visible(), (true, false));
+        assert_eq!(rig.label("Done"), None);
+        rig.click(done);
+        assert!(rig.app.part_editing());
+        assert_eq!(rig.visible(), (true, false));
+        rig.escape();
+        assert_eq!(rig.visible(), (false, false));
+        assert!(rig.app.part_editing());
+        rig.click(rig.label("Done").expect("Done returns with the drawing"));
+        assert!(!rig.app.part_editing());
+    }
+
+    #[test]
+    fn precision_input_waits_for_the_panel_to_close() {
+        let mut rig = Rig::new(680., 1.5);
+        rig.app.ui.step = Step::Design;
+        rig.app.choose_tool(crate::app::Mode::Rect);
+        rig.app.canvas.dyn_in = Some(crate::dynin::DynIn {
+            kind: crate::dynin::Kind::Box,
+            vals: vec!["5".into(), "8".into(), "12".into(), "15".into()],
+            active: 2,
+            focus: true,
+            diam: false,
+            pos: egui::pos2(150., 260.),
+        });
+        rig.settle();
+        let hint = "Enter confirms · Tab next · Esc cancels";
+        assert!(rig.label(hint).is_some());
+        rig.click(rig.header().left.unwrap().center());
+        assert!(rig.label(hint).is_none());
+        rig.escape();
+        assert_eq!(rig.visible(), (false, false));
+        assert!(rig.label(hint).is_some());
+        let input = rig.app.canvas.dyn_in.as_ref().unwrap();
+        assert_eq!(input.vals[2], "12");
+        assert_eq!(input.active, 2);
+    }
+
+    #[test]
     fn escape_reaches_a_dialog_above_an_overlay_first() {
         let mut rig = Rig::new(680., 1.);
         rig.click(rig.header().left.unwrap().center());
         rig.app.ui.win.checks = true;
         rig.settle();
-        rig.frame(vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }]);
-        rig.settle();
+        rig.escape();
         assert!(!rig.app.ui.win.checks);
         assert_eq!(rig.visible(), (true, false));
     }

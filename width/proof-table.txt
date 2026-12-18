@@ -1,0 +1,64 @@
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.20s
+     Running unittests src/main.rs (/home/user/PatioCNC/target/debug/deps/patiocnc-19418a9bf38715fc)
+
+running 1 test
+| Width | Scale | Language | Units | Widest line | Least left | Stacked sections | Result |
+|---|---|---|---|---|---|---|---|
+| 360 | 1 | en | mm | 319 | 0 | 18 of 47 | pass |
+| 360 | 1 | en | in | 319 | 0 | 22 of 47 | pass |
+| 360 | 1 | en | frac | 319 | 0 | 22 of 47 | pass |
+| 360 | 1 | it | mm | 319 | 0 | 19 of 47 | pass |
+| 360 | 1 | it | in | 319 | 0 | 23 of 47 | pass |
+| 360 | 1 | it | frac | 319 | 0 | 23 of 47 | pass |
+| 360 | 1 | pseudo | mm | 319 | 0 | 43 of 47 | pass |
+| 360 | 1 | pseudo | in | 319 | 0 | 43 of 47 | pass |
+| 360 | 1 | pseudo | frac | 319 | 0 | 43 of 47 | pass |
+| 360 | 1.25 | en | mm | 409 | 0 | 2 of 47 | pass |
+| 360 | 1.25 | en | in | 409 | 0 | 2 of 47 | pass |
+| 360 | 1.25 | en | frac | 409 | 0 | 2 of 47 | pass |
+| 360 | 1.25 | it | mm | 409 | 0 | 4 of 47 | pass |
+| 360 | 1.25 | it | in | 409 | 0 | 4 of 47 | pass |
+| 360 | 1.25 | it | frac | 409 | 0 | 4 of 47 | pass |
+| 360 | 1.25 | pseudo | mm | 409 | 0 | 43 of 47 | pass |
+| 360 | 1.25 | pseudo | in | 409 | 0 | 43 of 47 | pass |
+| 360 | 1.25 | pseudo | frac | 409 | 0 | 43 of 47 | pass |
+| 360 | 1.5 | en | mm | 499 | 0 | 0 of 47 | pass |
+| 360 | 1.5 | en | in | 499 | 0 | 0 of 47 | pass |
+| 360 | 1.5 | en | frac | 499 | 0 | 0 of 47 | pass |
+| 360 | 1.5 | it | mm | 499 | 0 | 1 of 47 | pass |
+| 360 | 1.5 | it | in | 499 | 0 | 1 of 47 | pass |
+| 360 | 1.5 | it | frac | 499 | 0 | 1 of 47 | pass |
+| 360 | 1.5 | pseudo | mm | 499 | 0 | 42 of 47 | pass |
+| 360 | 1.5 | pseudo | in | 499 | 0 | 42 of 47 | pass |
+| 360 | 1.5 | pseudo | frac | 499 | 0 | 42 of 47 | pass |
+| 400 | 1 | en | mm | 356 | 3 | 0 of 47 | pass |
+| 400 | 1 | en | in | 356 | 3 | 0 of 47 | pass |
+| 400 | 1 | en | frac | 356 | 3 | 0 of 47 | pass |
+| 400 | 1 | it | mm | 359 | 0 | 1 of 47 | pass |
+| 400 | 1 | it | in | 359 | 0 | 1 of 47 | pass |
+| 400 | 1 | it | frac | 359 | 0 | 1 of 47 | pass |
+| 400 | 1 | pseudo | mm | 359 | 0 | 40 of 47 | pass |
+| 400 | 1 | pseudo | in | 359 | 0 | 40 of 47 | pass |
+| 400 | 1 | pseudo | frac | 359 | 0 | 40 of 47 | pass |
+| 400 | 1.25 | en | mm | 444 | 15 | 0 of 47 | pass |
+| 400 | 1.25 | en | in | 444 | 15 | 0 of 47 | pass |
+| 400 | 1.25 | en | frac | 444 | 15 | 0 of 47 | pass |
+| 400 | 1.25 | it | mm | 447 | 0 | 0 of 47 | pass |
+| 400 | 1.25 | it | in | 455 | 0 | 0 of 47 | pass |
+| 400 | 1.25 | it | frac | 459 | 0 | 0 of 47 | pass |
+| 400 | 1.25 | pseudo | mm | 459 | 0 | 39 of 47 | pass |
+| 400 | 1.25 | pseudo | in | 459 | 0 | 39 of 47 | pass |
+| 400 | 1.25 | pseudo | frac | 459 | 0 | 39 of 47 | pass |
+| 400 | 1.5 | en | mm | 533 | 26 | 0 of 47 | pass |
+| 400 | 1.5 | en | in | 533 | 26 | 0 of 47 | pass |
+| 400 | 1.5 | en | frac | 533 | 26 | 0 of 47 | pass |
+| 400 | 1.5 | it | mm | 536 | 9 | 0 of 47 | pass |
+| 400 | 1.5 | it | in | 536 | 9 | 0 of 47 | pass |
+| 400 | 1.5 | it | frac | 542 | 9 | 0 of 47 | pass |
+| 400 | 1.5 | pseudo | mm | 559 | 0 | 39 of 47 | pass |
+| 400 | 1.5 | pseudo | in | 559 | 0 | 39 of 47 | pass |
+| 400 | 1.5 | pseudo | frac | 559 | 0 | 39 of 47 | pass |
+test panels::tests::width_proof::the_operation_card_fits_the_inspector ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 547 filtered out; finished in 9.56s
+

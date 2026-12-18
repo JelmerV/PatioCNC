@@ -19,7 +19,8 @@ pub(in super::super) fn pen_rows(
     let mut fill = p.hatch.is_some();
     let join_kind = Setting::Join.field_kind(k).unwrap_or(FieldKind::Bool);
     let join_w = {
-        let text = egui::TextStyle::Body.resolve(ui.style());
+        // the check box lays its words out in the button style (`widgets::check`)
+        let text = egui::TextStyle::Button.resolve(ui.style());
         let words = ui
             .painter()
             .layout_no_wrap(tr("under").to_string(), text, egui::Color32::WHITE)

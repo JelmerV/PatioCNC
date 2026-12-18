@@ -372,3 +372,41 @@ fn a_wider_label_column_moves_a_row_beside_to_its_own_line() {
     assert!(lines(0.0), "Depth and Pass share a line");
     assert!(!lines(160.0), "with a wider label column Pass gets its own");
 }
+
+/// Two rows share a line only when the whole line fits: label, gap, control and unit, the gap between the rows, then the
+/// second label, gap, control and unit (the width proof found a pair 12 points too wide at text scale 1.5: one gap was not
+/// counted). Swept across the widths where the pair stops fitting.
+#[test]
+fn a_shared_line_fits_its_section_at_every_width() {
+    let ctx = styled(22.0);
+    let mut shared = 0;
+    for w in (380..=640).step_by(3) {
+        let (mut a, mut b) = (120.0, 80.0);
+        let (mut out, mut used, mut room) = (SectionOutput::default(), 0.0, 0.0);
+        for i in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, 600.0))),
+                time: Some(0.1 * (i + 1) as f64),
+                ..Default::default()
+            };
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    room = ui.max_rect().right();
+                    out = Section::new("pair")
+                        .number("w", "Width", LENGTH, &mut a)
+                        .number("h", "Height", LENGTH, &mut b)
+                        .beside()
+                        .show(ui);
+                    used = ui.min_rect().right();
+                });
+            });
+        }
+        assert!(
+            used <= room + 0.5,
+            "{w}: the line takes {used}, the section has {room}"
+        );
+        let r = &out.rows;
+        shared += usize::from((r[1].rects.1.top() - r[0].rects.1.top()).abs() < 1.0);
+    }
+    assert!(shared > 0, "the pair shares a line where it fits");
+}

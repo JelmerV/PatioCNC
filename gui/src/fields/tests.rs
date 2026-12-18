@@ -206,3 +206,40 @@ fn every_card_length_has_its_own_length_field() {
         }
     }
 }
+
+/// A choice of two or three options is a switch while it fits the width it is given, else a drop-down no wider than that
+/// width (the pseudo-locale's long words widened the operation card past the inspector): the control's width either way.
+#[test]
+fn a_switch_that_does_not_fit_becomes_a_drop_down_within_its_width() {
+    let ctx = egui::Context::default();
+    let labels = ["Outward", "Inward", "Direction"];
+    let mut seen = vec![];
+    for w in [60.0_f32, 120.0, 400.0] {
+        let mut drawn = (0.0, 0.0);
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 200.0))),
+            ..Default::default()
+        };
+        let _ = crate::headless::run_ui(&ctx, input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                let need = row::seg_width(ui, &labels);
+                let (_, r) = choice(ui, ("choice", w as i32), w, &labels, &[], 1);
+                drawn = (r.rect.width(), need);
+            });
+        });
+        let (got, need) = drawn;
+        if need <= w {
+            assert!(
+                got >= need - 1.0,
+                "{w}: the switch, {got} wide ({need} needed)"
+            );
+        } else {
+            assert!(
+                got <= w + 0.5,
+                "{w}: a drop-down within its width, {got} wide"
+            );
+        }
+        seen.push(need <= w);
+    }
+    assert_eq!(seen, [false, false, true], "both forms are drawn");
+}

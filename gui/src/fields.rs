@@ -61,7 +61,50 @@ pub fn form(ui: &mut Ui, id: &str, values: &mut Values, ctx: &FieldContext) -> b
     changed
 }
 
-/// The control for one value of a field of kind `kind`, `size` wide and high (a choice and a tool size to their options): the
+/// One of `labels` (each with its help in `tips`, empty for none), `sel` chosen, `w` wide: two or three options are a switch
+/// while it fits the width (`row::seg_width`), anything else a drop-down whose choice is cut short to the width and read in
+/// full on hover and keyboard focus. Returns the option chosen, if any (a switch reports a click on the current one too).
+pub fn choice(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    w: f32,
+    labels: &[&str],
+    tips: &[&str],
+    sel: usize,
+) -> (Option<usize>, egui::Response) {
+    let tip = |i: usize| tips.get(i).copied().unwrap_or("");
+    if row::seg_width(ui, labels) <= w + 0.5 {
+        match labels {
+            [a, b] => return crate::zoomcard::seg2(ui, [*a, *b], [tip(0), tip(1)], sel),
+            [a, b, c] => {
+                return crate::zoomcard::seg3(ui, [*a, *b, *c], [tip(0), tip(1), tip(2)], sel)
+            }
+            _ => {}
+        }
+    }
+    let mut pick = sel;
+    let text = labels.get(sel).copied().unwrap_or("");
+    let shown = crate::widgets::combo_elide(ui, text, w);
+    let cut = shown != text;
+    let r = egui::ComboBox::from_id_salt(id)
+        .width(w)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for (i, l) in labels.iter().enumerate() {
+                let r = ui.selectable_value(&mut pick, i, *l);
+                if !tip(i).is_empty() {
+                    r.on_hover_text(tip(i));
+                }
+            }
+        })
+        .response;
+    // a choice cut short is readable in full on hover and while the box has keyboard focus
+    let r = if cut { full_text(ui, r, text) } else { r };
+    ((pick != sel).then_some(pick), r)
+}
+
+/// The control for one value of a field of kind `kind`, `size` wide and high (a choice of two or three options is a switch while
+/// it fits that width, else a drop-down like a longer choice; a choice and a tool cut their text short to the width): the
 /// one every settings form, operation card and the multi-operation card draws for that kind. Lengths are in mm and show in
 /// the display units; numbers stay within the kind's limits. Returns the control's response and `Some(new value)` when the user
 /// changed it. A value of another kind than `kind` draws nothing.
@@ -108,55 +151,14 @@ pub fn value(
         }
         (FieldKind::Choice(opts), FieldValue::Choice(k)) => {
             let sel = opts.iter().position(|o| o.key == *k).unwrap_or(0);
-            if let [a, b] = opts {
-                let (c, r) = crate::zoomcard::seg2(
-                    ui,
-                    [tr(a.label), tr(b.label)],
-                    [a.tip.map_or("", tr), b.tip.map_or("", tr)],
-                    sel,
-                );
-                (
-                    r,
-                    c.filter(|i| *i != sel)
-                        .map(|i| FieldValue::Choice(opts[i].key)),
-                )
-            } else if let [a, b, c3] = opts {
-                let (c, r) = crate::zoomcard::seg3(
-                    ui,
-                    [tr(a.label), tr(b.label), tr(c3.label)],
-                    [
-                        a.tip.map_or("", tr),
-                        b.tip.map_or("", tr),
-                        c3.tip.map_or("", tr),
-                    ],
-                    sel,
-                );
-                (
-                    r,
-                    c.filter(|i| *i != sel)
-                        .map(|i| FieldValue::Choice(opts[i].key)),
-                )
-            } else {
-                let mut pick = sel;
-                let text = opts.get(sel).map_or("", |o| tr(o.label));
-                let shown = crate::widgets::combo_elide(ui, text, size[0]);
-                let cut = shown != text;
-                let r = egui::ComboBox::from_id_salt(id)
-                    .width(size[0])
-                    .selected_text(shown)
-                    .show_ui(ui, |ui| {
-                        for (i, o) in opts.iter().enumerate() {
-                            let r = ui.selectable_value(&mut pick, i, tr(o.label));
-                            if let Some(t) = o.tip {
-                                r.on_hover_text(tr(t));
-                            }
-                        }
-                    })
-                    .response;
-                // a choice cut short is readable in full on hover and while the box has keyboard focus
-                let r = if cut { full_text(ui, r, text) } else { r };
-                (r, (pick != sel).then(|| FieldValue::Choice(opts[pick].key)))
-            }
+            let labels: Vec<&str> = opts.iter().map(|o| tr(o.label)).collect();
+            let tips: Vec<&str> = opts.iter().map(|o| o.tip.map_or("", tr)).collect();
+            let (c, r) = choice(ui, id, size[0], &labels, &tips, sel);
+            (
+                r,
+                c.filter(|i| *i != sel)
+                    .map(|i| FieldValue::Choice(opts[i].key)),
+            )
         }
         (FieldKind::Tool, FieldValue::Tool(cur)) => {
             let mut pick = cur.clone();

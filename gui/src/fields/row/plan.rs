@@ -74,6 +74,10 @@ pub(super) struct Plan {
     pub(super) inline: Vec<bool>,
     /// Each row's label width on one line.
     pub(super) label_one: Vec<f32>,
+    /// The width the section's widest line takes: label column, gap, control, unit and reset slot side by side (and a row
+    /// beside it), or the widest control line when stacked (for the inspector width proof).
+    #[cfg(test)]
+    pub(super) used: f32,
 }
 
 impl Plan {
@@ -116,14 +120,15 @@ impl Plan {
                 *w = num_w;
             }
         }
-        // a picker or a text field (not a number, not a switch) is never wider than the section: its text is cut short
+        // a picker or a text field (not a number) is never wider than the section: its text is cut short (a switch that does
+        // not fit becomes a drop-down, `fields::value`)
         for (r, w) in rows.iter().zip(ctrl.iter_mut()) {
             let shrinks = match &r.control {
-                Control::Value { kind, .. } => match kind {
-                    FieldKind::Tool | FieldKind::Text { .. } => true,
-                    FieldKind::Choice(opts) => opts.len() > 3,
-                    _ => false,
-                },
+                Control::Value { kind, .. } => matches!(
+                    kind,
+                    FieldKind::Tool | FieldKind::Text { .. } | FieldKind::Choice(_)
+                ),
+                Control::Custom { .. } => r.narrows,
                 _ => false,
             };
             if shrinks {
@@ -137,26 +142,41 @@ impl Plan {
                 );
             }
         }
-        let unit_w = rows
-            .iter()
-            .map(|r| width(&unit_of(ui, r)))
-            .fold(0.0_f32, f32::max)
-            .ceil();
-        let unit_cell = if unit_w > 0.0 {
-            small_gap + unit_w
-        } else {
-            0.0
-        };
         let reset_w = if rows.iter().any(|r| r.reset.is_some()) {
             small_gap + ui.spacing().interact_size.y
         } else {
             0.0
         };
-        // a row's line: its control, its unit (in the unit column, when it has one), its reset slot (when it can reset)
         let has_unit: Vec<bool> = rows
             .iter()
             .map(|r| numeric(r) || !unit_of(ui, r).is_empty())
             .collect();
+        // the unit column is as wide as the widest unit, or, when a unit is a phrase ("s after pen down") that would take
+        // a control's line past the section, as wide as the room beside the widest control: the phrase wraps there
+        // (`control_cells`), never narrower than its longest word
+        let units = || rows.iter().map(|r| unit_of(ui, r));
+        let unit_one = units().map(|u| width(&u)).fold(0.0_f32, f32::max).ceil();
+        let unit_word = units()
+            .flat_map(|u| u.split_whitespace().map(&width).collect::<Vec<_>>())
+            .fold(0.0_f32, f32::max)
+            .ceil();
+        let beside_units = rows
+            .iter()
+            .zip(&ctrl)
+            .zip(&has_unit)
+            .filter(|(_, u)| **u)
+            .map(|((r, w), _)| {
+                avail - w - small_gap - if r.reset.is_some() { reset_w } else { 0.0 }
+            })
+            .fold(f32::MAX, f32::min)
+            .floor();
+        let unit_w = unit_one.min(beside_units.max(unit_word));
+        let unit_cell = if unit_w > 0.0 {
+            small_gap + unit_w
+        } else {
+            0.0
+        };
+        // a row's line: its control, its unit (in the unit column, when it has one), its reset slot (when it can reset)
         let line: Vec<f32> = rows
             .iter()
             .zip(&ctrl)
@@ -185,8 +205,9 @@ impl Plan {
         } else {
             widest.max(label_min).min(room.max(0.0))
         };
-        // a row beside another shares its line when the label column, the first control and the second row fit
-        let inline = rows
+        // a row beside another shares its line when the label column, the first control and the second row fit: the line is
+        // label, gap, control, two gaps, label, gap, control (`draw_line`)
+        let inline: Vec<bool> = rows
             .iter()
             .enumerate()
             .map(|(i, r)| {
@@ -196,10 +217,24 @@ impl Plan {
                     && !is_check(r)
                     && !is_check(&rows[i - 1])
                     && !rows[i - 1].beside
-                    && label_w + gap + 2.0 * need + 2.0 * gap + label_one[i] <= avail
+                    && label_w + 4.0 * gap + 2.0 * need + label_one[i] <= avail
             })
             .collect();
+        #[cfg(test)]
+        let used = if stacked {
+            need
+        } else {
+            let pair = inline
+                .iter()
+                .zip(&label_one)
+                .filter(|(i, _)| **i)
+                .map(|(_, l)| 2.0 * need + 3.0 * gap + l)
+                .fold(need, f32::max);
+            label_w + gap + pair
+        };
         Plan {
+            #[cfg(test)]
+            used,
             stacked,
             label_w,
             ctrl,

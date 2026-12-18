@@ -90,6 +90,8 @@ mod trace;
 mod units;
 mod update;
 mod usage;
+#[cfg(test)]
+mod usage_perf;
 mod usageui;
 mod usedby;
 mod view3d;

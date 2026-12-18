@@ -21,6 +21,9 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("usage::set_areas(", &["main.rs"]),
     ("usage::sample(", &["main.rs"]),
     ("usage::frame(", &["main.rs"]),
+    ("usage::cache_hit(", &["app/generate.rs"]),
+    ("usage::file(", &["app/files.rs"]),
+    ("usage::post(", &["app/files.rs"]),
     ("usage::take_crashes(", &["main.rs"]),
     ("usage::crash(", &["crash.rs"]),
     // names read from text: only for a panic's source location

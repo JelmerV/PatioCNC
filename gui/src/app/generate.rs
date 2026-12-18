@@ -254,18 +254,26 @@ impl App {
     /// in powers of ten (never the project's own numbers).
     fn record_generation(&self, ms: f64, cancelled: bool) {
         use patiocnc_core::usage::{bucket, Event, Kinds};
-        // the project the toolpath was made from (kept as `out_from` once applied)
-        let d = (self.tp.state.out_from.as_deref())
+        // the project the toolpath was made from: the one sent (`gen_from`) when cancelled, else the one applied
+        // (`out_from`), which then has the moves
+        let applied = (!cancelled)
+            .then_some(self.tp.state.out_from.as_deref())
+            .flatten();
+        let d = applied
             .or(self.tp.state.gen_from.as_deref())
             .unwrap_or(self.doc.data());
-        let moves = self.tp.state.output.as_ref().map_or(0, |o| o.moves.len());
+        let moves = match applied {
+            Some(_) => self.tp.state.output.as_ref().map_or(0, |o| o.moves.len()),
+            None => 0,
+        };
+        let stats = self.tp.state.gen_cache.stats();
         crate::usage::record(Event::Generation {
             ms: ms.clamp(0.0, f64::from(u32::MAX)) as u32,
             cancelled,
             kinds: d.ops.iter().map(|o| o.p.kind).collect::<Kinds>(),
             shapes: bucket(d.loops.len() as u64),
             moves: bucket(moves as u64),
-            cache_hit: false,
+            cache_hit: crate::usage::cache_hit(stats.prepare_hits + stats.plan_hits),
         });
     }
 

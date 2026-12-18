@@ -82,7 +82,7 @@ Each event has milliseconds since the session started, not a wall-clock time. Th
 - Frame time is two `Instant::now()` calls and one histogram increment per frame. Idle frames (egui does not repaint) cost nothing.
 - Writing happens on a `Job` ("usage-write") every few minutes and on a clean exit: append JSON lines to `usage/` in the config folder. A failure is silent and never a banner.
 - A full ring drops the oldest events and counts the drops. The journal keeps 90 days and at most 50 MB; beyond either the oldest file goes. Files are one per day, so pruning is a delete, never a rewrite.
-- Budget, checked by a release-only test next to `perf.rs`: one million `record` calls in under 50 ms, and a recorded frame of the `busy_project` scene within 1 % of an unrecorded one. Proposed numbers, to be set from the first measurement.
+- Budget, checked by a release-only test next to `perf.rs` (`gui/src/usage_perf.rs`): one million `record` calls in under 50 ms, and a recorded frame of the `busy_project` scene within 3 % plus 0.1 ms of an unrecorded one. The first measurement gave +0.5 % to +2.5 % ([benchmarks](../reference/benchmarks/README.md#usage-recorder-overhead)): 1 % failed on noise.
 
 ### It stays on the computer
 
@@ -187,6 +187,8 @@ Evidence:
 ### UM4 — Performance detail
 
 Slow-frame events with their context, generation size and cache fields, import and export timings, and the overhead test.
+
+**How UM4 built it.** A frame over 50 ms (`usage::SLOW_FRAME_US`) records the step, the 3D view and the shape count of the previous frame's state sample, so the event says what was on screen without a second sample. A generation records whether either cache answered (`stats.prepare_hits + stats.plan_hits`); a cancelled one records the shapes it started from and no moves. Open, save and export record the format (`patio`, `json`, `putia`, `gcode` or `other`), the size bucket, the time and the failing step (`read`, `load`, `write`), never a name. An export's time is the writing of its files; making the program is the export job's own time. The first successful export of a session adds `FirstExport`, and every export records its post as a built-in key or `custom`. `tests/data/usage/actions.txt` lists the action names the reports use for "never run", kept current by a GUI test. Not recorded yet: refusals by diagnostic code, the onboarding events and preferences that differ from their default. Their event types exist in the core; each needs a call site that the plan did not assign to a step.
 
 ```text
 Scope:       Performance events and the release-only test that bounds the recorder's cost. No behaviour change.

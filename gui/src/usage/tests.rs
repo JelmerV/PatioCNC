@@ -477,3 +477,23 @@ fn a_tool_applied_from_its_window_is_an_edit_and_closing_after_it_is_applied() {
     );
     stop();
 }
+
+/// `tests/data/usage/actions.txt` lists every action's name, for `patio-gcode usage --actions` (the actions nobody ran).
+/// `UPDATE_SNAPSHOTS=1` writes it anew when an action is added, renamed or removed.
+#[test]
+fn the_list_of_action_names_for_the_reports_is_current() {
+    let names: String = ACTIONS
+        .iter()
+        .map(|a| format!("{}\n", action_code(a.id).as_str()))
+        .collect();
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/data/usage/actions.txt");
+    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+        std::fs::write(&path, &names).unwrap();
+    }
+    let kept = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        kept == names,
+        "tests/data/usage/actions.txt is out of date: run `UPDATE_SNAPSHOTS=1 cargo test -p patiocnc-gui the_list_of_action_names`"
+    );
+}

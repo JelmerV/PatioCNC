@@ -108,8 +108,9 @@ impl<T: Send + 'static> Job<T> {
         }
     }
 
-    /// Waits at most `limit` for the result. Only for the app's last moments (a clean exit, a crash of the UI thread),
-    /// where a write that is under way must end before the next one starts; a frame never waits on a job.
+    /// Waits at most `limit` for the result. Only for the usage journal's last write (a clean exit, a crash of the UI
+    /// thread, the Preferences switch turned off), where a write under way must end before the next one starts; no other
+    /// frame waits on a job.
     pub fn wait_up_to(&self, limit: std::time::Duration) -> Poll<T> {
         match self.rx.recv_timeout(limit) {
             Ok(v) => {

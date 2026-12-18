@@ -25,6 +25,10 @@ pub const CAPACITY: usize = 16_384;
 
 struct Recorder {
     ring: Ring,
+    /// The generation cache's hits as last seen ([`cache_hit`]).
+    cache_hits: usize,
+    /// A G-code export was written in this session ([`Event::FirstExport`]).
+    exported: bool,
     start: Instant,
     /// The last action run: banner messages are attributed to it.
     action: Option<Code>,
@@ -58,6 +62,8 @@ fn start_with(capacity: usize) {
     REC.with(|r| {
         *r.borrow_mut() = Some(Recorder {
             ring: Ring::new(capacity),
+            cache_hits: 0,
+            exported: false,
             start: Instant::now(),
             action: None,
             actions_run: 0,
@@ -291,12 +297,15 @@ pub fn delete_journal() -> bool {
         rec.last_input = None;
         // the next frame records the step and view the new session starts in
         rec.prev = None;
+        rec.exported = false;
         true
     })
 }
 
 /// Lets the journal's write or delete under way end (for at most `limit`) before a write on this thread, so the two
-/// never cross: at a clean exit and when the UI thread crashes.
+/// never cross: at a clean exit, when recording is switched off (a frame then waits, normally a few milliseconds) and
+/// when the UI thread crashes. A crash inside `flush`, between taking the job out and putting it back, leaves it
+/// unseen here: a narrow window, accepted.
 fn end_job(limit: std::time::Duration) {
     let job = REC.with(|r| {
         r.try_borrow_mut()
@@ -640,15 +649,92 @@ pub fn current_action() -> Option<Code> {
     REC.with(|r| r.try_borrow().ok().and_then(|r| r.as_ref()?.action))
 }
 
-/// Counts one frame of `us` microseconds of CPU time.
+/// A frame held this long (50 ms) or longer records an [`Event::SlowFrame`] as well.
+pub const SLOW_FRAME_US: u32 = 50_000;
+
+/// Adds the frame's time to the histogram, and a frame of [`SLOW_FRAME_US`] or more as a slow-frame event with what the
+/// window showed (the step, the 3D view, the drawing's size in powers of ten), as the sampler saw it this frame. `us` is
+/// the frame's CPU time in microseconds.
 #[inline]
 pub fn frame(us: u32) {
-    REC.with(|r| {
-        if let Ok(mut r) = r.try_borrow_mut() {
-            if let Some(rec) = r.as_mut() {
-                rec.hist.add(us);
-            }
+    let slow = REC.with(|r| {
+        let mut r = r.try_borrow_mut().ok()?;
+        let rec = r.as_mut()?;
+        rec.hist.add(us);
+        if us < SLOW_FRAME_US {
+            return None;
         }
+        let p = rec.prev?;
+        Some(Event::SlowFrame {
+            ms: us / 1000,
+            step: Code::new(p.step.as_str()),
+            view3d: p.view3d,
+            shapes: patiocnc_core::usage::bucket(p.shapes as u64),
+        })
+    });
+    if let Some(e) = slow {
+        record(e);
+    }
+}
+
+/// Whether the generation cache was used since the last call, from its running count of hits (prepared and planned
+/// operations reused). Generations run one at a time, so the hits since the last one are this one's.
+pub fn cache_hit(total_hits: usize) -> bool {
+    REC.with(|r| {
+        let mut r = r.try_borrow_mut().ok()?;
+        let rec = r.as_mut()?;
+        let hit = total_hits > rec.cache_hits;
+        rec.cache_hits = total_hits;
+        Some(hit)
+    })
+    .unwrap_or(false)
+}
+
+/// The post a finished export used: a built-in post's key (`grbl`, `mach` …) or `custom` for a machine's own post,
+/// never its folder or name.
+pub fn post(machine_post: Option<&str>) {
+    use patiocnc_core::post::machine::{choice, PostChoice};
+    let key = match choice(machine_post) {
+        PostChoice::Builtin(d) => d.key(),
+        _ => "custom",
+    };
+    record(Event::Post {
+        post: Code::new(key),
+    });
+}
+
+/// A file opened, saved or exported: its kind, its format (a fixed name, never the file's), its size in powers of ten,
+/// how long it took and, when it failed, at which step.
+pub fn file(
+    kind: patiocnc_core::usage::FileKind,
+    format: &'static str,
+    bytes: u64,
+    took: std::time::Duration,
+    error: Option<&'static str>,
+) {
+    if !is_on() {
+        return;
+    }
+    let first_export = kind == patiocnc_core::usage::FileKind::Export
+        && error.is_none()
+        && REC.with(|r| {
+            r.try_borrow_mut()
+                .ok()
+                .and_then(|mut r| {
+                    r.as_mut()
+                        .map(|rec| !std::mem::replace(&mut rec.exported, true))
+                })
+                .unwrap_or(false)
+        });
+    if first_export {
+        record(Event::FirstExport);
+    }
+    record(Event::File {
+        kind,
+        format: Code::new(format),
+        size: patiocnc_core::usage::bucket(bytes),
+        ms: took.as_millis().min(u128::from(u32::MAX)) as u32,
+        error: error.map(Code::new),
     });
 }
 
@@ -684,6 +770,8 @@ pub struct Snapshot {
     pub palette_query: bool,
     pub palette_rows: usize,
     pub tour: Option<usize>,
+    /// How many shapes the drawing has (for a slow frame; no event of its own).
+    pub shapes: usize,
     /// The counters at the time the current tool, window and palette were opened.
     tool_mark: u32,
     window_mark: u32,
@@ -730,6 +818,7 @@ pub fn sample(app: &App) {
         palette_query: app.ui.commands.has_query(),
         palette_rows: app.ui.commands.shown,
         tour: app.ui.tour.open.then_some(app.ui.tour.step),
+        shapes: app.doc.data().loops.len(),
         tool_mark: edits_changed,
         window_mark: edits_changed,
         palette_mark: actions_run,

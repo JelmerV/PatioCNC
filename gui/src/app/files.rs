@@ -23,10 +23,20 @@ fn save_in_place(path: &str) -> bool {
 impl App {
     pub fn open(&mut self, path: &str) {
         self.ui.error = None;
-        match std::fs::read_to_string(path)
-            .map_err(|e| e.to_string())
-            .and_then(|s| patiocnc_core::load_project_with_report(&s))
-        {
+        let t = std::time::Instant::now();
+        let text = std::fs::read_to_string(path);
+        let bytes = text.as_ref().map_or(0, |s| s.len() as u64);
+        let loaded = text
+            .map_err(|e| ("read", e.to_string()))
+            .and_then(|s| patiocnc_core::load_project_with_report(&s).map_err(|e| ("load", e)));
+        crate::usage::file(
+            patiocnc_core::usage::FileKind::Open,
+            project_format(path),
+            bytes,
+            t.elapsed(),
+            loaded.as_ref().err().map(|e| e.0),
+        );
+        match loaded.map_err(|e| e.1) {
             Ok((p, notes)) => {
                 self.doc.replace(p, path.to_string());
                 self.reset_after_load();
@@ -538,16 +548,26 @@ impl App {
             return Err(GenError::Cancelled);
         }
         // once writing starts every file is written, so a cancelled export never leaves half a set of files behind
+        let t = std::time::Instant::now();
         for (i, (p, o)) in out.iter().enumerate() {
             progress.update(i, out.len());
             wake();
             o.save_program(p).map_err(|e| e.to_string())?;
         }
+        let bytes = out
+            .iter()
+            .map(|(p, _)| std::fs::metadata(p).map_or(0, |m| m.len()))
+            .sum();
         let names: Vec<String> = out
             .iter()
             .filter_map(|(p, _)| p.file_name().map(|n| n.to_string_lossy().into_owned()))
             .collect();
-        Ok(ExportDone { names, split })
+        Ok(ExportDone {
+            names,
+            split,
+            bytes,
+            write: t.elapsed(),
+        })
     }
 
     /// The Cancel button of the export's progress card: the worker stops before it writes anything.
@@ -571,6 +591,17 @@ impl App {
         };
         self.tp.export.export_job = None;
         self.tp.export.export_cancel = None;
+        if let Ok(done) = &res {
+            // the time to write the files (making them is the export job's own time)
+            crate::usage::file(
+                patiocnc_core::usage::FileKind::Export,
+                "gcode",
+                done.bytes,
+                done.write,
+                None,
+            );
+            crate::usage::post(self.doc.data().machine_or_default().post.as_deref());
+        }
         match res {
             Err(GenError::Cancelled) => self.say(
                 Level::Info,
@@ -748,11 +779,20 @@ impl App {
         });
     }
 
-    fn write_project(&mut self, path: &str) -> bool {
+    pub(crate) fn write_project(&mut self, path: &str) -> bool {
         // a value still being typed or dragged is written too: it becomes its undo step first
         self.doc.end_continuous();
         // the name follows the file name, and the file carries only the tools its operations reference (core's save adapter)
-        match patiocnc_core::persistence::save_to(Path::new(path), self.doc.file()) {
+        let t = std::time::Instant::now();
+        let saved = patiocnc_core::persistence::save_to(Path::new(path), self.doc.file());
+        crate::usage::file(
+            patiocnc_core::usage::FileKind::Save,
+            project_format(path),
+            std::fs::metadata(path).map_or(0, |m| m.len()),
+            t.elapsed(),
+            saved.is_err().then_some("write"),
+        );
+        match saved {
             Ok(()) => {
                 self.ui.recovery.clear();
                 self.doc.mark_saved(path);
@@ -769,6 +809,19 @@ impl App {
                 false
             }
         }
+    }
+}
+
+/// The usage recorder's name for a project file's format, from its extension: never the extension itself.
+fn project_format(path: &str) -> &'static str {
+    let ext = Path::new(path)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase());
+    match ext.as_deref() {
+        Some(PROJECT_EXTENSION) => "patio",
+        Some("json") => "json",
+        _ if patiocnc_core::legacy::is_project_path(Path::new(path)) => "putia",
+        _ => "other",
     }
 }
 

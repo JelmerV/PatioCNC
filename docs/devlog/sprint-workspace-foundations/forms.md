@@ -26,12 +26,12 @@ Each PR is based on the previous one's branch; the first targets `main`. Merge i
 | # | Package | Branch | Base | PR | State |
 |---|---|---|---|---|---|
 | 1 | U3b core: setting sections and operation state | `ai/workspace-foundations-u3b` | `main` | #205 | review-ready |
-| 2 | U1b: the three-zone status bar | `ai/workspace-foundations-status` | 1 | – | in review |
-| 3 | U3a/Ext 7d: shared field rows, a numeric control that never shrinks, percent and seconds kinds | `ai/workspace-foundations-rows` | 2 | – | implemented |
-| 4 | U3a/Ext 7d: the main card rows | `ai/workspace-foundations-card` | 3 | – | in progress |
-| 5 | U3a/Ext 7d: the other card families and the multi-operation card; the pixel-width helpers deleted | `ai/workspace-foundations-families` | 4 | – | planned |
-| 6 | U3a: width proof and the inspector width | `ai/workspace-foundations-width` | 5 | – | implemented |
-| 7 | U3a/U3b on the card: sections, progressive disclosure, the operation state | `ai/workspace-foundations-sections` | 6 | – | implemented |
+| 2 | U1b: the three-zone status bar | `ai/workspace-foundations-status` | 1 | #209 | review-ready |
+| 3 | U3a/Ext 7d: shared field rows, a numeric control that never shrinks, percent and seconds kinds | `ai/workspace-foundations-rows` | 2 | #211 | review-ready |
+| 4 | U3a/Ext 7d: the main card rows | `ai/workspace-foundations-card` | 3 | #212 | review-ready |
+| 5 | U3a/Ext 7d: the other card families and the multi-operation card; the pixel-width helpers deleted | `ai/workspace-foundations-families` | 4 | #213 | review-ready |
+| 6 | U3a: width proof and the inspector width | `ai/workspace-foundations-width` | 5 | #216 | review-ready |
+| 7 | U3a/U3b on the card: sections, progressive disclosure, the operation state | `ai/workspace-foundations-sections` | 6 | #217 | in review |
 
 U1b moved to second place because it was finished first and shares no file with the forms work except the locales and this log.
 
@@ -140,6 +140,14 @@ Newest last. Each entry names the commit it is about.
   message names no operation yet), one without shapes says Nothing to cut. `blocks_export` returns false: no finding
   blocks export (maintainer decision; R4.1 may add a rule). Tests: `cards::tests::rows` (3, among them
   `card_rows_follow_the_core_table` over every fixture case), `panels::opstate::tests` (5). Gallery: *Operation card*.
+- **PR 7 review follow-up** (PR #217, its own commit): while the warnings of the toolpath on screen are still being worked
+  out, an operation that would be up to date shows Updating, not a "no warnings" tick; a failed generation shows *Error*
+  without a count and its tip names the whole job and the status bar (`App::job_failed`), while a finding-based error
+  (should `blocks_export` ever return true) counts and names the blocking findings; the Updating tip no longer assumes a
+  settings change (it also covers the first toolpath and the checks). `panels::opstate::tests` now 7. Follow-ups, not done
+  here: (N4) clamp findings show as *Warning* on the card while the export dialog signs them as errors; one rule should
+  decide both (R4.1). (N5, for U3c) badge words drop at narrow widths (Pause first), and their hover tips cannot be
+  reached from the keyboard. (N6) a pocket's finishing steps appear above the finishing-pass checkbox that switches them on.
 
 ## Inspector width proof
 

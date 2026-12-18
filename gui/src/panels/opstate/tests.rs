@@ -11,7 +11,7 @@ fn every_state_has_a_sign_and_a_word_and_up_to_date_a_quiet_tick() {
     let s = |f: fn(&mut OpSignals)| {
         let mut x = OpSignals::default();
         f(&mut x);
-        of_state(x.state())
+        of_state(x.state(), false)
     };
     let cases: [(Badge, Sign, &str); 6] = [
         (s(|x| x.stale = true), Sign::Updating, "Updating…"),
@@ -35,16 +35,40 @@ fn every_state_has_a_sign_and_a_word_and_up_to_date_a_quiet_tick() {
         warnings: 2,
         ..Default::default()
     };
-    assert_eq!(of_state(x.state()).sign, Sign::Updating);
+    assert_eq!(of_state(x.state(), false).sign, Sign::Updating);
     x.stale = false;
-    assert_eq!(of_state(x.state()).word, "Warning 2");
+    assert_eq!(of_state(x.state(), false).word, "Warning 2");
     assert_eq!(
-        of_state(OpState::NothingToCut {
-            reason: Nothing::AllSkipped
-        })
+        of_state(
+            OpState::NothingToCut {
+                reason: Nothing::AllSkipped
+            },
+            false
+        )
         .word,
         "Nothing to cut · Every shape is skipped"
     );
+    // the Updating tip assumes no settings change: it also stands for the first toolpath and for warnings still on their way
+    assert!(!of_state(OpState::Updating, false).tip.contains("settings"));
+}
+
+#[test]
+fn a_failed_job_is_an_error_without_a_count_and_a_blocking_finding_counts() {
+    // the failure names no operation yet: no count, and the tip speaks of the whole job and the status bar
+    let failed = of_state(OpState::Error { count: 1 }, true);
+    assert_eq!((failed.sign, failed.word.as_str()), (Sign::Error, "Error"));
+    assert!(
+        failed.tip.contains("whole job") && failed.tip.contains("status bar"),
+        "{}",
+        failed.tip
+    );
+    // findings that block export (none does today, `blocks_export`) are counted and named as findings
+    let found = of_state(OpState::Error { count: 2 }, false);
+    assert_eq!(found.word, "Error 2");
+    assert!(found.tip.starts_with("2 findings"), "{}", found.tip);
+    assert!(of_state(OpState::Error { count: 1 }, false)
+        .tip
+        .starts_with("1 finding about"));
 }
 
 #[test]
@@ -59,8 +83,11 @@ fn an_air_cut_and_a_pause_show_as_modes_when_on() {
     assert_eq!(words, [(Sign::Air, "Air"), (Sign::Pause, "Pause")]);
 }
 
+/// The test project with its toolpath and the warnings about it in.
 fn settled() -> App {
-    crate::audit::project_for_tests()
+    let mut a = crate::audit::project_for_tests();
+    a.finish_checks();
+    a
 }
 
 #[test]
@@ -83,6 +110,7 @@ fn the_states_follow_the_toolpath_and_are_worked_out_once_per_version() {
     );
     assert_eq!(*after, [OpState::Updating]);
     let _ = crate::fuzz::settle(&mut a);
+    a.finish_checks();
     assert_eq!(*a.op_states(), [OpState::UpToDate]);
     // warnings about it, once they were worked out for the toolpath on screen
     a.tp.state.checks.push(
@@ -100,8 +128,8 @@ fn the_states_follow_the_toolpath_and_are_worked_out_once_per_version() {
     a.tp.state.checks_ver = a.tp.state.out_ver.wrapping_add(1);
     assert_eq!(
         *a.op_states(),
-        [OpState::UpToDate],
-        "warnings of another toolpath are not counted"
+        [OpState::Updating],
+        "warnings of another toolpath are not counted, and no tick before they are in"
     );
     a.tp.state.checks_ver = a.tp.state.out_ver;
     assert_eq!(*a.op_states(), [OpState::Warning { count: 1 }]);
@@ -109,6 +137,23 @@ fn the_states_follow_the_toolpath_and_are_worked_out_once_per_version() {
     a.tp.state.output = None;
     a.tp.state.gen_error = Some("no".into());
     assert_eq!(*a.op_states(), [OpState::Error { count: 1 }]);
+    assert!(a.job_failed(), "the header says Error without a count");
+}
+
+#[test]
+fn an_operation_is_updating_until_the_warnings_of_its_toolpath_are_in() {
+    let mut a = settled();
+    a.edit(None, |d| d.ops[0].p.depth += 0.5);
+    a.after_doc_edit();
+    let _ = crate::fuzz::settle(&mut a);
+    // the new toolpath is on screen, its warnings are still being worked out: no "no warnings" tick yet
+    assert!(a.tp.state.output.is_some());
+    assert_ne!(a.tp.state.checks_ver, a.tp.state.out_ver);
+    assert!(!a.job_failed());
+    assert_eq!(*a.op_states(), [OpState::Updating]);
+    a.finish_checks();
+    assert_eq!(a.tp.state.checks_ver, a.tp.state.out_ver);
+    assert_eq!(*a.op_states(), [OpState::UpToDate]);
 }
 
 #[test]
@@ -140,6 +185,7 @@ fn the_card_header_shows_the_state_and_the_modes() {
     });
     a.after_doc_edit();
     let _ = crate::fuzz::settle(&mut a);
+    a.finish_checks();
     let ctx = crate::fields::number::tests::styled(11.0 * 96.0 / 72.0);
     let _ = crate::fields::number::tests::frames_app(&ctx, &mut a);
     // the state, then the modes, on the second line, with their words

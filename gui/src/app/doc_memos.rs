@@ -323,7 +323,9 @@ impl App {
     /// The state of each operation of the project, in its order, worked out once per document edit and toolpath version, not per
     /// frame. From the drawing's findings, the toolpath on screen (the project it was made from, its stale operations and its
     /// warnings, once they are worked out for it) and whether making the toolpath failed: then there is no toolpath, and every
-    /// operation that has something to cut is an error (the failure names no operation yet), not out of date.
+    /// operation that has something to cut is an error (the failure names no operation yet, see [`App::job_failed`]), not out of
+    /// date. While the warnings of the toolpath on screen are still being worked out, an operation that would be up to date is
+    /// Updating instead: its tick would claim "no warnings" before anyone looked.
     pub fn op_states(&mut self) -> Arc<Vec<patiocnc_core::opstate::OpState>> {
         let st = &self.tp.state;
         let pending = self.tp.gen_stale();
@@ -368,8 +370,21 @@ impl App {
                 s.refused = s.nothing.is_none();
             }
         }
+        let checking = st.output.is_some() && st.checks_ver != st.out_ver;
+        for s in signals
+            .iter_mut()
+            .filter(|s| checking && s.state() == patiocnc_core::opstate::OpState::UpToDate)
+        {
+            s.stale = true;
+        }
         let states = Arc::new(signals.iter().map(|s| s.state()).collect::<Vec<_>>());
         Arc::clone(self.memos.op_states_memo.get(key, || states))
+    }
+
+    /// Making the toolpath of the whole job failed and no newer attempt is on its way: the operations' errors are that failure,
+    /// which names no operation yet, so their headers say Error without a count and point to the status bar.
+    pub fn job_failed(&self) -> bool {
+        self.tp.state.gen_error.is_some() && !self.tp.gen_stale()
     }
 }
 

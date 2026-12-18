@@ -184,6 +184,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     } else {
         Default::default()
     };
+    let job_failed = ops && app.job_failed();
     let mach_names: Vec<(String, String)> = app
         .libs
         .machines
@@ -325,6 +326,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         timings_ready,
                         op_times: &op_times,
                         op_states: &op_states,
+                        job_failed,
                         op_notes: &op_notes,
                         presets: &presets,
                         spd,

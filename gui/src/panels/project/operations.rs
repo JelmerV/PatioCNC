@@ -151,6 +151,8 @@ pub(super) struct OpListCtx<'a> {
     pub op_times: &'a [f64],
     /// The state of each operation, in order (`App::op_states`).
     pub op_states: &'a [patiocnc_core::opstate::OpState],
+    /// Making the whole job's toolpath failed (`App::job_failed`): the operations' errors are that failure.
+    pub job_failed: bool,
     pub op_notes: &'a [(usize, String)],
     pub presets: &'a [Preset],
     pub spd: (&'a str, f64),
@@ -196,6 +198,7 @@ pub(super) fn operations_section(
     let timings_ready = ctx.timings_ready;
     let op_times = ctx.op_times;
     let op_states = ctx.op_states;
+    let job_failed = ctx.job_failed;
     let op_notes = ctx.op_notes;
     let presets = ctx.presets;
     let spd = ctx.spd;
@@ -513,7 +516,7 @@ pub(super) fn operations_section(
             use crate::panels::opstate as badge;
             let badges: Vec<badge::Badge> = op_states
                 .get(i)
-                .map(|&st| badge::of_state(st))
+                .map(|&st| badge::of_state(st, job_failed))
                 .into_iter()
                 .chain(badge::modes(&o.p))
                 .collect();

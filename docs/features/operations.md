@@ -17,10 +17,10 @@ Profile, pocket, V-carve, drill, bore, inlay and their options: clearing, entrie
   "cuts through" once it reaches the stock thickness. *Advanced options* after the sections is a filter for every card: open,
   every option shows in its own section; closed, only the options that are on show (a V-carve's wall stock and floor cusp
   stay behind it even when set) and the switch counts them ("Advanced options (2 on)").
-- The card header's second line starts with the operation's state (`src/opstate.rs`): *Updating…* while its toolpath is
-  being made again after a change, *Error n* when the toolpath could not be made, *Warning n* for warnings about it, *Nothing
-  to cut* with the reason (no shapes, every shape skipped), or a quiet tick when up to date; then *Air* and *Pause* when
-  those are on. Each is a sign and a word with its explanation on hover; when the header has no room, a word gives way to its
+- The card header's second line starts with the operation's state (`src/opstate.rs`): *Updating…* while its toolpath or
+  the warnings about it are being worked out, *Error* when the toolpath for the whole job could not be made (the status bar
+  says why), *Warning n* for warnings about it, *Nothing to cut* with the reason (no shapes, every shape skipped), or a
+  quiet tick when up to date and checked; then *Air* and *Pause* when those are on. Each is a sign and a word with its explanation on hover; when the header has no room, a word gives way to its
   sign. No warning blocks export, so *Error* comes only from a toolpath that could not be made (a job with nothing to cut
   shows *Nothing to cut* instead). The states are worked out once per edit and toolpath, not per frame.
 - Bore (helical) (`src/toolpath/strategy/bore.rs`, `tests/bore.rs`): mills circles to size with a flat or bull nose end mill smaller than the hole. With hole diameter D and cutter d the tool centre runs on ρ = (D − d) / 2. A hole with ρ ≤ 0.45 d gets one helix from 0.5 mm above the stock to the full depth, one flat turn and a move to the centre before the lift; a wider one gets, at every depth pass, a helix on the radius 0.45 d, a flat turn and rings outwards a stepover apart, the last at ρ, so no core is left at any depth. One turn of the helix goes down min(pass depth, 2πρ · tan(helix angle)); the angle is 3° unless the card's *Helix angle* says otherwise (0.5° to 45°). Circles up to 1.02 d are left out with a note to use Drill, other shapes with a note; a V-bit or ball nose is refused (narrower at the tip, the hole would not come out to size), as is a hole that would need more than 2000 turns. With arcs on, rings and flat turns are G2/G3 split at the post's largest sweep and the helix is lines unless the post declares helical arcs. The tests replay the written G-code and measure it: the wall within 0.05 mm of D at the top and the bottom, a flat floor, nothing left standing. Not yet cut on a machine.

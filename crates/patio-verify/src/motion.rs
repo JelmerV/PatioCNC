@@ -28,9 +28,9 @@ impl Motion {
     /// how Grbl's planner limits it. A move along one axis gets that axis's value, a diagonal less than the sum of the parts.
     pub fn along(&self, u: [f64; 3]) -> f64 {
         let mut a = f64::INFINITY;
-        for k in 0..3 {
-            if u[k].abs() > 1e-9 {
-                a = a.min(self.accel[k] / u[k].abs());
+        for (&uk, &ak) in u.iter().zip(&self.accel) {
+            if uk.abs() > 1e-9 {
+                a = a.min(ak / uk.abs());
             }
         }
         if a.is_finite() {

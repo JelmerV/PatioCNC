@@ -205,10 +205,7 @@ fn serialize_opt_motion<S: serde::Serializer>(
         junction: f64,
     }
     serde::Serialize::serialize(
-        &motion.map(|m| MotionWire {
-            accel: m.accel,
-            junction: m.junction,
-        }),
+        &motion.map(|Motion { accel, junction }| MotionWire { accel, junction }),
         s,
     )
 }

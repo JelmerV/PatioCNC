@@ -488,7 +488,7 @@ pub fn replay_with_context(lines: &[String], ctx: &ReplayContext) -> Replay {
             pos[2] = if to[2].is_nan() { 0.0 } else { to[2] };
         }
         let to = [to[0], to[1], if to[2].is_nan() { pos[2] } else { to[2] }];
-        // the tool of this move, told by the name in the text (its own mapping, not `ToolRole::tool_id`): the second tool of the
+        // the tool of this move, told by the name in the text (its own mapping, not `ToolRoles`): the second tool of the
         // operation (inlay floor, relief roughing) or its detail tool when the name is theirs and not the operation's tool's
         let det = labels
             .get(op)

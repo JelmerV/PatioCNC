@@ -190,7 +190,7 @@ pub struct RackedTool {
 }
 
 /// Pure read-side facts extracted independently from the finished G-code text (and optional tool-change names from `Program`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct TextSummary {
     pub zero_comment: Option<String>,
     pub selects_wcs: bool,
@@ -403,23 +403,7 @@ pub fn inspect_text_until(
 
 /// Independently inspects the finished G-code lines and returns plain read-side facts.
 pub fn inspect_text(lines: &[String], program: &crate::program::Program, wcs: &str) -> TextSummary {
-    inspect_text_until(lines, program, wcs, &|| false).unwrap_or(TextSummary {
-        zero_comment: None,
-        selects_wcs: false,
-        first_xy: None,
-        lifted_before_first_xy: false,
-        spindle_start: None,
-        spindle_by_hand: false,
-        plotter: false,
-        stop_tool_changes: vec![],
-        m6_changes: 0,
-        racked: vec![],
-        pauses: vec![],
-        deepest_cut_z: None,
-        end_lift_z: None,
-        end_spindle_stop: false,
-        end_park_xy: None,
-    })
+    inspect_text_until(lines, program, wcs, &|| false).unwrap_or_default()
 }
 
 pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> Vec<Row> {

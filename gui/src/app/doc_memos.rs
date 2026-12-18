@@ -98,6 +98,9 @@ pub struct OpStatesKey {
     pub checks_ver: u64,
     pub pending: bool,
     pub failed: bool,
+    /// The warnings of the toolpath on screen are still being worked out: a worker is on them, or a newer toolpath will get them.
+    /// A worker that died never brings them, so it does not keep the operations Updating.
+    pub checking: bool,
 }
 
 /// More loose ends than this are not marked.
@@ -325,7 +328,8 @@ impl App {
     /// warnings, once they are worked out for it) and whether making the toolpath failed: then there is no toolpath, and every
     /// operation that has something to cut is an error (the failure names no operation yet, see [`App::job_failed`]), not out of
     /// date. While the warnings of the toolpath on screen are still being worked out, an operation that would be up to date is
-    /// Updating instead: its tick would claim "no warnings" before anyone looked.
+    /// Updating instead: its tick would claim "no warnings" before anyone looked. A check worker that died brings no warnings and
+    /// reports nothing (`App::poll_checks`), so the operations settle as if none were found rather than stay Updating for good.
     pub fn op_states(&mut self) -> Arc<Vec<patiocnc_core::opstate::OpState>> {
         let st = &self.tp.state;
         let pending = self.tp.gen_stale();
@@ -335,6 +339,9 @@ impl App {
             checks_ver: st.checks_ver,
             pending,
             failed: st.gen_error.is_some(),
+            checking: st.output.is_some()
+                && st.checks_ver != st.out_ver
+                && (self.tp.jobs.checks_job.is_some() || pending),
         };
         if let Some(v) = self.memos.op_states_memo.peek_by(&key) {
             return Arc::clone(v);
@@ -343,37 +350,27 @@ impl App {
         let stale = self.tp.stale_ops(&self.doc).unwrap_or_default();
         let st = &self.tp.state;
         let now = self.doc.data();
-        // the warnings are of the toolpath on screen only once they were worked out for it
+        // the warnings are of the toolpath on screen only once they were worked out for it; a plug piece's job keeps every
+        // operation in its place (`pieces::split`), so its warnings name the same operations as the main job's
         let findings: Vec<patiocnc_core::checks::Finding> = if st.checks_ver == st.out_ver {
-            st.checks
-                .rows()
-                .filter(|(part, _)| *part == 0)
-                .map(|(_, f)| f.clone())
-                .collect()
+            st.checks.findings().cloned().collect()
         } else {
             vec![]
         };
-        let made = st
-            .out_from
-            .as_deref()
-            .filter(|_| st.output.is_some())
-            .map(|data| patiocnc_core::opstate::Made {
+        use patiocnc_core::opstate::{Made, Toolpath};
+        let toolpath = match st.out_from.as_deref().filter(|_| st.output.is_some()) {
+            Some(data) => Toolpath::Made(Made {
                 data,
                 stale: &stale,
                 findings: &findings,
-            });
-        let mut signals = patiocnc_core::opstate::signals(now, &drawing, made, blocks_export);
-        if key.failed && !pending {
-            for s in &mut signals {
-                s.stale = false;
-                // one that cuts nothing says why (the generator refuses a job with nothing to cut)
-                s.refused = s.nothing.is_none();
-            }
-        }
-        let checking = st.output.is_some() && st.checks_ver != st.out_ver;
+            }),
+            None if key.failed && !pending => Toolpath::Failed,
+            None => Toolpath::Pending,
+        };
+        let mut signals = patiocnc_core::opstate::signals(now, &drawing, toolpath, blocks_export);
         for s in signals
             .iter_mut()
-            .filter(|s| checking && s.state() == patiocnc_core::opstate::OpState::UpToDate)
+            .filter(|s| key.checking && s.state() == patiocnc_core::opstate::OpState::UpToDate)
         {
             s.stale = true;
         }

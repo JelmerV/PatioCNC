@@ -141,7 +141,7 @@ Newest last. Each entry names the commit it is about.
   **State:** the header's second line has the `OpState` badge and the Air and Pause modes (`panels/opstate.rs`: sign,
   word, hover text; a word without room gives way to its sign, the summary first), from `App::op_states` (memo in
   `DocMemos`, keyed by edit, toolpath and checks versions, pending and failed). Warnings count once checked for the
-  toolpath on screen (main piece only); a failed generation makes every operation with something to cut an Error (the
+  toolpath on screen (a plug piece's too: its job keeps every operation in place); a failed generation makes every operation with something to cut an Error (the
   message names no operation yet), one without shapes says Nothing to cut. `blocks_export` returns false: no finding
   blocks export (maintainer decision; R4.1 may add a rule). Tests: `cards::tests::rows` (3, among them
   `card_rows_follow_the_core_table` over every fixture case), `panels::opstate::tests` (5). Gallery: *Operation card*.
@@ -153,6 +153,11 @@ Newest last. Each entry names the commit it is about.
   here: (N4) clamp findings show as *Warning* on the card while the export dialog signs them as errors; one rule should
   decide both (R4.1). (N5, for U3c) badge words drop at narrow widths (Pause first), and their hover tips cannot be
   reached from the keyboard. (N6) a pocket's finishing steps appear above the finishing-pass checkbox that switches them on.
+- **PR 7 independent review** (#217, its own commit): the state now counts the warnings of a plug's own piece (they were
+  left out, so a plug with a collision showed the tick); it builds core's `opstate::Toolpath` (#205's `Failed` outcome) instead of
+  overriding the signals itself; a check worker that dies no longer keeps the operations Updating for good (`OpStatesKey::checking`).
+  The relief's sections are core's (`opkind::section_on`), and a plug on its own piece measures its depth note and over-depth
+  warning against that piece (`pieces::cut_thickness`). The row test checks that each row is drawn under its own heading.
 
 ## Inspector width proof
 

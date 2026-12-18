@@ -25,7 +25,7 @@ mod tests;
 
 // The section headings a card drew in this frame (tests only).
 #[cfg(test)]
-thread_local! { static HEADINGS: std::cell::RefCell<Vec<opkind::Section>> = Default::default(); }
+thread_local! { static HEADINGS: std::cell::RefCell<Vec<(opkind::Section, usize)>> = Default::default(); }
 
 pub(super) struct CardCtx<'a> {
     pub op_index: usize,
@@ -83,7 +83,8 @@ pub(super) fn show_card_body(
     let layer_names = ctx.layer_names;
     let tools = ctx.tools;
     let machine_now = ctx.machine_now;
-    let stock_t = ctx.stock_t;
+    // a plug cut from its own piece goes through that piece, not the main stock
+    let stock_t = patiocnc_core::pieces::cut_thickness(o, ctx.main_stock);
     let flute_len = ctx.flute_len;
     let pstatus = ctx.pstatus;
     let op_notes = ctx.op_notes;

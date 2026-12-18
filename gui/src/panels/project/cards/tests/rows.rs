@@ -53,6 +53,18 @@ pub(super) struct Drawn {
     pub off: Vec<Setting>,
     pub n_on: usize,
     pub headings: Vec<opkind::Section>,
+    /// Each heading with the number of rows drawn before it.
+    pub heading_at: Vec<(opkind::Section, usize)>,
+    /// The texts drawn.
+    pub text: Vec<String>,
+}
+
+fn texts_of(s: &egui::Shape, out: &mut Vec<String>) {
+    match s {
+        egui::Shape::Text(t) => out.push(t.galley.text().to_string()),
+        egui::Shape::Vec(v) => v.iter().for_each(|x| texts_of(x, out)),
+        _ => {}
+    }
 }
 
 /// Draws the card body of `p` for one frame with *Advanced options* `adv`.
@@ -99,7 +111,7 @@ pub(super) fn draw(ctx: &egui::Context, p: &OpParams, tools: &[Tool], adv: bool)
         )),
         ..Default::default()
     };
-    let _ = crate::headless::run_ui(ctx, input, |ui| {
+    let frame = crate::headless::run_ui(ctx, input, |ui| {
         crate::widgets::set_op_advanced(ui.ctx(), adv);
         egui::CentralPanel::default().show(ui, |ui| {
             let mut sel = patiocnc_core::selection::Selection::default();
@@ -112,7 +124,13 @@ pub(super) fn draw(ctx: &egui::Context, p: &OpParams, tools: &[Tool], adv: bool)
         rows,
         off,
         n_on,
-        headings: super::super::HEADINGS.with(|h| h.borrow().clone()),
+        headings: super::super::HEADINGS.with(|h| h.borrow().iter().map(|&(x, _)| x).collect()),
+        heading_at: super::super::HEADINGS.with(|h| h.borrow().clone()),
+        text: {
+            let mut t = vec![];
+            frame.shapes.iter().for_each(|c| texts_of(&c.shape, &mut t));
+            t
+        },
     }
 }
 
@@ -195,6 +213,20 @@ fn the_card_draws_its_rows_in_section_order_under_their_headings() {
                 .iter()
                 .map(|&s| super::super::sections::drawn_in(&p, s))
                 .collect();
+            // each row is drawn under its own section's heading (the header's preset before any)
+            for (i, (&s, &x)) in d.rows.iter().zip(&at).enumerate() {
+                let under = d
+                    .heading_at
+                    .iter()
+                    .rev()
+                    .find(|&&(_, n)| n <= i)
+                    .map(|&(h, _)| h);
+                if under != (x != Section::Header).then_some(x) {
+                    bad.push(format!(
+                        "{case} adv {adv}: {s:?} of {x:?} is drawn under {under:?}"
+                    ));
+                }
+            }
             if at.windows(2).any(|w| w[0] > w[1]) {
                 bad.push(format!(
                     "{case} adv {adv}: rows out of section order {:?}",
@@ -268,4 +300,31 @@ fn the_advanced_switch_counts_the_options_on_and_shows_them_in_their_section() {
     assert!(draw(&ctx, &v, &tools, true)
         .rows
         .contains(&Setting::FlatStock));
+}
+
+#[test]
+fn a_plug_on_its_own_piece_measures_its_depth_against_the_piece() {
+    let stock = patiocnc_core::shapes::blank_project().data.stock;
+    let mut p = patiocnc_core::shapes::default_op_params("v60");
+    p.kind = OpKind::Plug;
+    p.piece = Some(patiocnc_core::model::PlugPiece {
+        t: stock.t - 6.0,
+        ..patiocnc_core::pieces::default_piece(&stock)
+    });
+    p.depth = stock.t - 4.0;
+    let tools: Vec<Tool> = serde_json::from_value(fixture()["tools"].clone()).unwrap();
+    let ctx = crate::fields::number::tests::styled(11.0 * 96.0 / 72.0);
+    let d = draw(&ctx, &p, &tools, false);
+    let has = |w: &str| d.text.iter().any(|t| t.contains(w));
+    assert!(has("cuts through"), "{:?}", d.text);
+    assert!(has("more than the stock thickness"), "{:?}", d.text);
+    // without the piece, the same depth stays inside the main stock
+    p.piece = None;
+    let d = draw(&ctx, &p, &tools, false);
+    let has = |w: &str| d.text.iter().any(|t| t.contains(w));
+    assert!(
+        !has("cuts through") && !has("more than the stock thickness"),
+        "{:?}",
+        d.text
+    );
 }

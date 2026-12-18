@@ -126,12 +126,16 @@ fn the_states_follow_the_toolpath_and_are_worked_out_once_per_version() {
         },
     );
     a.tp.state.checks_ver = a.tp.state.out_ver.wrapping_add(1);
+    // a worker is still on the warnings of the toolpath on screen
+    let (_tx, job) = crate::jobs::Job::pending();
+    a.tp.jobs.checks_job = Some(job);
     assert_eq!(
         *a.op_states(),
         [OpState::Updating],
         "warnings of another toolpath are not counted, and no tick before they are in"
     );
     a.tp.state.checks_ver = a.tp.state.out_ver;
+    a.tp.jobs.checks_job = None;
     assert_eq!(*a.op_states(), [OpState::Warning { count: 1 }]);
     // making the toolpath failed: no toolpath, an error rather than out of date
     a.tp.state.output = None;
@@ -154,6 +158,50 @@ fn an_operation_is_updating_until_the_warnings_of_its_toolpath_are_in() {
     a.finish_checks();
     assert_eq!(a.tp.state.checks_ver, a.tp.state.out_ver);
     assert_eq!(*a.op_states(), [OpState::UpToDate]);
+}
+
+#[test]
+fn a_warning_about_a_plug_piece_counts_on_its_operation() {
+    let mut a = settled();
+    // a plug cut from its own piece of stock: its job keeps every operation in its place (`pieces::split`)
+    a.tp.state.checks.push(
+        1,
+        Finding {
+            kind: Kind::TooDeep,
+            op: Some(0),
+            mv: None,
+            at: [0.0; 3],
+            count: 1,
+            msg: "deep".into(),
+            clamps: vec![],
+        },
+    );
+    assert_eq!(*a.op_states(), [OpState::Warning { count: 1 }]);
+}
+
+#[test]
+fn a_check_worker_that_dies_does_not_keep_the_operation_updating() {
+    let mut a = settled();
+    a.edit(None, |d| d.ops[0].p.depth += 0.5);
+    a.after_doc_edit();
+    let _ = crate::fuzz::settle(&mut a);
+    assert!(
+        a.tp.jobs.checks_job.is_some(),
+        "the warnings are being worked out"
+    );
+    assert_eq!(*a.op_states(), [OpState::Updating]);
+    a.tp.jobs.checks_job = Some(crate::jobs::Job::lost());
+    let _ = a.poll_checks();
+    assert!(a.tp.jobs.checks_job.is_none());
+    assert_ne!(
+        a.tp.state.checks_ver, a.tp.state.out_ver,
+        "no warnings came"
+    );
+    assert_eq!(
+        *a.op_states(),
+        [OpState::UpToDate],
+        "nothing more is coming"
+    );
 }
 
 #[test]

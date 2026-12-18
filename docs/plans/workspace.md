@@ -170,7 +170,8 @@ Ext 7d are one package; U4a waits for Ext 6 and R4.1; the audit is measured by a
 F2 (Q4); when a choice helps one person and costs another, the [small-shop regular](workspace-flows.md#who-the-flows-are-for)
 wins; Q1 and Q2 are [proposed follow-ups](product.md#after-the-workspace-work). Q3 is answered: 360 points holds the
 operation form (U3a's [width proof](../devlog/sprint-workspace-foundations/forms.md#inspector-width-proof), 18 December
-2026). No audit or usability measurement has been made, and with no newcomer in the audit the first-click measures behind
+2026), at the cost of labels above their controls in about a third of the form sections at text scale 1 in English and
+Italian. No audit or usability measurement has been made, and with no newcomer in the audit the first-click measures behind
 W6 rest on the maintainer's judgement.
 
 The pictures and counts in the flows page are from commit `d8cfed2`, before egui 0.38 and Ext 3 to 4; U0 takes them again.

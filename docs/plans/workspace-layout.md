@@ -271,9 +271,13 @@ Not decided here, because they change the project model or need a measurement.
 - **Q3. Is 360 points enough for the inspector?** Answered: **yes, 360 points** (U3a, 18 December 2026). The width proof
   (`panels::tests::width_proof`) draws the eight most demanding cards (the two-tool V-carve with Advanced options open among
   them) with long cutter names, in English, Italian and the pseudo-locale, in millimetres, decimal and fractional inches,
-  at text scale 1, 1.25 and 1.5: no text is cut or leaves the inspector, no number shrinks or loses a decimal, at 360 and at
-  400. The cost: at text scale 1 in English, 18 to 22 of the 47 form sections put their labels above their controls (none
-  at 400). The numbers are in the [session log](../devlog/sprint-workspace-foundations/forms.md#inspector-width-proof).
+  at text scale 1, 1.25 and 1.5, at 360 and at 400. No text is cut by its clip or leaves the inspector (the rightmost
+  rendered text at 360 and scale 1 ends 8 points inside it); every number is drawn in its field's font and inside the
+  field, and each card's representative value (and the plug's negative X) shows whole at its display precision. Cutter
+  names and switch choices that do not fit are cut short with an ellipsis and read in full on hover and focus, as
+  everywhere. The cost: at text scale 1, 20 to 24 of the 64 form sections put their labels above their controls in English
+  and 21 to 25 in Italian; at 400 none do in English and one does in Italian. The numbers are in the
+  [session log](../devlog/sprint-workspace-foundations/forms.md#inspector-width-proof).
 - **Q4. Who runs the audit's flows.** Answered: an agent measures every flow and the maintainer times F1 and F2
   ([how](workspace-flows.md#running-the-flows-as-the-audit)). Nobody new to the program takes part, so the first-click and
   discovery measures are not evidence.

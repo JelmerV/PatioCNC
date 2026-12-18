@@ -30,7 +30,6 @@ pub(super) fn clean(s: &str) -> String {
     s.replace('″', "\"")
 }
 
-pub(super) const DIRS: &[(&str, &str)] = &[("climb", n_("Climb")), ("conv", n_("Conventional"))];
 pub(super) const ZEROS: &[(&str, &str)] = &[
     ("ll", n_("Lower-left")),
     ("lr", n_("Lower-right")),
@@ -61,49 +60,6 @@ pub fn label_of(opts: &[(&str, &str)], v: &str) -> String {
 
 pub(super) fn tool_pd_of(tools: &[patiocnc_core::model::Tool], id: &str) -> Option<f64> {
     tools.iter().find(|t| t.id == id).map(|t| t.pd)
-}
-
-/// Little up/down arrows (a spin button) for whole-number fields. Returns true when a value changed.
-pub(super) fn spin_arrows(ui: &mut Ui, v: &mut f64, lo: f64, hi: f64) -> bool {
-    let h = ui.spacing().interact_size.y;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, h), egui::Sense::hover());
-    let mut changed = false;
-    for (k, up) in [(0, true), (1, false)] {
-        let r = egui::Rect::from_min_size(
-            rect.min + egui::vec2(0.0, k as f32 * h / 2.0),
-            egui::vec2(16.0, h / 2.0),
-        );
-        let resp = ui.interact(r, ui.scope_id().with(("spin", k)), egui::Sense::click());
-        let enabled = if up { *v < hi } else { *v > lo };
-        if resp.hovered() && enabled {
-            ui.painter().rect_filled(
-                r.shrink(1.0),
-                crate::theme::radius::S,
-                ui.visuals().widgets.hovered.bg_fill,
-            );
-        }
-        let col = if enabled {
-            ui.visuals().text_color()
-        } else {
-            ui.visuals().weak_text_color().gamma_multiply(0.5)
-        };
-        let c = r.center();
-        let d = if up { -1.0_f32 } else { 1.0 };
-        ui.painter().add(egui::Shape::convex_polygon(
-            vec![
-                c + egui::vec2(-3.5, -d * 1.5),
-                c + egui::vec2(3.5, -d * 1.5),
-                c + egui::vec2(0.0, d * 2.0),
-            ],
-            col,
-            egui::Stroke::NONE,
-        ));
-        if resp.clicked() && enabled {
-            *v = (*v + if up { 1.0 } else { -1.0 }).clamp(lo, hi);
-            changed = true;
-        }
-    }
-    changed
 }
 
 #[track_caller]
@@ -197,18 +153,6 @@ pub(super) fn combo_w2(
         }
     }
     (ch, r.response.rect)
-}
-
-pub(super) fn combo_w(
-    ui: &mut Ui,
-    w: f32,
-    id: &str,
-    cur: &mut String,
-    opts: &[(&str, &str)],
-    prefix: &str,
-    tip: &str,
-) -> bool {
-    combo_w2(ui, w, id, cur, opts, prefix, tip).0
 }
 
 pub fn right_panel(ui: &mut Ui, app: &mut App) {

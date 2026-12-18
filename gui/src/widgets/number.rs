@@ -90,6 +90,8 @@ pub mod drawn {
         /// The whole field and the part left of the arrows the text belongs in.
         pub field: Rect,
         pub text_area: Rect,
+        /// What the text is clipped to.
+        pub clip: Rect,
         /// Where the text was drawn, its words and its font size.
         pub rect: Rect,
         pub text: String,
@@ -102,6 +104,7 @@ pub mod drawn {
         ctx: &egui::Context,
         field: Rect,
         text_area: Rect,
+        clip: Rect,
         g: &egui::Galley,
         at: Pos2,
     ) {
@@ -113,6 +116,7 @@ pub mod drawn {
         let t = Text {
             field,
             text_area,
+            clip,
             rect: Rect::from_min_size(at, g.size()),
             text: g.text().to_string(),
             size,

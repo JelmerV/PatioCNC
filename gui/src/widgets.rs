@@ -882,25 +882,14 @@ fn num_impl(
             },
         )
     };
+    let at = egui::pos2(
+        text_rect.max.x - number::TEXT_PAD - g.size().x,
+        rect.center().y - g.size().y / 2.0,
+    );
+    let painter = ui.painter().with_clip_rect(rect);
     #[cfg(test)]
-    number::drawn::push(
-        ui.ctx(),
-        rect,
-        text_rect,
-        &g,
-        egui::pos2(
-            text_rect.max.x - number::TEXT_PAD - g.size().x,
-            rect.center().y - g.size().y / 2.0,
-        ),
-    );
-    ui.painter().with_clip_rect(rect).galley(
-        egui::pos2(
-            text_rect.max.x - number::TEXT_PAD - g.size().x,
-            rect.center().y - g.size().y / 2.0,
-        ),
-        g,
-        col,
-    );
+    number::drawn::push(ui.ctx(), rect, text_rect, painter.clip_rect(), &g, at);
+    painter.galley(at, g, col);
     let _ = text;
     resp
 }

@@ -57,7 +57,7 @@ pub fn shown(ui: &Ui, kind: FieldKind) -> Option<Shown> {
                 frac: inch && widgets::fractions(ui),
             }
         }
-        FieldKind::Angle { min, max } => plain(min, max, 1),
+        FieldKind::Angle { min, max } => plain(min, max, 2),
         FieldKind::Count { min, max } => plain(min as f64, max as f64, 0),
         FieldKind::Percent { min, max } | FieldKind::Seconds { min, max } => plain(min, max, 2),
         _ => return None,
@@ -117,12 +117,20 @@ pub fn need_width(ui: &Ui, kind: FieldKind, v: f64) -> f32 {
         }
         out
     };
-    let digits = |x: f64| (x.abs().max(1.0).log10().floor() as usize + 1).min(MAX_DIGITS);
+    // an open limit (no maximum) counts as the most digits measured
+    let digits = |x: f64| {
+        if x.is_finite() {
+            (x.abs().max(1.0).log10().floor() as usize + 1).min(MAX_DIGITS)
+        } else {
+            MAX_DIGITS
+        }
+    };
     let shown_v = v / s.unit_mm.unwrap_or(1.0);
-    let mut texts = vec![
-        widgets::number::text(shown_v, s.dec, s.frac),
-        widgets::number::text(s.lo, s.dec, s.frac),
-    ];
+    let mut texts: Vec<String> = [shown_v, s.lo]
+        .into_iter()
+        .filter(|x| x.is_finite())
+        .map(|x| widgets::number::text(x, s.dec, s.frac))
+        .collect();
     let wide = digits(s.hi.abs().max(s.lo.abs()));
     texts.extend(fill(digits(s.hi), false));
     if s.lo < 0.0 {
@@ -154,4 +162,4 @@ pub fn number(ui: &mut Ui, width: f32, kind: FieldKind, v: &mut f64) -> Response
 }
 
 #[cfg(test)]
-pub(super) mod tests;
+pub(crate) mod tests;

@@ -17,6 +17,8 @@ The three steps, menus, panels, layers and clamps, preferences, messages and upd
   selection to its operations.
 - To change stock thickness, click the job card at the top of the navigator. Job setup also contains machine,
   zero, material, appearance and clamps. Selecting a shape in Design brings its settings back.
+  From any step, press Ctrl+K and choose **Change stock**. In Export, **Back to summary** returns to the
+  export tabs. Review the updated toolpaths after changing the setup.
 - A keyboard shortcuts reference (Help menu or F1).
 - Menus: Draw lists every drawing tool with its key (V, N, L, R, E, P, D, T, X); Modify holds what changes the selected shapes (Mirror, Align, Array and copy, Nest, then Offset, Fillet and chamfer, Combine, then Finger joint and Clean up), and its rows say why they are greyed out when you hover them; Generate makes something new (Box, Relief from shapes, Surface the stock, sample projects). The toolbar buttons are shortcuts to the same tools, and the Fillet button is always there, greyed out until the selection has a corner.
 - The 2D toolbar is in groups (Select and Edit points | drawing tools | Combine, Align, Fillet, Offset, Array and copy | Undo and Redo); in a narrow window it wraps between groups, never inside one. Offset and Array and copy are toolbar buttons too (also in the Edit menu), greyed out until something is selected.

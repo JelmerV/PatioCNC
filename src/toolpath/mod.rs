@@ -131,9 +131,13 @@ impl Output {
         let n = new.len();
         self.lines.splice(at..at, new);
         self.source.splice(at..at, std::iter::repeat_n(None, n));
-        // a note's line (1-based) at or after the insertion point moves with its text
-        for c in self.notes.iter_mut().filter_map(|n| n.ctx.as_deref_mut()) {
+        // a note's line (1-based) at or after the insertion point moves with its text, and so does the number its sentence quotes
+        for note in &mut self.notes {
+            let Some(c) = note.ctx.as_deref_mut() else {
+                continue;
+            };
             if let Some(l) = c.line.as_mut().filter(|l| **l > at) {
+                note.text = renumber(&note.text, *l, *l + n);
                 *l += n;
             }
         }
@@ -1416,5 +1420,41 @@ pub(crate) mod tests {
             e.troch
         );
         assert_eq!(path.end, e.cur);
+    }
+}
+
+/// `text` with its first number that is exactly `old` (a whole run of digits) written as `new`: the line a note's sentence quotes
+/// comes before any other number in it ("G-code line 12: …"), in every language. Unchanged when it has no such number.
+pub(crate) fn renumber(text: &str, old: usize, new: usize) -> String {
+    let want = old.to_string();
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if !b[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        if text[start..i] == want {
+            return format!("{}{new}{}", &text[..start], &text[i..]);
+        }
+    }
+    text.to_string()
+}
+
+#[cfg(test)]
+mod renumber_tests {
+    #[test]
+    fn only_the_whole_number_is_renumbered() {
+        use super::renumber;
+        assert_eq!(
+            renumber("⚠ G-code line 5: S0 (15 more lines)", 5, 8),
+            "⚠ G-code line 8: S0 (15 more lines)"
+        );
+        assert_eq!(renumber("riga 15 e 5", 5, 7), "riga 15 e 7");
+        assert_eq!(renumber("no number", 5, 7), "no number");
     }
 }

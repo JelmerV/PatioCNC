@@ -302,8 +302,11 @@ pub enum Diag {
     NoTool,
     /// A cutting operation with a pen.
     PenCannotCut,
-    /// A cutting tool, depth or feed that is not a positive number.
+    /// A cutting tool's diameter, pass depth, stepover, feed or plunge that is not a positive number (after the operation's custom
+    /// feeds).
     CutValues,
+    /// An operation depth that is not a positive number.
+    Depth,
 }
 
 impl Diag {
@@ -326,6 +329,7 @@ impl Diag {
                 &n,
             ),
             Diag::CutValues => tr_f("Operation {n}: check tool, depth and feed values", &n),
+            Diag::Depth => tr_f("Operation {n}: check the depth", &n),
         }
     }
 }
@@ -435,8 +439,10 @@ fn cut(
         None => (main.clone(), String::new()),
     };
     let t = &tool;
-    if !(t.dia > 0.0 && p.depth > 0.0 && t.pd > 0.0 && t.so > 0.0 && t.feed > 0.0 && t.plunge > 0.0)
-    {
+    if !(p.depth > 0.0) {
+        return Err(vec![Diag::Depth]);
+    }
+    if !(t.dia > 0.0 && t.pd > 0.0 && t.so > 0.0 && t.feed > 0.0 && t.plunge > 0.0) {
         return Err(vec![Diag::CutValues]);
     }
     Ok(CommonCutSettings {

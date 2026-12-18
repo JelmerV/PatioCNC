@@ -528,3 +528,46 @@ fn a_group_whose_column_shrinks_lays_itself_out_again() {
     let seq: Vec<bool> = (0..5).map(|_| frame("B")).collect();
     assert!(!seq[4], "and then it is settled {seq:?}");
 }
+
+/// A group whose widest section is gone (not just narrower) is laid out again with the sections that are left: no section of
+/// it can tell within the frame, so the end of the frame does.
+#[test]
+fn a_group_whose_widest_section_goes_lays_itself_out_again() {
+    let ctx = styled(11.0 * 96.0 / 72.0);
+    let group = egui::Id::unique("card_gone");
+    let (mut a, mut b) = (1.0, 2.0);
+    let mut t = 0.0;
+    let mut frame = |both: bool| {
+        t += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 600.0))),
+            time: Some(t),
+            ..Default::default()
+        };
+        let out = crate::headless::run_ui(&ctx, input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                Section::new("one")
+                    .group(group)
+                    .number("a", "A", LENGTH, &mut a)
+                    .show(ui);
+                if both {
+                    Section::new("two")
+                        .group(group)
+                        .number("b", "Pneumatically", LENGTH, &mut b)
+                        .show(ui);
+                }
+            });
+        });
+        out.viewport_output[&egui::ViewportId::ROOT].repaint_delay == std::time::Duration::ZERO
+    };
+    for _ in 0..4 {
+        frame(true);
+    }
+    assert!(!frame(true), "a settled group asks for no frame");
+    assert!(
+        frame(false),
+        "the column of the section that went is let go in the next frame"
+    );
+    let seq: Vec<bool> = (0..5).map(|_| frame(false)).collect();
+    assert!(!seq[4], "and then it is settled {seq:?}");
+}

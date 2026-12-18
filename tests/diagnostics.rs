@@ -85,6 +85,35 @@ fn cached_generation_gives_the_same_diagnostics() {
     }
 }
 
+/// A depth that is not positive is the operation's own depth row, not its tool: the refusal says so and leads there; a tool's
+/// numbers lead to the tool.
+#[test]
+fn a_zero_depth_leads_to_the_depth_and_a_bad_tool_to_the_tool() {
+    let mut d = project("two_ops_toolchange");
+    d.ops[1].p.depth = 0.0;
+    let n = failure(&d);
+    assert_eq!(n.code, NoteCode::CutValues);
+    assert_eq!(n.text, "Operation 2: check the depth");
+    assert_eq!(
+        n.remedy(),
+        Remedy::Setting {
+            op: Some(1),
+            setting: Setting::Depth
+        }
+    );
+    let mut d = project("two_ops_toolchange");
+    let id = d.ops[1].p.tool.clone();
+    d.tools.iter_mut().find(|t| t.id == id).unwrap().feed = 0.0;
+    let n = failure(&d);
+    assert_eq!(n.code, NoteCode::CutValues);
+    assert_eq!(n.context().setting, None);
+    assert!(
+        matches!(n.remedy(), Remedy::Tool { .. }),
+        "{:?}",
+        n.remedy()
+    );
+}
+
 /// An operation without a tool stops the generation with a coded failure about that operation's tool row; the sentence is the one
 /// it has always been.
 #[test]
@@ -599,9 +628,27 @@ fn a_hazard_line_follows_lines_inserted_before_it() {
         "{}",
         o.lines[before - 1]
     );
+    let text_of = |o: &patiocnc_core::toolpath::Output| {
+        o.notes
+            .iter()
+            .find(|n| n.code == NoteCode::ReadbackNoSpeed)
+            .map(|n| n.text.clone())
+            .unwrap()
+    };
+    assert!(
+        text_of(&o).contains(&format!("line {before}:")),
+        "{}",
+        text_of(&o)
+    );
     o.insert_lines(0, vec!["(a)".into(), "(b)".into()]);
     let after = line_of(&o);
     assert_eq!(after, before + 2);
+    // the sentence names the line as exported too
+    assert!(
+        text_of(&o).contains(&format!("line {after}:")),
+        "{}",
+        text_of(&o)
+    );
     assert!(o.lines[after - 1].contains("M03"), "{}", o.lines[after - 1]);
     // a line inserted after it leaves it where it is
     let end = o.lines.len();

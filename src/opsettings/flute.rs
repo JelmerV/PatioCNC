@@ -28,8 +28,8 @@ pub struct FluteSettings {
 }
 
 /// The settings of a Flute: `p` as authored, `tools` held to `env.limits`. The refusals are a cutting kind's (no tool, a pen), and
-/// [`Diag::CutValues`] when the tool's diameter, pass depth, feed or plunge (after its custom feeds) or the depth is not positive:
-/// a flute needs no stepover.
+/// [`Diag::Depth`] when the depth is not positive, [`Diag::CutValues`] when the tool's diameter, pass depth, feed or plunge (after its
+/// custom feeds) is not: a flute needs no stepover.
 pub(super) fn resolve(
     p: &OpParams,
     tools: &OpTools,
@@ -45,7 +45,10 @@ pub(super) fn resolve(
         None => (main.clone(), String::new()),
     };
     let t = &tool;
-    if !(t.dia > 0.0 && common.depth > 0.0 && t.pd > 0.0 && t.feed > 0.0 && t.plunge > 0.0) {
+    if !(common.depth > 0.0) {
+        return Err(vec![Diag::Depth]);
+    }
+    if !(t.dia > 0.0 && t.pd > 0.0 && t.feed > 0.0 && t.plunge > 0.0) {
         return Err(vec![Diag::CutValues]);
     }
     let flute = p.flute.clone().unwrap_or_default();

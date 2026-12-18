@@ -652,3 +652,41 @@ fn a_card_longer_than_the_window_fails_the_proof() {
         short.failures
     );
 }
+
+/// The Export step's right panel (its Export, G-code and Notes tabs) at the inspector widths and every text scale, in English
+/// (the operation card above covers the languages): nothing leaves the panel and no text is cut by its clip.
+#[test]
+fn the_export_panel_fits_the_inspector() {
+    use crate::app::{ExportTab, Step};
+    let mut bad = vec![];
+    for tab in [ExportTab::Export, ExportTab::Gcode, ExportTab::Notes] {
+        for &w in &WIDTHS {
+            for scale in SCALES {
+                let mut a = app(profile, false, 10.5, false, false);
+                a.ui.step = Step::Export;
+                a.ui.export_tab = tab;
+                let m = measure(&mut a, FONT_1 * scale, w, &[], false);
+                // the buttons sit at the panel's bottom, so its text always reaches it; the G-code view scrolls both ways, so
+                // its lines run past its clip on purpose
+                let code = |f: &str| {
+                    let t = f.trim_start_matches('"');
+                    t.starts_with(['(', '%', ';'])
+                        || (t.starts_with(|c: char| c.is_ascii_uppercase())
+                            && t[1..].starts_with(|c: char| c.is_ascii_digit() || c == '-'))
+                };
+                for f in m.failures {
+                    if f.starts_with("the card's text reaches")
+                        || (tab == ExportTab::Gcode
+                            && (code(&f) || f.starts_with("a shape"))
+                            && (f.contains("is cut by its clip")
+                                || f.contains("leaves the inspector")))
+                    {
+                        continue;
+                    }
+                    bad.push(format!("{tab:?} {w} ×{scale}: {f}"));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

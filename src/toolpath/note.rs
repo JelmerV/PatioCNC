@@ -449,8 +449,8 @@ pub struct Context {
     pub shapes: Vec<ObjectId>,
     /// A place, mm, stock coordinates (x, y from the work origin of the stock, z up from its top).
     pub at: Option<[f64; 3]>,
-    /// A 1-based line of the G-code text as it is now: `Output::insert_lines` moves it with its line. The sentence may quote the
-    /// line before a header was put in front (a known gap, see the session log).
+    /// A 1-based line of the G-code text as it is now: `Output::insert_lines` moves it with its line, and the number the sentence
+    /// quotes with it.
     pub line: Option<usize>,
     /// An index into `Output.program.events`.
     pub event: Option<usize>,

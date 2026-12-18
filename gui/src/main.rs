@@ -403,15 +403,19 @@ impl App {
         let (fit_left, fit_right) = self.ui.place_panels(ctx, width);
         // An action in a panel or canvas may request a different panel for next frame.
         let overlay = self.ui.overlay();
+        // a floating panel covers only what the docked panels leave: a docked inspector stays live beside it
+        let mut beside_docked = workspace;
         if fit_left {
             let r = self.show_left(root);
             tour::note(ctx, "left", r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
+            beside_docked.min.x = beside_docked.min.x.max(r.response.rect.max.x);
         }
         if fit_right {
             let r = self.show_right(root);
             tour::note(ctx, "right", r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
+            beside_docked.max.x = beside_docked.max.x.min(r.response.rect.min.x);
         }
         egui::Panel::bottom("toolbar")
             .frame(bar_frame(ctx, self.ui.theme.header()))
@@ -495,7 +499,7 @@ impl App {
                 }
             });
         if let Some(overlay) = overlay {
-            self.panel_over_canvas(ctx, workspace, overlay);
+            self.panel_over_canvas(ctx, beside_docked, overlay);
         }
         // the status bar's hint and pointer position, now that the views have answered this frame's input
         panels::status::fill(ctx, self);

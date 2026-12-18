@@ -183,8 +183,9 @@ impl App {
             Side::Left => panel.set_width(width),
             Side::Right => panel.min.x = panel.max.x - width,
         }
-        // The transparent remainder consumes a dismissal click before it can draw or select.
-        // Leave the header live so a single click switches directly between panels.
+        // The transparent remainder consumes a dismissal click before it can draw or select. `workspace` is what the docked
+        // panels leave, so a docked inspector stays live beside the floating panel; the header stays live too, so a single
+        // click switches directly between panels.
         let dismiss = egui::Area::new(overlay_id())
             .fixed_pos(workspace.min)
             .movable(false)
@@ -454,6 +455,37 @@ mod tests {
         rig.escape();
         assert!(!rig.app.ui.win.checks);
         assert_eq!(rig.visible(), (true, false));
+    }
+
+    /// With the inspector docked and the project panel floating, the inspector stays live: the floating panel's dismissal layer
+    /// covers only the drawing, so a click or a scroll there reaches the inspector and the floating panel stays open.
+    #[test]
+    fn the_docked_inspector_stays_live_beside_a_floating_panel() {
+        for (width, scale) in [(960., 1.), (1354., 1.25)] {
+            let mut rig = Rig::new(width, scale);
+            rig.click(rig.header().left.unwrap().center());
+            assert_eq!(rig.visible(), (true, true), "{width} at {scale}");
+            assert!(
+                rig.app.ui.overlay().is_some(),
+                "the project panel floats at {width}"
+            );
+            let inspector = egui::pos2(width - crate::right_w(&rig.ctx) / 2.0, 320.);
+            let overlay = egui::Id::unique("panel_overlay");
+            assert_ne!(
+                rig.ctx.layer_id_at(inspector).map(|l| l.id),
+                Some(overlay),
+                "the floating panel's layer covers the docked inspector at {width}"
+            );
+            rig.click(inspector);
+            assert_eq!(
+                rig.visible(),
+                (true, true),
+                "a click in the inspector keeps the floating panel"
+            );
+            // the drawing still closes it
+            rig.click(egui::pos2(width * 0.5, 320.));
+            assert_eq!(rig.visible(), (false, true));
+        }
     }
 
     #[test]

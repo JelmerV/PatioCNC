@@ -905,6 +905,7 @@
   "The G-code units are set by the machine, not here.": "De machine bepaalt de eenheden voor G-code.",
   "The PatioCNC colours: petrol and jade on calm neutral surfaces": "De PatioCNC-kleuren: petrol en jade op rustige, neutrale vlakken",
   "The accent colour of the desktop on grey surfaces, like other apps of the desktop": "De accentkleur van het bureaublad op grijze vlakken, zoals in andere apps",
+  "The checks could not run. They run again after the next change.": "De controles konden niet worden uitgevoerd. Ze worden na de volgende wijziging opnieuw uitgevoerd.",
   "The default machine and the tools of the current library are replaced.": "De standaardmachine en de gereedschappen in de huidige bibliotheek worden vervangen.",
   "The drawing is empty": "De tekening is leeg",
   "The file exceeds the 128 MiB import limit.": "Het bestand overschrijdt de importlimiet van 128 MiB.",
@@ -1213,6 +1214,7 @@
   "{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size).": "{pre}{n} gat(en) zijn breder dan het gereedschap en krijgen dus de maat van het gereedschap (gebruik Gat frezen om ze op maat te frezen).",
   "{pre}{n} manual tabs are not on the outline, skipped.": "{pre}{n} handmatige brug buiten de contour overgeslagen.|{pre}{n} handmatige bruggen buiten de contour overgeslagen.",
   "{pre}{n} shape(s) are not circles; skipped (Bore cuts circles only).": "{pre}{n} vorm(en) zijn geen cirkels; overgeslagen (Gat frezen freest alleen cirkels).",
+  "{step} — {tip} ({keys})": "{step} — {tip} ({keys})",
   "← Back": "← Terug",
   "● Now": "● Nu",
   "⚠ in use": "⚠ in gebruik"

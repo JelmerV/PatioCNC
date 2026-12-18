@@ -1,0 +1,3 @@
+{"session":{"schema":1,"run":11,"date":20261218,"version":"0.8.0","os":"linux","arch":"x86_64","renderer":"gpu","language":"en","units":"mm","scale_pct":100}}
+{"t":90000000,"e":"action","action":"Fit","surface":"menu","refused":false}
+{"t":90001000,"e":"end","active_ms":3000}

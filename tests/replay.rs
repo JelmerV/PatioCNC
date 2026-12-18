@@ -280,3 +280,241 @@ fn the_summary_at_the_top_is_comments_only_and_changes_nothing_else() {
         assert!(common::replay_problems(&d, &parts[0].out, Units::Metric).is_empty());
     }
 }
+
+/// The adapter from a project to the neutral replay input, field by field against the project itself (not through the adapter),
+/// so a crossed or dropped field fails here.
+#[test]
+fn context_from_project_maps_every_field() {
+    use patiocnc_core::opkind::OpKind;
+    use patiocnc_core::post::Dialect;
+    use patiocnc_core::replay::{context_from_project, OpTools, StockFrame, XyZero, ZZero};
+    use patiocnc_core::verify::Dwell;
+
+    let mut d = sample("two_ops_toolchange");
+    d.stock.w = 210.0;
+    d.stock.h = 160.0;
+    d.stock.t = 13.0;
+    d.stock.zr = "ur".into();
+    d.stock.zm = "table".into();
+    d.stock.zh = 31.0;
+    // a relief with a roughing tool and a detail tool: the three roles of an operation
+    d.ops[0].p.kind = OpKind::Relief;
+    d.ops[0].p.tool2 = Some("tmve317ucjjb".into());
+    d.ops[0].p.rest = Some("tmve317ucph7".into());
+    let m = d.machine.get_or_insert_with(Default::default);
+    m.accel = Some(250.0);
+    m.rate = Some(3000.0);
+    let ctx = context_from_project(&d);
+    assert_eq!(
+        ctx.stock,
+        StockFrame {
+            width_mm: 210.0,
+            height_mm: 160.0,
+            thickness_mm: 13.0,
+            xy_zero: XyZero::UpperRight,
+            z_zero: ZZero::Height,
+            z_height_mm: 31.0,
+        }
+    );
+    assert_eq!(
+        ctx.op_tools,
+        [
+            OpTools {
+                main: "1/8″ flat end mill".into(),
+                second: Some("6 mm flat end mill".into()),
+                detail: Some("1/8″ flat end mill".into()),
+            },
+            OpTools {
+                main: "6 mm flat end mill".into(),
+                second: None,
+                detail: None,
+            },
+        ]
+    );
+    assert_eq!((ctx.rapid_mm_min, ctx.tsc), (2000.0, 1.2));
+    assert_eq!(ctx.rates, [3000.0; 3]);
+    let motion = ctx.motion.expect("an acceleration gives motion limits");
+    assert_eq!(motion.accel, [250.0; 3]);
+    assert_eq!(ctx.dwell, Dwell::Seconds, "GRBL dwells in seconds");
+
+    let mut marlin = sample("outside_holes");
+    marlin.machine.get_or_insert_with(Default::default).post = Some(Dialect::Marlin.post_ref());
+    assert_eq!(context_from_project(&marlin).dwell, Dwell::Milliseconds);
+    // the TX-35 post cannot dwell: that is said, not rounded to seconds
+    assert_eq!(
+        context_from_project(&sample("tx35_two_tools")).dwell,
+        Dwell::None
+    );
+    // no machine: the defaults, and no motion limits
+    let mut bare = sample("outside_holes");
+    bare.machine = None;
+    let ctx = context_from_project(&bare);
+    assert!(ctx.motion.is_none());
+    assert_eq!(ctx.rates, [f64::INFINITY; 3]);
+}
+
+/// Every XY and Z zero the project can name reaches the replay as its own place; unknown values keep the project's own fallback
+/// (lower-left, a height above the bottom).
+#[test]
+fn the_adapter_gives_every_stock_zero_its_place() {
+    use patiocnc_core::replay::{context_from_project, XyZero, ZZero};
+    let mut d = sample("outside_holes");
+    for (zr, want) in [
+        ("ll", XyZero::LowerLeft),
+        ("lr", XyZero::LowerRight),
+        ("ul", XyZero::UpperLeft),
+        ("ur", XyZero::UpperRight),
+        ("c", XyZero::Center),
+        ("xx", XyZero::LowerLeft),
+    ] {
+        d.stock.zr = zr.into();
+        assert_eq!(context_from_project(&d).stock.xy_zero, want, "{zr}");
+    }
+    for (zm, want) in [
+        ("top", ZZero::Top),
+        ("h", ZZero::Height),
+        ("table", ZZero::Height),
+    ] {
+        d.stock.zm = zm.into();
+        assert_eq!(context_from_project(&d).stock.z_zero, want, "{zm}");
+    }
+}
+
+/// A context typed out by hand, with no project in sight, replays the generator's text exactly as the project's replay does.
+#[test]
+fn a_hand_built_context_replays_like_the_project() {
+    use patiocnc_core::replay::{
+        replay_with_context, OpTools, ReplayContext, StockFrame, XyZero, ZZero,
+    };
+    use patiocnc_core::verify::Dwell;
+
+    let d = sample("two_ops_toolchange");
+    let out = generate(&d, Units::Metric).unwrap();
+    let ctx = ReplayContext {
+        stock: StockFrame {
+            width_mm: 200.0,
+            height_mm: 150.0,
+            thickness_mm: 12.0,
+            xy_zero: XyZero::LowerLeft,
+            z_zero: ZZero::Top,
+            z_height_mm: 0.0,
+        },
+        rapid_mm_min: 2000.0,
+        tsc: 1.2,
+        rates: [f64::INFINITY; 3],
+        motion: None,
+        dwell: Dwell::Seconds,
+        op_tools: vec![
+            OpTools {
+                main: "1/8″ flat end mill".into(),
+                ..Default::default()
+            },
+            OpTools {
+                main: "6 mm flat end mill".into(),
+                ..Default::default()
+            },
+        ],
+    };
+    let by_hand = replay_with_context(&out.lines, &ctx);
+    let project = replay(&out.lines, &d);
+    assert!(!by_hand.moves.is_empty());
+    assert_eq!(by_hand.moves.len(), project.moves.len());
+    for (i, (a, b)) in by_hand.moves.iter().zip(&project.moves).enumerate() {
+        assert_eq!(
+            (a.from, a.to, a.cut, a.stop, a.pass, a.op, a.role, a.lap),
+            (b.from, b.to, b.cut, b.stop, b.pass, b.op, b.role, b.lap),
+            "move {i}"
+        );
+        assert_eq!(a.dt.to_bits(), b.dt.to_bits(), "move {i} dt");
+        assert_eq!(a.feed.to_bits(), b.feed.to_bits(), "move {i} feed");
+    }
+    assert_eq!(by_hand.info, project.info);
+    assert_eq!(by_hand.unknown, project.unknown);
+}
+
+#[test]
+fn independent_replay_respects_dwell_units_stock_frames_and_tool_roles() {
+    use patiocnc_core::replay::{
+        replay_with_context, OpTools, ReplayContext, StockFrame, XyZero, ZZero,
+    };
+    use patiocnc_core::verify::Dwell;
+
+    let lines: Vec<String> = [
+        "(Operation 1: relief)",
+        "(Tool: 3 mm ball)",
+        "G21 G90 G0 Z5",
+        "M3 S12000",
+        "G4 P2000",
+        "G0 X10 Y20",
+        "G1 Z-2 F400",
+        "(Tool 2: 6 mm flat)",
+        "G1 X20 Y20 F800",
+        "(Tool: 1 mm detail)",
+        "G1 X25 Y20 F500",
+        "M5",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+
+    let base_ctx = ReplayContext {
+        stock: StockFrame {
+            width_mm: 200.0,
+            height_mm: 100.0,
+            thickness_mm: 18.0,
+            xy_zero: XyZero::Center,
+            z_zero: ZZero::Height,
+            z_height_mm: 0.0,
+        },
+        dwell: Dwell::Milliseconds,
+        op_tools: vec![OpTools {
+            main: "3 mm ball".into(),
+            second: Some("6 mm flat".into()),
+            detail: Some("1 mm detail".into()),
+        }],
+        ..ReplayContext::default()
+    };
+
+    let ms = replay_with_context(&lines, &base_ctx);
+    let wait_ms = ms
+        .info
+        .iter()
+        .find_map(|i| match i.kind {
+            Kind::Wait(s) => Some(s),
+            _ => None,
+        })
+        .expect("ms dwell recorded");
+    assert!(
+        (wait_ms - 2.0).abs() < 1e-9,
+        "expected 2.0 s, got {wait_ms}"
+    );
+
+    let sec = replay_with_context(
+        &lines,
+        &ReplayContext {
+            dwell: Dwell::Seconds,
+            ..base_ctx.clone()
+        },
+    );
+    let wait_sec = sec
+        .info
+        .iter()
+        .find_map(|i| match i.kind {
+            Kind::Wait(s) => Some(s),
+            _ => None,
+        })
+        .expect("sec dwell recorded");
+    assert!(
+        (wait_sec - 2000.0).abs() < 1e-9,
+        "expected 2000.0 s, got {wait_sec}"
+    );
+
+    // Center XY zero shifts X by +100 and Y by +50; bottom Z zero subtracts thickness 18 from Z.
+    let cuts: Vec<_> = ms.moves.iter().filter(|m| m.cut).collect();
+    assert_eq!(cuts.len(), 3);
+    assert!((cuts[0].to[0] - 110.0).abs() < 1e-6 && (cuts[0].to[1] - 70.0).abs() < 1e-6);
+    assert!((cuts[0].to[2] - (-20.0)).abs() < 1e-6);
+    assert_eq!(cuts[0].role, ToolRole::Main);
+    assert_eq!(cuts[1].role, ToolRole::Second);
+    assert_eq!(cuts[2].role, ToolRole::Detail);
+}

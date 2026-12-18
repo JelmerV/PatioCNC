@@ -5,6 +5,9 @@
 //! - `src/persist.rs`: the atomic writer itself.
 //! - `src/bin/patio-i18n.rs`: maintainer-only locale extraction tool.
 //! - `gui/src/recovery.rs` lock file (`lock_path`): OS advisory lock, never holds user data.
+//! - `gui/src/usage/journal.rs` day file (`append`): the usage journal is append-only by design. Rewriting
+//!   up to 50 MB atomically every few minutes would cost more than the record is worth, and the reader counts
+//!   a torn last line as one bad line ([usage plan](../docs/plans/usage.md)).
 
 use std::path::{Path, PathBuf};
 
@@ -297,6 +300,13 @@ fn direct_writes_in(rel: &str, src: &str) -> Vec<(usize, &'static str)> {
         if rel == "gui/src/recovery.rs" && stmt.contains("lock_path") {
             continue;
         }
+        // Allowlist: append-only usage journal day file
+        if rel == "gui/src/usage/journal.rs"
+            && stmt.contains(".append(true)")
+            && !stmt.contains(".truncate(")
+        {
+            continue;
+        }
         hits.push((line_of(pos), "OpenOptions(write)"));
     }
 
@@ -309,6 +319,14 @@ fn all_direct_writes() -> Vec<String> {
     let mut files = Vec::new();
     collect_rs(&r.join("src"), &mut files);
     collect_rs(&r.join("gui/src"), &mut files);
+    // the workspace's other crates (patio-verify) may not write files either
+    collect_rs(&r.join("crates"), &mut files);
+    assert!(
+        files
+            .iter()
+            .any(|f| f.starts_with(r.join("crates/patio-verify/src"))),
+        "patio-verify is scanned"
+    );
     files.sort();
     let mut found = Vec::new();
     for f in files {

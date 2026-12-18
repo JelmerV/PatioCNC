@@ -97,6 +97,14 @@ fn every_compat_marker_has_a_row_in_legacy_md_and_every_row_a_marker() {
     let mut files = Vec::new();
     rust_files(&root().join("src"), &mut files);
     rust_files(&root().join("gui/src"), &mut files);
+    // the workspace's other crates (patio-verify): a compat rule there must be marked like one in core
+    rust_files(&root().join("crates"), &mut files);
+    assert!(
+        files
+            .iter()
+            .any(|f| f.starts_with(root().join("crates/patio-verify/src"))),
+        "patio-verify is scanned"
+    );
     for f in files {
         let text = std::fs::read_to_string(&f).unwrap();
         let rel = f.strip_prefix(root()).unwrap().display().to_string();

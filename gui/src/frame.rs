@@ -26,7 +26,7 @@ impl Placement {
     }
 }
 
-fn overlay_id() -> egui::Id {
+pub(crate) fn overlay_id() -> egui::Id {
     egui::Id::unique("panel_overlay")
 }
 
@@ -176,10 +176,10 @@ impl App {
         ctx: &egui::Context,
         workspace: Rect,
         (step, side): (Step, Side),
-    ) {
+    ) -> Option<(Side, Rect)> {
         let open = Some((step, side));
         if step != self.ui.step || self.ui.placement.open != open {
-            return;
+            return None;
         }
         let width = match side {
             Side::Left => crate::left_w(ctx),
@@ -191,8 +191,9 @@ impl App {
             Side::Left => panel.set_width(width),
             Side::Right => panel.min.x = panel.max.x - width,
         }
-        // The transparent remainder consumes a dismissal click before it can draw or select.
-        // Leave the header live so a single click switches directly between panels.
+        // The transparent remainder consumes a dismissal click before it can draw or select. `workspace` is what the docked
+        // panels leave, so a docked inspector stays live beside the floating panel; the header stays live too, so a single
+        // click switches directly between panels.
         let dismiss = egui::Area::new(overlay_id())
             .fixed_pos(workspace.min)
             .movable(false)
@@ -232,6 +233,7 @@ impl App {
         if dismiss && self.ui.placement.open == open && !crate::widgets::any_popup_open(ctx) {
             self.ui.placement.open = None;
         }
+        Some((side, panel))
     }
 }
 
@@ -616,6 +618,37 @@ mod tests {
         assert_eq!(rig.visible(), (true, false));
     }
 
+    /// With the inspector docked and the project panel floating, the inspector stays live: the floating panel's dismissal layer
+    /// covers only the drawing, so a click or a scroll there reaches the inspector and the floating panel stays open.
+    #[test]
+    fn the_docked_inspector_stays_live_beside_a_floating_panel() {
+        for (width, scale) in [(960., 1.), (1354., 1.25)] {
+            let mut rig = Rig::new(width, scale);
+            rig.click(rig.header().left.unwrap().center());
+            assert_eq!(rig.visible(), (true, true), "{width} at {scale}");
+            assert!(
+                rig.app.ui.overlay().is_some(),
+                "the project panel floats at {width}"
+            );
+            let inspector = egui::pos2(width - crate::right_w(&rig.ctx) / 2.0, 320.);
+            let overlay = egui::Id::unique("panel_overlay");
+            assert_ne!(
+                rig.ctx.layer_id_at(inspector).map(|l| l.id),
+                Some(overlay),
+                "the floating panel's layer covers the docked inspector at {width}"
+            );
+            rig.click(inspector);
+            assert_eq!(
+                rig.visible(),
+                (true, true),
+                "a click in the inspector keeps the floating panel"
+            );
+            // the drawing still closes it
+            rig.click(egui::pos2(width * 0.5, 320.));
+            assert_eq!(rig.visible(), (false, true));
+        }
+    }
+
     #[test]
     fn tab_enters_the_on_demand_panel_instead_of_the_docked_inspector() {
         let mut rig = Rig::new(960., 1.);
@@ -648,6 +681,51 @@ mod tests {
             rig.click(rig.header().export.center());
             assert!(rig.app.ui.win.export || rig.app.ui.win.export_warn);
         }
+    }
+
+    /// A panel toggle run from a step without that panel (View menu, palette) goes to the step that has it and opens it,
+    /// rather than flipping a preference nobody can see.
+    #[test]
+    fn panel_toggles_switch_to_the_step_that_has_the_panel() {
+        let mut rig = Rig::new(680., 1.);
+        rig.app.ui.step = Step::Export;
+        rig.settle();
+        rig.app
+            .run_action(&rig.ctx, crate::app::actions::ActionId::ShowLeft);
+        rig.settle();
+        assert_eq!(rig.app.ui.step, Step::Design);
+        assert_eq!(rig.visible(), (true, false));
+        rig.app
+            .run_action(&rig.ctx, crate::app::actions::ActionId::ShowRight);
+        rig.settle();
+        assert_eq!(rig.app.ui.step, Step::Operations);
+        assert_eq!(rig.visible(), (false, true));
+    }
+
+    #[test]
+    fn a_click_on_the_status_bar_closes_the_overlay_and_keeps_the_selection() {
+        let mut rig = Rig::new(680., 1.);
+        let first = rig.app.doc.data().loops[0].id;
+        rig.app.doc.set_selection([first].into_iter().collect());
+        rig.click(rig.header().left.unwrap().center());
+        assert_eq!(rig.visible(), (true, false));
+        rig.click(egui::pos2(rig.width * 0.5, 636.));
+        assert_eq!(rig.visible(), (false, false));
+        assert!(rig.app.doc.selection().contains(&first));
+    }
+
+    #[test]
+    fn opening_a_header_menu_keeps_the_overlay() {
+        let mut rig = Rig::new(680., 1.);
+        rig.click(rig.header().left.unwrap().center());
+        assert_eq!(rig.visible(), (true, false));
+        let header = rig.header();
+        let menu = header
+            .burger
+            .or(header.menus)
+            .expect("the menus or their ☰ button are in the header");
+        rig.click(menu.center());
+        assert_eq!(rig.visible(), (true, false));
     }
 
     #[test]

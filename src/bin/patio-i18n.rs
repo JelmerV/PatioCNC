@@ -13,7 +13,7 @@ use std::path::PathBuf;
 fn main() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let found = scan(&root, &["src", "gui/src"]);
+    let found = scan(&root, &["src", "crates/patio-verify/src", "gui/src"]);
     let read = |code: &str| -> HashMap<String, String> {
         let p = root.join("locales").join(format!("{code}.json"));
         std::fs::read_to_string(&p)

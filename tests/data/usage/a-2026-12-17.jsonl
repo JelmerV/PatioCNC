@@ -1,0 +1,4 @@
+{"session":{"schema":1,"run":11,"date":20261217,"version":"0.8.0","os":"linux","arch":"x86_64","renderer":"gpu","language":"en","units":"mm","scale_pct":100}}
+{"t":500,"e":"action","action":"Fit","surface":"shortcut","refused":true}
+{"t":600,"e":"message","level":"warning","action":"Fit"}
+{"t":1000,"e":"slow_frame","ms":80,"step":"design","view3d":false,"shapes":2}

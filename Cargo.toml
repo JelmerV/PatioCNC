@@ -9,13 +9,14 @@ description = "PatioCNC core: project model, geometry and G-code generation"
 autotests = false
 
 [workspace]
-members = ["gui"]
+members = ["crates/patio-verify", "gui"]
 # Plain cargo commands in the root (`cargo test --test integration golden::`, `cargo check`) select the whole workspace, so the
 # dependencies get the same features as in `cargo test --workspace` and the app, and nothing is built twice. `-p patiocnc-core`
 # still builds the core alone, with fewer dependency features: a second build of part of the dependencies and of the core.
-default-members = [".", "gui"]
+default-members = [".", "crates/patio-verify", "gui"]
 
 [dependencies]
+patio-verify = { path = "crates/patio-verify" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
 i_overlay = "9.2"

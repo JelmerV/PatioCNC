@@ -10,35 +10,7 @@
 use crate::model::OpParams;
 use crate::opkind::OpKind;
 
-/// One of an operation's (up to) three tools. The discriminant is the tool's slot within its operation (`index`), the same order
-/// the generator's resolved tools and the simulation's three slots per operation use.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[repr(u8)]
-pub enum ToolRole {
-    /// The operation's tool (`tool`).
-    #[default]
-    Main = 0,
-    /// The second tool: the flat end mill of an inlay, plug, relief roughing or V-carve flat clearing (`tool2`), or the cleanup
-    /// cutter of a pocket (`rest`).
-    Second = 1,
-    /// The third tool: the small ball nose that finishes the detail of a relief (`rest`).
-    Detail = 2,
-}
-
-impl ToolRole {
-    /// Every role, in slot order.
-    pub const ALL: [ToolRole; 3] = [ToolRole::Main, ToolRole::Second, ToolRole::Detail];
-
-    /// The tool's slot within its operation: 0, 1 or 2.
-    pub const fn index(self) -> usize {
-        self as usize
-    }
-
-    /// The id of the tool this role names in an operation with settings `p`, when the operation's kind has one ([`ToolRoles`]).
-    pub fn tool_id(self, p: &OpParams) -> Option<&str> {
-        ToolRoles::of(p).id(self)
-    }
-}
+pub use patio_verify::role::ToolRole;
 
 /// Which tool fills each of an operation's roles: the one resolver of `tool`, `tool2` and `rest` by kind. The generator resolves
 /// an operation's tools from it (`toolpath::input`), and the checks, the simulation, the summary, the file split, the export review
@@ -143,15 +115,6 @@ mod tests {
     use crate::shapes::default_op_params;
 
     #[test]
-    fn every_role_has_its_own_slot() {
-        assert_eq!(ToolRole::ALL.map(ToolRole::index), [0, 1, 2]);
-        assert_eq!(ToolRole::default(), ToolRole::Main);
-        // one byte, like the flags it replaces in the move record
-        assert_eq!(std::mem::size_of::<ToolRole>(), 1);
-        assert_eq!(std::mem::size_of::<Option<ToolRole>>(), 1);
-    }
-
-    #[test]
     fn each_role_names_the_tool_its_kind_uses() {
         let mut p = default_op_params("t1");
         p.tool2 = Some("t2".into());
@@ -189,9 +152,9 @@ mod tests {
                 ("t1", second, detail),
                 "{kind:?}"
             );
-            assert_eq!(ToolRole::Main.tool_id(&p), Some("t1"), "{kind:?}");
-            assert_eq!(ToolRole::Second.tool_id(&p), second.id(), "{kind:?}");
-            assert_eq!(ToolRole::Detail.tool_id(&p), detail, "{kind:?}");
+            assert_eq!(r.id(ToolRole::Main), Some("t1"), "{kind:?}");
+            assert_eq!(r.id(ToolRole::Second), second.id(), "{kind:?}");
+            assert_eq!(r.id(ToolRole::Detail), detail, "{kind:?}");
             assert_eq!(
                 r.ids().collect::<Vec<_>>(),
                 std::iter::once("t1")
@@ -208,8 +171,9 @@ mod tests {
         p.kind = OpKind::Relief;
         p.rest = None;
         p.tool2 = None;
-        assert_eq!(ToolRole::Second.tool_id(&p), None);
-        assert_eq!(ToolRole::Detail.tool_id(&p), None);
+        let r = ToolRoles::of(&p);
+        assert_eq!(r.id(ToolRole::Second), None);
+        assert_eq!(r.id(ToolRole::Detail), None);
     }
 
     /// A V-carve's clearing tool is its second tool whether or not a flat depth is set (the strategy says to set one), but it is

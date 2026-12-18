@@ -44,17 +44,25 @@ fn boundary_problems(json: &str) -> Vec<String> {
     }
     for target in verify["targets"].as_array().into_iter().flatten() {
         let kinds = target["kind"].as_array().into_iter().flatten();
-        if kinds.filter_map(|k| k.as_str()).any(|k| k == "custom-build") {
+        if kinds
+            .filter_map(|k| k.as_str())
+            .any(|k| k == "custom-build")
+        {
             problems.push(
-                "patio-verify has a build script: it could copy core's sources into the crate".into(),
+                "patio-verify has a build script: it could copy core's sources into the crate"
+                    .into(),
             );
         }
     }
-    let by_path = core["dependencies"].as_array().into_iter().flatten().any(|d| {
-        d["name"].as_str() == Some("patio-verify")
-            && d["kind"].is_null()
-            && d["path"].as_str().is_some()
-    });
+    let by_path = core["dependencies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|d| {
+            d["name"].as_str() == Some("patio-verify")
+                && d["kind"].is_null()
+                && d["path"].as_str().is_some()
+        });
     if !by_path {
         problems.push("patiocnc-core does not depend on patio-verify by path".into());
     }
@@ -65,7 +73,13 @@ fn boundary_problems(json: &str) -> Vec<String> {
 fn patio_verify_depends_on_nothing_and_core_depends_on_it() {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let out = std::process::Command::new(cargo)
-        .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+        ])
         .current_dir(root())
         .output()
         .expect("cargo runs");
@@ -97,12 +111,14 @@ fn workspace(verify_deps: &str, verify_targets: &str, core_deps: &str) -> String
     )
 }
 
-const CORE_OK: &str =
-    r#"{"name": "patio-verify", "kind": null, "path": "/w/crates/patio-verify", "rename": null, "target": null}"#;
+const CORE_OK: &str = r#"{"name": "patio-verify", "kind": null, "path": "/w/crates/patio-verify", "rename": null, "target": null}"#;
 
 #[test]
 fn the_boundary_check_names_every_way_to_break_it() {
-    assert_eq!(boundary_problems(&workspace("", "", CORE_OK)), Vec::<String>::new());
+    assert_eq!(
+        boundary_problems(&workspace("", "", CORE_OK)),
+        Vec::<String>::new()
+    );
     let one = |deps: &str, targets: &str, core: &str| {
         let p = boundary_problems(&workspace(deps, targets, core));
         assert_eq!(p.len(), 1, "{p:?}");

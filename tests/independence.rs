@@ -308,11 +308,14 @@ fn inclusion_violations(src: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (n, line) in code.lines().enumerate() {
         let squeezed: String = line.chars().filter(|c| !c.is_whitespace()).collect();
-        let include = squeezed.match_indices("include!").any(|(i, _)| {
-            !squeezed[..i].chars().next_back().is_some_and(ident)
-        });
+        let include = squeezed
+            .match_indices("include!")
+            .any(|(i, _)| !squeezed[..i].chars().next_back().is_some_and(ident));
         if squeezed.contains("#[path=") || include {
-            out.push((n + 1, lines.get(n).map_or(String::new(), |l| l.trim().to_string())));
+            out.push((
+                n + 1,
+                lines.get(n).map_or(String::new(), |l| l.trim().to_string()),
+            ));
         }
     }
     out
@@ -326,9 +329,18 @@ fn the_lint_finds_source_compiled_in_without_a_dependency() {
             .map(|(n, _)| n)
             .collect::<Vec<_>>()
     };
-    assert_eq!(lines("#[path = \"../../../src/post/text.rs\"]\nmod t;"), [1]);
-    assert_eq!(lines("fn f() {}\ninclude!(\"../../../src/toolpath/geom.rs\");"), [2]);
-    assert_eq!(lines("include ! (concat!(env!(\"OUT_DIR\"), \"/core.rs\"));"), [1]);
+    assert_eq!(
+        lines("#[path = \"../../../src/post/text.rs\"]\nmod t;"),
+        [1]
+    );
+    assert_eq!(
+        lines("fn f() {}\ninclude!(\"../../../src/toolpath/geom.rs\");"),
+        [2]
+    );
+    assert_eq!(
+        lines("include ! (concat!(env!(\"OUT_DIR\"), \"/core.rs\"));"),
+        [1]
+    );
     for ok in [
         "const T: &str = include_str!(\"../../../tests/data/x.nc\");",
         "const B: &[u8] = include_bytes!(\"x.bin\");",
@@ -372,7 +384,9 @@ fn the_readers_reach_neither_the_generator_nor_the_posts() {
             bad.push(format!("{file}:{line}: references patiocnc_core: {text}"));
         }
         for (line, text) in inclusion_violations(&src) {
-            bad.push(format!("{file}:{line}: compiles another file's source in: {text}"));
+            bad.push(format!(
+                "{file}:{line}: compiles another file's source in: {text}"
+            ));
         }
     }
 

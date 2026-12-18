@@ -2041,6 +2041,7 @@
   "The box is too short for dividers.": "",
   "The box is too small for this material.": "",
   "The box must be at least {v} mm in every direction for {t} mm material.": "",
+  "The checks could not run. They run again after the next change.": "",
   "The colour as #RRGGBB. Type or paste one here.": "",
   "The colour of the ink: shown in the 3D preview and next to the pen in the lists. It does not change the G-code": "",
   "The colour of this layer's shapes while they are not in an operation": "",

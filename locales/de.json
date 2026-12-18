@@ -898,6 +898,7 @@
   "The G-code units are set by the machine, not here.": "Die Maschine bestimmt die G-Code-Einheiten.",
   "The PatioCNC colours: petrol and jade on calm neutral surfaces": "Die PatioCNC-Farben: Petrol und Jade auf ruhigen, neutralen Flächen",
   "The accent colour of the desktop on grey surfaces, like other apps of the desktop": "Die Akzentfarbe des Desktops auf grauen Flächen wie in anderen Desktop-Apps",
+  "The checks could not run. They run again after the next change.": "Die Prüfungen konnten nicht laufen. Sie laufen nach der nächsten Änderung erneut.",
   "The default machine and the tools of the current library are replaced.": "Die Standardmaschine und die Werkzeuge der aktuellen Bibliothek werden ersetzt.",
   "The drawing is empty": "Die Zeichnung ist leer",
   "The file exceeds the 128 MiB import limit.": "Die Datei überschreitet das Importlimit von 128 MiB.",

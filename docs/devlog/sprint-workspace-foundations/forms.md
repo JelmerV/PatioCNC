@@ -138,7 +138,7 @@ Newest last. Each entry names the commit it is about.
   `DocMemos`, keyed by edit, toolpath and checks versions, pending and failed). Warnings count once checked for the
   toolpath on screen (main piece only); a failed generation makes every operation with something to cut an Error (the
   message names no operation yet), one without shapes says Nothing to cut. `blocks_export` returns false: no finding
-  blocks export (maintainer decision; R4.1 may add a rule). Tests: `cards::rows_tests` (3, among them
+  blocks export (maintainer decision; R4.1 may add a rule). Tests: `cards::tests::rows` (3, among them
   `card_rows_follow_the_core_table` over every fixture case), `panels::opstate::tests` (5). Gallery: *Operation card*.
 
 ## Inspector width proof

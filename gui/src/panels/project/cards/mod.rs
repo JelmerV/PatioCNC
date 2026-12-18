@@ -19,8 +19,6 @@ mod bore;
 mod feeds;
 mod picture_relief;
 mod rows;
-#[cfg(test)]
-mod rows_tests;
 mod sections;
 #[cfg(test)]
 mod tests;

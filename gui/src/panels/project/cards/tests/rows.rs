@@ -1,7 +1,7 @@
 //! The card draws the rows the core's table gives (`opkind::visible`, `opkind::folded`, `opkind::why_off`,
 //! `opkind::advanced_on`), for every kind and every case recorded in `tests/data/op_card_rows.json` (`tests/opkind_cards.rs`
 //! checks the table against the same file), and it draws them in the order of the core's sections (`opkind::section`).
-use super::{show_card_body, CardCtx};
+use super::super::{show_card_body, CardCtx};
 use crate::panels::project::CARD_ROWS;
 use eframe::egui;
 use patiocnc_core::model::{OpParams, Operation, Tool};
@@ -17,20 +17,27 @@ fn fixture() -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// The main tool of the fixture's cases (as `tests/opkind_cards.rs` has it).
-fn main_tool(k: OpKind) -> &'static str {
-    match k {
-        OpKind::VCarve | OpKind::Photo | OpKind::Inlay | OpKind::Plug => "v60",
-        OpKind::Relief => "b6",
-        OpKind::Draw => "pen",
-        _ => "f6",
-    }
+/// The main tool of the fixture's cases by kind name (as `tests/opkind_cards.rs` has it): v60 for vcarve, photo, inlay and
+/// plug, b6 for relief, pen for draw, else f6.
+fn main_tool(kind: &str) -> &'static str {
+    [
+        ("vcarve", "v60"),
+        ("photo", "v60"),
+        ("inlay", "v60"),
+        ("plug", "v60"),
+        ("relief", "b6"),
+        ("draw", "pen"),
+    ]
+    .iter()
+    .find(|(n, _)| *n == kind)
+    .map_or("f6", |(_, t)| t)
 }
 
 /// The operation of a fixture entry.
 pub(super) fn params(e: &Value) -> OpParams {
-    let k = OpKind::parse(e["kind"].as_str().unwrap()).expect("a known kind");
-    let mut p = patiocnc_core::shapes::default_op_params(main_tool(k));
+    let name = e["kind"].as_str().unwrap();
+    let k = OpKind::parse(name).expect("a known kind");
+    let mut p = patiocnc_core::shapes::default_op_params(main_tool(name));
     p.kind = k;
     let mut v = serde_json::to_value(&p).unwrap();
     for (key, val) in e["set"].as_object().unwrap() {
@@ -84,7 +91,7 @@ pub(super) fn draw(ctx: &egui::Context, p: &OpParams, tools: &[Tool], adv: bool)
         op_notes: &[],
     };
     CARD_ROWS.with(|r| *r.borrow_mut() = Default::default());
-    super::HEADINGS.with(|h| h.borrow_mut().clear());
+    super::super::HEADINGS.with(|h| h.borrow_mut().clear());
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -105,7 +112,7 @@ pub(super) fn draw(ctx: &egui::Context, p: &OpParams, tools: &[Tool], adv: bool)
         rows,
         off,
         n_on,
-        headings: super::HEADINGS.with(|h| h.borrow().clone()),
+        headings: super::super::HEADINGS.with(|h| h.borrow().clone()),
     }
 }
 
@@ -186,7 +193,7 @@ fn the_card_draws_its_rows_in_section_order_under_their_headings() {
             let at: Vec<Section> = d
                 .rows
                 .iter()
-                .map(|&s| super::sections::drawn_in(&p, s))
+                .map(|&s| super::super::sections::drawn_in(&p, s))
                 .collect();
             if at.windows(2).any(|w| w[0] > w[1]) {
                 bad.push(format!(
@@ -230,11 +237,11 @@ fn the_advanced_switch_counts_the_options_on_and_shows_them_in_their_section() {
     let d = draw(&ctx, &p, &tools, false);
     assert_eq!(d.n_on, 2);
     assert_eq!(
-        super::advanced::toggle_text(false, d.n_on),
+        super::super::advanced::toggle_text(false, d.n_on),
         "Advanced options (2 on)"
     );
     assert_eq!(
-        super::advanced::toggle_text(true, d.n_on),
+        super::super::advanced::toggle_text(true, d.n_on),
         "Advanced options"
     );
     assert!(d.headings.contains(&Section::Machine));

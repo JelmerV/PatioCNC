@@ -2,7 +2,7 @@
 
 [Package contract](../../plans/native-curves-work.md#cv1a--native-contour-math).
 
-New module `curve` (`src/curve/`), local commits `8ed9b10` and `4bff629` on the session branch.
+New module `curve` (`src/curve/`), PR #229.
 
 - **First review** (fresh read-only context, `8ed9b10`): request changes. Blocking: `Contour::length` had no total work
   bound (depth 40 per cubic, tolerance split by count). Fixed in `4bff629` with a global budget of 2^20 pieces, refining the
@@ -15,4 +15,7 @@ New module `curve` (`src/curve/`), local commits `8ed9b10` and `4bff629` on the 
   (projection, intersection, join, handle rules) remain owed.
 - **Evidence on `4bff629`:** `cargo test --lib curve::` 20 passed; `cargo clippy --lib --tests -- -D warnings` clean;
   `cargo test --test integration arch` 115 passed (on `8ed9b10`); docs and size checks clean. Not run: the full workspace
-  gate (nextest, workspace clippy, goldens); no CI, since nothing could be pushed. No golden or existing code path changed.
+  gate (nextest, workspace clippy, goldens); CI runs on the PR. No golden or existing code path changed.
+- **Exact-head review** (fresh context, `0ce6c99`): request changes. Blocking: `bounds` looped without end on an
+  unvalidated arc with a zero or non-finite bulge (`arc_axis_params` was bounded by its output count only). Fixed with a
+  fixed iteration count and a finiteness guard; `length` now refuses a non-finite result instead of returning `Ok(NaN)`.

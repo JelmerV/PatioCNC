@@ -1,22 +1,44 @@
-//! The independence rule (`docs/architecture/cam.md`): `verify`, `replay` and `crosscheck` read the final G-code text and share no code with
-//! `toolpath` or the posts, so a mistake in the generator or a post cannot hide itself in the check or the 3D preview. This test reads
-//! their source and fails on any path into `crate::toolpath` or `crate::post`, naming the file and the line: in a `use` line, inside a
-//! `use crate::{…}` group, or written out in the code (`crate::toolpath::num(…)`). The names the crate root re-exports from either module
-//! (`crate::generate`, `crate::Output`, read from `src/lib.rs`) count as paths into it. Comments and the text of strings are not code.
+//! The independence rule (`docs/architecture/cam.md`): `verify`, `replay`, `crosscheck`, and the read-side `summary` inspect the final
+//! G-code text on their own and share no code with `toolpath`, `post`, or the `patiocnc-core` facade, so a mistake in the generator or a
+//! post cannot hide itself in the check or the 3D preview.
 //!
-//! What they may use: `crosscheck` gets the program's events (`crate::program`) and reads with `verify`; `replay` builds the move record
-//! from `moves`, which is checked here too, so that neutral module stays free of both.
+//! Independence is enforced at two layers:
+//! 1. **Compile-time crate boundary (`crates/patio-verify`)**: checked against `cargo metadata --format-version 1 --locked --offline` so
+//!    `patio-verify` stays a zero-dependency leaf crate with no direct or transitive normal/build/dev edge to `patiocnc-core`,
+//!    `patiocnc-gui`, or any generation/post/geometry crate, while `patiocnc-core` depends one-way on `patio-verify`.
+//! 2. **Source-level lint**: scans every `.rs` file under `crates/patio-verify/src` and the core facade wrappers (`CORE_FACADES`) for any
+//!    path into `crate::toolpath`, `crate::post`, root re-exports from them, or `patiocnc_core` inside `patio-verify`.
 
-/// The files that read the text on their own, and the neutral module they build on.
-const READERS: [&str; 5] = [
-    "crates/patio-verify/src/verify.rs",
-    "crates/patio-verify/src/replay.rs",
-    "crates/patio-verify/src/crosscheck.rs",
-    "crates/patio-verify/src/moves.rs",
-    "crates/patio-verify/src/summary.rs",
+/// The independent verification crate source tree (scanned recursively, including unit tests).
+const VERIFY_CRATE_SRC: &str = "crates/patio-verify/src";
+/// Thin core facade modules that wrap or re-export `patio_verify` and must stay free of `toolpath` and `post`.
+const CORE_FACADES: [&str; 5] = [
+    "src/verify.rs",
+    "src/replay.rs",
+    "src/crosscheck.rs",
+    "src/moves.rs",
+    "src/program.rs",
 ];
 /// The modules they must not reach.
 const FORBIDDEN: [&str; 2] = ["toolpath", "post"];
+/// Crates that `patio-verify` must never reach directly or transitively (normal, build, or dev).
+const FORBIDDEN_CRATES: [&str; 15] = [
+    "patiocnc-core",
+    "patiocnc-gui",
+    "rhai",
+    "toml",
+    "i_overlay",
+    "usvg",
+    "ttf-parser",
+    "visioncortex",
+    "image",
+    "boostvoronoi",
+    "zip",
+    "rayon",
+    "serde",
+    "serde_json",
+    "sys-locale",
+];
 
 fn ident(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -269,6 +291,31 @@ fn violations(src: &str, reexports: &[String]) -> Vec<(usize, String)> {
     out
 }
 
+/// Every place in `src` where an external crate identifier `crate_name` appears in code (catching `use patiocnc_core`,
+/// `patiocnc_core::...`, `extern crate patiocnc_core`, while ignoring comments, strings, and longer identifiers).
+fn external_crate_violations(src: &str, crate_name: &str) -> Vec<(usize, String)> {
+    let code = code_only(src);
+    let lines: Vec<&str> = src.lines().collect();
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(k) = code[from..].find(crate_name) {
+        let pos = from + k;
+        from = pos + crate_name.len();
+        if code[..pos].chars().next_back().is_some_and(ident)
+            || code[from..].chars().next().is_some_and(ident)
+        {
+            continue;
+        }
+        let n = code[..pos].matches('\n').count();
+        out.push((
+            n + 1,
+            lines.get(n).map_or(String::new(), |l| l.trim().to_string()),
+        ));
+    }
+    out.dedup();
+    out
+}
+
 fn root() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -277,27 +324,57 @@ fn root() -> std::path::PathBuf {
 fn the_readers_reach_neither_the_generator_nor_the_posts() {
     let reexports = root_reexports(&std::fs::read_to_string(root().join("src/lib.rs")).unwrap());
     let mut bad = Vec::new();
-    for reader in READERS {
-        let path = root().join(reader);
+
+    let verify_dir = root().join(VERIFY_CRATE_SRC);
+    assert!(
+        verify_dir.is_dir(),
+        "{VERIFY_CRATE_SRC}: not found (moved? update VERIFY_CRATE_SRC)"
+    );
+    let verify_files = rust_files(&verify_dir);
+    assert!(
+        verify_files.len() >= 10,
+        "only {} files in {VERIFY_CRATE_SRC}: expected full patio-verify crate sources",
+        verify_files.len()
+    );
+    for f in verify_files {
+        let file = f.strip_prefix(root()).unwrap().display().to_string();
+        let src = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert!(
+            src.contains("fn ") || src.contains("struct ") || src.contains("pub mod "),
+            "{file} holds no code: is {VERIFY_CRATE_SRC} out of date?"
+        );
+        for (line, text) in violations(&src, &reexports) {
+            bad.push(format!("{file}:{line}: {text}"));
+        }
+        for (line, text) in external_crate_violations(&src, "patiocnc_core") {
+            bad.push(format!("{file}:{line}: references patiocnc_core: {text}"));
+        }
+    }
+
+    for facade in CORE_FACADES {
+        let path = root().join(facade);
         assert!(
             path.is_file(),
-            "{reader}: not found (renamed? update READERS)"
+            "{facade}: not found (renamed? update CORE_FACADES)"
         );
         for f in rust_files(&path) {
             let file = f.strip_prefix(root()).unwrap().display().to_string();
             let src = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("{file}: {e}"));
             assert!(
-                src.contains("fn ") || src.contains("struct "),
-                "{file} holds no code: is READERS out of date?"
+                src.contains("fn ")
+                    || src.contains("struct ")
+                    || src.contains("pub use patio_verify::"),
+                "{file} holds no code or re-export: is CORE_FACADES out of date?"
             );
             for (line, text) in violations(&src, &reexports) {
                 bad.push(format!("{file}:{line}: {text}"));
             }
         }
     }
+
     assert!(bad.is_empty(),
-        "these read the G-code text on their own and must share no code with `toolpath` or the posts (docs/architecture/cam.md, the independence \
-         rule); write what they need in the module itself, or move plain data to a neutral module such as `moves`:\n{}", bad.join("\n"));
+        "these read the G-code text on their own and must share no code with `toolpath`, `post`, or `patiocnc_core` (docs/architecture/cam.md, the independence \
+         rule); write what they need in `patio-verify`, or move plain data to a neutral module such as `moves`:\n{}", bad.join("\n"));
 }
 
 #[test]
@@ -467,4 +544,356 @@ fn the_strategies_posts_and_readers_never_see_parts_or_arrays() {
         .len(),
         2
     );
+}
+
+#[test]
+fn the_lint_rejects_patiocnc_core_references_in_verify_crate() {
+    let lines = |src: &str| {
+        external_crate_violations(src, "patiocnc_core")
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines("use patiocnc_core::toolpath;"), [1]);
+    assert_eq!(lines("use patiocnc_core;"), [1]);
+    assert_eq!(lines("extern crate patiocnc_core;"), [1]);
+    assert_eq!(
+        lines("fn f() {\n    let _ = ::patiocnc_core::generate;\n}"),
+        [2]
+    );
+    for ok in [
+        "// patiocnc_core::toolpath\nfn f() {}",
+        "//! ```compile_fail,E0432\n//! use patiocnc_core::toolpath;\n//! ```",
+        "fn f() { let s = \"patiocnc_core::post\"; }",
+        "fn patiocnc_core_helper() {} fn my_patiocnc_core() {}",
+    ] {
+        assert!(
+            external_crate_violations(ok, "patiocnc_core").is_empty(),
+            "{ok:?}"
+        );
+    }
+}
+
+/// Validates a `cargo metadata --format-version 1` JSON document against the compile-time
+/// independence boundary of `patio-verify`:
+/// - `patio-verify` and `patiocnc-core` must both be workspace members.
+/// - `patiocnc-core` must depend one-way on `patio-verify`.
+/// - `patio-verify` must have zero manifest dependencies (normal, build, or dev) and an empty
+///   resolved dependency closure, reaching none of `FORBIDDEN_CRATES` directly or transitively.
+fn check_metadata_graph(json: &str) -> Result<(), Vec<String>> {
+    use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+    let meta: serde_json::Value = match serde_json::from_str(json) {
+        Ok(v) => v,
+        Err(e) => return Err(vec![format!("invalid cargo metadata JSON: {e}")]),
+    };
+
+    let mut errors = Vec::new();
+    let workspace_members: BTreeSet<&str> = meta["workspace_members"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str())
+        .collect();
+
+    let mut id_to_name: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut packages_by_name: BTreeMap<&str, &serde_json::Value> = BTreeMap::new();
+    for pkg in meta["packages"].as_array().into_iter().flatten() {
+        if let (Some(id), Some(name)) = (pkg["id"].as_str(), pkg["name"].as_str()) {
+            id_to_name.insert(id, name);
+            if workspace_members.contains(id) {
+                packages_by_name.insert(name, pkg);
+            }
+        }
+    }
+
+    let Some(verify_pkg) = packages_by_name.get("patio-verify").copied() else {
+        return Err(vec![
+            "workspace member `patio-verify` not found in cargo metadata".into(),
+        ]);
+    };
+    let verify_id = verify_pkg["id"].as_str().unwrap_or("");
+
+    let Some(core_pkg) = packages_by_name.get("patiocnc-core").copied() else {
+        return Err(vec![
+            "workspace member `patiocnc-core` not found in cargo metadata".into(),
+        ]);
+    };
+    let core_id = core_pkg["id"].as_str().unwrap_or("");
+
+    // 1. Check declared manifest dependencies of `patio-verify` across ALL kinds (normal, build, dev).
+    for dep in verify_pkg["dependencies"].as_array().into_iter().flatten() {
+        let name = dep["name"].as_str().unwrap_or("<unknown>");
+        let kind = dep["kind"].as_str().unwrap_or("normal");
+        if FORBIDDEN_CRATES.contains(&name) {
+            errors.push(format!(
+                "patio-verify manifest declares forbidden {kind} dependency `{name}`"
+            ));
+        } else {
+            errors.push(format!(
+                "patio-verify manifest declares unapproved {kind} dependency `{name}` (must stay zero-dependency)"
+            ));
+        }
+    }
+
+    // 2. Build resolve graph adjacency map (`pkg_id -> Vec<(dep_id, kind)>`).
+    let mut nodes: BTreeMap<&str, &serde_json::Value> = BTreeMap::new();
+    for node in meta["resolve"]["nodes"].as_array().into_iter().flatten() {
+        if let Some(id) = node["id"].as_str() {
+            nodes.insert(id, node);
+        }
+    }
+
+    let Some(verify_node) = nodes.get(verify_id).copied() else {
+        errors.push(format!(
+            "resolve node for `patio-verify` ({verify_id}) missing from cargo metadata"
+        ));
+        return Err(errors);
+    };
+
+    let Some(core_node) = nodes.get(core_id).copied() else {
+        errors.push(format!(
+            "resolve node for `patiocnc-core` ({core_id}) missing from cargo metadata"
+        ));
+        return Err(errors);
+    };
+
+    // 3. Verify one-way edge `patiocnc-core -> patio-verify`.
+    let core_uses_verify = core_node["deps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|d| d["pkg"].as_str() == Some(verify_id))
+        || core_node["dependencies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|d| d.as_str() == Some(verify_id));
+    if !core_uses_verify {
+        errors.push("patiocnc-core does not depend on patio-verify in resolve graph".into());
+    }
+
+    // 4. Traverse full transitive dependency closure of `patio-verify` across normal, build, and dev edges.
+    let node_edges = |node: &serde_json::Value| -> Vec<(String, String)> {
+        let mut edges = Vec::new();
+        for dep in node["deps"].as_array().into_iter().flatten() {
+            let Some(pkg) = dep["pkg"].as_str() else {
+                continue;
+            };
+            let kinds = dep["dep_kinds"].as_array();
+            if kinds.is_none_or(|k| k.is_empty()) {
+                edges.push((pkg.to_string(), "normal".to_string()));
+            } else if let Some(kinds) = kinds {
+                for dk in kinds {
+                    let kind = dk["kind"].as_str().unwrap_or("normal");
+                    edges.push((pkg.to_string(), kind.to_string()));
+                }
+            }
+        }
+        for dep in node["dependencies"].as_array().into_iter().flatten() {
+            if let Some(pkg) = dep.as_str() {
+                if !edges.iter().any(|(p, _)| p == pkg) {
+                    edges.push((pkg.to_string(), "normal".to_string()));
+                }
+            }
+        }
+        edges
+    };
+
+    let mut visited: BTreeSet<String> = BTreeSet::new();
+    let mut queue: VecDeque<(String, Vec<String>)> = VecDeque::new();
+    for (pkg, kind) in node_edges(verify_node) {
+        let name = id_to_name
+            .get(pkg.as_str())
+            .copied()
+            .unwrap_or(pkg.as_str());
+        if FORBIDDEN_CRATES.contains(&name) {
+            errors.push(format!(
+                "patio-verify directly depends ({kind}) on forbidden crate `{name}`"
+            ));
+        } else {
+            errors.push(format!(
+                "patio-verify directly depends ({kind}) on `{name}` (must stay zero-dependency)"
+            ));
+        }
+        if visited.insert(pkg.clone()) {
+            let step = format!("{name}({kind})");
+            queue.push_back((pkg, vec!["patio-verify".into(), step]));
+        }
+    }
+
+    while let Some((curr, path)) = queue.pop_front() {
+        let Some(node) = nodes.get(curr.as_str()).copied() else {
+            continue;
+        };
+        for (next, kind) in node_edges(node) {
+            let name = id_to_name
+                .get(next.as_str())
+                .copied()
+                .unwrap_or(next.as_str());
+            let mut next_path = path.clone();
+            next_path.push(format!("{name}({kind})"));
+            if FORBIDDEN_CRATES.contains(&name) {
+                errors.push(format!(
+                    "patio-verify transitively reaches forbidden crate `{name}` via {}",
+                    next_path.join(" -> ")
+                ));
+            }
+            if visited.insert(next.clone()) {
+                queue.push_back((next, next_path));
+            }
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+#[test]
+fn patio_verify_has_no_forbidden_or_external_dependencies() {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = std::process::Command::new(cargo)
+        .args(["metadata", "--format-version", "1", "--locked", "--offline"])
+        .current_dir(root())
+        .output()
+        .expect("failed to execute `cargo metadata`");
+    assert!(
+        output.status.success(),
+        "`cargo metadata` failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json = String::from_utf8(output.stdout).expect("cargo metadata output must be UTF-8");
+    if let Err(errors) = check_metadata_graph(&json) {
+        panic!(
+            "patio-verify dependency boundary violated:\n{}",
+            errors.join("\n")
+        );
+    }
+}
+
+#[test]
+fn metadata_graph_guard_rejects_forbidden_dependencies() {
+    let make = |pv_manifest_deps: &str,
+                pv_resolve_deps: &str,
+                core_resolve_deps: &str,
+                extra_pkgs: &str,
+                extra_nodes: &str| {
+        format!(
+            r#"{{
+              "workspace_members": ["pv-id", "core-id"],
+              "packages": [
+                {{"id": "pv-id", "name": "patio-verify", "dependencies": [{pv_manifest_deps}]}},
+                {{"id": "core-id", "name": "patiocnc-core", "dependencies": [{{"name": "patio-verify", "kind": null}}]}}
+                {extra_pkgs}
+              ],
+              "resolve": {{
+                "nodes": [
+                  {{"id": "pv-id", "dependencies": [], "deps": [{pv_resolve_deps}]}},
+                  {{"id": "core-id", "dependencies": [], "deps": [{core_resolve_deps}]}}
+                  {extra_nodes}
+                ]
+              }}
+            }}"#
+        )
+    };
+    let core_ok = r#"{"name": "patio_verify", "pkg": "pv-id", "dep_kinds": [{"kind": null}]}"#;
+
+    // Valid baseline: zero-dep patio-verify, one-way patiocnc-core -> patio-verify.
+    assert!(check_metadata_graph(&make("", "", core_ok, "", "")).is_ok());
+
+    // 1. Direct normal dependency patio-verify -> patiocnc-core.
+    let direct_core = make(
+        r#"{"name": "patiocnc-core", "kind": null}"#,
+        r#"{"name": "patiocnc_core", "pkg": "core-id", "dep_kinds": [{"kind": null}]}"#,
+        core_ok,
+        "",
+        "",
+    );
+    let err = check_metadata_graph(&direct_core).unwrap_err().join("\n");
+    assert!(err.contains("patiocnc-core"), "{err}");
+
+    // 2. Transitive dependency patio-verify -> helper -> patiocnc-core.
+    let transitive_core = make(
+        r#"{"name": "helper", "kind": null}"#,
+        r#"{"name": "helper", "pkg": "helper-id", "dep_kinds": [{"kind": null}]}"#,
+        core_ok,
+        r#", {"id": "helper-id", "name": "helper", "dependencies": [{"name": "patiocnc-core", "kind": null}]}"#,
+        r#", {"id": "helper-id", "dependencies": ["core-id"], "deps": [{"name": "patiocnc_core", "pkg": "core-id", "dep_kinds": [{"kind": null}]}]}"#,
+    );
+    let err = check_metadata_graph(&transitive_core)
+        .unwrap_err()
+        .join("\n");
+    assert!(
+        err.contains("transitively reaches forbidden crate `patiocnc-core`"),
+        "{err}"
+    );
+
+    // 3. Forbidden dev-dependency on patiocnc-core.
+    let dev_core = make(
+        r#"{"name": "patiocnc-core", "kind": "dev"}"#,
+        r#"{"name": "patiocnc_core", "pkg": "core-id", "dep_kinds": [{"kind": "dev"}]}"#,
+        core_ok,
+        "",
+        "",
+    );
+    let err = check_metadata_graph(&dev_core).unwrap_err().join("\n");
+    assert!(
+        err.contains("dev") && err.contains("patiocnc-core"),
+        "{err}"
+    );
+
+    // 4. Forbidden build-dependency on rhai.
+    let build_rhai = make(
+        r#"{"name": "rhai", "kind": "build"}"#,
+        r#"{"name": "rhai", "pkg": "rhai-id", "dep_kinds": [{"kind": "build"}]}"#,
+        core_ok,
+        r#", {"id": "rhai-id", "name": "rhai", "dependencies": []}"#,
+        r#", {"id": "rhai-id", "dependencies": [], "deps": []}"#,
+    );
+    let err = check_metadata_graph(&build_rhai).unwrap_err().join("\n");
+    assert!(err.contains("build") && err.contains("rhai"), "{err}");
+
+    // 5. Forbidden post/geometry crates (toml, i_overlay).
+    for crate_name in ["toml", "i_overlay"] {
+        let forbidden = make(
+            &format!(r#"{{"name": "{crate_name}", "kind": null}}"#),
+            &format!(
+                r#"{{"name": "{crate_name}", "pkg": "{crate_name}-id", "dep_kinds": [{{"kind": null}}]}}"#
+            ),
+            core_ok,
+            &format!(
+                r#", {{"id": "{crate_name}-id", "name": "{crate_name}", "dependencies": []}}"#
+            ),
+            &format!(r#", {{"id": "{crate_name}-id", "dependencies": [], "deps": []}}"#),
+        );
+        let err = check_metadata_graph(&forbidden).unwrap_err().join("\n");
+        assert!(err.contains(crate_name), "{err}");
+    }
+
+    // 6. Arbitrary external dependency violates zero-dependency invariant.
+    let arbitrary = make(
+        r#"{"name": "some-helper", "kind": null}"#,
+        r#"{"name": "some_helper", "pkg": "helper-id", "dep_kinds": [{"kind": null}]}"#,
+        core_ok,
+        r#", {"id": "helper-id", "name": "some-helper", "dependencies": []}"#,
+        r#", {"id": "helper-id", "dependencies": [], "deps": []}"#,
+    );
+    let err = check_metadata_graph(&arbitrary).unwrap_err().join("\n");
+    assert!(err.contains("zero-dependency"), "{err}");
+
+    // 7. Missing one-way edge patiocnc-core -> patio-verify.
+    let missing_edge = make("", "", "", "", "");
+    let err = check_metadata_graph(&missing_edge).unwrap_err().join("\n");
+    assert!(
+        err.contains("patiocnc-core does not depend on patio-verify"),
+        "{err}"
+    );
+
+    // 8. Missing patio-verify workspace member.
+    let missing_pkg = r#"{"workspace_members": ["core-id"], "packages": [{"id": "core-id", "name": "patiocnc-core", "dependencies": []}], "resolve": {"nodes": []}}"#;
+    let err = check_metadata_graph(missing_pkg).unwrap_err().join("\n");
+    assert!(err.contains("patio-verify"), "{err}");
 }

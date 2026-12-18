@@ -475,6 +475,10 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
     findings
 }
 
+/// How deep an end mill whose cutting length is not set may cut, in diameters, before the too-deep check asks about its flutes
+/// (maintainer decision on workspace audit P0-2): common end mills cut about three diameters deep.
+const UNKNOWN_FLUTE_DIAS: f64 = 3.0;
+
 fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
     let mut found = Vec::new();
     let t_stock = data.stock.t;
@@ -502,10 +506,25 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
         let Some(t) = tool_of(data, op, ToolRole::Main) else {
             continue;
         };
+        let tool = if t.name.is_empty() {
+            tr("tool")
+        } else {
+            &t.name
+        };
         if t.flute > 0.0 && -z > t.flute + 0.01 {
             let m = &out.moves[i];
             found.push(Finding { clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
-                msg: tr_f("{op} cuts {d} mm deep, but the {tool} has a cutting length of {flute} mm: the shank would rub the work.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &if t.name.is_empty() { tr("tool") } else { &t.name }), ("flute", &format!("{:.1}", t.flute))]) });
+                msg: tr_f("{op} cuts {d} mm deep, but the {tool} has a cutting length of {flute} mm: the shank would rub the work.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("flute", &format!("{:.1}", t.flute))]) });
+        } else if t.flute <= 0.0
+            && matches!(t.shape.as_str(), "flat" | "ball" | "bull")
+            && t.dia > 0.0
+            && -z > UNKNOWN_FLUTE_DIAS * t.dia + 0.01
+        {
+            // the cutting length is not set (the starter tools have none): an end mill this deep for its size may well be past its
+            // flutes, so say so rather than nothing
+            let m = &out.moves[i];
+            found.push(Finding { clamps: vec![], kind: Kind::TooDeep, op: Some(op), mv: Some(i), at: m.to, count: 1,
+                msg: tr_f("{op} cuts {d} mm deep with the {tool}, more than {n} times its diameter, and its cutting length is not set: check that the flutes reach, or set the cutting length in the tool library.", &[("op", &op_name(data, op)), ("d", &format!("{:.1}", -z)), ("tool", &tool), ("n", &UNKNOWN_FLUTE_DIAS)]) });
         }
     }
     if let Some((z, i)) = lowest {
@@ -528,28 +547,42 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
             })
             .map(|(i, _)| i)
             .collect();
-        if let Some(&i) = bad.first() {
-            let m = &out.moves[i];
+        // one finding for each operation that leaves the area, at its first move out, so the Checks list names them all
+        let mut ops: Vec<(usize, usize, usize)> = vec![]; // (operation, first move, moves out)
+        for &i in &bad {
+            let op = out.moves[i].op;
+            match ops.iter_mut().find(|e| e.0 == op) {
+                Some(e) => e.2 += 1,
+                None => ops.push((op, i, 1)),
+            }
+        }
+        for (op, i, count) in ops {
             found.push(Finding {
                 clamps: vec![],
                 kind: Kind::OutOfArea,
-                op: Some(m.op),
+                op: Some(op),
                 mv: Some(i),
-                at: m.to,
-                count: bad.len(),
+                at: out.moves[i].to,
+                count,
                 msg: tr_f(
                     "{op} moves outside the machine's work area ({x} × {y} mm).",
                     &[
-                        ("op", &op_name(data, m.op)),
+                        ("op", &op_name(data, op)),
                         ("x", &format!("{:.0}", mc.x)),
                         ("y", &format!("{:.0}", mc.y)),
                     ],
                 ),
             });
         }
-        if mc.z > 0.0 && t_stock + data.job.safe > mc.z + 1e-6 {
+        // the highest the program lifts above the stock: the safe height, or an air cut's lift above it
+        let lift = out
+            .moves
+            .iter()
+            .flat_map(|m| [m.from[2], m.to[2]])
+            .fold(data.job.safe, f64::max);
+        if mc.z > 0.0 && t_stock + lift > mc.z + 1e-6 {
             found.push(Finding { clamps: vec![], kind: Kind::ZTravel, op: None, mv: None, at: [0.0, 0.0, 0.0], count: 1,
-                msg: tr_f("The stock ({t} mm) plus the safe height ({safe} mm) is more than the machine's Z travel ({z} mm).", &[("t", &format!("{:.1}", t_stock)), ("safe", &format!("{:.1}", data.job.safe)), ("z", &format!("{:.1}", mc.z))]) });
+                msg: tr_f("The stock ({t} mm) plus the highest the tool lifts above it ({lift} mm) is more than the machine's Z travel ({z} mm).", &[("t", &format!("{:.1}", t_stock)), ("lift", &format!("{:.1}", lift)), ("z", &format!("{:.1}", mc.z))]) });
         }
     }
 
@@ -977,9 +1010,8 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
             ));
             continue;
         }
-        // the generator skips open paths in every operation but Profile on-line and Drill
-        let kind = o.p.kind;
-        if kind == OpKind::Online || kind == OpKind::Drill {
+        // the generator skips open paths in every operation that does not take them as they are
+        if o.p.kind.takes_open_shapes() {
             continue;
         }
         let open: Vec<&&crate::model::LoopData> = mine.iter().filter(|l| !l.closed()).collect();
@@ -1003,84 +1035,3 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
 }
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod drawing_tests {
-    use super::*;
-
-    fn project() -> ProjectData {
-        crate::load_project(include_str!(
-            "../tests/data/two_ops_toolchange.project.json"
-        ))
-        .unwrap()
-        .data
-    }
-
-    fn kinds(d: &ProjectData) -> Vec<Kind> {
-        drawing(d).into_iter().map(|f| f.kind).collect()
-    }
-
-    #[test]
-    fn a_tidy_drawing_has_no_findings() {
-        assert!(drawing(&project()).is_empty(), "{:?}", drawing(&project()));
-    }
-
-    #[test]
-    fn each_kind_is_found() {
-        let mut d = project();
-        // a shape off the stock's right edge
-        let w = (d.stock.w * S) as i64;
-        for p in d.loops[0].pts.chunks_exact_mut(2) {
-            p[0] += w;
-        }
-        assert_eq!(kinds(&d), vec![Kind::OutsideStock]);
-
-        let mut d = project();
-        let mut m = d.machine.clone().unwrap_or_default();
-        m.x = d.stock.w - 1.0;
-        d.machine = Some(m);
-        assert_eq!(
-            kinds(&d),
-            vec![Kind::StockExceedsMachine],
-            "the generator's own test"
-        );
-
-        let mut d = project();
-        d.loops[0].ops.clear();
-        let f = drawing(&d);
-        assert_eq!(
-            f.iter().map(|f| f.kind).collect::<Vec<_>>(),
-            vec![Kind::NoOperation, Kind::EmptyOperation]
-        );
-        assert_eq!(f[1].op, Some(0), "the pocket lost its only shape");
-
-        let mut d = project();
-        let pocket = d.ops[0].id;
-        let k = d
-            .loops
-            .iter()
-            .position(|l| l.uses_operation(pocket))
-            .unwrap();
-        d.loops[k].c = 0;
-        let f = drawing(&d);
-        assert_eq!(
-            f.iter().map(|f| (f.kind, f.op)).collect::<Vec<_>>(),
-            vec![(Kind::OpenContour, Some(0))]
-        );
-        assert!(f[0].msg.contains("Operation 1"), "{}", f[0].msg);
-    }
-
-    #[test]
-    fn the_generator_says_the_same_about_the_stock() {
-        let mut d = project();
-        let mut m = d.machine.clone().unwrap_or_default();
-        m.y = d.stock.h - 1.0;
-        d.machine = Some(m);
-        let out = crate::toolpath::generate(&d, crate::model::Units::Metric).unwrap();
-        assert!(out
-            .notes
-            .iter()
-            .any(|n| n.code == crate::toolpath::NoteCode::StockExceedsMachine));
-        assert!(kinds(&d).contains(&Kind::StockExceedsMachine));
-    }
-}

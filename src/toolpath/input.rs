@@ -157,7 +157,7 @@ pub fn cut_tool(t: &Tool, limits: &Limits) -> Tool {
     h
 }
 
-/// The project and machine values every operation shares: the stock's size, the job's safe height and air-cut flag, the machine's limits.
+/// The project and machine values every operation shares: the stock's size, the job's safe height, the machine's limits.
 /// Work zero, the WCS, the rapid rate and the post are the emitter's and the post's, never a strategy's.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct OpEnv {
@@ -167,24 +167,21 @@ pub struct OpEnv {
     pub stock_t: f64,
     /// The job's safe height above Z0, mm.
     pub safe: f64,
-    /// The old project-wide air-cut flag (every operation cuts in the air when it is set).
-    pub air: bool,
     pub limits: Limits,
 }
 
 impl OpEnv {
-    pub fn new(stock: &Stock, safe: f64, air: bool, machine: &Machine) -> Self {
+    pub fn new(stock: &Stock, safe: f64, machine: &Machine) -> Self {
         Self {
             stock_w: stock.w,
             stock_h: stock.h,
             stock_t: stock.t,
             safe,
-            air,
             limits: machine.limits(),
         }
     }
     pub fn of(data: &ProjectData, machine: &Machine) -> Self {
-        Self::new(&data.stock, data.job.safe, data.job.air, machine)
+        Self::new(&data.stock, data.job.safe, machine)
     }
 }
 

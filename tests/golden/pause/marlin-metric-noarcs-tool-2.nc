@@ -10,7 +10,8 @@
 ; when you are ready; the spindle starts again by itself.
 ; Cutting:                Down to Z 7 mm. 476 mm of cutting, about 46 s in all.
 ; End:                    Lifts to Z 15 mm, goes to X0 Y0.
-; Air cut (!):            Operation 3 runs 10 mm above the stock: nothing is cut.
+; Air cut (!):            Operation 3 runs lifted off the stock: its lowest move stays at least
+; 2 mm above it, so nothing is cut.
 ; File 2 of 2: 6 mm flat end mill operation 3
 ; Before you start: change to 6 mm flat end mill and touch off Z0 again.
 ; PatioCNC - Marlin (no spindle control)

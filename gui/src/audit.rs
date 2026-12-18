@@ -1,5 +1,5 @@
 //! Dialog audit: every dialog is drawn for real (in millimetres and in inches, on a roomy and on the smallest window) and checked for
-//! the faults that keep coming back: a close button that is not at the right edge of its window, a window that leaves the screen,
+//! the faults that keep coming back: a close button that is not at the right edge of its window, a window that leaves the screen or goes under the program's header,
 //! text that runs out of its window or is cut by it, and texts drawn over each other.
 use crate::app::{App, ToolWin};
 use crate::update::{Release, Status};
@@ -28,7 +28,7 @@ pub fn note(ctx: &egui::Context, n: HeaderNote) {
     });
 }
 
-fn take_notes(ctx: &egui::Context) -> Vec<HeaderNote> {
+pub(crate) fn take_notes(ctx: &egui::Context) -> Vec<HeaderNote> {
     let id = egui::Id::unique("audit_headers");
     ctx.data_mut(|d| {
         let v: Vec<HeaderNote> = d.get_temp(id).unwrap_or_default();
@@ -192,6 +192,15 @@ fn audit(label: &str, a: &mut App, screen: egui::Vec2) -> Vec<String> {
             || area.max.y > scr.max.y + 1.0
         {
             bad.push(at(format!("the window {area:?} leaves the screen")));
+        }
+        // a dialog stays below the program's header (its bounds, `csd::dialog_bounds`): one a little too tall went under it
+        // with its own header (the export window did)
+        let top = crate::csd::dialog_bounds(&ctx).min.y;
+        if n.has_header && area.min.y < top - 1.0 {
+            bad.push(at(format!(
+                "the window starts at {:.0}, under the program's header (it ends at {top:.0})",
+                area.min.y
+            )));
         }
         // the texts of this window: those clipped to something inside it
         // (the shapes come in paint order: those of the dialog follow its title)

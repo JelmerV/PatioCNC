@@ -212,6 +212,10 @@ pub enum Kind {
     TooSmall,
     Overcut,
     Setting,
+    // the order of the operations and what a Chamfer's tip runs in (`sequence`)
+    CutLoose,
+    ChamferOrder,
+    ChamferReach,
     // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
     OutsideStock,
     StockExceedsMachine,
@@ -251,6 +255,9 @@ impl Kind {
             Kind::TooSmall => tr("Shape smaller than the tool"),
             Kind::Overcut => tr("Tool cuts past the design"),
             Kind::Setting => tr("Check the settings"),
+            Kind::CutLoose => tr("Part cut loose"),
+            Kind::ChamferOrder => tr("Chamfer out of order"),
+            Kind::ChamferReach => tr("Chamfer cuts past the cleared side"),
             Kind::OutsideStock => tr("Shapes outside the stock"),
             Kind::StockExceedsMachine => tr("Stock larger than the machine"),
             Kind::NoOperation => tr("Shapes without an operation"),
@@ -462,6 +469,10 @@ pub static CHECKS: &[Check] = &[
     Check {
         id: "contacts",
         stage: Stage::Cam(contacts),
+    },
+    Check {
+        id: "sequence",
+        stage: Stage::Cam(sequence::sequence),
     },
 ];
 
@@ -1034,5 +1045,6 @@ fn inspect_drawing(d: &ProjectData) -> Vec<Finding> {
     out.extend(skipped_finding);
     out
 }
+mod sequence;
 #[cfg(test)]
 mod tests;

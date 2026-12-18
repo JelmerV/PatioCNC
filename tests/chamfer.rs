@@ -4,6 +4,7 @@
 //! the posts), the tool's path is held against the shape the test itself drew, and the replayed moves are cut into a fine
 //! height-field stock whose surface is measured across the edge.
 use crate::common::replay_problems;
+use patiocnc_core::checks::{self, Kind};
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{Operation, ProjectData};
 use patiocnc_core::opkind::OpKind;
@@ -240,4 +241,115 @@ fn warm_and_cold_agree_and_the_overrun_is_keyed() {
     let other = generate_cached(&e, Units::Metric, &cache, &Cancel::never()).unwrap();
     assert_ne!(other.lines, cold.lines);
     assert_eq!(other.lines, gen(&e).unwrap().lines);
+}
+
+// ------------------------------------------------------------------------------------------------------------- order and reach
+
+/// An operation on the rectangle (or on the circle, `hole`) of `d`, cut with the bundled `tool`, inserted at `at`.
+fn add_op(
+    d: &mut ProjectData,
+    at: usize,
+    kind: OpKind,
+    tool: &str,
+    depth: f64,
+    tabs: bool,
+    hole: bool,
+) {
+    let mut p = shapes::default_op_params(&tool_id(d, tool));
+    p.kind = kind;
+    p.depth = depth;
+    p.tabs = tabs;
+    let id = OperationId::from_wire(d.oid + 1).unwrap();
+    d.oid += 1;
+    d.ops.insert(
+        at,
+        Operation {
+            name: String::new(),
+            id,
+            p,
+        },
+    );
+    let circle = |l: &patiocnc_core::model::LoopData| l.pts.len() > 20;
+    for l in d.loops.iter_mut().filter(|l| circle(l) == hole) {
+        l.ops.push(id);
+    }
+}
+
+/// The kinds of the sequence findings (cut loose, chamfer order and reach), with the operation each is about.
+fn sequence(d: &ProjectData) -> Vec<(Kind, usize)> {
+    let out = gen(d).unwrap();
+    checks::run(d, &out)
+        .into_iter()
+        .filter(|f| {
+            matches!(
+                f.kind,
+                Kind::CutLoose | Kind::ChamferOrder | Kind::ChamferReach
+            )
+        })
+        .map(|f| (f.kind, f.op.unwrap()))
+        .collect()
+}
+
+const VBIT: &str = "90° V-bit (6 mm)";
+const MILL: &str = "6 mm flat end mill";
+
+/// C2 as the maintainer answered it: the cut that clears the side first, then the Chamfer, while tabs hold the part; a profile
+/// that cuts the part loose warns, and a Chamfer after it warns too; before it, it is the order it needs.
+#[test]
+fn a_chamfer_runs_after_the_clearing_cut_and_before_the_part_comes_loose() {
+    let chamfer = || project(VBIT, 1.0, false, None, 10.0);
+    // clear (held by tabs), then chamfer: nothing to say
+    let mut d = chamfer();
+    add_op(&mut d, 0, OpKind::Outside, MILL, 10.2, true, false);
+    assert_eq!(sequence(&d), []);
+    // the profile cuts the part loose before the chamfer
+    let mut d = chamfer();
+    add_op(&mut d, 0, OpKind::Outside, MILL, 10.2, false, false);
+    assert_eq!(sequence(&d), [(Kind::CutLoose, 0), (Kind::ChamferOrder, 1)]);
+    // the chamfer first, then the profile that cuts it loose: only the cut-loose warning
+    let mut d = chamfer();
+    add_op(&mut d, 1, OpKind::Outside, MILL, 10.2, false, false);
+    assert_eq!(sequence(&d), [(Kind::CutLoose, 1)]);
+    // the chamfer before a profile that holds the part: it should come after
+    let mut d = chamfer();
+    add_op(&mut d, 1, OpKind::Outside, MILL, 10.2, true, false);
+    assert_eq!(sequence(&d), [(Kind::ChamferOrder, 0)]);
+    // a thin skin left at the bottom holds the part too
+    let mut d = chamfer();
+    add_op(&mut d, 0, OpKind::Outside, MILL, 9.8, false, false);
+    assert_eq!(sequence(&d), []);
+}
+
+/// C1: the tool's reach beyond the edge must land where an earlier cut has cleared at least as deep as the tip goes.
+#[test]
+fn a_chamfer_reaching_into_uncleared_material_warns() {
+    // nothing clears that side
+    let d = project(VBIT, 1.0, false, None, 10.0);
+    assert_eq!(sequence(&d), [(Kind::ChamferReach, 0)]);
+    // a profile shallower than the tip
+    let mut d = project(VBIT, 1.0, false, None, 10.0);
+    add_op(&mut d, 0, OpKind::Outside, MILL, 1.0, false, false);
+    assert_eq!(sequence(&d), [(Kind::ChamferReach, 1)]);
+    // a profile whose kerf (3 mm) is narrower than the reach (2 mm wide, 1 mm overrun: 4 mm)
+    let mut d = project(VBIT, 2.0, false, None, 10.0);
+    add_op(
+        &mut d,
+        0,
+        OpKind::Outside,
+        "3 mm flat end mill",
+        10.2,
+        true,
+        false,
+    );
+    assert_eq!(sequence(&d), [(Kind::ChamferReach, 1)]);
+    // the same with a 6 mm cutter clears it
+    let mut d = project(VBIT, 2.0, false, None, 10.0);
+    add_op(&mut d, 0, OpKind::Outside, MILL, 10.2, true, false);
+    assert_eq!(sequence(&d), []);
+    // the inside of a hole: a pocket deep enough, then one too shallow for the tip
+    for (depth, want) in [(5.0, vec![]), (1.0, vec![(Kind::ChamferReach, 1)])] {
+        let mut d = project(VBIT, 1.0, true, None, 10.0);
+        add_op(&mut d, 0, OpKind::Pocket, MILL, depth, false, true);
+        assert_eq!(sequence(&d), want, "pocket {depth} mm deep");
+    }
 }

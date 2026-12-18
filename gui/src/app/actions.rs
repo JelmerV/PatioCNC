@@ -560,17 +560,7 @@ pub static ACTIONS: &[Action] = &[
         run: |a,_| { a.ui.win.checks = true; a.ui.check_sel = None; }, tip: n_("All the warnings about the toolpath")),
     act!(Arrange, n_("Arrange shapes"), View, Operations, keys: [plain(Key::A)], palette: Some("move shapes pick safe operations"), why: ok,
         run: |a, _| a.ui.arrange = !a.ui.arrange, checked: |a| a.ui.arrange),
-    act!(Stock, n_("Change stock"), View, Any, keys: [], palette: Some("material size zero thickness project"), why: ok, run: |a, ctx| {
-        if a.ui.step != Step::Export {
-            a.doc.sel_mut().clear();
-            a.ui.op_sel.clear();
-        }
-        a.ui.inspector = (a.ui.step != Step::Design).then_some((a.ui.step, crate::panels::Subject::Job));
-        a.ui.reveal_panel(Side::Right);
-        let mut folded = crate::widgets::sidebar_collapsed(ctx);
-        folded.retain(|s| s != "stock" && s != "machine");
-        crate::widgets::set_sidebar_collapsed(ctx, folded);
-    }),
+    act!(Stock, n_("Change stock"), View, Any, keys: [], palette: Some("material size zero thickness project"), why: ok, run: App::open_job_setup),
     // Steps
     act!(StepDesign, n_("Design"), Steps, Design, keys: [cmd(Key::Num1)], palette: Some("step drawing draw"), why: ok, run: |_, _| {}, tip: n_("Draw and set up the job: machine, stock, shapes")),
     act!(StepOperations, n_("Operations"), Steps, Operations, keys: [cmd(Key::Num2)], palette: Some("step toolpaths cuts"), why: ok, run: |_, _| {}, tip: n_("Add operations, tabs, start points and clamps")),

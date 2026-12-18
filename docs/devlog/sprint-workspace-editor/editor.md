@@ -59,3 +59,18 @@ Evidence:    Pending.
   inspector. The job card targets U0 F6, the shape inspector targets S2 and the object tree targets S5.
 - 8081a769 moves job setup. Its CI flagged a nested conditional, the Part overlay interaction and the tool-window
   button audit. Check the subsequent inspector commit and PR evidence before relying on that intermediate build.
+
+### U2a correction and updated base
+
+- ece887d6 passed the dialog and layout audit. Independent review caught the inspector using a trimmed display
+  label while typing a name. fc192df3 preserved the raw names and showed the machine reselection prompt.
+  A fresh review approved that SHA. All 47 focused tests, CI and both local suites (2455 passed, 22 skipped
+  or ignored) passed there. The 290 scene captures had one flag, the full-width Shortcuts window obscuring
+  the inspector. The inspector was visible in the corresponding drawing scene. The scale matrix captured 270.
+- #219 merged outside this session. GitHub retargeted #224 to main. 2eae464b incorporates main at
+  70da3b282a070443a84b90cf24187f67d10ec2d9, including the frame follow-up and usage monitoring.
+  Only the interface guide conflicted. The inspector patch to main.rs and locales was unchanged by integration.
+- The combined branch exceeded two size limits. Job setup now lives beside the job card. The remaining
+  40241-byte gui/src/main.rs needs a layout-test split. #235 also changes that test module and operation cards,
+  and #235 and #237 touch the locale template. No new edits to their files. Recheck ownership and the actual
+  base before resuming. U2b must include the newly documented header overflow. U3c follows U2b.

@@ -36,6 +36,19 @@ pub fn show_objects(ctx: &egui::Context, step: Step) {
 }
 
 impl App {
+    pub(crate) fn open_job_setup(&mut self, ctx: &egui::Context) {
+        if self.ui.step != Step::Export {
+            self.doc.sel_mut().clear();
+            self.ui.op_sel.clear();
+        }
+        self.ui.inspector =
+            (self.ui.step != Step::Design).then_some((self.ui.step, super::Subject::Job));
+        self.ui.reveal_panel(crate::frame::Side::Right);
+        let mut folded = sidebar_collapsed(ctx);
+        folded.retain(|s| s != "stock" && s != "machine");
+        set_sidebar_collapsed(ctx, folded);
+    }
+
     pub(crate) fn inspect_operation(&mut self, ctx: &egui::Context, id: OperationId) {
         self.doc.set_active_op(Some(id));
         self.ui.op_sel.clear();

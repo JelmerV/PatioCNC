@@ -319,6 +319,14 @@ fn all_direct_writes() -> Vec<String> {
     let mut files = Vec::new();
     collect_rs(&r.join("src"), &mut files);
     collect_rs(&r.join("gui/src"), &mut files);
+    // the workspace's other crates (patio-verify) may not write files either
+    collect_rs(&r.join("crates"), &mut files);
+    assert!(
+        files
+            .iter()
+            .any(|f| f.starts_with(r.join("crates/patio-verify/src"))),
+        "patio-verify is scanned"
+    );
     files.sort();
     let mut found = Vec::new();
     for f in files {

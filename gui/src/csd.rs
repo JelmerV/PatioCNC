@@ -534,10 +534,10 @@ mod fit_tests {
     use super::fit_panels;
     #[test]
     fn the_operations_panel_goes_first_then_the_project_panel() {
-        let f = |w: f32, l: bool, r: bool| fit_panels(w, 520.0, 394.0, 440.0, l, r);
-        assert_eq!(f(1354.0, true, true), (true, true), "wide enough for both");
+        let f = |w: f32, l: bool, r: bool| fit_panels(w, 520.0, 394.0, 360.0, l, r);
+        assert_eq!(f(1274.0, true, true), (true, true), "wide enough for both");
         assert_eq!(
-            f(1353.0, true, true),
+            f(1273.0, true, true),
             (true, false),
             "one pixel short: the right one goes"
         );
@@ -552,7 +552,7 @@ mod fit_tests {
             (false, true),
             "the right one alone fits"
         );
-        assert_eq!(f(900.0, false, true), (false, false));
+        assert_eq!(f(870.0, false, true), (false, false));
         assert_eq!(f(1000.0, true, false), (true, false));
         assert_eq!(
             f(1000.0, false, false),

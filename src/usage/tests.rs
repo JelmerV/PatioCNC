@@ -682,3 +682,58 @@ fn days_stay_within_the_years_a_file_name_holds() {
         Some(last)
     );
 }
+
+#[test]
+fn a_bundle_reads_back_what_was_written() {
+    let m =
+        bundle::Manifest::this_build(bundle::install_id(42), Day::from_ymd(2026, 12, 18).unwrap());
+    let d1 = Day::from_ymd(2026, 12, 17).unwrap();
+    let d2 = Day::from_ymd(2026, 12, 18).unwrap();
+    let zip = bundle::write(
+        &m,
+        &[(d2, b"two\n".as_slice()), (d1, b"one\n".as_slice())],
+        &[
+            ("crash-1-2.txt", b"panicked".as_slice()),
+            ("../evil.txt", b"x".as_slice()),
+        ],
+    )
+    .unwrap();
+    let c = bundle::read(&zip).unwrap();
+    assert_eq!(c.manifest, m);
+    assert_eq!(
+        c.journal,
+        vec![(d1, b"one\n".to_vec()), (d2, b"two\n".to_vec())]
+    );
+    assert_eq!(
+        c.crashes,
+        vec![b"panicked".to_vec()],
+        "a name the app could not have written is left out"
+    );
+    assert_eq!(c.other, 0);
+}
+
+#[test]
+fn a_damaged_or_foreign_bundle_is_an_error() {
+    assert_eq!(bundle::read(b"not a zip"), Err(bundle::BundleError::Zip));
+    let m = bundle::Manifest::this_build(1, Day::from_ymd(2026, 12, 18).unwrap());
+    let zip = bundle::write(&m, &[], &[]).unwrap();
+    assert!(bundle::read(&zip).is_ok());
+    // a zip without the manifest: a setup backup or anything else
+    let mut cut = zip.clone();
+    cut.truncate(zip.len() / 2);
+    assert!(bundle::read(&cut).is_err());
+    let text = String::from_utf8_lossy(&zip).replace("patiocnc-usage", "patiocnc-setup");
+    if let Ok(c) = bundle::read(text.as_bytes()) {
+        panic!("a foreign manifest was read: {c:?}");
+    }
+}
+
+#[test]
+fn install_ids_stay_below_2_53_and_are_never_zero() {
+    assert_eq!(bundle::install_id(0), 1);
+    assert!(bundle::install_id(u64::MAX) <= MAX_RUN);
+    assert_eq!(bundle::parse_install_id("1f\n"), Some(31));
+    for bad in ["", "0", "zz", "20000000000000", "ffffffffffffffffff"] {
+        assert_eq!(bundle::parse_install_id(bad), None, "{bad}");
+    }
+}

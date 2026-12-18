@@ -94,6 +94,10 @@ pub struct Chrome {
     pub last_title: String,
     /// The OpenGL renderer and version, read once from the first frame (for Help > About > Copy system info).
     pub gl_info: String,
+    /// What the usage journal's header says about the window, as of the last frame (the exit has no frame to ask).
+    pub usage_info: Option<crate::usage::Info>,
+    /// Help → Usage data.
+    pub usage: crate::usageui::State,
 
     // Units & display preferences
     pub imperial: bool,
@@ -188,6 +192,8 @@ impl Chrome {
             esc_request: false,
             last_title: String::new(),
             gl_info: String::new(),
+            usage_info: None,
+            usage: Default::default(),
 
             imperial: false,
             disp_in: false,

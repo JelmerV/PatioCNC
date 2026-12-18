@@ -1,6 +1,6 @@
 # Usage and performance monitoring
 
-**Status: approved in outline (2026-12-16); in progress.** UM1 (the core module `src/usage/`) and UM2 (the recorder and its hooks) are built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. No [decision](#decisions) is open: UM3 and UM4 are next.
+**Status: approved in outline (2026-12-16); in progress.** UM1 (the core module `src/usage/`), UM2 (the recorder and its hooks) and UM3 (the journal, Help → *Usage data* and the bundle) are built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. No [decision](#decisions) is open: UM4 and UM5 are next.
 
 Once people use PatioCNC for real work, the questions change from "does it work" to "where do they get stuck, what is never used, and what is slow on their hardware". This plan records what the app is asked to do and how long it takes, without slowing the window, without a call in every file, and without ever holding what the user drew.
 
@@ -63,7 +63,7 @@ The app already has single places everything passes through. The recorder hooks 
 
 Files (open, save, import, export) are the one area with several entry points in `app/files.rs`; they are covered by the job hook where they run as jobs and by at most four explicit calls where they do not.
 
-**How UM2 built it.** The recorder is a thread-local of the UI thread, so `Chrome::say` and `Job::poll`, which have no `App`, record without one, and each GUI test thread has its own. A job's time runs from `spawn` to the poll that sees its result, both taken on the UI thread: what the person waited, with nothing crossing threads. The surface of an action is passed by its caller (`App::run_action_from`); rows of the right-click menu learn theirs from a guard (`usage::MenuSurface`). A crash's file is cut to the part from `src/` (`Code::source_location`), so no home folder is recorded. Setup and tip events (Onboarding) and the post of an export wait for UM3 and UM4.
+**How UM2 built it.** The recorder is a thread-local of the UI thread, so `Chrome::say` and `Job::poll`, which have no `App`, record without one, and each GUI test thread has its own. A job's time runs from `spawn` to the poll that sees its result, both taken on the UI thread: what the person waited, with nothing crossing threads. The surface of an action is passed by its caller (`App::run_action_from`); rows of the right-click menu learn theirs from a guard (`usage::MenuSurface`). A crash's file is cut to the part from `src/` (`Code::source_location`), so no home folder is recorded. A click is put in the part of the window the previous frame showed (`usage::set_areas`, then `usage::input` at the start of the next frame), so a menu the click itself opens does not hide where it landed. A tool's preview runs the tool on a scratch copy (`App::preview`): its edits are not recorded, so closing the window after a preview is a cancel. Setup and tip events (Onboarding) and the post of an export wait for UM3 and UM4.
 
 **Enforced, not hoped for.** A source lint in `gui/src/lints/` allows `usage::record` only in the files of the table. A call anywhere else fails the test, with a message that points here.
 
@@ -164,6 +164,8 @@ Evidence:
 ### UM3 — Journal, window and bundle
 
 The "usage-write" job, the `usage/` folder with one file per day and the 50 MB / 90 day rule, Help → *Usage data* (an entry in `ACTIONS` and in `WINDOWS`), the Preferences switch, the install id (its own file `usage/install-id`, outside the app-setup backup) and *Save bundle…* (the core already has `zip`). The window reads a large journal on a job and shows the newest lines first, so 50 MB never blocks a frame.
+
+**How UM3 built it.** The Usage data window is opened like About (an `ACTIONS` entry and the Help menu), not through `WINDOWS`: that table is for tools that change the drawing. The run id of a session and the install id are random numbers below 2^53 from the standard library's hash seed (no new dependency). The GUI has no `zip`, so the core reads a bundle too (`usage::bundle::read`, at most 100 MB unpacked), which UM5's reader uses. Writes run on the "usage-write" job every three minutes and synchronously at a clean exit or a crash of the UI thread.
 
 ```text
 Scope:       Local journal, the window that shows it, delete, the bundle, the install id and the recording switch. No network.

@@ -10,6 +10,7 @@
 //! variant name, a job name, a diagnostic code), never a file name, a path or anything taken from a project. There is no
 //! `String` in this module outside the offline reader (`tests/usage.rs` refuses one), so what cannot be stored cannot leak.
 
+pub mod bundle;
 mod code;
 pub mod journal;
 mod ring;

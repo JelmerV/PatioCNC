@@ -129,6 +129,8 @@ pub struct Scenes {
     pub show_shortcuts: bool,
     /// `PATIOCNC_SHOW_ABOUT`: open the About window.
     pub show_about: bool,
+    /// `PATIOCNC_SHOW_USAGE`: open the Usage data window.
+    pub show_usage: bool,
     /// `PATIOCNC_SHOW_PREFS`: open the Preferences window.
     pub show_prefs: bool,
     /// `PATIOCNC_SHOW_SETUP_IMPORT=file`: open the Import app setup window with that setup backup.
@@ -331,6 +333,7 @@ impl Scenes {
             align: flag("PATIOCNC_ALIGN"),
             show_shortcuts: flag("PATIOCNC_SHOW_SHORTCUTS"),
             show_about: flag("PATIOCNC_SHOW_ABOUT"),
+            show_usage: flag("PATIOCNC_SHOW_USAGE"),
             show_prefs: flag("PATIOCNC_SHOW_PREFS"),
             show_setup_import: var("PATIOCNC_SHOW_SETUP_IMPORT"),
             show_array: flag("PATIOCNC_SHOW_ARRAY"),
@@ -610,6 +613,10 @@ impl App {
         }
         if s.show_about {
             a.ui.win.about = true;
+        }
+        if s.show_usage {
+            let ctx = a.ctx.clone();
+            a.ui.usage.open(&ctx);
         }
         if s.show_prefs {
             a.ui.win.prefs = true;

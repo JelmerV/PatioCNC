@@ -209,6 +209,7 @@ pub enum DlgKind {
     MachImport,
     SetupExport,
     SetupImport,
+    UsageBundle,
     DirProject,
     DirImport,
     DirGcode,

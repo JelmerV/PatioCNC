@@ -214,6 +214,22 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             });
             ui.weak(tr("Export saves your settings, your tool libraries and your machines in one file. Importing such a file replaces your current setup; the setup it replaces is kept in the config folder, not deleted."));
             ui.add_space(8.0);
+            section(ui, tr("Privacy"));
+            egui::Grid::new("pref_usage").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
+                ui.label("");
+                let mut on = !app.ui.prefs.usage_off;
+                if crate::widgets::check(ui, &mut on, tr("Record usage and performance on this computer")).tip(tr("Keeps a record of what you do in PatioCNC and how long it takes, to help fix bugs. It is never sent: Help → Usage data shows it and saves it as a file for you to send.")).changed() {
+                    app.ui.prefs.usage_off = !on;
+                    crate::prefs::modify(|s| s.usage_off = !on);
+                    let info = app.ui.usage_info.unwrap_or_default();
+                    crate::usage::set_recording(on, crate::toolmgr::config_dir(), info);
+                }
+                ui.end_row();
+                ui.label("");
+                if ui.button(tr("Usage data…")).tip(tr("What PatioCNC has recorded on this computer to help fix bugs; save it as a file to send, or delete it")).clicked() { app.ui.usage.open(ctx); }
+                ui.end_row();
+            });
+            ui.add_space(8.0);
             section(ui, tr("Updates"));
             egui::Grid::new("pref_updates").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
                 ui.label("");

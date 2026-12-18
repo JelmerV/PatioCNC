@@ -1,6 +1,6 @@
 # PatioCNC documentation
 
-See [contributor workflows and skills](../AGENTS.md). Start with the [product](product/README.md), [architecture](architecture/README.md) or [roadmap](../ROADMAP.md). For a change, follow the [development loop](engineering/development.md). For file formats, see [compatibility](legacy.md) and [setup recovery](user/recovery.md). For measurements, see [benchmark evidence](reference/benchmarks/README.md).
+See [contributor workflows and skills](../AGENTS.md). Start with the [product](product/README.md), [architecture](architecture/README.md) or [roadmap](../ROADMAP.md). For a change, follow the [development loop](engineering/development.md). For file formats, see [compatibility](legacy.md) [setup recovery](user/recovery.md) and [usage data](user/usage-data.md). For measurements, see [benchmark evidence](reference/benchmarks/README.md).
 
 | Path | What | For |
 |---|---|---|

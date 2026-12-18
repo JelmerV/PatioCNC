@@ -37,6 +37,11 @@ struct Recorder {
     drag: Option<&'static str>,
     /// The parts of the window as the previous frame laid them out ([`set_areas`]).
     areas: Areas,
+    /// Where the events are written, when they are (`start`; tests record without a journal).
+    journal: Option<Journal>,
+    /// Time with input (frames with a click, a key, a scroll), at most a second per gap, and when input was last seen.
+    active_ms: u64,
+    last_input: Option<Instant>,
     /// When the last scroll and zoom were seen: a pause longer than [`GESTURE_GAP`] starts a new one.
     scrolled: Option<Instant>,
     zoomed: Option<Instant>,
@@ -63,16 +68,184 @@ fn start_with(capacity: usize) {
             areas: Areas::default(),
             scrolled: None,
             zoomed: None,
+            journal: None,
+            active_ms: 0,
+            last_input: None,
         })
     });
 }
 
-/// Starts recording for the real window: only in a release build. `main` calls it once the window exists, and not for
-/// scene or screenshot runs.
-pub fn start() {
-    if !cfg!(debug_assertions) {
-        start_with(CAPACITY);
-        own_crashes();
+/// The journal of a recording session: its folder, its random run id, and the write on its way.
+struct Journal {
+    dir: std::path::PathBuf,
+    run: u64,
+    /// The day whose file has this session's header already.
+    header_day: Option<patiocnc_core::usage::Day>,
+    last_write: Instant,
+    job: Option<crate::jobs::Job<()>>,
+    /// What the session header says about the window, as last given to [`flush`].
+    info: Info,
+}
+
+/// What the session header says that only the window knows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Info {
+    pub renderer: patiocnc_core::usage::Renderer,
+    pub language: Code,
+    pub units: Code,
+    pub scale_pct: u16,
+}
+
+impl Default for Info {
+    fn default() -> Self {
+        Info {
+            renderer: patiocnc_core::usage::Renderer::Unknown,
+            language: Code::new("en"),
+            units: Code::new("mm"),
+            scale_pct: 100,
+        }
+    }
+}
+
+/// How often the events are written while the app runs.
+pub const WRITE_EVERY: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// Starts recording for the real window, writing to the journal in `config`: only in a release build and when the
+/// Preferences switch is on. `main` calls it once the window exists, and not for scene or screenshot runs. The install id
+/// is made now when there is none.
+pub fn start(config: Option<std::path::PathBuf>, on: bool) {
+    if cfg!(debug_assertions) || !on {
+        return;
+    }
+    start_journal(config, CAPACITY);
+    own_crashes();
+}
+
+fn start_journal(config: Option<std::path::PathBuf>, capacity: usize) {
+    start_with(capacity);
+    let Some(config) = config else {
+        return;
+    };
+    let dir = journal::folder(&config);
+    let _ = journal::install_id(&dir);
+    REC.with(|r| {
+        if let Some(rec) = r.borrow_mut().as_mut() {
+            rec.journal = Some(Journal {
+                dir,
+                run: patiocnc_core::usage::bundle::install_id(journal::random()),
+                header_day: None,
+                last_write: Instant::now(),
+                job: None,
+                info: Info::default(),
+            });
+        }
+    });
+}
+
+/// The Preferences switch: on starts a new recording session (in a release build), off writes what was recorded and stops.
+pub fn set_recording(on: bool, config: Option<std::path::PathBuf>, info: Info) {
+    if on == is_on() {
+        return;
+    }
+    if on {
+        start(config, true);
+    } else {
+        finish(info);
+        REC.with(|r| *r.borrow_mut() = None);
+    }
+}
+
+/// Writes what was recorded on a job, every [`WRITE_EVERY`] (or now with `force`), with the session header in the first
+/// lines of each day file. One write at a time: while one runs, the events wait in the ring. `info` is asked only when
+/// writing.
+pub fn flush(ctx: &egui::Context, info: impl FnOnce() -> Info, force: bool) {
+    // the running write is polled outside the recorder's borrow: a job's poll records the job
+    let job = REC.with(|r| {
+        r.borrow_mut()
+            .as_mut()
+            .and_then(|rec| rec.journal.as_mut()?.job.take())
+    });
+    if let Some(job) = job {
+        if matches!(job.poll(), crate::jobs::Poll::Running) {
+            put_job(job);
+            return;
+        }
+    }
+    let due = REC.with(|r| {
+        r.borrow()
+            .as_ref()
+            .and_then(|rec| rec.journal.as_ref())
+            .is_some_and(|j| force || j.last_write.elapsed() >= WRITE_EVERY)
+    });
+    if !due {
+        return;
+    }
+    let Some(w) = prepare_write(info()) else {
+        return;
+    };
+    let job = crate::jobs::Job::spawn(ctx, "usage-write", move || {
+        // a failed write is let go: recording never bothers the person
+        let _ = journal::append(&w.dir, w.day, w.header.as_ref(), &w.events);
+    });
+    put_job(job);
+}
+
+fn put_job(job: crate::jobs::Job<()>) {
+    REC.with(|r| {
+        if let Some(j) = r.borrow_mut().as_mut().and_then(|rec| rec.journal.as_mut()) {
+            j.job = Some(job);
+        }
+    });
+}
+
+/// One write: where, which day, the header when this day's file has none yet, and the events.
+struct Write {
+    dir: std::path::PathBuf,
+    day: patiocnc_core::usage::Day,
+    header: Option<patiocnc_core::usage::Session>,
+    events: Vec<Stamped>,
+}
+
+/// Takes the events for a write. `None` without a journal.
+fn prepare_write(info: Info) -> Option<Write> {
+    let events = take_events();
+    REC.with(|r| {
+        let mut r = r.try_borrow_mut().ok()?;
+        let j = r.as_mut()?.journal.as_mut()?;
+        j.info = info;
+        j.last_write = Instant::now();
+        let day = journal::today();
+        // a file deleted since (Delete in the Usage data window) needs the header again
+        let file_there = j.dir.join(day.file_name().to_string()).is_file();
+        let header = (j.header_day != Some(day) || !file_there).then(|| {
+            patiocnc_core::usage::Session::this_build(
+                j.run,
+                day,
+                info.renderer,
+                info.language,
+                info.units,
+                info.scale_pct,
+            )
+        });
+        j.header_day = Some(day);
+        Some(Write {
+            dir: j.dir.clone(),
+            day,
+            header,
+            events,
+        })
+    })
+}
+
+/// The clean end of a session: records [`Event::End`] with the active time and writes everything now, on this thread.
+pub fn finish(info: Info) {
+    let active_ms = REC.with(|r| r.borrow().as_ref().map_or(0, |rec| rec.active_ms));
+    if !is_on() {
+        return;
+    }
+    record(Event::End { active_ms });
+    if let Some(w) = prepare_write(info) {
+        let _ = journal::append(&w.dir, w.day, w.header.as_ref(), &w.events);
     }
 }
 
@@ -127,12 +300,22 @@ pub fn record(e: Event) {
 }
 
 /// Takes every event recorded so far, oldest first, with the frame histogram since the last take as an
-/// [`Event::Frames`] at the end. Empty when off. (The journal writer of the plan's UM3 is its caller.)
+/// [`Event::Frames`] at the end. Empty when off.
 #[cfg(test)]
 pub fn take() -> Vec<Stamped> {
+    take_events()
+}
+
+fn take_events() -> Vec<Stamped> {
     REC.with(|r| {
         let mut out = Vec::new();
-        if let Some(rec) = r.borrow_mut().as_mut() {
+        // `try_`: from the panic hook the recorder may be borrowed by the record that panicked
+        if let Some(rec) = r
+            .try_borrow_mut()
+            .ok()
+            .as_deref_mut()
+            .and_then(Option::as_mut)
+        {
             let t = rec.start.elapsed().as_millis() as u64;
             rec.ring.drain_into(t, &mut out);
             if !rec.hist.is_empty() {
@@ -187,6 +370,9 @@ impl Areas {
     }
 }
 
+/// Input after a pause longer than this counts this much: the person was away, not working.
+const ACTIVE_GAP: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// A scroll or zoom after a pause this long is a new one.
 const GESTURE_GAP: std::time::Duration = std::time::Duration::from_millis(400);
 
@@ -212,7 +398,7 @@ pub fn input(ctx: &egui::Context) {
     // positions first, inside egui's input lock; the parts of the window after it (finding a floating window reads egui's
     // memory, which must not be locked inside the input)
     let mut found: [Option<(Gesture, Pos2)>; 8] = [None; 8];
-    let (dragging, origin, scroll, zoom, hover) = ctx.input(|i| {
+    let (dragging, origin, scroll, zoom, hover, any_input) = ctx.input(|i| {
         let mut n = 0;
         let mut push = |g: Gesture, p: Pos2| {
             if n < found.len() {
@@ -252,6 +438,17 @@ pub fn input(ctx: &egui::Context) {
                 .any(|e| matches!(e, egui::Event::MouseWheel { .. })),
             i.zoom_delta() != 1.0,
             i.pointer.hover_pos(),
+            i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    egui::Event::PointerButton { .. }
+                        | egui::Event::PointerMoved(_)
+                        | egui::Event::MouseWheel { .. }
+                        | egui::Event::Key { .. }
+                        | egui::Event::Text(_)
+                        | egui::Event::Touch { .. }
+                )
+            }),
         )
     });
     for (g, p) in found.into_iter().flatten() {
@@ -262,6 +459,16 @@ pub fn input(ctx: &egui::Context) {
     }
     let origin_area = origin.map(|p| areas.at(ctx, p));
     let now = Instant::now();
+    if any_input {
+        REC.with(|r| {
+            if let Some(rec) = r.borrow_mut().as_mut() {
+                if let Some(last) = rec.last_input {
+                    rec.active_ms += now.duration_since(last).min(ACTIVE_GAP).as_millis() as u64;
+                }
+                rec.last_input = Some(now);
+            }
+        });
+    }
     // where the pointer is, only when a scroll, a zoom or a drag needs it (finding a floating window locks egui's memory)
     let here = || hover.map_or("other", |p| areas.at(ctx, p));
     let (drag_start, drag_end, new_scroll, new_zoom) = REC.with(|r| {
@@ -561,6 +768,15 @@ pub fn crash(main: bool, file: Option<Code>, line: u32) {
             file: e.1,
             line: e.2,
         });
+        // the window is going: what led up to the crash is written now, on this thread
+        let info = REC.with(|r| {
+            r.try_borrow()
+                .ok()
+                .and_then(|r| Some(r.as_ref()?.journal.as_ref()?.info))
+        });
+        if let Some(w) = info.and_then(prepare_write) {
+            let _ = journal::append(&w.dir, w.day, w.header.as_ref(), &w.events);
+        }
         return;
     }
     // a panic hook must never wait: a busy list loses the crash rather than block the worker
@@ -605,6 +821,8 @@ pub fn take_crashes() {
         record(Event::Crash { thread, file, line });
     }
 }
+
+pub mod journal;
 
 #[cfg(test)]
 mod tests;

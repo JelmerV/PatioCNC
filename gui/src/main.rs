@@ -90,6 +90,7 @@ mod trace;
 mod units;
 mod update;
 mod usage;
+mod usageui;
 mod usedby;
 mod view3d;
 mod viewcube;
@@ -207,7 +208,7 @@ fn main() -> eframe::Result<()> {
             // first run: no settings file yet (or an assistant that was never finished); PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
             // usage recording: the real window of a release build only, never a screenshot or scene run (`PATIOCNC_WIN`)
             if scenes.win.is_none() && !scenes.skip_setup {
-                usage::start();
+                usage::start(toolmgr::config_dir(), !app.ui.prefs.usage_off);
             }
             let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
             if scenes.show_setup.is_none() && first_run && !scenes.skip_setup {
@@ -285,6 +286,11 @@ impl eframe::App for App {
         clipboard::forward_shortcut(ctx, raw_input);
     }
 
+    /// A clean exit writes the usage journal's last events now.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        usage::finish(self.ui.usage_info.unwrap_or_default());
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         if self.ui.gl_info.is_empty() {
@@ -298,6 +304,7 @@ impl eframe::App for App {
         display_dpi::update(ctx, frame);
         self.ui.recovery.poll();
         self.ui_frame(ui);
+        self.ui.usage_info = Some(self.usage_info(ctx));
         csd::focus_ring(ctx);
         wmstate::find(frame);
     }
@@ -528,6 +535,7 @@ impl App {
         self.draw_tool_windows(ctx);
         shortcuts::window(ctx, &mut self.ui.win.shortcuts);
         about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);
+        usageui::window(ctx, self);
         setup::window(ctx, self);
         tour::window(ctx, &mut self.ui);
         gallery::window(ctx);
@@ -631,6 +639,18 @@ impl App {
         usage::take_crashes();
         usage::sample(self);
         usage::frame(frame_start.elapsed().as_micros().min(u128::from(u32::MAX)) as u32);
+        usage::flush(ctx, || self.usage_info(ctx), false);
+    }
+
+    /// What the usage journal's session header says about the window: the renderer's class (never its name), the language,
+    /// the length unit and the display scale.
+    pub(crate) fn usage_info(&self, ctx: &egui::Context) -> usage::Info {
+        usage::Info {
+            renderer: patiocnc_core::usage::Renderer::classify(&self.ui.gl_info),
+            language: patiocnc_core::usage::Code::new(patiocnc_core::i18n::language()),
+            units: patiocnc_core::usage::Code::new(if self.ui.disp_in { "in" } else { "mm" }),
+            scale_pct: (ctx.pixels_per_point() * 100.0).round().clamp(0.0, 1000.0) as u16,
+        }
     }
 }
 

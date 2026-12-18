@@ -279,6 +279,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             app.menu_item(ui, A::Shortcuts);
             ui.separator();
             app.menu_item(ui, A::Updates);
+            app.menu_item(ui, A::UsageData);
             ui.separator();
             app.menu_item(ui, A::About);
         });

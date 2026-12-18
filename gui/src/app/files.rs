@@ -253,6 +253,7 @@ impl App {
             DlgKind::MachImport => self.finish_mach_import(p),
             DlgKind::SetupExport => self.finish_setup_export(p),
             DlgKind::SetupImport => self.read_setup_import(p),
+            DlgKind::UsageBundle => self.ui.usage.save_bundle(&self.ctx, p),
         }
     }
 

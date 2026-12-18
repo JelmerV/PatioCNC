@@ -1,4 +1,4 @@
-//! Client-side decorations: our own header bar (menus, Undo/Redo, the step tabs, the step action, window buttons), window dragging
+//! Client-side decorations: our own header bar (menus, Undo/Redo, the step tabs, Generate, Checks, Export, window buttons), window dragging
 //! and edge resizing, so the window looks like a GNOME/libadwaita app on Wayland and X11 alike.
 use crate::app::actions::{self, ActionId};
 use crate::app::{App, Step};
@@ -481,11 +481,14 @@ fn step_tabs(
             egui::Id::unique(("step_tab", step.as_str())),
             Sense::click(),
         );
-        let resp = resp.on_hover_text(format!(
-            "{} — {} ({})",
-            tr(step.label()),
-            tr(a.tip.unwrap_or(a.label)),
-            actions::key_text(a)
+        // one translatable pattern, so a language can put the step, its description and its keys in its own order
+        let resp = resp.on_hover_text(patiocnc_core::i18n::tr_f(
+            "{step} — {tip} ({keys})",
+            &[
+                ("step", &tr(step.label())),
+                ("tip", &tr(a.tip.unwrap_or(a.label))),
+                ("keys", &actions::key_text(a)),
+            ],
         ));
         let on = now == step;
         if on {
@@ -648,7 +651,7 @@ mod header_tests {
                 for step in STEPS {
                     let l = layout(w, step, scale);
                     let what = format!("{w} px, {step:?}, {scale}× [{code}]");
-                    // left to right, without overlapping: menus (or ☰), Undo/Redo, name | steps | palette button ... step action | toggles
+                    // left to right, without overlapping: menus (or ☰), Undo/Redo, name | steps | palette button, Generate, Checks, Export | toggles
                     let left_end = [l.menus, l.burger, l.undo, l.name]
                         .into_iter()
                         .flatten()
@@ -686,7 +689,33 @@ mod header_tests {
                         );
                     }
                     if w >= 1440. && code == "en" && scale == 1.0 {
-                        assert!(l.menus.is_some(), "wide header at {what}: {l:?}");
+                        assert!(
+                            l.menus.is_some()
+                                && l.undo.is_some()
+                                && l.name.is_some()
+                                && l.command_center.is_some(),
+                            "a wide window folds nothing at {what}: {l:?}"
+                        );
+                    }
+                    if w >= 1354. && code == "en" && scale == 1.0 {
+                        // the menus may fold here, but never the actions: Generate and a labelled Export stay
+                        assert_eq!(
+                            l.generate.is_some(),
+                            step == Step::Operations,
+                            "Generate shows while Operations is stale at {what}: {l:?}"
+                        );
+                        assert!(
+                            l.export.width() > crate::theme::button::LARGE + 1.0,
+                            "Export is a labelled button, not the icon, at {what}: {l:?}"
+                        );
+                    }
+                    if w >= 1440. && code == "en" && scale == 1.0 {
+                        // at 1440 the menus and name already push the tabs right; a full-HD window centres them
+                        let wide = layout(1920.0, step, 1.0);
+                        assert!(
+                            (wide.steps.center().x - 960.0).abs() < 1.0,
+                            "the step tabs stay centred while there is room ({step:?}): {wide:?}"
+                        );
                     }
                 }
             }

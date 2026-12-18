@@ -3026,6 +3026,7 @@
   "{shape}: start point moved": "",
   "{shape}{angle} · Ø{dia} · {flutes} · {rpm} rpm · feed {feed} · plunge {plunge} · step {step}% · {pass}/pass": "",
   "{stay} of {total} points would stay (green on the drawing; red ones go).": "",
+  "{step} — {tip} ({keys})": "",
   "{time} of {len}": "",
   "{title}: a setting of this post ({key}, default {default}).": "",
   "{tool} · {shapes}{hidden}": "",

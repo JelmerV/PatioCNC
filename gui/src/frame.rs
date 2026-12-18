@@ -490,6 +490,51 @@ mod tests {
         }
     }
 
+    /// A panel toggle run from a step without that panel (View menu, palette) goes to the step that has it and opens it,
+    /// rather than flipping a preference nobody can see.
+    #[test]
+    fn panel_toggles_switch_to_the_step_that_has_the_panel() {
+        let mut rig = Rig::new(680., 1.);
+        rig.app.ui.step = Step::Export;
+        rig.settle();
+        rig.app
+            .run_action(&rig.ctx, crate::app::actions::ActionId::ShowLeft);
+        rig.settle();
+        assert_eq!(rig.app.ui.step, Step::Design);
+        assert_eq!(rig.visible(), (true, false));
+        rig.app
+            .run_action(&rig.ctx, crate::app::actions::ActionId::ShowRight);
+        rig.settle();
+        assert_eq!(rig.app.ui.step, Step::Operations);
+        assert_eq!(rig.visible(), (false, true));
+    }
+
+    #[test]
+    fn a_click_on_the_status_bar_closes_the_overlay_and_keeps_the_selection() {
+        let mut rig = Rig::new(680., 1.);
+        let first = rig.app.doc.data().loops[0].id;
+        rig.app.doc.set_selection([first].into_iter().collect());
+        rig.click(rig.header().left.unwrap().center());
+        assert_eq!(rig.visible(), (true, false));
+        rig.click(egui::pos2(rig.width * 0.5, 636.));
+        assert_eq!(rig.visible(), (false, false));
+        assert!(rig.app.doc.selection().contains(&first));
+    }
+
+    #[test]
+    fn opening_a_header_menu_keeps_the_overlay() {
+        let mut rig = Rig::new(680., 1.);
+        rig.click(rig.header().left.unwrap().center());
+        assert_eq!(rig.visible(), (true, false));
+        let header = rig.header();
+        let menu = header
+            .burger
+            .or(header.menus)
+            .expect("the menus or their ☰ button are in the header");
+        rig.click(menu.center());
+        assert_eq!(rig.visible(), (true, false));
+    }
+
     #[test]
     fn checks_require_the_current_generation_and_completed_checks() {
         let mut rig = Rig::new(680., 1.);

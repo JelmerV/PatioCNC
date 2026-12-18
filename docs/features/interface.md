@@ -5,9 +5,12 @@ The three steps, menus, panels, layers and clamps, preferences, messages and upd
 - Three steps: the header's centred tabs `Design` · `Operations` · `Export` (also `Ctrl+1/2/3` and the View menu) replace the old
   `2D design` / `2D + 3D` / `3D preview` tabs. `Design` has the drawing and the project panel; `Operations` has the drawing, both
   panels and an optional `2D + 3D` split (bottom bar); `Export` has the 3D preview and a panel with the tabs `Export` (what the
-  program will do, Export G-code…, Setup sheet…), `G-code` and `Notes`. The header has Undo and Redo, the project name, the command palette, Checks,
-  Export G-code… and the panel toggles. When space runs short, look under `☰` for the menus. The numbered
-  tabs follow the same order as the shortcuts. Hover over a number to see its step. A drawing tool or key
+  program will do, Export G-code…, Setup sheet…), `G-code` and `Notes`. The header has Undo and Redo, the project name, the command palette, Generate (in Operations while the
+  toolpath is out of date), Checks, Export G-code… and the panel toggles. When space runs short the header folds in this order: the
+  menus go under `☰`, then the project name, then Undo and Redo, then Export becomes an icon, the tabs become numbers, and Generate
+  leaves the header (it stays in the `☰` menus and the command palette); Checks and Export never fold. The numbered
+  tabs follow the same order as the shortcuts. Hover over a number to see its step. A panel toggle used from a step without that
+  panel (View menu or palette) switches to the step that has it and opens it. A drawing tool or key
   used in another step switches to `Design`. Every menu item, palette command, shortcut and header button comes from one action
   list (`gui/src/app/actions.rs`).
 

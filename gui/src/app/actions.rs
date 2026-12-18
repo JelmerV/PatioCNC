@@ -1,5 +1,5 @@
 //! Every user action, once: the menus, the command palette (`Ctrl+K`), the right-click menu, the shortcut window, the header's
-//! Undo/Redo, step tabs and step action, and the global keys all read [`ACTIONS`]. An action belongs to a step
+//! Undo/Redo, step tabs, Generate, Checks and Export, and the global keys all read [`ACTIONS`]. An action belongs to a step
 //! (`workflow::StepOf`): run from another step, it switches there first (`workflow::step_for`). It changes the project only through
 //! `App::edit`, so its undo is the same whichever way it was started.
 use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
@@ -710,7 +710,7 @@ impl App {
         false
     }
 
-    /// A button for `id` (the header's step action): greyed out with its reason when it cannot run. True when it was clicked and
+    /// A button for `id` (a header action such as Generate, Checks or Export): greyed out with its reason when it cannot run. True when it was clicked and
     /// run.
     pub fn action_button(&mut self, ui: &mut Ui, id: ActionId, button: egui::Button) -> bool {
         let a = action(id);

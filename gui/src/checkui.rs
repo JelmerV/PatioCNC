@@ -578,7 +578,9 @@ mod tests {
         assert!(a.tp.jobs.checks_job.is_none());
         assert_eq!(
             unavailable(&a.tp),
-            Some(tr("The checks could not run. They run again after the next change."))
+            Some(tr(
+                "The checks could not run. They run again after the next change."
+            ))
         );
         assert_ne!(unavailable(&a.tp), Some(tr("Not checked yet.")));
     }

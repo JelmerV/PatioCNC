@@ -2660,6 +2660,7 @@
   "{shape}: start point moved": "{shape}: punto iniziale spostato",
   "{shape}{angle} · Ø{dia} · {flutes} · {rpm} rpm · feed {feed} · plunge {plunge} · step {step}% · {pass}/pass": "{shape}{angle} · Ø{dia} · {flutes} · {rpm} giri/min · avanzamento {feed} · affondo {plunge} · passo {step}% · {pass}/passata",
   "{stay} of {total} points would stay (green on the drawing; red ones go).": "Resterebbero {stay} punti su {total} (verdi nel disegno; quelli rossi spariscono).",
+  "{step} — {tip} ({keys})": "{step} — {tip} ({keys})",
   "{time} of {len}": "{time} per {len}",
   "{title}: a setting of this post ({key}, default {default}).": "{title}: un'impostazione di questo post ({key}, predefinito {default}).",
   "{tool} · {shapes}{hidden}": "{tool} · {shapes}{hidden}",

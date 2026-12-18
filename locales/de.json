@@ -1206,6 +1206,7 @@
   "{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size).": "{pre}{n} Bohrung(en) sind breiter als das Werkzeug und bekommen daher das Maß des Werkzeugs (nimm Bohrfräsen, um sie auf Maß zu fräsen).",
   "{pre}{n} manual tabs are not on the outline, skipped.": "{pre}{n} manueller Steg außerhalb der Kontur übersprungen.|{pre}{n} manuelle Stege außerhalb der Kontur übersprungen.",
   "{pre}{n} shape(s) are not circles; skipped (Bore cuts circles only).": "{pre}{n} Form(en) sind keine Kreise; übersprungen (Bohrfräsen fräst nur Kreise).",
+  "{step} — {tip} ({keys})": "{step} — {tip} ({keys})",
   "← Back": "← Zurück",
   "● Now": "● Jetzt",
   "⚠ in use": "⚠ in Gebrauch"

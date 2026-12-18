@@ -2058,7 +2058,7 @@
   "The drawing is empty": "",
   "The drawing is locked: unlock it first": "",
   "The ends of the mortise are curved but not half circles: they cannot follow a new width.": "",
-  "The estimated time and the cut length are here. Warnings about the toolpath (too deep, a clamp in the way, a part too small for the tool) appear in a bar under the header.": "",
+  "The estimated time is here: hover it for the cutting time and length, click it for the time of each operation. Warnings about the toolpath (too deep, a clamp in the way, a part too small for the tool) appear in a bar under the header.": "",
   "The fastest each axis can go (Grbl's $110 to $112). The time estimate holds every move down to what its slowest axis allows, and a note says when a cut is asked to go faster. 0 = no limit; Y and Z follow X where they are 0.": "",
   "The figures after this are from the toolpath before your last change; they are replaced when the new one is ready": "",
   "The file could not be read: see the message above": "",

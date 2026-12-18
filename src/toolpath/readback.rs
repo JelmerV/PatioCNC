@@ -1,7 +1,7 @@
 //! The independent read-back of the final text (`verify`, `crosscheck` and the tool-changer checks) as coded notes and
 //! refusals: each hazard kind its own code with the line it is on, each refusal the line (and program event) its sentence names.
 use super::note::{Note, NoteCode, Unit};
-use super::oppath::GenError;
+use super::oppath::{Cancel, GenError};
 use crate::i18n::tr_n;
 use crate::model::Units;
 use crate::post::{Post, PropValue, ToolChangeMode};
@@ -21,19 +21,19 @@ fn read_back_failure(code: NoteCode, f: crate::verify::Failure) -> GenError {
 
 /// The final text read back by `verify` (which knows only the post's [`crate::verify::ReadBack`]): the hazards as notes, then the motion
 /// cross-check against the program's events (`crosscheck`) and, for a tool-changer post, the ATC checks, all in one pass. A
-/// cross-check or ATC failure is the error.
+/// cross-check or ATC failure is the error. The reading looks at `cancel` every few thousand lines (`verify::read_until`).
 pub(super) fn read_back(
     program: &Program,
-    lines: &[String],
-    source: &[Option<usize>],
-    numbered: bool,
+    text: &super::pipeline::Rendered,
     post: &dyn Post,
     props: &std::collections::BTreeMap<String, PropValue>,
     units: Units,
+    cancel: &Cancel,
 ) -> Result<Vec<Note>, GenError> {
+    let (lines, source) = (&text.lines, &text.source);
     let caps = post.caps();
     let mut rb = post.read_back(units);
-    rb.numbered = numbered;
+    rb.numbered = text.numbered;
     let tools: Vec<&ToolRef> = program
         .events
         .iter()
@@ -64,12 +64,18 @@ pub(super) fn read_back(
             tools: tools.iter().map(|t| (t.number, t.offset())).collect(),
         })
     });
-    let trace = crate::verify::read(lines, &rb, &mut |f| {
-        cc.fact(f);
-        if let Some(a) = atc.as_mut() {
-            a.fact(f);
-        }
-    });
+    let trace = crate::verify::read_until(
+        lines,
+        &rb,
+        &mut |f| {
+            cc.fact(f);
+            if let Some(a) = atc.as_mut() {
+                a.fact(f);
+            }
+        },
+        &|| cancel.is_cancelled(),
+    )
+    .ok_or(GenError::Cancelled)?;
     let machine_moves = cc.machine_moves;
     cc.finish()
         .map_err(|e| read_back_failure(NoteCode::Crosscheck, e))?;

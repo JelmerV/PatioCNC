@@ -67,6 +67,23 @@ impl Cancel {
         }
         false
     }
+    /// One check ([`Cancel::is_cancelled`]) as a result: `Err(Cancelled)` once the flag is set.
+    pub(crate) fn check(&self) -> Result<(), GenError> {
+        if self.is_cancelled() {
+            Err(GenError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+    /// A check on every `every`-th pass of a loop counting `i` from 0 (the first included): for loops whose single pass is
+    /// cheap, so the check costs nothing measurable and the stop still comes within a bounded amount of work.
+    pub(crate) fn check_every(&self, i: usize, every: usize) -> Result<(), GenError> {
+        if i.is_multiple_of(every.max(1)) {
+            self.check()
+        } else {
+            Ok(())
+        }
+    }
     /// The flag itself, for code that takes a plain `AtomicBool` (the relief height map): it does not count as a check.
     pub(crate) fn flag(&self) -> &AtomicBool {
         &self.0.set

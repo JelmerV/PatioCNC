@@ -216,7 +216,8 @@ fn emit_rest(
     sz: f64,
     units: Units,
     tools: &mut ResolvedTools,
-) {
+    cancel: &Cancel,
+) -> Result<(), GenError> {
     let ku = units.factor();
     let un = units.name();
     let dia_txt = num(to_fixed(rp.tool.dia / ku, 4));
@@ -229,7 +230,7 @@ fn emit_rest(
         un
     ));
     let mut jobs = rp.jobs.clone();
-    run_jobs(b, &rp.ctx, &mut jobs, &rp.area, &rp.zs, &[]);
+    run_jobs(b, &rp.ctx, &mut jobs, &rp.area, &rp.zs, &[], cancel)
 }
 
 impl Strategy for Pocket {
@@ -380,7 +381,7 @@ impl Strategy for Pocket {
         prep: &Prepared,
         input: &OpInput,
         from: [f64; 3],
-        _cancel: &Cancel,
+        cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(pp) = prep.inner.downcast_ref::<PocketPrep>() else {
             return Err(GenError::internal(
@@ -421,7 +422,7 @@ impl Strategy for Pocket {
                 let (rp, sz) = &**boxed;
                 let mut b = PathBuilder::new(k, from);
                 let mut tools = ResolvedTools::default();
-                emit_rest(&mut b, k, rp, *sz, input.units, &mut tools);
+                emit_rest(&mut b, k, rp, *sz, input.units, &mut tools, cancel)?;
                 b.pause(tail()?.0, k, *sz);
                 let (path, marks, lead_skipped, helix_skipped) = b.finish();
                 Ok(Planned {
@@ -455,12 +456,21 @@ impl Strategy for Pocket {
                         &ready.closed,
                         &ready.open,
                         &ready.zs,
-                    );
+                        cancel,
+                    )?;
                     corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);
                 } else {
                     let mut jobs = ready.jobs.clone();
                     let mut fin = ready.fin.clone();
-                    run_jobs(&mut b, &ready.ctx, &mut jobs, &ready.region, &ready.zs, &[]);
+                    run_jobs(
+                        &mut b,
+                        &ready.ctx,
+                        &mut jobs,
+                        &ready.region,
+                        &ready.zs,
+                        &[],
+                        cancel,
+                    )?;
                     finish_pass(
                         &mut b,
                         &ready.ctx,
@@ -469,10 +479,11 @@ impl Strategy for Pocket {
                         &ready.fz,
                         own_step,
                         k,
-                    );
+                        cancel,
+                    )?;
                     corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);
                     if let Some(rp) = &ready.rest {
-                        emit_rest(&mut b, k, rp, ready.ctx.sz, input.units, &mut tools);
+                        emit_rest(&mut b, k, rp, ready.ctx.sz, input.units, &mut tools, cancel)?;
                     }
                 }
                 b.pause(pause, k, ready.ctx.sz);

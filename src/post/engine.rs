@@ -216,7 +216,15 @@ struct Renderer<'a> {
     script_bytes: usize,
     /// Requested dwells left out because the controller cannot dwell (`caps.dwell = "none"`), for a note.
     dropped_dwells: usize,
+    /// Whether to give up (the generation was cancelled): asked every [`STOP_EVERY`] steps of the long loops.
+    stop: &'a dyn Fn() -> bool,
 }
+
+/// Events (or arc-plan steps) the engine renders between two looks at `Renderer::stop`: a fraction of a millisecond of work.
+const STOP_EVERY: usize = 4096;
+/// Steps of the arc guard's pass between two looks: each fitted arc it meets is proved against the V-carve's geometry, which
+/// takes far longer than writing an event.
+const GUARD_STOP_EVERY: usize = 256;
 
 const MOTION: [&str; 4] = ["G0", "G1", "G2", "G3"];
 
@@ -226,7 +234,7 @@ impl Package {
         prog: &Program,
         ctx: &PostCtx,
     ) -> Result<Rendered, PostError> {
-        self.render_program_guarded(prog, ctx, None)
+        self.render_program_guarded(prog, ctx, None, &|| false)
     }
 
     pub(crate) fn render_program_guarded(
@@ -234,6 +242,7 @@ impl Package {
         prog: &Program,
         ctx: &PostCtx,
         guard: Option<&mut dyn super::ArcGuard>,
+        stop: &dyn Fn() -> bool,
     ) -> Result<Rendered, PostError> {
         let m = &prog.meta;
         let inch = m.units == Units::Imperial;
@@ -307,6 +316,7 @@ impl Package {
             script_notes: vec![],
             script_bytes: 0,
             dropped_dwells: 0,
+            stop,
         };
         let mut notes = Vec::new();
         let (fits, troch_arcs, arcs) = r.plan_arcs(arcs_on, guard, &mut notes)?;
@@ -321,7 +331,10 @@ impl Package {
         let ev = &prog.events;
         let mut fi = 0;
         let mut i = 0;
+        let mut steps = 0usize;
         while i < ev.len() {
+            r.look(steps)?;
+            steps += 1;
             if let Some(f) = fits.get(fi).filter(|f| f.first == i) {
                 r.arc(f)?;
                 // the cuts it replaces move the tool; anything between them writes no line (it was not a line for the fitter either)
@@ -490,6 +503,7 @@ impl<'a> Renderer<'a> {
                 _ => None,
             };
             for i in a..b.min(n) {
+                self.look(i - a)?;
                 match &self.prog.events[i] {
                     Event::Feed { to, write_feed, .. }
                         if to.z().is_none() && (to.x().is_some() || to.y().is_some()) =>
@@ -536,6 +550,7 @@ impl<'a> Renderer<'a> {
                             script_notes: vec![],
                             script_bytes: 0,
                             dropped_dwells: 0,
+                            stop: self.stop,
                         };
                         s.event(i)?;
                         for _ in &s.lines {
@@ -545,7 +560,11 @@ impl<'a> Renderer<'a> {
                     }
                 }
             }
-            for f in arcs::fit_items_from(&items, start, dec, k, sweep) {
+            let fitted = arcs::fit_items_until(&items, start, dec, k, sweep, self.stop);
+            let Some(fitted) = fitted else {
+                return Err(self.stopped());
+            };
+            for f in fitted {
                 fits.push(Fit {
                     first: from[f.first],
                     last: from[f.last],
@@ -568,7 +587,12 @@ impl<'a> Renderer<'a> {
                 let mut pos = [0.0_f64; 3];
                 let mut has_pos = [false; 3];
                 let ev = &self.prog.events;
+                let mut steps = 0usize;
                 while i < n {
+                    if steps.is_multiple_of(GUARD_STOP_EVERY) && (self.stop)() {
+                        return Err(self.stopped());
+                    }
+                    steps += 1;
                     if let Some(f) = fits.get(fi).filter(|f| f.first == i) {
                         let accepted = if has_pos[0] && has_pos[1] && has_pos[2] {
                             let start_mm = [pos[0], pos[1]];
@@ -690,6 +714,23 @@ impl<'a> Renderer<'a> {
         } else {
             (fits, count, 0)
         })
+    }
+
+    /// Gives up, with an error, when the caller's `stop` says so; asked on every [`STOP_EVERY`]-th step `n` of a loop.
+    fn look(&self, n: usize) -> Result<(), PostError> {
+        if n.is_multiple_of(STOP_EVERY) && (self.stop)() {
+            return Err(self.stopped());
+        }
+        Ok(())
+    }
+
+    /// The error of a render given up on (`stop`): the caller tells it from a failure by its own flag.
+    fn stopped(&self) -> PostError {
+        PostError {
+            file: self.pkg.file.clone(),
+            line: None,
+            message: "rendering stopped: the generation was cancelled".into(),
+        }
     }
 
     /// A fitted arc through `on_circular`, from the event of its first cut.

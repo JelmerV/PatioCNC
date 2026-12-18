@@ -20,7 +20,7 @@ use std::sync::Arc;
 use super::super::geom::{clean_paths, off_raw, path_f, S};
 use super::super::input::PlanEnv;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
-use super::super::plan::{run_jobs_checked, OpCtx};
+use super::super::plan::{run_jobs_checked, OpCtx, RunChecks};
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
     custom_feeds_note, jobs_bytes, op_header_comment, paths_bytes, prepare_cut_to, OpInput,
@@ -779,7 +779,7 @@ impl Strategy for VCarve {
         if let Some(fc) = &ready.flat_clear {
             let flat_start = b.cur;
             let flat_item_start = b.items.len();
-            cut_floor(&mut b, ready, fc, input);
+            cut_floor(&mut b, ready, fc, input, cancel)?;
             stock.record_committed_flat_moves(
                 &b.items[flat_item_start..],
                 flat_start,
@@ -857,7 +857,13 @@ impl Strategy for VCarve {
     }
 }
 
-fn cut_floor(b: &mut PathBuilder, ready: &VCarveReady, fc: &FlatClear, input: &OpInput) {
+fn cut_floor(
+    b: &mut PathBuilder,
+    ready: &VCarveReady,
+    fc: &FlatClear,
+    input: &OpInput,
+    cancel: &Cancel,
+) -> Result<(), GenError> {
     let diameter = num(to_fixed(fc.tool.dia / input.units.factor(), 4));
     let unit = input.units.name();
     b.tool(ToolRole::Second, ready.sz);
@@ -875,9 +881,13 @@ fn cut_floor(b: &mut PathBuilder, ready: &VCarveReady, fc: &FlatClear, input: &O
             &layer.area,
             &[layer.depth],
             &[],
-            Some(&safe_link),
-        );
+            RunChecks {
+                link: Some(&safe_link),
+                cancel,
+            },
+        )?;
     }
+    Ok(())
 }
 
 #[cfg(test)]

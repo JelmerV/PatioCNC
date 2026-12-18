@@ -654,3 +654,35 @@ fn scratch_buffer_read_preserves_comments_nan_precedence_and_m0_text() {
         tr.hazards
     );
 }
+
+/// A reading asked to stop gives up at its next look (every few thousand lines) and gives no trace; one never asked reads as `read`.
+#[test]
+fn a_reading_gives_up_when_asked() {
+    let mut lines = l("G21 G90\nG0 Z5\nM3 S12000\nG0 X0 Y0\nG1 Z-1 F200");
+    for i in 0..10_000 {
+        lines.push(format!("G1 X{} Y{}", i % 50, i % 7));
+    }
+    lines.extend(l("G0 Z5\nM5\nM2"));
+    let rb = ReadBack::default();
+    let whole = read(&lines, &rb, &mut |_| {});
+    let mut facts = 0;
+    let never = read_until(&lines, &rb, &mut |_| facts += 1, &|| false).unwrap();
+    assert_eq!(
+        (never.cut_moves, never.cut_len_mm.to_bits(), never.hazards),
+        (whole.cut_moves, whole.cut_len_mm.to_bits(), whole.hazards)
+    );
+    assert!(facts > 10_000);
+    for after in 0..3 {
+        let looks = std::cell::Cell::new(0);
+        let mut seen = 0;
+        let r = read_until(&lines, &rb, &mut |_| seen += 1, &|| {
+            looks.set(looks.get() + 1);
+            looks.get() > after
+        });
+        assert!(r.is_none(), "stopped after {after} looks");
+        // what the lines before the look that stopped it say, and nothing after
+        let mut before = 0;
+        read(&lines[..after * STOP_EVERY], &rb, &mut |_| before += 1);
+        assert_eq!(seen, before);
+    }
+}

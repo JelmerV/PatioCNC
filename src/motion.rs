@@ -141,6 +141,19 @@ fn corner_speed(u0: [f64; 3], u1: [f64; 3], cap: f64, m: &Motion) -> f64 {
 /// stop (`Move::stop`: the spindle starting, a dwell, a tool change) or do not start where the last one ended start from rest, and so
 /// do the ones after a move with no length. Returns the total of all the times.
 pub fn retime(moves: &mut [Move], m: &Motion, tsc: f64) -> f64 {
+    retime_until(moves, m, tsc, &|| false).unwrap_or(0.0)
+}
+
+/// Moves [`retime_until`] times between two looks at its `stop` (it looks only between runs, so a single run is timed whole).
+const STOP_EVERY: usize = 4096;
+
+/// [`retime`] that gives up when `stop` says so (the caller's cancellation): `None` then, with only some of the moves retimed.
+pub fn retime_until(
+    moves: &mut [Move],
+    m: &Motion,
+    tsc: f64,
+    stop: &dyn Fn() -> bool,
+) -> Option<f64> {
     let n = moves.len();
     let len = |mv: &Move| {
         ((mv.to[0] - mv.from[0]).powi(2)
@@ -149,7 +162,14 @@ pub fn retime(moves: &mut [Move], m: &Motion, tsc: f64) -> f64 {
         .sqrt()
     };
     let mut i = 0;
+    let mut look = 0;
     while i < n {
+        if i >= look {
+            if stop() {
+                return None;
+            }
+            look = i + STOP_EVERY;
+        }
         // a run of moves that follow each other without stopping
         if !(len(&moves[i]) > 1e-9 && moves[i].feed > 0.0) {
             i += 1;
@@ -197,7 +217,7 @@ pub fn retime(moves: &mut [Move], m: &Motion, tsc: f64) -> f64 {
         }
         i = j;
     }
-    moves.iter().map(|mv| mv.dt).sum()
+    Some(moves.iter().map(|mv| mv.dt).sum())
 }
 
 #[cfg(test)]
@@ -220,6 +240,41 @@ mod tests {
     }
     fn motion() -> Motion {
         Motion::uniform(100.0, 0.01)
+    }
+
+    /// Retiming asked to stop gives up between runs; one never asked gives every move the time `retime` does.
+    #[test]
+    fn retiming_gives_up_when_asked() {
+        // ten thousand runs of one move each (a lift between them would split them the same way)
+        let moves: Vec<Move> = (0..10_000)
+            .map(|i| {
+                let x = i as f64;
+                let mut m = mv([x, 0.0, 0.0], [x + 0.5, 1.0, 0.0], 1200.0);
+                m.stop = true;
+                m
+            })
+            .collect();
+        let mut whole = moves.clone();
+        let t = retime(&mut whole, &motion(), 1.0);
+        let mut never = moves.clone();
+        assert_eq!(
+            retime_until(&mut never, &motion(), 1.0, &|| false).map(f64::to_bits),
+            Some(t.to_bits())
+        );
+        assert!(never
+            .iter()
+            .zip(&whole)
+            .all(|(a, b)| a.dt.to_bits() == b.dt.to_bits()));
+        for after in 0..3 {
+            let looks = std::cell::Cell::new(0);
+            let mut part = moves.clone();
+            let stop = || {
+                looks.set(looks.get() + 1);
+                looks.get() > after
+            };
+            assert_eq!(retime_until(&mut part, &motion(), 1.0, &stop), None);
+            assert_eq!(looks.get(), after + 1);
+        }
     }
 
     #[test]

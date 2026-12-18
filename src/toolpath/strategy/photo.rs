@@ -231,7 +231,7 @@ impl Strategy for Photo {
         prep: &Prepared,
         input: &OpInput,
         from: [f64; 3],
-        _cancel: &Cancel,
+        cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(pp) = prep.inner.downcast_ref::<PhotoPrep>() else {
             return Err(GenError::internal(
@@ -267,7 +267,8 @@ impl Strategy for Photo {
                     k + 1
                 ));
             }
-            for line in set {
+            for (li, line) in set.iter().enumerate() {
+                cancel.check_every(li, 64)?;
                 count += 1;
                 b.pn = count;
                 for run in line {

@@ -34,7 +34,7 @@ impl Strategy for Drill {
         &[OpKind::Drill]
     }
 
-    fn prepare(&self, input: &OpInput, _cancel: &Cancel) -> Result<Prepared, GenError> {
+    fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         let k = input.k;
         let pre = format!("Op {}: ", k + 1);
         let mut notes = Vec::new();
@@ -44,11 +44,13 @@ impl Strategy for Drill {
         let (_, drill) = settings(input.resolved()?)?;
         let mut holes: Vec<[f64; 2]> = Vec::new();
         let (mut wide, mut odd) = (0, 0);
-        for l in setup
+        for (i, l) in setup
             .mine
             .iter()
             .filter(|l| l.closed() && l.pts().len() / 2 > 2)
+            .enumerate()
         {
+            cancel.check_every(i, 1024)?;
             let Some(b) = l.bbox() else { continue };
             holes.push([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
             if (b[2] - b[0]).max(b[3] - b[1]) > setup.tool.dia * 1.1 + 1e-6 {
@@ -111,7 +113,7 @@ impl Strategy for Drill {
         prep: &Prepared,
         input: &OpInput,
         from: [f64; 3],
-        _cancel: &Cancel,
+        cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(dp) = prep.inner.downcast_ref::<DrillPrep>() else {
             return Err(GenError::internal(
@@ -128,15 +130,17 @@ impl Strategy for Drill {
         let mut left = ready.holes.clone();
         let mut ordered = Vec::with_capacity(left.len());
         while !left.is_empty() {
-            let best = (0..left.len())
-                .min_by(|&a, &b| {
-                    let (da, db) = (
-                        (left[a][0] - cur[0]).hypot(left[a][1] - cur[1]),
-                        (left[b][0] - cur[0]).hypot(left[b][1] - cur[1]),
-                    );
-                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-                })
-                .unwrap();
+            // each pick looks at every hole left
+            cancel.check_every(ordered.len(), 64)?;
+            let Some(best) = (0..left.len()).min_by(|&a, &b| {
+                let (da, db) = (
+                    (left[a][0] - cur[0]).hypot(left[a][1] - cur[1]),
+                    (left[b][0] - cur[0]).hypot(left[b][1] - cur[1]),
+                );
+                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+            }) else {
+                break;
+            };
             cur = left.remove(best);
             ordered.push(cur);
         }

@@ -196,7 +196,7 @@ impl Strategy for Flute {
         prep: &Prepared,
         input: &OpInput,
         from: [f64; 3],
-        _cancel: &Cancel,
+        cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(fp) = prep.inner.downcast_ref::<FlutePrep>() else {
             return Err(GenError::internal(
@@ -236,6 +236,8 @@ impl Strategy for Flute {
         let mut todo: Vec<usize> = (0..tracks.len()).collect();
         let mut pass_no = 0u32;
         while !todo.is_empty() {
+            // a check per path: picking it looks at every path left, and its passes are written in full
+            cancel.check()?;
             // the path that starts nearest the tool (an open one may start at either end)
             let d2 = |p: [f64; 3]| (p[0] - here[0]).powi(2) + (p[1] - here[1]).powi(2);
             let (mut best, mut rev, mut bd) = (0usize, false, f64::MAX);

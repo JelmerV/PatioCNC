@@ -444,7 +444,7 @@ pub(super) fn plan_and_emit(
         }
         out.marks.extend(planned.marks.iter().cloned());
         let move_start = e.moves.len();
-        e.emit_op(&mut out.ts, &planned.path, &planned.tools);
+        e.emit_op(&mut out.ts, &planned.path, &planned.tools, cancel)?;
         if guarded {
             strategy::vcarve::validate_emitted_moves(
                 &e.moves[move_start..],
@@ -573,6 +573,7 @@ pub(super) fn render(
     to: Target,
     arc_ctxs: Vec<Option<strategy::vcarve::VCarveOpArcCtx>>,
     notes: &mut Vec<Note>,
+    cancel: &Cancel,
 ) -> Result<Rendered, GenError> {
     let Target { post, props, .. } = to;
     let machine = &job.machine;
@@ -581,17 +582,22 @@ pub(super) fn render(
         props,
         safe_z: job.data.job.safe,
     };
+    // the engine looks at the cancellation every few thousand events; a render it stopped is an error only the flag explains
+    let stop = || cancel.is_cancelled();
     let r = if arc_ctxs.iter().any(Option::is_some) {
         // the same work offsets the emitter wrote the program in (`new_emitter`)
         let st = &job.data.stock;
         let (ox, oy) = zero_offsets(st);
         let zt = st.top_z();
         let mut guard = strategy::vcarve::VCarveArcGuard::new(ox, oy, zt, arc_ctxs);
-        post.render_guarded(program, &ctx, &mut guard)
+        post.render_until(program, &ctx, Some(&mut guard), &stop)
     } else {
-        post.render(program, &ctx)
+        post.render_until(program, &ctx, None, &stop)
     }
     .map_err(|e| {
+        if cancel.flag().load(std::sync::atomic::Ordering::Relaxed) {
+            return GenError::Cancelled;
+        }
         GenError::from(
             Note::error(NoteCode::PostRender, e.to_string()).post_file(e.file.clone(), e.line),
         )
@@ -628,37 +634,32 @@ pub(super) fn verify(
     program: &Program,
     text: &Rendered,
     to: Target,
+    cancel: &Cancel,
 ) -> Result<Vec<Note>, GenError> {
     let Target { post, props, units } = to;
-    super::readback::read_back(
-        program,
-        &text.lines,
-        &text.source,
-        text.numbered,
-        post,
-        props,
-        units,
-    )
+    super::readback::read_back(program, text, post, props, units, cancel)
 }
 
 /// Stage 8: with an acceleration set, the moves take what the machine really needs (the waits for the spindle stay as they were).
-/// Returns the total and cutting time in minutes.
+/// Returns the total and cutting time in minutes; a cancelled retiming leaves the moves half retimed, for the caller to drop.
 pub(super) fn retime(
     moves: &mut [Move],
     machine: &Machine,
     time: f64,
     cut_time: f64,
-) -> (f64, f64) {
+    cancel: &Cancel,
+) -> Result<(f64, f64), GenError> {
     let Some(m) = machine.motion() else {
-        return (time, cut_time);
+        return Ok((time, cut_time));
     };
     let before: f64 = moves.iter().map(|mv| mv.dt).sum();
-    let after = crate::motion::retime(moves, &m, machine.tsc);
+    let after = crate::motion::retime_until(moves, &m, machine.tsc, &|| cancel.is_cancelled())
+        .ok_or(GenError::Cancelled)?;
     // only the change is added: `time + after - before` rounds differently in the last bit, and the estimate must not move
-    (
+    Ok((
         time + (after - before),
         moves.iter().filter(|mv| mv.cut).map(|mv| mv.dt).sum(),
-    )
+    ))
 }
 
 #[cfg(test)]
@@ -724,15 +725,21 @@ mod tests {
         let before: f64 = base.iter().map(|m| m.dt).sum();
         let time = waits + before;
         let mut moves = base.clone();
-        let (t, cut) = retime(&mut moves, &machine, time, 0.0);
+        let (t, cut) = retime(&mut moves, &machine, time, 0.0, &Cancel::never()).unwrap();
         let after: f64 = moves.iter().map(|m| m.dt).sum();
         assert!(after > before, "acceleration must slow these moves down");
         assert_eq!(t.to_bits(), (time + (after - before)).to_bits());
         assert_eq!(cut.to_bits(), (moves[1].dt + moves[2].dt).to_bits());
         let mut plain = base.clone();
         assert_eq!(
-            retime(&mut plain, &Machine::default(), time, 0.25),
-            (time, 0.25),
+            retime(
+                &mut plain,
+                &Machine::default(),
+                time,
+                0.25,
+                &Cancel::never()
+            ),
+            Ok((time, 0.25)),
             "no acceleration: the times stay"
         );
     }

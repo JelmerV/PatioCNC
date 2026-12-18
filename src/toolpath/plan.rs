@@ -8,7 +8,7 @@ use super::geom::{
     clean_paths, component_of, dist2, group_by_component, inside_eo, narrowest_width,
     nearest_on_ring, nearest_order, off, off_lean, off_raw, path_f, S,
 };
-use super::oppath::{MoveKind, PathBuilder};
+use super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::{num, to_fixed, tool_label};
 use crate::clip::{self, Path};
 use crate::model::*;
@@ -83,24 +83,14 @@ impl OpCtx {
     }
 }
 
-pub(super) fn mk_jobs(
-    c: &OpCtx,
-    region: &[Path],
-    closed: &[Path],
-    open: &[Path],
-    rm: f64,
-) -> Vec<Job> {
-    mk_jobs_cancel(c, region, closed, open, rm, &super::oppath::Cancel::never()).unwrap_or_default()
-}
-
 pub(super) fn mk_jobs_cancel(
     c: &OpCtx,
     region: &[Path],
     closed: &[Path],
     open: &[Path],
     rm: f64,
-    cancel: &super::oppath::Cancel,
-) -> Result<Vec<Job>, super::oppath::GenError> {
+    cancel: &Cancel,
+) -> Result<Vec<Job>, GenError> {
     let mut jb = Vec::new();
     let r = rm * S;
     match c.kind {
@@ -165,9 +155,7 @@ pub(super) fn mk_jobs_cancel(
                     let mut ring = off_lean(&first, -st2);
                     let mut gen = 2usize;
                     while !ring.is_empty() && gen < 500 {
-                        if cancel.is_cancelled() {
-                            return Err(super::oppath::GenError::Cancelled);
-                        }
+                        cancel.check()?;
                         let q = clean_paths(&ring);
                         if q.is_empty() {
                             break;
@@ -193,9 +181,7 @@ pub(super) fn mk_jobs_cancel(
                 }
             }
             for gen in 0..500 {
-                if cancel.is_cancelled() {
-                    return Err(super::oppath::GenError::Cancelled);
-                }
+                cancel.check()?;
                 if cur.is_empty() {
                     break;
                 }
@@ -332,6 +318,7 @@ pub fn finish_depths(zs: &[f64], flute: f64, want: Option<f64>) -> (Vec<f64>, bo
 
 /// The finishing pass of walls the depth passes left stock on, at the depths `fz` (`finish_depths`): each step only takes the thin stock
 /// off, so it can go deeper than the passes before it. `own`: the operation chose its steps (the comment counts them).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn finish_pass(
     b: &mut PathBuilder,
     c: &OpCtx,
@@ -340,9 +327,10 @@ pub(super) fn finish_pass(
     fz: &[f64],
     own: bool,
     k: usize,
-) {
+    cancel: &Cancel,
+) -> Result<(), GenError> {
     if fin.is_empty() || fz.is_empty() {
-        return;
+        return Ok(());
     }
     b.op_comment(format!(
         "Operation {}: finishing pass to size{}",
@@ -360,13 +348,18 @@ pub(super) fn finish_pass(
         .filter(|j| j.is_guard())
         .map(|j| j.p.clone())
         .collect();
-    run_jobs(b, c, fin, region, fz, &guard);
+    run_jobs(b, c, fin, region, fz, &guard, cancel)
 }
 
 /// The order in which one piece of a pocket's rings are cut: each ring right after the one next to it on the outside (its parent, the ring it
 /// starts beside), so the tool can step on to it at depth. A ring always comes after its parent, which is all the plunging into the
 /// parent's slot needs.
-fn ring_order(jobs: &[Job], all: &[usize], rev: bool) -> Vec<usize> {
+fn ring_order(
+    jobs: &[Job],
+    all: &[usize],
+    rev: bool,
+    cancel: &Cancel,
+) -> Result<Vec<usize>, GenError> {
     let gen_of = |i: usize| match jobs[i].role {
         Role::PocketRing { gen, .. } => gen,
         _ => 0,
@@ -391,6 +384,8 @@ fn ring_order(jobs: &[Job], all: &[usize], rev: bool) -> Vec<usize> {
     };
     let mut parent: Vec<Option<usize>> = vec![None; n];
     for j in 0..n {
+        // each ring measures its distance to every ring before it: a check per ring
+        cancel.check()?;
         let g = gen_of(group[j]);
         let best = |cands: &mut dyn Iterator<Item = usize>| {
             cands
@@ -416,7 +411,7 @@ fn ring_order(jobs: &[Job], all: &[usize], rev: bool) -> Vec<usize> {
         }
     }
     order.extend(skin);
-    order
+    Ok(order)
 }
 
 /// Cuts the jobs of one operation. The order keeps the tool's travel short: a pocket goes region by region (each depth pass
@@ -430,10 +425,27 @@ pub(super) fn run_jobs(
     region: &[Path],
     zs: &[f64],
     guard: &[Path],
-) {
-    run_jobs_checked(b, c, jobs, region, zs, guard, None);
+    cancel: &Cancel,
+) -> Result<(), GenError> {
+    run_jobs_checked(
+        b,
+        c,
+        jobs,
+        region,
+        zs,
+        guard,
+        RunChecks { link: None, cancel },
+    )
 }
 
+/// What a run of cuts checks as it goes: the links at depth (V-carve clearing, `None` for the plain rules) and the cancellation.
+pub(super) struct RunChecks<'a, 'l> {
+    pub(super) link: Option<&'a d_entry::LinkCheck<'l>>,
+    pub(super) cancel: &'a Cancel,
+}
+
+/// Like [`run_jobs`], with the links at depth checked by `checks.link` (V-carve clearing). Checks `checks.cancel` before every cut
+/// and in its ordering loops; a cancelled run returns `Err(Cancelled)` with the builder half filled, for the caller to drop.
 pub(super) fn run_jobs_checked(
     b: &mut PathBuilder,
     c: &OpCtx,
@@ -441,8 +453,12 @@ pub(super) fn run_jobs_checked(
     region: &[Path],
     zs: &[f64],
     guard: &[Path],
-    link_check: Option<&d_entry::LinkCheck<'_>>,
-) {
+    checks: RunChecks<'_, '_>,
+) -> Result<(), GenError> {
+    let RunChecks {
+        link: link_check,
+        cancel,
+    } = checks;
     if c.kind == OpKind::Pocket {
         let groups = if jobs.len() > 1 {
             let starts: Vec<[f64; 2]> = jobs.iter().map(|j| entry_pt(j, c.rev)).collect();
@@ -474,12 +490,12 @@ pub(super) fn run_jobs_checked(
             .iter()
             .map(|g| {
                 if g.len() > 1 && g.len() <= 2000 {
-                    ring_order(jobs, g, c.rev)
+                    ring_order(jobs, g, c.rev, cancel)
                 } else {
-                    g.clone()
+                    Ok(g.clone())
                 }
             })
-            .collect();
+            .collect::<Result<_, _>>()?;
         for &z in zs {
             let order: Vec<usize> = if groups.len() > 1 {
                 let gs: Vec<[f64; 2]> = groups
@@ -493,6 +509,7 @@ pub(super) fn run_jobs_checked(
             b.link_ok = true;
             for gi in order {
                 for &ji in &orders[gi] {
+                    cancel.check()?;
                     cut_checked(b, c, &mut jobs[ji], &[z], guard, region, link_check);
                 }
             }
@@ -501,19 +518,22 @@ pub(super) fn run_jobs_checked(
                 b.rapid(None, None, Some(c.sz), MoveKind::Retract);
             }
         }
-        return;
+        return Ok(());
     }
     // inside-before-outside: job i must wait for every other job whose start lies within it (only for profiles; a line has no inside)
     let n = jobs.len();
     if !(2..=600).contains(&n) || matches!(jobs[0].role, Role::Line) {
         for j in jobs.iter_mut() {
+            cancel.check()?;
             cut(b, c, j, zs, guard, region);
         }
-        return;
+        return Ok(());
     }
     let starts: Vec<[f64; 2]> = jobs.iter().map(|j| entry_pt(j, c.rev)).collect();
     let mut waits_for: Vec<Vec<usize>> = vec![vec![]; n];
     for i in 0..n {
+        // each closed job tests every other job's start against its path
+        cancel.check()?;
         if !jobs[i].closed {
             continue;
         }
@@ -536,9 +556,11 @@ pub(super) fn run_jobs_checked(
             // two paths that contain each other's start (overlapping shapes): the plain order breaks the tie
             .or_else(|| (0..n).find(|&i| !done[i]));
         let Some(i) = pick else { break };
+        cancel.check()?;
         done[i] = true;
         cut(b, c, &mut jobs[i], zs, guard, region);
     }
+    Ok(())
 }
 
 /// Manual tabs: put each tab on the closest closed toolpath and turn it into a length interval along that path.

@@ -329,7 +329,10 @@ pub fn generate_files_with(
                 }
             }
         }
-        crate::summary::add_header(&mut out, &d, units, false);
+        if !crate::summary::add_header_until(&mut out, &d, units, false, &|| cancel.is_cancelled())
+        {
+            return Err(crate::toolpath::GenError::Cancelled);
+        }
         prev_tool = if two_tools(&main.ops[last]) {
             None
         } else {

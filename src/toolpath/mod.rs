@@ -593,6 +593,7 @@ pub fn generate_cached_with(
         to,
         std::mem::take(&mut emitted.arc_ctxs),
         &mut notes,
+        cancel,
     )?;
     if e.capped > 0 {
         notes.push(Note::info(tr_n(e.capped as u64, "{n} cutting move asked for more than the machine's top speed on an axis; the time estimate holds it down to it, as the controller does.", "{n} cutting moves asked for more than the machine's top speed on an axis; the time estimate holds them down to it, as the controller does.")).code(NoteCode::FeedCapped).value("moves", e.capped as f64, Unit::Count));
@@ -600,11 +601,12 @@ pub fn generate_cached_with(
     if cancel.is_cancelled() {
         return Err(GenError::Cancelled);
     }
-    notes.extend(pipeline::verify(&program, &text, to)?);
+    notes.extend(pipeline::verify(&program, &text, to, cancel)?);
     if cancel.is_cancelled() {
         return Err(GenError::Cancelled);
     }
-    let (time_min, cut_time_min) = pipeline::retime(&mut e.moves, &job.machine, e.time, e.tc);
+    let (time_min, cut_time_min) =
+        pipeline::retime(&mut e.moves, &job.machine, e.time, e.tc, cancel)?;
     // the last look: a generation cancelled at any point publishes no output, even a complete one
     if cancel.is_cancelled() {
         return Err(GenError::Cancelled);
@@ -1287,7 +1289,8 @@ pub(crate) mod tests {
                     .expect("operation");
                     let prep = strat.prepare(&input, &cancel).expect("prepare");
                     let planned = strat.plan(&prep, &input, e.cur, &cancel).expect("plan");
-                    e.emit_op(&mut ts, &planned.path, &planned.tools);
+                    e.emit_op(&mut ts, &planned.path, &planned.tools, &cancel)
+                        .expect("emit");
                     assert_eq!(
                         planned.path.end,
                         e.cur,
@@ -1407,7 +1410,13 @@ pub(crate) mod tests {
             arcs: emit::ArcOut::LINES,
         };
         let mut ts = ToolSt::default();
-        e.emit_op(&mut ts, &path, &strategy::ResolvedTools::main(tool));
+        e.emit_op(
+            &mut ts,
+            &path,
+            &strategy::ResolvedTools::main(tool),
+            &Cancel::never(),
+        )
+        .unwrap();
         assert_eq!(e.troch.len(), 1);
         let (from, to) = e.troch[0];
         assert!(

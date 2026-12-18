@@ -76,6 +76,22 @@ pub trait Post: Send + Sync {
     ) -> Result<Rendered, PostError> {
         self.render(prog, ctx)
     }
+    /// [`Post::render`], or [`Post::render_guarded`] with a guard, that gives up when `stop` says so: the generator's cancellation.
+    /// The engine asks `stop` every few thousand events and returns an error when it is true; a post without the engine renders
+    /// in one go. The caller tells a stop from a failure by its own flag, never by the error's text.
+    #[doc(hidden)]
+    fn render_until(
+        &self,
+        prog: &Program,
+        ctx: &PostCtx,
+        guard: Option<&mut dyn ArcGuard>,
+        _stop: &dyn Fn() -> bool,
+    ) -> Result<Rendered, PostError> {
+        match guard {
+            Some(g) => self.render_guarded(prog, ctx, g),
+            None => self.render(prog, ctx),
+        }
+    }
     /// How the post writes its text, for `verify` to read it back in these units: plain data, so that the read-back shares no code
     /// with the post. The generator adds what the program decides (line numbers, which tools are pens).
     fn read_back(&self, units: crate::model::Units) -> crate::verify::ReadBack;

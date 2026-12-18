@@ -166,7 +166,11 @@ pub fn generate_parts_cached(
     out_main.notes.retain(|n| {
         !(n.code == crate::toolpath::NoteCode::NoShapes && n.op.is_some_and(|k| ids.contains(&k)))
     });
-    crate::summary::add_header(&mut out_main, &main, units, false);
+    // the summary reads the whole program again: it looks at the cancellation as it goes
+    let stop = || cancel.is_cancelled();
+    if !crate::summary::add_header_until(&mut out_main, &main, units, false, &stop) {
+        return Err(crate::toolpath::GenError::Cancelled);
+    }
     let mut parts = vec![PartOutput {
         piece: None,
         out: out_main,
@@ -199,7 +203,9 @@ pub fn generate_parts_cached(
             }
             l.replace_range(i.., &text);
         }
-        crate::summary::add_header(&mut out, &pj.data, units, true);
+        if !crate::summary::add_header_until(&mut out, &pj.data, units, true, &stop) {
+            return Err(crate::toolpath::GenError::Cancelled);
+        }
         parts.push(PartOutput {
             piece: Some(pj),
             out,

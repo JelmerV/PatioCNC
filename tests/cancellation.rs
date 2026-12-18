@@ -31,18 +31,28 @@ fn published(parts: &[PartOutput]) -> Vec<String> {
         .collect()
 }
 
-/// The checks a generation of `d` makes with a warm `cache` (the cold run makes more): counted by cancelling at ever later checks.
-fn cancel_everywhere(name: &str, step: impl Fn(u64) -> u64) {
-    let d = project(name);
-    let cold = published(
-        &generate_parts_cached(&d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap(),
-    );
-    let cache = Cache::new();
+fn cold(d: &ProjectData) -> Vec<String> {
+    published(&generate_parts_cached(d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap())
+}
+
+/// Cancels generations of `d` on `cache` at ever later checks (`step`) until one runs through, which must publish `cold`; `each`
+/// sees the cache after every cancelled attempt. Returns the number of cancelled attempts and the check the complete one reached.
+fn sweep(
+    name: &str,
+    d: &ProjectData,
+    cache: &Cache,
+    cold: &[String],
+    step: impl Fn(u64) -> u64,
+    each: impl Fn(&Cache),
+) -> (usize, u64) {
     let mut n = 1;
     let mut cancelled = 0;
     loop {
-        match generate_parts_cached(&d, Units::Metric, &cache, &Cancel::after_checks(n)) {
-            Err(GenError::Cancelled) => cancelled += 1,
+        match generate_parts_cached(d, Units::Metric, cache, &Cancel::after_checks(n)) {
+            Err(GenError::Cancelled) => {
+                cancelled += 1;
+                each(cache);
+            }
             Err(GenError::Failed(e)) => panic!("{name}: cancelled at check {n}, it failed: {e}"),
             // the first attempt with more checks than the generation makes: it must publish what a cold run does
             Ok(parts) => {
@@ -51,12 +61,20 @@ fn cancel_everywhere(name: &str, step: impl Fn(u64) -> u64) {
                     cold,
                     "{name}: after {cancelled} cancelled attempts"
                 );
-                break;
+                return (cancelled, n);
             }
         }
         assert!(n < 1_000_000, "{name}: never finished");
         n = step(n);
     }
+}
+
+/// The checks a generation of `d` makes with a warm `cache` (the cold run makes more): counted by cancelling at ever later checks.
+fn cancel_everywhere(name: &str, step: impl Fn(u64) -> u64) {
+    let d = project(name);
+    let cold = cold(&d);
+    let cache = Cache::new();
+    let (cancelled, _) = sweep(name, &d, &cache, &cold, step, |_| {});
     assert!(cancelled > 0, "{name}");
     // and once more from the same cache, without cancellation
     let warm = generate_parts_cached(&d, Units::Metric, &cache, &Cancel::never()).unwrap();
@@ -119,4 +137,41 @@ fn a_flag_set_before_the_start_does_nothing_at_all() {
     assert!(matches!(r, Err(GenError::Cancelled)));
     let s = cache.stats();
     assert_eq!((s.prepare_runs, s.plan_runs), (0, 0), "{s:?}");
+}
+
+/// With every operation prepared already and no plan kept (a cache without room for plans), what is left to cancel is planning,
+/// emission, rendering, the read-back and retiming. Cancelled at each of their checks a generation publishes nothing and prepares
+/// nothing again; and planning has checks of its own: such a generation makes more of them than one whose plans come from the cache.
+#[test]
+fn a_cancelled_plan_of_prepared_operations_leaves_nothing_behind() {
+    // profile and pocket (two_ops_toolchange, pocket_island, tabs), profile, pocket and drill (parts), draw (hardware_pen_test)
+    for name in [
+        "two_ops_toolchange",
+        "pocket_island",
+        "tabs",
+        "parts",
+        "hardware_pen_test",
+    ] {
+        let d = project(name);
+        let cold = cold(&d);
+        let prepared = Cache::with_budget(256 << 20, 0);
+        generate_parts_cached(&d, Units::Metric, &prepared, &Cancel::never()).unwrap();
+        prepared.reset_counts();
+        let (cancelled, planning) = sweep(name, &d, &prepared, &cold, each, |c| {
+            let s = c.stats();
+            assert_eq!((s.prepare_runs, s.plan_entries), (0, 0), "{name}: {s:?}");
+        });
+        assert!(cancelled > 0, "{name}");
+        let s = prepared.stats();
+        assert_eq!(s.prepare_runs, 0, "{name}: {s:?}");
+        assert!(s.plan_runs > 0, "{name}: {s:?}");
+        // the same with the plans memoised: none of the planning's checks
+        let warm = Cache::new();
+        generate_parts_cached(&d, Units::Metric, &warm, &Cancel::never()).unwrap();
+        let (_, memoised) = sweep(name, &d, &warm, &cold, each, |_| {});
+        assert!(
+            planning > memoised,
+            "{name}: planning makes no checks of its own ({planning} with planning, {memoised} without)"
+        );
+    }
 }

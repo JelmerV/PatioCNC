@@ -316,6 +316,8 @@ impl Setting {
     pub fn spec(self, kind: OpKind) -> Result<FieldSpec, NoSpec> {
         use Setting as S;
         let kind_of = self.field_kind(kind)?;
+        // a constant start; a relief's rough and finish stepovers start from the value without a tool (`default`), as a new
+        // operation does, while the cut follows the tool's own until one is typed
         let num = || default(kind, self).ok_or(NoSpec::NoConstantDefault);
         let start = match kind_of {
             FieldKind::Choice(_) => DefaultValue::Choice(match self {
@@ -482,7 +484,7 @@ pub(super) const fn fixed_label(s: Setting, kind: OpKind) -> &'static str {
         S::CornerSlow => n_("Feed"),
         S::FinishStepover if matches!(kind, OpKind::Photo) => n_("Spacing"),
         S::Adaptive | S::RoughStepover | S::FinishStepover | S::DetailStepover => n_("Stepover"),
-        S::Dwell => n_("Rest"),
+        S::Dwell => n_("Pause"),
         _ => "",
     }
 }

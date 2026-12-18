@@ -410,3 +410,121 @@ fn a_shared_line_fits_its_section_at_every_width() {
     }
     assert!(shared > 0, "the pair shares a line where it fits");
 }
+
+/// A setting without a numeric field draws no row, and what is said about it (its reset, help, unit, place beside) does not
+/// land on the row before it.
+#[test]
+fn what_is_said_about_a_setting_that_draws_nothing_stays_off_the_row_before() {
+    let ctx = styled(11.0 * 96.0 / 72.0);
+    for s in [Setting::Shapes, Setting::Dir, Setting::Ramp] {
+        let (mut a, mut b) = (1.0, 2.0);
+        let mut out = SectionOutput::default();
+        for i in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 600.0))),
+                time: Some(0.1 * (i + 1) as f64),
+                ..Default::default()
+            };
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    out = Section::new("skip")
+                        .number("a", "A", LENGTH, &mut a)
+                        .setting(OpKind::Pocket, s, "Not a number", &mut b)
+                        .reset(3.0)
+                        .beside()
+                        .show(ui);
+                });
+            });
+        }
+        assert_eq!(out.rows.len(), 1, "{s:?} draws no row");
+        assert!(
+            out.rows[0].reset_slot.is_none(),
+            "{s:?}: its reset went to row a"
+        );
+    }
+}
+
+/// Hovering the label of a greyed-out row shows its help once, with the reason under it, whether the label is beside the
+/// control or above it (the label also took the plain help from the control, so it showed twice).
+#[test]
+fn a_greyed_out_label_shows_its_help_once() {
+    for w in [600.0, 140.0] {
+        let ctx = styled(11.0 * 96.0 / 72.0);
+        let mut v = 4.0;
+        let (mut out, mut label) = (SectionOutput::default(), Rect::NOTHING);
+        let mut seen = vec![];
+        for i in 0..40 {
+            let at = (i == 4).then(|| label.center());
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(w, 600.0))),
+                time: Some(0.1 * f64::from(i)),
+                events: at.map(Event::PointerMoved).into_iter().collect(),
+                ..Default::default()
+            };
+            let full = crate::headless::run_ui(&ctx, input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    out = Section::new("off")
+                        .number("d", "Depth of the cut below the top", LENGTH, &mut v)
+                        .tip("HELPTEXT")
+                        .off(Some("REASONTEXT"))
+                        .show(ui);
+                });
+            });
+            label = out.rows[0].rects.0;
+            seen = full
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text().contains("HELPTEXT") => {
+                        Some(t.galley.text().to_string())
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+        }
+        assert_eq!(out.stacked, w < 200.0, "{w}");
+        assert_eq!(seen.len(), 1, "{w}: {seen:?}");
+        assert!(seen[0].contains("REASONTEXT"), "{w}: {seen:?}");
+    }
+}
+
+/// A group whose widest label gets shorter (another language, another word) asks for one more frame, so the card does not keep
+/// the wider column until the next input; a settled group asks for none.
+#[test]
+fn a_group_whose_column_shrinks_lays_itself_out_again() {
+    let ctx = styled(11.0 * 96.0 / 72.0);
+    let group = egui::Id::unique("card");
+    let (mut a, mut b) = (1.0, 2.0);
+    let mut t = 0.0;
+    let mut frame = |long: &str| {
+        t += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 600.0))),
+            time: Some(t),
+            ..Default::default()
+        };
+        let out = crate::headless::run_ui(&ctx, input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                Section::new("one")
+                    .group(group)
+                    .number("a", "A", LENGTH, &mut a)
+                    .show(ui);
+                Section::new("two")
+                    .group(group)
+                    .number("b", long, LENGTH, &mut b)
+                    .show(ui);
+            });
+        });
+        out.viewport_output[&egui::ViewportId::ROOT].repaint_delay == std::time::Duration::ZERO
+    };
+    for _ in 0..4 {
+        frame("Pneumatically");
+    }
+    assert!(!frame("Pneumatically"), "a settled group asks for no frame");
+    assert!(
+        frame("B"),
+        "the narrower column is laid out in the next frame"
+    );
+    let seq: Vec<bool> = (0..5).map(|_| frame("B")).collect();
+    assert!(!seq[4], "and then it is settled {seq:?}");
+}

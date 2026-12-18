@@ -155,7 +155,9 @@ pub(super) fn control_cells(
     if row.why.is_some() {
         builder = builder.disabled();
     }
-    if beside_label {
+    // a greyed-out row's label already shows the help with its reason (`paint_label`): pairing it would show the help twice
+    let plain_label = row.why.is_none();
+    if beside_label && plain_label {
         widgets::wait_for_field(ui.ctx(), &label, &row.label);
     }
     let control = &mut row.control;
@@ -167,7 +169,7 @@ pub(super) fn control_cells(
     let (resp, mut changed) = inner.inner;
     let resp = match &row.tip {
         Some(t) => {
-            if !beside_label {
+            if !beside_label && plain_label {
                 label.clone().on_hover_text(t);
             }
             resp.tip(t)

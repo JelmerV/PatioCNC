@@ -190,3 +190,16 @@ fn a_bore_shows_its_helix_angle_and_takes_a_cutter_that_is_full_width_at_the_tip
     }
     assert!(!K::Bore.is_profile() && K::Bore.choices() == [K::Bore]);
 }
+
+/// The pen's pause after it goes down is not called "Rest": that word is the rest tool's, and one translation key cannot
+/// mean both (Italian read "Pausa" for the rest tool).
+#[test]
+fn the_pen_pause_and_the_rest_tool_have_their_own_labels() {
+    let dwell = Setting::Dwell.spec(OpKind::Draw).unwrap().label;
+    assert_eq!(dwell, "Pause");
+    for k in OpKind::ALL {
+        if let Ok(rest) = Setting::Rest.spec(k) {
+            assert_ne!(rest.label, dwell, "{k:?}");
+        }
+    }
+}

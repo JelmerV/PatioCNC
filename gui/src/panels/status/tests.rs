@@ -485,3 +485,82 @@ fn a_rounded_negative_zero_loses_its_sign() {
     assert_eq!(unsigned_zero("-12.00"), "-12.00");
     assert_eq!(unsigned_zero("12.00"), "12.00");
 }
+
+/// In the split view a drawing tool keeps its instructions while the pointer crosses into the 3D half; the Select tool there shows
+/// the 3D view's navigation hint.
+#[test]
+fn a_running_tool_keeps_its_instructions_over_the_3d_half() {
+    let (mut a, ctx) = app(None);
+    a.ui.step = Step::Design;
+    draw(&mut a, &ctx, 0.0);
+    let over = Pos2::new(650.0, 300.0);
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1354.0, 640.0))),
+        time: Some(1.0),
+        events: vec![egui::Event::PointerMoved(over)],
+        ..Default::default()
+    };
+    crate::headless::run_ui(&ctx, input, |_| {});
+    // the 3D half of the split is where the pointer is
+    a.canvas.split_rect = Some(Rect::from_center_size(over, egui::vec2(100.0, 100.0)));
+    assert!(a.pointer_in_3d(&ctx));
+    assert_eq!(
+        hint(&ctx, &a),
+        crate::canvas::view3d_hint(&a),
+        "Select: the 3D view's hint"
+    );
+    a.choose_tool(Mode::Rect);
+    let tool = crate::canvas::tool_hint(&a);
+    assert!(tool.is_some());
+    assert_eq!(hint(&ctx, &a), tool, "a drawing tool keeps its own");
+}
+
+/// A picked Part feature says on how many instances it is picked while the pointer is over the drawing too (the middle zone then
+/// reads the pointer, so the label goes before the hint).
+#[test]
+fn a_picked_part_feature_is_named_while_the_pointer_is_over_the_drawing() {
+    let (mut a, ctx) = app(None);
+    a.open(&format!(
+        "{}/../tests/data/parts.project.json",
+        env!("CARGO_MANIFEST_DIR")
+    ));
+    a.ui.step = Step::Design;
+    let feature = a.doc.data().parts[0].loops[0].id;
+    a.doc
+        .set_selection(patiocnc_core::selection::Selection::from([feature]));
+    let label = patiocnc_core::parts::feature_label(a.doc.data(), a.doc.selection())
+        .expect("a feature is picked");
+    draw(&mut a, &ctx, 0.0);
+    let over = Pos2::new(650.0, 300.0);
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1354.0, 640.0))),
+        time: Some(1.0),
+        events: vec![egui::Event::PointerMoved(over)],
+        ..Default::default()
+    };
+    let out = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
+    let z = last_zones(&ctx).unwrap();
+    let texts: Vec<(String, Rect)> = out
+        .shapes
+        .into_iter()
+        .filter_map(|s| match s.shape {
+            Shape::Text(t) => Some((
+                t.galley.text().to_string(),
+                t.galley.rect.translate(t.pos.to_vec2()),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        texts
+            .iter()
+            .any(|(t, r)| t.starts_with("X ") && z.middle.contains(r.center())),
+        "the middle zone reads the pointer: {texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|(t, r)| t.starts_with(&label) && z.left.contains(r.center())),
+        "{label:?} in the left zone: {texts:?}"
+    );
+}

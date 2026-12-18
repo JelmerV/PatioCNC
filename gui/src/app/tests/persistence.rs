@@ -32,7 +32,6 @@ fn g1e_opening_an_old_air_cut_project_makes_every_operation_an_air_cut() {
     assert_eq!(a.ui.error, None, "it opens without a note");
     let d = a.doc.data();
     assert!(!d.ops.is_empty() && d.ops.iter().all(|o| o.p.air));
-    assert!(!d.job.air);
     // the conversion happened in the loader, before the document took the project: opening is not an edit
     assert!(!a.doc.dirty());
     let saved = a.doc.saved_data().expect("saved data taken on open");

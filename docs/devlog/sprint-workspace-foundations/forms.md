@@ -54,8 +54,9 @@ Newest last. Each entry names the commit it is about.
   left the tool hint (`gui/src/canvas/hint.rs`, the old precedence) or the 3D navigation hint; middle the pointer readout
   moved from the 2D view's corner, else the shape and selection count and the six-second note; right the toolpath state
   (*Updating…*, *checking…*, no G-code), the estimated time with the generator's figures in its tooltip (S8) and the save
-  state. The hint Areas over the 2D and 3D views are gone. The layout depends only on the bar width, text size, language and
-  units. The middle and right zones are measured for their widest content: the readout for this machine's work area and
+  state. The hint Areas over the 2D and 3D views are gone. The layout depends only on the bar width, text size, language,
+  units and the project's machine and stock extents (an edit of those may move the middle zone by a glyph; nothing moves while
+  drawing or generating). The middle and right zones are measured for their widest content: the readout for this machine's work area and
   stock, the time as "99 h 59 min 59 s". The bar is two lines tall when the longest hint in `canvas::HINTS` does not fit one
   line; that is the case at 1354 wide even at text scale 1.
   *Update now* not added: Design waits only 0.4 s of quiet, so the button would flash (H9).

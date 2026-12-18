@@ -3,8 +3,8 @@
 //! what the drawing holds and how much of it is selected. Right: the toolpath's state, the estimated time (a click opens the
 //! breakdown; the generator's figures are in its tooltip) and the save state.
 //!
-//! The layout ([`plan`]) comes from the bar's width, the text size, the language and the units alone, never from what is shown, so
-//! the zones start at the same x in every step and nothing moves when "Updating…" appears or another tool is picked. The middle and
+//! The layout ([`plan`]) comes from the bar's width, the text size, the language, the units and the project's machine and stock
+//! extents (which size the readout), never from what is shown, so the zones start at the same x in every step and nothing moves when "Updating…" appears or another tool is picked. The middle and
 //! right zones get what their widest content needs; the hints have the rest, and the bar takes a second line when the longest hint
 //! ([`crate::canvas::HINTS`]) would not fit one (it is cut short only when not even two lines hold it). [`status_bar`] draws the bar
 //! and the right zone; the left and middle zones are filled by [`fill`] once the views have taken this frame's input, so a hint

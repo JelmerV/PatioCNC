@@ -183,7 +183,8 @@ pub(crate) struct Hooks {
     pub preview: fn(&App, &egui::Ui, &egui::Painter, &ToolFrame, &Preview) -> Option<String>,
     /// Draws the tool's marks over everything else on the drawing. `next` is [`Hooks::hover`]'s point this frame.
     pub paint: fn(&App, &egui::Painter, &ToolFrame, Option<[f64; 2]>),
-    /// The hint line under the drawing.
+    /// The hint shown in the left zone of the status bar (`panels::status`); every text it can return is listed in
+    /// [`crate::canvas::HINTS`].
     pub hint: fn(&App) -> &'static str,
 }
 

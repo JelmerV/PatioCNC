@@ -127,7 +127,7 @@ fn the_middle_and_right_zones_get_what_they_need_and_the_hints_the_rest() {
     );
     assert_eq!((z.middle.width(), z.right.width()), (330.0, 600.0));
     assert!((z.right.max.x - 1347.0).abs() < 0.01 && z.left.min.x == 7.0);
-    // a narrow bar: each is capped at its share, the hints keep at least a sixth of it
+    // a narrow bar: each is capped at its share, the hints keep at least LEFT_SHARE of it
     for w in [662.0, 940.0, 1340.0, 1900.0] {
         let z = zones(
             Rect::from_min_size(Pos2::ZERO, egui::vec2(w, 20.0)),

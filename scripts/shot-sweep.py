@@ -156,8 +156,8 @@ def changed_share(a, b):
     if a.size != b.size:
         return 1.0, None
     d = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > 24 else 0)
-    # the status bar shows the pointer position: not part of the comparison
-    d.paste(0, (0, a.size[1] - 26, a.size[0], a.size[1]))
+    # the status bar shows the pointer position: not part of the comparison (up to two text lines at the sweep's text scale 1)
+    d.paste(0, (0, a.size[1] - 50, a.size[0], a.size[1]))
     n = d.histogram()[255]
     return n / (a.size[0] * a.size[1]), d
 

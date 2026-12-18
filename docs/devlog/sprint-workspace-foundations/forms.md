@@ -228,3 +228,15 @@ hidden); 1354 × 820; and at 1920 × 985 Italian fractional inches at 1.25 and p
 the pseudo-locale at 1.5 included (cut at 440 in the U0 audit). The shot-sweep baselines are local and untracked, so
 there is nothing to update in the repository. Seen and left alone (not this change): the pseudo-locale overlaps the
 bottom bar's "2D + 3D" and "Toolpaths"; "Floor cusp" has no Italian translation.
+
+## Review follow-up
+
+The items the reviews of #204–#217 found too large for their PR (single follow-up PR):
+
+- **Export panel width proof** (#216 W6): `width_proof::the_export_panel_fits_the_inspector` draws the Export step's
+  Export, G-code and Notes tabs at 360 and 400 points and every text scale, in English. It found the Export tab's two
+  buttons 379 points wide in a 351-point panel at 360 × 1.5; they now go one above the other when they do not fit side by
+  side. The G-code view scrolls both ways, so its lines may run past its clip.
+- **A group whose widest section goes** (#212 212-4, #213 213-3): a plugin (`fields::row::plan::Settle`) looks at the end of
+  every pass and asks for one more pass when a group found less than before; `Group::meet` alone could not tell a section
+  would not come. Test: `a_group_whose_widest_section_goes_lays_itself_out_again`.

@@ -62,9 +62,12 @@ diagnostics). Read [CAM and machine safety](cam.md) first.
 `toolpath::Cancel` is a shared flag. The GUI makes one per generation and per export and sets it when the job is
 replaced or abandoned.
 
-- **Publication.** A generation that sees the flag returns `GenError::Cancelled` and publishes nothing: no prepare or plan
-  computed after the flag was set enters the cache, and no `Output` is returned after the read-back or the retime once it is set.
-  A prepare that finished before the cancellation stays cached (a sibling's completed work is kept). Pieces and split jobs
+- **Publication.** A generation that sees the flag returns `GenError::Cancelled` and publishes nothing: no prepare that saw the
+  flag and no plan that ended after it enters the cache, and no `Output` is returned after the read-back or the retime once it
+  is set. A prepare that completed without seeing the flag stays cached, also when the flag was set while it ran: each prepare
+  checks through its own `Cancel::probe`, which records whether a check found the flag set, so the GUI (which cancels on every
+  edit) does not make an unchanged long prepare again (`pipeline::tests::a_complete_prepare_the_cancellation_did_not_reach_stays_cached`).
+  Code that reads the raw flag (`Cancel::flag`, the relief height map) returns `Cancelled` when it stops on it. Pieces and split jobs
   check once more before returning.
 - **Checks.** Preparation, planning (job building, ring order, every cut, finishing passes, rest and floor clearing, drill
   and draw ordering, relief and photo rows, bore, flute), emission (every 8,192 moves), the post render (every 4,096 events and

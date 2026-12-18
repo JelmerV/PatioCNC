@@ -12,8 +12,9 @@
 //! 8. [`retime`]: with an acceleration set, the move times are what the machine really needs.
 //!
 //! Each stage takes what the previous ones made and nothing else. Cancellation is checked between stages and between operations (and
-//! inside `Strategy::prepare`); a prepared operation stays in the cache even when the generation is cancelled or fails later, but
-//! nothing computed after the cancellation is kept.
+//! inside `Strategy::prepare`); a prepared operation stays in the cache even when the generation is cancelled or fails later, and
+//! so does a prepare that completed while the cancellation came without seeing it (`Cancel::probe`); nothing that saw the
+//! cancellation is kept.
 use super::cache::{plan_key, prep_key, Cache, OpKey};
 use super::emit::{zero_offsets, zero_text, Em, ToolSt};
 use super::input::{self, OpEnv, OpInput, PlanEnv};
@@ -314,26 +315,7 @@ pub(super) fn prepare_ops<'a>(
         });
     }
 
-    let run = |k: usize| -> Result<Arc<Prepared>, GenError> {
-        let op = &ops[k];
-        let Ok(strat) = op.strategy else {
-            unreachable!("only operations with a strategy are prepared")
-        };
-        if cancel.is_cancelled() {
-            return Err(GenError::Cancelled);
-        }
-        cache.record_prep_run();
-        let r = strat.prepare(&op.input, cancel).map(Arc::new);
-        // a prepare that finished before the cancellation stays in the cache even when another op cancels or fails later; one
-        // that finished after it is not kept (a strategy that stopped early must not leave a partial result behind)
-        if cancel.is_cancelled() {
-            return Err(GenError::Cancelled);
-        }
-        if let Ok(ref p) = r {
-            cache.insert_prep(op.key, Arc::clone(p));
-        }
-        r
-    };
+    let run = |k: usize| prepare_one(&ops[k], cache, cancel);
     let computed: Vec<(usize, Result<Arc<Prepared>, GenError>)> = match misses.len() {
         0 => Vec::new(),
         1 => {
@@ -354,6 +336,28 @@ pub(super) fn prepare_ops<'a>(
         return Err(GenError::Cancelled);
     }
     Ok(ops)
+}
+
+/// Prepares one operation that missed the cache. A complete prepare is kept, also when the cancellation came while it ran: it did
+/// not see it (its own [`Cancel::probe`] says so), so it did not stop early. One that saw it is not kept, whatever it returned,
+/// and the generation is cancelled either way.
+fn prepare_one(op: &PreparedOp, cache: &Cache, cancel: &Cancel) -> Result<Arc<Prepared>, GenError> {
+    let Ok(strat) = op.strategy else {
+        unreachable!("only operations with a strategy are prepared")
+    };
+    if cancel.is_cancelled() {
+        return Err(GenError::Cancelled);
+    }
+    cache.record_prep_run();
+    let probe = cancel.probe();
+    let r = strat.prepare(&op.input, &probe).map(Arc::new);
+    if let (Ok(p), false) = (&r, probe.saw_cancel()) {
+        cache.insert_prep(op.key, Arc::clone(p));
+    }
+    if probe.saw_cancel() || cancel.is_cancelled() {
+        return Err(GenError::Cancelled);
+    }
+    r
 }
 
 /// Stage 4: what the operations added to the program.
@@ -870,6 +874,64 @@ mod tests {
             assert!(matches!(r, Err(GenError::Cancelled)), "fail: {}", fake.fail);
             let s = cache.stats();
             assert_eq!((s.plan_runs, s.plan_entries), (1, 0), "{s:?}");
+        }
+    }
+
+    /// Profile, but its prepare is complete when the cancel flag is set at its end (`look`: it then looks at the flag, as a
+    /// strategy that stopped early would, and returns its result all the same).
+    struct CancelledWhilePreparing {
+        look: bool,
+    }
+    static PREPARED_THEN_CANCELLED: CancelledWhilePreparing =
+        CancelledWhilePreparing { look: false };
+    static SAW_THE_CANCEL: CancelledWhilePreparing = CancelledWhilePreparing { look: true };
+    impl Strategy for CancelledWhilePreparing {
+        fn kinds(&self) -> &'static [OpKind] {
+            &[]
+        }
+        fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
+            let r = strategy::find(OpKind::Outside, 0)?.prepare(input, &Cancel::never());
+            cancel.cancel();
+            if self.look {
+                let _ = cancel.is_cancelled();
+            }
+            r
+        }
+        fn plan(
+            &self,
+            prep: &Prepared,
+            input: &OpInput,
+            from: [f64; 3],
+            cancel: &Cancel,
+        ) -> Result<super::super::strategy::Planned, GenError> {
+            strategy::find(OpKind::Outside, 0)?.plan(prep, input, from, cancel)
+        }
+    }
+
+    /// A prepare that completed while the cancellation came, without seeing it, stays cached (the next generation takes it); one
+    /// that saw it is not kept. The generation is cancelled either way.
+    #[test]
+    fn a_complete_prepare_the_cancellation_did_not_reach_stays_cached() {
+        let d = project();
+        let post = crate::post::for_machine(&Machine::default()).unwrap();
+        let job = resolve_job(&d, Units::Metric, &*post, &Cancel::never()).unwrap();
+        for (fake, kept) in [(&PREPARED_THEN_CANCELLED, 1), (&SAW_THE_CANCEL, 0)] {
+            let mut ops =
+                prepare_ops(&job, Units::Metric, &Cache::new(), &Cancel::never()).unwrap();
+            ops[0].strategy = Ok(fake);
+            let cache = Cache::new();
+            let r = prepare_one(&ops[0], &cache, &Cancel::new());
+            assert!(matches!(r, Err(GenError::Cancelled)), "look: {}", fake.look);
+            let s = cache.stats();
+            assert_eq!(
+                (s.prepare_runs, s.prep_entries),
+                (1, kept),
+                "look: {} {s:?}",
+                fake.look
+            );
+            if kept == 1 {
+                assert!(cache.get_prep(ops[0].key).is_some());
+            }
         }
     }
 

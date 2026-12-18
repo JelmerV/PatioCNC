@@ -276,8 +276,16 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
             // Copy / Export sit at the bottom; the G-code takes the rest of the height
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                 ui.add_space(8.0);
+                // side by side, or one above the other where the panel is too narrow for both (360 points at text scale 1.5:
+                // `width_proof::the_export_panel_fits_the_inspector`)
                 if tab == ExportTab::Export {
-                    ui.horizontal(|ui| {
+                    let wide = |t: &str| {
+                        let font = egui::TextStyle::Button.resolve(ui.style());
+                        ui.fonts_mut(|f| f.layout_no_wrap(t.to_string(), font, egui::Color32::PLACEHOLDER).size().x)
+                            + 2.0 * ui.spacing().button_padding.x
+                    };
+                    let need = wide(tr("Export G-code…")) + ui.spacing().item_spacing.x + wide(tr("Setup sheet…"));
+                    let buttons = |ui: &mut egui::Ui| {
                         if ui.button(tr("Export G-code…")).on_hover_text(if several { tr("Save the G-code to files: one for the main piece and one for each plug piece (Ctrl+E)") } else { tr("Save the G-code to a file (Ctrl+E)") }).clicked() { export = true; }
                         if app.setup_sheet_pending() {
                             ui.spinner();
@@ -286,7 +294,12 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                             let no_sheet = patiocnc_core::why::toolpath(true, app.gen_stale(), None).map(tr).unwrap_or("");
                             if ui.add_enabled(!app.gen_stale(), egui::Button::new(tr("Setup sheet…"))).on_disabled_hover_text(no_sheet).clicked() { sheet = true; }
                         }
-                    });
+                    };
+                    if need <= ui.available_width() {
+                        ui.horizontal(buttons);
+                    } else {
+                        ui.vertical(buttons);
+                    }
                     return;
                 }
                 ui.horizontal(|ui| {

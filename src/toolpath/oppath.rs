@@ -11,11 +11,12 @@ use std::sync::Arc;
 /// Cancellation flag checked by strategies in long preparation loops, and by every stage before it publishes anything.
 ///
 /// A generation that sees it set returns [`GenError::Cancelled`] and leaves nothing behind: no output, and no cache entry whose
-/// computation saw the flag or finished after its thread saw it (a complete prepare that raced a cancellation on another thread
-/// may stay cached: it is valid). [`Cancel::after_checks`] trips it at a chosen check, so tests and measurements can cancel at every point
+/// computation saw the flag. A prepare that completed without seeing it stays cached even when the flag was set while it ran
+/// (each prepare checks through its own [`Cancel::probe`]): the GUI cancels on every edit, and an unchanged long prepare is
+/// then not made again. [`Cancel::after_checks`] trips it at a chosen check, so tests and measurements can cancel at every point
 /// a generation looks.
 #[derive(Clone)]
-pub struct Cancel(Arc<Flag>);
+pub struct Cancel(Arc<Flag>, Option<Arc<AtomicBool>>);
 
 impl Default for Cancel {
     fn default() -> Self {
@@ -34,11 +35,14 @@ struct Flag {
 
 impl Cancel {
     pub fn never() -> Self {
-        Self(Arc::new(Flag {
-            set: AtomicBool::new(false),
-            armed: false,
-            budget: AtomicI64::new(0),
-        }))
+        Self(
+            Arc::new(Flag {
+                set: AtomicBool::new(false),
+                armed: false,
+                budget: AtomicI64::new(0),
+            }),
+            None,
+        )
     }
     pub fn new() -> Self {
         Self::never()
@@ -46,28 +50,39 @@ impl Cancel {
     /// A flag that sets itself at its `n`-th check ([`Cancel::is_cancelled`]; 0: already set). For tests and measurements:
     /// with parallel preparation the order of the checks between operations is not fixed.
     pub fn after_checks(n: u64) -> Self {
-        Self(Arc::new(Flag {
-            set: AtomicBool::new(n == 0),
-            armed: true,
-            budget: AtomicI64::new(i64::try_from(n).unwrap_or(i64::MAX)),
-        }))
+        Self(
+            Arc::new(Flag {
+                set: AtomicBool::new(n == 0),
+                armed: true,
+                budget: AtomicI64::new(i64::try_from(n).unwrap_or(i64::MAX)),
+            }),
+            None,
+        )
     }
     pub fn cancel(&self) {
         self.0.set.store(true, Ordering::Relaxed);
     }
     pub fn is_cancelled(&self) -> bool {
-        if self.0.set.load(Ordering::Relaxed) {
-            return true;
-        }
-        if !self.0.armed {
-            return false;
-        }
-        // the check that takes the budget to 0 sets the flag, and so does any after it (on another thread, before it sees the flag)
-        if self.0.budget.fetch_sub(1, Ordering::Relaxed) <= 1 {
+        let set = self.0.set.load(Ordering::Relaxed) || {
+            // the check that takes the budget to 0 sets the flag, and so does any after it (on another thread, before it sees the flag)
+            self.0.armed && self.0.budget.fetch_sub(1, Ordering::Relaxed) <= 1
+        };
+        if set {
             self.cancel();
-            return true;
+            if let Some(seen) = &self.1 {
+                seen.store(true, Ordering::Relaxed);
+            }
         }
-        false
+        set
+    }
+    /// The same flag, with a record of whether a check through it found the flag set ([`Cancel::saw_cancel`]): handed to one
+    /// computation, it tells a result that stopped early from one that was complete before the cancellation reached it.
+    pub(crate) fn probe(&self) -> Cancel {
+        Self(Arc::clone(&self.0), Some(Arc::new(AtomicBool::new(false))))
+    }
+    /// Whether a check through this probe found the flag set (always false for a flag that is not a [`Cancel::probe`]).
+    pub(crate) fn saw_cancel(&self) -> bool {
+        self.1.as_ref().is_some_and(|s| s.load(Ordering::Relaxed))
     }
     /// One check ([`Cancel::is_cancelled`]) as a result: `Err(Cancelled)` once the flag is set.
     pub(crate) fn check(&self) -> Result<(), GenError> {
@@ -86,7 +101,8 @@ impl Cancel {
             Ok(())
         }
     }
-    /// The flag itself, for code that takes a plain `AtomicBool` (the relief height map): it does not count as a check.
+    /// The flag itself, for code that takes a plain `AtomicBool` (the relief height map): it does not count as a check, and a probe
+    /// does not see it, so such code must return `Cancelled` (never a partial result) when it stops on the flag.
     pub(crate) fn flag(&self) -> &AtomicBool {
         &self.0.set
     }

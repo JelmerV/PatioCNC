@@ -212,7 +212,7 @@ fn cutting_kinds_refuse_what_they_cannot_cut_with() {
         p.depth = 0.0;
         assert_eq!(
             resolve(&p, &with(Some(tool("flat"))), &e),
-            Err(vec![Diag::CutValues])
+            Err(vec![Diag::Depth])
         );
     }
     // the kinds that cut a height map word their own refusals: the model comes first

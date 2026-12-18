@@ -40,7 +40,13 @@ impl Group {
         if !stacked {
             g.label_w = g.label_w.max(label_w);
         }
-        ui.data_mut(|d| d.insert_temp(id, g));
+        ui.data_mut(|d| {
+            d.insert_temp(id, g);
+            d.get_temp_mut_or_default::<Met>(egui::Id::new("fields::row::met"))
+                .0
+                .push(id);
+        });
+        ui.ctx().add_plugin(Settle);
         // a section that changes what the group found is laid out by it in the next frame; and once as many sections as
         // in the last frame have met, a group that now finds less (a narrower column, nothing stacked) is laid out again too
         let grew = (stacked && !g.last.0) || (!stacked && label_w > g.last.1 + 0.5);
@@ -52,6 +58,40 @@ impl Group {
             stacked: g.last.0,
             label_w: g.last.1,
             ..g
+        }
+    }
+}
+
+/// The groups met in this pass, for [`Settle`].
+#[derive(Clone, Default)]
+struct Met(Vec<egui::Id>);
+
+/// At the end of each pass: a group that found something else than in the pass before (a section gone, so a narrower column or
+/// nothing stacked) asks for one more pass, laid out with what it found. [`Group::meet`] cannot tell within the pass that a section
+/// it met before will not come.
+struct Settle;
+
+impl egui::plugin::Plugin for Settle {
+    fn debug_name(&self) -> &'static str {
+        "fields::row::Settle"
+    }
+
+    fn on_end_pass(&mut self, ui: &mut Ui) {
+        let frame = ui.ctx().cumulative_frame_nr();
+        let met = ui.data_mut(|d| {
+            std::mem::take(
+                &mut d
+                    .get_temp_mut_or_default::<Met>(egui::Id::new("fields::row::met"))
+                    .0,
+            )
+        });
+        let unsettled = met.into_iter().any(|id| {
+            ui.data(|d| d.get_temp::<Group>(id)).is_some_and(|g| {
+                g.frame == frame && (g.stacked != g.last.0 || (g.label_w - g.last.1).abs() > 0.5)
+            })
+        });
+        if unsettled {
+            ui.ctx().request_repaint();
         }
     }
 }

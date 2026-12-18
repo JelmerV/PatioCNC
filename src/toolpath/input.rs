@@ -350,15 +350,17 @@ pub fn diag_note(d: Diag, k: usize) -> super::note::Note {
         Diag::PenSpeeds => NoteCode::PenSpeeds,
         Diag::NoTool => NoteCode::NoTool,
         Diag::PenCannotCut => NoteCode::PenCannotCut,
-        Diag::CutValues => NoteCode::CutValues,
+        Diag::CutValues | Diag::Depth => NoteCode::CutValues,
     };
     let n = Note::error(code, d.text(k)).op(k);
     match d {
         // the tool's own numbers: edited in the tool library, reached from the operation's tool
         Diag::PenSpeeds => n.tool(ToolRole::Main, None),
-        // the tool's diameter, pass depth, speeds or feeds, or the operation's depth: `Diag` does not say which, so the note names
-        // the tool, whose card row also shows the depth (splitting `Diag::CutValues` is an `opsettings` change, recorded in the log)
+        // the tool's diameter, pass depth, speeds or feeds: the operation's main tool (its role and the operation name it, so no id
+        // is kept: it would be in every prepare key)
         Diag::CutValues => n.tool(ToolRole::Main, None),
+        // the operation's own depth, as a relief's refusal names it
+        Diag::Depth => n.setting(Setting::Depth),
         _ => n.setting(Setting::Tool),
     }
 }

@@ -229,3 +229,118 @@ fn escape_restores_and_the_reset_button_puts_the_default_back_without_moving_any
     // at the default there is no button; the slot stays
     assert_eq!(r.out.rows[0].reset, Some(slot));
 }
+
+/// A pair beside each other shares a line only while the whole line fits: label, gap, control, two gaps, then the second
+/// label, gap, control and unit (one gap was not counted, so a pair near the limit ran past the section's right edge).
+/// Swept across the widths where the pair stops fitting.
+#[test]
+fn a_shared_line_fits_its_section_at_every_width() {
+    let ctx = styled(22.0);
+    let mut shared = 0;
+    for w in (380..=640).step_by(3) {
+        let (mut a, mut b) = (120.0, 80.0);
+        let (mut out, mut used, mut room) = (SectionOutput::default(), 0.0, 0.0);
+        for i in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, 600.0))),
+                time: Some(0.1 * (i + 1) as f64),
+                ..Default::default()
+            };
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    room = ui.max_rect().right();
+                    out = Section::new("pair")
+                        .number("w", "Width", LENGTH, &mut a)
+                        .number("h", "Height", LENGTH, &mut b)
+                        .beside()
+                        .show(ui);
+                    used = ui.min_rect().right();
+                });
+            });
+        }
+        assert!(
+            used <= room + 0.5,
+            "{w}: the line takes {used}, the section has {room}"
+        );
+        let r = &out.rows;
+        shared += usize::from((r[1].rects.1.top() - r[0].rects.1.top()).abs() < 1.0);
+    }
+    assert!(shared > 0, "the pair shares a line where it fits");
+}
+
+/// A setting without a numeric field draws no row, and what is said about it (its reset, help, unit, place beside) does not
+/// land on the row before it.
+#[test]
+fn what_is_said_about_a_setting_that_draws_nothing_stays_off_the_row_before() {
+    let ctx = styled(11.0 * 96.0 / 72.0);
+    for s in [Setting::Shapes, Setting::Dir, Setting::Ramp] {
+        let (mut a, mut b) = (1.0, 2.0);
+        let mut out = SectionOutput::default();
+        for i in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 600.0))),
+                time: Some(0.1 * (i + 1) as f64),
+                ..Default::default()
+            };
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    out = Section::new("skip")
+                        .number("a", "A", LENGTH, &mut a)
+                        .setting(OpKind::Pocket, s, "Not a number", &mut b)
+                        .reset(3.0)
+                        .beside()
+                        .show(ui);
+                });
+            });
+        }
+        assert_eq!(out.rows.len(), 1, "{s:?} draws no row");
+        assert!(
+            out.rows[0].reset.is_none(),
+            "{s:?}: its reset went to row a"
+        );
+    }
+}
+
+/// Hovering the label of a greyed-out row shows its help once, with the reason under it, whether the label is beside the
+/// control or above it (the label also took the plain help from the control, so it showed twice).
+#[test]
+fn a_greyed_out_label_shows_its_help_once() {
+    for w in [600.0, 140.0] {
+        let ctx = styled(11.0 * 96.0 / 72.0);
+        let mut v = 4.0;
+        let (mut out, mut label) = (SectionOutput::default(), Rect::NOTHING);
+        let mut seen = vec![];
+        for i in 0..40 {
+            let at = (i == 4).then(|| label.center());
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(w, 600.0))),
+                time: Some(0.1 * f64::from(i)),
+                events: at.map(Event::PointerMoved).into_iter().collect(),
+                ..Default::default()
+            };
+            let full = crate::headless::run_ui(&ctx, input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    out = Section::new("off")
+                        .number("d", "Depth of the cut below the top", LENGTH, &mut v)
+                        .tip("HELPTEXT")
+                        .off(Some("REASONTEXT"))
+                        .show(ui);
+                });
+            });
+            label = out.rows[0].rects.0;
+            seen = full
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text().contains("HELPTEXT") => {
+                        Some(t.galley.text().to_string())
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+        }
+        assert_eq!(out.stacked, w < 200.0, "{w}");
+        assert_eq!(seen.len(), 1, "{w}: {seen:?}");
+        assert!(seen[0].contains("REASONTEXT"), "{w}: {seen:?}");
+    }
+}

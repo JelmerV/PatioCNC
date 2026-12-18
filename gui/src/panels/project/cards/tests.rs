@@ -115,3 +115,101 @@ fn check(case: &str, t: &drawn::Text, font: f32) {
         t.text_area
     );
 }
+
+/// The other card families draw their numbers whole too: a pocket with every advanced option on (helical entry, adaptive
+/// clearing, slowing in corners, lead-in, custom feeds) and Advanced options open, a relief's steps and a flute with a pattern,
+/// at text scale 1 and 1.5. Each value named is drawn at the field's font, inside the field; so is every other number.
+#[test]
+fn the_other_card_families_draw_their_numbers_whole() {
+    use patiocnc_core::model::CustomFeeds;
+    crate::widgets::set_mm_decimals(2);
+    let pocket = |p: &mut patiocnc_core::model::OpParams| {
+        p.kind = OpKind::Pocket;
+        p.helix = true;
+        p.helix_d = Some(87.5);
+        p.helix_a = Some(2.5);
+        p.adaptive = true;
+        p.adaptive_so = Some(12.75);
+        p.cslow = Some(55.5);
+        p.lead = Some(2.5);
+        p.custom = Some(CustomFeeds {
+            rpm: Some(18000.0),
+            feed: Some(1234.5),
+            plunge: Some(300.0),
+            so: Some(45.5),
+        });
+    };
+    let relief = |p: &mut patiocnc_core::model::OpParams| {
+        p.kind = OpKind::Relief;
+        p.r_so = Some(37.5);
+        p.f_so = Some(8.25);
+    };
+    let flute = |p: &mut patiocnc_core::model::OpParams| {
+        p.kind = OpKind::Flute;
+        let mut f = patiocnc_core::flute::Flute::default();
+        (f.rise, f.side) = patiocnc_core::flute::Pattern::Zigzag.waves(3.0, 6.0);
+        if let Some(w) = f.side.as_mut() {
+            w.phase = -112.5;
+        }
+        p.flute = Some(f);
+    };
+    type Setup = fn(&mut patiocnc_core::model::OpParams);
+    let cases: [(&str, Setup, &[&str]); 3] = [
+        (
+            "pocket",
+            pocket,
+            &["87.5", "2.5", "12.75", "55.5", "18000", "1234.5", "45.5"],
+        ),
+        ("relief", relief, &["37.5", "8.25"]),
+        ("flute", flute, &["-112.5"]),
+    ];
+    for size in [FONT_1, 22.0] {
+        for (name, setup, want) in cases {
+            let mut a = crate::audit::project_for_tests();
+            a.ui.show_op_advanced = true;
+            a.edit(None, |d| {
+                let flat = d
+                    .tools
+                    .iter()
+                    .find(|t| t.shape == "flat")
+                    .map(|t| t.id.clone());
+                let ball = d
+                    .tools
+                    .iter()
+                    .find(|t| t.shape == "ball")
+                    .map(|t| t.id.clone());
+                let o = &mut d.ops[0];
+                o.p.tool = flat.clone().unwrap_or_default();
+                setup(&mut o.p);
+                if name == "relief" {
+                    o.p.tool = ball.unwrap_or_default();
+                    o.p.tool2 = flat;
+                }
+            });
+            a.after_doc_edit();
+            let _ = crate::fuzz::settle(&mut a);
+            let ctx = styled(size);
+            let font = ctx.global_style().text_styles[&eframe::egui::TextStyle::Button].size;
+            let texts = frames_app(&ctx, &mut a);
+            for w in want {
+                let case = format!("{name} {w} at {size}px");
+                let t = texts.iter().find(|t| t.text == *w).unwrap_or_else(|| {
+                    panic!(
+                        "{case}: no field shows it: {:?}",
+                        texts.iter().map(|t| &t.text).collect::<Vec<_>>()
+                    )
+                });
+                check(&case, t, font);
+            }
+            for t in texts.iter().filter(|t| t.size == font) {
+                assert!(
+                    t.text_area.expand(0.5).contains_rect(t.rect),
+                    "{name} at {size}px: \"{}\" {:?} runs out of its field {:?}",
+                    t.text,
+                    t.rect,
+                    t.text_area
+                );
+            }
+        }
+    }
+}

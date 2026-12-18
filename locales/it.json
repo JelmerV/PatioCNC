@@ -1650,6 +1650,7 @@
   "Shapes with no length, repeated points": "Forme senza lunghezza, punti ripetuti",
   "Shapes without an operation": "Forme senza lavorazione",
   "Shapes you need more than once can be a part: select them and press Ctrl+Shift+P. Duplicate, mirror or array the part, and double-click any copy to change them all at once. In Operations a click on a part picks that shape on every copy, so an operation, its tabs and its start point are set once for all of them.": "Le forme che ti servono più volte possono diventare un componente: selezionale e premi Ctrl+Shift+P. Duplica, specchia o metti in serie il componente, e fai doppio clic su una copia qualsiasi per cambiarle tutte insieme. In Lavorazioni un clic su un componente sceglie quella forma su ogni copia, così una lavorazione, i suoi ponticelli e il punto di inizio si impostano una volta per tutte.",
+  "Shift": "Sfasamento",
   "Shift / Alt+Drag": "Maiusc / Alt+Trascina",
   "Shift+Click": "Maiusc+Clic",
   "Shift+Drag": "Maiusc+Trascina",

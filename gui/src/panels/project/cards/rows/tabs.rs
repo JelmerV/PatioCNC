@@ -94,14 +94,6 @@ pub(in super::super) fn tab_rows(
     if rh.is_some_and(|r| r.changed) {
         p.tab_h = Some(h);
     }
-    // the helical entry's Circle and Angle line up with Width and Height: the right edges of the labels, the left edges and
-    // the widths of the fields
-    if let (Some(a), Some(b)) = (rw, rh) {
-        let col = |r: &crate::fields::row::RowOutput| {
-            (r.rects.0.max.x, r.rects.1.min.x, r.rects.1.width())
-        };
-        ui.data_mut(|x| x.insert_temp(egui::Id::unique(("tab_columns", id)), [col(a), col(b)]));
-    }
     if let Some(tp) = p.tab_pts.as_mut() {
         ui.horizontal(|ui| {
             let editing = *tab_edit == Some(id);

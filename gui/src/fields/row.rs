@@ -89,6 +89,8 @@ struct Row<'a> {
     /// Whether the row holds an override: its reset button shows by this, not by the value.
     overridden: Option<bool>,
     unit: Option<String>,
+    /// A short readout after the unit and the reset slot.
+    note: Option<String>,
     beside: bool,
     control: Control<'a>,
 }
@@ -119,6 +121,7 @@ pub struct RowOutput {
     /// The row's reset button was used this frame (`changed` is set too).
     pub reset: bool,
     /// Where the label and the control were drawn (a check row: the box and its words, twice).
+    #[cfg(test)]
     pub rects: (egui::Rect, egui::Rect),
     /// The control's id.
     #[cfg(test)]
@@ -136,6 +139,19 @@ pub struct SectionOutput {
     /// The labels were above their controls.
     pub stacked: bool,
     pub rows: Vec<RowOutput>,
+}
+
+impl SectionOutput {
+    /// What the row made with `key` did (a setting's key is its name), if the section had it.
+    pub fn row(&self, key: impl std::hash::Hash + std::fmt::Debug) -> Option<&RowOutput> {
+        let key = egui::Id::unique(key);
+        self.rows.iter().find(|r| r.key == key)
+    }
+
+    /// Whether the reset button of the row made with `key` was used this frame.
+    pub fn reset(&self, key: impl std::hash::Hash + std::fmt::Debug) -> bool {
+        self.row(key).is_some_and(|r| r.reset)
+    }
 }
 
 /// What every row of a section is drawn with.
@@ -186,6 +202,7 @@ impl<'a> Section<'a> {
             reset_tip: None,
             overridden: None,
             unit: None,
+            note: None,
             beside: false,
             control: c,
         });
@@ -295,6 +312,13 @@ impl<'a> Section<'a> {
     pub fn unit(self, text: impl Into<String>) -> Self {
         let t = text.into();
         self.last(|r| r.unit = Some(t))
+    }
+
+    /// A short readout after the last row's value and reset slot ("3 layers", "of the tool diameter"): on the row's line when
+    /// it fits there, else wrapping on a line of its own under the control.
+    pub fn note(self, text: impl Into<String>) -> Self {
+        let t = text.into();
+        self.last(|r| r.note = (!t.is_empty()).then_some(t))
     }
 
     /// The last row competes for the line of the row before it: it shares it while both fit side by side, and gets its own
@@ -648,13 +672,14 @@ fn draw_line(ui: &mut Ui, cx: &Ctx, i: usize, row: Row, next: Option<Row>) -> Ve
             egui::Sense::hover(),
         );
         let lr = paint_label(ui, section, &row, rect, label);
-        let mut out = None;
-        ui.horizontal(|ui| {
-            out = Some(control_cells(ui, cx, i, row, lr, false));
-        });
-        return out.into_iter().collect();
+        let (o, below) = ui
+            .horizontal(|ui| control_cells(ui, cx, i, row, lr, false, true))
+            .inner;
+        notes_below(ui, 0.0, below.into_iter());
+        return vec![o];
     }
     let mut outs = vec![];
+    let mut below = vec![];
     ui.horizontal(|ui| {
         let cell = |ui: &mut Ui, w: f32, row: &Row| {
             let label = label_galley(ui, &row.label, w);
@@ -665,16 +690,32 @@ fn draw_line(ui: &mut Ui, cx: &Ctx, i: usize, row: Row, next: Option<Row>) -> Ve
         let (rect, label) = cell(ui, plan.label_w, &row);
         let lr = paint_label(ui, section, &row, rect, label);
         ui.add_space(plan.gap);
-        outs.push(control_cells(ui, cx, i, row, lr, true));
+        let shared = next.is_some();
+        let (o, n) = control_cells(ui, cx, i, row, lr, true, !shared);
+        outs.push(o);
+        below.extend(n);
         if let Some(second) = next {
             ui.add_space(2.0 * plan.gap);
             let (rect, label) = cell(ui, plan.label_one[i + 1], &second);
             let lr = paint_label(ui, section, &second, rect, label);
             ui.add_space(plan.gap);
-            outs.push(control_cells(ui, cx, i + 1, second, lr, true));
+            let (o, n) = control_cells(ui, cx, i + 1, second, lr, true, false);
+            outs.push(o);
+            below.extend(n);
         }
     });
+    notes_below(ui, plan.label_w + plan.gap, below.into_iter());
     outs
+}
+
+/// The notes that did not fit on their row's line, wrapping under the controls (`indent` from the section's left edge).
+fn notes_below(ui: &mut Ui, indent: f32, notes: impl Iterator<Item = String>) {
+    for n in notes {
+        ui.horizontal(|ui| {
+            ui.add_space(indent);
+            ui.add(egui::Label::new(egui::RichText::new(n).weak()).wrap());
+        });
+    }
 }
 
 fn label_galley(ui: &Ui, text: &str, w: f32) -> std::sync::Arc<egui::Galley> {
@@ -735,7 +776,8 @@ pub(crate) fn focus_help(ui: &Ui, id: egui::Id, rect: egui::Rect, text: &str) {
     });
 }
 
-/// The control, its unit and its reset slot, at the row's position on the line.
+/// The control, its unit, its reset slot and its note (when `inline` and it fits; otherwise it is returned, for under the line),
+/// at the row's position on the line.
 fn control_cells(
     ui: &mut Ui,
     cx: &Ctx,
@@ -743,7 +785,8 @@ fn control_cells(
     mut row: Row,
     label: Response,
     beside_label: bool,
-) -> RowOutput {
+    inline: bool,
+) -> (RowOutput, Option<String>) {
     let (plan, spacing, section) = (cx.plan, cx.spacing, cx.section);
     let row_id = section.with(row.key);
     let w = plan.ctrl.get(i).copied().unwrap_or(0.0);
@@ -816,16 +859,31 @@ fn control_cells(
             }
         }
     }
-    RowOutput {
+    let mut below = row.note.take();
+    if let Some(n) = below.take_if(|n| {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let w = ui
+            .painter()
+            .layout_no_wrap(n.clone(), font, egui::Color32::WHITE)
+            .size()
+            .x;
+        inline && w + plan.small_gap <= ui.available_width()
+    }) {
+        ui.add_space(plan.small_gap);
+        ui.weak(n);
+    }
+    let out = RowOutput {
         key: row.key,
         changed,
         reset: went_back,
+        #[cfg(test)]
         rects: (label.rect, resp.rect),
         #[cfg(test)]
         id: resp.id,
         #[cfg(test)]
         reset_slot,
-    }
+    };
+    (out, below)
 }
 
 /// Draws a row's control `w` wide. Returns its response and whether the value changed.
@@ -1000,6 +1058,7 @@ fn check_row(ui: &mut Ui, cx: &Ctx, mut row: Row) -> RowOutput {
         key: row.key,
         changed,
         reset: false,
+        #[cfg(test)]
         rects: (resp.rect, resp.rect),
         #[cfg(test)]
         id: resp.id,

@@ -6,7 +6,6 @@
 //! `Values::set`, so a form never holds a value its field refuses.
 use eframe::egui::{self, Ui};
 use patiocnc_core::i18n::tr;
-use patiocnc_core::opkind::{self, OpKind, Setting};
 use patiocnc_core::settings::{FieldContext, FieldKind, FieldSpec, FieldValue, Values, When};
 
 pub mod number;
@@ -200,6 +199,48 @@ pub fn value(
     }
 }
 
+/// A drop-down of `opts` (key, label to translate) `w` wide; `changed()` when another was chosen.
+pub fn combo(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    w: f32,
+    cur: &mut String,
+    opts: &[(&str, &str)],
+) -> egui::Response {
+    let mut ch = false;
+    let text = crate::panels::label_of(opts, cur);
+    let r = egui::ComboBox::from_id_salt(id)
+        .width(w)
+        .selected_text(crate::widgets::combo_elide(ui, &text, w))
+        .show_ui(ui, |ui| {
+            for (k, l) in opts {
+                if ui
+                    .selectable_label(cur == k, patiocnc_core::i18n::tr_dyn(l))
+                    .clicked()
+                    && cur != k
+                {
+                    *cur = k.to_string();
+                    ch = true;
+                }
+            }
+        })
+        .response;
+    let mut r = r;
+    if ch {
+        r.mark_changed();
+    }
+    r
+}
+
+/// The width of a drop-down of `opts`.
+pub fn combo_width(ui: &Ui, opts: &[(&str, &str)]) -> f32 {
+    let labels: Vec<String> = opts
+        .iter()
+        .map(|(_, l)| patiocnc_core::i18n::tr_dyn(l))
+        .collect();
+    crate::widgets::combo_fit(ui, &labels.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
 /// `r` with `text` as help on hover and, while it has keyboard focus, beside it: the whole of a name cut short in a drop-down.
 pub fn full_text(ui: &Ui, r: egui::Response, text: &str) -> egui::Response {
     if r.has_focus() && !r.hovered() {
@@ -220,25 +261,6 @@ fn length(ui: &mut Ui, size: [f32; 2], kind: FieldKind, v: &mut f64) -> egui::Re
         _ => (0.0, f64::INFINITY, 0.25, 2),
     };
     crate::widgets::len(ui, size, v, min, max, speed, decimals, "")
-}
-
-/// The length field of operation setting `s` on a card of an operation of `kind`, `w` wide: the shared length control with the
-/// setting's limits ([`Setting::field_kind`]), editing `v` in mm. A setting without a length kind of its own (never asked for)
-/// keeps its table range.
-pub fn setting_len(ui: &mut Ui, w: f32, kind: OpKind, s: Setting, v: &mut f64) -> egui::Response {
-    let field = match s.field_kind(kind) {
-        Ok(k @ FieldKind::Length { .. }) => k,
-        _ => {
-            let (min, max) = opkind::range(kind, s);
-            FieldKind::Length {
-                min,
-                max,
-                speed: 0.25,
-                decimals: 2,
-            }
-        }
-    };
-    length(ui, [w, ui.spacing().interact_size.y], field, v)
 }
 
 #[cfg(test)]

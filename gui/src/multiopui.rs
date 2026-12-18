@@ -3,6 +3,7 @@
 //! operation (one undo step, "Change depth of 3 operations"). A Mixed number shows as a button; clicking it starts from the first
 //! operation's value. What is shared and how is decided in `patiocnc_core::multiop`; the card asks for a value as an intent
 //! (`commands::panel::Intent::Operations`).
+use crate::fields::row::Section;
 use eframe::egui::{self, Ui};
 use patiocnc_core::commands::panel::Intent;
 use patiocnc_core::i18n::{tr, tr_f};
@@ -10,7 +11,7 @@ use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::multiop::{self, Edit, Field, Shared};
 use patiocnc_core::objects;
-use patiocnc_core::settings::{FieldContext, FieldValue};
+use patiocnc_core::settings::FieldKind;
 use std::collections::BTreeSet;
 
 fn mixed_tip<T>(d: &ProjectData, s: &Shared<T>, show: impl Fn(&T) -> String) -> String {
@@ -30,11 +31,312 @@ fn mixed_tip<T>(d: &ProjectData, s: &Shared<T>, show: impl Fn(&T) -> String) -> 
     }
 }
 
-/// The "Mixed" placeholder of a number: a button that starts editing. True when it was clicked.
-fn mixed_button(ui: &mut Ui, width: f32, tip: &str) -> bool {
-    ui.add_sized([width, 22.0], egui::Button::new(egui::RichText::new(tr("Mixed")).italics().weak()))
-        .on_hover_text(format!("{}\n\n{tip}", tr("The selected operations have different values. Click to type one value for all of them.")))
-        .clicked()
+/// The "Mixed" placeholder of a number: a button that starts editing (`changed()` when it was clicked).
+fn mixed_button(ui: &mut Ui, width: f32, tip: &str) -> egui::Response {
+    let h = ui.spacing().interact_size.y;
+    let mut r = ui
+        .add_sized([width, h], egui::Button::new(egui::RichText::new(tr("Mixed")).italics().weak()))
+        .on_hover_text(format!("{}\n\n{tip}", tr("The selected operations have different values. Click to type one value for all of them.")));
+    if r.clicked() {
+        r.mark_changed();
+    }
+    r
+}
+
+/// What one row of the card shows, read before the rows are drawn.
+enum Row {
+    Tool {
+        tools: Vec<(String, String)>,
+        shown: String,
+        mixed: Option<String>,
+        tip: String,
+        why: Option<&'static str>,
+    },
+    /// A length (depth or pass depth): a number of `kind`, or the Mixed button until it is clicked.
+    Length {
+        f: Field,
+        kind: FieldKind,
+        v: f64,
+        mixed: bool,
+        tip: String,
+    },
+    Dir {
+        shown: String,
+        cur: Option<bool>,
+        tip: String,
+    },
+    Flag {
+        f: Field,
+        label: &'static str,
+        on: bool,
+        mixed: bool,
+        tip: String,
+    },
+}
+
+/// The shared settings as one section of form rows (the same rows and number field as an operation card); what was set for all
+/// selected operations is asked for in `out`, a Mixed number clicked goes to `editing`.
+fn fields_section(
+    ui: &mut Ui,
+    d: &ProjectData,
+    ids: &[OperationId],
+    fields: &[Field],
+    editing: &mut Vec<Field>,
+    out: &mut Vec<Intent>,
+) {
+    let mut rows: Vec<Row> = vec![];
+    for &f in fields {
+        match f {
+            Field::Tool => {
+                let tools: Vec<(String, String)> = multiop::tools_for(d, ids)
+                    .into_iter()
+                    .map(|t| (t.id.clone(), t.name.replace('″', "\"")))
+                    .collect();
+                let Some(s) = multiop::shared(d, ids, |_, p| p.tool.clone()) else {
+                    continue;
+                };
+                let name_of = |id: &String| {
+                    tools
+                        .iter()
+                        .find(|(t, _)| t == id)
+                        .map_or_else(|| tr("no tool").to_string(), |(_, n)| n.clone())
+                };
+                let shown = if s.is_mixed() {
+                    tr("Mixed").to_string()
+                } else {
+                    name_of(s.first())
+                };
+                let tip = mixed_tip(d, &s, name_of);
+                let why = tools.is_empty().then(|| {
+                    multiop::tools_note(d, ids).map(tr).unwrap_or(tr(
+                        "No cutter in the tool list can do all of these operations",
+                    ))
+                });
+                let mixed = (!s.is_mixed()).then(|| s.first().clone());
+                rows.push(Row::Tool {
+                    tools,
+                    shown,
+                    mixed,
+                    tip,
+                    why,
+                });
+            }
+            Field::Depth | Field::PassDepth => {
+                let s = if f == Field::Depth {
+                    multiop::shared(d, ids, |_, p| p.depth)
+                } else {
+                    multiop::shared(d, ids, multiop::pass_depth)
+                };
+                let Some(s) = s else { continue };
+                // the limits every selected kind allows, from the setting's field (`multiop::limits`)
+                let Some(kind) = multiop::limits(d, ids, f) else {
+                    continue;
+                };
+                let tip = mixed_tip(d, &s, |v| crate::widgets::fmt_len(ui, *v));
+                rows.push(Row::Length {
+                    f,
+                    kind,
+                    v: *s.first(),
+                    mixed: s.is_mixed() && !editing.contains(&f),
+                    tip,
+                });
+            }
+            Field::Direction => {
+                let Some(s) = multiop::shared(d, ids, |_, p| {
+                    p.cut_dir() == patiocnc_core::modes::CutDir::Conventional
+                }) else {
+                    continue;
+                };
+                let label = |conv: &bool| {
+                    if *conv {
+                        tr("Conventional").to_string()
+                    } else {
+                        tr("Climb").to_string()
+                    }
+                };
+                let shown = if s.is_mixed() {
+                    tr("Mixed").to_string()
+                } else {
+                    label(s.first())
+                };
+                let tip = mixed_tip(d, &s, label);
+                rows.push(Row::Dir {
+                    shown,
+                    cur: (!s.is_mixed()).then(|| *s.first()),
+                    tip,
+                });
+            }
+            Field::Ramp | Field::Tabs | Field::Helix | Field::Air => {
+                let (label, get): (
+                    &'static str,
+                    fn(&ProjectData, &patiocnc_core::model::OpParams) -> bool,
+                ) = match f {
+                    Field::Ramp => (tr("Ramp in"), |_, p| p.ramp),
+                    Field::Tabs => (tr("Holding tabs"), |_, p| p.tabs),
+                    Field::Helix => (tr("Helical entry"), |_, p| p.helix),
+                    _ => (tr("Air cut (run without cutting)"), |_, p| p.air),
+                };
+                let Some(s) = multiop::shared(d, ids, get) else {
+                    continue;
+                };
+                let tip = mixed_tip(d, &s, |b| {
+                    if *b {
+                        tr("on").to_string()
+                    } else {
+                        tr("off").to_string()
+                    }
+                });
+                let tip = if s.is_mixed() {
+                    format!("{}\n\n{tip}", tr("Mixed: on for some of the selected operations. Click to turn it on for all."))
+                } else {
+                    tip
+                };
+                rows.push(Row::Flag {
+                    f,
+                    label,
+                    on: !s.is_mixed() && *s.first(),
+                    mixed: s.is_mixed(),
+                    tip,
+                });
+            }
+        }
+    }
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    let text_w = |t: &str| {
+        ui.painter()
+            .layout_no_wrap(t.to_string(), body.clone(), egui::Color32::WHITE)
+            .size()
+            .x
+    };
+    let s8 = crate::theme::text_scale(ui.ctx());
+    let mut picks: Vec<Option<Intent>> = (0..rows.len()).map(|_| None).collect();
+    let mut sec = Section::new("multiop_rows");
+    for (row, pick) in rows.iter_mut().zip(picks.iter_mut()) {
+        let ids = ids.to_vec();
+        sec = match row {
+            Row::Tool {
+                tools,
+                shown,
+                mixed,
+                tip,
+                why,
+            } => {
+                let names: Vec<&str> = tools.iter().map(|(_, n)| n.as_str()).collect();
+                let w = crate::widgets::combo_fit(ui, &names).min(200.0 * s8);
+                let (tools, shown, cur) = (&*tools, &*shown, mixed.clone());
+                sec.custom("tool", tr("Tool"), w, move |ui, w| {
+                    let r = egui::ComboBox::from_id_salt("multiop_tool")
+                        .width(w)
+                        .selected_text(crate::widgets::combo_elide(ui, shown, w))
+                        .show_ui(ui, |ui| {
+                            for (id, name) in tools {
+                                if ui
+                                    .selectable_label(cur.as_ref() == Some(id), name)
+                                    .clicked()
+                                {
+                                    *pick = Some(Intent::Operations(
+                                        ids.clone(),
+                                        Edit::Tool(id.clone()),
+                                    ));
+                                }
+                            }
+                        })
+                        .response;
+                    crate::fields::full_text(ui, r, shown)
+                })
+                .tip(tip.clone())
+                .off(why.map(|w| w.to_string()))
+            }
+            Row::Length {
+                f,
+                kind,
+                v,
+                mixed,
+                tip,
+            } => {
+                let (f, kind) = (*f, *kind);
+                let (key, label) = if f == Field::Depth {
+                    ("depth", tr("Depth"))
+                } else {
+                    ("pass", tr("Pass"))
+                };
+                if *mixed {
+                    let w = crate::fields::number::need_width(ui, kind, *v);
+                    let tip = tip.clone();
+                    sec.custom(key, label, w, move |ui, w| mixed_button(ui, w, &tip))
+                        .unit(crate::widgets::len_unit(ui))
+                } else {
+                    sec.number(key, label, kind, v).tip(tip.clone())
+                }
+            }
+            Row::Dir { shown, cur, tip } => {
+                let w = crate::widgets::combo_fit(ui, &[tr("Conventional"), tr("Climb")]);
+                let (shown, cur) = (&*shown, *cur);
+                sec.custom("dir", tr("Cut"), w, move |ui, w| {
+                    egui::ComboBox::from_id_salt("multiop_dir")
+                        .width(w)
+                        .selected_text(shown)
+                        .show_ui(ui, |ui| {
+                            for conv in [false, true] {
+                                let label = if conv {
+                                    tr("Conventional")
+                                } else {
+                                    tr("Climb")
+                                };
+                                if ui.selectable_label(cur == Some(conv), label).clicked() {
+                                    *pick = Some(Intent::Operations(
+                                        ids.clone(),
+                                        Edit::Conventional(conv),
+                                    ));
+                                }
+                            }
+                        })
+                        .response
+                })
+                .tip(tip.clone())
+            }
+            Row::Flag {
+                f,
+                label,
+                on,
+                mixed,
+                tip,
+            } => {
+                let w = ui.spacing().icon_width + ui.spacing().icon_spacing + text_w(label).ceil();
+                let (f, label, mixed) = (*f, *label, *mixed);
+                sec.custom(label, "", w, move |ui, _| {
+                    let r = crate::theme::components::field(
+                        ui,
+                        egui::Checkbox::new(on, label).indeterminate(mixed),
+                    );
+                    if r.clicked() {
+                        *pick = Some(Intent::Operations(ids.clone(), Edit::Flag(f, mixed || *on)));
+                    }
+                    r
+                })
+                .tip(tip.clone())
+            }
+        };
+    }
+    let o = sec.show(ui);
+    for ((row, pick), r) in rows.iter().zip(picks).zip(&o.rows) {
+        match row {
+            Row::Length { f, mixed: true, .. } if r.changed => editing.push(*f),
+            Row::Length {
+                f, v, mixed: false, ..
+            } if r.changed => {
+                out.push(Intent::Operations(
+                    ids.to_vec(),
+                    if *f == Field::Depth {
+                        Edit::Depth(*v)
+                    } else {
+                        Edit::PassDepth(*v)
+                    },
+                ));
+            }
+            _ => out.extend(pick),
+        }
+    }
 }
 
 /// The card. `op_sel` are the selected operations; a value the person set for all of them is asked for in `out`.
@@ -53,94 +355,38 @@ pub fn card(
     let mut editing: Vec<Field> = ui
         .data(|x| x.get_temp::<Vec<Field>>(editing_key))
         .unwrap_or_default();
-    egui::Frame::group(ui.style()).fill(ui.visuals().faint_bg_color).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            ui.strong(tr_f("{n} operations selected", &[("n", &ids.len())]));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button(tr("Done")).on_hover_text(tr("Stop editing these operations together")).clicked() { op_sel.clear(); }
+    egui::Frame::group(ui.style())
+        .fill(ui.visuals().faint_bg_color)
+        .inner_margin(egui::Margin::same(8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.strong(tr_f("{n} operations selected", &[("n", &ids.len())]));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .small_button(tr("Done"))
+                        .on_hover_text(tr("Stop editing these operations together"))
+                        .clicked()
+                    {
+                        op_sel.clear();
+                    }
+                });
             });
-        });
-        let names: Vec<String> = d.ops.iter().filter(|o| ids.contains(&o.id)).map(objects::operation_name).collect();
-        ui.add(egui::Label::new(egui::RichText::new(names.join(" · ")).weak().small()).wrap());
-        let fields = multiop::fields(d, &ids);
-        if fields.is_empty() { ui.weak(tr("These operations have no settings in common.")); return; }
-        ui.add_space(4.0);
-        let len_txt = |ui: &Ui, v: &f64| crate::widgets::fmt_len(ui, *v);
-        egui::Grid::new("multiop_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-            for f in fields {
-                match f {
-                    Field::Tool => {
-                        ui.label(tr("Tool"));
-                        let tools: Vec<(String, String)> = multiop::tools_for(d, &ids).into_iter().map(|t| (t.id.clone(), t.name.replace('″', "\""))).collect();
-                        let Some(s) = multiop::shared(d, &ids, |_, p| p.tool.clone()) else { continue };
-                        let name_of = |id: &String| tools.iter().find(|(t, _)| t == id).map_or_else(|| tr("no tool").to_string(), |(_, n)| n.clone());
-                        let shown = if s.is_mixed() { tr("Mixed").to_string() } else { name_of(s.first()) };
-                        let tip = mixed_tip(d, &s, name_of);
-                        let mut pick = None;
-                        crate::widgets::why_ui(ui.add_enabled_ui(!tools.is_empty(), |ui| {
-                            egui::ComboBox::from_id_salt("multiop_tool").width(200.0).selected_text(shown).show_ui(ui, |ui| {
-                                for (id, name) in &tools { if ui.selectable_label(!s.is_mixed() && s.first() == id, name).clicked() { pick = Some(id.clone()); } }
-                            }).response.on_hover_text(tip)
-                        }), tools.is_empty().then(|| multiop::tools_note(d, &ids).map(tr).unwrap_or(tr("No cutter in the tool list can do all of these operations"))));
-                        if let Some(id) = pick { out.push(Intent::Operations(ids.clone(), Edit::Tool(id))); }
-                    }
-                    Field::Depth | Field::PassDepth => {
-                        ui.label(if f == Field::Depth { tr("Depth") } else { tr("Pass") });
-                        let s = if f == Field::Depth { multiop::shared(d, &ids, |_, p| p.depth) } else { multiop::shared(d, &ids, multiop::pass_depth) };
-                        let Some(s) = s else { continue };
-                        let tip = mixed_tip(d, &s, |v| len_txt(ui, v));
-                        ui.horizontal(|ui| {
-                            if s.is_mixed() && !editing.contains(&f) {
-                                if mixed_button(ui, 90.0, &tip) { editing.push(f); }
-                            } else {
-                                // the limits every selected kind allows, from the setting's field (`multiop::limits`)
-                                let Some(kind) = multiop::limits(d, &ids, f) else { return };
-                                let ctx = FieldContext { tools: &d.tools };
-                                let (r, nv) = crate::fields::value(ui, ("multiop_len", f == Field::Depth), [72.0, 22.0], kind, &FieldValue::Length(*s.first()), &ctx);
-                                r.on_hover_text(&tip);
-                                if let Some(FieldValue::Length(v)) = nv {
-                                    out.push(Intent::Operations(ids.clone(), if f == Field::Depth { Edit::Depth(v) } else { Edit::PassDepth(v) }));
-                                }
-                            }
-                            ui.weak(crate::widgets::len_unit(ui));
-                        });
-                    }
-                    Field::Direction => {
-                        ui.label(tr("Cut"));
-                        let Some(s) = multiop::shared(d, &ids, |_, p| p.cut_dir() == patiocnc_core::modes::CutDir::Conventional) else { continue };
-                        let label = |conv: &bool| if *conv { tr("Conventional").to_string() } else { tr("Climb").to_string() };
-                        let shown = if s.is_mixed() { tr("Mixed").to_string() } else { label(s.first()) };
-                        let tip = mixed_tip(d, &s, label);
-                        let mut pick = None;
-                        egui::ComboBox::from_id_salt("multiop_dir").width(140.0).selected_text(shown).show_ui(ui, |ui| {
-                            for conv in [false, true] { if ui.selectable_label(!s.is_mixed() && *s.first() == conv, label(&conv)).clicked() { pick = Some(conv); } }
-                        }).response.on_hover_text(tip);
-                        if let Some(conv) = pick { out.push(Intent::Operations(ids.clone(), Edit::Conventional(conv))); }
-                    }
-                    Field::Ramp | Field::Tabs | Field::Helix | Field::Air => {
-                        ui.label("");
-                        let (label, get): (&str, fn(&ProjectData, &patiocnc_core::model::OpParams) -> bool) = match f {
-                            Field::Ramp => (tr("Ramp in"), |_, p| p.ramp),
-                            Field::Tabs => (tr("Holding tabs"), |_, p| p.tabs),
-                            Field::Helix => (tr("Helical entry"), |_, p| p.helix),
-                            _ => (tr("Air cut (run without cutting)"), |_, p| p.air),
-                        };
-                        let Some(s) = multiop::shared(d, &ids, get) else { continue };
-                        let tip = mixed_tip(d, &s, |b| if *b { tr("on").to_string() } else { tr("off").to_string() });
-                        let mut on = !s.is_mixed() && *s.first();
-                        let r = crate::theme::components::field(ui, egui::Checkbox::new(&mut on, label).indeterminate(s.is_mixed()))
-                            .on_hover_text(if s.is_mixed() { format!("{}\n\n{tip}", tr("Mixed: on for some of the selected operations. Click to turn it on for all.")) } else { tip });
-                        if r.clicked() {
-                            let v = if s.is_mixed() { true } else { on };
-                            out.push(Intent::Operations(ids.clone(), Edit::Flag(f, v)));
-                        }
-                    }
-                }
-                ui.end_row();
+            let names: Vec<String> = d
+                .ops
+                .iter()
+                .filter(|o| ids.contains(&o.id))
+                .map(objects::operation_name)
+                .collect();
+            ui.add(egui::Label::new(egui::RichText::new(names.join(" · ")).weak().small()).wrap());
+            let fields = multiop::fields(d, &ids);
+            if fields.is_empty() {
+                ui.weak(tr("These operations have no settings in common."));
+                return;
             }
+            ui.add_space(4.0);
+            fields_section(ui, d, &ids, &fields, &mut editing, out);
         });
-    });
     // a field typed into stays a field until the selection changes
     let offered = multiop::fields(d, &ids);
     editing.retain(|f| offered.contains(f));

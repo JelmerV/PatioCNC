@@ -87,3 +87,18 @@ Newest last. Each entry names the commit it is about.
   file) is gone; `combo_w`, `spin_arrows` and the panel `DIRS` had no other caller and are deleted. `cards/mod.rs` went from
   61 280 to about 15 300 bytes. Not yet migrated (PR 4): `advanced.rs`, `picture_relief.rs`, `bore.rs`, `flutecard.rs`, the
   multi-operation card, and their `setting_len` callers.
+- **PR 4 (`ai/workspace-foundations-families`).** Advanced options (`cards/advanced.rs`; the custom feeds block and its
+  Spindle/Feed/Plunge/Stepover rows in the new `cards/feeds.rs`), the photo and relief cards (`picture_relief.rs`; the two
+  steps share a label column through their own group), the bore's helix angle, the flute card's profile and pattern
+  (`flutecard.rs`: the wave rows are section rows, so a pattern cannot widen the panel, H8) and the multi-operation card
+  (`multiopui.rs`, one section; Mixed numbers keep their button) draw through `fields::row::Section`. New in the row:
+  `Section::note` (a readout after the reset slot, under the control when it does not fit) and `SectionOutput::row`/`reset`;
+  `fields::number::plain`/`need_plain` (a speed or feed that steps as `NumberKind` does, through `widgets::with_kind`) and
+  `fields::number::length` (a field at least as wide as its text, for panels that place their own fields). Angles step by the
+  angle step of the preferences. Resets added where an override is `None`-able (helix circle and angle, adaptive and
+  trochoidal stepovers); the relief's "Remove" detail tool is the row's reset. `dv_w`, `dv_r`, `dl_w`, `dl_r`, `combo_w2`,
+  `CardLayout` and `fields::setting_len` are deleted; the stock, clamps and placement fields wrap to one per row when two no
+  longer fit. Fixed-width numbers left outside the cards (dialogs, later packages): `widgets::num`/`len`/`num_kind` callers in
+  `reliefgen`, `trace`, `prefwin`, `machmgr`, `toolmgr`, `array`, `text`, `surface`, `tile_fill`, `panels/bottom`, `editpoints`,
+  `canvas/palette`, `canvas/handles`, `canvas/backdrop`, `tips`, `racktab`, `picrelief`, `setup` and the gallery. New string:
+  "Shift" (the wave's phase); "every" and "shift" left the locales.

@@ -172,7 +172,7 @@ fn a_field_whose_condition_does_not_hold_is_not_drawn() {
     assert_eq!(nums.len(), 1);
 }
 
-/// Every length the operation cards draw with [`super::setting_len`] has a length field of its own on every kind whose card shows
+/// Every length the operation cards draw with [`super::row::Section::setting`] has a length field of its own on every kind whose card shows
 /// it, so its limits come from the setting's field and never from the fallback.
 #[test]
 fn every_card_length_has_its_own_length_field() {

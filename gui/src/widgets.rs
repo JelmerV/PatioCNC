@@ -211,7 +211,7 @@ fn number_steps(ui: &Ui) -> [f64; 4] {
     ui.data(|d| d.get_temp(egui::Id::unique("number_steps")))
         .unwrap_or([1.0, 1.0, 50.0, 100.0])
 }
-#[allow(clippy::too_many_arguments)] // Standard numeric widget signature matching widgets::num_with
+#[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn num_kind(
     ui: &mut Ui,
@@ -224,6 +224,10 @@ pub fn num_kind(
     suffix: &str,
     kind: NumberKind,
 ) -> Response {
+    with_kind(ui, kind, |ui| num(ui, size, v, lo, hi, speed, dec, suffix))
+}
+/// Runs a number field with the step and typing hint of `kind`.
+pub fn with_kind<R>(ui: &mut Ui, kind: NumberKind, field: impl FnOnce(&mut Ui) -> R) -> R {
     let steps = number_steps(ui);
     let step = match kind {
         NumberKind::Angle => steps[1],
@@ -243,9 +247,9 @@ pub fn num_kind(
         NumberKind::Feed(_) => patiocnc_core::i18n::tr("Feed in the displayed speed unit"),
     };
     ui.data_mut(|d| d.insert_temp(hint_key, hint.to_string()));
-    let response = num(ui, size, v, lo, hi, speed, dec, suffix);
-    ui.data_mut(|d| d.remove::<String>(hint_key));
+    let response = field(ui);
     ui.data_mut(|d| {
+        d.remove::<String>(hint_key);
         if let Some(p) = previous {
             d.insert_temp(key, p);
         } else {
@@ -284,7 +288,7 @@ fn hold_steps_at(held: f64) -> u32 {
 
 /// A length field: `v` is in mm, the field shows and takes mm or inches as the Display units say. `lo`, `hi`, `speed` and `dec` are
 /// given for mm; in inches the field gets two more decimals (a thousandth of an inch is 0.0254 mm).
-#[allow(clippy::too_many_arguments)] // Standard numeric widget signature matching widgets::num_with
+#[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn len(
     ui: &mut Ui,
@@ -411,7 +415,7 @@ pub const FIELD_W: f32 = 70.0;
 
 /// A right-aligned numeric field: click to type, or use its up/down step arrows.
 /// `speed` is retained for call compatibility; `dec` is the maximum decimals shown.
-#[allow(clippy::too_many_arguments)] // Standard numeric widget signature matching widgets::num_with
+#[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn num(
     ui: &mut Ui,

@@ -1300,7 +1300,7 @@ fn survey_of_number_fields() {
 }
 
 /// A number field holds only the number: the unit (mm, in, %, °) is a label after it, so that the field has room for the digits.
-/// (Reads the source: a call of `num`, `len`, `dv_w`, `dv_r`, `dl_w` or `dl_r` must end with an empty suffix.)
+/// (Reads the source: a call of `widgets::num` or `widgets::len` must end with an empty suffix.)
 #[test]
 fn units_are_outside_the_number_fields() {
     fn walk(dir: &std::path::Path, bad: &mut Vec<String>) {
@@ -1319,14 +1319,7 @@ fn units_are_outside_the_number_fields() {
                 if t.starts_with("//") || t.contains("fn ") || t.contains("assert") {
                     continue;
                 }
-                for call in [
-                    "widgets::num(",
-                    "widgets::len(",
-                    "dv_w(",
-                    "dv_r(",
-                    "dl_w(",
-                    "dl_r(",
-                ] {
+                for call in ["widgets::num(", "widgets::len("] {
                     let Some(i) = l.find(call) else { continue };
                     // the call's last argument: what follows the last comma before its closing bracket
                     let rest = &l[i + call.len()..];

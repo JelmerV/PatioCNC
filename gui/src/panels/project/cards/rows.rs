@@ -6,7 +6,7 @@
 //! that is taken off goes back to `None`, and the core's follow-ups (`opkind::on_change`) run as before.
 
 use eframe::egui::{self, Response, Ui};
-use patiocnc_core::i18n::{tr, tr_dyn, tr_f, tr_n};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{OpParams, PlugPiece, Tool};
 use patiocnc_core::opkind::{self, OpKind, PassCount, Setting};
@@ -14,7 +14,8 @@ use patiocnc_core::settings::{FieldContext, FieldKind, FieldValue};
 
 use crate::fields::number;
 use crate::fields::row::{seg_width, Reset, Section, GAP};
-use crate::panels::{clean, label_of, tool_pd_of, xy_picker, MATERIALS, PIECE_ZMODES};
+use crate::fields::{combo, combo_width};
+use crate::panels::{clean, tool_pd_of, xy_picker, MATERIALS, PIECE_ZMODES};
 use crate::toolpick::Picked;
 use crate::widgets::{self, len_unit, Tip};
 
@@ -34,53 +35,22 @@ fn scale(ui: &Ui) -> f32 {
 
 /// A section of the card of operation `id`: its labels share a column with the card's other sections, at least `lmin` wide,
 /// and all of them put their labels above their controls when one has to.
-fn card_section<'a>(salt: &'static str, id: OperationId, lmin: f32) -> Section<'a> {
+pub(super) fn card_section<'a>(salt: &'static str, id: OperationId, lmin: f32) -> Section<'a> {
     Section::new((salt, id))
         .label_min(lmin)
         .group(egui::Id::unique(("card_rows", id)))
 }
 
 /// A response that says `changed` when `ch`.
-fn changed_if(mut r: Response, ch: bool) -> Response {
+pub(super) fn changed_if(mut r: Response, ch: bool) -> Response {
     if ch {
         r.mark_changed();
     }
     r
 }
 
-/// A drop-down of `opts` (key, label to translate) `w` wide; `changed()` when another was chosen.
-fn combo(
-    ui: &mut Ui,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    w: f32,
-    cur: &mut String,
-    opts: &[(&str, &str)],
-) -> Response {
-    let mut ch = false;
-    let text = label_of(opts, cur);
-    let r = egui::ComboBox::from_id_salt(id)
-        .width(w)
-        .selected_text(widgets::combo_elide(ui, &text, w))
-        .show_ui(ui, |ui| {
-            for (k, l) in opts {
-                if ui.selectable_label(cur == k, tr_dyn(l)).clicked() && cur != k {
-                    *cur = k.to_string();
-                    ch = true;
-                }
-            }
-        })
-        .response;
-    changed_if(r, ch)
-}
-
-/// The width of a drop-down of `opts`.
-fn combo_width(ui: &Ui, opts: &[(&str, &str)]) -> f32 {
-    let labels: Vec<String> = opts.iter().map(|(_, l)| tr_dyn(l)).collect();
-    widgets::combo_fit(ui, &labels.iter().map(String::as_str).collect::<Vec<_>>())
-}
-
 /// How wide a tool picker is: its longest name, within limits that grow with the text; a longer name is cut short.
-fn picker_width(ui: &Ui, tools: &[Tool]) -> f32 {
+pub(super) fn picker_width(ui: &Ui, tools: &[Tool]) -> f32 {
     let names: Vec<String> = tools.iter().map(|t| clean(&t.name)).collect();
     let s = scale(ui);
     widgets::combo_fit(ui, &names.iter().map(String::as_str).collect::<Vec<_>>())
@@ -89,7 +59,7 @@ fn picker_width(ui: &Ui, tools: &[Tool]) -> f32 {
 }
 
 /// The name a picker shows for tool `id`, or `none`.
-fn tool_name(tools: &[Tool], id: Option<&str>, none: &str) -> String {
+pub(super) fn tool_name(tools: &[Tool], id: Option<&str>, none: &str) -> String {
     id.and_then(|id| tools.iter().find(|t| t.id == id))
         .map(|t| clean(&t.name))
         .unwrap_or_else(|| none.to_string())
@@ -97,7 +67,7 @@ fn tool_name(tools: &[Tool], id: Option<&str>, none: &str) -> String {
 
 /// A tool picker of the card, `w` wide; what was picked goes to `out`.
 #[allow(clippy::too_many_arguments)]
-fn picker<'a>(
+pub(super) fn picker<'a>(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
     w: f32,

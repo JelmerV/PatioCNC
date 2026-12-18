@@ -114,6 +114,12 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
     if matches!(s.target, Some("tools" | "left")) {
         chrome.step = crate::app::Step::Design;
     }
+    if !matches!(s.target, Some("left" | "right")) {
+        chrome.close_overlay();
+    }
+    if s.target == Some("left") {
+        chrome.reveal_panel(crate::frame::Side::Left);
+    }
     if s.target == Some("right") {
         if s.title == "G-code" {
             chrome.show_export_tab(crate::app::ExportTab::Gcode);

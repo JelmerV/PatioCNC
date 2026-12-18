@@ -13,6 +13,7 @@
 pub mod bundle;
 mod code;
 pub mod journal;
+pub mod report;
 mod ring;
 mod stats;
 mod summary;

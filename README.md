@@ -112,10 +112,12 @@ Choose English, Italian, Dutch or German under File → Preferences → Language
 
     cargo run --release --bin patio-gcode -- project.patio [--machine <folder>] [--imperial] [-o out.nc]
     cargo run --release --bin patio-gcode -- --check-post <folder | post.toml | builtin:grbl>
+    cargo run --release --bin patio-gcode -- usage bundle.zip… [--csv <folder>] [--actions <file>]
 
 The project's machine decides the post (a built-in, or the machine's own `post.toml`, which the project carries). `--machine`
 uses the machine in a folder (`machine.json`, and `post.toml` for a post of its own) instead; `-o` without an extension takes the
 post's. `--check-post` lints a post and prints the test program it writes ([docs/posts/authoring.md](docs/posts/authoring.md)).
+`usage` reads usage bundles people sent and prints the standard reports ([docs/engineering/usage-reports.md](docs/engineering/usage-reports.md)).
 
 ---
 

@@ -1,6 +1,6 @@
 # Usage and performance monitoring
 
-**Status: approved in outline (2026-12-16); in progress.** UM1 (the core module `src/usage/`), UM2 (the recorder and its hooks) and UM3 (the journal, Help → *Usage data* and the bundle) are built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. No [decision](#decisions) is open: UM4 and UM5 are next.
+**Status: approved in outline (2026-12-16); built.** UM1 (the core module `src/usage/`), UM2 (the recorder and its hooks), UM3 (the journal, Help → *Usage data* and the bundle), UM4 (performance detail and the overhead budget) and UM5 (`patio-gcode usage`, the reader of received bundles) are built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. No [decision](#decisions) is open. Events not yet recorded are listed under [UM4](#um4--performance-detail).
 
 Once people use PatioCNC for real work, the questions change from "does it work" to "where do they get stuck, what is never used, and what is slow on their hardware". This plan records what the app is asked to do and how long it takes, without slowing the window, without a call in every file, and without ever holding what the user drew.
 
@@ -205,6 +205,8 @@ Evidence:
 ### UM5 — Reading the bundles
 
 A subcommand of the existing CLI, `patio-gcode usage <bundle.zip>…` (or an example binary if the CLI should stay about G-code: the implementer proposes, the reviewer decides). It reads one or many bundles through core's `from_lines`, joins them by install id (one per install, so a person with two computers counts as two) and prints the standing reports as text and CSV: actions by frequency and the actions nobody ran, palette misses, the step funnel, undo-after-action ranking, refusals and banner errors by action, generation and frame p50/p95 by version and platform, sessions by version. An unknown schema version is named and skipped, never guessed at.
+
+**How UM5 built it.** The reader is a subcommand of `patio-gcode`: it is one more read-only use of the core, and a separate binary would duplicate argument handling and the release build. `usage::report::load` reads bundles through `bundle::read` and `from_lines`, keeps the longer copy of a day file that two bundles share (per install and day), and joins a session's lines across midnight by run id. `reports` turns that into tables that print as text or CSV (`--csv <folder>`, written through `persist`). `--actions tests/data/usage/actions.txt` adds the actions nobody ran. The fixture is four hand-written day files bundled by the test; every expected number is counted from them. How to read the output: [reading usage bundles](../engineering/usage-reports.md).
 
 ```text
 Scope:       Offline reader of usage bundles and the reports that answer this plan's questions. Nothing in the app.

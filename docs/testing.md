@@ -168,9 +168,9 @@ variables below, and can be repeated. The same variables work when you start the
 
 ### Sweeping every state, size and theme
 
-`scripts/shot-sweep.py` takes a picture of about 33 states (the design with and without a selection, folded operations, tabs, the 3D
+`scripts/shot-sweep.py` takes a picture of each state (the design with and without a selection, folded operations, tabs, the 3D
 preview in three moments, the G-code and Notes tabs, the banners, every dialog, the machine manager's Post and Tool rack tabs, Test post,
-the import window, a TX-35 G-code line with its step, hidden panels) at the smallest window size and at
+the import window, a TX-35 G-code line with its step, hidden panels) at 1354x640 and at
 1500x900, in the light theme (`--full`: also 1920x985 and the dark theme, about 15 minutes), and checks each picture by itself: the
 window is drawn, the panels and the canvas are not empty, nothing is drawn outside the window, and egui's red duplicate-ID marker is
 not on screen. It also compares every picture with the baseline of an earlier run (`shot-sweep/baseline`, not in git) and lists the ones
@@ -178,6 +178,11 @@ where more than 0.3 % of the pixels changed, with a before | after | changes pic
 the program looks the way you want, and again after a change to the layout: only what moved shows up. The status bar is left out of the
 comparison (it shows the pointer position). A difference is where to look, not a failure; a layout that looks wrong in a way the checks
 cannot see still needs your eyes.
+
+Run `scripts/shot-sweep.py --narrow` for tiled windows at 960×640 and 680×640. Add `--full` for both themes.
+Check on-demand panels separately. In Operations open the project panel at 960, press Esc and check that the
+operation settings stay visible. At 680 open each panel in turn, then click outside. Check that the drawing
+selection stays put and that Checks and Export are reachable in every step.
 
 Things to know:
 - Shift and Ctrl clicks are hard to send through Xvfb, so use `PATIOCNC_SELECT` instead.

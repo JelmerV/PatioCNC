@@ -57,6 +57,13 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     if u64::from(f.v) > u64::from(CURRENT_VERSION) {
         return Err(newer_version(f.v.into()));
     }
+    // native geometry exists only in format 3 (CV2a): in an older-format file it was not written by PatioCNC
+    if f.v < crate::model::native::NATIVE_VERSION && crate::model::native::has_native(&f.data) {
+        return Err(i18n::tr_f(
+            "This project has curved shapes but says it is format {v}, which cannot hold them.",
+            &[("v", &f.v)],
+        ));
+    }
     if let Some(n) = opkind::first_missing_type(json) {
         return Err(i18n::tr_f("Operation {n} has no type.", &[("n", &n)]));
     }
@@ -92,11 +99,11 @@ pub fn validate_and_normalize(d: &mut ProjectData) {
     shapes::repair_refs(d);
 }
 
-/// The project format version this PatioCNC writes (`ProjectFile::v`), decision M14: a file save stamps it
-/// ([`project_for_save`]), a file of an older version (0, a file without `v`, or 1) is read as it always was, and a file of
-/// a newer version is refused, because this version cannot know what that one changed. Raise it with a change of format that older
-/// versions must not read.
-pub const CURRENT_VERSION: u32 = 2;
+/// The newest project format version this PatioCNC reads and writes (`ProjectFile::v`), decision M14: a file save stamps the
+/// lowest version that holds the project ([`project_for_save`]: 3 with native curve geometry, CV2a, otherwise 2), a file of an
+/// older version (0, a file without `v`, or 1) is read as it always was, and a file of a newer version is refused, because this
+/// version cannot know what that one changed. Raise it with a change of format that older versions must not read.
+pub const CURRENT_VERSION: u32 = crate::model::native::NATIVE_VERSION;
 
 /// The refusal of a file whose version `v` is newer than [`CURRENT_VERSION`].
 fn newer_version(v: u64) -> String {
@@ -141,14 +148,15 @@ fn check_operation_ids(d: &ProjectData) -> Result<(), String> {
     Ok(())
 }
 
-/// The project as it is written to a file named `stem`: in the current format version ([`CURRENT_VERSION`], M14), its name follows
+/// The project as it is written to a file named `stem`: in the lowest format version that holds it (M14, CV2a), its name follows
 /// the file name, and its tool list keeps only the tools an operation references, through any of `tool`, `tool2` (inlay/plug flat,
 /// V-carve clearing mill, relief roughing) or `rest` (pocket rest tool, relief detail tool). Dropping a referenced tool would change
 /// the program the file makes on another computer (#100).
 pub fn project_for_save(p: &ProjectFile, stem: &str) -> ProjectFile {
     let mut out = p.clone();
     out.name = stem.to_string();
-    out.v = CURRENT_VERSION;
+    // the lowest format that holds it (CV2a): 2 unless it has native geometry
+    out.v = crate::model::native::format_version(&out.data);
     let used: std::collections::BTreeSet<&str> =
         p.data.ops.iter().flat_map(|o| o.p.tool_refs()).collect();
     out.data.tools.retain(|t| used.contains(t.id.as_str()));

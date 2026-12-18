@@ -247,6 +247,8 @@ pub fn fit_to_bbox(ls: &mut [&mut LoopData], old: [f64; 4], new: [f64; 4]) {
 
 /// Forget that this was a rectangle or an ellipse: after a point is edited it is a plain polygon.
 pub fn make_polygon(l: &mut LoopData) {
+    // a point edit makes a polyline of a native shape too (CV2a): its current points stay, its contour goes
+    l.drop_native();
     l.rc = None;
     l.cr = None;
     l.el = None;

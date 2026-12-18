@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub mod generated;
+pub mod native;
 pub use generated::{
     BoxRecord, DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth,
     FittedShape, Generated, PlateRef, ReliefProfile, ReliefRecord, ReliefSource, SavedSettings,
@@ -1349,7 +1350,10 @@ pub struct FingerSpec {
     pub undercut: Option<f64>,
 }
 
+/// A shape. Written and read through [`native::LoopWire`] (CV2a): a legacy shape exactly as before, a native one as its
+/// contour (`cv`) without points.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
+#[serde(into = "native::LoopWire", try_from = "native::LoopWire")]
 pub struct LoopData {
     /// The shape's stable id, unique in the project (`ids::normalize`); 0 = not given yet, and reserved ids (`0`, `>= ids::EXPANDED_ID`) are never saved.
     #[serde(default, skip_serializing_if = "ObjectId::is_none")]
@@ -1399,8 +1403,11 @@ pub struct LoopData {
     /// The live grid array (`ProjectData::arrays`, by id) this shape is an original of: its copies are cut and drawn with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arr: Option<i64>,
-    /// Flat list: X0, Y0, X1, Y1, ... in 1/1000 mm.
+    /// Flat list: X0, Y0, X1, Y1, ... in 1/1000 mm. For a native shape, derived from its contour ([`native`]).
     pub pts: Vec<i64>,
+    /// Native geometry (CV2a): authoritative while current; read it through [`LoopData::native`].
+    #[serde(skip)]
+    pub cv: Option<native::Native>,
 }
 
 /// Keep single-operation files byte-compatible while allowing several operation references.

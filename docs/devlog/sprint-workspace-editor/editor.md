@@ -30,3 +30,17 @@ the header. The new Checks action opens the existing warnings window. The unifie
 - Correction cycle 1 adds a narrow sweep scene for that conflict alongside the two Operations panel scenes.
   No existing state removed. Check for an unobstructed panel, then dismiss it and confirm Part editing continues.
   See the PR for candidate-specific results and the evidence branch.
+
+## U2a work contract
+
+```text
+Target:      ai/workspace-editor-frame
+Base:        ea2938a67c1293a0b2dfc126e5ecb1b8391487bf
+Scope:       U2a Design inspector, Shapes, Job setup, job card and navigator. Preserve editing capabilities. No CAM or data changes.
+Owns:        gui/src/, src/workflow.rs, locales/, docs/features/, docs/testing.md, scripts/shot-sweep.py, docs/devlog/sprint-workspace-editor/. Serial handoff from same-session #219 on its completed head. No other overlap.
+Depends on:  #219, merged U3a
+Plan:        docs/plans/workspace.md#roadmap and docs/plans/workspace-layout.md W1 W3 W7
+Acceptance:  Only selection handles over drawing, field parity, Tab order, panels and job setup accessible, U0 visual and interaction checks. No golden drift.
+Verify:      integration
+Evidence:    Pending.
+```

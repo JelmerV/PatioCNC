@@ -295,6 +295,23 @@ pub fn delete_journal() -> bool {
     })
 }
 
+/// Lets the journal's write or delete under way end (for at most `limit`) before a write on this thread, so the two
+/// never cross: at a clean exit and when the UI thread crashes.
+fn end_job(limit: std::time::Duration) {
+    let job = REC.with(|r| {
+        r.try_borrow_mut()
+            .ok()?
+            .as_mut()?
+            .journal
+            .as_mut()?
+            .job
+            .take()
+    });
+    if let Some(job) = job {
+        let _ = job.wait_up_to(limit);
+    }
+}
+
 /// The clean end of a session: records [`Event::End`] with the active time and writes everything now, on this thread.
 pub fn finish(info: Info) {
     let active_ms = REC.with(|r| r.borrow().as_ref().map_or(0, |rec| rec.active_ms));
@@ -302,6 +319,7 @@ pub fn finish(info: Info) {
         return;
     }
     record(Event::End { active_ms });
+    end_job(std::time::Duration::from_secs(2));
     if let Some(w) = prepare_write(info) {
         let _ = journal::append(&w.dir, w.day, w.header.as_ref(), &w.events);
     }
@@ -832,6 +850,7 @@ pub fn crash(main: bool, file: Option<Code>, line: u32) {
                 .ok()
                 .and_then(|r| Some(r.as_ref()?.journal.as_ref()?.info))
         });
+        end_job(std::time::Duration::from_millis(300));
         if let Some(w) = info.and_then(prepare_write) {
             let _ = journal::append(&w.dir, w.day, w.header.as_ref(), &w.events);
         }

@@ -248,12 +248,37 @@ fn delete_while_recording_drops_everything_before_it_and_starts_a_new_run() {
     flush(&ctx, Info::default, true);
     settle(&ctx);
     assert_eq!(day_files(&dir).len(), 1, "written before the Delete");
-    // a write still under way when Delete is asked, and events not yet written
-    record(message());
-    flush(&ctx, Info::default, true);
+    // a write under way that has not ended (it ends when the test says), and events not yet written
+    let (done, job) = crate::jobs::Job::pending();
+    REC.with(|r| {
+        r.borrow_mut()
+            .as_mut()
+            .unwrap()
+            .journal
+            .as_mut()
+            .unwrap()
+            .job = Some(job)
+    });
     record(message());
     assert!(delete_journal());
     record(warning());
+    for _ in 0..3 {
+        flush(&ctx, Info::default, true);
+    }
+    assert_eq!(
+        day_files(&dir).len(),
+        1,
+        "Delete waits for the write under way"
+    );
+    assert!(REC.with(|r| r
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .journal
+        .as_ref()
+        .unwrap()
+        .delete_pending));
+    done.send(()).unwrap();
     settle(&ctx);
     finish(Info::default());
     stop();
@@ -268,7 +293,7 @@ fn delete_while_recording_drops_everything_before_it_and_starts_a_new_run() {
         !ev.contains(&&message()),
         "nothing recorded before the Delete is left: {ev:?}"
     );
-    assert_eq!(*ev[0], warning());
+    assert!(ev.contains(&&warning()), "{ev:?}");
     assert_ne!(install_id(&dir), id);
 }
 

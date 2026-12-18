@@ -762,11 +762,11 @@ fn a_bundle_s_declared_sizes_reserve_no_memory() {
         }
     }
     assert_eq!(patched, 2000, "each entry's two headers");
-    match bundle::read(&zip) {
-        Ok(c) => {
-            assert_eq!(c.crashes.len(), 1000);
-            assert!(c.crashes.iter().all(|b| b.capacity() <= 1 << 20));
-        }
-        Err(e) => assert_eq!(e, bundle::BundleError::Zip),
-    }
+    let c = bundle::read(&zip).expect("zip reads an entry shorter than it declares");
+    assert_eq!(c.crashes.len(), 1000);
+    let reserved: usize = c.crashes.iter().map(Vec::capacity).sum();
+    assert!(
+        reserved <= 64 << 10,
+        "{reserved} bytes reserved for 1000 empty entries"
+    );
 }

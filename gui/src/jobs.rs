@@ -108,6 +108,22 @@ impl<T: Send + 'static> Job<T> {
         }
     }
 
+    /// Waits at most `limit` for the result. Only for the app's last moments (a clean exit, a crash of the UI thread),
+    /// where a write that is under way must end before the next one starts; a frame never waits on a job.
+    pub fn wait_up_to(&self, limit: std::time::Duration) -> Poll<T> {
+        match self.rx.recv_timeout(limit) {
+            Ok(v) => {
+                self.record(false);
+                Poll::Ready(v)
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => Poll::Running,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                self.record(true);
+                Poll::Lost
+            }
+        }
+    }
+
     /// Blocks until the worker finishes (tests only; production UI never blocks on a background job).
     #[cfg(test)]
     pub fn wait(self) -> Option<T> {

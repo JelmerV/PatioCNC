@@ -6,6 +6,9 @@
 //!   cargo test --release --test integration hostile::                 (150 cases)
 //!   COUNT=3000 SEED=7 cargo test --release --test integration hostile:: -- --ignored --nocapture
 use patiocnc_core::role::ToolRole;
+use patiocnc_core::toolpath::{
+    generate_cached, Cache, Cancel, GenError, Note, NoteCode, NoteLevel, Output,
+};
 use patiocnc_core::{checks, generate, load_project, replay::replay, save_project, summary, Units};
 use serde_json::Value;
 use std::sync::mpsc;
@@ -86,9 +89,12 @@ fn exercise(json: &str) -> Vec<String> {
     let Ok(f) = load_project(json) else {
         return bad;
     };
-    bad.extend(diagnostics(&f.data));
     for units in [Units::Metric, Units::Imperial] {
-        let Ok(o) = generate(&f.data, units) else {
+        let r = generate_cached(&f.data, units, &Cache::new(), &Cancel::never());
+        if units == Units::Metric {
+            bad.extend(diagnostics(&f.data, &r));
+        }
+        let Ok(o) = r else {
             continue;
         };
         for (i, l) in o.lines.iter().enumerate() {
@@ -136,14 +142,16 @@ fn exercise(json: &str) -> Vec<String> {
 
 /// The diagnostics of a hostile project: a refusal says what it is (a code of its own, level Error, the operation's id when it is
 /// about one); a note naming a setting names one the operation's form shows, and is a warning exactly when it is signed.
-fn diagnostics(d: &patiocnc_core::model::ProjectData) -> Vec<String> {
-    use patiocnc_core::toolpath::{
-        generate_cached, Cache, Cancel, GenError, Note, NoteCode, NoteLevel,
-    };
+fn diagnostics(d: &patiocnc_core::model::ProjectData, r: &Result<Output, GenError>) -> Vec<String> {
     let named = |n: &Note| -> Option<String> {
         let c = n.context();
         let k = n.op?;
-        let op = d.ops.get(k)?;
+        let Some(op) = d.ops.get(k) else {
+            return Some(format!(
+                "`{n}` names operation {}, which does not exist",
+                k + 1
+            ));
+        };
         if c.operation != Some(op.id) {
             return Some(format!("`{n}` does not carry its operation's id"));
         }
@@ -152,7 +160,7 @@ fn diagnostics(d: &patiocnc_core::model::ProjectData) -> Vec<String> {
             .then(|| format!("`{n}` names {s:?}, which a {:?} does not show", op.p.kind))
     };
     let mut bad = vec![];
-    match generate_cached(d, Units::Metric, &Cache::new(), &Cancel::never()) {
+    match r {
         Ok(o) => {
             for n in &o.notes {
                 if (n.level == NoteLevel::Warning) != n.text.starts_with('⚠')
@@ -168,7 +176,7 @@ fn diagnostics(d: &patiocnc_core::model::ProjectData) -> Vec<String> {
             {
                 bad.push(format!("refusal {} ({:?}): `{n}`", n.code.id(), n.level));
             }
-            bad.extend(named(&n));
+            bad.extend(named(n));
         }
         Err(GenError::Cancelled) => bad.push("cancelled without a cancel".into()),
     }

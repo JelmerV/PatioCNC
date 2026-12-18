@@ -26,7 +26,7 @@ heights), #203 (workspace audit, docs only). Their hunks are left alone; a later
 | 3 | #208 → step 2 | `ai/diagnostics-verify` | `38b4786` | Read-back hazards and refusals coded, with line and event |
 | 4 | #210 → step 3 | `ai/diagnostics-cancel` | `0f380e8` | Cancellation at every publication boundary: no cache entry, output, split or piece after a cancel |
 | 5 | #214 → step 4 | `ai/diagnostics-cancel-loops` | `e01afdf` | Cooperative checks in planning, ordering, clearing, relief, emission, render, arc fitting, read-back, retime and summary; latency measured |
-| 6 | → step 5 | `ai/diagnostics-docs` | `520e923` | [Interface page](../../architecture/diagnostics.md); review follow-ups; hostile-input diagnostics; evidence |
+| 6 | #215 → step 5 | `ai/diagnostics-docs` | `520e923` | [Interface page](../../architecture/diagnostics.md); review follow-ups; hostile-input diagnostics; evidence |
 
 Merge order is the step order; each PR is retargeted to `main` once the one below it merges. The rounding fix planned for
 step 2 was left out: #206 (another session) bounds `to_fixed_exact` already.
@@ -39,7 +39,8 @@ step 2 was left out: #206 (another session) bounds `to_fixed_exact` already.
 | 2 | `38b4786` | REQUEST_CHANGES on `79a14af` (flat end mill's custom feeds named no setting), APPROVE after the correction | nextest 2325 passed; shared-process run ok; CI green |
 | 3 | `0f380e8` | REQUEST_CHANGES on `1956879` (`mod.rs` over its size budget), APPROVE after the correction | nextest 2331 passed; shared-process run ok; CI green |
 | 4 | `e01afdf` | APPROVE | nextest 2337 passed; shared-process run ok; CI green; CLI output identical to `main` on 20 inputs |
-| 5 | `520e923` | in review | |
+| 5 | `520e923` | APPROVE (optional items: summary test swept 5 of 6 looks, fixed in step 6; `finish_pass` allow) | nextest 2343 passed; shared-process run ok; CI green |
+| 6 | | in review | |
 
 ## Inventory
 
@@ -93,3 +94,8 @@ called and cannot be interrupted: `i_overlay` offsets and booleans (`clip.rs`), 
 - Not done here, and why: shape ids in strategy notes (`Contour` does not carry the loop id); a tool id where the site has only
   the role; translating the untranslated sentences (presentation); chunking single i_overlay offsets (needs proof of identical
   output first).
+- Hostile sweep (3000 cases, `SEED=11`, release) at step 6 found two problems, both also on `main` `8172a8b` with
+  byte-identical CLI output, so neither comes from this stack. Seed 159 (`relief-ledges`, a tool with 1,000,000 flutes,
+  relief height 1e300) gives "estimated inf min" and non-finite replay moves: a pre-existing bug for the feeds and relief
+  owner. Seed 1369 (pass depth 0.001 mm) is a valid 2.5-million-line program; at about 7 s a run it outlasts the harness's
+  30 s limit on a loaded host. The diagnostics check reuses the metric generation so it adds no run of its own.

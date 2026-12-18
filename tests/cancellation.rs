@@ -103,10 +103,7 @@ fn same(got: &[String], want: &[String], what: &str) {
                 .zip(w.lines())
                 .enumerate()
                 .find(|(_, (a, b))| a != b)
-                .map_or(
-                    (g.lines().count().min(w.lines().count()), ("<end>", "<end>")),
-                    |(k, p)| (k, p),
-                );
+                .unwrap_or((g.lines().count().min(w.lines().count()), ("<end>", "<end>")));
             panic!(
                 "{what}: part {i} differs at line {}: got `{gl}`, want `{wl}`",
                 k + 1

@@ -71,9 +71,11 @@ replaced or abandoned.
   (`*_until`, `Post::render_until`), so the read-back still imports nothing from `toolpath` or `post`; their old entry points
   never stop and give the same output.
 - **A failure after cancellation is a cancellation.** A plan that fails once the flag is set is reported as `Cancelled`: it
-  may have failed because it stopped early.
+  may have failed because it stopped early. This is defensive: no current strategy fails because it stopped, so no test
+  reaches it.
 - **Tests and measurement.** `Cancel::after_checks(n)` sets the flag at its n-th check. `tests/cancellation.rs` cancels
-  each fixture at every check with one shared cache and requires every attempt to be `Cancelled`, the next complete one to
+  each fixture at its checks with one shared cache (every check for the profile and pocket fixtures and the prepared-plan
+  sweep; for the larger fixtures, every check up to 64, then about every 4 % and past 4,096 about every 12 %) and requires every attempt to be `Cancelled`, the next complete one to
   equal a cold generation and a later warm one to prepare nothing; a second sweep with every operation already prepared
   covers the plan and tail checks alone. The relief height map and photo lines read the raw flag (`flag()`), which is not a
   counted check. `examples/cancel_latency.rs` measures the time from `cancel()` to the return.
@@ -85,8 +87,8 @@ Worst time from `cancel()` to the return, release build, cancelling at 11 points
 
 | Fixture | Before R4.1b | After |
 |---|---:|---:|
-| busy pocket, about 1 M moves | 425 ms | 109 ms |
-| busy pocket with arcs | 221 ms | 8 ms |
+| busy pocket, about 1 M moves | 425 ms | 111 ms |
+| busy pocket with arcs | 222 ms | 8 ms |
 | 5,000-hole profile grid | 263 ms | 60 ms |
 | 1,000-hole bore grid | 165 ms | 43 ms |
 | 5,000-hole drill grid | 97 ms | 12 ms |

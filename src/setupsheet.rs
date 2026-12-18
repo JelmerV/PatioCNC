@@ -341,7 +341,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
         if o.p.tabs {
             flags.push(esc(tr("holding tabs")));
         }
-        if data.job.runs_in_air(&o.p) {
+        if o.p.air {
             flags.push(format!(
                 "<span class=\"warn\">{}</span>",
                 esc(tr("air cut: nothing is cut"))

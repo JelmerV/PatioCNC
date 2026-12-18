@@ -107,7 +107,9 @@ fn variants(base: &ProjectData) -> Vec<(String, ProjectData)> {
     );
     v.push(("numbered".into(), d));
     let mut d = base.clone();
-    d.job.air = true;
+    for o in d.ops.iter_mut() {
+        o.p.air = true;
+    }
     v.push(("air".into(), d));
     let mut d = base.clone();
     for o in d.ops.iter_mut() {

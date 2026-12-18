@@ -80,6 +80,7 @@ STATES = [
     ("ops-part-feature", "parts", {"PATIOCNC_STEP": "operations", "PATIOCNC_FEATURE": "1"}, 4),
 ]
 
+NARROW_PART = ("design-part-panel", "parts", {"PATIOCNC_EDIT_PART": "1", "PATIOCNC_PANEL": "left", "PATIOCNC_FONT_SIZE": "22"}, 5)
 NARROW_STATES = [
     ("ops-open-" + side, "outside_holes", {"PATIOCNC_STEP": "operations", "PATIOCNC_PANEL": side}, 4)
     for side in ("left", "right")
@@ -131,7 +132,8 @@ def problems(path, size, state, env):
     bottom = img.crop((0, h - 24, w, h))
     if flat(bottom, (0, 0, w, 24)) > 0.995 and bottom.getpixel((w // 2, 12)) == (0, 0, 0):
         bad.append("the bottom bar is black (the window is smaller than asked, or not drawn)")
-    left_panel = (8, 120, 380, h - 60)
+    left_width = 591 if state == "design-part-panel" else 394
+    left_panel = (8, 120, left_width - 14, h - 60)
     if has_left and flat(img, left_panel) > 0.985:
         bad.append("the left panel is empty")
     # the Notes tab of a project without notes is empty on purpose
@@ -141,7 +143,7 @@ def problems(path, size, state, env):
             bad.append("the right panel is empty")
     if step != "export":
         # the canvas sits between the panels the step has
-        canvas = (410 if has_left else 20, 100, w - (380 if has_right else 40), h - 70)
+        canvas = (left_width + 16 if has_left else 20, 100, w - (380 if has_right else 40), h - 70)
         if flat(img, canvas) > 0.998 and not state.startswith("dialog"):
             bad.append("the canvas is empty")
     # egui marks two widgets with the same ID by a red box and a "🔥" text; count strictly red pixels (pure error red)
@@ -190,7 +192,7 @@ def main():
         sizes = ["960x640", "680x640"]
     themes = ["light", "dark"] if a.full else ["light"]
     only = [w for w in a.only.split(",") if w]
-    available = STATES + NARROW_STATES if a.narrow else STATES
+    available = STATES + NARROW_STATES + [NARROW_PART] if a.narrow else STATES
     states = [s for s in available if not only or any(w in s[0] for w in only)]
     for d in ("out", "diff"):
         shutil.rmtree(os.path.join(OUT, d), ignore_errors=True)

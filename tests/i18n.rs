@@ -10,7 +10,7 @@ fn root() -> PathBuf {
 
 #[test]
 fn the_template_lists_every_text_in_the_code() {
-    let found = scan(&root(), &["src", "gui/src"]);
+    let found = scan(&root(), &["src", "crates/patio-verify/src", "gui/src"]);
     let want = template_json(&found);
     let have = std::fs::read_to_string(root().join("locales/template.json")).unwrap();
     assert_eq!(
@@ -21,7 +21,7 @@ fn the_template_lists_every_text_in_the_code() {
 
 #[test]
 fn translations_have_no_stale_texts_and_agree_on_placeholders() {
-    let found = scan(&root(), &["src", "gui/src"]);
+    let found = scan(&root(), &["src", "crates/patio-verify/src", "gui/src"]);
     for (code, _, json) in i18n::LANGUAGES.iter().skip(1) {
         let loc: HashMap<String, String> = serde_json::from_str(json).unwrap();
         let r = check(&found, &loc);

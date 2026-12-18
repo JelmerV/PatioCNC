@@ -149,7 +149,7 @@ fn facts(lines: &[String], rb: &ReadBack) -> (Vec<String>, Trace) {
 }
 
 fn logo() -> Vec<String> {
-    include_str!("../../tests/data/tx35/vcarve/logo.nc")
+    include_str!("../../../../tests/data/tx35/vcarve/logo.nc")
         .lines()
         .map(String::from)
         .collect()

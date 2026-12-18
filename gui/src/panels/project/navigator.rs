@@ -82,11 +82,10 @@ impl App {
         let w = ui.available_width();
         let name = super::elide(ui, name, w - ui.spacing().button_padding.x * 2.);
         let label = format!("{}\n{name}\n{size}\n{zero}", tr("Job setup"));
-        self.action_button(
-            ui,
-            ActionId::Stock,
-            egui::Button::new(label).wrap().min_size(egui::vec2(w, 0.)),
-        );
+        let card = egui::Button::new(label).wrap().min_size(egui::vec2(w, 0.));
+        if ui.add(card).on_hover_text(tr("Change stock")).clicked() {
+            self.run_action(ui.ctx(), ActionId::Stock);
+        }
     }
 
     /// Returns true for the existing object tree. Operation links reveal the

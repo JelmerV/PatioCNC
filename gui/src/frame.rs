@@ -698,7 +698,8 @@ mod tests {
         rig.app
             .run_action(&rig.ctx, crate::app::actions::ActionId::ShowRight);
         rig.settle();
-        assert_eq!(rig.app.ui.step, Step::Operations);
+        // Design has its own inspector. Opening it replaces the floating navigator in place.
+        assert_eq!(rig.app.ui.step, Step::Design);
         assert_eq!(rig.visible(), (false, true));
     }
 

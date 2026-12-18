@@ -181,7 +181,7 @@ comparison (it shows the pointer position). A difference is where to look, not a
 cannot see still needs your eyes.
 
 Run `scripts/shot-sweep.py --narrow` for tiled windows at 960×640 and 680×640. Add `--full` for both themes.
-The narrow sweep includes each Operations panel opened from its own scene. Check dismissal separately. In Operations open the project panel at 960, press Esc and check that the
+The narrow sweep opens each Operations panel and shows both Job setup and a single shape in Design. At 960 points the inspector docks first. At 680 points both panels open over the drawing. Check dismissal separately. In Operations open the project panel at 960, press Esc and check that the
 operation settings stay visible. At 680 open each panel in turn, then click outside. Check that the drawing
 selection stays put and that Checks and Export are reachable in every step.
 

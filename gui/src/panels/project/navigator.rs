@@ -47,10 +47,13 @@ impl App {
     fn job_card(&mut self, ui: &mut Ui) {
         let d = self.doc.data();
         let st = &d.stock;
-        let name = d
-            .machine
-            .as_ref()
-            .map_or_else(|| tr("No machine"), |m| m.name.as_str());
+        let name = match &d.machine {
+            Some(_) if patiocnc_core::machines::old_machine_note(d).is_some() => {
+                tr("Choose a machine")
+            }
+            Some(m) => m.name.as_str(),
+            None => tr("No machine"),
+        };
         let size = format!(
             "{} × {} × {}",
             fmt_len(ui, st.w),

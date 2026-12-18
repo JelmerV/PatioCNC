@@ -89,13 +89,25 @@ fn box_fields(
 fn name_field(
     ui: &mut Ui,
     row: &objects::Row,
+    data: &patiocnc_core::model::ProjectData,
+    sel: &selection::Selection,
 ) -> Option<(Vec<patiocnc_core::ids::ObjectId>, String)> {
     let mut renamed = None;
-    let mut name = if row.named {
-        row.label.clone()
+    // Row labels are trimmed for display. Keep the actual value while typing,
+    // including the space before the next word. An older group may still
+    // hold its name on a member other than the first.
+    let mut name = if row.instance {
+        data.instances
+            .iter()
+            .find(|i| sel.contains(&i.id))
+            .map(|i| i.name.clone())
     } else {
-        String::new()
-    };
+        data.loops
+            .iter()
+            .find(|l| sel.contains(&l.id) && !l.name.trim().is_empty())
+            .map(|l| l.name.clone())
+    }
+    .unwrap_or_default();
     let tip = tr("A name for this object, such as Outer edge or Mounting holes: the object list and the history use it");
     ui.horizontal(|ui| {
         ui.weak(tr("Name"));
@@ -244,7 +256,7 @@ impl App {
                     }
                 }
                 if let Some(row) = single {
-                    edit.name = name_field(ui, row);
+                    edit.name = name_field(ui, row, data, &sel);
                 }
                 if !has_instance {
                     move_to = layer_field(ui, data, &sel, &objects);

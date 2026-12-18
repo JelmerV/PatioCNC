@@ -495,6 +495,64 @@ mod tests {
     }
 
     #[test]
+    fn inspector_keeps_spaces_between_words_typed_in_different_frames() {
+        for kind in ["shape", "group", "instance"] {
+            let mut rig = Rig::new(1354., 1.);
+            rig.app.ui.step = Step::Design;
+            let source = if kind == "instance" {
+                include_str!("../../tests/data/parts.project.json")
+            } else {
+                include_str!("../../tests/data/two_ops_toolchange.project.json")
+            };
+            let mut project = patiocnc_core::load_project(source).unwrap();
+            let d = &mut project.data;
+            let sel = match kind {
+                "instance" => [d.instances[0].id].into_iter().collect(),
+                "group" => {
+                    for l in &mut d.loops {
+                        l.ug = Some(1);
+                    }
+                    d.loops.iter().map(|l| l.id).collect()
+                }
+                _ => [d.loops[0].id].into_iter().collect(),
+            };
+            rig.app.doc.replace(project, String::new());
+            rig.app.doc.set_selection(sel);
+            rig.settle();
+            rig.click(rig.label("Name").expect(kind) + egui::vec2(70., 0.));
+            for word in ["Outer", " ", "edge"] {
+                rig.frame(vec![egui::Event::Text(word.into())]);
+                rig.settle();
+            }
+            let d = rig.app.doc.data();
+            let name = if kind == "instance" {
+                &d.instances[0].name
+            } else {
+                &d.loops[0].name
+            };
+            assert_eq!(name, "Outer edge", "{kind}");
+        }
+    }
+
+    #[test]
+    fn job_card_flags_an_obsolete_machine() {
+        let mut rig = Rig::new(1354., 1.);
+        rig.app.doc.replace(
+            patiocnc_core::load_project(include_str!(
+                "../../tests/fixtures/old-project/rack_two_tools-v0.7.6.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
+        rig.settle();
+        let wanted = patiocnc_core::i18n::tr("Choose a machine");
+        assert!(rig
+            .labels
+            .iter()
+            .any(|(label, p)| p.x < crate::left_w(&rig.ctx) && label.contains(wanted)));
+    }
+
+    #[test]
     fn job_setup_opens_in_place_even_with_both_panels_on_demand() {
         for width in [680., 1354.] {
             let mut rig = Rig::new(width, 1.);

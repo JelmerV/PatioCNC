@@ -274,6 +274,7 @@ fn a_flag_set_before_the_start_does_nothing_at_all() {
 /// With every operation prepared already and no plan kept (a cache without room for plans), what is left to cancel is planning,
 /// emission, rendering, the read-back and retiming. Cancelled at each of their checks a generation publishes nothing and prepares
 /// nothing again; and planning has checks of its own: such a generation makes more of them than one whose plans come from the cache.
+/// (That no partial plan is kept is checked with room for plans: `a_cancelled_generation_keeps_no_partial_plan`.)
 #[test]
 fn a_cancelled_plan_of_prepared_operations_leaves_nothing_behind() {
     // profile and pocket (two_ops_toolchange, pocket_island, tabs), profile, pocket and drill (parts), draw (hardware_pen_test)
@@ -291,7 +292,7 @@ fn a_cancelled_plan_of_prepared_operations_leaves_nothing_behind() {
         prepared.reset_counts();
         let (cancelled, planning) = sweep(name, &d, &prepared, &cold, each, |c| {
             let s = c.stats();
-            assert_eq!((s.prepare_runs, s.plan_entries), (0, 0), "{name}: {s:?}");
+            assert_eq!(s.prepare_runs, 0, "{name}: {s:?}");
         });
         assert!(cancelled > 0, "{name}");
         let s = prepared.stats();
@@ -304,6 +305,48 @@ fn a_cancelled_plan_of_prepared_operations_leaves_nothing_behind() {
         assert!(
             planning > memoised,
             "{name}: planning makes no checks of its own ({planning} with planning, {memoised} without)"
+        );
+    }
+}
+
+/// A generation cancelled at any check keeps no partial plan: from a cache with room for plans, the generation after the
+/// cancelled one (which takes every plan the cancelled one kept) publishes what a cold run does.
+#[test]
+fn a_cancelled_generation_keeps_no_partial_plan() {
+    for name in [
+        "two_ops_toolchange",
+        "pocket_island",
+        "tabs",
+        "parts",
+        "hardware_pen_test",
+    ] {
+        let d = project(name);
+        let cold = cold(&d);
+        let mut n = 1;
+        let mut kept = 0;
+        loop {
+            let cache = Cache::new();
+            match generate_parts_cached(&d, Units::Metric, &cache, &Cancel::after_checks(n)) {
+                Err(GenError::Cancelled) => {
+                    kept += cache.stats().plan_entries;
+                    let next = generate_parts_cached(&d, Units::Metric, &cache, &Cancel::never());
+                    assert_eq!(
+                        published(&next.unwrap()),
+                        cold,
+                        "{name}: after a cancel at check {n}"
+                    );
+                }
+                Err(GenError::Failed(e)) => {
+                    panic!("{name}: cancelled at check {n}, it failed: {e}")
+                }
+                Ok(_) => break,
+            }
+            n = spread(n);
+            assert!(n < 1_000_000, "{name}: never finished");
+        }
+        assert!(
+            kept > 0,
+            "{name}: some cancelled generation kept the plans it finished"
         );
     }
 }

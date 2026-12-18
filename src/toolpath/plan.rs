@@ -316,19 +316,29 @@ pub fn finish_depths(zs: &[f64], flute: f64, want: Option<f64>) -> (Vec<f64>, bo
     )
 }
 
-/// The finishing pass of walls the depth passes left stock on, at the depths `fz` (`finish_depths`): each step only takes the thin stock
-/// off, so it can go deeper than the passes before it. `own`: the operation chose its steps (the comment counts them).
-#[allow(clippy::too_many_arguments)]
+/// The steps of a finishing pass: its depths (`finish_depths`), whether the operation chose them (the comment counts them) and the
+/// operation's index (for the comment).
+pub(super) struct FinishSteps<'a> {
+    pub(super) depths: &'a [f64],
+    pub(super) own: bool,
+    pub(super) op: usize,
+}
+
+/// The finishing pass of walls the depth passes left stock on, at the depths of `steps`: each step only takes the thin stock off,
+/// so it can go deeper than the passes before it.
 pub(super) fn finish_pass(
     b: &mut PathBuilder,
     c: &OpCtx,
     fin: &mut [Job],
     region: &[Path],
-    fz: &[f64],
-    own: bool,
-    k: usize,
+    steps: FinishSteps<'_>,
     cancel: &Cancel,
 ) -> Result<(), GenError> {
+    let FinishSteps {
+        depths: fz,
+        own,
+        op: k,
+    } = steps;
     if fin.is_empty() || fz.is_empty() {
         return Ok(());
     }

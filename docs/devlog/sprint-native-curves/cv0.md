@@ -232,7 +232,42 @@ plan's on-line circular case is shown by the circle rows not regressing, and the
 
 - **Curved V-carve baseline.** A V-carve wall needs a cone-surface oracle that this harness does not have. CV3c measures it on
   its unchanged parent commit before changing V-carve, using the same ≥ 25 % rule. CV3c already waits for Ext 9b.
-- **Benchmark baseline** (below, once recorded).
+
+### Benchmark baseline and latency thresholds
+
+`cargo run --locked --release --example bench_baseline -- --runs 5` at `6820be5`, on a shared 4-core cloud container
+(Xeon 2.1 GHz, rustc 1.97.0). Medians in ms; *edit* is one operation changed; *rb* is the independent readback.
+
+| Workload | Cold | Warm | Edit | Readback | Moves |
+|---|---|---|---|---|---|
+| small-cli | 2.24 | 0.60 | 0.00 | 0.24 | 527 |
+| mixed-toolchange | 1.22 | 0.42 | 0.80 | 0.21 | 446 |
+| tx35-atc | 1.51 | 0.81 | 1.28 | 0.16 | 354 |
+| complex-vcarve | 1227.40 (IQR 209) | 26.89 | 29.35 | 10.25 | 33215 |
+| large-relief | 138.36 | 4.49 | 0.00 | 1.40 | 7225 |
+| array-parts-expand | 301.48 | 13.09 | 312.79 | 5.36 | 21457 |
+| adaptive-ellipse | 347.98 | 5.51 | 0.00 | 2.38 | 11045 |
+| pocket-ellipse | 55.88 | 1.87 | 0.00 | 0.73 | 3407 |
+| trochoidal-ellipse | 65.10 | 7.83 | 0.00 | 2.49 | 14964 |
+| grid-5k-shapes (3 runs) | 461.99 | 496.74 | 0.00 | 0.00 | 505000 |
+
+Cancellation: 5 of 5 cancelled, median 0.594 ms, p95 0.641 ms. Peak RSS 323,260 KiB.
+
+The IQR on complex-vcarve is 17 % of its median. On this host, absolute numbers cannot be compared across sessions, so the
+thresholds compare **paired runs**: the parent and the candidate, built in release on the same host in one session, each
+measured with `--runs 5` or more.
+
+- **Workload:** every `bench_baseline` fixture (all point-only legacy jobs), plus the `curve_baseline` fixtures once they
+  have native-curve versions.
+- **Legacy jobs:** ≤ 5 % median cold-generation slowdown per fixture. If one fixture's IQR exceeds 5 %, it must instead be
+  within its IQR. Warm and edit timings must stay ≤ 5 % slower, or within 0.1 ms for those under 2 ms. Cache hits and
+  misses must be identical.
+- **Memory:** peak RSS ≤ 5 % higher.
+- **Cancellation:** p95 latency ≤ the parent's p95 + 1 ms.
+- **CI:** no wall-clock assertions. These are evidence in CV3's PRs, not tests.
+
+GUI redraw, edit latency and dense-drawing cancellation in the editor are measured by CV2d against its parent, by the same
+pairing rule.
 
 Found on the way, for CV2b: `dxf::spline_pts` calls `clamp(n * 4, 3000)`, which panics when a SPLINE has more than 750
 control points (the lower bound exceeds the upper). CV2b adds the regression test and the fix.

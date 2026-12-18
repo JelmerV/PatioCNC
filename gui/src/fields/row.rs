@@ -44,6 +44,21 @@ pub fn section_gap(ui: &mut Ui) {
     ui.add_space(SECTION_GAP * theme::text_scale(ui.ctx()));
 }
 
+/// The heading of a group of sections inside a card ("Tool", "Depth"): [`SECTION_GAP`] above it unless it is the first, its
+/// words in the heading face at the body size and the secondary text colour, wrapping. The heading and the space carry the
+/// grouping: no line, no frame.
+pub fn heading(ui: &mut Ui, title: &str, first: bool) -> Response {
+    if !first {
+        // the item spacing is there already
+        let gap = SECTION_GAP * theme::text_scale(ui.ctx()) - ui.spacing().item_spacing.y;
+        ui.add_space(gap.max(0.0));
+    }
+    let mut font = egui::TextStyle::Heading.resolve(ui.style());
+    font.size = egui::TextStyle::Body.resolve(ui.style()).size;
+    let ink = ui.visuals().weak_text_color();
+    ui.add(egui::Label::new(egui::RichText::new(title).font(font).color(ink)).wrap())
+}
+
 /// The value a row's reset button puts back.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reset {

@@ -10,6 +10,7 @@ mod bottom;
 mod dialogs;
 mod flutecard;
 mod menu;
+pub mod opstate;
 mod project;
 pub mod status;
 mod stock;

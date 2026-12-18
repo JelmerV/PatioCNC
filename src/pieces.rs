@@ -16,6 +16,15 @@ pub fn is_piece_op(o: &Operation) -> bool {
     o.p.kind == OpKind::Plug && o.p.piece.is_some()
 }
 
+/// The thickness of the stock `o` cuts: its own piece's for a plug cut from one (also when the piece replaces the main stock, which
+/// keeps only the main stock's size and zero), else the main stock's.
+pub fn cut_thickness(o: &Operation, main: &crate::model::Stock) -> f64 {
+    match &o.p.piece {
+        Some(pc) if is_piece_op(o) => pc.effective(main).t,
+        _ => main.t,
+    }
+}
+
 /// One separate piece, as a project of its own.
 #[derive(Debug, Clone)]
 pub struct PieceJob {
@@ -275,6 +284,35 @@ mod tests {
         };
         crate::shapes::put_plug_on_piece(d, d.ops[0].id, plug_id, Some(piece));
         f.data
+    }
+
+    #[test]
+    fn a_plug_on_its_own_piece_cuts_the_pieces_thickness() {
+        let mut d = inlay_with_piece();
+        let main = d.stock.clone();
+        assert_ne!(main.t, 8.0);
+        assert_eq!(
+            cut_thickness(&d.ops[0], &main),
+            main.t,
+            "the pocket cuts the main stock"
+        );
+        assert_eq!(cut_thickness(&d.ops[1], &main), 8.0);
+        let (_, jobs) = split(&d);
+        assert_eq!(
+            jobs[0].data.stock.t,
+            cut_thickness(&d.ops[1], &main),
+            "as its job has it"
+        );
+        d.ops[1].p.piece.as_mut().unwrap().same = true;
+        assert_eq!(
+            cut_thickness(&d.ops[1], &main),
+            8.0,
+            "a piece in the main stock's place keeps its own thickness"
+        );
+        let (_, jobs) = split(&d);
+        assert_eq!(jobs[0].data.stock.t, 8.0);
+        d.ops[1].p.piece = None;
+        assert_eq!(cut_thickness(&d.ops[1], &main), main.t);
     }
 
     #[test]

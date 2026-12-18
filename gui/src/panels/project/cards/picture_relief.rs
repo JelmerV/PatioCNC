@@ -81,7 +81,8 @@ fn f_dir(d: &str) -> Option<String> {
     (d != "x").then(|| d.into())
 }
 
-pub(super) fn show_picture(
+/// A photo V-carve's tool (Tool): a V-bit or an engraving bit.
+pub(super) fn picture_tool(
     ui: &mut Ui,
     id: OperationId,
     p: &mut OpParams,
@@ -92,32 +93,26 @@ pub(super) fn show_picture(
     let k = p.kind;
     let tools = ctx.tools;
     rec(Setting::Tool);
-    rec(Setting::Depth);
-    rec(Setting::FinishStepover);
-    rec(Setting::FinishLines);
-    let (pw, lw) = (picker_width(ui, tools), lines_width(ui));
+    let pw = picker_width(ui, tools);
     let tool_shown = tool_name(tools, Some(&p.tool), tr("none"));
     let tool = p.tool.clone();
     let mut pk = None;
-    let mut spacing = p.f_so.unwrap_or(dflt(k, Setting::FinishStepover));
-    let cur_dir = p.f_dir.clone().unwrap_or_else(|| "x".into());
-    let mut dir_pick = None;
-    ui.add_space(4.0);
-    // the picture is etched with a V-bit along parallel lines, deeper where it is darker
     let o = card_section("op_picture", id, lmin)
         .custom("tool", tr("Tool"), pw, |ui, w| {
-            picker(ui, ("optool", id), w, &tool_shown, Some(&tool), ctx, |t| k.tool_fits(t), &mut pk)
+            picker(
+                ui,
+                ("optool", id),
+                w,
+                &tool_shown,
+                Some(&tool),
+                ctx,
+                |t| k.tool_fits(t),
+                &mut pk,
+            )
         })
-        .tip(tr("A V-bit or an engraving bit: the narrower its angle, the finer the lines"))
-        .setting(k, Setting::Depth, tr("Depth"), &mut p.depth)
-        .note(tr("for black"))
-        .setting(k, Setting::FinishStepover, tr("Spacing"), &mut spacing)
-        .note(tr("of the groove width"))
-        .reset(Reset::Clear)
-        .overridden(p.f_so.is_some())
-        .reset_tip(tr("Lines as far apart as the grooves are wide at full depth"))
-        .custom("lines", tr("Lines"), lw, |ui, w| lines_combo(ui, ("pdir", id), w, &cur_dir, &mut dir_pick))
-        .tip(tr("The direction of the lines. Both directions (twice the time) give a denser, darker picture"))
+        .tip(tr(
+            "A V-bit or an engraving bit: the narrower its angle, the finer the lines",
+        ))
         .show(ui);
     out.changed |= o.changed;
     match pk {
@@ -128,19 +123,50 @@ pub(super) fn show_picture(
         Some(Picked::Manage) => out.open_tools = true,
         None => {}
     }
-    let so = o
-        .rows
-        .iter()
-        .find(|r| r.key == egui::Id::unique(Setting::FinishStepover.name()));
-    if so.is_some_and(|r| r.reset) {
+}
+
+/// A photo V-carve's depth (Depth): the depth of a black line.
+pub(super) fn picture_depth(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f32) -> bool {
+    let k = p.kind;
+    rec(Setting::Depth);
+    card_section("op_picture_depth", id, lmin)
+        .setting(k, Setting::Depth, tr("Depth"), &mut p.depth)
+        .note(tr("for black"))
+        .show(ui)
+        .changed
+}
+
+/// The picture of a photo V-carve (Path): it is etched along parallel lines, deeper where it is darker; their spacing and
+/// direction.
+pub(super) fn picture_lines(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f32) -> bool {
+    let k = p.kind;
+    rec(Setting::FinishStepover);
+    rec(Setting::FinishLines);
+    let lw = lines_width(ui);
+    let mut spacing = p.f_so.unwrap_or(dflt(k, Setting::FinishStepover));
+    let cur_dir = p.f_dir.clone().unwrap_or_else(|| "x".into());
+    let mut dir_pick = None;
+    let o = card_section("op_picture_lines", id, lmin)
+        .setting(k, Setting::FinishStepover, tr("Spacing"), &mut spacing)
+        .note(tr("of the groove width"))
+        .reset(Reset::Clear)
+        .overridden(p.f_so.is_some())
+        .reset_tip(tr("Lines as far apart as the grooves are wide at full depth"))
+        .custom("lines", tr("Lines"), lw, |ui, w| lines_combo(ui, ("pdir", id), w, &cur_dir, &mut dir_pick))
+        .tip(tr("The direction of the lines. Both directions (twice the time) give a denser, darker picture"))
+        .show(ui);
+    let so = Setting::FinishStepover.name();
+    if o.reset(&so) {
         p.f_so = None;
-    } else if so.is_some_and(|r| r.changed) {
+    } else if o.changed(&so) {
         p.f_so = Some(spacing);
         opkind::on_change(k, Setting::FinishStepover, p);
     }
     if let Some(d) = dir_pick {
         p.f_dir = f_dir(d);
+        return true;
     }
+    o.changed
 }
 
 /// A drop-down of the project's cutters (no pens) by unit system, `w` wide; `flat_only` limits it to flat end mills. The cutter
@@ -204,7 +230,8 @@ fn step_section<'a>(salt: &'static str, id: OperationId) -> Section<'a> {
     Section::new((salt, id)).group(egui::Id::unique(("relief_steps", id)))
 }
 
-pub(super) fn show_relief(
+/// A relief's total depth (Depth), shared by both steps; a depth typed in stops following the model's height (`dMan`).
+pub(super) fn relief_depth(
     ui: &mut Ui,
     id: OperationId,
     p: &mut OpParams,
@@ -213,9 +240,6 @@ pub(super) fn show_relief(
     out: &mut CardOut,
 ) {
     let k = p.kind;
-    let tools = ctx.tools;
-    ui.add_space(4.0);
-    // total depth, shared by both steps; a depth typed in stops following the model's height (`dMan`)
     rec(Setting::Depth);
     let note = if p.d_man {
         tr("typed in").to_string()
@@ -245,8 +269,17 @@ pub(super) fn show_relief(
         opkind::on_change(k, Setting::Depth, p);
         out.changed = true;
     }
-    let pw = picker_width(ui, tools);
-    ui.add_space(4.0);
+}
+
+/// A relief's two steps (Path), each in its own frame: roughing with a flat end mill and finishing with a ball nose.
+pub(super) fn relief_steps(
+    ui: &mut Ui,
+    id: OperationId,
+    p: &mut OpParams,
+    ctx: &CardCtx<'_>,
+    out: &mut CardOut,
+) {
+    let pw = picker_width(ui, ctx.tools);
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.set_width(ui.available_width());
         out.changed |= rough_step(ui, id, p, ctx, pw);

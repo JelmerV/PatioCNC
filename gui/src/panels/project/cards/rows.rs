@@ -25,8 +25,8 @@ use super::CardCtx;
 mod pen;
 mod plug;
 mod tabs;
-pub(super) use pen::pen_rows;
-pub(super) use plug::second_tool_rows;
+pub(super) use pen::{pen_depth_rows, pen_rows};
+pub(super) use plug::{fit_row, piece_rows, second_tool_rows};
 pub(super) use tabs::tab_rows;
 
 fn scale(ui: &Ui) -> f32 {
@@ -99,8 +99,8 @@ pub(super) fn picker<'a>(
     }
 }
 
-/// Type and cut direction. Returns whether either changed.
-pub(super) fn type_rows(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f32) -> bool {
+/// The operation's type (Shapes: the side or the kind of cut). Returns whether it changed.
+pub(super) fn type_row(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f32) -> bool {
     let choices: Vec<(&str, &str)> = p
         .kind
         .choices()
@@ -109,6 +109,27 @@ pub(super) fn type_rows(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f3
         .collect();
     let mut kind_s = p.kind.as_str().to_string();
     let type_w = combo_width(ui, &choices);
+    let type_tip = if p.kind.is_profile() {
+        tr("Profile: cut outside, inside or on the line")
+    } else {
+        tr("Operation type")
+    };
+    let out = card_section("op_type", id, lmin)
+        .custom("kind", tr("Type"), type_w, |ui, w| {
+            combo(ui, ("kind", id), w, &mut kind_s, &choices)
+        })
+        .tip(type_tip)
+        .show(ui);
+    if out.changed("kind") {
+        if let Some(k) = OpKind::parse(&kind_s) {
+            p.kind = k;
+        }
+    }
+    out.changed
+}
+
+/// The cut direction (Path). Returns whether it changed.
+pub(super) fn dir_row(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f32) -> bool {
     let dir_kind = Setting::Dir.field_kind(p.kind).unwrap_or(FieldKind::Bool);
     let mut dir = match dir_kind {
         FieldKind::Choice(opts) => FieldValue::Choice(
@@ -121,25 +142,11 @@ pub(super) fn type_rows(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f3
     let dir_off = opkind::why_off(p.kind, Setting::Dir, p);
     rec_off(Setting::Dir, dir_off.is_none());
     let fctx = FieldContext { tools: &[] };
-    let type_tip = if p.kind.is_profile() {
-        tr("Profile: cut outside, inside or on the line")
-    } else {
-        tr("Operation type")
-    };
-    let out = card_section("op_type", id, lmin)
-        .custom("kind", tr("Type"), type_w, |ui, w| {
-            combo(ui, ("kind", id), w, &mut kind_s, &choices)
-        })
-        .tip(type_tip)
+    let out = card_section("op_dir", id, lmin)
         .value("dir", tr("Cut"), dir_kind, &mut dir, &fctx)
         .tip(tr("Cut direction: climb or conventional"))
         .off(dir_off.map(tr))
         .show(ui);
-    if out.changed("kind") {
-        if let Some(k) = OpKind::parse(&kind_s) {
-            p.kind = k;
-        }
-    }
     if out.changed("dir") {
         if let FieldValue::Choice(c) = dir {
             p.dir = c.to_string();
@@ -148,7 +155,24 @@ pub(super) fn type_rows(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f3
     out.changed
 }
 
-/// Tool, Ramp in, the rest-machining tool, corner relief and the finishing pass.
+/// Ramp in (Entry and holding). An inlay ramps with its flat end mill; its box is never greyed out.
+pub(super) fn ramp_row(ui: &mut Ui, id: OperationId, p: &mut OpParams, lmin: f32) -> bool {
+    let k = p.kind;
+    let off = if opkind::shows(k, Setting::Tool2, p) {
+        None
+    } else {
+        opkind::why_off(k, Setting::Ramp, p)
+    };
+    rec_off(Setting::Ramp, off.is_none());
+    card_section("op_ramp", id, lmin)
+        .check("ramp", tr("Ramp in"), &mut p.ramp)
+        .tip(tip_of(k, Setting::Ramp))
+        .off(off.map(tr))
+        .show(ui)
+        .changed
+}
+
+/// The tool and the rest-machining tool (Tool). Returns whether either changed.
 pub(super) fn tool_rows(
     ui: &mut Ui,
     id: OperationId,
@@ -159,42 +183,16 @@ pub(super) fn tool_rows(
 ) -> bool {
     let (k, tools) = (p.kind, ctx.tools);
     let pw = picker_width(ui, tools);
-    // an inlay ramps with its flat end mill, so its check box is with that tool
-    let has_ramp = opkind::shows(k, Setting::Ramp, p) && !opkind::shows(k, Setting::Tool2, p);
-    let ramp_off = opkind::why_off(k, Setting::Ramp, p);
     let main_dia = tools
         .iter()
         .find(|t| t.id == p.tool)
         .filter(|t| t.shape == "flat")
         .map(|t| t.dia);
     let rest_dia = main_dia.filter(|_| opkind::visible(k, Setting::Rest, p, tools));
-    let has_corners = opkind::shows(k, Setting::Corners, p);
-    let has_leave = opkind::visible(k, Setting::WallLeave, p, tools);
-    let has_fpass = has_leave && opkind::visible(k, Setting::FinishPass, p, tools);
     rec(Setting::Tool);
     let tool_shown = tool_name(tools, Some(&p.tool), tr("none"));
     let rest_shown = tool_name(tools, p.rest.as_deref(), tr("leave as they are"));
     let (mut pk_tool, mut pk_rest) = (None, None);
-    let mut corner = match p.corners.as_deref() {
-        Some("dogbone") => 1,
-        Some("tbone") => 2,
-        _ => 0,
-    };
-    let corner_names = [tr("Round"), tr("Dogbone"), tr("T-bone")];
-    let mut leave_on = p.w_leave.is_some();
-    let mut leave = p.w_leave.unwrap_or_default();
-    let fp_names = [
-        tr("Automatic depth"),
-        tr("Full depth at once"),
-        tr("In steps of"),
-    ];
-    let fp_cur = match p.f_pass {
-        None => 0,
-        Some(v) if v <= 1e-6 => 1,
-        Some(_) => 2,
-    };
-    let mut fp_pick = fp_cur;
-    let mut fp_step = p.f_pass.unwrap_or_default();
     let (tool, rest) = (p.tool.clone(), p.rest.clone());
     let md = rest_dia.unwrap_or_default();
     let mut s = card_section("op_tools", id, lmin).custom("tool", tr("Tool"), pw, |ui, w| {
@@ -209,13 +207,6 @@ pub(super) fn tool_rows(
             &mut pk_tool,
         )
     });
-    if has_ramp {
-        rec_off(Setting::Ramp, ramp_off.is_none());
-        s = s
-            .check("ramp", tr("Ramp in"), &mut p.ramp)
-            .tip(tip_of(k, Setting::Ramp))
-            .off(ramp_off.map(tr));
-    }
     if rest_dia.is_some() {
         // rest machining: a smaller flat cutter that clears the corners and narrow parts the main one could not reach
         rec(Setting::Rest);
@@ -228,12 +219,62 @@ pub(super) fn tool_rows(
             .overridden(rest.is_some())
             .reset_tip(tr("Leave the corners as the main tool cuts them"));
     }
+    let out = s.show(ui);
+    let mut changed = out.changed;
+    match pk_tool {
+        Some(Picked::Tool(t)) => {
+            p.tool = t;
+            changed = true;
+        }
+        Some(Picked::Manage) => *open_tools = true,
+        None => {}
+    }
+    match pk_rest {
+        Some(Picked::Tool(t)) => {
+            p.rest = Some(t);
+            changed = true;
+        }
+        Some(Picked::Manage) => *open_tools = true,
+        None => {}
+    }
+    if out.reset("rest") {
+        p.rest = None;
+    }
+    changed
+}
+
+/// Corner relief and the finishing pass on the walls (Path). Returns whether either changed.
+pub(super) fn wall_rows(
+    ui: &mut Ui,
+    id: OperationId,
+    p: &mut OpParams,
+    tools: &[Tool],
+    lmin: f32,
+) -> bool {
+    let k = p.kind;
+    let has_corners = opkind::shows(k, Setting::Corners, p);
+    let has_leave = opkind::visible(k, Setting::WallLeave, p, tools);
+    if !has_corners && !has_leave {
+        return false;
+    }
+    // the rest-machining tool is labelled "Corners" in the Tool section: this row then says what it does
+    let rest_shown = tools.iter().any(|t| t.id == p.tool && t.shape == "flat")
+        && opkind::visible(k, Setting::Rest, p, tools);
+    let mut corner = match p.corners.as_deref() {
+        Some("dogbone") => 1,
+        Some("tbone") => 2,
+        _ => 0,
+    };
+    let corner_names = [tr("Round"), tr("Dogbone"), tr("T-bone")];
+    let mut leave_on = p.w_leave.is_some();
+    let mut leave = p.w_leave.unwrap_or_default();
+    let mut s = card_section("op_walls", id, lmin);
     if has_corners {
         // corner relief: round (default), dogbone (along the bisector), or T-bone (into the longer wall)
         rec(Setting::Corners);
         let w = seg_width(ui, &corner_names);
         s = s
-            .custom("corners", if rest_dia.is_some() { "" } else { tr("Corners") }, w, |ui, w| {
+            .custom("corners", if rest_shown { tr("Corner relief") } else { tr("Corners") }, w, |ui, w| {
                 let (c, r) = crate::fields::choice(
                     ui,
                     ("corners", id),
@@ -252,10 +293,8 @@ pub(super) fn tool_rows(
                 }
                 changed_if(r, ch)
             })
-            .narrows();
-        if rest_dia.is_none() {
-            s = s.tip(tr("Inside corners: round (default), dogbone or T-bone relief so a square part fits without changing the drawing"));
-        }
+            .narrows()
+            .tip(tr("Inside corners: round (default), dogbone or T-bone relief so a square part fits without changing the drawing"));
     }
     if has_leave {
         // stock to leave on the walls in the depth passes, cut to size in a last pass
@@ -267,87 +306,95 @@ pub(super) fn tool_rows(
             s = s.setting(k, Setting::WallLeave, tr("Leave"), &mut leave);
         }
     }
-    if has_fpass {
-        // how deep each step of the finishing pass goes: it only takes the thin layer left on the walls, so it can go deeper
-        rec(Setting::FinishPass);
-        let w = widgets::combo_fit(ui, &fp_names);
-        s = s
-            .custom("f_pass", tr("Steps"), w, |ui, w| {
-                let r = egui::ComboBox::from_id_salt(("fpass", id))
-                    .width(w)
-                    .selected_text(fp_names[fp_pick])
-                    .show_ui(ui, |ui| {
-                        for (i, n) in fp_names.iter().enumerate() {
-                            ui.selectable_value(&mut fp_pick, i, *n);
-                        }
-                    })
-                    .response;
-                changed_if(r, fp_pick != fp_cur)
-            })
-            .tip(tr("How deep each step of the finishing pass goes. It only takes the thin layer the depth passes left on the walls, so it can go much deeper than they did and save time. Automatic: the whole depth at once when the tool's cut length is set and reaches it, otherwise at the depths of the passes before it. Never deeper than the tool's cut length when that is set"));
-        if fp_cur == 2 {
-            s = s
-                .setting(k, Setting::FinishPass, tr("Pass depth"), &mut fp_step)
-                .beside();
-        }
-    }
     let out = s.show(ui);
-    let row = |key: &str| out.rows.iter().find(|r| r.key == egui::Id::unique(key));
-    let mut changed = out.changed;
-    match pk_tool {
-        Some(Picked::Tool(t)) => {
-            p.tool = t;
-            changed = true;
-        }
-        Some(Picked::Manage) => *open_tools = true,
-        None => {}
-    }
-    match pk_rest {
-        Some(Picked::Tool(t)) => {
-            p.rest = Some(t);
-            changed = true;
-        }
-        Some(Picked::Manage) => *open_tools = true,
-        None => {}
-    }
-    if row("rest").is_some_and(|r| r.reset) {
-        p.rest = None;
-    }
-    if row("corners").is_some_and(|r| r.changed) {
-        let next = match corner {
+    if out.changed("corners") {
+        p.corners = match corner {
             1 => Some("dogbone".to_string()),
             2 => Some("tbone".to_string()),
             _ => None,
         };
-        p.corners = next;
     }
-    if row("w_leave").is_some_and(|r| r.changed) {
+    if out.changed("w_leave") {
         p.w_leave = if leave_on {
             opkind::default(k, Setting::WallLeave)
         } else {
             None
         };
-    } else if row(&Setting::WallLeave.name()).is_some_and(|r| r.changed) {
+    } else if out.changed(Setting::WallLeave.name()) {
         p.w_leave = Some(leave);
     }
-    if row("f_pass").is_some_and(|r| r.changed) {
+    out.changed
+}
+
+/// How deep each step of the finishing pass goes (Depth), while the finishing pass is on. Returns whether it changed.
+pub(super) fn finish_steps(
+    ui: &mut Ui,
+    id: OperationId,
+    p: &mut OpParams,
+    tools: &[Tool],
+    lmin: f32,
+) -> bool {
+    let k = p.kind;
+    if !(opkind::visible(k, Setting::WallLeave, p, tools)
+        && opkind::visible(k, Setting::FinishPass, p, tools))
+    {
+        return false;
+    }
+    rec(Setting::FinishPass);
+    let fp_names = [
+        tr("Automatic depth"),
+        tr("Full depth at once"),
+        tr("In steps of"),
+    ];
+    let fp_cur = match p.f_pass {
+        None => 0,
+        Some(v) if v <= 1e-6 => 1,
+        Some(_) => 2,
+    };
+    let mut fp_pick = fp_cur;
+    let mut fp_step = p.f_pass.unwrap_or_default();
+    let w = widgets::combo_fit(ui, &fp_names);
+    // it only takes the thin layer left on the walls, so it can go deeper
+    let mut s = card_section("op_fpass", id, lmin)
+        .custom("f_pass", tr("Finishing steps"), w, |ui, w| {
+            let r = egui::ComboBox::from_id_salt(("fpass", id))
+                .width(w)
+                .selected_text(fp_names[fp_pick])
+                .show_ui(ui, |ui| {
+                    for (i, n) in fp_names.iter().enumerate() {
+                        ui.selectable_value(&mut fp_pick, i, *n);
+                    }
+                })
+                .response;
+            changed_if(r, fp_pick != fp_cur)
+        })
+        .tip(tr("How deep each step of the finishing pass goes. It only takes the thin layer the depth passes left on the walls, so it can go much deeper than they did and save time. Automatic: the whole depth at once when the tool's cut length is set and reaches it, otherwise at the depths of the passes before it. Never deeper than the tool's cut length when that is set"));
+    if fp_cur == 2 {
+        s = s
+            .setting(k, Setting::FinishPass, tr("Pass depth"), &mut fp_step)
+            .beside();
+    }
+    let out = s.show(ui);
+    if out.changed("f_pass") {
         p.f_pass = match fp_pick {
             0 => None,
             1 => Some(0.0),
             _ => Some(opkind::default_finish_step(p, tool_pd_of(tools, &p.tool))),
         };
-    } else if row(&Setting::FinishPass.name()).is_some_and(|r| r.changed) {
+    } else if out.changed(Setting::FinishPass.name()) {
         p.f_pass = Some(fp_step);
     }
-    changed
+    out.changed
 }
 
-/// Depth, the pass depth (no override: the tool's own) and the pass count.
+/// Depth, the pass depth (no override: the tool's own) and the pass count. The depth says what it is measured from, and
+/// that it cuts through once it reaches the stock thickness `thick` (words only: what is cut does not change).
 pub(super) fn depth_rows(
     ui: &mut Ui,
     id: OperationId,
     p: &mut OpParams,
     tools: &[Tool],
+    thick: f64,
     lmin: f32,
 ) -> bool {
     let k = p.kind;
@@ -366,8 +413,14 @@ pub(super) fn depth_rows(
     rec(Setting::Depth);
     rec(Setting::PassDepth);
     let pass_tip = tip_of(k, Setting::PassDepth);
+    let from = if p.depth >= thick - 1e-9 {
+        tr("from stock top, cuts through")
+    } else {
+        tr("from stock top")
+    };
     let out = card_section("op_depth", id, lmin)
         .setting(k, Setting::Depth, tr("Depth"), &mut p.depth)
+        .note(from)
         .setting(
             k,
             Setting::PassDepth,

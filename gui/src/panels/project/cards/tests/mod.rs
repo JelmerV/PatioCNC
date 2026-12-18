@@ -1,6 +1,8 @@
 //! The operation card draws its numbers whole (workspace plan, *Acceptance checks*): a V-carve with its clearing end mill and a
 //! plug cut from a separate piece, in millimetres, decimal inches and fractional inches, at text scale 1 and 1.5. Each value is
 //! drawn with every decimal of the display precision, at the field's own font, inside the field.
+mod rows;
+
 use crate::fields::number::tests::{frames_app, styled};
 use crate::widgets::number::drawn;
 use patiocnc_core::model::PlugPiece;

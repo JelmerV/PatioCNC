@@ -9,7 +9,7 @@ use eframe::egui::{self, Color32, Ui};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::model::{LoopData, Machine, Operation, PlugPiece, Stock, Tool};
 use patiocnc_core::op_presets;
-use patiocnc_core::opkind::{self, Card, Setting};
+use patiocnc_core::opkind::{self, Card, Section, Setting};
 use patiocnc_core::shapes;
 
 use super::{dflt, rec};
@@ -19,8 +19,13 @@ mod bore;
 mod feeds;
 mod picture_relief;
 mod rows;
+mod sections;
 #[cfg(test)]
 mod tests;
+
+// The section headings a card drew in this frame (tests only).
+#[cfg(test)]
+thread_local! { static HEADINGS: std::cell::RefCell<Vec<(opkind::Section, usize)>> = Default::default(); }
 
 pub(super) struct CardCtx<'a> {
     pub op_index: usize,
@@ -56,6 +61,12 @@ pub(super) struct CardOut {
     pub set_active_op: Option<OperationId>,
 }
 
+/// Hands what the card found so far to a part that reports in `out`.
+fn sync(out: &mut CardOut, changed: bool, open_tools: bool) {
+    out.changed = changed;
+    out.open_tools = open_tools;
+}
+
 pub(super) fn show_card_body(
     ui: &mut Ui,
     o: &mut Operation,
@@ -72,7 +83,8 @@ pub(super) fn show_card_body(
     let layer_names = ctx.layer_names;
     let tools = ctx.tools;
     let machine_now = ctx.machine_now;
-    let stock_t = ctx.stock_t;
+    // a plug cut from its own piece goes through that piece, not the main stock
+    let stock_t = patiocnc_core::pieces::cut_thickness(o, ctx.main_stock);
     let flute_len = ctx.flute_len;
     let pstatus = ctx.pstatus;
     let op_notes = ctx.op_notes;
@@ -103,6 +115,11 @@ pub(super) fn show_card_body(
         preset_act = Some((id, a));
     }
     let p = &mut o.p;
+    let adv = crate::widgets::op_advanced(ui.ctx());
+    // the body in the order of the core's sections, each with its heading when it has rows (`sections`)
+    // (the name and the preset above are the header: Shapes keeps its space from them too)
+    let mut first = false;
+    sections::heading(ui, p, tools, adv, Section::Shapes, &mut first);
     if opkind::shows(p.kind, Setting::Shapes, p) {
         rec(Setting::Shapes);
         let all = || loops.iter().chain(features.iter().copied());
@@ -188,67 +205,98 @@ pub(super) fn show_card_body(
         } else {
             0.0
         });
-    changed |= rows::type_rows(ui, id, p, l1);
+    changed |= rows::type_row(ui, id, p, l1);
     // the kind as the Type box left it this frame
     let k = p.kind;
-    if k.card() == Card::Picture {
-        out.changed = changed;
-        out.open_tools = open_tools;
-        picture_relief::show_picture(ui, id, p, l1, ctx, &mut out);
-        changed = out.changed;
-        open_tools = out.open_tools;
-    } else if k.card() == Card::Relief {
-        out.changed = changed;
-        out.open_tools = open_tools;
-        picture_relief::show_relief(ui, id, p, l1, ctx, &mut out);
-        changed = out.changed;
-        open_tools = out.open_tools;
-    } else {
-        changed |= rows::tool_rows(ui, id, p, ctx, l1, &mut open_tools);
-        if opkind::shows(k, Setting::Lift, p) {
-            changed |= rows::pen_rows(ui, id, p, tools, l1);
+    let pieces = rows::piece_rows(ui, id, p, ctx, l1);
+    changed |= pieces.changed;
+    piece_act = pieces.piece_act.or(piece_act);
+    let card = k.card();
+    // Tool
+    if sections::heading(ui, p, tools, adv, Section::Tool, &mut first) {
+        if card == Card::Picture {
+            sync(&mut out, changed, open_tools);
+            picture_relief::picture_tool(ui, id, p, l1, ctx, &mut out);
+            (changed, open_tools) = (out.changed, out.open_tools);
+        } else if card != Card::Relief {
+            changed |= rows::tool_rows(ui, id, p, ctx, l1, &mut open_tools);
         }
-        if opkind::shows(k, Setting::Tool2, p) {
+        if card != Card::Relief && opkind::shows(k, Setting::Tool2, p) {
             let s = rows::second_tool_rows(ui, id, p, ctx, l1);
             changed |= s.changed;
             open_tools |= s.open_tools;
-            piece_act = s.piece_act.or(piece_act);
         }
-        // depth, per-operation pass depth (no override = the tool's own value) and the resulting pass count
-        if opkind::shows(k, Setting::PassDepth, p) {
-            changed |= rows::depth_rows(ui, id, p, tools, l1);
+        changed |= advanced::custom_feeds(ui, id, p, ctx, adv, l1);
+    }
+    // Depth
+    if sections::heading(ui, p, tools, adv, Section::Depth, &mut first) {
+        if card == Card::Picture {
+            changed |= picture_relief::picture_depth(ui, id, p, l1);
+        } else if card == Card::Relief {
+            sync(&mut out, changed, open_tools);
+            picture_relief::relief_depth(ui, id, p, l1, ctx, &mut out);
+            (changed, open_tools) = (out.changed, out.open_tools);
+        } else if opkind::shows(k, Setting::Lift, p) {
+            changed |= rows::pen_depth_rows(ui, id, p, l1);
+        } else if opkind::shows(k, Setting::PassDepth, p) {
+            changed |= rows::depth_rows(ui, id, p, tools, stock_t, l1);
         }
+        changed |= rows::flat_rows(ui, id, p, tools, l1);
+        changed |= rows::finish_steps(ui, id, p, tools, l1);
+        if p.depth > stock_t + 1e-6 && !k.is_pen() {
+            let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
+            crate::checkui::warn_line(ui, col, &tr_f("Depth is more than the stock thickness ({t} mm): the cutter would go through into the spoilboard.", &[("t", &stock_t)]));
+        }
+    }
+    // Path
+    if sections::heading(ui, p, tools, adv, Section::Path, &mut first) {
+        changed |= rows::dir_row(ui, id, p, l1);
+        if card == Card::Picture {
+            changed |= picture_relief::picture_lines(ui, id, p, l1);
+        } else if card == Card::Relief {
+            sync(&mut out, changed, open_tools);
+            picture_relief::relief_steps(ui, id, p, ctx, &mut out);
+            (changed, open_tools) = (out.changed, out.open_tools);
+        }
+        changed |= rows::wall_rows(ui, id, p, tools, l1);
+        if opkind::shows(k, Setting::Lift, p) {
+            changed |= rows::pen_rows(ui, id, p, tools, l1);
+        }
+        changed |= rows::fit_row(ui, id, p, l1);
         if opkind::shows(k, Setting::BoreAngle, p) {
             changed |= bore::angle_row(ui, id, p, l1);
         }
+        if opkind::shows(k, Setting::FluteProfile, p) {
+            rec(Setting::FluteProfile);
+            let pass = p
+                .pass_depth
+                .or_else(|| tool_pd_of(tools, &p.tool))
+                .unwrap_or(dflt(k, Setting::PassDepth));
+            changed |= crate::panels::flutecard::profile(ui, id, p, flute_len, pass, l1);
+        }
+        changed |= advanced::flute_pattern(ui, id, p, ctx, adv, l1);
+        changed |= advanced::vcarve_rows(ui, id, p, ctx, adv, l1);
+        changed |= advanced::clearing_rows(ui, id, p, ctx, adv, l1);
     }
-    changed |= rows::flat_rows(ui, id, p, tools, l1);
-    if p.depth > stock_t + 1e-6 && !k.is_pen() {
-        ui.add_space(2.0);
-        let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
-        crate::checkui::warn_line(ui, col, &tr_f("Depth is more than the stock thickness ({t} mm): the cutter would go through into the spoilboard.", &[("t", &stock_t)]));
+    // Entry and holding
+    if sections::heading(ui, p, tools, adv, Section::Entry, &mut first) {
+        if opkind::shows(k, Setting::Ramp, p) {
+            changed |= rows::ramp_row(ui, id, p, l1);
+        }
+        if opkind::shows(k, Setting::Tabs, p) {
+            let t = rows::tab_rows(ui, id, p, ctx, tab_edit, l1);
+            changed |= t.changed;
+            part_tabs_act = t.part_tabs_act.or(part_tabs_act);
+            out.set_active_op = t.set_active_op.or(out.set_active_op);
+        }
+        changed |= advanced::entry_rows(ui, id, p, ctx, adv, l1);
     }
-    if opkind::shows(k, Setting::FluteProfile, p) {
-        ui.add_space(4.0);
-        rec(Setting::FluteProfile);
-        let pass = p
-            .pass_depth
-            .or_else(|| tool_pd_of(tools, &p.tool))
-            .unwrap_or(dflt(k, Setting::PassDepth));
-        changed |= crate::panels::flutecard::profile(ui, id, p, flute_len, pass, l1);
+    // At the machine
+    if sections::heading(ui, p, tools, adv, Section::Machine, &mut first) {
+        changed |= advanced::machine_rows(ui, id, p, ctx, adv, l1);
     }
-    ui.add_space(2.0);
-    if opkind::shows(k, Setting::Tabs, p) {
-        let t = rows::tab_rows(ui, id, p, ctx, tab_edit, l1);
-        changed |= t.changed;
-        part_tabs_act = t.part_tabs_act.or(part_tabs_act);
-        out.set_active_op = t.set_active_op.or(out.set_active_op);
-    }
-    out.changed = changed;
-    out.open_tools = open_tools;
-    advanced::show_advanced(ui, id, p, l1, ctx, &mut out);
-    changed = out.changed;
-    open_tools = out.open_tools;
+    crate::fields::row::section_gap(ui);
+    advanced::toggle(ui, p, ctx);
     ui.add_space(4.0);
     if k.is_pen() {
         if let Some(t0) = tools.iter().find(|t| t.id == p.tool) {

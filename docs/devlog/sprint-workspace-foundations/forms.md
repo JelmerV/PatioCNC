@@ -25,12 +25,12 @@ Each PR is based on the previous one's branch; the first targets `main`. Merge i
 
 | # | Package | Branch | Base | PR | State |
 |---|---|---|---|---|---|
-| 1 | U3b core: setting sections and operation state | `ai/workspace-foundations-u3b` | `main` | #205 | in review |
-| 2 | U1b: the three-zone status bar | `ai/workspace-foundations-status` | 1 | #209 | in review |
-| 3 | U3a/Ext 7d: shared field rows, a numeric control that never shrinks, percent and seconds kinds | `ai/workspace-foundations-rows` | 2 | #211 | in review |
-| 4 | U3a/Ext 7d: the main card rows | `ai/workspace-foundations-card` | 3 | #212 | in review |
-| 5 | U3a/Ext 7d: the other card families and the multi-operation card; the pixel-width helpers deleted | `ai/workspace-foundations-families` | 4 | #213 | in review |
-| 6 | U3a: width proof and the inspector width | `ai/workspace-foundations-width` | 5 | #216 | in review |
+| 1 | U3b core: setting sections and operation state | `ai/workspace-foundations-u3b` | `main` | #205 | review-ready |
+| 2 | U1b: the three-zone status bar | `ai/workspace-foundations-status` | 1 | #209 | review-ready |
+| 3 | U3a/Ext 7d: shared field rows, a numeric control that never shrinks, percent and seconds kinds | `ai/workspace-foundations-rows` | 2 | #211 | review-ready |
+| 4 | U3a/Ext 7d: the main card rows | `ai/workspace-foundations-card` | 3 | #212 | review-ready |
+| 5 | U3a/Ext 7d: the other card families and the multi-operation card; the pixel-width helpers deleted | `ai/workspace-foundations-families` | 4 | #213 | review-ready |
+| 6 | U3a: width proof and the inspector width | `ai/workspace-foundations-width` | 5 | #216 | review-ready |
 | 7 | U3a/U3b on the card: sections, progressive disclosure, the operation state | `ai/workspace-foundations-sections` | 6 | #217 | in review |
 
 U1b moved to second place because it was finished first and shares no file with the forms work except the locales and this log.
@@ -127,6 +127,39 @@ Newest last. Each entry names the commit it is about.
   it now sets it and checks an Advanced row was drawn (64 sections, not 47, all still passing). The table records the
   rendered text edge and margin beside the layout's line; each child process has its own settings folder;
   `csd::fit_tests` derive from `LEFT_W` and `RIGHT_W`; `fields::choice` documents its breakpoint.
+- **PR 7 (`ai/workspace-foundations-sections`).** On today's card list (not U3c's navigator). **Sections:** the card body
+  follows `opkind::section` with a heading per section that has rows (`fields::row::heading`, 12 points between sections,
+  heading face at the body size in the secondary colour; `cards/sections.rs` says which sections have rows, the relief's
+  steps counting as Path). The mixed row groups were split by section; the Advanced block is gone: each advanced row is in
+  its section, the switch follows the sections. Moved or relabelled: Cut (Path, after Depth), Ramp in (Entry; an inlay's
+  too), the finishing pass's steps (Depth, "Finishing steps"), corner relief (Path, "Corner relief" when the pocket has a
+  corner-clearing tool, which keeps the label "Corners" in Tool), a plug's piece (Shapes), the photo's tool, depth and
+  lines in their sections. `tests/data/op_card_rows.json` records arrays but its only reader compares sets, so the order
+  change leaves it untouched. **Disclosure:** the count and folding are unchanged (`opkind::advanced_on`/`folded`); a
+  V-carve's wall stock and floor cusp stay behind the switch even when set, as `opkind::folded` and the plan's acceptance
+  check say. The depth row notes "from stock top", "from stock top, cuts through" at the stock thickness (words only).
+  **State:** the header's second line has the `OpState` badge and the Air and Pause modes (`panels/opstate.rs`: sign,
+  word, hover text; a word without room gives way to its sign, the summary first), from `App::op_states` (memo in
+  `DocMemos`, keyed by edit, toolpath and checks versions, pending and failed). Warnings count once checked for the
+  toolpath on screen (a plug piece's too: its job keeps every operation in place); a failed generation makes every operation with something to cut an Error (the
+  message names no operation yet), one without shapes says Nothing to cut. A collision with a clamp is an error
+  (`is_error`, maintainer decision on #217: one sign everywhere; no finding stops the export). Tests: `cards::tests::rows` (3, among them
+  `card_rows_follow_the_core_table` over every fixture case), `panels::opstate::tests` (5). Gallery: *Operation card*.
+- **PR 7 review follow-up** (PR #217, its own commit): while the warnings of the toolpath on screen are still being worked
+  out, an operation that would be up to date shows Updating, not a "no warnings" tick; a failed generation shows *Error*
+  without a count and its tip names the whole job and the status bar (`App::job_failed`), while a finding-based error
+  counts the errors and says what they are; the Updating tip no longer assumes a
+  settings change (it also covers the first toolpath and the checks). `panels::opstate::tests` now 7. Follow-ups, not done
+  here: (N4) clamp findings show as *Warning* on the card while the export dialog signs them as errors (decided in the
+  review below). (N5, for U3c) badge words drop at narrow widths (Pause first), and their hover tips cannot be
+  reached from the keyboard. (N6) a pocket's finishing steps appear above the finishing-pass checkbox that switches them on.
+- **PR 7 independent review** (#217, its own commit): the state now counts the warnings of a plug's own piece (they were
+  left out, so a plug with a collision showed the tick); it builds core's `opstate::Toolpath` (#205's `Failed` outcome) instead of
+  overriding the signals itself; a check worker that dies no longer keeps the operations Updating for good (`OpStatesKey::checking`).
+  The relief's sections are core's (`opkind::section_on`), and a plug on its own piece measures its depth note and over-depth
+  warning against that piece (`pieces::cut_thickness`). The row test checks that each row is drawn under its own heading.
+  Maintainer decision: a collision with a clamp is an Error on the card as in the warnings list, the status bar and the
+  export dialog; core's rule is now `is_error`, and the tip names the clamp without claiming it stops the export.
 
 ## Inspector width proof
 

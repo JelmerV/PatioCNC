@@ -2,7 +2,7 @@
 //! Nothing to cut or Up to date, shown with a sign and a word on the operation's row and in the inspector header.
 //!
 //! The state is decided in two steps so that no diagnostic model is kept here:
-//! - [`OpSignals`] is the small boundary: what is known about one operation (out of date, refused, how many findings block export and
+//! - [`OpSignals`] is the small boundary: what is known about one operation (out of date, refused, how many findings are errors and
 //!   how many only warn, why nothing is cut). Any source feeds it through its public fields or [`OpSignals::add`]; today
 //!   [`signals`] fills it from the stale set (`stale::stale_ops`) and the checks' findings (`checks::Finding`), matching the
 //!   operations of the toolpath on screen to the current ones by id. The typed generation
@@ -51,7 +51,7 @@ impl Nothing {
 pub enum OpState {
     /// Its inputs changed and the new toolpath is not there yet: the old path is shown greyed and its findings are not current.
     Updating,
-    /// Findings that block export, or generation refused it (`count` of them, a refusal counting one).
+    /// Findings that are errors (a collision with a clamp), or generation refused it (`count` of them, a refusal counting one).
     Error { count: usize },
     /// Other findings (`count` of them).
     Warning { count: usize },
@@ -97,7 +97,7 @@ pub struct OpSignals {
     pub stale: bool,
     /// Generation refused it.
     pub refused: bool,
-    /// Findings about it that block export.
+    /// Findings about it that are errors.
     pub errors: usize,
     /// Other findings about it.
     pub warnings: usize,
@@ -116,11 +116,11 @@ impl OpSignals {
     }
 
     /// Counts a finding in: an operation without shapes cuts nothing (that is its state, not a warning; [`signals`] tells whether its
-    /// shapes are all skipped); any other finding is an error when `blocks`, else a warning.
-    pub fn add_finding(&mut self, f: &Finding, blocks: bool) {
+    /// shapes are all skipped); any other finding is an error when `error`, else a warning.
+    pub fn add_finding(&mut self, f: &Finding, error: bool) {
         self.add(match f.kind {
             Kind::EmptyOperation => Weight::Nothing(Nothing::NoShapes),
-            _ if blocks => Weight::Error,
+            _ if error => Weight::Error,
             _ => Weight::Warning,
         });
     }
@@ -179,14 +179,14 @@ pub struct Made<'a> {
 /// findings of separately cut pieces (`pieces`, parts after the first) belong in `Made::findings` too: every part keeps every
 /// operation in the same order, so their indices name the same operations.
 ///
-/// `blocks` says which findings block export. Core has no such rule today: every finding is a warning the export dialog asks about
-/// once (the GUI signs clamp findings, `Kind::about_clamps`, as errors there), so the caller passes its rule rather than this module
-/// inventing one. What generation refused or left empty the caller adds afterwards (`refused`, [`Nothing::NoToolpath`]).
+/// `is_error` says which findings are errors rather than warnings. The GUI signs a collision with a clamp (`Kind::about_clamps`)
+/// as an error in the warnings list, the status bar and the export dialog, and passes the same rule, so a finding has one sign
+/// everywhere. No finding stops the export: the dialog asks about them once. What generation refused or left empty the caller adds afterwards (`refused`, [`Nothing::NoToolpath`]).
 pub fn signals(
     now: &ProjectData,
     drawing: &[Finding],
     toolpath: Toolpath<'_>,
-    blocks: impl Fn(&Finding) -> bool,
+    is_error: impl Fn(&Finding) -> bool,
 ) -> Vec<OpSignals> {
     let made = match toolpath {
         Toolpath::Made(m) => Some(m),
@@ -213,7 +213,7 @@ pub fn signals(
         for f in m.findings {
             let Some(j) = f.op else { continue };
             if let Some(k) = current.iter().position(|&c| c == Some(j)) {
-                out[k].add_finding(f, blocks(f));
+                out[k].add_finding(f, is_error(f));
             }
         }
     }
@@ -230,7 +230,7 @@ pub fn signals(
                 Nothing::NoShapes
             }));
         } else {
-            s.add_finding(f, blocks(f));
+            s.add_finding(f, is_error(f));
         }
     }
     if failed {
@@ -246,9 +246,9 @@ pub fn states(
     now: &ProjectData,
     drawing: &[Finding],
     toolpath: Toolpath<'_>,
-    blocks: impl Fn(&Finding) -> bool,
+    is_error: impl Fn(&Finding) -> bool,
 ) -> Vec<OpState> {
-    signals(now, drawing, toolpath, blocks)
+    signals(now, drawing, toolpath, is_error)
         .iter()
         .map(OpSignals::state)
         .collect()

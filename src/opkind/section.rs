@@ -1,7 +1,7 @@
 //! The section of the operation inspector each setting sits in (workspace plan U3b, `docs/plans/workspace-layout.md`, "Operation
 //! settings"). Every kind uses the same sections in the same order and leaves out what it does not have; [`section`] is the one place
 //! that says where a setting goes, beside [`super::group`] (which says whether it is advanced: *Advanced* is a filter, not a section).
-use super::Setting;
+use super::{Card, Setting};
 use crate::i18n::{n_, tr};
 
 /// A section of the operation inspector, in the order it shows (the header above the body).
@@ -120,9 +120,39 @@ pub const fn section(s: Setting) -> Section {
     }
 }
 
+/// The section a setting is drawn in on a card of kind `card`: its own ([`section`]), except that a relief's two steps keep their own
+/// bodies inside *Path*, their tools, feeds and pass depths with them. The relief's total depth stays in *Depth*.
+pub fn section_on(card: Card, s: Setting) -> Section {
+    let x = section(s);
+    if card == Card::Relief && matches!(x, Section::Tool | Section::Depth) && s != Setting::Depth {
+        Section::Path
+    } else {
+        x
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_relief_keeps_its_steps_tools_and_pass_depths_in_path() {
+        use Section as X;
+        use Setting as S;
+        for (s, relief, other) in [
+            (S::Tool, X::Path, X::Tool),
+            (S::Custom2, X::Path, X::Tool),
+            (S::PassDepth, X::Path, X::Depth),
+            (S::Depth, X::Depth, X::Depth),
+            (S::Shapes, X::Shapes, X::Shapes),
+            (S::Air, X::Machine, X::Machine),
+        ] {
+            assert_eq!(section_on(Card::Relief, s), relief, "{s:?}");
+            for c in [Card::Cut, Card::Picture, Card::Flute] {
+                assert_eq!(section_on(c, s), other, "{c:?} {s:?}");
+            }
+        }
+    }
 
     #[test]
     fn every_row_has_one_section_and_every_section_a_row() {

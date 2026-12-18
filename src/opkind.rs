@@ -22,7 +22,7 @@ pub mod edit;
 mod fields;
 mod section;
 pub use fields::{KeyClass, NoSpec, WireKey, WIRE_KEYS};
-pub use section::{section, Section};
+pub use section::{section, section_on, Section};
 
 /// The type of an operation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]

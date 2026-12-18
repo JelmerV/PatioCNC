@@ -137,6 +137,38 @@ fn a_set_makes_the_cards_follow_up_changes() {
 }
 
 #[test]
+fn a_value_of_a_mode_that_is_off_reads_and_writes_without_switching_the_mode() {
+    let tools = tools();
+    let ctx = FieldContext { tools: &tools };
+    let mut p = op(OpKind::Pocket, &tools);
+    (p.helix, p.tabs, p.adaptive, p.troch) = (false, false, false, false);
+    for (s, v) in [
+        (Setting::HelixCircle, FieldValue::Percent(60.0)),
+        (Setting::Adaptive, FieldValue::Percent(15.0)),
+        (Setting::Trochoidal, FieldValue::Percent(25.0)),
+    ] {
+        assert!(
+            get(&p, s, &ctx).is_some(),
+            "{s:?} reads while its mode is off"
+        );
+        set(&mut p, s, v.clone(), &ctx).unwrap();
+        assert_eq!(get(&p, s, &ctx), Some(v), "{s:?}");
+    }
+    assert!(
+        !p.helix && !p.tabs && !p.adaptive && !p.troch,
+        "no mode was switched on"
+    );
+    let mut profile = op(OpKind::Outside, &tools);
+    profile.tabs = false;
+    set(&mut profile, Setting::TabCount, FieldValue::Count(6), &ctx).unwrap();
+    assert_eq!(
+        get(&profile, Setting::TabCount, &ctx),
+        Some(FieldValue::Count(6))
+    );
+    assert!(!profile.tabs);
+}
+
+#[test]
 fn an_unset_value_reads_as_the_one_the_cut_uses() {
     let tools = tools();
     let ctx = FieldContext { tools: &tools };

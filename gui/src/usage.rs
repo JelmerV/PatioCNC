@@ -649,7 +649,8 @@ pub fn current_action() -> Option<Code> {
     REC.with(|r| r.try_borrow().ok().and_then(|r| r.as_ref()?.action))
 }
 
-/// A frame held this long (50 ms) or longer records an [`Event::SlowFrame`] as well.
+/// A frame held over this long (50 ms) records an [`Event::SlowFrame`] as well; exactly 50 ms is in the histogram's
+/// ≤ 50 ms bin and is not slow.
 pub const SLOW_FRAME_US: u32 = 50_000;
 
 /// Adds the frame's time to the histogram, and a frame over [`SLOW_FRAME_US`] as a slow-frame event with what the

@@ -218,7 +218,7 @@ latency is made of: [diagnostics and cancellation](../../architecture/diagnostic
 ## Usage recorder overhead
 
 `cargo test --locked --release -p patiocnc-gui usage_perf:: -- --nocapture --test-threads=1` (UM4, [usage plan](../../plans/usage.md#it-costs-nothing-the-user-can-feel)),
-on the branch's base `98c9367` plus UM4, three runs back to back on one 4-core container. "Recorded" and "not recorded" are
+on the branch's base `98c9367` plus UM4, runs back to back on one 4-core container (runs 4 and 5 after the bound was set to 0.05 ms). "Recorded" and "not recorded" are
 the medians of 600 idle frames each of the `busy_project` scene (`perf.rs`), alternating in rounds of 20.
 
 | run | 1,000,000 records | frame recorded | frame not recorded | difference |
@@ -226,6 +226,8 @@ the medians of 600 idle frames each of the `busy_project` scene (`perf.rs`), alt
 | 1 | 33.8 ms | 1.539 ms | 1.530 ms | +0.61 % |
 | 2 | 40.1 ms | 1.627 ms | 1.618 ms | +0.53 % |
 | 3 | 35.1 ms | 1.318 ms | 1.286 ms | +2.51 % |
+| 4 | 27.1 ms | 1.664 ms | 1.662 ms | +0.12 % |
+| 5 | 34.4 ms | 1.278 ms | 1.262 ms | +1.28 % |
 
 The frame itself moves by a quarter between runs, so the plan's proposed 1 % would fail on noise. The test asserts a recorded
 frame within 3 % plus 0.05 ms of an unrecorded one: at a 1.3–1.6 ms frame that allows about 6–7 %, against the worst

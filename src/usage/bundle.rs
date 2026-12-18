@@ -59,12 +59,14 @@ pub enum BundleError {
 
 impl std::fmt::Display for BundleError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            BundleError::Zip => "not a readable zip",
-            BundleError::NotABundle => "not a PatioCNC usage bundle",
-            BundleError::TooBig => "larger than a usage bundle can be",
-            BundleError::Newer(_) => "a usage bundle of a newer PatioCNC",
-        })
+        match self {
+            BundleError::Zip => f.write_str("not a readable zip"),
+            BundleError::NotABundle => f.write_str("not a PatioCNC usage bundle"),
+            BundleError::TooBig => f.write_str("larger than a usage bundle can be"),
+            BundleError::Newer(schema) => {
+                write!(f, "a usage bundle of a newer PatioCNC (schema {schema})")
+            }
+        }
     }
 }
 

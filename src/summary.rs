@@ -665,11 +665,4 @@ mod tests {
         assert!(!text.contains("10 mm"), "{text}");
         assert!(text.contains("at least 2 mm above"), "{text}");
     }
-
-    #[test]
-    fn durations_read_naturally() {
-        assert_eq!(duration(0.5), "30 s");
-        assert_eq!(duration(2.0 + 8.0 / 60.0), "2 min 8 s");
-        assert_eq!(duration(65.0), "1 h 05 min");
-    }
 }

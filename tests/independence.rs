@@ -12,12 +12,14 @@
 /// The independent verification crate source tree (scanned recursively, including unit tests).
 const VERIFY_CRATE_SRC: &str = "crates/patio-verify/src";
 /// Thin core facade modules that wrap or re-export `patio_verify` and must stay free of `toolpath` and `post`.
-const CORE_FACADES: [&str; 5] = [
+const CORE_FACADES: [&str; 7] = [
     "src/verify.rs",
     "src/replay.rs",
     "src/crosscheck.rs",
     "src/moves.rs",
     "src/program.rs",
+    "src/motion.rs",
+    "src/role.rs",
 ];
 /// The modules they must not reach.
 const FORBIDDEN: [&str; 2] = ["toolpath", "post"];
@@ -462,7 +464,7 @@ fn the_names_the_root_re_exports_from_them_count_as_paths_into_them() {
 }
 
 /// The source files below `dir` (a file or a folder), recursively. A module file comes with the folder of the same name, so code moved
-/// into a submodule stays checked: `src/verify.rs` also reads `src/verify/tests.rs`. Test files are read too, under the same rule.
+/// into a submodule stays checked: `crates/patio-verify/src/verify.rs` also reads `crates/patio-verify/src/verify/tests.rs`. Test files are read too, under the same rule.
 fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     if dir.is_file() {
         let mut out = vec![dir.to_path_buf()];

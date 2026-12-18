@@ -11,11 +11,7 @@ pub use patio_verify::replay::{
 pub fn context_from_project(data: &ProjectData) -> ReplayContext {
     let machine = data.machine.clone().unwrap_or_default();
     let st = &data.stock;
-    let dwell = if (data.dwell_p_seconds() - 0.001).abs() < 1e-6 {
-        Dwell::Milliseconds
-    } else {
-        Dwell::Seconds
-    };
+    let dwell = data.dwell_unit();
     let op_tools = data
         .ops
         .iter()

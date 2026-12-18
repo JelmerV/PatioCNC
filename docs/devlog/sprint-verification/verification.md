@@ -8,7 +8,7 @@ Concurrent open PR at start: `#219` (`ai/workspace-editor-frame`, owns `gui/src/
 
 Production module edges measured on `4672184` (`python3 -I scripts/modgraph.py .`):
 
-| Module | Production edges on `4672184` | Coupling that blocks crate extraction | Neutral boundary |
+| Module | Production edges on `4672184` | Coupling that blocks crate extraction | Neutral boundary (9a adds the neutral types and `ON_CIRCLE`; moves into `patio-verify` are planned for 9b) |
 |---|---|---|---|
 | `verify` | `i18n` | `tr` / `tr_f` / `tr_n` for hazard and ATC failure text | `Translator` trait + `English` default in `patio-verify`; core passes `CoreI18n` |
 | `crosscheck` | `arcs`, `i18n`, `program`, `verify` | `arcs::ON_CIRCLE` (`0.005` mm) and `i18n` | `ON_CIRCLE` constant owned neutrally (`arcs::ON_CIRCLE` re-exports it); `Translator` trait |

@@ -12,7 +12,7 @@
 //! [`LoopData::native`] then answers `None`, and writing it saves its points as a legacy shape. The contour is never saved
 //! stale.
 use super::{is_false, operation_ids, FingerSpec, LoopData};
-use crate::curve::{Contour, LowerError, LowerLimits, Seg};
+use crate::curve::{Affine, Contour, LowerError, LowerLimits, Seg};
 use crate::i18n;
 use crate::ids::{LayerId, ObjectId, OperationId};
 use serde::de::{self, SeqAccess, Visitor};
@@ -23,6 +23,10 @@ use std::cell::Cell;
 /// The tolerance (mm, Hausdorff) a native shape's points are derived at: the source stage's share of the default 0.02 mm job
 /// accuracy (CV0's stage budget), approved with the CV2a schema.
 pub const DERIVE_TOL_MM: f64 = 0.005;
+
+/// The tolerance (mm) an arc is approximated within when a non-uniform map (a scale with different x and y factors) turns it
+/// into cubics. The error made is added to the shape's bound `ce`.
+pub const TRANSFORM_TOL_MM: f64 = 0.001;
 
 /// The project format version a file holding native geometry is written in; a file without any stays version 2.
 pub const NATIVE_VERSION: u32 = 3;
@@ -205,6 +209,29 @@ impl LoopData {
         });
         self.pts = pts;
         Ok(())
+    }
+
+    /// Map a native shape by `m` (mm), keeping it native: its contour is transformed (CV1b's `Contour::transformed`), its
+    /// points are derived again, and an arc a non-uniform map turns into cubics adds its error to the bound `ce`. With
+    /// `keep_direction`, a closed contour that a reflection turned round is reversed, as a mirror keeps a polyline's direction.
+    /// Returns false, changing nothing, when the shape is not native or the map cannot keep it so (singular, out of range,
+    /// too many points): the caller then maps its points, which makes it a polyline.
+    pub fn transform_native(&mut self, m: &Affine, keep_direction: bool) -> bool {
+        let Some(n) = self.native() else {
+            return false;
+        };
+        let Ok((t, _)) = n.contour.transformed(m, TRANSFORM_TOL_MM) else {
+            return false;
+        };
+        let mut c = t.contour;
+        if keep_direction && c.closed && m.det() < 0.0 {
+            c = c.reversed().0;
+        }
+        let ce = match (n.ce, t.converted_arcs) {
+            (ce, 0) => ce,
+            (ce, _) => Some(ce.unwrap_or(0.0) + t.max_err_mm),
+        };
+        self.set_native(c, ce).is_ok()
     }
 
     /// Drop native geometry, keeping the current points as a legacy shape: the deliberate conversion to a polyline.
@@ -541,3 +568,5 @@ pub fn format_version(d: &super::ProjectData) -> u32 {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transform_tests;

@@ -11,7 +11,11 @@ use super::ops::{tab_anchor, GroupCopies};
 use super::query::{bbox, bbox_many, corner_at, fraction_at, point_at_fraction, points, pts_mm};
 use super::{to_i, OFFSET_ARC_TOLERANCE, S};
 
+/// Move a shape by `dx`, `dy` (mm). A native shape (CV2a) moves its contour; its points are derived again.
 pub fn translate(l: &mut LoopData, dx: f64, dy: f64) {
+    if l.transform_native(&affine(1.0, 0.0, 0.0, 1.0, dx, dy), false) {
+        return;
+    }
     let (ix, iy) = (to_i(dx), to_i(dy));
     for c in l.pts.chunks_exact_mut(2) {
         c[0] += ix;
@@ -130,6 +134,18 @@ pub fn round_corners_at(
 /// axis-aligned, so it becomes a plain polygon; a circle stays a circle.
 pub fn rotate_about(l: &mut LoopData, cx: f64, cy: f64, deg: f64) {
     let (sn, cs) = deg.to_radians().sin_cos();
+    // about (cx, cy): x' = cx + (x - cx) cos - (y - cy) sin, y' = cy + (x - cx) sin + (y - cy) cos
+    let m = affine(
+        cs,
+        sn,
+        -sn,
+        cs,
+        cx - cs * cx + sn * cy,
+        cy - sn * cx - cs * cy,
+    );
+    if l.transform_native(&m, false) {
+        return;
+    }
     for c in l.pts.chunks_exact_mut(2) {
         let (x, y) = (c[0] as f64 / S - cx, c[1] as f64 / S - cy);
         c[0] = to_i(cx + x * cs - y * sn);
@@ -137,6 +153,20 @@ pub fn rotate_about(l: &mut LoopData, cx: f64, cy: f64, deg: f64) {
     }
     l.rc = None;
     l.el = None;
+}
+
+/// The affine map `x' = a x + c y + e`, `y' = b x + d y + f` (mm).
+fn affine(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) -> crate::curve::Affine {
+    crate::curve::Affine { a, b, c, d, e, f }
+}
+
+/// Put a mirrored shape's start back where `start_mirrored` says it went.
+fn restart(l: &mut LoopData, start: Option<[f64; 2]>) {
+    if let Some(p) = start {
+        if let Some((f, _)) = fraction_at(l, p) {
+            l.start = Some(f);
+        }
+    }
 }
 
 /// The start point of `l` mirrored with the shape, taken before its points change. The start is a fraction of the way
@@ -148,6 +178,10 @@ fn start_mirrored(l: &LoopData, mirrored: impl Fn([f64; 2]) -> [f64; 2]) -> Opti
 /// Mirror a shape left to right about the vertical line x = `cx` (mm). Keeps the shape's kind.
 pub fn mirror_x(l: &mut LoopData, cx: f64) {
     let start = start_mirrored(l, |p| [2.0 * cx - p[0], p[1]]);
+    if l.transform_native(&affine(-1.0, 0.0, 0.0, 1.0, 2.0 * cx, 0.0), true) {
+        restart(l, start);
+        return;
+    }
     for c in l.pts.chunks_exact_mut(2) {
         c[0] = to_i(2.0 * cx - c[0] as f64 / S);
     }
@@ -168,6 +202,10 @@ pub fn mirror_x(l: &mut LoopData, cx: f64) {
 /// Mirror a shape top to bottom about the horizontal line y = `cy` (mm).
 pub fn mirror_y(l: &mut LoopData, cy: f64) {
     let start = start_mirrored(l, |p| [p[0], 2.0 * cy - p[1]]);
+    if l.transform_native(&affine(1.0, 0.0, 0.0, -1.0, 0.0, 2.0 * cy), true) {
+        restart(l, start);
+        return;
+    }
     for c in l.pts.chunks_exact_mut(2) {
         c[1] = to_i(2.0 * cy - c[1] as f64 / S);
     }
@@ -187,6 +225,10 @@ pub fn mirror_y(l: &mut LoopData, cy: f64) {
 /// Scale about an anchor point (mm). Rectangles are rebuilt from their new bounding box so the
 /// corner radius stays circular; a circle scaled non-uniformly becomes a plain ellipse.
 pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
+    // a native shape has no rectangle, circle or point mark to keep (CV2a), so it only maps
+    if l.transform_native(&affine(sx, 0.0, 0.0, sy, ax - sx * ax, ay - sy * ay), false) {
+        return;
+    }
     for c in l.pts.chunks_exact_mut(2) {
         c[0] = to_i(ax + (c[0] as f64 / S - ax) * sx);
         c[1] = to_i(ay + (c[1] as f64 / S - ay) * sy);

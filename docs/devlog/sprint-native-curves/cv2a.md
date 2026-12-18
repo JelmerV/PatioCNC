@@ -98,3 +98,44 @@ Two tests are re-pinned on purpose:
   through `LoopWireRef` with `cv` and `ce`. The value lives in memory only, for continuous edits, and is never saved. The
   operation key (`OpKey`) and every saved fingerprint (fitted joints, relief inputs, and linked features, which hash the
   JSON text) are unchanged.
+
+## Increment 2: transforms and expansion keep native geometry
+
+Base: increment 1 (`1eb242c`).
+
+### What it does
+
+- **`LoopData::transform_native`.** It maps a native shape's contour by an affine map (CV1b's `Contour::transformed`),
+  derives its points again at 0.005 mm and keeps it native. Lines and cubics map exactly; arcs stay arcs under a
+  similarity (move, rotate, mirror, uniform scale). A non-uniform scale turns each arc into cubics within
+  `TRANSFORM_TOL_MM` (0.001 mm) and adds the error made to the shape's bound `ce`. A mirror reverses a closed contour, as it
+  reverses a polyline's points, so its direction (and climb or conventional milling) stays the same.
+- **Every transform primitive uses it:** `shapes::translate`, `rotate_about`, `mirror_x`, `mirror_y`, `scale_about`, and
+  `parts::shape_world` and `shape_local`. So do all their callers: move, rotate, mirror, mirror copy, scale and fit to box,
+  array copies (`arrays::place`), Part instance placement and the expansion for cutting and display (`expand`), and
+  editing a Part in place. A mirrored start point is measured again on the new points, as for a polyline.
+- **When a map cannot keep it native** (singular, out of range, too many points), the shape's points are mapped instead and
+  it becomes a polyline, as in increment 1. No move, rotation or mirror of a valid shape gets there; a scale to zero does.
+  Increment 3's commands say so before they commit.
+- **Points are always derived, never mapped.** A transformed shape's points are those its contour derives, so a project
+  cuts the same after it is saved and opened again. The cost is a lowering per transformed shape; the display expansion
+  of arrays and Part instances does it each frame (measured below).
+
+### Not in this increment
+
+- Typed commands for native editing, undo records for them, tab and start remapping by arclength, linked refresh and the
+  pre-commit indication of destructive conversion: increment 3. Manual tabs follow transforms as before (by position).
+- Point edits, corner rounding, offset, boolean combine and the other writers in CV0's inventory still make a polyline,
+  through `make_polygon` or the stale-geometry guard.
+
+### Tests
+
+`model::native::transform_tests`:
+- move, 90° rotation about a point and uniform scale give the exactly mapped contour; arcs stay arcs; no bound spent;
+- a mirror in x and in y keeps the direction of a closed shape, and its start point;
+- a non-uniform scale turns arcs into cubics and spends at most 0.001 mm of the bound; a further scale spends nothing more;
+- a scale to zero makes a polyline;
+- Part instances (plain, turned, mirrored, mirrored and turned) place the contour natively and `shape_local` brings it back;
+- array copies, including mirrored columns, are native and keep direction.
+
+All legacy tests pass unchanged: a shape without native geometry takes the same path as before.

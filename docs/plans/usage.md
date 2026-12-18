@@ -82,7 +82,7 @@ Each event has milliseconds since the session started, not a wall-clock time. Th
 - Frame time is two `Instant::now()` calls and one histogram increment per frame. Idle frames (egui does not repaint) cost nothing.
 - Writing happens on a `Job` ("usage-write") every few minutes and on a clean exit: append JSON lines to `usage/` in the config folder. A failure is silent and never a banner.
 - A full ring drops the oldest events and counts the drops. The journal keeps 90 days and at most 50 MB; beyond either the oldest file goes. Files are one per day, so pruning is a delete, never a rewrite.
-- Budget, checked by a release-only test next to `perf.rs` (`gui/src/usage_perf.rs`): one million `record` calls in under 50 ms, and a recorded frame of the `busy_project` scene within 3 % plus 0.1 ms of an unrecorded one. The first measurement gave +0.5 % to +2.5 % ([benchmarks](../reference/benchmarks/README.md#usage-recorder-overhead)): 1 % failed on noise.
+- Budget, checked by a release-only test next to `perf.rs` (`gui/src/usage_perf.rs`): one million `record` calls in under 50 ms, and a recorded frame of the `busy_project` scene within 3 % plus 0.05 ms of an unrecorded one. The first measurement gave +0.5 % to +2.5 % ([benchmarks](../reference/benchmarks/README.md#usage-recorder-overhead)): 1 % failed on noise.
 
 ### It stays on the computer
 

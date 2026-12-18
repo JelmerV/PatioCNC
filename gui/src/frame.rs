@@ -26,7 +26,7 @@ impl Placement {
     }
 }
 
-fn overlay_id() -> egui::Id {
+pub(crate) fn overlay_id() -> egui::Id {
     egui::Id::unique("panel_overlay")
 }
 
@@ -168,10 +168,10 @@ impl App {
         ctx: &egui::Context,
         workspace: Rect,
         (step, side): (Step, Side),
-    ) {
+    ) -> Option<(Side, Rect)> {
         let open = Some((step, side));
         if step != self.ui.step || self.ui.placement.open != open {
-            return;
+            return None;
         }
         let width = match side {
             Side::Left => crate::left_w(ctx),
@@ -224,6 +224,7 @@ impl App {
         if dismiss && self.ui.placement.open == open && !crate::widgets::any_popup_open(ctx) {
             self.ui.placement.open = None;
         }
+        Some((side, panel))
     }
 }
 

@@ -525,7 +525,12 @@ impl App {
                 }
             });
         if let Some(overlay) = overlay {
-            self.panel_over_canvas(ctx, workspace, overlay);
+            // a panel drawn over the canvas is still the left or right panel for where a click lands
+            match self.panel_over_canvas(ctx, workspace, overlay) {
+                Some((frame::Side::Left, r)) => areas.left = Some(r),
+                Some((frame::Side::Right, r)) => areas.right = Some(r),
+                None => {}
+            }
         }
         // the status bar's hint and pointer position, now that the views have answered this frame's input
         panels::status::fill(ctx, self);

@@ -27,9 +27,14 @@ const H: f32 = 900.0;
 
 /// One whole frame of the window with `input` events.
 fn frame(ctx: &egui::Context, a: &mut App, t: &mut f64, input: Vec<egui::Event>) {
+    frame_w(ctx, a, t, input, W);
+}
+
+/// One whole frame of a window `w` wide.
+fn frame_w(ctx: &egui::Context, a: &mut App, t: &mut f64, input: Vec<egui::Event>, w: f32) {
     *t += 0.05;
     let raw = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(W, H))),
+        screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(w, H))),
         time: Some(*t),
         events: input,
         ..Default::default()
@@ -496,4 +501,51 @@ fn the_list_of_action_names_for_the_reports_is_current() {
         kept == names,
         "tests/data/usage/actions.txt is out of date: run `UPDATE_SNAPSHOTS=1 cargo test -p patiocnc-gui the_list_of_action_names`"
     );
+}
+
+#[test]
+fn a_click_in_a_side_panel_over_the_canvas_is_in_that_panel() {
+    // a window too narrow to dock the project panel draws it over the canvas when asked for
+    start_for_test();
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    let mut t = 0.0;
+    let narrow = 680.0;
+    frame_w(&ctx, &mut a, &mut t, vec![], narrow);
+    a.ui.reveal_panel(crate::frame::Side::Left);
+    frame_w(&ctx, &mut a, &mut t, vec![], narrow);
+    frame_w(&ctx, &mut a, &mut t, vec![], narrow);
+    assert!(
+        a.ui.overlay().is_some(),
+        "the panel is drawn over the canvas"
+    );
+    let _ = events();
+    let primary = egui::PointerButton::Primary;
+    let inside = Pos2::new(40.0, H / 2.0);
+    let beside = Pos2::new(narrow - 40.0, H / 2.0);
+    for pos in [inside, beside] {
+        frame_w(
+            &ctx,
+            &mut a,
+            &mut t,
+            vec![egui::Event::PointerMoved(pos), click(pos, primary, true)],
+            narrow,
+        );
+        frame_w(
+            &ctx,
+            &mut a,
+            &mut t,
+            vec![click(pos, primary, false)],
+            narrow,
+        );
+    }
+    let areas: Vec<&str> = events()
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::Input { area, .. } => Some(area.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(areas, ["left", "canvas"], "not \"window\"");
+    stop();
 }

@@ -125,6 +125,7 @@ pub fn start(config: Option<std::path::PathBuf>, on: bool) {
     if cfg!(debug_assertions) {
         return;
     }
+    REAL_WINDOW.store(true, std::sync::atomic::Ordering::Relaxed);
     if start_if(config, on) {
         own_crashes();
     }
@@ -160,12 +161,19 @@ fn start_journal(config: Option<std::path::PathBuf>, capacity: usize) {
     });
 }
 
-/// The Preferences switch: on starts a new recording session (in a release build), off writes what was recorded and stops.
+/// Whether `main` called [`start`] for the real window: a scene or screenshot run never did, so its switch starts nothing.
+static REAL_WINDOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The Preferences switch: on starts a new recording session (in a release build of the real window), off writes what
+/// was recorded and stops.
 pub fn set_recording(on: bool, config: Option<std::path::PathBuf>, info: Info) {
     if on == is_on() {
         return;
     }
     if on {
+        if !REAL_WINDOW.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
         start(config, true);
     } else {
         finish(info);
@@ -431,12 +439,13 @@ pub struct Areas {
 }
 
 impl Areas {
-    /// The name of the part of the window at `pos`: a floating window, menu or popup first, then the panels.
+    /// The name of the part of the window at `pos`: a floating window, menu or popup first, then the panels. A side panel
+    /// drawn over the canvas (a narrow window) is an area too, but it is the left or right panel, and a click beside it
+    /// lands on what is underneath.
     fn at(&self, ctx: &egui::Context, pos: Pos2) -> &'static str {
-        if ctx
-            .layer_id_at(pos)
-            .is_some_and(|l| l.order != egui::Order::Background)
-        {
+        if ctx.layer_id_at(pos).is_some_and(|l| {
+            l.order != egui::Order::Background && l.id != crate::frame::overlay_id()
+        }) {
             return "window";
         }
         let parts = [

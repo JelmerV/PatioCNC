@@ -42,7 +42,7 @@ impl Group {
         }
         ui.data_mut(|d| {
             d.insert_temp(id, g);
-            d.get_temp_mut_or_default::<Met>(egui::Id::new("fields::row::met"))
+            d.get_temp_mut_or_default::<Met>(egui::Id::unique("fields::row::met"))
                 .0
                 .push(id);
         });
@@ -81,7 +81,7 @@ impl egui::plugin::Plugin for Settle {
         let met = ui.data_mut(|d| {
             std::mem::take(
                 &mut d
-                    .get_temp_mut_or_default::<Met>(egui::Id::new("fields::row::met"))
+                    .get_temp_mut_or_default::<Met>(egui::Id::unique("fields::row::met"))
                     .0,
             )
         });

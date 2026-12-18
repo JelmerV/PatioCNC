@@ -487,3 +487,44 @@ fn a_greyed_out_label_shows_its_help_once() {
         assert!(seen[0].contains("REASONTEXT"), "{w}: {seen:?}");
     }
 }
+
+/// A group whose widest label gets shorter (another language, another word) asks for one more frame, so the card does not keep
+/// the wider column until the next input; a settled group asks for none.
+#[test]
+fn a_group_whose_column_shrinks_lays_itself_out_again() {
+    let ctx = styled(11.0 * 96.0 / 72.0);
+    let group = egui::Id::unique("card");
+    let (mut a, mut b) = (1.0, 2.0);
+    let mut t = 0.0;
+    let mut frame = |long: &str| {
+        t += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 600.0))),
+            time: Some(t),
+            ..Default::default()
+        };
+        let out = crate::headless::run_ui(&ctx, input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                Section::new("one")
+                    .group(group)
+                    .number("a", "A", LENGTH, &mut a)
+                    .show(ui);
+                Section::new("two")
+                    .group(group)
+                    .number("b", long, LENGTH, &mut b)
+                    .show(ui);
+            });
+        });
+        out.viewport_output[&egui::ViewportId::ROOT].repaint_delay == std::time::Duration::ZERO
+    };
+    for _ in 0..4 {
+        frame("Pneumatically");
+    }
+    assert!(!frame("Pneumatically"), "a settled group asks for no frame");
+    assert!(
+        frame("B"),
+        "the narrower column is laid out in the next frame"
+    );
+    let seq: Vec<bool> = (0..5).map(|_| frame("B")).collect();
+    assert!(!seq[4], "and then it is settled {seq:?}");
+}

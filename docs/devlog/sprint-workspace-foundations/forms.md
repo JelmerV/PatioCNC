@@ -87,3 +87,8 @@ Newest last. Each entry names the commit it is about.
   file) is gone; `combo_w`, `spin_arrows` and the panel `DIRS` had no other caller and are deleted. `cards/mod.rs` went from
   61 280 to about 15 300 bytes. Not yet migrated (PR 4): `advanced.rs`, `picture_relief.rs`, `bore.rs`, `flutecard.rs`, the
   multi-operation card, and their `setting_len` callers.
+- **PR 3 review follow-up** (#212): the review's fixes from the families branch (`2f22b29`) moved here, so this PR stands
+  alone: angle fields show two decimals (a hatch angle of 22.25° read 22.3); a group lays itself out again when its column
+  shrinks or stops stacking (`Group::meet` counts the sections met); the card reads its rows by key
+  (`SectionOutput::changed`/`reset`); the reset and plug-piece tests (`cards::tests`, through `fields::row::drawn_at`). The
+  helical entry follows the tab columns only while the tab section is beside its fields (`rows::tabs::tab_columns`).

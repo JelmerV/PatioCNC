@@ -80,29 +80,29 @@ pub(in super::super) fn pen_rows(
         .check("hatch", tr("Fill closed shapes with lines"), &mut fill)
         .tip(tr("Draws parallel lines across every closed shape, as close together as the pen's line width unless you set it. A shape inside another is left empty"))
         .show(ui);
-    let row = |i: usize| &out.rows[i];
-    if row(1).reset {
+    let lift_key = Setting::Lift.name();
+    if out.reset(&lift_key) {
         p.lift = None;
-    } else if row(1).changed {
+    } else if out.changed(&lift_key) {
         p.lift = Some(lift);
     }
-    if row(2).changed {
+    if out.changed(Setting::Repeat.name()) {
         let (lo, hi) = opkind::range(k, Setting::Repeat);
         p.repeat = Some(repeat.round().clamp(lo, hi) as u32);
         opkind::on_change(k, Setting::Repeat, p);
     }
-    if row(3).changed {
+    if out.changed(Setting::Dwell.name()) {
         p.dwell = Some(dwell);
         opkind::on_change(k, Setting::Dwell, p);
     }
-    if row(4).changed {
+    if out.changed("join") {
         p.join = match (join_on, p.join.is_some()) {
             (true, true) => Some(join),
             (true, false) => opkind::default(k, Setting::Join),
             (false, _) => None,
         };
     }
-    if row(5).changed {
+    if out.changed("hatch") {
         p.hatch = fill.then(patiocnc_core::model::Hatch::default);
     }
     let mut changed = out.changed;
@@ -128,9 +128,10 @@ pub(in super::super) fn pen_rows(
             .check("outline", tr("Outline"), &mut h.outline)
             .tip(tr("Also draw the edge of each shape"))
             .show(ui);
-        if out.rows[1].reset {
+        let gap_key = Setting::HatchGap.name();
+        if out.reset(&gap_key) {
             h.gap = None;
-        } else if out.rows[1].changed {
+        } else if out.changed(&gap_key) {
             h.gap = Some(gap);
         }
         changed |= out.changed;

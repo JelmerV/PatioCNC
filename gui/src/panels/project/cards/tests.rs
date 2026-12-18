@@ -4,7 +4,7 @@
 use crate::fields::number::tests::{frames_app, styled};
 use crate::widgets::number::drawn;
 use patiocnc_core::model::PlugPiece;
-use patiocnc_core::opkind::OpKind;
+use patiocnc_core::opkind::{OpKind, Setting};
 
 /// The default UI font size: text scale 1.
 const FONT_1: f32 = 11.0 * 96.0 / 72.0;
@@ -114,4 +114,265 @@ fn check(case: &str, t: &drawn::Text, font: f32) {
         t.rect,
         t.text_area
     );
+}
+
+/// Draws the app a few frames with `events` in the first one.
+fn run(
+    ctx: &eframe::egui::Context,
+    a: &mut crate::app::App,
+    t: &mut f64,
+    events: Vec<eframe::egui::Event>,
+) {
+    use eframe::egui::{self, Pos2, Rect};
+    for (i, ev) in [events, vec![], vec![]].into_iter().enumerate() {
+        *t += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1920.0, 2000.0))),
+            time: Some(*t),
+            events: ev,
+            ..Default::default()
+        };
+        let _ = crate::headless::run_ui(ctx, input, |ui| a.ui_frame(ui));
+        let _ = i;
+    }
+}
+
+/// Clicks at `pos`.
+fn click(
+    ctx: &eframe::egui::Context,
+    a: &mut crate::app::App,
+    t: &mut f64,
+    pos: eframe::egui::Pos2,
+) {
+    use eframe::egui::{Event, Modifiers, PointerButton};
+    run(ctx, a, t, vec![Event::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        let ev = Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        run(ctx, a, t, vec![ev]);
+    }
+}
+
+/// The control and the reset slot the row made with `key` drew last.
+fn drawn(
+    ctx: &eframe::egui::Context,
+    key: &str,
+) -> (eframe::egui::Rect, Option<eframe::egui::Rect>) {
+    let id = crate::fields::row::drawn_at(eframe::egui::Id::unique(key));
+    ctx.data(|d| d.get_temp(id))
+        .unwrap_or_else(|| panic!("the card drew no row {key}"))
+}
+
+/// The card's operation, set up by `setup` and drawn in the Operations step.
+fn card_app(
+    setup: impl FnOnce(&mut patiocnc_core::model::ProjectData),
+) -> (eframe::egui::Context, crate::app::App, f64) {
+    let mut a = crate::audit::project_for_tests();
+    a.edit(None, setup);
+    a.after_doc_edit();
+    let _ = crate::fuzz::settle(&mut a);
+    let ctx = styled(FONT_1);
+    let mut t = 0.0;
+    run(&ctx, &mut a, &mut t, vec![]);
+    (ctx, a, t)
+}
+
+fn tool_of(d: &patiocnc_core::model::ProjectData, shape: &str) -> String {
+    d.tools
+        .iter()
+        .find(|t| t.shape == shape)
+        .map(|t| t.id.clone())
+        .unwrap_or_default()
+}
+
+/// Each override's reset button stores "not set" (`None`), never the default as a value of its own: a pocket's pass depth,
+/// a V-carve's flat depth, a pen's lift and its fill's line spacing; taking a V-carve's clearing tool off leaves its flat
+/// floor as it was (its follow-up only adds one when a tool is chosen).
+#[test]
+fn a_reset_button_takes_the_override_off() {
+    use patiocnc_core::model::{Hatch, OpParams};
+    type Read = fn(&OpParams) -> bool;
+    type Setup = fn(&mut patiocnc_core::model::ProjectData);
+    let cases: [(&str, Setup, String, Read); 5] = [
+        (
+            "pocket pass",
+            |d| {
+                let f = tool_of(d, "flat");
+                let p = &mut d.ops[0].p;
+                p.kind = OpKind::Pocket;
+                p.tool = f;
+                p.pass_depth = Some(1.234);
+            },
+            Setting::PassDepth.name(),
+            |p| p.pass_depth.is_none(),
+        ),
+        (
+            "v-carve flat",
+            |d| {
+                let v = tool_of(d, "vbit");
+                let p = &mut d.ops[0].p;
+                p.kind = OpKind::VCarve;
+                p.tool = v;
+                p.depth = 4.0;
+                p.flat = Some(1.5);
+            },
+            Setting::Flat.name(),
+            |p| p.flat.is_none(),
+        ),
+        (
+            "pen lift",
+            |d| {
+                let pen = tool_of(d, "pen");
+                let p = &mut d.ops[0].p;
+                p.kind = OpKind::Draw;
+                p.tool = pen;
+                p.lift = Some(5.5);
+            },
+            Setting::Lift.name(),
+            |p| p.lift.is_none(),
+        ),
+        (
+            "hatch gap",
+            |d| {
+                let pen = tool_of(d, "pen");
+                let p = &mut d.ops[0].p;
+                p.kind = OpKind::Draw;
+                p.tool = pen;
+                p.hatch = Some(Hatch {
+                    gap: Some(0.9),
+                    ..Hatch::default()
+                });
+            },
+            Setting::HatchGap.name(),
+            |p| p.hatch.as_ref().is_some_and(|h| h.gap.is_none()),
+        ),
+        (
+            "v-carve clearing tool",
+            |d| {
+                let (v, f) = (tool_of(d, "vbit"), tool_of(d, "flat"));
+                let p = &mut d.ops[0].p;
+                p.kind = OpKind::VCarve;
+                p.tool = v;
+                p.tool2 = Some(f);
+                p.depth = 4.0;
+                p.flat = Some(1.5);
+            },
+            "tool2".into(),
+            |p| p.tool2.is_none() && p.flat == Some(1.5),
+        ),
+    ];
+    for (name, setup, key, done) in cases {
+        let (ctx, mut a, mut t) = card_app(setup);
+        let before = a.doc.data().ops[0].p.clone();
+        assert!(!done(&before), "{name}: set up with an override");
+        let slot = drawn(&ctx, &key)
+            .1
+            .unwrap_or_else(|| panic!("{name}: a reset slot"));
+        click(&ctx, &mut a, &mut t, slot.center());
+        let p = &a.doc.data().ops[0].p;
+        assert!(
+            done(p),
+            "{name}: the reset button takes the override off: {p:?}"
+        );
+    }
+}
+
+/// A plug cut from its own piece: a new position moves the piece with the pocket's plug (the panel puts the plug on the piece,
+/// which clears the drawing's selection), while another edit of the piece (its thickness) is an ordinary edit of the card.
+#[test]
+fn moving_the_plug_piece_puts_the_plug_on_it_and_other_piece_edits_are_card_edits() {
+    use eframe::egui::{Event, Key, Modifiers};
+    for (key, moves) in [("t", false), ("x", true), ("y", true)] {
+        let (ctx, mut a, mut t) = card_app(|d| {
+            let (v, f) = (tool_of(d, "vbit"), tool_of(d, "flat"));
+            let mut plug = d.ops[0].clone();
+            d.ops[0].p.kind = OpKind::Pocket;
+            d.ops[0].p.tool = f.clone();
+            plug.id = d.new_operation_id();
+            plug.p.kind = OpKind::Plug;
+            plug.p.tool = v;
+            plug.p.tool2 = Some(f);
+            plug.p.piece = Some(PlugPiece {
+                x: 10.0,
+                y: 20.0,
+                w: 120.0,
+                h: 80.0,
+                t: 12.0,
+                mat: "wood".into(),
+                zr: "ll".into(),
+                zm: "top".into(),
+                zh: 0.0,
+                same: false,
+            });
+            d.act = Some(plug.id);
+            d.ops.push(plug);
+        });
+        let all: Vec<_> = a.doc.data().loops.iter().map(|l| l.id).collect();
+        a.doc.set_selection(all.into_iter().collect());
+        run(&ctx, &mut a, &mut t, vec![]);
+        let before = a.doc.data().ops[1].p.piece.clone().expect("a piece");
+        let field = drawn(&ctx, key).0;
+        click(
+            &ctx,
+            &mut a,
+            &mut t,
+            field.left_center() + eframe::egui::vec2(8.0, 0.0),
+        );
+        let key_ev = |k| Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        run(&ctx, &mut a, &mut t, vec![key_ev(Key::ArrowUp)]);
+        run(&ctx, &mut a, &mut t, vec![key_ev(Key::Enter)]);
+        let after = a.doc.data().ops[1].p.piece.clone().expect("a piece");
+        assert_ne!(before, after, "{key}: the piece changed");
+        assert_eq!(
+            a.doc.selection().is_empty(),
+            moves,
+            "{key}: the plug is put on the piece only when it moves"
+        );
+    }
+}
+
+/// The helical entry lines up with the tab section's Width and Height only while their labels are beside their fields: when
+/// the tab section stacks, a label's cell is as wide as the card, and a helix row placed in that column ran past the card.
+#[test]
+fn the_helix_row_follows_the_tab_columns_only_beside_them() {
+    use crate::fields::row::{RowOutput, SectionOutput};
+    use eframe::egui;
+    let row = |label: egui::Rect, field: egui::Rect| RowOutput {
+        key: egui::Id::NULL,
+        changed: false,
+        reset: false,
+        rects: (label, field),
+        id: egui::Id::NULL,
+        reset_slot: None,
+    };
+    let r = |x0: f32, x1: f32| egui::Rect::from_min_max(egui::pos2(x0, 0.0), egui::pos2(x1, 20.0));
+    let (w, h) = (
+        row(r(0.0, 60.0), r(64.0, 120.0)),
+        row(r(130.0, 180.0), r(184.0, 240.0)),
+    );
+    let beside = SectionOutput::default();
+    assert_eq!(
+        super::rows::tab_columns(&beside, Some(&w), Some(&h)),
+        Some([(60.0, 64.0, 56.0), (180.0, 184.0, 56.0)])
+    );
+    let stacked = SectionOutput {
+        stacked: true,
+        ..Default::default()
+    };
+    let (w, h) = (
+        row(r(0.0, 300.0), r(0.0, 56.0)),
+        row(r(0.0, 300.0), r(0.0, 56.0)),
+    );
+    assert_eq!(super::rows::tab_columns(&stacked, Some(&w), Some(&h)), None);
+    assert_eq!(super::rows::tab_columns(&beside, Some(&w), None), None);
 }

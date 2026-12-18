@@ -57,7 +57,7 @@ pub fn shown(ui: &Ui, kind: FieldKind) -> Option<Shown> {
                 frac: inch && widgets::fractions(ui),
             }
         }
-        FieldKind::Angle { min, max } => plain(min, max, 1),
+        FieldKind::Angle { min, max } => plain(min, max, 2),
         FieldKind::Count { min, max } => plain(min as f64, max as f64, 0),
         FieldKind::Percent { min, max } | FieldKind::Seconds { min, max } => plain(min, max, 2),
         _ => return None,

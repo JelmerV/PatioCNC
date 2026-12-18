@@ -209,6 +209,7 @@ pub enum DlgKind {
     MachImport,
     SetupExport,
     SetupImport,
+    UsageBundle,
     DirProject,
     DirImport,
     DirGcode,
@@ -242,6 +243,9 @@ pub struct ExportSnapshot {
 pub struct ExportDone {
     pub names: Vec<String>,
     pub split: bool,
+    /// The size of the files written, and how long writing them took (for the usage recorder).
+    pub bytes: u64,
+    pub write: std::time::Duration,
 }
 
 /// How serious a banner message is: an error (something failed), a warning (something is wrong and can be fixed) or news.

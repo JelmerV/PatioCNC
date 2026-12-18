@@ -90,6 +90,10 @@ mod tour;
 mod trace;
 mod units;
 mod update;
+mod usage;
+#[cfg(test)]
+mod usage_perf;
+mod usageui;
 mod usedby;
 mod view3d;
 mod viewcube;
@@ -205,6 +209,10 @@ fn main() -> eframe::Result<()> {
                 app.ui.win_restore = saved_restore.map(app::session::WinRestore::new);
             }
             // first run: no settings file yet (or an assistant that was never finished); PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
+            // usage recording: the real window of a release build only, never a screenshot or scene run (`PATIOCNC_WIN`)
+            if scenes.win.is_none() && !scenes.skip_setup {
+                usage::start(toolmgr::config_dir(), !app.ui.prefs.usage_off);
+            }
             let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
             if scenes.show_setup.is_none() && first_run && !scenes.skip_setup {
                 app.ui.setup.start(true);
@@ -295,6 +303,11 @@ impl eframe::App for App {
         clipboard::forward_shortcut(ctx, raw_input);
     }
 
+    /// A clean exit writes the usage journal's last events now.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        usage::finish(self.ui.usage_info.unwrap_or_default());
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         if self.ui.gl_info.is_empty() {
@@ -308,6 +321,7 @@ impl eframe::App for App {
         display_dpi::update(ctx, frame);
         self.ui.recovery.poll();
         self.ui_frame(ui);
+        self.ui.usage_info = Some(self.usage_info(ctx));
         csd::focus_ring(ctx);
         wmstate::find(frame);
     }
@@ -316,7 +330,11 @@ impl eframe::App for App {
 impl App {
     /// One frame of the whole window: everything `update` does except the OpenGL information (so tests can run frames without a window).
     pub(crate) fn ui_frame(&mut self, root: &mut egui::Ui) {
+        // the frame's own CPU time, and the parts of the window its clicks fall in (`usage`)
+        let frame_start = std::time::Instant::now();
+        let mut areas = usage::Areas::default();
         let ctx = &root.ctx().clone();
+        usage::input(ctx);
         self.canvas.solo_op = self
             .canvas
             .solo_op
@@ -388,16 +406,18 @@ impl App {
         let width = root.available_width();
         self.ui.place_panels(ctx, width);
         let before = self.ui.overlay();
-        egui::Panel::top("menu")
+        let r = egui::Panel::top("menu")
             .frame(bar_frame(ctx, self.ui.theme.header()).corner_radius(csd::corners(ctx, true)))
             .show(root, |ui| {
                 ui.set_min_height(csd::HEADER_H);
                 csd::header(ui, self)
             });
+        areas.header = Some(r.response.rect);
         let r = egui::Panel::bottom("status")
             .frame(bar_frame(ctx, self.ui.theme.header()).corner_radius(csd::corners(ctx, false)))
             .show(root, |ui| panels::status_bar(ui, self));
         tour::note(ctx, "status", r.response.rect);
+        areas.status = Some(r.response.rect);
         let workspace = root.available_rect_before_wrap();
         self.ui.dismiss_from_bars(ctx, workspace, before);
         let (fit_left, fit_right) = self.ui.place_panels(ctx, width);
@@ -408,20 +428,23 @@ impl App {
         if fit_left {
             let r = self.show_left(root);
             tour::note(ctx, "left", r.response.rect);
+            areas.left = Some(r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
             beside_docked.min.x = beside_docked.min.x.max(r.response.rect.max.x);
         }
         if fit_right {
             let r = self.show_right(root);
             tour::note(ctx, "right", r.response.rect);
+            areas.right = Some(r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
             beside_docked.max.x = beside_docked.max.x.min(r.response.rect.min.x);
         }
-        egui::Panel::bottom("toolbar")
+        let r = egui::Panel::bottom("toolbar")
             .frame(bar_frame(ctx, self.ui.theme.header()))
             .show(root, |ui| {
                 panels::tool_bar(ui, &mut self.canvas, &mut self.ui)
             });
+        areas.toolbar = Some(r.response.rect);
         let preview = self.ui.only_3d();
         if self.ui.crash_report.is_some() {
             egui::Panel::top("crashbar")
@@ -485,7 +508,14 @@ impl App {
                 });
             self.canvas.split_rect = Some(r.response.rect);
         }
-        canvas::set_central_rect(ctx, root.available_rect_before_wrap());
+        let central = root.available_rect_before_wrap();
+        canvas::set_central_rect(ctx, central);
+        areas.view3d = if preview {
+            Some(central)
+        } else {
+            self.canvas.split_rect
+        };
+        areas.canvas = (!preview).then_some(central);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(self.ui.theme.view()))
             .show(root, |ui| {
@@ -499,7 +529,12 @@ impl App {
                 }
             });
         if let Some(overlay) = overlay {
-            self.panel_over_canvas(ctx, beside_docked, overlay);
+            // a panel drawn over the canvas is still the left or right panel for where a click lands
+            match self.panel_over_canvas(ctx, beside_docked, overlay) {
+                Some((frame::Side::Left, r)) => areas.left = Some(r),
+                Some((frame::Side::Right, r)) => areas.right = Some(r),
+                None => {}
+            }
         }
         // the status bar's hint and pointer position, now that the views have answered this frame's input
         panels::status::fill(ctx, self);
@@ -525,6 +560,7 @@ impl App {
         self.draw_tool_windows(ctx);
         shortcuts::window(ctx, &mut self.ui.win.shortcuts);
         about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);
+        usageui::window(ctx, self);
         setup::window(ctx, self);
         tour::window(ctx, &mut self.ui);
         gallery::window(ctx);
@@ -623,6 +659,22 @@ impl App {
         if self.ui.want_quit {
             self.ui.want_quit = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        usage::set_areas(areas);
+        usage::take_crashes();
+        usage::sample(self);
+        usage::frame(frame_start.elapsed().as_micros().min(u128::from(u32::MAX)) as u32);
+        usage::flush(ctx, || self.usage_info(ctx), false);
+    }
+
+    /// What the usage journal's session header says about the window: the renderer's class (never its name), the language,
+    /// the length unit and the display scale.
+    pub(crate) fn usage_info(&self, ctx: &egui::Context) -> usage::Info {
+        usage::Info {
+            renderer: patiocnc_core::usage::Renderer::classify(&self.ui.gl_info),
+            language: patiocnc_core::usage::Code::new(patiocnc_core::i18n::language()),
+            units: patiocnc_core::usage::Code::new(if self.ui.disp_in { "in" } else { "mm" }),
+            scale_pct: (ctx.pixels_per_point() * 100.0).round().clamp(0.0, 1000.0) as u16,
         }
     }
 }

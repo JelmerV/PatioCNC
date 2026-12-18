@@ -8,6 +8,7 @@ use eframe::egui::{self, Key, Modifiers, Ui};
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::tools::{Chord, ToolDescriptor};
+use patiocnc_core::usage::Surface;
 use patiocnc_core::workflow::{self, StepOf};
 
 /// One action. The order of the variants is the order of [`ACTIONS`].
@@ -129,6 +130,7 @@ pub enum ActionId {
     SetupAssistant,
     Shortcuts,
     Updates,
+    UsageData,
     About,
 }
 
@@ -574,6 +576,7 @@ pub static ACTIONS: &[Action] = &[
     act!(SetupAssistant, n_("Setup assistant…"), Help, Any, keys: [], palette: Some("help first run wizard"), why: ok, run: |a, _| a.ui.setup.start(false), tip: n_("Set up a machine and a starter set of tools; nothing you have is deleted")),
     act!(Shortcuts, n_("Keyboard shortcuts"), Help, Any, keys: [plain(Key::F1)], palette: Some("help keys"), why: ok, run: |a, _| a.ui.win.shortcuts = !a.ui.win.shortcuts),
     act!(Updates, n_("Check for updates…"), Help, Any, keys: [], palette: Some("help version release"), why: ok, run: |a, ctx| { a.ui.updater.open = true; a.ui.updater.check(ctx, false); }, tip: n_("Asks GitHub for the latest release; nothing is contacted unless you ask")),
+    act!(UsageData, n_("Usage data…"), Help, Any, keys: [], palette: Some("help usage statistics diagnostics bundle privacy report"), why: ok, run: |a, ctx| a.ui.usage.open(ctx), tip: n_("What PatioCNC has recorded on this computer to help fix bugs; save it as a file to send, or delete it")),
     act!(About, n_("About PatioCNC…"), Help, Any, keys: [], palette: Some("help version license"), why: ok, run: |a, _| a.ui.win.about = true),
 ];
 
@@ -606,9 +609,18 @@ pub fn key_text(a: &Action) -> String {
 
 impl App {
     /// Runs `id`: nothing when it cannot run now; otherwise it switches to the action's step first (`workflow::step_for`).
+    /// Started from a panel or window; [`App::run_action_from`] names another surface.
     pub fn run_action(&mut self, ctx: &egui::Context, id: ActionId) {
+        self.run_action_from(ctx, id, Surface::Panel);
+    }
+
+    /// [`App::run_action`], started from `surface` (the menu bar, the palette, a key, the right-click menu, the header):
+    /// the usage recorder keeps which, and whether the action could run.
+    pub fn run_action_from(&mut self, ctx: &egui::Context, id: ActionId, surface: Surface) {
         let a = action(id);
-        if (a.why)(self).is_some() {
+        let refused = (a.why)(self).is_some();
+        crate::usage::action(id, surface, refused);
+        if refused {
             return;
         }
         if let Some(step) = workflow::step_for(a.step, self.ui.step) {
@@ -626,7 +638,7 @@ impl App {
             .shortcuts()
             .any(|k| ctx.input_mut(|i| i.consume_key(k.mods, k.key)))
         {
-            self.run_action(ctx, ActionId::Palette);
+            self.run_action_from(ctx, ActionId::Palette, Surface::Shortcut);
         }
         if self.ui.commands.open
             || self.ui.delete_ask.is_some()
@@ -659,7 +671,7 @@ impl App {
             });
             if hit {
                 // F (fit) belongs to whichever view the pointer is over beside the 3D view; `fit_view` frames both
-                self.run_action(ctx, id);
+                self.run_action_from(ctx, id, Surface::Shortcut);
             }
         }
     }
@@ -686,6 +698,7 @@ impl App {
         if let Some(checked) = a.checked {
             let mut on = checked(self);
             if crate::widgets::check(ui, &mut on, &text).changed() {
+                crate::usage::action(id, crate::usage::menu_surface(), false);
                 (a.run)(self, ui.ctx());
             }
             return false;
@@ -704,7 +717,7 @@ impl App {
         if r.clicked() {
             ui.close();
             let ctx = ui.ctx().clone();
-            self.run_action(&ctx, id);
+            self.run_action_from(&ctx, id, crate::usage::menu_surface());
             return true;
         }
         false
@@ -728,7 +741,7 @@ impl App {
             .on_hover_text(tip);
         if r.clicked() {
             let ctx = ui.ctx().clone();
-            self.run_action(&ctx, id);
+            self.run_action_from(&ctx, id, Surface::Header);
             return true;
         }
         false
@@ -752,7 +765,7 @@ impl App {
         let r = crate::icons::icon_button_why(ui, icon, false, why.as_deref(), &tip);
         if r.clicked() && why.is_none() {
             let ctx = ui.ctx().clone();
-            self.run_action(&ctx, id);
+            self.run_action_from(&ctx, id, Surface::Header);
             return true;
         }
         false

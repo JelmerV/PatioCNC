@@ -12,7 +12,7 @@ use patiocnc_core::ids::OperationId;
 use patiocnc_core::{model::Operation, shapes};
 
 /// A pocket of `n` circles on a grid, cut with a 1 mm tool at 20 % stepover in 0.5 mm passes: a lot of short moves.
-fn busy_project(n: usize) -> App {
+pub(crate) fn busy_project(n: usize) -> App {
     let mut a = App::new(None);
     a.edit(None, |d| {
         d.stock.w = 300.0;
@@ -77,7 +77,7 @@ fn stats(mut ms: Vec<f64>) -> Stats {
 }
 
 /// One frame of the window at 60 frames a second of the clock; the milliseconds it took, with the triangles made.
-fn frame(ctx: &egui::Context, a: &mut App, t: &mut f64) -> f64 {
+pub(crate) fn frame(ctx: &egui::Context, a: &mut App, t: &mut f64) -> f64 {
     *t += 1.0 / 60.0;
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(

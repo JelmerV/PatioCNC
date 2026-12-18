@@ -601,6 +601,15 @@ impl App {
                 None,
             );
             crate::usage::post(self.doc.data().machine_or_default().post.as_deref());
+        } else if let Err(GenError::Failed(_)) = &res {
+            // making or writing the program failed (a cancel is not a failure): no size, no time worth keeping
+            crate::usage::file(
+                patiocnc_core::usage::FileKind::Export,
+                "gcode",
+                0,
+                std::time::Duration::ZERO,
+                Some("export"),
+            );
         }
         match res {
             Err(GenError::Cancelled) => self.say(
@@ -788,7 +797,12 @@ impl App {
         crate::usage::file(
             patiocnc_core::usage::FileKind::Save,
             project_format(path),
-            std::fs::metadata(path).map_or(0, |m| m.len()),
+            // a failed save may leave the old file: its size is not this save's
+            if saved.is_ok() {
+                std::fs::metadata(path).map_or(0, |m| m.len())
+            } else {
+                0
+            },
             t.elapsed(),
             saved.is_err().then_some("write"),
         );

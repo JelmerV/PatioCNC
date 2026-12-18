@@ -17,7 +17,7 @@ fn a_slow_frame_records_one_event_with_the_step_and_view() {
     let mut a = App::new(None);
     sample(&a);
     let _ = events();
-    frame(SLOW_FRAME_US - 1);
+    frame(SLOW_FRAME_US); // exactly 50 ms is in the ≤ 50 ms bin, not slow
     frame(SLOW_FRAME_US + 12_000);
     a.ui.step = patiocnc_core::workflow::Step::Export;
     sample(&a);
@@ -179,10 +179,10 @@ fn a_recorded_frame_of_a_busy_project_costs_about_the_same() {
         (on / off - 1.0) * 100.0
     );
     if release {
-        // set from the first measurement (docs/reference/benchmarks): within 3 % and a tenth of a millisecond, so the
-        // noise of a shared machine passes and a recorder that does real work per frame does not
+        // set from the first measurement (docs/reference/benchmarks): within 3 % and 0.05 ms, so the noise of a shared
+        // machine passes (the worst run was +0.032 ms) and a recorder that adds 0.1 ms a frame does not
         assert!(
-            on <= off * 1.03 + 0.1,
+            on <= off * 1.03 + 0.05,
             "a recorded frame took {on:.3} ms against {off:.3} ms"
         );
     }

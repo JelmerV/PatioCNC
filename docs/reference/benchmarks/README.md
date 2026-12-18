@@ -228,4 +228,6 @@ the medians of 600 idle frames each of the `busy_project` scene (`perf.rs`), alt
 | 3 | 35.1 ms | 1.318 ms | 1.286 ms | +2.51 % |
 
 The frame itself moves by a quarter between runs, so the plan's proposed 1 % would fail on noise. The test asserts a recorded
-frame within 3 % plus 0.1 ms of an unrecorded one, and a million records under 50 ms (the worst run used 80 % of that).
+frame within 3 % plus 0.05 ms of an unrecorded one: at a 1.3–1.6 ms frame that allows about 6–7 %, against the worst
+measured +0.032 ms (+2.5 %), and a recorder adding 0.1 ms a frame fails. A million records must take under 50 ms (the worst
+run used 80 % of that). CI runs no release tests, so this budget is checked when someone runs the command above.

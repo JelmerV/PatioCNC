@@ -652,7 +652,7 @@ pub fn current_action() -> Option<Code> {
 /// A frame held this long (50 ms) or longer records an [`Event::SlowFrame`] as well.
 pub const SLOW_FRAME_US: u32 = 50_000;
 
-/// Adds the frame's time to the histogram, and a frame of [`SLOW_FRAME_US`] or more as a slow-frame event with what the
+/// Adds the frame's time to the histogram, and a frame over [`SLOW_FRAME_US`] as a slow-frame event with what the
 /// window showed (the step, the 3D view, the drawing's size in powers of ten), as the sampler saw it this frame. `us` is
 /// the frame's CPU time in microseconds.
 #[inline]
@@ -661,7 +661,7 @@ pub fn frame(us: u32) {
         let mut r = r.try_borrow_mut().ok()?;
         let rec = r.as_mut()?;
         rec.hist.add(us);
-        if us < SLOW_FRAME_US {
+        if us <= SLOW_FRAME_US {
             return None;
         }
         let p = rec.prev?;
@@ -678,7 +678,8 @@ pub fn frame(us: u32) {
 }
 
 /// Whether the generation cache was used since the last call, from its running count of hits (prepared and planned
-/// operations reused). Generations run one at a time, so the hits since the last one are this one's.
+/// operations reused). The count is shared: a superseded worker that has not yet seen its cancel, and a split export,
+/// add their hits too, so `true` means "the cache answered since the last recorded generation" and leans that way.
 pub fn cache_hit(total_hits: usize) -> bool {
     REC.with(|r| {
         let mut r = r.try_borrow_mut().ok()?;

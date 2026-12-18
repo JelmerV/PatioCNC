@@ -94,15 +94,6 @@ pub(in super::super) fn tab_rows(
     if rh.is_some_and(|r| r.changed) {
         p.tab_h = Some(h);
     }
-    let key = egui::Id::unique(("tab_columns", id));
-    match tab_columns(&out, rw, rh) {
-        Some(c) => ui.data_mut(|x| {
-            x.insert_temp(key, c);
-        }),
-        None => ui.data_mut(|x| {
-            x.remove::<[(f32, f32, f32); 2]>(key);
-        }),
-    }
     if let Some(tp) = p.tab_pts.as_mut() {
         ui.horizontal(|ui| {
             let editing = *tab_edit == Some(id);
@@ -128,20 +119,4 @@ pub(in super::super) fn tab_rows(
         });
     }
     res
-}
-
-/// The columns the helical entry's Circle and Angle line up with: the right edges of Width's and Height's labels, the left
-/// edges and the widths of their fields. None when the tab section put its labels above the controls (a label's cell is then
-/// as wide as the card, and a helix row in that column would run past it).
-pub(in super::super) fn tab_columns(
-    out: &crate::fields::row::SectionOutput,
-    w: Option<&crate::fields::row::RowOutput>,
-    h: Option<&crate::fields::row::RowOutput>,
-) -> Option<[(f32, f32, f32); 2]> {
-    let col =
-        |r: &crate::fields::row::RowOutput| (r.rects.0.max.x, r.rects.1.min.x, r.rects.1.width());
-    match (out.stacked, w, h) {
-        (false, Some(a), Some(b)) => Some([col(a), col(b)]),
-        _ => None,
-    }
 }

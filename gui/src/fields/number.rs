@@ -13,7 +13,7 @@
 use eframe::egui::{self, Response, Ui};
 use patiocnc_core::settings::FieldKind;
 
-use crate::widgets::{self, ARROW_W, TEXT_PAD};
+use crate::widgets::{self, NumberKind, ARROW_W, TEXT_PAD};
 
 /// Whole digits beyond which an upper limit stands for "no real limit" and counts as the widest number of this many digits.
 pub const MAX_DIGITS: usize = 3;
@@ -87,9 +87,22 @@ pub fn text(ui: &Ui, kind: FieldKind, v: f64) -> String {
 /// The width a numeric field of kind `kind` holding `v` (mm for a length) needs at the current font (see the module help for
 /// what it measures). 0 for a kind that is not a number.
 pub fn need_width(ui: &Ui, kind: FieldKind, v: f64) -> f32 {
-    let Some(s) = shown(ui, kind) else {
-        return 0.0;
+    shown(ui, kind).map_or(0.0, |s| need_shown(ui, s, v))
+}
+
+/// [`need_width`] for a plain number that is not a field kind (a spindle speed, a feed): `dec` decimals within `lo..=hi`.
+pub fn need_plain(ui: &Ui, lo: f64, hi: f64, dec: usize, v: f64) -> f32 {
+    let s = Shown {
+        lo,
+        hi,
+        dec,
+        unit_mm: None,
+        frac: false,
     };
+    need_shown(ui, s, v)
+}
+
+fn need_shown(ui: &Ui, s: Shown, v: f64) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let width = |t: &str| {
         ui.painter()
@@ -149,7 +162,14 @@ pub fn number(ui: &mut Ui, width: f32, kind: FieldKind, v: &mut f64) -> Response
     };
     let k = s.unit_mm.unwrap_or(1.0);
     let mut x = *v / k;
-    let r = widgets::num_whole(ui, width, &mut x, s.lo, s.hi, s.dec, s.unit_mm);
+    let r = if let FieldKind::Angle { .. } = kind {
+        // an angle steps by the angle step of the preferences
+        widgets::with_kind(ui, NumberKind::Angle, |ui| {
+            widgets::num_whole(ui, width, &mut x, s.lo, s.hi, s.dec, None)
+        })
+    } else {
+        widgets::num_whole(ui, width, &mut x, s.lo, s.hi, s.dec, s.unit_mm)
+    };
     if r.changed() {
         let nx = x * k;
         *v = match kind {
@@ -159,6 +179,38 @@ pub fn number(ui: &mut Ui, width: f32, kind: FieldKind, v: &mut f64) -> Response
         };
     }
     r
+}
+
+/// The kind of a length of `lo..=hi` mm shown with two decimals (in mm; inches get their own precision).
+pub fn len_kind(lo: f64, hi: f64) -> FieldKind {
+    FieldKind::Length {
+        min: lo,
+        max: hi,
+        speed: 0.25,
+        decimals: 2,
+    }
+}
+
+/// A length field of `lo..=hi` mm at least `width` wide and never narrower than its text ([`need_width`]), for a panel that
+/// places its own fields (the stock, the clamps, an import's placement). True when the value changed.
+pub fn length(ui: &mut Ui, width: f32, v: &mut f64, lo: f64, hi: f64) -> bool {
+    let kind = len_kind(lo, hi);
+    let w = width.max(need_width(ui, kind, *v));
+    number(ui, w, kind, v).changed()
+}
+
+/// A plain number `width` wide (at least [`need_plain`]) with `dec` decimals within `lo..=hi`, stepping as `kind` does: the
+/// same field as [`number`], for a value that is not a field kind.
+pub fn plain(
+    ui: &mut Ui,
+    width: f32,
+    v: &mut f64,
+    (lo, hi, dec): (f64, f64, usize),
+    kind: NumberKind,
+) -> Response {
+    widgets::with_kind(ui, kind, |ui| {
+        widgets::num_whole(ui, width, v, lo, hi, dec, None)
+    })
 }
 
 #[cfg(test)]

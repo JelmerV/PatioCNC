@@ -224,6 +224,10 @@ pub fn num_kind(
     suffix: &str,
     kind: NumberKind,
 ) -> Response {
+    with_kind(ui, kind, |ui| num(ui, size, v, lo, hi, speed, dec, suffix))
+}
+/// Runs a number field with the step and typing hint of `kind`.
+pub fn with_kind<R>(ui: &mut Ui, kind: NumberKind, field: impl FnOnce(&mut Ui) -> R) -> R {
     let steps = number_steps(ui);
     let step = match kind {
         NumberKind::Angle => steps[1],
@@ -243,9 +247,9 @@ pub fn num_kind(
         NumberKind::Feed(_) => patiocnc_core::i18n::tr("Feed in the displayed speed unit"),
     };
     ui.data_mut(|d| d.insert_temp(hint_key, hint.to_string()));
-    let response = num(ui, size, v, lo, hi, speed, dec, suffix);
-    ui.data_mut(|d| d.remove::<String>(hint_key));
+    let response = field(ui);
     ui.data_mut(|d| {
+        d.remove::<String>(hint_key);
         if let Some(p) = previous {
             d.insert_temp(key, p);
         } else {

@@ -1,383 +1,263 @@
-//! Photo V-carve (`Card::Picture`) and 3D relief (`Card::Relief`) operation card sections.
+//! Photo V-carve (`Card::Picture`) and 3D relief (`Card::Relief`) operation card sections, on the shared form rows
+//! ([`crate::fields::row`]). A relief's roughing and finishing steps are framed; their rows share one label column.
 
-use crate::panels::{clean, dv_w, elide, tool_pd_of};
-use crate::toolmgr::rlabel;
+use crate::fields::row::{Reset, Section};
+use crate::panels::{clean, tool_pd_of};
+use crate::toolpick::Picked;
 use crate::widgets::Tip;
-use eframe::egui::{self, Ui};
+use eframe::egui::{self, Response, Ui};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::OperationId;
-use patiocnc_core::model::OpParams;
+use patiocnc_core::model::{CustomFeeds, OpParams, Tool};
 use patiocnc_core::opkind::{self, Setting};
 
-use super::super::{dflt, rec, reset_button};
-use super::advanced::{custom_accent, custom_rows};
-use super::{CardCtx, CardLayout, CardOut};
+use super::super::{dflt, rec};
+use super::feeds::{custom_accent, custom_rows};
+use super::rows::{card_section, changed_if, picker, picker_width, tool_name};
+use super::{CardCtx, CardOut};
 
 /// "Custom feeds and speeds" for one step of a 3D relief (roughing or finishing): the checkbox and, when on, the indented block with
 /// Spindle, Feed and Plunge (the stepover has its own field in the step). Returns true when something changed.
 fn relief_custom(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug + Copy,
-    cf: &mut Option<patiocnc_core::model::CustomFeeds>,
-    t0: Option<&patiocnc_core::model::Tool>,
-    l1: f32,
-    sp: f32,
+    cf: &mut Option<CustomFeeds>,
+    t0: Option<&Tool>,
     spd: (&str, f64),
 ) -> bool {
     let mut changed = false;
     let mut on = cf.is_some();
     if crate::widgets::check(ui, &mut on, tr("Custom feeds and speeds")).tip(tr("Use other spindle speed and feeds than the tool's for this step only. Values you leave alone keep following the tool.")).changed() {
-        *cf = if on { Some(patiocnc_core::model::CustomFeeds::default()) } else { None };
+        *cf = if on { Some(CustomFeeds::default()) } else { None };
         changed = true;
     }
     if let (Some(c), Some(t0)) = (cf.as_mut(), t0) {
         let accent = custom_accent(ui);
         ui.indent((id, "cfs_opts"), |ui| {
-            changed |= custom_rows(ui, (id, "cfs"), c, t0, l1, sp, accent, spd, false);
+            changed |= custom_rows(ui, (id, "cfs"), c, t0, accent, spd, false);
         });
     }
     changed
+}
+
+/// The name of a direction of the lines.
+fn line_name(d: &str) -> &'static str {
+    match d {
+        "y" => tr("Along Y"),
+        "xy" => tr("Along X, then Y"),
+        _ => tr("Along X"),
+    }
+}
+
+/// The width of the drop-down of line directions.
+fn lines_width(ui: &Ui) -> f32 {
+    crate::widgets::combo_fit(ui, &["x", "y", "xy"].map(line_name))
+}
+
+/// The drop-down of line directions `w` wide; the one picked goes to `pick` (`changed()` then).
+fn lines_combo(
+    ui: &mut Ui,
+    salt: (&str, OperationId),
+    w: f32,
+    cur: &str,
+    pick: &mut Option<&'static str>,
+) -> Response {
+    let r = egui::ComboBox::from_id_salt(salt)
+        .width(w)
+        .selected_text(line_name(cur))
+        .show_ui(ui, |ui| {
+            for d in ["x", "y", "xy"] {
+                if ui.selectable_label(cur == d, line_name(d)).clicked() && cur != d {
+                    *pick = Some(d);
+                }
+            }
+        })
+        .response;
+    changed_if(r, pick.is_some())
+}
+
+/// The new `f_dir` for the direction picked: `None` along X.
+fn f_dir(d: &str) -> Option<String> {
+    (d != "x").then(|| d.into())
 }
 
 pub(super) fn show_picture(
     ui: &mut Ui,
     id: OperationId,
     p: &mut OpParams,
-    layout: CardLayout,
+    lmin: f32,
     ctx: &CardCtx<'_>,
     out: &mut CardOut,
 ) {
     let k = p.kind;
-    let CardLayout { l1, sp } = layout;
     let tools = ctx.tools;
-    let rack_tools = ctx.rack_tools;
-    let job_tools = ctx.job_tools;
-    let mut changed = out.changed;
-    let mut open_tools = out.open_tools;
+    rec(Setting::Tool);
+    rec(Setting::Depth);
+    rec(Setting::FinishStepover);
+    rec(Setting::FinishLines);
+    let (pw, lw) = (picker_width(ui, tools), lines_width(ui));
+    let tool_shown = tool_name(tools, Some(&p.tool), tr("none"));
+    let tool = p.tool.clone();
+    let mut pk = None;
+    let mut spacing = p.f_so.unwrap_or(dflt(k, Setting::FinishStepover));
+    let cur_dir = p.f_dir.clone().unwrap_or_else(|| "x".into());
+    let mut dir_pick = None;
     ui.add_space(4.0);
     // the picture is etched with a V-bit along parallel lines, deeper where it is darker
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = sp;
-        let tool_w = (ui.available_width() - l1 - 2.0 * sp - 8.0).max(100.0);
-        rlabel(ui, l1, tr("Tool"));
-        rec(Setting::Tool);
-        let cur = tools
-            .iter()
-            .find(|t| t.id == p.tool)
-            .map(|t| clean(&t.name))
-            .unwrap_or_else(|| tr("none").into());
-        let cur = elide(ui, &cur, tool_w - 30.0);
-        let (r, pk) = crate::toolpick::picker(
-            ui,
-            ("optool", id),
-            tool_w,
-            cur,
-            Some(p.tool.as_str()),
-            rack_tools,
-            job_tools,
-            tools,
-            |t| k.tool_fits(t),
-        );
-        r.tip(tr(
-            "A V-bit or an engraving bit: the narrower its angle, the finer the lines",
-        ));
-        match pk {
-            Some(crate::toolpick::Picked::Tool(t)) => {
-                p.tool = t;
-                changed = true;
+    let o = card_section("op_picture", id, lmin)
+        .custom("tool", tr("Tool"), pw, |ui, w| {
+            picker(ui, ("optool", id), w, &tool_shown, Some(&tool), ctx, |t| k.tool_fits(t), &mut pk)
+        })
+        .tip(tr("A V-bit or an engraving bit: the narrower its angle, the finer the lines"))
+        .setting(k, Setting::Depth, tr("Depth"), &mut p.depth)
+        .note(tr("for black"))
+        .setting(k, Setting::FinishStepover, tr("Spacing"), &mut spacing)
+        .note(tr("of the groove width"))
+        .reset(Reset::Clear)
+        .overridden(p.f_so.is_some())
+        .reset_tip(tr("Lines as far apart as the grooves are wide at full depth"))
+        .custom("lines", tr("Lines"), lw, |ui, w| lines_combo(ui, ("pdir", id), w, &cur_dir, &mut dir_pick))
+        .tip(tr("The direction of the lines. Both directions (twice the time) give a denser, darker picture"))
+        .show(ui);
+    out.changed |= o.changed;
+    match pk {
+        Some(Picked::Tool(t)) => {
+            p.tool = t;
+            out.changed = true;
+        }
+        Some(Picked::Manage) => out.open_tools = true,
+        None => {}
+    }
+    let so = o
+        .rows
+        .iter()
+        .find(|r| r.key == egui::Id::unique(Setting::FinishStepover.name()));
+    if so.is_some_and(|r| r.reset) {
+        p.f_so = None;
+    } else if so.is_some_and(|r| r.changed) {
+        p.f_so = Some(spacing);
+        opkind::on_change(k, Setting::FinishStepover, p);
+    }
+    if let Some(d) = dir_pick {
+        p.f_dir = f_dir(d);
+    }
+}
+
+/// A drop-down of the project's cutters (no pens) by unit system, `w` wide; `flat_only` limits it to flat end mills. The cutter
+/// picked goes to `got`.
+fn relief_tool(
+    ui: &mut Ui,
+    src: (&str, OperationId),
+    w: f32,
+    tools: &[Tool],
+    cur: &str,
+    flat_only: bool,
+    got: &mut Option<String>,
+) -> Response {
+    let full = tool_name(tools, Some(cur), tr("none"));
+    let name = crate::widgets::combo_elide(ui, &full, w);
+    let cut = name != full;
+    let mut keep = false;
+    let fits = |t: &&Tool, sys: &str| {
+        t.sys == sys && t.shape != "pen" && (!flat_only || t.shape == "flat")
+    };
+    let combo = egui::ComboBox::from_id_salt(src)
+        .width(w)
+        .height(420.0)
+        .selected_text(name)
+        .show_ui(ui, |ui| {
+            for (sys, label) in [("mm", tr("Metric")), ("in", tr("Imperial"))] {
+                if !tools.iter().any(|t| fits(&t, sys)) {
+                    continue;
+                }
+                ui.weak(label);
+                for t in tools.iter().filter(|t| fits(t, sys)) {
+                    let dia = patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true);
+                    if ui
+                        .selectable_label(cur == t.id, format!("{}  ({})", clean(&t.name), dia))
+                        .clicked()
+                    {
+                        *got = Some(t.id.clone());
+                    }
+                }
             }
-            Some(crate::toolpick::Picked::Manage) => open_tools = true,
-            None => {}
-        }
-    });
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = sp;
-        rlabel(ui, l1, tr("Depth"));
-        rec(Setting::Depth);
-        if crate::fields::setting_len(ui, 58.0, k, Setting::Depth, &mut p.depth).changed() {
-            changed = true;
-        }
-        ui.weak(crate::widgets::len_unit(ui));
-        ui.weak(tr("for black"));
-    });
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = sp;
-        rlabel(ui, l1, tr("Spacing"));
-        rec(Setting::FinishStepover);
-        let mut v = p.f_so.unwrap_or(dflt(k, Setting::FinishStepover));
-        let (lo, hi) = opkind::range(k, Setting::FinishStepover);
-        if dv_w(ui, 48.0, &mut v, lo, hi, "") {
-            p.f_so = Some(v);
-            opkind::on_change(k, Setting::FinishStepover, p);
-            changed = true;
-        }
-        ui.weak("%");
-        ui.weak(tr("of the groove width"));
-        if p.f_so.is_some()
-            && reset_button(
-                ui,
-                tr("Lines as far apart as the grooves are wide at full depth"),
-            )
-        {
-            p.f_so = None;
-            changed = true;
-        }
-    });
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = sp;
-                        rlabel(ui, l1, tr("Lines"));
-                        rec(Setting::FinishLines);
-                        let cur = p.f_dir.clone().unwrap_or_else(|| "x".into());
-                        let name = |d: &str| match d { "y" => tr("Along Y"), "xy" => tr("Along X, then Y"), _ => tr("Along X") };
-                        egui::ComboBox::from_id_salt(("pdir", id)).width(150.0).selected_text(name(&cur)).show_ui(ui, |ui| {
-                            for d in ["x", "y", "xy"] {
-                                if ui.selectable_label(cur == d, name(d)).clicked() && cur != d { p.f_dir = if d == "x" { None } else { Some(d.into()) }; changed = true; }
-                            }
-                        }).response.on_hover_text(tr("The direction of the lines. Both directions (twice the time) give a denser, darker picture"));
-                    });
-    out.changed = changed;
-    out.open_tools = open_tools;
+            if got.is_some() {
+                ui.close();
+            } else if crate::widgets::click_inside_popup(ui) {
+                keep = true;
+            } // a click on tr("Metric") / tr("Imperial") leaves it open
+        });
+    if keep {
+        crate::widgets::reopen_combo(ui, src);
+    }
+    let r = changed_if(combo.response, got.is_some());
+    // a name cut short is readable in full on hover and while the box has keyboard focus
+    if cut {
+        crate::fields::full_text(ui, r, &full)
+    } else {
+        r
+    }
+}
+
+/// The section of a relief step: its rows share a label column with the other step's.
+fn step_section<'a>(salt: &'static str, id: OperationId) -> Section<'a> {
+    Section::new((salt, id)).group(egui::Id::unique(("relief_steps", id)))
 }
 
 pub(super) fn show_relief(
     ui: &mut Ui,
     id: OperationId,
     p: &mut OpParams,
-    layout: CardLayout,
-    tw_of: &dyn Fn(&Ui, &str) -> f32,
+    lmin: f32,
     ctx: &CardCtx<'_>,
     out: &mut CardOut,
 ) {
     let k = p.kind;
-    let CardLayout { l1, sp } = layout;
     let tools = ctx.tools;
-    let rack_tools = ctx.rack_tools;
-    let job_tools = ctx.job_tools;
-    let model_h = ctx.model_h;
-    let stock_t = ctx.stock_t;
-    let spd = ctx.spd;
-    let mut changed = out.changed;
-    let mut open_tools = out.open_tools;
     ui.add_space(4.0);
-    // total depth, shared by both steps
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = sp;
-        rlabel(ui, l1, tr("Depth"));
-        rec(Setting::Depth);
-        if crate::fields::setting_len(ui, 58.0, k, Setting::Depth, &mut p.depth).changed() {
-            opkind::on_change(k, Setting::Depth, p);
-            changed = true;
+    // total depth, shared by both steps; a depth typed in stops following the model's height (`dMan`)
+    rec(Setting::Depth);
+    let note = if p.d_man {
+        tr("typed in").to_string()
+    } else {
+        match ctx.model_h {
+            Some(h) if h > ctx.stock_t + 1e-6 => crate::widgets::localize(
+                ui,
+                &tr_f(
+                    "model is {h} mm: capped by stock",
+                    &[("h", &format!("{:.1}", h))],
+                ),
+            ),
+            _ => tr("the model's height").to_string(),
         }
-        ui.weak(crate::widgets::len_unit(ui));
-        if p.d_man {
-            if reset_button(ui, tr("Follow the model's height again")) {
-                p.d_man = false;
-                changed = true;
-            }
-            ui.weak(tr("typed in"));
-        } else {
-            match model_h {
-                Some(h) if h > stock_t + 1e-6 => {
-                    ui.weak(crate::widgets::localize(
-                        ui,
-                        &tr_f(
-                            "model is {h} mm: capped by stock",
-                            &[("h", &format!("{:.1}", h))],
-                        ),
-                    ));
-                }
-                _ => {
-                    ui.weak(tr("the model's height"));
-                }
-            }
-        }
-    });
-    let tools_ref: &[patiocnc_core::model::Tool] = tools;
-    // one pick list for both steps; `flat_only` limits it to flat end mills
-    let pick = |ui: &mut Ui,
-                src: (&str, OperationId),
-                w: f32,
-                cur: &str,
-                flat_only: bool,
-                tip: &str|
-     -> Option<String> {
-        let name = tools_ref
-            .iter()
-            .find(|t| t.id == cur)
-            .map(|t| clean(&t.name))
-            .unwrap_or_else(|| tr("none").into());
-        let name = elide(ui, &name, w - 30.0);
-        let mut got = None;
-        let mut keep = false;
-        let combo = egui::ComboBox::from_id_salt(src)
-            .width(w)
-            .height(420.0)
-            .selected_text(name)
-            .show_ui(ui, |ui| {
-                for (sys, label) in [("mm", tr("Metric")), ("in", tr("Imperial"))] {
-                    if !tools_ref.iter().any(|t| {
-                        t.sys == sys && t.shape != "pen" && (!flat_only || t.shape == "flat")
-                    }) {
-                        continue;
-                    }
-                    ui.weak(label);
-                    for t in tools_ref.iter().filter(|t| {
-                        t.sys == sys && t.shape != "pen" && (!flat_only || t.shape == "flat")
-                    }) {
-                        let dia = patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true);
-                        if ui
-                            .selectable_label(cur == t.id, format!("{}  ({})", clean(&t.name), dia))
-                            .clicked()
-                        {
-                            got = Some(t.id.clone());
-                        }
-                    }
-                }
-                if got.is_some() {
-                    ui.close();
-                } else if crate::widgets::click_inside_popup(ui) {
-                    keep = true;
-                } // a click on tr("Metric") / tr("Imperial") leaves it open
-            });
-        if keep {
-            crate::widgets::reopen_combo(ui, src);
-        }
-        combo.response.tip(tip);
-        got
     };
-    let lw2 = tw_of(ui, tr("Stepover"))
-        .max(tw_of(ui, tr("Pass")))
-        .max(tw_of(ui, tr("Leave")))
-        .max(tw_of(ui, tr("Tool")));
-    let tool_w = (ui.available_width() - lw2 - sp - 28.0).max(100.0);
-    // ---- roughing
+    let o = card_section("op_relief_depth", id, lmin)
+        .setting(k, Setting::Depth, tr("Depth"), &mut p.depth)
+        .note(note)
+        .reset(Reset::Clear)
+        .overridden(p.d_man)
+        .reset_tip(tr("Follow the model's height again"))
+        .show(ui);
+    if o.reset(Setting::Depth.name()) {
+        p.d_man = false;
+        out.changed = true;
+    } else if o.changed {
+        opkind::on_change(k, Setting::Depth, p);
+        out.changed = true;
+    }
+    let pw = picker_width(ui, tools);
     ui.add_space(4.0);
     egui::Frame::group(ui.style()).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        let mut on = !p.r_off;
-                        rec(Setting::Rough);
-                        if crate::widgets::check(ui, &mut on, egui::RichText::new(tr("Roughing")).strong()).tip(tr("Removes the bulk with a flat end mill, leaving a little for the finishing step")).changed() { p.r_off = !on; changed = true; }
-                        if opkind::shows(k, Setting::Tool2, p) {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = sp;
-                                rlabel(ui, lw2, tr("Tool"));
-                                rec(Setting::Tool2);
-                                let cur = p.tool2.clone().unwrap_or_default();
-                                if let Some(id) = pick(ui, ("optool2", id), tool_w, &cur, true, tr("Flat end mill that removes the bulk (leave empty to skip)")) { p.tool2 = Some(id); changed = true; }
-                            });
-                            let tool_pd = p.tool2.as_deref().and_then(|id| tool_pd_of(tools, id));
-                            let tool_so = p.tool2.as_deref().and_then(|id| tools_ref.iter().find(|t| t.id == id)).map(|t| t.so);
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = sp;
-                                rlabel(ui, lw2, tr("Pass"));
-                                rec(Setting::PassDepth);
-                                let mut v = p.pass_depth.or(tool_pd).unwrap_or(dflt(k, Setting::PassDepth));
-                                if crate::fields::setting_len(ui, if crate::widgets::inches(ui) { 56.0 } else { 48.0 }, k, Setting::PassDepth, &mut v).tip(tr("Maximum depth of a single pass of the clearing and cut-out tool: it goes down in passes of this depth until the full depth is reached")).changed() { p.pass_depth = Some(v); changed = true; }
-                                ui.weak(crate::widgets::len_unit(ui));
-                                let n = ((p.depth / p.pass_depth.or(tool_pd).unwrap_or(dflt(k, Setting::PassDepth)).max(0.001)) - 1e-9).ceil().max(1.0) as usize;
-                                ui.weak(tr_n(n as u64, "{n} layer", "{n} layers"));
-                                if p.pass_depth.is_some() && reset_button(ui, tr("Use the tool's pass depth")) { p.pass_depth = None; changed = true; }
-                            });
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = sp;
-                                rlabel(ui, lw2, tr("Stepover"));
-                                rec(Setting::RoughStepover);
-                                let mut v = p.r_so.or(tool_so).unwrap_or(dflt(k, Setting::RoughStepover));
-                                let (lo, hi) = opkind::range(k, Setting::RoughStepover);
-                                if dv_w(ui, 48.0, &mut v, lo, hi, "") { p.r_so = Some(v); changed = true; }
-                                ui.weak("%");
-                                if p.r_so.is_some() && reset_button(ui, tr("Use the tool's stepover")) { p.r_so = None; changed = true; }
-                            });
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = sp;
-                                rlabel(ui, lw2, tr("Leave"));
-                                rec(Setting::RoughLeave);
-                                let mut v = p.r_leave.unwrap_or(dflt(k, Setting::RoughLeave));
-                                if crate::fields::setting_len(ui, 48.0, k, Setting::RoughLeave, &mut v).changed() { p.r_leave = Some(v); changed = true; }
-                                ui.weak(crate::widgets::len_unit(ui));
-                                ui.weak(tr("left for the finishing step"));
-                            });
-                            let t0 = p.tool2.as_deref().and_then(|tid| tools_ref.iter().find(|t| t.id == tid));
-                            rec(Setting::Custom2);
-                            changed |= relief_custom(ui, ("rough_cf", id), &mut p.custom2, t0, lw2, sp, spd);
-                        }
-                    });
-    // ---- finishing
+        ui.set_width(ui.available_width());
+        out.changed |= rough_step(ui, id, p, ctx, pw);
+    });
     ui.add_space(4.0);
     egui::Frame::group(ui.style()).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        let mut on = !p.f_off;
-                        rec(Setting::Finish);
-                        if crate::widgets::check(ui, &mut on, egui::RichText::new(tr("Finishing")).strong()).tip(tr("Follows the surface line by line, usually with a ball nose")).changed() { p.f_off = !on; changed = true; }
-                        if opkind::shows(k, Setting::Tool, p) {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = sp;
-                                rlabel(ui, lw2, tr("Tool"));
-                                rec(Setting::Tool);
-                                let cur = p.tool.clone();
-                                if let Some(id) = pick(ui, ("optool", id), tool_w, &cur, false, tr("Tool that carves the final surface (a ball nose works best)")) { p.tool = id; changed = true; }
-                            });
-                            let tool_so = tools_ref.iter().find(|t| t.id == p.tool).map(|t| t.so);
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = sp;
-                                rlabel(ui, lw2, tr("Stepover"));
-                                rec(Setting::FinishStepover);
-                                let mut v = p.f_so.or(tool_so).unwrap_or(dflt(k, Setting::FinishStepover));
-                                let (lo, hi) = opkind::range(k, Setting::FinishStepover);
-                                if dv_w(ui, 48.0, &mut v, lo, hi, "") { p.f_so = Some(v); changed = true; }
-                                ui.weak("%");
-                                ui.weak(tr("of the tool diameter"));
-                                if p.f_so.is_some() && reset_button(ui, tr("Use the tool's stepover")) { p.f_so = None; changed = true; }
-                            });
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = sp;
-                                rlabel(ui, lw2, tr("Lines"));
-                                rec(Setting::FinishLines);
-                                let cur = p.f_dir.clone().unwrap_or_else(|| "x".into());
-                                let name = |d: &str| match d { "y" => tr("Along Y"), "xy" => tr("Along X, then Y"), _ => tr("Along X") };
-                                egui::ComboBox::from_id_salt(("fdir", id)).width(150.0).selected_text(name(&cur)).show_ui(ui, |ui| {
-                                    for d in ["x", "y", "xy"] {
-                                        if ui.selectable_label(cur == d, name(d)).clicked() && cur != d { p.f_dir = if d == "x" { None } else { Some(d.into()) }; changed = true; }
-                                    }
-                                }).response.on_hover_text(tr("The direction of the finishing lines. Walls that run along the lines come out rougher: choose the other direction, or both (twice the time) for an even surface"));
-                            });
-                            // rest machining: a smaller ball nose that finishes only what the one above could not reach
-                            let main_ball = tools_ref.iter().find(|t| t.id == p.tool).filter(|t| t.shape == "ball").map(|t| t.dia);
-                            if let (true, Some(md)) = (opkind::visible(k, Setting::Rest, p, tools_ref), main_ball) {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = sp;
-                                    rlabel(ui, lw2, tr("Detail"));
-                                    rec(Setting::Rest);
-                                    let cur = p.rest.as_ref().and_then(|id| tools_ref.iter().find(|t| &t.id == id)).map(|t| clean(&t.name)).unwrap_or_else(|| tr("none").into());
-                                    let w = (ui.available_width() - 100.0).max(100.0);
-                                    let cur = elide(ui, &cur, w - 30.0);
-                                    let (r2, pk2) = crate::toolpick::picker(ui, ("optooldetail", id), w, cur, p.rest.as_deref(), rack_tools, job_tools, tools_ref, |t| t.shape == "ball" && t.dia < md - 1e-9);
-                                    match pk2 { Some(crate::toolpick::Picked::Tool(t)) => { p.rest = Some(t); changed = true; } Some(crate::toolpick::Picked::Manage) => open_tools = true, None => {} }
-                                    r2.tip(tr("A smaller ball nose that finishes only the places the finishing tool could not reach: narrow grooves, fine points and inside corners (rest machining)"));
-                                    if p.rest.is_some() && ui.button(tr("Remove")).on_hover_text(tr("Finish everything with the tool above")).clicked() { p.rest = None; changed = true; }
-                                });
-                                if let (true, Some(dt)) = (opkind::visible(k, Setting::DetailStepover, p, tools_ref), p.rest.as_ref().and_then(|id| tools_ref.iter().find(|t| &t.id == id))) {
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = sp;
-                                        rlabel(ui, lw2, tr("Stepover"));
-                                        rec(Setting::DetailStepover);
-                                        let mut v = p.d_so.unwrap_or(dt.so);
-                                        let (lo, hi) = opkind::range(k, Setting::DetailStepover);
-                                        if dv_w(ui, 48.0, &mut v, lo, hi, "") { p.d_so = Some(v); changed = true; }
-                                        ui.weak("%");
-                                        ui.weak(tr("of the detail tool"));
-                                        if p.d_so.is_some() && reset_button(ui, tr("Use the tool's stepover")) { p.d_so = None; changed = true; }
-                                    });
-                                }
-                            }
-                            let t0 = tools_ref.iter().find(|t| t.id == p.tool);
-                            rec(Setting::Custom);
-                            changed |= relief_custom(ui, ("finish_cf", id), &mut p.custom, t0, lw2, sp, spd);
-                        }
-                    });
+        ui.set_width(ui.available_width());
+        let (c, open) = finish_step(ui, id, p, ctx, pw);
+        out.changed |= c;
+        out.open_tools |= open;
+    });
     if p.r_off && p.f_off {
         ui.add_space(2.0);
         crate::msg::line(
@@ -386,6 +266,212 @@ pub(super) fn show_relief(
             tr("Both steps are off: nothing will be cut."),
         );
     }
-    out.changed = changed;
-    out.open_tools = open_tools;
+}
+
+/// Roughing: the flat end mill, its passes, stepover and what it leaves. Returns whether something changed.
+fn rough_step(ui: &mut Ui, id: OperationId, p: &mut OpParams, ctx: &CardCtx<'_>, pw: f32) -> bool {
+    let (k, tools) = (p.kind, ctx.tools);
+    let mut changed = false;
+    let mut on = !p.r_off;
+    rec(Setting::Rough);
+    if crate::widgets::check(ui, &mut on, egui::RichText::new(tr("Roughing")).strong())
+        .tip(tr(
+            "Removes the bulk with a flat end mill, leaving a little for the finishing step",
+        ))
+        .changed()
+    {
+        p.r_off = !on;
+        changed = true;
+    }
+    if !opkind::shows(k, Setting::Tool2, p) {
+        return changed;
+    }
+    for s in [
+        Setting::Tool2,
+        Setting::PassDepth,
+        Setting::RoughStepover,
+        Setting::RoughLeave,
+    ] {
+        rec(s);
+    }
+    let tool_pd = p.tool2.as_deref().and_then(|id| tool_pd_of(tools, id));
+    let tool_so = p
+        .tool2
+        .as_deref()
+        .and_then(|id| tools.iter().find(|t| t.id == id))
+        .map(|t| t.so);
+    let cur = p.tool2.clone().unwrap_or_default();
+    let mut got = None;
+    let mut pass = p
+        .pass_depth
+        .or(tool_pd)
+        .unwrap_or(dflt(k, Setting::PassDepth));
+    let n = ((p.depth / pass.max(0.001)) - 1e-9).ceil().max(1.0) as usize;
+    let mut so = p
+        .r_so
+        .or(tool_so)
+        .unwrap_or(dflt(k, Setting::RoughStepover));
+    let mut leave = p.r_leave.unwrap_or(dflt(k, Setting::RoughLeave));
+    let o = step_section("relief_rough", id)
+        .custom("tool2", tr("Tool"), pw, |ui, w| relief_tool(ui, ("optool2", id), w, tools, &cur, true, &mut got))
+        .tip(tr("Flat end mill that removes the bulk (leave empty to skip)"))
+        .setting(k, Setting::PassDepth, tr("Pass"), &mut pass)
+        .tip(tr("Maximum depth of a single pass of the clearing and cut-out tool: it goes down in passes of this depth until the full depth is reached"))
+        .note(tr_n(n as u64, "{n} layer", "{n} layers"))
+        .reset(Reset::Clear)
+        .overridden(p.pass_depth.is_some())
+        .reset_tip(tr("Use the tool's pass depth"))
+        .setting(k, Setting::RoughStepover, tr("Stepover"), &mut so)
+        .reset(Reset::Clear)
+        .overridden(p.r_so.is_some())
+        .reset_tip(tr("Use the tool's stepover"))
+        .setting(k, Setting::RoughLeave, tr("Leave"), &mut leave)
+        .note(tr("left for the finishing step"))
+        .show(ui);
+    changed |= o.changed;
+    let row = |s: Setting| o.rows.iter().find(|r| r.key == egui::Id::unique(s.name()));
+    if let Some(t) = got {
+        p.tool2 = Some(t);
+    }
+    match row(Setting::PassDepth) {
+        Some(r) if r.reset => p.pass_depth = None,
+        Some(r) if r.changed => p.pass_depth = Some(pass),
+        _ => {}
+    }
+    match row(Setting::RoughStepover) {
+        Some(r) if r.reset => p.r_so = None,
+        Some(r) if r.changed => p.r_so = Some(so),
+        _ => {}
+    }
+    if row(Setting::RoughLeave).is_some_and(|r| r.changed) {
+        p.r_leave = Some(leave);
+    }
+    let t0 = p
+        .tool2
+        .as_deref()
+        .and_then(|tid| tools.iter().find(|t| t.id == tid));
+    rec(Setting::Custom2);
+    changed |= relief_custom(ui, ("rough_cf", id), &mut p.custom2, t0, ctx.spd);
+    changed
+}
+
+/// Finishing: the tool that follows the surface, its stepover and lines, a smaller detail tool and its stepover. Returns whether
+/// something changed and whether the tool library was asked for.
+fn finish_step(
+    ui: &mut Ui,
+    id: OperationId,
+    p: &mut OpParams,
+    ctx: &CardCtx<'_>,
+    pw: f32,
+) -> (bool, bool) {
+    let (k, tools) = (p.kind, ctx.tools);
+    let (mut changed, mut open_tools) = (false, false);
+    let mut on = !p.f_off;
+    rec(Setting::Finish);
+    if crate::widgets::check(ui, &mut on, egui::RichText::new(tr("Finishing")).strong())
+        .tip(tr(
+            "Follows the surface line by line, usually with a ball nose",
+        ))
+        .changed()
+    {
+        p.f_off = !on;
+        changed = true;
+    }
+    if !opkind::shows(k, Setting::Tool, p) {
+        return (changed, open_tools);
+    }
+    rec(Setting::Tool);
+    rec(Setting::FinishStepover);
+    rec(Setting::FinishLines);
+    let tool_so = tools.iter().find(|t| t.id == p.tool).map(|t| t.so);
+    let cur = p.tool.clone();
+    let mut got = None;
+    let mut so = p
+        .f_so
+        .or(tool_so)
+        .unwrap_or(dflt(k, Setting::FinishStepover));
+    let cur_dir = p.f_dir.clone().unwrap_or_else(|| "x".into());
+    let mut dir_pick = None;
+    // rest machining: a smaller ball nose that finishes only what the one above could not reach
+    let main_ball = tools
+        .iter()
+        .find(|t| t.id == p.tool)
+        .filter(|t| t.shape == "ball")
+        .map(|t| t.dia);
+    let detail = main_ball.filter(|_| opkind::visible(k, Setting::Rest, p, tools));
+    let detail_tool = p
+        .rest
+        .as_ref()
+        .and_then(|id| tools.iter().find(|t| &t.id == id));
+    let detail_so = detail_tool
+        .filter(|_| detail.is_some() && opkind::visible(k, Setting::DetailStepover, p, tools));
+    let rest_shown = tool_name(tools, p.rest.as_deref(), tr("none"));
+    let rest = p.rest.clone();
+    let mut pk_rest = None;
+    let mut dso = detail_so.map_or(0.0, |dt| p.d_so.unwrap_or(dt.so));
+    let mut s = step_section("relief_finish", id)
+        .custom("tool", tr("Tool"), pw, |ui, w| relief_tool(ui, ("optool", id), w, tools, &cur, false, &mut got))
+        .tip(tr("Tool that carves the final surface (a ball nose works best)"))
+        .setting(k, Setting::FinishStepover, tr("Stepover"), &mut so)
+        .note(tr("of the tool diameter"))
+        .reset(Reset::Clear)
+        .overridden(p.f_so.is_some())
+        .reset_tip(tr("Use the tool's stepover"))
+        .custom("lines", tr("Lines"), lines_width(ui), |ui, w| lines_combo(ui, ("fdir", id), w, &cur_dir, &mut dir_pick))
+        .tip(tr("The direction of the finishing lines. Walls that run along the lines come out rougher: choose the other direction, or both (twice the time) for an even surface"));
+    let md = detail.unwrap_or_default();
+    if detail.is_some() {
+        rec(Setting::Rest);
+        s = s
+            .custom("rest", tr("Detail"), pw, |ui, w| {
+                picker(ui, ("optooldetail", id), w, &rest_shown, rest.as_deref(), ctx, |t| t.shape == "ball" && t.dia < md - 1e-9, &mut pk_rest)
+            })
+            .tip(tr("A smaller ball nose that finishes only the places the finishing tool could not reach: narrow grooves, fine points and inside corners (rest machining)"))
+            .reset(Reset::Clear)
+            .overridden(rest.is_some())
+            .reset_tip(tr("Finish everything with the tool above"));
+        if detail_so.is_some() {
+            rec(Setting::DetailStepover);
+            s = s
+                .setting(k, Setting::DetailStepover, tr("Stepover"), &mut dso)
+                .note(tr("of the detail tool"))
+                .reset(Reset::Clear)
+                .overridden(p.d_so.is_some())
+                .reset_tip(tr("Use the tool's stepover"));
+        }
+    }
+    let o = s.show(ui);
+    changed |= o.changed;
+    let row = |key: &str| o.rows.iter().find(|r| r.key == egui::Id::unique(key));
+    if let Some(t) = got {
+        p.tool = t;
+    }
+    match row(&Setting::FinishStepover.name()) {
+        Some(r) if r.reset => p.f_so = None,
+        Some(r) if r.changed => p.f_so = Some(so),
+        _ => {}
+    }
+    if let Some(d) = dir_pick {
+        p.f_dir = f_dir(d);
+    }
+    match pk_rest {
+        Some(Picked::Tool(t)) => {
+            p.rest = Some(t);
+            changed = true;
+        }
+        Some(Picked::Manage) => open_tools = true,
+        None => {}
+    }
+    if row("rest").is_some_and(|r| r.reset) {
+        p.rest = None;
+    }
+    match row(&Setting::DetailStepover.name()) {
+        Some(r) if r.reset => p.d_so = None,
+        Some(r) if r.changed => p.d_so = Some(dso),
+        _ => {}
+    }
+    let t0 = tools.iter().find(|t| t.id == p.tool);
+    rec(Setting::Custom);
+    changed |= relief_custom(ui, ("finish_cf", id), &mut p.custom, t0, ctx.spd);
+    (changed, open_tools)
 }

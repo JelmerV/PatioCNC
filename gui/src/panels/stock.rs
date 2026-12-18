@@ -41,7 +41,12 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) ->
             // the length fields are a little wider in inches (`len`): this width is already what the row can take
             // room left over when the fields are at their largest: it goes before the Height column, so the card stays as wide as the others
             let spare = (stock_w - 34.0 - l1 - l3 - 2.0 * (fw + unit_w) - 5.0 * 8.0 + 8.0).max(0.0);
-            let fw = if crate::widgets::inches(ui) { fw - crate::widgets::INCH_EXTRA_W } else { fw };
+            // a field is never narrower than its value needs (the numbers are never shrunk): all four as wide as the widest
+            let need = |v: f64, lo: f64, hi: f64| crate::fields::number::need_width(ui, crate::fields::number::len_kind(lo, hi), v);
+            let fit = fw;
+            let fw = fw.max(need(stock.w, 1.0, 10000.0)).max(need(stock.h, 1.0, 10000.0)).max(need(stock.t, 0.1, 1000.0)).max(need(stock.zh, 0.0, 1000.0));
+            // when they no longer fit two to a row, Height gets a row of its own
+            let wrap = fw > fit + 0.5;
             let mut col4_x = 0.0_f32;
             // two rows of fixed cells (no Grid, whose columns follow what was drawn last frame: its unit column would stay as wide as
             // "mm" for a frame after the units change to inches, and the wider fields would push the panel out)
@@ -49,18 +54,22 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) ->
             let unit_cell = |ui: &mut Ui| { ui.allocate_ui_with_layout(egui::vec2(unit_w, h), egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.weak(crate::widgets::len_unit(ui)); }); };
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
+                let mut height = |ui: &mut Ui, lh: f32| { rlabel(ui, lh, tr("Height")); crate::fields::number::length(ui, fw, &mut stock.h, 1.0, 10000.0); unit_cell(ui); };
                 ui.horizontal(|ui| {
                     rlabel(ui, l1, tr("Width"));
-                    dl_w(ui, fw, &mut stock.w, 1.0, 10000.0, ""); unit_cell(ui);
-                    ui.add_space(spare);
-                    col4_x = ui.next_widget_position().x;
-                    let lh = l3 + (nat - (col4_x - left0)).max(0.0);
-                    rlabel(ui, lh, tr("Height"));
-                    dl_w(ui, fw, &mut stock.h, 1.0, 10000.0, ""); unit_cell(ui);
+                    crate::fields::number::length(ui, fw, &mut stock.w, 1.0, 10000.0); unit_cell(ui);
+                    if !wrap {
+                        ui.add_space(spare);
+                        col4_x = ui.next_widget_position().x;
+                        height(ui, l3 + (nat - (col4_x - left0)).max(0.0));
+                    }
                 });
+                if wrap {
+                    ui.horizontal(|ui| height(ui, l1));
+                }
                 ui.horizontal(|ui| {
                     rlabel(ui, l1, tr("Thickness"));
-                    dl_w(ui, fw, &mut stock.t, 0.1, 1000.0, ""); unit_cell(ui);
+                    crate::fields::number::length(ui, fw, &mut stock.t, 0.1, 1000.0); unit_cell(ui);
                 });
             });
             ui.add_space(12.0);
@@ -77,13 +86,13 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) ->
                 egui::Grid::new("stock_z").num_columns(2).spacing([8.0, 10.0]).show(ui, |ui| {
                     let lz = l3;
                     rlabel(ui, lz, tr("Z zero"));
-                    let zm_w = (crate::widgets::combo_fit(ui, &ZMODES.iter().map(|(_, l)| *l).collect::<Vec<_>>()) + 10.0).min((stock_w - 34.0 - (ui.next_widget_position().x - ui.min_rect().left()) - l3 - 24.0).max(60.0));
-                    combo_w2(ui, zm_w, "zm", &mut stock.zm, ZMODES, "", tr("Where Z0 is measured from"));
+                    let zm_w = (crate::widgets::combo_fit(ui, &ZMODES.iter().map(|(_, l)| *l).collect::<Vec<_>>())).min((stock_w - 34.0 - (ui.next_widget_position().x - ui.min_rect().left()) - l3 - 24.0).max(60.0) - 10.0);
+                    crate::fields::combo(ui, "zm", zm_w, &mut stock.zm, ZMODES).tip(tr("Where Z0 is measured from"));
                     ui.end_row();
                     if stock.z_zero() == patiocnc_core::modes::ZZero::Height {
                         rlabel(ui, lz, "Z0");
                         ui.horizontal(|ui| {
-                            dl_w(ui, fw, &mut stock.zh, 0.0, 1000.0, "");
+                            crate::fields::number::length(ui, fw, &mut stock.zh, 0.0, 1000.0);
                             ui.weak(crate::widgets::len_unit(ui));
                         });
                         ui.end_row();
@@ -95,8 +104,8 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) ->
                 rlabel(ui, l1, tr("Appearance"));
                 if !MATERIALS.iter().any(|(k, _)| *k == stock.mat) { stock.mat = "wood".into(); }
                 // as wide as the longest name, so the box does not change size with the choice
-                let mat_w = (crate::widgets::combo_fit(ui, &MATERIALS.iter().map(|(_, l)| *l).collect::<Vec<_>>()) + 10.0).min(ui.available_width() - 4.0);
-                combo_w2(ui, mat_w, "stock_mat", &mut stock.mat, MATERIALS, "", tr("How the stock looks in the drawing and the 3D preview"));
+                let mat_w = (crate::widgets::combo_fit(ui, &MATERIALS.iter().map(|(_, l)| *l).collect::<Vec<_>>())).min(ui.available_width() - 14.0);
+                crate::fields::combo(ui, "stock_mat", mat_w, &mut stock.mat, MATERIALS).tip(tr("How the stock looks in the drawing and the 3D preview"));
             });
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -104,8 +113,8 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) ->
                 let mut opts: Vec<(&str, &str)> = vec![("", tr("Not set"))];
                 opts.extend(patiocnc_core::feeds::MATERIALS.iter().map(|m| (m.id, m.label)));
                 if !opts.iter().any(|(k, _)| *k == stock.cut) { stock.cut.clear(); }
-                let w = (crate::widgets::combo_fit(ui, &opts.iter().map(|(_, l)| *l).collect::<Vec<_>>()) + 10.0).min(ui.available_width() - 4.0);
-                let (c, _) = combo_w2(ui, w, "stock_cut", &mut stock.cut, &opts, "", tr("What you are cutting. An operation's Suggest button uses it to fill in spindle speed, feeds, stepover and depth per pass. The stock's look changes to match; change Appearance afterwards if you like"));
+                let w = (crate::widgets::combo_fit(ui, &opts.iter().map(|(_, l)| *l).collect::<Vec<_>>())).min(ui.available_width() - 14.0);
+                let c = crate::fields::combo(ui, "stock_cut", w, &mut stock.cut, &opts).tip(tr("What you are cutting. An operation's Suggest button uses it to fill in spindle speed, feeds, stepover and depth per pass. The stock's look changes to match; change Appearance afterwards if you like")).changed();
                 // choosing a material gives the stock the matching look
                 if c { if let Some(m) = patiocnc_core::feeds::material(&stock.cut) { stock.mat = m.look.into(); } }
             });
@@ -157,7 +166,10 @@ pub(super) fn clamps_card(
             let (lc1, lc2) = (tw(ui, tr("Width")).max(tw(ui, tr("Rise"))).max(tw(ui, "X")), tw(ui, tr("Length")).max(tw(ui, "Y")));
             let (sp, uw, h) = (8.0_f32, tw(ui, crate::widgets::len_unit(ui)), ui.spacing().interact_size.y);
             let fw = ((stock_w - 34.0 - lc1 - lc2 - 2.0 * uw - 5.0 * sp) / 2.0).max(30.0);
-            let fw = if crate::widgets::inches(ui) { fw - crate::widgets::INCH_EXTRA_W } else { fw };
+            // a field is never narrower than its value needs (the numbers are never shrunk)
+            let need = |v: f64, lo: f64, hi: f64| crate::fields::number::need_width(ui, crate::fields::number::len_kind(lo, hi), v);
+            let fit = fw;
+            let fw = clamps.iter().fold(fw, |w, c| w.max(need(c.x, -10000.0, 10000.0)).max(need(c.y, -10000.0, 10000.0)).max(need(c.w, 0.1, 10000.0)).max(need(c.h, 0.1, 10000.0)).max(need(c.height, 0.1, 10000.0)));
             // which clamps are folded away (a view setting: kept for the session, not in the project)
             let (inch, frac) = (crate::widgets::inches(ui), crate::widgets::fractions(ui));
             let lnum = |mm: f64| if inch { crate::widgets::fmt_inch(mm / 25.4, crate::widgets::inch_decimals(1), frac) } else { fnum(mm) };
@@ -178,16 +190,20 @@ pub(super) fn clamps_card(
                 // boxes shrink when the labels are long
                 ui.spacing_mut().item_spacing = egui::vec2(sp, 8.0);
                 let unit_cell = |ui: &mut Ui| { ui.allocate_ui_with_layout(egui::vec2(uw, h), egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.weak(crate::widgets::len_unit(ui)); }); };
+                // two fields to a row while they fit, else one
+                let wrap = fw > fit + 0.5;
+                let lw = if wrap { lc1.max(lc2) } else { 0.0 };
+                let field = |ui: &mut Ui, lc: f32, label: &str, v: &mut f64, lo: f64| { rlabel(ui, lc.max(lw), label); crate::fields::number::length(ui, fw, v, lo, 10000.0); unit_cell(ui); };
+                for (a, b) in [((lc1, "X", &mut c.x, -10000.0), (lc2, "Y", &mut c.y, -10000.0)), ((lc1, tr("Width"), &mut c.w, 0.1), (lc2, tr("Length"), &mut c.h, 0.1))] {
+                    if wrap {
+                        ui.horizontal(|ui| field(ui, a.0, a.1, a.2, a.3));
+                        ui.horizontal(|ui| field(ui, b.0, b.1, b.2, b.3));
+                    } else {
+                        ui.horizontal(|ui| { field(ui, a.0, a.1, a.2, a.3); field(ui, b.0, b.1, b.2, b.3); });
+                    }
+                }
                 ui.horizontal(|ui| {
-                    rlabel(ui, lc1, "X"); dl_w(ui, fw, &mut c.x, -10000.0, 10000.0, ""); unit_cell(ui);
-                    rlabel(ui, lc2, "Y"); dl_w(ui, fw, &mut c.y, -10000.0, 10000.0, ""); unit_cell(ui);
-                });
-                ui.horizontal(|ui| {
-                    rlabel(ui, lc1, tr("Width")); dl_w(ui, fw, &mut c.w, 0.1, 10000.0, ""); unit_cell(ui);
-                    rlabel(ui, lc2, tr("Length")); dl_w(ui, fw, &mut c.h, 0.1, 10000.0, ""); unit_cell(ui);
-                });
-                ui.horizontal(|ui| {
-                    rlabel(ui, lc1, tr("Rise")); dl_w(ui, fw, &mut c.height, 0.1, 10000.0, ""); unit_cell(ui);
+                    field(ui, lc1, tr("Rise"), &mut c.height, 0.1);
                 });
                 }
                 if i + 1 < n_clamps { ui.add_space(4.0); ui.separator(); ui.add_space(4.0); }

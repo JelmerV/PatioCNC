@@ -92,3 +92,25 @@ Newest last. Each entry names the commit it is about.
   shrinks or stops stacking (`Group::meet` counts the sections met); the card reads its rows by key
   (`SectionOutput::changed`/`reset`); the reset and plug-piece tests (`cards::tests`, through `fields::row::drawn_at`). The
   helical entry follows the tab columns only while the tab section is beside its fields (`rows::tabs::tab_columns`).
+- **PR 4 (`ai/workspace-foundations-families`).** Advanced options (`cards/advanced.rs`; the custom feeds block and its
+  Spindle/Feed/Plunge/Stepover rows in the new `cards/feeds.rs`), the photo and relief cards (`picture_relief.rs`; the two
+  steps share a label column through their own group), the bore's helix angle, the flute card's profile and pattern
+  (`flutecard.rs`: the wave rows are section rows, so a pattern cannot widen the panel, H8) and the multi-operation card
+  (`multiopui.rs`, one section; Mixed numbers keep their button) draw through `fields::row::Section`. New in the row:
+  `Section::note` (a readout after the reset slot, under the control when it does not fit) and `SectionOutput::row`/`reset`;
+  `fields::number::plain`/`need_plain` (a speed or feed that steps as `NumberKind` does, through `widgets::with_kind`) and
+  `fields::number::length` (a field at least as wide as its text, for panels that place their own fields). Angles step by the
+  angle step of the preferences. Resets added where an override is `None`-able (helix circle and angle, adaptive and
+  trochoidal stepovers); the relief's "Remove" detail tool is the row's reset. `dv_w`, `dv_r`, `dl_w`, `dl_r`, `combo_w2`,
+  `CardLayout` and `fields::setting_len` are deleted; the stock, clamps and placement fields wrap to one per row when two no
+  longer fit. Fixed-width numbers left outside the cards (dialogs, later packages): `widgets::num`/`len`/`num_kind` callers in
+  `reliefgen`, `trace`, `prefwin`, `machmgr`, `toolmgr`, `array`, `text`, `surface`, `tile_fill`, `panels/bottom`, `editpoints`,
+  `canvas/palette`, `canvas/handles`, `canvas/backdrop`, `tips`, `racktab`, `picrelief`, `setup` and the gallery. New string:
+  "Shift" (the wave's phase); "every" and "shift" left the locales. The helical entry no longer lines up with
+  the tab columns (its own section), so `rows::tabs::tab_columns` is gone.
+- **PR 4 review follow-up** (#213): `fields/row.rs` split into `row/plan.rs` (layout) and `row/draw.rs` (drawing), the
+  split of #216 taken early because the row file passed the size ceiling. A custom feed typed as the field shows the tool's
+  (three decimals in the shown unit, e.g. 70.866 in/min) follows the tool again; before, only an exact mm/min match did.
+  Tests: the families' resets (helix circle and angle, adaptive and trochoidal stepovers, bore angle, a custom feed, a
+  relief's depth, pass and stepovers), typed custom feeds in mm/min and in/min, and every `Section::setting` call read from
+  the panels' source has a numeric field on every kind whose card shows it.

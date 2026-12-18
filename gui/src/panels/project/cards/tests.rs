@@ -116,6 +116,104 @@ fn check(case: &str, t: &drawn::Text, font: f32) {
     );
 }
 
+/// The other card families draw their numbers whole too: a pocket with every advanced option on (helical entry, adaptive
+/// clearing, slowing in corners, lead-in, custom feeds) and Advanced options open, a relief's steps and a flute with a pattern,
+/// at text scale 1 and 1.5. Each value named is drawn at the field's font, inside the field; so is every other number.
+#[test]
+fn the_other_card_families_draw_their_numbers_whole() {
+    use patiocnc_core::model::CustomFeeds;
+    crate::widgets::set_mm_decimals(2);
+    let pocket = |p: &mut patiocnc_core::model::OpParams| {
+        p.kind = OpKind::Pocket;
+        p.helix = true;
+        p.helix_d = Some(87.5);
+        p.helix_a = Some(2.25);
+        p.adaptive = true;
+        p.adaptive_so = Some(12.75);
+        p.cslow = Some(55.5);
+        p.lead = Some(2.5);
+        p.custom = Some(CustomFeeds {
+            rpm: Some(18000.0),
+            feed: Some(1234.5),
+            plunge: Some(300.0),
+            so: Some(45.5),
+        });
+    };
+    let relief = |p: &mut patiocnc_core::model::OpParams| {
+        p.kind = OpKind::Relief;
+        p.r_so = Some(37.5);
+        p.f_so = Some(8.25);
+    };
+    let flute = |p: &mut patiocnc_core::model::OpParams| {
+        p.kind = OpKind::Flute;
+        let mut f = patiocnc_core::flute::Flute::default();
+        (f.rise, f.side) = patiocnc_core::flute::Pattern::Zigzag.waves(3.0, 6.0);
+        if let Some(w) = f.side.as_mut() {
+            w.phase = -112.5;
+        }
+        p.flute = Some(f);
+    };
+    type Setup = fn(&mut patiocnc_core::model::OpParams);
+    let cases: [(&str, Setup, &[&str]); 3] = [
+        (
+            "pocket",
+            pocket,
+            &["87.5", "2.25", "12.75", "55.5", "18000", "1234.5", "45.5"],
+        ),
+        ("relief", relief, &["37.5", "8.25"]),
+        ("flute", flute, &["-112.5"]),
+    ];
+    for size in [FONT_1, 22.0] {
+        for (name, setup, want) in cases {
+            let mut a = crate::audit::project_for_tests();
+            a.ui.show_op_advanced = true;
+            a.edit(None, |d| {
+                let flat = d
+                    .tools
+                    .iter()
+                    .find(|t| t.shape == "flat")
+                    .map(|t| t.id.clone());
+                let ball = d
+                    .tools
+                    .iter()
+                    .find(|t| t.shape == "ball")
+                    .map(|t| t.id.clone());
+                let o = &mut d.ops[0];
+                o.p.tool = flat.clone().unwrap_or_default();
+                setup(&mut o.p);
+                if name == "relief" {
+                    o.p.tool = ball.unwrap_or_default();
+                    o.p.tool2 = flat;
+                }
+            });
+            a.after_doc_edit();
+            let _ = crate::fuzz::settle(&mut a);
+            let ctx = styled(size);
+            let font = ctx.global_style().text_styles[&eframe::egui::TextStyle::Button].size;
+            let texts = frames_app(&ctx, &mut a);
+            for w in want {
+                let case = format!("{name} {w} at {size}px");
+                let t = texts.iter().find(|t| t.text == *w).unwrap_or_else(|| {
+                    panic!(
+                        "{case}: no field shows it: {:?}",
+                        texts.iter().map(|t| &t.text).collect::<Vec<_>>()
+                    )
+                });
+                check(&case, t, font);
+            }
+            for t in texts.iter().filter(|t| t.size == font) {
+                assert!(
+                    t.text_area.expand(0.5).contains_rect(t.rect),
+                    "{name} at {size}px: \"{}\" {:?} runs out of its field {:?}",
+                    t.text,
+                    t.rect,
+                    t.text_area
+                );
+            }
+        }
+    }
+}
+
 /// Draws the app a few frames with `events` in the first one.
 fn run(
     ctx: &eframe::egui::Context,
@@ -341,38 +439,195 @@ fn moving_the_plug_piece_puts_the_plug_on_it_and_other_piece_edits_are_card_edit
     }
 }
 
-/// The helical entry lines up with the tab section's Width and Height only while their labels are beside their fields: when
-/// the tab section stacks, a label's cell is as wide as the card, and a helix row placed in that column ran past the card.
+/// The other card families keep the override semantics: each reset stores "not set" (`None`, or for a relief's depth, not
+/// typed): the helical entry's circle and angle, the adaptive and trochoidal stepovers, a bore's helix angle, a custom feed,
+/// a relief's depth, pass depth and step stepovers.
 #[test]
-fn the_helix_row_follows_the_tab_columns_only_beside_them() {
-    use crate::fields::row::{RowOutput, SectionOutput};
-    use eframe::egui;
-    let row = |label: egui::Rect, field: egui::Rect| RowOutput {
-        key: egui::Id::NULL,
-        changed: false,
-        reset: false,
-        rects: (label, field),
-        id: egui::Id::NULL,
-        reset_slot: None,
-    };
-    let r = |x0: f32, x1: f32| egui::Rect::from_min_max(egui::pos2(x0, 0.0), egui::pos2(x1, 20.0));
-    let (w, h) = (
-        row(r(0.0, 60.0), r(64.0, 120.0)),
-        row(r(130.0, 180.0), r(184.0, 240.0)),
-    );
-    let beside = SectionOutput::default();
-    assert_eq!(
-        super::rows::tab_columns(&beside, Some(&w), Some(&h)),
-        Some([(60.0, 64.0, 56.0), (180.0, 184.0, 56.0)])
-    );
-    let stacked = SectionOutput {
-        stacked: true,
-        ..Default::default()
-    };
-    let (w, h) = (
-        row(r(0.0, 300.0), r(0.0, 56.0)),
-        row(r(0.0, 300.0), r(0.0, 56.0)),
-    );
-    assert_eq!(super::rows::tab_columns(&stacked, Some(&w), Some(&h)), None);
-    assert_eq!(super::rows::tab_columns(&beside, Some(&w), None), None);
+fn a_reset_button_takes_the_override_off_in_the_other_families() {
+    use patiocnc_core::model::{CustomFeeds, OpParams};
+    type Read = fn(&OpParams) -> bool;
+    type Setup = fn(&mut patiocnc_core::model::ProjectData);
+    fn pocket(d: &mut patiocnc_core::model::ProjectData) -> &mut OpParams {
+        let f = tool_of(d, "flat");
+        let p = &mut d.ops[0].p;
+        p.kind = OpKind::Pocket;
+        p.tool = f;
+        p
+    }
+    fn relief(d: &mut patiocnc_core::model::ProjectData) -> &mut OpParams {
+        let b = tool_of(d, "ball");
+        let p = &mut d.ops[0].p;
+        p.kind = OpKind::Relief;
+        p.tool = b.clone();
+        p.tool2 = Some(b);
+        p
+    }
+    let cases: [(&str, Setup, String, Read); 10] = [
+        (
+            "helix circle",
+            |d| {
+                let p = pocket(d);
+                p.helix = true;
+                p.helix_d = Some(60.0);
+            },
+            Setting::HelixCircle.name(),
+            |p| p.helix_d.is_none() && p.helix,
+        ),
+        (
+            "helix angle",
+            |d| {
+                let p = pocket(d);
+                p.helix = true;
+                p.helix_a = Some(2.25);
+            },
+            Setting::HelixAngle.name(),
+            |p| p.helix_a.is_none() && p.helix,
+        ),
+        (
+            "adaptive stepover",
+            |d| {
+                let p = pocket(d);
+                p.adaptive = true;
+                p.adaptive_so = Some(15.0);
+            },
+            Setting::Adaptive.name(),
+            |p| p.adaptive_so.is_none() && p.adaptive,
+        ),
+        (
+            "trochoidal step",
+            |d| {
+                let p = pocket(d);
+                p.troch = true;
+                p.troch_so = Some(25.0);
+            },
+            Setting::Trochoidal.name(),
+            |p| p.troch_so.is_none() && p.troch,
+        ),
+        (
+            "bore angle",
+            |d| {
+                let f = tool_of(d, "flat");
+                let p = &mut d.ops[0].p;
+                p.kind = OpKind::Bore;
+                p.tool = f;
+                p.helix_a = Some(4.5);
+            },
+            Setting::BoreAngle.name(),
+            |p| p.helix_a.is_none(),
+        ),
+        (
+            "custom feed",
+            |d| {
+                let p = pocket(d);
+                p.custom = Some(CustomFeeds {
+                    feed: Some(999.0),
+                    ..CustomFeeds::default()
+                });
+            },
+            "feed".into(),
+            |p| p.custom.as_ref().is_some_and(|c| c.feed.is_none()),
+        ),
+        (
+            "relief depth",
+            |d| {
+                let p = relief(d);
+                p.depth = 7.5;
+                p.d_man = true;
+            },
+            Setting::Depth.name(),
+            |p| !p.d_man,
+        ),
+        (
+            "relief pass",
+            |d| relief(d).pass_depth = Some(1.25),
+            Setting::PassDepth.name(),
+            |p| p.pass_depth.is_none(),
+        ),
+        (
+            "relief rough stepover",
+            |d| relief(d).r_so = Some(33.0),
+            Setting::RoughStepover.name(),
+            |p| p.r_so.is_none(),
+        ),
+        (
+            "relief finish stepover",
+            |d| relief(d).f_so = Some(7.5),
+            Setting::FinishStepover.name(),
+            |p| p.f_so.is_none(),
+        ),
+    ];
+    for (name, setup, key, done) in cases {
+        let (ctx, mut a, mut t) = card_app(setup);
+        let before = a.doc.data().ops[0].p.clone();
+        assert!(!done(&before), "{name}: set up with an override");
+        let slot = drawn(&ctx, &key)
+            .1
+            .unwrap_or_else(|| panic!("{name}: a reset slot"));
+        click(&ctx, &mut a, &mut t, slot.center());
+        let p = &a.doc.data().ops[0].p;
+        assert!(
+            done(p),
+            "{name}: the reset button takes the override off: {p:?}"
+        );
+    }
+}
+
+/// A custom feed is shown and typed in the tool library's speed unit and stored in mm/min; a value typed equal to the tool's
+/// follows the tool again (`None`).
+#[test]
+fn a_typed_custom_feed_is_stored_in_mm_per_minute_and_the_tools_own_follows_the_tool() {
+    use eframe::egui::{Event, Key, Modifiers};
+    use patiocnc_core::model::CustomFeeds;
+    // (speed unit: index in SPEED_UNITS, the text typed as a multiple of the tool's feed in that unit, what is stored)
+    let cases = [(0, 1.0, None), (3, 1.0, None), (3, 2.0, Some(2.0))];
+    for (unit, times, want) in cases {
+        let (ctx, mut a, mut t) = card_app(|d| {
+            let f = tool_of(d, "flat");
+            let p = &mut d.ops[0].p;
+            p.kind = OpKind::Pocket;
+            p.tool = f;
+            p.custom = Some(CustomFeeds {
+                feed: Some(777.0),
+                ..CustomFeeds::default()
+            });
+        });
+        a.ui.tool_speed_mm = unit;
+        run(&ctx, &mut a, &mut t, vec![]);
+        let tool_feed = {
+            let d = a.doc.data();
+            let id = &d.ops[0].p.tool;
+            d.tools
+                .iter()
+                .find(|x| &x.id == id)
+                .map(|x| x.feed)
+                .unwrap()
+        };
+        let k = patiocnc_core::toollib::SPEED_UNITS[unit].1;
+        let field = drawn(&ctx, "feed").0;
+        click(&ctx, &mut a, &mut t, field.center());
+        let key = |key, m| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: m,
+        };
+        run(&ctx, &mut a, &mut t, vec![key(Key::A, Modifiers::COMMAND)]);
+        let typed = format!("{:.3}", tool_feed * times / k);
+        run(&ctx, &mut a, &mut t, vec![Event::Text(typed.clone())]);
+        run(&ctx, &mut a, &mut t, vec![key(Key::Enter, Modifiers::NONE)]);
+        let got = a.doc.data().ops[0].p.custom.as_ref().and_then(|c| c.feed);
+        let case = format!("unit {unit}, typed {typed}");
+        match want {
+            None => assert_eq!(got, None, "{case}: the tool's own feed follows the tool"),
+            Some(m) => {
+                let g = got.unwrap_or_else(|| panic!("{case}: a feed of its own"));
+                assert!(
+                    (g - tool_feed * m).abs() < 1e-3 * k,
+                    "{case}: stored {g} mm/min, want {}",
+                    tool_feed * m
+                );
+            }
+        }
+    }
 }

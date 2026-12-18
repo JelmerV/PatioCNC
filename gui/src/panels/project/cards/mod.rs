@@ -16,6 +16,7 @@ use super::{dflt, rec};
 
 mod advanced;
 mod bore;
+mod feeds;
 mod picture_relief;
 mod rows;
 #[cfg(test)]
@@ -42,12 +43,6 @@ pub(super) struct CardCtx<'a> {
     pub pstatus: &'a op_presets::Status,
     pub spd: (&'a str, f64),
     pub op_notes: &'a [(usize, String)],
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct CardLayout {
-    pub l1: f32,
-    pub sp: f32,
 }
 
 #[derive(Default)]
@@ -168,7 +163,6 @@ pub(super) fn show_card_body(
                         if let Some(g) = gone { p.layers.retain(|x| *x != g); changed = true; }
                     }); });
     }
-    let sp = ui.spacing().item_spacing.x;
     let bf = egui::TextStyle::Body.resolve(ui.style());
     let tw_of = |ui: &Ui, s: &str| {
         ui.fonts_mut(|f| {
@@ -197,17 +191,16 @@ pub(super) fn show_card_body(
     changed |= rows::type_rows(ui, id, p, l1);
     // the kind as the Type box left it this frame
     let k = p.kind;
-    let layout = CardLayout { l1, sp };
     if k.card() == Card::Picture {
         out.changed = changed;
         out.open_tools = open_tools;
-        picture_relief::show_picture(ui, id, p, layout, ctx, &mut out);
+        picture_relief::show_picture(ui, id, p, l1, ctx, &mut out);
         changed = out.changed;
         open_tools = out.open_tools;
     } else if k.card() == Card::Relief {
         out.changed = changed;
         out.open_tools = open_tools;
-        picture_relief::show_relief(ui, id, p, layout, &tw_of, ctx, &mut out);
+        picture_relief::show_relief(ui, id, p, l1, ctx, &mut out);
         changed = out.changed;
         open_tools = out.open_tools;
     } else {
@@ -226,7 +219,7 @@ pub(super) fn show_card_body(
             changed |= rows::depth_rows(ui, id, p, tools, l1);
         }
         if opkind::shows(k, Setting::BoreAngle, p) {
-            changed |= bore::angle_row(ui, p, l1, sp);
+            changed |= bore::angle_row(ui, id, p, l1);
         }
     }
     changed |= rows::flat_rows(ui, id, p, tools, l1);
@@ -242,7 +235,7 @@ pub(super) fn show_card_body(
             .pass_depth
             .or_else(|| tool_pd_of(tools, &p.tool))
             .unwrap_or(dflt(k, Setting::PassDepth));
-        changed |= crate::panels::flutecard::profile(ui, id, p, flute_len, pass, l1, sp);
+        changed |= crate::panels::flutecard::profile(ui, id, p, flute_len, pass, l1);
     }
     ui.add_space(2.0);
     if opkind::shows(k, Setting::Tabs, p) {
@@ -253,7 +246,7 @@ pub(super) fn show_card_body(
     }
     out.changed = changed;
     out.open_tools = open_tools;
-    advanced::show_advanced(ui, id, p, layout, &tw_of, ctx, &mut out);
+    advanced::show_advanced(ui, id, p, l1, ctx, &mut out);
     changed = out.changed;
     open_tools = out.open_tools;
     ui.add_space(4.0);

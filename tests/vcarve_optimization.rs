@@ -3263,13 +3263,27 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     //    cutting commands significantly; once a machine is configured, Phase 6 cuts >=22% (noarcs)
     //    and >=25% (arcs) with zero check hazards.
     let oval_raw = std::fs::read_to_string("tests/data/oval_sign_phase5.project.json").unwrap();
-    let oval_proj = patiocnc_core::load_project(&oval_raw).unwrap().data;
+    let mut oval_proj = patiocnc_core::load_project(&oval_raw).unwrap().data;
+    // the cut-out's 3 mm end mill goes 15 mm deep; the fixture sets no cutting length, which the checks ask about past three
+    // diameters: give it the 17 mm of a long 3 mm end mill, so the checks below are about the V-carve alone
+    for t in oval_proj
+        .tools
+        .iter_mut()
+        .filter(|t| t.shape == "flat" && t.flute <= 0.0)
+    {
+        t.flute = 17.0;
+    }
     assert!(
         oval_proj.machine.is_none(),
         "oval-sign fixture carries no configured machine"
     );
     let out_oval_unconfigured = generate(&oval_proj, Units::Metric).unwrap();
-    assert!(patiocnc_core::checks::run(&oval_proj, &out_oval_unconfigured).is_empty());
+    let found = patiocnc_core::checks::run(&oval_proj, &out_oval_unconfigured);
+    assert!(
+        found.is_empty(),
+        "{:?}",
+        found.iter().map(|f| &f.msg).collect::<Vec<_>>()
+    );
     let oval_unconfigured_cmds = count_cmds(&out_oval_unconfigured);
     assert!(
         oval_unconfigured_cmds <= 33_000,
@@ -4479,7 +4493,10 @@ fn integration_every_planning_input_invalidates_only_the_vcarve_plan() {
         ),
         ("safe height", Box::new(|d| d.job.safe += 2.0)),
         ("stock thickness", Box::new(|d| d.stock.t = 14.0)),
-        ("air cut", Box::new(|d| d.job.air = true)),
+        (
+            "air cut",
+            Box::new(|d| d.ops.iter_mut().for_each(|o| o.p.air = true)),
+        ),
         (
             "machine feed limit",
             Box::new(move |d| m(d).feed_max = Some(900.0)),

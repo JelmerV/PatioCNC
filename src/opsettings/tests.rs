@@ -16,7 +16,6 @@ pub(super) fn env(safe: f64) -> OpEnv {
         stock_h: 100.0,
         stock_t: 18.0,
         safe,
-        air: false,
         limits: Limits::default(),
     }
 }
@@ -111,12 +110,11 @@ fn draw_settings_hold_their_effective_values() {
     p.depth = 0.5;
     let d = draw_of(&p, 5.0);
     assert_eq!((d.z0, d.safe_z), (10.0, 15.0));
-    let mut e = env(5.0);
-    e.air = true;
+    // only the operation's own flag makes an air run: there is no project-wide one (slice 8.4)
     p.air = false;
-    let op = resolve(&p, &with(Some(tool("pen"))), &e).unwrap();
-    assert!(op.common.air, "the job's air-cut flag counts");
-    assert_eq!(op.draw().unwrap().z0, 10.0);
+    let op = resolve(&p, &with(Some(tool("pen"))), &env(5.0)).unwrap();
+    assert!(!op.common.air);
+    assert_eq!(op.draw().unwrap().z0, 0.0);
 }
 
 #[test]

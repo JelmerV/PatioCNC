@@ -1,4 +1,4 @@
-//! Builds the project for testing the pauses (`M0`) on a real machine, safely: every operation is an air cut (10 mm above the stock).
+//! Builds the project for testing the pauses (`M0`) on a real machine, safely: every operation is an air cut (lifted 10 mm, so its lowest move stays above the stock).
 //! It has a "Pause afterwards" and a tool change, the two things that write an `M0`.
 //! Usage: cargo run --release --example m0check -- tests/data/hardware_m0_aircut.project.json
 use patiocnc_core::model::ProjectFile;

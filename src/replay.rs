@@ -13,9 +13,78 @@
 //! mistake in the generator or a post shows in the preview instead of agreeing with itself. Where the work zero is, how a stop line
 //! carries its message and how a tool's name looks in a comment are worked out here; `tests/independence.rs` fails on an import of
 //! either. The move record itself is plain data in `moves`.
-use crate::model::{ProjectData, Stock};
+use crate::model::ProjectData;
+use crate::motion::{Motion, Rates};
 use crate::moves::Move;
 use crate::role::ToolRole;
+use crate::verify::Dwell;
+
+/// Stock dimensions and work-zero frame as plain data for independent replay.
+/// `replay` resolves `(ox, oy)` and `zt` itself from these fields without importing `toolpath` or `post`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StockFrame {
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub thickness_mm: f64,
+    /// XY zero key (`"ll"`, `"lr"`, `"ul"`, `"ur"`, `"c"`; anything else is lower-left).
+    pub xy_zero: String,
+    /// Z zero key (`"top"`, or table/bottom with `z_height_mm`).
+    pub z_zero: String,
+    pub z_height_mm: f64,
+}
+
+impl Default for StockFrame {
+    fn default() -> Self {
+        Self {
+            width_mm: 0.0,
+            height_mm: 0.0,
+            thickness_mm: 0.0,
+            xy_zero: "ll".into(),
+            z_zero: "top".into(),
+            z_height_mm: 0.0,
+        }
+    }
+}
+
+/// Raw tool names for one operation's roles; `replay` normalizes them itself to match comments.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpTools {
+    pub main: String,
+    pub second: Option<String>,
+    pub detail: Option<String>,
+}
+
+/// Minimal neutral inputs for independent G-code replay (no `ProjectData`, `Machine`, `Stock`, `post`, or `toolpath`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplayContext {
+    pub stock: StockFrame,
+    /// Machine rapid rate, mm/min (clamped to >= 1.0 during replay).
+    pub rapid_mm_min: f64,
+    /// Machine time-correction multiplier.
+    pub tsc: f64,
+    /// Per-axis top speeds, mm/min (`f64::INFINITY` where unlimited).
+    pub rates: Rates,
+    /// Acceleration and junction deviation limits, when set.
+    pub motion: Option<Motion>,
+    /// Controller dwell unit for `G4 P`.
+    pub dwell: Dwell,
+    /// Per-operation tool names in operation order.
+    pub op_tools: Vec<OpTools>,
+}
+
+impl Default for ReplayContext {
+    fn default() -> Self {
+        Self {
+            stock: StockFrame::default(),
+            rapid_mm_min: 1000.0,
+            tsc: 1.0,
+            rates: [f64::INFINITY; 3],
+            motion: None,
+            dwell: Dwell::Seconds,
+            op_tools: Vec::new(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
@@ -140,15 +209,15 @@ fn split_into(
     }
 }
 
-/// Where the job's XY zero is on the drawing, from the stock: the text's X0 Y0 is this point. `zr` names a corner of the stock, its
-/// first letter lower or upper (Y at 0 or at the stock's height), its second left or right (X at 0 or at the width); `c` is the centre.
-/// Anything else is the lower-left corner.
-fn work_zero(st: &Stock) -> (f64, f64) {
-    match st.zr.as_str() {
-        "lr" => (st.w, 0.0),
-        "ul" => (0.0, st.h),
-        "ur" => (st.w, st.h),
-        "c" => (st.w / 2.0, st.h / 2.0),
+/// Where the job's XY zero is on the drawing, from the stock frame: the text's X0 Y0 is this point. `xy_zero` names a corner of the
+/// stock, its first letter lower or upper (Y at 0 or at the stock's height), its second left or right (X at 0 or at the width); `c`
+/// is the centre. Anything else is the lower-left corner.
+fn work_zero(st: &StockFrame) -> (f64, f64) {
+    match st.xy_zero.as_str() {
+        "lr" => (st.width_mm, 0.0),
+        "ul" => (0.0, st.height_mm),
+        "ur" => (st.width_mm, st.height_mm),
+        "c" => (st.width_mm / 2.0, st.height_mm / 2.0),
         _ => (0.0, 0.0),
     }
 }
@@ -189,20 +258,12 @@ fn tool_in(comment: &str) -> Option<String> {
     Some(r.strip_prefix(':')?.trim().to_string())
 }
 
-/// Plays `lines` (the generator's G-code for `data`, in mm or inches, numbered or not).
-pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
+/// Builds a neutral [`ReplayContext`] from a project (core adapter).
+pub fn context_from_project(data: &ProjectData) -> ReplayContext {
     let machine = data.machine.clone().unwrap_or_default();
-    let (rapid, tsc) = (machine.rapid.max(1.0), machine.tsc);
-    let rates = machine.rates();
     let st = &data.stock;
-    let (ox, oy) = work_zero(st);
-    let zt = if st.zm == "top" { 0.0 } else { st.t - st.zh };
-    // seconds per unit of G4's P, as the controller reads it (the post's caps.dwell, a fact about the controller): Marlin in milliseconds;
-    // GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC in seconds
-    let p_secs = data.dwell_p_seconds();
-    // per operation: the labels of its tool, its second tool and its detail tool (which settings name them is the model's `ToolRoles`;
-    // which role a move has is replay's own reading of the names in the text, below)
-    let labels: Vec<(String, Option<String>, Option<String>)> = data
+    let dwell = data.dwell_unit();
+    let op_tools = data
         .ops
         .iter()
         .map(|o| {
@@ -210,14 +271,65 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
                 data.tools
                     .iter()
                     .find(|t| t.id == id)
-                    .map(|t| name_in_comment(&t.name))
+                    .map(|t| t.name.clone())
                     .unwrap_or_default()
             };
             let roles = o.p.roles();
+            OpTools {
+                main: name(roles.main),
+                second: roles.second.id().map(name),
+                detail: roles.detail.map(name),
+            }
+        })
+        .collect();
+    ReplayContext {
+        stock: StockFrame {
+            width_mm: st.w,
+            height_mm: st.h,
+            thickness_mm: st.t,
+            xy_zero: st.zr.clone(),
+            z_zero: st.zm.clone(),
+            z_height_mm: st.zh,
+        },
+        rapid_mm_min: machine.rapid,
+        tsc: machine.tsc,
+        rates: machine.rates(),
+        motion: machine.motion(),
+        dwell,
+        op_tools,
+    }
+}
+
+/// Plays `lines` (the generator's G-code for `data`, in mm or inches, numbered or not).
+pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
+    replay_with_context(lines, &context_from_project(data))
+}
+
+/// Plays `lines` back using only the neutral [`ReplayContext`], independent of `ProjectData`, `Machine`, `post`, and `toolpath`.
+pub fn replay_with_context(lines: &[String], ctx: &ReplayContext) -> Replay {
+    let (rapid, tsc) = (ctx.rapid_mm_min.max(1.0), ctx.tsc);
+    let rates = ctx.rates;
+    let st = &ctx.stock;
+    let (ox, oy) = work_zero(st);
+    let zt = if st.z_zero == "top" {
+        0.0
+    } else {
+        st.thickness_mm - st.z_height_mm
+    };
+    // seconds per unit of G4's P, as the controller reads it: milliseconds on Marlin, else seconds
+    let p_secs = match ctx.dwell {
+        Dwell::Milliseconds => 0.001,
+        Dwell::Seconds | Dwell::None => 1.0,
+    };
+    // per operation: the labels of its tool, its second tool and its detail tool as comments carry them
+    let labels: Vec<(String, Option<String>, Option<String>)> = ctx
+        .op_tools
+        .iter()
+        .map(|o| {
             (
-                name(roles.main),
-                roles.second.id().map(name),
-                roles.detail.map(name),
+                name_in_comment(&o.main),
+                o.second.as_deref().map(name_in_comment),
+                o.detail.as_deref().map(name_in_comment),
             )
         })
         .collect();
@@ -372,7 +484,7 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
             pos[2] = if to[2].is_nan() { 0.0 } else { to[2] };
         }
         let to = [to[0], to[1], if to[2].is_nan() { pos[2] } else { to[2] }];
-        // the tool of this move, told by the name in the text (its own mapping, not `ToolRole::tool_id`): the second tool of the
+        // the tool of this move, told by the name in the text (its own mapping, not `ToolRoles`): the second tool of the
         // operation (inlay floor, relief roughing) or its detail tool when the name is theirs and not the operation's tool's
         let det = labels
             .get(op)
@@ -474,7 +586,7 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
         }
     }
     // with an acceleration set, the moves take what the machine really needs
-    if let Some(m) = machine.motion() {
+    if let Some(m) = ctx.motion {
         crate::motion::retime(&mut r.moves, &m, tsc);
     }
     trim(&mut r.moves);
@@ -506,15 +618,13 @@ mod tests {
 
     #[test]
     fn the_work_zero_is_the_corner_the_stock_names() {
-        let mut st = Stock {
-            w: 300.0,
-            h: 200.0,
-            t: 12.0,
-            mat: "wood".into(),
-            cut: String::new(),
-            zr: String::new(),
-            zm: "top".into(),
-            zh: 0.0,
+        let mut st = StockFrame {
+            width_mm: 300.0,
+            height_mm: 200.0,
+            thickness_mm: 12.0,
+            xy_zero: String::new(),
+            z_zero: "top".into(),
+            z_height_mm: 0.0,
         };
         for (zr, want) in [
             ("ll", (0.0, 0.0)),
@@ -525,7 +635,7 @@ mod tests {
             ("", (0.0, 0.0)),
             ("xx", (0.0, 0.0)),
         ] {
-            st.zr = zr.into();
+            st.xy_zero = zr.into();
             assert_eq!(work_zero(&st), want, "{zr:?}");
         }
     }

@@ -27,8 +27,9 @@ ProjectData ──► toolpath::generate ──► Program (IR: events) ──�
 live in the zero-dependency workspace crate `patio-verify` (`crates/patio-verify/src/`), alongside the neutral program and move IR
 (`units`, `role`, `moves`, `motion`, `program`, `text`). They share no code with `toolpath`, `post`, or the `patiocnc-core` facade
 (not even a number parser or `serde`), so a mistake in the generator or a post cannot hide itself in the check or the 3D preview.
-`patiocnc-core` depends one-way on `patio-verify` and provides thin localized facades (`src/verify.rs`, `src/replay.rs`,
-`src/crosscheck.rs`, `src/moves.rs`, `src/program.rs`) plus project-level summary formatting (`src/summary.rs`). `crosscheck` gets
+`patiocnc-core` depends one-way on `patio-verify` and provides thin core facades (`src/verify.rs` binding `CoreI18n`,
+`src/replay.rs` adapting `ProjectData` to `ReplayContext`, and re-exports/adapters in `src/crosscheck.rs`, `src/moves.rs`,
+`src/program.rs`, `src/motion.rs`, and `src/role.rs`) plus project-level summary formatting (`src/summary.rs`). `crosscheck` gets
 the program's events from the neutral `program` IR, but pairs moves by order, never through the post's source map, which a broken
 post could get wrong. What the replay needs from the project (stock frame, machine limits, dwell unit, tool names) arrives as a
 neutral `ReplayContext`; the move record it builds, like the generator, is plain data in `moves`. Independence is enforced at two

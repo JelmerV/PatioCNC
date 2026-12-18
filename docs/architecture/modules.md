@@ -10,8 +10,8 @@ Zero external or workspace dependencies; enforced at compile time (`compile_fail
 | Module | Job |
 |---|---|
 | `units`, `role` | Neutral `Units` enum (`Metric`/`Imperial`) and `ToolRole` slot enum (`Main`/`Second`/`Detail`). |
-| `moves`, `motion` | Plain move records (`Move`, `OpRange`) and acceleration-aware retiming (`Motion`, `Rates`, `retime`, `retime_until`, `cap_speed`). |
-| `program` | Neutral IR between generator and post (`Program`, `Event`, `Meta`, `Xyz`, `Dir`, `ArcEvent`, `ToolChange`, `AtcAction`). |
+| `moves`, `motion` | Plain move record (`Move`) and acceleration-aware retiming (`Motion`, `Rates`, `retime`, `retime_until`, `cap_speed`). |
+| `program` | Neutral IR between generator and post (`Program`, `Event`, `Meta`, `Xyz`, `ArcTo`, `ToolRef`, `ToolUse`, `NumberFrom`, `CommentKind`, `DwellWhy`). |
 | `text` | Minimal `Translator` trait and pure-`std` `English` default (`ENGLISH`), so reader diagnostics localize in `patiocnc-core` without coupling `patio-verify` to `i18n`. |
 | `verify` | Independent final G-code parser, hazard detection, and ATC sequence verification (`read_with`, `read_until_with`, `trace_with`, `hazards_with`, `ReadBack`, `AtcCheck`, `Dwell`). |
 | `crosscheck` | Order-based motion cross-check comparing `verify` facts against `Program` events (`Checker`, `Tol`, `ON_CIRCLE`), never using the post's source map. |

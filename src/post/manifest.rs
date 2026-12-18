@@ -664,7 +664,16 @@ impl super::Post for Package {
         ctx: &super::PostCtx,
         guard: &mut dyn super::ArcGuard,
     ) -> Result<super::Rendered, PostError> {
-        self.render_program_guarded(prog, ctx, Some(guard))
+        self.render_program_guarded(prog, ctx, Some(guard), &|| false)
+    }
+    fn render_until(
+        &self,
+        prog: &crate::program::Program,
+        ctx: &super::PostCtx,
+        guard: Option<&mut dyn super::ArcGuard>,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<super::Rendered, PostError> {
+        self.render_program_guarded(prog, ctx, guard, stop)
     }
     fn writes_inches(&self) -> bool {
         self.builtin

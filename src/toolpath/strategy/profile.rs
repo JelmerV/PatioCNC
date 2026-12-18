@@ -3,8 +3,8 @@ use super::super::dressup::{corner_relief, corner_slow, Role};
 use super::super::geom::{off, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{
-    apply_starts, assign_manual_tabs, finish_pass, mk_jobs, mk_jobs_cancel, no_toolpath_reason,
-    run_jobs, start_points, tabs_on_size, Job, OpCtx,
+    apply_starts, assign_manual_tabs, finish_pass, mk_jobs_cancel, no_toolpath_reason, run_jobs,
+    start_points, tabs_on_size, FinishSteps, Job, OpCtx,
 };
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{
@@ -155,10 +155,12 @@ pub(super) fn emit_by_pass(
     closed: &[Path],
     open: &[Path],
     zs: &[f64],
-) {
+    cancel: &Cancel,
+) -> Result<(), GenError> {
     for &z in zs {
         let r = geo.r_at(-z);
-        let mut jb = mk_jobs(ctx, region, closed, open, r);
+        // each pass offsets the shapes again for the tool's width at its depth
+        let mut jb = mk_jobs_cancel(ctx, region, closed, open, r, cancel)?;
         if ctx.corners.is_some() {
             for j in &mut jb {
                 if corner_relief::cut_side(j.role).is_some() {
@@ -171,8 +173,9 @@ pub(super) fn emit_by_pass(
             .filter(|j| j.is_guard())
             .map(|j| j.p.clone())
             .collect();
-        run_jobs(b, ctx, &mut jb, region, &[z], &guard);
+        run_jobs(b, ctx, &mut jb, region, &[z], &guard, cancel)?;
     }
+    Ok(())
 }
 
 impl Strategy for Profile {
@@ -294,7 +297,7 @@ impl Strategy for Profile {
         prep: &Prepared,
         input: &OpInput,
         from: [f64; 3],
-        _cancel: &Cancel,
+        cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(pp) = prep.inner.downcast_ref::<ProfilePrep>() else {
             return Err(GenError::internal(
@@ -344,7 +347,8 @@ impl Strategy for Profile {
                 &ready.closed,
                 &ready.open,
                 &ready.zs,
-            );
+                cancel,
+            )?;
         } else {
             let mut jobs = ready.jobs.clone();
             let mut fin = ready.fin.clone();
@@ -361,16 +365,20 @@ impl Strategy for Profile {
                 &ready.region,
                 &ready.zs,
                 &guard,
-            );
+                cancel,
+            )?;
             finish_pass(
                 &mut b,
                 &ready.ctx,
                 &mut fin,
                 &ready.region,
-                &ready.fz,
-                ps.wall.finish.as_ref().is_some_and(|f| f.step.is_some()),
-                k,
-            );
+                FinishSteps {
+                    depths: &ready.fz,
+                    own: ps.wall.finish.as_ref().is_some_and(|f| f.step.is_some()),
+                    op: k,
+                },
+                cancel,
+            )?;
         }
         b.pause(op.common.pause.as_deref(), k, ready.ctx.sz);
         let (mut path, marks, lead_skipped, helix_skipped) = b.finish();

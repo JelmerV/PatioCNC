@@ -287,6 +287,20 @@ pub fn trace(lines: &[String]) -> Trace {
 
 /// Read the program written by a post described by `rb`, and tell `sink` what each line does ([`Fact`]).
 pub fn read(lines: &[String], rb: &ReadBack, sink: &mut dyn FnMut(&Fact)) -> Trace {
+    read_until(lines, rb, sink, &|| false).unwrap_or_default()
+}
+
+/// Lines [`read_until`] reads between two looks at its `stop` (well under a millisecond of reading).
+const STOP_EVERY: usize = 4096;
+
+/// [`read`] that gives up when `stop` says so (the caller's cancellation, asked every few thousand lines): `None` then, and
+/// `sink` has seen only the lines before.
+pub fn read_until(
+    lines: &[String],
+    rb: &ReadBack,
+    sink: &mut dyn FnMut(&Fact),
+    stop: &dyn Fn() -> bool,
+) -> Option<Trace> {
     let mut t = Trace::default();
     // one entry per kind of problem: the first line it happens on and how many lines have it
     let mut found: Vec<(&'static str, Found)> = Vec::new();
@@ -323,6 +337,9 @@ pub fn read(lines: &[String], rb: &ReadBack, sink: &mut dyn FnMut(&Fact)) -> Tra
     let mut w: Vec<(char, f64)> = Vec::with_capacity(16);
     let mut stripped = String::new();
     for (n, raw) in lines.iter().enumerate() {
+        if n % STOP_EVERY == 0 && stop() {
+            return None;
+        }
         let line_no = n + 1;
         let text = raw.as_str();
         // (the text of a comment may say anything, so only the part before one is looked at)
@@ -612,7 +629,7 @@ pub fn read(lines: &[String], rb: &ReadBack, sink: &mut dyn FnMut(&Fact)) -> Tra
     if spindle {
         flag("running", lines.len());
     }
-    t.finish(found)
+    Some(t.finish(found))
 }
 impl Trace {
     fn finish(mut self, found: Vec<(&'static str, Found)>) -> Trace {

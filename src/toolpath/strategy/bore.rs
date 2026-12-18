@@ -135,7 +135,7 @@ impl Strategy for Bore {
         &[OpKind::Bore]
     }
 
-    fn prepare(&self, input: &OpInput, _cancel: &Cancel) -> Result<Prepared, GenError> {
+    fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         let k = input.k;
         let pre = format!("Op {}: ", k + 1);
         let mut notes = Vec::new();
@@ -161,12 +161,15 @@ impl Strategy for Bore {
         let (mut odd, mut tight, mut narrow) = (0, 0, 0);
         // an identical circle drawn twice is one hole
         let mut seen = std::collections::HashSet::new();
-        for l in setup
+        for (i, l) in setup
             .mine
             .iter()
             .filter(|l| l.closed() && l.pts().len() / 2 > 2)
             .filter(|l| seen.insert(l.pts()))
+            .enumerate()
         {
+            // a circle fitted to each shape
+            cancel.check_every(i, 64)?;
             let Some((c, r)) = l
                 .is_circle()
                 .then(|| crate::shapes::fit_circle(l.pts(), ROUND_TOL))

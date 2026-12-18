@@ -152,11 +152,35 @@ pub fn fit_items_from(
     k: f64,
     max_sweep: f64,
 ) -> Vec<Fitted> {
+    fit_items_until(items, start, dec, k, max_sweep, &|| false).unwrap_or_default()
+}
+
+/// Steps of the fitter (an item passed over, or a point an arc is tried from) between two looks at the caller's `stop`.
+const STOP_EVERY: usize = 1024;
+
+/// [`fit_items_from`] that gives up when `stop` says so (the generator's cancellation, asked every [`STOP_EVERY`] steps, also
+/// inside one long run of cuts): `None` then.
+pub fn fit_items_until(
+    items: &[Item],
+    start: Option<[f64; 2]>,
+    dec: usize,
+    k: f64,
+    max_sweep: f64,
+    stop: &dyn Fn() -> bool,
+) -> Option<Vec<Fitted>> {
     let mut out = Vec::new();
     let mut pos: Option<[f64; 2]> = start;
     let mut run: Vec<[f64; 2]> = Vec::new();
     let mut i = 0;
+    let mut steps = 0usize;
+    let look = |steps: &mut usize| {
+        *steps += 1;
+        steps.is_multiple_of(STOP_EVERY) && stop()
+    };
     while i < items.len() {
+        if look(&mut steps) {
+            return None;
+        }
         // collect a run of plain cutting moves starting here
         run.clear();
         let mut run_from: Option<[f64; 2]> = None;
@@ -203,6 +227,9 @@ pub fn fit_items_from(
         // greedy: the longest arc from point `a`
         let mut a = 0;
         while a + 1 < pts.len() {
+            if look(&mut steps) {
+                return None;
+            }
             let mut best: Option<(usize, [f64; 2], bool)> = None;
             let mut b = a + 3;
             while b < pts.len() {
@@ -240,7 +267,7 @@ pub fn fit_items_from(
         i += run.len();
         pos = pts.last().copied();
     }
-    out
+    Some(out)
 }
 
 /// G-code text read into [`Item`]s and fitted, for the tests: a second way to the arcs of [`fit_items`], from the text instead of the
@@ -362,6 +389,39 @@ pub(crate) mod text {
 mod tests {
     use super::text::*;
     use super::*;
+
+    /// Fitting asked to stop gives up at its next look, also inside one long run of cuts; never asked, it fits what
+    /// `fit_items_from` does.
+    #[test]
+    fn fitting_gives_up_when_asked() {
+        // one run of 100 000 cuts round and round a circle of radius 10 (48 to a turn): thousands of arcs
+        let items: Vec<Item> = (1..=100_000)
+            .map(|i| {
+                let a = i as f64 / 48.0 * std::f64::consts::TAU;
+                Item::Cut {
+                    x: Some(fixed(10.0 * a.cos(), 3)),
+                    y: Some(fixed(10.0 * a.sin(), 3)),
+                    f: i == 1,
+                }
+            })
+            .collect();
+        let start = Some([10.0, 0.0]);
+        let whole = fit_items_from(&items, start, 3, 1.0, max_sweep(180.0));
+        assert!(whole.len() > 100);
+        let looks = std::cell::Cell::new(0);
+        let never = fit_items_until(&items, start, 3, 1.0, max_sweep(180.0), &|| {
+            looks.set(looks.get() + 1);
+            false
+        })
+        .unwrap();
+        assert_eq!(never.len(), whole.len());
+        assert!(never
+            .iter()
+            .zip(&whole)
+            .all(|(a, b)| (a.first, a.last, a.cw) == (b.first, b.last, b.cw)));
+        assert!(looks.get() > 2, "{} looks", looks.get());
+        assert!(fit_items_until(&items, start, 3, 1.0, max_sweep(180.0), &|| true).is_none());
+    }
 
     fn circle_lines(cx: f64, cy: f64, r: f64, n: usize) -> Vec<String> {
         let mut v = vec![

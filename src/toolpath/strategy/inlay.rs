@@ -359,7 +359,7 @@ impl Strategy for Inlay {
         prep: &Prepared,
         input: &OpInput,
         from: [f64; 3],
-        _cancel: &Cancel,
+        cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(ip) = prep.inner.downcast_ref::<InlayPrep>() else {
             return Err(GenError::internal(
@@ -406,6 +406,7 @@ impl Strategy for Inlay {
                 ));
                 for &z in &ready.flat_zs {
                     for j in jobs.iter_mut() {
+                        cancel.check()?;
                         cut(&mut b, &ready.flat_ctx, j, &[z], &[], &[]);
                     }
                 }
@@ -463,6 +464,7 @@ impl Strategy for Inlay {
                     .map(|j| j.p.clone())
                     .collect();
                 for j in jobs.iter_mut() {
+                    cancel.check()?;
                     cut(&mut b, &ready.flat_ctx, j, &ready.flat_zs, &guard, &[]);
                 }
             }

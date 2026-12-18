@@ -97,12 +97,19 @@ impl Read<'_> {
     }
 }
 
-/// Every line, read with the motion carried from line to line.
-fn read(lines: &[String]) -> Vec<Read<'_>> {
+/// Lines read between two looks at the caller's `stop` (well under a millisecond of reading).
+const STOP_EVERY: usize = 1024;
+
+/// Every line, read with the motion carried from line to line; `None` when `stop` says so (asked every [`STOP_EVERY`] lines).
+fn read<'a>(lines: &'a [String], stop: &dyn Fn() -> bool) -> Option<Vec<Read<'a>>> {
     let mut mode: Option<u8> = None;
     lines
         .iter()
-        .map(|l| {
+        .enumerate()
+        .map(|(n, l)| {
+            if n % STOP_EVERY == 0 && stop() {
+                return None;
+            }
             let w = words(l);
             for x in &w {
                 if x.0 == 'G' && (0.0..=3.0).contains(&x.2) && x.2.fract() == 0.0 {
@@ -115,7 +122,7 @@ fn read(lines: &[String]) -> Vec<Read<'_>> {
                 .iter()
                 .any(|x| x.0 == 'G' && (x.2 == 53.0 || x.2 == 28.0 || x.2 == 30.0));
             let motion = if axes && !other { mode } else { None };
-            Read { w, motion }
+            Some(Read { w, motion })
         })
         .collect()
 }
@@ -213,15 +220,33 @@ fn racked_tools(r: &[Read], out: &Output) -> Vec<(i64, Option<i64>, Option<Strin
 }
 
 pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> Vec<Row> {
+    describe_until(data, out, units, piece, &|| false).unwrap_or_default()
+}
+
+/// [`describe`] that gives up when `stop` says so (the generator's cancellation): `None` then. It reads the whole program, so it
+/// asks `stop` every few thousand lines.
+fn describe_until(
+    data: &ProjectData,
+    out: &Output,
+    units: Units,
+    piece: bool,
+    stop: &dyn Fn() -> bool,
+) -> Option<Vec<Row>> {
     let un = units.name();
     // numbered programs ("N120 G0 Z5") are read without their numbers
     let plain: Vec<String> = out
         .lines
         .iter()
-        .map(|x| strip_number(x).to_string())
-        .collect();
+        .enumerate()
+        .map(|(n, x)| {
+            if n % STOP_EVERY == 0 && stop() {
+                return None;
+            }
+            Some(strip_number(x).to_string())
+        })
+        .collect::<Option<_>>()?;
     let l = &plain;
-    let r = read(l);
+    let r = read(l, stop)?;
     let mut rows = Vec::new();
 
     // zero: the header comment says it, for the main piece and for a plug piece alike; a post that writes no comments: the project
@@ -285,6 +310,10 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
         rows.push(row(tr("Start"), t + ".", false));
     }
 
+    // each part below passes over the whole program again: a look at `stop` between them
+    if stop() {
+        return None;
+    }
     // Marlin without spindle control: the operator runs it
     if l.iter().any(|x| x.contains("Spindle: by hand")) {
         rows.push(row(tr("Spindle"), tr("Not run by the program: it stops (M0) to ask you to start it at the speed shown, and again before a tool change and at the end to stop it. There is no work coordinate system: jog to the zero of the job and set it with G92 X0 Y0 Z0 first.").to_string(), true));
@@ -296,6 +325,9 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
         rows.push(row(tr("Spindle"), tr("Stays off: the pen draws. Put the paper under it, set Z0 on the paper's surface, and make sure the pen is held so that it can lift and lower by Z alone.").to_string(), false));
     }
 
+    if stop() {
+        return None;
+    }
     // tools: the names from the operations, and where the program stops for a change
     let mut names: Vec<String> = Vec::new();
     if !piece {
@@ -421,6 +453,9 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
         rows.push(row(tr("Tool rack"), tr_f("The machine changes the tools itself and applies each tool's length offset (G43 H). Before you start, check that every tool is in its slot and its length is measured into its offset ({slots}): every depth after a tool change depends on it.", &[("slots", &slots)]), true));
     }
 
+    if stop() {
+        return None;
+    }
     // pauses the operator asked for (a tool change has its own row); a post that writes no comments writes a bare M0
     let mut pauses: Vec<String> = l
         .iter()
@@ -450,6 +485,9 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
         rows.push(row(tr("Pauses"), text, false));
     }
 
+    if stop() {
+        return None;
+    }
     // how deep, how much, how long
     let deepest = r
         .iter()
@@ -593,18 +631,31 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
         }
     }
 
-    rows
+    Some(rows)
 }
 
 /// Writes the summary at the top of the program as comments, so whoever opens the file at the machine reads what it will do. The rows
 /// are the ones of the "What this will do" box, in plain ASCII without brackets and wrapped to short lines. Nothing else in the
 /// program changes (the comments are ignored by every sender and by the 3D replay).
 pub fn add_header(out: &mut Output, data: &ProjectData, units: Units, piece: bool) {
+    add_header_until(out, data, units, piece, &|| false);
+}
+
+/// [`add_header`] that gives up when `stop` says so (the generator's cancellation), leaving `out` as it was: false then.
+pub(crate) fn add_header_until(
+    out: &mut Output,
+    data: &ProjectData,
+    units: Units,
+    piece: bool,
+    stop: &dyn Fn() -> bool,
+) -> bool {
     if out.comments == crate::post::CommentStyle::None {
-        return;
+        return true;
     }
     // always in English: the file may be read at a machine set to any language, and a G-code comment is plain ASCII
-    let rows = crate::i18n::english(|| describe(data, out, units, piece));
+    let Some(rows) = crate::i18n::english(|| describe_until(data, out, units, piece, stop)) else {
+        return false;
+    };
     let mut head = vec!["(Summary, written by PatioCNC)".to_string()];
     for r in &rows {
         let text: String = crate::toolpath::tool_label(
@@ -659,6 +710,7 @@ pub fn add_header(out: &mut Output, data: &ProjectData, units: Units, piece: boo
     if numbered {
         out.lines = crate::toolpath::number_lines(std::mem::take(&mut out.lines));
     }
+    true
 }
 
 #[cfg(test)]
@@ -675,6 +727,47 @@ mod tests {
     }
     fn get<'a>(r: &'a [Row], l: &str) -> Option<&'a Row> {
         r.iter().find(|x| x.label == l)
+    }
+
+    /// The header given up on (the generation cancelled) leaves the program as it was; never asked to stop, it is `add_header`'s.
+    #[test]
+    fn a_header_given_up_on_leaves_the_program_alone() {
+        let d = load_project(include_str!(
+            "../tests/data/two_ops_toolchange.project.json"
+        ))
+        .unwrap()
+        .data;
+        let out = generate(&d, Units::Metric).unwrap();
+        let mut whole = out.clone();
+        add_header(&mut whole, &d, Units::Metric, false);
+        let mut never = out.clone();
+        assert!(add_header_until(
+            &mut never,
+            &d,
+            Units::Metric,
+            false,
+            &|| false
+        ));
+        assert_eq!(never.lines, whole.lines);
+        assert_eq!(never.source, whole.source);
+        // stopped at each look it makes: before the reading, and between the parts of the summary
+        for after in 0..5 {
+            let looks = std::cell::Cell::new(0);
+            let mut part = out.clone();
+            let stop = || {
+                looks.set(looks.get() + 1);
+                looks.get() > after
+            };
+            assert!(!add_header_until(
+                &mut part,
+                &d,
+                Units::Metric,
+                false,
+                &stop
+            ));
+            assert_eq!(part.lines, out.lines, "stopped after {after} looks");
+            assert_eq!(part.source, out.source);
+        }
     }
 
     #[test]

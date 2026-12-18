@@ -562,7 +562,7 @@ impl Strategy for Relief {
         prep: &Prepared,
         input: &OpInput,
         from: [f64; 3],
-        _cancel: &Cancel,
+        cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(rp) = prep.inner.downcast_ref::<ReliefPrep>() else {
             return Err(GenError::internal(
@@ -596,6 +596,7 @@ impl Strategy for Relief {
             ));
             let mut first = true;
             for (li, layer) in rough.layers.iter().enumerate() {
+                cancel.check()?;
                 let z = layer.z;
                 b.pn = (li + 1) as u32;
                 for &(a, bpt, linked, drop) in &layer.moves {
@@ -701,6 +702,7 @@ impl Strategy for Relief {
                     ));
                 }
                 for (li, line) in lines.iter().enumerate() {
+                    cancel.check_every(li, 64)?;
                     count += 1;
                     b.pn = layers + count;
                     if li % 2 == 1 {
@@ -769,6 +771,7 @@ impl Strategy for Relief {
             let mut n = 0u32;
             let mut first = true;
             for (ri, row) in det.rows.iter().enumerate() {
+                cancel.check_every(ri, 64)?;
                 if ri % 2 == 1 {
                     for seg in row.iter().rev() {
                         n += 1;

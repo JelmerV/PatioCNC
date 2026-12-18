@@ -152,7 +152,7 @@ impl Strategy for Draw {
         prep: &Prepared,
         input: &OpInput,
         from: [f64; 3],
-        _cancel: &Cancel,
+        cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(dp) = prep.inner.downcast_ref::<DrawPrep>() else {
             return Err(GenError::internal(
@@ -214,7 +214,11 @@ impl Strategy for Draw {
                 b.op_comment(format!("Repeat {} of {}", rep + 1, reps));
             }
             let mut todo = strokes.clone();
+            let mut picked = 0usize;
             while !todo.is_empty() {
+                // each pick looks at every point of every stroke left
+                cancel.check_every(picked, 16)?;
+                picked += 1;
                 // the stroke whose start (or end, for an open path; or any corner, for a closed one) is nearest the pen
                 let d2 = |a: [f64; 2]| (a[0] - here[0]).powi(2) + (a[1] - here[1]).powi(2);
                 let mut best = (f64::MAX, 0usize, 0usize, false); // distance, stroke, start vertex, reversed

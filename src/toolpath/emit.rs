@@ -438,13 +438,15 @@ impl Em {
         self.stop_for_change(running, ran);
     }
     /// Emits one operation's `OpPath` into events and moves, applying every modal rule, tool change,
-    /// trochoidal loop range (`MoveKind::Loop`) and operator stop.
+    /// trochoidal loop range (`MoveKind::Loop`) and operator stop. Checks `cancel` every [`EMIT_CHECK_EVERY`] items: a cancelled
+    /// emission stops with the program half written, for the caller to drop.
     pub(super) fn emit_op(
         &mut self,
         ts: &mut ToolSt,
         path: &super::oppath::OpPath,
         tools: &super::strategy::ResolvedTools,
-    ) {
+        cancel: &super::oppath::Cancel,
+    ) -> Result<(), super::oppath::GenError> {
         use super::oppath::{Item, MoveKind};
         self.ev.reserve(path.items.len());
         self.moves.reserve(path.items.len());
@@ -454,7 +456,8 @@ impl Em {
                 this.troch.push((from, this.ev.len()));
             }
         };
-        for item in &path.items {
+        for (i, item) in path.items.iter().enumerate() {
+            cancel.check_every(i, EMIT_CHECK_EVERY)?;
             let is_loop = matches!(item, Item::Move(seg) if seg.kind == MoveKind::Loop);
             if is_loop && loop_start.is_none() {
                 let floor = self.troch.last().map_or(0, |r| r.1);
@@ -524,8 +527,12 @@ impl Em {
         close_loop(self, &mut loop_start);
         self.role = ToolRole::Main;
         self.lap = false;
+        Ok(())
     }
 }
+
+/// Items of an operation's path the emitter writes between two looks at the cancellation (about a millisecond of work).
+const EMIT_CHECK_EVERY: usize = 8192;
 
 pub(crate) fn zero_offsets(st: &Stock) -> (f64, f64) {
     st.work_zero_xy()

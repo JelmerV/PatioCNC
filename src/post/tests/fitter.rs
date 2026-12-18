@@ -63,3 +63,49 @@ fn a_range_starts_from_where_the_program_has_the_tool() {
     q.meta.troch = vec![(first - 2, first + 48)];
     assert_eq!(render(Dialect::Grbl, &q).lines, r.lines);
 }
+
+/// A render asked to stop (the generator's cancellation) gives up with an error at its next look, in the arc plan as in the
+/// text, every few thousand events; one never asked writes exactly what `render` does.
+#[test]
+fn a_render_gives_up_when_asked_and_otherwise_writes_the_same_text() {
+    let (base, first) = circle_program();
+    // 200 circles: about ten thousand events, so the engine looks more than once in each loop
+    let mut p = base.clone();
+    let circle = base.events[first - 1..first + 48].to_vec();
+    for _ in 0..200 {
+        p.events.splice(first..first, circle.iter().cloned());
+    }
+    let on = props(&[(ARCS, PropValue::Bool(true))]);
+    let ctx = PostCtx {
+        machine: &MACHINE,
+        props: &on,
+        safe_z: 5.0,
+    };
+    let pkg = builtin(Dialect::Grbl);
+    let whole = render_props(pkg, &p, &on);
+    let looks = std::cell::Cell::new(0);
+    let never = pkg
+        .render_until(&p, &ctx, None, &|| {
+            looks.set(looks.get() + 1);
+            false
+        })
+        .unwrap();
+    assert_eq!(never.lines, whole.lines);
+    assert_eq!(never.source, whole.source);
+    // the arc plan looks once every few thousand events, and so does the writing of the text
+    let all = looks.get();
+    assert!(all >= 4, "{all} looks");
+    // stopped at any of them
+    for after in 0..all {
+        let looks = std::cell::Cell::new(0);
+        let stop = || {
+            looks.set(looks.get() + 1);
+            looks.get() > after
+        };
+        assert!(
+            pkg.render_until(&p, &ctx, None, &stop).is_err(),
+            "stopped after {after} looks"
+        );
+        assert_eq!(looks.get(), after + 1);
+    }
+}

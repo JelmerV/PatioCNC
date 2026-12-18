@@ -416,14 +416,13 @@ pub(super) fn plan_and_emit(
         } else {
             cache.record_plan_run();
             // a failed or cancelled plan is returned before it could be memoised, and so is one that finished after the cancellation
-            let p = Arc::new(
-                strat
-                    .plan(&prep, &op.input, from, cancel)
-                    .map_err(|e| e.for_op(k, id))?,
-            );
+            let r = strat.plan(&prep, &op.input, from, cancel);
+            // a plan that ends after the cancellation, failed or not, is the cancellation's: an inner loop that stopped early may
+            // report a failure it would not have had
             if cancel.is_cancelled() {
                 return Err(GenError::Cancelled);
             }
+            let p = Arc::new(r.map_err(|e| e.for_op(k, id))?);
             cache.insert_plan(op.key, op.plan_key, from, Arc::clone(&p));
             p
         };
@@ -463,7 +462,7 @@ pub(super) fn plan_and_emit(
         }
         out.marks.extend(planned.marks.iter().cloned());
         let move_start = e.moves.len();
-        e.emit_op(&mut out.ts, &planned.path, &planned.tools);
+        e.emit_op(&mut out.ts, &planned.path, &planned.tools, cancel)?;
         if guarded {
             strategy::vcarve::validate_emitted_moves(
                 &e.moves[move_start..],
@@ -592,6 +591,7 @@ pub(super) fn render(
     to: Target,
     arc_ctxs: Vec<Option<strategy::vcarve::VCarveOpArcCtx>>,
     notes: &mut Vec<Note>,
+    cancel: &Cancel,
 ) -> Result<Rendered, GenError> {
     let Target { post, props, .. } = to;
     let machine = &job.machine;
@@ -600,17 +600,22 @@ pub(super) fn render(
         props,
         safe_z: job.data.job.safe,
     };
+    // the engine looks at the cancellation every few thousand events; a render it stopped is an error only the flag explains
+    let stop = || cancel.is_cancelled();
     let r = if arc_ctxs.iter().any(Option::is_some) {
         // the same work offsets the emitter wrote the program in (`new_emitter`)
         let st = &job.data.stock;
         let (ox, oy) = zero_offsets(st);
         let zt = st.top_z();
         let mut guard = strategy::vcarve::VCarveArcGuard::new(ox, oy, zt, arc_ctxs);
-        post.render_guarded(program, &ctx, &mut guard)
+        post.render_until(program, &ctx, Some(&mut guard), &stop)
     } else {
-        post.render(program, &ctx)
+        post.render_until(program, &ctx, None, &stop)
     }
     .map_err(|e| {
+        if cancel.flag().load(std::sync::atomic::Ordering::Relaxed) {
+            return GenError::Cancelled;
+        }
         GenError::from(
             Note::error(NoteCode::PostRender, e.to_string()).post_file(e.file.clone(), e.line),
         )
@@ -647,37 +652,32 @@ pub(super) fn verify(
     program: &Program,
     text: &Rendered,
     to: Target,
+    cancel: &Cancel,
 ) -> Result<Vec<Note>, GenError> {
     let Target { post, props, units } = to;
-    super::readback::read_back(
-        program,
-        &text.lines,
-        &text.source,
-        text.numbered,
-        post,
-        props,
-        units,
-    )
+    super::readback::read_back(program, text, post, props, units, cancel)
 }
 
 /// Stage 8: with an acceleration set, the moves take what the machine really needs (the waits for the spindle stay as they were).
-/// Returns the total and cutting time in minutes.
+/// Returns the total and cutting time in minutes; a cancelled retiming leaves the moves half retimed, for the caller to drop.
 pub(super) fn retime(
     moves: &mut [Move],
     machine: &Machine,
     time: f64,
     cut_time: f64,
-) -> (f64, f64) {
+    cancel: &Cancel,
+) -> Result<(f64, f64), GenError> {
     let Some(m) = machine.motion() else {
-        return (time, cut_time);
+        return Ok((time, cut_time));
     };
     let before: f64 = moves.iter().map(|mv| mv.dt).sum();
-    let after = crate::motion::retime(moves, &m, machine.tsc);
+    let after = crate::motion::retime_until(moves, &m, machine.tsc, &|| cancel.is_cancelled())
+        .ok_or(GenError::Cancelled)?;
     // only the change is added: `time + after - before` rounds differently in the last bit, and the estimate must not move
-    (
+    Ok((
         time + (after - before),
         moves.iter().filter(|mv| mv.cut).map(|mv| mv.dt).sum(),
-    )
+    ))
 }
 
 #[cfg(test)]
@@ -743,15 +743,21 @@ mod tests {
         let before: f64 = base.iter().map(|m| m.dt).sum();
         let time = waits + before;
         let mut moves = base.clone();
-        let (t, cut) = retime(&mut moves, &machine, time, 0.0);
+        let (t, cut) = retime(&mut moves, &machine, time, 0.0, &Cancel::never()).unwrap();
         let after: f64 = moves.iter().map(|m| m.dt).sum();
         assert!(after > before, "acceleration must slow these moves down");
         assert_eq!(t.to_bits(), (time + (after - before)).to_bits());
         assert_eq!(cut.to_bits(), (moves[1].dt + moves[2].dt).to_bits());
         let mut plain = base.clone();
         assert_eq!(
-            retime(&mut plain, &Machine::default(), time, 0.25),
-            (time, 0.25),
+            retime(
+                &mut plain,
+                &Machine::default(),
+                time,
+                0.25,
+                &Cancel::never()
+            ),
+            Ok((time, 0.25)),
             "no acceleration: the times stay"
         );
     }
@@ -810,6 +816,61 @@ mod tests {
         assert!(ops[0].prep.is_ok() && ops[1].prep.is_err() && ops[2].prep.is_err());
         let mut started = start_program(&job, to, Vec::new());
         assert!(plan_and_emit(&mut started.em, ops, &cache, &Cancel::never()).is_err());
+    }
+
+    /// Profile, but its plan sets the cancel flag as it ends and returns its complete plan, or (`fail`) a failure.
+    struct CancelsWhilePlanning {
+        fail: bool,
+    }
+    static PLAN_THEN_CANCEL: CancelsWhilePlanning = CancelsWhilePlanning { fail: false };
+    static FAIL_THEN_CANCEL: CancelsWhilePlanning = CancelsWhilePlanning { fail: true };
+    impl Strategy for CancelsWhilePlanning {
+        fn kinds(&self) -> &'static [OpKind] {
+            &[]
+        }
+        fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
+            strategy::find(OpKind::Outside, 0)?.prepare(input, cancel)
+        }
+        fn plan(
+            &self,
+            prep: &Prepared,
+            input: &OpInput,
+            from: [f64; 3],
+            cancel: &Cancel,
+        ) -> Result<super::super::strategy::Planned, GenError> {
+            let r = strategy::find(OpKind::Outside, 0)?.plan(prep, input, from, &Cancel::never());
+            cancel.cancel();
+            if self.fail {
+                Err(GenError::internal("stopped early"))
+            } else {
+                r
+            }
+        }
+    }
+
+    /// A plan that ends after the cancellation is not memoised, even complete, and one that fails then is the cancellation.
+    #[test]
+    fn a_plan_that_ends_after_the_cancellation_is_not_kept() {
+        let d = project();
+        let post = crate::post::for_machine(&Machine::default()).unwrap();
+        let props = Props::new();
+        let to = Target {
+            post: &*post,
+            props: &props,
+            units: Units::Metric,
+        };
+        for fake in [&PLAN_THEN_CANCEL, &FAIL_THEN_CANCEL] {
+            let cache = Cache::new();
+            let job = resolve_job(&d, Units::Metric, &*post, &Cancel::never()).unwrap();
+            let mut ops = prepare_ops(&job, Units::Metric, &cache, &Cancel::never()).unwrap();
+            ops[0].strategy = Ok(fake);
+            let mut started = start_program(&job, to, Vec::new());
+            let cancel = Cancel::new();
+            let r = plan_and_emit(&mut started.em, ops, &cache, &cancel);
+            assert!(matches!(r, Err(GenError::Cancelled)), "fail: {}", fake.fail);
+            let s = cache.stats();
+            assert_eq!((s.plan_runs, s.plan_entries), (1, 0), "{s:?}");
+        }
     }
 
     #[test]

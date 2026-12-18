@@ -649,6 +649,15 @@ impl ProjectData {
     }
     /// Seconds per unit of a dwell's `P` word, as the controller reads it (the post's `caps.dwell`): 0.001 for a controller that reads
     /// milliseconds (Marlin), else 1. A fact about the controller for the 3D replay, which reads the text on its own.
+    /// The unit of `G4 P` on this project's controller, named for the independent reader (`Dwell::None` when it cannot dwell).
+    pub fn dwell_unit(&self) -> crate::verify::Dwell {
+        use crate::post::DwellUnit;
+        match self.post_caps().dwell {
+            DwellUnit::Seconds => crate::verify::Dwell::Seconds,
+            DwellUnit::Milliseconds => crate::verify::Dwell::Milliseconds,
+            DwellUnit::None => crate::verify::Dwell::None,
+        }
+    }
     pub fn dwell_p_seconds(&self) -> f64 {
         if self.post_caps().dwell == crate::post::DwellUnit::Milliseconds {
             0.001

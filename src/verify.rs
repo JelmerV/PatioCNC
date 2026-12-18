@@ -24,8 +24,10 @@ pub trait Translator: Sync {
     fn tr_f(&self, s: &'static str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
         fill(self.tr(s), args)
     }
+    /// The default picks the English form and looks it up with [`Translator::tr`], like `tr_f`; a language with more plural
+    /// forms overrides it.
     fn tr_n(&self, n: u64, one: &'static str, other: &'static str) -> String {
-        fill(if n == 1 { one } else { other }, &[("n", &n)])
+        fill(self.tr(if n == 1 { one } else { other }), &[("n", &n)])
     }
 }
 
@@ -772,9 +774,9 @@ pub struct AtcExpect {
 ///
 /// "Right before an `M6`": since the last move line, spindle start or stop for the operator. The first failure is the error
 /// ([`AtcCheck::finish`]); the checks go on, so that [`AtcCheck::failures`] lists every one (for tests).
-pub struct AtcCheck {
+pub struct AtcCheck<'t> {
     exp: AtcExpect,
-    tr: &'static dyn Translator,
+    tr: &'t dyn Translator,
     spindle: Option<usize>,
     tool: Option<(f64, usize)>,
     changes: usize,
@@ -791,12 +793,15 @@ pub struct AtcCheck {
     fails: Vec<Failure>,
 }
 
-impl AtcCheck {
-    pub fn new(exp: AtcExpect) -> AtcCheck {
+impl AtcCheck<'static> {
+    pub fn new(exp: AtcExpect) -> Self {
         Self::new_with(exp, &CORE_I18N)
     }
+}
 
-    pub fn new_with(exp: AtcExpect, tr: &'static dyn Translator) -> AtcCheck {
+impl<'t> AtcCheck<'t> {
+    /// [`AtcCheck::new`] with the failure texts in `tr`'s language; `tr` may be built at run time (a loaded locale table).
+    pub fn new_with(exp: AtcExpect, tr: &'t dyn Translator) -> Self {
         AtcCheck {
             exp,
             tr,

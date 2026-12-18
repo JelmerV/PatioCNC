@@ -10,11 +10,23 @@ fn lower(c: &Contour, tol: f64) -> Lowered {
     c.lower(tol, LowerLimits::default(), NONE).unwrap()
 }
 
+/// Distance to a segment, written here so the oracle does not share the implementation's.
+fn oracle_seg_dist(p: Pt, a: Pt, b: Pt) -> f64 {
+    let (ux, uy) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = ux * ux + uy * uy;
+    let t = if l2 > 0.0 {
+        (((p[0] - a[0]) * ux + (p[1] - a[1]) * uy) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (p[0] - a[0] - t * ux).hypot(p[1] - a[1] - t * uy)
+}
+
 fn poly_dist(p: Pt, l: &Lowered) -> f64 {
     let n = l.pts.len();
     let segs = if l.closed { n } else { n - 1 };
     (0..segs)
-        .map(|k| seg_dist(p, l.pts[k], l.pts[(k + 1) % n]))
+        .map(|k| oracle_seg_dist(p, l.pts[k], l.pts[(k + 1) % n]))
         .fold(f64::MAX, f64::min)
 }
 
@@ -170,7 +182,7 @@ fn ends_nodes_and_closure_are_exact() {
 
 #[test]
 fn arcs_use_the_sagitta_step() {
-    // r = 10, quarter turn, tol 0.01: step 2 acos(0.999) = 0.0894 rad, so 18 chords.
+    // r = 10, quarter turn, tol 0.01: step 4 asin(sqrt(0.0005)) = 0.0894 rad, so 18 chords.
     let c = Contour::new([10.0, 0.0]).arc([0.0, 10.0], (FRAC_PI_2 / 4.0).tan());
     let l = lower(&c, 0.01);
     assert_eq!(l.pts.len(), 19);
@@ -308,9 +320,19 @@ fn collapsed_results_are_refused() {
     }
     let short = Contour::new([0.0, 0.0]).line([0.0004, 0.0]);
     assert_eq!(lower(&short, 0.001).to_kernel(), Err(LowerError::Collapsed));
-    // Three points on a line: closed, but no area.
-    let flat = Contour::from_kernel(&[0, 0, 5, 0, 10, 0], true).unwrap();
+    // Points on one line: closed, but no extent across it.
+    let flat = Contour::from_kernel(&[0, 0, 5, 0, 10, 0, 3, 0], true).unwrap();
     assert_eq!(lower(&flat, 0.001).to_kernel(), Err(LowerError::Collapsed));
+    // A mirror-symmetric figure eight: zero net area, but a real 30 mm shape. Kept.
+    let eight = Contour::new([0.0, 0.0])
+        .cubic([20.0, 20.0], [20.0, -20.0], [0.0, 0.0])
+        .cubic([-20.0, 20.0], [-20.0, -20.0], [0.0, 0.0])
+        .close()
+        .unwrap();
+    let (k, _) = lower(&eight, 0.005).to_kernel().unwrap();
+    assert!(k.len() > 100);
+    let legacy = Contour::from_kernel(&k, true).unwrap();
+    assert_eq!(lower(&legacy, 0.001).to_kernel().unwrap().0, k);
     assert_eq!(
         Contour::from_kernel(&[0, 0, 5], false),
         Err(CurveError::OddCoordinates)

@@ -1,5 +1,6 @@
 //! Certified lowering (native curves plan, CV1b): a validated contour becomes a polyline in mm
-//! whose Hausdorff distance from the curve is proven to be at most the requested tolerance, and
+//! whose Hausdorff distance from the curve is at most the requested tolerance (geometric part
+//! proven, floating-point allowance included), and
 //! then, once, integer points in 1/1000 mm for the polygon kernel.
 //!
 //! Bounds used, each one-sided and conservative:
@@ -54,7 +55,7 @@ pub enum LowerError {
     TooMuchWork,
     Cancelled,
     /// Rounding to the kernel grid left too little: an open contour of one point, or a closed
-    /// one of fewer than three points or no area. Refused, never handed on as a degenerate ring.
+    /// one of fewer than three points or with every point on one line. Refused, never handed on as a degenerate ring.
     Collapsed,
 }
 
@@ -89,14 +90,15 @@ pub struct Lowered {
     /// arclength anchors map onto the polyline exactly. A closed contour's last segment ends on
     /// point 0.
     pub seg_start: Vec<usize>,
-    /// Proven bound on the distance between the curve and the polyline, in mm, rounding included.
+    /// Bound on the distance between the curve and the polyline, in mm: the geometric part is
+    /// proven, the floating-point allowance is included.
     pub max_err_mm: f64,
 }
 
 impl Lowered {
     /// Round once to the kernel grid (1/1000 mm) as a flat `x, y, x, y, …` list, dropping
     /// consecutive duplicates that rounding creates (node indices are not kept by this view). The
-    /// returned bound adds [`QUANT_ERR_MM`] to [`Lowered::max_err_mm`]. A result that collapsed
+    /// returned bound (mm) adds [`QUANT_ERR_MM`] to [`Lowered::max_err_mm`]. A result that collapsed
     /// (see [`LowerError::Collapsed`]) is refused.
     pub fn to_kernel(&self) -> Result<(Vec<i64>, f64), LowerError> {
         let mut out: Vec<i64> = Vec::with_capacity(self.pts.len() * 2);
@@ -120,16 +122,17 @@ impl Lowered {
             out.truncate(out.len() - 2);
         }
         let n = out.len() / 2;
+        // Collapse means no extent left: too few points, or (closed) every point on one line. A
+        // self-crossing ring whose lobes cancel (a figure eight) has zero net area but is not
+        // collapsed; topology belongs to the kernel boundary (CV3a).
         let collapsed = if self.closed {
-            // Twice the area, exactly, in i128.
-            let area2: i128 = (0..n)
-                .map(|k| {
-                    let j = (k + 1) % n;
-                    out[2 * k] as i128 * out[2 * j + 1] as i128
-                        - out[2 * j] as i128 * out[2 * k + 1] as i128
+            n < 3 || {
+                let (x0, y0) = (out[0] as i128, out[1] as i128);
+                let (dx, dy) = (out[2] as i128 - x0, out[3] as i128 - y0);
+                (2..n).all(|k| {
+                    dx * (out[2 * k + 1] as i128 - y0) - dy * (out[2 * k] as i128 - x0) == 0
                 })
-                .sum();
-            n < 3 || area2 == 0
+            }
         } else {
             n < 2
         };
@@ -275,7 +278,11 @@ fn lower_arc(w: &mut Writer, from: Pt, to: Pt, b: f64, tol: f64) -> Result<(), L
     if n > w.limits.max_points as f64 {
         return Err(LowerError::TooMuchWork);
     }
-    let n = n as usize;
+    let mut n = n as usize;
+    // The rounded step may leave the sagitta a few ulps over; one more chord fixes that.
+    if n < usize::MAX && 2.0 * g.radius * (g.sweep / n as f64 / 4.0).sin().powi(2) > tol {
+        n += 1;
+    }
     let d = g.sweep / n as f64;
     for k in 1..n {
         let a = g.a0 + d * k as f64;
@@ -301,7 +308,7 @@ pub(crate) fn seg_dist(p: Pt, a: Pt, b: Pt) -> f64 {
     dist(p, lerp(a, b, t))
 }
 
-/// Proven bound on the Hausdorff distance between a cubic and its chord segment.
+/// Bound on the Hausdorff distance between a cubic and its chord segment (proven, before rounding).
 pub(crate) fn cubic_flatness(p: [Pt; 4]) -> f64 {
     seg_dist(p[1], p[0], p[3]).max(seg_dist(p[2], p[0], p[3]))
 }

@@ -78,7 +78,9 @@ pub const fn section(s: Setting) -> Section {
         S::Preset => X::Header,
         S::Shapes | S::Layers | S::Piece | S::PieceStock => X::Shapes,
         S::Tool | S::Tool2 | S::Rest | S::Custom | S::Custom2 => X::Tool,
-        S::Depth | S::PassDepth | S::Flat | S::FlatPass | S::Lift | S::FinishPass => X::Depth,
+        S::Depth | S::PassDepth | S::Flat | S::FlatPass | S::Lift | S::FinishPass | S::Overrun => {
+            X::Depth
+        }
         S::Dir
         | S::Corners
         | S::WallLeave
@@ -93,6 +95,7 @@ pub const fn section(s: Setting) -> Section {
         | S::Repeat
         | S::Dwell
         | S::BoreAngle
+        | S::ChamferSide
         | S::Rough
         | S::RoughStepover
         | S::RoughLeave
@@ -228,12 +231,14 @@ mod tests {
                     S::FlatPass,
                     S::Lift,
                     S::FinishPass,
+                    S::Overrun,
                 ],
             ),
             (
                 X::Path,
                 &[
                     S::Dir,
+                    S::ChamferSide,
                     S::Corners,
                     S::WallLeave,
                     S::Fit,

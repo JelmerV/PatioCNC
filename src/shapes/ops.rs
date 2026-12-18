@@ -317,6 +317,8 @@ pub fn default_op_params(tool: &str) -> OpParams {
         preset: None,
         layers: vec![],
         flute: None,
+        side: None,
+        overrun: None,
     }
 }
 
@@ -339,6 +341,10 @@ pub fn tool_missing(d: &ProjectData, kind: OpKind) -> Option<&'static str> {
     } else if kind == OpKind::Bore {
         if !d.tools.iter().any(|t| kind.tool_fits(t)) {
             return Some(tr("There is no flat end mill in the tool list, and Bore needs one. Add one in Manage tools, or use Drill or Pocket."));
+        }
+    } else if kind == OpKind::Chamfer {
+        if !d.tools.iter().any(|t| kind.tool_fits(t)) {
+            return Some(tr("There is no V-bit in the tool list, and Chamfer needs one. Add one in Manage tools."));
         }
     } else if pens == d.tools.len() {
         return Some(tr("The tool list has only pens, and a pen can only draw. Use Draw for it, or switch to a library with cutters (File → Tool library)."));
@@ -440,6 +446,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         | OpKind::VCarve
         | OpKind::Drill
         | OpKind::Bore
+        | OpKind::Chamfer
         | OpKind::Draw
         | OpKind::Flute => kind,
         _ => {
@@ -516,6 +523,34 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         p.rest = None;
         p.flat = None;
         p.helix = false;
+    }
+    if kind == OpKind::Chamfer {
+        // a cone tool, the widest angle there is (a 90° V-bit cuts the usual 45° chamfer); a 1 mm chamfer on the outside, its overrun
+        // automatic, and nothing that belongs to a profile or a pocket
+        if !d.tools.iter().any(|t| t.id == p.tool && kind.tool_fits(t)) {
+            if let Some(t) = d
+                .tools
+                .iter()
+                .filter(|t| kind.tool_fits(t))
+                .max_by(|a, b| a.angle.total_cmp(&b.angle))
+            {
+                p.tool = t.id.clone();
+            }
+        }
+        if base_kind != OpKind::Chamfer {
+            p.depth = 1.0;
+            p.pass_depth = None;
+            p.side = None;
+            p.overrun = None;
+        }
+        p.tabs = false;
+        p.lead = None;
+        p.tool2 = None;
+        p.rest = None;
+        p.flat = None;
+        p.helix = false;
+        p.w_leave = None;
+        p.corners = None;
     }
     if kind == OpKind::Flute {
         // a V-bit or a ball nose shapes a flute; the default flute tapers in and out smoothly

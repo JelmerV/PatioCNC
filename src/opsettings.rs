@@ -80,6 +80,7 @@ pub enum KindSettings {
     /// Inlay pocket and inlay plug.
     Inlay(Box<CommonCutSettings>, Box<InlaySettings>),
     Bore(Box<CommonCutSettings>, BoreSettings),
+    Chamfer(Box<CommonCutSettings>, ChamferSettings),
     Relief(Box<ReliefSettings>),
     Photo(Box<PhotoSettings>),
     Flute(Box<FluteSettings>),
@@ -281,6 +282,29 @@ pub struct BoreSettings {
     pub angle: f64,
 }
 
+/// A Chamfer operation's own settings beside its [`CommonCutSettings`] (whose `pass` sets its depth passes).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ChamferSettings {
+    /// How far the chamfer reaches in from the edge on the top face, mm (the operation's depth field).
+    pub width: f64,
+    /// The inside of the shapes (a hole, a cut-out); else their outside.
+    pub inside: bool,
+    /// How much deeper than the chamfer the tip goes, mm, 0 to `opkind::MAX_OVERRUN`; `None`: automatic (`opkind::AUTO_OVERRUN`
+    /// where the tool, the stock and the shape leave room).
+    pub overrun: Option<f64>,
+    /// The stock's thickness, mm: the tip stays inside it.
+    pub stock: f64,
+}
+
+/// The height of a chamfer `width` wide cut by the flank of the cone `geo`, sharp tip: `width / tan(half angle)`, mm.
+pub fn chamfer_height(geo: &crate::toolpath::ToolGeo, width: f64) -> f64 {
+    if geo.tn > 0.0 {
+        width / geo.tn
+    } else {
+        width
+    }
+}
+
 /// A Drill operation's own settings beside its [`CommonCutSettings`] (whose `pass` is the peck).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DrillSettings {
@@ -346,6 +370,10 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
     // A Plug's end mill cuts the plug free through the whole stock, deeper than its V depth: lift above that.
     let deepest = match p.kind {
         OpKind::Plug => p.depth.max(env.stock_t),
+        // a Chamfer's depth is its height, from its width and the tool's angle, and the overrun below it
+        OpKind::Chamfer => tools.main.as_ref().map_or(p.depth, |t| {
+            chamfer_height(&crate::toolpath::ToolGeo::new(t), p.depth) + crate::opkind::MAX_OVERRUN
+        }),
         _ => p.depth,
     };
     let z0 = if common.air { air_lift(deepest) } else { 0.0 };
@@ -381,6 +409,18 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
                     .filter(|v| *v > 0.0)
                     .unwrap_or(3.0)
                     .clamp(0.5, 45.0),
+            },
+        ),
+        OpKind::Chamfer => KindSettings::Chamfer(
+            Box::new(cut(p, tools, env, z0)?),
+            ChamferSettings {
+                width: p.depth,
+                inside: crate::opkind::chamfer_inside(p),
+                overrun: p
+                    .overrun
+                    .filter(|v| v.is_finite())
+                    .map(|v| v.clamp(0.0, crate::opkind::MAX_OVERRUN)),
+                stock: env.stock_t,
             },
         ),
         OpKind::Relief => KindSettings::Relief(Box::new(relief::relief(p, tools, env, &common))),
@@ -595,7 +635,8 @@ impl ResolvedOp {
             | KindSettings::Pocket(c, _)
             | KindSettings::VCarve(c, _)
             | KindSettings::Inlay(c, _)
-            | KindSettings::Bore(c, _) => Some(c.as_ref()),
+            | KindSettings::Bore(c, _)
+            | KindSettings::Chamfer(c, _) => Some(c.as_ref()),
             KindSettings::Draw(_)
             | KindSettings::Relief(_)
             | KindSettings::Photo(_)
@@ -662,6 +703,12 @@ impl ResolvedOp {
     pub fn bore(&self) -> Option<(&CommonCutSettings, &BoreSettings)> {
         match &self.kind {
             KindSettings::Bore(c, b) => Some((c.as_ref(), b)),
+            _ => None,
+        }
+    }
+    pub fn chamfer(&self) -> Option<(&CommonCutSettings, &ChamferSettings)> {
+        match &self.kind {
+            KindSettings::Chamfer(c, s) => Some((c.as_ref(), s)),
             _ => None,
         }
     }

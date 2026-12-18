@@ -72,6 +72,7 @@ impl<'a> ToolRoles<'a> {
             | OpKind::Online
             | OpKind::Drill
             | OpKind::Bore
+            | OpKind::Chamfer
             | OpKind::Draw
             | OpKind::Photo
             | OpKind::Flute => None,
@@ -136,6 +137,7 @@ mod tests {
             ),
             (OpKind::Drill, Second::None, None),
             (OpKind::Bore, Second::None, None),
+            (OpKind::Chamfer, Second::None, None),
             (OpKind::Inlay, Second::Flat("t2"), None),
             (OpKind::Plug, Second::Flat("t2"), None),
             (OpKind::Relief, Second::Rough("t2"), Some("t3")),

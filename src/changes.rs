@@ -426,6 +426,8 @@ const SETTINGS: &[(&str, &str, Val)] = &[
     ("piece", n_("plug piece"), Val::Text),
     ("start", n_("start point"), Val::Text),
     ("preset", n_("preset"), Val::Text),
+    ("side", n_("chamfer side"), Val::Text),
+    ("overrun", n_("chamfer overrun"), Val::Len),
 ];
 
 /// The name of an operation setting by its key in the file, translated ("depth").

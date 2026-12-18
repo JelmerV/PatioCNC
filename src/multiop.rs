@@ -88,7 +88,10 @@ fn table() -> &'static [(OpKind, Field)] {
             let rows = crate::opkind::settings(kind);
             for f in Field::ALL {
                 let unlike = f == Field::Depth
-                    && matches!(kind, OpKind::Relief | OpKind::Photo | OpKind::Draw);
+                    && matches!(
+                        kind,
+                        OpKind::Relief | OpKind::Photo | OpKind::Draw | OpKind::Chamfer
+                    );
                 if !unlike
                     && rows.contains(&f.setting())
                     && crate::opkind::why_off(kind, f.setting(), &fresh).is_none()

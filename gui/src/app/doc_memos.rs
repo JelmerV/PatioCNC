@@ -85,6 +85,22 @@ pub struct DocMemos {
     pub simplify_memo: crate::memo::Memo<SimplifyKey, Arc<Vec<Mark>>>,
     /// The joints of the selection: found again per edit, selection or change in the Fit joints window.
     pub joints_memo: crate::memo::Memo<JointsKey, Joints>,
+    /// The state of each operation (`opstate::states`), keyed by what it is made from: [`OpStatesKey`].
+    pub op_states_memo: crate::memo::Memo<OpStatesKey, Arc<Vec<patiocnc_core::opstate::OpState>>>,
+}
+
+/// Key for `op_states_memo`: the document version, the version of the toolpath on screen and of its warnings, whether a newer
+/// toolpath is on its way and whether making the last one failed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OpStatesKey {
+    pub edit_ver: u64,
+    pub out_ver: u64,
+    pub checks_ver: u64,
+    pub pending: bool,
+    pub failed: bool,
+    /// The warnings of the toolpath on screen are still being worked out: a worker is on them, or a newer toolpath will get them.
+    /// A worker that died never brings them, so it does not keep the operations Updating.
+    pub checking: bool,
 }
 
 /// More loose ends than this are not marked.
@@ -297,6 +313,75 @@ impl App {
         Arc::clone(memos.drawing_checks_memo.get(doc.edit_ver(), || {
             Arc::new(patiocnc_core::checks::drawing(doc.data()))
         }))
+    }
+}
+
+/// Which findings are errors, for `opstate::signals`: a collision with a clamp, as the warnings list, the status bar and the
+/// export dialog sign it (maintainer decision on #217), so one finding has one sign everywhere. The rest are warnings.
+fn is_error(f: &patiocnc_core::checks::Finding) -> bool {
+    f.kind.about_clamps()
+}
+
+impl App {
+    /// The state of each operation of the project, in its order, worked out once per document edit and toolpath version, not per
+    /// frame. From the drawing's findings, the toolpath on screen (the project it was made from, its stale operations and its
+    /// warnings, once they are worked out for it) and whether making the toolpath failed: then there is no toolpath, and every
+    /// operation that has something to cut is an error (the failure names no operation yet, see [`App::job_failed`]), not out of
+    /// date. While the warnings of the toolpath on screen are still being worked out, an operation that would be up to date is
+    /// Updating instead: its tick would claim "no warnings" before anyone looked. A check worker that died brings no warnings and
+    /// reports nothing (`App::poll_checks`), so the operations settle as if none were found rather than stay Updating for good.
+    pub fn op_states(&mut self) -> Arc<Vec<patiocnc_core::opstate::OpState>> {
+        let st = &self.tp.state;
+        let pending = self.tp.gen_stale();
+        let key = OpStatesKey {
+            edit_ver: self.doc.edit_ver(),
+            out_ver: st.out_ver,
+            checks_ver: st.checks_ver,
+            pending,
+            failed: st.gen_error.is_some(),
+            checking: st.output.is_some()
+                && st.checks_ver != st.out_ver
+                && (self.tp.jobs.checks_job.is_some() || pending),
+        };
+        if let Some(v) = self.memos.op_states_memo.peek_by(&key) {
+            return Arc::clone(v);
+        }
+        let drawing = self.drawing_findings();
+        let stale = self.tp.stale_ops(&self.doc).unwrap_or_default();
+        let st = &self.tp.state;
+        let now = self.doc.data();
+        // the warnings are of the toolpath on screen only once they were worked out for it; a plug piece's job keeps every
+        // operation in its place (`pieces::split`), so its warnings name the same operations as the main job's
+        let findings: Vec<patiocnc_core::checks::Finding> = if st.checks_ver == st.out_ver {
+            st.checks.findings().cloned().collect()
+        } else {
+            vec![]
+        };
+        use patiocnc_core::opstate::{Made, Toolpath};
+        let toolpath = match st.out_from.as_deref().filter(|_| st.output.is_some()) {
+            Some(data) => Toolpath::Made(Made {
+                data,
+                stale: &stale,
+                findings: &findings,
+            }),
+            None if key.failed && !pending => Toolpath::Failed,
+            None => Toolpath::Pending,
+        };
+        let mut signals = patiocnc_core::opstate::signals(now, &drawing, toolpath, is_error);
+        for s in signals
+            .iter_mut()
+            .filter(|s| key.checking && s.state() == patiocnc_core::opstate::OpState::UpToDate)
+        {
+            s.stale = true;
+        }
+        let states = Arc::new(signals.iter().map(|s| s.state()).collect::<Vec<_>>());
+        Arc::clone(self.memos.op_states_memo.get(key, || states))
+    }
+
+    /// Making the toolpath of the whole job failed and no newer attempt is on its way: the operations' errors are that failure,
+    /// which names no operation yet, so their headers say Error without a count and point to the status bar.
+    pub fn job_failed(&self) -> bool {
+        self.tp.state.gen_error.is_some() && !self.tp.gen_stale()
     }
 }
 

@@ -18,7 +18,7 @@ One source each. Use the name, never a number of your own.
 | Colour roles (surfaces, text, lines, accent, status, controls), per mode and colour choice | `gui/src/theme/tokens.rs` | `lints/colour.rs` **(lint)**; contrast tests in `tokens.rs` |
 | Functional colours of the drawing and the 3D view (operations, materials, rapids, grid) | `gui/src/theme/viewport.rs` | listed exceptions in `lints/colour.rs` |
 | Spacing, radii, line widths, icon tiers, button sizes, type scale, control height | `gui/src/theme/style.rs` | `lints/style.rs` **(lint)** for radii and icon sizes |
-| Shared controls (buttons, toggle, field, slider, badge, section header, empty state) | `gui/src/theme/components.rs`, number and length fields in `gui/src/widgets.rs` | the gallery (`PATIOCNC_COMPONENT_GALLERY=1`), `lints/style.rs` |
+| Shared controls (buttons, toggle, field, slider, badge, section header, empty state) | `gui/src/theme/components.rs`, number and length fields in `gui/src/widgets.rs`, form rows (label, control, unit, reset) and the numeric control sized to its text in `gui/src/fields/` | the gallery (`PATIOCNC_COMPONENT_GALLERY=1`), `lints/style.rs` |
 | Actions, their names, shortcuts and stage | `gui/src/app/actions.rs` (`ACTIONS`) | the tests beside the list |
 | Why a control is unavailable | `why` in core | `lints/disabled.rs` **(lint)** |
 | Text | `tr`, `tr_f` | the source lints and the i18n tests |

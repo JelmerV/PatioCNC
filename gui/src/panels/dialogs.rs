@@ -1,4 +1,4 @@
-//! Dialog buttons, the unsaved-changes prompt and the status bar.
+//! Dialog buttons and the unsaved-changes prompt.
 use super::*;
 use patiocnc_core::i18n::{tr, tr_f};
 
@@ -125,74 +125,5 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
             app.ui.quit_ok = false;
         }
         _ => {}
-    }
-}
-
-pub fn status_bar(ui: &mut Ui, app: &mut App) {
-    let mut toggle_time = false;
-    ui.horizontal(|ui| {
-        let status=app.ui.recovery.status(app.doc.dirty(),app.doc.path(),app.ui.prefs.autosave_enabled.unwrap_or(true));
-        let short=if app.doc.dirty(){tr("Unsaved changes")}else if app.doc.path().is_empty(){tr("New project")}else{tr("Saved")};
-        crate::compareui::status_label(ui, &app.doc, &mut app.ui.win.compare, short, &status);
-        ui.separator();
-        crate::checkui::chip(ui, &app.tp);
-        // a generation that takes a moment shows itself; quick ones (most) do not, so the bar does not flicker
-        let slow = app.tp.jobs.gen_started.is_some_and(|t| t.elapsed().as_millis() > 200);
-        if slow {
-            ui.add(egui::Spinner::new().size(12.0));
-            ui.label(tr("generating…")).on_hover_text(tr("The figures after this are from the toolpath before your last change; they are replaced when the new one is ready"));
-            ui.separator();
-            // On-screen spinner animation while generation runs past the 200 ms threshold.
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
-        } else if let Some(started) = app.tp.jobs.gen_started {
-            // Wake once at the 200 ms threshold to show the spinner if generation is still running.
-            let left = std::time::Duration::from_millis(200).saturating_sub(started.elapsed());
-            if !left.is_zero() { ui.ctx().request_repaint_after(left); }
-        }
-        match &app.tp.state.output {
-            Some(o) => {
-                // the plug pieces are cut too: they count towards the totals
-                let (mut tm, mut ct, mut cl, mut ln) = (o.time_min, o.cut_time_min, o.cut_len_mm, o.lines.len());
-                for pp in &app.tp.state.pieces { tm += pp.output.time_min; ct += pp.output.cut_time_min; cl += pp.output.cut_len_mm; ln += pp.output.lines.len(); }
-                // figures of a toolpath being replaced are drawn faint
-                if slow { ui.visuals_mut().override_text_color = Some(ui.visuals().weak_text_color()); }
-                // the time opens its breakdown by operation
-                let r = ui.add(egui::Label::new(tr_f("Estimated time {t}", &[("t", &fmt_time(tm))])).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr("Click to see where the time goes, operation by operation"));
-                if r.clicked() { toggle_time = true; }
-                ui.separator();
-                ui.label(tr_f("cutting {t}", &[("t", &fmt_time(ct))]));
-                ui.separator();
-                ui.label(tr_f("cut length {len}", &[("len", &crate::widgets::fmt_len(ui, cl))]));
-                ui.separator();
-                ui.label(tr_f("{n} lines, generated in {ms} ms", &[("n", &ln), ("ms", &format!("{:.0}", app.tp.state.gen_ms))]));
-            }
-            // the first toolpath of a project is still being worked out: the spinner says so
-            None if app.gen_stale() && app.tp.state.gen_error.is_none() => {}
-            None if app.doc.data().ops.is_empty() => { ui.label(tr("Add an operation to generate G-code")); }
-            None => { ui.label(crate::widgets::localize(ui, &app.tp.state.gen_error.clone().unwrap_or_else(|| tr("No G-code").into()))); }
-        }
-        ui.visuals_mut().override_text_color = None;
-        ui.separator();
-        {
-            let n = app.total_object_count();
-            let sel_n = app.sel_info().obj_count;
-            ui.label(patiocnc_core::i18n::tr_nf(n as u64, "{n} shape, {sel} selected", "{n} shapes, {sel} selected", &[("sel", &sel_n)]));
-            // a Part's feature is picked on every instance at once: the bar says on how many
-            if let Some(f) = patiocnc_core::parts::feature_label(app.doc.data(), app.doc.selection()) { ui.separator(); ui.label(f); }
-        }
-        if let Some(msg) = app.ui.note.take() { let now = ui.input(|i| i.time); ui.ctx().data_mut(|x| x.insert_temp(egui::Id::unique("status_note"), (msg, now))); }
-        let note: Option<(String, f64)> = ui.ctx().data(|x| x.get_temp(egui::Id::unique("status_note")));
-        if let Some((msg, t0)) = note {
-            let age = ui.input(|i| i.time) - t0;
-            if age < 6.0 {
-                ui.separator();
-                ui.label(egui::RichText::new(msg).strong());
-                // On-screen status note expiry timer (clears after 6 s).
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-            }
-        }
-    });
-    if toggle_time {
-        app.ui.win.time = !app.ui.win.time;
     }
 }

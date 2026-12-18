@@ -1,5 +1,5 @@
 //! Side panels, toolbar and status bar.
-use crate::app::{fmt_time, Action, App, ExportTab, Level, Step};
+use crate::app::{Action, App, ExportTab, Level, Step};
 use crate::csd::ShowFollowing;
 use crate::icons::{icon_text_button, paint_icon, small_icon_button, Icon};
 use crate::toolmgr::rlabel;
@@ -10,12 +10,17 @@ mod bottom;
 mod dialogs;
 mod flutecard;
 mod menu;
+pub mod opstate;
 mod project;
+pub mod status;
 mod stock;
+#[cfg(test)]
+mod tests;
 pub use self::bottom::*;
 pub use self::dialogs::*;
 pub use self::menu::*;
 pub use self::project::*;
+pub use self::status::status_bar;
 use self::stock::*;
 
 /// User names are project metadata; operation types still determine machining behavior.
@@ -28,7 +33,6 @@ pub(super) fn clean(s: &str) -> String {
     s.replace('″', "\"")
 }
 
-pub(super) const DIRS: &[(&str, &str)] = &[("climb", n_("Climb")), ("conv", n_("Conventional"))];
 pub(super) const ZEROS: &[(&str, &str)] = &[
     ("ll", n_("Lower-left")),
     ("lr", n_("Lower-right")),
@@ -59,154 +63,6 @@ pub fn label_of(opts: &[(&str, &str)], v: &str) -> String {
 
 pub(super) fn tool_pd_of(tools: &[patiocnc_core::model::Tool], id: &str) -> Option<f64> {
     tools.iter().find(|t| t.id == id).map(|t| t.pd)
-}
-
-/// Little up/down arrows (a spin button) for whole-number fields. Returns true when a value changed.
-pub(super) fn spin_arrows(ui: &mut Ui, v: &mut f64, lo: f64, hi: f64) -> bool {
-    let h = ui.spacing().interact_size.y;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, h), egui::Sense::hover());
-    let mut changed = false;
-    for (k, up) in [(0, true), (1, false)] {
-        let r = egui::Rect::from_min_size(
-            rect.min + egui::vec2(0.0, k as f32 * h / 2.0),
-            egui::vec2(16.0, h / 2.0),
-        );
-        let resp = ui.interact(r, ui.scope_id().with(("spin", k)), egui::Sense::click());
-        let enabled = if up { *v < hi } else { *v > lo };
-        if resp.hovered() && enabled {
-            ui.painter().rect_filled(
-                r.shrink(1.0),
-                crate::theme::radius::S,
-                ui.visuals().widgets.hovered.bg_fill,
-            );
-        }
-        let col = if enabled {
-            ui.visuals().text_color()
-        } else {
-            ui.visuals().weak_text_color().gamma_multiply(0.5)
-        };
-        let c = r.center();
-        let d = if up { -1.0_f32 } else { 1.0 };
-        ui.painter().add(egui::Shape::convex_polygon(
-            vec![
-                c + egui::vec2(-3.5, -d * 1.5),
-                c + egui::vec2(3.5, -d * 1.5),
-                c + egui::vec2(0.0, d * 2.0),
-            ],
-            col,
-            egui::Stroke::NONE,
-        ));
-        if resp.clicked() && enabled {
-            *v = (*v + if up { 1.0 } else { -1.0 }).clamp(lo, hi);
-            changed = true;
-        }
-    }
-    changed
-}
-
-#[track_caller]
-pub(super) fn dv_w(ui: &mut Ui, w: f32, v: &mut f64, lo: f64, hi: f64, suffix: &str) -> bool {
-    dv_r(ui, w, v, lo, hi, suffix).changed()
-}
-
-/// Like [`dv_w`], returning the field's response (to give it help).
-#[track_caller]
-pub(super) fn dv_r(
-    ui: &mut Ui,
-    w: f32,
-    v: &mut f64,
-    lo: f64,
-    hi: f64,
-    suffix: &str,
-) -> egui::Response {
-    crate::widgets::num(
-        ui,
-        [w, ui.spacing().interact_size.y],
-        v,
-        lo,
-        hi,
-        0.25,
-        2,
-        suffix,
-    )
-}
-
-/// Length versions of `dv_w` / `dv_r`: the value is in mm, the field shows the Display units.
-#[track_caller]
-pub(super) fn dl_w(ui: &mut Ui, w: f32, v: &mut f64, lo: f64, hi: f64, suffix: &str) -> bool {
-    dl_r(ui, w, v, lo, hi, suffix).changed()
-}
-#[track_caller]
-pub(super) fn dl_r(
-    ui: &mut Ui,
-    w: f32,
-    v: &mut f64,
-    lo: f64,
-    hi: f64,
-    suffix: &str,
-) -> egui::Response {
-    crate::widgets::len(
-        ui,
-        [w, ui.spacing().interact_size.y],
-        v,
-        lo,
-        hi,
-        0.25,
-        2,
-        suffix,
-    )
-}
-
-pub(super) fn combo_w2(
-    ui: &mut Ui,
-    w: f32,
-    id: &str,
-    cur: &mut String,
-    opts: &[(&str, &str)],
-    prefix: &str,
-    tip: &str,
-) -> (bool, egui::Rect) {
-    let mut ch = false;
-    // a long name is cut short to the box, rather than the box growing past the card
-    let shown = elide(
-        ui,
-        &format!("{prefix}{}", label_of(opts, cur)),
-        (w - 30.0).max(40.0),
-    );
-    let r = egui::ComboBox::from_id_salt(id)
-        .width(w - 10.0)
-        .selected_text(shown)
-        .show_ui(ui, |ui| {
-            for (k, l) in opts {
-                if ui
-                    .selectable_label(cur == k, patiocnc_core::i18n::tr_dyn(l))
-                    .clicked()
-                    && cur != k
-                {
-                    *cur = k.to_string();
-                    ch = true;
-                }
-            }
-        });
-    if !tip.is_empty() {
-        {
-            use crate::widgets::Tip;
-            r.response.clone().tip(tip);
-        }
-    }
-    (ch, r.response.rect)
-}
-
-pub(super) fn combo_w(
-    ui: &mut Ui,
-    w: f32,
-    id: &str,
-    cur: &mut String,
-    opts: &[(&str, &str)],
-    prefix: &str,
-    tip: &str,
-) -> bool {
-    combo_w2(ui, w, id, cur, opts, prefix, tip).0
 }
 
 pub fn right_panel(ui: &mut Ui, app: &mut App) {

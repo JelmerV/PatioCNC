@@ -172,37 +172,94 @@ fn a_field_whose_condition_does_not_hold_is_not_drawn() {
     assert_eq!(nums.len(), 1);
 }
 
-/// Every length the operation cards draw with [`super::setting_len`] has a length field of its own on every kind whose card shows
-/// it, so its limits come from the setting's field and never from the fallback.
+/// Every setting the panels draw with [`super::row::Section::setting`] has a numeric field of its own on every kind whose card
+/// shows it: `setting` draws nothing for any other (the card would record the row and show no control), and a length's limits
+/// come from its own field. The calls are read from the panels' source, so a new one is covered.
 #[test]
-fn every_card_length_has_its_own_length_field() {
-    use patiocnc_core::opkind::{self, OpKind, Setting as S};
-    let card_lengths = [
-        S::Depth,
-        S::PassDepth,
-        S::WallLeave,
-        S::FinishPass,
-        S::Lift,
-        S::Join,
-        S::HatchGap,
-        S::Fit,
-        S::Flat,
-        S::FlatStock,
-        S::FlatCusp,
-        S::TabWidth,
-        S::TabHeight,
-        S::Lead,
-        S::RoughLeave,
-    ];
-    for kind in OpKind::ALL {
-        for s in card_lengths {
+fn every_setting_a_card_draws_has_a_numeric_field() {
+    use patiocnc_core::opkind::{self, OpKind, Setting};
+    fn sources(dir: &std::path::Path, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                sources(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(std::fs::read_to_string(&p).unwrap());
+            }
+        }
+    }
+    let mut files = vec![];
+    sources(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    let mut drawn = std::collections::BTreeSet::new();
+    for f in &files {
+        for (at, _) in f.match_indices(".setting(") {
+            let call: String = f[at..].chars().take(120).collect();
+            let call = call.split_once(')').map_or(call.as_str(), |c| c.0);
+            if let Some((_, rest)) = call.split_once("Setting::") {
+                let name: String = rest.chars().take_while(|c| c.is_alphanumeric()).collect();
+                drawn.insert(name);
+            }
+        }
+    }
+    assert!(drawn.len() >= 20, "the calls were found: {drawn:?}");
+    let named = |n: &str| Setting::ALL.into_iter().find(|s| format!("{s:?}") == n);
+    for n in &drawn {
+        let s = named(n).unwrap_or_else(|| panic!("Setting::{n} is a setting"));
+        for kind in OpKind::ALL {
             if opkind::settings(kind).contains(&s.row()) {
                 assert!(
-                    matches!(s.field_kind(kind), Ok(FieldKind::Length { .. })),
+                    matches!(
+                        s.field_kind(kind),
+                        Ok(FieldKind::Length { .. }
+                            | FieldKind::Angle { .. }
+                            | FieldKind::Count { .. }
+                            | FieldKind::Percent { .. }
+                            | FieldKind::Seconds { .. })
+                    ),
                     "{kind:?} {s:?}: {:?}",
                     s.field_kind(kind)
                 );
             }
         }
     }
+}
+
+/// A choice of two or three options is a switch while it fits the width it is given, else a drop-down no wider than that
+/// width (the pseudo-locale's long words widened the operation card past the inspector): the control's width either way.
+#[test]
+fn a_switch_that_does_not_fit_becomes_a_drop_down_within_its_width() {
+    let ctx = egui::Context::default();
+    let labels = ["Outward", "Inward", "Direction"];
+    let mut seen = vec![];
+    for w in [60.0_f32, 120.0, 400.0] {
+        let mut drawn = (0.0, 0.0);
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 200.0))),
+            ..Default::default()
+        };
+        let _ = crate::headless::run_ui(&ctx, input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                let need = row::seg_width(ui, &labels);
+                let (_, r) = choice(ui, ("choice", w as i32), w, &labels, &[], 1);
+                drawn = (r.rect.width(), need);
+            });
+        });
+        let (got, need) = drawn;
+        if need <= w {
+            assert!(
+                got >= need - 1.0,
+                "{w}: the switch, {got} wide ({need} needed)"
+            );
+        } else {
+            assert!(
+                got <= w + 0.5,
+                "{w}: a drop-down within its width, {got} wide"
+            );
+        }
+        seen.push(need <= w);
+    }
+    assert_eq!(seen, [false, false, true], "both forms are drawn");
 }

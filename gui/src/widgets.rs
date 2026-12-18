@@ -1,9 +1,11 @@
 //! Small shared widgets.
+pub mod number;
 use eframe::egui::{
     self,
     text::{CCursor, CCursorRange},
     Align, Response, Sense, Ui,
 };
+pub use number::{fit_text, num_whole, ARROW_W, TEXT_PAD};
 
 fn fmt_val(v: f64, dec: usize) -> String {
     let s = format!("{:.*}", dec, v);
@@ -121,7 +123,7 @@ pub fn inch_decimals(mm_dec: usize) -> usize {
     (INCH_DECIMALS.load(std::sync::atomic::Ordering::Relaxed) as i64 + mm_dec as i64 - 2)
         .clamp(1, 6) as usize
 }
-fn fraction_denom() -> u64 {
+pub(crate) fn fraction_denom() -> u64 {
     FRACTION_DENOM.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -222,6 +224,10 @@ pub fn num_kind(
     suffix: &str,
     kind: NumberKind,
 ) -> Response {
+    with_kind(ui, kind, |ui| num(ui, size, v, lo, hi, speed, dec, suffix))
+}
+/// Runs a number field with the step and typing hint of `kind`.
+pub fn with_kind<R>(ui: &mut Ui, kind: NumberKind, field: impl FnOnce(&mut Ui) -> R) -> R {
     let steps = number_steps(ui);
     let step = match kind {
         NumberKind::Angle => steps[1],
@@ -241,9 +247,9 @@ pub fn num_kind(
         NumberKind::Feed(_) => patiocnc_core::i18n::tr("Feed in the displayed speed unit"),
     };
     ui.data_mut(|d| d.insert_temp(hint_key, hint.to_string()));
-    let response = num(ui, size, v, lo, hi, speed, dec, suffix);
-    ui.data_mut(|d| d.remove::<String>(hint_key));
+    let response = field(ui);
     ui.data_mut(|d| {
+        d.remove::<String>(hint_key);
         if let Some(p) = previous {
             d.insert_temp(key, p);
         } else {
@@ -439,6 +445,24 @@ pub fn num_with(
     suffix: &str,
     unit_mm: Option<f64>,
 ) -> Response {
+    num_impl(ui, size, v, lo, hi, dec, suffix, unit_mm, false)
+}
+
+/// The number field. `whole`: `size` is in points as given and the value is drawn whole, at the field's font and every decimal
+/// (`number::whole`); otherwise `size` is for the default font size and the text shrinks to fit (`number::fit_text`).
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+fn num_impl(
+    ui: &mut Ui,
+    size: [f32; 2],
+    v: &mut f64,
+    lo: f64,
+    hi: f64,
+    dec: usize,
+    suffix: &str,
+    unit_mm: Option<f64>,
+    whole: bool,
+) -> Response {
     #[cfg(test)]
     numlog::push(
         ui,
@@ -456,7 +480,11 @@ pub fn num_with(
         .is_some();
     let sense = if typing { Sense::CLICK } else { Sense::click() };
     // the widths callers give are for the default font size; larger text gets a wider and taller box
-    let k = crate::theme::text_scale(ui.ctx());
+    let k = if whole {
+        1.0
+    } else {
+        crate::theme::text_scale(ui.ctx())
+    };
     let box_size = egui::vec2(size[0] * k, size[1] * k);
     let (rect, mut resp) = ui.allocate_exact_size(box_size, sense);
     let id = resp.id;
@@ -477,7 +505,7 @@ pub fn num_with(
     let help=format!("{}\n{}",unit_hint,patiocnc_core::i18n::tr("Calculations: (80-2*6)/3 · Fractions: 1/8 · Enter applies · Esc restores the starting value · Shift+arrows uses 10 steps"));
     // the general help on typing (units, calculations, keys) shows while the field is typed in; hovering the field shows only the help of
     // the setting itself (given with `.tip()`), so that every field does not show the same text
-    let arrow_w = 16.0;
+    let arrow_w = number::ARROW_W;
     let arrows = egui::Rect::from_min_max(egui::pos2(rect.right() - arrow_w, rect.top()), rect.max);
     let text_rect = egui::Rect::from_min_max(rect.min, egui::pos2(arrows.left(), rect.bottom()));
     let configured = ui
@@ -713,7 +741,12 @@ pub fn num_with(
                 .max_rect(text_rect)
                 .layout(egui::Layout::left_to_right(Align::Center)),
         );
-        let edit_font = egui::TextStyle::Small.resolve(ui.style());
+        let edit_font = if whole {
+            egui::TextStyle::Button
+        } else {
+            egui::TextStyle::Small
+        }
+        .resolve(ui.style());
         let out = crate::theme::components::field(
             &mut child,
             egui::TextEdit::singleline(&mut text)
@@ -825,75 +858,44 @@ pub fn num_with(
         .visuals()
         .override_text_color
         .unwrap_or(vis.fg_stroke.color);
-    let room = (text_rect.width() - 10.0).max(8.0);
-    let (text, g) = fit_text(
-        ui,
-        &font,
-        col,
-        room,
-        |d| {
-            format!(
-                "{}{}",
-                if frac && d == dec {
-                    fmt_inch(*v, d, true)
-                } else {
-                    fmt_val(*v, d)
-                },
-                suffix
-            )
-        },
-        dec,
-        if unit_mm.is_some_and(|k| k > 25.0) {
-            3.min(dec)
-        } else {
-            0
-        },
+    let room = (text_rect.width() - 2.0 * number::TEXT_PAD).max(8.0);
+    let (text, g) = if whole {
+        number::whole(ui, &font, col, number::text(*v, dec, frac) + suffix)
+    } else {
+        fit_text(
+            ui,
+            &font,
+            col,
+            room,
+            |d| {
+                format!(
+                    "{}{}",
+                    if frac && d == dec {
+                        fmt_inch(*v, d, true)
+                    } else {
+                        fmt_val(*v, d)
+                    },
+                    suffix
+                )
+            },
+            dec,
+            if unit_mm.is_some_and(|k| k > 25.0) {
+                3.min(dec)
+            } else {
+                0
+            },
+        )
+    };
+    let at = egui::pos2(
+        text_rect.max.x - number::TEXT_PAD - g.size().x,
+        rect.center().y - g.size().y / 2.0,
     );
-    ui.painter().with_clip_rect(rect).galley(
-        egui::pos2(
-            text_rect.max.x - 5.0 - g.size().x,
-            rect.center().y - g.size().y / 2.0,
-        ),
-        g,
-        col,
-    );
+    let painter = ui.painter().with_clip_rect(rect);
+    #[cfg(test)]
+    number::drawn::push(ui.ctx(), rect, text_rect, painter.clip_rect(), &g, at);
+    painter.galley(at, g, col);
     let _ = text;
     resp
-}
-
-/// The text of a number field made to fit `room` points: the text is made smaller (down to 50 %), and when it still does not fit,
-/// decimals are dropped one by one, down to `floor` (3 in inches: XX.XXX is the least anyone wants to lose; below that the text only gets smaller and is clipped), the value itself keeps them; clicking the field shows them. A fraction that does not fit becomes a decimal (the closure gets `d == dec` only for the first try). `text_for(d)` is the text with `d` decimals.
-pub fn fit_text(
-    ui: &Ui,
-    font: &egui::FontId,
-    col: egui::Color32,
-    room: f32,
-    text_for: impl Fn(usize) -> String,
-    dec: usize,
-    floor: usize,
-) -> (String, std::sync::Arc<egui::Galley>) {
-    let mut d = dec;
-    loop {
-        let text = text_for(d);
-        let mut g = ui.painter().layout_no_wrap(text.clone(), font.clone(), col);
-        if g.size().x <= room {
-            return (text, g);
-        }
-        // the size is made smaller step by step: the width does not follow the size exactly (glyphs are placed on whole pixels)
-        let mut f = 1.0f32;
-        while g.size().x > room && f > 0.5 {
-            f *= 0.94;
-            g = ui.painter().layout_no_wrap(
-                text.clone(),
-                egui::FontId::new(font.size * f, font.family.clone()),
-                col,
-            );
-        }
-        if g.size().x <= room || d <= floor {
-            return (text, g);
-        }
-        d -= 1;
-    }
 }
 
 /// egui closes a combo box popup on any click inside it. A click that does not pick anything (a search box, a heading) should leave it
@@ -1047,6 +1049,8 @@ pub fn elide_text(ui: &Ui, s: &str, max_w: f32) -> String {
     if w(s) <= max_w {
         return s.to_string();
     }
+    #[cfg(test)]
+    tiplog::elided(ui.ctx(), s);
     let mut t: Vec<char> = s.chars().collect();
     while !t.is_empty() {
         t.pop();
@@ -1363,6 +1367,8 @@ pub mod tiplog {
         pub labels: Vec<(Rect, String)>,
         pub fields: Vec<(Rect, Option<Rect>, String)>,
         pub painted: Vec<(Rect, String)>,
+        /// The texts `elide_text` cut short, whole.
+        pub elided: Vec<String>,
     }
     fn id() -> egui::Id {
         egui::Id::unique("tip_log_for_tests")
@@ -1379,6 +1385,9 @@ pub mod tiplog {
     pub fn painted(ctx: &egui::Context, r: Rect, t: &str) {
         with(ctx, |l| l.painted.push((r, t.to_string())))
     }
+    pub fn elided(ctx: &egui::Context, t: &str) {
+        with(ctx, |l| l.elided.push(t.to_string()))
+    }
     pub fn take(ctx: &egui::Context) -> Log {
         ctx.data_mut(|d| d.remove_temp::<Log>(id()))
             .unwrap_or_default()
@@ -1388,6 +1397,22 @@ pub mod tiplog {
 #[cfg(test)]
 mod unit_tests {
     use super::*;
+
+    /// What `elide_text` cuts short is logged whole, for the inspector width proof's "cut short" column; what fits is not.
+    #[test]
+    fn elide_text_logs_what_it_cuts_short() {
+        let ctx = egui::Context::default();
+        let _ = crate::headless::run_ui(&ctx, Default::default(), |ui| {
+            tiplog::take(ui.ctx());
+            assert_eq!(elide_text(ui, "Short", 500.0), "Short");
+            let cut = elide_text(ui, "A rather long choice of words", 60.0);
+            assert!(cut.ends_with('…'), "{cut}");
+            assert_eq!(
+                tiplog::take(ui.ctx()).elided,
+                ["A rather long choice of words"]
+            );
+        });
+    }
 
     fn with_units<R>(inches: bool, f: impl FnOnce(&mut Ui) -> R) -> R {
         let ctx = egui::Context::default();

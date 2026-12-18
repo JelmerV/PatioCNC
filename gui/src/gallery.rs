@@ -11,6 +11,9 @@ use crate::theme::components::{self, Tone};
 use crate::theme::{self, button, icon, radius, space, type_scale};
 use eframe::egui::{self, Color32, RichText, Ui, Vec2};
 
+mod opcard;
+mod rows;
+
 /// Whether the gallery was asked for (read once).
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -107,6 +110,8 @@ fn page(ui: &mut Ui) {
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(760.0);
+            components::section_header(ui, "Form rows");
+            rows::show(ui);
             states(ui);
             components::section_header(ui, "Icon buttons by tier");
             ui.horizontal(|ui| {
@@ -149,6 +154,7 @@ fn page(ui: &mut Ui) {
                     components::badge(ui, name, tone);
                 }
             });
+            opcard::show(ui);
             components::section_header(ui, "Empty state");
             components::empty_state(ui, "No operations yet: add them in Operations.");
             components::section_header(ui, "Card and table");

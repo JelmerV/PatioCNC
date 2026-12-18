@@ -836,7 +836,7 @@ fn long_names_do_not_run_out_of_the_panels() {
             let out = last.unwrap();
             // a long name used to push text out of the left panel (the panel itself has a fixed width, so the text ran over the drawing)
             for t in texts(&out.shapes) {
-                // Export has no left panel: the 3D view's hint line starts at the window edge there
+                // (Export has no left panel)
                 if tname == "ops"
                     && t.rect.min.y >= 70.0
                     && t.rect.min.x < 390.0
@@ -1309,7 +1309,7 @@ fn survey_of_number_fields() {
 }
 
 /// A number field holds only the number: the unit (mm, in, %, °) is a label after it, so that the field has room for the digits.
-/// (Reads the source: a call of `num`, `len`, `dv_w`, `dv_r`, `dl_w` or `dl_r` must end with an empty suffix.)
+/// (Reads the source: a call of `widgets::num` or `widgets::len` must end with an empty suffix.)
 #[test]
 fn units_are_outside_the_number_fields() {
     fn walk(dir: &std::path::Path, bad: &mut Vec<String>) {
@@ -1328,14 +1328,7 @@ fn units_are_outside_the_number_fields() {
                 if t.starts_with("//") || t.contains("fn ") || t.contains("assert") {
                     continue;
                 }
-                for call in [
-                    "widgets::num(",
-                    "widgets::len(",
-                    "dv_w(",
-                    "dv_r(",
-                    "dl_w(",
-                    "dl_r(",
-                ] {
+                for call in ["widgets::num(", "widgets::len("] {
                     let Some(i) = l.find(call) else { continue };
                     // the call's last argument: what follows the last comma before its closing bracket
                     let rest = &l[i + call.len()..];

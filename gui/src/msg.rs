@@ -16,42 +16,36 @@ pub fn colour(level: Level, dark: bool) -> Color32 {
 
 /// Paints the sign of a level centred on `c`: a circle with "!" for an error, a triangle with "!" for a warning, a circle with "i" for news.
 pub fn paint_sign(p: &egui::Painter, c: Pos2, level: Level, col: Color32) {
+    paint_sign_sized(p, c, level, col, 8.0);
+}
+
+/// [`paint_sign`] at radius `r` (8 for the standard sign).
+pub fn paint_sign_sized(p: &egui::Painter, c: Pos2, level: Level, col: Color32, r: f32) {
+    let k = r / 8.0;
+    let v = |x: f32, y: f32| egui::vec2(x * k, y * k);
     // the sign's ink: white on the light theme's deep hues, dark on the dark theme's soft ones
     let ink = crate::theme::ink_on(col);
-    let stroke = egui::Stroke::new(1.8_f32, ink);
+    let stroke = egui::Stroke::new((1.8 * k).max(1.0), ink);
     match level {
         Level::Error => {
-            p.circle_filled(c, 8.0, col);
-            p.line_segment(
-                [c + egui::vec2(0.0, -3.5), c + egui::vec2(0.0, 1.0)],
-                stroke,
-            );
-            p.circle_filled(c + egui::vec2(0.0, 4.0), 1.1, ink);
+            p.circle_filled(c, r, col);
+            p.line_segment([c + v(0.0, -3.5), c + v(0.0, 1.0)], stroke);
+            p.circle_filled(c + v(0.0, 4.0), 1.1 * k, ink);
         }
         Level::Warning => {
-            let tri = vec![
-                c + egui::vec2(0.0, -8.5),
-                c + egui::vec2(9.0, 7.0),
-                c + egui::vec2(-9.0, 7.0),
-            ];
+            let tri = vec![c + v(0.0, -8.5), c + v(9.0, 7.0), c + v(-9.0, 7.0)];
             p.add(egui::Shape::convex_polygon(
                 tri,
                 col,
-                egui::Stroke::new(1.6_f32, col),
+                egui::Stroke::new(1.6 * k, col),
             ));
-            p.line_segment(
-                [c + egui::vec2(0.0, -2.5), c + egui::vec2(0.0, 2.0)],
-                stroke,
-            );
-            p.circle_filled(c + egui::vec2(0.0, 4.6), 1.0, ink);
+            p.line_segment([c + v(0.0, -2.5), c + v(0.0, 2.0)], stroke);
+            p.circle_filled(c + v(0.0, 4.6), 1.0 * k, ink);
         }
         Level::Info => {
-            p.circle_filled(c, 8.0, col);
-            p.circle_filled(c + egui::vec2(0.0, -3.8), 1.1, ink);
-            p.line_segment(
-                [c + egui::vec2(0.0, -0.8), c + egui::vec2(0.0, 4.5)],
-                stroke,
-            );
+            p.circle_filled(c, r, col);
+            p.circle_filled(c + v(0.0, -3.8), 1.1 * k, ink);
+            p.line_segment([c + v(0.0, -0.8), c + v(0.0, 4.5)], stroke);
         }
     }
 }

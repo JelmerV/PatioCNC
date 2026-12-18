@@ -935,17 +935,8 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     let rect = resp.rect;
     let painter = painter.with_clip_rect(rect);
     let dark = app.ui.theme.dark;
-    // hint line, as wide as the view (it can be hidden in Preferences)
-    let show_hint = app.ui.show_hints;
-    let hint = show_hint.then(|| egui::Area::new(egui::Id::unique("hint3d")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(rect.left_bottom() + egui::Vec2::new(12.0, -10.0)).interactable(false).show(&ctx, |ui| {
-        ui.set_max_width((rect.width() - 24.0).max(120.0));
-        ui.label(egui::RichText::new(tr("Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Scroll or pinch: zoom  ·  F: fit  ·  Double-click: reset")).weak());
-    }));
-    // where the things drawn over the bottom of the view start: above the hint, however many lines it wraps to in a narrow view (at the
-    // bottom of the view when it is hidden)
-    let above_hint = hint.map_or(rect.bottom() - 10.0, |h| {
-        h.response.rect.top().min(rect.bottom() - 34.0)
-    });
+    // what is drawn over the bottom of the view starts here (the navigation hint is in the status bar, `panels::status`)
+    let above_bottom = rect.bottom() - 10.0;
 
     // camera controls
     crate::viewcube::step(&mut app.ui.v3, &ctx);
@@ -1018,7 +1009,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             })
             .collect();
         let mut part = app.ui.v3.part;
-        egui::Area::new(egui::Id::unique("v3_part")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_hint - 8.0)).show(&ctx, |ui| {
+        egui::Area::new(egui::Id::unique("v3_part")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_bottom - 8.0)).show(&ctx, |ui| {
             // the two tabs, or a list when there are more pieces or the view is too narrow for both tabs (a 2D + 3D view in Italian)
             let pad = 2.0 * ui.spacing().button_padding.x + 8.0;
             let tabs_w = crate::panels::tw(ui, tr("Main stock")) + crate::panels::tw(ui, tr("Plug piece")) + 2.0 * pad;
@@ -1595,7 +1586,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             let r = Rect::from_center_size(
                 Pos2::new(
                     rect.center().x,
-                    rect.bottom().min(above_hint + 34.0) - 70.0 - h / 2.0,
+                    rect.bottom().min(above_bottom + 34.0) - 70.0 - h / 2.0,
                 ),
                 Vec2::new(w, h),
             );

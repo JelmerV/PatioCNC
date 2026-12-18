@@ -149,6 +149,10 @@ pub(super) struct OpListCtx<'a> {
     pub in3d: bool,
     pub timings_ready: bool,
     pub op_times: &'a [f64],
+    /// The state of each operation, in order (`App::op_states`).
+    pub op_states: &'a [patiocnc_core::opstate::OpState],
+    /// Making the whole job's toolpath failed (`App::job_failed`): the operations' errors are that failure.
+    pub job_failed: bool,
     pub op_notes: &'a [(usize, String)],
     pub presets: &'a [Preset],
     pub spd: (&'a str, f64),
@@ -193,6 +197,8 @@ pub(super) fn operations_section(
     let in3d = ctx.in3d;
     let timings_ready = ctx.timings_ready;
     let op_times = ctx.op_times;
+    let op_states = ctx.op_states;
+    let job_failed = ctx.job_failed;
     let op_notes = ctx.op_notes;
     let presets = ctx.presets;
     let spd = ctx.spd;
@@ -496,7 +502,7 @@ pub(super) fn operations_section(
             };
             // what room the two lines have between the icon and the buttons; a longer one ends in an ellipsis
             let room = (rect.width() - 60.0 - btn_w - 12.0).max(20.0);
-            let fit = |s: String, font: &egui::FontId, c: Color32| {
+            let fit = |s: String, font: &egui::FontId, c: Color32, room: f32| {
                 let mut chars: Vec<char> = s.chars().collect();
                 let mut g = ui.painter().layout_no_wrap(s, font.clone(), c);
                 while g.size().x > room && !chars.is_empty() {
@@ -506,16 +512,55 @@ pub(super) fn operations_section(
                 }
                 g
             };
-            let g1 = fit(text, &body, col);
-            let g2 = fit(sub, &small, sub_col);
-            let top = rect.center().y - (g1.size().y + g2.size().y) / 2.0;
+            // the second line: the state, then the modes that are on (each a sign and a word), then the summary
+            use crate::panels::opstate as badge;
+            let badges: Vec<badge::Badge> = op_states
+                .get(i)
+                .map(|&st| badge::of_state(st, job_failed))
+                .into_iter()
+                .chain(badge::modes(&o.p))
+                .collect();
+            let g1 = fit(text, &body, col, room);
+            let h2 = ui
+                .painter()
+                .layout_no_wrap("Ag".into(), small.clone(), sub_col)
+                .size()
+                .y;
+            let top = rect.center().y - (g1.size().y + h2) / 2.0;
             let clip = ui.painter().with_clip_rect(egui::Rect::from_min_max(
                 rect.min,
                 egui::pos2(rect.max.x - btn_w - 8.0, rect.max.y),
             ));
             let h1 = g1.size().y;
             clip.galley(egui::pos2(rect.min.x + 60.0, top), g1, col);
-            clip.galley(egui::pos2(rect.min.x + 60.0, top + h1), g2, sub_col);
+            let gap = ui.spacing().item_spacing.x;
+            let (spots, mut bw) = badge::paint(
+                ui,
+                &clip,
+                egui::pos2(rect.min.x + 60.0, top + h1 + h2 / 2.0),
+                room,
+                &badges,
+                &small,
+            );
+            bw += if bw > 0.0 { gap } else { 0.0 };
+            for (n, (r, b)) in spots.iter().zip(&badges).enumerate() {
+                let words = if b.word.is_empty() {
+                    String::new()
+                } else {
+                    format!("{}: ", b.word)
+                };
+                let _ = ui
+                    .interact(
+                        *r,
+                        ui.scope_id().with(("op_badge", id, n)),
+                        egui::Sense::hover(),
+                    )
+                    .on_hover_text(format!("{words}{}", b.tip));
+            }
+            if room - bw > h2 * 2.0 {
+                let g2 = fit(sub, &small, sub_col, room - bw);
+                clip.galley(egui::pos2(rect.min.x + 60.0 + bw, top + h1), g2, sub_col);
+            }
             if chev.clicked() {
                 if folded {
                     collapsed.remove(&id);

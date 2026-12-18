@@ -260,22 +260,10 @@ fn the_hint_line_names_the_drag_keys_while_the_selection_moves() {
         d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, None)]
     });
     let hint = "Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping";
+    // the hint is the status bar's (`panels::status`): what the drawing tells it after a frame
     let shown = |r: &mut Rig| {
-        r.t += 0.1;
-        let out = crate::headless::run_ui(
-            &r.ctx,
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0))),
-                time: Some(r.t),
-                ..Default::default()
-            },
-            |ui| {
-                egui::CentralPanel::default().show(ui, |ui| canvas(ui, &mut r.app));
-            },
-        );
-        out.shapes
-            .iter()
-            .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == hint))
+        r.frame(vec![], Modifiers::NONE);
+        super::tool_hint(&r.app) == Some(hint)
     };
     r.app.ui.show_hints = false;
     assert!(!shown(&mut r));

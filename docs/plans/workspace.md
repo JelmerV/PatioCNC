@@ -52,7 +52,7 @@ Also outside, so that a package cannot grow into them:
 3. **The editing phases this plan assumes have merged:** Ext 5 (generators) and the rest of Ext 7c (every operation kind on
    `ResolvedOp`). The maintainer's instruction is to plan as if both are in; confirm on `main` before claiming U3a.
 4. **Q3 has a bounded validation plan.** U3a is the first authorized implementation package to prove the inspector width;
-   U1a and U2a wait for that result. U0 can collect evidence but cannot claim the new form is proven.
+   U1a and U2a wait for that result. Done: 360 points passed. U0 can collect evidence but cannot claim the new form is proven.
 5. **U4a waits for two core steps**: the checks registry of [Ext 6](editing.md#phase-6--importers-import-passes-and-checks-m)
    and structured diagnostics ([R4.1](cam.md#r41--structured-diagnostics-and-cancellation)), so that every finding can name
    its operation and field. They can run in core while U3a to U3c are built; U4a, U4b, U4c and U5 do not start before them.
@@ -70,7 +70,7 @@ against open PRs when the contract is claimed.
 | --- | --- | --- | --- | --- |
 | **U0** audit | Run F1 to F8 on the current build over [the matrix](#the-matrix); record the measures; rank the friction. No code | `docs/plans/workspace-flows.md`, pictures under `docs/images/workspace/` | – | The numbers recorded; reviewed by the maintainer; a decision the audit overturns is marked again |
 | **U1a** frame | A panel that does not fit opens over the canvas from its header toggle instead of vanishing; the navigator gives way first (W10); the header folds in the stated order. Panel contents unchanged; derive fit from actual widths and the U3a target budget | `gui/src/csd.rs` (`fit_panels`), `gui/src/main.rs`, `gui/src/wsui.rs` | U0, U3a | A table test of docked / on demand for the three width rows, both inspector candidates, Preview without the tool column, and scales 1 and 1.5; at 680 wide Checks and Export remain accessible; sweep states at 960 and 680 wide |
-| **U1b** status bar | Three zones (W9); tool hints and the selection count leave the canvas; generator diagnostics move to a tooltip | `gui/src/panels/dialogs.rs` (`status_bar`), the hint drawing in `gui/src/canvas/` (since Ext 4c also the tools in `gui/src/canvas/tools/`) | U0 | The zones start at the same x in all three stages (test); no hint text inside the canvas rectangle (`audit.rs`) |
+| **U1b** status bar | Three zones (W9); tool hints and the selection count leave the canvas; generator diagnostics move to a tooltip | `gui/src/panels/dialogs.rs` (`status_bar`), the hint drawing in `gui/src/canvas/` (since Ext 4c also the tools in `gui/src/canvas/tools/`) | U0 | The zones start at the same x in all three stages (test); no hint text inside the canvas rectangle (`panels::status::tests`, not `audit.rs`) |
 | **U3a** form rows, with Ext 7d | One package with [Ext 7d](model.md#r23-settings-and-resolved-operations) (form reuse), so the cards are rewritten once: the operation settings are drawn by the shared `FieldKind` renderer (`gui/src/fields.rs`) from `Setting::spec`, the renderer follows the [form rules](#form-layout) at the inspector width this package proves (Q3), and `multiopui` uses the same specs. The row helpers that take a pixel width (`dv_w`, `dl_w`, `combo_w`, `spin_arrows`) lose their callers and are deleted. May be split by card family, with the [split of `cards/mod.rs`](structure.md#s2--split-oversized-production-modules-m-each-one-file-per-pr); the last PR deletes the helpers | `gui/src/panels/project/cards/`, `gui/src/panels/flutecard.rs`, `gui/src/fields.rs`, `gui/src/multiopui.rs`, `gui/src/widgets.rs`, `RIGHT_W`, the core setters of 7d | U0, Ext 7c complete | The first two [acceptance checks](#acceptance-checks); no caller of the four helpers; Ext 7d's gate (card rows fixture unchanged, multi-edit tests) |
 | **U3b** core tables | `opkind`: the section of every setting. A function giving each operation's [state](workspace-layout.md#operation-states) from stale operations and findings. No GUI change | `src/opkind.rs`, one new core module | U0 | Every row of `Setting::ROWS` has exactly one section; the state's precedence table; no golden change |
 | **U2a** inspector in Design | Design gets the inspector (W1, W3): the Shapes and Job setup subjects, the job card, the navigator at its final width. Deletes the selection bar over the canvas and the Machine and Stock form on the left | `src/workflow.rs`, `gui/src/canvas/handles.rs`, `gui/src/panels/project/mod.rs`, `gui/src/panels/stock.rs`, `gui/src/objlist.rs` | U1a, U3a | With a shape selected at 1354 × 640, only handles are drawn inside the canvas rectangle; every field of the old bar and form is reachable (listed in the PR); Tab order test |
@@ -168,9 +168,11 @@ and a sprint is the list under [Before the work starts](#before-the-work-starts)
 Decided then: W1 to W13 approved as recommended, with W5 brought into this work as U4c now that the tool host exists; U3a and
 Ext 7d are one package; U4a waits for Ext 6 and R4.1; the audit is measured by an agent and timed by the maintainer on F1 and
 F2 (Q4); when a choice helps one person and costs another, the [small-shop regular](workspace-flows.md#who-the-flows-are-for)
-wins; Q1 and Q2 are [proposed follow-ups](product.md#after-the-workspace-work). Still open: whether 360 points holds the
-operation form (Q3, proven by U3a). No audit or usability measurement has been made, and with no newcomer in the audit the
-first-click measures behind W6 rest on the maintainer's judgement.
+wins; Q1 and Q2 are [proposed follow-ups](product.md#after-the-workspace-work). Q3 is answered: 360 points holds the
+operation form (U3a's [width proof](../devlog/sprint-workspace-foundations/forms.md#inspector-width-proof), 18 December
+2026), at the cost of labels above their controls in about a third of the form sections at text scale 1 in English and
+Italian. No audit or usability measurement has been made, and with no newcomer in the audit the first-click measures behind
+W6 rest on the maintainer's judgement.
 
 The pictures and counts in the flows page are from commit `d8cfed2`, before egui 0.38 and Ext 3 to 4; U0 takes them again.
 

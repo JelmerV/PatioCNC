@@ -7,11 +7,11 @@ use patiocnc_core::i18n::{tr, tr_f};
 
 pub const RED: Color32 = Color32::from_rgb(0xe0, 0x1b, 0x24);
 
-/// "checking…" at the right of the status bar while the warnings are being worked out (the warnings themselves are in `bar`).
+/// "checking…" in the toolpath state of the status bar's right zone while the warnings are being worked out (the warnings
+/// themselves are in `bar`). The header will own Checks (workspace decision W8, package U4a).
 pub fn chip(ui: &mut egui::Ui, tp: &crate::app::Toolpaths) {
     if tp.state.output.is_some() && tp.jobs.checks_job.is_some() {
         ui.weak(tr("checking…"));
-        ui.separator();
     }
 }
 

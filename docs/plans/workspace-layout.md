@@ -2,7 +2,7 @@
 
 The specification of where things go, for the [workspace plan](workspace.md), which holds the scope, the work packages and
 how the result is validated. The [decisions](#decisions-for-the-maintainer) are approved; the audit (U0) still measures
-before anything is built, and Q3 of the [open questions](#open-questions) is open.
+before anything is built, and Q3 of the [open questions](#open-questions) is answered (360 points).
 
 It rests on three pages and does not repeat them: the [interface standards](../engineering/interface.md) (how anything must
 look and behave, in any plan), the [user flows](workspace-flows.md) (F1 to F8, and S1 to S9 for what the smallest window shows
@@ -166,7 +166,7 @@ calculate fit from the actual panel width inputs, not hard-coded breakpoints or 
 | Slot | Width (points at text scale 1) | Today |
 |---|---|---|
 | Navigator | 264 | 394 (left panel) |
-| Inspector | 360, to be proven ([Q3](#open-questions)) | 440 (right panel) |
+| Inspector | 360, proven ([Q3](#open-questions)) | 360 (right panel; 440 before U3a) |
 | Tools | 40 | floats over the canvas |
 | Canvas, at least | 520 | 520 |
 
@@ -190,8 +190,9 @@ Only one on-demand panel opens at once; its width is clamped to available worksp
 680, apply the same collapse order and keep the header actions accessible via overflow rather than clipping. The physical
 minimum remains 680 × 360 points; the canvas budget is a docking threshold, not a promise below it.
 
-At 1354 × 640 and text scale 1 the drawing gets 690 × 500 points with nothing on it, against 521 wide today with about half
-covered while a shape is selected (S1, S2). With a 400-point inspector it gets 650 points before frame insets. At text scale 1.5 the same window has effective width
+At 1354 × 640 and text scale 1 the drawing gets 690 × 500 points with nothing on it, against 521 wide before U3a with about
+half covered while a shape is selected (S1, S2). With today's 360-point right panel beside the 394-point left one it gets 600
+points between the panels (measured: 601 pixels from panel edge to panel edge, 580 of them right of the ruler). At text scale 1.5 the same window has effective width
 about 903: both panels are on demand in Design and Operations with either inspector width. The inspector docks first as
 space returns ([W10](#decisions-for-the-maintainer)). Inside the inspector the [form rules](workspace.md#form-layout) apply: one control per
 row unless two fit.
@@ -267,9 +268,12 @@ Not decided here, because they change the project model or need a measurement.
   The row leaves room for it.
 - **Q2. A depth that follows the stock thickness.** Same: today a depth is a number. This work only shows when a depth reaches
   the thickness (F6); the model change is a proposed follow-up in the same place.
-- **Q3. Is 360 points enough for the inspector?** Today's cards are laid out for 440 with two controls on a row. The first
-  package of the operations work proves it on the widest card (V-carve, Italian, fractional inches, text scale 1.5) or picks
-  400; the nominal canvas width at 1354 and scale 1 is 690 or 650 respectively; verify actual unobstructed width including insets.
+- **Q3. Is 360 points enough for the inspector?** Answered: **yes, 360 points** (U3a, 18 December 2026). The width proof
+  (`panels::tests::width_proof`) draws the eight most demanding cards (the two-tool V-carve with Advanced options open among
+  them) with long cutter names, in English, Italian and the pseudo-locale, in millimetres, decimal and fractional inches,
+  at text scale 1, 1.25 and 1.5: no text is cut or leaves the inspector, no number shrinks or loses a decimal, at 360 and at
+  400. The cost: at text scale 1 in English, 18 to 22 of the 47 form sections put their labels above their controls (none
+  at 400). The numbers are in the [session log](../devlog/sprint-workspace-foundations/forms.md#inspector-width-proof).
 - **Q4. Who runs the audit's flows.** Answered: an agent measures every flow and the maintainer times F1 and F2
   ([how](workspace-flows.md#running-the-flows-as-the-audit)). Nobody new to the program takes part, so the first-click and
   discovery measures are not evidence.

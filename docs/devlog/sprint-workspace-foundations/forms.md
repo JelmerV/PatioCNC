@@ -30,7 +30,7 @@ Each PR is based on the previous one's branch; the first targets `main`. Merge i
 | 3 | U3a/Ext 7d: shared field rows, a numeric control that never shrinks, percent and seconds kinds | `ai/workspace-foundations-rows` | 2 | – | implemented |
 | 4 | U3a/Ext 7d: the main card rows | `ai/workspace-foundations-card` | 3 | – | in progress |
 | 5 | U3a/Ext 7d: the other card families and the multi-operation card; the pixel-width helpers deleted | `ai/workspace-foundations-families` | 4 | – | planned |
-| 6 | U3a: width proof and the inspector width | `ai/workspace-foundations-width` | 5 | – | planned |
+| 6 | U3a: width proof and the inspector width | `ai/workspace-foundations-width` | 5 | – | implemented |
 | 7 | U3a/U3b on the card: sections, progressive disclosure, the operation state | `ai/workspace-foundations-sections` | 6 | – | planned |
 
 U1b moved to second place because it was finished first and shares no file with the forms work except the locales and this log.
@@ -109,3 +109,54 @@ Newest last. Each entry names the commit it is about.
   position. New tests click the reset buttons of a pocket's pass depth, a V-carve's flat depth and clearing tool, a pen's
   lift and its fill's spacing (each stores `None`), and step a plug piece's X, Y (puts the plug on the piece) and thickness
   (an ordinary card edit).
+- **PR 6 (`ai/workspace-foundations-width`).** `gui/src/fields/row.rs` split into `row/plan.rs` (the layout calculation)
+  and `row/draw.rs` (the drawing), no behaviour change. The [width proof](#inspector-width-proof) found four overflows,
+  fixed in the row: a shared line (`.beside()`) was judged to fit 3 gaps too early (a mm plug piece at 400 × 1.5 ran 12
+  points out); a two- or three-way switch that does not fit becomes a drop-down within its width (`fields::choice`, used by
+  Cut, Corners and the flute's Shape; `Row::narrows` for custom rows that may be narrower); a unit column no longer takes
+  the width of a phrase (the pen card), the unit wraps at the word; the pen's Join row measured its check box in the body
+  font, 0.1 point too narrow. `RIGHT_W` is 360 (was 440). Tests: `panels::tests::width_proof`,
+  `fields::row::tests::a_shared_line_fits_its_section_at_every_width`,
+  `fields::tests::a_switch_that_does_not_fit_becomes_a_drop_down_within_its_width`; `csd::fit_tests` follow the width.
+
+## Inspector width proof
+
+Q3 of the [layout plan](../../plans/workspace-layout.md#open-questions): **360 points passes; the inspector is 360.**
+
+`panels::tests::width_proof::the_operation_card_fits_the_inspector` draws the right panel at 360 and at 400 points times
+the text scale (1, 1.25, 1.5), in English, Italian and the pseudo-locale (one child process per language), in mm, decimal
+inches and fractional inches, for eight cards: a V-carve with two tools and Advanced open (flat depth, stock to leave and
+floor cusp), a profile with tabs, a pocket with clearing and custom feeds, a relief, a flute with a pattern, a plug from a
+piece (a negative X), two operations selected, and a pen with joining and fill. The tools have long names. A numeric
+value of 10.5 mm, 0.2067 in or 15 31/32 in is set where the card has one. The test fails when any text is cut by its clip
+or leaves the inspector, any shape leaves it, any number is drawn smaller than the button font or outside its field, or
+the wanted value is not shown whole. It measures with the solid scroll bar's lane taken off, so the result holds with the
+bar showing. All 162 combinations pass at both widths:
+
+| Panel | Scale | Widest line (inside width) | Sections with labels above, of 47 (mm / in / frac) |
+|---|---|---|---|
+| 360 | 1 | 319 | en 18 / 22 / 22, it 19 / 23 / 23, pseudo 43 |
+| 360 | 1.25 | 409 | en 2, it 4, pseudo 43 |
+| 360 | 1.5 | 499 | en 0, it 1, pseudo 42 |
+| 400 | 1 | en 356 (3 left), it and pseudo 359 | en 0, it 1, pseudo 40 |
+| 400 | 1.25 | en 444 (15 left), it 447 to 459 | en 0, it 0, pseudo 39 |
+| 400 | 1.5 | en 533 (26 left), it 536 to 542 | en 0, it 0, pseudo 39 |
+
+"Widest line" is the right edge of the widest drawn row inside the inspector; at 360 the tool and choice pickers fill the
+row, so nothing is left. The cost of 360: at text scale 1 in English or Italian, 18 to 23 of the 47 sections put their
+labels above their controls. The triggers are the Corners switch (252 points) and the tool picker; "Corners" needs 56
+points beside them and 53 are left. At 400 English never stacks. Nothing is hidden or shortened to fit.
+
+**Canvas.** At 1354 × 640, text scale 1, both panels docked: 1354 − 394 − 360 = 600 points between the panels (520 at
+440). Screenshot: the canvas spans x = 394 to 995 (601 pixels with the panel edge), about 580 to the right of the ruler.
+`csd::fit_panels` needs 1274 points for both panels at scale 1 (1354 fitted exactly before).
+
+**For U1a: where the right panel is hidden today** (approved matrix): 1354 wide at scale 1.25 (needs 1463) and 1.5
+(needs 1651); 960 and 680 at every scale. At 1920 both panels are docked at every scale.
+
+**Screenshots** (`scripts/shot.sh`, not committed): the V-carve and the pocket at 1354 × 640 in light mode in English
+(mm, in, frac), Italian and pseudo, and dark in English; the V-carve at 1354 × 640 at scale 1.25 and 1.5 (right panel
+hidden); 1354 × 820; and at 1920 × 985 Italian fractional inches at 1.25 and pseudo at 1.5. The card fits in every one,
+the pseudo-locale at 1.5 included (cut at 440 in the U0 audit). The shot-sweep baselines are local and untracked, so
+there is nothing to update in the repository. Seen and left alone (not this change): the pseudo-locale overlaps the
+bottom bar's "2D + 3D" and "Toolpaths"; "Floor cusp" has no Italian translation.

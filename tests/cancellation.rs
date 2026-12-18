@@ -101,18 +101,32 @@ fn same(got: &[String], want: &[String], what: &str) {
     );
     for (i, (g, w)) in got.iter().zip(want).enumerate() {
         if g != w {
-            let (k, (gl, wl)) = g
-                .lines()
-                .zip(w.lines())
-                .enumerate()
-                .find(|(_, (a, b))| a != b)
-                .unwrap_or((g.lines().count().min(w.lines().count()), ("<end>", "<end>")));
+            let (k, gl, wl) = first_difference(g, w);
             panic!(
                 "{what}: part {i} differs at line {}: got `{gl}`, want `{wl}`",
                 k + 1
             );
         }
     }
+}
+
+/// The first line (counted from 0) where `g` and `w` differ, and each side's own line there: `<end>` for the side that ended
+/// first, and the whole texts' last line when only their line endings differ.
+fn first_difference<'a>(g: &'a str, w: &'a str) -> (usize, &'a str, &'a str) {
+    let (gs, ws): (Vec<&str>, Vec<&str>) = (g.lines().collect(), w.lines().collect());
+    let line = |v: &[&'a str], k: usize| v.get(k).copied().unwrap_or("<end>");
+    let k = (0..gs.len().max(ws.len()))
+        .find(|&k| gs.get(k) != ws.get(k))
+        .unwrap_or(gs.len().saturating_sub(1));
+    (k, line(&gs, k), line(&ws, k))
+}
+
+/// A difference names each side's own line: the one that ended says so, and the other shows the line it has there.
+#[test]
+fn a_difference_names_the_side_that_ended() {
+    assert_eq!(first_difference("a\nb\nc", "a\nx\nc"), (1, "b", "x"));
+    assert_eq!(first_difference("a\nb", "a\nb\nc"), (2, "<end>", "c"));
+    assert_eq!(first_difference("a\nb\nc", "a\nb"), (2, "c", "<end>"));
 }
 
 /// Every check, one after the other.
@@ -364,10 +378,10 @@ fn a_cancelled_generation_keeps_no_partial_plan() {
                 Err(GenError::Cancelled) => {
                     kept += cache.stats().plan_entries;
                     let next = generate_parts_cached(&d, Units::Metric, &cache, &Cancel::never());
-                    assert_eq!(
-                        published(&next.unwrap()),
-                        cold,
-                        "{name}: after a cancel at check {n}"
+                    same(
+                        &published(&next.unwrap()),
+                        &cold,
+                        &format!("{name}: after a cancel at check {n}"),
                     );
                 }
                 Err(GenError::Failed(e)) => {

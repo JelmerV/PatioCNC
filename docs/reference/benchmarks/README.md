@@ -104,7 +104,7 @@ Peak RSS (`VmHWM`): P0 18.9 MiB, stabilization 19.4 MiB, final 19.2 MiB.
 
 `cargo run --locked --release --example cancel_latency -- --reps 3` (R4.1b), the base `e01afdf` with the example added against the
 branch that adds the loop checks, built in `--release` and run back to back on one container (4 rayon threads). Each fixture is
-generated once cold and once warm to get its time T, then cancelled from another thread at 11 fractions of T (0.02, 0.1 … 0.98),
+generated 3 times cold (a fresh cache each) and 3 times warm, the medians giving its time T, then cancelled from another thread at 11 fractions of T (0.02, 0.1 … 0.98),
 3 times each; latency is the time from `cancel()` to `generate_parts_cached` returning `Cancelled`. "cancelled" counts the cancels
 that came before the end. The stage label (cold prepare, cold plan, cold tail = render, read-back, retime and summary) comes from
 cache counters and is approximate near stage boundaries. Under about 3 ms the numbers are scheduler noise. What the remaining

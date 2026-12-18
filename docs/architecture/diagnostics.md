@@ -41,16 +41,18 @@ diagnostics). Read [CAM and machine safety](cam.md) first.
 
 | Stage | Codes |
 |---|---|
-| Job resolution (`pipeline::resolve_job`, `pieces`) | inlay placement, linked shapes, out-of-range values, unknown kind, post loading |
+| Job resolution (`pipeline::resolve_job`, `pieces`) | inlay placement, linked shapes, out-of-range values |
+| Loading the post (`toolpath::generate_cached`) | post loading |
 | Operation inputs (`input::diag_note`) | missing or unfit tool, pen speeds, cut values |
-| Strategies (prepare and plan) | `operation.*`, `tool.*`, `geometry.*`, `stock.*`, `machine.*` per strategy; move-safety refusals (`tool.holder-reach`, `stock.clamp-collision`, `machine.outside-travel`, …) carry the move's start and target |
+| Strategies (prepare and plan) | an unknown kind (`prepare_ops`, `plan_and_emit`); `operation.*`, `tool.*`, `geometry.*`, `stock.*`, `machine.*` per strategy; move-safety refusals (`tool.holder-reach`, `stock.clamp-collision`, `machine.outside-travel`, …) carry the move's start and target |
 | Program end and render | no toolpath, park raised, tool numbers, length offsets, arcs written, post notes and render errors (with post file and line) |
 | Independent read-back (`readback.rs`) | one code per hazard kind (`verification.not-a-number`, `cut-spindle-off`, `cut-without-feed`, `spindle-without-speed`, `no-first-lift`, `spindle-left-running`) with the first line and the number of lines; the cross-check and tool-changer refusals (`verification.crosscheck`, `verification.tool-change`) with the line their sentence names, and the program event where the checker knows it (never from the post's source map) |
 
 ### Adding a diagnostic
 
 1. Append a code to `note_codes!` with its id and category; never rename or remove a released one.
-2. Build the note with `Note::of_op`/`Note::signed` (level from the sign) or `Note::error` for a failure, then `.setting(..)`,
+2. Build the note with `Note::of_op`/`Note::signed` (level from the sign) or `Note::error` for a failure, set its code with
+   `.code(NoteCode::…)` (a note left as `NoteCode::Other` fails `every_strategy_note_is_typed`), then `.setting(..)`,
    `.tool(role, id)`, `.value(..)`, `.at(..)` as known. The pipeline adds the operation id (`for_op`).
 3. Keep the sentence: goldens (`.notes.txt`) and locales must not change unless the change is intended and explained.
 4. `every_strategy_note_is_typed` and the focused tests in `tests/diagnostics.rs` cover the rest.
@@ -66,13 +68,15 @@ replaced or abandoned.
   check once more before returning.
 - **Checks.** Preparation, planning (job building, ring order, every cut, finishing passes, rest and floor clearing, drill
   and draw ordering, relief and photo rows, bore, flute), emission (every 8,192 moves), the post render (every 4,096 events and
-  256 arc-guard steps), arc fitting, the read-back, the retime and the summary header check it at bounded intervals
+  256 arc-guard steps), arc fitting, the read-back and the summary header check it at bounded intervals, the retime between runs of moves (a single
+  run is timed whole)
   (`Cancel::check`, `Cancel::check_every`). `verify`, `arcs`, `motion`, `summary` and the post engine take a plain stop closure
   (`*_until`, `Post::render_until`), so the read-back still imports nothing from `toolpath` or `post`; their old entry points
   never stop and give the same output.
 - **A failure after cancellation is a cancellation.** A plan that fails once the flag is set is reported as `Cancelled`: it
-  may have failed because it stopped early. This is defensive: no current strategy fails because it stopped, so no test
-  reaches it.
+  may have failed because it stopped early. No current strategy fails because it stopped;
+  `pipeline::tests::a_plan_that_ends_after_the_cancellation_is_not_kept` drives the rule with a strategy that fails, or
+  finishes, after setting the flag, and requires `Cancelled` and no plan kept.
 - **Tests and measurement.** `Cancel::after_checks(n)` sets the flag at its n-th check. `tests/cancellation.rs` cancels
   each fixture at its checks with one shared cache (every check for the profile and pocket fixtures and the prepared-plan
   sweep; for the larger fixtures, every check up to 64, then about every 4 % and past 4,096 about every 12 %) and requires every attempt to be `Cancelled`, the next complete one to
@@ -94,6 +98,7 @@ Worst time from `cancel()` to the return, release build, cancelling at 11 points
 | 5,000-hole drill grid | 97 ms | 12 ms |
 | 5,000-stroke draw grid | 46 ms | 4 ms |
 | oval V-carve sample with arcs, warm | 70 ms | 4 ms |
+| oval V-carve sample with arcs, cold | 27 ms | 10 ms |
 | every other fixture (tests/data, samples) | ≤ 21 ms | ≤ 18 ms |
 
 What is left is work between two checks, not a loop that ignores the flag:

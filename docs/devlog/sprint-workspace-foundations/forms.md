@@ -50,12 +50,15 @@ Newest last. Each entry names the commit it is about.
   warning: `AllSkipped` when `opstate::all_skipped` finds its shapes only on skipped Part instances, else `NoShapes`. Core has no rule that a finding blocks export (every finding is an "Export anyway"
   warning today), so the caller passes `blocks`. R4.1 can later feed the same fields (`OpSignals::add(Weight::…)`, `refused`,
   `Nothing::NoToolpath`) from its typed diagnostics without this module holding a diagnostic model. No GUI, CAM or golden change.
-- **U1b status bar** (PR 2 of the stack, `ai/workspace-foundations-status`). Three zones from the bar width, text scale and units (`gui/src/panels/status.rs`; the middle and right zones are as wide as their widest content measured in the current font and units, the hint zone takes the rest) ; left the tool hint
-  (`gui/src/canvas/hint.rs`, the old precedence) or the 3D navigation hint; middle the pointer readout moved from the 2D
-  view's corner, else the shape and selection count and the six-second note; right the toolpath state (*Updating…*,
-  *checking…*, no G-code), the estimated time with the generator's figures in its tooltip (S8) and the save state. The hint
-  Areas over the 2D and 3D views are gone. *Update now* not added: Design waits only 0.4 s of quiet, so the button would flash
-  (H9); the existing Generate action stays the trigger. Tests: `panels::status::tests` (5), `audit::no_hint_text_is_drawn_inside_the_canvas`.
-  Gate on `b1099d33`: fmt, clippy, nextest 2315 passed / 22 skipped, `cargo test --workspace` 2315 passed, check-docs and
-  check-sizes clean. Follow-ups: the tour's status step still names the cut length (`gui/src/tour.rs`, serialized file);
-  the selection count moves to the context bar with U2b; the Checks chip moves to the header with U4a.
+- **U1b status bar** (PR #209, the second PR of the stack, branch `ai/workspace-foundations-status`, on #205). Three zones (`gui/src/panels/status.rs`):
+  left the tool hint (`gui/src/canvas/hint.rs`, the old precedence) or the 3D navigation hint; middle the pointer readout
+  moved from the 2D view's corner, else the shape and selection count and the six-second note; right the toolpath state
+  (*Updating…*, *checking…*, no G-code), the estimated time with the generator's figures in its tooltip (S8) and the save
+  state. The hint Areas over the 2D and 3D views are gone. The layout depends only on the bar width, text size, language and
+  units. The middle and right zones are measured for their widest content: the readout for this machine's work area and
+  stock, the time as "99 h 59 min 59 s". The bar is two lines tall when the longest hint in `canvas::HINTS` does not fit one
+  line; that is the case at 1354 wide even at text scale 1.
+  *Update now* not added: Design waits only 0.4 s of quiet, so the button would flash (H9).
+  Review cycle 1 (hints were cut at the default size) fixed in `b959f048`; tests `panels::status::tests` (10),
+  `canvas::hint::tests` (1). Follow-ups: the tour's status step still names the cut length (`gui/src/tour.rs`); the
+  selection count moves to the context bar with U2b; the Checks chip moves to the header with U4a.

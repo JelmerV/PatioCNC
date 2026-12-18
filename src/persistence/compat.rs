@@ -56,6 +56,19 @@ impl<'a> Probe<'a> {
             })
     }
 
+    /// Whether the job of the file sets the old project-wide air-cut switch (`job.air: true`). Parsed from `data.job` alone; a job
+    /// whose `air` is not a flag sets nothing.
+    pub fn job_air(&self) -> bool {
+        #[derive(Deserialize)]
+        struct Job {
+            #[serde(default)]
+            air: bool,
+        }
+        self.job
+            .and_then(|j| serde_json::from_str::<Job>(j.get()).ok())
+            .is_some_and(|j| j.air)
+    }
+
     /// The operations whose manual tabs were anchored by shape index (`tabPts[].l` without `s`), as versions before stable shape
     /// ids wrote them, as `(index, label)`. Parsed from `data.ops` alone; empty when none did (or the text is not a project).
     pub fn old_tab_ops(&self) -> Vec<(usize, String)> {
@@ -100,14 +113,14 @@ impl<'a> Probe<'a> {
     }
 }
 
-/// compat(L-PROJ-01): see docs/legacy.md. The project-wide air-cut switch of older projects (`job.air`) goes onto each operation and
-/// is cleared: dropping it would cut what was meant as an air cut (P04). Runs before anything reads the operations.
-pub(crate) fn air_cut_onto_operations(d: &mut ProjectData) {
-    if d.job.air {
+/// compat(L-PROJ-01): see docs/legacy.md. The project-wide air-cut switch of older projects (`job.air`) goes onto each operation:
+/// dropping it would cut what was meant as an air cut (P04). The model has no such switch (C01, slice 8.4): it is read from the
+/// file's text alone, here, before anything reads the operations.
+pub(crate) fn air_cut_onto_operations(d: &mut ProjectData, probe: &Probe) {
+    if probe.job_air() {
         for o in d.ops.iter_mut() {
             o.p.air = true;
         }
-        d.job.air = false;
     }
 }
 

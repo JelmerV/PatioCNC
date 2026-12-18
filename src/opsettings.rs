@@ -336,7 +336,7 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
     let common = CommonSettings {
         op_kind: p.kind,
         depth: p.depth,
-        air: p.runs_in_air(env.air),
+        air: p.air,
         pause: p.pause.clone(),
     };
     // A Plug's end mill cuts the plug free through the whole stock, deeper than its V depth: lift above that.

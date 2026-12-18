@@ -40,9 +40,9 @@ pub enum Category {
     Tool,
     /// The shapes themselves (open, too small, self-touching, linked).
     Geometry,
-    /// The stock: its size, thickness or zero.
+    /// The stock: its size, thickness, zero or clamps (edited in the Stock panel).
     Stock,
-    /// The machine: its work area, travel, limits, clamps.
+    /// The machine: its work area, travel and limits.
     Machine,
     /// The post processor or its properties.
     Post,
@@ -417,7 +417,8 @@ impl Unit {
     }
 }
 
-/// One named number a diagnostic is about (`depth`, `stock`, `limit`…), unrounded, in its [`Unit`].
+/// One named number a diagnostic is about (`depth`, `stock`, `limit`…), unrounded, in its [`Unit`]. A count that names something
+/// (`clamp`) is the number the sentence shows (1-based), not an index.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Value {
     pub name: &'static str,
@@ -593,6 +594,12 @@ impl Note {
                 setting,
             };
         }
+        // the stock and the machine are fixed where they are edited, whichever tool met them (a clamp, the travel)
+        match self.code.category() {
+            Category::Stock => return Remedy::Stock,
+            Category::Machine => return Remedy::Machine,
+            _ => {}
+        }
         if let Some(role) = c.role {
             return Remedy::Tool { op: self.op, role };
         }
@@ -602,10 +609,15 @@ impl Note {
             NoteCode::UnknownKind => Remedy::Report,
             // the machine's own start and end code holds the moves
             NoteCode::UncheckedMachineMoves => Remedy::Machine,
+            // a relief or picture card has no shapes row: the model or picture is imported from the File menu
+            NoteCode::ReliefNoModel | NoteCode::PhotoNoPicture => Remedy::None,
             _ => match self.code.category() {
                 Category::Geometry => Remedy::Shapes { op: self.op },
-                Category::Stock => Remedy::Stock,
-                Category::Machine => Remedy::Machine,
+                // a tool's own value, its role not named: the operation's main tool
+                Category::Tool if self.op.is_some() => Remedy::Tool {
+                    op: self.op,
+                    role: ToolRole::Main,
+                },
                 // the read-back judges the post's text: the post (or its properties) wrote it
                 Category::Post | Category::Verification => Remedy::Post,
                 Category::Internal => Remedy::Report,
@@ -674,7 +686,7 @@ impl Serialize for Value {
 
 /// The serialized form external consumers read: stable ids, never the translated text alone. `setting` is the `opkind::Setting`
 /// name, pinned by `tests/diagnostics.rs`.
-/// Fields without a value are left out; `op` is 1-based like the text.
+/// Every field is always written: context fields without a value are `null` (or `[]`); `op` is 1-based like the text.
 impl Serialize for Note {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let c = self.context();
@@ -787,6 +799,10 @@ mod tests {
         assert_eq!(j["setting"], "TabHeight");
         assert_eq!(j["values"][0]["unit"], "mm");
         assert_eq!(j["text"], "tabs too high.");
+        // the documented shape: every field present, absent context `null` or `[]`
+        assert_eq!(j.as_object().map(|o| o.len()), Some(16));
+        assert!(j["operation"].is_null() && j["post_line"].is_null());
+        assert_eq!(j["shapes"], serde_json::json!([]));
 
         let id = OperationId::from_wire(7).unwrap();
         let e = Note::error(NoteCode::NoTool, "x").for_op(0, id);
@@ -798,6 +814,27 @@ mod tests {
         assert_eq!(
             Note::info("z").code(NoteCode::PostNote).remedy(),
             Remedy::Post
+        );
+        // the stock and the machine are fixed where they are edited, even when a tool met them
+        let travel = Note::error(NoteCode::OutsideTravel, "x")
+            .op(0)
+            .tool(ToolRole::Second, Some("t"));
+        assert_eq!(travel.remedy(), Remedy::Machine);
+        let clamp = Note::error(NoteCode::ClampCollision, "x")
+            .op(0)
+            .tool(ToolRole::Main, None);
+        assert_eq!(clamp.remedy(), Remedy::Stock);
+        // relief and picture cards have no shapes row
+        for c in [NoteCode::ReliefNoModel, NoteCode::PhotoNoPicture] {
+            assert_eq!(Note::error(c, "x").op(0).remedy(), Remedy::None);
+        }
+        // a tool's own value without a role: the main tool
+        assert_eq!(
+            Note::error(NoteCode::HolderReach, "x").op(2).remedy(),
+            Remedy::Tool {
+                op: Some(2),
+                role: ToolRole::Main
+            }
         );
         assert!(Note::info("z").ctx.is_none(), "no context, no allocation");
     }

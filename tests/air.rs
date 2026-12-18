@@ -32,6 +32,5 @@ fn air_cut_is_per_operation() {
 fn the_project_wide_air_cut_switch_moves_onto_each_operation() {
     let s = sample().replace("\"air\":false", "\"air\":true");
     let p = load_project(&s).unwrap();
-    assert!(!p.data.job.air);
     assert!(p.data.ops.iter().all(|o| o.p.air));
 }

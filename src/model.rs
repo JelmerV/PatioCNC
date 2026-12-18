@@ -649,6 +649,15 @@ impl ProjectData {
     }
     /// Seconds per unit of a dwell's `P` word, as the controller reads it (the post's `caps.dwell`): 0.001 for a controller that reads
     /// milliseconds (Marlin), else 1. A fact about the controller for the 3D replay, which reads the text on its own.
+    /// The unit of `G4 P` on this project's controller, named for the independent reader (`Dwell::None` when it cannot dwell).
+    pub fn dwell_unit(&self) -> crate::verify::Dwell {
+        use crate::post::DwellUnit;
+        match self.post_caps().dwell {
+            DwellUnit::Seconds => crate::verify::Dwell::Seconds,
+            DwellUnit::Milliseconds => crate::verify::Dwell::Milliseconds,
+            DwellUnit::None => crate::verify::Dwell::None,
+        }
+    }
     pub fn dwell_p_seconds(&self) -> f64 {
         if self.post_caps().dwell == crate::post::DwellUnit::Milliseconds {
             0.001
@@ -1473,28 +1482,7 @@ impl LoopData {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Units {
-    Metric,
-    Imperial,
-}
-
-impl Units {
-    pub fn factor(self) -> f64 {
-        if self == Units::Imperial {
-            25.4
-        } else {
-            1.0
-        }
-    }
-    pub fn name(self) -> &'static str {
-        if self == Units::Imperial {
-            "in"
-        } else {
-            "mm"
-        }
-    }
-}
+pub use patio_verify::units::Units;
 
 fn is_false(b: &bool) -> bool {
     !*b

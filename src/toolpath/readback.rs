@@ -47,24 +47,28 @@ pub(super) fn read_back(
         .filter(|t| t.shape == "pen")
         .map(|t| t.number)
         .collect();
-    let mut cc = crate::crosscheck::Checker::new(
+    let mut cc = crate::crosscheck::Checker::new_with(
         &program.events,
         source,
         &rb,
         crate::crosscheck::Tol::new(&rb, units.factor()),
+        &crate::verify::CORE_I18N,
     );
     let mut atc = (caps.tool_change == ToolChangeMode::Atc).then(|| {
-        crate::verify::AtcCheck::new(crate::verify::AtcExpect {
-            stop_before_change: crate::post::bool_prop_of(
-                post,
-                props,
-                crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE,
-            ),
-            length_offset: caps.length_offset,
-            tools: tools.iter().map(|t| (t.number, t.offset())).collect(),
-        })
+        crate::verify::AtcCheck::new_with(
+            crate::verify::AtcExpect {
+                stop_before_change: crate::post::bool_prop_of(
+                    post,
+                    props,
+                    crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE,
+                ),
+                length_offset: caps.length_offset,
+                tools: tools.iter().map(|t| (t.number, t.offset())).collect(),
+            },
+            &crate::verify::CORE_I18N,
+        )
     });
-    let trace = crate::verify::read_until(
+    let trace = crate::verify::read_until_with(
         lines,
         &rb,
         &mut |f| {
@@ -74,6 +78,7 @@ pub(super) fn read_back(
             }
         },
         &|| cancel.is_cancelled(),
+        &crate::verify::CORE_I18N,
     )
     .ok_or(GenError::Cancelled)?;
     let machine_moves = cc.machine_moves;

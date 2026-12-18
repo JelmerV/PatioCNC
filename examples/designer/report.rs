@@ -23,7 +23,7 @@ fn describe(d: &ProjectData, out: &Output, plug: Option<usize>) -> Value {
         }
         time[m.op] += m.dt;
         if m.cut {
-            if let Some(id) = m.role.tool_id(&d.ops[m.op].p) {
+            if let Some(id) = ToolRoles::of(&d.ops[m.op].p).id(m.role) {
                 if previous_tool.is_some_and(|last| last != id) {
                     tool_changes += 1;
                 }

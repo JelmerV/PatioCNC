@@ -1,6 +1,6 @@
 # Native curves: design and machining accuracy
 
-**Status:** proposed sprint, requested by the maintainer on 17 December 2026. Not an implementation authorization or a release commitment. This is the detailed successor to the arc-only CV1–CV4 proposal in [CAM engineering](cam.md#curve-proposal); keep one curve model, one set of phases and one owner for each contract. The previous proposal treated Béziers as transient/import approximations; this sprint makes editable cubic Béziers a first-class design primitive and better machining accuracy an acceptance requirement.
+**Status:** sprint authorized by the maintainer on 18 December 2026 on `sprint/native-curves` (see [recorded decisions](#recorded-decisions)). Not a release commitment. This is the detailed successor to the arc-only CV1–CV4 proposal in [CAM engineering](cam.md#curve-proposal); keep one curve model, one set of phases and one owner for each contract. The previous proposal treated Béziers as transient/import approximations; this sprint makes editable cubic Béziers a first-class design primitive and better machining accuracy an acceptance requirement.
 
 ## Outcomes and scope
 
@@ -32,6 +32,16 @@ The following are proposed engineering defaults, not decisions previously approv
 | CVD3 | Suggested user-facing job accuracy (maximum nominal geometric deviation): default 0.02 mm, configurable 0.005–0.10 mm in advanced job/geometry settings, stored in mm and shared by GUI/CLI. Legacy-only jobs retain existing behavior unless explicitly opted in. CV0 must demonstrate feasible budgets on metric/inch posts and approve actual range/default, including behavior when post resolution cannot meet it. This is not a claim about real machine accuracy. | CV1b / CV3a |
 | CVD4 | For an operation without a curve-preserving implementation, permit a deterministic tolerance-bounded polyline result only with deliberate conversion and a clear pre-commit indication for destructive design edits. For CAM, allow verified bounded lowering with no mutation of the design. If tolerance, topology or clearance cannot be justified, refuse the affected operation instead of inventing geometry. | CV2a |
 | CVD5 | First native CAM lane: on-line Profile/Draw plus sound circular compensation for inside/outside Profile and circular Pocket finishing when eligible; preserve actual arcs and use bounded approximation for other paths. General curved offset/boolean kernel adoption is conditional on CV4 evaluation, not a requirement or permission to replace all geometry. | CV3b |
+
+### Recorded decisions
+
+Approved by the maintainer on 18 December 2026:
+
+- **CVD1–CVD5 approved as recommended above.** CVD3's default (0.02 mm) and range (0.005–0.10 mm) stand unless CV0's metric and inch measurements show them unreachable; CV0 then returns to the maintainer rather than changing them.
+- **Sequencing:** the core packages (CV0, CV1a/b, CV2a, CV2b/c, CV3a–d, the core part of CV4a) start now. CV2d (path and node tools) waits until the workspace packages that edit `gui/src/canvas/` (U2a, U2b, U3c) have merged.
+- **Branches:** integration on `sprint/native-curves`, task branches `sprint-native-curves/<task>`, a consolidated draft PR to `main`.
+- **Review:** worker agents share one GitHub login, so reviews come from fresh read-only subagent contexts and the coordinator publishes their verdict with that limitation stated; that suffices for task merges into the sprint branch. The maintainer reviews the consolidated draft before `main`.
+- **Ext 9:** CV3b–CV3d wait for Ext 9b (#221–#223, the `patio-verify` crate) to land and write their read-back checks against it.
 
 ## Geometry, persistence and editing contract
 

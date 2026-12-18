@@ -57,7 +57,7 @@ impl Sim {
         let tools = data
             .ops
             .iter()
-            .flat_map(|o| ToolRole::ALL.map(|role| role.tool_id(&o.p)))
+            .flat_map(|o| ToolRole::ALL.map(|role| o.p.roles().id(role)))
             .map(|id| {
                 let t: Option<&Tool> = id.and_then(|id| data.tools.iter().find(|t| t.id == id));
                 match t {

@@ -278,7 +278,7 @@ pub struct Finding {
 
 /// The tool that plays `role` in operation `op`, when the operation's kind has one and it is in the project's tools.
 pub fn tool_of(d: &ProjectData, op: usize, role: ToolRole) -> Option<&Tool> {
-    let id = role.tool_id(&d.ops.get(op)?.p)?;
+    let id = d.ops.get(op)?.p.roles().id(role)?;
     d.tools.iter().find(|t| t.id == id)
 }
 

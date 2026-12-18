@@ -399,6 +399,11 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     let orect = render::paint(ui, &painter, &resp, app, &frame, &inter, &prep);
 
     // ---------------------------------------------------------------- floating overlays
+    // The on-demand panel owns the workspace until it closes. Keep the canvas painted,
+    // but do not place a foreground Part editor or other interactive bars over the panel.
+    if app.ui.overlay().is_some() {
+        return;
+    }
     if part_edit_bar(&ctx, app, rect) {
         app.finish_part_edit();
     }

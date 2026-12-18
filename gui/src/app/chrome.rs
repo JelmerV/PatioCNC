@@ -60,8 +60,7 @@ pub struct Chrome {
     // Layout, panels & 3D view
     pub show_left: bool,
     pub show_right: bool,
-    /// Panels hidden for now because the window is too narrow for them (left, right); `show_left` / `show_right` keep what the user chose.
-    pub squeezed: (bool, bool),
+    pub placement: crate::frame::Placement,
     /// The step of the workflow (`Design`, `Operations`, `Export`): it decides the side panels and the central view.
     pub step: Step,
     /// The 3D preview beside or below the drawing in `Operations`.
@@ -173,7 +172,7 @@ impl Chrome {
             arrange: false,
             show_left: true,
             show_right: true,
-            squeezed: (false, false),
+            placement: crate::frame::Placement::docked(),
             step: Step::Design,
             ops_split: false,
             export_tab: ExportTab::Export,
@@ -291,20 +290,15 @@ impl Chrome {
     pub fn only_3d(&self) -> bool {
         self.step == Step::Export
     }
-    /// The side panels on screen: the step's panels the user has not hidden.
-    pub fn panels(&self) -> (bool, bool) {
-        let (l, r) = patiocnc_core::workflow::panels(self.step);
-        (l && self.show_left, r && self.show_right)
-    }
     /// Shows the operation cards: switches to `Operations` with its panel open.
     pub fn show_operations(&mut self) {
         self.step = Step::Operations;
-        self.show_right = true;
+        self.reveal_panel(crate::frame::Side::Right);
     }
     /// Shows a tab of `Export`'s panel: switches to `Export` with its panel open.
     pub fn show_export_tab(&mut self, tab: ExportTab) {
         self.step = Step::Export;
-        self.show_right = true;
+        self.reveal_panel(crate::frame::Side::Right);
         self.export_tab = tab;
     }
     /// Shows the 3D preview, staying in place when it is already on screen.

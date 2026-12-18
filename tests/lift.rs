@@ -65,12 +65,14 @@ fn the_lift_comes_before_the_spindle_starts_and_follows_the_mach_header() {
 #[test]
 fn an_air_cut_lifts_to_the_safe_height_of_the_air_cut() {
     let mut f = project("outside_holes");
-    f.data.job.air = true;
+    for o in f.data.ops.iter_mut() {
+        o.p.air = true;
+    }
     let l = generate(&f.data, Units::Metric).unwrap().lines;
-    assert_eq!(
-        l[l.iter().position(|x| x.starts_with("G0 Z")).unwrap()],
-        "G0 Z15"
-    );
+    // the program starts at the job's safe height, then the first operation rises to its air-cut height
+    let z: Vec<&String> = l.iter().filter(|x| x.starts_with("G0 Z")).collect();
+    assert_eq!(z[0], "G0 Z5", "{z:?}");
+    assert!(z.iter().any(|x| *x == "G0 Z15"), "{z:?}");
 }
 
 /// An air cut never reaches the stock: a Plug's cut-out goes through the stock, deeper than its V depth, so its lift is

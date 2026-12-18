@@ -421,7 +421,7 @@ mod tests {
         // saved, the job's old key is gone, the machine copy is still the old one
         let s = crate::save_project(&f).unwrap();
         assert!(
-            s.contains("\"job\":{\"safe\":5.0,\"air\":false}") && s.contains("\"post\":\"mach\""),
+            s.contains("\"job\":{\"safe\":5.0}") && s.contains("\"post\":\"mach\""),
             "{s}"
         );
         // a machine chosen: the note is gone and it exports with that machine's post

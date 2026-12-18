@@ -24,8 +24,19 @@ pub fn config_dir() -> Option<PathBuf> {
 /// settings, machines and tool libraries another test had just written (`App::new` loads them, every frame saves the
 /// settings), which made layout and banner tests fail now and then under `cargo test` only. The folder is per process
 /// and per test thread; a thread the test starts itself gets one of its own too, so pass a path to it instead.
+///
+/// The process part is the process id and the time the process first asked, not the id alone: ids come back (Linux counts to
+/// 32768 by default and nextest starts a process per test), and the folders are left behind, so a test given the id of an earlier
+/// run of itself read the settings that run had saved and failed now and then under nextest.
 #[cfg(test)]
 pub fn config_dir() -> Option<PathBuf> {
+    static RUN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let run = RUN.get_or_init(|| {
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        format!("{}-{t}", std::process::id())
+    });
     let thread = std::thread::current();
     let name = match thread.name() {
         Some(n) => n
@@ -39,7 +50,7 @@ pub fn config_dir() -> Option<PathBuf> {
     };
     Some(
         std::env::temp_dir()
-            .join(format!("patiocnc-gui-test-{}", std::process::id()))
+            .join(format!("patiocnc-gui-test-{run}"))
             .join(name),
     )
 }
@@ -1251,6 +1262,28 @@ pub fn rlabel(ui: &mut Ui, w: f32, text: impl Into<String>) -> egui::Response {
 
 #[cfg(test)]
 mod config_dir_tests {
+    /// A folder left behind by an earlier test process that had the same process id (ids come back) is not this test's: its
+    /// saved settings must not reach the new run.
+    #[test]
+    fn a_folder_left_by_an_earlier_process_with_the_same_id_is_not_reused() {
+        let name = "config_dir_tests_left_behind";
+        let old = std::env::temp_dir()
+            .join(format!("patiocnc-gui-test-{}", std::process::id()))
+            .join(name);
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("settings.json"), "{\"op_advanced\": true}").unwrap();
+        let mine = std::thread::Builder::new()
+            .name(name.into())
+            .spawn(super::config_dir)
+            .unwrap()
+            .join()
+            .unwrap()
+            .expect("a folder");
+        let _ = std::fs::remove_dir_all(&old);
+        assert_ne!(mine, old);
+        assert!(!mine.join("settings.json").exists(), "{mine:?}");
+    }
+
     /// Two tests running side by side in one process (as `cargo test` runs them) never share a config folder, and one test
     /// keeps its folder: a folder per process let one test's saved machines and settings leak into another's `App::new`.
     #[test]

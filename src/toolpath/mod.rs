@@ -272,11 +272,18 @@ fn to_fixed_exact(v: f64, dec: usize) -> f64 {
     }
     let neg = v < 0.0;
     let s = format!("{:.40}", v.abs());
-    let (ip, fp) = s.split_once('.').unwrap();
+    let (ip, fp) = s.split_once('.').unwrap_or((&s, ""));
     let mut digits = String::from(ip);
-    digits.push_str(&fp[..dec]);
-    let next = fp.as_bytes()[dec];
-    let mut n: u128 = digits.parse().unwrap();
+    // Beyond the 40 decimals written, or more digits than a u128 holds (39), the number has more precision asked of it than
+    // a double carries: the formatted decimal rounds it (half to even, which differs from half up only on an exact tie far
+    // below a double's precision). Post output asks for at most 9 decimals and never comes here.
+    let (Some(tail), Some(&next)) = (fp.get(..dec), fp.as_bytes().get(dec)) else {
+        return format!("{:.*}", dec, v).parse().unwrap_or(v);
+    };
+    digits.push_str(tail);
+    let Ok(mut n) = digits.parse::<u128>() else {
+        return format!("{:.*}", dec, v).parse().unwrap_or(v);
+    };
     if next >= b'5' {
         n += 1;
     }
@@ -881,6 +888,15 @@ pub(crate) mod tests {
         assert_eq!(num(to_fixed(-0.0001, 3)), "0");
         assert_eq!(num(5.0), "5");
         assert_eq!(num(0.5), "0.5");
+    }
+    /// More decimals than the exact path writes, or more digits than its integer holds, used to panic.
+    #[test]
+    fn to_fixed_is_total_at_extreme_precision() {
+        assert_eq!(to_fixed(1.0, 40), 1.0);
+        assert_eq!(to_fixed(0.1, 60), 0.1);
+        assert_eq!(to_fixed(1e21, 18), 1e21);
+        assert_eq!(to_fixed(-123456789.125, 35), -123456789.125);
+        assert_eq!(to_fixed(1e-45, 40), 0.0);
     }
     fn drill_project(depth: f64, pass: Option<f64>) -> ProjectData {
         let mut d = crate::shapes::blank_project().data;

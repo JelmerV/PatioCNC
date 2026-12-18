@@ -2,6 +2,7 @@
 //! and edge resizing, so the window looks like a GNOME/libadwaita app on Wayland and X11 alike.
 use crate::app::actions::{self, ActionId};
 use crate::app::{App, Step};
+use crate::frame::Side;
 use crate::icons::Icon;
 use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Ui, ViewportCommand};
 use egui::viewport::ResizeDirection;
@@ -53,11 +54,16 @@ pub struct HeaderLayout {
     pub name: Option<Rect>,
     pub steps: Rect,
     pub command_center: Option<Rect>,
-    pub action: Option<Rect>,
+    pub generate: Option<Rect>,
+    pub checks: Rect,
+    pub export: Rect,
+    pub left: Option<Rect>,
+    pub right: Option<Rect>,
     pub controls: Rect,
 }
 
-const GAP: f32 = 8.0;
+pub const HEADER_PAD: f32 = crate::theme::space::S;
+const GAP: f32 = crate::theme::space::M;
 const ICON_W: f32 = 30.0;
 const STEP_PAD: f32 = 14.0;
 
@@ -76,25 +82,26 @@ fn text_w(ui: &Ui, s: &str) -> f32 {
 fn menus_w(ui: &Ui) -> f32 {
     ["File", "Edit", "Draw", "Modify", "Generate", "View", "Help"]
         .iter()
-        .map(|m| text_w(ui, tr(m)) + 24.0 + 4.0)
+        .map(|m| text_w(ui, tr(m)) + 2. * HEADER_PAD + crate::theme::space::XS)
         .sum::<f32>()
         + 4.0
 }
 
-/// The step action of `step` (OrcaSlicer's *Slice* / *Print*): Generate in `Operations` while the toolpaths are out of date,
-/// Export G-code in `Export`, nothing in `Design`.
-fn step_action(app: &App) -> Option<(ActionId, &'static str)> {
-    match app.ui.step {
-        Step::Design => None,
-        Step::Operations => (app.gen_stale() && !app.doc.data().ops.is_empty())
-            .then_some((ActionId::Generate, "Generate")),
-        Step::Export => Some((ActionId::Export, "Export G-code…")),
+/// Stage names collapse to their shortcut numbers only if the translated labels do not fit.
+fn tab_label(step: Step, numbered: bool) -> &'static str {
+    if !numbered {
+        return tr(step.label());
+    }
+    match step {
+        Step::Design => "1",
+        Step::Operations => "2",
+        Step::Export => "3",
     }
 }
 
-/// The header bar: the menus (or `☰`), project-wide Undo/Redo, the project name, the centred step tabs with the command palette
-/// button, the step action, the toggles of the step's panels and the window buttons. As the window narrows the name goes first,
-/// then Undo/Redo, the palette button and the step action; then the menus fold into `☰`.
+/// Keep both panel toggles, Checks and Export reachable, even below 680 effective points.
+/// The menus fold first. The palette already uses an icon. Undo, Redo and Generate remain
+/// in the menus when the full set of buttons cannot fit.
 pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     let ctx = ui.ctx().clone();
     ui.set_min_height(HEIGHT);
@@ -107,7 +114,11 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
         name: None,
         steps: Rect::NOTHING,
         command_center: None,
-        action: None,
+        generate: None,
+        checks: Rect::NOTHING,
+        export: Rect::NOTHING,
+        left: None,
+        right: None,
         controls: Rect::NOTHING,
     };
 
@@ -127,16 +138,7 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     // window buttons and the toggles of the panels the step has
     let bw = 30.0;
     let (has_l, has_r) = patiocnc_core::workflow::panels(app.ui.step);
-    let (sq_l, sq_r) = app.ui.squeezed;
-    // in a window too narrow for either panel (half a screen, tiled) the toggles could not show one, so they make room
-    let toggles = !((sq_l || !app.ui.show_left || !has_l)
-        && (sq_r || !app.ui.show_right || !has_r)
-        && (sq_l || sq_r));
-    let n_toggles = if toggles {
-        has_l as usize + has_r as usize
-    } else {
-        0
-    };
+    let n_toggles = has_l as usize + has_r as usize;
     let ctl_w = 3.0 * bw
         + 8.0
         + if n_toggles > 0 {
@@ -151,66 +153,131 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     out.controls = ctl;
     ui.scope_builder(egui::UiBuilder::new().max_rect(ctl), |ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if win_button(ui, WinIcon::Close, tr("Close")) { app.request(crate::app::Action::Quit); }
-            if win_button(ui, if maximized { WinIcon::Restore } else { WinIcon::Maximize }, if maximized { tr("Restore") } else { tr("Maximize") }) {
+            ui.spacing_mut().item_spacing.x = 2.;
+            if win_button(ui, WinIcon::Close, tr("Close")) {
+                app.request(crate::app::Action::Quit);
+            }
+            if win_button(
+                ui,
+                if maximized {
+                    WinIcon::Restore
+                } else {
+                    WinIcon::Maximize
+                },
+                if maximized {
+                    tr("Restore")
+                } else {
+                    tr("Maximize")
+                },
+            ) {
                 ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
             }
-            if win_button(ui, WinIcon::Minimize, tr("Minimize")) { ctx.send_viewport_cmd(ViewportCommand::Minimized(true)); }
-            if n_toggles == 0 { return; }
-            ui.add_space(10.0);
-            // listed right-to-left: they read left panel, right panel. A panel hidden because the window is too narrow shows as off;
-            // clicking it shows it in place of the other one
-            if has_r && panel_toggle(ui, false, app.ui.show_right && !sq_r, if sq_r { tr("Hidden: the window is too narrow. Click to show it instead of the project panel") } else if app.ui.step == Step::Export { tr("Show / hide the export panel") } else { tr("Show / hide the operations panel") }) {
-                if sq_r { app.ui.show_left = false; } else { app.ui.show_right = !app.ui.show_right; }
+            if win_button(ui, WinIcon::Minimize, tr("Minimize")) {
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
             }
-            if has_l && panel_toggle(ui, true, app.ui.show_left && !sq_l, if sq_l { tr("Hidden: the window is too narrow. Click to show it instead of the operations panel") } else { tr("Show / hide the project panel") }) {
-                if sq_l { app.ui.show_right = false; } else { app.ui.show_left = !app.ui.show_left; }
+            if n_toggles == 0 {
+                return;
+            }
+            ui.add_space(10.0);
+            if has_r {
+                let tip = if app.ui.step == Step::Export {
+                    tr("Show / hide the export panel")
+                } else {
+                    tr("Show / hide the operations panel")
+                };
+                let response = panel_toggle(ui, false, app.ui.panel_visible(Side::Right), tip);
+                out.right = Some(response.rect);
+                if response.clicked() {
+                    app.run_action(&ctx, ActionId::ShowRight);
+                }
+            }
+            if has_l {
+                let response = panel_toggle(
+                    ui,
+                    true,
+                    app.ui.panel_visible(Side::Left),
+                    tr("Show / hide the project panel"),
+                );
+                out.left = Some(response.rect);
+                if response.clicked() {
+                    app.run_action(&ctx, ActionId::ShowLeft);
+                }
             }
         });
     });
 
-    // the widths of the parts, then which of them fit
-    let steps_w: f32 = STEPS
-        .iter()
-        .map(|s| text_w(ui, tr(s.label())) + 2.0 * STEP_PAD)
-        .sum::<f32>()
-        + 18.0;
     let menus_full = menus_w(ui);
-    let action = step_action(app);
-    let action_w = action.map_or(0.0, |(_, l)| text_w(ui, tr(l)) + 24.0);
-    let (mut name_on, mut undo_on, mut cc_on, mut action_on, mut menus_on) =
-        (true, true, true, action.is_some(), true);
-    let name_min = 80.0;
-    // the mark at the far left: who the window belongs to
+    let generate =
+        app.ui.step == Step::Operations && app.gen_stale() && !app.doc.data().ops.is_empty();
+    let name_min = 64.0;
     let mark_h = crate::theme::icon::HEADER;
     let mark_w =
         crate::theme::space::L + crate::theme::mark_width(mark_h) + crate::theme::space::XS;
-    let layout = |name_on: bool, undo_on: bool, cc_on: bool, action_on: bool, menus_on: bool| {
+    let button_w = |id| text_w(ui, tr(actions::action(id).label)) + 2. * HEADER_PAD;
+    let checks_w = button_w(ActionId::Checks);
+    let full_export_w = button_w(ActionId::Export);
+    let generate_w = button_w(ActionId::Generate);
+    let undo_w = crate::theme::button::LARGE * 2. + 4.;
+    let tab_width = |numbered| {
+        STEPS
+            .iter()
+            .map(|&s| text_w(ui, tab_label(s, numbered)) + 2.0 * STEP_PAD)
+            .sum::<f32>()
+            + 18.0
+    };
+    let full_tabs = tab_width(false);
+    let short_tabs = tab_width(true);
+    let (mut menus_on, mut name_on, mut undo_on, mut cc_on) = (true, true, true, true);
+    let mut generate_on = generate;
+    let mut numbered = false;
+    let mut export_icon = false;
+    // Keep the tabs centred while there is space on both sides, then slide them
+    // towards the free space. Fold only when the whole row no longer fits.
+    let (x0, steps_w, export_w) = loop {
         let left = rect.min.x
             + mark_w
-            + if menus_on { menus_full } else { ICON_W + 10.0 }
-            + if undo_on { GAP + 2.0 * ICON_W } else { 0.0 }
+            + if menus_on { menus_full } else { ICON_W + 16. }
+            + if undo_on { GAP + undo_w } else { 0.0 }
             + if name_on { GAP + name_min } else { 0.0 };
+        let steps_w = if numbered { short_tabs } else { full_tabs };
+        let export_w = if export_icon {
+            crate::theme::button::LARGE
+        } else {
+            full_export_w
+        };
         let right_need = GAP
-            + if cc_on { ICON_W + GAP } else { 0.0 }
-            + if action_on { action_w + GAP } else { 0.0 };
-        // the tabs are centred on the window, moved right when the left side reaches them
-        let x0 = (rect.center().x - steps_w / 2.0).max(left + GAP);
-        (x0, x0 + steps_w + right_need <= ctl.min.x)
+            + checks_w
+            + GAP
+            + export_w
+            + GAP
+            + if cc_on { ICON_W + GAP } else { 0. }
+            + if generate_on { generate_w + GAP } else { 0. };
+        let latest = ctl.min.x - right_need - steps_w;
+        if left + GAP <= latest || !cc_on {
+            break (
+                (rect.center().x - steps_w / 2.0)
+                    .min(latest)
+                    .max(left + GAP),
+                steps_w,
+                export_w,
+            );
+        }
+        if menus_on {
+            menus_on = false;
+        } else if name_on {
+            name_on = false;
+        } else if undo_on {
+            undo_on = false;
+        } else if !export_icon {
+            export_icon = true;
+        } else if !numbered {
+            numbered = true;
+        } else if generate_on {
+            generate_on = false;
+        } else {
+            cc_on = false;
+        }
     };
-    for step in 0..5 {
-        if layout(name_on, undo_on, cc_on, action_on, menus_on).1 {
-            break;
-        }
-        match step {
-            0 => name_on = false,
-            1 => undo_on = false,
-            2 => cc_on = false,
-            3 => action_on = false,
-            _ => menus_on = false,
-        }
-    }
-    let (x0, _) = layout(name_on, undo_on, cc_on, action_on, menus_on);
     let steps = Rect::from_min_size(
         Pos2::new(x0, rect.min.y + (HEADER_H - 30.0) / 2.0),
         egui::vec2(steps_w, 30.0),
@@ -252,10 +319,7 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
         x = r.max.x;
     }
     if undo_on {
-        let r = Rect::from_min_size(
-            Pos2::new(x + GAP, rect.min.y),
-            egui::vec2(2.0 * ICON_W + 4.0, HEADER_H),
-        );
+        let r = Rect::from_min_size(Pos2::new(x + GAP, rect.min.y), egui::vec2(undo_w, HEADER_H));
         ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -311,11 +375,11 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     } else {
         OpsBadge::None
     };
-    if let Some(id) = step_tabs(ui, steps, app.ui.step, badge, warnings) {
+    if let Some(id) = step_tabs(ui, steps, app.ui.step, badge, warnings, numbered) {
         app.run_action(&ctx, id);
     }
     crate::tour::note(&ctx, "steps", steps);
-    let mut rx = steps.max.x + GAP;
+    let rx = steps.max.x + GAP;
     if cc_on {
         let r = Rect::from_min_size(
             Pos2::new(rx, rect.min.y + (HEADER_H - 28.0) / 2.0),
@@ -326,23 +390,50 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
             app.run_action(&ctx, ActionId::Palette);
         }
         out.command_center = Some(r);
-        rx = r.max.x + GAP;
     }
-    let _ = rx;
-    // right: the step action, before the toggles
-    if let (true, Some((id, label))) = (action_on, action) {
-        let r = Rect::from_min_size(
-            Pos2::new(
-                ctl.min.x - GAP - action_w,
-                rect.min.y + (HEADER_H - 28.0) / 2.0,
-            ),
-            egui::vec2(action_w, 28.0),
-        );
+
+    let mut edge = ctl.min.x;
+    for (id, w) in [
+        (ActionId::Export, export_w),
+        (ActionId::Checks, checks_w),
+        (ActionId::Generate, generate_w),
+    ] {
+        if id == ActionId::Generate && !generate_on {
+            continue;
+        }
+        edge -= GAP + w;
+        let r = Rect::from_min_size(Pos2::new(edge, rect.min.y), egui::vec2(w, HEADER_H));
         ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
-            let primary = crate::theme::components::primary(ui, tr(label)).min_size(r.size());
-            app.action_button(ui, id, primary);
+            if id == ActionId::Export && export_icon {
+                app.action_icon_button(ui, id, Icon::Export);
+            } else {
+                let label = tr(actions::action(id).label);
+                let primary = if app.ui.step == Step::Export {
+                    ActionId::Export
+                } else {
+                    ActionId::Generate
+                };
+                let button = if id == primary {
+                    crate::theme::components::primary(ui, label)
+                } else {
+                    egui::Button::new(label)
+                };
+                ui.spacing_mut().button_padding.x = HEADER_PAD;
+                ui.spacing_mut().interact_size.y = crate::theme::CONTROL_HEIGHT;
+                ui.horizontal_centered(|ui| {
+                    app.action_button(
+                        ui,
+                        id,
+                        button.min_size(egui::vec2(w, crate::theme::CONTROL_HEIGHT)),
+                    );
+                });
+            }
         });
-        out.action = Some(r);
+        match id {
+            ActionId::Checks => out.checks = r,
+            ActionId::Export => out.export = r,
+            _ => out.generate = Some(r),
+        }
     }
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique("header_layout"), out));
     out
@@ -366,6 +457,7 @@ fn step_tabs(
     now: Step,
     badge: OpsBadge,
     warnings: usize,
+    numbered: bool,
 ) -> Option<ActionId> {
     let vis = ui.visuals().clone();
     ui.painter()
@@ -373,7 +465,7 @@ fn step_tabs(
     let mut x = r.min.x + 3.0;
     let mut clicked = None;
     for step in STEPS {
-        let label = tr(step.label());
+        let label = tab_label(step, numbered);
         let w = text_w(ui, label) + 2.0 * STEP_PAD + 4.0;
         let cell =
             Rect::from_min_size(Pos2::new(x, r.min.y + 3.0), egui::vec2(w, r.height() - 6.0));
@@ -390,7 +482,8 @@ fn step_tabs(
             Sense::click(),
         );
         let resp = resp.on_hover_text(format!(
-            "{} ({})",
+            "{} — {} ({})",
+            tr(step.label()),
             tr(a.tip.unwrap_or(a.label)),
             actions::key_text(a)
         ));
@@ -473,8 +566,8 @@ fn search_button(ui: &mut Ui, r: Rect, tip: &str) -> bool {
 }
 
 /// A small window glyph with the left or right strip filled while that panel is visible.
-/// One of the two panel buttons of the header; true when it was clicked.
-fn panel_toggle(ui: &mut Ui, left: bool, on: bool, tip: &str) -> bool {
+/// One of the two panel buttons of the header.
+fn panel_toggle(ui: &mut Ui, left: bool, on: bool, tip: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 28.0), Sense::click());
     let vis = ui.visuals().clone();
     if resp.hovered() {
@@ -511,48 +604,7 @@ fn panel_toggle(ui: &mut Ui, left: bool, on: bool, tip: &str) -> bool {
         [Pos2::new(x, body.min.y), Pos2::new(x, body.max.y)],
         Stroke::new(1.2_f32, col),
     );
-    resp.on_hover_text(tip).clicked()
-}
-
-/// Which side panels fit in a window `w` wide next to a canvas of at least `canvas`: the operations panel (right) is the first to go,
-/// then the project panel (left). Returns (left, right) as shown.
-pub fn fit_panels(
-    w: f32,
-    canvas: f32,
-    left_w: f32,
-    right_w: f32,
-    left: bool,
-    right: bool,
-) -> (bool, bool) {
-    let right = right && w >= canvas + right_w + if left { left_w } else { 0.0 };
-    let left = left && w >= canvas + left_w + if right { right_w } else { 0.0 };
-    (left, right)
-}
-
-#[cfg(test)]
-mod fit_tests {
-    use super::fit_panels;
-    #[test]
-    fn the_operations_panel_goes_first_then_the_project_panel() {
-        let (lw, rw) = (crate::LEFT_W, crate::RIGHT_W);
-        let f = |w, l, r| fit_panels(w, 520.0, lw, rw, l, r);
-        assert_eq!(f(520.0 + lw + rw, true, true), (true, true), "both");
-        assert_eq!(
-            f(519.0 + lw + rw, true, true),
-            (true, false),
-            "one short: the right goes"
-        );
-        assert_eq!(f(1000.0, true, true), (true, false));
-        assert_eq!(f(900.0, true, true), (false, false), "neither fits");
-        assert_eq!(f(1000.0, false, true), (false, true), "the right alone");
-        assert_eq!(f(519.0 + rw, false, true), (false, false));
-        assert_eq!(f(1000.0, true, false), (true, false));
-        assert_eq!(
-            f(1000.0, false, false),
-            (false, false),
-            "panels the user hid stay hidden"
-        );
-    }
+    resp.on_hover_text(tip)
 }
 
 #[cfg(test)]
@@ -561,8 +613,8 @@ mod header_tests {
 
     /// The header laid out in a window `w` wide in the current language, in `step`, with the toolpaths out of date in
     /// `Operations` (so it has its Generate button).
-    fn layout(w: f32, step: Step) -> HeaderLayout {
-        let ctx = egui::Context::default();
+    fn layout(w: f32, step: Step, scale: f32) -> HeaderLayout {
+        let ctx = crate::fields::number::tests::styled(scale * crate::theme::DEFAULT_FONT_SIZE);
         let mut app = App::new(None);
         app.doc.replace(
             patiocnc_core::load_project(include_str!(
@@ -591,72 +643,51 @@ mod header_tests {
 
     fn check_language(code: &str) {
         patiocnc_core::i18n::set_language(code);
-        for w in [1440.0, 960.0, 760.0, 680.0] {
-            for step in STEPS {
-                let l = layout(w, step);
-                let what = format!("{w} px, {step:?} [{code}]");
-                // left to right, without overlapping: menus (or ☰), Undo/Redo, name | steps | palette button ... step action | toggles
-                let left_end = [l.menus, l.burger, l.undo, l.name]
-                    .into_iter()
-                    .flatten()
-                    .map(|r| r.max.x)
-                    .fold(0.0, f32::max);
-                assert!(
-                    left_end <= l.steps.min.x,
-                    "the left of the header runs into the step tabs at {what}: {l:?}"
-                );
-                let mut x = l.steps.max.x;
-                for r in [l.command_center, l.action].into_iter().flatten() {
-                    assert!(r.min.x >= x, "overlap right of the steps at {what}: {l:?}");
-                    x = r.max.x;
-                }
-                assert!(
-                    x <= l.controls.min.x && l.controls.max.x <= w + 0.5,
-                    "the right of the header runs into the window buttons at {what}: {l:?}"
-                );
-                assert!(
-                    l.menus.is_some() != l.burger.is_some(),
-                    "the menus are either in a row or under ☰ at {what}"
-                );
-                // the hiding order: the name, Undo/Redo, the palette button, the step action, then the menus fold
-                let has_action = step != Step::Design;
-                if l.name.is_some() {
-                    assert!(l.undo.is_some(), "the name outlives Undo/Redo at {what}");
-                }
-                if l.undo.is_some() {
+        for scale in [1.0, 1.5] {
+            for w in [1440.0, 1354.0, 960.0, 760.0, 680.0] {
+                for step in STEPS {
+                    let l = layout(w, step, scale);
+                    let what = format!("{w} px, {step:?}, {scale}× [{code}]");
+                    // left to right, without overlapping: menus (or ☰), Undo/Redo, name | steps | palette button ... step action | toggles
+                    let left_end = [l.menus, l.burger, l.undo, l.name]
+                        .into_iter()
+                        .flatten()
+                        .map(|r| r.max.x)
+                        .fold(0.0, f32::max);
                     assert!(
-                        l.command_center.is_some(),
-                        "Undo/Redo outlive the palette button at {what}"
+                        left_end <= l.steps.min.x,
+                        "the left of the header runs into the step tabs at {what}: {l:?}"
                     );
-                }
-                if l.command_center.is_some() && has_action {
+                    let mut x = l.steps.max.x;
+                    for r in [l.command_center, l.generate, Some(l.checks), Some(l.export)]
+                        .into_iter()
+                        .flatten()
+                    {
+                        assert!(r.min.x >= x, "overlap right of the steps at {what}: {l:?}");
+                        x = r.max.x;
+                    }
                     assert!(
-                        l.action.is_some(),
-                        "the palette button outlives the step action at {what}"
+                        x <= l.controls.min.x && l.controls.max.x <= w + 0.5,
+                        "the right of the header runs into the window buttons at {what}: {l:?}"
                     );
-                }
-                if l.burger.is_some() {
                     assert!(
-                        l.action.is_none() && l.command_center.is_none(),
-                        "the menus folded before the rest went at {what}"
+                        l.menus.is_some() != l.burger.is_some(),
+                        "the menus are either in a row or under ☰ at {what}"
                     );
-                }
-                if w >= 1440.0 && code == "en" {
-                    assert!(
-                        l.menus.is_some()
-                            && l.undo.is_some()
-                            && l.name.is_some()
-                            && l.command_center.is_some()
-                            && (l.action.is_some() || !has_action),
-                        "a wide window has room for everything: {what}: {l:?}"
+                    assert_eq!(
+                        (l.left.is_some(), l.right.is_some()),
+                        patiocnc_core::workflow::panels(step)
                     );
-                }
-                // the step tabs stay centred while there is room
-                if l.menus.is_some() && l.name.is_none() && w >= 1440.0 {
-                    assert!(
-                        (l.steps.center().x - w / 2.0).abs() < 1.0,
-                        "the steps are centred at {what}"
-                    );
+                    assert!(l.checks.is_positive() && l.export.is_positive());
+                    if l.menus.is_some() {
+                        assert!(
+                            l.undo.is_some() && l.name.is_some() && l.command_center.is_some(),
+                            "menus should fold first at {what}: {l:?}"
+                        );
+                    }
+                    if w >= 1440. && code == "en" && scale == 1.0 {
+                        assert!(l.menus.is_some(), "wide header at {what}: {l:?}");
+                    }
                 }
             }
         }
@@ -1123,6 +1154,12 @@ const TAB_HOPS: &str = "tab_hops";
 pub const DYN_ACTIVE: &str = "dyn_active";
 /// (frame, the open dialog's start stop, whether the focus is inside it): the last dialog drawn, for `tab_hook`.
 const OPEN_DIALOG: &str = "open_dialog_stop";
+
+pub fn dialog_layer(ctx: &egui::Context) -> Option<egui::Id> {
+    let (_, start, _) =
+        ctx.data(|d| d.get_temp::<(u64, egui::Id, bool)>(egui::Id::unique(OPEN_DIALOG)))?;
+    ctx.read_response(start).map(|r| r.layer_id.id)
+}
 
 /// Call before every frame (`eframe::App::raw_input_hook`): remembers which way Tab was pressed and sends the key a wrap asked for.
 pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {

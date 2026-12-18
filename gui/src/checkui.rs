@@ -167,6 +167,23 @@ pub fn show_in_3d(tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome, i
     chrome.v3.playing = false;
 }
 
+/// Keep the header action and the existing window in agreement, including while
+/// a generation finishes with the window open. An unchecked result is never a clean one.
+pub fn unavailable(tp: &crate::app::Toolpaths) -> Option<&'static str> {
+    let state = &tp.state;
+    if let Some(reason) = patiocnc_core::why::toolpath(
+        state.output.is_some(),
+        tp.gen_stale(),
+        state.gen_error.as_deref(),
+    ) {
+        return Some(tr(reason));
+    }
+    if tp.jobs.checks_job.is_some() {
+        return Some(tr("checking…"));
+    }
+    (state.checks_ver != state.out_ver).then(|| tr("Not checked yet."))
+}
+
 pub fn window(
     ctx: &egui::Context,
     doc: &mut crate::app::Document,
@@ -185,7 +202,9 @@ pub fn window(
         if crate::csd::dialog_header(ui, tr("Toolpath warnings"), true) { close = true; }
         crate::csd::scroll(ui, 96.0, |ui| {
         ui.add_space(8.0);
-        if tp.state.checks.is_empty() {
+        if let Some(reason) = unavailable(tp) {
+            ui.label(reason);
+        } else if tp.state.checks.is_empty() {
             ui.label(tr("Nothing found: no move goes deeper than the cutting length, through the stock at rapid speed, outside the machine or into a clamp."));
         } else {
             ui.add(egui::Label::new(egui::RichText::new(tr("The G-code is still written. These are things to look at before cutting; the cutting length and shank of each tool are in the tool manager, clamps are under Stock.")).weak()).wrap());

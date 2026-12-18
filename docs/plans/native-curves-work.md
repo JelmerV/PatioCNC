@@ -123,7 +123,7 @@ Scope:       Native arcs for on-line Profile and Draw, adaptive cubic lowering, 
 Owns:        src/toolpath/strategy/profile.rs and draw.rs, oppath.rs, emit.rs, motion/plan seams, src/post/ only where necessary, independent reader/check tests; shared IR/post owners serialized. Overlap with open PRs: verify at claim.
 Depends on:  CV3a, Bore native arc path, CVD5.
 Plan:        docs/plans/native-curves-work.md#cv3b--native-motion-and-post-gate
-Acceptance:  Independent replay endpoints/depth/sweep/clearance, exact capable arcs and verified fallback, G-code quantization/units, post too coarse refusal, source map/arc guard/legacy Bore and golden regressions. New on-line fixtures meet preregistered improvement.
+Acceptance:  Independent replay endpoints/depth/sweep/clearance, exact capable arcs and verified fallback, G-code quantization/units, post too coarse refusal, source map/arc guard/legacy Bore and golden regressions. New on-line fixtures meet preregistered improvement. Thresholds: the approved on-line rows of the [CV0 record](../devlog/sprint-native-curves/cv0.md#improvement-thresholds-for-cv3), with paired-run latency evidence.
 Verify:      shared contract
 Evidence:    <commands, exact SHA, outputs, skips, accuracy and golden diff at completion>
 ```
@@ -137,7 +137,7 @@ Scope:       Analytic circular compensation and eligible verified mixed segments
 Owns:        Profile/Pocket strategy leaves and shared geometry/dressup only if explicitly claimed; compensated oracle fixtures/tests. Overlap with open PRs: verify at claim.
 Depends on:  CV3a/b (shared motion frozen).
 Plan:        docs/plans/native-curves-work.md#cv3c--compensated-profile-and-pocket-accuracy
-Acceptance:  Circle/mixed profile inside/outside with allowance/tabs/pass/ramp, circular pocket finishing and islands/narrow channels; replayed cutter wall and topology, actual numeric improvement gate; no silent overcut or old golden drift.
+Acceptance:  Circle/mixed profile inside/outside with allowance/tabs/pass/ramp, circular pocket finishing and islands/narrow channels; replayed cutter wall and topology, actual numeric improvement gate; no silent overcut or old golden drift. Thresholds: the approved compensated rows of the [CV0 record](../devlog/sprint-native-curves/cv0.md#improvement-thresholds-for-cv3), with paired-run latency evidence.
 Verify:      shared contract
 Evidence:    <commands, exact SHA, outputs, skips, accuracy and golden diff at completion>
 ```

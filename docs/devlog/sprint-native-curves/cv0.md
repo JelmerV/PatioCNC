@@ -133,8 +133,9 @@ and on, metric (`G21`) and inch (`G20`) output.
 - **Columns, in mm.** *Source*: the stored loop's largest distance from the analytic boundary. *Gouge*: the cutter edge
   past the boundary into the part; on line, the tool centre's largest distance from it. *Excess*: the cutter edge short of
   the boundary, as the larger of the path's own shortfall and the largest distance from a wall point to the nearest cutter
-  edge (on line: to the path), so a stretch of wall the path never visits counts. The SVG wall leaves out the 26.6° corner
-  where the curve meets the left edge, which a 6 mm cutter cannot reach.
+  edge (on line: to the path), so a stretch of wall the path never visits counts. For the SVG shape the wall is the middle
+  of the curve (t 0.15–0.85): it leaves out the 26.6° corner where the curve meets the left edge, which a pocket's 6 mm
+  cutter cannot reach (an outside profile reaches it; checked against the full boundary in review, same numbers).
 - **Not measured.** Ramps (a profile ramps along its contour) and other moves above the final depth, lead-ins, tabs,
   several passes, stock allowance, islands and narrow channels, mirrored or rotated parts, arclength, area and topology,
   dialects other than GRBL, saved document size and G-code bytes. CV3 measures what its packages change.
@@ -193,15 +194,15 @@ and on, metric (`G21`) and inch (`G20`) output.
 ### What the baseline shows
 
 - **Circles are fine when they stay circles.** The circle's stored polygon is within 0.0007 mm. With arcs off, chords of
-  the compensated path cut 0.011–0.012 mm into an outside part and leave 0.009 mm on an inside one. With arcs on, the
-  post recognizes the circle and every row stays within 0.0003 mm (0.0019 mm in inches).
+  the compensated path cut 0.0108–0.0121 mm into an outside part and leave 0.0092–0.0096 mm on an inside one. With arcs on,
+  the post recognizes the circle and every row stays ≤ 0.00032 mm (0.0019 mm in inches).
 - **A DXF arc is coarse at the source.** The slot's arcs are stored 0.0196 mm off: DXF chords at 0.02 drawing units.
   With arcs off, the outside profile then gouges **0.035 mm**, over the whole 0.02 mm budget. With arcs on it is 0.004–0.005 mm.
   On line, the cutter follows the coarse source: 0.0196 mm, or 0.0200 mm in inches.
-- **A cubic loses its budget in compensation.** The SVG curve is stored within 0.0009 mm, yet the outside profile gouges
+- **A cubic loses its budget in compensation.** The SVG curve is stored within 0.00094 mm, yet the outside profile gouges
   0.0196 mm (0.0202 mm in inches) with arcs off and on: offset thinning at 0.02 mm spends the budget, and arc fitting
   cannot recover it. The pocket gouges 0.016–0.018 mm and leaves 0.017–0.018 mm on the wall.
-- **On line, a cubic** stays within 0.0009 mm with arcs off in mm, and 0.0021 mm in inches. Fitting arcs to it adds up to
+- **On line, a cubic** stays within 0.00095 mm with arcs off in mm, and 0.0021 mm in inches. Fitting arcs to it adds up to
   0.0053 mm (the post's arc-fit tolerance, `arcs::ON_CIRCLE`).
 
 ### Baseline failures
@@ -211,7 +212,7 @@ Each fails the 0.02 mm budget today. None of these fixtures is refused.
 | Case | Measured | Cause |
 |---|---|---|
 | DXF slot, outside, arcs off (mm and inch) | gouge 0.0351 / 0.0353 | DXF arc chords (0.0196) plus compensation chords |
-| DXF slot, on line, inch (arcs off and on) | 0.0200 / 0.0200 (0.020043, 0.020033) | DXF arc chords plus inch rounding |
+| DXF slot, on line, inch (arcs off and on) | 0.020043 / 0.020033 (excess 0.020045 / 0.020035) | DXF arc chords plus inch rounding |
 | SVG cubic, outside, inch (arcs off and on) | gouge 0.0202 | Offset thinning at 0.02 mm, plus inch rounding |
 | DXF slot, pocket, inch, arcs off | excess 0.0206 (material left, not a gouge) | Source chords plus pocket wall thinning |
 
@@ -225,11 +226,12 @@ budget is therefore feasible for inch output, provided the earlier stages keep t
 come from stages that already spend the whole budget in mm. `tests/arcs.rs` already bounds the `I`/`J` radius mismatch at
 0.008 mm.
 
-### Improvement thresholds for CV3 (proposed; maintainer approval owed)
+### Improvement thresholds for CV3
 
 These follow the plan's rule: ≥ 25 % lower maximum nominal wall deviation, rounded down, and within the 0.02 mm budget
-everywhere. They were set from the rows above, before any CV3 work. CV3c and CV3d may not claim their improvement gates
-until the maintainer approves them.
+everywhere. They were set from the rows above, before any CV3 work, and the maintainer approved them on 18 December 2026
+([recorded decisions](../../plans/native-curves.md#recorded-decisions)), except the curved V-carve threshold, which CV3d
+brings back for approval.
 
 | Fixture (metric unless stated) | Baseline | Threshold | Package |
 |---|---|---|---|
@@ -241,15 +243,10 @@ until the maintainer approves them.
 | Every row, mm and inch | as above | gouge and excess ≤ 0.0200; circle rows with arcs on no worse than baseline + 0.0005 | all |
 | Curved V-carve | owed (below) | ≥ 25 % lower, set before V-carve changes | CV3d |
 
-The DXF slot improves only if the native import (CV2b) keeps its arcs. That is the native path the plan compares with
-today's.
-
-## Still owed by CV0
-
-- **Maintainer approval of the thresholds above.**
-- **Curved V-carve baseline.** A V-carve wall needs a cone-surface oracle that this harness does not have. CV3d, which owns
-  V-carve, measures it on its unchanged parent commit before changing V-carve, sets its threshold by the same rule and has
-  it approved before claiming the gate. The CV3d contract records this.
+The DXF slot rows compare today's import with the native path: CV2b's import, or, if CV3b or CV3c runs before CV2b lands,
+a native contour of the same analytic slot (two lines, two arcs) stored directly, which the CV3 packages may use. The
+numbers are sampled (wall points every 0.05 mm, arcs every 0.02 mm), not a full-curve bound: excess can read up to about
+0.00002 mm low, which is why the thresholds use the gouge where both apply.
 
 ### Benchmark baseline and latency thresholds
 
@@ -272,7 +269,7 @@ today's.
 Cancellation: 5 of 5 cancelled, median 0.594 ms, p95 0.641 ms. Peak RSS 323,260 KiB.
 
 The IQR on complex-vcarve is 17 % of its median. On this host, absolute numbers cannot be compared across sessions, so the
-thresholds compare **paired runs**: the parent and the candidate, built in release on the same host in one session, each
+thresholds (approved with the accuracy thresholds) compare **paired runs**: the parent and the candidate, built in release on the same host in one session, each
 measured with `--runs 5` or more.
 
 - **Workload:** every `bench_baseline` fixture (all point-only legacy jobs), plus the `curve_baseline` fixtures once they
@@ -286,6 +283,12 @@ measured with `--runs 5` or more.
 
 GUI redraw, edit latency and dense-drawing cancellation in the editor are measured by CV2d against its parent, by the same
 pairing rule.
+
+## Still owed by CV0
+
+- **Curved V-carve baseline.** A V-carve wall needs a cone-surface oracle that this harness does not have. CV3d, which owns
+  V-carve, measures it on its unchanged parent commit before changing V-carve, sets its threshold by the same rule and has
+  it approved before claiming the gate. The CV3d contract records this.
 
 Found on the way, for CV2b: `dxf::spline_pts` calls `clamp(n * 4, 3000)`, which panics when a SPLINE has more than 750
 control points (the lower bound exceeds the upper). CV2b adds the regression test and the fix.

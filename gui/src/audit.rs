@@ -900,9 +900,15 @@ fn tool_windows_have_the_agreed_buttons() {
             last = Some(crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)));
         }
         let all = texts(&last.unwrap().shapes);
+        // Find the buttons on the actual dialog layer, irrespective of how
+        // much width the navigator or inspector leaves for its placement.
+        let notes = take_notes(&ctx);
         let find = |l: &str| {
             all.iter().find(|t| {
-                t.text == l && t.rect.min.x > 400.0 && t.rect.min.x < 1060.0 && t.rect.min.y > 100.0
+                t.text == l
+                    && ctx
+                        .layer_id_at(t.rect.center())
+                        .is_some_and(|layer| notes.iter().any(|n| n.layer == layer.id))
             })
         };
         let found: Vec<_> = want.iter().map(|l| find(l)).collect();

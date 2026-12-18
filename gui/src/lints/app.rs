@@ -438,7 +438,6 @@ fn mut_app_functions_allowlist() {
         ("canvas/backdrop.rs", "scale_dialog"),
         ("canvas/draw.rs", "commit_draw"),
         ("canvas/handles.rs", "rotate_popup"),
-        ("canvas/handles.rs", "selection_bar"),
         ("canvas/mod.rs", "canvas"),
         ("canvas/mod.rs", "handle_keys"),
         ("canvas/nodes.rs", "enter_node_edit"),

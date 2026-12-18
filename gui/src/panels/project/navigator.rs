@@ -95,10 +95,8 @@ impl App {
         egui::ScrollArea::vertical()
             .id_salt("navigator_operations")
             .show_following(ui, |ui| {
-                if self.doc.data().ops.is_empty() {
-                    if ui.button(tr("+ Add operation")).clicked() {
-                        self.ui.show_operations();
-                    }
+                if self.doc.data().ops.is_empty() && ui.button(tr("+ Add operation")).clicked() {
+                    self.ui.show_operations();
                 }
                 for (i, op) in self.doc.data().ops.iter().enumerate() {
                     let name = format!("{}. {}", i + 1, super::operation_name(op));
@@ -116,4 +114,26 @@ impl App {
         }
         false
     }
+}
+
+#[test]
+fn remembered_navigator_views_are_independent_and_preserve_folded_sections() {
+    let ctx = egui::Context::default();
+    set_sidebar_collapsed(&ctx, vec!["clamps".into()]);
+    assert!(showing_objects(&ctx, Step::Design));
+    assert!(!showing_objects(&ctx, Step::Operations));
+    choose(&ctx, Step::Design, false);
+    choose(&ctx, Step::Operations, true);
+    let mut app = App::new(None);
+    app.ui.prefs.sidebar_collapsed = sidebar_collapsed(&ctx);
+    let ws = app.capture_workspace();
+    let mut fresh = App::new(None);
+    fresh.apply_workspace(&ws);
+    let restored = egui::Context::default();
+    set_sidebar_collapsed(&restored, fresh.ui.prefs.sidebar_collapsed);
+    assert!(!showing_objects(&restored, Step::Design));
+    assert!(showing_objects(&restored, Step::Operations));
+    choose(&restored, Step::Design, true);
+    choose(&restored, Step::Operations, false);
+    assert_eq!(sidebar_collapsed(&restored), ["clamps"]);
 }

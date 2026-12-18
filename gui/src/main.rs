@@ -849,6 +849,11 @@ mod layout_tests {
                         busy(&mut app);
                     }
                     let what = format!("{:?} sample, busy {busy_too}", kind.map(|k| k.title()));
+                    // Job setup contains the imported placements and clamps. Selecting
+                    // the drawing below replaces this entire subject.
+                    app.ui.step = app::Step::Design;
+                    app.doc.sel_mut().clear();
+                    check(&ctx, &mut app, &format!("{what}, job setup"));
                     // every operation in turn, with all the shapes selected, in each step and on each tab of `Export`'s panel (the
                     // panels are drawn in every step here, so each one is measured with every content it can have)
                     let ops: Vec<patiocnc_core::ids::OperationId> =

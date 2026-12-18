@@ -11,6 +11,7 @@ use super::*;
 
 mod cards;
 mod imports;
+mod inspector;
 mod navigator;
 mod operations;
 pub use navigator::show_objects;
@@ -90,6 +91,7 @@ fn drawing_warnings_card(ui: &mut Ui, found: &[patiocnc_core::checks::Finding]) 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Subject {
     Objects,
+    Shapes,
     Job,
     Operations,
 }
@@ -98,14 +100,29 @@ impl App {
     /// Export keeps its own tabs. An explicit Job setup task can temporarily replace
     /// either the operation cards or those tabs without navigating away.
     pub(super) fn inspect_project(&mut self, ui: &mut Ui) -> bool {
+        let selected = !self.doc.selection().is_empty();
+        if !selected && matches!(self.ui.inspector, Some((_, Subject::Shapes))) {
+            self.ui.inspector = None;
+        }
         let subject = match self.ui.inspector {
             Some((step, subject)) if step == self.ui.step => subject,
             _ => match self.ui.step {
+                Step::Design if selected => Subject::Shapes,
                 Step::Design => Subject::Job,
                 Step::Operations => Subject::Operations,
                 Step::Export => return false,
             },
         };
+        if subject == Subject::Shapes {
+            if self.ui.step == Step::Operations && ui.button(tr("Operations")).clicked() {
+                self.ui.inspector = None;
+            }
+            self.shape_inspector(ui);
+            return true;
+        }
+        if subject == Subject::Operations && selected && ui.button(tr("Shapes")).clicked() {
+            self.ui.inspector = Some((self.ui.step, Subject::Shapes));
+        }
         if subject == Subject::Job {
             ui.horizontal_wrapped(|ui| {
                 ui.heading(tr("Job setup"));

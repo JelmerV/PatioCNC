@@ -432,11 +432,93 @@ mod tests {
         rig.click(done);
         assert!(rig.app.part_editing());
         assert_eq!(rig.visible(), (false, true));
-        rig.escape();
+        // The covered point may focus a numeric field, which reserves Escape.
+        rig.click(rig.header().right.unwrap().center());
         assert_eq!(rig.visible(), (false, false));
         assert!(rig.app.part_editing());
         rig.click(rig.label("Done").expect("Done returns with the drawing"));
         assert!(!rig.app.part_editing());
+    }
+
+    #[test]
+    fn design_geometry_and_tab_order_stay_inside_the_inspector() {
+        let mut rig = Rig::new(1354., 1.);
+        rig.app.ui.step = Step::Design;
+        let first = rig.app.doc.data().loops[0].id;
+        rig.app.doc.set_selection([first].into_iter().collect());
+        rig.settle();
+        assert_eq!(rig.visible(), (true, true));
+        let left = rig.width - crate::right_w(&rig.ctx);
+        for label in ["Position", "Layer", "Used by"] {
+            assert!(rig.label(label).expect(label).x >= left, "{label}");
+        }
+        let field = |ctx: &egui::Context, key: &str| {
+            let id = crate::fields::row::drawn_at(egui::Id::unique(key));
+            ctx.data(|d| d.get_temp::<(Rect, Option<Rect>)>(id))
+                .expect(key)
+                .0
+        };
+        let x = field(&rig.ctx, "shape_x");
+        assert!(x.left() >= left);
+        rig.click(x.center());
+        for (next, shift) in [
+            ("shape_y", false),
+            ("shape_w", false),
+            ("shape_h", false),
+            ("shape_w", true),
+        ] {
+            let modifiers = if shift {
+                egui::Modifiers::SHIFT
+            } else {
+                egui::Modifiers::NONE
+            };
+            rig.frame(vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::Key {
+                    key: egui::Key::Tab,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                },
+            ]);
+            rig.settle();
+            let id = rig.ctx.memory(|m| m.focused()).expect(next);
+            let focus = rig.ctx.read_response(id).expect(next).rect.center();
+            let expected = field(&rig.ctx, next);
+            assert!(
+                expected.left() >= left && expected.contains(focus),
+                "{next} {expected:?} {focus:?}"
+            );
+        }
+        assert!(rig.app.doc.selection().contains(&first));
+    }
+
+    #[test]
+    fn job_setup_opens_in_place_even_with_both_panels_on_demand() {
+        for width in [680., 1354.] {
+            let mut rig = Rig::new(width, 1.);
+            for step in [Step::Design, Step::Operations, Step::Export] {
+                rig.app.ui.step = step;
+                rig.settle();
+                let first = rig.app.doc.data().loops[0].id;
+                rig.app.doc.set_selection([first].into_iter().collect());
+                let tab = rig.app.ui.export_tab;
+                rig.app
+                    .run_action(&rig.ctx, crate::app::actions::ActionId::Stock);
+                rig.settle();
+                assert_eq!(rig.app.ui.step, step);
+                assert!(rig.visible().1);
+                assert!(rig.label("Job setup").is_some());
+                if step != Step::Export {
+                    assert!(rig.app.doc.selection().is_empty());
+                }
+                rig.escape();
+                assert_eq!(rig.app.ui.inspector, None);
+                assert_eq!(rig.app.ui.export_tab, tab);
+                assert_eq!(rig.app.ui.step, step);
+            }
+        }
     }
 
     #[test]

@@ -176,7 +176,7 @@ window is drawn, the panels and the canvas are not empty, nothing is drawn outsi
 not on screen. It also compares every picture with the baseline of an earlier run (`shot-sweep/baseline`, not in git) and lists the ones
 where more than 0.3 % of the pixels changed, with a before | after | changes picture in `shot-sweep/diff/`. Run it with `--update` when
 the program looks the way you want, and again after a change to the layout: only what moved shows up. The status bar is left out of the
-comparison (it prints the generation time). A difference is where to look, not a failure; a layout that looks wrong in a way the checks
+comparison (it shows the pointer position). A difference is where to look, not a failure; a layout that looks wrong in a way the checks
 cannot see still needs your eyes.
 
 Things to know:

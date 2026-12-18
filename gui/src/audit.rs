@@ -836,7 +836,7 @@ fn long_names_do_not_run_out_of_the_panels() {
             let out = last.unwrap();
             // a long name used to push text out of the left panel (the panel itself has a fixed width, so the text ran over the drawing)
             for t in texts(&out.shapes) {
-                // Export has no left panel: the 3D view's hint line starts at the window edge there
+                // (Export has no left panel)
                 if tname == "ops"
                     && t.rect.min.y >= 70.0
                     && t.rect.min.x < 390.0

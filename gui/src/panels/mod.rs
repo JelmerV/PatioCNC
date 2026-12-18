@@ -1,5 +1,5 @@
 //! Side panels, toolbar and status bar.
-use crate::app::{fmt_time, Action, App, ExportTab, Level, Step};
+use crate::app::{Action, App, ExportTab, Level, Step};
 use crate::csd::ShowFollowing;
 use crate::icons::{icon_text_button, paint_icon, small_icon_button, Icon};
 use crate::toolmgr::rlabel;
@@ -11,11 +11,13 @@ mod dialogs;
 mod flutecard;
 mod menu;
 mod project;
+pub mod status;
 mod stock;
 pub use self::bottom::*;
 pub use self::dialogs::*;
 pub use self::menu::*;
 pub use self::project::*;
+pub use self::status::status_bar;
 use self::stock::*;
 
 /// User names are project metadata; operation types still determine machining behavior.

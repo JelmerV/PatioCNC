@@ -64,7 +64,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.end_row();
                 // two switches, as asked for in issue #24: on a small screen with both views open the hints take room from the drawing
                 crate::toolmgr::rlabel(ui, lw, tr("Show"));
-                crate::widgets::check(ui, &mut app.ui.show_hints, tr("Navigation hints")).tip(tr("The line of hints at the bottom of the 2D and 3D views (\"Drag: orbit · …\"). The instructions a tool shows while you use it stay."));
+                crate::widgets::check(ui, &mut app.ui.show_hints, tr("Navigation hints")).tip(tr("The hints for moving the 2D and 3D views at the left of the status bar (\"Drag: orbit · …\"). The instructions a tool shows while you use it stay."));
                 ui.end_row();
                 ui.label("");
                 crate::widgets::check(ui, &mut app.ui.show_card_notes, tr("Explanations in the cards")).tip(tr("Sentences that explain a setting, like the one under the Draw settings or in an empty Clamps card. Warnings, and the words that complete a setting, stay."));

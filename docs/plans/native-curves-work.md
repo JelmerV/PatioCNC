@@ -149,7 +149,7 @@ Target:      <authorized sprint integration branch, or main for approved standal
 Base:        <origin/target SHA at claim>
 Scope:       Preserve guard/stock evidence, account for curve uncertainty in wall/depth/clearance and audit all other contour strategies, no V-carve algorithm rewrite.
 Owns:        V-carve/inlay strategy leaves, arc guard and other audited consumers where required, shared math only by serialized claim, analytical fixtures/tests. Overlap with open PRs: verify at claim.
-Depends on:  CV3a/b and reviewed accuracy contract; parallel with CV3c only if files/contracts disjoint.
+Depends on:  CV3a/b and reviewed accuracy contract; parallel with CV3c only if files/contracts disjoint. First, on the unchanged parent, measure the curved V-carve baseline that CV0 left owed and have its ≥ 25 % threshold approved ([CV0 record](../devlog/sprint-native-curves/cv0.md#still-owed-by-cv0)).
 Plan:        docs/plans/native-curves-work.md#cv3d--v-carveinlay-and-remaining-contour-consumers
 Acceptance:  Curved V-carve width/depth/wall improvement and floor coverage, inlay/plug gap, narrow/concave cases, independent replay/clamps/stock safety, guards and goldens; explicit refusal case.
 Verify:      shared contract

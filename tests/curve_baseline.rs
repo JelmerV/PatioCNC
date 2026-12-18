@@ -195,6 +195,11 @@ fn seg_dist(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 
 /// Every cutting move of the final G-code at the final depth, in millimetres, as one polyline per move: a
 /// line sampled 64 times, an arc every 0.02 mm or finer (its chords then stray below 0.1 um from it).
+///
+/// Written for the GRBL post, which repeats the motion word on every move (`always = [G0..G3]` in its
+/// manifest): a line without one is skipped, so a dialect with modal motion needs this reader extended
+/// first. An arc keeps its start radius throughout, as GRBL's arc interpolation does, so a rounded
+/// `I`/`J` (up to 0.0001 in) shows in the numbers.
 fn decode(gcode: &str) -> Vec<Vec<[f64; 2]>> {
     let mut scale = 1.0;
     let (mut p, mut z) = ([0.0_f64; 2], 0.0_f64);
@@ -350,16 +355,19 @@ fn run(mut d: ProjectData, side: Side, units: Units, arcs: bool, r: &Reference) 
         .iter()
         .map(|&p| into_part(p))
         .fold(f64::MIN, f64::max);
+    // Every wall point must be reached: the largest distance from one to the path, less the cutter radius.
+    let coverage = r
+        .wall
+        .iter()
+        .map(|&b| grid.nearest(b) - if side == Side::Online { 0.0 } else { TOOL_R })
+        .fold(f64::MIN, f64::max);
     let excess = match side {
-        Side::Pocket | Side::Online => r
-            .wall
-            .iter()
-            .map(|&b| grid.nearest(b) - if side == Side::Online { 0.0 } else { TOOL_R })
-            .fold(f64::MIN, f64::max),
-        _ => samples
+        Side::Pocket | Side::Online => coverage,
+        // A profile: the path's own shortfall, and no stretch of wall that the path never visits.
+        Side::Outside | Side::Inside => samples
             .iter()
             .map(|&p| -into_part(p))
-            .fold(f64::MIN, f64::max),
+            .fold(coverage, f64::max),
     };
     Row {
         gouge,
@@ -392,7 +400,7 @@ fn report(name: &str, src: f64, d: &ProjectData, side: Side, r: &Reference) {
         for arcs in [false, true] {
             let row = run(d.clone(), side, units, arcs, r);
             println!(
-                "| {name} | {} | {} | {src:.4} | {:.4} | {:.4} | {} | {:016x} |",
+                "| {name} | {} | {} | {src:.6} | {:.6} | {:.6} | {} | {:016x} |",
                 if units == Units::Metric { "mm" } else { "inch" },
                 if arcs { "on" } else { "off" },
                 row.gouge,
@@ -488,6 +496,7 @@ fn dxf_arcs_and_lines_slot() {
     let src = source_error(&d, &r);
     report("DXF slot outside", src, &d, Side::Outside, &r);
     report("DXF slot pocket", src, &d, Side::Pocket, &r);
+    report("DXF slot on line", src, &d, Side::Online, &r);
 }
 
 #[test]

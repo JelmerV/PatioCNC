@@ -28,6 +28,7 @@ pub use input::relief_depth;
 pub use note::{Category, Context, Note, NoteCode, NoteLevel, PostRef, Remedy, Unit, Value};
 pub use oppath::{Cancel, GenError};
 pub use plan::finish_depths;
+pub use strategy::chamfer::{chamfer_cut, chamfer_preview, ChamferCut};
 pub use strategy::STRATEGIES;
 
 /// A tool's name as the G-code writes it in a comment: plain ASCII, no brackets (the posts' `comment` filter).

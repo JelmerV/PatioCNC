@@ -525,32 +525,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         p.helix = false;
     }
     if kind == OpKind::Chamfer {
-        // a cone tool, the widest angle there is (a 90° V-bit cuts the usual 45° chamfer); a 1 mm chamfer on the outside, its overrun
-        // automatic, and nothing that belongs to a profile or a pocket
-        if !d.tools.iter().any(|t| t.id == p.tool && kind.tool_fits(t)) {
-            if let Some(t) = d
-                .tools
-                .iter()
-                .filter(|t| kind.tool_fits(t))
-                .max_by(|a, b| a.angle.total_cmp(&b.angle))
-            {
-                p.tool = t.id.clone();
-            }
-        }
-        if base_kind != OpKind::Chamfer {
-            p.depth = 1.0;
-            p.pass_depth = None;
-            p.side = None;
-            p.overrun = None;
-        }
-        p.tabs = false;
-        p.lead = None;
-        p.tool2 = None;
-        p.rest = None;
-        p.flat = None;
-        p.helix = false;
-        p.w_leave = None;
-        p.corners = None;
+        chamfer::fresh(d, &mut p, base_kind);
     }
     if kind == OpKind::Flute {
         // a V-bit or a ball nose shapes a flute; the default flute tapers in and out smoothly
@@ -940,37 +915,12 @@ pub fn reorder_operation(d: &mut ProjectData, id: OperationId, slot: usize) -> b
     true
 }
 
+mod chamfer;
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
-mod tab_tests {
-    use super::*;
-    use crate::shapes::*;
-
-    #[test]
-    fn auto_points_lie_on_the_outline_and_are_spread() {
-        let l = new_rect([0.0, 0.0], [100.0, 50.0], 0.0, OperationId::from_wire(1));
-        let pts = auto_tab_points(
-            std::slice::from_ref(&l),
-            OperationId::from_wire(1).unwrap(),
-            4,
-        );
-        assert_eq!(pts.len(), 4);
-        for p in &pts {
-            assert!(nearest_on_loop(&l, *p).unwrap().1 < 1e-6);
-        }
-        assert!((pts[0][0] - pts[1][0]).abs() + (pts[0][1] - pts[1][1]).abs() > 10.0);
-    }
-
-    #[test]
-    fn nearest_point_and_tangent() {
-        let l = new_rect([0.0, 0.0], [100.0, 50.0], 0.0, OperationId::from_wire(1));
-        let (q, d, t) = nearest_on_loop(&l, [40.0, -3.0]).unwrap();
-        assert!((q[1]).abs() < 1e-9 && (q[0] - 40.0).abs() < 1e-9 && (d - 3.0).abs() < 1e-9);
-        assert!(t[1].abs() < 1e-9);
-    }
-}
+mod tab_tests;
 
 #[cfg(test)]
 mod group_copy_tests {

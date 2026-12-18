@@ -120,7 +120,7 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
                     })
             });
             if frees {
-                found.push(finding(Kind::ChamferOrder, c, [0.0; 3], tr_f("{op} runs after {other}, which cuts its part out: the part is no longer held firmly when it is chamfered. Move the Chamfer before {other2}.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("other2", &op_name(d, j))])));
+                found.push(finding(Kind::ChamferOrder, c, [0.0; 3], tr_f("{op} runs after {other}, which cuts its part loose: the part is no longer held when it is chamfered. Move the Chamfer before {other2}.", &[("op", &op_name(d, c)), ("other", &op_name(d, j)), ("other2", &op_name(d, j))])));
                 break;
             }
         }

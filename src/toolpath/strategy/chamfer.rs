@@ -83,6 +83,34 @@ pub fn chamfer_cut(geo: &ToolGeo, width: f64, overrun: f64) -> Option<ChamferCut
     })
 }
 
+/// The cut a Chamfer `width` wide with `tool` makes on a stock `stock_t` thick, with its overrun (`None`: automatic) lowered as
+/// the cone and the cutting length need: what the operation card shows. The inside of a narrow shape can lower it further (the
+/// generator's notes say so). `None` when `tool` is not a cone or the chamfer is wider than it can cut.
+pub fn chamfer_preview(
+    tool: &Tool,
+    width: f64,
+    overrun: Option<f64>,
+    stock_t: f64,
+) -> Option<ChamferCut> {
+    let geo = ToolGeo::new(tool);
+    let want = overrun
+        .filter(|v| v.is_finite())
+        .map_or(AUTO_OVERRUN, |v| v.clamp(0.0, crate::opkind::MAX_OVERRUN));
+    chamfer_cut(&geo, width, 0.0)?;
+    fit_overrun(
+        &geo,
+        width,
+        want,
+        tool.flute,
+        stock_t,
+        None,
+        &Cancel::never(),
+    )
+    .ok()
+    .flatten()
+    .map(|(c, _)| c)
+}
+
 /// What keeps a Chamfer's tip from going as deep as asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Limit {
@@ -267,7 +295,7 @@ impl Strategy for Chamfer {
             );
         }
         notes.push(
-            Note::of_op(k, tr_f("{pre}the tip runs {p} {un} from the edge, {d} {un2} deep; the tool reaches {r} {un3} beyond the edge. Clear that side first.", &[("pre", &pre), ("p", &fl(c.offset)), ("un", &un), ("d", &fl(c.depth)), ("un2", &un), ("r", &fl(c.reach)), ("un3", &un)]))
+            Note::of_op(k, tr_f("{pre}the tip runs {p} {un} from the edge, {d} {un2} deep; the tool reaches {r} {un3} beyond the edge.", &[("pre", &pre), ("p", &fl(c.offset)), ("un", &un), ("d", &fl(c.depth)), ("un2", &un), ("r", &fl(c.reach)), ("un3", &un)]))
                 .code(NoteCode::ChamferReach)
                 .setting(Setting::Overrun)
                 .value("offset", c.offset, Unit::Mm)

@@ -373,9 +373,9 @@ fn a_wider_label_column_moves_a_row_beside_to_its_own_line() {
     assert!(!lines(160.0), "with a wider label column Pass gets its own");
 }
 
-/// A pair beside each other shares a line only while the whole line fits: label, gap, control, two gaps, then the second
-/// label, gap, control and unit (one gap was not counted, so a pair near the limit ran past the section's right edge).
-/// Swept across the widths where the pair stops fitting.
+/// Two rows share a line only when the whole line fits: label, gap, control and unit, the gap between the rows, then the
+/// second label, gap, control and unit (the width proof found a pair 12 points too wide at text scale 1.5: one gap was not
+/// counted). Swept across the widths where the pair stops fitting.
 #[test]
 fn a_shared_line_fits_its_section_at_every_width() {
     let ctx = styled(22.0);

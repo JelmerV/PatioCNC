@@ -52,7 +52,7 @@ Also outside, so that a package cannot grow into them:
 3. **The editing phases this plan assumes have merged:** Ext 5 (generators) and the rest of Ext 7c (every operation kind on
    `ResolvedOp`). The maintainer's instruction is to plan as if both are in; confirm on `main` before claiming U3a.
 4. **Q3 has a bounded validation plan.** U3a is the first authorized implementation package to prove the inspector width;
-   U1a and U2a wait for that result. U0 can collect evidence but cannot claim the new form is proven.
+   U1a and U2a wait for that result. Done: 360 points passed. U0 can collect evidence but cannot claim the new form is proven.
 5. **U4a waits for two core steps**: the checks registry of [Ext 6](editing.md#phase-6--importers-import-passes-and-checks-m)
    and structured diagnostics ([R4.1](cam.md#r41--structured-diagnostics-and-cancellation)), so that every finding can name
    its operation and field. They can run in core while U3a to U3c are built; U4a, U4b, U4c and U5 do not start before them.
@@ -168,9 +168,11 @@ and a sprint is the list under [Before the work starts](#before-the-work-starts)
 Decided then: W1 to W13 approved as recommended, with W5 brought into this work as U4c now that the tool host exists; U3a and
 Ext 7d are one package; U4a waits for Ext 6 and R4.1; the audit is measured by an agent and timed by the maintainer on F1 and
 F2 (Q4); when a choice helps one person and costs another, the [small-shop regular](workspace-flows.md#who-the-flows-are-for)
-wins; Q1 and Q2 are [proposed follow-ups](product.md#after-the-workspace-work). Still open: whether 360 points holds the
-operation form (Q3, proven by U3a). No audit or usability measurement has been made, and with no newcomer in the audit the
-first-click measures behind W6 rest on the maintainer's judgement.
+wins; Q1 and Q2 are [proposed follow-ups](product.md#after-the-workspace-work). Q3 is answered: 360 points holds the
+operation form (U3a's [width proof](../devlog/sprint-workspace-foundations/forms.md#inspector-width-proof), 18 December
+2026), at the cost of labels above their controls in about a third of the form sections at text scale 1 in English and
+Italian. No audit or usability measurement has been made, and with no newcomer in the audit the first-click measures behind
+W6 rest on the maintainer's judgement.
 
 The pictures and counts in the flows page are from commit `d8cfed2`, before egui 0.38 and Ext 3 to 4; U0 takes them again.
 

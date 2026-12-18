@@ -114,3 +114,84 @@ Newest last. Each entry names the commit it is about.
   Tests: the families' resets (helix circle and angle, adaptive and trochoidal stepovers, bore angle, a custom feed, a
   relief's depth, pass and stepovers), typed custom feeds in mm/min and in/min, and every `Section::setting` call read from
   the panels' source has a numeric field on every kind whose card shows it.
+- **PR 6 (`ai/workspace-foundations-width`).** `gui/src/fields/row.rs` split into `row/plan.rs` (the layout calculation)
+  and `row/draw.rs` (the drawing), no behaviour change (taken early by #213's review, which needed it for the size ceiling). The [width proof](#inspector-width-proof) found four overflows,
+  fixed in the row: a shared line (`.beside()`) was judged to fit 3 gaps too early (a mm plug piece at 400 × 1.5 ran 12
+  points out); a two- or three-way switch that does not fit becomes a drop-down within its width (`fields::choice`, used by
+  Cut, Corners and the flute's Shape; `Row::narrows` for custom rows that may be narrower); a unit column no longer takes
+  the width of a phrase (the pen card), the unit wraps at the word; the pen's Join row measured its check box in the body
+  font, 0.1 point too narrow. `RIGHT_W` is 360 (was 440). Tests: `panels::tests::width_proof`,
+  `fields::row::tests::a_shared_line_fits_its_section_at_every_width`,
+  `fields::tests::a_switch_that_does_not_fit_becomes_a_drop_down_within_its_width`; `csd::fit_tests` follow the width.
+  Review cycle 1 (PR #216): the proof never opened Advanced (the cards read the context flag, which only `ui_frame` sets);
+  it now sets it and checks an Advanced row was drawn (64 sections, not 47, all still passing). The table records the
+  rendered text edge and margin beside the layout's line; each child process has its own settings folder;
+  `csd::fit_tests` derive from `LEFT_W` and `RIGHT_W`; `fields::choice` documents its breakpoint.
+
+## Inspector width proof
+
+Q3 of the [layout plan](../../plans/workspace-layout.md#open-questions): **360 points passes; the inspector is 360.**
+
+`panels::tests::width_proof::the_operation_card_fits_the_inspector` draws the right panel at 360 and at 400 points times
+the text scale (1, 1.25, 1.5), in English, Italian and the pseudo-locale (one child process per language), in mm, decimal
+inches and fractional inches, for eight cards: a V-carve with two tools and Advanced open (flat depth, wall stock to leave
+and floor cusp), a profile with tabs, a pocket with clearing and custom feeds, a relief, a flute with a pattern, a plug
+from a piece (a negative X), two operations selected, and a pen with joining and fill. The tools have long names.
+Advanced is open through the context flag the cards read (`widgets::set_op_advanced`), and the proof checks that the
+V-carve's wall stock (0.35 mm, 0.0138 in) was drawn. The test fails when:
+
+- any text is cut by its clip (sideways or from above or below) or leaves the inspector, or any other shape leaves it;
+- the card's last text comes within four lines of the bottom of the 6,000-point window it is drawn in (egui paints only what
+  is inside it, so rows below would go unchecked; `a_card_longer_than_the_window_fails_the_proof`);
+- the shipped `RIGHT_W` is not one of the widths it measures;
+- any form section lays out wider than the width it had;
+- any number is drawn in a font other than the field's (button) font, or outside its field's text area;
+- the case's representative value (10.5 mm, 0.2067 in or 15 31/32 in, as a depth) or, for the plug, its negative
+  (the piece's X) is not shown whole at the display precision. Other numbers are shown at their own display precision
+  (a floor cusp of 0.065 mm reads 0.07 at two decimals), as before this change.
+
+Texts drawn cut short with an ellipsis (egui's own elision or `widgets::elide_text`), cutter names aside, are counted in
+the printed table's "Cut short" column but do not fail it: a choice that does not fit is cut short, as everywhere (Q3).
+The only one is the rest-tool picker's "leave as they are" on the plug card, in the pseudo-locale at text scale 1 (both
+widths).
+
+It measures with the solid scroll bar's lane taken off, so the result holds with the bar showing. All 162 combinations
+pass at both widths. Bounds are in points from the inspector's inside left edge; the rendered edge is the rightmost
+galley drawn in the panel (card headers included), the layout line is what a form section's layout took (`Plan::used`):
+
+| Panel | Scale | Inside width | Widest section line (layout) | Rightmost rendered text | Least text margin | Sections with labels above, of 64 (mm / in / frac) |
+|---|---|---|---|---|---|---|
+| 360 | 1 | 335 | 319 | en 323.1, it 326.1, pseudo 327.0 | 8.0 (en 11.9) | en 20 / 24 / 24, it 21 / 25 / 25, pseudo 47 |
+| 360 | 1.25 | 425 | 409 | 417.0 | 8.0 | en 2, it 4, pseudo 47 |
+| 360 | 1.5 | 515 | 499 | 507.0 | 8.0 | en 0, it 1, pseudo 46 |
+| 400 | 1 | 375 | en 356, it and pseudo 359 | 366.1 | 8.9 | en 0, it 1, pseudo 44 |
+| 400 | 1.25 | 475 | en 444, it and pseudo 459 | 467.0 | 8.0 | en 0, it 0, pseudo 43 |
+| 400 | 1.5 | 575 | en 533, it and pseudo 559 | 567.0 | 8.0 | en 0, it 0, pseudo 43 |
+
+At 360 the widest section line is the whole inspector minus the reset slot: the tool and choice pickers fill their row.
+The cost of 360: at text scale 1, 20 to 24 of the 64 sections put their labels above their controls in English and 21 to
+25 in Italian (inches stack four more than mm). The triggers are the Corners switch (252 points) and the tool picker;
+"Corners" needs 56 points beside them and 53 are left. At 400 English never stacks and Italian stacks one section.
+
+What is shortened to fit, as before: a cutter name longer than its picker is cut short with an ellipsis (rule 4 of the
+interface standards) and reads in full on hover and keyboard focus; a two- or three-way switch whose words do not fit
+becomes a drop-down (`fields::choice`; in the pseudo-locale Cut, Corners and the flute's Shape), and its choice is cut
+the same way. No number is shortened or drawn smaller.
+
+Known limitation: the switch and the drop-down are different widgets (rule 3), so crossing the breakpoint drops keyboard
+focus and closes an open drop-down. The inspector's width is fixed, so it is crossed when the language, text scale or
+units change, or, near the breakpoint, when a number in the same section needs a wider field.
+
+**Canvas.** At 1354 × 640, text scale 1, both panels docked: 1354 − 394 − 360 = 600 points between the panels (520 at
+440). Screenshot: the canvas spans x = 394 to 995 (601 pixels with the panel edge), about 580 to the right of the ruler.
+`csd::fit_panels` needs 1274 points for both panels at scale 1 (1354 fitted exactly before).
+
+**For U1a: where the right panel is hidden today** (approved matrix): 1354 wide at scale 1.25 (needs 1463) and 1.5
+(needs 1651); 960 and 680 at every scale. At 1920 both panels are docked at every scale.
+
+**Screenshots** (`scripts/shot.sh`, not committed): the V-carve and the pocket at 1354 × 640 in light mode in English
+(mm, in, frac), Italian and pseudo, and dark in English; the V-carve at 1354 × 640 at scale 1.25 and 1.5 (right panel
+hidden); 1354 × 820; and at 1920 × 985 Italian fractional inches at 1.25 and pseudo at 1.5. The card fits in every one,
+the pseudo-locale at 1.5 included (cut at 440 in the U0 audit). The shot-sweep baselines are local and untracked, so
+there is nothing to update in the repository. Seen and left alone (not this change): the pseudo-locale overlaps the
+bottom bar's "2D + 3D" and "Toolpaths"; "Floor cusp" has no Italian translation.

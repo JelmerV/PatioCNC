@@ -91,8 +91,8 @@ pub(super) fn profile(
         };
         let cname = |c: Curve| tr_dyn(c.name_key());
         let cw = pick_width(ui, curves, cname);
-        let mut s = Section::new(("flute_profile", id)).label_min(lmin).custom("shape", tr("Shape"), seg_width(ui, &names), |ui, _| {
-            let (c, mut r) = crate::zoomcard::seg3(ui, names, [
+        let mut s = Section::new(("flute_profile", id)).label_min(lmin).custom("shape", tr("Shape"), seg_width(ui, &names), |ui, w| {
+            let (c, mut r) = crate::fields::choice(ui, ("flshape", id), w, &names, &[
                 tr("The same depth all along the path"),
                 tr("From a start depth at the start of the path to the depth at its end"),
                 tr("Down from the surface at the start, at full depth in the middle, back up at the end: a flute"),
@@ -102,7 +102,7 @@ pub(super) fn profile(
                 r.mark_changed();
             }
             r
-        });
+        }).narrows();
         let curve = match &mut f.profile {
             Profile::Constant => None,
             Profile::Ramp { start, curve } => {

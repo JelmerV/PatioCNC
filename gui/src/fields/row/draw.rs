@@ -187,9 +187,13 @@ pub(super) fn control_cells(
     if plan.has_unit.get(i).copied().unwrap_or(false) {
         ui.add_space(plan.small_gap);
         let col = ui.visuals().weak_text_color();
-        let g = ui
-            .painter()
-            .layout_no_wrap(unit, egui::TextStyle::Body.resolve(ui.style()), col);
+        // a unit that is a phrase wraps in its column (`Plan::unit_w`)
+        let g = ui.painter().layout(
+            unit,
+            egui::TextStyle::Body.resolve(ui.style()),
+            col,
+            plan.unit_w.max(1.0),
+        );
         let (r, _) =
             ui.allocate_exact_size(egui::vec2(plan.unit_w, g.size().y), egui::Sense::hover());
         ui.painter().galley(r.left_top(), g, col);
@@ -282,9 +286,10 @@ pub(super) fn draw_control(ui: &mut Ui, id: egui::Id, c: &mut Control, w: f32) -
             let ch = r.changed();
             (r, ch)
         }
-        Control::Custom { width, draw } => {
+        Control::Custom { draw, .. } => {
+            // the plan's width: the row's own, or less for a row that narrows
             let draw = std::mem::replace(draw, Box::new(|ui: &mut Ui, _| ui.label("")));
-            let r = draw(ui, *width);
+            let r = draw(ui, w);
             let ch = r.changed();
             (r, ch)
         }

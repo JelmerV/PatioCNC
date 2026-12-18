@@ -248,10 +248,16 @@ impl App {
     }
     /// The right panel (see `show_left`).
     fn show_right(&mut self, ui: &mut egui::Ui) -> egui::InnerResponse<egui::Rect> {
+        let w = right_w(ui.ctx());
+        self.show_right_at(ui, w)
+    }
+
+    /// The right panel `w` points wide (the inspector width proof draws it at each candidate width).
+    fn show_right_at(&mut self, ui: &mut egui::Ui, w: f32) -> egui::InnerResponse<egui::Rect> {
         let ctx = ui.ctx().clone();
         egui::Panel::right("right")
             .resizable(false)
-            .exact_size(right_w(&ctx))
+            .exact_size(w)
             .frame(side_frame(&ctx))
             .show(ui, |ui| {
                 egui::Frame::NONE
@@ -621,7 +627,7 @@ fn bar_frame(ctx: &egui::Context, fill: egui::Color32) -> egui::Frame {
 
 /// Fixed side panel widths (content-driven: the left panel holds the stock grid, the right one the operation editor).
 const LEFT_W: f32 = 394.0;
-const RIGHT_W: f32 = 440.0;
+const RIGHT_W: f32 = 360.0;
 /// The panels' widths: the same in every language (only the windows widen), wider with a larger UI font (`theme::text_scale`).
 fn left_w(ctx: &egui::Context) -> f32 {
     (LEFT_W * theme::text_scale(ctx)).round()

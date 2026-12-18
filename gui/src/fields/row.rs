@@ -98,6 +98,8 @@ struct Row<'a> {
     /// A short readout after the unit and the reset slot.
     note: Option<String>,
     beside: bool,
+    /// A custom control that can be narrower than its width (it cuts its text short or turns into a drop-down).
+    narrows: bool,
     control: Control<'a>,
 }
 
@@ -174,6 +176,40 @@ pub(crate) fn drawn_at(key: egui::Id) -> egui::Id {
     egui::Id::unique("row_drawn_for_tests").with(key)
 }
 
+/// The layout each section found in a frame, kept in the context's data for the inspector width proof.
+#[cfg(test)]
+pub(crate) mod seen {
+    use eframe::egui;
+
+    #[derive(Clone, Copy, Debug)]
+    pub struct Seen {
+        /// The labels were above their controls.
+        pub stacked: bool,
+        /// The width the section had, and what its widest line took.
+        pub avail: f32,
+        pub used: f32,
+    }
+
+    fn key() -> egui::Id {
+        egui::Id::unique("sections_seen_for_tests")
+    }
+
+    pub(super) fn push(ctx: &egui::Context, stacked: bool, avail: f32, used: f32) {
+        let s = Seen {
+            stacked,
+            avail,
+            used,
+        };
+        ctx.data_mut(|d| d.get_temp_mut_or_default::<Vec<Seen>>(key()).push(s));
+    }
+
+    /// The sections seen since the last call.
+    pub fn take(ctx: &egui::Context) -> Vec<Seen> {
+        ctx.data_mut(|d| d.remove_temp::<Vec<Seen>>(key()))
+            .unwrap_or_default()
+    }
+}
+
 /// What every row of a section is drawn with.
 struct Ctx<'p> {
     plan: &'p Plan,
@@ -226,6 +262,7 @@ impl<'a> Section<'a> {
             unit: None,
             note: None,
             beside: false,
+            narrows: false,
             control: c,
         });
         self
@@ -367,6 +404,12 @@ impl<'a> Section<'a> {
         self.last(|r| r.beside = true)
     }
 
+    /// The last row (a custom one) may be narrower than its width when the section is: it gets what the section has, and
+    /// draws in that (a switch turns into a drop-down, `fields::choice`; a name is cut short).
+    pub fn narrows(self) -> Self {
+        self.last(|r| r.narrows = true)
+    }
+
     /// Measures every row and draws the section.
     pub fn show(self, ui: &mut Ui) -> SectionOutput {
         let avail = ui.available_width();
@@ -383,6 +426,8 @@ impl<'a> Section<'a> {
         } else {
             own
         };
+        #[cfg(test)]
+        seen::push(ui.ctx(), plan.stacked, avail, plan.used);
         let id = ui.make_persistent_id(self.salt);
         let mut out = SectionOutput {
             stacked: plan.stacked,

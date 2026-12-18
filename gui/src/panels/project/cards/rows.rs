@@ -232,23 +232,27 @@ pub(super) fn tool_rows(
         // corner relief: round (default), dogbone (along the bisector), or T-bone (into the longer wall)
         rec(Setting::Corners);
         let w = seg_width(ui, &corner_names);
-        s = s.custom("corners", if rest_dia.is_some() { "" } else { tr("Corners") }, w, |ui, _| {
-            let (c, r) = crate::zoomcard::seg3(
-                ui,
-                corner_names,
-                [
-                    tr("Leave inside corners rounded to the cutter's radius"),
-                    tr("Cut a small relief along the diagonal into each inside corner so a square part fits"),
-                    tr("Cut a small relief straight into the longer wall at each inside corner, leaving the shorter wall untouched"),
-                ],
-                corner,
-            );
-            let ch = c.is_some_and(|i| i != corner);
-            if let Some(i) = c {
-                corner = i;
-            }
-            changed_if(r, ch)
-        });
+        s = s
+            .custom("corners", if rest_dia.is_some() { "" } else { tr("Corners") }, w, |ui, w| {
+                let (c, r) = crate::fields::choice(
+                    ui,
+                    ("corners", id),
+                    w,
+                    &corner_names,
+                    &[
+                        tr("Leave inside corners rounded to the cutter's radius"),
+                        tr("Cut a small relief along the diagonal into each inside corner so a square part fits"),
+                        tr("Cut a small relief straight into the longer wall at each inside corner, leaving the shorter wall untouched"),
+                    ],
+                    corner,
+                );
+                let ch = c.is_some_and(|i| i != corner);
+                if let Some(i) = c {
+                    corner = i;
+                }
+                changed_if(r, ch)
+            })
+            .narrows();
         if rest_dia.is_none() {
             s = s.tip(tr("Inside corners: round (default), dogbone or T-bone relief so a square part fits without changing the drawing"));
         }

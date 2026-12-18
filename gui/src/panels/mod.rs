@@ -13,6 +13,8 @@ mod menu;
 mod project;
 pub mod status;
 mod stock;
+#[cfg(test)]
+mod tests;
 pub use self::bottom::*;
 pub use self::dialogs::*;
 pub use self::menu::*;

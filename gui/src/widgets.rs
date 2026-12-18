@@ -1049,6 +1049,8 @@ pub fn elide_text(ui: &Ui, s: &str, max_w: f32) -> String {
     if w(s) <= max_w {
         return s.to_string();
     }
+    #[cfg(test)]
+    tiplog::elided(ui.ctx(), s);
     let mut t: Vec<char> = s.chars().collect();
     while !t.is_empty() {
         t.pop();
@@ -1365,6 +1367,8 @@ pub mod tiplog {
         pub labels: Vec<(Rect, String)>,
         pub fields: Vec<(Rect, Option<Rect>, String)>,
         pub painted: Vec<(Rect, String)>,
+        /// The texts `elide_text` cut short, whole.
+        pub elided: Vec<String>,
     }
     fn id() -> egui::Id {
         egui::Id::unique("tip_log_for_tests")
@@ -1381,6 +1385,9 @@ pub mod tiplog {
     pub fn painted(ctx: &egui::Context, r: Rect, t: &str) {
         with(ctx, |l| l.painted.push((r, t.to_string())))
     }
+    pub fn elided(ctx: &egui::Context, t: &str) {
+        with(ctx, |l| l.elided.push(t.to_string()))
+    }
     pub fn take(ctx: &egui::Context) -> Log {
         ctx.data_mut(|d| d.remove_temp::<Log>(id()))
             .unwrap_or_default()
@@ -1390,6 +1397,22 @@ pub mod tiplog {
 #[cfg(test)]
 mod unit_tests {
     use super::*;
+
+    /// What `elide_text` cuts short is logged whole, for the inspector width proof's "cut short" column; what fits is not.
+    #[test]
+    fn elide_text_logs_what_it_cuts_short() {
+        let ctx = egui::Context::default();
+        let _ = crate::headless::run_ui(&ctx, Default::default(), |ui| {
+            tiplog::take(ui.ctx());
+            assert_eq!(elide_text(ui, "Short", 500.0), "Short");
+            let cut = elide_text(ui, "A rather long choice of words", 60.0);
+            assert!(cut.ends_with('…'), "{cut}");
+            assert_eq!(
+                tiplog::take(ui.ctx()).elided,
+                ["A rather long choice of words"]
+            );
+        });
+    }
 
     fn with_units<R>(inches: bool, f: impl FnOnce(&mut Ui) -> R) -> R {
         let ctx = egui::Context::default();

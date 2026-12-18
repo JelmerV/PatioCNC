@@ -1,0 +1,383 @@
+//! Native curve contours (native curves plan, CV1a): a start point and ordered line, circular arc and
+//! cubic Bézier segments, open or closed, in millimetres (stock or part-local frame, Y up).
+//!
+//! This module is pure math: validation, evaluation, tangents, split, reverse, transforms, bounds,
+//! length and signed area. Nothing here is persisted, drawn or machined yet; lowering to the integer
+//! kernel with a certified tolerance is CV1b. Coordinates stay `f64` millimetres; the 1/1000 mm
+//! integer boundary is crossed once, later, by the lowering.
+//!
+//! Conventions:
+//! - Each segment runs from the previous segment's end (the contour's `start` for the first) to its
+//!   own `to`.
+//! - An arc is stored as its end point and signed bulge `b = tan(sweep / 4)`, counter-clockwise
+//!   positive in the Y-up frame. The centre and radius are derived, never stored.
+//! - A closed contour's last segment ends exactly (bitwise) on `start`; [`Contour::close`] makes it
+//!   so. Closure is checked by [`Contour::validate`], never assumed.
+//! - Nodes are addressed by index: node 0 is `start`, node `i` is the end of segment `i - 1`. A
+//!   closed contour has `segs.len()` nodes (its last end is node 0), an open one `segs.len() + 1`.
+
+mod ops;
+#[cfg(test)]
+mod tests;
+
+pub use ops::{arc_to_cubics, Affine, Remap, Transformed};
+
+/// A point or vector in millimetres.
+pub type Pt = [f64; 2];
+
+/// Largest coordinate magnitude accepted, in mm: inside the integer kernel's 32-bit range
+/// (`clip::I32_LIMIT`, about 536 m in 1/1000 mm) with margin for offsets.
+pub const MAX_ABS_MM: f64 = 500_000.0;
+/// Smallest segment chord or control extent, in mm, below which a segment is degenerate.
+pub const MIN_LEN_MM: f64 = 1e-6;
+/// Bulges at or below this magnitude are a straight line written as an arc: refused, use a line.
+pub const MIN_BULGE: f64 = 1e-9;
+/// Largest bulge magnitude, `tan(sweep / 4)`: a sweep of about 359.9°. A full circle is two arcs.
+pub const MAX_BULGE: f64 = 2000.0;
+
+/// One segment of a contour, from the previous end point to `to`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Seg {
+    Line {
+        to: Pt,
+    },
+    /// Circular arc with signed bulge `tan(sweep / 4)`, counter-clockwise positive.
+    Arc {
+        to: Pt,
+        bulge: f64,
+    },
+    /// Cubic Bézier with control points `c1`, `c2`.
+    Cubic {
+        c1: Pt,
+        c2: Pt,
+        to: Pt,
+    },
+}
+
+impl Seg {
+    pub fn to(&self) -> Pt {
+        match *self {
+            Seg::Line { to } | Seg::Arc { to, .. } | Seg::Cubic { to, .. } => to,
+        }
+    }
+
+    fn set_to(&mut self, p: Pt) {
+        match self {
+            Seg::Line { to } | Seg::Arc { to, .. } | Seg::Cubic { to, .. } => *to = p,
+        }
+    }
+}
+
+/// Why a contour or segment is not valid. Carries the segment index where it applies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CurveError {
+    Empty,
+    NotFinite {
+        seg: Option<usize>,
+    },
+    OutOfRange {
+        seg: Option<usize>,
+    },
+    Degenerate {
+        seg: usize,
+    },
+    BulgeTooSmall {
+        seg: usize,
+    },
+    BulgeTooLarge {
+        seg: usize,
+    },
+    NotClosed,
+    BadTolerance,
+    /// A segment or node index outside the contour.
+    NoSuchSeg,
+    /// Split parameter outside the open interval (0, 1).
+    BadParam,
+    /// A transform that collapses the plane (zero or near-zero determinant) or is not finite.
+    SingularMap,
+    /// Work limit reached (subdivision depth or piece count): refused, never a coarse result.
+    TooMuchWork,
+}
+
+/// The circle an arc segment lies on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArcGeom {
+    pub center: Pt,
+    pub radius: f64,
+    /// Angle of the start point about the centre, radians.
+    pub a0: f64,
+    /// Signed sweep, radians, counter-clockwise positive, `|sweep| < 2π`.
+    pub sweep: f64,
+}
+
+/// The circle through `from` and `to` with bulge `b`. Callers validate `b` and the chord first.
+pub fn arc_geom(from: Pt, to: Pt, b: f64) -> ArcGeom {
+    let c = sub(to, from);
+    let chord = len(c);
+    let m = mid(from, to);
+    // Centre = midpoint + left normal of the chord * (1 - b²) / (4 b).
+    let k = (1.0 - b * b) / (4.0 * b);
+    let center = [m[0] - c[1] * k, m[1] + c[0] * k];
+    let radius = chord * (1.0 + b * b) / (4.0 * b.abs());
+    ArcGeom {
+        center,
+        radius,
+        a0: (from[1] - center[1]).atan2(from[0] - center[0]),
+        sweep: 4.0 * b.atan(),
+    }
+}
+
+/// A validated-or-not contour. Construct freely, then [`validate`](Contour::validate) before use.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Contour {
+    pub start: Pt,
+    pub segs: Vec<Seg>,
+    pub closed: bool,
+}
+
+impl Contour {
+    pub fn new(start: Pt) -> Self {
+        Contour {
+            start,
+            segs: Vec::new(),
+            closed: false,
+        }
+    }
+
+    pub fn line(mut self, to: Pt) -> Self {
+        self.segs.push(Seg::Line { to });
+        self
+    }
+
+    pub fn arc(mut self, to: Pt, bulge: f64) -> Self {
+        self.segs.push(Seg::Arc { to, bulge });
+        self
+    }
+
+    pub fn cubic(mut self, c1: Pt, c2: Pt, to: Pt) -> Self {
+        self.segs.push(Seg::Cubic { c1, c2, to });
+        self
+    }
+
+    /// Mark closed. The last segment's end must already equal `start` to within [`MIN_LEN_MM`];
+    /// it is then snapped bitwise onto `start`. Otherwise [`CurveError::NotClosed`].
+    pub fn close(mut self) -> Result<Self, CurveError> {
+        let start = self.start;
+        let last = self.segs.last_mut().ok_or(CurveError::Empty)?;
+        if dist(last.to(), start) > MIN_LEN_MM {
+            return Err(CurveError::NotClosed);
+        }
+        last.set_to(start);
+        self.closed = true;
+        Ok(self)
+    }
+
+    /// Start point of segment `i` (for `i` past the end, the contour's end point).
+    pub fn seg_from(&self, i: usize) -> Pt {
+        match i.checked_sub(1).and_then(|k| self.segs.get(k)) {
+            Some(s) => s.to(),
+            None if i == 0 => self.start,
+            None => self.end(),
+        }
+    }
+
+    pub fn end(&self) -> Pt {
+        self.segs.last().map_or(self.start, Seg::to)
+    }
+
+    pub fn node_count(&self) -> usize {
+        if self.closed {
+            self.segs.len()
+        } else {
+            self.segs.len() + 1
+        }
+    }
+
+    /// Node `n`'s position.
+    pub fn node(&self, n: usize) -> Option<Pt> {
+        (n < self.node_count()).then(|| self.seg_from(n))
+    }
+
+    /// Check every invariant: finite, in range, non-degenerate, bulge range, closure.
+    pub fn validate(&self) -> Result<(), CurveError> {
+        if self.segs.is_empty() {
+            return Err(CurveError::Empty);
+        }
+        check_pt(self.start, None)?;
+        for (i, s) in self.segs.iter().enumerate() {
+            let from = self.seg_from(i);
+            let seg = Some(i);
+            match *s {
+                Seg::Line { to } => {
+                    check_pt(to, seg)?;
+                    if dist(from, to) < MIN_LEN_MM {
+                        return Err(CurveError::Degenerate { seg: i });
+                    }
+                }
+                Seg::Arc { to, bulge } => {
+                    check_pt(to, seg)?;
+                    if !bulge.is_finite() {
+                        return Err(CurveError::NotFinite { seg });
+                    }
+                    if dist(from, to) < MIN_LEN_MM {
+                        return Err(CurveError::Degenerate { seg: i });
+                    }
+                    if bulge.abs() <= MIN_BULGE {
+                        return Err(CurveError::BulgeTooSmall { seg: i });
+                    }
+                    if bulge.abs() > MAX_BULGE {
+                        return Err(CurveError::BulgeTooLarge { seg: i });
+                    }
+                    // The whole circle must stay in range, not only the end points: its centre is
+                    // written as I/J and offset. So an arc of radius above about MAX_ABS_MM is
+                    // refused even when nearly flat; importers turn such a bulge into a line and
+                    // report the deviation (at most the sagitta).
+                    let g = arc_geom(from, to, bulge);
+                    let reach = g.center[0].abs().max(g.center[1].abs()) + g.radius;
+                    if !reach.is_finite() || reach > MAX_ABS_MM {
+                        return Err(CurveError::OutOfRange { seg });
+                    }
+                }
+                Seg::Cubic { c1, c2, to } => {
+                    for p in [c1, c2, to] {
+                        check_pt(p, seg)?;
+                    }
+                    let extent = [c1, c2, to]
+                        .iter()
+                        .map(|&p| dist(from, p))
+                        .fold(0.0, f64::max);
+                    if extent < MIN_LEN_MM {
+                        return Err(CurveError::Degenerate { seg: i });
+                    }
+                }
+            }
+        }
+        if self.closed && self.end() != self.start {
+            return Err(CurveError::NotClosed);
+        }
+        Ok(())
+    }
+
+    /// Point on segment `i` at parameter `t` in [0, 1] (`None` past the last segment). Arcs are
+    /// parametrized by angle and clamp `t` to [0, 1]; lines and cubics extrapolate outside it.
+    pub fn eval(&self, i: usize, t: f64) -> Option<Pt> {
+        Some(seg_eval(self.seg_from(i), self.segs.get(i)?, t))
+    }
+
+    /// Derivative with respect to `t` on segment `i` (not normalized).
+    pub fn deriv(&self, i: usize, t: f64) -> Option<Pt> {
+        Some(seg_deriv(self.seg_from(i), self.segs.get(i)?, t))
+    }
+
+    /// Unit tangent on segment `i` at `t`, or `None` where the derivative vanishes (a cusp or a
+    /// coincident control point). At an end of a cubic whose handle lies on the end point the
+    /// limit direction is used (towards the other handle, then the other end); an interior cusp
+    /// has no tangent.
+    pub fn tangent(&self, i: usize, t: f64) -> Option<Pt> {
+        let seg = *self.segs.get(i)?;
+        let from = self.seg_from(i);
+        let d = seg_deriv(from, &seg, t);
+        if len(d) > 1e-12 {
+            return Some(unit(d));
+        }
+        let at_end = t <= 0.0 || t >= 1.0;
+        if let (true, Seg::Cubic { c1, c2, to }) = (at_end, seg) {
+            // Limit direction at an end with a coincident handle. An interior cusp has none.
+            let dir = if t <= 0.0 {
+                if dist(c2, from) > 1e-12 {
+                    sub(c2, from)
+                } else {
+                    sub(to, from)
+                }
+            } else if dist(to, c1) > 1e-12 {
+                sub(to, c1)
+            } else {
+                sub(to, from)
+            };
+            return (len(dir) > 1e-12).then(|| unit(dir));
+        }
+        None
+    }
+}
+
+fn check_pt(p: Pt, seg: Option<usize>) -> Result<(), CurveError> {
+    if !p[0].is_finite() || !p[1].is_finite() {
+        return Err(CurveError::NotFinite { seg });
+    }
+    if p[0].abs() > MAX_ABS_MM || p[1].abs() > MAX_ABS_MM {
+        return Err(CurveError::OutOfRange { seg });
+    }
+    Ok(())
+}
+
+pub(crate) fn seg_eval(from: Pt, s: &Seg, t: f64) -> Pt {
+    match *s {
+        Seg::Line { to } => lerp(from, to, t),
+        Seg::Arc { to, bulge } => {
+            let g = arc_geom(from, to, bulge);
+            if t <= 0.0 {
+                return from;
+            }
+            if t >= 1.0 {
+                return to;
+            }
+            let a = g.a0 + g.sweep * t;
+            [
+                g.center[0] + g.radius * a.cos(),
+                g.center[1] + g.radius * a.sin(),
+            ]
+        }
+        Seg::Cubic { c1, c2, to } => {
+            let u = 1.0 - t;
+            let (b0, b1, b2, b3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+            [
+                b0 * from[0] + b1 * c1[0] + b2 * c2[0] + b3 * to[0],
+                b0 * from[1] + b1 * c1[1] + b2 * c2[1] + b3 * to[1],
+            ]
+        }
+    }
+}
+
+pub(crate) fn seg_deriv(from: Pt, s: &Seg, t: f64) -> Pt {
+    match *s {
+        Seg::Line { to } => sub(to, from),
+        Seg::Arc { to, bulge } => {
+            let g = arc_geom(from, to, bulge);
+            let a = g.a0 + g.sweep * t;
+            let k = g.radius * g.sweep;
+            [-k * a.sin(), k * a.cos()]
+        }
+        Seg::Cubic { c1, c2, to } => {
+            let u = 1.0 - t;
+            let (d0, d1, d2) = (sub(c1, from), sub(c2, c1), sub(to, c2));
+            let (b0, b1, b2) = (3.0 * u * u, 6.0 * u * t, 3.0 * t * t);
+            [
+                b0 * d0[0] + b1 * d1[0] + b2 * d2[0],
+                b0 * d0[1] + b1 * d1[1] + b2 * d2[1],
+            ]
+        }
+    }
+}
+
+pub(crate) fn sub(a: Pt, b: Pt) -> Pt {
+    [a[0] - b[0], a[1] - b[1]]
+}
+pub(crate) fn len(a: Pt) -> f64 {
+    a[0].hypot(a[1])
+}
+pub(crate) fn dist(a: Pt, b: Pt) -> f64 {
+    len(sub(a, b))
+}
+pub(crate) fn lerp(a: Pt, b: Pt, t: f64) -> Pt {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+fn mid(a: Pt, b: Pt) -> Pt {
+    lerp(a, b, 0.5)
+}
+fn unit(a: Pt) -> Pt {
+    let l = len(a);
+    [a[0] / l, a[1] / l]
+}
+pub(crate) fn cross(a: Pt, b: Pt) -> f64 {
+    a[0] * b[1] - a[1] * b[0]
+}

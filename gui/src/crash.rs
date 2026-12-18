@@ -111,14 +111,6 @@ pub fn install_hook(config_dir: Option<PathBuf>) {
     let main_thread = std::thread::current().id();
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        // the usage journal keeps that it crashed and where in the code (`src/…` only), never the message
-        if let Some(l) = info.location() {
-            crate::usage::crash(
-                std::thread::current().id() == main_thread,
-                patiocnc_core::usage::Code::source_location(l.file()),
-                l.line(),
-            );
-        }
         if let Some(dir) = &config_dir {
             let cur = std::thread::current();
             let thread = cur.name().unwrap_or("unnamed");
@@ -136,6 +128,15 @@ pub fn install_hook(config_dir: Option<PathBuf>) {
                 .unwrap_or_else(|| "unknown".into());
             let bt = std::backtrace::Backtrace::force_capture().to_string();
             let _ = record_panic(dir, thread, main, &msg, &place, &bt);
+        }
+        // after the crash report, so a fault in the journal's write cannot cost it: the usage journal keeps that it
+        // crashed and where in the code (`src/…` only), never the message
+        if let Some(l) = info.location() {
+            crate::usage::crash(
+                std::thread::current().id() == main_thread,
+                patiocnc_core::usage::Code::source_location(l.file()),
+                l.line(),
+            );
         }
         prev(info);
     }));

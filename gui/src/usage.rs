@@ -83,6 +83,8 @@ struct Journal {
     header_day: Option<patiocnc_core::usage::Day>,
     last_write: Instant,
     job: Option<crate::jobs::Job<()>>,
+    /// *Delete* was asked: the files go once the write under way has ended, before any other write ([`delete_journal`]).
+    delete_pending: bool,
     /// What the session header says about the window, as last given to [`flush`].
     info: Info,
 }
@@ -114,11 +116,20 @@ pub const WRITE_EVERY: std::time::Duration = std::time::Duration::from_secs(180)
 /// Preferences switch is on. `main` calls it once the window exists, and not for scene or screenshot runs. The install id
 /// is made now when there is none.
 pub fn start(config: Option<std::path::PathBuf>, on: bool) {
-    if cfg!(debug_assertions) || !on {
+    if cfg!(debug_assertions) {
         return;
     }
-    start_journal(config, CAPACITY);
-    own_crashes();
+    if start_if(config, on) {
+        own_crashes();
+    }
+}
+
+/// [`start`] in any build: whether the switch started a recording.
+fn start_if(config: Option<std::path::PathBuf>, on: bool) -> bool {
+    if on {
+        start_journal(config, CAPACITY);
+    }
+    on
 }
 
 fn start_journal(config: Option<std::path::PathBuf>, capacity: usize) {
@@ -136,6 +147,7 @@ fn start_journal(config: Option<std::path::PathBuf>, capacity: usize) {
                 header_day: None,
                 last_write: Instant::now(),
                 job: None,
+                delete_pending: false,
                 info: Info::default(),
             });
         }
@@ -170,6 +182,18 @@ pub fn flush(ctx: &egui::Context, info: impl FnOnce() -> Info, force: bool) {
             put_job(job);
             return;
         }
+    }
+    // Delete waits for the write before it, and the writes after it wait for Delete: one job at a time
+    let delete = REC.with(|r| {
+        let mut r = r.borrow_mut();
+        let j = r.as_mut()?.journal.as_mut()?;
+        std::mem::take(&mut j.delete_pending).then(|| j.dir.clone())
+    });
+    if let Some(dir) = delete {
+        put_job(crate::jobs::Job::spawn(ctx, "usage-delete", move || {
+            let _ = journal::delete_all(&dir);
+        }));
+        return;
     }
     let due = REC.with(|r| {
         r.borrow()
@@ -212,6 +236,10 @@ fn prepare_write(info: Info) -> Option<Write> {
     REC.with(|r| {
         let mut r = r.try_borrow_mut().ok()?;
         let j = r.as_mut()?.journal.as_mut()?;
+        // at exit or a crash, a Delete that has not run yet runs now, before this write
+        if std::mem::take(&mut j.delete_pending) {
+            let _ = journal::delete_all(&j.dir);
+        }
         j.info = info;
         j.last_write = Instant::now();
         let day = journal::today();
@@ -234,6 +262,36 @@ fn prepare_write(info: Info) -> Option<Write> {
             header,
             events,
         })
+    })
+}
+
+/// *Delete* in the Usage data window, while recording: what is recorded and not yet written is dropped, the session
+/// goes on under a new run id with a new header (so nothing after the Delete joins anything before it), and the files
+/// and the install id go on the next [`flush`], once a write under way has ended. `false` when nothing records: the
+/// window deletes the files itself.
+pub fn delete_journal() -> bool {
+    REC.with(|r| {
+        let Ok(mut r) = r.try_borrow_mut() else {
+            return false;
+        };
+        let Some(rec) = r.as_mut() else {
+            return false;
+        };
+        let Some(j) = rec.journal.as_mut() else {
+            return false;
+        };
+        j.run = patiocnc_core::usage::bundle::install_id(journal::random());
+        j.header_day = None;
+        j.delete_pending = true;
+        let mut gone = Vec::new();
+        rec.ring.drain_into(0, &mut gone);
+        rec.hist = Histogram::default();
+        rec.start = Instant::now();
+        rec.active_ms = 0;
+        rec.last_input = None;
+        // the next frame records the step and view the new session starts in
+        rec.prev = None;
+        true
     })
 }
 

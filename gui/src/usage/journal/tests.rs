@@ -1,6 +1,10 @@
 //! The journal on disk (`docs/plans/usage.md#um3--journal-window-and-bundle`). Each test has its own config folder.
 use super::*;
-use crate::usage::{finish, is_on, record, start_journal, stop, take, Info, CAPACITY};
+use crate::usage::{
+    delete_journal, finish, flush, is_on, record, set_recording, start_if, start_journal, stop,
+    Info, CAPACITY, REC,
+};
+use eframe::egui;
 use patiocnc_core::usage::{Event, Level, SCHEMA};
 
 /// A config folder of this test's own, emptied.
@@ -121,6 +125,7 @@ fn the_oldest_day_files_go_over_50_mb() {
     )
     .unwrap();
     let days: Vec<Day> = day_files(&dir).into_iter().map(|(d, _, _)| d).collect();
+    let _ = std::fs::remove_dir_all(&c);
     assert_eq!(days, vec![b, today]);
 }
 
@@ -179,11 +184,97 @@ fn an_app_setup_holds_no_install_id_and_restoring_one_keeps_the_ids() {
 #[test]
 fn switched_off_nothing_is_written() {
     let c = config("off");
-    crate::usage::start(Some(c.clone()), false);
+    assert!(!start_if(Some(c.clone()), false));
     assert!(!is_on());
     record(message());
     finish(Info::default());
     assert!(!folder(&c).exists(), "no folder, no id, no file");
+}
+
+#[test]
+fn switching_off_writes_the_end_and_then_nothing() {
+    let c = config("switch-off");
+    assert!(start_if(Some(c.clone()), true));
+    record(message());
+    set_recording(false, Some(c.clone()), Info::default());
+    assert!(!is_on());
+    record(warning());
+    finish(Info::default());
+    let rec = read_all(&folder(&c));
+    assert_eq!(rec.len(), 1);
+    let ev: Vec<&Event> = rec[0].events.iter().map(|s| &s.event).collect();
+    assert_eq!(ev.len(), 2, "{ev:?}");
+    assert_eq!(*ev[0], message());
+    assert!(matches!(ev[1], Event::End { .. }), "{ev:?}");
+}
+
+fn warning() -> Event {
+    Event::Message {
+        level: Level::Warning,
+        action: None,
+    }
+}
+
+fn run() -> u64 {
+    REC.with(|r| r.borrow().as_ref().unwrap().journal.as_ref().unwrap().run)
+}
+
+/// Writes on the journal's job until no write or delete is waiting, as the frames of the window would.
+fn settle(ctx: &egui::Context) {
+    for _ in 0..2000 {
+        flush(ctx, Info::default, false);
+        let busy = REC.with(|r| {
+            let r = r.borrow();
+            let j = r.as_ref().unwrap().journal.as_ref().unwrap();
+            j.job.is_some() || j.delete_pending
+        });
+        if !busy {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("the journal's job never ended");
+}
+
+#[test]
+fn delete_while_recording_drops_everything_before_it_and_starts_a_new_run() {
+    let c = config("delete-recording");
+    let dir = folder(&c);
+    let ctx = egui::Context::default();
+    start_journal(Some(c.clone()), CAPACITY);
+    let id = install_id(&dir);
+    let old_run = run();
+    record(message());
+    flush(&ctx, Info::default, true);
+    settle(&ctx);
+    assert_eq!(day_files(&dir).len(), 1, "written before the Delete");
+    // a write still under way when Delete is asked, and events not yet written
+    record(message());
+    flush(&ctx, Info::default, true);
+    record(message());
+    assert!(delete_journal());
+    record(warning());
+    settle(&ctx);
+    finish(Info::default());
+    stop();
+    let rec = read_all(&dir);
+    assert_eq!(rec.len(), 1, "one session, under its new header: {rec:?}");
+    assert_ne!(
+        rec[0].session.run, old_run,
+        "nothing after the Delete joins what was before"
+    );
+    let ev: Vec<&Event> = rec[0].events.iter().map(|s| &s.event).collect();
+    assert!(
+        !ev.contains(&&message()),
+        "nothing recorded before the Delete is left: {ev:?}"
+    );
+    assert_eq!(*ev[0], warning());
+    assert_ne!(install_id(&dir), id);
+}
+
+#[test]
+fn delete_without_a_recording_is_the_window_s_own() {
+    assert!(!delete_journal());
 }
 
 #[test]
@@ -194,8 +285,8 @@ fn an_unwritable_folder_is_let_go_without_a_word() {
     start_journal(Some(c.clone()), CAPACITY);
     record(message());
     finish(Info::default());
-    assert!(!is_on() || take().is_empty());
     stop();
+    assert!(folder(&c).is_file(), "the file in the way is left as it is");
     assert!(append(
         &folder(&c),
         today(),

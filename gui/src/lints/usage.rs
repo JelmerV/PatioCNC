@@ -16,6 +16,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("usage::flush(", &["main.rs"]),
     ("usage::finish(", &["main.rs"]),
     ("usage::set_recording(", &["prefwin.rs"]),
+    ("usage::delete_journal(", &["usageui.rs"]),
     ("usage::input(", &["main.rs"]),
     ("usage::set_areas(", &["main.rs"]),
     ("usage::sample(", &["main.rs"]),
@@ -54,7 +55,9 @@ fn the_recorder_is_called_only_from_its_choke_points() {
                 "use super::usage::",
             ] {
                 // the journal's files are no recorder entry point: the Usage data window reads them
-                if text.contains(hidden) && !text.contains("crate::usage::journal") {
+                if text.contains(hidden)
+                    && !text.trim_start().starts_with("use crate::usage::journal::")
+                {
                     bad.push(format!("gui/src/{rel}:{}: `{hidden}`", line + 1));
                 }
             }

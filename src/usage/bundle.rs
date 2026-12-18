@@ -181,7 +181,8 @@ pub fn read(bytes: &[u8]) -> Result<Contents, BundleError> {
         if f.size() > left {
             return Err(BundleError::TooBig);
         }
-        let mut buf = Vec::with_capacity(f.size() as usize);
+        // the declared size is the writer's word too: reserve no more than a megabyte on it
+        let mut buf = Vec::with_capacity(f.size().min(left).min(1 << 20) as usize);
         // the size in the zip's directory is the writer's word: read no more than what is left either way
         (&mut f)
             .take(left + 1)

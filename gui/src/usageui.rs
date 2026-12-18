@@ -98,7 +98,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     let saved = match &st.saving {
         Some(job) => match job.poll() {
             Poll::Ready(r) => Some(r),
-            Poll::Lost => Some(Err(String::new())),
+            Poll::Lost => Some(Err(tr("the worker stopped").to_string())),
             Poll::Running => None,
         },
         None => None,
@@ -179,7 +179,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.horizontal(|ui| {
             let why_save = if busy { Some(tr("A bundle is being saved")) } else if empty { Some(tr("Nothing is recorded yet")) } else { None };
             if ui.add_enabled(why_save.is_none(), egui::Button::new(tr("Save bundle…"))).on_disabled_hover_text(why_save.unwrap_or_default())
-                .on_hover_text(tr("Writes the recorded data, the version of PatioCNC and its crash reports into one zip file, for you to send")).clicked() {
+                .on_hover_text(tr("Writes the recorded data, the version of PatioCNC and its crash reports (as they are in the config folder: each holds the error message) into one zip file, for you to send")).clicked() {
                 save = true;
             }
             let why_delete = if empty { Some(tr("Nothing is recorded yet")) } else { None };
@@ -211,10 +211,14 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     }
     if delete {
         app.ui.usage.confirm_delete = false;
-        if let Some(dir) = crate::toolmgr::config_dir().map(|c| journal::folder(&c)) {
-            let _ = journal::delete_all(&dir);
+        // while recording, the recorder deletes (after a write under way, before the next); otherwise nothing writes
+        if !crate::usage::delete_journal() {
+            if let Some(dir) = crate::toolmgr::config_dir().map(|c| journal::folder(&c)) {
+                let _ = journal::delete_all(&dir);
+            }
         }
-        refresh = true;
+        app.ui.usage.reading = None;
+        app.ui.usage.listing = Some(Listing::default());
     }
     if refresh {
         app.ui.usage.refresh(ctx);
@@ -246,6 +250,10 @@ mod tests {
         let mut slowest = std::time::Duration::ZERO;
         let mut t = 0.0;
         a.ui.usage.open(&ctx);
+        assert!(
+            a.ui.usage.listing.is_none(),
+            "opening the window does not read the journal on this thread"
+        );
         let started = std::time::Instant::now();
         while a.ui.usage.listing.is_none() {
             assert!(

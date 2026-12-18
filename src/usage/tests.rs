@@ -737,3 +737,36 @@ fn install_ids_stay_below_2_53_and_are_never_zero() {
         assert_eq!(bundle::parse_install_id(bad), None, "{bad}");
     }
 }
+
+#[test]
+fn a_bundle_s_declared_sizes_reserve_no_memory() {
+    // a thousand empty crash reports, each saying it unpacks to 40 MB: zip checks only that an entry is not longer
+    // than it says, so the declared size must not be what is reserved
+    let names: Vec<String> = (0..1000).map(|i| format!("c{i}")).collect();
+    let crashes: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), b"".as_slice())).collect();
+    let m = bundle::Manifest::this_build(1, Day::from_ymd(2026, 12, 18).unwrap());
+    let mut zip = bundle::write(&m, &[], &crashes).unwrap();
+    let declared = 40_000_000u32.to_le_bytes();
+    let mut patched = 0;
+    for i in 0..zip.len().saturating_sub(46) {
+        let sig = &zip[i..i + 4];
+        // the uncompressed size: at 22 in a local header, at 24 in the central directory; only the empty entries
+        let at = match sig {
+            [0x50, 0x4b, 0x03, 0x04] => 22,
+            [0x50, 0x4b, 0x01, 0x02] => 24,
+            _ => continue,
+        };
+        if zip[i + at..i + at + 4] == [0, 0, 0, 0] {
+            zip[i + at..i + at + 4].copy_from_slice(&declared);
+            patched += 1;
+        }
+    }
+    assert_eq!(patched, 2000, "each entry's two headers");
+    match bundle::read(&zip) {
+        Ok(c) => {
+            assert_eq!(c.crashes.len(), 1000);
+            assert!(c.crashes.iter().all(|b| b.capacity() <= 1 << 20));
+        }
+        Err(e) => assert_eq!(e, bundle::BundleError::Zip),
+    }
+}

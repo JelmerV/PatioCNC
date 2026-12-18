@@ -186,7 +186,7 @@ Things to know:
 
 The `Screenshots` workflow (started by hand from the Actions tab) does the same on Linux, macOS and Windows.
 
-`tests/verify_programs.rs` reads the generated G-code back with `verify::trace` (see `src/verify.rs`) for every sample project in many variants and fails on any warning or when the cutting length or depth read from the text differs from the generator's own figures. Add a variant there when a new option changes the text.
+`tests/verify_programs.rs` reads the generated G-code back with `verify::trace` (see `crates/patio-verify/src/verify.rs`) for every sample project in many variants and fails on any warning or when the cutting length or depth read from the text differs from the generator's own figures. Add a variant there when a new option changes the text.
 
 ## Before a release
 

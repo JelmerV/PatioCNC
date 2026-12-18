@@ -467,7 +467,7 @@ fn readback_ms(data: &ProjectData, units: Units, out: &toolpath::Output) -> Resu
     let t0 = Instant::now();
     let mut checker = crosscheck::Checker::new(&out.program.events, &out.source, &rb, tol);
     let traced = verify::read(&out.lines, &rb, &mut |f| checker.fact(f));
-    checker.finish()?;
+    checker.finish().map_err(|e| e.text)?;
     let rep = replay::replay(&out.lines, data);
     std::hint::black_box((traced.hazards.len(), rep.moves.len()));
     Ok(t0.elapsed().as_secs_f64() * 1000.0)

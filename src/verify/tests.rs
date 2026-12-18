@@ -65,6 +65,44 @@ fn the_same_problem_on_many_lines_is_one_note() {
 }
 
 #[test]
+fn each_problem_has_a_kind_a_line_and_a_count_beside_its_sentence() {
+    let found = |s: &str| {
+        let t = trace(&l(s));
+        assert_eq!(t.hazards.len(), t.found.len(), "{:?}", t.hazards);
+        t.found
+    };
+    let one = |kind, line, count| vec![Hazard { kind, line, count }];
+    use HazardKind::*;
+    assert_eq!(
+        found("G21 G90\nG0 Z5\nG1 X5 F100\nG1 X6\nG1 X7\nM2"),
+        one(SpindleOff, Some(3), 3)
+    );
+    assert_eq!(
+        found("G21 G90\nG0 Z5\nM3 S1000\nG1 X5\nM5"),
+        one(NoFeed, Some(4), 1)
+    );
+    assert_eq!(found("G21 G90\nG0 Z5\nM3\nM5"), one(NoSpeed, Some(3), 1));
+    assert_eq!(
+        found("G21 G90\nM3 S1000\nG0 X5 Y5\nM5"),
+        one(NoFirstLift, Some(3), 1)
+    );
+    assert_eq!(
+        found("G21 G90\nG0 Z5\nM3 S1000\nG0 X5 Y5\n")[0].kind,
+        SpindleRunning
+    );
+    assert_eq!(found("G21 G90\nG0 Z5\nM3 S1000\nG0 X5 Y5\n")[0].line, None);
+    assert_eq!(
+        found("G21 G90\nG0 Z5\nM3 S1000\nG1 X5 Y NaN F100\nM5")[0].kind,
+        NotANumber
+    );
+    assert_eq!(
+        found("G21 G90\nG0 Z5\nM3 S1000\nG1 X5 Y NaN F100\nM5")[0].line,
+        Some(4)
+    );
+    assert!(found("G21 G90\nG0 Z5\nM3 S12000\nG1 Z-1 F100\nM5\nM2").is_empty());
+}
+
+#[test]
 fn relative_programs_are_not_judged() {
     assert!(trace(&l("G21 G91\nG1 X5 F100\nM2")).hazards.is_empty());
 }
@@ -241,7 +279,7 @@ fn a_pen_is_known_by_its_comment_or_by_its_tool_number() {
 fn atc(text: &str, exp: AtcExpect) -> Result<(), String> {
     let mut c = AtcCheck::new(exp);
     read(&l(text), &ReadBack::default(), &mut |f| c.fact(f));
-    c.finish()
+    c.finish().map_err(|e| e.text)
 }
 fn exp(stop: bool, h: bool, tools: &[(u16, u16)]) -> AtcExpect {
     AtcExpect {
@@ -347,7 +385,7 @@ fn the_spindle_must_run_for_every_cutting_move_unless_a_pen_draws() {
 fn failures(text: &str, exp: AtcExpect) -> Vec<String> {
     let mut c = AtcCheck::new(exp);
     read(&l(text), &ReadBack::default(), &mut |f| c.fact(f));
-    c.failures().to_vec()
+    c.failures().iter().map(|f| f.text.clone()).collect()
 }
 
 #[test]

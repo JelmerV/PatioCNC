@@ -12,9 +12,10 @@ use super::{
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{CommonCutSettings, PocketSettings, ResolvedOp, RestTool};
 use crate::role::ToolRole;
+use crate::toolpath::note::{Note, NoteCode, Unit};
 
 pub(in crate::toolpath) struct Pocket;
 
@@ -62,7 +63,7 @@ fn prepare_rest(
     rest: &RestTool,
     main: &OpCtx,
     region: &[Path],
-    notes: &mut Vec<String>,
+    notes: &mut Vec<Note>,
     cancel: &Cancel,
 ) -> Result<Option<RestPlan>, GenError> {
     let k = input.k;
@@ -72,28 +73,59 @@ fn prepare_rest(
     let ku = input.units.factor();
     let un = input.units.name();
     let RestTool::Tool(rt) = rest else {
-        notes.push(tr_f(
-            "{pre}rest machining skipped: its tool is not in the tool list.",
-            &[("pre", &pre)],
-        ));
+        notes.push(
+            Note::of_op(
+                k,
+                tr_f(
+                    "{pre}rest machining skipped: its tool is not in the tool list.",
+                    &[("pre", &pre)],
+                ),
+            )
+            .code(NoteCode::PocketRestMissing)
+            .setting(Setting::Rest)
+            .tool(ToolRole::Second, None),
+        );
         return Ok(None);
     };
     if rt.shape != "flat" || tool.shape != "flat" {
-        notes.push(tr_f(
-            "{pre}rest machining needs flat end mills (the main tool and the cleanup tool).",
-            &[("pre", &pre)],
-        ));
+        notes.push(
+            Note::of_op(
+                k,
+                tr_f(
+                    "{pre}rest machining needs flat end mills (the main tool and the cleanup tool).",
+                    &[("pre", &pre)],
+                ),
+            )
+            .code(NoteCode::PocketRestNeedsFlat)
+            .setting(Setting::Rest)
+            .tool(ToolRole::Second, Some(&rt.id)),
+        );
         return Ok(None);
     }
     if rt.dia >= tool.dia - 1e-9 {
-        notes.push(tr_f("{pre}rest machining skipped: the cleanup tool ({v} {un}) must be smaller than the main tool ({v2} {un2}).", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un), ("v2", &num(to_fixed(tool.dia / ku, 4))), ("un2", &un)]));
+        notes.push(
+            Note::of_op(k, tr_f("{pre}rest machining skipped: the cleanup tool ({v} {un}) must be smaller than the main tool ({v2} {un2}).", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un), ("v2", &num(to_fixed(tool.dia / ku, 4))), ("un2", &un)]))
+                .code(NoteCode::PocketRestNotSmaller)
+                .setting(Setting::Rest)
+                .tool(ToolRole::Second, Some(&rt.id))
+                .value("diameter", rt.dia, Unit::Mm)
+                .value("main", tool.dia, Unit::Mm),
+        );
         return Ok(None);
     }
     if !(rt.dia > 0.0 && rt.so > 0.0 && rt.feed > 0.0 && rt.plunge > 0.0 && rt.pd > 0.0) {
-        notes.push(tr_f(
-            "{pre}rest machining skipped: check the cleanup tool's values.",
-            &[("pre", &pre)],
-        ));
+        notes.push(
+            Note::of_op(
+                k,
+                tr_f(
+                    "{pre}rest machining skipped: check the cleanup tool's values.",
+                    &[("pre", &pre)],
+                ),
+            )
+            .code(NoteCode::PocketRestValues)
+            .setting(Setting::Rest)
+            .tool(ToolRole::Second, Some(&rt.id)),
+        );
         return Ok(None);
     }
     if cancel.is_cancelled() {
@@ -101,14 +133,23 @@ fn prepare_rest(
     }
     let area = crate::rest::cleanup_region(region, tool.dia / 2.0, rt.dia / 2.0);
     if area.is_empty() {
-        notes.push(tr_f(
-            "{pre}rest machining: nothing is left for the {v} {un} tool to clear.",
-            &[
-                ("pre", &pre),
-                ("v", &num(to_fixed(rt.dia / ku, 4))),
-                ("un", &un),
-            ],
-        ));
+        notes.push(
+            Note::of_op(
+                k,
+                tr_f(
+                    "{pre}rest machining: nothing is left for the {v} {un} tool to clear.",
+                    &[
+                        ("pre", &pre),
+                        ("v", &num(to_fixed(rt.dia / ku, 4))),
+                        ("un", &un),
+                    ],
+                ),
+            )
+            .code(NoteCode::PocketRestNothingLeft)
+            .setting(Setting::Rest)
+            .tool(ToolRole::Second, Some(&rt.id))
+            .value("diameter", rt.dia, Unit::Mm),
+        );
         return Ok(None);
     }
     let pd = cut.pass.min(rt.pd);
@@ -140,14 +181,23 @@ fn prepare_rest(
     };
     let jobs = mk_jobs_cancel(&rctx, &area, &[], &[], rt.dia / 2.0, cancel)?;
     if jobs.is_empty() {
-        notes.push(tr_f(
-            "{pre}rest machining: what is left is too narrow for the {v} {un} tool.",
-            &[
-                ("pre", &pre),
-                ("v", &num(to_fixed(rt.dia / ku, 4))),
-                ("un", &un),
-            ],
-        ));
+        notes.push(
+            Note::of_op(
+                k,
+                tr_f(
+                    "{pre}rest machining: what is left is too narrow for the {v} {un} tool.",
+                    &[
+                        ("pre", &pre),
+                        ("v", &num(to_fixed(rt.dia / ku, 4))),
+                        ("un", &un),
+                    ],
+                ),
+            )
+            .code(NoteCode::PocketRestTooNarrow)
+            .setting(Setting::Rest)
+            .tool(ToolRole::Second, Some(&rt.id))
+            .value("diameter", rt.dia, Unit::Mm),
+        );
         return Ok(None);
     }
     Ok(Some(RestPlan {
@@ -206,14 +256,13 @@ impl Strategy for Pocket {
         let mut by_pass = false;
         let (jobs, fin) = if setup.geo.cone {
             by_pass = true;
-            notes.push(tr_f(
-                "{pre}{label}: walls are sloped, with the top edge on the line.",
-                &[
-                    ("pre", &pre),
-                    ("label", &crate::i18n::tr_dyn(setup.geo.shape.label())),
-                ],
-            ));
-            notes.push(tr_f("{pre}a pocket cut with a cone tool has a ridged floor (try V-carve or a flat tool).", &[("pre", &pre)]));
+            notes.push(super::cone_walls_note(k, &pre, &setup.geo, &setup.tool));
+            notes.push(
+                Note::of_op(k, tr_f("{pre}a pocket cut with a cone tool has a ridged floor (try V-carve or a flat tool).", &[("pre", &pre)]))
+                    .code(NoteCode::PocketConeFloor)
+                    .setting(Setting::Tool)
+                    .tool(ToolRole::Main, Some(&setup.tool.id)),
+            );
             (Vec::new(), Vec::new())
         } else {
             prepare_jobs(
@@ -250,8 +299,15 @@ impl Strategy for Pocket {
                     cancel,
                 )? {
                     let rn = tool_label(&rp.tool.name);
-                    notes.push(tr_f("{pre}the {tool} is wider than the shape (about {w} {un}), so the whole pocket is cut with the Corners tool, the {corners}.",
-                        &[("pre", &pre), ("tool", &tool_label(&setup.tool.name)), ("w", &num(to_fixed(narrowest_width(&setup.region, setup.tool.dia) / ku, 2))), ("un", &un), ("corners", &rn)]));
+                    let w = narrowest_width(&setup.region, setup.tool.dia);
+                    notes.push(
+                        Note::of_op(k, tr_f("{pre}the {tool} is wider than the shape (about {w} {un}), so the whole pocket is cut with the Corners tool, the {corners}.",
+                            &[("pre", &pre), ("tool", &tool_label(&setup.tool.name)), ("w", &num(to_fixed(w / ku, 2))), ("un", &un), ("corners", &rn)]))
+                            .code(NoteCode::PocketRestWholePocket)
+                            .setting(Setting::Tool)
+                            .tool(ToolRole::Main, Some(&setup.tool.id))
+                            .value("width", w, Unit::Mm),
+                    );
                     let bytes = jobs_bytes(&rp.jobs) + paths_bytes(&rp.area);
                     return Ok(Prepared::new(
                         notes,
@@ -327,8 +383,8 @@ impl Strategy for Pocket {
         _cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(pp) = prep.inner.downcast_ref::<PocketPrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Pocket".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Pocket",
             ));
         };
         let k = input.k;
@@ -357,9 +413,7 @@ impl Strategy for Pocket {
                         input.units.factor(),
                         input.units.name(),
                     )
-                    .unwrap_or_else(|| {
-                        tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])
-                    }),
+                    .unwrap_or_else(|| super::no_toolpath_note(k, &pre, &info.tool)),
                 );
                 Ok(planned)
             }
@@ -440,7 +494,7 @@ impl Strategy for Pocket {
 /// The common and Pocket settings of a resolved Pocket operation (its cutting settings are `prepare_cut`'s).
 fn settings(op: &ResolvedOp) -> Result<(&CommonCutSettings, &PocketSettings), GenError> {
     op.pocket().ok_or_else(|| {
-        GenError::Failed(format!(
+        GenError::internal(format!(
             "internal: no Pocket settings for {}",
             op.common.op_kind
         ))

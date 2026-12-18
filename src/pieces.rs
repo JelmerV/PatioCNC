@@ -124,17 +124,16 @@ pub fn generate_parts(data: &ProjectData, units: Units) -> Result<Vec<PartOutput
         &crate::toolpath::Cache::new(),
         &crate::toolpath::Cancel::never(),
     )
-    .map_err(|e| match e {
-        crate::toolpath::GenError::Failed(s) => s,
-        crate::toolpath::GenError::Cancelled => "Cancelled".into(),
-    })
+    .map_err(|e| e.to_string())
 }
 
 /// Verify links before splitting drops sources that belong to a different job.
 pub(crate) fn split_for_generation(
     data: &ProjectData,
 ) -> Result<(ProjectData, Vec<PieceJob>), crate::toolpath::GenError> {
-    crate::shapes::linked::check_cutting(data).map_err(crate::toolpath::GenError::Failed)?;
+    crate::shapes::linked::check_cutting(data).map_err(|e| {
+        crate::toolpath::GenError::failed(crate::toolpath::NoteCode::LinkedShape, e)
+    })?;
     let (mut main, mut pieces) = split(data);
     for group in main
         .groups
@@ -155,7 +154,10 @@ pub fn generate_parts_cached(
 ) -> Result<Vec<PartOutput>, crate::toolpath::GenError> {
     // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
     if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() {
-        return Err(crate::toolpath::GenError::Failed(e));
+        return Err(crate::toolpath::GenError::failed(
+            crate::toolpath::NoteCode::InlayPlacement,
+            e,
+        ));
     }
     let (main, pieces) = split_for_generation(data)?;
     let ids: Vec<usize> = pieces.iter().map(|p| p.op_index).collect();
@@ -202,6 +204,9 @@ pub fn generate_parts_cached(
             piece: Some(pj),
             out,
         });
+    }
+    if cancel.is_cancelled() {
+        return Err(crate::toolpath::GenError::Cancelled);
     }
     Ok(parts)
 }

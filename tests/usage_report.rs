@@ -32,14 +32,14 @@ fn make(install: u64, days: &[(u32, &str)], crashes: usize) -> Vec<u8> {
     bundle::write(&Manifest::this_build(install, day(18)), &journal, &crash).unwrap()
 }
 
-/// Install 1 saved a bundle on the 16th and another on the 18th (holding the 16th again); install 2 one bundle; and a
-/// bundle from a future version.
+/// Install 1 saved a bundle on the 16th and another on the 18th (holding the 16th and its crash report again); install 2
+/// one bundle with one crash report; a bundle from a future version; and one whose manifest has a newer shape.
 fn bundles() -> Vec<(&'static str, Vec<u8>)> {
     let mut future = Manifest::this_build(3, day(18));
     future.schema = 99;
     future.version = Code::new("9.0.0");
     vec![
-        ("a1.zip", make(1, &[(16, "a-2026-12-16.jsonl")], 0)),
+        ("a1.zip", make(1, &[(16, "a-2026-12-16.jsonl")], 1)),
         (
             "a2.zip",
             make(
@@ -49,12 +49,24 @@ fn bundles() -> Vec<(&'static str, Vec<u8>)> {
                     (17, "a-2026-12-17.jsonl"),
                     (18, "a-2026-12-18.jsonl"),
                 ],
-                0,
+                1,
             ),
         ),
         ("b.zip", make(2, &[(17, "b-2026-12-17.jsonl")], 1)),
         ("future.zip", bundle::write(&future, &[], &[]).unwrap()),
+        ("reshaped.zip", reshaped()),
     ]
+}
+
+/// A bundle of a later schema whose manifest this build's `Manifest` cannot read (a field changed its type).
+fn reshaped() -> Vec<u8> {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    w.start_file(bundle::MANIFEST, zip::write::SimpleFileOptions::default())
+        .unwrap();
+    w.write_all(br#"{"app":"patiocnc-usage","schema":100,"install":"one","saved":[2027,1,1]}"#)
+        .unwrap();
+    w.finish().unwrap().into_inner()
 }
 
 fn loaded() -> Loaded {
@@ -91,12 +103,18 @@ fn bundles_join_by_install_and_a_day_sent_twice_counts_once() {
         "run 10, and run 11 joined across midnight"
     );
     assert_eq!(l.installs[&2].len(), 1);
-    assert_eq!(l.crash_reports, 1);
+    assert_eq!(
+        l.crash_reports, 2,
+        "install 1's report, sent twice, counts once"
+    );
     assert_eq!(l.bad_lines, 1);
     assert_eq!(l.newer_sessions, vec![(2, Code::new("1.0.0"))]);
     assert_eq!(
         l.newer_bundles,
-        vec![("future.zip".to_string(), 99, Code::new("9.0.0"))]
+        vec![
+            ("future.zip".to_string(), 99, Some(Code::new("9.0.0"))),
+            ("reshaped.zip".to_string(), 100, None)
+        ]
     );
     let run11 = &l.installs[&1][1];
     assert_eq!(run11.session.run, 11);
@@ -113,10 +131,12 @@ fn each_report_matches_the_hand_counted_fixture() {
         row(o, "sessions ended cleanly"),
         ["sessions ended cleanly", "2"]
     );
-    assert_eq!(row(o, "crash reports"), ["crash reports", "1"]);
+    assert_eq!(row(o, "crash reports"), ["crash reports", "2"]);
     let skipped = row(o, "skipped, newer schema")[1];
     assert!(
-        skipped.contains("future.zip (schema 99, 9.0.0)") && skipped.contains("schema 2, 1.0.0"),
+        skipped.contains("future.zip (schema 99, 9.0.0)")
+            && skipped.contains("reshaped.zip (schema 100)")
+            && skipped.contains("1 session day file(s) (schema 2, 1.0.0)"),
         "{skipped}"
     );
 

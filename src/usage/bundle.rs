@@ -53,6 +53,8 @@ pub enum BundleError {
     NotABundle,
     /// An entry, or the whole, is larger than a bundle the app writes can be ([`MAX_READ`]).
     TooBig,
+    /// A usage bundle of a newer schema whose manifest this build cannot read: the schema it names.
+    Newer(u32),
 }
 
 impl std::fmt::Display for BundleError {
@@ -61,6 +63,7 @@ impl std::fmt::Display for BundleError {
             BundleError::Zip => "not a readable zip",
             BundleError::NotABundle => "not a PatioCNC usage bundle",
             BundleError::TooBig => "larger than a usage bundle can be",
+            BundleError::Newer(_) => "a usage bundle of a newer PatioCNC",
         })
     }
 }
@@ -194,8 +197,7 @@ pub fn read(bytes: &[u8]) -> Result<Contents, BundleError> {
         left -= buf.len() as u64;
         match kind {
             Kind::Manifest => {
-                let m: Manifest =
-                    serde_json::from_slice(&buf).map_err(|_| BundleError::NotABundle)?;
+                let m: Manifest = serde_json::from_slice(&buf).map_err(|_| newer_or_not(&buf))?;
                 if m.app != APP {
                     return Err(BundleError::NotABundle);
                 }
@@ -212,4 +214,19 @@ pub fn read(bytes: &[u8]) -> Result<Contents, BundleError> {
         crashes,
         other,
     })
+}
+
+/// Why a manifest did not read: a newer bundle may change its shape, so its app and schema are probed first.
+fn newer_or_not(buf: &[u8]) -> BundleError {
+    let v: serde_json::Value = match serde_json::from_slice(buf) {
+        Ok(v) => v,
+        Err(_) => return BundleError::NotABundle,
+    };
+    let schema = v.get("schema").and_then(serde_json::Value::as_u64);
+    match (v.get("app").and_then(serde_json::Value::as_str), schema) {
+        (Some(app), Some(schema)) if app == APP.as_str() && schema > u64::from(SCHEMA) => {
+            BundleError::Newer(u32::try_from(schema).unwrap_or(u32::MAX))
+        }
+        _ => BundleError::NotABundle,
+    }
 }

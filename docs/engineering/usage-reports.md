@@ -19,7 +19,8 @@ cargo run --release --bin patio-gcode -- usage *.zip --csv reports/     # one CS
 - A bundle written by a newer PatioCNC (a newer schema) is named in the overview and skipped, and so is a newer session
   inside an older bundle: nothing is guessed. A line that cannot be read is counted. A file that is not a usage bundle stops
   the command with its name and exit code 1.
-- Crash reports are counted in the overview. Read them in the zip itself (`crash/`): they are the app's `crash-*.txt` files.
+- Crash reports are counted in the overview, each once per install (every bundle carries every report still on the
+  computer). Read them in the zip itself (`crash/`): they are the app's `crash-*.txt` files.
 
 ## The reports
 
@@ -31,7 +32,7 @@ cargo run --release --bin patio-gcode -- usage *.zip --csv reports/     # one CS
 | palette | searches that ended with no match or with Esc |
 | steps | the share of time in Design, Operations and Export, and the time to the first export |
 | undone within 5 s | actions people take back at once: the ones that surprise |
-| errors and refusals | warnings and errors by the action that ran before them, refused edits by their reason |
+| errors and refusals | warnings and errors by the action that ran before them, refused edits by their reason (a refusal carries no action: refusals per action are the actions report's "refused" column) |
 | performance by version and platform | generation p50/p95 and cache hits, frame p50/p95 (bin edges of the frame histogram) and slow frames |
 | tools and tool windows | opened, applied and cancelled |
 | interactions | clicks, drags, scrolls and zooms by part of the window |

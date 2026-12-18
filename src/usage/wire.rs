@@ -142,10 +142,15 @@ fn header(raw: &str) -> Header {
 /// stands for the whole.
 pub fn join_runs(parts: Vec<Recording>) -> Vec<Recording> {
     let mut out: Vec<Recording> = Vec::new();
+    // by run id, so a day file of many sessions (a received one may hold anything) joins in linear time
+    let mut at: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
     for p in parts {
-        match out.iter_mut().find(|r| r.session.run == p.session.run) {
-            Some(r) => r.events.extend(p.events),
-            None => out.push(p),
+        match at.get(&p.session.run) {
+            Some(&i) => out[i].events.extend(p.events),
+            None => {
+                at.insert(p.session.run, out.len());
+                out.push(p);
+            }
         }
     }
     out

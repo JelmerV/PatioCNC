@@ -215,6 +215,11 @@ fn usage_reports(args: &[String]) {
     let read: Vec<(&str, Vec<u8>)> = files
         .iter()
         .map(|f| {
+            // a file larger than any bundle is refused before it is read into memory
+            let size = std::fs::metadata(f).map_or(0, |m| m.len());
+            if size > patiocnc_core::usage::bundle::MAX_READ {
+                fail(&format!("{f}: larger than a usage bundle can be"), 1);
+            }
             let bytes = std::fs::read(f).unwrap_or_else(|e| fail(&format!("{f}: {e}"), 1));
             (f.as_str(), bytes)
         })

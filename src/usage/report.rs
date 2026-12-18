@@ -20,8 +20,9 @@ pub struct Loaded {
     /// Bundles read, and their crash reports.
     pub bundles: usize,
     pub crash_reports: usize,
-    /// Bundles whose manifest is of a newer schema than this build reads: file name, schema, version. Skipped whole.
-    pub newer_bundles: Vec<(String, u32, Code)>,
+    /// Bundles whose manifest is of a newer schema than this build reads: file name, schema and, when this build can read
+    /// the manifest, version. Skipped whole.
+    pub newer_bundles: Vec<(String, u32, Option<Code>)>,
     /// Sessions of a newer schema inside a bundle this build reads: schema and version. Skipped.
     pub newer_sessions: Vec<(u32, Code)>,
     /// Lines that could not be read (and event lines before any header).
@@ -51,18 +52,32 @@ pub fn load<'a>(
     let mut l = Loaded::default();
     // a day file sent in two bundles (Save bundle twice the same day) is read once: the longer copy holds the other
     let mut days: BTreeMap<(u64, Day), Vec<u8>> = BTreeMap::new();
+    // every bundle carries every crash report still in the config folder: count each once per install
+    let mut crashes: BTreeSet<(u64, Vec<u8>)> = BTreeSet::new();
     for (name, bytes) in bundles {
-        let c = bundle::read(bytes).map_err(|error| LoadError {
-            file: name.to_string(),
-            error,
-        })?;
+        let c = match bundle::read(bytes) {
+            Ok(c) => c,
+            Err(BundleError::Newer(schema)) => {
+                l.newer_bundles.push((name.to_string(), schema, None));
+                continue;
+            }
+            Err(error) => {
+                return Err(LoadError {
+                    file: name.to_string(),
+                    error,
+                })
+            }
+        };
         if c.manifest.schema > SCHEMA {
-            l.newer_bundles
-                .push((name.to_string(), c.manifest.schema, c.manifest.version));
+            l.newer_bundles.push((
+                name.to_string(),
+                c.manifest.schema,
+                Some(c.manifest.version),
+            ));
             continue;
         }
         l.bundles += 1;
-        l.crash_reports += c.crashes.len();
+        crashes.extend(c.crashes.into_iter().map(|b| (c.manifest.install, b)));
         for (day, text) in c.journal {
             let kept = days.entry((c.manifest.install, day)).or_default();
             if text.len() > kept.len() {
@@ -77,6 +92,7 @@ pub fn load<'a>(
         l.bad_lines += skipped.bad_lines;
         parts.entry(install).or_default().extend(recs);
     }
+    l.crash_reports = crashes.len();
     l.installs = parts
         .into_iter()
         .map(|(id, recs)| (id, wire::join_runs(recs)))
@@ -263,14 +279,22 @@ pub fn reports(l: &Loaded, actions: &[&str]) -> Vec<Table> {
 
 fn overview(l: &Loaded, s: &Summary) -> Table {
     let mut t = Table::new("overview", &["what", "value"]);
+    // sessions by schema and version, counted: one that ran past midnight is in two day files
+    let mut sessions: BTreeMap<(u32, &str), usize> = BTreeMap::new();
+    for (schema, v) in &l.newer_sessions {
+        *sessions.entry((*schema, v.as_str())).or_default() += 1;
+    }
     let skipped: Vec<String> = l
         .newer_bundles
         .iter()
-        .map(|(f, schema, v)| format!("{f} (schema {schema}, {})", v.as_str()))
+        .map(|(f, schema, v)| match v {
+            Some(v) => format!("{f} (schema {schema}, {})", v.as_str()),
+            None => format!("{f} (schema {schema})"),
+        })
         .chain(
-            l.newer_sessions
+            sessions
                 .iter()
-                .map(|(schema, v)| format!("a session (schema {schema}, {})", v.as_str())),
+                .map(|((schema, v), c)| format!("{c} session day file(s) (schema {schema}, {v})")),
         )
         .collect();
     for (k, v) in [
@@ -358,7 +382,7 @@ fn palette(s: &Summary) -> Table {
 
 fn steps(s: &Summary) -> Table {
     let mut t = Table::new("steps", &["step", "hours", "share %"]);
-    let total: u64 = s.step_ms.values().sum();
+    let total = s.step_ms.values().fold(0u64, |a, b| a.saturating_add(*b));
     for step in ["design", "operations", "export"] {
         let ms = s.step_ms.get(&Code::new(step)).copied().unwrap_or(0);
         let share = if total == 0 {

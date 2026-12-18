@@ -108,7 +108,7 @@ impl Summary {
         self.sessions += 1;
         // `t` counts from the start of the session, whatever was recorded first
         let end = r.events.last().map_or(0, |e| e.t);
-        self.duration_ms += end;
+        self.duration_ms = self.duration_ms.saturating_add(end);
         // the step and when it began, for the time per step
         let mut step: Option<(Code, u64)> = None;
         let mut last_action: Option<(Code, u64)> = None;
@@ -138,7 +138,8 @@ impl Summary {
                 }
                 Event::Step { step: next } => {
                     if let Some((s, since)) = step {
-                        *self.step_ms.entry(s).or_default() += t.saturating_sub(since);
+                        let e = self.step_ms.entry(s).or_default();
+                        *e = e.saturating_add(t.saturating_sub(since));
                     }
                     step = Some((next, t));
                 }
@@ -235,12 +236,13 @@ impl Summary {
                 Event::Dropped { count } => self.dropped += u64::from(count),
                 Event::End { active_ms } => {
                     self.clean_ends += 1;
-                    self.active_ms += active_ms;
+                    self.active_ms = self.active_ms.saturating_add(active_ms);
                 }
             }
         }
         if let Some((s, since)) = step {
-            *self.step_ms.entry(s).or_default() += end.saturating_sub(since);
+            let e = self.step_ms.entry(s).or_default();
+            *e = e.saturating_add(end.saturating_sub(since));
         }
     }
 }

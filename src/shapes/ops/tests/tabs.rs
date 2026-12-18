@@ -1,5 +1,4 @@
 use super::*;
-use crate::shapes::*;
 
 #[test]
 fn auto_points_lie_on_the_outline_and_are_spread() {

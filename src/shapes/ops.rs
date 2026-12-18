@@ -920,9 +920,6 @@ mod chamfer;
 mod tests;
 
 #[cfg(test)]
-mod tab_tests;
-
-#[cfg(test)]
 mod group_copy_tests {
     use super::*;
     use crate::shapes::*;

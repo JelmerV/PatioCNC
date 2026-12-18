@@ -201,7 +201,7 @@ fn a_lowered_or_missing_overrun_is_explained() {
     let out = gen(&project("90° V-bit (6 mm)", 1.0, false, None, 1.5)).unwrap();
     assert!(codes(&out).contains(&NoteCode::ChamferOverrunReduced));
     let deepest = out.moves.iter().map(|m| m.to[2]).fold(0.0, f64::min);
-    assert!(deepest >= -1.5 - 1e-9 && deepest < -1.4, "{deepest}");
+    assert!((-1.5 - 1e-9..-1.4).contains(&deepest), "{deepest}");
     // asked for none
     let d = project("90° V-bit (6 mm)", 1.0, false, Some(0.0), 10.0);
     let out = gen(&d).unwrap();

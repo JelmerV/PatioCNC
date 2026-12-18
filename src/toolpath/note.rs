@@ -174,8 +174,18 @@ note_codes! {
     FeedCapped => "machine.feed-capped", Machine;
 
     // ---- the independent read-back ----
-    /// A hazard the read-back found in the text.
-    ReadbackHazard => "verification.hazard", Verification;
+    /// A value in the text that is not a number. Do not run the program.
+    ReadbackNotANumber => "verification.not-a-number", Verification;
+    /// A cutting move while the spindle is off.
+    ReadbackSpindleOff => "verification.cut-spindle-off", Verification;
+    /// A cutting move with no feed rate set.
+    ReadbackNoFeed => "verification.cut-without-feed", Verification;
+    /// The spindle started without a speed.
+    ReadbackNoSpeed => "verification.spindle-without-speed", Verification;
+    /// A sideways move before the program has set the tool's height.
+    ReadbackNoFirstLift => "verification.no-first-lift", Verification;
+    /// The program ends with the spindle running.
+    ReadbackSpindleRunning => "verification.spindle-left-running", Verification;
     /// The text does not do what the program says (`crosscheck`).
     Crosscheck => "verification.crosscheck", Verification;
     /// A tool change of a tool-changer program is not safe (`verify::AtcCheck`).
@@ -439,11 +449,13 @@ pub struct Context {
     pub shapes: Vec<ObjectId>,
     /// A place, mm, stock coordinates (x, y from the work origin of the stock, z up from its top).
     pub at: Option<[f64; 3]>,
-    /// A 1-based line of the G-code text.
+    /// A 1-based line of the G-code text as it is now: `Output::insert_lines` moves it with its line. The sentence may quote the
+    /// line before a header was put in front (a known gap, see the session log).
     pub line: Option<usize>,
     /// An index into `Output.program.events`.
     pub event: Option<usize>,
-    /// The numbers the sentence quotes, unrounded.
+    /// The numbers the sentence quotes, unrounded, or counts it stands for (a hazard's `lines`: every line with it, where the
+    /// sentence names the first and how many more).
     pub values: Vec<Value>,
     /// The post package file it comes from.
     pub post: Option<PostRef>,
@@ -597,6 +609,8 @@ impl Note {
             NoteCode::NoShapes | NoteCode::LinkedShape => Remedy::Shapes { op: self.op },
             // a kind no strategy of this version serves: nothing in the project fixes it
             NoteCode::UnknownKind => Remedy::Report,
+            // the machine's own start and end code holds the moves
+            NoteCode::UncheckedMachineMoves => Remedy::Machine,
             // a relief or picture card has no shapes row: the model or picture is imported from the File menu
             NoteCode::ReliefNoModel | NoteCode::PhotoNoPicture => Remedy::None,
             _ => match self.code.category() {
@@ -606,7 +620,8 @@ impl Note {
                     op: self.op,
                     role: ToolRole::Main,
                 },
-                Category::Post => Remedy::Post,
+                // the read-back judges the post's text: the post (or its properties) wrote it
+                Category::Post | Category::Verification => Remedy::Post,
                 Category::Internal => Remedy::Report,
                 Category::Operation if self.op.is_some() => Remedy::Shapes { op: self.op },
                 _ => Remedy::None,

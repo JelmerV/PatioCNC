@@ -641,7 +641,7 @@ pub(super) fn verify(
     to: Target,
 ) -> Result<Vec<Note>, GenError> {
     let Target { post, props, units } = to;
-    super::read_back(
+    super::readback::read_back(
         program,
         &text.lines,
         &text.source,

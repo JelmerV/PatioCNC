@@ -3,8 +3,8 @@
 use crate::i18n::tr_n;
 use crate::model::*;
 pub use crate::post::{number_lines, stop_message};
-use crate::post::{Post, PropValue, ToolChangeMode};
-use crate::program::{Event, Program, ToolRef};
+use crate::post::{Post, PropValue};
+use crate::program::Program;
 
 pub mod cache;
 mod dressup;
@@ -15,6 +15,7 @@ pub mod note;
 pub mod oppath;
 mod pipeline;
 mod plan;
+mod readback;
 mod sanity;
 mod strategy;
 
@@ -130,6 +131,12 @@ impl Output {
         let n = new.len();
         self.lines.splice(at..at, new);
         self.source.splice(at..at, std::iter::repeat_n(None, n));
+        // a note's line (1-based) at or after the insertion point moves with its text
+        for c in self.notes.iter_mut().filter_map(|n| n.ctx.as_deref_mut()) {
+            if let Some(l) = c.line.as_mut().filter(|l| **l > at) {
+                *l += n;
+            }
+        }
     }
 
     /// `path` with the post's extension when it has none ("job" → "job.nc", "job.tap" stays).
@@ -592,75 +599,6 @@ pub fn generate_cached_with(
         line_ending: text.line_ending,
         comments: post.caps().comments,
     })
-}
-
-/// The final text read back by `verify` (which knows only the post's [`crate::verify::ReadBack`]): the hazards as notes, then the motion
-/// cross-check against the program's events (`crosscheck`) and, for a tool-changer post, the ATC checks, all in one pass. A
-/// cross-check or ATC failure is the error.
-fn read_back(
-    program: &Program,
-    lines: &[String],
-    source: &[Option<usize>],
-    numbered: bool,
-    post: &dyn Post,
-    props: &std::collections::BTreeMap<String, PropValue>,
-    units: Units,
-) -> Result<Vec<Note>, GenError> {
-    let caps = post.caps();
-    let mut rb = post.read_back(units);
-    rb.numbered = numbered;
-    let tools: Vec<&ToolRef> = program
-        .events
-        .iter()
-        .filter_map(|e| match e {
-            Event::ToolChange { tool } => Some(&**tool),
-            _ => None,
-        })
-        .collect();
-    rb.pens = tools
-        .iter()
-        .filter(|t| t.shape == "pen")
-        .map(|t| t.number)
-        .collect();
-    let mut cc = crate::crosscheck::Checker::new(
-        &program.events,
-        source,
-        &rb,
-        crate::crosscheck::Tol::new(&rb, units.factor()),
-    );
-    let mut atc = (caps.tool_change == ToolChangeMode::Atc).then(|| {
-        crate::verify::AtcCheck::new(crate::verify::AtcExpect {
-            stop_before_change: crate::post::bool_prop_of(
-                post,
-                props,
-                crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE,
-            ),
-            length_offset: caps.length_offset,
-            tools: tools.iter().map(|t| (t.number, t.offset())).collect(),
-        })
-    });
-    let trace = crate::verify::read(lines, &rb, &mut |f| {
-        cc.fact(f);
-        if let Some(a) = atc.as_mut() {
-            a.fact(f);
-        }
-    });
-    let machine_moves = cc.machine_moves;
-    cc.finish()
-        .map_err(|e| GenError::failed(NoteCode::Crosscheck, e))?;
-    if let Some(a) = atc {
-        a.finish()
-            .map_err(|e| GenError::failed(NoteCode::ToolChangeCheck, e))?;
-    }
-    let mut notes: Vec<Note> = trace
-        .hazards
-        .into_iter()
-        .map(|h| Note::signed(h).code(NoteCode::ReadbackHazard))
-        .collect();
-    if machine_moves > 0 {
-        notes.push(Note::signed(tr_n(machine_moves as u64, "The machine's own start or end code has {n} move: it is not checked against the toolpath; make sure it is safe.", "The machine's own start or end code has {n} moves: they are not checked against the toolpath; make sure they are safe.")).code(NoteCode::UncheckedMachineMoves).value("moves", machine_moves as f64, Unit::Count));
-    }
-    Ok(notes)
 }
 
 #[cfg(test)]

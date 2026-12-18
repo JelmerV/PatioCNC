@@ -474,6 +474,211 @@ fn vcarve_holder_reach_is_a_coded_failure() {
     assert_eq!(n.code.id(), "tool.holder-reach");
 }
 
+// ---------- the independent read-back (R4.1a step 3) ----------
+
+/// The TX-35 post with one template replaced: a post that writes something else than the program.
+fn tx35_with(old: &str, new: &str) -> patiocnc_core::post::Package {
+    tx35_with_all(&[(old, new)])
+}
+fn tx35_with_all(edits: &[(&str, &str)]) -> patiocnc_core::post::Package {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut src = std::fs::read_to_string(root.join("examples/machines/tx35/post.toml")).unwrap();
+    for (old, new) in edits {
+        assert!(src.contains(old), "{old}");
+        src = src.replace(old, new);
+    }
+    patiocnc_core::post::Package::load("tx35/post.toml", &src).unwrap()
+}
+
+fn read_back_failure(post: &patiocnc_core::post::Package) -> Note {
+    let props = std::collections::BTreeMap::new();
+    match patiocnc_core::toolpath::generate_cached_with(
+        &project("tx35_two_tools"),
+        Units::Metric,
+        post,
+        &props,
+        &Cache::new(),
+        &Cancel::never(),
+    ) {
+        Err(GenError::Failed(n)) => *n,
+        other => panic!("expected a refusal, got {:?}", other.map(|o| o.notes)),
+    }
+}
+
+/// The text line a sentence names ("G-code line 12 (…)").
+fn named_line(text: &str) -> Option<usize> {
+    let rest = text.split("G-code line ").nth(1)?;
+    rest.split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
+#[test]
+fn a_tool_change_refusal_names_its_text_line() {
+    let n = read_back_failure(&tx35_with("G43H{tool.offset}\n", ""));
+    assert_eq!(n.code, NoteCode::ToolChangeCheck, "{}", n.text);
+    assert_eq!(n.level, NoteLevel::Error);
+    assert_eq!(n.code.id(), "verification.tool-change");
+    let line = n.context().line.expect("the line");
+    assert_eq!(named_line(&n.text), Some(line), "{}", n.text);
+    assert_eq!(n.remedy(), Remedy::Post);
+}
+
+#[test]
+fn a_move_refusal_names_its_text_line_but_not_an_event_from_the_post() {
+    // Z left out of every cutting move: the plunges are not in the text
+    let n = read_back_failure(&tx35_with(
+        r#"on_linear   = "{G}{X}{Y}{Z}{F}""#,
+        r#"on_linear   = "{G}{X}{Y}{F}""#,
+    ));
+    assert_eq!(n.code, NoteCode::Crosscheck, "{}", n.text);
+    let line = n.context().line.expect("the line");
+    assert_eq!(named_line(&n.text), Some(line), "{}", n.text);
+    // the event is the one the cross-check's own walk expected: a move of the program, not one read from the post's source map
+    let d = project("tx35_two_tools");
+    let program = patiocnc_core::toolpath::generate_cached(
+        &d,
+        Units::Metric,
+        &Cache::new(),
+        &Cancel::never(),
+    )
+    .unwrap()
+    .program;
+    let j = n
+        .context()
+        .event
+        .expect("the event the text should have written");
+    assert!(
+        matches!(
+            program.events.get(j),
+            Some(
+                patiocnc_core::program::Event::Feed { .. }
+                    | patiocnc_core::program::Event::Rapid { .. }
+                    | patiocnc_core::program::Event::Arc(_)
+            )
+        ),
+        "{:?}",
+        program.events.get(j)
+    );
+}
+
+/// A note's line names the line of the text as exported: lines put in front of it (the summary header, split markers) move it.
+#[test]
+fn a_hazard_line_follows_lines_inserted_before_it() {
+    let post = tx35_with("?spindle_on: {S}M03", "?spindle_on: M03");
+    let props = std::collections::BTreeMap::new();
+    let mut o = patiocnc_core::toolpath::generate_cached_with(
+        &project("tx35_two_tools"),
+        Units::Metric,
+        &post,
+        &props,
+        &Cache::new(),
+        &Cancel::never(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let line_of = |o: &patiocnc_core::toolpath::Output| {
+        o.notes
+            .iter()
+            .find(|n| n.code == NoteCode::ReadbackNoSpeed)
+            .and_then(|n| n.context().line)
+            .unwrap()
+    };
+    let before = line_of(&o);
+    assert!(
+        o.lines[before - 1].contains("M03"),
+        "{}",
+        o.lines[before - 1]
+    );
+    o.insert_lines(0, vec!["(a)".into(), "(b)".into()]);
+    let after = line_of(&o);
+    assert_eq!(after, before + 2);
+    assert!(o.lines[after - 1].contains("M03"), "{}", o.lines[after - 1]);
+    // a line inserted after it leaves it where it is
+    let end = o.lines.len();
+    o.insert_lines(end, vec!["(c)".into()]);
+    assert_eq!(line_of(&o), after);
+}
+
+/// Moves in the machine's own start or end code are fixed in the machine's settings, where that code is.
+#[test]
+fn unchecked_machine_moves_resolve_to_the_machine() {
+    let n = Note::info("x").code(NoteCode::UncheckedMachineMoves);
+    assert_eq!(n.remedy(), Remedy::Machine);
+}
+
+#[test]
+fn a_hazard_in_the_text_is_a_coded_note_with_its_line() {
+    // a spindle stop that does not stop it: the program ends with the spindle running
+    let post = tx35_with_all(&[
+        ("?spindle_off: M5\n", "?spindle_off: G4 P0\n"),
+        ("M30\n\"\"\"", "\"\"\""),
+    ]);
+    // the tool changes are judged without the stop, as for a changer whose macro stops the spindle
+    let props = std::collections::BTreeMap::from([(
+        "stop_spindle_before_tool_change".to_string(),
+        patiocnc_core::post::PropValue::Bool(false),
+    )]);
+    let o = patiocnc_core::toolpath::generate_cached_with(
+        &project("tx35_two_tools"),
+        Units::Metric,
+        &post,
+        &props,
+        &Cache::new(),
+        &Cancel::never(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let n = o
+        .notes
+        .iter()
+        .find(|n| n.code == NoteCode::ReadbackSpindleRunning)
+        .unwrap_or_else(|| panic!("{:?}", o.notes));
+    assert_eq!(n.level, NoteLevel::Warning);
+    assert_eq!(n.code.id(), "verification.spindle-left-running");
+    // the program as a whole: no line
+    assert_eq!(n.context().line, None);
+    assert_eq!(n.remedy(), Remedy::Post);
+    for n in &o.notes {
+        if n.code.category() == patiocnc_core::toolpath::Category::Verification {
+            if let Some(line) = n.context().line {
+                assert_eq!(named_line(&n.text), Some(line), "{}", n.text);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_hazard_on_a_line_names_it() {
+    // the start of the spindle without its speed
+    let post = tx35_with("?spindle_on: {S}M03", "?spindle_on: M03");
+    let props = std::collections::BTreeMap::new();
+    let r = patiocnc_core::toolpath::generate_cached_with(
+        &project("tx35_two_tools"),
+        Units::Metric,
+        &post,
+        &props,
+        &Cache::new(),
+        &Cancel::never(),
+    );
+    let notes = match r {
+        Ok(o) => o.notes,
+        Err(e) => panic!("{e}"),
+    };
+    let n = notes
+        .iter()
+        .find(|n| n.code == NoteCode::ReadbackNoSpeed)
+        .unwrap_or_else(|| panic!("{notes:?}"));
+    let line = n.context().line.expect("the line");
+    assert_eq!(named_line(&n.text), Some(line), "{}", n.text);
+    let lines = n
+        .context()
+        .values
+        .iter()
+        .find(|v| v.name == "lines")
+        .unwrap();
+    assert!(lines.value >= 2.0, "one start per tool: {lines:?}");
+}
+
 /// The flat end mill's custom feeds of an inlay are in the Custom row (its second block): the note names it and the tool role.
 #[test]
 fn the_flat_end_mills_custom_feeds_note_names_the_custom_row() {

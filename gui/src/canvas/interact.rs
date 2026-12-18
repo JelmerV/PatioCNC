@@ -126,7 +126,11 @@ impl App {
             app.canvas.ctx_menu = None;
             app.ui.esc_request = true;
         }
-        selection_menu(ctx, app);
+        if app.ui.overlay().is_some() {
+            app.canvas.ctx_menu = None;
+        } else {
+            selection_menu(ctx, app);
+        }
         // the tool or its options changed in the middle of a drawing drag: drop it rather than make another shape
         if let Drag::Draw { kind, .. } = app.canvas.drag {
             if interaction_mode.is_none() || draw_kind(app) != Some(kind) {
@@ -176,7 +180,13 @@ impl App {
         let typed_at = hover_target
             .map(|t| t.p)
             .or_else(|| pointer_w.map(|p| resolve_point(app, p, keys.free()).p));
-        crate::dynin::drive(ctx, app, resp.hovered(), typed_at, zero, rect);
+        // Preserve precision input without letting its foreground form paint over
+        // a panel or consume the panel's Tab and Enter keys.
+        if app.ui.overlay().is_none() {
+            crate::dynin::drive(ctx, app, resp.hovered(), typed_at, zero, rect);
+        } else if let Some(input) = app.canvas.dyn_in.as_mut() {
+            input.focus = true;
+        }
 
         // the clamp under the pointer or dragged in Select, which the drawing highlights
         let clamp_hot = if app.canvas.mode == Mode::Select && session.is_none() {

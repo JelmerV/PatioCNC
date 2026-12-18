@@ -53,13 +53,13 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | Module | Job |
 |---|---|
 | `toolpath/` | Generation pipeline, strategies, cache and dressups ([code layout](cam.md#code-layout)). |
-| `program` | The IR between the generator and the text (`Program`, `Event`). |
+| `program` | The IR between the generator and the text (`Program`, `Event`). Defined in the `patio-verify` crate, re-exported here. |
 | `post/` | Post engine, packages, built-in dialects, checks and property forms ([code layout](cam.md#code-layout), [authoring](../posts/authoring.md)). |
 | `toolnum` | Tool numbers and length offsets from the machine's rack. |
-| `moves`, `role`, `motion`, `sim` | The move record and which of its operation's tools cuts it (`ToolRole`), and which tool id fills each role by kind (`ToolRoles`, `OpParams::roles`); acceleration-aware timing; material-removal simulation. |
+| `moves`, `role`, `motion`, `sim` | The move record and which of its operation's tools cuts it (`ToolRole`), and which tool id fills each role by kind (`ToolRoles`, `OpParams::roles`); acceleration-aware timing; material-removal simulation. `Move`, `ToolRole` and the timing live in `patio-verify` (re-exported here); `ToolRoles` and `impl Machine { rates, motion }` stay in core. |
 | `relief`, `photo`, `flute`, `rest`, `feeds` | 3D relief passes; photo V-carve; Flute math; pocket rest machining; feeds and speeds. |
 | `pieces`, `split` | Inlay plug pieces; splitting a program into files. |
-| `replay`, `verify`, `crosscheck`, `summary` | The final text read back independently: 3D replay, safety and ATC checks, motion cross-check, summary. No shared code with `toolpath` or `post`. |
+| `replay`, `verify`, `crosscheck`, `summary` | The final text read back independently: 3D replay, safety and ATC checks, motion cross-check, summary. The readers live in `patio-verify` and share no code with `toolpath` or `post`; the core modules of these names are facades that add the app's language (`verify::atc_check`, `crosscheck::checker`), the project adapter (`replay::context_from_project`) and, for `summary`, the setup-sheet rows and header, which do use the generator's output. |
 | `checks` | Ordered drawing and CAM checks. `CHECKS` binds each stable ID to a typed stage. Drawing receives the document, CAM limits and contact replay share the expanded cutting view. The workspace Checks list (U4a) is to adapt these results; the verifier stays a separate reader. |
 | `stale`, `gcodelink`, `path_cues` | Which operations an edit made stale; G-code line ↔ preview step; direction cues for the canvas. |
 | `opstate` | One state per operation (Updating, Error, Warning, Nothing to cut, Up to date), first match wins, from `OpSignals`: the stale set and findings of the toolpath on screen (matched to the current operations by id), the drawing findings and what generation reported. |
@@ -97,6 +97,6 @@ core; it decides nothing that changes the project.
 | Panels and cues | `objlist`, `histui`, `multiopui`, `startpt`, `layers`, `usedby`, `opdrag`, `presetui`, `hoverlink`, `cutcues`, `checkui`, `osnap`, `dynin`, `commands`. |
 | Files | `app/import` binds catalogue filters, dispatch, placement and preview actions. `backup` (app setup export/import), `clipboard` (pasting artwork and pictures). |
 | Questions | `delask`, `groupask`, `compareui`, `wsui`, `setup`, `tour`, `exportui`, `timeui`, `units`. |
-| Shell | `icons`, `theme`, `widgets`, `csd`, `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
+| Shell | `icons`, `theme`, `widgets`, `csd`, `frame` (which panels dock or open on demand, the overlay and its dismissal), `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
 | Tests only | `audit` (every dialog in every size and unit, machine-manager walk-through), `fuzz`, `perf`, `walkthrough`, `tips`, `gallery` (component gallery page). |
 | `lints/` | Source lints run as tests: `app` (`App` architecture, no `.unwrap()`/`.expect()` outside tests), `colour` and `style` (from the theme), `disabled` (a greyed-out control says why), `writers` (who may write a project). |

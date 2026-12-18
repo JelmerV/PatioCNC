@@ -149,7 +149,7 @@ fn facts(lines: &[String], rb: &ReadBack) -> (Vec<String>, Trace) {
 }
 
 fn logo() -> Vec<String> {
-    include_str!("../../tests/data/tx35/vcarve/logo.nc")
+    include_str!("../../../../tests/data/tx35/vcarve/logo.nc")
         .lines()
         .map(String::from)
         .collect()
@@ -685,4 +685,51 @@ fn a_reading_gives_up_when_asked() {
         read(&lines[..after * STOP_EVERY], &rb, &mut |_| before += 1);
         assert_eq!(seen, before);
     }
+}
+
+// ---------- translators ----------
+
+/// A translator made at run time (not a `static`), as a loaded locale table would be: it marks every text it looks up.
+struct Marked {
+    mark: String,
+}
+
+impl Translator for Marked {
+    fn tr(&self, s: &'static str) -> &'static str {
+        // a test translator: the leak is the price of handing out `&'static str` from text made at run time
+        Box::leak(format!("{}{s}", self.mark).into_boxed_str())
+    }
+}
+
+#[test]
+fn a_translator_made_at_run_time_words_the_tool_changer_check() {
+    let t = Marked { mark: "«".into() };
+    let mut c = AtcCheck::new_with(exp(true, true, &[(5, 5), (7, 17)]), &t);
+    // the spindle is still running at the first M6
+    read(
+        &l(&GOOD.replace("M5\nT7", "T7")),
+        &ReadBack::default(),
+        &mut |f| c.fact(f),
+    );
+    let e = c.finish().unwrap_err();
+    assert!(e.text.starts_with('«'), "{}", e.text);
+}
+
+/// Plurals go through `tr` like every other text, so a translator that only looks texts up translates them too.
+#[test]
+fn the_default_plural_is_looked_up_like_the_other_texts() {
+    let t = Marked { mark: "«".into() };
+    assert_eq!(t.tr_n(1, "{n} line", "{n} lines"), "«1 line");
+    assert_eq!(t.tr_n(2, "{n} line", "{n} lines"), "«2 lines");
+    let hazards = read_with(
+        &l("G21 G90\nG0 Z5\nG1 X5 F100\nG1 X6\nG1 X7\nM2"),
+        &ReadBack::default(),
+        &mut |_| {},
+        &t,
+    )
+    .hazards;
+    assert!(
+        hazards.len() == 1 && hazards[0].starts_with('«') && hazards[0].contains("« (2 more lines"),
+        "{hazards:?}"
+    );
 }

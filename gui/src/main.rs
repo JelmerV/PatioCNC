@@ -36,6 +36,7 @@ mod editpoints;
 mod exportui;
 mod fields;
 mod fitjoints;
+mod frame;
 #[cfg(test)]
 mod fuzz;
 mod gallery;
@@ -233,15 +234,24 @@ fn main() -> eframe::Result<()> {
 impl App {
     /// The left panel; the value is the rectangle the content took (with its margin), which must never be wider than the panel.
     fn show_left(&mut self, ui: &mut egui::Ui) -> egui::InnerResponse<egui::Rect> {
+        self.show_left_at(ui, left_w(ui.ctx()))
+    }
+
+    fn show_left_at(&mut self, ui: &mut egui::Ui, w: f32) -> egui::InnerResponse<egui::Rect> {
         let ctx = ui.ctx().clone();
         egui::Panel::left("left")
             .resizable(false)
-            .exact_size(left_w(&ctx))
+            .exact_size(w)
             .frame(side_frame(&ctx))
             .show(ui, |ui| {
                 egui::Frame::NONE
                     .inner_margin(8.0)
-                    .show(ui, |ui| panels::left_panel(ui, self))
+                    .show(ui, |ui| {
+                        ui.scope_builder(
+                            egui::UiBuilder::new().scope_id(egui::Id::unique("left_content")),
+                            |ui| panels::left_panel(ui, self),
+                        )
+                    })
                     .response
                     .rect
             })
@@ -262,7 +272,12 @@ impl App {
             .show(ui, |ui| {
                 egui::Frame::NONE
                     .inner_margin(8.0)
-                    .show(ui, |ui| panels::right_panel(ui, self))
+                    .show(ui, |ui| {
+                        ui.scope_builder(
+                            egui::UiBuilder::new().scope_id(egui::Id::unique("right_content")),
+                            |ui| panels::right_panel(ui, self),
+                        )
+                    })
                     .response
                     .rect
             })
@@ -357,6 +372,7 @@ impl App {
         self.poll_dialog();
         if self.ui.pending.is_none() && !self.ui.recovery.prompt() {
             // the shortcuts of the action list first, then the keys of the canvas's modes and drags
+            self.ui.dismiss_panel(ctx);
             self.action_keyboard(ctx);
             if !self.ui.commands.open
                 && self.ui.delete_ask.is_none()
@@ -369,19 +385,9 @@ impl App {
         // the Part editor belongs to Design: a step switch made by a key, a menu or a button closes it
         self.part_edit_guard();
 
-        // a window narrower than the panels and the smallest canvas (a tiling window manager can do that) hides the operations panel first,
-        // then the project panel, until the window is wide enough again
-        // the step decides which panels there are (`workflow::panels`); the user's toggles can hide them
-        let (want_left, want_right) = self.ui.panels();
-        let (fit_left, fit_right) = csd::fit_panels(
-            ctx.content_rect().width(),
-            MIN_CANVAS_W,
-            left_w(ctx),
-            right_w(ctx),
-            want_left,
-            want_right,
-        );
-        self.ui.squeezed = (want_left && !fit_left, want_right && !fit_right);
+        let width = root.available_width();
+        self.ui.place_panels(ctx, width);
+        let before = self.ui.overlay();
         egui::Panel::top("menu")
             .frame(bar_frame(ctx, self.ui.theme.header()).corner_radius(csd::corners(ctx, true)))
             .show(root, |ui| {
@@ -392,6 +398,11 @@ impl App {
             .frame(bar_frame(ctx, self.ui.theme.header()).corner_radius(csd::corners(ctx, false)))
             .show(root, |ui| panels::status_bar(ui, self));
         tour::note(ctx, "status", r.response.rect);
+        let workspace = root.available_rect_before_wrap();
+        self.ui.dismiss_from_bars(ctx, workspace, before);
+        let (fit_left, fit_right) = self.ui.place_panels(ctx, width);
+        // An action in a panel or canvas may request a different panel for next frame.
+        let overlay = self.ui.overlay();
         if fit_left {
             let r = self.show_left(root);
             tour::note(ctx, "left", r.response.rect);
@@ -483,6 +494,9 @@ impl App {
                     }
                 }
             });
+        if let Some(overlay) = overlay {
+            self.panel_over_canvas(ctx, workspace, overlay);
+        }
         // the status bar's hint and pointer position, now that the views have answered this frame's input
         panels::status::fill(ctx, self);
         csd::edges(ctx);
@@ -639,7 +653,7 @@ fn right_w(ctx: &egui::Context) -> f32 {
 const MIN_CANVAS_W: f32 = 520.0;
 /// Smallest window. It used to be both panels plus the smallest canvas (1354 x 640), but a window manager only tiles a window
 /// into half the screen when the window may be that small (issue #43: Cinnamon would not tile it, not even to the top edge, where it
-/// makes a top half). A window too narrow for the panels hides them (`csd::fit_panels`) and their toggles; a short one scrolls the panels. 680 is what
+/// makes a top half). A window too narrow for the panels opens them on demand; a short one scrolls the panels. 680 is what
 /// the Italian menus and the window buttons need side by side.
 const MIN_W: f32 = 680.0;
 const MIN_H: f32 = 360.0;

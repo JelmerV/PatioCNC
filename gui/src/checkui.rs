@@ -167,6 +167,26 @@ pub fn show_in_3d(tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome, i
     chrome.v3.playing = false;
 }
 
+/// Keep the header action and the existing window in agreement, including while
+/// a generation finishes with the window open. An unchecked result is never a clean one.
+pub fn unavailable(tp: &crate::app::Toolpaths) -> Option<&'static str> {
+    let state = &tp.state;
+    if let Some(reason) = patiocnc_core::why::toolpath(
+        state.output.is_some(),
+        tp.gen_stale(),
+        state.gen_error.as_deref(),
+    ) {
+        return Some(tr(reason));
+    }
+    if tp.jobs.checks_job.is_some() {
+        return Some(tr("checking…"));
+    }
+    // Current output with no check running and none recorded for it: the worker died (`Poll::Lost`). Nothing
+    // reruns it until the next change, so the reason must not promise a check that is on its way.
+    (state.checks_ver != state.out_ver)
+        .then(|| tr("The checks could not run. They run again after the next change."))
+}
+
 pub fn window(
     ctx: &egui::Context,
     doc: &mut crate::app::Document,
@@ -185,7 +205,9 @@ pub fn window(
         if crate::csd::dialog_header(ui, tr("Toolpath warnings"), true) { close = true; }
         crate::csd::scroll(ui, 96.0, |ui| {
         ui.add_space(8.0);
-        if tp.state.checks.is_empty() {
+        if let Some(reason) = unavailable(tp) {
+            ui.label(reason);
+        } else if tp.state.checks.is_empty() {
             ui.label(tr("Nothing found: no move goes deeper than the cutting length, through the stock at rapid speed, outside the machine or into a clamp."));
         } else {
             ui.add(egui::Label::new(egui::RichText::new(tr("The G-code is still written. These are things to look at before cutting; the cutting length and shank of each tool are in the tool manager, clamps are under Stock.")).weak()).wrap());
@@ -494,5 +516,72 @@ mod tests {
         };
         assert!(s.msg.contains("beyond the stock"), "{}", s.msg);
         assert!(a.tp.state.checks.rows().all(|(p, _)| p == 0));
+    }
+
+    /// Every text the warnings window draws, after a few frames so it has settled.
+    fn window_texts(a: &mut App) -> Vec<String> {
+        fn walk(s: &egui::Shape, out: &mut Vec<String>) {
+            match s {
+                egui::Shape::Vec(v) => v.iter().for_each(|x| walk(x, out)),
+                egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+                _ => {}
+            }
+        }
+        a.ui.win.checks = true;
+        let ctx = egui::Context::default();
+        let mut last = None;
+        for i in 0..6 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1500.0, 1000.0),
+                )),
+                time: Some(0.1 * f64::from(i)),
+                ..Default::default()
+            };
+            last = Some(crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)));
+        }
+        let mut out = vec![];
+        for c in &last.unwrap().shapes {
+            walk(&c.shape, &mut out);
+        }
+        out
+    }
+
+    const NOTHING_FOUND: &str = "Nothing found: no move goes deeper than the cutting length, through the stock at rapid speed, outside the machine or into a clamp.";
+
+    /// Warnings from an older toolpath (or none at all) are never shown as a clean result.
+    #[test]
+    fn the_window_never_reports_clean_for_unchecked_output() {
+        let mut a = app();
+        // no check worker in flight that could land findings between frames
+        a.tp.jobs.checks_job = None;
+        a.tp.state.checks.clear();
+        a.tp.state.checks_ver = a.tp.state.out_ver.wrapping_sub(1);
+        let texts = window_texts(&mut a);
+        assert!(!texts.iter().any(|t| t == tr(NOTHING_FOUND)), "{texts:?}");
+        let reason = unavailable(&a.tp).expect("the output is unchecked");
+        assert!(texts.iter().any(|t| t == reason), "{texts:?}");
+        // and once checked with nothing found, it says so
+        a.tp.state.checks_ver = a.tp.state.out_ver;
+        assert!(window_texts(&mut a).iter().any(|t| t == tr(NOTHING_FOUND)));
+    }
+
+    /// A check worker that dies runs no more checks until the next change: the reason must not promise one.
+    #[test]
+    fn a_lost_check_worker_says_the_checks_could_not_run() {
+        let mut a = app();
+        a.tp.state.checks_ver = a.tp.state.out_ver.wrapping_sub(1);
+        a.tp.jobs.checks_job = Some(crate::jobs::Job::lost());
+        assert_eq!(unavailable(&a.tp), Some(tr("checking…")));
+        assert!(!a.poll_checks(), "nothing more is coming");
+        assert!(a.tp.jobs.checks_job.is_none());
+        assert_eq!(
+            unavailable(&a.tp),
+            Some(tr(
+                "The checks could not run. They run again after the next change."
+            ))
+        );
+        assert_ne!(unavailable(&a.tp), Some(tr("Not checked yet.")));
     }
 }

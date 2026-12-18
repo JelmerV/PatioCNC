@@ -17,7 +17,17 @@ pub enum Finding {
         thickness_mm: Vec<f64>,
         min_confidence: f64,
     },
+    /// More closed shapes than joints are looked for on import ([`MAX_JOINT_SHAPES`]): Fit joints can still be opened by hand.
+    JointsNotChecked {
+        shapes: usize,
+    },
 }
+
+/// The most closed shapes an import looks for joints in. Detection grows about with the square of the joints: tiled copies of
+/// a six-panel finger-joint box took 143 ms at 600 shapes, 692 ms at 1200 and 3.5 s at 2400 (release build), and the import
+/// waits for it. Shapes without joints are cheap (1000 circles of 200 points: 29 ms), so the bound only ever holds back a
+/// drawing full of joinery (maintainer decision from the import offers review).
+pub const MAX_JOINT_SHAPES: usize = 1000;
 #[derive(Debug, PartialEq)]
 pub struct Report {
     pub finding: Finding,
@@ -52,6 +62,13 @@ pub fn inspect(passes: &[Pass], drawing: &Imported) -> Vec<Report> {
 /// Joints that Fit joints could adjust. Detection uses the default settings, not the tool's saved form: the offer says
 /// the tool is worth opening, and the tool, with the person's settings, decides what it changes.
 fn joints(d: &Imported) -> Option<Report> {
+    let shapes = d.loops.iter().filter(|l| l.closed()).count();
+    if shapes > MAX_JOINT_SHAPES {
+        return Some(Report {
+            finding: Finding::JointsNotChecked { shapes },
+            offer: None,
+        });
+    }
     // The J1 segment reader already excludes open paths and drill points.
     let detection = fit_joints::detect(&d.loops, &Default::default());
     let groups = &detection.analysis.thickness.groups;
@@ -130,5 +147,74 @@ mod tests {
             PASSES.iter().map(|p| p.id).collect::<Vec<_>>(),
             ["open-contours", "fit-joints"]
         );
+    }
+
+    /// A drawing with more closed shapes than MAX_JOINT_SHAPES is not searched for joints on import (it took seconds with
+    /// a lot of joinery): it says so and offers nothing; at the bound it is still searched.
+    #[test]
+    fn joints_are_not_looked_for_past_the_bound() {
+        let circles = |n: usize| crate::svg::Imported {
+            loops: (0..n)
+                .map(|i| {
+                    crate::shapes::new_circle(
+                        [(i % 40) as f64 * 20.0, (i / 40) as f64 * 20.0],
+                        8.0,
+                        None,
+                    )
+                })
+                .collect(),
+            layers: vec![],
+            width_mm: 800.0,
+            height_mm: 600.0,
+            warnings: vec![],
+        };
+        assert_eq!(
+            joints(&circles(MAX_JOINT_SHAPES)),
+            None,
+            "searched, nothing found"
+        );
+        assert_eq!(
+            joints(&circles(MAX_JOINT_SHAPES + 1)),
+            Some(Report {
+                finding: Finding::JointsNotChecked {
+                    shapes: MAX_JOINT_SHAPES + 1
+                },
+                offer: None,
+            })
+        );
+        // copies of a finger-joint box past the bound: no Fit joints offer, where one copy has one
+        let mut d = crate::svg::import(include_bytes!(
+            "../../tests/fixtures/fit_joints/box-3mm.svg"
+        ))
+        .unwrap();
+        let options = crate::cleanup::Options {
+            join: true,
+            duplicates: true,
+            tiny: true,
+            tol: 0.05,
+        };
+        d.loops = crate::cleanup::clean(&d.loops, None, options).0;
+        assert_eq!(joints(&d).and_then(|r| r.offer), Some(Preview::FitJoints));
+        let one = d.loops.clone();
+        let copies = MAX_JOINT_SHAPES / one.len() + 1;
+        d.loops = (0..copies)
+            .flat_map(|c| {
+                one.iter().cloned().map(move |mut l| {
+                    crate::shapes::translate(
+                        &mut l,
+                        (c % 20) as f64 * 1000.0,
+                        (c / 20) as f64 * 200.0,
+                    );
+                    l
+                })
+            })
+            .collect();
+        assert!(matches!(
+            joints(&d),
+            Some(Report {
+                finding: Finding::JointsNotChecked { .. },
+                offer: None
+            })
+        ));
     }
 }

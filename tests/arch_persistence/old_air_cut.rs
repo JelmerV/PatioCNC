@@ -1,7 +1,7 @@
 //! G1 of the persistence characterization ([model plan R2.4](../../docs/plans/model.md#r24-persistence)): a project that still
 //! carries the project-wide air-cut switch (`tests/fixtures/old-project/air_cut_job.project.json`, `outside_holes` with
-//! `job.air: true`). Loading moves the switch onto every operation and clears it (P04); CAM still reads `job.air` (C01), so these
-//! tests distinguish imported jobs from in-memory overrides. The GUI half (G1(e)) is in
+//! `job.air: true`). Loading moves the switch onto every operation (P04). The model keeps no project switch (C01, closed by slice 8.4:
+//! the switch is read from the file's text only): an air cut is each operation's own flag. The GUI half (G1(e)) is in
 //! `gui/src/app/tests/persistence.rs`.
 use super::{root, value};
 use patiocnc_core::model::ProjectFile;
@@ -58,7 +58,7 @@ fn feed_z(gcode: &str) -> Vec<f64> {
 }
 
 #[test]
-fn g1a_the_job_switch_moves_onto_every_operation_and_is_cleared() {
+fn g1a_the_job_switch_moves_onto_every_operation() {
     let raw = value(&fixture_text());
     assert_eq!(raw["data"]["job"]["air"], json!(true), "the fixture is old");
     assert!(
@@ -72,40 +72,31 @@ fn g1a_the_job_switch_moves_onto_every_operation_and_is_cleared() {
     let f = load_project(&fixture_text()).unwrap();
     assert!(!f.data.ops.is_empty());
     assert!(f.data.ops.iter().all(|o| o.p.air));
-    assert!(!f.data.job.air);
 }
 
 #[test]
 fn g1b_the_program_is_the_one_of_per_operation_air_cut() {
     let old = load_project(&fixture_text()).unwrap();
     let twin = per_operation_twin();
-    // equal data makes the same program (generation is deterministic), so this is the whole of (b): the cleared switch leaves
-    // no trace for CAM to read
+    // equal data makes the same program (generation is deterministic), so this is the whole of (b): the switch leaves no trace
+    // for CAM to read
     assert_eq!(
         old.data, twin.data,
         "after load the two projects are the same data"
     );
     let a = generate(&old.data, Units::Metric).unwrap().gcode();
-    // characterization: C01. Even with identical air operations, an in-memory override raises
-    // the initial lift. Silently ignoring the flag could also turn a dry run into a cut.
-    let mut direct = old.data.clone();
-    direct.job.air = true;
-    let c = generate(&direct, Units::Metric).unwrap().gcode();
+    // the program starts at the job's own safe height: the operations, not the job, lift into the air (slice 8.4 removed the
+    // in-memory project switch that started it at Z15)
     assert_eq!(a.lines().find(|l| l.starts_with("G0 Z")), Some("G0 Z5"));
-    assert_eq!(c.lines().find(|l| l.starts_with("G0 Z")), Some("G0 Z15"));
-    direct.ops[0].p.air = false;
-    let parts = generate_parts(&direct, Units::Metric).unwrap();
+    let parts = generate_parts(&old.data, Units::Metric).unwrap();
     let export = parts[0].out.gcode();
     assert!(
         export.contains("Air cut"),
         "the exported header warns of the air cut"
     );
-    assert!(
-        export.ends_with(&c),
-        "an operation without the flag cuts in air under job.air"
-    );
+    assert!(export.ends_with(&a), "the export is the same program");
     let sheet = html(
-        &direct,
+        &old.data,
         &parts,
         Units::Metric,
         &SheetInfo {
@@ -124,8 +115,8 @@ fn g1c_a_save_keeps_the_per_operation_air_cut() {
     let f = load_project(&fixture_text()).unwrap();
     let text = save_project(&f).unwrap();
     let saved = value(&text);
-    // `Job.air` has no skip: the cleared switch is written as `false`
-    assert_eq!(saved["data"]["job"]["air"], json!(false));
+    // the model has no project switch: nothing writes `job.air` (it used to be written as `false`)
+    assert_eq!(saved["data"]["job"].get("air"), None);
     assert!(saved["data"]["ops"]
         .as_array()
         .unwrap()
@@ -200,7 +191,7 @@ fn g1d_the_cli_exports_it_as_an_air_cut() {
     // characterization: current behaviour, see `ops[].p.air` in the toolpath strategies and C01 in the model plan. The plan expected
     // every cutting move at safe + 10 or above; an air cut instead lifts the whole operation by 10 mm: the 3 mm cut runs from
     // Z10 down to Z7, above the stock top (Z0) but below safe + 10, and the rapids rise to safe + 10. The first move of the
-    // program goes to plain safe height (Z5): `Job::initial_safe_z` sees the cleared switch.
+    // program goes to plain safe height (Z5): the job has no switch of its own.
     assert!(
         lowest > 0.0,
         "a feed move reaches into the stock: Z{lowest}"

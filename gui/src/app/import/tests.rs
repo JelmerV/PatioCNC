@@ -101,6 +101,11 @@ fn fitting_an_import_requires_separate_confirmation() {
     );
     let a = App::new(Some(path.into()));
     assert_eq!(a.ui.import_offers.as_ref().unwrap().2, [Preview::Clean]);
+    // open contours to join: still a warning
+    assert_eq!(
+        a.ui.banner_level.as_ref().map(|(l, _)| *l),
+        Some(crate::app::Level::Warning)
+    );
     // Simulate importing a design exported with closed outlines.
     let mut drawing = imports::drawing(imports::load(path, Kind::Drawing).unwrap()).unwrap();
     let options = patiocnc_core::cleanup::Options {
@@ -111,10 +116,20 @@ fn fitting_an_import_requires_separate_confirmation() {
     };
     drawing.loops = patiocnc_core::cleanup::clean(&drawing.loops, None, options).0;
     let mut a = App::new(None);
-    a.edit(None, |d| d.stock.t = 4.);
+    a.edit(None, |d| {
+        d.stock.t = 4.;
+        // room for the whole drawing (905 × 120 mm): nothing else to say than the joints
+        d.stock.w = 1000.;
+        d.stock.h = 200.;
+    });
     a.place_import(drawing, "box".into());
     assert_eq!(a.ui.import_offers.as_ref().unwrap().2, [Preview::FitJoints]);
     assert!(a.ui.error.as_ref().unwrap().contains("3.00"));
+    // clean joinery that fits the stock is information, not a warning
+    assert_eq!(
+        a.ui.banner_level.as_ref().map(|(l, _)| *l),
+        Some(crate::app::Level::Info)
+    );
     let before = a.doc.data().clone();
     let steps = a.doc.history().undo_len();
     click_offer(&mut a);
@@ -303,4 +318,35 @@ fn offers_expire_after_an_edit_that_keeps_the_selection() {
     click_offer(&mut a);
     assert!(a.ui.import_offers.is_none());
     assert!(a.tools.host.open.is_none());
+}
+
+/// A drawing with more closed shapes than joints are looked for in on import says so, as information, and offers nothing.
+#[test]
+fn a_large_drawing_says_joints_were_not_looked_for() {
+    let n = patiocnc_core::imports::passes::MAX_JOINT_SHAPES + 1;
+    let drawing = patiocnc_core::svg::Imported {
+        loops: (0..n)
+            .map(|i| {
+                patiocnc_core::shapes::new_circle(
+                    [(i % 40) as f64 * 20.0 + 10.0, (i / 40) as f64 * 20.0 + 10.0],
+                    8.0,
+                    None,
+                )
+            })
+            .collect(),
+        layers: vec![],
+        width_mm: 800.0,
+        height_mm: 520.0,
+        warnings: vec![],
+    };
+    let mut a = App::new(None);
+    a.edit(None, |d| {
+        d.stock.w = 1000.;
+        d.stock.h = 1000.;
+    });
+    a.place_import(drawing, "circles".into());
+    let (level, msg) = a.ui.banner_level.clone().expect("a message");
+    assert!(msg.contains("too many to look for joints"), "{msg}");
+    assert_eq!(level, crate::app::Level::Info);
+    assert!(a.ui.import_offers.is_none());
 }

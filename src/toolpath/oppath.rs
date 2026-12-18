@@ -2,45 +2,145 @@
 //!
 //! All coordinates are in millimetres in stock coordinates (before work-zero offsets), feeds in mm/min,
 //! and dwells in seconds.
+use super::note::{Note, NoteCode, NoteLevel};
 use super::TabMark;
 pub use crate::program::CommentKind;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
 
-/// Cancellation flag checked by strategies in long preparation loops.
-#[derive(Clone, Default)]
-pub struct Cancel(Arc<AtomicBool>);
+/// Cancellation flag checked by strategies in long preparation loops, and by every stage before it publishes anything.
+///
+/// A generation that sees it set returns [`GenError::Cancelled`] and leaves nothing behind: no cache entry computed while it was
+/// set, and no output. [`Cancel::after_checks`] trips it at a chosen check, so tests and measurements can cancel at every point
+/// a generation looks.
+#[derive(Clone)]
+pub struct Cancel(Arc<Flag>);
+
+impl Default for Cancel {
+    fn default() -> Self {
+        Self::never()
+    }
+}
+
+struct Flag {
+    set: AtomicBool,
+    /// Checks left before the flag sets itself; negative for never.
+    budget: AtomicI64,
+}
 
 impl Cancel {
     pub fn never() -> Self {
-        Self(Arc::new(AtomicBool::new(false)))
+        Self(Arc::new(Flag {
+            set: AtomicBool::new(false),
+            budget: AtomicI64::new(-1),
+        }))
     }
     pub fn new() -> Self {
         Self::never()
     }
+    /// A flag that sets itself at its `n`-th check ([`Cancel::is_cancelled`]; 0: already set). For tests and measurements:
+    /// with parallel preparation the order of the checks between operations is not fixed.
+    pub fn after_checks(n: u64) -> Self {
+        let c = Self::never();
+        if n == 0 {
+            c.cancel();
+        } else {
+            c.0.budget
+                .store(i64::try_from(n).unwrap_or(i64::MAX), Ordering::Relaxed);
+        }
+        c
+    }
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.0.set.store(true, Ordering::Relaxed);
     }
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+        if self.0.set.load(Ordering::Relaxed) {
+            return true;
+        }
+        if self.0.budget.load(Ordering::Relaxed) < 0 {
+            return false;
+        }
+        // the check that takes the budget to 0 sets the flag
+        if self.0.budget.fetch_sub(1, Ordering::Relaxed) <= 1 {
+            self.cancel();
+            return true;
+        }
+        false
     }
+    /// The flag itself, for code that takes a plain `AtomicBool` (the relief height map): it does not count as a check.
     pub(crate) fn flag(&self) -> &AtomicBool {
-        &self.0
+        &self.0.set
     }
 }
 
-/// Failure of a strategy's `prepare` or `plan`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Why a generation (or a strategy's `prepare` or `plan`) produced no program. `Cancelled` is not a failure: the caller asked to
+/// stop, and nothing of the run is published. `Failed` carries the diagnostic at [`NoteLevel::Error`]: its stable code, the
+/// operation and setting when known, and the sentence (read it through `Deref<Target = str>` or `Display`).
+#[derive(Debug, Clone, PartialEq)]
 pub enum GenError {
-    Failed(String),
+    Failed(Box<Note>),
     Cancelled,
 }
 
-impl From<String> for GenError {
-    fn from(s: String) -> Self {
-        Self::Failed(s)
+impl GenError {
+    /// A failure with `code` and its sentence.
+    pub fn failed(code: NoteCode, text: impl Into<String>) -> Self {
+        Self::Failed(Box::new(Note::error(code, text)))
+    }
+    /// A fault in the generator itself (`internal: …`).
+    pub fn internal(text: impl Into<String>) -> Self {
+        Self::failed(NoteCode::Internal, text)
+    }
+    /// The diagnostic of a failure; `None` when cancelled.
+    pub fn note(&self) -> Option<&Note> {
+        match self {
+            Self::Failed(n) => Some(n),
+            Self::Cancelled => None,
+        }
+    }
+    /// Names the operation the failure belongs to, unless it names one already (see [`Note::for_op`]).
+    pub fn for_op(self, k: usize, id: crate::ids::OperationId) -> Self {
+        match self {
+            Self::Failed(n) => Self::Failed(Box::new(n.for_op(k, id))),
+            c => c,
+        }
+    }
+    /// Adds to the failure's diagnostic (a no-op when cancelled).
+    pub fn map_note(self, f: impl FnOnce(Note) -> Note) -> Self {
+        match self {
+            Self::Failed(n) => Self::Failed(Box::new(f(*n))),
+            c => c,
+        }
     }
 }
+
+impl From<Note> for GenError {
+    fn from(n: Note) -> Self {
+        Self::Failed(Box::new(Note {
+            level: NoteLevel::Error,
+            ..n
+        }))
+    }
+}
+
+/// A sentence without a code of its own (`NoteCode::Other`): for callers outside the generator (an export that cannot write its
+/// file) and for producers not yet given one. A generator fault uses [`GenError::internal`].
+impl From<String> for GenError {
+    fn from(s: String) -> Self {
+        Self::failed(NoteCode::Other, s)
+    }
+}
+
+impl std::fmt::Display for GenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(n) => f.write_str(&n.text),
+            Self::Cancelled => f.write_str("Cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for GenError {}
 
 /// What a strategy and its dressups decided for one operation, before the emitter applies modal rules.
 #[derive(Debug, Clone)]
@@ -389,6 +489,23 @@ impl PathBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cancel_flag_sets_itself_at_its_nth_check_and_stays_set() {
+        assert!(!Cancel::never().is_cancelled() && !Cancel::default().is_cancelled());
+        assert!(Cancel::after_checks(0).is_cancelled());
+        let c = Cancel::after_checks(3);
+        let seen: Vec<bool> = (0..5).map(|_| c.is_cancelled()).collect();
+        assert_eq!(seen, [false, false, true, true, true]);
+        // a clone shares the flag; the plain flag does not count as a check
+        let c = Cancel::after_checks(2);
+        let d = c.clone();
+        assert!(!c.flag().load(Ordering::Relaxed));
+        assert!(!d.is_cancelled());
+        assert!(c.is_cancelled() && c.flag().load(Ordering::Relaxed));
+        let n = Cancel::never();
+        assert!((0..1000).all(|_| !n.is_cancelled()));
+    }
 
     #[test]
     fn seg_and_item_stay_compact() {

@@ -155,7 +155,7 @@ impl App {
                 self.tp.jobs.gen_job = None;
                 self.tp.jobs.gen_cancel = None;
                 self.tp.jobs.gen_started = None;
-                self.apply_generated(Err(e), ms);
+                self.apply_generated(Err(e.text), ms);
                 false
             }
             crate::jobs::Poll::Ready((Err(patiocnc_core::toolpath::GenError::Cancelled), _)) => {
@@ -194,7 +194,7 @@ impl App {
             self.tp.jobs.gen_started = None;
             match job.wait() {
                 Some((Ok(parts), ms)) => self.apply_generated(Ok(parts), ms),
-                Some((Err(patiocnc_core::toolpath::GenError::Failed(e)), ms)) => self.apply_generated(Err(e), ms),
+                Some((Err(patiocnc_core::toolpath::GenError::Failed(e)), ms)) => self.apply_generated(Err(e.text), ms),
                 Some((Err(patiocnc_core::toolpath::GenError::Cancelled), _)) => self.regenerate(),
                 None => self.apply_generated(Err(patiocnc_core::i18n::tr("The toolpath could not be generated (internal error). Please report it with the project file.").into()), 0.0),
             }
@@ -243,7 +243,7 @@ impl App {
             &patiocnc_core::toolpath::Cancel::never(),
         )
         .map_err(|e| match e {
-            patiocnc_core::toolpath::GenError::Failed(s) => s,
+            patiocnc_core::toolpath::GenError::Failed(s) => s.text,
             patiocnc_core::toolpath::GenError::Cancelled => String::new(),
         });
         self.apply_generated(r, t.elapsed().as_secs_f64() * 1000.0);

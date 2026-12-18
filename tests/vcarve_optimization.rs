@@ -3588,7 +3588,7 @@ fn stabilize_adversarial_transitions_clamps_holder_shank_and_missing_machine() {
     assert!(msg.contains("Z travel"), "{msg}");
     assert_eq!(
         fresh_low_z,
-        Err(msg.clone()),
+        Err(msg.text.clone()),
         "machine.z cache invalidation must match fresh"
     );
     assert_eq!(
@@ -4262,7 +4262,7 @@ fn tool<'a>(d: &'a mut ProjectData, id: &str) -> &'a mut Tool {
 
 fn gen_outcome(r: Result<Output, GenError>) -> Result<Output, String> {
     r.map_err(|e| match e {
-        GenError::Failed(s) => s,
+        GenError::Failed(s) => s.text,
         GenError::Cancelled => "cancelled".into(),
     })
 }

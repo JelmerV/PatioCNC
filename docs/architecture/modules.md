@@ -9,7 +9,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 
 | Module | Job |
 |---|---|
-| `model` | Project data structures and their serde defaults ([data](document.md#data)); `model::generated`: the saved record of a generated set on its shape group (a box, a relief from shapes, a fitted set with its design as drawn), dropped when it no longer holds. |
+| `model` | Project data structures and their serde defaults ([data](document.md#data)); `model::generated`: the saved record of a generated set on its shape group (a box, a relief from shapes, a fitted set with its design as drawn), dropped when it no longer holds; `model::native`: a shape's native curve geometry (CV2a), its wire form (`cv` in place of `pts`), the points derived from it at 0.005 mm within a per-shape cap and a per-load budget, and the format version a project needs (3 with native geometry, otherwise 2). |
 | `modes` | The closed string modes (`XyZero` for `zr`, `ZZero` for `zm`, `CutDir` for `dir`): exact wire strings and the policy for unknown values; the stored strings stay as written. |
 | `ids` | Shape id normalization on load and fresh ids. |
 | `document` | The open project and its only edit boundary: typed batches, undo/redo, selection, versions, save state, syncs, the refresh of linked features ([editing](document.md#editing-and-saved-state)). |
@@ -35,7 +35,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | Module | Job |
 |---|---|
 | `clip` | Polygon booleans and offsets on integer points (`i_overlay`). |
-| `curve` | Native line, circular arc and cubic Bézier contours in millimetres: validation, evaluation, split, reverse, transforms (arcs become bounded cubics under a non-uniform scale), bounds, length and area; certified lowering to a polyline and once to the µm grid (`Contour::lower`, `Contour::from_kernel`). Not stored or machined yet ([native curves](../plans/native-curves.md), CV1a–CV1b). |
+| `curve` | Native line, circular arc and cubic Bézier contours in millimetres: validation, evaluation, split, reverse, transforms (arcs become bounded cubics under a non-uniform scale), bounds, length and area; certified lowering to a polyline and once to the µm grid (`Contour::lower`, `Contour::from_kernel`). Stored on a shape by `model::native` (CV2a); not created by any tool or machined natively yet ([native curves](../plans/native-curves.md), CV1a–CV2a). |
 | `shapes::linked` | Saved linked features (Tile Fill, Linked Offset, Fillet and Inlay): resolving, refreshing after edits, refusing outdated ones at generation. |
 | `shapes::tile_fill` | Repeats a preset or custom master tile across a boundary minus keep-outs. |
 | `shapes::LinkedOffset` | Resolves an inset or outset from the current drawing by stable source ID. |

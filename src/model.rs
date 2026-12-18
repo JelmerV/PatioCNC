@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub mod generated;
+pub mod native;
 pub use generated::{
     BoxRecord, DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth,
     FittedShape, Generated, PlateRef, ReliefProfile, ReliefRecord, ReliefSource, SavedSettings,
@@ -1349,58 +1350,49 @@ pub struct FingerSpec {
     pub undercut: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
+/// A shape. Written and read in [`native`] (CV2a), where its wire fields are: a legacy shape exactly as before, a native one
+/// as its contour (`cv`) without points.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(try_from = "native::LoopWire")]
 pub struct LoopData {
     /// The shape's stable id, unique in the project (`ids::normalize`); 0 = not given yet, and reserved ids (`0`, `>= ids::EXPANDED_ID`) are never saved.
-    #[serde(default, skip_serializing_if = "ObjectId::is_none")]
     pub id: ObjectId,
     /// 1 = closed.
-    #[serde(default)]
     pub c: u8,
     /// Operations using this one geometry: a single id (0 = none) for a shape used by at most one operation, as every project file
     /// of earlier versions has it too, or an array for an outline that several operations share, in the same `op` field.
-    // compat(L-PROJ-04): see docs/legacy.md. `"ops"` is read as `"op"` and written back as `"op"`.
-    #[serde(default, rename = "op", alias = "ops", with = "operation_ids")]
     pub ops: Vec<OperationId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rc: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cr: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub el: Option<f64>,
     /// A drill point: a tiny shape that only the Drill operation uses (it drills at its centre).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pt: Option<f64>,
     /// The imported file this shape came from (see `ProjectData::groups`), so it can be sized and moved as one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grp: Option<i64>,
     /// The group the user made with Edit > Group: shapes with the same number are selected, moved, scaled and turned together.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ug: Option<i64>,
     /// The layer this shape is on (`ProjectData::layers`); none = the first layer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lay: Option<LayerId>,
     /// How the fingers of this shape were cut, so they can be cut again when the stock thickness changes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fj: Option<FingerSpec>,
     /// The name the user gave this shape ("Outer edge"); empty = unnamed, the object list shows its kind instead.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     /// Hidden from the drawing by the object list (like a hidden layer: operations still cut it).
-    #[serde(default, skip_serializing_if = "is_false")]
     pub hide: bool,
     /// Locked by the object list: it cannot be moved or changed.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub lock: bool,
     /// Where a profile of this closed shape starts cutting, as a fraction of the way round its outline from its first point (0 to 1);
     /// none = where the generator chooses. A fraction, not a position, so it stays on the shape when the shape is moved, sized or turned.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<f64>,
     /// The live grid array (`ProjectData::arrays`, by id) this shape is an original of: its copies are cut and drawn with it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arr: Option<i64>,
-    /// Flat list: X0, Y0, X1, Y1, ... in 1/1000 mm.
+    /// Flat list: X0, Y0, X1, Y1, ... in 1/1000 mm. For a native shape, derived from its contour ([`native`]).
     pub pts: Vec<i64>,
+    /// Native geometry (CV2a): authoritative while current. Read it through [`LoopData::native`] and change it only with
+    /// [`LoopData::set_native`] or [`LoopData::drop_native`]: the field is public only so that struct literals elsewhere can
+    /// end in `..Default::default()`. A value set here directly is checked by nothing; once it is not what the shape says, it
+    /// is ignored and never saved.
+    pub cv: Option<native::Native>,
 }
 
 /// Keep single-operation files byte-compatible while allowing several operation references.

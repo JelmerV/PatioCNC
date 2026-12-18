@@ -89,8 +89,18 @@ pub fn load_project(json: &str) -> Result<ProjectFile, String> {
     persistence::load_project_with_report(json).map(|(f, _)| f)
 }
 
+/// The text of `p` as it is. Its format version follows its content (CV2a): a project holding native curve geometry is always
+/// written as [`model::native::NATIVE_VERSION`] (3), so no writer can stamp a version that an older PatioCNC would open and
+/// misread, and a project stamped 3 without any is written as [`model::native::PLAIN_VERSION`] (2). Any other version is
+/// written as it is (an old file's recovery snapshot keeps its own).
 pub fn save_project(p: &ProjectFile) -> Result<String, String> {
-    serde_json::to_string(p).map_err(|e| e.to_string())
+    let v = model::native::written_version(&p.data, p.v);
+    if v == p.v {
+        return serde_json::to_string(p).map_err(|e| e.to_string());
+    }
+    let mut q = p.clone();
+    q.v = v;
+    serde_json::to_string(&q).map_err(|e| e.to_string())
 }
 
 pub mod alignment;

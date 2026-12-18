@@ -3,7 +3,8 @@ use crate::app::{Action, App};
 use crate::jobs::{Job, Poll};
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
-use patiocnc_core::{load_project, model::ProjectFile, save_project};
+use patiocnc_core::model::{native, ProjectFile};
+use patiocnc_core::{load_project, save_project};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
@@ -83,8 +84,11 @@ fn lock(path: &Path) -> std::io::Result<File> {
     Ok(f)
 }
 fn read(path: &Path) -> Result<Snapshot, String> {
-    let mut s: Snapshot = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    // one budget for the derived points of the copy's curves, as a project file has (CV2a)
+    let mut s: Snapshot =
+        native::with_point_budget(native::MAX_LOAD_POINTS, || serde_json::from_slice(&bytes))
+            .map_err(|e| e.to_string())?;
     // compat(L-PUTIA-02): a PutiaCNC recovery snapshot restores like one of PatioCNC's
     if patiocnc_core::legacy::current_tag(&s.format) != "patio-recovery-v1" {
         return Err("Unknown recovery format".into());
@@ -236,7 +240,9 @@ impl State {
         if self.dir.is_none() {
             return;
         }
-        let project = project.clone();
+        let mut project = project.clone();
+        // the version a save would write, so an older build never reads curves it cannot hold (CV2a)
+        project.v = native::written_version(&project.data, project.v);
         let snapshot = Snapshot {
             format: "patio-recovery-v1".into(),
             saved: now(),
@@ -448,6 +454,29 @@ mod tests {
         assert_eq!(s.project.app, "patio-cnc");
         fs::remove_dir_all(directory).unwrap();
     }
+    #[test]
+    fn a_recovery_copy_of_curves_is_stamped_format_3() {
+        let ctx = egui::Context::default();
+        let directory = temp();
+        let mut s = State::start(Some(directory.clone()), &ctx);
+        let mut project = patiocnc_core::shapes::blank_project();
+        let mut l = patiocnc_core::model::LoopData::default();
+        let c = patiocnc_core::curve::Contour::new([0.0, 0.0])
+            .line([10.0, 0.0])
+            .arc([0.0, 0.0], 1.0)
+            .close()
+            .unwrap();
+        l.set_native(c, None).unwrap();
+        project.data.loops.push(l);
+        assert_eq!(project.v, native::PLAIN_VERSION, "in memory it is still 2");
+        s.queue(&ctx, &project, "");
+        finish(&mut s);
+        let written: serde_json::Value =
+            serde_json::from_slice(&fs::read(&s.own).unwrap()).unwrap();
+        assert_eq!(written["project"]["v"], native::NATIVE_VERSION);
+        assert!(read(&s.own).unwrap().project.data.loops[0].is_native());
+    }
+
     #[test]
     fn status_reports_only_successfully_written_recovery() {
         let ctx = egui::Context::default();

@@ -58,21 +58,26 @@ fn g4_the_ops_alias_loads_like_op_and_is_saved_as_op() {
 
 #[test]
 fn g5_the_project_version_is_checked_on_load_and_stamped_on_save() {
-    // decision M14 (model plan): the current version is 2. An older or current file loads with its version as read, and a file save
-    // writes the current one; `save_project` alone (the wire encoder the recovery snapshot also uses) passes it through.
-    assert_eq!(CURRENT_VERSION, 2);
+    // decision M14 (model plan), with CV2a (native curves): the newest version is 3, and a file is written in the lowest version
+    // that holds it, 2 unless it has native curve geometry. An older or current file loads with its version as read; a file save
+    // writes the lowest one; `save_project` alone (the wire encoder the recovery snapshot also uses) passes an older version
+    // through and writes a plain project stamped 3 as 2 (native geometry: `native_curves_need_format_3`).
+    assert_eq!(CURRENT_VERSION, 3);
     assert_eq!(
         shapes::blank_project().v,
-        CURRENT_VERSION,
-        "a new project starts at the current version"
+        2,
+        "a new project starts at the plain version"
     );
-    for version in [0, 1, 2] {
+    for version in [0, 1, 2, 3] {
         let mut v = outside_holes();
         v["v"] = json!(version);
         let f = load_project(&v.to_string()).unwrap_or_else(|e| panic!("v {version}: {e}"));
         assert_eq!(f.v, version);
-        assert_eq!(value(&save_project(&f).unwrap())["v"], json!(version));
-        assert_eq!(project_for_save(&f, "stamped").v, CURRENT_VERSION);
+        assert_eq!(
+            value(&save_project(&f).unwrap())["v"],
+            json!(version.min(2))
+        );
+        assert_eq!(project_for_save(&f, "stamped").v, 2);
     }
     let mut old = outside_holes();
     old["v"] = json!(1);
@@ -89,11 +94,11 @@ fn g5_the_project_version_is_checked_on_load_and_stamped_on_save() {
     // a newer file is refused with the versions named, also when its content no longer decodes as this version's
     let newer = |v: u32| {
         format!(
-            "This project was saved by a newer version of PatioCNC (project format {v}; this version reads formats up to 2). \
+            "This project was saved by a newer version of PatioCNC (project format {v}; this version reads formats up to 3). \
              Open it with that version or a newer one."
         )
     };
-    for version in [3, 99] {
+    for version in [4, 99] {
         let mut v = outside_holes();
         v["v"] = json!(version);
         assert_eq!(load_project(&v.to_string()).unwrap_err(), newer(version));

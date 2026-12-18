@@ -546,7 +546,7 @@ pub(super) fn assign_manual_tabs(
     c: &OpCtx,
     jobs: &mut [Job],
     tabs: &[[f64; 2]],
-    notes: &mut Vec<String>,
+    notes: &mut Vec<super::note::Note>,
     pre: &str,
 ) {
     d_tabs::assign_manual(
@@ -848,7 +848,9 @@ pub(super) fn no_toolpath_reason(
     closed: &[Path],
     ku: f64,
     un: &str,
-) -> Option<String> {
+) -> Option<super::note::Note> {
+    use super::note::{Note, NoteCode, Unit};
+    use crate::opkind::Setting;
     if !matches!(kind, OpKind::Pocket | OpKind::Inside) {
         return None;
     }
@@ -865,7 +867,11 @@ pub(super) fn no_toolpath_reason(
         tool_label(&tool.name)
     };
     if closed.is_empty() || region.is_empty() {
-        return Some(format!("{pre}{kname} needs closed shapes, and this operation has none (open lines cannot be pocketed: close them, or use Profile on the line)."));
+        return Some(
+            Note::of_op(k, format!("{pre}{kname} needs closed shapes, and this operation has none (open lines cannot be pocketed: close them, or use Profile on the line)."))
+                .code(NoteCode::NeedsClosedShapes)
+                .setting(Setting::Shapes),
+        );
     }
     let width = narrowest_width(region, tool.dia);
     // the biggest cutter of the same kind (flat, ball...) in the project that does fit (`OpInput::alternatives`: already of that kind)
@@ -877,7 +883,14 @@ pub(super) fn no_toolpath_reason(
         Some(t) => format!("Use a tool of {} {un} or less (your {} fits), or make the shape bigger.", fl(width), tool_label(&t.name)),
         None => format!("Use a tool of {} {un} or less (none of your tools is that small), or make the shape bigger.", fl(width)),
     };
-    Some(format!("{pre}{kname}: the {tname} is {} {un} wide, but the shape is only about {} {un} wide at its narrowest, so the tool does not fit inside. {advice}", fl(tool.dia), fl(width)))
+    Some(
+        Note::of_op(k, format!("{pre}{kname}: the {tname} is {} {un} wide, but the shape is only about {} {un} wide at its narrowest, so the tool does not fit inside. {advice}", fl(tool.dia), fl(width)))
+            .code(NoteCode::ToolTooWideForShape)
+            .setting(Setting::Tool)
+            .tool(crate::role::ToolRole::Main, Some(&tool.id))
+            .value("diameter", tool.dia, Unit::Mm)
+            .value("width", width, Unit::Mm),
+    )
 }
 
 #[cfg(test)]

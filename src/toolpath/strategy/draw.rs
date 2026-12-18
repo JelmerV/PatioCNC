@@ -2,12 +2,13 @@
 use super::super::geom::path_f;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::{no_shapes_note, num, to_fixed, tool_label};
-use super::{OpInput, Planned, Prepared, ResolvedTools, Strategy};
+use super::{points_skipped_note, OpInput, Planned, Prepared, ResolvedTools, Strategy};
 use crate::i18n::tr_f;
 use crate::model::{Tool, Units};
-use crate::opkind::OpKind;
+use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{CommonSettings, DrawSettings, ResolvedOp};
 use crate::role::ToolRole;
+use crate::toolpath::note::{Note, NoteCode, Unit};
 
 pub(in crate::toolpath) struct Draw;
 
@@ -39,13 +40,14 @@ impl Strategy for Draw {
         let n = mine.len();
         mine.retain(|l| !l.is_point());
         if mine.len() < n {
-            notes.push(tr_f(
-                "{pre}{n} drill point(s) skipped: only Drill operations use points.",
-                &[("pre", &pre), ("n", &(n - mine.len()))],
-            ));
+            notes.push(points_skipped_note(k, &pre, n - mine.len()));
         }
         if mine.is_empty() {
-            notes.push(no_shapes_note(k));
+            notes.push(
+                Note::of_op(k, no_shapes_note(k))
+                    .code(NoteCode::NoShapes)
+                    .setting(Setting::Shapes),
+            );
             return Ok(Prepared::new(notes, DrawPrep::Empty, 0));
         }
         // the pen and its checks, the heights, the fill and the joins, resolved once
@@ -84,20 +86,30 @@ impl Strategy for Draw {
                 .map(|(v, _, _)| v.clone())
                 .collect();
             if polys.is_empty() {
-                notes.push(tr_f(
-                    "{pre}there are no closed shapes to fill.",
-                    &[("pre", &pre)],
-                ));
+                notes.push(
+                    Note::of_op(
+                        k,
+                        tr_f("{pre}there are no closed shapes to fill.", &[("pre", &pre)]),
+                    )
+                    .code(NoteCode::DrawNoClosedShapes)
+                    .setting(Setting::Hatch),
+                );
             }
             let mut lines = hatch_lines(&polys, h.angle, gap, cancel)?;
             if h.cross {
                 lines.extend(hatch_lines(&polys, h.angle + 90.0, gap, cancel)?);
             }
             if lines.len() > 200_000 {
-                return Err(tr_f(
-                    "Operation {n}: the fill would need {lines} lines; use a wider line spacing",
-                    &[("n", &(k + 1)), ("lines", &lines.len())],
+                return Err(Note::error(
+                    NoteCode::DrawTooManyLines,
+                    tr_f(
+                        "Operation {n}: the fill would need {lines} lines; use a wider line spacing",
+                        &[("n", &(k + 1)), ("lines", &lines.len())],
+                    ),
                 )
+                .setting(Setting::HatchGap)
+                .value("lines", lines.len() as f64, Unit::Count)
+                .value("gap", gap, Unit::Mm)
                 .into());
             }
             if !h.outline {
@@ -107,7 +119,11 @@ impl Strategy for Draw {
             fill = Some((polys, gap));
         }
         if strokes.is_empty() {
-            notes.push(tr_f("{pre}nothing to draw.", &[("pre", &pre)]));
+            notes.push(
+                Note::of_op(k, tr_f("{pre}nothing to draw.", &[("pre", &pre)]))
+                    .code(NoteCode::DrawNothing)
+                    .setting(Setting::Shapes),
+            );
         }
         let stroke_bytes: usize = strokes
             .iter()
@@ -139,8 +155,8 @@ impl Strategy for Draw {
         _cancel: &Cancel,
     ) -> Result<Planned, GenError> {
         let Some(dp) = prep.inner.downcast_ref::<DrawPrep>() else {
-            return Err(GenError::Failed(
-                "internal: wrong prepared state for Draw".into(),
+            return Err(GenError::internal(
+                "internal: wrong prepared state for Draw",
             ));
         };
         let DrawPrep::Ready(ready) = dp else {
@@ -302,7 +318,7 @@ impl Strategy for Draw {
 /// The common and Draw settings of a resolved Draw operation.
 fn settings(op: &ResolvedOp) -> Result<(&CommonSettings, &DrawSettings), GenError> {
     let d = op.draw().ok_or_else(|| {
-        GenError::Failed(format!(
+        GenError::internal(format!(
             "internal: no Draw settings for {}",
             op.common.op_kind
         ))

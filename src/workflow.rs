@@ -72,8 +72,7 @@ pub fn generates(step: Step) -> bool {
 /// The side panels `step` has: (left, right). The user's toggles can hide one of these, never show another.
 pub fn panels(step: Step) -> (bool, bool) {
     match step {
-        Step::Design => (true, false),
-        Step::Operations => (true, true),
+        Step::Design | Step::Operations => (true, true),
         Step::Export => (false, true),
     }
 }
@@ -169,7 +168,7 @@ mod tests {
 
     #[test]
     fn each_step_has_its_panels() {
-        assert_eq!(panels(Step::Design), (true, false));
+        assert_eq!(panels(Step::Design), (true, true));
         assert_eq!(panels(Step::Operations), (true, true));
         assert_eq!(panels(Step::Export), (false, true));
     }

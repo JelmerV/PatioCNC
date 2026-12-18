@@ -659,7 +659,7 @@ fn tab_in_the_main_window_stays_in_the_side_panels() {
             let egui::Shape::Text(text) = &clipped.shape else {
                 return None;
             };
-            (text.pos.x < 390.0 && text.galley.text() == "200")
+            (text.pos.x > 1500.0 - crate::RIGHT_W && text.galley.text() == "200")
                 .then(|| text.pos + text.galley.size() / 2.0)
         })
         .expect("the stock width field is visible");
@@ -707,7 +707,7 @@ fn tab_in_the_main_window_stays_in_the_side_panels() {
                 .and_then(|id| ctx.read_response(id))
             {
                 let x = r.interact_rect.center().x;
-                assert!(!(398.0..=1500.0 - 444.0).contains(&x), "shift={shift} step {n}: Tab reached something outside the side panels at {:?} {:?}", r.interact_rect, r.layer_id);
+                assert!(!(crate::LEFT_W + 4.0..=1500.0 - crate::RIGHT_W - 4.0).contains(&x), "shift={shift} step {n}: Tab reached something outside the side panels at {:?} {:?}", r.interact_rect, r.layer_id);
                 seen.insert(r.id);
             }
         }

@@ -355,7 +355,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
         let t0 = std::time::Instant::now();
         let _ = crate::headless::run_ui(&ctx, inp, |root| {
             egui::Panel::left("perf_left")
-                .exact_size(394.0)
+                .exact_size(crate::LEFT_W)
                 .show(root, |ui| crate::panels::left_panel(ui, &mut a));
         });
         left_v.push(t0.elapsed().as_secs_f64() * 1000.0);
@@ -373,7 +373,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
         let t0 = std::time::Instant::now();
         let _ = crate::headless::run_ui(&ctx, inp, |root| {
             egui::Panel::left("perf_obj")
-                .exact_size(394.0)
+                .exact_size(crate::LEFT_W)
                 .show(root, |ui| {
                     let (mut sel, ver) = (a.doc.selection().clone(), a.doc.edit_ver());
                     let _ = crate::objlist::section(ui, a.doc.data(), &mut sel, ver, &mut asked);

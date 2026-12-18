@@ -494,7 +494,6 @@ fn mut_app_functions_allowlist() {
         ("panels/menu.rs", "menu_bar"),
         ("panels/mod.rs", "right_panel"),
         ("panels/project/mod.rs", "left_panel"),
-        ("panels/project/mod.rs", "ops_panel"),
         ("panels/project/mod.rs", "project_panel"),
         ("panels/status.rs", "fill"),
         ("panels/status.rs", "status_bar"),

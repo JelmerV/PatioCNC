@@ -466,7 +466,7 @@ pub static ACTIONS: &[Action] = &[
     act!(Rename, n_("Rename…"), Edit, Any, keys: [plain(Key::F2)], palette: Some("name object"), why: |a| (patiocnc_core::selection::unit_count(a.doc.data(), a.doc.selection()) != 1).then(|| tr("Select one object").into()), run: |a, ctx| {
         // the object list is in the left panel, which `Export` does not have
         if a.ui.step == Step::Export { a.ui.step = Step::Design; }
-        if let Some(&id) = a.doc.selection().iter().next() { a.ui.reveal_panel(Side::Left); crate::objlist::start_rename(ctx, id); }
+        if let Some(&id) = a.doc.selection().iter().next() { a.ui.reveal_panel(Side::Left); crate::panels::show_objects(ctx, a.ui.step); crate::objlist::start_rename(ctx, id); }
     }),
     act!(Group, n_("Group"), Edit, Any, keys: [cmd(Key::G)], palette: Some("join together"), why: |a| some(patiocnc_core::why::group(a.doc.data(), a.doc.selection())), run: |a, _| a.group_selection()),
     act!(Ungroup, n_("Ungroup"), Edit, Any, keys: [cmd_shift(Key::G)], palette: Some("split apart"), why: |a| if a.sel_in_group() { None } else { some(patiocnc_core::why::ungroup(a.doc.data(), a.doc.selection())).or_else(|| Some(tr("Select a group").into())) }, run: |a, _| a.ungroup_selection()),
@@ -552,16 +552,21 @@ pub static ACTIONS: &[Action] = &[
     overlay_act!(JOINTS),
     act!(ShowLeft, n_("Project panel"), View, Any, keys: [], palette: Some("show hide side panel left"), why: ok,
         run: |a,_| a.ui.toggle_panel(Side::Left), checked: |a| a.ui.panel_visible(Side::Left)),
-    act!(ShowRight, n_("Operations / Export panel"), View, Any, keys: [], palette: Some("show hide side panel right"), why: ok,
+    act!(ShowRight, n_("Inspector"), View, Any, keys: [], palette: Some("show hide side panel right"), why: ok,
         run: |a,_| a.ui.toggle_panel(Side::Right), checked: |a| a.ui.panel_visible(Side::Right)),
     act!(Checks, n_("Checks"), View, Any, keys: [], palette: Some("toolpath warnings"), why: |a| crate::checkui::unavailable(&a.tp).map(str::to_owned),
         run: |a,_| { a.ui.win.checks = true; a.ui.check_sel = None; }, tip: n_("All the warnings about the toolpath")),
     act!(Arrange, n_("Arrange shapes"), View, Operations, keys: [plain(Key::A)], palette: Some("move shapes pick safe operations"), why: ok,
         run: |a, _| a.ui.arrange = !a.ui.arrange, checked: |a| a.ui.arrange),
-    act!(Stock, n_("Change stock"), View, Design, keys: [], palette: Some("material size zero thickness project"), why: ok, run: |a, ctx| {
-        a.ui.reveal_panel(Side::Left);
+    act!(Stock, n_("Change stock"), View, Any, keys: [], palette: Some("material size zero thickness project"), why: ok, run: |a, ctx| {
+        if a.ui.step != Step::Export {
+            a.doc.sel_mut().clear();
+            a.ui.op_sel.clear();
+        }
+        a.ui.inspector = (a.ui.step != Step::Design).then_some((a.ui.step, crate::panels::Subject::Job));
+        a.ui.reveal_panel(Side::Right);
         let mut folded = crate::widgets::sidebar_collapsed(ctx);
-        folded.retain(|s| s != "stock");
+        folded.retain(|s| s != "stock" && s != "machine");
         crate::widgets::set_sidebar_collapsed(ctx, folded);
     }),
     // Steps

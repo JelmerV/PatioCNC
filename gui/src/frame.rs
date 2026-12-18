@@ -90,6 +90,7 @@ impl Chrome {
             r && self.show_right,
         );
         self.placement.on_demand = (l && !left, r && !right);
+        self.inspector = self.inspector.filter(|(step, _)| *step == self.step);
         self.placement.open = self.placement.open.filter(|&(s, side)| {
             s == self.step
                 && match side {
@@ -129,7 +130,7 @@ impl Chrome {
     }
 
     pub fn dismiss_panel(&mut self, ctx: &egui::Context) {
-        if self.placement.open.is_some()
+        if (self.placement.open.is_some() || self.inspector.is_some())
             && crate::csd::dialog_layer(ctx).is_none_or(|id| id == overlay_id())
             && !self.commands.open
             && !self.tour.open
@@ -139,6 +140,13 @@ impl Chrome {
             && ctx.memory(|m| m.top_modal_layer().is_none())
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
+            if self
+                .placement
+                .open
+                .is_none_or(|(_, side)| side == Side::Right)
+            {
+                self.inspector = None;
+            }
             self.placement.open = None;
         }
     }
@@ -255,7 +263,14 @@ mod tests {
             }
         }
         assert_eq!(
-            fit_panels(960., 1., Step::Operations, 394., 360., false),
+            fit_panels(
+                960.,
+                1.,
+                Step::Operations,
+                crate::LEFT_W,
+                crate::RIGHT_W,
+                false
+            ),
             (true, true)
         );
     }
@@ -405,13 +420,18 @@ mod tests {
         rig.app.enter_part_edit(instance);
         rig.settle();
         let done = rig.label("Done").expect("Part editor has a Done button");
-        assert!(done.x < crate::left_w(&rig.ctx));
+        // A 264-point navigator no longer reaches Done. The inspector still
+        // covers it, so exercise both overlay placements and the original click.
         rig.click(rig.header().left.unwrap().center());
         assert_eq!(rig.visible(), (true, false));
         assert_eq!(rig.label("Done"), None);
+        rig.click(rig.header().right.unwrap().center());
+        assert_eq!(rig.visible(), (false, true));
+        assert_eq!(rig.label("Done"), None);
+        assert!(done.x > rig.width - crate::right_w(&rig.ctx));
         rig.click(done);
         assert!(rig.app.part_editing());
-        assert_eq!(rig.visible(), (true, false));
+        assert_eq!(rig.visible(), (false, true));
         rig.escape();
         assert_eq!(rig.visible(), (false, false));
         assert!(rig.app.part_editing());
@@ -515,6 +535,6 @@ mod tests {
         rig.app
             .run_action(&rig.ctx, crate::app::actions::ActionId::Stock);
         rig.settle();
-        assert_eq!(rig.visible(), (true, false));
+        assert_eq!(rig.visible(), (false, true));
     }
 }

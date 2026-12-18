@@ -839,11 +839,11 @@ fn long_names_do_not_run_out_of_the_panels() {
                 // (Export has no left panel)
                 if tname == "ops"
                     && t.rect.min.y >= 70.0
-                    && t.rect.min.x < 390.0
-                    && t.rect.max.x > 396.0
+                    && t.rect.min.x < crate::LEFT_W - 4.0
+                    && t.rect.max.x > crate::LEFT_W + 2.0
                     && t.rect.min.y < sh - 60.0
                 {
-                    problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} reaches {:.0}, past the left panel's edge (394)", t.text.chars().take(30).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x));
+                    problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} reaches {:.0}, past the navigator's edge", t.text.chars().take(30).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x));
                 }
                 // (a ruler's number is clipped by design, and the G-code view scrolls)
                 if t.text.trim().is_empty()

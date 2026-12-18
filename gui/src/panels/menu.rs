@@ -265,7 +265,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 app.menu_item(ui, id);
             }
             ui.separator();
-            for id in [A::ShowLeft, A::ShowRight, A::Checks] {
+            for id in [A::ShowLeft, A::ShowRight, A::Stock, A::Checks] {
                 app.menu_item(ui, id);
             }
         });

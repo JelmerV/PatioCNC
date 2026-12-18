@@ -639,8 +639,8 @@ fn bar_frame(ctx: &egui::Context, fill: egui::Color32) -> egui::Frame {
         ))
 }
 
-/// Fixed side panel widths (content-driven: the left panel holds the stock grid, the right one the operation editor).
-const LEFT_W: f32 = 394.0;
+/// Navigator and inspector widths before text scaling (workspace decisions W1 and W10).
+const LEFT_W: f32 = 264.0;
 const RIGHT_W: f32 = 360.0;
 /// The panels' widths: the same in every language (only the windows widen), wider with a larger UI font (`theme::text_scale`).
 fn left_w(ctx: &egui::Context) -> f32 {

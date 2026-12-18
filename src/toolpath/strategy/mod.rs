@@ -410,11 +410,11 @@ pub(super) fn custom_feeds_note(
         };
         let (role, setting) = match which {
             // the Custom row also holds the flat end mill's feeds (`custom2` of a two-tool kind)
-            "flat end mill" => (ToolRole::Second, Some(Setting::Custom)),
-            "roughing" => (ToolRole::Second, Some(Setting::Custom2)),
-            _ => (ToolRole::Main, Some(Setting::Custom)),
+            "flat end mill" => (ToolRole::Second, Setting::Custom),
+            "roughing" => (ToolRole::Second, Setting::Custom2),
+            _ => (ToolRole::Main, Setting::Custom),
         };
-        let mut n = Note::of_op(
+        let n = Note::of_op(
             k,
             tr_f(
                 "⚠ {pre}Custom feeds and speeds{who} held to the machine's limits: {what}.",
@@ -422,10 +422,8 @@ pub(super) fn custom_feeds_note(
             ), // the sign first, like every warning note
         )
         .code(NoteCode::CustomFeedsHeld)
-        .tool(role, id);
-        if let Some(s) = setting {
-            n = n.setting(s);
-        }
+        .tool(role, id)
+        .setting(setting);
         notes.push(n);
     }
 }

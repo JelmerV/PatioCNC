@@ -407,7 +407,8 @@ impl Unit {
     }
 }
 
-/// One named number a diagnostic is about (`depth`, `stock`, `limit`…), unrounded, in its [`Unit`].
+/// One named number a diagnostic is about (`depth`, `stock`, `limit`…), unrounded, in its [`Unit`]. A count that names something
+/// (`clamp`) is the number the sentence shows (1-based), not an index.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Value {
     pub name: &'static str,
@@ -583,6 +584,12 @@ impl Note {
                 setting,
             };
         }
+        // the stock and the machine are fixed where they are edited, whichever tool met them (a clamp, the travel)
+        match self.code.category() {
+            Category::Stock => return Remedy::Stock,
+            Category::Machine => return Remedy::Machine,
+            _ => {}
+        }
         if let Some(role) = c.role {
             return Remedy::Tool { op: self.op, role };
         }
@@ -590,10 +597,15 @@ impl Note {
             NoteCode::NoShapes | NoteCode::LinkedShape => Remedy::Shapes { op: self.op },
             // a kind no strategy of this version serves: nothing in the project fixes it
             NoteCode::UnknownKind => Remedy::Report,
+            // a relief or picture card has no shapes row: the model or picture is imported from the File menu
+            NoteCode::ReliefNoModel | NoteCode::PhotoNoPicture => Remedy::None,
             _ => match self.code.category() {
                 Category::Geometry => Remedy::Shapes { op: self.op },
-                Category::Stock => Remedy::Stock,
-                Category::Machine => Remedy::Machine,
+                // a tool's own value, its role not named: the operation's main tool
+                Category::Tool if self.op.is_some() => Remedy::Tool {
+                    op: self.op,
+                    role: ToolRole::Main,
+                },
                 Category::Post => Remedy::Post,
                 Category::Internal => Remedy::Report,
                 Category::Operation if self.op.is_some() => Remedy::Shapes { op: self.op },
@@ -789,6 +801,27 @@ mod tests {
         assert_eq!(
             Note::info("z").code(NoteCode::PostNote).remedy(),
             Remedy::Post
+        );
+        // the stock and the machine are fixed where they are edited, even when a tool met them
+        let travel = Note::error(NoteCode::OutsideTravel, "x")
+            .op(0)
+            .tool(ToolRole::Second, Some("t"));
+        assert_eq!(travel.remedy(), Remedy::Machine);
+        let clamp = Note::error(NoteCode::ClampCollision, "x")
+            .op(0)
+            .tool(ToolRole::Main, None);
+        assert_eq!(clamp.remedy(), Remedy::Stock);
+        // relief and picture cards have no shapes row
+        for c in [NoteCode::ReliefNoModel, NoteCode::PhotoNoPicture] {
+            assert_eq!(Note::error(c, "x").op(0).remedy(), Remedy::None);
+        }
+        // a tool's own value without a role: the main tool
+        assert_eq!(
+            Note::error(NoteCode::HolderReach, "x").op(2).remedy(),
+            Remedy::Tool {
+                op: Some(2),
+                role: ToolRole::Main
+            }
         );
         assert!(Note::info("z").ctx.is_none(), "no context, no allocation");
     }

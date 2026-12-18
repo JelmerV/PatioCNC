@@ -85,6 +85,19 @@ pub struct DocMemos {
     pub simplify_memo: crate::memo::Memo<SimplifyKey, Arc<Vec<Mark>>>,
     /// The joints of the selection: found again per edit, selection or change in the Fit joints window.
     pub joints_memo: crate::memo::Memo<JointsKey, Joints>,
+    /// The state of each operation (`opstate::states`), keyed by what it is made from: [`OpStatesKey`].
+    pub op_states_memo: crate::memo::Memo<OpStatesKey, Arc<Vec<patiocnc_core::opstate::OpState>>>,
+}
+
+/// Key for `op_states_memo`: the document version, the version of the toolpath on screen and of its warnings, whether a newer
+/// toolpath is on its way and whether making the last one failed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OpStatesKey {
+    pub edit_ver: u64,
+    pub out_ver: u64,
+    pub checks_ver: u64,
+    pub pending: bool,
+    pub failed: bool,
 }
 
 /// More loose ends than this are not marked.
@@ -297,6 +310,66 @@ impl App {
         Arc::clone(memos.drawing_checks_memo.get(doc.edit_ver(), || {
             Arc::new(patiocnc_core::checks::drawing(doc.data()))
         }))
+    }
+}
+
+/// Which findings block export, for `opstate::states`. Maintainer decision (U3b): core has no such rule today (every finding is
+/// a warning the export dialog asks about once), so none does, and an operation's Error state comes only from generation.
+fn blocks_export(_: &patiocnc_core::checks::Finding) -> bool {
+    false
+}
+
+impl App {
+    /// The state of each operation of the project, in its order, worked out once per document edit and toolpath version, not per
+    /// frame. From the drawing's findings, the toolpath on screen (the project it was made from, its stale operations and its
+    /// warnings, once they are worked out for it) and whether making the toolpath failed: then there is no toolpath, and every
+    /// operation that has something to cut is an error (the failure names no operation yet), not out of date.
+    pub fn op_states(&mut self) -> Arc<Vec<patiocnc_core::opstate::OpState>> {
+        let st = &self.tp.state;
+        let pending = self.tp.gen_stale();
+        let key = OpStatesKey {
+            edit_ver: self.doc.edit_ver(),
+            out_ver: st.out_ver,
+            checks_ver: st.checks_ver,
+            pending,
+            failed: st.gen_error.is_some(),
+        };
+        if let Some(v) = self.memos.op_states_memo.peek_by(&key) {
+            return Arc::clone(v);
+        }
+        let drawing = self.drawing_findings();
+        let stale = self.tp.stale_ops(&self.doc).unwrap_or_default();
+        let st = &self.tp.state;
+        let now = self.doc.data();
+        // the warnings are of the toolpath on screen only once they were worked out for it
+        let findings: Vec<patiocnc_core::checks::Finding> = if st.checks_ver == st.out_ver {
+            st.checks
+                .rows()
+                .filter(|(part, _)| *part == 0)
+                .map(|(_, f)| f.clone())
+                .collect()
+        } else {
+            vec![]
+        };
+        let made = st
+            .out_from
+            .as_deref()
+            .filter(|_| st.output.is_some())
+            .map(|data| patiocnc_core::opstate::Made {
+                data,
+                stale: &stale,
+                findings: &findings,
+            });
+        let mut signals = patiocnc_core::opstate::signals(now, &drawing, made, blocks_export);
+        if key.failed && !pending {
+            for s in &mut signals {
+                s.stale = false;
+                // one that cuts nothing says why (the generator refuses a job with nothing to cut)
+                s.refused = s.nothing.is_none();
+            }
+        }
+        let states = Arc::new(signals.iter().map(|s| s.state()).collect::<Vec<_>>());
+        Arc::clone(self.memos.op_states_memo.get(key, || states))
     }
 }
 

@@ -118,7 +118,8 @@ pub(super) fn show_card_body(
     let p = &mut o.p;
     let adv = crate::widgets::op_advanced(ui.ctx());
     // the body in the order of the core's sections, each with its heading when it has rows (`sections`)
-    let mut first = true;
+    // (the name and the preset above are the header: Shapes keeps its space from them too)
+    let mut first = false;
     sections::heading(ui, p, tools, adv, Section::Shapes, &mut first);
     if opkind::shows(p.kind, Setting::Shapes, p) {
         rec(Setting::Shapes);

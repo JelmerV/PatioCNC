@@ -178,6 +178,12 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let mut asked: Vec<Intent> = Vec::new();
     let mut open_tools = false;
     let spd = app.tool_speed();
+    // each operation's state for its card header, worked out once per edit and toolpath
+    let op_states = if ops {
+        app.op_states()
+    } else {
+        Default::default()
+    };
     let mach_names: Vec<(String, String)> = app
         .libs
         .machines
@@ -318,6 +324,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         in3d,
                         timings_ready,
                         op_times: &op_times,
+                        op_states: &op_states,
                         op_notes: &op_notes,
                         presets: &presets,
                         spd,

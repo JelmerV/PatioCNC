@@ -1,0 +1,151 @@
+//! The card header's state and mode badges: every state from its signals, the memo that works them out, and the header drawing
+//! them.
+use super::{drawn, modes, of_state, Badge, Sign};
+use crate::app::App;
+use patiocnc_core::checks::{Finding, Kind};
+use patiocnc_core::opstate::{Nothing, OpSignals, OpState};
+use std::sync::Arc;
+
+#[test]
+fn every_state_has_a_sign_and_a_word_and_up_to_date_a_quiet_tick() {
+    let s = |f: fn(&mut OpSignals)| {
+        let mut x = OpSignals::default();
+        f(&mut x);
+        of_state(x.state())
+    };
+    let cases: [(Badge, Sign, &str); 6] = [
+        (s(|x| x.stale = true), Sign::Updating, "Updating…"),
+        (s(|x| x.refused = true), Sign::Error, "Error 1"),
+        (s(|x| x.errors = 2), Sign::Error, "Error 2"),
+        (s(|x| x.warnings = 3), Sign::Warning, "Warning 3"),
+        (
+            s(|x| x.nothing = Some(Nothing::NoShapes)),
+            Sign::Nothing,
+            "Nothing to cut · No shapes",
+        ),
+        (s(|_| {}), Sign::Done, ""),
+    ];
+    for (b, sign, word) in cases {
+        assert_eq!((b.sign, b.word.as_str()), (sign, word));
+        assert!(!b.tip.is_empty(), "{sign:?} explains itself on hover");
+    }
+    // the first that applies wins: out of date hides the old findings
+    let mut x = OpSignals {
+        stale: true,
+        warnings: 2,
+        ..Default::default()
+    };
+    assert_eq!(of_state(x.state()).sign, Sign::Updating);
+    x.stale = false;
+    assert_eq!(of_state(x.state()).word, "Warning 2");
+    assert_eq!(
+        of_state(OpState::NothingToCut {
+            reason: Nothing::AllSkipped
+        })
+        .word,
+        "Nothing to cut · Every shape is skipped"
+    );
+}
+
+#[test]
+fn an_air_cut_and_a_pause_show_as_modes_when_on() {
+    let mut p = patiocnc_core::shapes::default_op_params("f6");
+    p.kind = patiocnc_core::opkind::OpKind::Pocket;
+    assert!(modes(&p).is_empty());
+    p.air = true;
+    p.pause = Some("Flip the stock".into());
+    let m = modes(&p);
+    let words: Vec<(Sign, &str)> = m.iter().map(|b| (b.sign, b.word.as_str())).collect();
+    assert_eq!(words, [(Sign::Air, "Air"), (Sign::Pause, "Pause")]);
+}
+
+fn settled() -> App {
+    crate::audit::project_for_tests()
+}
+
+#[test]
+fn the_states_follow_the_toolpath_and_are_worked_out_once_per_version() {
+    let mut a = settled();
+    assert!(a.tp.state.output.is_some(), "{:?}", a.tp.state.gen_error);
+    let first = a.op_states();
+    assert_eq!(*first, [OpState::UpToDate]);
+    assert!(
+        Arc::ptr_eq(&first, &a.op_states()),
+        "nothing changed: the same answer"
+    );
+    // an edit: out of date until the new toolpath is there
+    a.edit(None, |d| d.ops[0].p.depth += 0.5);
+    a.after_doc_edit();
+    let after = a.op_states();
+    assert!(
+        !Arc::ptr_eq(&first, &after),
+        "a new edit version works it out again"
+    );
+    assert_eq!(*after, [OpState::Updating]);
+    let _ = crate::fuzz::settle(&mut a);
+    assert_eq!(*a.op_states(), [OpState::UpToDate]);
+    // warnings about it, once they were worked out for the toolpath on screen
+    a.tp.state.checks.push(
+        0,
+        Finding {
+            kind: Kind::TooDeep,
+            op: Some(0),
+            mv: None,
+            at: [0.0; 3],
+            count: 1,
+            msg: "deep".into(),
+            clamps: vec![],
+        },
+    );
+    a.tp.state.checks_ver = a.tp.state.out_ver.wrapping_add(1);
+    assert_eq!(
+        *a.op_states(),
+        [OpState::UpToDate],
+        "warnings of another toolpath are not counted"
+    );
+    a.tp.state.checks_ver = a.tp.state.out_ver;
+    assert_eq!(*a.op_states(), [OpState::Warning { count: 1 }]);
+    // making the toolpath failed: no toolpath, an error rather than out of date
+    a.tp.state.output = None;
+    a.tp.state.gen_error = Some("no".into());
+    assert_eq!(*a.op_states(), [OpState::Error { count: 1 }]);
+}
+
+#[test]
+fn an_operation_without_shapes_cuts_nothing() {
+    let mut a = settled();
+    a.edit(None, |d| {
+        for l in &mut d.loops {
+            l.set_operation(None);
+        }
+    });
+    a.after_doc_edit();
+    let _ = crate::fuzz::settle(&mut a);
+    // the generator refuses a job with nothing to cut: the operation says why rather than showing an error
+    assert!(a.tp.state.gen_error.is_some());
+    assert_eq!(
+        *a.op_states(),
+        [OpState::NothingToCut {
+            reason: Nothing::NoShapes
+        }]
+    );
+}
+
+#[test]
+fn the_card_header_shows_the_state_and_the_modes() {
+    let mut a = settled();
+    a.edit(None, |d| {
+        d.ops[0].p.air = true;
+        d.ops[0].p.pause = Some(String::new());
+    });
+    a.after_doc_edit();
+    let _ = crate::fuzz::settle(&mut a);
+    let ctx = crate::fields::number::tests::styled(11.0 * 96.0 / 72.0);
+    let _ = crate::fields::number::tests::frames_app(&ctx, &mut a);
+    // the state, then the modes, on the second line, with their words
+    let seen = drawn::take(&ctx);
+    let (badges, words) = seen.last().expect("the header drew its badges");
+    let signs: Vec<Sign> = badges.iter().map(|b| b.sign).collect();
+    assert_eq!(signs, [Sign::Done, Sign::Air, Sign::Pause]);
+    assert_eq!(*words, 3, "the words fit a 2400-point window");
+}

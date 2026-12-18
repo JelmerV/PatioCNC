@@ -4,15 +4,15 @@
 //! the CLI and scripting (R6) can too.
 //!
 //! Only the settings in [`SETTABLE`] are read and written here: one value of the shared vocabulary each, stored in one key. The
-//! others are a structure, a percentage or a time, or a value whose absence means something of its own (an automatic finishing
-//! step, round corners, along X), which the card still writes itself.
+//! others are a structure, a value that follows a tool's own (a relief's stepovers), or a value whose absence means something of
+//! its own (an automatic finishing step, round corners, along X, no slowing in corners), which the card still writes itself.
 use crate::model::OpParams;
 use crate::settings::{check_value, FieldContext, FieldError, FieldValue};
 
 use super::{default, label, on_change, Setting};
 
 /// The settings [`get`] reads and [`set`] writes.
-pub const SETTABLE: [Setting; 22] = [
+pub const SETTABLE: [Setting; 26] = [
     Setting::Tool,
     Setting::Tool2,
     Setting::Rest,
@@ -35,6 +35,10 @@ pub const SETTABLE: [Setting; 22] = [
     Setting::Join,
     Setting::Flat,
     Setting::RoughLeave,
+    Setting::Dwell,
+    Setting::HelixCircle,
+    Setting::Adaptive,
+    Setting::Trochoidal,
 ];
 
 /// What a [`set`] changed: the keys of the project file it wrote, its own and those [`super::on_change`] wrote after it, in
@@ -52,8 +56,10 @@ impl Change {
 
 /// The value of setting `s` of an operation with settings `p`, as the card shows it: a value left unset reads as the one the cut
 /// uses (the default, or for the pass depth that of the tool it follows, in `ctx.tools`: the second tool of a relief or an
-/// inlay). `None` for a setting outside [`SETTABLE`], and for
-/// one that is off (no finishing pass, no joined gaps, no flat depth).
+/// inlay). `None` for a setting outside [`SETTABLE`], and for one whose absence is what turns it off (no finishing pass, no
+/// joined gaps, no flat depth). A value that belongs to a mode switched on by a setting of its own (the helix's circle and angle,
+/// the tabs' count and size, the adaptive and trochoidal stepovers) reads the same whether its mode is on or off: the card keeps
+/// it for when the mode is switched on again.
 pub fn get(p: &OpParams, s: Setting, ctx: &FieldContext) -> Option<FieldValue> {
     use Setting as S;
     let k = p.kind;
@@ -86,6 +92,10 @@ pub fn get(p: &OpParams, s: Setting, ctx: &FieldContext) -> Option<FieldValue> {
         S::WallLeave => len(p.w_leave)?,
         S::Join => len(p.join)?,
         S::Flat => len(p.flat)?,
+        S::Dwell => FieldValue::Seconds(or_default(p.dwell)?),
+        S::HelixCircle => FieldValue::Percent(or_default(p.helix_d)?),
+        S::Adaptive => FieldValue::Percent(or_default(p.adaptive_so)?),
+        S::Trochoidal => FieldValue::Percent(or_default(p.troch_so)?),
         _ => return None,
     })
 }
@@ -106,7 +116,9 @@ fn followed_pass_depth(p: &OpParams, ctx: &FieldContext) -> Option<f64> {
 /// Sets setting `s` of an operation with settings `p` to `v`: refused, with `p` unchanged, when `s` is outside [`SETTABLE`] or
 /// `v` is not a value of its [`Setting::field_kind`] for the operation's kind (another kind of value, not finite, out of the
 /// setting's [`super::range`], or a tool not in `ctx.tools`). Turns an off setting on (a finishing pass, joined gaps, a flat
-/// depth) and runs [`super::on_change`] for it, as the card does. A pass depth equal to that of the tool the operation follows
+/// depth) and runs [`super::on_change`] for it, as the card does. A value of a mode with a switch of its own (see [`get`]) is
+/// written with its mode left as it is: switching the mode is a change of that setting ([`Setting::Helix`], [`Setting::Tabs`])
+/// or of the clearing. A pass depth equal to that of the tool the operation follows
 /// is stored as "not set", as the card stores it, so the operation keeps following the tool; a relief keeps the typed value
 /// (its card always does).
 pub fn set(
@@ -152,6 +164,10 @@ pub fn set(
         (S::WallLeave, FieldValue::Length(x)) => p.w_leave = Some(x),
         (S::Join, FieldValue::Length(x)) => p.join = Some(x),
         (S::Flat, FieldValue::Length(x)) => p.flat = Some(x),
+        (S::Dwell, FieldValue::Seconds(x)) => p.dwell = Some(x),
+        (S::HelixCircle, FieldValue::Percent(x)) => p.helix_d = Some(x),
+        (S::Adaptive, FieldValue::Percent(x)) => p.adaptive_so = Some(x),
+        (S::Trochoidal, FieldValue::Percent(x)) => p.troch_so = Some(x),
         // check_value matched the value to the setting's field kind, and every settable setting is handled above
         _ => return Err(FieldError::WrongKind { field }),
     }

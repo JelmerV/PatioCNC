@@ -464,7 +464,7 @@ pub(super) fn show_card_body(
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = sp;
-                            rlabel(ui, lw3, tr("Rest"));
+                            rlabel(ui, lw3, tr("Pause"));
                             rec(Setting::Dwell);
                             let mut v = p.dwell.unwrap_or(dflt(k, Setting::Dwell));
                             let (lo, hi) = opkind::range(k, Setting::Dwell);

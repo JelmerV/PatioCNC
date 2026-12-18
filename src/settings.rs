@@ -6,7 +6,7 @@
 //! `Setting::field_kind`), which their setters check (`opkind::edit::set`, Ext 7d) and their length rows draw with the shared
 //! control.
 //! A form is a `&'static [FieldSpec]`: the order is the order on screen, the keys are stable (tests and scripts name a field by
-//! its key) and every label is a translation key. Lengths are millimetres and angles degrees, whatever the display units are:
+//! its key) and every label is a translation key. Lengths are millimetres, angles degrees, percentages % and durations seconds, whatever the display units are:
 //! the GUI renderer (`gui/src/fields.rs`) converts at the field, as every other length field does.
 //!
 //! [`Values`] holds one value per field of a form, in the form's order. It is built from the defaults and changed only through
@@ -40,6 +40,10 @@ pub enum FieldKind {
     Angle { min: f64, max: f64 },
     /// A whole number, `min..=max`.
     Count { min: i64, max: i64 },
+    /// A percentage, `min..=max` (of the tool diameter, of the feed: the setting says of what).
+    Percent { min: f64, max: f64 },
+    /// A duration in seconds, `min..=max`.
+    Seconds { min: f64, max: f64 },
     /// On or off.
     Bool,
     /// One of a fixed list, by key.
@@ -58,6 +62,10 @@ pub enum FieldValue {
     /// degrees
     Angle(f64),
     Count(i64),
+    /// %
+    Percent(f64),
+    /// seconds
+    Seconds(f64),
     Bool(bool),
     /// The key of a [`Choice`].
     Choice(&'static str),
@@ -107,6 +115,8 @@ pub enum DefaultValue {
     Length(f64),
     Angle(f64),
     Count(i64),
+    Percent(f64),
+    Seconds(f64),
     Bool(bool),
     Choice(&'static str),
     /// No tool chosen.
@@ -120,6 +130,8 @@ impl DefaultValue {
             DefaultValue::Length(v) => FieldValue::Length(v),
             DefaultValue::Angle(v) => FieldValue::Angle(v),
             DefaultValue::Count(v) => FieldValue::Count(v),
+            DefaultValue::Percent(v) => FieldValue::Percent(v),
+            DefaultValue::Seconds(v) => FieldValue::Seconds(v),
             DefaultValue::Bool(v) => FieldValue::Bool(v),
             DefaultValue::Choice(k) => FieldValue::Choice(k),
             DefaultValue::NoTool => FieldValue::Tool(None),
@@ -227,7 +239,9 @@ pub fn check_value(
     };
     match (kind, &v) {
         (FieldKind::Length { min, max, .. }, FieldValue::Length(x))
-        | (FieldKind::Angle { min, max }, FieldValue::Angle(x)) => range(*x, min, max)?,
+        | (FieldKind::Angle { min, max }, FieldValue::Angle(x))
+        | (FieldKind::Percent { min, max }, FieldValue::Percent(x))
+        | (FieldKind::Seconds { min, max }, FieldValue::Seconds(x)) => range(*x, min, max)?,
         (FieldKind::Count { min, max }, FieldValue::Count(x)) => {
             if *x < min || *x > max {
                 return Err(FieldError::OutOfRange {
@@ -302,7 +316,9 @@ pub fn check_form(form: &[FieldSpec]) -> Result<(), FormError> {
             FieldKind::Length {
                 min, max, speed, ..
             } => min.is_finite() && max.is_finite() && min <= max && speed > 0.0,
-            FieldKind::Angle { min, max } => min.is_finite() && max.is_finite() && min <= max,
+            FieldKind::Angle { min, max }
+            | FieldKind::Percent { min, max }
+            | FieldKind::Seconds { min, max } => min.is_finite() && max.is_finite() && min <= max,
             FieldKind::Count { min, max } => min <= max,
             FieldKind::Choice(opts) => {
                 !opts.is_empty()
@@ -397,7 +413,10 @@ impl Values {
         self.iter()
             .map(|(f, v)| {
                 let s = match v {
-                    FieldValue::Length(x) | FieldValue::Angle(x) => S::Number(*x),
+                    FieldValue::Length(x)
+                    | FieldValue::Angle(x)
+                    | FieldValue::Percent(x)
+                    | FieldValue::Seconds(x) => S::Number(*x),
                     FieldValue::Count(n) => S::Number(*n as f64),
                     FieldValue::Bool(b) => S::Bool(*b),
                     FieldValue::Choice(k) => S::Text((*k).to_string()),
@@ -423,6 +442,8 @@ impl Values {
             let value = match (f.kind, s) {
                 (FieldKind::Length { .. }, S::Number(x)) => Some(FieldValue::Length(*x)),
                 (FieldKind::Angle { .. }, S::Number(x)) => Some(FieldValue::Angle(*x)),
+                (FieldKind::Percent { .. }, S::Number(x)) => Some(FieldValue::Percent(*x)),
+                (FieldKind::Seconds { .. }, S::Number(x)) => Some(FieldValue::Seconds(*x)),
                 (FieldKind::Count { .. }, S::Number(x)) if x.fract() == 0.0 => {
                     Some(FieldValue::Count(*x as i64))
                 }
@@ -541,7 +562,10 @@ impl Values {
         for (f, v) in self.iter() {
             f.key.hash(&mut h);
             match v {
-                FieldValue::Length(x) | FieldValue::Angle(x) => x.to_bits().hash(&mut h),
+                FieldValue::Length(x)
+                | FieldValue::Angle(x)
+                | FieldValue::Percent(x)
+                | FieldValue::Seconds(x) => x.to_bits().hash(&mut h),
                 FieldValue::Count(x) => x.hash(&mut h),
                 FieldValue::Bool(x) => x.hash(&mut h),
                 FieldValue::Choice(k) => k.hash(&mut h),

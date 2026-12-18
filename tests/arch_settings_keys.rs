@@ -536,7 +536,9 @@ fn a_spec_follows_the_table() {
             let start = opkind::default(kind, s);
             match (spec.kind, spec.default) {
                 (FieldKind::Length { min, max, .. }, DefaultValue::Length(v))
-                | (FieldKind::Angle { min, max }, DefaultValue::Angle(v)) => {
+                | (FieldKind::Angle { min, max }, DefaultValue::Angle(v))
+                | (FieldKind::Percent { min, max }, DefaultValue::Percent(v))
+                | (FieldKind::Seconds { min, max }, DefaultValue::Seconds(v)) => {
                     assert_eq!((min, max, Some(v)), (lo, hi, start), "{kind:?} {s:?}")
                 }
                 (FieldKind::Count { min, max }, DefaultValue::Count(v)) => assert_eq!(
@@ -561,7 +563,8 @@ fn a_spec_follows_the_table() {
             .collect();
         assert_eq!(check_form(&form), Ok(()), "{kind:?}");
     }
-    // characterization: current behaviour, see opkind::fields: what the shared vocabulary lacks before 7d can render these
+    // characterization: current behaviour, see opkind::fields: what the shared vocabulary cannot render yet (percentages and
+    // seconds have their kinds since Ext 7d; a relief's detail stepover follows its tool, so it has no value to start from)
     let gaps: BTreeMap<Setting, NoSpec> = Setting::ALL
         .into_iter()
         .filter_map(|s| s.spec(OpKind::Pocket).err().map(|e| (s, e)))
@@ -587,14 +590,7 @@ fn a_spec_follows_the_table() {
         (S::Custom2, N::Composite),
         (S::FluteProfile, N::Composite),
         (S::FlutePattern, N::Composite),
-        (S::HelixCircle, N::Percent),
-        (S::Adaptive, N::Percent),
-        (S::Trochoidal, N::Percent),
-        (S::CornerSlow, N::Percent),
-        (S::RoughStepover, N::Percent),
-        (S::FinishStepover, N::Percent),
-        (S::DetailStepover, N::Percent),
-        (S::Dwell, N::Seconds),
+        (S::DetailStepover, N::NoConstantDefault),
         (S::FlatPass, N::Unbounded),
         (S::Depth, N::NoConstantDefault),
         (S::FinishPass, N::NoConstantDefault),

@@ -63,3 +63,14 @@ Newest last. Each entry names the commit it is about.
   Review cycle 1 (hints were cut at the default size) fixed in `b959f048`; tests `panels::status::tests` (10),
   `canvas::hint::tests` (1). Follow-ups: the tour's status step still names the cut length (`gui/src/tour.rs`); the
   selection count moves to the context bar with U2b; the Checks chip moves to the header with U4a.
+- **Shared field rows** (PR #211, the third PR of the stack, branch `ai/workspace-foundations-rows`, on #209). Core: `FieldKind::Percent`/`Seconds` with their `FieldValue`s and
+  `DefaultValue`s (additive in `src/settings.rs`); the seven percentage settings and Dwell get a field kind, a key and a label
+  from their existing `opkind::range`/`default` (`NoSpec::Percent`/`Seconds` are gone; a relief's detail stepover now reports
+  `NoConstantDefault`, as it follows its tool); `edit::SETTABLE` gains Dwell, the helix circle and the adaptive and trochoidal
+  stepovers (26). No stored value, default, limit or G-code changes. GUI: `fields::number` (a numeric control sized by
+  `need_width` to its value, limits and widest steps at the display precision, drawn by `widgets::num_whole`, which never
+  shrinks the text or drops decimals; the old `num_with` keeps its fitting for callers not yet migrated) and `fields::row`
+  (`Section`: one layout calculation per group of rows, labels beside or all above, unit column, reset slot, ids independent
+  of the layout, help on hover and keyboard focus, a greyed-out row's reason on its focusable label). `fields::form` (the tool
+  windows) draws through it; the card rows still use `setting_len` and the legacy helpers until #212. Gallery: a *Form rows*
+  section at the top (360 beside, 220 stacked, mm, decimal and fractional inches).

@@ -64,6 +64,10 @@ pub fn form(ui: &mut Ui, id: &str, values: &mut Values, ctx: &FieldContext) -> b
 /// One of `labels` (each with its help in `tips`, empty for none), `sel` chosen, `w` wide: two or three options are a switch
 /// while it fits the width (`row::seg_width`), anything else a drop-down whose choice is cut short to the width and read in
 /// full on hover and keyboard focus. Returns the option chosen, if any (a switch reports a click on the current one too).
+///
+/// The switch and the drop-down are different widgets, so crossing the breakpoint drops keyboard focus and an open
+/// drop-down. The panel's width is fixed, so in the inspector it is crossed when the language, text scale or units change,
+/// or, near the breakpoint, when a number in the same section needs a wider field (known limitation).
 pub fn choice(
     ui: &mut Ui,
     id: impl std::hash::Hash + std::fmt::Debug,

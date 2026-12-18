@@ -4,7 +4,7 @@
 //!
 //! What is measured is what was drawn: every text's rectangle against its clip and against the inside of the panel, every
 //! other shape against the panel, each number's text against its field's text area and font, the panel's content against its
-//! width, and what each form section had and used. A width passes when none of those fail in any case. The panel is drawn
+//! width, the rightmost rendered text, and what each form section's layout had and used. A width passes when none of those fail in any case. The panel is drawn
 //! a scroll bar's lane narrower than the candidate (a card taller than the window has one beside it), in a window tall
 //! enough for the whole card (the panel draws only what is in view).
 //!
@@ -24,11 +24,12 @@ const WIDTHS: [f32; 2] = [360.0, 400.0];
 const FONT_1: f32 = 11.0 * 96.0 / 72.0;
 const SCALES: [f32; 3] = [1.0, 1.25, 1.5];
 const LANGS: [&str; 3] = ["en", "it", "pseudo"];
-/// (name, inches, fractions, the representative value in mm, how the field must show it)
-const UNITS: [(&str, bool, bool, f64, &str); 3] = [
-    ("mm", false, false, 10.5, "10.5"),
-    ("in", true, false, 0.2067 * 25.4, "0.2067"),
-    ("frac", true, true, 405.60625, "15 31/32"),
+/// (name, inches, fractions, the representative value in mm, how the field must show it, how the V-carve's wall stock to
+/// leave of 0.35 mm shows: an Advanced row, so the proof knows Advanced was open)
+const UNITS: [(&str, bool, bool, f64, &str, &str); 3] = [
+    ("mm", false, false, 10.5, "10.5", "0.35"),
+    ("in", true, false, 0.2067 * 25.4, "0.2067", "0.0138"),
+    ("frac", true, true, 405.60625, "15 31/32", "0.0138"),
 ];
 /// The panel's own margin (`App::show_right_at`).
 const MARGIN: f32 = 8.0;
@@ -186,7 +187,8 @@ fn pocket_params(p: &mut OpParams, flat: String, v: f64) {
 }
 
 /// The project of the audits with long cutter names and the case's operations; the operation the case is about is the
-/// active one (both are selected for "several operations"), Advanced options open.
+/// active one (both are selected for "several operations"). Advanced options are open: `measure` sets the context's
+/// flag, which `App::ui_frame` copies from `show_op_advanced` in the app, and checks an Advanced row was drawn.
 fn app(setup: Setup, select_all: bool, v: f64, inches: bool, fractions: bool) -> App {
     let mut a = crate::audit::project_for_tests();
     a.ui.disp_in = inches;
@@ -217,9 +219,11 @@ fn app(setup: Setup, select_all: bool, v: f64, inches: bool, fractions: bool) ->
 /// What one drawing of the panel measured.
 #[derive(Default)]
 struct Measure {
-    /// The widest line any form section took, and the least width any section had left over (points at the drawn scale).
+    /// The widest line any form section's layout took (`Plan::used`, points at the drawn scale), the inspector's inside
+    /// width, and the right edge of the rightmost text drawn, from the inspector's inside left edge.
     used: f32,
-    left: f32,
+    inside: f32,
+    text_right: f32,
     stacked: usize,
     sections: usize,
     /// The panel content's width beside the panel's.
@@ -247,7 +251,7 @@ fn texts(shapes: &[ClippedShape]) -> Vec<(Rect, String, Rect)> {
 }
 
 /// Draws the right panel `panel_w` wide a few frames and measures the last one.
-fn measure(a: &mut App, size: f32, panel_w: f32, want: &str, neg: bool) -> Measure {
+fn measure(a: &mut App, size: f32, panel_w: f32, want: &[&str], neg: bool) -> Measure {
     let ctx = styled(size);
     let font = ctx.global_style().text_styles[&egui::TextStyle::Button].size;
     let lane = {
@@ -273,6 +277,7 @@ fn measure(a: &mut App, size: f32, panel_w: f32, want: &str, neg: bool) -> Measu
         let out = crate::headless::run_ui(&ctx, input, |ui| {
             crate::widgets::set_inches(ui.ctx(), inches);
             crate::widgets::set_fractions(ui.ctx(), fractions);
+            crate::widgets::set_op_advanced(ui.ctx(), true);
             let r = a.show_right_at(ui, w);
             panel = Some((r.response.rect, r.inner));
         });
@@ -284,10 +289,12 @@ fn measure(a: &mut App, size: f32, panel_w: f32, want: &str, neg: bool) -> Measu
     let inner = panel.shrink(MARGIN);
     let mut m = Measure {
         used: secs.iter().map(|s| s.used).fold(0.0, f32::max),
-        left: secs
+        inside: inner.width(),
+        text_right: texts(&out.shapes)
             .iter()
-            .map(|s| s.avail - s.used)
-            .fold(f32::MAX, f32::min),
+            .filter(|(_, t, _)| !t.trim().is_empty())
+            .map(|(r, ..)| r.max.x - inner.min.x)
+            .fold(0.0, f32::max),
         stacked: secs.iter().filter(|s| s.stacked).count(),
         sections: secs.len(),
         ..Default::default()
@@ -325,6 +332,14 @@ fn measure(a: &mut App, size: f32, panel_w: f32, want: &str, neg: bool) -> Measu
             fail(format!("a shape {b:?} leaves the inspector {inner:?}"));
         }
     }
+    for (i, sec) in secs.iter().enumerate() {
+        if sec.used > sec.avail + 0.5 {
+            fail(format!(
+                "form section {i} lays out {:.1} in {:.1}",
+                sec.used, sec.avail
+            ));
+        }
+    }
     for n in &nums {
         if n.size != font {
             fail(format!(
@@ -343,11 +358,13 @@ fn measure(a: &mut App, size: f32, panel_w: f32, want: &str, neg: bool) -> Measu
         nums.iter()
             .any(|n| n.text == t || n.text.replace(',', ".") == t)
     };
-    if !shown(want) {
-        fail(format!("no field shows \"{want}\" whole"));
+    for want in want {
+        if !shown(want) {
+            fail(format!("no field shows \"{want}\" whole"));
+        }
     }
-    if neg && !shown(&format!("-{want}")) {
-        fail(format!("no field shows \"-{want}\" whole"));
+    if neg && !shown(&format!("-{}", want[0])) {
+        fail(format!("no field shows \"-{}\" whole", want[0]));
     }
     m.failures = failures;
     m
@@ -362,7 +379,13 @@ fn width_proof_in_one_language() {
     crate::widgets::set_mm_decimals(2);
     crate::widgets::set_inch_precision(4, 64);
     for (case, setup) in CASES {
-        for (units, inches, fractions, v, want) in UNITS {
+        for (units, inches, fractions, v, want, stock) in UNITS {
+            // the V-carve's Advanced rows must have been drawn
+            let want = if case == CASES[0].0 || case == "several operations" {
+                vec![want, stock]
+            } else {
+                vec![want]
+            };
             let mut a = app(setup, case == "several operations", v, inches, fractions);
             // after the app's start, which sets the language of the preferences
             patiocnc_core::i18n::set_language(&lang);
@@ -370,11 +393,12 @@ fn width_proof_in_one_language() {
             for w in WIDTHS {
                 for scale in SCALES {
                     let panel_w = (w * scale).round();
-                    let m = measure(&mut a, FONT_1 * scale, panel_w, want, case == CASES[5].0);
+                    let m = measure(&mut a, FONT_1 * scale, panel_w, &want, case == CASES[5].0);
                     println!(
-                        "PROOF\t{w}\t{scale}\t{lang}\t{units}\t{case}\t{:.1}\t{:.1}\t{}\t{}\t{}",
+                        "PROOF\t{w}\t{scale}\t{lang}\t{units}\t{case}\t{:.1}\t{:.1}\t{:.1}\t{}\t{}\t{}",
                         m.used,
-                        m.left,
+                        m.inside,
+                        m.text_right,
                         m.stacked,
                         m.sections,
                         m.failures.join(" | ")
@@ -393,7 +417,8 @@ struct Line {
     units: String,
     case: String,
     used: f32,
-    left: f32,
+    inside: f32,
+    text_right: f32,
     stacked: usize,
     sections: usize,
     fail: String,
@@ -403,7 +428,7 @@ fn parse(out: &str) -> Vec<Line> {
     out.lines()
         .filter_map(|l| l.strip_prefix("PROOF\t"))
         .map(|l| {
-            let f: Vec<&str> = l.splitn(10, '\t').collect();
+            let f: Vec<&str> = l.splitn(11, '\t').collect();
             Line {
                 w: f[0].parse().unwrap(),
                 scale: f[1].into(),
@@ -411,17 +436,19 @@ fn parse(out: &str) -> Vec<Line> {
                 units: f[3].into(),
                 case: f[4].into(),
                 used: f[5].parse().unwrap(),
-                left: f[6].parse().unwrap(),
-                stacked: f[7].parse().unwrap(),
-                sections: f[8].parse().unwrap(),
-                fail: f.get(9).copied().unwrap_or("").into(),
+                inside: f[6].parse().unwrap(),
+                text_right: f[7].parse().unwrap(),
+                stacked: f[8].parse().unwrap(),
+                sections: f[9].parse().unwrap(),
+                fail: f.get(10).copied().unwrap_or("").into(),
             }
         })
         .collect()
 }
 
 /// The proof: every case at every candidate width, scale, language and unit. Prints the table (width × scale × language ×
-/// units: the widest section line, the least width a section had left, the sections stacked, pass or the first failure)
+/// units: the inspector's inside width, the widest section line its layout took, the rightmost rendered text edge and the
+/// least margin between it and the inside right edge, the sections stacked, pass or the first failure)
 /// and fails when the shipped width does not pass everywhere.
 #[test]
 fn the_operation_card_fits_the_inspector() {
@@ -438,7 +465,8 @@ fn the_operation_card_fits_the_inspector() {
                 .env("PATIOCNC_WIDTH_LANG", code)
                 .env(
                     "PATIOCNC_CONFIG_DIR",
-                    std::env::temp_dir().join(format!("patio-width-proof-{code}")),
+                    std::env::temp_dir()
+                        .join(format!("patio-width-proof-{}-{code}", std::process::id())),
                 )
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
@@ -464,8 +492,8 @@ fn the_operation_card_fits_the_inspector() {
         );
         lines.extend(got);
     }
-    println!("| Width | Scale | Language | Units | Widest line | Least left | Stacked sections | Result |");
-    println!("|---|---|---|---|---|---|---|---|");
+    println!("| Width | Scale | Language | Units | Inside width | Widest section line (layout) | Rightmost text edge | Least text margin | Stacked sections | Result |");
+    println!("|---|---|---|---|---|---|---|---|---|---|");
     for w in WIDTHS {
         for scale in SCALES {
             for lang in LANGS {
@@ -480,7 +508,12 @@ fn the_operation_card_fits_the_inspector() {
                         })
                         .collect();
                     let used = row.iter().map(|l| l.used).fold(0.0, f32::max);
-                    let left = row.iter().map(|l| l.left).fold(f32::MAX, f32::min);
+                    let inside = row.iter().map(|l| l.inside).fold(f32::MAX, f32::min);
+                    let right = row.iter().map(|l| l.text_right).fold(0.0, f32::max);
+                    let margin = row
+                        .iter()
+                        .map(|l| l.inside - l.text_right)
+                        .fold(f32::MAX, f32::min);
                     let stacked: usize = row.iter().map(|l| l.stacked).sum();
                     let sections: usize = row.iter().map(|l| l.sections).sum();
                     let failed: Vec<&&Line> = row.iter().filter(|l| !l.fail.is_empty()).collect();
@@ -495,7 +528,7 @@ fn the_operation_card_fits_the_inspector() {
                         ),
                     };
                     println!(
-                        "| {w} | {scale} | {lang} | {units} | {used:.0} | {left:.0} | {stacked} of {sections} | {result} |"
+                        "| {w} | {scale} | {lang} | {units} | {inside:.1} | {used:.1} | {right:.1} | {margin:.1} | {stacked} of {sections} | {result} |"
                     );
                 }
             }

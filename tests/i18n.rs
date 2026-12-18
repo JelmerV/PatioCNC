@@ -111,7 +111,10 @@ fn languages_switch_and_fall_back_to_english() {
         let events = [Event::Rapid {
             to: Xyz::new(Some(10.0), None, None),
         }];
-        let lines: Vec<String> = ["G21 G90", "G0 X20"].into_iter().map(String::from).collect();
+        let lines: Vec<String> = ["G21 G90", "G0 X20"]
+            .into_iter()
+            .map(String::from)
+            .collect();
         let rb = ReadBack::default();
         let run = |mut c: Checker| {
             read(&lines, &rb, &mut |f| c.fact(f));

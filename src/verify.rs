@@ -15,36 +15,7 @@
 //! as [`Fact`]s, line by line, for the motion cross-check (`crosscheck`) and the tool-changer checks ([`AtcCheck`]); one pass serves
 //! all three.
 
-/// Translates user-facing messages produced by the independent reader.
-/// [`English`] formats English templates directly without any locale table.
-pub trait Translator: Sync {
-    fn tr(&self, s: &'static str) -> &'static str {
-        s
-    }
-    fn tr_f(&self, s: &'static str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
-        fill(self.tr(s), args)
-    }
-    fn tr_n(&self, n: u64, one: &'static str, other: &'static str) -> String {
-        fill(if n == 1 { one } else { other }, &[("n", &n)])
-    }
-}
-
-/// Plain English formatter (no locale table; used when running independent verification without `i18n`).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct English;
-
-impl Translator for English {}
-
-/// Shared [`English`] translator instance.
-pub static ENGLISH: English = English;
-
-fn fill(t: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
-    let mut out = t.to_string();
-    for (k, v) in args {
-        out = out.replace(&format!("{{{k}}}"), &v.to_string());
-    }
-    out
-}
+pub use patio_verify::text::{English, Translator, ENGLISH};
 
 pub(crate) struct CoreI18n;
 

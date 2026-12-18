@@ -10,30 +10,7 @@
 use crate::model::OpParams;
 use crate::opkind::OpKind;
 
-/// One of an operation's (up to) three tools. The discriminant is the tool's slot within its operation (`index`), the same order
-/// the generator's resolved tools and the simulation's three slots per operation use.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[repr(u8)]
-pub enum ToolRole {
-    /// The operation's tool (`tool`).
-    #[default]
-    Main = 0,
-    /// The second tool: the flat end mill of an inlay, plug, relief roughing or V-carve flat clearing (`tool2`), or the cleanup
-    /// cutter of a pocket (`rest`).
-    Second = 1,
-    /// The third tool: the small ball nose that finishes the detail of a relief (`rest`).
-    Detail = 2,
-}
-
-impl ToolRole {
-    /// Every role, in slot order.
-    pub const ALL: [ToolRole; 3] = [ToolRole::Main, ToolRole::Second, ToolRole::Detail];
-
-    /// The tool's slot within its operation: 0, 1 or 2.
-    pub const fn index(self) -> usize {
-        self as usize
-    }
-}
+pub use patio_verify::role::ToolRole;
 
 /// Which tool fills each of an operation's roles: the one resolver of `tool`, `tool2` and `rest` by kind. The generator resolves
 /// an operation's tools from it (`toolpath::input`), and the checks, the simulation, the summary, the file split, the export review

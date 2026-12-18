@@ -12,7 +12,7 @@ const READERS: [&str; 4] = [
     "src/verify.rs",
     "src/replay.rs",
     "src/crosscheck.rs",
-    "src/moves.rs",
+    "crates/patio-verify/src/moves.rs",
 ];
 /// The modules they must not reach.
 const FORBIDDEN: [&str; 2] = ["toolpath", "post"];
@@ -435,6 +435,7 @@ fn the_strategies_posts_and_readers_never_see_parts_or_arrays() {
         "src/replay.rs",
         "src/crosscheck.rs",
         "src/moves.rs",
+        "crates/patio-verify/src/moves.rs",
     ] {
         for f in rust_files(&root().join(dir)) {
             n += 1;

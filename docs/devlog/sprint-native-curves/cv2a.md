@@ -167,7 +167,7 @@ Base: increment 1 (`1eb242c`).
 
 ### Tests
 
-`model::native::transform_tests`:
+`model::native::tests::transform`:
 - move, 90° rotation about a point and uniform scale give the exactly mapped contour; arcs stay arcs; no bound spent;
 - a mirror in x and in y keeps the direction of a closed shape, and its start point;
 - a non-uniform scale turns arcs into cubics and spends at most 0.001 mm of the bound; a further scale spends nothing more;

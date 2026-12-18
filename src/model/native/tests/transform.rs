@@ -1,5 +1,5 @@
 //! CV2a increment 2: transforms and expansion keep native geometry.
-use super::*;
+use super::super::*;
 use crate::curve::Affine;
 use crate::model::{GridArray, PartInstance};
 use crate::{arrays, parts, shapes};

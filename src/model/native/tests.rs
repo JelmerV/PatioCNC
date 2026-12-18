@@ -3,6 +3,8 @@ use crate::model::{PartDef, ProjectFile};
 use crate::{load_project, persistence, save_project, shapes};
 use serde_json::{json, Value};
 
+mod transform;
+
 /// A closed contour of a line, a half-circle arc and a cubic back to the start.
 fn slot_like() -> Contour {
     Contour::new([0.0, 0.0])

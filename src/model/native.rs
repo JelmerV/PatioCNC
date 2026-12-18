@@ -637,5 +637,3 @@ pub fn format_version(d: &super::ProjectData) -> u32 {
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod transform_tests;

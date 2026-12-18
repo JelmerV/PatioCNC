@@ -94,13 +94,7 @@ pub fn load_project(json: &str) -> Result<ProjectFile, String> {
 /// misread, and a project stamped 3 without any is written as [`model::native::PLAIN_VERSION`] (2). Any other version is
 /// written as it is (an old file's recovery snapshot keeps its own).
 pub fn save_project(p: &ProjectFile) -> Result<String, String> {
-    use model::native::{has_native, NATIVE_VERSION, PLAIN_VERSION};
-    let native = has_native(&p.data);
-    let v = match (native, p.v) {
-        (true, v) if v < NATIVE_VERSION => NATIVE_VERSION,
-        (false, v) if v >= NATIVE_VERSION => PLAIN_VERSION,
-        (_, v) => v,
-    };
+    let v = model::native::written_version(&p.data, p.v);
     if v == p.v {
         return serde_json::to_string(p).map_err(|e| e.to_string());
     }

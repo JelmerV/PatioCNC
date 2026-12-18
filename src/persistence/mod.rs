@@ -8,7 +8,7 @@
 
 pub mod compat;
 
-use crate::model::{ProjectData, ProjectFile};
+use crate::model::{native, ProjectData, ProjectFile};
 use crate::{i18n, ids, legacy, opkind, persist, shapes};
 use std::path::Path;
 
@@ -37,7 +37,11 @@ impl std::fmt::Display for Note {
 /// whose type names no kind refuses the file with a message that names the operation and the type; so does an operation with no
 /// type, no id (0) or the id of an earlier operation, and so does a file of a newer format version than [`CURRENT_VERSION`].
 pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), String> {
-    let f: ProjectFile = serde_json::from_str(json).map_err(|e| {
+    // the points of native shapes are derived on reading, within one budget for the whole file (CV2a)
+    let read = native::with_point_budget(native::MAX_LOAD_POINTS, || {
+        serde_json::from_str::<ProjectFile>(json)
+    });
+    let f: ProjectFile = read.map_err(|e| {
         // a newer version's file may not decode at all: say that, not that it is malformed
         if let Some(v) = newer_version_of(json) {
             return newer_version(v);
@@ -58,7 +62,7 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
         return Err(newer_version(f.v.into()));
     }
     // native geometry exists only in format 3 (CV2a): in an older-format file it was not written by PatioCNC
-    if f.v < crate::model::native::NATIVE_VERSION && crate::model::native::has_native(&f.data) {
+    if f.v < native::NATIVE_VERSION && native::has_native(&f.data) {
         return Err(i18n::tr_f(
             "This project has curved shapes but says it is format {v}, which cannot hold them.",
             &[("v", &f.v)],

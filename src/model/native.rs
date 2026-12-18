@@ -12,12 +12,13 @@
 //! [`LoopData::native`] then answers `None`, and writing it saves its points as a legacy shape. The contour is never saved
 //! stale.
 use super::{is_false, operation_ids, FingerSpec, LoopData};
-use crate::curve::{Contour, LowerLimits, Seg};
+use crate::curve::{Contour, LowerError, LowerLimits, Seg};
 use crate::i18n;
 use crate::ids::{LayerId, ObjectId, OperationId};
 use serde::de::{self, SeqAccess, Visitor};
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::cell::Cell;
 
 /// The tolerance (mm, Hausdorff) a native shape's points are derived at: the source stage's share of the default 0.02 mm job
 /// accuracy (CV0's stage budget), approved with the CV2a schema.
@@ -29,11 +30,47 @@ pub const NATIVE_VERSION: u32 = 3;
 /// The format version without native geometry.
 pub const PLAIN_VERSION: u32 = 2;
 
+/// Most points derived for one native shape. At [`DERIVE_TOL_MM`] a full circle of 10 m radius takes a few thousand points, so
+/// this only refuses shapes no machine could cut; it bounds the work a few bytes of `cv` can ask for.
+pub const MAX_SHAPE_POINTS: usize = 250_000;
+
+/// Most points derived for all native shapes of one loaded file or recovery copy (see [`with_point_budget`]): about 80 MB of
+/// points. A file whose curves need more is refused, never read coarser.
+pub const MAX_LOAD_POINTS: usize = 5_000_000;
+
+thread_local! {
+    /// Points still allowed in the current [`with_point_budget`] scope on this thread; `None` = no scope.
+    static BUDGET: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Run `f` with at most `max` derived points for all the native shapes it reads or sets on this thread, as a load of a whole
+/// file does. Scopes nest: an inner one gets no more than the outer has left, and what it spends is spent for the outer too.
+pub fn with_point_budget<T>(max: usize, f: impl FnOnce() -> T) -> T {
+    struct Restore {
+        outer: Option<usize>,
+        start: usize,
+    }
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let left = BUDGET.with(Cell::get).unwrap_or(0);
+            let spent = self.start.saturating_sub(left);
+            BUDGET.with(|b| b.set(self.outer.map(|o| o.saturating_sub(spent))));
+        }
+    }
+    let outer = BUDGET.with(Cell::get);
+    let start = outer.map_or(max, |o| o.min(max));
+    BUDGET.with(|b| b.set(Some(start)));
+    let _restore = Restore { outer, start };
+    f()
+}
+
 /// Why a native shape cannot be read or set.
 #[derive(Clone, Debug, PartialEq)]
 pub enum NativeError {
-    /// The contour is not valid, or its points cannot be derived (too large, too much work, collapsed).
+    /// The contour is not valid, or its points cannot be derived (collapsed).
     Geometry(String),
+    /// Deriving the points would take more than [`MAX_SHAPE_POINTS`] for the shape or more than the load's budget left.
+    TooManyPoints,
     /// Native geometry together with a drawn-shape hint (`cr`, `el`, `rc` or `pt`).
     Hint(&'static str),
     /// Native geometry together with saved points.
@@ -50,19 +87,23 @@ impl std::fmt::Display for NativeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let s = match self {
             NativeError::Geometry(e) => {
-                i18n::tr_f("A curved shape is not valid: {e}.", &[("e", e)])
+                i18n::tr_f("A curved shape is not valid: {e}", &[("e", e)])
             }
+            NativeError::TooManyPoints => i18n::tr(
+                "A curved shape needs more points than PatioCNC can keep for it, or the file's curves together do",
+            )
+            .into(),
             NativeError::Hint(h) => i18n::tr_f(
-                "A curved shape also carries the drawn-shape mark \"{h}\".",
+                "A curved shape also carries the drawn-shape mark \"{h}\"",
                 &[("h", h)],
             ),
-            NativeError::BothGeometries => i18n::tr("A curved shape also has saved points.").into(),
-            NativeError::NoGeometry => i18n::tr("A shape has no points.").into(),
+            NativeError::BothGeometries => i18n::tr("A curved shape also has saved points").into(),
+            NativeError::NoGeometry => i18n::tr("A shape has no points").into(),
             NativeError::BadErrorBound => {
-                i18n::tr("A shape's approximation bound is not valid.").into()
+                i18n::tr("A shape's approximation bound is not valid").into()
             }
             NativeError::Closure => {
-                i18n::tr("A curved shape's open or closed mark does not match its outline.").into()
+                i18n::tr("A curved shape's open or closed mark does not match its outline").into()
             }
         };
         f.write_str(&s)
@@ -80,14 +121,23 @@ fn fingerprint(pts: &[i64]) -> u64 {
     })
 }
 
-/// The points of `c` at [`DERIVE_TOL_MM`], on the 1/1000 mm grid.
+/// The points of `c` at [`DERIVE_TOL_MM`], on the 1/1000 mm grid: at most [`MAX_SHAPE_POINTS`], and inside a
+/// [`with_point_budget`] scope at most what it has left, which they are taken from.
 pub fn derive_pts(c: &Contour) -> Result<Vec<i64>, NativeError> {
+    let left = BUDGET.with(Cell::get);
+    let max_points = left.map_or(MAX_SHAPE_POINTS, |b| b.min(MAX_SHAPE_POINTS));
     let lowered = c
-        .lower(DERIVE_TOL_MM, LowerLimits::default(), &|| false)
-        .map_err(|e| NativeError::Geometry(e.to_string()))?;
+        .lower(DERIVE_TOL_MM, LowerLimits { max_points }, &|| false)
+        .map_err(|e| match e {
+            LowerError::TooMuchWork => NativeError::TooManyPoints,
+            e => NativeError::Geometry(e.to_string()),
+        })?;
     let (pts, _) = lowered
         .to_kernel()
         .map_err(|e| NativeError::Geometry(e.to_string()))?;
+    if let Some(b) = left {
+        BUDGET.with(|c| c.set(Some(b.saturating_sub(pts.len() / 2))));
+    }
     Ok(pts)
 }
 
@@ -118,11 +168,18 @@ fn check_bound(ce: Option<f64>) -> Result<(), NativeError> {
 }
 
 impl LoopData {
-    /// The shape's native contour, if it has one and its points are still the ones derived from it.
+    /// The shape's native contour, if it has one and the shape is still what it says: its points are the ones derived from
+    /// it, `c` is its closure and no drawn-shape hint was set since. These are the rules a file is read by, so a shape that
+    /// fails them is written as its points (a legacy shape), never as a contour that would be refused on load.
     pub fn native(&self) -> Option<&Native> {
-        self.cv
-            .as_ref()
-            .filter(|n| n.derived == fingerprint(&self.pts))
+        self.cv.as_ref().filter(|n| {
+            self.c == u8::from(n.contour.closed)
+                && self.rc.is_none()
+                && self.cr.is_none()
+                && self.el.is_none()
+                && self.pt.is_none()
+                && n.derived == fingerprint(&self.pts)
+        })
     }
 
     /// Whether the shape holds native geometry that is current (see [`LoopData::native`]).
@@ -159,20 +216,28 @@ impl LoopData {
 /// A segment on the wire: `["L",x,y]`, `["A",x,y,bulge]` or `["C",x1,y1,x2,y2,x,y]`.
 struct WireSeg(Seg);
 
-impl Serialize for WireSeg {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let (tag, nums): (&str, Vec<f64>) = match self.0 {
-            Seg::Line { to } => ("L", vec![to[0], to[1]]),
-            Seg::Arc { to, bulge } => ("A", vec![to[0], to[1], bulge]),
-            Seg::Cubic { c1, c2, to } => ("C", vec![c1[0], c1[1], c2[0], c2[1], to[0], to[1]]),
-        };
-        let mut seq = s.serialize_seq(Some(nums.len() + 1))?;
-        seq.serialize_element(tag)?;
-        for n in nums {
-            seq.serialize_element(&n)?;
-        }
-        seq.end()
+fn serialize_seg<S: Serializer>(seg: &Seg, s: S) -> Result<S::Ok, S::Error> {
+    let (tag, nums): (&str, &[f64]) = match seg {
+        Seg::Line { to } => ("L", &[to[0], to[1]]),
+        Seg::Arc { to, bulge } => ("A", &[to[0], to[1], *bulge]),
+        Seg::Cubic { c1, c2, to } => ("C", &[c1[0], c1[1], c2[0], c2[1], to[0], to[1]]),
+    };
+    let mut seq = s.serialize_seq(Some(nums.len() + 1))?;
+    seq.serialize_element(tag)?;
+    for n in nums {
+        seq.serialize_element(n)?;
     }
+    seq.end()
+}
+
+fn serialize_segs<S: Serializer>(segs: &[Seg], s: S) -> Result<S::Ok, S::Error> {
+    struct One<'a>(&'a Seg);
+    impl Serialize for One<'_> {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            serialize_seg(self.0, s)
+        }
+    }
+    s.collect_seq(segs.iter().map(One))
 }
 
 impl<'de> Deserialize<'de> for WireSeg {
@@ -226,15 +291,22 @@ impl<'de> Deserialize<'de> for WireSeg {
 }
 
 /// A contour on the wire: start `s` and segments `g`. Closure is the shape's `c`.
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 pub(super) struct WireContour {
     s: [f64; 2],
     g: Vec<WireSeg>,
 }
 
-/// `LoopData` as it is written and read. The field order is `LoopData`'s, so a legacy shape's bytes do not change. (A
-/// serializer that marks skipped fields, `fingerprint::Fp`, sees the two new optional ones: its in-memory values changed.)
-#[derive(Serialize, Deserialize)]
+/// [`WireContour`] as it is written, borrowed from the shape.
+#[derive(Serialize)]
+struct WireContourRef<'a> {
+    s: [f64; 2],
+    #[serde(serialize_with = "serialize_segs")]
+    g: &'a [Seg],
+}
+
+/// `LoopData` as it is read. The field order is the one it was always written in, so a legacy shape's bytes do not change.
+#[derive(Deserialize)]
 pub(super) struct LoopWire {
     #[serde(default, skip_serializing_if = "ObjectId::is_none")]
     id: ObjectId,
@@ -277,42 +349,99 @@ pub(super) struct LoopWire {
     pts: Option<Vec<i64>>,
 }
 
-impl From<LoopData> for LoopWire {
-    fn from(l: LoopData) -> Self {
-        // a contour whose points were since changed by a legacy edit is not saved: the points are
-        let current = l.native().is_some();
-        let (cv, ce, pts) = match l.cv {
-            Some(n) if current => (
-                Some(WireContour {
-                    s: n.contour.start,
-                    g: n.contour.segs.into_iter().map(WireSeg).collect(),
-                }),
-                n.ce,
-                None,
-            ),
-            _ => (None, None, Some(l.pts)),
-        };
-        LoopWire {
-            id: l.id,
-            c: l.c,
-            ops: l.ops,
-            rc: l.rc,
-            cr: l.cr,
-            el: l.el,
-            pt: l.pt,
-            grp: l.grp,
-            ug: l.ug,
-            lay: l.lay,
-            fj: l.fj,
-            name: l.name,
-            hide: l.hide,
-            lock: l.lock,
-            start: l.start,
-            arr: l.arr,
-            cv,
-            ce,
+/// `LoopData` as it is written, borrowed: [`LoopWire`]'s fields in its order. (A serializer that marks skipped fields,
+/// `fingerprint::Fp`, sees the two new optional ones: its in-memory values changed with CV2a.)
+#[derive(Serialize)]
+struct LoopWireRef<'a> {
+    #[serde(skip_serializing_if = "ObjectId::is_none")]
+    id: ObjectId,
+    c: u8,
+    #[serde(rename = "op", serialize_with = "operation_ids::serialize")]
+    ops: &'a [OperationId],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rc: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cr: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    el: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pt: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grp: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ug: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lay: Option<LayerId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fj: Option<&'a FingerSpec>,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    name: &'a str,
+    #[serde(skip_serializing_if = "is_false")]
+    hide: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    lock: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    arr: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cv: Option<WireContourRef<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ce: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pts: Option<&'a [i64]>,
+}
+
+impl Serialize for LoopData {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        // a contour that is no longer what the shape says (`native`) is not saved: the points are
+        let native = self.native();
+        // every field named, so a new one cannot be left out of the file unnoticed
+        let LoopData {
+            id,
+            c,
+            ops,
+            rc,
+            cr,
+            el,
+            pt,
+            grp,
+            ug,
+            lay,
+            fj,
+            name,
+            hide,
+            lock,
+            start,
+            arr,
             pts,
+            cv: _,
+        } = self;
+        LoopWireRef {
+            id: *id,
+            c: *c,
+            ops,
+            rc: *rc,
+            cr: *cr,
+            el: *el,
+            pt: *pt,
+            grp: *grp,
+            ug: *ug,
+            lay: *lay,
+            fj: fj.as_ref(),
+            name,
+            hide: *hide,
+            lock: *lock,
+            start: *start,
+            arr: *arr,
+            cv: native.map(|n| WireContourRef {
+                s: n.contour.start,
+                g: &n.contour.segs,
+            }),
+            ce: native.and_then(|n| n.ce),
+            pts: native.is_none().then_some(pts.as_slice()),
         }
+        .serialize(s)
     }
 }
 
@@ -378,6 +507,17 @@ impl TryFrom<LoopWire> for LoopData {
             .map_err(|e| NativeError::Geometry(e.to_string()))?;
         l.set_native(contour, w.ce)?;
         Ok(l)
+    }
+}
+
+/// The format version a file holding `d` is written in when it was read as (or last stamped) `v`: [`NATIVE_VERSION`] once
+/// it holds native geometry, [`PLAIN_VERSION`] once it holds none, otherwise `v` unchanged. Every writer (save, recovery,
+/// export) stamps the file with this.
+pub fn written_version(d: &super::ProjectData, v: u32) -> u32 {
+    match (has_native(d), v) {
+        (true, v) if v < NATIVE_VERSION => NATIVE_VERSION,
+        (false, v) if v >= NATIVE_VERSION => PLAIN_VERSION,
+        (_, v) => v,
     }
 }
 

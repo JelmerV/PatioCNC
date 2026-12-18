@@ -66,7 +66,8 @@ fn a_native_shape_is_saved_as_its_contour_in_format_3_and_read_back_the_same() {
         back.data.loops[0].pts,
         derive_pts(&slot_like()).expect("derives")
     );
-    // saved again, byte for byte
+    // saved again, byte for byte (`float_roundtrip`: a number is read back as the same f64, see
+    // `arbitrary_decimals_read_back_exactly`)
     assert_eq!(save_project(&back), save_project(&f));
 }
 
@@ -234,4 +235,112 @@ fn setting_native_geometry_clears_the_drawn_shape_hints_and_follows_its_closure(
     assert!(l.cr.is_none() && l.el.is_none() && l.rc.is_none() && l.pt.is_none());
     assert!(!l.closed());
     assert!(l.is_native());
+}
+
+/// A closed shape going `turns` times round a full circle of radius `r` mm: about 10,000 derived points a turn at 100 m.
+fn coil(r: f64, turns: usize) -> Value {
+    let mut g = Vec::new();
+    for _ in 0..turns {
+        g.push(json!(["A", 2.0 * r, 0.0, 1.0]));
+        g.push(json!(["A", 0.0, 0.0, 1.0]));
+    }
+    json!({"c": 1, "op": 0, "cv": {"s": [0.0, 0.0], "g": g}})
+}
+
+#[test]
+fn a_shape_needing_too_many_points_is_refused() {
+    let err = load_project(&file_with_shape(3, coil(100_000.0, 30))).expect_err("refused");
+    assert!(
+        err.contains(&NativeError::TooManyPoints.to_string()),
+        "{err}"
+    );
+    // just under the cap it loads
+    let f = load_project(&file_with_shape(3, coil(100_000.0, 20))).expect("loads");
+    assert!(f.data.loops[0].pts.len() / 2 <= MAX_SHAPE_POINTS);
+}
+
+#[test]
+fn a_file_whose_curves_together_need_too_many_points_is_refused() {
+    // each shape is under the per-shape cap (24 turns: about 240,000 points); 22 of them are over the file's budget
+    let one = coil(100_000.0, 24);
+    let mut j = json_of(&with_native(slot_like()));
+    j["data"]["loops"] = Value::Array((0..22).map(|_| one.clone()).collect());
+    let err = load_project(&j.to_string()).expect_err("refused");
+    assert!(
+        err.contains(&NativeError::TooManyPoints.to_string()),
+        "{err}"
+    );
+    // a smaller file of the same shapes loads, and a load leaves no budget behind on the thread
+    j["data"]["loops"] = Value::Array((0..2).map(|_| one.clone()).collect());
+    load_project(&j.to_string()).expect("loads");
+    assert_eq!(BUDGET.with(Cell::get), None);
+}
+
+#[test]
+fn point_budgets_nest_and_are_spent_together() {
+    let shape = || {
+        let mut l = LoopData::default();
+        l.set_native(slot_like(), None).map(|()| l.pts.len() / 2)
+    };
+    let n = shape().expect("unbounded");
+    // a few points to spare: lowering counts a closed contour's closing point, the shape does not keep it
+    let (inner, outer_left) = with_point_budget(3 * n + 3, || {
+        let inner = with_point_budget(10 * n, || (shape(), shape(), shape(), shape()));
+        (inner, BUDGET.with(Cell::get))
+    });
+    assert!(inner.0.is_ok() && inner.1.is_ok() && inner.2.is_ok());
+    assert_eq!(
+        inner.3,
+        Err(NativeError::TooManyPoints),
+        "the outer budget bounds the inner one"
+    );
+    assert_eq!(
+        outer_left,
+        Some(3),
+        "what the inner scope spent is spent for the outer"
+    );
+    assert_eq!(BUDGET.with(Cell::get), None);
+}
+
+#[test]
+fn arbitrary_decimals_read_back_exactly() {
+    // numbers as an importer or a transform leaves them, not round ones
+    let c = Contour::new([0.1, 1.0 / 3.0])
+        .line([40.123_456_789_012_34, 0.000_000_1])
+        .arc([40.7, 20.000_000_000_000_004], 0.414_213_562_373_095_1)
+        .cubic(
+            [25.3e-3, 30.0 / 7.0],
+            [10.0 * std::f64::consts::PI, 9.99],
+            [0.1, 1.0 / 3.0],
+        )
+        .close()
+        .expect("closes");
+    let f = with_native(c.clone());
+    let text = save_project(&f).expect("saves");
+    let back = load_project(&text).expect("loads");
+    let l = &back.data.loops[0];
+    assert_eq!(
+        l.native().expect("native").contour(),
+        &c,
+        "every f64 the same"
+    );
+    assert_eq!(l.pts, f.data.loops[0].pts);
+    assert_eq!(save_project(&back).expect("saves"), text);
+}
+
+#[test]
+fn a_shape_the_reader_would_refuse_is_written_as_its_points() {
+    // a drawn-shape hint or a closure that disagrees with the contour, set after the fact, makes it no longer native
+    let mut hinted = with_native(slot_like());
+    hinted.data.loops[0].cr = Some(5.0);
+    let mut reopened = with_native(slot_like());
+    reopened.data.loops[0].c = 0;
+    for f in [hinted, reopened] {
+        assert!(!f.data.loops[0].is_native());
+        let j = json_of(&f);
+        assert_eq!(j["v"], json!(2));
+        assert!(j["data"]["loops"][0].get("cv").is_none());
+        let back = load_project(&j.to_string()).expect("loads");
+        assert_eq!(back.data.loops[0].pts, f.data.loops[0].pts);
+    }
 }

@@ -91,7 +91,7 @@ pub struct Checker<'a> {
     stale: [bool; 3],
     /// The park's lift to its height has been matched; its move across comes next.
     lifted: bool,
-    tr: &'static dyn Translator,
+    tr: &'a dyn Translator,
     err: Option<Failure>,
     /// Moves found in the machine's own start and end code (not checked).
     pub machine_moves: usize,
@@ -113,6 +113,7 @@ fn mm(p: &[Option<f64>; 3]) -> String {
 }
 
 impl<'a> Checker<'a> {
+    /// Failure texts in English; `patiocnc_core::crosscheck::checker` words them in the app's language.
     pub fn new(
         events: &'a [Event],
         source: &'a [Option<usize>],
@@ -122,12 +123,13 @@ impl<'a> Checker<'a> {
         Self::new_with(events, source, rb, tol, &ENGLISH)
     }
 
+    /// [`Checker::new`] with the failure texts in `tr`'s language; `tr` may be built at run time (a loaded locale table).
     pub fn new_with(
         events: &'a [Event],
         source: &'a [Option<usize>],
         rb: &ReadBack,
         tol: Tol,
-        tr: &'static dyn Translator,
+        tr: &'a dyn Translator,
     ) -> Checker<'a> {
         Checker {
             ev: events,
@@ -554,6 +556,24 @@ mod tests {
         assert_eq!(e.line, None, "{e}");
         assert_eq!(e.event, Some(6), "{e}");
         assert!(e.contains("event 6"), "{e}");
+    }
+
+    /// The cross-check takes a translator made at run time (a loaded locale table), not only a `static` one.
+    #[test]
+    fn a_translator_made_at_run_time_words_the_refusal() {
+        struct Marked(String);
+        impl crate::verify::Translator for Marked {
+            fn tr(&self, s: &'static str) -> &'static str {
+                Box::leak(format!("{}{s}", self.0).into_boxed_str())
+            }
+        }
+        let t = Marked("«".into());
+        let rb = ReadBack::default();
+        let events = prog();
+        let mut c = Checker::new_with(&events, &[], &rb, Tol::new(&rb, 1.0), &t);
+        read(&l(&TEXT.replace("G1 X20\n", "")), &rb, &mut |f| c.fact(f));
+        let e = c.finish().unwrap_err();
+        assert!(e.text.starts_with('«'), "{e}");
     }
 
     #[test]

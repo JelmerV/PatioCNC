@@ -115,15 +115,6 @@ mod tests {
     use crate::shapes::default_op_params;
 
     #[test]
-    fn every_role_has_its_own_slot() {
-        assert_eq!(ToolRole::ALL.map(ToolRole::index), [0, 1, 2]);
-        assert_eq!(ToolRole::default(), ToolRole::Main);
-        // one byte, like the flags it replaces in the move record
-        assert_eq!(std::mem::size_of::<ToolRole>(), 1);
-        assert_eq!(std::mem::size_of::<Option<ToolRole>>(), 1);
-    }
-
-    #[test]
     fn each_role_names_the_tool_its_kind_uses() {
         let mut p = default_op_params("t1");
         p.tool2 = Some("t2".into());

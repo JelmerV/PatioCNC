@@ -71,3 +71,35 @@ fn the_read_back_description_comes_from_the_package() {
     assert_eq!(tx.read_back(Units::Metric), want);
     assert_eq!(tx.read_back(Units::Imperial), want);
 }
+
+/// The setup sheet's summary reads stop messages with its own copy of the parser (it may not call the post): the two must agree
+/// on every line every built-in post writes, and on the shapes a stop line can take.
+#[test]
+fn the_summary_reads_every_built_in_posts_stop_like_the_post() {
+    for &d in Dialect::ALL.iter() {
+        let p = builtin(d);
+        let lines = render_with(p, &test_program(p.caps())).lines;
+        let mut stops = 0;
+        for l in &lines {
+            assert_eq!(
+                crate::summary::stop_message(l),
+                stop_message(l),
+                "{d:?}: {l}"
+            );
+            stops += usize::from(stop_message(l).is_some());
+        }
+        assert!(stops > 0, "{d:?} writes an operator stop: {lines:?}");
+    }
+    for l in [
+        "M0",
+        "M0 ",
+        "M0 (msg)",
+        "M0 ; msg",
+        "M0 msg",
+        "M0 (unterminated",
+        "M0 ;",
+        "G0 X1",
+    ] {
+        assert_eq!(crate::summary::stop_message(l), stop_message(l), "{l}");
+    }
+}

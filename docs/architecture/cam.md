@@ -30,8 +30,10 @@ get wrong. What the replay needs from the project (where the work zero is, how a
 comment writes it) it works out itself; the move record it builds, like the generator, is plain data in `moves`. That plain data (the
 IR, `moves`, `role`, `motion` timing) and the readers themselves (`verify`, `replay`, `crosscheck`, the text side of `summary`) live in the
 `patio-verify` crate, which depends on nothing: neither core nor any external crate. Core keeps facades of the same names that add
-the app's language and the project adapter. `tests/independence.rs`
-reads the source of the readers and their core facades and fails on any path into `toolpath` or `post`, naming the line.
+the app's language and the project adapter. Two tests hold it:
+`tests/dependency_boundary.rs` checks from `cargo metadata` that `patio-verify` has no dependency of any kind and no build script,
+and that core depends on it by path; `tests/independence.rs` reads the crate's source and fails on any `patiocnc_core` path or any
+`#[path]` / `include!` of another file, and reads core's facades and fails on any path into `toolpath` or `post`, naming the line.
 
 
 ## Code layout

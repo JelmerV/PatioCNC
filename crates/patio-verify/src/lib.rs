@@ -12,10 +12,6 @@
 //! ```
 //!
 //! ```compile_fail,E0432
-//! use patiocnc_core::ProjectData;
-//! ```
-//!
-//! ```compile_fail,E0432
 //! use rhai;
 //! ```
 //!

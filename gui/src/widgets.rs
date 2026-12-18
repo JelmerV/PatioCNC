@@ -211,7 +211,7 @@ fn number_steps(ui: &Ui) -> [f64; 4] {
     ui.data(|d| d.get_temp(egui::Id::unique("number_steps")))
         .unwrap_or([1.0, 1.0, 50.0, 100.0])
 }
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)] // Standard numeric widget signature matching widgets::num_with
 #[track_caller]
 pub fn num_kind(
     ui: &mut Ui,
@@ -288,7 +288,7 @@ fn hold_steps_at(held: f64) -> u32 {
 
 /// A length field: `v` is in mm, the field shows and takes mm or inches as the Display units say. `lo`, `hi`, `speed` and `dec` are
 /// given for mm; in inches the field gets two more decimals (a thousandth of an inch is 0.0254 mm).
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)] // Standard numeric widget signature matching widgets::num_with
 #[track_caller]
 pub fn len(
     ui: &mut Ui,
@@ -415,7 +415,7 @@ pub const FIELD_W: f32 = 70.0;
 
 /// A right-aligned numeric field: click to type, or use its up/down step arrows.
 /// `speed` is retained for call compatibility; `dec` is the maximum decimals shown.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)] // Standard numeric widget signature matching widgets::num_with
 #[track_caller]
 pub fn num(
     ui: &mut Ui,

@@ -319,6 +319,8 @@ fn fields_section(
         };
     }
     let o = sec.show(ui);
+    // every arm above adds exactly one row, so the outputs follow `rows` in order
+    debug_assert_eq!(o.rows.len(), rows.len());
     for ((row, pick), r) in rows.iter().zip(picks).zip(&o.rows) {
         match row {
             Row::Length { f, mixed: true, .. } if r.changed => editing.push(*f),

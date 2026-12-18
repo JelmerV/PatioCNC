@@ -114,8 +114,9 @@ pub(super) fn custom_rows(
     }
     let out = s.show(ui);
     let mut changed = false;
-    for ((r, v), o) in rows.iter_mut().zip(vals).zip(&out.rows) {
+    for (r, v) in rows.iter_mut().zip(vals) {
         let (base, k) = (r.4, r.5);
+        let Some(o) = out.row(r.0) else { continue };
         if o.reset {
             *r.3 = None;
             changed = true;

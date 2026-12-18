@@ -301,8 +301,8 @@ fn the_summary_of_a_file_names_only_its_own_tool_and_operations() {
         "{c}"
     );
     assert!(
-        a.contains("Operation 1 runs 10 mm above the stock")
-            && c.contains("Operation 3 runs 10 mm above the stock"),
+        a.contains("Operation 1 runs lifted off the stock")
+            && c.contains("Operation 3 runs lifted off the stock"),
         "{a}\n{c}"
     );
 }

@@ -106,7 +106,7 @@ pub(super) fn new_emitter(
     let manual_spindle = caps.spindle == SpindleCtl::Manual;
     Em {
         ev: vec![],
-        cur: [ox, oy, data.job.initial_safe_z()],
+        cur: [ox, oy, data.job.safe],
         lf: None,
         time: 0.0,
         tc: 0.0,

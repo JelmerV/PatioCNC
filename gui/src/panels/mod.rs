@@ -852,7 +852,7 @@ impl ExportOps {
         for (id, name, tool, min, off, solo) in &self.rows {
             ui.horizontal(|ui| {
                 let tip = if *off {
-                    tr("Hidden in the 3D preview. Click to show it")
+                    tr("Hidden in the 3D preview only: it is still exported. Click to show it")
                 } else {
                     tr("Shown in the 3D preview. Click to hide it")
                 };

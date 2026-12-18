@@ -33,15 +33,18 @@ fn published(parts: &[PartOutput]) -> Vec<String> {
 
 /// The checks a generation of `d` makes with a warm `cache` (the cold run makes more): counted by cancelling at ever later checks.
 fn cancel_everywhere(name: &str, step: impl Fn(u64) -> u64) {
-    let d = project(name);
+    cancel_everywhere_in(name, &project(name), step);
+}
+
+fn cancel_everywhere_in(name: &str, d: &ProjectData, step: impl Fn(u64) -> u64) {
     let cold = published(
-        &generate_parts_cached(&d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap(),
+        &generate_parts_cached(d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap(),
     );
     let cache = Cache::new();
     let mut n = 1;
     let mut cancelled = 0;
     loop {
-        match generate_parts_cached(&d, Units::Metric, &cache, &Cancel::after_checks(n)) {
+        match generate_parts_cached(d, Units::Metric, &cache, &Cancel::after_checks(n)) {
             Err(GenError::Cancelled) => cancelled += 1,
             Err(GenError::Failed(e)) => panic!("{name}: cancelled at check {n}, it failed: {e}"),
             // the first attempt with more checks than the generation makes: it must publish what a cold run does
@@ -59,7 +62,7 @@ fn cancel_everywhere(name: &str, step: impl Fn(u64) -> u64) {
     }
     assert!(cancelled > 0, "{name}");
     // and once more from the same cache, without cancellation
-    let warm = generate_parts_cached(&d, Units::Metric, &cache, &Cancel::never()).unwrap();
+    let warm = generate_parts_cached(d, Units::Metric, &cache, &Cancel::never()).unwrap();
     assert_eq!(published(&warm), cold, "{name}");
 }
 
@@ -88,9 +91,138 @@ fn a_cancelled_profile_and_pocket_job_leaves_nothing_behind() {
     }
 }
 
+/// A pocket and its plug cut from a piece of its own: two parts, the piece's after the main one.
+fn plug_on_a_piece() -> ProjectData {
+    use patiocnc_core::shapes;
+    let mut f = shapes::blank_project();
+    let d = &mut f.data;
+    d.loops
+        .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
+    patiocnc_core::ids::normalize(d);
+    let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
+    assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
+    let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
+    let piece = patiocnc_core::pieces::default_piece(&d.stock);
+    shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+    f.data
+}
+
 #[test]
-fn a_cancelled_job_with_separate_pieces_leaves_nothing_behind() {
+fn a_cancelled_job_with_parts_leaves_nothing_behind() {
     cancel_everywhere("parts", spread);
+}
+
+#[test]
+fn a_cancelled_job_with_a_separate_piece_leaves_nothing_behind() {
+    let d = plug_on_a_piece();
+    let parts = generate_parts_cached(&d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap();
+    assert_eq!(parts.len(), 2, "the main part and the piece's");
+    cancel_everywhere_in("plug on a piece", &d, each);
+}
+
+/// A split export cancelled at any check returns `Cancelled` and writes no file; the next complete one is the cold one.
+#[test]
+fn a_cancelled_split_export_leaves_nothing_behind() {
+    use patiocnc_core::split::{generate_files_with, Split};
+    let d = project("two_ops_toolchange");
+    let files = |cache: &Cache, cancel: &Cancel| {
+        generate_files_with(
+            &d,
+            Units::Metric,
+            Split::PerOperation,
+            cache,
+            cancel,
+            &mut |_, _| {},
+        )
+        .map(|fs| {
+            fs.iter()
+                .map(|f| f.out.lines.join("\n"))
+                .collect::<Vec<_>>()
+        })
+    };
+    let cold = files(&Cache::new(), &Cancel::never()).unwrap();
+    assert!(cold.len() > 1);
+    let cache = Cache::new();
+    let mut n = 1;
+    loop {
+        match files(&cache, &Cancel::after_checks(n)) {
+            Err(GenError::Cancelled) => {}
+            Err(GenError::Failed(e)) => panic!("cancelled at check {n}, it failed: {e}"),
+            Ok(fs) => {
+                assert_eq!(fs, cold, "after {n} checks");
+                break;
+            }
+        }
+        assert!(n < 100_000, "never finished");
+        n += 1;
+    }
+    assert!(n > 1);
+}
+
+/// A post that sets the flag while the final text is read back (its second `read_back`: the emitter asks for one first): the check
+/// after the read-back stops the generation, which otherwise had nothing left to look at and would publish.
+struct CancelsOnReadBack {
+    inner: patiocnc_core::post::MachinePost,
+    cancel: Cancel,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+impl patiocnc_core::post::Post for CancelsOnReadBack {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+    fn caps(&self) -> &patiocnc_core::post::Caps {
+        self.inner.caps()
+    }
+    fn properties(&self) -> &[patiocnc_core::post::PropDef] {
+        self.inner.properties()
+    }
+    fn render(
+        &self,
+        prog: &patiocnc_core::program::Program,
+        ctx: &patiocnc_core::post::PostCtx,
+    ) -> Result<patiocnc_core::post::Rendered, patiocnc_core::post::PostError> {
+        self.inner.render(prog, ctx)
+    }
+    fn read_back(&self, units: Units) -> patiocnc_core::verify::ReadBack {
+        if self
+            .calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            >= 1
+        {
+            self.cancel.cancel();
+        }
+        self.inner.read_back(units)
+    }
+    fn writes_inches(&self) -> bool {
+        self.inner.writes_inches()
+    }
+}
+
+#[test]
+fn a_cancel_during_the_read_back_publishes_nothing() {
+    let d = project("two_ops_toolchange");
+    let m = d.machine.clone().unwrap_or_default();
+    let cancel = Cancel::new();
+    let post = CancelsOnReadBack {
+        inner: patiocnc_core::post::for_machine(&m).unwrap(),
+        cancel: cancel.clone(),
+        calls: Default::default(),
+    };
+    let r = patiocnc_core::toolpath::generate_cached_with(
+        &d,
+        Units::Metric,
+        &post,
+        &std::collections::BTreeMap::new(),
+        &Cache::new(),
+        &cancel,
+    );
+    assert!(matches!(r, Err(GenError::Cancelled)));
+    assert_eq!(
+        post.calls.load(std::sync::atomic::Ordering::Relaxed),
+        2,
+        "the emitter's and the final read-back"
+    );
 }
 
 #[test]

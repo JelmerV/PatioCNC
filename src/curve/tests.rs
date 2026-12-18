@@ -360,7 +360,7 @@ fn arc_to_cubics_bound_holds() {
     }
     let huge = (1.9 * PI / 4.0).tan();
     assert_eq!(
-        arc_to_cubics([1e5, 0.0], [-1e5, 1.0], huge, 1e-9),
+        arc_to_cubics([100.0, 0.0], [-100.0, 1e-3], huge, 1e-13),
         Err(CurveError::TooMuchWork)
     );
 }
@@ -576,6 +576,21 @@ fn cubic_evaluation_matches_bernstein_by_hand() {
         1e-12
     ));
     assert_eq!(s_curve().eval(1, 0.5), None);
+}
+
+#[test]
+fn length_and_arc_conversion_refuse_bad_input() {
+    let nan = Contour::new([0.0, 0.0]).cubic([f64::NAN, 1.0], [2.0, 2.0], [3.0, 0.0]);
+    assert_eq!(
+        nan.length(0.01),
+        Err(CurveError::NotFinite { seg: Some(0) })
+    );
+    assert!(arc_to_cubics([0.0, 0.0], [1.0, 0.0], f64::NAN, 0.01).is_err());
+    assert!(arc_to_cubics([0.0, 0.0], [0.0, 0.0], 1.0, 0.01).is_err());
+    assert_eq!(
+        CurveError::Degenerate { seg: 2 }.to_string(),
+        "segment 3 has no length"
+    );
 }
 
 #[test]

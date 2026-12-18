@@ -250,7 +250,7 @@ impl Contour {
         b
     }
 
-    /// Length within `tol_mm` (exact for lines and arcs). Each cubic piece's length lies between
+    /// Length within `tol_mm` (exact for lines and arcs); validates first. Each cubic piece's length lies between
     /// its chord and its control polygon; the piece with the widest bracket is halved until the
     /// summed half-brackets are within `tol_mm`. At most [`MAX_LEN_PIECES`] pieces in total are
     /// kept, else [`CurveError::TooMuchWork`]: the work is bounded whatever the tolerance or the
@@ -259,6 +259,7 @@ impl Contour {
         if !(tol_mm.is_finite() && tol_mm > 0.0) {
             return Err(CurveError::BadTolerance);
         }
+        self.validate()?;
         let mut exact = 0.0;
         let mut heap = BinaryHeap::new();
         let mut slack = 0.0;
@@ -408,6 +409,7 @@ pub fn arc_to_cubics(from: Pt, to: Pt, b: f64, tol_mm: f64) -> Result<(Vec<Seg>,
     if !(tol_mm.is_finite() && tol_mm > 0.0) {
         return Err(CurveError::BadTolerance);
     }
+    Contour::new(from).arc(to, b).validate()?;
     let g = arc_geom(from, to, b);
     let mut n = ((g.sweep.abs() / FRAC_PI_2).ceil() as usize).max(1);
     while g.radius * arc_cubic_rel_err(g.sweep / n as f64) > tol_mm {

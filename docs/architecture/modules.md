@@ -35,7 +35,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | Module | Job |
 |---|---|
 | `clip` | Polygon booleans and offsets on integer points (`i_overlay`). |
-| `curve` | Native line, circular arc and cubic Bézier contours in millimetres: validation, evaluation, split, reverse, transforms (arcs become bounded cubics under a non-uniform scale), bounds, length and area. Not stored or machined yet ([native curves](../plans/native-curves.md), CV1a). |
+| `curve` | Native line, circular arc and cubic Bézier contours in millimetres: validation, evaluation, split, reverse, transforms (arcs become bounded cubics under a non-uniform scale), bounds, length and area; certified lowering to a polyline and once to the µm grid (`Contour::lower`, `Contour::from_kernel`). Not stored or machined yet ([native curves](../plans/native-curves.md), CV1a–CV1b). |
 | `shapes::linked` | Saved linked features (Tile Fill, Linked Offset, Fillet and Inlay): resolving, refreshing after edits, refusing outdated ones at generation. |
 | `shapes::tile_fill` | Repeats a preset or custom master tile across a boundary minus keep-outs. |
 | `shapes::LinkedOffset` | Resolves an inset or outset from the current drawing by stable source ID. |

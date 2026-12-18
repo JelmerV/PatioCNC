@@ -13,14 +13,19 @@
 //!   positive in the Y-up frame. The centre and radius are derived, never stored.
 //! - A closed contour's last segment ends exactly (bitwise) on `start`; [`Contour::close`] makes it
 //!   so. Closure is checked by [`Contour::validate`], never assumed.
+//! - `bounds`, `signed_area` and `eval` assume a validated contour: on invalid input they
+//!   terminate but may return non-finite or partial results. `length`, `split`, `transformed`
+//!   and `lower` validate and refuse.
 //! - Nodes are addressed by index: node 0 is `start`, node `i` is the end of segment `i - 1`. A
 //!   closed contour has `segs.len()` nodes (its last end is node 0), an open one `segs.len() + 1`.
 
+mod lower;
 mod ops;
 #[cfg(test)]
 mod tests;
 
-pub use ops::{arc_to_cubics, Affine, Remap, Transformed};
+pub use lower::{LowerError, LowerLimits, Lowered, QUANT_ERR_MM};
+pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
 
 /// A point or vector in millimetres.
 pub type Pt = [f64; 2];
@@ -95,9 +100,43 @@ pub enum CurveError {
     BadParam,
     /// A transform that collapses the plane (zero or near-zero determinant) or is not finite.
     SingularMap,
+    /// A flat coordinate list with an odd number of values.
+    OddCoordinates,
     /// Work limit reached (subdivision depth or piece count): refused, never a coarse result.
     TooMuchWork,
 }
+
+impl std::fmt::Display for CurveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let at =
+            |seg: &Option<usize>| seg.map_or(String::new(), |i| format!(" (segment {})", i + 1));
+        match self {
+            CurveError::Empty => write!(f, "the contour has no segments"),
+            CurveError::NotFinite { seg } => write!(f, "a coordinate is not a number{}", at(seg)),
+            CurveError::OutOfRange { seg } => {
+                write!(f, "geometry is outside the supported range{}", at(seg))
+            }
+            CurveError::Degenerate { seg } => write!(f, "segment {} has no length", seg + 1),
+            CurveError::BulgeTooSmall { seg } => write!(
+                f,
+                "segment {} is a straight line written as an arc",
+                seg + 1
+            ),
+            CurveError::BulgeTooLarge { seg } => {
+                write!(f, "segment {} is an arc of nearly a full turn", seg + 1)
+            }
+            CurveError::NotClosed => write!(f, "the contour does not end where it starts"),
+            CurveError::BadTolerance => write!(f, "the tolerance must be a positive number"),
+            CurveError::NoSuchSeg => write!(f, "no such segment"),
+            CurveError::BadParam => write!(f, "the split position must lie inside the segment"),
+            CurveError::SingularMap => write!(f, "the transform flattens the drawing"),
+            CurveError::OddCoordinates => write!(f, "a point is missing its Y coordinate"),
+            CurveError::TooMuchWork => write!(f, "the curve needs more work than the limit allows"),
+        }
+    }
+}
+
+impl std::error::Error for CurveError {}
 
 /// The circle an arc segment lies on.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -160,7 +199,9 @@ impl Contour {
     }
 
     /// Mark closed. The last segment's end must already equal `start` to within [`MIN_LEN_MM`];
-    /// it is then snapped bitwise onto `start`. Otherwise [`CurveError::NotClosed`].
+    /// it is then snapped bitwise onto `start`. Otherwise [`CurveError::NotClosed`]. Moving an
+    /// arc's end moves its circle by up to `|bulge| / 4` times the snap (about 0.0005 mm at
+    /// [`MAX_BULGE`]): callers closing near-full arcs should end them exactly.
     pub fn close(mut self) -> Result<Self, CurveError> {
         let start = self.start;
         let last = self.segs.last_mut().ok_or(CurveError::Empty)?;
@@ -264,7 +305,8 @@ impl Contour {
         Some(seg_eval(self.seg_from(i), self.segs.get(i)?, t))
     }
 
-    /// Derivative with respect to `t` on segment `i` (not normalized).
+    /// Derivative with respect to `t` on segment `i` (not normalized). Unlike [`eval`](Self::eval)
+    /// it does not clamp arcs: past an arc's ends it is the derivative of the extended circle.
     pub fn deriv(&self, i: usize, t: f64) -> Option<Pt> {
         Some(seg_deriv(self.seg_from(i), self.segs.get(i)?, t))
     }

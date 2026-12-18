@@ -22,8 +22,13 @@ Base: `sprint/native-curves` after #233 (Ext 9a/9b from `main`), so this builds 
   unitless, tan(sweep/4), positive counter-clockwise in the Y-up frame (CV1a's `Seg::Arc`).
 - **Exact numbers.** Coordinates are written as the shortest text that reads back as the same `f64`, and serde_json's
   `float_roundtrip` feature makes reading exact too. So a saved contour reads back bit for bit, and its derived points with
-  it, whatever decimals an importer or a transform left.
-  Every way a shape is deserialized (project file, recovery snapshot, clipboard, history) goes through the same check.
+  it, whatever decimals an importer or a transform left. The feature changes how every number in every file is read, so a
+  float that the old parser read one step off is now read as the file has it. Two gallery projects save differently from
+  before because of this, each now matching its own file (`cutting-board`: a `size` of `…813`, not `…811`;
+  `relief-from-shapes`: an `rc` of `10.799999999999999`, not `10.8`). This is intended. With the feature on in both builds,
+  all 38 repository projects save byte-identically, and no golden file changed.
+  Every way a shape is deserialized (a project file or a recovery snapshot; the clipboard holds artwork and history lives
+  in memory) goes through the same check.
   So the derived points cannot be stale on arrival, and an invalid shape cannot get past it.
 - **Refused on read:**
   - `cv` together with `pts`, or with any of the four hints;
@@ -41,7 +46,7 @@ Base: `sprint/native-curves` after #233 (Ext 9a/9b from `main`), so this builds 
   a shape (top-level or in a Part) holds current native geometry, otherwise 2, as before. `save_project` and the recovery
   writer apply the same rule (`native::written_version`) to whatever they write; a recovery snapshot's project also passes
   through `save_project` and `load_project` on read. A native project is lifted to 3, a plain one stamped 3 is written as
-  2, and older versions pass through. New projects start at 2. A file without native geometry is byte-identical to before.
+  2, and older versions pass through. New projects start at 2. A file without native geometry is written as before, apart from the exact reading of numbers above.
 - **Older builds.** A build before CV2a refuses a format 3 file as a newer version's, and a recovery snapshot is stamped
   the same way. An older build's recovery scan skips a snapshot it cannot read without saying so: it offers nothing rather
   than a project without its curves.
@@ -98,3 +103,82 @@ Two tests are re-pinned on purpose:
   through `LoopWireRef` with `cv` and `ce`. The value lives in memory only, for continuous edits, and is never saved. The
   operation key (`OpKey`) and every saved fingerprint (fitted joints, relief inputs, and linked features, which hash the
   JSON text) are unchanged.
+
+## Increment 2: transforms and expansion keep native geometry
+
+Base: increment 1 (`1eb242c`).
+
+### What it does
+
+- **`LoopData::transform_native`.** It maps a native shape's contour by an affine map (CV1b's `Contour::transformed`),
+  derives its points again at 0.005 mm and keeps it native. Lines and cubics map exactly; arcs stay arcs under a
+  similarity (move, rotate, mirror, uniform scale). A non-uniform scale turns each arc into cubics within
+  `TRANSFORM_TOL_MM` (0.001 mm) and adds the error made to the shape's bound `ce`. A bound already spent is multiplied by
+  the map's largest stretch first, since a scale magnifies an earlier approximation with the shape. A mirror reverses a closed contour, as it
+  reverses a polyline's points, so its direction (and climb or conventional milling) stays the same.
+- **Every transform primitive uses it:** `shapes::translate`, `rotate_about`, `mirror_x`, `mirror_y`, `scale_about`, and
+  `parts::shape_world` and `shape_local`. So do all their callers: move, rotate, mirror, mirror copy, scale and fit to box,
+  array copies (`arrays::place`), Part instance placement and the expansion for cutting and display (`expand`), and
+  editing a Part in place. A mirrored start point is measured again on the new points, as for a polyline. A mirrored
+  closed shape without a chosen start begins where its first node went; a mirrored polyline begins at its last point's
+  image. Both are valid starts; increment 3's start remapping and any later golden diff should expect the difference.
+- **When a map cannot keep it native** (singular, out of range, too many points), the shape's points are mapped instead and
+  it becomes a polyline, as in increment 1. A scale to zero gets there, and so does any map that takes the contour out of
+  the coordinate range.
+  Increment 3's commands say so before they commit.
+- **Points are always derived, never mapped.** A transformed shape's points are those its contour derives, so a project
+  cuts the same after it is saved and opened again. Mapping the points instead is not possible within the budget: derived
+  points already use it (0.0053–0.0057 mm after rounding to the µm grid), and every rigid map would add up to 0.0007 mm.
+- **Cost.** The display expansion of arrays and Part instances asks for every copy each frame. Two things keep it close to
+  a polyline's:
+  - `derive_pts` keeps, per thread, the points of contours it has lowered, keyed by the contour's exact bits, up to
+    2,000,000 numbers (16 MB) of keys and points together. A hit returns what lowering would and is charged to the load
+    budget the same way.
+  - The stale-geometry fingerprint hashes one step per coordinate, not per byte.
+
+  Measured on this host (release, `for_display`, 10 circles of 20–110 mm radius, 2,476 points in all, in a 10 × 10 array
+  with mirrored columns, so 990 copies; median of 7):
+
+  | Shapes | First frame | Later frames |
+  |---|---|---|
+  | legacy | 2.6 ms | 2.6 ms |
+  | native, before the cache and the faster fingerprint | 25.7 ms | 25.7 ms |
+  | native | 12.8 ms | 4.2 ms |
+
+  An array whose copies hold more than the cache keeps is lowered again every frame.
+
+### From the increment 1 review
+
+- Budget charges count points as `LowerLimits` does (the points lowered, and a closed contour's closing point), so a
+  shape is refused at the same budget whether its points are cached or lowered afresh (tested).
+- A test checks that a panic inside a budget scope leaves the thread's budget as it was.
+- The arbitrary-decimals test now includes numbers that read back one step off without `float_roundtrip`, and 5,000
+  random ones.
+- The exact reading of numbers changes how two gallery projects save; this is recorded under increment 1.
+- Shapes are deserialized from a project file and a recovery copy only: the clipboard holds artwork and history lives in
+  memory. The module notes now say so.
+
+### Not in this increment
+
+- A save does not yet check the total of derived points, so a project duplicated in memory past `MAX_LOAD_POINTS` would
+  save a file that does not open, and the recovery writer's read-back check runs outside a budget. Increment 3, whose
+  commands create native shapes, adds the check before any authoring is shown.
+- Expanded copies are not counted against a budget. An array of up to 10,000 cells multiplies a shape's points, as it
+  does for a polyline; with native geometry a smaller file can ask for it (up to `MAX_LOAD_POINTS` derived points, which
+  as a polyline would take a file of about 60 MB). Bounding expansion belongs with CV3a, which cuts from contours.
+- Typed commands for native editing, undo records for them, tab and start remapping by arclength, linked refresh and the
+  pre-commit indication of destructive conversion: increment 3. Manual tabs follow transforms as before (by position).
+- Point edits, corner rounding, offset, boolean combine and the other writers in CV0's inventory still make a polyline,
+  through `make_polygon` or the stale-geometry guard.
+
+### Tests
+
+`model::native::tests::transform`:
+- move, 90° rotation about a point and uniform scale give the exactly mapped contour; arcs stay arcs; no bound spent;
+- a mirror in x and in y keeps the direction of a closed shape, and its start point;
+- a non-uniform scale turns arcs into cubics and spends at most 0.001 mm of the bound; a further scale spends nothing more;
+- a scale to zero makes a polyline;
+- Part instances (plain, turned, mirrored, mirrored and turned) place the contour natively and `shape_local` brings it back;
+- array copies, including mirrored columns, are native and keep direction.
+
+All legacy tests pass unchanged: a shape without native geometry takes the same path as before.

@@ -5,24 +5,29 @@
 //! is the compact `cv` field, `{"s":[x,y],"g":[["L",x,y],["A",x,y,bulge],["C",x1,y1,x2,y2,x,y]]}`, with open or closed in
 //! `c` as for every shape, and **no** `pts`: the points every consumer reads today are derived by certified lowering at
 //! [`DERIVE_TOL_MM`] whenever the shape is read or its geometry set. A legacy shape (no `cv`) is read and written exactly as
-//! before. Every deserialization path (project file, recovery, clipboard, history) goes through [`LoopWire`], so derived
-//! points can never be stale on arrival.
+//! before. Every deserialization of a shape (a project file, a recovery copy) goes through [`LoopWire`], so derived points
+//! can never be stale on arrival.
 //!
 //! A shape whose points were changed by an edit that does not know native geometry is no longer what its contour says:
 //! [`LoopData::native`] then answers `None`, and writing it saves its points as a legacy shape. The contour is never saved
 //! stale.
 use super::{is_false, operation_ids, FingerSpec, LoopData};
-use crate::curve::{Contour, LowerError, LowerLimits, Seg};
+use crate::curve::{Affine, Contour, LowerError, LowerLimits, Seg};
 use crate::i18n;
 use crate::ids::{LayerId, ObjectId, OperationId};
 use serde::de::{self, SeqAccess, Visitor};
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 
 /// The tolerance (mm, Hausdorff) a native shape's points are derived at: the source stage's share of the default 0.02 mm job
 /// accuracy (CV0's stage budget), approved with the CV2a schema.
 pub const DERIVE_TOL_MM: f64 = 0.005;
+
+/// The tolerance (mm) an arc is approximated within when a non-uniform map (a scale with different x and y factors) turns it
+/// into cubics. The error made is added to the shape's bound `ce`.
+pub const TRANSFORM_TOL_MM: f64 = 0.001;
 
 /// The project format version a file holding native geometry is written in; a file without any stays version 2.
 pub const NATIVE_VERSION: u32 = 3;
@@ -112,18 +117,71 @@ impl std::fmt::Display for NativeError {
 
 impl std::error::Error for NativeError {}
 
-/// A 64-bit FNV-1a fingerprint of a point list, to tell whether points still are the ones derived from a contour.
+/// A 64-bit fingerprint of a point list, to tell whether points still are the ones derived from a contour: FNV-1a over whole
+/// coordinates (one step per number, not per byte, as it runs on every transform), with a final mix.
 fn fingerprint(pts: &[i64]) -> u64 {
-    pts.iter().fold(0xcbf2_9ce4_8422_2325, |h, v| {
-        v.to_le_bytes()
-            .iter()
-            .fold(h, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
-    })
+    let h = pts.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, v| {
+        (h ^ (*v as u64))
+            .wrapping_mul(0x0100_0000_01b3)
+            .rotate_left(29)
+    });
+    (h ^ pts.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+}
+
+/// Most numbers (derived coordinates and key words together) [`derive_pts`] keeps per thread for contours it has already
+/// lowered: 16 MB.
+const CACHE_WORDS: usize = 2_000_000;
+
+/// Points already derived on this thread, by the exact contour (its bits): the display expansion of arrays and Part
+/// instances asks for the same copies every frame. A hit returns what lowering would, so it changes no result.
+#[derive(Default)]
+struct Derived {
+    map: HashMap<Vec<u64>, (usize, Vec<i64>)>,
+    words: usize,
+}
+
+thread_local! {
+    static DERIVED: RefCell<Derived> = RefCell::new(Derived::default());
+}
+
+/// The exact contour as bits: closure, start, then each segment's kind and numbers.
+fn contour_key(c: &Contour) -> Vec<u64> {
+    let mut k = Vec::with_capacity(3 + 7 * c.segs.len());
+    k.push(u64::from(c.closed));
+    k.extend(c.start.map(f64::to_bits));
+    for s in &c.segs {
+        let (tag, nums): (u64, &[f64]) = match s {
+            Seg::Line { to } => (0, to),
+            Seg::Arc { to, bulge } => (1, &[to[0], to[1], *bulge]),
+            Seg::Cubic { c1, c2, to } => (2, &[c1[0], c1[1], c2[0], c2[1], to[0], to[1]]),
+        };
+        k.push(tag);
+        k.extend(nums.iter().map(|v| v.to_bits()));
+    }
+    k
+}
+
+/// Take `cost` lowered points from the [`with_point_budget`] scope, if there is one: refused when it has fewer left.
+fn charge(cost: usize) -> Result<(), NativeError> {
+    match BUDGET.with(Cell::get) {
+        Some(b) if cost > b => Err(NativeError::TooManyPoints),
+        Some(b) => {
+            BUDGET.with(|c| c.set(Some(b - cost)));
+            Ok(())
+        }
+        None => Ok(()),
+    }
 }
 
 /// The points of `c` at [`DERIVE_TOL_MM`], on the 1/1000 mm grid: at most [`MAX_SHAPE_POINTS`], and inside a
-/// [`with_point_budget`] scope at most what it has left, which they are taken from.
+/// [`with_point_budget`] scope at most what it has left, which they are taken from. They are counted as `LowerLimits`
+/// counts them: the points lowered before rounding merges any, and a closed contour's closing point.
 pub fn derive_pts(c: &Contour) -> Result<Vec<i64>, NativeError> {
+    let key = contour_key(c);
+    if let Some((cost, pts)) = DERIVED.with(|d| d.borrow().map.get(&key).cloned()) {
+        charge(cost)?;
+        return Ok(pts);
+    }
     let left = BUDGET.with(Cell::get);
     let max_points = left.map_or(MAX_SHAPE_POINTS, |b| b.min(MAX_SHAPE_POINTS));
     let lowered = c
@@ -132,13 +190,29 @@ pub fn derive_pts(c: &Contour) -> Result<Vec<i64>, NativeError> {
             LowerError::TooMuchWork => NativeError::TooManyPoints,
             e => NativeError::Geometry(e.to_string()),
         })?;
+    let cost = lowered.pts.len() + usize::from(c.closed);
     let (pts, _) = lowered
         .to_kernel()
         .map_err(|e| NativeError::Geometry(e.to_string()))?;
-    if let Some(b) = left {
-        BUDGET.with(|c| c.set(Some(b.saturating_sub(pts.len() / 2))));
+    charge(cost)?;
+    let words = key.len() + pts.len();
+    if words <= CACHE_WORDS / 8 {
+        DERIVED.with(|d| {
+            let mut d = d.borrow_mut();
+            if d.words + words > CACHE_WORDS {
+                d.map.clear();
+                d.words = 0;
+            }
+            d.words += words;
+            d.map.insert(key, (cost, pts.clone()));
+        });
     }
     Ok(pts)
+}
+
+/// The affine map `x' = a x + c y + e`, `y' = b x + d y + f` (mm), for [`LoopData::transform_native`].
+pub fn affine(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) -> Affine {
+    Affine { a, b, c, d, e, f }
 }
 
 /// Native geometry kept on a shape: the contour, the accumulated approximation bound and the fingerprint of the points derived
@@ -205,6 +279,31 @@ impl LoopData {
         });
         self.pts = pts;
         Ok(())
+    }
+
+    /// Map a native shape by `m` (mm), keeping it native: its contour is transformed (CV1b's `Contour::transformed`), its
+    /// points are derived again, and an arc a non-uniform map turns into cubics adds its error to the bound `ce`. With
+    /// `keep_direction`, a closed contour that a reflection turned round is reversed, as a mirror keeps a polyline's direction.
+    /// Returns false, changing nothing, when the shape is not native or the map cannot keep it so (singular, out of range,
+    /// too many points): the caller then maps its points, which makes it a polyline.
+    pub fn transform_native(&mut self, m: &Affine, keep_direction: bool) -> bool {
+        let Some(n) = self.native() else {
+            return false;
+        };
+        let Ok((t, _)) = n.contour.transformed(m, TRANSFORM_TOL_MM) else {
+            return false;
+        };
+        let mut c = t.contour;
+        if keep_direction && c.closed && m.det() < 0.0 {
+            c = c.reversed().0;
+        }
+        // what was spent before is stretched with the shape; a conversion made now adds its own error
+        let before = n.ce.map(|e| e * m.max_scale());
+        let ce = match (before, t.converted_arcs) {
+            (ce, 0) => ce,
+            (ce, _) => Some(ce.unwrap_or(0.0) + t.max_err_mm),
+        };
+        self.set_native(c, ce).is_ok()
     }
 
     /// Drop native geometry, keeping the current points as a legacy shape: the deliberate conversion to a polyline.

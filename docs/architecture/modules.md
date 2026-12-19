@@ -3,6 +3,21 @@
 Where to look, one line per module. A module's tests are in `<module>/tests.rs` or at the end of its file. Each module's own
 doc comment (`//!` at the top of the file) is the authority on what it does; [document and geometry](document.md) and [CAM and machine safety](cam.md) hold the cross-module contracts.
 
+## Independent verification crate (`crates/patio-verify/src/`)
+
+Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` (`cargo metadata --no-deps`: no dependency of any kind, no build script) and `tests/independence.rs` (source lint), with `compile_fail` doctests in `lib.rs` as examples. `patiocnc-core` re-exports these items at their existing paths ([independence rule](cam.md#from-a-project-to-a-file)).
+
+| Module | Job |
+|---|---|
+| `units`, `role` | Neutral `Units` enum (`Metric`/`Imperial`) and `ToolRole` slot enum (`Main`/`Second`/`Detail`). |
+| `moves`, `motion` | Plain move record (`Move`) and acceleration-aware retiming (`Motion`, `Rates`, `retime`, `retime_until`, `cap_speed`). |
+| `program` | Neutral IR between generator and post (`Program`, `Event`, `Meta`, `Xyz`, `ArcTo`, `ToolRef`, `ToolUse`, `NumberFrom`, `CommentKind`, `DwellWhy`). |
+| `text` | Minimal `Translator` trait and pure-`std` `English` default (`ENGLISH`), so reader diagnostics localize in `patiocnc-core` without coupling `patio-verify` to `i18n`. |
+| `verify` | Independent final G-code parser, hazard detection, and ATC sequence verification (`read_with`, `read_until_with`, `trace_with`, `hazards_with`, `ReadBack`, `AtcCheck`, `Dwell`). |
+| `crosscheck` | Order-based motion cross-check comparing `verify` facts against `Program` events (`Checker`, `Tol`, `ON_CIRCLE`), never using the post's source map. |
+| `replay` | Independent 3D replay from final G-code text plus neutral `ReplayContext` (`StockFrame`, `OpTools`, `replay_with_context`, `Replay`, `Kind`). |
+| `summary` | Pure read-side G-code text inspection (`TextSummary`, `inspect_text`, `inspect_text_until`, `stop_message`, `stock_comment_at`, `strip_number`, `duration`). |
+
 ## Core crate (`src/`)
 
 **Project data and editing**

@@ -41,8 +41,12 @@ impl App {
             .filter(|l| self.doc.selection().contains(&l.id))
             .flat_map(|l| d.cut_by(l))
             .collect();
-        let scroll =
-            ui.data_mut(|x| x.remove_temp::<OperationId>(egui::Id::unique("op_scroll_target")));
+        let scroll = ui.data_mut(|x| {
+            let key = egui::Id::unique("op_scroll_target");
+            let id = x.get_temp::<OperationId>(key);
+            x.remove::<OperationId>(key);
+            id
+        });
         let mut pending = None;
         let footer = ui.text_style_height(&TextStyle::Small) + ui.spacing().item_spacing.y;
         egui::ScrollArea::vertical()

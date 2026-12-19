@@ -6,6 +6,7 @@ mod depth;
 mod floor;
 mod graph;
 mod medial;
+mod native;
 mod route;
 mod simplify;
 mod stock;
@@ -15,6 +16,7 @@ use audit::stickout_check;
 #[cfg(test)]
 use audit::validate_emitted_move_segments;
 pub(in crate::toolpath) use audit::validate_emitted_moves;
+pub(super) use native::region as native_region;
 use std::sync::Arc;
 
 use super::super::geom::{clean_paths, off_raw, path_f, S};
@@ -352,7 +354,12 @@ impl Strategy for VCarve {
             GenError::internal(format!("internal: Op {}: no V-carve settings", k + 1))
         })?;
         let geo = &setup.geo;
-        let region = &setup.region;
+        // native shapes are read again finer, with the cone kept that reading's bound and the rounding from their walls (CV3d)
+        let native = native::region(&input.shapes, cancel)?;
+        let (region, margin) = match &native {
+            Some((r, m)) => (r, native::margin(*m, imp, geo.cone.then_some(geo.tn))),
+            None => (&setup.region, medial::MARGIN),
+        };
         let ctx = &setup.ctx;
         let (dia, so, depth) = (setup.tool.dia, setup.tool.so, setup.depth);
 
@@ -381,7 +388,7 @@ impl Strategy for VCarve {
         }
         let sv = (dia * so / 100.0 * 0.25).min(0.3).max(0.05);
         // Rough from the top down, then finish the slopes and any floor the end mill could not reach.
-        let boundary = Boundary::new(region);
+        let boundary = Boundary::new(region).with_margin(margin);
         if let Some(fd) = vc.flat {
             if fd < zmax - 1e-9 {
                 zmax = fd;
@@ -547,6 +554,7 @@ impl Strategy for VCarve {
                 geo,
                 zmax,
                 keep_floor_connections,
+                margin,
                 cancel,
             )?
         } else {

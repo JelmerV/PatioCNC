@@ -27,7 +27,7 @@ native arcs.
 
   The rings inside the first keep the legacy thinning: they are a stepover or more from any wall, and thinning them finer
   only cost points. Chamfer walls go through the same Profile offsets (`mk_jobs_cancel`), so a native Chamfer's walls are finer
-  too. V-carve clearing and Inlay keep the legacy kernel (CV3d).
+  too. V-carve clearing and Inlay kept the legacy kernel here; CV3d gave Inlay the kernel share.
 - **Mixed selections.** One native shape in an operation is enough: its kernel then applies to the operation's legacy
   shapes as well. `kern` is the tolerance the native shapes were read at (the motion share). It equals the kernel share
   because the four shares are equal (CV0).
@@ -211,7 +211,7 @@ row and golden is identical.
 - **The native slot is cut exact.** In mm with arcs on, outside and pocket are now 0.000000 (the pocket left 0.005048 on the
   wall), as on the line. The harness asserts ≤ 0.001 mm for those rows, which the parent fails.
 - **Shorter programs.** With arcs off a restored arc is written as even chords at the motion share. The native slot outside
-  falls from 506 to 289 lines, and the circle outside from 432 to 351. The cut is the same or closer (circle outside gouge
+  falls from 506 to 289 lines, and the circle outside from 432 to 353. The cut is the same or closer (circle outside gouge
   0.0076 → 0.0060).
 - On the line the DXF slot's figures are the same; its inch programs changed in their text: the on-line ramp is now a helix,
   and a feed that went nowhere before the first arc is dropped. The metric on-line slot is byte-identical. The native circle

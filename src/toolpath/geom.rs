@@ -26,9 +26,6 @@ pub(super) fn off_lean(region: &[Path], d: f64) -> Vec<Path> {
 pub(super) fn clean_paths(o: &[Path]) -> Vec<Path> {
     clip::thin(o, S * 0.02)
 }
-pub(super) fn off(region: &[Path], d: f64) -> Vec<Path> {
-    clean_paths(&off_raw(region, d))
-}
 
 /// How a wall is offset and thinned for an operation (CV3c). Legacy: [`off_raw`]'s 0.01 mm round joins and [`clean_paths`]'
 /// 0.02 mm thinning, as always. For an operation that cuts native shapes, the kernel share `k` of the job accuracy (mm): the
@@ -67,7 +64,7 @@ impl Kernel {
     pub(super) fn clean(&self, o: &[Path]) -> Vec<Path> {
         clip::thin(o, self.thin)
     }
-    /// [`off`] with these joins and thinning.
+    /// An offset by `d` (µm) with these joins, thinned at this thinning.
     pub(super) fn off(&self, region: &[Path], d: f64) -> Vec<Path> {
         self.clean(&self.off_raw(region, d))
     }

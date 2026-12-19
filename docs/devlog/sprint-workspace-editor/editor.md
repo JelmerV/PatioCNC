@@ -115,3 +115,7 @@ Simplify and Fillet, the point conversion warning, the Arrange guard on Rotate, 
 and accurate start-point prerequisites. Local checks through clippy passed before stopping the
 superseded run. #242 is a main sync into native curves. Its only conflict resolutions are outside
 the workspace contract. Rechecked #226 and #242 before adding the start-point helper.
+
+Correction 1 also addresses the Linux GUI failures on 9cbd7ffb. Tab stays in side panels.
+The negative-coordinate test points below the stock again. The old Edit points dialog checks
+move to the dock test for Done and Apply. All 23 focused checks passed locally before commit.

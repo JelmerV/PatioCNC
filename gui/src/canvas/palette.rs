@@ -271,8 +271,6 @@ impl App {
                 });
             });
         crate::tour::note(&ctx, "tools", rail.response.rect);
-        crate::csd::allow_tab(&ctx, row.response.rect);
-        crate::csd::allow_tab(&ctx, rail.response.rect);
         (row.response.rect, rail.response.rect)
     }
 
@@ -361,50 +359,68 @@ impl App {
     }
 
     fn modify_actions(&mut self, ui: &mut Ui) {
-        let actions = patiocnc_core::tools::REGISTRY
-            .iter()
-            .filter_map(|t| {
-                let d = t.descriptor();
-                Some((d, d.button?, crate::icons::of_tool(d.id)?))
-            })
-            .collect::<Vec<_>>();
-        let count = actions.len() + 1;
-        let slots = visible_actions(ui.available_width(), count);
-        let mut draw = |ui: &mut Ui, index: usize| {
-            if let Some((d, tip, icon)) = actions.get(index) {
-                let open = self.tools.host.is_open(d.id);
-                let why = self.shape_tool_why(d);
-                let r = crate::icons::icon_button_why(ui, *icon, open, why.as_deref(), tr(tip));
-                if r.clicked() {
-                    self.toggle_tool_window(crate::app::ToolWin::Shape(d.id));
-                    self.tools.host.anchor = Some(r.rect);
-                } else if open {
-                    self.tools.host.anchor = Some(r.rect);
-                }
-                r.clicked()
+        use crate::app::actions::ActionId::{Align, Array, Combine, Corners, Offset};
+        use crate::app::ToolWin;
+
+        let ids = [Combine, Align, Corners, Offset, Array];
+        let labels = ids.map(|id| match action(id).tool {
+            Some(_) if id == Corners => tr("Fillet"),
+            Some(d) => tr(d.title),
+            None => tr("Array and copy"),
+        });
+        let (slots, spare) = visible_actions(ui, &labels);
+        // Keep familiar icons when they fit without costing an action its place.
+        let icon_size = crate::theme::button::SMALL;
+        let gap = ui.spacing().item_spacing.x;
+        let icons = slots == ids.len() && spare >= (icon_size + gap) * slots as f32;
+        for (&id, label) in ids[..slots].iter().zip(labels) {
+            let a = action(id);
+            let (win, icon, tip) = match a.tool {
+                Some(d) => (ToolWin::Shape(d.id), crate::icons::of_tool(d.id), tr(d.button.unwrap_or(d.title))),
+                None => (ToolWin::Array, Some(Icon::Array), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")),
+            };
+            let open = self.tool_window_open(win);
+            let why = (a.why)(self);
+            let button = if let Some(icon) = icon.filter(|_| icons) {
+                let symbol = egui::Atom::paint(Vec2::splat(icon_size), move |ui, args| {
+                    crate::icons::paint_icon(
+                        ui.painter(),
+                        icon,
+                        args.rect.center(),
+                        args.fallback_text_color,
+                        crate::theme::icon::SMALL,
+                    );
+                });
+                egui::Button::new((symbol, label)).gap(gap)
             } else {
-                let clicked=crate::icons::icon_button_why(
-                    ui,Icon::Array,self.tool_window_open(crate::app::ToolWin::Array),
-                    patiocnc_core::why::selection(self.doc.data(), self.doc.selection()).map(tr),
-                    tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line"),
-                ).clicked();
-                if clicked {
-                    self.toggle_tool_window(crate::app::ToolWin::Array);
+                egui::Button::new(label)
+            };
+            let r = ui
+                .add_enabled(why.is_none(), button.selected(open))
+                .on_disabled_hover_text(why.unwrap_or_default())
+                .on_hover_text(tip);
+            if r.clicked() {
+                if open {
+                    self.close_tool_windows();
+                } else {
+                    self.run_action(ui.ctx(), id);
                 }
-                clicked
             }
-        };
-        for index in 0..slots {
-            draw(ui, index);
+            if id == Align && self.tool_window_open(win) {
+                self.tools.host.anchor = Some(r.rect);
+            }
         }
-        if slots < count {
-            crate::csd::overflow(ui, |ui| {
-                for index in slots..count {
-                    if draw(ui, index) {
-                        ui.close();
-                    }
+        let hidden = &ids[slots..];
+        if !hidden.is_empty() {
+            let more = crate::csd::overflow(ui, |ui| {
+                for &id in hidden {
+                    self.menu_item(ui, id);
                 }
             });
+            // A menu item vanishes on click. Anchor Align to the persistent button instead.
+            if hidden.contains(&Align) && self.tools.host.is_open(patiocnc_core::tools::align::ID) {
+                self.tools.host.anchor = Some(more);
+            }
         }
     }
 
@@ -417,6 +433,7 @@ impl App {
             .map(|o| o.id);
         let start = crate::startpt::target_with_reason(self);
         let labels = [tr("Place tabs"), tr("Start point")];
+        let (slots, _) = visible_actions(ui, &labels);
         let mut draw = |ui: &mut Ui, index: usize| {
             let button = egui::Button::new(labels[index]);
             if index == 0 {
@@ -443,14 +460,12 @@ impl App {
             }
             false
         };
-        let mut index = 0;
-        while index < 2 && ui.available_width() >= crate::panels::tw(ui, labels[index]) + 64. {
+        for index in 0..slots {
             draw(ui, index);
-            index += 1;
         }
-        if index < 2 {
+        if slots < labels.len() {
             crate::csd::overflow(ui, |ui| {
-                for k in index..2 {
+                for k in slots..labels.len() {
                     if draw(ui, k) {
                         ui.close();
                     }
@@ -469,14 +484,24 @@ fn caption(ui: &mut Ui, title: &str, width: f32) {
 }
 
 /// Keep the longest prefix that fits, reserving room for overflow only if needed.
-fn visible_actions(width: f32, count: usize) -> usize {
-    let slot = crate::theme::button::LARGE + 4.;
-    if width >= slot * count as f32 {
-        count
-    } else {
-        ((width - 32.).max(0.) / slot) as usize
+fn visible_actions(ui: &Ui, labels: &[&str]) -> (usize, f32) {
+    let mut remaining = ui.available_width();
+    let gap = ui.spacing().item_spacing.x;
+    for (i, label) in labels.iter().enumerate() {
+        let width = crate::csd::text_w(ui, label).ceil() + 2. * ui.spacing().button_padding.x;
+        let reserve = if i + 1 == labels.len() {
+            0.
+        } else {
+            gap + crate::theme::button::LARGE
+        };
+        if width + reserve > remaining {
+            return (i, remaining);
+        }
+        remaining -= width + gap;
     }
+    (labels.len(), remaining + gap)
 }
+
 /// The right-click menu of the selection: the commands used most while shapes are selected, the same names as in the menus.
 /// Commands that do not apply are left out, not greyed.
 /// Where a menu opened at `at` goes so that all of it stays inside the drawing area (the room the side panels and the bars leave, where

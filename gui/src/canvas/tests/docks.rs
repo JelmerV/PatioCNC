@@ -184,6 +184,7 @@ fn operations_without_arrange_never_offers_a_rotation_field() {
         .add_loop(shapes::new_rect([20., 20.], [120., 80.], 0., None));
     let id = r.app.doc.data().loops[0].id;
     r.app.doc.set_selection([id].into_iter().collect());
+    r.settle(); // Let the canvas register this selection before entering Rotate.
     r.app.canvas.rotate_mode = true;
     r.settle();
     assert!(r.label("Rotate").is_some());
@@ -231,6 +232,8 @@ fn simplify_only_previews_while_open_and_leaves_fillets_visible_to_the_canvas() 
     let snapshot = r.app.doc.file().clone();
     r.click(r.overflow.expect("point options"));
     assert_eq!(r.app.canvas.ghost.owner, "simplify");
+    assert!(r.label("Apply").is_some());
+    assert!(r.label("Done").is_some());
     r.click(r.overflow.expect("point options"));
     assert!(r.app.canvas.ghost.owner.is_empty());
     r.click(r.label("Fillet").expect("point action"));
@@ -241,4 +244,36 @@ fn simplify_only_previews_while_open_and_leaves_fillets_visible_to_the_canvas() 
     r.settle();
     assert_eq!(r.app.canvas.ghost.owner, corners::ID.0);
     assert_eq!(r.app.doc.file(), &snapshot);
+}
+
+#[test]
+fn modify_actions_keep_words_in_the_row_and_the_overflow_menu() {
+    let mut r = Rig::new(1200., 1.);
+    for label in [
+        "Combine shapes",
+        "Align",
+        "Fillet",
+        "Offset",
+        "Array and copy",
+    ] {
+        assert!(
+            r.label(label).is_some_and(|p| p.y < r.drawing.top()),
+            "{label}"
+        );
+    }
+    assert!(r.overflow.is_none());
+    r.app
+        .add_loop(shapes::new_rect([20., 20.], [120., 80.], 0., None));
+    let id = r.app.doc.data().loops[0].id;
+    r.app.doc.set_selection([id].into_iter().collect());
+    r.width = 560.;
+    r.settle();
+    let before = r.drawing;
+    r.click(r.overflow.expect("narrow window has an overflow button"));
+    r.click(
+        r.label("Array and copy…")
+            .expect("labelled overflow action"),
+    );
+    assert!(r.app.tool_window_open(crate::app::ToolWin::Array));
+    assert_eq!(r.drawing, before);
 }

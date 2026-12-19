@@ -470,7 +470,6 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             all_sel(a);
             a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::corners::ID));
         }),
-        ("edit points", |a| first_shape(a)),
         ("fillet on points", |a| {
             first_shape(a);
             a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::corners::ID));
@@ -879,7 +878,6 @@ fn tool_windows_have_the_agreed_buttons() {
         ("offset", &["Apply", "Close"]),
         ("array", &["Apply", "Close"]),
         ("fillet", &["Apply", "Close"]),
-        ("edit points", &["Apply", "Close"]),
         ("fillet on points", &["Apply", "Close"]),
     ];
     let mut problems = vec![];

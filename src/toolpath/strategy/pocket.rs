@@ -180,6 +180,7 @@ fn prepare_rest(
         slow: 0.0,
         troch: None,
         corners: None,
+        kern: None,
     };
     let jobs = mk_jobs_cancel(&rctx, &area, &[], &[], rt.dia / 2.0, cancel)?;
     if jobs.is_empty() {

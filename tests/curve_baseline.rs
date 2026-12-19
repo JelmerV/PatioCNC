@@ -411,6 +411,11 @@ fn report(name: &str, src: f64, d: &ProjectData, side: Side, r: &Reference) {
             // Loose: a gross regression, not the target.
             assert!(row.gouge < 0.05, "{name}: gouge {:.4} mm", row.gouge);
             assert!(row.excess < 0.25, "{name}: excess {:.4} mm", row.excess);
+            // CV3: a native shape is cut within the default job accuracy (0.02 mm), in every row (CVD3).
+            if name.contains("native") {
+                assert!(row.gouge <= 0.02, "{name}: gouge {:.4} mm", row.gouge);
+                assert!(row.excess <= 0.02, "{name}: excess {:.4} mm", row.excess);
+            }
         }
     }
 }
@@ -434,6 +439,21 @@ fn drawn_circle_profiles_and_pocket() {
     report("drawn circle r25 inside", src, &d, Side::Inside, &r);
     report("drawn circle r25 pocket", src, &d, Side::Pocket, &r);
     report("drawn circle r25 on line", src, &d, Side::Online, &r);
+    // CV3: the same circle as a native contour of two half arcs, stored directly (CV0 allows it until drawing makes them)
+    let c = patiocnc_core::curve::Contour::new([75.0, 50.0])
+        .arc([25.0, 50.0], 1.0)
+        .arc([75.0, 50.0], 1.0)
+        .close()
+        .expect("a circle");
+    let mut l =
+        shapes::new_poly(&[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], true, None).expect("a shape");
+    l.set_native(c, None).expect("native");
+    let d = with_loops(vec![l]);
+    let src = source_error(&d, &r);
+    report("native circle r25 outside", src, &d, Side::Outside, &r);
+    report("native circle r25 inside", src, &d, Side::Inside, &r);
+    report("native circle r25 pocket", src, &d, Side::Pocket, &r);
+    report("native circle r25 on line", src, &d, Side::Online, &r);
 }
 
 #[test]

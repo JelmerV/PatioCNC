@@ -1,6 +1,6 @@
 //! Profile (outside, inside, on line) and shared wall-finishing job construction and emission.
 use super::super::dressup::{corner_relief, corner_slow, Role};
-use super::super::geom::{off, S};
+use super::super::geom::S;
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{
     apply_starts, assign_manual_tabs, finish_pass, mk_jobs_cancel, no_toolpath_reason, run_jobs,
@@ -104,7 +104,8 @@ pub(super) fn prepare_jobs(
             );
         } else {
             fin = if kind == OpKind::Pocket {
-                off(region, -rm * S)
+                super::super::geom::Kernel::of(ctx.kern)
+                    .off(region, -rm * S)
                     .into_iter()
                     .map(|p| Job {
                         p,
@@ -386,7 +387,7 @@ impl Strategy for Profile {
         if ready.kind == OpKind::Online {
             // on the line the tool centre follows the drawing: its arcs are cut as the arcs they are (after the corner
             // slowdown, whose changed feeds end a run)
-            crate::toolpath::native_arcs::apply(&mut path, from, &input.shapes);
+            crate::toolpath::native_arcs::apply(&mut path, from, &input.shapes, cancel)?;
         }
         Ok(Planned {
             path,

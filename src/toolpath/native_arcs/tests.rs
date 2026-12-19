@@ -17,6 +17,11 @@ fn cut(x: f64, y: f64, feed: f64) -> Item {
     ))
 }
 
+/// [`super::restore`] that is never cancelled.
+fn restore(items: &mut Vec<Item>, from: [f64; 3], circles: &[Circle], tol: f64) -> usize {
+    super::restore(items, from, circles, tol, &Cancel::new()).expect("not cancelled")
+}
+
 fn circle(c: [f64; 2], r: f64, a0: f64, sweep: f64) -> Circle {
     Circle {
         c,
@@ -313,4 +318,48 @@ fn a_job_of_points_only_is_never_asked_for_its_accuracy() {
     let mut set = legacy.clone();
     set.job.acc = Some(0.02);
     assert!(crate::toolpath::accuracy::opted_in(&set));
+}
+
+/// CV3c: a drawing of thousands of holes. The grid finds the one circle a run lies on (the same arc as with that circle alone),
+/// a circle filed as too big for the grid is still tried, and a cancelled restore stops.
+#[test]
+fn many_circles_match_through_the_grid_and_cancel_stops() {
+    let mut many: Vec<Circle> = (0..6400)
+        .map(|i| {
+            circle(
+                [(i % 80) as f64 * 12.0, (i / 80) as f64 * 12.0],
+                5.0,
+                0.0,
+                TAU - 1e-3,
+            )
+        })
+        .collect();
+    // one circle around them all, filed among the big ones
+    many.push(circle([480.0, 480.0], 700.0, 0.0, TAU - 1e-3));
+    for c in [many[4321].clone(), many[6400].clone()] {
+        let p = on_circle(c.c, c.r, 0.0, TAU / 4096.0, 300);
+        // first a zig-zag over the holes that lies on no circle (every move of it tries the circles near it), then the run
+        let mut items: Vec<Item> = (0..20_000)
+            .map(|k| cut(k as f64 * 0.048, if k % 2 == 0 { 0.5 } else { 1.5 }, 1000.0))
+            .collect();
+        items.push(cut(p[0][0], p[0][1], 500.0));
+        items.extend(p[1..].iter().map(|q| cut(q[0], q[1], 1000.0)));
+        let (mut alone, mut all) = (items.clone(), items);
+        let from = [0.0, 1.5, -1.0];
+        assert_eq!(
+            restore(&mut alone, from, std::slice::from_ref(&c), 0.005),
+            1
+        );
+        assert_eq!(restore(&mut all, from, &many, 0.005), 1);
+        assert_eq!(arcs_of(&all), arcs_of(&alone));
+    }
+    let c = &many[10];
+    let p = on_circle(c.c, c.r, 0.0, TAU / 64.0, 20);
+    let mut items: Vec<Item> = p[1..].iter().map(|q| cut(q[0], q[1], 1000.0)).collect();
+    let cancel = Cancel::new();
+    cancel.cancel();
+    assert!(matches!(
+        super::restore(&mut items, [p[0][0], p[0][1], -1.0], &many, 0.005, &cancel),
+        Err(GenError::Cancelled)
+    ));
 }

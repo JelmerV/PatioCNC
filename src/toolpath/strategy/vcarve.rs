@@ -423,7 +423,7 @@ impl Strategy for VCarve {
                         }
                         let zs: Vec<f64> = (1..=nz).map(|i| -zmax * (i as f64 / nz as f64)).collect();
                         let mut rctx = OpCtx { kind: OpKind::Pocket, dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: cut.dir != CutDir::Conventional, helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: Vec::new(),
-                            tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None, corners: None };
+                            tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None, corners: None, kern: None };
                         let radius = rt.dia / 2.0;
                         let wall_stock = mill.wall_stock;
                         let mut layers = Vec::new();

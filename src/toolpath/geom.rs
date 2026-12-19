@@ -30,6 +30,48 @@ pub(super) fn off(region: &[Path], d: f64) -> Vec<Path> {
     clean_paths(&off_raw(region, d))
 }
 
+/// How a wall is offset and thinned for an operation (CV3c). Legacy: [`off_raw`]'s 0.01 mm round joins and [`clean_paths`]'
+/// 0.02 mm thinning, as always. For an operation that cuts native shapes, the kernel share `k` of the job accuracy (mm): the
+/// joins and the thinning each get half of what the µm grid leaves of it (`QUANT_ERR_MM`), so the three together stay within
+/// `k`; never finer than [`LEAN_TOL`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Kernel {
+    /// Round-join tolerance, µm.
+    join: f64,
+    /// Thinning tolerance, µm.
+    thin: f64,
+}
+
+impl Kernel {
+    pub(super) fn of(kern: Option<f64>) -> Self {
+        match kern {
+            None => Kernel {
+                join: S * 0.01,
+                thin: S * 0.02,
+            },
+            Some(k) => {
+                let half = (S * (k - crate::curve::QUANT_ERR_MM) / 2.0).max(LEAN_TOL);
+                Kernel {
+                    join: half,
+                    thin: half,
+                }
+            }
+        }
+    }
+    /// [`off_raw`] with these joins.
+    pub(super) fn off_raw(&self, region: &[Path], d: f64) -> Vec<Path> {
+        clip::offset(region, d, self.join)
+    }
+    /// [`clean_paths`] at this thinning.
+    pub(super) fn clean(&self, o: &[Path]) -> Vec<Path> {
+        clip::thin(o, self.thin)
+    }
+    /// [`off`] with these joins and thinning.
+    pub(super) fn off(&self, region: &[Path], d: f64) -> Vec<Path> {
+        self.clean(&self.off_raw(region, d))
+    }
+}
+
 pub(super) fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {
     (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)
 }
@@ -207,3 +249,6 @@ pub(super) fn narrowest_width(region: &[Path], max_dia: f64) -> f64 {
     }
     2.0 * lo
 }
+
+#[cfg(test)]
+mod tests;

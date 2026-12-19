@@ -6,7 +6,7 @@ use super::dressup::{
 };
 use super::geom::{
     clean_paths, component_of, dist2, group_by_component, inside_eo, narrowest_width,
-    nearest_on_ring, nearest_order, off, off_lean, off_raw, path_f, S,
+    nearest_on_ring, nearest_order, off_lean, path_f, S,
 };
 use super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::{num, to_fixed, tool_label};
@@ -59,6 +59,9 @@ pub(super) struct OpCtx {
     pub(super) troch: Option<(f64, f64)>,
     /// Corner relief style (dogbone or T-bone) on wall cuts; `None` = round.
     pub(super) corners: Option<CornerRelief>,
+    /// The kernel share of the job accuracy (mm) when the operation cuts native shapes (CV3c): a wall's offset joins and
+    /// thinning keep within it (`geom::Kernel`). `None`: the legacy 0.01 mm joins and 0.02 mm thinning, unchanged.
+    pub(super) kern: Option<f64>,
 }
 
 impl OpCtx {
@@ -116,14 +119,15 @@ pub(super) fn mk_jobs_cancel(
         }
         OpKind::Pocket => {
             let st2 = c.dia * c.so / 100.0 * S;
-            let mut cur = off_raw(region, -r);
+            let kern = super::geom::Kernel::of(c.kern);
+            let mut cur = kern.off_raw(region, -r);
             // trochoidal: the ring along the wall is where the tool is buried in the full width of the slot, so that ring is cut as loops (moved in
             // by the loop radius so the loops just reach the wall); the rings inside it are plain, as they only take a light stepover. A plain ring
             // along the wall goes last, for the scallops the loops leave and the corners. A pocket too narrow for the loops is cut with plain rings.
             if let Some((rl, _)) = c.troch {
                 let first = off_lean(&cur, -rl * S);
                 if !first.is_empty() {
-                    for p in clean_paths(&cur) {
+                    for p in kern.clean(&cur) {
                         jb.push(Job {
                             p,
                             closed: true,
@@ -203,7 +207,7 @@ pub(super) fn mk_jobs_cancel(
                 } else {
                     cur.clone()
                 };
-                let q = clean_paths(if shown.is_empty() { &cur } else { &shown });
+                let q = kern.clean(if shown.is_empty() { &cur } else { &shown });
                 if q.is_empty() {
                     break;
                 }
@@ -228,7 +232,7 @@ pub(super) fn mk_jobs_cancel(
         }
         _ => {
             let inside = c.kind != OpKind::Outside;
-            let mut q = off(region, if inside { -r } else { r });
+            let mut q = super::geom::Kernel::of(c.kern).off(region, if inside { -r } else { r });
             // Holes first, then ascending size, so a part is never freed before its holes are cut.
             q.sort_by(|a, b| {
                 let (aa, ab) = (clip::area(a), clip::area(b));

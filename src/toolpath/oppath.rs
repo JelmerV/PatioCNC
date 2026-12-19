@@ -188,8 +188,9 @@ pub struct OpPath {
 #[derive(Debug, Clone)]
 pub enum Item {
     Move(Seg),
-    /// An exact circular cut. Boxed, so that `Item` stays compact: only true circles make these (Bore's holes, and the native arcs
-    /// an on-line Profile or a Draw follows: `toolpath::native_arcs`).
+    /// An exact circular cut. Boxed, so that `Item` stays compact: only true circles make these (Bore's holes, and through
+    /// `toolpath::native_arcs` the native arcs an on-line Profile or a Draw follows and the concentric arcs of a native shape's
+    /// Profile or Pocket walls).
     Arc(Box<ArcSeg>),
     Comment {
         kind: CommentKind,

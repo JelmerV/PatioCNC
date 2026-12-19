@@ -100,16 +100,6 @@ pub(super) fn circles(shapes: &[Contour]) -> Option<(Vec<Circle>, f64)> {
     (!out.is_empty() && tol.is_finite()).then_some((out, tol))
 }
 
-/// A straight XY cut (`MoveKind::Cut`) at the height it starts at: its end, feed, pass, kind and lap.
-fn flat_cut(it: &Item, cur: [f64; 3]) -> Option<([f64; 2], f64, u32, MoveKind, bool)> {
-    let Item::Move(s) = it else { return None };
-    if s.rapid || s.kind != MoveKind::Cut || s.z().is_some_and(|z| z != cur[2]) {
-        return None;
-    }
-    let to = [s.x().unwrap_or(cur[0]), s.y().unwrap_or(cur[1])];
-    Some((to, s.feed, s.pass, s.kind, s.lap))
-}
-
 /// A straight cut along the wall (`MoveKind::Cut`, or `Ramp` descending along it), flat or sloping: its end, the height at its
 /// end, feed, pass, kind and lap.
 fn any_cut(it: &Item, cur: [f64; 3]) -> Option<([f64; 2], f64, f64, u32, MoveKind, bool)> {
@@ -119,6 +109,15 @@ fn any_cut(it: &Item, cur: [f64; 3]) -> Option<([f64; 2], f64, f64, u32, MoveKin
     }
     let to = [s.x().unwrap_or(cur[0]), s.y().unwrap_or(cur[1])];
     Some((to, s.z().unwrap_or(cur[2]), s.feed, s.pass, s.kind, s.lap))
+}
+
+/// A feed move that goes nowhere from `cur`: not rapid, and X, Y and Z (where given) where the tool already is.
+fn still_feed(it: &Item, cur: [f64; 3]) -> bool {
+    let Item::Move(s) = it else { return false };
+    !s.rapid
+        && s.x().is_none_or(|x| x == cur[0])
+        && s.y().is_none_or(|y| y == cur[1])
+        && s.z().is_none_or(|z| z == cur[2])
 }
 
 /// Where the tool is after `it`, from `cur`.
@@ -313,11 +312,16 @@ pub(super) fn restore(
         // counted per step, not per item: a run moves `i` by its length and could skip every multiple
         cancel.check_every(step, 256)?;
         step += 1;
-        // a cut that does not move, right before a run (the first cut after a plunge, there only to set the feed): the arc writes
-        // its own feed, and a line with no motion between the plunge and the arc is one the independent cross-check cannot pair
-        let still = flat_cut(&items[i], cur).is_some_and(|(q, ..)| q == [cur[0], cur[1]]);
-        if still && run_at(&items[i + 1..], cur, circles, &grid, tol, sag).is_some() {
-            i += 1;
+        // feeds that do not move, right before a run (the first cut after a plunge, the start of a ramp or what a lead-in
+        // leaves, there only to set the feed): the arc writes its own feed, and a line with no motion before the arc is one the
+        // independent cross-check cannot pair. Any kind: a ramp's or a plunge's still feed is the same line.
+        // (after a lead-in there may be two: a plunge to the height the tool is at, then a cut to where it is)
+        let mut k = i;
+        while k < items.len() && still_feed(&items[k], cur) {
+            k += 1;
+        }
+        if k > i && run_at(&items[k..], cur, circles, &grid, tol, sag).is_some() {
+            i = k;
             continue;
         }
         if let Some((n, arc)) = run_at(&items[i..], cur, circles, &grid, tol, sag) {

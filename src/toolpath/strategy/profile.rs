@@ -61,7 +61,8 @@ fn wall_r(geo: &ToolGeo, rr: f64, depth: f64) -> f64 {
 }
 
 /// The distances (mm) a Profile or Pocket offsets its shapes by for its walls, for [`native_arcs::apply_walls`]: the tool's
-/// radius at each depth of a tapered tool, or the wall radius and, with stock left on the walls, that plus the stock.
+/// radius at each depth when the walls follow a tapered tool pass by pass (`by_pass`; no finishing stock applies then), else
+/// the wall radius and, with stock left on the walls, that plus the stock.
 pub(super) fn wall_dists(
     wall: &WallSettings,
     geo: &ToolGeo,

@@ -181,48 +181,55 @@ row and golden is identical.
 
 | Fixture | Units | Arcs | Parent gouge | Parent excess | Parent lines | Gouge | Excess | Lines |
 |---|---|---|---|---|---|---|---|---|
-| native circle r25 outside | mm | off | 0.007559 | 0.000371 | 432 | 0.005965 | -0.000011 | 352 |
-| native circle r25 outside | mm | on | 0.005938 | -0.000245 | 228 | 0.005938 | -0.000245 | 188 |
-| native circle r25 outside | inch | off | 0.008294 | 0.001424 | 432 | 0.006899 | 0.000967 | 352 |
-| native circle r25 outside | inch | on | 0.005229 | 0.000404 | 229 | 0.005229 | 0.000404 | 188 |
-| native circle r25 inside | mm | off | 0.000218 | 0.006033 | 334 | -0.000288 | 0.006152 | 316 |
-| native circle r25 inside | mm | on | 0.000222 | 0.005307 | 180 | -0.000797 | 0.005000 | 170 |
-| native circle r25 inside | inch | off | 0.001306 | 0.006906 | 334 | 0.000727 | 0.007173 | 316 |
-| native circle r25 inside | inch | on | 0.000540 | 0.006040 | 180 | -0.000962 | 0.006040 | 170 |
-| native circle r25 pocket | mm | off | 0.000218 | 0.006025 | 947 | -0.000288 | 0.006151 | 929 |
-| native circle r25 pocket | mm | on | 0.000222 | 0.005299 | 221 | -0.000797 | 0.004988 | 211 |
-| native circle r25 pocket | inch | off | 0.001306 | 0.006906 | 947 | 0.000727 | 0.007173 | 929 |
-| native circle r25 pocket | inch | on | 0.000540 | 0.006028 | 221 | -0.000962 | 0.006028 | 211 |
-| native circle r25 on line | mm | off | 0.005262 | 0.005259 | 335 | 0.005262 | 0.005259 | 336 |
-| native circle r25 on line | mm | on | 0.005058 | 0.005059 | 179 | 0.005058 | 0.005059 | 180 |
-| native circle r25 on line | inch | off | 0.006146 | 0.006146 | 335 | 0.006146 | 0.006146 | 336 |
-| native circle r25 on line | inch | on | 0.004109 | 0.004107 | 179 | 0.004109 | 0.004107 | 180 |
-| DXF slot (native) outside | mm | off | 0.005613 | 0.000094 | 506 | 0.005435 | 0.000641 | 290 |
-| DXF slot (native) outside | mm | on | 0.001000 | -0.000000 | 266 | 0.000000 | 0.000000 | 158 |
-| DXF slot (native) outside | inch | off | 0.006437 | 0.001222 | 506 | 0.006154 | 0.001327 | 290 |
-| DXF slot (native) outside | inch | on | -0.000808 | 0.001097 | 266 | -0.000808 | 0.001097 | 158 |
-| DXF slot (native) pocket | mm | off | 0.000000 | 0.005816 | 497 | 0.000575 | 0.004903 | 477 |
-| DXF slot (native) pocket | mm | on | 0.000060 | 0.005048 | 176 | 0.000063 | 0.000000 | 166 |
-| DXF slot (native) pocket | inch | off | 0.001026 | 0.006742 | 497 | 0.001645 | 0.006045 | 477 |
-| DXF slot (native) pocket | inch | on | -0.000303 | 0.005297 | 178 | -0.000863 | 0.001180 | 168 |
+| native circle r25 outside | mm | off | 0.007559 | 0.000371 | 432 | 0.005965 | -0.000011 | 351 |
+| native circle r25 outside | mm | on | 0.005938 | -0.000245 | 228 | 0.005938 | -0.000245 | 187 |
+| native circle r25 outside | inch | off | 0.008294 | 0.001424 | 432 | 0.006899 | 0.000967 | 351 |
+| native circle r25 outside | inch | on | 0.005229 | 0.000404 | 229 | 0.005229 | 0.000404 | 187 |
+| native circle r25 inside | mm | off | 0.000218 | 0.006033 | 334 | -0.000288 | 0.006152 | 315 |
+| native circle r25 inside | mm | on | 0.000222 | 0.005307 | 180 | -0.000797 | 0.005000 | 169 |
+| native circle r25 inside | inch | off | 0.001306 | 0.006906 | 334 | 0.000727 | 0.007173 | 315 |
+| native circle r25 inside | inch | on | 0.000540 | 0.006040 | 180 | -0.000962 | 0.006040 | 169 |
+| native circle r25 pocket | mm | off | 0.000218 | 0.006025 | 947 | -0.000288 | 0.006151 | 928 |
+| native circle r25 pocket | mm | on | 0.000222 | 0.005299 | 221 | -0.000797 | 0.004988 | 210 |
+| native circle r25 pocket | inch | off | 0.001306 | 0.006906 | 947 | 0.000727 | 0.007173 | 928 |
+| native circle r25 pocket | inch | on | 0.000540 | 0.006028 | 221 | -0.000962 | 0.006028 | 210 |
+| native circle r25 on line | mm | off | 0.005262 | 0.005259 | 335 | 0.005262 | 0.005259 | 335 |
+| native circle r25 on line | mm | on | 0.005058 | 0.005059 | 179 | 0.005058 | 0.005059 | 179 |
+| native circle r25 on line | inch | off | 0.006146 | 0.006146 | 335 | 0.006146 | 0.006146 | 335 |
+| native circle r25 on line | inch | on | 0.004109 | 0.004107 | 179 | 0.004109 | 0.004107 | 179 |
+| DXF slot (native) outside | mm | off | 0.005613 | 0.000094 | 506 | 0.005435 | 0.000641 | 289 |
+| DXF slot (native) outside | mm | on | 0.001000 | -0.000000 | 266 | 0.000000 | 0.000000 | 157 |
+| DXF slot (native) outside | inch | off | 0.006437 | 0.001222 | 506 | 0.006154 | 0.001327 | 289 |
+| DXF slot (native) outside | inch | on | -0.000808 | 0.001097 | 266 | -0.000808 | 0.001097 | 157 |
+| DXF slot (native) pocket | mm | off | 0.000000 | 0.005816 | 497 | 0.000575 | 0.004903 | 476 |
+| DXF slot (native) pocket | mm | on | 0.000060 | 0.005048 | 176 | 0.000063 | 0.000000 | 165 |
+| DXF slot (native) pocket | inch | off | 0.001026 | 0.006742 | 497 | 0.001645 | 0.006045 | 476 |
+| DXF slot (native) pocket | inch | on | -0.000303 | 0.005297 | 178 | -0.000863 | 0.001180 | 167 |
 | DXF slot (native) on line | inch | off | 0.006071 | 0.006061 | 266 | 0.006071 | 0.006061 | 266 |
 | DXF slot (native) on line | inch | on | 0.003680 | 0.003679 | 146 | 0.003680 | 0.003679 | 146 |
 
 - **The native slot is cut exact.** In mm with arcs on, outside and pocket are now 0.000000 (the pocket left 0.005048 on the
   wall), as on the line. The harness asserts ≤ 0.001 mm for those rows, which the parent fails.
 - **Shorter programs.** With arcs off a restored arc is written as even chords at the motion share. The native slot outside
-  falls from 506 to 290 lines, and the circle outside from 432 to 352. The cut is the same or closer (circle outside gouge
+  falls from 506 to 289 lines, and the circle outside from 432 to 351. The cut is the same or closer (circle outside gouge
   0.0076 → 0.0060).
-- The DXF slot's inch rows on the line changed only in their text (same figures and line count): the on-line ramp is now a
-  helix. The metric on-line slot is byte-identical.
-- **Open: the native circle with arcs on.** Every built-in post lacks helical arcs, so the ramp down a circular wall stays
-  chords at the motion share. The circle rows with arcs on therefore stay about 0.005 mm off (outside gouge 0.0059, inside
-  and pocket wall 0.0050), while the flat levelling lap is two exact arcs. The legacy drawn circle reaches 0.0003 mm only
-  because it stores dense points (0.0006 mm). The approved rule for circle rows with arcs on (no worse than the drawn
-  circle's baseline + 0.0005) applies to drawn circles, which stay legacy until CV2d. Before CV2d draws native circles, this
-  needs a decision: helical arcs in the built-in posts (it also changes Bore's legacy output and is not machine-validated),
-  finer chords for native helices (more lines), or a rule for native circles of within the motion share. It is with the
-  maintainer.
+- On the line the figures are the same. The native circle's programs and the DXF slot's inch programs changed in their text:
+  the on-line ramp is now a helix, and a feed that went nowhere before the first arc is dropped. The metric on-line slot is
+  byte-identical.
+- **The native circle with arcs on.** Every built-in post lacks helical arcs, so the ramp down a circular wall stays chords at
+  the motion share. The circle rows with arcs on therefore stay about 0.005 mm off (outside gouge 0.0059, inside and pocket
+  wall 0.0050), while the flat levelling lap is two exact arcs. The legacy drawn circle reaches 0.0003 mm only because it
+  stores dense points (0.0006 mm). The maintainer decided on 19 December 2026
+  ([recorded decisions](../../plans/native-curves.md#recorded-decisions)): for native circles the arcs-on rows need only be
+  within the motion share; the "baseline + 0.0005" rule stays for legacy drawn circles. All native circle rows meet that.
+- **Review cycle 1.** Export was refused for a native Outside or Inside with a lead, arcs on, and for every native helix on a
+  post that writes helical arcs: a feed that went nowhere stood before the first arc (after a lead-in, a plunge to the
+  current height and then a cut to the current point; at a ramp's start, the ramp's own first point), and the independent
+  cross-check could not pair it. CV3b dropped one such line only when it was a flat cut. Now every feed that goes nowhere,
+  of any kind, right before a run is dropped (`still_feed`); the arc writes its own feed. `tests/native_walls.rs` exports a
+  native circle (r 25 and 6) Outside and Inside with a lead in mm and inch on the built-in post, and on line, Outside,
+  Inside and Pocket on a helical post (as `tests/bore.rs` builds it), each replayed independently; both tests fail without
+  the fix. A ramp's helix takes its slope from its first chord: a short first chord only ends a run sooner.
 
 ### Latency
 
@@ -258,3 +265,4 @@ session). Legacy jobs only; every workload writes identical moves and bytes, cac
   - Outside, Inside and Pocket of the native slot are cut with arcs about the drawn centres, in mm and inch, and a slot of
     points gets none.
 - `tests/curve_baseline.rs`: the native slot in mm with arcs on within 0.001 mm in every operation.
+- `tests/native_walls.rs`: exports with a lead and on a helical post (review cycle 1).

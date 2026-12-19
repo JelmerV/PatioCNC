@@ -6,6 +6,8 @@ use crate::opkind::OpKind;
 use crate::program::Event;
 use crate::toolpath::oppath::{arc_points_within, Seg, ARC_CHORD_TOL};
 
+mod walls;
+
 fn cut(x: f64, y: f64, feed: f64) -> Item {
     Item::Move(Seg::new(
         false,
@@ -19,7 +21,7 @@ fn cut(x: f64, y: f64, feed: f64) -> Item {
 
 /// [`super::restore`] that is never cancelled.
 fn restore(items: &mut Vec<Item>, from: [f64; 3], circles: &[Circle], tol: f64) -> usize {
-    super::restore(items, from, circles, tol, &Cancel::new()).expect("not cancelled")
+    super::restore(items, from, circles, tol, tol, &Cancel::new()).expect("not cancelled")
 }
 
 fn circle(c: [f64; 2], r: f64, a0: f64, sweep: f64) -> Circle {
@@ -74,6 +76,35 @@ fn a_run_of_chords_on_a_drawn_arc_becomes_that_arc() {
             (c.c, p[60], ccw, 0.005, 1000.0)
         );
     }
+}
+
+#[test]
+fn a_full_lap_ends_on_its_arc_and_a_lone_chord_stays_straight() {
+    // a run stops short of a whole turn: the lap's last chord goes on along the arc just made, so it becomes an arc too
+    let c = circle([10.0, 5.0], 15.0, 0.0, TAU);
+    let p = on_circle(c.c, c.r, 0.0, TAU / 256.0, 256);
+    let mut items: Vec<Item> = p[1..].iter().map(|q| cut(q[0], q[1], 1000.0)).collect();
+    let made = restore(
+        &mut items,
+        [p[0][0], p[0][1], -1.0],
+        std::slice::from_ref(&c),
+        0.005,
+    );
+    assert_eq!(made, 2);
+    assert!(items.iter().all(|i| matches!(i, Item::Arc(_))), "{items:?}");
+    assert_eq!(arcs_of(&items)[1].to, p[256]);
+    // the same chord on its own, with no arc before it, is not taken for the circle
+    let mut lone = vec![cut(p[256][0], p[256][1], 1000.0)];
+    assert_eq!(
+        restore(
+            &mut lone,
+            [p[255][0], p[255][1], -1.0],
+            std::slice::from_ref(&c),
+            0.005
+        ),
+        0
+    );
+    assert!(matches!(lone[0], Item::Move(_)));
 }
 
 #[test]
@@ -206,8 +237,7 @@ fn on_line_profile_cuts_a_native_slot_with_its_exact_arcs() {
     // a shape of points only gets no planned arcs (the post's fitter still may), and arcs off writes none
     assert!(arc_centres(&slot_job(OpKind::Online, false, true), Units::Metric).is_empty());
     assert!(arc_centres(&slot_job(OpKind::Online, true, false), Units::Metric).is_empty());
-    // only on the line: an outside profile follows an offset, not the drawing
-    assert!(arc_centres(&slot_job(OpKind::Outside, true, true), Units::Metric).is_empty());
+    // compensated walls: `tests/walls.rs`
 }
 
 #[test]
@@ -359,7 +389,14 @@ fn many_circles_match_through_the_grid_and_cancel_stops() {
     let cancel = Cancel::new();
     cancel.cancel();
     assert!(matches!(
-        super::restore(&mut items, [p[0][0], p[0][1], -1.0], &many, 0.005, &cancel),
+        super::restore(
+            &mut items,
+            [p[0][0], p[0][1], -1.0],
+            &many,
+            0.005,
+            0.005,
+            &cancel
+        ),
         Err(GenError::Cancelled)
     ));
 }

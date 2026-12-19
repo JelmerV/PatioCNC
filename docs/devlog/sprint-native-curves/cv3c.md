@@ -19,12 +19,14 @@ native arcs.
 - **Which walls.** Every offset that is a wall uses the operation's kernel:
   - the Profile wall (`plan.rs`);
   - the Pocket's first ring;
-  - the trochoidal Pocket's plain wall ring and its loops ring (the loops reach the wall);
+  - the trochoidal Pocket's plain wall ring and its loops ring (the loops reach the wall; that ring is offset twice in a row,
+    so in the worst case it is a little over the share: at accuracy 0.005 the review measured 0.0008 mm more gouge than plain
+    clearing, within the job accuracy);
   - the finish pass of a Pocket profile (`strategy/profile.rs`);
-  - a rest tool's rings (`strategy/pocket.rs`), which meet the wall where the leftover does.
+  - a rest tool's first ring (`strategy/pocket.rs`), which meets the wall where the leftover does.
 
   The rings inside the first keep the legacy thinning: they are a stepover or more from any wall, and thinning them finer
-  only cost points. Chamfer walls go through the same Profile offsets (`mk_jobs`), so a native Chamfer's walls are finer
+  only cost points. Chamfer walls go through the same Profile offsets (`mk_jobs_cancel`), so a native Chamfer's walls are finer
   too. V-carve clearing and Inlay keep the legacy kernel (CV3d).
 - **Mixed selections.** One native shape in an operation is enough: its kernel then applies to the operation's legacy
   shapes as well. `kern` is the tolerance the native shapes were read at (the motion share). It equals the kernel share
@@ -154,3 +156,122 @@ same host in one session). Medians of 5 cold runs per workload, all legacy jobs:
 - `src/toolpath/native_arcs/tests.rs`: the grid and cancellation test above.
 - `tests/curve_baseline.rs`: the native circle fixture; every native row within 0.02 mm;
   `trochoidal_pocket_keeps_off_a_native_island` and `rest_machining_reaches_a_native_fillet` (review cycle 1).
+
+## Increment 2: concentric arcs on compensated walls
+
+### What changed
+
+- **The wall of a drawn arc is the concentric arc.** `native_arcs::apply_walls` runs after an Outside, Inside or Pocket has
+  planned its path (after the corner slowdown, before any rest tool). The wall of a native arc at offset `d` is the arc of
+  radius `r + d` or `r − d` about the drawn centre, over the same angles. A run of cuts on such a circle becomes that arc.
+  - `d` comes from `profile::wall_dists`: the tool's radius at the wall, plus any stock left on the walls, or the radius at
+    each depth of a tapered tool.
+  - Nothing is fitted: the centre is the drawn one, and the radius is one of those few.
+  - A wall chord may stand inside its circle by the motion share plus the kernel share (and the µm rounding), since the wall
+    is offset from points read at the motion share. On the line the bound stays the motion share alone.
+- **Ramps become helices.** A run may now descend evenly with the angle (within the motion share of the straight-line
+  height), as a ramp along a wall or the line does. It becomes one helical `ArcSeg`. `MoveKind::Ramp` runs count as well as
+  `Cut`, and a run never mixes the two. Every built-in post writes arcs in XY only (`caps.arcs = "xy"`), so a helix is
+  written as chords at the motion share, as before but now on the exact circle.
+
+### Measurements
+
+Parent `0480f34` (#249) against this branch, gouge and excess (mm) and program lines. Only native rows changed; every legacy
+row and golden is identical.
+
+| Fixture | Units | Arcs | Parent gouge | Parent excess | Parent lines | Gouge | Excess | Lines |
+|---|---|---|---|---|---|---|---|---|
+| native circle r25 outside | mm | off | 0.007559 | 0.000371 | 432 | 0.005965 | 0.000062 | 353 |
+| native circle r25 outside | mm | on | 0.005938 | -0.000245 | 228 | 0.001663 | 0.000062 | 188 |
+| native circle r25 outside | inch | off | 0.008294 | 0.001424 | 432 | 0.006899 | 0.000967 | 353 |
+| native circle r25 outside | inch | on | 0.005229 | 0.000404 | 229 | 0.001619 | 0.000404 | 188 |
+| native circle r25 inside | mm | off | 0.000218 | 0.006033 | 334 | -0.000288 | 0.006152 | 315 |
+| native circle r25 inside | mm | on | 0.000222 | 0.005307 | 180 | -0.000797 | 0.001002 | 169 |
+| native circle r25 inside | inch | off | 0.001306 | 0.006906 | 334 | 0.000727 | 0.007173 | 315 |
+| native circle r25 inside | inch | on | 0.000540 | 0.006040 | 180 | -0.000962 | 0.002053 | 169 |
+| native circle r25 pocket | mm | off | 0.000218 | 0.006025 | 947 | -0.000288 | 0.006151 | 928 |
+| native circle r25 pocket | mm | on | 0.000222 | 0.005299 | 221 | -0.000797 | 0.001002 | 210 |
+| native circle r25 pocket | inch | off | 0.001306 | 0.006906 | 947 | 0.000727 | 0.007173 | 928 |
+| native circle r25 pocket | inch | on | 0.000540 | 0.006028 | 221 | -0.000962 | 0.002053 | 210 |
+| native circle r25 on line | mm | off | 0.005262 | 0.005259 | 335 | 0.005262 | 0.005259 | 337 |
+| native circle r25 on line | mm | on | 0.005058 | 0.005059 | 179 | 0.001265 | 0.000233 | 180 |
+| native circle r25 on line | inch | off | 0.006146 | 0.006146 | 335 | 0.006146 | 0.006146 | 337 |
+| native circle r25 on line | inch | on | 0.004109 | 0.004107 | 179 | 0.001318 | 0.001317 | 180 |
+| DXF slot (native) outside | mm | off | 0.005613 | 0.000094 | 506 | 0.005435 | 0.000641 | 289 |
+| DXF slot (native) outside | mm | on | 0.001000 | -0.000000 | 266 | 0.000000 | 0.000000 | 157 |
+| DXF slot (native) outside | inch | off | 0.006437 | 0.001222 | 506 | 0.006154 | 0.001327 | 289 |
+| DXF slot (native) outside | inch | on | -0.000808 | 0.001097 | 266 | -0.000808 | 0.001097 | 157 |
+| DXF slot (native) pocket | mm | off | 0.000000 | 0.005816 | 497 | 0.000575 | 0.004903 | 476 |
+| DXF slot (native) pocket | mm | on | 0.000060 | 0.005048 | 176 | 0.000063 | 0.000000 | 165 |
+| DXF slot (native) pocket | inch | off | 0.001026 | 0.006742 | 497 | 0.001645 | 0.006045 | 476 |
+| DXF slot (native) pocket | inch | on | -0.000303 | 0.005297 | 178 | -0.000863 | 0.001180 | 167 |
+| DXF slot (native) on line | inch | off | 0.006071 | 0.006061 | 266 | 0.006071 | 0.006061 | 266 |
+| DXF slot (native) on line | inch | on | 0.003680 | 0.003679 | 146 | 0.003680 | 0.003679 | 146 |
+
+- **The native slot is cut exact.** In mm with arcs on, outside and pocket are now 0.000000 (the pocket left 0.005048 on the
+  wall), as on the line. The harness asserts ≤ 0.001 mm for those rows, which the parent fails.
+- **Shorter programs.** With arcs off a restored arc is written as even chords at the motion share. The native slot outside
+  falls from 506 to 289 lines, and the circle outside from 432 to 351. The cut is the same or closer (circle outside gouge
+  0.0076 → 0.0060).
+- On the line the DXF slot's figures are the same; its inch programs changed in their text: the on-line ramp is now a helix,
+  and a feed that went nowhere before the first arc is dropped. The metric on-line slot is byte-identical. The native circle
+  on the line changed in its text the same way, and in its figures with arcs on since review cycle 2 (below).
+- **The native circle with arcs on.** Every built-in post lacks helical arcs, so the ramp down a circular wall stays chords at
+  the motion share; the program cuts at the final depth only on the levelling lap, which is exact arcs. The legacy drawn
+  circle reaches 0.0003 mm because it stores dense points (0.0006 mm). The maintainer decided on 19 December 2026
+  ([recorded decisions](../../plans/native-curves.md#recorded-decisions)): for native circles the arcs-on rows need only be
+  within the motion share (0.005 mm at the default); the "baseline + 0.0005" rule stays for legacy drawn circles. The native
+  circle rows with arcs on are within 0.0021 mm (mm and inch, every operation), and `tests/curve_baseline.rs` asserts the
+  0.005 mm bound.
+- **Review cycle 1.** Export was refused for a native Outside or Inside with a lead, arcs on, and for every native helix on a
+  post that writes helical arcs: a feed that went nowhere stood before the first arc (after a lead-in, a plunge to the
+  current height and then a cut to the current point; at a ramp's start, the ramp's own first point), and the independent
+  cross-check could not pair it. CV3b dropped one such line only when it was a flat cut. Now every feed that goes nowhere,
+  of any kind, right before a run is dropped (`still_feed`); the arc writes its own feed. `tests/native_walls.rs` exports a
+  native circle (r 25 and 6) Outside and Inside with a lead in mm and inch on the built-in post, and on line, Outside,
+  Inside and Pocket on a helical post (as `tests/bore.rs` builds it), each replayed independently; both tests fail without
+  the fix. A ramp's helix takes its slope from its first chord: a short first chord only ends a run sooner.
+- **Review cycle 2.** The figures in the table then still showed native circle rows with arcs on at up to 0.0060 mm (outside
+  gouge 0.0059, inside and pocket wall 0.0060 in inch), past the motion share the devlog claimed. The cause was the levelling
+  lap's last chord: a run stops short of a whole turn, a single cut never became an arc, so the lap ended with one straight
+  chord standing up to the motion share inside the circle, plus rounding. A single cut now becomes an arc when it goes on
+  along the circle, in the same direction, of the arc just made before it; a lone chord still stays straight. Only the native
+  circle rows changed (above): with arcs on all are within 0.0021 mm (on the line 0.0051 to 0.0013 mm in mm); with arcs off
+  the closing arc is written as chords, two lines more. Tests: `a_full_lap_ends_on_its_arc_and_a_lone_chord_stays_straight`
+  and the 0.005 mm bound in `tests/curve_baseline.rs`, both failing without the fix.
+
+### Latency
+
+Paired release runs of `examples/bench_baseline.rs` (`--runs 5`, parent `0480f34` and this branch, alternated twice in one
+session). Legacy jobs only; every workload writes identical moves and bytes, cache hits match.
+
+| Workload | Parent cold, ms | Increment 2 cold, ms | Round 1 | Faster of each |
+|---|---|---|---|---|
+| small-cli | 1.15, 1.11 | 1.18, 1.21 | +2.6 % | +6.3 % |
+| mixed-toolchange | 0.58, 0.55 | 0.54, 0.57 | -6.9 % | -1.8 % |
+| tx35-atc | 0.75, 0.71 | 0.74, 0.76 | -1.3 % | +4.2 % |
+| complex-vcarve | 835.35, 831.13 | 848.46, 816.09 | +1.6 % | -1.8 % |
+| large-relief | 100.88, 101.97 | 103.14, 100.82 | +2.2 % | -0.1 % |
+| array-parts-expand | 235.15, 232.02 | 242.18, 236.26 | +3.0 % | +1.8 % |
+| adaptive-ellipse | 249.16, 246.83 | 259.65, 246.31 | +4.2 % | -0.2 % |
+| pocket-ellipse | 45.62, 44.19 | 46.09, 45.89 | +1.0 % | +3.8 % |
+| trochoidal-ellipse | 50.34, 50.21 | 52.70, 50.13 | +4.7 % | -0.2 % |
+| grid-5k-shapes | 349.30, 347.78 | 357.88, 352.61 | +2.5 % | +1.4 % |
+| cancellation p95, ms | 0.493, 0.481 | 0.556, 0.500 | +0.06 | |
+| peak RSS, KiB | 321532, 320664 | 321792, 324736 | +0.1 % | |
+
+- small-cli's faster run, +6.3 % (0.07 ms), was checked with three more paired rounds of 15 runs each: parent 1.19, 1.17,
+  1.16 ms, this branch 1.18, 1.19, 1.18 ms, within each other's IQR (0.02–0.04 ms). Noise.
+- Warm and edit are within 0.1 ms or 5 % on the faster run of each side (pocket-ellipse warm 1.42 against 1.47 ms).
+- A legacy operation pays one pass over its shapes looking for a native arc. The legacy thresholds are met.
+
+### Tests
+
+- `src/toolpath/native_arcs/tests/walls.rs`:
+  - the concentric circles at each distance, outside and inside, over the drawn spans;
+  - a ramp along an arc becomes one helix, and a step in height ends it;
+  - a wall chord may stand in by the motion and kernel shares, a line chord by the motion share only;
+  - Outside, Inside and Pocket of the native slot are cut with arcs about the drawn centres, in mm and inch, and a slot of
+    points gets none.
+- `tests/curve_baseline.rs`: the native slot in mm with arcs on within 0.001 mm in every operation.
+- `tests/native_walls.rs`: exports with a lead and on a helical post (review cycle 1).

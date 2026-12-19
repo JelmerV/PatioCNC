@@ -51,6 +51,8 @@ Approved by the maintainer on 19 December 2026:
 - **CVD4 amended (destructive design edits):** an edit that cannot keep a curve runs; a notice then names the shapes that became polylines, and Undo restores them. There is no pre-commit confirmation. Shapes and tool tooltips still say beforehand whether a shape is a curve or a polyline. CVD4's CAM rules are unchanged.
 - **Curve point budget:** an edit that would take a project past the load budget of derived points (duplicate, paste, import) is refused with a message, so a project can always be saved and opened again. Save never fails for this reason.
 - **CV2d timing:** workspace U2a (#224) merged into `main` on 19 December 2026. CV2d builds the spline and node tools on U2a's canvas and selection now, with their buttons in today's toolbar. U2b moves them into its tools column later.
+- **Native circles with arcs on:** no built-in post writes helical arcs, so a native circle's ramp stays chords at the motion share. For native circles the arcs-on rows need only be within the motion share (0.005 mm at the default accuracy); the "baseline + 0.0005 mm" rule of the CV3 thresholds stays for legacy drawn circles. Posts and Bore are unchanged, and CV2d may draw native circles.
+- **Curved V-carve threshold (CV3d):** approved as proposed from the baseline measured on the unchanged sprint head (`tests/curve_vcarve.rs`, wall left at the stock top). A native leaf of two cubics ≤ 0.0114 mm (inch ≤ 0.0127; today's import 0.0153 / 0.0170); a native ring between two circles ≤ 0.0069 mm (inch ≤ 0.0075; today 0.0093 / 0.0101); every V-carve row's gouge and excess ≤ 0.02 mm.
 
 ## Geometry, persistence and editing contract
 

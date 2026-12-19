@@ -100,7 +100,7 @@ pub(super) fn curve_note(data: &ProjectData) -> Option<super::note::Note> {
 
 /// Whether the job asks for its accuracy: it sets one, or one of its operations cuts a native shape. A job of points only at the
 /// default keeps today's output whatever the post (legacy jobs are unchanged).
-fn opted_in(data: &ProjectData) -> bool {
+pub(super) fn opted_in(data: &ProjectData) -> bool {
     data.job.acc.is_some()
         || data
             .loops

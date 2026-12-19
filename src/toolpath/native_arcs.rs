@@ -8,7 +8,7 @@
 //! so a post without arcs cuts no worse than the points did.
 //!
 //! A run is matched only when every move in it is a straight XY cut at one height, feed, pass and kind, each end lies on the
-//! circle within [`ON_ARC`], each chord's middle lies inside the circle by no more than the motion share (plus [`ON_ARC`]) and
+//! circle within [`ON_ARC`], each chord's middle lies inside the circle by no more than the motion share (plus the µm rounding of its ends) and
 //! within the span of one of the drawing's arcs on that circle, and the run turns one way by less than a full turn. Anything
 //! else (a tab, a ramp, a lead, a corner slowdown that changes the feed) ends the run, and what is left stays as it was.
 use super::input::Contour;
@@ -107,7 +107,8 @@ fn on(c: &Circle, p: [f64; 2], q: [f64; 2], ccw: bool, tol: f64) -> bool {
     }
     let mid = [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0];
     let sag = c.r - dist(mid);
-    if sag < -ON_ARC || sag > tol + ON_ARC {
+    // a chord of the derived points stands at most `tol` inside, plus the µm rounding of its ends (QUANT_ERR_MM)
+    if sag < -ON_ARC || sag > tol + crate::curve::QUANT_ERR_MM {
         return false;
     }
     let (u, v) = (
@@ -144,6 +145,13 @@ pub(super) fn restore(
     let mut made = 0;
     let mut i = 0;
     while i < items.len() {
+        // a cut that does not move, right before a run (the first cut after a plunge, there only to set the feed): the arc writes
+        // its own feed, and a line with no motion between the plunge and the arc is one the independent cross-check cannot pair
+        let still = flat_cut(&items[i], cur).is_some_and(|(q, ..)| q == [cur[0], cur[1]]);
+        if still && run_at(&items[i + 1..], cur, circles, tol).is_some() {
+            i += 1;
+            continue;
+        }
         if let Some((n, arc)) = run_at(&items[i..], cur, circles, tol) {
             cur = [arc.to[0], arc.to[1], cur[2]];
             out.push(Item::Arc(Box::new(arc)));

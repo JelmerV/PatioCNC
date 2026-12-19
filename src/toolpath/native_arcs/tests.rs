@@ -229,3 +229,88 @@ fn a_post_too_coarse_for_the_job_accuracy_is_refused() {
     let legacy = slot_job(OpKind::Online, false, true);
     assert!(crate::toolpath::generate(&legacy, Units::Imperial).is_ok());
 }
+
+#[test]
+fn a_native_circle_or_a_start_on_an_arc_exports_with_arcs_on() {
+    // found in review: the still cut after the plunge stood between the plunge and the first arc, a line the cross-check could
+    // not pair. Each of these failed to export.
+    let circle = Curve0::new([60.0, 50.0])
+        .arc([40.0, 50.0], 1.0)
+        .arc([60.0, 50.0], 1.0)
+        .close()
+        .unwrap();
+    let mut jobs = Vec::new();
+    let mut d = slot_job(OpKind::Online, true, true);
+    d.loops[0].set_native(circle, None).unwrap();
+    d.ops[0].p.ramp = false;
+    jobs.push(d);
+    for passes in [None, Some(1.0)] {
+        let mut d = slot_job(OpKind::Online, true, true);
+        d.loops[0].start = Some(0.2296);
+        d.ops[0].p.pass_depth = passes;
+        jobs.push(d);
+    }
+    let mut d = slot_job(OpKind::Online, true, true);
+    let m = crate::curve::Affine {
+        a: -1.0,
+        d: 1.0,
+        e: 150.0,
+        ..crate::curve::Affine::IDENTITY
+    };
+    assert!(d.loops[0].transform_native(&m, true));
+    d.ops[0].p.pass_depth = Some(1.0);
+    jobs.push(d);
+    for (i, d) in jobs.iter().enumerate() {
+        for units in [Units::Metric, Units::Imperial] {
+            let o = crate::toolpath::generate(d, units)
+                .unwrap_or_else(|e| panic!("job {i} {units:?}: {e}"));
+            assert!(
+                o.program.events.iter().any(|e| matches!(e, Event::Arc(_))),
+                "job {i} {units:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_fine_polygon_on_a_drawn_circle_is_not_moved_past_the_share() {
+    // a 90-gon of radius 10 stands 0.0061 mm inside its circle: more than the 0.005 mm share and the rounding, so it stays
+    let c = circle([0.0, 0.0], 10.0, 0.0, TAU - 1e-3);
+    let p = on_circle(c.c, c.r, 0.0, TAU / 90.0, 20);
+    let mut items: Vec<Item> = p[1..].iter().map(|q| cut(q[0], q[1], 1000.0)).collect();
+    assert_eq!(
+        restore(
+            &mut items,
+            [p[0][0], p[0][1], -1.0],
+            std::slice::from_ref(&c),
+            0.005
+        ),
+        0
+    );
+    // a 128-gon (0.0030 mm) is within the share: it may stand for the arc
+    let p = on_circle(c.c, c.r, 0.0, TAU / 128.0, 20);
+    let mut items: Vec<Item> = p[1..].iter().map(|q| cut(q[0], q[1], 1000.0)).collect();
+    assert_eq!(
+        restore(
+            &mut items,
+            [p[0][0], p[0][1], -1.0],
+            std::slice::from_ref(&c),
+            0.005
+        ),
+        1
+    );
+}
+
+#[test]
+fn a_job_of_points_only_is_never_asked_for_its_accuracy() {
+    let legacy = slot_job(OpKind::Online, false, true);
+    assert!(!crate::toolpath::accuracy::opted_in(&legacy));
+    assert!(crate::toolpath::accuracy::opted_in(&slot_job(
+        OpKind::Online,
+        true,
+        true
+    )));
+    let mut set = legacy.clone();
+    set.job.acc = Some(0.02);
+    assert!(crate::toolpath::accuracy::opted_in(&set));
+}

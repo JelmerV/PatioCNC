@@ -12,8 +12,13 @@ and the existing exact-arc path that Bore uses (`oppath::ArcSeg`, `Event::Arc`, 
   `Cut` at one height, feed, pass and lap mark, both ends of every chord lie on the circle within `ON_ARC` (0.002 mm: the
   derived points are on the arc before µm rounding), each chord's middle lies inside the circle by no more than the motion
   share, within the span of one of the drawing's arcs on that circle, and the run turns one way by less than a full turn.
-  Nothing is fitted. A polygon, a cubic or a shape of points only keeps its straight cuts, and so does any run that a tab, a
-  ramp, a lead or a slowed corner breaks. The plan stays independent of the post: the emitter alone decides how the arc is
+  No circle is fitted to points: a run is matched only against circles the drawing holds. A chord may stand inside the circle
+  by the motion share plus the µm rounding of its ends (`QUANT_ERR_MM`). The arc then moves the cut by no more than that,
+  which is also why a fine polygon on the same circle as a drawn arc of the operation may become that arc. A coarser polygon,
+  a cubic, a shape of points only, and any run that a tab, a ramp, a lead or a slowed corner breaks keep their straight cuts.
+  A cut that does not move, right before a run, is dropped. That is the first cut after a plunge, there only to set the feed.
+  The arc writes its own feed, and a still line between the plunge and the arc was one the independent cross-check could not
+  pair. In review, a native circle with ramp off, or a start on an arc, failed to export with arcs on. The plan stays independent of the post: the emitter alone decides how the arc is
   written.
 - **Chords at the motion share.** `ArcSeg` carries its own chord tolerance (`tol`) and the levelling-lap mark (`lap`). Bore's
   arcs keep `ARC_CHORD_TOL` (0.01 mm). A restored native arc that the post cannot write (arcs off, no arc support, or its
@@ -91,7 +96,10 @@ same host in one session, 4 cores shared). Medians of 5 cold runs per workload, 
 - an on-line Profile of a native slot plans arcs about the two drawn centres, in mm and in inches; the same points without
   the curve, arcs off, and an outside profile plan none;
 - Draw plans arcs for the slot;
-- the post gate: inches at 0.005 mm refused, mm accepted, a legacy job never asked.
+- the post gate: inches at 0.005 mm refused, mm accepted, a legacy job never asked (`opted_in`);
+- from review: a native circle with ramp off, a start on an arc (one pass and several), and a mirrored slot with several
+  passes all export with arcs on, in mm and inches; a 90-gon on a drawn circle (0.0061 mm inside) stays straight, while a
+  128-gon (0.0030 mm) may become the arc.
 
 `tests/curve_baseline.rs` adds the native rows above (loose regression bounds, as for the others).
 
@@ -99,6 +107,7 @@ same host in one session, 4 cores shared). Medians of 5 cold runs per workload, 
 
 - From #247's review: the eighth-arc limit of `CIRCLE_TOL_MM` is about 270 mm (doc fixed here); Drill now reads `circle()`
   once per shape.
+- `opted_in` counts native shapes of any operation, a disabled one included (review, minor).
 - Compensated profiles and pockets (the kernel share) are CV3c's. V-carve and the other consumers are CV3d's.
 - Arcs of Parts placed with a mirror or rotation are matched in world coordinates, since the contour is transformed with
   the shape (CV2a). No machine has cut any of this: simulation and tests only.

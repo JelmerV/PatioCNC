@@ -162,7 +162,6 @@ pub fn convert_to_polylines(
 ) -> Result<Outcome<usize>, CurveCommandError> {
     editable(doc, sel)?;
     let mut n = 0;
-    let earlier = doc.lost_curve_count();
     let label = i18n::tr("Convert to polyline");
     let o = super::edit_shapes(doc, Some(label), sel, false, |l| {
         if l.is_native() {
@@ -171,7 +170,7 @@ pub fn convert_to_polylines(
         }
     })?;
     // the person asked for it: no note that curves became polylines
-    doc.forget_lost_curves_from(earlier);
+    doc.forget_lost_curves(sel);
     Ok(Outcome {
         value: n,
         changed: o.changed,

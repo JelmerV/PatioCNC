@@ -133,7 +133,7 @@ pub struct Document {
     /// [`Document::take_follow_note`] last answered.
     followed: Option<String>,
     /// The curved shapes the steps since [`Document::take_follow_note`] last answered turned into polylines (CV2a).
-    lost: Vec<String>,
+    lost: Vec<(ObjectId, String)>,
     /// The last gesture that could not be closed as asked, since [`Document::take_gesture_failure`] last asked.
     gesture_failure: Option<GestureFailure>,
     /// A copy equal to the project, kept between frames for the commands that run a project helper on a working copy
@@ -279,6 +279,8 @@ impl Document {
         select: Option<Selection>,
     ) -> Result<Changed, EditError> {
         self.end_continuous();
+        let mut changes = changes;
+        curves::drop_stale(&mut changes);
         curves::check_points(&self.file.data, &changes)
             .inspect_err(|e| self.refused = Some(e.clone()))?;
         let lost = curves::lost_curves(&self.file.data, &changes);
@@ -343,6 +345,8 @@ impl Document {
         if changes.is_empty() {
             return Ok(Changed::default());
         }
+        let mut changes = changes;
+        curves::drop_stale(&mut changes);
         curves::check_points(&self.file.data, &changes)
             .inspect_err(|e| self.refused = Some(e.clone()))?;
         let lost = curves::lost_curves(&self.file.data, &changes);
@@ -380,7 +384,6 @@ impl Document {
             self.working = None;
             // what followed is taken back with the gesture: nothing to say about it
             self.followed = None;
-            let lost = std::mem::take(&mut self.lost);
             let mut sel = self.sel.clone();
             match gesture.cancel(&mut self.file.data, &mut sel) {
                 Ok((c, revised)) => {
@@ -395,8 +398,6 @@ impl Document {
                 Err(error) => {
                     match gesture.commit(&mut self.hist, &mut self.file.data, &self.sel) {
                         Ok(true) => {
-                            // the change stays, and so does what it turned into polylines
-                            self.lost = lost;
                             self.modified = true;
                             self.gesture_failure = Some(GestureFailure::Kept { error });
                         }
@@ -439,8 +440,6 @@ impl Document {
                         self.sel = sel;
                         self.bump();
                         self.modified = before_modified;
-                        // taken back: no shape became a polyline after all
-                        self.lost.clear();
                         self.gesture_failure = Some(GestureFailure::RolledBack { error });
                     }
                     Err(_) => self.strand_gesture(error),
@@ -621,15 +620,10 @@ impl Document {
         }
     }
 
-    /// How many curved shapes the steps since the last note turned into polylines.
-    pub fn lost_curve_count(&self) -> usize {
-        self.lost.len()
-    }
-
-    /// Forgets the curved shapes turned into polylines after the first `n` of them: for a command that converts them on
-    /// purpose (`commands::curves::convert_to_polylines`), so earlier steps are still reported.
-    pub fn forget_lost_curves_from(&mut self, n: usize) {
-        self.lost.truncate(n);
+    /// Forgets that the shapes in `ids` became polylines: for a command that converts them on purpose
+    /// (`commands::curves::convert_to_polylines`); other shapes are still reported.
+    pub fn forget_lost_curves(&mut self, ids: &Selection) {
+        self.lost.retain(|(id, _)| !ids.contains(id));
     }
 
     /// What the shapes that follow an edit said since the last call, if anything, and which curved shapes became polylines
@@ -639,7 +633,10 @@ impl Document {
         if self.gesture.is_some() {
             return None;
         }
-        let lost = curves::lost_note(&std::mem::take(&mut self.lost));
+        let lost = curves::lost_note(&curves::still_lost(
+            &self.file.data,
+            std::mem::take(&mut self.lost),
+        ));
         match (self.followed.take(), lost) {
             (Some(a), Some(b)) => Some(format!("{a}\n{b}")),
             (a, b) => a.or(b),

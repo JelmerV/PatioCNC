@@ -232,3 +232,26 @@ fn node_handle_kind_and_closure_edits_commit_through_set_contour() {
     assert_eq!(l.native().expect("curve").contour(), &c);
     assert!(!l.closed());
 }
+
+#[test]
+fn an_edit_that_moves_points_without_the_curve_drops_it_and_a_passing_loss_says_nothing() {
+    let (mut d, id) = with_curve();
+    let sel: Selection = [id].into_iter().collect();
+    // a writer that knows no curves and does not drop the contour: the document drops the stale one
+    edit_shapes(&mut d, None, &sel, false, |l| l.pts[0] += 500).expect("edits");
+    assert!(shape(&d, id).cv.is_none(), "no stale contour kept");
+    assert_eq!(crate::model::native::points_cost(d.data()), 0);
+    let _ = d.take_follow_note();
+    d.undo(Scope::All).expect("undo");
+    assert!(shape(&d, id).is_native());
+
+    // a drag frame that loses the curve, then frames that bring it back: nothing to say
+    let orig = shape(&d, id).clone();
+    edit_shapes(&mut d, None, &sel, true, |l| l.pts[0] += 500).expect("frame");
+    for _ in 0..2 {
+        edit_shapes(&mut d, None, &sel, true, |l| *l = orig.clone()).expect("frame");
+    }
+    d.end_continuous();
+    assert!(shape(&d, id).is_native());
+    assert!(d.take_follow_note().is_none());
+}

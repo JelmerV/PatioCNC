@@ -216,16 +216,19 @@ with CV2d on today's toolbar.
 
 ### From the increment 3 review
 
-- The budget reads each shape's contour cost without checking that its points still come from it, so a drag frame does
-  not hash every derived coordinate of the project; a shape whose points changed without its contour is counted until
-  saved, which can only refuse more.
+- The document drops a stale contour from every shape a batch writes (`document::curves::drop_stale`): a shape whose
+  points an edit changed without its curve is a polyline from then on. A load derives every contour's points afresh and
+  undo returns to applied states, so no project the document holds keeps one. The budget can then read each shape's
+  contour cost without hashing its points on every drag frame, and the total is exact.
 - `reverse_curves` makes every reversed shape before it applies any, so a failure changes nothing.
-- A gesture taken back because it could not be recorded leaves no polyline note; a cancelled gesture that had to be kept
-  keeps its note; converting on purpose forgets only its own shapes, so an earlier lossy step is still reported.
+- The polyline note keeps shape ids and is decided when it is read: only shapes that are polylines then are named, each
+  once. A drag frame that lost a curve and a later one that brought it back, a cancelled or rolled-back gesture and an
+  undone step say nothing; converting on purpose forgets only the shapes it converted.
 - `with_closed` moves an end within `MIN_LEN_MM` of the start onto it instead of adding a degenerate line; `with_node`
   refuses a contour without segments.
 - Tests: a lossy drag is noted once at its end and a cancelled one not at all; an earlier note survives a conversion;
-  reversing without a start leaves none; an edit that brings curves but lowers the total passes at the limit.
+  reversing without a start leaves none; an edit that brings curves but lowers the total passes at the limit; a point
+  edit that keeps a stale contour has it dropped, and a curve lost and regained within a drag gives no note.
 
 ### Not in this increment
 

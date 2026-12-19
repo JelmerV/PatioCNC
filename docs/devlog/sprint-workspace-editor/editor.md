@@ -124,3 +124,19 @@ Correction 2 follows independent review of e2aadb4e. At 1354×640 with 22-point 
 the first Design fit clipped the work zero. Manual Fit restored it (48% to 44%).
 Remember the size at Fit and refit only while the view has not been adjusted or restored.
 The settled-frame regression and 39 related tests passed locally. PR #241 tracks final verification.
+
+## U3c · Operations
+
+#241 approved independently at 85017af9 after two corrections. CI passed. 2585 nextest, 2589 shared including docs, 22 skipped each. 270 matrix and 340 scenes, two shortcuts-dialog panel flags visually confirmed as occlusion. #226 and #251 checked before reserving U3c.
+
+```text
+Target:      ai/workspace-editor-tools (#241)
+Base:        85017af994a7a70404c2e9acac5b3a52d686344c
+Scope:       U3c Operations navigator, gallery, presets, inspector, multi-edit and ordering. Preserve split view and direct interactions. No CAM, persistence, Preview or Checks migration.
+Owns:        gui/src/panels/project/, gui/src/panels/mod.rs, gui/src/app/ (operation focus and keyboard only), gui/src/main.rs, gui/src/frame.rs, gui/src/opdrag.rs, gui/src/multiopui.rs, gui/src/tour.rs, gui/src/scenes.rs, gui/src/canvas/ (operation focus), associated GUI tests, lints and audit, scripts/shot-sweep.py, docs/features/interface.md, docs/features/operations.md, docs/testing.md, docs/devlog/sprint-workspace-editor/. Leave #226 recovery and locale template and #251 view3d and preview guide alone.
+Depends on:  #219, #224 merged. Merge #241 before this PR. U3a and U3b on main.
+Plan:        docs/plans/workspace.md U3c and workspace-layout.md W2, W11, W12, W13
+Acceptance:  Eight of ten operations visible at 1354x640 while editing. Active operation stays selected through geometry edits. Keyboard and drag reorder, shared forms, state, presets and multi-edit available.
+Verify:      integration
+Evidence:    Pending.
+```

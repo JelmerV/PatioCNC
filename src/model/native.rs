@@ -21,8 +21,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-/// The tolerance (mm, Hausdorff) a native shape's points are derived at: the source stage's share of the default 0.02 mm job
-/// accuracy (CV0's stage budget), approved with the CV2a schema.
+/// The tolerance (mm, Hausdorff) a native shape's points are derived at, approved with the CV2a schema: a stage's share of the
+/// default 0.02 mm job accuracy. CV0's table charges lowering to the motion stage, and CAM reads a native shape at the job's
+/// motion share (`toolpath::accuracy`), which at the default is this, so these points are what it cuts.
 pub const DERIVE_TOL_MM: f64 = 0.005;
 
 /// The tolerance (mm) an arc is approximated within when a non-uniform map (a scale with different x and y factors) turns it
@@ -421,6 +422,14 @@ struct WireContourRef<'a> {
     s: [f64; 2],
     #[serde(serialize_with = "serialize_segs")]
     g: &'a [Seg],
+}
+
+/// A contour in its wire form (`{"s":[x,y],"g":[…]}`), for keys that hash what a cut reads.
+pub fn wire(c: &Contour) -> impl Serialize + '_ {
+    WireContourRef {
+        s: c.start,
+        g: &c.segs,
+    }
 }
 
 /// `LoopData` as it is read. The field order is the one it was always written in, so a legacy shape's bytes do not change.

@@ -45,8 +45,11 @@ pub const MIN_BULGE: f64 = 1e-9;
 /// Largest bulge magnitude, `tan(sweep / 4)`: a sweep of about 359.9°. A full circle is two arcs.
 pub const MAX_BULGE: f64 = 2000.0;
 /// How far apart (mm) the centres and radii of arcs may be and still be one circle
-/// ([`Contour::circle`]): a fifth of the 0.005 mm source share, and more than the rounding of
-/// bulges written to six decimals moves a centre at radii up to about 900 mm.
+/// ([`Contour::circle`]): a fifth of the 0.005 mm source share. Each arc is compared with the
+/// first and the result is their mean, so a drawn arc may lie up to about four times this from
+/// the circle returned, still inside the share. Bulges written to six decimals stay within it up
+/// to about 470 mm of radius for quarter arcs (280 mm for eighths); a larger circle so written
+/// is not one, and Bore skips it.
 pub const CIRCLE_TOL_MM: f64 = 1e-3;
 
 /// One segment of a contour, from the previous end point to `to`.

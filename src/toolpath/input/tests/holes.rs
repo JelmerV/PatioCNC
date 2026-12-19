@@ -133,6 +133,19 @@ fn a_closed_run_of_arcs_on_one_circle_is_that_circle() {
             "{r}: {c:?} {rr}"
         );
     }
+    // the limit for six-decimal quarter arcs is about 470 mm: opposite arcs' centres move apart by twice the rounding
+    let quarters = |r: f64| {
+        let b = 0.414214;
+        Curve0::new([r, 0.0])
+            .arc([0.0, r], b)
+            .arc([-r, 0.0], b)
+            .arc([0.0, -r], b)
+            .arc([r, 0.0], b)
+            .close()
+            .unwrap()
+    };
+    assert!(quarters(460.0).circle().is_some());
+    assert!(quarters(500.0).circle().is_none());
     // but arcs whose centres are a hundredth apart are not one circle
     let off = Curve0::new([1.0, 0.0])
         .arc([-1.0, 0.0], 1.0)

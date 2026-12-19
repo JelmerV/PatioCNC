@@ -60,8 +60,10 @@ Still owed after increment 1: the kernel share, and Drill/Bore's treatment of na
   later CV2d's drawing tools. `curve::Contour::circle` now gives the centre and radius of a closed contour whose segments
   are all arcs of one circle, turning one way once round. Arcs count as one circle when their centres and radii agree
   within `CIRCLE_TOL_MM` (0.001 mm, a fifth of the source share). That tolerance is what lets a circle written with
-  bulges rounded to six decimals (0.414214) be recognised up to about 900 mm of radius. The result is the arcs' mean
-  centre and radius. `input::Contour::is_circle` accepts such a circle. Bore cuts it instead of fitting a circle to the
+  bulges rounded to six decimals (0.414214) be recognised: up to about 470 mm of radius for quarter arcs and 280 mm for
+  eighths, since opposite arcs move apart by twice the rounding (corrected in review); a larger one is refused, as
+  before. The result is the arcs' mean centre and radius, so a drawn arc may lie up to about 0.004 mm from the circle
+  that is cut, inside the 0.005 mm source share. `input::Contour::is_circle` accepts such a circle. Bore cuts it instead of fitting a circle to the
   points, and Drill drills its centre.
   - Cubics that look round are not a circle, and nothing is fitted to them: Bore skips them and Drill warns, as the plan
     asks ("reject curves masquerading as holes").

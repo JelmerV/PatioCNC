@@ -114,8 +114,8 @@ Base: increment 1 (`1eb242c`).
   derives its points again at 0.005 mm and keeps it native. Lines and cubics map exactly; arcs stay arcs under a
   similarity (move, rotate, mirror, uniform scale). A non-uniform scale turns each arc into cubics within
   `TRANSFORM_TOL_MM` (0.001 mm) and adds the error made to the shape's bound `ce`. A bound already spent is multiplied by
-  the map's largest stretch first, since a scale magnifies an earlier approximation with the shape. A mirror reverses a closed contour, as it
-  reverses a polyline's points, so its direction (and climb or conventional milling) stays the same.
+  the map's largest stretch first, since a scale magnifies an earlier approximation with the shape. A mirror reverses a
+  closed contour, as it reverses a polyline's points, so its direction (and climb or conventional milling) stays the same.
 - **Every transform primitive uses it:** `shapes::translate`, `rotate_about`, `mirror_x`, `mirror_y`, `scale_about`, and
   `parts::shape_world` and `shape_local`. So do all their callers: move, rotate, mirror, mirror copy, scale and fit to box,
   array copies (`arrays::place`), Part instance placement and the expansion for cutting and display (`expand`), and
@@ -182,3 +182,67 @@ Base: increment 1 (`1eb242c`).
 - array copies, including mirrored columns, are native and keep direction.
 
 All legacy tests pass unchanged: a shape without native geometry takes the same path as before.
+
+## Increment 3: commands, undo, the edit-time budget and the polyline note
+
+Builds on the maintainer's answers of 19 December (Recorded decisions in the [plan](../../plans/native-curves.md)): an
+edit past the point budget is refused, a lossy edit is made and then named with Undo as the way back, and the tools come
+with CV2d on today's toolbar.
+
+### What it does
+
+- **Contour edits (`curve::edit`).** `Contour::with_node` moves a node and the cubic handles at it (node 0 of a closed
+  contour moves its start and its last end together); `with_handle` moves one handle of a cubic; `with_kind` makes a
+  segment a line, an arc of a given bulge or a cubic (a line becomes the same straight cubic; an arc only when one cubic
+  stays within the tolerance, otherwise `CurveError::NeedsSplit` asks for a split first); `with_closed` closes with a line
+  back if needed, or opens keeping every segment; `arc_radius` reads a radius. Each result is validated.
+- **Commands (`commands::curves`).** `add_contour` adds a native shape on the active layer and selects it.
+  `set_contour` replaces a shape's contour as one undo step, or as continuous frames of a drag that end in one step; it
+  keeps the bound `ce`, and moves a chosen start to the nearest point to where it was. Manual tabs keep their place in the shape's box, as
+  for every shape. `reverse_curves` reverses native shapes and keeps their start where it was (fraction `f` becomes
+  `1 − f`). `convert_to_polylines` drops the contour on purpose. All refuse a locked, linked, generated or Part-placed
+  shape with its reason, and a polyline with `NotCurved`. Undo restores the whole shape record, contour included.
+- **Edit-time budget (`document::curves::check_points`).** A batch that adds or replaces a native shape or Part is
+  refused with `EditError::TooManyCurvePoints` when it would take the project's native points (shapes and Part shapes,
+  as `model::native::points_cost` counts them) past `MAX_LOAD_POINTS` and above what they were. Edits that lower the total
+  always pass, so a project over the limit can still be reduced. A save never fails for this reason, and every saved
+  project opens again. This closes the save-time gap recorded under increment 2.
+- **Polyline note.** When an edit turns a native shape into a polyline (a point edit, corner rounding, offset and the
+  other writers in CV0's inventory), the edit is made and `Document::take_follow_note` names the shapes, saying that Undo
+  brings their curves back. The GUI already shows that note as a warning. A continuous edit reports once when it ends;
+  `convert_to_polylines` gives no note.
+- **Review items carried from increment 2.** The derived-points cache counts a per-entry overhead and keeps keys at
+  their exact size, so its 16 MB bound holds. The architecture page states how `ce` grows under a stretch.
+
+### From the increment 3 review
+
+- The document drops a stale contour from every shape a batch writes (`document::curves::drop_stale`): a shape whose
+  points an edit changed without its curve is a polyline from then on. A load derives every contour's points afresh and
+  undo returns to applied states, so no project the document holds keeps one. The budget can then read each shape's
+  contour cost without hashing its points on every drag frame, and the total is exact.
+- `reverse_curves` makes every reversed shape before it applies any, so a failure changes nothing.
+- The polyline note keeps shape ids and is decided when it is read: only shapes that are polylines then are named, each
+  once. A drag frame that lost a curve and a later one that brought it back, a cancelled or rolled-back gesture and an
+  undone step say nothing; converting on purpose forgets only the shapes it converted.
+- `with_closed` moves an end within `MIN_LEN_MM` of the start onto it instead of adding a degenerate line; `with_node`
+  refuses a contour without segments.
+- Tests: a lossy drag is noted once at its end and a cancelled one not at all; an earlier note survives a conversion;
+  reversing without a start leaves none; an edit that brings curves but lowers the total passes at the limit; a point
+  edit that keeps a stale contour has it dropped, and a curve lost and regained within a drag gives no note.
+
+### Not in this increment
+
+- GUI tools and toolbar buttons: CV2d, on U2a's toolbar.
+- Expanded copies are still not counted against a budget (CV3a). Dense imports over `MAX_SHAPE_POINTS` stay polylines
+  in CV2b and CV2c.
+- Linked features read the derived points, as before; nothing in this increment changes a linked feature's source.
+
+### Tests
+
+`curve::tests::edit`: node and handle moves, node 0 of a closed contour, a line made into a straight cubic, a long arc
+refused until split and a quarter arc converted within 0.01 mm, line back to arc with the right radius, closing and
+opening. `commands::tests::curve_commands`: an added contour is native and selected, with undo and redo; a three-frame
+drag is one step and undo restores the exact contour; locked shapes and polylines are refused; reverse keeps the start
+and flips the area's sign; a lossy edit gives one note naming the shape, and undo restores it; adding coils of about
+240,000 points is refused once the total would pass `MAX_LOAD_POINTS`, the project still saves and opens, and converting
+one still passes; segment kind, handle and closure edits commit through `set_contour`.

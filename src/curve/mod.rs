@@ -19,11 +19,13 @@
 //! - Nodes are addressed by index: node 0 is `start`, node `i` is the end of segment `i - 1`. A
 //!   closed contour has `segs.len()` nodes (its last end is node 0), an open one `segs.len() + 1`.
 
+mod edit;
 mod lower;
 mod ops;
 #[cfg(test)]
 mod tests;
 
+pub use edit::{Handle, SegKind};
 pub use lower::{LowerError, LowerLimits, Lowered, QUANT_ERR_MM};
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
 
@@ -105,6 +107,10 @@ pub enum CurveError {
     OddCoordinates,
     /// Work limit reached (subdivision depth or piece count): refused, never a coarse result.
     TooMuchWork,
+    /// An arc too long to become one cubic within the tolerance: split it first.
+    NeedsSplit {
+        seg: usize,
+    },
 }
 
 impl std::fmt::Display for CurveError {
@@ -129,6 +135,11 @@ impl std::fmt::Display for CurveError {
             CurveError::NotClosed => write!(f, "the contour does not end where it starts"),
             CurveError::BadTolerance => write!(f, "the tolerance must be a positive number"),
             CurveError::NoSuchSeg => write!(f, "no such segment"),
+            CurveError::NeedsSplit { seg } => write!(
+                f,
+                "segment {} is too long an arc for one curve piece: split it first",
+                seg + 1
+            ),
             CurveError::BadParam => write!(f, "the split position must lie inside the segment"),
             CurveError::SingularMap => write!(f, "the transform flattens the drawing"),
             CurveError::OddCoordinates => write!(f, "a point is missing its Y coordinate"),

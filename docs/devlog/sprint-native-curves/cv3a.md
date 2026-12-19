@@ -43,12 +43,50 @@ whole program; the key holds the curve's wire form and `ce`; a Part placed twice
 program is the same after saving and loading.
 
 From the first review (on `f28eafa`): the Part fix above (blocking); the cancellation test now cancels inside the
-reading; `CurveTooFine` names no operation setting (the job accuracy is the fix); a test that the key holds the curve
+reading (it did not: corrected in increment 2); `CurveTooFine` names no operation setting (the job accuracy is the fix); a test that the key holds the curve
 itself; a comment on why only the work limit or the cancellation can stop the second lowering. Still open: at a
 non-default accuracy every native shape (expanded copies included) is lowered again on each resolution, the stale
 check's included, without a per-tolerance cache or a limit for the whole generation; manual tabs are placed on the
 0.005 mm points (within the tolerance). Both go with the kernel increment.
 
-Still owed in CV3a: the kernel share. Compensation thins at 0.02 mm plus round-join chords (CV0), which alone spends
-the default budget. Tightening it for native jobs, and measuring the cost against the ≤ 5 % slowdown limit, is the next
-increment, together with Drill/Bore's treatment of native circles.
+Still owed after increment 1: the kernel share, and Drill/Bore's treatment of native circles (increment 2 below).
+
+## Increment 2
+
+- **Drill and Bore take a native circle as drawn.** A native shape carries no `cr` hint (CV2a), so a circle imported with
+  its curves (a DXF `CIRCLE`, an SVG `<circle>`) was "not a circle" to both: Bore skipped it, and Drill drilled it at the
+  centre of its points' box with a warning. `curve::Contour::circle` now gives the exact centre and radius of a closed
+  contour whose segments are all arcs of one circle turning one way once round; `input::Contour::is_circle` accepts it,
+  Bore cuts that circle instead of fitting one to the points, and Drill drills its exact centre. Cubics that look round
+  are not a circle and nothing is fitted to them: Bore skips them and Drill warns, as the plan asks ("reject curves
+  masquerading as holes"). Legacy shapes are recognised and fitted as before. A native circle bores within 0.0015 mm of
+  the same drawn circle (whose radius is fitted to its points) and gives the same program at any job accuracy.
+- **Review items from increment 1.** The cancellation test now does reach the lowering. `Writer::push` polls every 256
+  points, and the first test's slot never got that far. A slot of radius 200 mm polls at every non-default accuracy. A
+  direct test counts the polls of one reading and stops it at each in turn. A Part with a start point and a manual tab
+  cuts the same program as the shape it was made from at 0.02, 0.08 and 0.005 mm, and the tab is cut. The comment on the
+  second lowering now says why a bad tolerance or `to_kernel` cannot stop it.
+- **What re-lowering costs (release build, measured, not cached).**
+
+  | Job | Default accuracy | 0.01 mm | 0.005 mm |
+  |---|---|---|---|
+  | 200 slots of radius 10: resolve | 0.06 ms | 0.72 ms | 0.88 ms |
+  | 200 slots of radius 10: whole generation | 5.0 ms | 5.5 ms | 5.8 ms |
+  | 2000 slots of radius 200 (0.9 to 1.8 million points): resolve | 5.5 ms | 34 ms | 37 ms |
+  | Same 2000 slots: the stale check's keys | 30 ms | 68 ms | 92 ms |
+
+  At the default accuracy nothing is lowered again. A finer accuracy costs the lowering plus hashing more points. The GUI
+  computes keys once per edit, so a cache per tolerance is not worth adding yet: CV4a's kernel evaluation revisits this
+  with real files.
+- **The kernel share moves to CV3c.** Compensated toolpaths still thin their offsets at 0.02 mm and chord their round
+  joins at 0.01 mm (`toolpath/geom.rs`), the whole default budget (CV0). Tightening them changes Profile, Pocket and the
+  shared offset helpers, which CV3c's contract owns ("finishing and pocket accuracy", "shared geometry/dressup only if
+  explicitly claimed"), and it must be measured there against the compensated thresholds and the ≤ 5 % slowdown limit.
+  CV0 named it "owed by CV3a/CV3c". CV3a now ends at the input contract: every strategy sees the curve read at the job
+  accuracy, or an explicit refusal.
+- **Still open:** manual tabs are placed on the 0.005 mm points (within tolerance). Nothing here is validated on a machine.
+
+Tests (`src/toolpath/input/tests/holes.rs`, `input/tests.rs`): what is and is not a circle (three arcs either way, two
+half circles, cubics, a slot, two radii, open, turning back); Bore and Drill on native circles, compared with the drawn
+circle and invariant to the accuracy (both fail without the fix); round cubics refused by both; the polling test; the
+wide-slot cancellation test; the Part start-and-tab test.

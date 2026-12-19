@@ -85,8 +85,9 @@ impl<'a> Contour<'a> {
             .contour()
             .lower(tol, limits, cancel)
             .and_then(|lo| lo.to_kernel())
-            // the same contour was lowered at 0.005 mm when it was derived, so only the work limit or the cancellation can stop
-            // it here (a cancelled generation is reported as cancelled, never as this)
+            // the same contour was lowered at 0.005 mm when it was derived, so only the work limit or the cancellation stops it
+            // here: the share is always a valid tolerance (0.00125 to 0.025 mm), and its points pass `to_kernel` as the derived
+            // ones did. A cancelled generation is reported as cancelled, never as this (`prepare_ops` checks first)
             .map_err(|_| Diag::CurveTooFine)?
             .0;
         let mut own = l.clone();
@@ -111,9 +112,14 @@ impl<'a> Contour<'a> {
     pub fn is_point(&self) -> bool {
         crate::shapes::is_point(&self.l)
     }
-    /// A circle (Drill drills it at its centre without a warning).
+    /// A circle (Drill drills it at its centre without a warning): a drawn circle, or a native shape whose segments are
+    /// arcs of one circle ([`circle`](Self::circle)). A native shape of cubics is not one, however round it looks.
     pub fn is_circle(&self) -> bool {
-        crate::shapes::is_circle(&self.l)
+        crate::shapes::is_circle(&self.l) || self.circle().is_some()
+    }
+    /// A native circle's exact centre and radius (mm); `None` for a legacy shape, whose circle is fitted to its points.
+    pub fn circle(&self) -> Option<([f64; 2], f64)> {
+        self.curve.and_then(|c| c.contour.circle())
     }
     /// Bounding box `[x0, y0, x1, y1]` in mm.
     pub fn bbox(&self) -> Option<[f64; 4]> {

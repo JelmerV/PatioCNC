@@ -355,6 +355,34 @@ impl Contour {
         }
         None
     }
+
+    /// The circle a closed contour draws exactly: centre and radius, when every segment is an
+    /// arc of one circle (centres within [`MIN_LEN_MM`], radii within a millionth) turning one
+    /// way once round. Cubics that look round are not a circle: nothing is fitted.
+    pub fn circle(&self) -> Option<(Pt, f64)> {
+        if !self.closed {
+            return None;
+        }
+        let (mut c0, mut r0, mut turn) = (None::<Pt>, 0.0, 0.0);
+        for (i, s) in self.segs.iter().enumerate() {
+            let Seg::Arc { to, bulge } = *s else {
+                return None;
+            };
+            let g = arc_geom(self.seg_from(i), to, bulge);
+            if !(g.radius.is_finite() && g.radius > 0.0) || g.sweep * turn < 0.0 {
+                return None;
+            }
+            match c0 {
+                None => (c0, r0) = (Some(g.center), g.radius),
+                Some(c)
+                    if dist(c, g.center) <= MIN_LEN_MM && (g.radius - r0).abs() <= 1e-6 * r0 => {}
+                Some(_) => return None,
+            }
+            turn += g.sweep;
+        }
+        let c = c0?;
+        ((turn.abs() - std::f64::consts::TAU).abs() < 1e-6).then_some((c, r0))
+    }
 }
 
 fn check_pt(p: Pt, seg: Option<usize>) -> Result<(), CurveError> {

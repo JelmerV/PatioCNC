@@ -7,6 +7,8 @@ use crate::toolpath::accuracy::Budget;
 use crate::toolpath::cache::{op_keys, Cache, OpKey};
 use crate::toolpath::{generate_cached, oppath::Cancel, oppath::GenError};
 
+mod holes;
+
 /// A slot: two lines and two half circles of radius 10, as a native shape (with `ce` spent on it).
 fn slot(x: f64, ce: Option<f64>) -> LoopData {
     let c = Curve0::new([x, 0.0])
@@ -265,11 +267,53 @@ fn a_curve_needing_too_many_points_at_the_accuracy_refuses_its_operation() {
     assert!(ins[1].resolved().is_ok());
 }
 
+/// A slot of two lines and two half circles of radius `r`: at r = 200 it lowers to more than 256 points at any non-default
+/// accuracy, so the lowering polls for cancellation (`Writer::push` polls every 256 points).
+fn wide_slot(x: f64, r: f64) -> LoopData {
+    let c = Curve0::new([x, 0.0])
+        .line([x + 40.0, 0.0])
+        .arc([x + 40.0, 2.0 * r], 1.0)
+        .line([x, 2.0 * r])
+        .arc([x, 0.0], 1.0)
+        .close()
+        .unwrap();
+    let mut l = crate::shapes::new_poly(&[[x, 0.0], [x + 1.0, 0.0], [x, 1.0]], true, None).unwrap();
+    l.set_native(c, None).unwrap();
+    l
+}
+
+#[test]
+fn the_reading_polls_for_cancellation_and_stops_at_any_poll() {
+    let l = wide_slot(0.0, 200.0);
+    let b = Budget::new(0.01).unwrap();
+    let polls = std::cell::Cell::new(0usize);
+    let read = Contour::read(&l, b, &|| {
+        polls.set(polls.get() + 1);
+        false
+    })
+    .unwrap();
+    let n = polls.get();
+    assert!(
+        n >= 2 && read.pts().len() / 2 > 512,
+        "{n} polls, {} points",
+        read.pts().len() / 2
+    );
+    for k in 1..=n {
+        let seen = std::cell::Cell::new(0usize);
+        let r = Contour::read(&l, b, &|| {
+            seen.set(seen.get() + 1);
+            seen.get() >= k
+        });
+        assert!(matches!(r, Err(Diag::CurveTooFine)), "stopped at poll {k}");
+        assert_eq!(seen.get(), k, "the reading stops at the poll that says so");
+    }
+}
+
 #[test]
 fn a_reading_cancelled_at_any_point_publishes_nothing_partial() {
-    // cancelled after n checks, inside the lowering for some n: either the whole program or cancelled, and a later run on the
-    // same cache gives the whole program
-    let mut d = project(vec![slot(0.0, None), slot(60.0, None)]);
+    // cancelled after n checks, inside the lowering for some n (the wide slot polls there): either the whole program or
+    // cancelled, and a later run on the same cache gives the whole program
+    let mut d = project(vec![slot(0.0, None), wide_slot(60.0, 200.0)]);
     d.job.acc = Some(0.01);
     let full = generate_cached(&d, Units::Metric, &Cache::disabled(), &Cancel::never())
         .unwrap()
@@ -340,4 +384,34 @@ fn a_part_keeps_its_curves_and_cuts_the_same_after_saving() {
     file.data = d.clone();
     let back = crate::load_project(&crate::save_project(&file).unwrap()).unwrap();
     assert_eq!(gen(&d), gen(&back.data));
+}
+
+#[test]
+fn a_part_with_a_start_point_and_a_tab_cuts_as_the_shape_did() {
+    // the slot off the grid, with a start point and a manual tab: made into a Part, it cuts the same at any accuracy
+    let mut d = project(vec![slot(3.3337, None)]);
+    d.loops[0].start = Some(0.37);
+    let id = d.loops[0].id;
+    let tab = crate::shapes::tab_anchor(&d.loops, id, [23.3337, 0.0]).unwrap();
+    d.ops[0].p.tabs = true;
+    d.ops[0].p.tab_pts = Some(vec![tab]);
+    let gen = |d: &ProjectData| {
+        generate_cached(d, Units::Metric, &Cache::disabled(), &Cancel::never())
+            .unwrap()
+            .lines
+    };
+    let sel: crate::selection::Selection = [id].into_iter().collect();
+    for acc in [None, Some(0.08), Some(0.005)] {
+        let mut shape = d.clone();
+        shape.job.acc = acc;
+        let mut part = shape.clone();
+        crate::parts::make_part(&mut part, &sel, "slot").unwrap();
+        assert_eq!(part.parts[0].tabs.len(), 1, "the tab went with the shape");
+        let (a, b) = (gen(&shape), gen(&part));
+        assert!(a.iter().any(|l| l.contains("Z")), "{a:?}");
+        assert_eq!(a, b, "at {acc:?}");
+        let mut no_tab = shape.clone();
+        no_tab.ops[0].p.tabs = false;
+        assert_ne!(gen(&no_tab), a, "the tab is cut");
+    }
 }

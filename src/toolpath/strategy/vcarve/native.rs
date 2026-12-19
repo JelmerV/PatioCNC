@@ -1,8 +1,8 @@
 //! CV3d: a V-carve of native shapes. A legacy shape's points are all the V-carve knows of it, so the cone keeps a fixed
 //! [`MARGIN`](super::medial::MARGIN) from them, which also covers the post's rounding. A native shape is read again, finer than
-//! its motion share ([`READ_MM`]), and the cone keeps only that reading's own bound from it: the region then stands within
-//! about a micrometre and a half of the drawn curves, and the rounding of the final text is the post's share of the job
-//! accuracy, as everywhere else (CV0). An inlay reads its native shapes the same way, so its pocket and plug follow the drawn
+//! its motion share ([`READ_MM`]), and the cone keeps that reading's own bound from it plus the rounding of the final text
+//! ([`margin`]): the region then stands within about a micrometre and a half of the drawn curves, and rounding cannot push
+//! the bit into a wall. An inlay reads its native shapes the same way, so its pocket and plug follow the drawn
 //! curves rather than their coarser points.
 use super::super::super::input::Contour;
 use super::super::super::oppath::{Cancel, GenError};
@@ -12,6 +12,30 @@ use crate::model::native::MAX_SHAPE_POINTS;
 
 /// How finely a V-carve reads a native shape (mm): below the kernel grid's own rounding.
 pub(super) const READ_MM: f64 = 0.0005;
+
+/// The half-step of a coordinate the units' standard precision writes (mm): 3 decimals in mm, 4 in inches, as every built-in
+/// post writes them.
+fn half_step(imperial: bool) -> f64 {
+    if imperial {
+        0.5 * 0.0001 * 25.4
+    } else {
+        0.5 * 0.001
+    }
+}
+
+/// The margin a V-carve cone keeps from the walls of a native region (mm): the reading's `bound`, plus the rounding of the
+/// final text, so that the post's X and Y rounding and its Z rounding (which moves a cone's edge by `tn` times as much) cannot
+/// push the bit into a wall (CV3d, the maintainer's rounding margin). A strategy does not see the post: the rounding is that of
+/// the units' standard precision. A post that writes fewer decimals rounds further, but no further than the post's share of
+/// the job accuracy, which a native job's post check holds it to. A bit that is not a cone keeps the fixed
+/// [`MARGIN`](super::medial::MARGIN) too, as its wall's slope is not one number.
+pub(super) fn margin(bound: f64, imperial: bool, cone_tn: Option<f64>) -> f64 {
+    let q = half_step(imperial);
+    match cone_tn {
+        Some(tn) => bound + q * std::f64::consts::SQRT_2 + q * tn,
+        None => bound + super::medial::MARGIN,
+    }
+}
 
 /// The region a V-carve of `shapes` cuts, read again from their curves, and the margin its cone keeps from its walls (mm): the
 /// largest bound of that reading, rounding to the kernel grid included. `None` (cut the shapes' own points, with the fixed
@@ -121,5 +145,27 @@ mod tests {
         let cancel = Cancel::new();
         cancel.cancel();
         assert!(matches!(region(&shapes, &cancel), Err(GenError::Cancelled)));
+    }
+
+    #[test]
+    fn the_cone_keeps_the_bound_and_the_rounding_from_a_native_wall() {
+        let b = 0.0012;
+        // a 90-degree cone in mm: half a thousandth in X and Y, and half a thousandth of Z moving its edge as far again
+        let mm = margin(b, false, Some(1.0));
+        assert!(
+            (mm - (b + 0.0005 * std::f64::consts::SQRT_2 + 0.0005)).abs() < 1e-12,
+            "{mm}"
+        );
+        // inches round at half a ten-thousandth of an inch
+        let inch = margin(b, true, Some(1.0));
+        assert!(
+            (inch - (b + 0.00127 * (std::f64::consts::SQRT_2 + 1.0))).abs() < 1e-12,
+            "{inch}"
+        );
+        // a steeper Z term for a wider cone, and the fixed guard for a bit that is not a cone
+        assert!(margin(b, false, Some(1.7)) > mm);
+        assert_eq!(margin(b, false, None), b + super::super::medial::MARGIN);
+        // never less than the legacy guard covers in X and Y alone at the default precision
+        assert!(mm < super::super::medial::MARGIN);
     }
 }

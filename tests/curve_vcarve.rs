@@ -295,6 +295,7 @@ fn project(
     loops: Vec<patiocnc_core::model::LoopData>,
     arcs: bool,
     kind: OpKind,
+    flat_depth: Option<f64>,
 ) -> (ProjectData, f64) {
     let mut d: ProjectData = shapes::blank_project().data;
     d.loops = loops;
@@ -319,7 +320,10 @@ fn project(
     d.ops[0].p.kind = kind;
     d.ops[0].p.tool = "vbit-90".into();
     d.ops[0].p.depth = 6.0;
-    d.ops[0].p.flat = None;
+    d.ops[0].p.flat = flat_depth;
+    if flat_depth.is_some() {
+        d.ops[0].p.tool2 = Some(flat.id.clone());
+    }
     if kind == OpKind::Inlay {
         d.ops[0].p.depth = 1.0;
         d.ops[0].p.tool2 = Some(flat.id.clone());
@@ -338,8 +342,9 @@ fn run(
     units: Units,
     arcs: bool,
     kind: OpKind,
+    flat_depth: Option<f64>,
 ) -> Row {
-    let (d, flat_r) = project(loops, arcs, kind);
+    let (d, flat_r) = project(loops, arcs, kind, flat_depth);
     let g = generate(&d, units).expect("generate").gcode();
     assert_eq!(
         g,
@@ -388,7 +393,7 @@ fn report(
         );
         for units in [Units::Metric, Units::Imperial] {
             for arcs in [false, true] {
-                let row = run(loops.clone(), r, units, arcs, kind);
+                let row = run(loops.clone(), r, units, arcs, kind, None);
                 println!(
                     "| {name}{} | {} | {} | {:.6} | {:.6} | {} |",
                     if keep == 1 { " (native)" } else { "" },
@@ -461,7 +466,7 @@ fn vcarve_ring_of_arcs() {
         OpKind::VCarve,
         [svg_loops(svg, false), ring_native()],
         &r,
-        Some([0.0069, 0.0075]),
+        Some([0.0069, 0.0095]),
     );
 }
 
@@ -490,7 +495,7 @@ fn inlay_pockets_of_the_leaf_and_the_ring() {
 #[test]
 fn a_native_cut_the_post_cannot_round_within_its_share_is_refused() {
     for kind in [OpKind::VCarve, OpKind::Inlay] {
-        let (mut d, _) = project(ring_native(), false, kind);
+        let (mut d, _) = project(ring_native(), false, kind, None);
         d.job.acc = Some(0.005);
         assert!(generate(&d, Units::Metric).is_ok(), "{kind:?} in mm");
         let refused = generate(&d, Units::Imperial).err().map(|e| e.to_string());
@@ -500,5 +505,36 @@ fn a_native_cut_the_post_cannot_round_within_its_share_is_refused() {
                 .is_some_and(|e| e.contains("rounds X and Y")),
             "{kind:?} in inch: {refused:?}"
         );
+    }
+}
+
+/// Known item, fixed in CV4b's accuracy and regression review (the maintainer, 19 December): a V-carve of the ring with a
+/// 1 mm flat depth leaves its wall further than the default job accuracy: in inch on today's import, natively in both units.
+/// This predates CV3d, which narrows it (natively 0.0253 / 0.0261 mm on its parent, about 0.019 / 0.021 after); the rows are
+/// printed, and held to a looser bound so that it cannot grow unnoticed.
+#[test]
+fn vcarve_ring_with_a_flat_depth_known_item() {
+    const KNOWN_MAX: f64 = 0.025;
+    let (svg, r) = ring();
+    for (name, loops) in [
+        ("ring", svg_loops(svg, false)),
+        ("ring (native)", ring_native()),
+    ] {
+        for units in [Units::Metric, Units::Imperial] {
+            let row = run(loops.clone(), &r, units, false, OpKind::VCarve, Some(1.0));
+            println!(
+                "| V-carve {name}, flat 1 mm | {} | off | {:.6} | {:.6} | {} |",
+                if units == Units::Metric { "mm" } else { "inch" },
+                row.gouge,
+                row.excess,
+                row.lines,
+            );
+            assert!(row.gouge <= 0.02, "{name}: gouge {:.6} mm", row.gouge);
+            assert!(
+                row.excess <= KNOWN_MAX,
+                "{name}: excess {:.6} mm",
+                row.excess
+            );
+        }
     }
 }

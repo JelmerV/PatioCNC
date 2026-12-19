@@ -354,10 +354,10 @@ impl Strategy for VCarve {
             GenError::internal(format!("internal: Op {}: no V-carve settings", k + 1))
         })?;
         let geo = &setup.geo;
-        // native shapes are read again finer, with the cone kept only that reading's bound from their walls (CV3d)
+        // native shapes are read again finer, with the cone kept that reading's bound and the rounding from their walls (CV3d)
         let native = native::region(&input.shapes, cancel)?;
         let (region, margin) = match &native {
-            Some((r, m)) => (r, *m),
+            Some((r, m)) => (r, native::margin(*m, imp, geo.cone.then_some(geo.tn))),
             None => (&setup.region, medial::MARGIN),
         };
         let ctx = &setup.ctx;

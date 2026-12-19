@@ -32,6 +32,8 @@ Measured on the unchanged sprint head `0480f34`, V-carve 6 mm deep, no flat, arc
 The maintainer approved the threshold on 19 December 2026
 ([recorded decisions](../../plans/native-curves.md#recorded-decisions)), 25 % below today's import: native leaf excess
 ≤ 0.0114 mm (inch ≤ 0.0127), native ring ≤ 0.0069 mm (inch ≤ 0.0075), every V-carve row's gouge and excess ≤ 0.02 mm.
+After review cycle 1 the maintainer chose the rounding margin below and moved the inch native ring threshold to ≤ 0.0095;
+the others are unchanged.
 
 ## Why the native ring was worse
 
@@ -44,10 +46,17 @@ into the island. A legacy drawn circle stores points 0.0006 mm apart, so it only
 ## What changed
 
 - **Native shapes read finely for V-carve** (`vcarve/native.rs`). When every closed shape of the operation is native, its
-  region is built from the curves read again at `READ_MM` (0.0005 mm, below the kernel grid's own rounding). The cone then
-  keeps from the walls only that reading's bound with the µm rounding (≤ 0.0012 mm), not the fixed margin
-  (`Boundary::with_margin`, threaded through `medial::graphs`). The rounding of the final text is the post's share of the job
-  accuracy (CV0), as for every other operation. Any legacy shape in the operation, or a curve that would need more points
+  region is built from the curves read again at `READ_MM` (0.0005 mm, below the kernel grid's own rounding).
+- **The rounding margin** (`vcarve/native.rs`, `margin`; the maintainer's choice after review cycle 1). The fixed 0.006 mm
+  margin is there so that the post's rounding cannot push the bit into a wall. For a native region the cone keeps from the
+  walls the reading's bound with the µm rounding (≤ 0.0012 mm), plus that rounding for the units and bit: half a step in X
+  and Y together (√2 · q) and half a step in Z, which moves a cone's edge `tan(half angle)` times as far (q · tn). q is
+  0.0005 mm in mm and 0.00127 mm in inch (3 and 4 decimals). So a 90° bit keeps 0.0024 mm in mm and 0.0043 mm in inch, and
+  a 150° bit in inch 0.0077 mm (`Boundary::with_margin`, threaded through `medial::graphs`). A strategy does not see the
+  post, so q is the units' standard precision, which every built-in post writes. A custom post writing fewer decimals rounds
+  further, but CV3b's post check holds its X and Y rounding to the post share of the job accuracy, so the cut still stays
+  within that accuracy. A bit that is not a cone (ball, arc) keeps the fixed margin on top of the bound, since its wall's
+  slope is not one number. Any legacy shape in the operation, or a curve that would need more points
   than a shape may hold (`MAX_SHAPE_POINTS`) at that tolerance, keeps the shapes' own points and the fixed margin. A
   cancellation during the reading is reported as cancelled.
 - **Inlay** (`strategy/inlay.rs`) reads native shapes the same way, and offsets its rings, floor and plug base through the
@@ -62,13 +71,17 @@ Candidate against the baseline above (arcs on and off alike for the V-carve):
 
 | Fixture | Units | Gouge | Excess | Lines | Threshold |
 |---|---|---|---|---|---|
-| V-carve leaf (native) | mm | 0 | 0.004332 | 52 | 0.0114 |
-| V-carve leaf (native) | inch | 0.000189 | 0.005294 | 52 | 0.0127 |
-| V-carve ring (native) | mm | 0.000787 | 0.002900 | 331 | 0.0069 |
-| V-carve ring (native) | inch | 0.001117 | 0.003915 | 331 | 0.0075 |
+| V-carve leaf (native) | mm | 0 | 0.005332 | 52 | 0.0114 |
+| V-carve leaf (native) | inch | 0.000189 | 0.007834 | 50 | 0.0127 |
+| V-carve ring (native) | mm | 0.000362 | 0.006204 | 255 | 0.0069 |
+| V-carve ring (native) | inch | 0.001514 | 0.009396 | 158 | 0.0095 |
 
-The gouge, at most 0.0011 mm, is the post's rounding, within the post share. The native ring program is longer (331 lines
-against 178): its path follows the finer region.
+The excess is the margin (0.0024 mm, inch 0.0043) plus the medial path's own chords. The gouge, at most 0.0015 mm, is the
+oracle's reading of the rounded text: the margin covers the rounding of each coordinate on its own, but the oracle reads a
+cone between written points too. Every row's gouge and excess is within 0.02 mm. The native ring program is longer (255
+lines against 178): its path follows the finer region. With the bound alone as margin (this PR before review cycle 1) the
+excess was 0.0043 / 0.0053 (leaf) and 0.0029 / 0.0039 (ring), but the gouge of a 150° bit in inch reached 0.0050 mm, past the
+post share.
 
 The inlay pocket (1 mm deep, the library's 1/8 in end mill) is measured the same way, its sloped wall meeting the drawing at
 the stock top; the end mill is read as a disc of its radius after its tool comment. Parent `bc8bb39` against this branch:
@@ -104,15 +117,28 @@ and exported in mm (`a_native_cut_the_post_cannot_round_within_its_share_is_refu
 - **Flute:** follows the shape's points, read at the motion share; within the budget, no arcs restored.
 - **Relief, Photo:** read no shapes.
 - **Not changed, within the job accuracy:** a V-carve's flat clearing layers and the offset paths of a non-sharp V-carve
-  tool still offset the (finer) region with the legacy 0.01 mm joins. Neither is measured by the oracle, nor is the floor
-  coverage of a V-carve with a flat depth: the oracle's V-carves have none. The existing V-carve floor and clearing tests
+  tool still offset the (finer) region with the legacy 0.01 mm joins. The existing V-carve floor and clearing tests
   (`tests/vcarve_optimization.rs` and the `vcarve` unit tests) still pass.
+
+## Known items
+
+- **A V-carve with a flat depth** leaves its wall further than 0.02 mm (review cycle 1). The ring with a 1 mm flat depth
+  (`vcarve_ring_with_a_flat_depth_known_item`, arcs off, excess mm / inch): today's import 0.0189 / 0.0201 on the parent and
+  here alike; native 0.0253 / 0.0261 on the parent `bc8bb39`, 0.0190 / 0.0211 here. It predates CV3d, which narrows it. The
+  maintainer recorded it for CV4b's accuracy and regression review (19 December); until then the test prints the rows and
+  holds them to 0.025 mm so that it cannot grow unnoticed.
+- **A silent fallback:** an operation with any legacy shape, or a curve past `MAX_SHAPE_POINTS` at `READ_MM`, is cut from
+  the shapes' points with the fixed margin, without a note.
+- **Cost:** the reading at `READ_MM` is about three times the points of the motion share, limited per shape, not per
+  operation.
 
 ## Tests
 
 - `tests/curve_vcarve.rs`: every V-carve and inlay row within 0.02 mm; the native V-carve rows within the approved
-  thresholds; the refusal. On the parent the ring thresholds and the native inlay ring fail.
-- `vcarve::native::tests`: the reading's bound and points, legacy and mixed regions keep the fixed margin, cancellation.
+  thresholds; the refusal; the flat-depth known item. On the parent the ring thresholds, the native inlay ring and the
+  flat-depth known item fail.
+- `vcarve::native::tests`: the reading's bound and points, legacy and mixed regions keep the fixed margin, cancellation, and
+  the rounding margin for mm, inch, a wider cone and a bit that is not a cone.
 - `native_arcs::tests::a_full_lap_ends_on_its_arc_and_a_lone_chord_stays_straight` now also keeps a reverse chord after the
   lap straight (#250 review note (a)).
 
@@ -137,4 +163,5 @@ branch), medians of the two rounds:
 "Identical" means the same moves, bytes and cache hits and misses. mixed-toolchange (0.1 ms on half a millisecond) was
 rechecked with three interleaved rounds of 15 runs: medians 0.54 ms both, so it is noise. Cancellation p95 0.46 and 0.51 ms
 (parent) against 0.59 and 0.41 ms; peak RSS 325 276 and 319 944 KiB against 321 560 and 324 128 KiB. All within the approved
-latency thresholds. A legacy V-carve only walks its shapes until the first one without a curve.
+latency thresholds. A legacy V-carve only walks its shapes until the first one without a curve. The rounding margin (review
+cycle 1) changes only native regions, and no benchmark fixture is native, so these runs stand.

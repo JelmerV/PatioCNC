@@ -222,10 +222,8 @@ pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<Obj
     loops.reverse();
     for l in loops.iter_mut() {
         l.arr = None;
-        for q in l.pts.chunks_exact_mut(2) {
-            q[0] -= ci[0];
-            q[1] -= ci[1];
-        }
+        // a native shape (CV2a) moves by its contour, or it would lose it (`ci` is on the µm grid, so this is exact)
+        shapes::translate(l, -(ci[0] as f64) / S, -(ci[1] as f64) / S);
     }
     // a text or import group goes with its shapes; one that other shapes still use is copied
     let mut groups = Vec::new();

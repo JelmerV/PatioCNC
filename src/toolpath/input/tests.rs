@@ -266,15 +266,78 @@ fn a_curve_needing_too_many_points_at_the_accuracy_refuses_its_operation() {
 }
 
 #[test]
-fn a_cancelled_reading_publishes_nothing() {
-    let mut d = project(vec![slot(0.0, None)]);
+fn a_reading_cancelled_at_any_point_publishes_nothing_partial() {
+    // cancelled after n checks, inside the lowering for some n: either the whole program or cancelled, and a later run on the
+    // same cache gives the whole program
+    let mut d = project(vec![slot(0.0, None), slot(60.0, None)]);
     d.job.acc = Some(0.01);
-    let cancel = Cancel::new();
-    cancel.cancel();
-    let cache = Cache::new();
-    assert!(matches!(
-        generate_cached(&d, Units::Metric, &cache, &cancel),
-        Err(GenError::Cancelled)
-    ));
-    assert_eq!(cache.stats().prepare_runs, 0);
+    let full = generate_cached(&d, Units::Metric, &Cache::disabled(), &Cancel::never())
+        .unwrap()
+        .lines;
+    let mut cancelled = 0;
+    for n in 1..200 {
+        let cache = Cache::new();
+        match generate_cached(&d, Units::Metric, &cache, &Cancel::after_checks(n)) {
+            Ok(o) => assert_eq!(o.lines, full, "{n}"),
+            Err(GenError::Cancelled) => cancelled += 1,
+            Err(GenError::Failed(e)) => panic!("{n}: {}", e.text),
+        }
+        let again = generate_cached(&d, Units::Metric, &cache, &Cancel::never()).unwrap();
+        assert_eq!(again.lines, full, "{n}");
+    }
+    assert!(cancelled > 0);
+}
+
+#[test]
+fn the_key_holds_the_curve_itself() {
+    let d = project(vec![slot(0.0, Some(0.001))]);
+    let ins = inputs(&d, Budget::default());
+    let json = serde_json::to_value(&ins[0].shapes[0]).unwrap();
+    let wire = serde_json::to_value(crate::model::native::wire(
+        d.loops[0].native().unwrap().contour(),
+    ))
+    .unwrap();
+    assert_eq!(json["cv"], wire);
+    assert_eq!(json["ce"], 0.001);
+}
+
+#[test]
+fn a_part_keeps_its_curves_and_cuts_the_same_after_saving() {
+    // a slot made into a Part, placed twice: both copies are read as curves, at the job accuracy
+    let mut d = project(vec![slot(0.0, None)]);
+    let sel: crate::selection::Selection = d
+        .loops
+        .iter()
+        .filter(|l| l.is_native())
+        .map(|l| l.id)
+        .collect();
+    let inst = crate::parts::make_part(&mut d, &sel, "slot").unwrap();
+    assert!(d.parts[0].loops[0].is_native());
+    crate::parts::duplicate_instance(&mut d, inst, 0.0, 70.0).unwrap();
+    d.job.acc = Some(0.08);
+    let x = crate::expand::cutting(&d);
+    let ins = inputs(&x, Budget::of(&x).unwrap());
+    let curves: Vec<_> = ins[0]
+        .shapes
+        .iter()
+        .map(|c| c.curve().map(|c| c.tol))
+        .collect();
+    assert_eq!(curves, [Some(0.02), Some(0.02)]);
+    // the copy 70 mm up has the same points, 70 mm up
+    let (a, b) = (ins[0].shapes[0].pts(), ins[0].shapes[1].pts());
+    assert_eq!(a.len(), b.len());
+    assert!(a
+        .chunks_exact(2)
+        .zip(b.chunks_exact(2))
+        .all(|(p, q)| (q[0] - p[0]).abs() <= 1 && (q[1] - p[1] - 70_000).abs() <= 1));
+    // and the program is the same before and after saving and loading
+    let gen = |d: &ProjectData| {
+        generate_cached(d, Units::Metric, &Cache::disabled(), &Cancel::never())
+            .unwrap()
+            .lines
+    };
+    let mut file = crate::shapes::blank_project();
+    file.data = d.clone();
+    let back = crate::load_project(&crate::save_project(&file).unwrap()).unwrap();
+    assert_eq!(gen(&d), gen(&back.data));
 }

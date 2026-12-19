@@ -85,6 +85,8 @@ impl<'a> Contour<'a> {
             .contour()
             .lower(tol, limits, cancel)
             .and_then(|lo| lo.to_kernel())
+            // the same contour was lowered at 0.005 mm when it was derived, so only the work limit or the cancellation can stop
+            // it here (a cancelled generation is reported as cancelled, never as this)
             .map_err(|_| Diag::CurveTooFine)?
             .0;
         let mut own = l.clone();
@@ -445,6 +447,8 @@ pub fn diag_note(d: Diag, k: usize) -> super::note::Note {
         Diag::CutValues => n.tool(ToolRole::Main, None),
         // the operation's own depth, as a relief's refusal names it
         Diag::Depth => n.setting(Setting::Depth),
+        // the job accuracy, not the operation, is what makes the curve too fine
+        Diag::CurveTooFine => n,
         _ => n.setting(Setting::Tool),
     }
 }

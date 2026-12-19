@@ -378,6 +378,30 @@ mod tests {
     }
 
     #[test]
+    fn fitted_design_keeps_the_bed_above_the_footer_and_respects_manual_zoom() {
+        let mut rig = Rig::new(1354., 1.5);
+        rig.app.ui.step = Step::Design;
+        rig.app.canvas.fit_pending = true;
+        rig.settle();
+        for width in [1354., 680., 1354.] {
+            rig.width = width;
+            rig.settle();
+            let rect = crate::canvas::central_rect(&rig.ctx);
+            let c = &rig.app.canvas;
+            let (scale, offset) = crate::canvas::fit_view(&rig.app, rect);
+            assert_eq!((c.scale, c.offset), (scale, offset));
+            assert!(c.offset.y < rect.height() - 10.);
+            assert!(c.offset.y > rig.app.doc.data().stock.h as f32 * c.scale);
+        }
+        let rect = crate::canvas::central_rect(&rig.ctx);
+        crate::canvas::zoom_centre(&mut rig.app.canvas, rect, 1.25);
+        let manual = (rig.app.canvas.scale, rig.app.canvas.offset);
+        rig.width = 960.;
+        rig.settle();
+        assert_eq!((rig.app.canvas.scale, rig.app.canvas.offset), manual);
+    }
+
+    #[test]
     fn header_toggles_switch_without_clicking_through_or_losing_dock_preferences() {
         let mut rig = Rig::new(680., 1.);
         let first = rig.app.doc.data().loops[0].id;

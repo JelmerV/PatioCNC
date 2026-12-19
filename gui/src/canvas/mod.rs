@@ -243,7 +243,10 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     } else {
         None
     };
+    // The footer can grow after its first layout pass, especially at large text sizes.
+    // Follow the available area while fitted. Manual and restored views own their transform.
     if app.canvas.fit_pending
+        || (!app.canvas.view_touched && app.canvas.fitted_size.is_some_and(|s| s != rect.size()))
         || key_act == Some(crate::zoomcard::Act::Fit)
         || (mine && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::F)))
     {
@@ -251,6 +254,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         app.canvas.scale = scale;
         app.canvas.offset = offset;
         app.canvas.fit_pending = false;
+        app.canvas.fitted_size = Some(rect.size());
         app.canvas.view_touched = false;
     }
     if let Some(crate::zoomcard::Act::By(f)) = key_act {

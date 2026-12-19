@@ -119,3 +119,8 @@ the workspace contract. Rechecked #226 and #242 before adding the start-point he
 Correction 1 also addresses the Linux GUI failures on 9cbd7ffb. Tab stays in side panels.
 The negative-coordinate test points below the stock again. The old Edit points dialog checks
 move to the dock test for Done and Apply. All 23 focused checks passed locally before commit.
+
+Correction 2 follows independent review of e2aadb4e. At 1354×640 with 22-point UI text
+the first Design fit clipped the work zero. Manual Fit restored it (48% to 44%).
+Remember the size at Fit and refit only while the view has not been adjusted or restored.
+The settled-frame regression and 39 related tests passed locally. PR #241 tracks final verification.

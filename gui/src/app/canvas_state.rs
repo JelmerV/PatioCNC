@@ -159,6 +159,8 @@ pub struct CanvasState {
     pub scale: f32,
     pub offset: Vec2,
     pub fit_pending: bool,
+    /// Drawing size at the last automatic fit, before any manual zoom or pan.
+    pub fitted_size: Option<Vec2>,
     /// Fit the 3D view (menu or F key while the 3D preview is open).
     pub fit3d_pending: bool,
     /// Where the 3D side of the split view was drawn last frame (None when the split is not showing).
@@ -233,6 +235,7 @@ impl Default for CanvasState {
             scale: 2.0,
             offset: Vec2::ZERO,
             fit_pending: true,
+            fitted_size: None,
             fit3d_pending: false,
             split_rect: None,
             view_touched: false,

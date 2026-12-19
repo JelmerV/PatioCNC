@@ -47,3 +47,13 @@ The three steps, menus, panels, layers and clamps, preferences, messages and upd
 - Selecting a shape outlines its operation in the Operations list and scrolls the list to it (shapes without an operation outline nothing).
 - Help → Check for updates asks GitHub for the latest release of this repository (JelmerV/PatioCNC) and offers to download it (an AppImage can replace itself). It only contacts GitHub when you ask, or at startup if you tick that option.
 - Unsaved-changes prompts, native file dialogs, light and dark themes.
+
+## Drawing walkthrough
+
+After `cargo test --workspace`, build the GUI. Start at 1354×640 with an empty project.
+Open Draw, Import and Sample projects in turn. Press Esc to dismiss each menu.
+Choose Rectangle from Draw. The entry actions should disappear, the column should highlight Rectangle
+and its corner radius should be accessible above the drawing. Drag on the stock, press V and select the rectangle.
+Compare the inspector and handles with the selection count. Narrow the window to 680, open the context
+overflow and try the remaining actions. Check that Fit and the zoom menu stay on the same row.
+Edit points with N, leave with Esc, then check Edit → History… → Drawing and global Ctrl+Z separately.

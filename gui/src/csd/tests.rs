@@ -123,7 +123,7 @@ fn the_header_fits_every_width_and_language() {
         let out = std::process::Command::new(&exe)
             .args([
                 "--exact",
-                "csd::header_tests::header_in_one_language",
+                "csd::tests::header_in_one_language",
                 "--nocapture",
             ])
             .env("PATIOCNC_HEADER_LANG", code)
@@ -140,4 +140,37 @@ fn the_header_fits_every_width_and_language() {
             String::from_utf8_lossy(&out.stderr)
         );
     }
+}
+
+/// A focused text field gets a ring in the focus colour: egui alone outlines it in the light text-on-accent colour.
+#[test]
+fn a_focused_field_gets_the_focus_ring() {
+    let t = crate::theme::for_mode(
+        "light",
+        crate::theme::Colours::Brand,
+        &crate::theme::Desktop::default(),
+    );
+    let k = t.tokens();
+    let ctx = egui::Context::default();
+    crate::theme::apply_style(&ctx, &t);
+    let id = egui::Id::unique("field");
+    let mut text = String::from("12");
+    let mut run = || {
+        crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                crate::theme::components::field(ui, egui::TextEdit::singleline(&mut text).id(id));
+            });
+            ctx.memory_mut(|m| m.request_focus(id));
+            focus_ring(&ctx);
+        })
+    };
+    run();
+    let out = run();
+    let ring = out.shapes.iter().any(|c| match &c.shape {
+        egui::Shape::Rect(r) => {
+            r.stroke.color == k.focus && r.stroke.width == crate::theme::stroke::FOCUS
+        }
+        _ => false,
+    });
+    assert!(ring, "no focus ring painted");
 }

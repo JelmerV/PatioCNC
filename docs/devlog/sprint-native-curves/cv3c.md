@@ -27,7 +27,7 @@ native arcs.
 
   The rings inside the first keep the legacy thinning: they are a stepover or more from any wall, and thinning them finer
   only cost points. Chamfer walls go through the same Profile offsets (`mk_jobs_cancel`), so a native Chamfer's walls are finer
-  too. V-carve clearing and Inlay keep the legacy kernel (CV3d).
+  too. V-carve clearing and Inlay kept the legacy kernel here; CV3d gave Inlay the kernel share.
 - **Mixed selections.** One native shape in an operation is enough: its kernel then applies to the operation's legacy
   shapes as well. `kern` is the tolerance the native shapes were read at (the motion share). It equals the kernel share
   because the four shares are equal (CV0).

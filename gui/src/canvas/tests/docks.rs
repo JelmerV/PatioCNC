@@ -167,3 +167,21 @@ fn placing_tabs_and_finding_the_start_marker_do_not_change_machining_settings() 
     assert!(view.w2s(p).distance(r.drawing.center()) < 1.);
     assert_eq!(r.app.doc.file(), &snapshot);
 }
+
+#[test]
+fn operations_without_arrange_never_offers_a_rotation_field() {
+    let mut r = Rig::new(730., 1.);
+    r.app
+        .add_loop(shapes::new_rect([20., 20.], [120., 80.], 0., None));
+    let id = r.app.doc.data().loops[0].id;
+    r.app.doc.set_selection([id].into_iter().collect());
+    r.app.canvas.rotate_mode = true;
+    r.settle();
+    assert!(r.label("Rotate").is_some());
+    r.app.ui.step = Step::Operations;
+    r.app.ui.arrange = false;
+    r.settle();
+    assert!(r.label("Rotate").is_none());
+    assert!(r.label("Place tabs").is_some());
+    assert!(r.label("Start point").is_some());
+}

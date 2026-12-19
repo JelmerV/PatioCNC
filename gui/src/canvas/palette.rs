@@ -296,6 +296,7 @@ impl App {
                 } else if self.canvas.node_edit.is_some() {
                     crate::editpoints::context(ui, self);
                 } else if self.canvas.rotate_mode
+                    && self.ui.canvas_policy().move_shapes
                     && self.canvas.mode == Mode::Select
                     && !self.doc.selection().is_empty()
                     && !self.sel_info().locked
@@ -411,7 +412,7 @@ impl App {
             .iter()
             .find(|o| Some(o.id) == d.act && o.p.tabs && o.p.tab_pts.is_some())
             .map(|o| o.id);
-        let start = crate::startpt::target(self);
+        let start = crate::startpt::target_with_reason(self);
         let labels = [tr("Place tabs"), tr("Start point")];
         let mut draw = |ui: &mut Ui, index: usize| {
             let button = egui::Button::new(labels[index]);
@@ -423,14 +424,14 @@ impl App {
                     return true;
                 }
             } else if ui
-                .add_enabled(start.is_some(), button)
-                .on_disabled_hover_text(tr("Select a closed shape in the drawing first"))
+                .add_enabled(start.is_ok(), button)
+                .on_disabled_hover_text(start.err().map(tr).unwrap_or_default())
                 .on_hover_text(tr(
                     "Start point: drag along the outline to move it, double-click for automatic",
                 ))
                 .clicked()
             {
-                if let Some([x, y]) = start.and_then(|id| crate::startpt::position(self, id)) {
+                if let Some([x, y]) = start.ok().and_then(|id| crate::startpt::position(self, id)) {
                     let c = central_rect(ui.ctx()).size() * 0.5;
                     self.canvas.offset = c - Vec2::new(x as f32, -(y as f32)) * self.canvas.scale;
                     self.canvas.view_touched = true;

@@ -189,6 +189,9 @@ pub(super) fn start_program(job: &Job, to: Target, job_notes: Vec<Note>) -> Star
                 .code(NoteCode::NoOperation),
         );
     }
+    if let Some(n) = super::accuracy::curve_note(data) {
+        notes.push(n);
+    }
     if crate::checks::stock_exceeds_machine(st, machine) {
         notes.push(
             Note::warning(tr_f(
@@ -283,15 +286,37 @@ pub(super) fn prepare_ops<'a>(
     let data = job.data.as_ref();
     let env = OpEnv::of(data, &job.machine);
     let plan_env = PlanEnv::of(data, &job.machine);
+    let budget = super::accuracy::Budget::of(data).map_err(|v| {
+        GenError::failed(
+            NoteCode::JobAccuracy,
+            tr_f(
+                "The job accuracy ({v} mm) must be between {min} and {max} mm.",
+                &[
+                    ("v", &num(v)),
+                    ("min", &num(super::accuracy::MIN_MM)),
+                    ("max", &num(super::accuracy::MAX_MM)),
+                ],
+            ),
+        )
+    })?;
+    let stop = || cancel.is_cancelled();
+    let read = input::Reading {
+        budget,
+        cancel: &stop,
+    };
     let mut ops: Vec<PreparedOp<'a>> = Vec::with_capacity(data.ops.len());
     let mut misses: Vec<usize> = Vec::new();
     for (k, o) in data.ops.iter().enumerate() {
         let strategy = strategy::find(o.p.kind, k);
-        let Some(input) = input::resolve(data, env, &plan_env, k, units) else {
+        let Some(input) = input::resolve(data, env, &plan_env, k, units, &read) else {
             return Err(
                 GenError::internal(format!("operation {} was not resolved", k + 1)).for_op(k, o.id),
             );
         };
+        // a lowering stopped by the cancellation is not a reason the operation cannot be cut: nothing is kept
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         let (key, plan_key) = (prep_key(&input), plan_key(&input));
         // a miss keeps this until it is prepared below; one left over would be reported instead of panicking on it
         let mut prep = Err(GenError::internal(format!(

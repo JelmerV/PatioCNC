@@ -6,6 +6,7 @@ pub use crate::post::{number_lines, stop_message};
 use crate::post::{Post, PropValue};
 use crate::program::Program;
 
+pub mod accuracy;
 pub mod cache;
 mod dressup;
 mod emit;
@@ -1281,6 +1282,7 @@ pub(crate) mod tests {
                         &input::PlanEnv::of(data, &machine),
                         k,
                         units,
+                        &input::Reading::at(Default::default()),
                     )
                     .expect("operation");
                     let prep = strat.prepare(&input, &cancel).expect("prepare");

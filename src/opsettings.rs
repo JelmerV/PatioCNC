@@ -331,6 +331,8 @@ pub enum Diag {
     CutValues,
     /// An operation depth that is not a positive number.
     Depth,
+    /// A native shape the operation cuts needs more points than a cut may hold at the job accuracy (`toolpath::accuracy`).
+    CurveTooFine,
 }
 
 impl Diag {
@@ -354,6 +356,10 @@ impl Diag {
             ),
             Diag::CutValues => tr_f("Operation {n}: check tool, depth and feed values", &n),
             Diag::Depth => tr_f("Operation {n}: check the depth", &n),
+            Diag::CurveTooFine => tr_f(
+                "Operation {n}: a curve needs too many points at the job accuracy; choose a coarser accuracy",
+                &n,
+            ),
         }
     }
 }

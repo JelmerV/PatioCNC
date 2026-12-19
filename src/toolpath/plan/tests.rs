@@ -36,6 +36,7 @@ fn ctx(dia: f64, so: f64, mode: Mode) -> OpCtx {
         slow: 0.0,
         troch: (mode == Mode::Trochoidal).then_some((dia * 0.2, dia * 0.2)),
         corners: None,
+        kern: None,
     }
 }
 

@@ -208,6 +208,7 @@ impl Strategy for Inlay {
             slow: 0.0,
             troch: None,
             corners: None,
+            kern: None,
         };
         let ring_rev = !conv;
 

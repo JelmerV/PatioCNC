@@ -308,7 +308,7 @@ impl Strategy for Draw {
         b.pause(c.pause.as_deref(), k, sz);
         let (mut path, marks, lead_skipped, helix_skipped) = b.finish();
         // the pen follows the drawing: its arcs are drawn as the arcs they are
-        crate::toolpath::native_arcs::apply(&mut path, from, &input.shapes);
+        crate::toolpath::native_arcs::apply(&mut path, from, &input.shapes, cancel)?;
         Ok(Planned {
             path,
             tools: ResolvedTools::main(tool.clone()),

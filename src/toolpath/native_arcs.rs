@@ -12,8 +12,9 @@
 //! within the span of one of the drawing's arcs on that circle, and the run turns one way by less than a full turn. Anything
 //! else (a tab, a ramp, a lead, a corner slowdown that changes the feed) ends the run, and what is left stays as it was.
 use super::input::Contour;
-use super::oppath::{arc_sweep, ArcSeg, Item, MoveKind, OpPath};
+use super::oppath::{arc_sweep, ArcSeg, Cancel, GenError, Item, MoveKind, OpPath};
 use crate::curve::{arc_geom, Seg as CurveSeg};
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 /// How far (mm) a planned point may be from a native arc's circle and still be on it: the derived points are on the arc before
@@ -44,7 +45,10 @@ impl Circle {
 /// The circles of the native shapes among `shapes`, and the motion share their points were read at (the smallest, if they
 /// differ). `None` when no shape holds an arc.
 pub(super) fn circles(shapes: &[Contour]) -> Option<(Vec<Circle>, f64)> {
+    // circles within 1e-6 mm of each other are one: a hash of 1e-6 mm cells finds them without comparing every pair
+    const SAME: f64 = 1e-6;
     let mut out: Vec<Circle> = Vec::new();
+    let mut seen: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
     let mut tol = f64::INFINITY;
     for s in shapes {
         let Some(cv) = s.curve() else { continue };
@@ -61,13 +65,32 @@ pub(super) fn circles(shapes: &[Contour]) -> Option<(Vec<Circle>, f64)> {
                 (c.c[0] - g.center[0]).hypot(c.c[1] - g.center[1]) <= 1e-6
                     && (c.r - g.radius).abs() <= 1e-6
             };
-            match out.iter_mut().find(|c| same(c)) {
-                Some(c) => c.spans.push((g.a0, g.sweep)),
-                None => out.push(Circle {
-                    c: g.center,
-                    r: g.radius,
-                    spans: vec![(g.a0, g.sweep)],
-                }),
+            // the first circle within 1e-6 mm of this one: such a circle is filed in this key's cell or a neighbour
+            let key = |v: [f64; 3]| v.map(|x| (x / SAME).floor() as i64);
+            let k = key([g.center[0], g.center[1], g.radius]);
+            let mut hit: Option<usize> = None;
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dr in -1..=1 {
+                        let n = [k[0] + dx, k[1] + dy, k[2] + dr];
+                        for &j in seen.get(&n).into_iter().flatten() {
+                            if same(&out[j]) && hit.is_none_or(|h| j < h) {
+                                hit = Some(j);
+                            }
+                        }
+                    }
+                }
+            }
+            match hit {
+                Some(j) => out[j].spans.push((g.a0, g.sweep)),
+                None => {
+                    seen.entry(k).or_default().push(out.len());
+                    out.push(Circle {
+                        c: g.center,
+                        r: g.radius,
+                        spans: vec![(g.a0, g.sweep)],
+                    });
+                }
             }
         }
     }
@@ -125,9 +148,84 @@ fn on(c: &Circle, p: [f64; 2], q: [f64; 2], ccw: bool, tol: f64) -> bool {
 }
 
 /// [`restore`] on a planned path from `from`, against the arcs of `shapes` (nothing to do when none holds one).
-pub(super) fn apply(path: &mut OpPath, from: [f64; 3], shapes: &[Contour]) {
+pub(super) fn apply(
+    path: &mut OpPath,
+    from: [f64; 3],
+    shapes: &[Contour],
+    cancel: &Cancel,
+) -> Result<(), GenError> {
     if let Some((circles, tol)) = circles(shapes) {
-        restore(&mut path.items, from, &circles, tol);
+        restore(&mut path.items, from, &circles, tol, cancel)?;
+    }
+    Ok(())
+}
+
+/// The circles near a point, by a grid over their bounding boxes, so a path is matched against the few circles it can lie on
+/// rather than all of them (a drawing of thousands of holes made every move try every circle).
+struct Grid {
+    origin: [f64; 2],
+    cell: f64,
+    cells: HashMap<[i64; 2], Vec<usize>>,
+    /// Circles whose box would fill more than [`Grid::MAX_CELLS`] cells: tried for every point.
+    big: Vec<usize>,
+}
+
+impl Grid {
+    const MAX_CELLS: i64 = 64;
+
+    fn new(circles: &[Circle]) -> Self {
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        let mut sum = 0.0;
+        for c in circles {
+            for k in 0..2 {
+                lo[k] = lo[k].min(c.c[k] - c.r);
+                hi[k] = hi[k].max(c.c[k] + c.r);
+            }
+            sum += 2.0 * c.r;
+        }
+        let extent = (hi[0] - lo[0]).max(hi[1] - lo[1]);
+        // about one circle a cell, never more than 256 cells across
+        let cell = (sum / circles.len().max(1) as f64)
+            .max(extent / 256.0)
+            .max(1e-3);
+        let mut g = Grid {
+            origin: lo,
+            cell,
+            cells: HashMap::new(),
+            big: Vec::new(),
+        };
+        for (i, c) in circles.iter().enumerate() {
+            let a = g.at([c.c[0] - c.r - ON_ARC, c.c[1] - c.r - ON_ARC]);
+            let b = g.at([c.c[0] + c.r + ON_ARC, c.c[1] + c.r + ON_ARC]);
+            if (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > Self::MAX_CELLS {
+                g.big.push(i);
+                continue;
+            }
+            for x in a[0]..=b[0] {
+                for y in a[1]..=b[1] {
+                    g.cells.entry([x, y]).or_default().push(i);
+                }
+            }
+        }
+        g
+    }
+
+    fn at(&self, p: [f64; 2]) -> [i64; 2] {
+        [0, 1].map(|k| ((p[k] - self.origin[k]) / self.cell).floor() as i64)
+    }
+
+    /// The circles whose box holds `p`, in their order in the drawing.
+    fn near(&self, p: [f64; 2]) -> Vec<usize> {
+        let mut v: Vec<usize> = self
+            .cells
+            .get(&self.at(p))
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
+        v.extend(&self.big);
+        v.sort_unstable();
+        v
     }
 }
 
@@ -139,20 +237,26 @@ pub(super) fn restore(
     from: [f64; 3],
     circles: &[Circle],
     tol: f64,
-) -> usize {
+    cancel: &Cancel,
+) -> Result<usize, GenError> {
+    let grid = Grid::new(circles);
     let mut out: Vec<Item> = Vec::with_capacity(items.len());
     let mut cur = from;
     let mut made = 0;
     let mut i = 0;
+    let mut step = 0;
     while i < items.len() {
+        // counted per step, not per item: a run moves `i` by its length and could skip every multiple
+        cancel.check_every(step, 256)?;
+        step += 1;
         // a cut that does not move, right before a run (the first cut after a plunge, there only to set the feed): the arc writes
         // its own feed, and a line with no motion between the plunge and the arc is one the independent cross-check cannot pair
         let still = flat_cut(&items[i], cur).is_some_and(|(q, ..)| q == [cur[0], cur[1]]);
-        if still && run_at(&items[i + 1..], cur, circles, tol).is_some() {
+        if still && run_at(&items[i + 1..], cur, circles, &grid, tol).is_some() {
             i += 1;
             continue;
         }
-        if let Some((n, arc)) = run_at(&items[i..], cur, circles, tol) {
+        if let Some((n, arc)) = run_at(&items[i..], cur, circles, &grid, tol) {
             cur = [arc.to[0], arc.to[1], cur[2]];
             out.push(Item::Arc(Box::new(arc)));
             made += 1;
@@ -164,15 +268,21 @@ pub(super) fn restore(
         }
     }
     *items = out;
-    made
+    Ok(made)
 }
 
 /// The longest run of cuts at the start of `items` (two or more) along one circle, and the arc it becomes.
-fn run_at(items: &[Item], cur: [f64; 3], circles: &[Circle], tol: f64) -> Option<(usize, ArcSeg)> {
+fn run_at(
+    items: &[Item],
+    cur: [f64; 3],
+    circles: &[Circle],
+    grid: &Grid,
+    tol: f64,
+) -> Option<(usize, ArcSeg)> {
     let (q1, feed, pass, kind, lap) = flat_cut(items.first()?, cur)?;
     let p0 = [cur[0], cur[1]];
     let mut best: Option<(usize, ArcSeg)> = None;
-    for c in circles {
+    for c in grid.near(p0).into_iter().map(|i| &circles[i]) {
         for ccw in [true, false] {
             if !on(c, p0, q1, ccw, tol) {
                 continue;

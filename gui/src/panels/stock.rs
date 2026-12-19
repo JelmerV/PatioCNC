@@ -13,13 +13,22 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) {
     if !crate::widgets::sidebar_header(ui, "stock", tr("Stock")) {
         return;
     }
-    let mut stock = d.stock.clone();
     let mut materials = vec![("", tr("Not set"))];
     materials.extend(
         patiocnc_core::feeds::MATERIALS
             .iter()
             .map(|m| (m.id, m.label)),
     );
+    // A value the combos do not know (a newer or hand-edited file) shows as the default. That is written only
+    // together with a change the person makes, never just by drawing the card.
+    let mut shown = d.stock.clone();
+    if !MATERIALS.iter().any(|(k, _)| *k == shown.mat) {
+        shown.mat = "wood".into();
+    }
+    if !materials.iter().any(|(k, _)| *k == shown.cut) {
+        shown.cut.clear();
+    }
+    let mut stock = shown.clone();
     let height = stock.z_zero() == patiocnc_core::modes::ZZero::Height;
     let mut rows = Section::new("stock_setup")
         .number("w", tr("Width"), len(1., 10000.), &mut stock.w)
@@ -51,7 +60,7 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) {
             stock.mat = material.look.to_owned();
         }
     }
-    if stock != d.stock {
+    if stock != shown {
         out.push(Intent::Stock(stock));
     }
 }
@@ -160,5 +169,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn draw(d: &ProjectData) -> Vec<Intent> {
+        let ctx = egui::Context::default();
+        let mut out = vec![];
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 900.0),
+                )),
+                ..Default::default()
+            };
+            let _ = crate::headless::run_ui(&ctx, input, |ui| stock_card(ui, d, &mut out));
+        }
+        out
+    }
+
+    /// An appearance or material the card does not know shows as the default without the card writing it to the project.
+    #[test]
+    fn unknown_stock_values_are_shown_as_defaults_without_an_edit() {
+        let mut d = crate::app::App::new(None).doc.data().clone();
+        assert!(draw(&d).is_empty());
+        d.stock.mat = "unobtanium".into();
+        d.stock.cut = "not-a-material".into();
+        assert!(draw(&d).is_empty());
     }
 }

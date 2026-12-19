@@ -74,3 +74,16 @@ Evidence:    Pending.
   40241-byte gui/src/main.rs needs a layout-test split. #235 also changes that test module and operation cards,
   and #235 and #237 touch the locale template. No new edits to their files. Recheck ownership and the actual
   base before resuming. U2b must include the newly documented header overflow. U3c follows U2b.
+
+### U2a unblocked on main 12dda12
+
+- #235 merged, which releases main.rs, the operation cards and the locale template. Main at
+  12dda125 merged without conflicts. `layout_tests` moved unchanged to gui/src/tests/layout.rs, a
+  `#[cfg(test)] mod tests;` the source lints recognise as test code. The child-process filter follows the
+  new path, `tests::layout::panel_width_in_one_language`. main.rs is now about 31 KB.
+- A fresh independent review of the merge approved it with no blockers. Two of its minor findings are fixed.
+  Esc now leaves a canvas session, tool window, drag or drawing tool before it closes a docked inspector
+  override. A floating panel still closes first. The stock card shows an unknown appearance or material as
+  the default without writing it to the project while drawing.
+- Still open (minor): Change stock clears the Design selection, import cards appear only in Design's Job setup,
+  the Clamps header lost its keep-out subtitle, and the Inspector menu label also toggles Export's tabs.

@@ -607,6 +607,30 @@ mod tests {
         assert_eq!(input.active, 2);
     }
 
+    /// Esc first leaves a drawing session (here, placing tabs) and only then closes the inspector the selection opened.
+    #[test]
+    fn escape_leaves_a_canvas_session_before_the_inspector() {
+        let mut rig = Rig::new(1354., 1.);
+        let first = rig.app.doc.data().loops[0].id;
+        rig.app.doc.set_selection([first].into_iter().collect());
+        let op = rig.app.doc.data().ops[0].id;
+        rig.app.edit(None, |d| {
+            let p = &mut d.ops[0].p;
+            p.tabs = true;
+            p.tab_pts = Some(vec![]);
+        });
+        rig.app.ui.inspector = Some((Step::Operations, crate::panels::Subject::Shapes));
+        rig.app.canvas.tab_edit = Some(op);
+        rig.settle();
+        assert_eq!(rig.app.canvas.tab_edit, Some(op));
+        rig.escape();
+        assert_eq!(rig.app.canvas.tab_edit, None);
+        assert!(rig.app.ui.inspector.is_some());
+        rig.escape();
+        assert!(rig.app.ui.inspector.is_none());
+        assert!(rig.app.doc.selection().contains(&first));
+    }
+
     #[test]
     fn escape_reaches_a_dialog_above_an_overlay_first() {
         let mut rig = Rig::new(680., 1.);

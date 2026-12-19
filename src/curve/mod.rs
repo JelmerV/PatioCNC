@@ -66,7 +66,8 @@ impl Seg {
         }
     }
 
-    fn set_to(&mut self, p: Pt) {
+    /// Move the end point (keeping an arc's bulge and a cubic's handles).
+    pub fn set_to(&mut self, p: Pt) {
         match self {
             Seg::Line { to } | Seg::Arc { to, .. } | Seg::Cubic { to, .. } => *to = p,
         }

@@ -20,13 +20,21 @@ pub enum Artifact {
     Bitmap { bytes: Vec<u8>, pixels: (u32, u32) },
     Model { mesh: Mesh, y_up: bool },
 }
+/// Choices that change how a file is read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Keep a drawing's curves as native contours instead of polylines (CV2b/CV2c). Off by default: the curve-keeping
+    /// import is an advanced, opt-in setting until CV4b's accuracy and regression review.
+    pub keep_curves: bool,
+}
+
 pub struct Importer {
     pub id: &'static str,
     pub kind: Kind,
     pub extensions: &'static [&'static str],
     pub filter: Option<&'static str>,
     pub probe: Option<fn(&[u8]) -> bool>,
-    pub decode: fn(Vec<u8>) -> Result<Artifact, String>,
+    pub decode: fn(Vec<u8>, &Options) -> Result<Artifact, String>,
 }
 
 pub static FORMATS: &[Importer] = &[
@@ -36,7 +44,7 @@ pub static FORMATS: &[Importer] = &[
         extensions: &["svg", "svgz"],
         filter: Some(n_("SVG drawing")),
         probe: None,
-        decode: |b| crate::svg::import(&gunzip(b)?).map(Artifact::Drawing),
+        decode: |b, _| crate::svg::import(&gunzip(b)?).map(Artifact::Drawing),
     },
     Importer {
         id: "dxf",
@@ -44,7 +52,7 @@ pub static FORMATS: &[Importer] = &[
         extensions: &["dxf"],
         filter: Some(n_("DXF drawing")),
         probe: None,
-        decode: |b| crate::dxf::import(&b).map(Artifact::Drawing),
+        decode: |b, o| crate::dxf::import_with(&b, o.keep_curves).map(Artifact::Drawing),
     },
     Importer {
         id: "bitmap",
@@ -52,7 +60,7 @@ pub static FORMATS: &[Importer] = &[
         extensions: &["png", "jpg", "jpeg", "bmp"],
         filter: None,
         probe: None,
-        decode: |bytes| {
+        decode: |bytes, _| {
             let pixels = image::ImageReader::new(std::io::Cursor::new(&bytes))
                 .with_guessed_format()
                 .map_err(|e| e.to_string())?
@@ -67,7 +75,7 @@ pub static FORMATS: &[Importer] = &[
         extensions: &["stl"],
         filter: None,
         probe: None,
-        decode: |b| Mesh::parse(&b).map(|mesh| Artifact::Model { mesh, y_up: false }),
+        decode: |b, _| Mesh::parse(&b).map(|mesh| Artifact::Model { mesh, y_up: false }),
     },
     Importer {
         id: "obj",
@@ -75,7 +83,7 @@ pub static FORMATS: &[Importer] = &[
         extensions: &["obj"],
         filter: None,
         probe: None,
-        decode: |b| Mesh::parse(&b).map(|mesh| Artifact::Model { mesh, y_up: true }),
+        decode: |b, _| Mesh::parse(&b).map(|mesh| Artifact::Model { mesh, y_up: true }),
     },
 ];
 
@@ -110,6 +118,16 @@ pub fn extensions(formats: &[Importer], kind: Kind) -> Vec<&'static str> {
 }
 
 pub fn decode(formats: &[Importer], path: &str, bytes: Vec<u8>) -> Result<Artifact, String> {
+    decode_with(formats, path, bytes, &Options::default())
+}
+
+/// [`decode`] with `options`.
+pub fn decode_with(
+    formats: &[Importer],
+    path: &str,
+    bytes: Vec<u8>,
+    options: &Options,
+) -> Result<Artifact, String> {
     if bytes.len() > MAX_BYTES {
         return Err(too_large());
     }
@@ -117,7 +135,7 @@ pub fn decode(formats: &[Importer], path: &str, bytes: Vec<u8>) -> Result<Artifa
         .iter()
         .find(|f| matches_path(f, path) && f.probe.is_none_or(|probe| probe(&bytes)))
         .ok_or_else(unsupported)?;
-    (f.decode)(bytes)
+    (f.decode)(bytes, options)
 }
 
 /// Decode a file the caller expects to be of `kind`. A suffix of another kind is refused. A file whose suffix no entry
@@ -130,6 +148,17 @@ pub fn decode_as(
     path: &str,
     bytes: Vec<u8>,
 ) -> Result<Artifact, String> {
+    decode_as_with(formats, kind, path, bytes, &Options::default())
+}
+
+/// [`decode_as`] with `options`.
+pub fn decode_as_with(
+    formats: &[Importer],
+    kind: Kind,
+    path: &str,
+    bytes: Vec<u8>,
+    options: &Options,
+) -> Result<Artifact, String> {
     if bytes.len() > MAX_BYTES {
         return Err(too_large());
     }
@@ -139,7 +168,7 @@ pub fn decode_as(
         .filter(|f| f.kind == kind && (!claimed || matches_path(f, path)))
         .find(|f| f.probe.is_none_or(|probe| probe(&bytes)))
         .ok_or_else(unsupported)?;
-    (f.decode)(bytes)
+    (f.decode)(bytes, options)
 }
 fn unsupported() -> String {
     tr("Unsupported file format.").into()
@@ -150,10 +179,15 @@ fn too_large() -> String {
 
 /// Read and decode `path` as `expected`; see [`decode_as`] for files with an unknown suffix.
 pub fn load(path: &str, expected: Kind) -> Result<Artifact, String> {
+    load_with(path, expected, &Options::default())
+}
+
+/// [`load`] with `options`.
+pub fn load_with(path: &str, expected: Kind, options: &Options) -> Result<Artifact, String> {
     if kind(path).is_some_and(|k| k != expected) {
         return Err(unsupported());
     }
-    decode_as(FORMATS, expected, path, read(path)?)
+    decode_as_with(FORMATS, expected, path, read(path)?, options)
 }
 
 pub fn read(path: &str) -> Result<Vec<u8>, String> {

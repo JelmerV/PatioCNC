@@ -189,3 +189,5 @@ Verify:      integration
 Evidence:    <commands, exact SHA, outputs, skips, accuracy and golden diff at completion>
 ```
 
+CV4b also fixes the known items CV3d recorded (the maintainer, 19 December; [recorded decisions](native-curves.md#recorded-decisions), [CV3d record](../devlog/sprint-native-curves/cv3d.md#known-items)): V-carve rows with a flat depth, a 150° V-bit in inch, and V-bits with a tip sphere leave their walls past 0.02 mm. `tests/curve_vcarve.rs` holds them to 0.025, 0.021 and 0.023 mm until then; CV4b tightens those bounds to the job accuracy.
+

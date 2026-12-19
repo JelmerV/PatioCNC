@@ -146,7 +146,10 @@ and exported in mm (`a_native_cut_the_post_cannot_round_within_its_share_is_refu
   | 90°, tip 0.25 | 0.0217 / 0.0222 | 0.0202 / 0.0222 |
   | 150°, tip 0.1 | 0.0209 / 0.0200 | 0.0202 / 0.0224 |
 
-  No gouge. The native 150° row in inch is worse than today's import. The maintainer recorded this for CV4b (19 December);
+  No gouge. The native 150° row in inch is worse than today's import. The native rows' excess is mostly the rounding margin
+  (review cycle 3): with the bound alone as margin they are 0.0160 to 0.0189 mm, but gouge up to 0.0034 mm (150°, tip 0.1,
+  inch). So CV4b's fix is the offset paths together with the margin, not the offset paths alone. This test holds the gouge
+  only to 0.02 mm; the margin is guarded by `vcarve_with_a_wide_bit`. The maintainer recorded this for CV4b (19 December);
   the rows are held to 0.023 mm until then.
 - **The inlay plug** follows the same kernel offsets as the pocket, but the oracle measures only the pocket; the plan's
   inlay/plug gap stays unmeasured.

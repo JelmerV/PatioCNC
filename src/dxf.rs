@@ -608,6 +608,12 @@ pub fn import_with(data: &[u8], keep_curves: bool) -> Result<Imported, String> {
     import_limited(data, keep_curves, MAX_LOAD_POINTS)
 }
 
+/// The refusal of a drawing whose kept curves need more points than a project can hold (the maintainer's point budget
+/// rule of 19 December): refused whole, so which curves are kept never depends on their order in the file.
+fn too_many() -> String {
+    tr("The drawing's curves need more points than a project can hold. Import it without keeping curves.").into()
+}
+
 /// The smallest approximation bound (mm) the import reports: the warning shows four decimals.
 const REPORT_MM: f64 = 0.0001;
 
@@ -691,6 +697,11 @@ fn import_limited(data: &[u8], keep_curves: bool, max_points: usize) -> Result<I
                         match l.set_native(c, (ce > 0.0).then_some(ce)) {
                             Ok(()) => {
                                 total += l.native().map_or(0, |n| n.cost());
+                                // refused as soon as it is known, so a small file cannot make the import derive and
+                                // hold far more points than the refusal allows (each shape is capped on its own)
+                                if total > max_points {
+                                    return Err(too_many());
+                                }
                                 // a bound below what the warning can show is rounding of the file's numbers
                                 if ce >= REPORT_MM {
                                     approx += 1;
@@ -712,14 +723,6 @@ fn import_limited(data: &[u8], keep_curves: bool, max_points: usize) -> Result<I
                 loops.push(l);
             }
         }
-    }
-    // the maintainer's rule (19 December): an import past the load budget is refused with a message, so the project can
-    // always be opened again; which curves stay curves never depends on their order in the file
-    if total > max_points {
-        return Err(tr(
-            "The drawing's curves need more points than a project can hold. Import it without keeping curves.",
-        )
-        .into());
     }
     let layers: Vec<ImpLayer> = names
         .iter()

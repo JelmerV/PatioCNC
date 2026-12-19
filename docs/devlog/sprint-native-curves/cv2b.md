@@ -15,8 +15,11 @@ and the join (`dxf::join`, moved out of `dxf.rs`) joins native forms exactly as 
 where its points are, a chain closed where its ends meet.
 
 - **LINE, ARC, LWPOLYLINE and POLYLINE bulges:** lines and arcs, exact. An arc is cut into pieces of at most half a
-  turn. A bulge too flat for an arc, or one whose circle leaves the range once mapped to millimetres, becomes a line,
-  off by at most its sagitta, which is added to the shape's bound `ce`.
+  turn. A bulge too flat for an arc becomes a line, off by at most its sagitta, which is added to the shape's bound
+  `ce`. An arc whose circle leaves the range (its centre is written as I/J) once mapped to millimetres becomes a line
+  too when its sagitta is within 0.001 mm; a more curved one keeps the shape a polyline. The contour is validated only
+  in millimetres, after the units and any block scale: a drawing in micrometres keeps an arc whose circle is out of
+  range in its own numbers but not in millimetres.
 - **CIRCLE:** under a uniform transform it stays the drawn-circle shape it was. Under an uneven block scale it becomes
   native: two half circles mapped as below.
 - **ELLIPSE:** the unit circle's arc mapped onto the major axis and `ratio` times its perpendicular. Arcs become cubics
@@ -52,7 +55,8 @@ numbers (an exporter writing six decimals): they are stored, not reported.
 
 A drawing whose kept curves together need more than `MAX_LOAD_POINTS` derived points is refused with a message saying
 to import it without keeping curves (the maintainer's point budget rule of 19 December), so which curves are kept never
-depends on their order in the file.
+depends on their order in the file. The import stops as soon as its running total passes the limit, so a small file
+cannot make it derive and hold more than the limit and one shape's points.
 
 ## Also
 
@@ -74,6 +78,8 @@ depends on their order in the file.
 - a POLYLINE without SEQEND, a degree-4 spline and a bulge past the limit neither panic nor claim curves, and are named;
 - a single clamped cubic span is exactly its Bézier points, and a uniform quadratic span matches its analytic form;
 - a drawing whose curves pass the point limit is refused, and imports without the option;
+- a flat side in millimetres becomes a line within its sagitta; an arc out of range in micrometres but not in
+  millimetres stays an arc; a curved arc whose circle passes the range stays a polyline;
 - a closed LWPOLYLINE with bulges keeps two arcs, also inside a block inserted mirrored (the bulges reach outwards);
 - a circle under a 2 × 1 block scale and an ellipse become cubics within 0.001 mm, checked against the analytic ellipses;
 - splines of degree 3, 2 and 1, clamped and unclamped, give one segment per knot span, and every point of the legacy de

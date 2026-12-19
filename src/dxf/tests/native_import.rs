@@ -385,3 +385,41 @@ fn a_drawing_whose_curves_pass_the_budget_is_refused_and_imports_without_the_opt
     assert!(import_limited(&dxf(4, &body), false, cost).is_ok());
     assert!(import_limited(&dxf(4, &body), true, 2 * cost).is_ok());
 }
+
+#[test]
+fn an_arcs_range_is_checked_in_millimetres_after_the_units() {
+    // mm: a side with a bulge of 1e-7 (radius about 250 km) is a line, off by its sagitta of 5e-6 mm
+    let flat = "0\nLWPOLYLINE\n8\n0\n70\n1\n10\n0\n20\n0\n42\n0.0000001\n10\n100\n20\n0\n10\n100\n20\n50\n10\n0\n20\n50\n";
+    let r = keep(flat);
+    let n = r.loops[0].native().expect("kept, the flat side a line");
+    assert!(n
+        .contour()
+        .segs
+        .iter()
+        .all(|s| matches!(s, Seg::Line { .. })));
+    assert!(
+        n.error_bound().is_some_and(|e| e < 1e-5),
+        "{:?}",
+        n.error_bound()
+    );
+    // micrometres: a circle of radius 250 m is out of range in the file's numbers, not in millimetres
+    let um = "0\nLWPOLYLINE\n8\n0\n70\n0\n10\n0\n20\n0\n42\n0.0001\n10\n100000\n20\n0\n";
+    let r = import_with(&dxf(13, um), true).expect("imports");
+    let n = r.loops[0].native().expect("kept");
+    assert!(
+        matches!(n.contour().segs[..], [Seg::Arc { .. }]),
+        "{:?}",
+        n.contour().segs
+    );
+    // a curved arc whose circle reaches past the range stays a polyline rather than becoming a straight line
+    let far = arc([400_000.0, 0.0], 200_000.0, 90.0, 180.0);
+    let r = keep(&far);
+    assert!(r.loops[0].native().is_none());
+    assert!(
+        r.warnings
+            .join(" ")
+            .contains("out of range or degenerate (1)"),
+        "{:?}",
+        r.warnings
+    );
+}

@@ -117,7 +117,15 @@ impl Build {
     }
 
     /// The contour, closed if asked: an end short of the start gets a line back, or its last segment moved onto it.
-    pub(super) fn finish(mut self, closed: bool) -> Result<(Contour, f64), Lost> {
+    pub(super) fn finish(self, closed: bool) -> Result<(Contour, f64), Lost> {
+        let (c, ce) = self.unchecked(closed)?;
+        c.validate().map_err(|_| Lost::Geometry)?;
+        Ok((c, ce))
+    }
+
+    /// [`Build::finish`] without validating: for a contour still in drawing units, which [`map`] validates in
+    /// millimetres (a range in drawing units means nothing).
+    fn unchecked(mut self, closed: bool) -> Result<(Contour, f64), Lost> {
         let start = self.start.ok_or(Lost::Geometry)?;
         if closed {
             let end = self.end().unwrap_or(start);
@@ -136,13 +144,12 @@ impl Build {
             segs: self.segs,
             closed,
         };
-        c.validate().map_err(|_| Lost::Geometry)?;
         Ok((c, self.ce))
     }
 }
 
-/// An arc or line from `from` to `to` with `bulge`. A bulge too small for an arc is a line; an arc so flat that its
-/// circle leaves the range is a line too, off by at most its sagitta, which is added to the bound.
+/// An arc or line from `from` to `to` with `bulge`. A bulge too small for an arc is a line, off by at most its sagitta,
+/// which is added to the bound; the range of an arc's circle is checked in millimetres by [`map`].
 fn bulge_seg(b: &mut Build, from: P, to: P, bulge: f64) -> Result<(), Lost> {
     if bulge.abs() > MAX_BULGE || !bulge.is_finite() {
         return Err(Lost::Geometry);
@@ -379,7 +386,7 @@ pub(super) fn piece(ents: &[Ent], m: &M) -> Option<Native> {
     if built.is_ok() && b.is_empty() {
         return Some(Native::Empty);
     }
-    Some(match built.and_then(|closed| b.finish(closed)) {
+    Some(match built.and_then(|closed| b.unchecked(closed)) {
         Err(l) => Native::Lost(l),
         Ok((c, ce)) => map(c, ce, &m.after(&local)),
     })
@@ -388,8 +395,9 @@ pub(super) fn piece(ents: &[Ent], m: &M) -> Option<Native> {
 /// `c` mapped by `m`: exact for a similarity; arcs become cubics within the tolerance otherwise, adding the error made.
 fn map(mut c: Contour, mut ce: f64, m: &M) -> Native {
     let scale = t_scale(m);
-    // an arc so flat that its circle, mapped, leaves the range (its centre is written as I/J) becomes a line, off by at
-    // most its sagitta; checked in millimetres, after the drawing's units and any block scale
+    // an arc whose circle, mapped, leaves the range (its centre is written as I/J) becomes a line when it is that flat:
+    // off by at most its sagitta, which must be within the tolerance; a curved one keeps the shape a polyline. Checked in
+    // millimetres, after the drawing's units and any block scale
     for i in 0..c.segs.len() {
         if let Seg::Arc { to, bulge } = c.segs[i] {
             let from = c.seg_from(i);
@@ -397,7 +405,11 @@ fn map(mut c: Contour, mut ce: f64, m: &M) -> Native {
             let cm = m.ap(g.center);
             let reach = cm[0].abs().max(cm[1].abs()) + g.radius * scale;
             if !(reach.is_finite() && reach <= MAX_ABS_MM) {
-                ce = ce.max(bulge.abs() * dist(from, to) / 2.0);
+                let sagitta = bulge.abs() * dist(from, to) / 2.0;
+                if !(sagitta * scale <= TRANSFORM_TOL_MM) {
+                    return Native::Lost(Lost::Geometry);
+                }
+                ce += sagitta;
                 c.segs[i] = Seg::Line { to };
             }
         }

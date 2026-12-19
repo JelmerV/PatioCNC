@@ -30,6 +30,14 @@ fn boundary_problems(json: &str) -> Vec<String> {
         return vec!["`patio-verify` and `patiocnc-core` must both be workspace members".into()];
     };
     let mut problems = Vec::new();
+    // Read fail-closed: a field that is not there must not pass as "no dependencies" or "no build script".
+    for field in ["dependencies", "targets"] {
+        if !verify[field].is_array() {
+            problems.push(format!(
+                "patio-verify has no `{field}` list in cargo metadata"
+            ));
+        }
+    }
     for dep in verify["dependencies"].as_array().into_iter().flatten() {
         let name = dep["name"].as_str().unwrap_or("?");
         let kind = dep["kind"].as_str().unwrap_or("normal");
@@ -175,5 +183,21 @@ fn the_boundary_check_names_every_way_to_break_it() {
     assert_eq!(
         boundary_problems(missing),
         ["`patio-verify` and `patiocnc-core` must both be workspace members"]
+    );
+    let bare = r#"{"workspace_members": ["pv-id", "core-id"], "resolve": null, "packages": [
+        {"id": "pv-id", "name": "patio-verify"},
+        {"id": "core-id", "name": "patiocnc-core", "targets": [],
+         "dependencies": [{"name": "patio-verify", "kind": null, "path": "/w/crates/patio-verify"}]}]}"#;
+    assert_eq!(
+        boundary_problems(bare),
+        [
+            "patio-verify has no `dependencies` list in cargo metadata",
+            "patio-verify has no `targets` list in cargo metadata"
+        ]
+    );
+    assert_eq!(
+        boundary_problems("{not json").len(),
+        1,
+        "malformed metadata is a problem, not a pass"
     );
 }

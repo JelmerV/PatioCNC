@@ -18,6 +18,7 @@ use crate::{ids, shapes};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+mod curves;
 mod derive;
 mod draft;
 pub mod edit;
@@ -131,6 +132,8 @@ pub struct Document {
     /// What the shapes that follow an edit had to say about the last step or open gesture, since
     /// [`Document::take_follow_note`] last answered.
     followed: Option<String>,
+    /// The curved shapes the steps since [`Document::take_follow_note`] last answered turned into polylines (CV2a).
+    lost: Vec<String>,
     /// The last gesture that could not be closed as asked, since [`Document::take_gesture_failure`] last asked.
     gesture_failure: Option<GestureFailure>,
     /// A copy equal to the project, kept between frames for the commands that run a project helper on a working copy
@@ -170,6 +173,7 @@ impl Document {
             dropped: Vec::new(),
             refused: None,
             followed: None,
+            lost: Vec::new(),
             gesture_failure: None,
             working: None,
             path,
@@ -275,6 +279,9 @@ impl Document {
         select: Option<Selection>,
     ) -> Result<Changed, EditError> {
         self.end_continuous();
+        curves::check_points(&self.file.data, &changes)
+            .inspect_err(|e| self.refused = Some(e.clone()))?;
+        let lost = curves::lost_curves(&self.file.data, &changes);
         // the kept working copy follows only the writes that report a change: drop it before any other
         if !changes.is_empty() {
             self.working = None;
@@ -297,6 +304,7 @@ impl Document {
             self.bump();
             self.modified = true;
         }
+        self.lost.extend(lost);
         Ok(changed)
     }
 
@@ -335,6 +343,9 @@ impl Document {
         if changes.is_empty() {
             return Ok(Changed::default());
         }
+        curves::check_points(&self.file.data, &changes)
+            .inspect_err(|e| self.refused = Some(e.clone()))?;
+        let lost = curves::lost_curves(&self.file.data, &changes);
         self.working = None;
         let mut sel = self.sel.clone();
         let (gesture, _) = self
@@ -355,6 +366,7 @@ impl Document {
         if changed.any() {
             self.modified = true;
         }
+        self.lost.extend(lost);
         Ok(changed)
     }
 
@@ -368,6 +380,7 @@ impl Document {
             self.working = None;
             // what followed is taken back with the gesture: nothing to say about it
             self.followed = None;
+            self.lost.clear();
             let mut sel = self.sel.clone();
             match gesture.cancel(&mut self.file.data, &mut sel) {
                 Ok((c, revised)) => {
@@ -604,13 +617,24 @@ impl Document {
         }
     }
 
-    /// What the shapes that follow an edit said since the last call, if anything: one note per step. While a gesture is
+    /// Forgets which curved shapes the steps since the last note turned into polylines: for a command that converts them on
+    /// purpose (`commands::curves::convert_to_polylines`).
+    pub fn forget_lost_curves(&mut self) {
+        self.lost.clear();
+    }
+
+    /// What the shapes that follow an edit said since the last call, if anything, and which curved shapes became polylines
+    /// (CV2a): one note per step. While a gesture is
     /// open it waits (`None`), so a drag says it once, when it ends. Empties it.
     pub fn take_follow_note(&mut self) -> Option<String> {
         if self.gesture.is_some() {
             return None;
         }
-        self.followed.take()
+        let lost = curves::lost_note(&std::mem::take(&mut self.lost));
+        match (self.followed.take(), lost) {
+            (Some(a), Some(b)) => Some(format!("{a}\n{b}")),
+            (a, b) => a.or(b),
+        }
     }
 
     fn apply_sync(&mut self, sync: LibrarySync) -> journaled::SyncReport {
@@ -650,6 +674,7 @@ impl Document {
             dropped: Vec::new(),
             refused: None,
             followed: None,
+            lost: Vec::new(),
             gesture_failure: None,
             working: None,
             path: self.path.clone(),

@@ -10,6 +10,7 @@ pub fn kind_icon(k: patiocnc_core::opkind::OpKind) -> Icon {
         K::VCarve => Icon::VCarve,
         K::Drill => Icon::Drill,
         K::Bore => Icon::Bore,
+        K::Chamfer => Icon::Chamfer,
         K::Inlay | K::Plug => Icon::Inlay,
         K::Draw => Icon::Pen,
         _ => Icon::Profile,
@@ -44,6 +45,7 @@ pub enum Icon {
     Inlay,
     Drill,
     Bore,
+    Chamfer,
     Fillet,
     Trim,
     Measure,
@@ -426,6 +428,20 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
             painter.circle_stroke(
                 c,
                 3.6 * s,
+                Stroke::new(st.width * 0.6, fg.gamma_multiply(0.45)),
+            );
+        }
+        Icon::Chamfer => {
+            // a block seen from the side with its top corner bevelled, and the V of the bit on the bevel
+            line(vec![
+                p(-8.0, 8.0),
+                p(-8.0, -8.0),
+                p(2.0, -8.0),
+                p(8.0, -2.0),
+                p(8.0, 8.0),
+            ]);
+            painter.line_segment(
+                [p(3.0, -1.0), p(8.5, -9.0)],
                 Stroke::new(st.width * 0.6, fg.gamma_multiply(0.45)),
             );
         }

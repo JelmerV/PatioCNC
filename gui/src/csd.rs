@@ -183,12 +183,16 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
                 let tip = if app.ui.step == Step::Export {
                     tr("Show / hide the export panel")
                 } else {
-                    tr("Show / hide the operations panel")
+                    tr("Show / hide the inspector")
                 };
                 let response = panel_toggle(ui, false, app.ui.panel_visible(Side::Right), tip);
                 out.right = Some(response.rect);
                 if response.clicked() {
-                    app.run_action(&ctx, ActionId::ShowRight);
+                    app.run_action_from(
+                        &ctx,
+                        ActionId::ShowRight,
+                        patiocnc_core::usage::Surface::Header,
+                    );
                 }
             }
             if has_l {
@@ -200,7 +204,11 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
                 );
                 out.left = Some(response.rect);
                 if response.clicked() {
-                    app.run_action(&ctx, ActionId::ShowLeft);
+                    app.run_action_from(
+                        &ctx,
+                        ActionId::ShowLeft,
+                        patiocnc_core::usage::Surface::Header,
+                    );
                 }
             }
         });
@@ -376,7 +384,7 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
         OpsBadge::None
     };
     if let Some(id) = step_tabs(ui, steps, app.ui.step, badge, warnings, numbered) {
-        app.run_action(&ctx, id);
+        app.run_action_from(&ctx, id, patiocnc_core::usage::Surface::Header);
     }
     crate::tour::note(&ctx, "steps", steps);
     let rx = steps.max.x + GAP;
@@ -387,7 +395,11 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
         );
         if search_button(ui, r, &format!("{} (Ctrl+K)", tr("Command palette"))) {
             let ctx = ctx.clone();
-            app.run_action(&ctx, ActionId::Palette);
+            app.run_action_from(
+                &ctx,
+                ActionId::Palette,
+                patiocnc_core::usage::Surface::Header,
+            );
         }
         out.command_center = Some(r);
     }

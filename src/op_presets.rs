@@ -23,6 +23,7 @@ pub fn supported(kind: OpKind) -> bool {
             | OpKind::Pocket
             | OpKind::Drill
             | OpKind::Bore
+            | OpKind::Chamfer
             | OpKind::VCarve
             | OpKind::Draw
     )

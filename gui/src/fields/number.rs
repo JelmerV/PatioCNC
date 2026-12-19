@@ -191,14 +191,6 @@ pub fn len_kind(lo: f64, hi: f64) -> FieldKind {
     }
 }
 
-/// A length field of `lo..=hi` mm at least `width` wide and never narrower than its text ([`need_width`]), for a panel that
-/// places its own fields (the stock, the clamps, an import's placement). True when the value changed.
-pub fn length(ui: &mut Ui, width: f32, v: &mut f64, lo: f64, hi: f64) -> bool {
-    let kind = len_kind(lo, hi);
-    let w = width.max(need_width(ui, kind, *v));
-    number(ui, w, kind, v).changed()
-}
-
 /// A plain number `width` wide (at least [`need_plain`]) with `dec` decimals within `lo..=hi`, stepping as `kind` does: the
 /// same field as [`number`], for a value that is not a field kind.
 pub fn plain(

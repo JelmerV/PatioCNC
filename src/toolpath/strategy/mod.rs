@@ -14,6 +14,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 pub(super) mod bore;
+pub(super) mod chamfer;
 pub(super) mod draw;
 pub(super) mod drill;
 pub(super) mod flute;
@@ -172,6 +173,7 @@ pub static STRATEGIES: &[&dyn Strategy] = &[
     &vcarve::VCarve,
     &drill::Drill,
     &bore::Bore,
+    &chamfer::Chamfer,
     &inlay::Inlay,
     &draw::Draw,
     &flute::Flute,

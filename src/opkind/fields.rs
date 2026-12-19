@@ -104,9 +104,11 @@ const DWELL: WireKey = k("dwell");
 const PRESET: WireKey = project("preset");
 const LAYERS: WireKey = project("layers");
 const FLUTE: WireKey = k("flute");
+const SIDE: WireKey = k("side");
+const OVERRUN: WireKey = k("overrun");
 
 /// Every key of `OpParams` in the project file, in the order of the struct's fields.
-pub const WIRE_KEYS: [WireKey; 52] = [
+pub const WIRE_KEYS: [WireKey; 54] = [
     TYPE,
     DIR,
     DEPTH,
@@ -159,6 +161,8 @@ pub const WIRE_KEYS: [WireKey; 52] = [
     PRESET,
     LAYERS,
     FLUTE,
+    SIDE,
+    OVERRUN,
 ];
 
 /// Why a setting has no [`FieldSpec`] yet: what the shared vocabulary (`crate::settings`) or the setting would need first.
@@ -175,8 +179,8 @@ pub enum NoSpec {
 
 impl Setting {
     /// Every setting: the rows of a card ([`Setting::ROWS`]), then the fields within a row.
-    pub const ALL: [Setting; 55] = {
-        let mut all = [Setting::Shapes; 55];
+    pub const ALL: [Setting; 57] = {
+        let mut all = [Setting::Shapes; 57];
         let mut i = 0;
         while i < Setting::ROWS.len() {
             all[i] = Setting::ROWS[i];
@@ -218,6 +222,8 @@ impl Setting {
             S::Depth => &[DEPTH],
             S::PassDepth => &[PASS_D],
             S::BoreAngle | S::HelixAngle => &[HELIX_A],
+            S::ChamferSide => &[SIDE],
+            S::Overrun => &[OVERRUN],
             S::Lift => &[LIFT],
             S::Repeat => &[REPEAT],
             S::Dwell => &[DWELL],
@@ -289,6 +295,7 @@ impl Setting {
             S::Dir => FieldKind::Choice(&DIRS),
             S::Corners => FieldKind::Choice(&CORNER_RELIEFS),
             S::FinishLines => FieldKind::Choice(&LINE_DIRS),
+            S::ChamferSide => FieldKind::Choice(&SIDES),
             S::Ramp | S::Rough | S::Finish | S::Tabs | S::Helix | S::Air | S::Hatch => {
                 FieldKind::Bool
             }
@@ -323,6 +330,7 @@ impl Setting {
             FieldKind::Choice(_) => DefaultValue::Choice(match self {
                 S::Dir => "climb",
                 S::Corners => "round",
+                S::ChamferSide => "outside",
                 _ => "x",
             }),
             // what a new operation holds (`shapes::default_op_params`, the serde defaults of `OpParams`)
@@ -378,6 +386,20 @@ const CORNER_RELIEFS: [Choice; 3] = [
     },
 ];
 
+/// `side`: no value is the outside.
+const SIDES: [Choice; 2] = [
+    Choice {
+        key: "outside",
+        label: n_("Outside"),
+        tip: None,
+    },
+    Choice {
+        key: "inside",
+        label: n_("Inside"),
+        tip: None,
+    },
+];
+
 /// `fDir`: no value is along X.
 const LINE_DIRS: [Choice; 3] = [
     Choice {
@@ -411,6 +433,8 @@ const fn key(s: Setting) -> &'static str {
         S::Depth => "depth",
         S::PassDepth => "pass_depth",
         S::BoreAngle => "bore_angle",
+        S::ChamferSide => "chamfer_side",
+        S::Overrun => "overrun",
         S::Lift => "lift",
         S::Repeat => "repeat",
         S::Join => "join",

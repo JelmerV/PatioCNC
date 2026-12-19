@@ -68,6 +68,7 @@ mod app;
 pub(crate) mod colour;
 mod disabled;
 mod style;
+mod usage;
 mod writers;
 
 #[cfg(test)]

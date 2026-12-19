@@ -73,7 +73,7 @@ pub(super) fn imports_section(
             let mut fit = false;
             ui.horizontal(|ui| {
                 long_name_r(ui, &g.name, if g.text.is_some() { 64.0 } else { 94.0 });
-                // from the right: delete, lock, then fit to stock (not for a text, whose size is in the selection bar)
+                // from the right: delete, lock, then fit to stock (not for a text, whose size is in the inspector)
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if small_icon_button(ui, Icon::Trash, true, if g.text.is_some() { tr("Delete this text") } else { tr("Delete this drawing (all its shapes)") }).clicked() { *act = Some((Some(g.id), GroupAct::Delete)); }
                     if small_toggle_button(ui, Icon::Lock, g.locked, if g.locked { tr("Unlock this drawing") } else { tr("Lock this drawing: it cannot be moved, resized, rotated or flipped by accident") }).clicked() { lock_now = !g.locked; }
@@ -84,14 +84,9 @@ pub(super) fn imports_section(
                 out.push(Intent::LockGroup(g.id, lock_now));
             }
             if g.text.is_some() {
-                // a placed text: its place and size are in the selection bar, turning is the rotate handles; only what is not
+                // a placed text: its place and size are in the inspector, turning is the rotate handles; only what is not
                 // available elsewhere is here
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
-                    if ui.add_enabled(!lock_now, egui::Button::new(tr("Edit text"))).on_disabled_hover_text(tr("The text is locked: unlock it first")).tip(tr("Change the words, font, size or place (double-click the text does the same)")).clicked() { *act = Some((Some(g.id), GroupAct::EditText)); }
-                    if ui.add_enabled(!lock_now, egui::Button::new(tr("To outlines"))).on_disabled_hover_text(tr("The text is locked: unlock it first")).tip(tr("The letters become ordinary shapes you can edit point by point")).clicked() { *act = Some((Some(g.id), GroupAct::ToOutlines)); }
-                });
+                if let Some(action)=text_actions(ui,lock_now) {*act=Some((Some(g.id),action));}
                 return;
             }
             let Some(b) = shapes::bbox_many(d.loops.iter().filter(|l| l.grp == Some(g.id))) else { return };
@@ -203,4 +198,34 @@ pub(super) fn imports_section(
             out.push(Intent::Relief(rel.clone()));
         }
     }
+}
+
+pub(super) fn text_actions(ui: &mut Ui, lock_now: bool) -> Option<GroupAct> {
+    let mut act = None;
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
+        if ui
+            .add_enabled(!lock_now, egui::Button::new(tr("Edit text")))
+            .on_disabled_hover_text(tr("The text is locked: unlock it first"))
+            .tip(tr(
+                "Change the words, font, size or place (double-click the text does the same)",
+            ))
+            .clicked()
+        {
+            act = Some(GroupAct::EditText);
+        }
+        if ui
+            .add_enabled(!lock_now, egui::Button::new(tr("To outlines")))
+            .on_disabled_hover_text(tr("The text is locked: unlock it first"))
+            .tip(tr(
+                "The letters become ordinary shapes you can edit point by point",
+            ))
+            .clicked()
+        {
+            act = Some(GroupAct::ToOutlines);
+        }
+    });
+
+    act
 }

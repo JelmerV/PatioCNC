@@ -3,6 +3,21 @@
 Where to look, one line per module. A module's tests are in `<module>/tests.rs` or at the end of its file. Each module's own
 doc comment (`//!` at the top of the file) is the authority on what it does; [document and geometry](document.md) and [CAM and machine safety](cam.md) hold the cross-module contracts.
 
+## Independent verification crate (`crates/patio-verify/src/`)
+
+Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` (`cargo metadata --no-deps`: no dependency of any kind, no build script) and `tests/independence.rs` (source lint), with `compile_fail` doctests in `lib.rs` as examples. `patiocnc-core` re-exports these items at their existing paths ([independence rule](cam.md#from-a-project-to-a-file)).
+
+| Module | Job |
+|---|---|
+| `units`, `role` | Neutral `Units` enum (`Metric`/`Imperial`) and `ToolRole` slot enum (`Main`/`Second`/`Detail`). |
+| `moves`, `motion` | Plain move record (`Move`) and acceleration-aware retiming (`Motion`, `Rates`, `retime`, `retime_until`, `cap_speed`). |
+| `program` | Neutral IR between generator and post (`Program`, `Event`, `Meta`, `Xyz`, `ArcTo`, `ToolRef`, `ToolUse`, `NumberFrom`, `CommentKind`, `DwellWhy`). |
+| `text` | Minimal `Translator` trait and pure-`std` `English` default (`ENGLISH`), so reader diagnostics localize in `patiocnc-core` without coupling `patio-verify` to `i18n`. |
+| `verify` | Independent final G-code parser, hazard detection, and ATC sequence verification (`read_with`, `read_until_with`, `trace_with`, `hazards_with`, `ReadBack`, `AtcCheck`, `Dwell`). |
+| `crosscheck` | Order-based motion cross-check comparing `verify` facts against `Program` events (`Checker`, `Tol`, `ON_CIRCLE`), never using the post's source map. |
+| `replay` | Independent 3D replay from final G-code text plus neutral `ReplayContext` (`StockFrame`, `OpTools`, `replay_with_context`, `Replay`, `Kind`). |
+| `summary` | Pure read-side G-code text inspection (`TextSummary`, `inspect_text`, `inspect_text_until`, `stop_message`, `stock_comment_at`, `strip_number`, `duration`). |
+
 ## Core crate (`src/`)
 
 **Project data and editing**
@@ -74,6 +89,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 | `backup` | Export and import of the whole app setup (`.patiobackup`); [setup recovery](../user/recovery.md). |
 | `persist`, `legacy` | Atomic writes and unreadable-config protection; PutiaCNC name translation ([compatibility](../legacy.md)). |
 | `persistence/` | The one project loader, `load_project_with_report` (`load_project` without its notes), with `compat`, its rules for older shapes of a project file, and `validate_and_normalize`, the current-format stage `Document::new` shares; the save adapter `save_to`/`to_wire` (name from the file stem, unused tools dropped) ([compatibility](../legacy.md), [persistence plan](../plans/persistence.md)). |
+| `usage/` | Usage and performance recording without content: the `Event` type (names are `Code`s, `&'static str` from the source), the preallocated `Ring`, buckets, the frame histogram, the `Summary`, the JSON-lines form (`wire`), the journal's rotation rule and the bundle zip (`bundle`: write and a size-limited read); no clock, files or network ([usage plan](../plans/usage.md)). |
 | `i18n`, `i18n_tools` | Translated UI text (G-code comments stay English: the replay reads them); translator tooling. |
 | `bin/` | The CLIs: `patio-gcode` (project in, G-code out; `--check-post`) and `patio-i18n`. |
 
@@ -90,6 +106,8 @@ core; it decides nothing that changes the project.
 | `panels/` | Menu, bottom bar, the status bar (`status.rs`: three fixed zones, workspace decision W9; the left and middle zones are filled after the views by `status::fill`), dialogs, the project sidebar and its operation cards (`project/cards/`, read from `opkind`, every row on `fields::row`: drawn in the sections of `opkind::section` with a heading each (`cards/sections.rs`): the main rows in `cards/rows.rs`, the rows behind Advanced options in `cards/advanced.rs`, custom feeds in `cards/feeds.rs`, the photo and relief cards in `cards/picture_relief.rs`; the header's state and mode badges in `opstate.rs`, from `App::op_states` and `App::job_failed` in `app/doc_memos.rs`), stock and clamps. |
 | `view3d.rs`, `viewcube.rs`, `zoomcard.rs` | The 3D preview and its cards. |
 | `jobs.rs`, `memo.rs` | Background jobs that wake the UI; single-entry memo cache for derived UI state. |
+| `usage.rs` | The usage recorder: `record` into a thread-local ring on the UI thread, the hooks' helpers (actions with their surface, clicks and drags by part of the window, crashes) and the end-of-frame state sampler; only the plan's choke points call it (`lints/usage.rs`). `usage/journal.rs`: the day files in `usage/` of the config folder, the install id and *Save bundle…* ([usage plan](../plans/usage.md)). |
+| `usageui.rs` | Help → *Usage data*: the journal line by line, newest first (read on a job), *Save bundle…* and *Delete…*. |
 | `preview.rs` | Ghost previews: a tool runs on a scratch copy and applying does exactly what was shown. |
 | `toolhost.rs`, `fields.rs` | The common shell of every registered shape tool (`patiocnc_core::tools`): values, status line, notes, preview, Apply/Close or OK/Cancel, picked points; the `extras`, `lead`, `face` and `reopen` adapters (Clean up's loose ends in `cleanup.rs`, Align's buttons in `align.rs`, the Box tool editing a selected box, Fit joints' summary, joints one by one and fitted-set editing in `fitjoints.rs`); the one renderer for settings forms and the one control per field kind (`fields::value`) that the operation cards and the multi-operation card draw too; `fields::row::Section` lays a group of form rows out by one calculation (labels beside or above, unit, reset, help) and `fields::number` sizes a numeric control to its text (`need_width`, `need_plain` for a speed or feed; `length` for a panel that places its own fields). |
 | Tool windows | Tools with a window of their own are registered adapters in `app/tool_windows.rs` (`WINDOWS`, each with why it stays): `tile_fill`, `array`, `surface`, `reliefgen`. Not tools, by design: `text` and `editpoints` (canvas modes, step 4c), `trace`, `imagechoice`, `model3d` and `picrelief` (importers, step 6). |

@@ -123,6 +123,7 @@ impl App {
 
     pub(super) fn reset_after_load(&mut self) {
         // the document was just replaced (`Document::replace`): ids normalized, history empty, nothing selected
+        self.ui.inspector = None;
         self.ui.recovery.clear();
         self.doc.sel_mut().clear();
         self.canvas.pick_cycle = None;

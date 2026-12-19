@@ -10,6 +10,8 @@ pub struct State {
     query: String,
     index: usize,
     focus: bool,
+    /// How many actions the list showed in the last frame (the usage recorder tells a search with no match from one given up).
+    pub shown: usize,
 }
 
 impl State {
@@ -19,6 +21,11 @@ impl State {
         self.focus = true;
         self.query.clear();
         self.index = 0;
+    }
+
+    /// Whether something was typed in the search (never what: the usage recorder only needs to know there was a search).
+    pub fn has_query(&self) -> bool {
+        !self.query.trim().is_empty()
     }
 }
 
@@ -88,6 +95,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                         app.ui.commands.index = 0;
                     }
                     let rows = rows(app, &app.ui.commands.query);
+                    app.ui.commands.shown = rows.len();
                     if rows.is_empty() {
                         ui.weak(tr("No matching commands"));
                     } else {
@@ -151,7 +159,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         });
     }
     if let Some(id) = chosen {
-        app.run_action(ctx, id);
+        app.run_action_from(ctx, id, patiocnc_core::usage::Surface::Palette);
     }
 }
 

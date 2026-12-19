@@ -26,7 +26,7 @@ impl Placement {
     }
 }
 
-fn overlay_id() -> egui::Id {
+pub(crate) fn overlay_id() -> egui::Id {
     egui::Id::unique("panel_overlay")
 }
 
@@ -90,6 +90,7 @@ impl Chrome {
             r && self.show_right,
         );
         self.placement.on_demand = (l && !left, r && !right);
+        self.inspector = self.inspector.filter(|(step, _)| *step == self.step);
         self.placement.open = self.placement.open.filter(|&(s, side)| {
             s == self.step
                 && match side {
@@ -129,7 +130,7 @@ impl Chrome {
     }
 
     pub fn dismiss_panel(&mut self, ctx: &egui::Context) {
-        if self.placement.open.is_some()
+        if (self.placement.open.is_some() || self.inspector.is_some())
             && crate::csd::dialog_layer(ctx).is_none_or(|id| id == overlay_id())
             && !self.commands.open
             && !self.tour.open
@@ -139,6 +140,13 @@ impl Chrome {
             && ctx.memory(|m| m.top_modal_layer().is_none())
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
+            if self
+                .placement
+                .open
+                .is_none_or(|(_, side)| side == Side::Right)
+            {
+                self.inspector = None;
+            }
             self.placement.open = None;
         }
     }
@@ -168,10 +176,10 @@ impl App {
         ctx: &egui::Context,
         workspace: Rect,
         (step, side): (Step, Side),
-    ) {
+    ) -> Option<(Side, Rect)> {
         let open = Some((step, side));
         if step != self.ui.step || self.ui.placement.open != open {
-            return;
+            return None;
         }
         let width = match side {
             Side::Left => crate::left_w(ctx),
@@ -183,8 +191,9 @@ impl App {
             Side::Left => panel.set_width(width),
             Side::Right => panel.min.x = panel.max.x - width,
         }
-        // The transparent remainder consumes a dismissal click before it can draw or select.
-        // Leave the header live so a single click switches directly between panels.
+        // The transparent remainder consumes a dismissal click before it can draw or select. `workspace` is what the docked
+        // panels leave, so a docked inspector stays live beside the floating panel; the header stays live too, so a single
+        // click switches directly between panels.
         let dismiss = egui::Area::new(overlay_id())
             .fixed_pos(workspace.min)
             .movable(false)
@@ -224,6 +233,7 @@ impl App {
         if dismiss && self.ui.placement.open == open && !crate::widgets::any_popup_open(ctx) {
             self.ui.placement.open = None;
         }
+        Some((side, panel))
     }
 }
 
@@ -255,7 +265,14 @@ mod tests {
             }
         }
         assert_eq!(
-            fit_panels(960., 1., Step::Operations, 394., 360., false),
+            fit_panels(
+                960.,
+                1.,
+                Step::Operations,
+                crate::LEFT_W,
+                crate::RIGHT_W,
+                false
+            ),
             (true, true)
         );
     }
@@ -405,18 +422,163 @@ mod tests {
         rig.app.enter_part_edit(instance);
         rig.settle();
         let done = rig.label("Done").expect("Part editor has a Done button");
-        assert!(done.x < crate::left_w(&rig.ctx));
+        // A 264-point navigator no longer reaches Done. The inspector still
+        // covers it, so exercise both overlay placements and the original click.
         rig.click(rig.header().left.unwrap().center());
         assert_eq!(rig.visible(), (true, false));
         assert_eq!(rig.label("Done"), None);
+        rig.click(rig.header().right.unwrap().center());
+        assert_eq!(rig.visible(), (false, true));
+        assert_eq!(rig.label("Done"), None);
+        assert!(done.x > rig.width - crate::right_w(&rig.ctx));
         rig.click(done);
         assert!(rig.app.part_editing());
-        assert_eq!(rig.visible(), (true, false));
-        rig.escape();
+        assert_eq!(rig.visible(), (false, true));
+        // The covered point may focus a numeric field, which reserves Escape.
+        rig.click(rig.header().right.unwrap().center());
         assert_eq!(rig.visible(), (false, false));
         assert!(rig.app.part_editing());
         rig.click(rig.label("Done").expect("Done returns with the drawing"));
         assert!(!rig.app.part_editing());
+    }
+
+    #[test]
+    fn design_geometry_and_tab_order_stay_inside_the_inspector() {
+        let mut rig = Rig::new(1354., 1.);
+        rig.app.ui.step = Step::Design;
+        let first = rig.app.doc.data().loops[0].id;
+        rig.app.doc.set_selection([first].into_iter().collect());
+        rig.settle();
+        assert_eq!(rig.visible(), (true, true));
+        let left = rig.width - crate::right_w(&rig.ctx);
+        for label in ["Position", "Layer", "Used by"] {
+            assert!(rig.label(label).expect(label).x >= left, "{label}");
+        }
+        let field = |ctx: &egui::Context, key: &str| {
+            let id = crate::fields::row::drawn_at(egui::Id::unique(key));
+            ctx.data(|d| d.get_temp::<(Rect, Option<Rect>)>(id))
+                .expect(key)
+                .0
+        };
+        let x = field(&rig.ctx, "shape_x");
+        assert!(x.left() >= left);
+        rig.click(x.center());
+        for (next, shift) in [
+            ("shape_y", false),
+            ("shape_w", false),
+            ("shape_h", false),
+            ("shape_w", true),
+        ] {
+            let modifiers = if shift {
+                egui::Modifiers::SHIFT
+            } else {
+                egui::Modifiers::NONE
+            };
+            rig.frame(vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::Key {
+                    key: egui::Key::Tab,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                },
+            ]);
+            rig.settle();
+            let id = rig.ctx.memory(|m| m.focused()).expect(next);
+            let focus = rig.ctx.read_response(id).expect(next).rect.center();
+            let expected = field(&rig.ctx, next);
+            assert!(
+                expected.left() >= left && expected.contains(focus),
+                "{next} {expected:?} {focus:?}"
+            );
+        }
+        assert!(rig.app.doc.selection().contains(&first));
+    }
+
+    #[test]
+    fn inspector_keeps_spaces_between_words_typed_in_different_frames() {
+        for kind in ["shape", "group", "instance"] {
+            let mut rig = Rig::new(1354., 1.);
+            rig.app.ui.step = Step::Design;
+            let source = if kind == "instance" {
+                include_str!("../../tests/data/parts.project.json")
+            } else {
+                include_str!("../../tests/data/two_ops_toolchange.project.json")
+            };
+            let mut project = patiocnc_core::load_project(source).unwrap();
+            let d = &mut project.data;
+            let sel = match kind {
+                "instance" => [d.instances[0].id].into_iter().collect(),
+                "group" => {
+                    for l in &mut d.loops {
+                        l.ug = Some(1);
+                    }
+                    d.loops.iter().map(|l| l.id).collect()
+                }
+                _ => [d.loops[0].id].into_iter().collect(),
+            };
+            rig.app.doc.replace(project, String::new());
+            rig.app.doc.set_selection(sel);
+            rig.settle();
+            rig.click(rig.label("Name").expect(kind) + egui::vec2(70., 0.));
+            for word in ["Outer", " ", "edge"] {
+                rig.frame(vec![egui::Event::Text(word.into())]);
+                rig.settle();
+            }
+            let d = rig.app.doc.data();
+            let name = if kind == "instance" {
+                &d.instances[0].name
+            } else {
+                &d.loops[0].name
+            };
+            assert_eq!(name, "Outer edge", "{kind}");
+        }
+    }
+
+    #[test]
+    fn job_card_flags_an_obsolete_machine() {
+        let mut rig = Rig::new(1354., 1.);
+        rig.app.doc.replace(
+            patiocnc_core::load_project(include_str!(
+                "../../tests/fixtures/old-project/rack_two_tools-v0.7.6.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
+        rig.settle();
+        let wanted = patiocnc_core::i18n::tr("Choose a machine");
+        assert!(rig
+            .labels
+            .iter()
+            .any(|(label, p)| p.x < crate::left_w(&rig.ctx) && label.contains(wanted)));
+    }
+
+    #[test]
+    fn job_setup_opens_in_place_even_with_both_panels_on_demand() {
+        for width in [680., 1354.] {
+            let mut rig = Rig::new(width, 1.);
+            for step in [Step::Design, Step::Operations, Step::Export] {
+                rig.app.ui.step = step;
+                rig.settle();
+                let first = rig.app.doc.data().loops[0].id;
+                rig.app.doc.set_selection([first].into_iter().collect());
+                let tab = rig.app.ui.export_tab;
+                rig.app
+                    .run_action(&rig.ctx, crate::app::actions::ActionId::Stock);
+                rig.settle();
+                assert_eq!(rig.app.ui.step, step);
+                assert!(rig.visible().1);
+                assert!(rig.label("Job setup").is_some());
+                if step != Step::Export {
+                    assert!(rig.app.doc.selection().is_empty());
+                }
+                rig.escape();
+                assert_eq!(rig.app.ui.inspector, None);
+                assert_eq!(rig.app.ui.export_tab, tab);
+                assert_eq!(rig.app.ui.step, step);
+            }
+        }
     }
 
     #[test]
@@ -445,6 +607,30 @@ mod tests {
         assert_eq!(input.active, 2);
     }
 
+    /// Esc first leaves a drawing session (here, placing tabs) and only then closes the inspector the selection opened.
+    #[test]
+    fn escape_leaves_a_canvas_session_before_the_inspector() {
+        let mut rig = Rig::new(1354., 1.);
+        let first = rig.app.doc.data().loops[0].id;
+        rig.app.doc.set_selection([first].into_iter().collect());
+        let op = rig.app.doc.data().ops[0].id;
+        rig.app.edit(None, |d| {
+            let p = &mut d.ops[0].p;
+            p.tabs = true;
+            p.tab_pts = Some(vec![]);
+        });
+        rig.app.ui.inspector = Some((Step::Operations, crate::panels::Subject::Shapes));
+        rig.app.canvas.tab_edit = Some(op);
+        rig.settle();
+        assert_eq!(rig.app.canvas.tab_edit, Some(op));
+        rig.escape();
+        assert_eq!(rig.app.canvas.tab_edit, None);
+        assert!(rig.app.ui.inspector.is_some());
+        rig.escape();
+        assert!(rig.app.ui.inspector.is_none());
+        assert!(rig.app.doc.selection().contains(&first));
+    }
+
     #[test]
     fn escape_reaches_a_dialog_above_an_overlay_first() {
         let mut rig = Rig::new(680., 1.);
@@ -454,6 +640,37 @@ mod tests {
         rig.escape();
         assert!(!rig.app.ui.win.checks);
         assert_eq!(rig.visible(), (true, false));
+    }
+
+    /// With the inspector docked and the project panel floating, the inspector stays live: the floating panel's dismissal layer
+    /// covers only the drawing, so a click or a scroll there reaches the inspector and the floating panel stays open.
+    #[test]
+    fn the_docked_inspector_stays_live_beside_a_floating_panel() {
+        for (width, scale) in [(960., 1.), (1354., 1.25)] {
+            let mut rig = Rig::new(width, scale);
+            rig.click(rig.header().left.unwrap().center());
+            assert_eq!(rig.visible(), (true, true), "{width} at {scale}");
+            assert!(
+                rig.app.ui.overlay().is_some(),
+                "the project panel floats at {width}"
+            );
+            let inspector = egui::pos2(width - crate::right_w(&rig.ctx) / 2.0, 320.);
+            let overlay = egui::Id::unique("panel_overlay");
+            assert_ne!(
+                rig.ctx.layer_id_at(inspector).map(|l| l.id),
+                Some(overlay),
+                "the floating panel's layer covers the docked inspector at {width}"
+            );
+            rig.click(inspector);
+            assert_eq!(
+                rig.visible(),
+                (true, true),
+                "a click in the inspector keeps the floating panel"
+            );
+            // the drawing still closes it
+            rig.click(egui::pos2(width * 0.5, 320.));
+            assert_eq!(rig.visible(), (false, true));
+        }
     }
 
     #[test]
@@ -505,7 +722,8 @@ mod tests {
         rig.app
             .run_action(&rig.ctx, crate::app::actions::ActionId::ShowRight);
         rig.settle();
-        assert_eq!(rig.app.ui.step, Step::Operations);
+        // Design has its own inspector. Opening it replaces the floating navigator in place.
+        assert_eq!(rig.app.ui.step, Step::Design);
         assert_eq!(rig.visible(), (false, true));
     }
 
@@ -560,6 +778,6 @@ mod tests {
         rig.app
             .run_action(&rig.ctx, crate::app::actions::ActionId::Stock);
         rig.settle();
-        assert_eq!(rig.visible(), (true, false));
+        assert_eq!(rig.visible(), (false, true));
     }
 }

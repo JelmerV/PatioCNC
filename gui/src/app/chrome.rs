@@ -61,6 +61,8 @@ pub struct Chrome {
     pub show_left: bool,
     pub show_right: bool,
     pub placement: crate::frame::Placement,
+    /// A temporary subject, scoped to the current step. Never written to the project.
+    pub inspector: Option<(Step, crate::panels::Subject)>,
     /// The step of the workflow (`Design`, `Operations`, `Export`): it decides the side panels and the central view.
     pub step: Step,
     /// The 3D preview beside or below the drawing in `Operations`.
@@ -93,6 +95,10 @@ pub struct Chrome {
     pub last_title: String,
     /// The OpenGL renderer and version, read once from the first frame (for Help > About > Copy system info).
     pub gl_info: String,
+    /// What the usage journal's header says about the window, as of the last frame (the exit has no frame to ask).
+    pub usage_info: Option<crate::usage::Info>,
+    /// Help → Usage data.
+    pub usage: crate::usageui::State,
 
     // Units & display preferences
     pub imperial: bool,
@@ -169,6 +175,7 @@ impl Chrome {
             show_left: true,
             show_right: true,
             placement: crate::frame::Placement::docked(),
+            inspector: None,
             step: Step::Design,
             ops_split: false,
             export_tab: ExportTab::Export,
@@ -187,6 +194,8 @@ impl Chrome {
             esc_request: false,
             last_title: String::new(),
             gl_info: String::new(),
+            usage_info: None,
+            usage: Default::default(),
 
             imperial: false,
             disp_in: false,
@@ -224,6 +233,15 @@ impl Chrome {
 
     /// Shows `msg` in the banner at the given level.
     pub fn say(&mut self, level: Level, msg: String) {
+        // the level and the action running now, never the text
+        crate::usage::record(patiocnc_core::usage::Event::Message {
+            level: match level {
+                Level::Error => patiocnc_core::usage::Level::Error,
+                Level::Warning => patiocnc_core::usage::Level::Warning,
+                Level::Info => patiocnc_core::usage::Level::Info,
+            },
+            action: crate::usage::current_action(),
+        });
         self.import_offers = None;
         self.banner_level = Some((level, msg.clone()));
         self.error = Some(msg);
@@ -277,11 +295,13 @@ impl Chrome {
     }
     /// Shows the operation cards: switches to `Operations` with its panel open.
     pub fn show_operations(&mut self) {
+        self.inspector = None;
         self.step = Step::Operations;
         self.reveal_panel(crate::frame::Side::Right);
     }
     /// Shows a tab of `Export`'s panel: switches to `Export` with its panel open.
     pub fn show_export_tab(&mut self, tab: ExportTab) {
+        self.inspector = None;
         self.step = Step::Export;
         self.reveal_panel(crate::frame::Side::Right);
         self.export_tab = tab;

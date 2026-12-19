@@ -90,6 +90,10 @@ mod tour;
 mod trace;
 mod units;
 mod update;
+mod usage;
+#[cfg(test)]
+mod usage_perf;
+mod usageui;
 mod usedby;
 mod view3d;
 mod viewcube;
@@ -205,6 +209,10 @@ fn main() -> eframe::Result<()> {
                 app.ui.win_restore = saved_restore.map(app::session::WinRestore::new);
             }
             // first run: no settings file yet (or an assistant that was never finished); PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
+            // usage recording: the real window of a release build only, never a screenshot or scene run (`PATIOCNC_WIN`)
+            if scenes.win.is_none() && !scenes.skip_setup {
+                usage::start(toolmgr::config_dir(), !app.ui.prefs.usage_off);
+            }
             let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
             if scenes.show_setup.is_none() && first_run && !scenes.skip_setup {
                 app.ui.setup.start(true);
@@ -295,6 +303,11 @@ impl eframe::App for App {
         clipboard::forward_shortcut(ctx, raw_input);
     }
 
+    /// A clean exit writes the usage journal's last events now.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        usage::finish(self.ui.usage_info.unwrap_or_default());
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         if self.ui.gl_info.is_empty() {
@@ -308,6 +321,7 @@ impl eframe::App for App {
         display_dpi::update(ctx, frame);
         self.ui.recovery.poll();
         self.ui_frame(ui);
+        self.ui.usage_info = Some(self.usage_info(ctx));
         csd::focus_ring(ctx);
         wmstate::find(frame);
     }
@@ -316,7 +330,11 @@ impl eframe::App for App {
 impl App {
     /// One frame of the whole window: everything `update` does except the OpenGL information (so tests can run frames without a window).
     pub(crate) fn ui_frame(&mut self, root: &mut egui::Ui) {
+        // the frame's own CPU time, and the parts of the window its clicks fall in (`usage`)
+        let frame_start = std::time::Instant::now();
+        let mut areas = usage::Areas::default();
         let ctx = &root.ctx().clone();
+        usage::input(ctx);
         self.canvas.solo_op = self
             .canvas
             .solo_op
@@ -372,7 +390,10 @@ impl App {
         self.poll_dialog();
         if self.ui.pending.is_none() && !self.ui.recovery.prompt() {
             // the shortcuts of the action list first, then the keys of the canvas's modes and drags
-            self.ui.dismiss_panel(ctx);
+            // a floating panel over the drawing closes first; a docked inspector waits for the drawing's own Esc
+            if self.ui.overlay().is_some() || !canvas::claims_escape(self) {
+                self.ui.dismiss_panel(ctx);
+            }
             self.action_keyboard(ctx);
             if !self.ui.commands.open
                 && self.ui.delete_ask.is_none()
@@ -388,36 +409,45 @@ impl App {
         let width = root.available_width();
         self.ui.place_panels(ctx, width);
         let before = self.ui.overlay();
-        egui::Panel::top("menu")
+        let r = egui::Panel::top("menu")
             .frame(bar_frame(ctx, self.ui.theme.header()).corner_radius(csd::corners(ctx, true)))
             .show(root, |ui| {
                 ui.set_min_height(csd::HEADER_H);
                 csd::header(ui, self)
             });
+        areas.header = Some(r.response.rect);
         let r = egui::Panel::bottom("status")
             .frame(bar_frame(ctx, self.ui.theme.header()).corner_radius(csd::corners(ctx, false)))
             .show(root, |ui| panels::status_bar(ui, self));
         tour::note(ctx, "status", r.response.rect);
+        areas.status = Some(r.response.rect);
         let workspace = root.available_rect_before_wrap();
         self.ui.dismiss_from_bars(ctx, workspace, before);
         let (fit_left, fit_right) = self.ui.place_panels(ctx, width);
         // An action in a panel or canvas may request a different panel for next frame.
         let overlay = self.ui.overlay();
+        // a floating panel covers only what the docked panels leave: a docked inspector stays live beside it
+        let mut beside_docked = workspace;
         if fit_left {
             let r = self.show_left(root);
             tour::note(ctx, "left", r.response.rect);
+            areas.left = Some(r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
+            beside_docked.min.x = beside_docked.min.x.max(r.response.rect.max.x);
         }
         if fit_right {
             let r = self.show_right(root);
             tour::note(ctx, "right", r.response.rect);
+            areas.right = Some(r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
+            beside_docked.max.x = beside_docked.max.x.min(r.response.rect.min.x);
         }
-        egui::Panel::bottom("toolbar")
+        let r = egui::Panel::bottom("toolbar")
             .frame(bar_frame(ctx, self.ui.theme.header()))
             .show(root, |ui| {
                 panels::tool_bar(ui, &mut self.canvas, &mut self.ui)
             });
+        areas.toolbar = Some(r.response.rect);
         let preview = self.ui.only_3d();
         if self.ui.crash_report.is_some() {
             egui::Panel::top("crashbar")
@@ -481,7 +511,14 @@ impl App {
                 });
             self.canvas.split_rect = Some(r.response.rect);
         }
-        canvas::set_central_rect(ctx, root.available_rect_before_wrap());
+        let central = root.available_rect_before_wrap();
+        canvas::set_central_rect(ctx, central);
+        areas.view3d = if preview {
+            Some(central)
+        } else {
+            self.canvas.split_rect
+        };
+        areas.canvas = (!preview).then_some(central);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(self.ui.theme.view()))
             .show(root, |ui| {
@@ -495,7 +532,12 @@ impl App {
                 }
             });
         if let Some(overlay) = overlay {
-            self.panel_over_canvas(ctx, workspace, overlay);
+            // a panel drawn over the canvas is still the left or right panel for where a click lands
+            match self.panel_over_canvas(ctx, beside_docked, overlay) {
+                Some((frame::Side::Left, r)) => areas.left = Some(r),
+                Some((frame::Side::Right, r)) => areas.right = Some(r),
+                None => {}
+            }
         }
         // the status bar's hint and pointer position, now that the views have answered this frame's input
         panels::status::fill(ctx, self);
@@ -521,6 +563,7 @@ impl App {
         self.draw_tool_windows(ctx);
         shortcuts::window(ctx, &mut self.ui.win.shortcuts);
         about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);
+        usageui::window(ctx, self);
         setup::window(ctx, self);
         tour::window(ctx, &mut self.ui);
         gallery::window(ctx);
@@ -620,6 +663,22 @@ impl App {
             self.ui.want_quit = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        usage::set_areas(areas);
+        usage::take_crashes();
+        usage::sample(self);
+        usage::frame(frame_start.elapsed().as_micros().min(u128::from(u32::MAX)) as u32);
+        usage::flush(ctx, || self.usage_info(ctx), false);
+    }
+
+    /// What the usage journal's session header says about the window: the renderer's class (never its name), the language,
+    /// the length unit and the display scale.
+    pub(crate) fn usage_info(&self, ctx: &egui::Context) -> usage::Info {
+        usage::Info {
+            renderer: patiocnc_core::usage::Renderer::classify(&self.ui.gl_info),
+            language: patiocnc_core::usage::Code::new(patiocnc_core::i18n::language()),
+            units: patiocnc_core::usage::Code::new(if self.ui.disp_in { "in" } else { "mm" }),
+            scale_pct: (ctx.pixels_per_point() * 100.0).round().clamp(0.0, 1000.0) as u16,
+        }
     }
 }
 
@@ -639,8 +698,8 @@ fn bar_frame(ctx: &egui::Context, fill: egui::Color32) -> egui::Frame {
         ))
 }
 
-/// Fixed side panel widths (content-driven: the left panel holds the stock grid, the right one the operation editor).
-const LEFT_W: f32 = 394.0;
+/// Navigator and inspector widths before text scaling (workspace decisions W1 and W10).
+const LEFT_W: f32 = 264.0;
 const RIGHT_W: f32 = 360.0;
 /// The panels' widths: the same in every language (only the windows widen), wider with a larger UI font (`theme::text_scale`).
 fn left_w(ctx: &egui::Context) -> f32 {
@@ -735,229 +794,8 @@ mod icon_tests {
     }
 }
 
-/// The side panels keep their width whatever the language, the units, the project and the operation being edited: a card that is too
-/// wide for its panel would push the panel wider. The check runs the real panels without a window, once per language in a process of
-/// its own (the language is a global setting).
 #[cfg(test)]
-mod layout_tests {
-    use super::*;
-    use patiocnc_core::backdrop::Backdrop;
-    use patiocnc_core::model::{Clamp, Operation};
-
-    /// Every kind of operation, the Inlay plug included.
-    const KINDS: [patiocnc_core::opkind::OpKind; 13] = patiocnc_core::opkind::OpKind::ALL;
-
-    /// Runs a few frames (layouts settle over two) and returns the panel and content widths of the last one.
-    fn widths(ctx: &egui::Context, app: &mut App) -> [f32; 4] {
-        let mut out = [0.0; 4];
-        for _ in 0..4 {
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1876.0, 1500.0),
-                )),
-                ..Default::default()
-            };
-            let _ = crate::headless::run_ui(ctx, input, |ui| {
-                widgets::set_inches(ui.ctx(), app.ui.disp_in);
-                let l = app.show_left(ui);
-                let r = app.show_right(ui);
-                out = [
-                    l.response.rect.width(),
-                    l.inner.width(),
-                    r.response.rect.width(),
-                    r.inner.width(),
-                ];
-            });
-        }
-        out
-    }
-
-    fn check(ctx: &egui::Context, app: &mut App, what: &str) {
-        let w = widths(ctx, app);
-        let lang = patiocnc_core::i18n::language();
-        assert!((w[0] - LEFT_W).abs() < 0.5 && w[1] <= LEFT_W + 0.5, "left panel is {:.1} wide with content {:.1} (should be {LEFT_W}): {what} [{lang}, inches {}]", w[0], w[1], app.ui.disp_in);
-        assert!((w[2] - RIGHT_W).abs() < 0.5 && w[3] <= RIGHT_W + 0.5, "right panel is {:.1} wide with content {:.1} (should be {RIGHT_W}): {what} [{lang}, inches {}]", w[2], w[3], app.ui.disp_in);
-    }
-
-    /// A busy project: clamps, a backdrop, and every kind of operation.
-    fn busy(app: &mut App) {
-        app.edit(None, |d| {
-            for i in 0..3 {
-                d.clamps.push(Clamp {
-                    x: -30.0 - i as f64,
-                    y: 60.0,
-                    w: 30.0,
-                    h: 30.0,
-                    height: 20.0,
-                });
-            }
-            d.backdrop = Some(Backdrop {
-                name: "a long picture name for a backdrop.jpg".into(),
-                x: 0.0,
-                y: 0.0,
-                w: 150.0,
-                aspect: 0.7,
-                opacity: 0.4,
-                visible: true,
-                locked: false,
-                img: "".into(),
-            });
-            let tool = d.tools[0].id.clone();
-            for k in KINDS {
-                let mut p = patiocnc_core::shapes::default_op_params(&tool);
-                p.kind = k;
-                let id = d.new_operation_id();
-                d.ops.push(Operation {
-                    name: String::new(),
-                    id,
-                    p,
-                });
-            }
-        });
-    }
-
-    fn run_language(code: &str) {
-        patiocnc_core::i18n::set_language(code);
-        let ctx = egui::Context::default();
-        theme::apply_style(
-            &ctx,
-            &theme::Theme {
-                dark: true,
-                desktop_accent: egui::Color32::from_rgb(0x35, 0x84, 0xe4),
-                size: 14.0,
-                colours: theme::Colours::Brand,
-            },
-        );
-        for inches in [false, true] {
-            use patiocnc_core::sample::Kind;
-            for kind in [
-                None,
-                Some(Kind::NamePlate),
-                Some(Kind::Box),
-                Some(Kind::Relief),
-                Some(Kind::ShapedRelief),
-                Some(Kind::Oval),
-            ] {
-                let mut app = App::new(None);
-                app.ui.disp_in = inches;
-                if let Some(k) = kind {
-                    app.load_sample(k);
-                }
-                for busy_too in [false, true] {
-                    if busy_too {
-                        busy(&mut app);
-                    }
-                    let what = format!("{:?} sample, busy {busy_too}", kind.map(|k| k.title()));
-                    // every operation in turn, with all the shapes selected, in each step and on each tab of `Export`'s panel (the
-                    // panels are drawn in every step here, so each one is measured with every content it can have)
-                    let ops: Vec<patiocnc_core::ids::OperationId> =
-                        app.doc.data().ops.iter().map(|o| o.id).collect();
-                    app.doc
-                        .set_selection(app.doc.data().loops.iter().map(|l| l.id).collect());
-                    use app::{ExportTab, Step};
-                    for tab in [
-                        (Step::Design, ExportTab::Export),
-                        (Step::Operations, ExportTab::Export),
-                        (Step::Export, ExportTab::Export),
-                        (Step::Export, ExportTab::Gcode),
-                        (Step::Export, ExportTab::Notes),
-                    ] {
-                        (app.ui.step, app.ui.export_tab) = tab;
-                        check(
-                            &ctx,
-                            &mut app,
-                            &format!("{what}, no operation, tab {tab:?}"),
-                        );
-                        for id in &ops {
-                            app.edit(None, |d| {
-                                d.act = Some(*id);
-                            });
-                            check(
-                                &ctx,
-                                &mut app,
-                                &format!("{what}, operation {id}, tab {tab:?}"),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// A Flute with its pattern on and the advanced settings shown: the maintainer's recorded session saw the right panel
-    /// cut off on its left after ticking *Pattern*, for the rest of the session (U0 workspace audit H8).
-    #[test]
-    fn a_flute_pattern_keeps_the_panel_width() {
-        patiocnc_core::i18n::set_language("en");
-        let ctx = egui::Context::default();
-        theme::apply_style(
-            &ctx,
-            &theme::Theme {
-                dark: true,
-                desktop_accent: egui::Color32::from_rgb(0x35, 0x84, 0xe4),
-                size: 14.0,
-                colours: theme::Colours::Brand,
-            },
-        );
-        for inches in [false, true] {
-            let mut app = App::new(None);
-            app.ui.disp_in = inches;
-            app.ui.show_op_advanced = true;
-            app.ui.step = app::Step::Operations;
-            app.edit(None, |d| {
-                let tool = d.tools[0].id.clone();
-                let mut p = patiocnc_core::shapes::default_op_params(&tool);
-                p.kind = patiocnc_core::opkind::OpKind::Flute;
-                let mut f = patiocnc_core::flute::Flute::default();
-                (f.rise, f.side) = patiocnc_core::flute::Pattern::Zigzag.waves(3.0, 1.5);
-                p.flute = Some(f);
-                let id = d.new_operation_id();
-                d.ops.push(Operation {
-                    name: String::new(),
-                    id,
-                    p,
-                });
-                d.act = Some(id);
-            });
-            check(&ctx, &mut app, "a flute with a pattern");
-        }
-    }
-
-    /// The child process of `panels_keep_their_width`: does nothing unless it is told which language to try.
-    #[test]
-    fn panel_width_in_one_language() {
-        if let Ok(code) = std::env::var("PATIOCNC_LAYOUT_LANG") {
-            run_language(&code);
-        }
-    }
-
-    #[test]
-    fn panels_keep_their_width() {
-        let exe = std::env::current_exe().unwrap();
-        for code in ["en", "it", "pseudo"] {
-            let out = std::process::Command::new(&exe)
-                .args([
-                    "--exact",
-                    "layout_tests::panel_width_in_one_language",
-                    "--nocapture",
-                ])
-                .env("PATIOCNC_LAYOUT_LANG", code)
-                .env(
-                    "PATIOCNC_CONFIG_DIR",
-                    std::env::temp_dir().join(format!("patio-layout-test-{code}")),
-                )
-                .output()
-                .unwrap();
-            assert!(
-                out.status.success(),
-                "{code}: {}{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            );
-        }
-    }
-}
+mod tests;
 
 mod opdrag;
 

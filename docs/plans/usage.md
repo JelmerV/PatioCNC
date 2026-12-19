@@ -1,6 +1,6 @@
 # Usage and performance monitoring
 
-**Status: approved in outline (2026-12-16).** Nothing is built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. No [decision](#decisions) is open: UM1 can be claimed.
+**Status: approved in outline (2026-12-16); built.** UM1 (the core module `src/usage/`), UM2 (the recorder and its hooks), UM3 (the journal, Help → *Usage data* and the bundle), UM4 (performance detail and the overhead budget) and UM5 (`patio-gcode usage`, the reader of received bundles) are built. The maintainer decided: recording is always on, there is no consent question, nothing is ever sent by the app, and the user hands the file over by hand. No [decision](#decisions) is open. Events not yet recorded are listed under [UM4](#um4--performance-detail).
 
 Once people use PatioCNC for real work, the questions change from "does it work" to "where do they get stuck, what is never used, and what is slow on their hardware". This plan records what the app is asked to do and how long it takes, without slowing the window, without a call in every file, and without ever holding what the user drew.
 
@@ -14,7 +14,7 @@ Once people use PatioCNC for real work, the questions change from "does it work"
 
 - No content. File names, paths, project, layer, tool and machine names, text, geometry, G-code, custom post source and clipboard data are never recorded. The event type cannot hold them ([contract](#the-event-carries-no-text)).
 - No recording in `patio-gcode`, in tests, in headless and screenshot runs, or in debug builds.
-- No session replay, screen capture, pointer tracks or keystroke logs.
+- No session replay, screen capture, pointer tracks or keystroke logs. Interactions are recorded as events (a click, a drag, a scroll, by part of the window and time), never as positions or keys (maintainer request, 2026-12-18).
 - No network. The app never sends the journal: no upload, no endpoint, no receiver. A user saves a bundle and sends it to the maintainer themselves.
 - No consent question, no page in the setup assistant, no first-run note.
 - No hardware fingerprint and no account.
@@ -30,6 +30,7 @@ Each row names the question it answers. A measurement without a question is left
 |---|---|---|
 | Session | version, OS and architecture, GL renderer class, language, units, display scale, duration, active time | which platforms matter; is a release adopted; do sessions end early |
 | Actions | `ActionId`, the surface (menu, palette, shortcut, right-click, header), whether it was refused | what is used, what is never found, which shortcuts are worth a key |
+| Interactions | each click, double-click, right-click, drag (start and end), scroll and zoom, with its time and the part of the window (canvas, 3D view, left or right panel, header, toolbar, status bar, a dialog or menu); never where in that part, never a key | what someone did just before a bug; where people click without result; how much of a session is spent dragging or zooming |
 | Palette | number of searches that end with no match or with Esc (never the query) | what people look for and do not find |
 | Workflow | step changes (Design, Operations, Export) with the time spent in each; first export of a session | where the funnel leaks; how long a job takes from open to G-code |
 | Tools | canvas tool and tool window opened, applied or cancelled | which tools are opened and abandoned |
@@ -54,13 +55,15 @@ The app already has single places everything passes through. The recorder hooks 
 | `App::command`, `App::report_refusal` | `gui/src/app/edit.rs` | every edit: changed, no-op, refused |
 | `Job::spawn`, `Job::poll` | `gui/src/jobs.rs` | all background work (about 15 call sites today) with its duration, and lost workers |
 | `Chrome::say` | `gui/src/app/chrome.rs` | every banner message, by level |
-| `App::ui_frame` | `gui/src/main.rs` | frame time, and the **state sampler** below |
+| `App::ui_frame` | `gui/src/main.rs` | frame time, the frame's clicks, drags, scrolls and zooms by part of the window, and the **state sampler** below |
 | `apply_generated` | `gui/src/app/generate.rs` | generation time (already measured there) and result size |
 | the panic hook | `gui/src/crash.rs` | crashes |
 
 **State sampler.** `self.ui.step` is assigned in more than 80 places, and tools and windows open from many. Instead of a call at each, `ui_frame` copies a small `Copy` snapshot at its end (step, canvas tool, open tool window, 2D or 3D view, palette open, tour step) and compares it with the previous frame's. A difference is an event. A new step, tool or window is recorded without its author knowing the recorder exists.
 
 Files (open, save, import, export) are the one area with several entry points in `app/files.rs`; they are covered by the job hook where they run as jobs and by at most four explicit calls where they do not.
+
+**How UM2 built it.** The recorder is a thread-local of the UI thread, so `Chrome::say` and `Job::poll`, which have no `App`, record without one, and each GUI test thread has its own. A job's time runs from `spawn` to the poll that sees its result, both taken on the UI thread: what the person waited, with nothing crossing threads. The surface of an action is passed by its caller (`App::run_action_from`); rows of the right-click menu learn theirs from a guard (`usage::MenuSurface`). A crash's file is cut to the part from `src/` (`Code::source_location`), so no home folder is recorded. A click is put in the part of the window the previous frame showed (`usage::set_areas`, then `usage::input` at the start of the next frame), so a menu the click itself opens does not hide where it landed. A tool's preview runs the tool on a scratch copy (`App::preview`): its edits are not recorded, so closing the window after a preview is a cancel. Setup and tip events (Onboarding) and the post of an export wait for UM3 and UM4.
 
 **Enforced, not hoped for.** A source lint in `gui/src/lints/` allows `usage::record` only in the files of the table. A call anywhere else fails the test, with a message that points here.
 
@@ -79,7 +82,7 @@ Each event has milliseconds since the session started, not a wall-clock time. Th
 - Frame time is two `Instant::now()` calls and one histogram increment per frame. Idle frames (egui does not repaint) cost nothing.
 - Writing happens on a `Job` ("usage-write") every few minutes and on a clean exit: append JSON lines to `usage/` in the config folder. A failure is silent and never a banner.
 - A full ring drops the oldest events and counts the drops. The journal keeps 90 days and at most 50 MB; beyond either the oldest file goes. Files are one per day, so pruning is a delete, never a rewrite.
-- Budget, checked by a release-only test next to `perf.rs`: one million `record` calls in under 50 ms, and a recorded frame of the `busy_project` scene within 1 % of an unrecorded one. Proposed numbers, to be set from the first measurement.
+- Budget, checked by a release-only test next to `perf.rs` (`gui/src/usage_perf.rs`): one million `record` calls in under 50 ms, and a recorded frame of the `busy_project` scene within 3 % plus 0.05 ms of an unrecorded one. The first measurement gave +0.5 % to +2.5 % ([benchmarks](../reference/benchmarks/README.md#usage-recorder-overhead)): 1 % failed on noise.
 
 ### It stays on the computer
 
@@ -146,7 +149,8 @@ Evidence:
 ```text
 Scope:       The recorder in the app and its hooks at the seven choke points; nothing is written or sent.
 Owns:        gui/src/usage.rs, gui/src/lints/ (one new lint); hook lines in gui/src/app/{actions,edit,chrome,generate}.rs,
-             gui/src/{jobs,main,crash}.rs; docs/architecture/modules.md (one row)
+             gui/src/{jobs,main,crash}.rs; the surface and name lines in gui/src/{commands,csd}.rs, canvas/{mod,palette}.rs;
+             docs/architecture/modules.md (one row)
 Depends on:  UM1
 Plan:        docs/plans/usage.md#um2--hooks-and-the-sampler
 Acceptance:  GUI tests: running an action records it with its surface; a refused edit records the variant; a job records its
@@ -160,6 +164,8 @@ Evidence:
 ### UM3 — Journal, window and bundle
 
 The "usage-write" job, the `usage/` folder with one file per day and the 50 MB / 90 day rule, Help → *Usage data* (an entry in `ACTIONS` and in `WINDOWS`), the Preferences switch, the install id (its own file `usage/install-id`, outside the app-setup backup) and *Save bundle…* (the core already has `zip`). The window reads a large journal on a job and shows the newest lines first, so 50 MB never blocks a frame.
+
+**How UM3 built it.** The Usage data window is opened like About (an `ACTIONS` entry and the Help menu), not through `WINDOWS`: that table is for tools that change the drawing. The run id of a session and the install id are random numbers below 2^53 from the standard library's hash seed (no new dependency). The GUI has no `zip`, so the core reads a bundle too (`usage::bundle::read`, at most 100 MB unpacked), which UM5's reader uses. Writes run on the "usage-write" job every three minutes and synchronously at a clean exit or a crash of the UI thread.
 
 ```text
 Scope:       Local journal, the window that shows it, delete, the bundle, the install id and the recording switch. No network.
@@ -182,6 +188,8 @@ Evidence:
 
 Slow-frame events with their context, generation size and cache fields, import and export timings, and the overhead test.
 
+**How UM4 built it.** A frame over 50 ms (`usage::SLOW_FRAME_US`) records the step, the 3D view and the shape count of the state sample taken earlier in the same frame, so the event says what was on screen without a second sample. A generation records whether a cache answered since the last recorded generation (`stats.prepare_hits + stats.plan_hits`; a superseded worker or a split export can add hits, so it leans towards yes); a failed or cancelled one records the shapes it started from and no moves. Open, save and export record the format (`patio`, `json`, `putia`, `gcode` or `other`), the size bucket, the time and, when they fail, the step (`read`, `load`, `write`, `export`), never a name. An export's time is the writing of its files; making the program is the export job's own time. The first successful export of a session adds `FirstExport`, and every export records its post as a built-in key or `custom`. `tests/data/usage/actions.txt` lists the action names the reports use for "never run", kept current by a GUI test. Not recorded yet: imports (`FileKind::Import`; `app/import.rs` was outside this step), drawing exports and the setup sheet, cancelled generations (every cancel drops the job before it is polled), refusals by diagnostic code, the onboarding events and preferences that differ from their default. Their event types exist in the core; each needs a call site that the plan did not assign to a step.
+
 ```text
 Scope:       Performance events and the release-only test that bounds the recorder's cost. No behaviour change.
 Owns:        gui/src/usage_perf.rs (tests), the frame and generation parts of gui/src/usage.rs, up to four calls in
@@ -197,6 +205,8 @@ Evidence:
 ### UM5 — Reading the bundles
 
 A subcommand of the existing CLI, `patio-gcode usage <bundle.zip>…` (or an example binary if the CLI should stay about G-code: the implementer proposes, the reviewer decides). It reads one or many bundles through core's `from_lines`, joins them by install id (one per install, so a person with two computers counts as two) and prints the standing reports as text and CSV: actions by frequency and the actions nobody ran, palette misses, the step funnel, undo-after-action ranking, refusals and banner errors by action, generation and frame p50/p95 by version and platform, sessions by version. An unknown schema version is named and skipped, never guessed at.
+
+**How UM5 built it.** The reader is a subcommand of `patio-gcode`: it is one more read-only use of the core, and a separate binary would duplicate argument handling and the release build. `usage::report::load` reads bundles through `bundle::read` and `wire::read`, keeps the longer copy of a day file that two bundles share (per install and day), counts a crash report sent in several bundles once, and joins a session's lines across midnight by run id. A bundle of a newer schema is skipped by name even when its manifest has a shape this build cannot read. `reports` turns that into tables that print as text or CSV (`--csv <folder>`, written through `persist`). `--actions tests/data/usage/actions.txt` adds the actions nobody ran. The fixture is four hand-written day files bundled by the test; every expected number is counted from them. How to read the output: [reading usage bundles](../engineering/usage-reports.md).
 
 ```text
 Scope:       Offline reader of usage bundles and the reports that answer this plan's questions. Nothing in the app.

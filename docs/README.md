@@ -1,6 +1,6 @@
 # PatioCNC documentation
 
-See [contributor workflows and skills](../AGENTS.md). Start with the [product](product/README.md), [architecture](architecture/README.md) or [roadmap](../ROADMAP.md). For a change, follow the [development loop](engineering/development.md). For file formats, see [compatibility](legacy.md) and [setup recovery](user/recovery.md). For measurements, see [benchmark evidence](reference/benchmarks/README.md).
+See [contributor workflows and skills](../AGENTS.md). Start with the [product](product/README.md), [architecture](architecture/README.md) or [roadmap](../ROADMAP.md). For a change, follow the [development loop](engineering/development.md). For file formats, see [compatibility](legacy.md), [setup recovery](user/recovery.md) and [usage data](user/usage-data.md). For measurements, see [benchmark evidence](reference/benchmarks/README.md).
 
 | Path | What | For |
 |---|---|---|
@@ -12,6 +12,7 @@ See [contributor workflows and skills](../AGENTS.md). Start with the [product](p
 | [`engineering/rust-standards.md`](engineering/rust-standards.md) | Rust engineering standards: formatting, visibility, error handling, safety, dependencies | contributors |
 | [`engineering/testing-and-performance.md`](engineering/testing-and-performance.md) | Verification gates, golden immutability, reproducible benchmarks, PR evidence checklist | contributors |
 | [`engineering/interface.md`](engineering/interface.md) | Interface standards: the permanent visual, layout, interaction and CAM rules for the desktop app, and where their values live | contributors |
+| [`engineering/usage-reports.md`](engineering/usage-reports.md) | Reading usage bundles people send: `patio-gcode usage`, the reports and what they answer | maintainers |
 | [`engineering/sprint.md`](engineering/sprint.md) | Autonomous sprint integration branches, review record format, `check-sprint.py`, resumability and runtime adapters | contributors, maintainers |
 | [`translating.md`](translating.md) | Adding or fixing a language | translators |
 | [`flatpak.md`](flatpak.md) | The Flatpak: what it contains, the sandbox, how to build it by hand | users, maintainers |

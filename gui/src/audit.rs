@@ -839,11 +839,11 @@ fn long_names_do_not_run_out_of_the_panels() {
                 // (Export has no left panel)
                 if tname == "ops"
                     && t.rect.min.y >= 70.0
-                    && t.rect.min.x < 390.0
-                    && t.rect.max.x > 396.0
+                    && t.rect.min.x < crate::LEFT_W - 4.0
+                    && t.rect.max.x > crate::LEFT_W + 2.0
                     && t.rect.min.y < sh - 60.0
                 {
-                    problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} reaches {:.0}, past the left panel's edge (394)", t.text.chars().take(30).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x));
+                    problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} reaches {:.0}, past the navigator's edge", t.text.chars().take(30).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x));
                 }
                 // (a ruler's number is clipped by design, and the G-code view scrolls)
                 if t.text.trim().is_empty()
@@ -900,9 +900,15 @@ fn tool_windows_have_the_agreed_buttons() {
             last = Some(crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui)));
         }
         let all = texts(&last.unwrap().shapes);
+        // Find the buttons on the actual dialog layer, irrespective of how
+        // much width the navigator or inspector leaves for its placement.
+        let notes = take_notes(&ctx);
         let find = |l: &str| {
             all.iter().find(|t| {
-                t.text == l && t.rect.min.x > 400.0 && t.rect.min.x < 1060.0 && t.rect.min.y > 100.0
+                t.text == l
+                    && ctx
+                        .layer_id_at(t.rect.center())
+                        .is_some_and(|layer| notes.iter().any(|n| n.layer == layer.id))
             })
         };
         let found: Vec<_> = want.iter().map(|l| find(l)).collect();

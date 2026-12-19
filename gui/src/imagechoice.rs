@@ -89,7 +89,7 @@ pub fn dialog(ctx: &egui::Context, pic: &mut ImageChoice) -> Option<(Pick, Pictu
         ui.add_space(4.0);
         for (p, name, text, tip) in [
             (Pick::Trace, tr("Trace outlines"), tr("Turns the dark parts into shapes you can cut."), tr("Opens the trace settings; the picture itself is not kept")),
-            (Pick::Backdrop, tr("Use as backdrop"), tr("Shows it behind the drawing, to draw over it. It is never cut."), tr("The picture is kept in the project; set its size and see-through level in the left panel")),
+            (Pick::Backdrop, tr("Use as backdrop"), tr("Shows it behind the drawing, to draw over it. It is never cut."), tr("The picture is kept in the project. Set its size and opacity in the inspector under Job setup.")),
             (Pick::Photo, tr("V-carve as photo"), tr("Etched with a V-bit: wider, deeper lines where it is darker."), tr("Opens the photo settings; a V-carve photo operation is added with the picture")),
         ] {
             let w = dw - 4.0;

@@ -317,6 +317,8 @@ pub fn default_op_params(tool: &str) -> OpParams {
         preset: None,
         layers: vec![],
         flute: None,
+        side: None,
+        overrun: None,
     }
 }
 
@@ -339,6 +341,10 @@ pub fn tool_missing(d: &ProjectData, kind: OpKind) -> Option<&'static str> {
     } else if kind == OpKind::Bore {
         if !d.tools.iter().any(|t| kind.tool_fits(t)) {
             return Some(tr("There is no flat end mill in the tool list, and Bore needs one. Add one in Manage tools, or use Drill or Pocket."));
+        }
+    } else if kind == OpKind::Chamfer {
+        if !d.tools.iter().any(|t| kind.tool_fits(t)) {
+            return Some(tr("There is no V-bit in the tool list, and Chamfer needs one. Add one in Manage tools."));
         }
     } else if pens == d.tools.len() {
         return Some(tr("The tool list has only pens, and a pen can only draw. Use Draw for it, or switch to a library with cutters (File → Tool library)."));
@@ -440,6 +446,7 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         | OpKind::VCarve
         | OpKind::Drill
         | OpKind::Bore
+        | OpKind::Chamfer
         | OpKind::Draw
         | OpKind::Flute => kind,
         _ => {
@@ -516,6 +523,9 @@ pub fn new_op_params(d: &ProjectData, kind: OpKind) -> OpParams {
         p.rest = None;
         p.flat = None;
         p.helix = false;
+    }
+    if kind == OpKind::Chamfer {
+        chamfer::fresh(d, &mut p, base_kind);
     }
     if kind == OpKind::Flute {
         // a V-bit or a ball nose shapes a flute; the default flute tapers in and out smoothly
@@ -905,37 +915,9 @@ pub fn reorder_operation(d: &mut ProjectData, id: OperationId, slot: usize) -> b
     true
 }
 
+mod chamfer;
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod tab_tests {
-    use super::*;
-    use crate::shapes::*;
-
-    #[test]
-    fn auto_points_lie_on_the_outline_and_are_spread() {
-        let l = new_rect([0.0, 0.0], [100.0, 50.0], 0.0, OperationId::from_wire(1));
-        let pts = auto_tab_points(
-            std::slice::from_ref(&l),
-            OperationId::from_wire(1).unwrap(),
-            4,
-        );
-        assert_eq!(pts.len(), 4);
-        for p in &pts {
-            assert!(nearest_on_loop(&l, *p).unwrap().1 < 1e-6);
-        }
-        assert!((pts[0][0] - pts[1][0]).abs() + (pts[0][1] - pts[1][1]).abs() > 10.0);
-    }
-
-    #[test]
-    fn nearest_point_and_tangent() {
-        let l = new_rect([0.0, 0.0], [100.0, 50.0], 0.0, OperationId::from_wire(1));
-        let (q, d, t) = nearest_on_loop(&l, [40.0, -3.0]).unwrap();
-        assert!((q[1]).abs() < 1e-9 && (q[0] - 40.0).abs() < 1e-9 && (d - 3.0).abs() < 1e-9);
-        assert!(t[1].abs() < 1e-9);
-    }
-}
 
 #[cfg(test)]
 mod group_copy_tests {

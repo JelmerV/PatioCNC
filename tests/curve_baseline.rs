@@ -421,6 +421,12 @@ fn report(name: &str, src: f64, d: &ProjectData, side: Side, r: &Reference) {
                 assert!(row.gouge <= 0.001, "{name}: gouge {:.6} mm", row.gouge);
                 assert!(row.excess <= 0.001, "{name}: excess {:.6} mm", row.excess);
             }
+            // Maintainer, 19 December 2026: a native circle with arcs on is cut within the motion share (0.005 mm at the default
+            // accuracy), mm and inch, in every operation
+            if name.starts_with("native circle") && arcs {
+                assert!(row.gouge <= 0.005, "{name}: gouge {:.6} mm", row.gouge);
+                assert!(row.excess <= 0.005, "{name}: excess {:.6} mm", row.excess);
+            }
         }
     }
 }

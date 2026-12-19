@@ -320,11 +320,15 @@ pub(super) fn restore(
         while k < items.len() && still_feed(&items[k], cur) {
             k += 1;
         }
-        if k > i && run_at(&items[k..], cur, circles, &grid, tol, sag).is_some() {
+        let prev = match out.last() {
+            Some(Item::Arc(a)) => Some((a.center, a.ccw)),
+            _ => None,
+        };
+        if k > i && run_at(&items[k..], cur, circles, &grid, tol, sag, prev).is_some() {
             i = k;
             continue;
         }
-        if let Some((n, arc)) = run_at(&items[i..], cur, circles, &grid, tol, sag) {
+        if let Some((n, arc)) = run_at(&items[i..], cur, circles, &grid, tol, sag, prev) {
             cur = [arc.to[0], arc.to[1], arc.z.unwrap_or(cur[2])];
             out.push(Item::Arc(Box::new(arc)));
             made += 1;
@@ -339,7 +343,9 @@ pub(super) fn restore(
     Ok(made)
 }
 
-/// The longest run of cuts at the start of `items` (two or more) along one circle, and the arc it becomes.
+/// The longest run of cuts at the start of `items` along one circle, and the arc it becomes: two or more cuts, or a single one
+/// that goes on along the circle the arc just made (`prev`: its centre and direction) follows. That is how a full lap ends: a
+/// run stops short of a whole turn, and its last chord would otherwise stay a straight cut inside the circle.
 fn run_at(
     items: &[Item],
     cur: [f64; 3],
@@ -347,6 +353,7 @@ fn run_at(
     grid: &Grid,
     tol: f64,
     sag: f64,
+    prev: Option<([f64; 2], bool)>,
 ) -> Option<(usize, ArcSeg)> {
     let (q1, z1, feed, pass, kind, lap) = any_cut(items.first()?, cur)?;
     let p0 = [cur[0], cur[1]];
@@ -382,7 +389,8 @@ fn run_at(
                 z = zq;
                 n += 1;
             }
-            if n >= 2 && best.as_ref().is_none_or(|b| n > b.0) {
+            let goes_on = prev == Some((c.c, ccw));
+            if (n >= 2 || goes_on) && best.as_ref().is_none_or(|b| n > b.0) {
                 best = Some((
                     n,
                     ArcSeg {

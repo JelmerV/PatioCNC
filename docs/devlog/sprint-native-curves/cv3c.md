@@ -181,22 +181,22 @@ row and golden is identical.
 
 | Fixture | Units | Arcs | Parent gouge | Parent excess | Parent lines | Gouge | Excess | Lines |
 |---|---|---|---|---|---|---|---|---|
-| native circle r25 outside | mm | off | 0.007559 | 0.000371 | 432 | 0.005965 | -0.000011 | 351 |
-| native circle r25 outside | mm | on | 0.005938 | -0.000245 | 228 | 0.005938 | -0.000245 | 187 |
-| native circle r25 outside | inch | off | 0.008294 | 0.001424 | 432 | 0.006899 | 0.000967 | 351 |
-| native circle r25 outside | inch | on | 0.005229 | 0.000404 | 229 | 0.005229 | 0.000404 | 187 |
+| native circle r25 outside | mm | off | 0.007559 | 0.000371 | 432 | 0.005965 | 0.000062 | 353 |
+| native circle r25 outside | mm | on | 0.005938 | -0.000245 | 228 | 0.001663 | 0.000062 | 188 |
+| native circle r25 outside | inch | off | 0.008294 | 0.001424 | 432 | 0.006899 | 0.000967 | 353 |
+| native circle r25 outside | inch | on | 0.005229 | 0.000404 | 229 | 0.001619 | 0.000404 | 188 |
 | native circle r25 inside | mm | off | 0.000218 | 0.006033 | 334 | -0.000288 | 0.006152 | 315 |
-| native circle r25 inside | mm | on | 0.000222 | 0.005307 | 180 | -0.000797 | 0.005000 | 169 |
+| native circle r25 inside | mm | on | 0.000222 | 0.005307 | 180 | -0.000797 | 0.001002 | 169 |
 | native circle r25 inside | inch | off | 0.001306 | 0.006906 | 334 | 0.000727 | 0.007173 | 315 |
-| native circle r25 inside | inch | on | 0.000540 | 0.006040 | 180 | -0.000962 | 0.006040 | 169 |
+| native circle r25 inside | inch | on | 0.000540 | 0.006040 | 180 | -0.000962 | 0.002053 | 169 |
 | native circle r25 pocket | mm | off | 0.000218 | 0.006025 | 947 | -0.000288 | 0.006151 | 928 |
-| native circle r25 pocket | mm | on | 0.000222 | 0.005299 | 221 | -0.000797 | 0.004988 | 210 |
+| native circle r25 pocket | mm | on | 0.000222 | 0.005299 | 221 | -0.000797 | 0.001002 | 210 |
 | native circle r25 pocket | inch | off | 0.001306 | 0.006906 | 947 | 0.000727 | 0.007173 | 928 |
-| native circle r25 pocket | inch | on | 0.000540 | 0.006028 | 221 | -0.000962 | 0.006028 | 210 |
-| native circle r25 on line | mm | off | 0.005262 | 0.005259 | 335 | 0.005262 | 0.005259 | 335 |
-| native circle r25 on line | mm | on | 0.005058 | 0.005059 | 179 | 0.005058 | 0.005059 | 179 |
-| native circle r25 on line | inch | off | 0.006146 | 0.006146 | 335 | 0.006146 | 0.006146 | 335 |
-| native circle r25 on line | inch | on | 0.004109 | 0.004107 | 179 | 0.004109 | 0.004107 | 179 |
+| native circle r25 pocket | inch | on | 0.000540 | 0.006028 | 221 | -0.000962 | 0.002053 | 210 |
+| native circle r25 on line | mm | off | 0.005262 | 0.005259 | 335 | 0.005262 | 0.005259 | 337 |
+| native circle r25 on line | mm | on | 0.005058 | 0.005059 | 179 | 0.001265 | 0.000233 | 180 |
+| native circle r25 on line | inch | off | 0.006146 | 0.006146 | 335 | 0.006146 | 0.006146 | 337 |
+| native circle r25 on line | inch | on | 0.004109 | 0.004107 | 179 | 0.001318 | 0.001317 | 180 |
 | DXF slot (native) outside | mm | off | 0.005613 | 0.000094 | 506 | 0.005435 | 0.000641 | 289 |
 | DXF slot (native) outside | mm | on | 0.001000 | -0.000000 | 266 | 0.000000 | 0.000000 | 157 |
 | DXF slot (native) outside | inch | off | 0.006437 | 0.001222 | 506 | 0.006154 | 0.001327 | 289 |
@@ -213,15 +213,16 @@ row and golden is identical.
 - **Shorter programs.** With arcs off a restored arc is written as even chords at the motion share. The native slot outside
   falls from 506 to 289 lines, and the circle outside from 432 to 351. The cut is the same or closer (circle outside gouge
   0.0076 → 0.0060).
-- On the line the figures are the same. The native circle's programs and the DXF slot's inch programs changed in their text:
-  the on-line ramp is now a helix, and a feed that went nowhere before the first arc is dropped. The metric on-line slot is
-  byte-identical.
+- On the line the DXF slot's figures are the same; its inch programs changed in their text: the on-line ramp is now a helix,
+  and a feed that went nowhere before the first arc is dropped. The metric on-line slot is byte-identical. The native circle
+  on the line changed in its text the same way, and in its figures with arcs on since review cycle 2 (below).
 - **The native circle with arcs on.** Every built-in post lacks helical arcs, so the ramp down a circular wall stays chords at
-  the motion share. The circle rows with arcs on therefore stay about 0.005 mm off (outside gouge 0.0059, inside and pocket
-  wall 0.0050), while the flat levelling lap is two exact arcs. The legacy drawn circle reaches 0.0003 mm only because it
-  stores dense points (0.0006 mm). The maintainer decided on 19 December 2026
+  the motion share; the program cuts at the final depth only on the levelling lap, which is exact arcs. The legacy drawn
+  circle reaches 0.0003 mm because it stores dense points (0.0006 mm). The maintainer decided on 19 December 2026
   ([recorded decisions](../../plans/native-curves.md#recorded-decisions)): for native circles the arcs-on rows need only be
-  within the motion share; the "baseline + 0.0005" rule stays for legacy drawn circles. All native circle rows meet that.
+  within the motion share (0.005 mm at the default); the "baseline + 0.0005" rule stays for legacy drawn circles. The native
+  circle rows with arcs on are within 0.0021 mm (mm and inch, every operation), and `tests/curve_baseline.rs` asserts the
+  0.005 mm bound.
 - **Review cycle 1.** Export was refused for a native Outside or Inside with a lead, arcs on, and for every native helix on a
   post that writes helical arcs: a feed that went nowhere stood before the first arc (after a lead-in, a plunge to the
   current height and then a cut to the current point; at a ramp's start, the ramp's own first point), and the independent
@@ -230,6 +231,14 @@ row and golden is identical.
   native circle (r 25 and 6) Outside and Inside with a lead in mm and inch on the built-in post, and on line, Outside,
   Inside and Pocket on a helical post (as `tests/bore.rs` builds it), each replayed independently; both tests fail without
   the fix. A ramp's helix takes its slope from its first chord: a short first chord only ends a run sooner.
+- **Review cycle 2.** The figures in the table then still showed native circle rows with arcs on at up to 0.0060 mm (outside
+  gouge 0.0059, inside and pocket wall 0.0060 in inch), past the motion share the devlog claimed. The cause was the levelling
+  lap's last chord: a run stops short of a whole turn, a single cut never became an arc, so the lap ended with one straight
+  chord standing up to the motion share inside the circle, plus rounding. A single cut now becomes an arc when it goes on
+  along the circle, in the same direction, of the arc just made before it; a lone chord still stays straight. Only the native
+  circle rows changed (above): with arcs on all are within 0.0021 mm (on the line 0.0051 to 0.0013 mm in mm); with arcs off
+  the closing arc is written as chords, two lines more. Tests: `a_full_lap_ends_on_its_arc_and_a_lone_chord_stays_straight`
+  and the 0.005 mm bound in `tests/curve_baseline.rs`, both failing without the fix.
 
 ### Latency
 

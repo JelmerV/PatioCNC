@@ -79,6 +79,35 @@ fn a_run_of_chords_on_a_drawn_arc_becomes_that_arc() {
 }
 
 #[test]
+fn a_full_lap_ends_on_its_arc_and_a_lone_chord_stays_straight() {
+    // a run stops short of a whole turn: the lap's last chord goes on along the arc just made, so it becomes an arc too
+    let c = circle([10.0, 5.0], 15.0, 0.0, TAU);
+    let p = on_circle(c.c, c.r, 0.0, TAU / 256.0, 256);
+    let mut items: Vec<Item> = p[1..].iter().map(|q| cut(q[0], q[1], 1000.0)).collect();
+    let made = restore(
+        &mut items,
+        [p[0][0], p[0][1], -1.0],
+        std::slice::from_ref(&c),
+        0.005,
+    );
+    assert_eq!(made, 2);
+    assert!(items.iter().all(|i| matches!(i, Item::Arc(_))), "{items:?}");
+    assert_eq!(arcs_of(&items)[1].to, p[256]);
+    // the same chord on its own, with no arc before it, is not taken for the circle
+    let mut lone = vec![cut(p[256][0], p[256][1], 1000.0)];
+    assert_eq!(
+        restore(
+            &mut lone,
+            [p[255][0], p[255][1], -1.0],
+            std::slice::from_ref(&c),
+            0.005
+        ),
+        0
+    );
+    assert!(matches!(lone[0], Item::Move(_)));
+}
+
+#[test]
 fn lines_polygons_and_points_off_the_drawn_arc_stay_straight() {
     let c = circle([0.0, 0.0], 10.0, 0.0, TAU / 4.0);
     let one = |pts: &[[f64; 2]], c: &Circle| {

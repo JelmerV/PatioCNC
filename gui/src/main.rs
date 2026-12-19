@@ -488,6 +488,11 @@ impl App {
                 .show(root, |ui| checkui::bar(ui, &self.tp, &mut self.ui));
         }
         // dialogs may go anywhere in what the panels and bars leave, over the 3D half of the split view as well
+        if !preview {
+            let (row, rail) = self.drawing_docks(root);
+            areas.context = Some(row);
+            areas.modes = Some(rail);
+        }
         let split = self.ui.split_3d();
         self.canvas.split_rect = None;
         if split && self.ui.prefs.split_vertical {
@@ -590,7 +595,7 @@ impl App {
         self.layer_edit_window(ctx);
         compareui::window(ctx, self);
         exportui::window(ctx, self);
-        editpoints::dialog(ctx, self);
+        self.clear_inactive_simplify();
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =
             trace::dialog(ctx, &mut self.tools.trace)
@@ -708,7 +713,7 @@ fn left_w(ctx: &egui::Context) -> f32 {
 fn right_w(ctx: &egui::Context) -> f32 {
     (RIGHT_W * theme::text_scale(ctx)).round()
 }
-/// Smallest canvas that still fits the bottom toolbar (view toggles left and right) and the floating palette.
+/// Smallest canvas that still fits the bottom toolbar (view toggles left and right).
 const MIN_CANVAS_W: f32 = 520.0;
 /// Smallest window. It used to be both panels plus the smallest canvas (1354 x 640), but a window manager only tiles a window
 /// into half the screen when the window may be that small (issue #43: Cinnamon would not tile it, not even to the top edge, where it

@@ -169,7 +169,7 @@ variables below, and can be repeated. The same variables work when you start the
 
 ### Sweeping every state, size and theme
 
-`scripts/shot-sweep.py` takes a picture of each state (the design with and without a selection, folded operations, tabs, the 3D
+`scripts/shot-sweep.py` takes a picture of each state (an empty project, Design with and without a selection, rotation, History, folded operations, tabs, the 3D
 preview in three moments, the G-code and Notes tabs, the banners, every dialog, the machine manager's Post and Tool rack tabs, Test post,
 the import window, a TX-35 G-code line with its step, hidden panels) at 1354x640 and at
 1500x900, in the light theme (`--full`: also 1920x985 and the dark theme, about 15 minutes), and checks each picture by itself: the
@@ -238,7 +238,7 @@ On the machine: put no paper under the pen for the first run, start, and watch t
 
 ## Drawing and workspace regression walkthrough
 
-After `cargo test --workspace`, build the GUI and open `tests/data/two_ops_toolchange.project.json`.
+Run the [drawing walkthrough](features/interface.md#drawing-walkthrough), then open `tests/data/two_ops_toolchange.project.json`.
 
 1. Drag a rectangle or ellipse while holding Alt: the start stays at its centre. Add Shift for a square/circle. Release in each drag direction and compare the finished shape with its preview.
 2. In Preferences, set Length step to `0.1`. Click a length field's small up/down arrows; it changes by exactly 0.1 mm. Dragging or scrolling over the number must not change it. Click the number to type, and check Tab/Shift+Tab.

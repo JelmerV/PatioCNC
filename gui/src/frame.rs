@@ -695,6 +695,21 @@ mod tests {
     }
 
     #[test]
+    fn header_overflow_changes_step_and_keeps_checks_and_export_visible() {
+        // Force the last fold independently of the test machine's language.
+        let mut rig = Rig::new(520., 1.5);
+        let header = rig.header();
+        let menu = header.overflow.expect("numbered tabs do not fit");
+        assert!(menu.right() <= header.checks.left());
+        assert!(header.checks.right() <= header.export.left());
+        assert!(header.export.right() <= header.controls.left());
+        rig.click(menu.center());
+        let design = rig.label("Design").expect("Design in overflow");
+        rig.click(design);
+        assert_eq!(rig.app.ui.step, Step::Design);
+    }
+
+    #[test]
     fn narrow_header_opens_the_existing_warnings_and_export_review() {
         for scale in [1., 1.5] {
             let mut rig = Rig::new(680., scale);

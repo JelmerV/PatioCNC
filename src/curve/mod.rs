@@ -23,6 +23,7 @@ mod build;
 mod edit;
 mod lower;
 mod ops;
+pub mod pen;
 #[cfg(test)]
 mod tests;
 

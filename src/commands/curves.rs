@@ -77,12 +77,13 @@ pub fn contour_of(doc: &Document, id: ObjectId) -> Option<&Contour> {
         .map(|n| n.contour())
 }
 
-/// Adds a shape whose geometry is `c` (exact: no approximation bound), on the active layer, with a new id that becomes the
-/// selection.
+/// Adds a shape whose geometry is `c` (exact: no approximation bound), on the layer new shapes go on
+/// (`document::new_shape_layer_in`: the active layer, or none for the first, as every drawn shape), with a new id that
+/// becomes the selection.
 pub fn add_contour(doc: &mut Document, c: Contour) -> Result<Outcome<ObjectId>, CurveCommandError> {
     let mut l = LoopData::default();
     l.set_native(c, None)?;
-    l.lay = Some(doc.data().active_layer);
+    l.lay = crate::document::new_shape_layer_in(doc.data());
     Ok(super::modify::add_shape(doc, l)?)
 }
 

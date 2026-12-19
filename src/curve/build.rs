@@ -1,0 +1,120 @@
+//! A contour assembled from segments read one at a time, as an importer reads a drawing: shared by the curve-keeping
+//! DXF and SVG imports.
+use super::{Contour, CurveError, Pt, Seg, MIN_LEN_MM};
+
+/// Gaps up to this (mm) are floating-point rounding, a millionth of the µm grid: they spend nothing.
+pub const NOISE_MM: f64 = 1e-9;
+
+/// Segments with their start, joined end to start: a gap too short for a segment is closed by moving the next start
+/// (its effect is added to the bound `ce`), a longer one by a straight line, as the polyline imports join points. A gap
+/// of at most [`NOISE_MM`] is the rounding of the file's own numbers (an arc's end from its angle meeting a line's end)
+/// and spends nothing.
+#[derive(Clone, Debug, Default)]
+pub struct Builder {
+    start: Option<Pt>,
+    segs: Vec<Seg>,
+    /// How far the contour can be from what was pushed (mm, or drawing units before a map): the sum of every move.
+    pub ce: f64,
+}
+
+fn dist(a: Pt, b: Pt) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// How far a segment's points can move when its start moves by `gap` and its end stays: at most the gap for a line or
+/// a cubic (a Bernstein weight is at most 1); for an arc the shape turns and scales about its end, so a point moves at
+/// most its distance from the end times gap / chord, and that distance is at most the chord times max(1, |bulge|).
+fn moved(seg: &Seg, gap: f64) -> f64 {
+    match seg {
+        Seg::Arc { bulge, .. } => gap * bulge.abs().max(1.0),
+        _ => gap,
+    }
+}
+
+impl Builder {
+    /// An empty builder that already carries the bound `ce`.
+    pub fn with_bound(ce: f64) -> Self {
+        Builder {
+            ce,
+            ..Builder::default()
+        }
+    }
+
+    /// Nothing drawable pushed yet.
+    pub fn is_empty(&self) -> bool {
+        self.start.is_none()
+    }
+
+    /// Where the contour starts, once something is pushed.
+    pub fn start(&self) -> Option<Pt> {
+        self.start
+    }
+
+    /// Where the contour ends so far.
+    pub fn end(&self) -> Option<Pt> {
+        self.segs.last().map(Seg::to).or(self.start)
+    }
+
+    /// Add `seg`, drawn from `from`. A segment too short to be valid is left out; the next one then starts where this
+    /// one would have, within its length.
+    pub fn push(&mut self, from: Pt, seg: Seg) {
+        let extent = match seg {
+            Seg::Cubic { c1, c2, to } => dist(from, c1).max(dist(from, c2)).max(dist(from, to)),
+            s => dist(from, s.to()),
+        };
+        if extent < MIN_LEN_MM {
+            return;
+        }
+        match self.end() {
+            None => self.start = Some(from),
+            Some(end) => {
+                let gap = dist(end, from);
+                if gap >= MIN_LEN_MM {
+                    self.segs.push(Seg::Line { to: from });
+                } else if gap > NOISE_MM {
+                    self.ce += moved(&seg, gap);
+                }
+            }
+        }
+        self.segs.push(seg);
+    }
+
+    /// Append every segment of `c`.
+    pub fn extend(&mut self, c: &Contour) {
+        for (i, s) in c.segs.iter().enumerate() {
+            self.push(c.seg_from(i), *s);
+        }
+    }
+
+    /// The validated contour and its bound, closed if asked: an end short of the start gets a line back, or its last
+    /// segment moved onto it.
+    pub fn finish(self, closed: bool) -> Result<(Contour, f64), CurveError> {
+        let (c, ce) = self.unchecked(closed)?;
+        c.validate()?;
+        Ok((c, ce))
+    }
+
+    /// [`Builder::finish`] without validating: for a contour still in drawing units, to be validated once mapped to
+    /// millimetres (a range in drawing units means nothing). [`CurveError::Empty`] when nothing was pushed.
+    pub fn unchecked(mut self, closed: bool) -> Result<(Contour, f64), CurveError> {
+        let start = self.start.ok_or(CurveError::Empty)?;
+        if closed {
+            let end = self.end().unwrap_or(start);
+            let gap = dist(end, start);
+            if gap >= MIN_LEN_MM {
+                self.segs.push(Seg::Line { to: start });
+            } else if let Some(last) = self.segs.last_mut() {
+                if gap > NOISE_MM {
+                    self.ce += moved(last, gap);
+                }
+                last.set_to(start);
+            }
+        }
+        let c = Contour {
+            start,
+            segs: self.segs,
+            closed,
+        };
+        Ok((c, self.ce))
+    }
+}

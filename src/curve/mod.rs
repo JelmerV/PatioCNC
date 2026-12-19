@@ -19,14 +19,17 @@
 //! - Nodes are addressed by index: node 0 is `start`, node `i` is the end of segment `i - 1`. A
 //!   closed contour has `segs.len()` nodes (its last end is node 0), an open one `segs.len() + 1`.
 
+mod build;
 mod edit;
 mod lower;
 mod ops;
 #[cfg(test)]
 mod tests;
 
+pub use build::{Builder, NOISE_MM};
 pub use edit::{Handle, SegKind};
 pub use lower::{LowerError, LowerLimits, Lowered, QUANT_ERR_MM};
+pub(crate) use ops::arc_cubic_rel_err;
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
 
 /// A point or vector in millimetres.

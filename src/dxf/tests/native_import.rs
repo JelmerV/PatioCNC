@@ -402,8 +402,9 @@ fn an_arcs_range_is_checked_in_millimetres_after_the_units() {
         "{:?}",
         n.error_bound()
     );
-    // micrometres: a circle of radius 250 m is out of range in the file's numbers, not in millimetres
-    let um = "0\nLWPOLYLINE\n8\n0\n70\n0\n10\n0\n20\n0\n42\n0.0001\n10\n100000\n20\n0\n";
+    // micrometres: a circle of radius 125 m (reaching 250 m from the origin, half the range, so no rounding decides it)
+    // is out of range in the file's numbers, not in millimetres
+    let um = "0\nLWPOLYLINE\n8\n0\n70\n0\n10\n0\n20\n0\n42\n0.0002\n10\n100000\n20\n0\n";
     let r = import_with(&dxf(13, um), true).expect("imports");
     let n = r.loops[0].native().expect("kept");
     assert!(

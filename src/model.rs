@@ -601,6 +601,10 @@ pub struct Job {
     /// The work coordinate system the program runs in: 0 = G54 (the default) to 5 = G59, then G59.1 to G59.3 (Mach3 / LinuxCNC only).
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub wcs: u8,
+    /// The job accuracy (mm, decision CVD3): the largest nominal deviation the computation may make from native curves
+    /// (`toolpath::accuracy`). `None` = the default 0.02 mm. A job without native shapes cuts as it always has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acc: Option<f64>,
 }
 
 fn is_zero_u8(v: &u8) -> bool {

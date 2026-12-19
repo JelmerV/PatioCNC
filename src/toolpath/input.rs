@@ -16,12 +16,14 @@
 //!
 //! Machine limits are applied here, once: [`resolve`] holds every tool it hands out to [`Limits`], and [`held_tool_notes`] words what
 //! was held, so the generator never clones the project to hold its library.
+use super::accuracy::Budget;
 pub use crate::model::Limits;
 use crate::model::{Clamp, LoopData, Machine, OpParams, ProjectData, Relief, Stock, Tool, Units};
 use crate::motion::{Motion, Rates};
 use crate::opkind::OpKind;
 use crate::opsettings::{Diag, ResolvedOp};
 use serde::ser::{Serialize, SerializeStruct, Serializer};
+use std::borrow::Cow;
 
 /// The machine a project is cut on: its own copy (or the default), normalized (`machines::normalize`: no speed or time factor of zero).
 pub fn machine_of(data: &ProjectData) -> Machine {
@@ -30,54 +32,121 @@ pub fn machine_of(data: &ProjectData) -> Machine {
     m
 }
 
-/// A shape as a cut reads it. Borrowed: nothing is copied, and only these values can be read (and are hashed).
-#[derive(Clone, Copy)]
-pub struct Contour<'a>(&'a LoopData);
+/// A shape as a cut reads it, and only these values can be read (and are hashed). A legacy shape is borrowed as it is. A native
+/// shape (CV2a) is read at the job's motion share ([`Budget::motion`]): at the default accuracy that is the tolerance its
+/// points were derived at, so it is borrowed too; at another accuracy its contour is lowered again, once, here.
+#[derive(Clone)]
+pub struct Contour<'a> {
+    l: Cow<'a, LoopData>,
+    curve: Option<Curve<'a>>,
+}
+
+/// How a native shape was read: its contour, the bound already spent on it (`ce`, mm) and the tolerance its points were lowered at
+/// (mm, a Hausdorff bound before micrometre rounding).
+#[derive(Clone, Copy, Debug)]
+pub struct Curve<'a> {
+    pub contour: &'a crate::curve::Contour,
+    pub ce: f64,
+    pub tol: f64,
+}
 
 impl<'a> Contour<'a> {
+    /// A shape read as its points, whatever it is (tests, and consumers that need no curve).
     pub fn of(l: &'a LoopData) -> Self {
-        Contour(l)
+        Contour {
+            l: Cow::Borrowed(l),
+            curve: None,
+        }
     }
+
+    /// A shape read at `budget`: a native one at its motion share. `Err` when a native shape needs more points than a cut may
+    /// hold at it, or `cancel` stopped the lowering.
+    pub fn read(l: &'a LoopData, budget: Budget, cancel: &dyn Fn() -> bool) -> Result<Self, Diag> {
+        use crate::model::native::{DERIVE_TOL_MM, MAX_SHAPE_POINTS};
+        let Some(n) = l.native() else {
+            return Ok(Contour::of(l));
+        };
+        let tol = budget.motion();
+        let curve = Some(Curve {
+            contour: n.contour(),
+            ce: n.error_bound().unwrap_or(0.0),
+            tol,
+        });
+        if tol == DERIVE_TOL_MM {
+            return Ok(Contour {
+                l: Cow::Borrowed(l),
+                curve,
+            });
+        }
+        let limits = crate::curve::LowerLimits {
+            max_points: MAX_SHAPE_POINTS,
+        };
+        let pts = n
+            .contour()
+            .lower(tol, limits, cancel)
+            .and_then(|lo| lo.to_kernel())
+            // the same contour was lowered at 0.005 mm when it was derived, so only the work limit or the cancellation can stop
+            // it here (a cancelled generation is reported as cancelled, never as this)
+            .map_err(|_| Diag::CurveTooFine)?
+            .0;
+        let mut own = l.clone();
+        own.pts = pts;
+        Ok(Contour {
+            l: Cow::Owned(own),
+            curve,
+        })
+    }
+
     /// The outline: x, y pairs in µm (`clip::S` units).
-    pub fn pts(&self) -> &'a [i64] {
-        &self.0.pts
+    pub fn pts(&self) -> &[i64] {
+        &self.l.pts
     }
     pub fn path(&self) -> crate::clip::Path {
-        self.0.path()
+        self.l.path()
     }
     pub fn closed(&self) -> bool {
-        self.0.closed()
+        self.l.closed()
     }
     /// A drill point (only Drill cuts it).
     pub fn is_point(&self) -> bool {
-        crate::shapes::is_point(self.0)
+        crate::shapes::is_point(&self.l)
     }
     /// A circle (Drill drills it at its centre without a warning).
     pub fn is_circle(&self) -> bool {
-        crate::shapes::is_circle(self.0)
+        crate::shapes::is_circle(&self.l)
     }
     /// Bounding box `[x0, y0, x1, y1]` in mm.
     pub fn bbox(&self) -> Option<[f64; 4]> {
-        crate::shapes::bbox(self.0)
+        crate::shapes::bbox(&self.l)
     }
     /// The start point placed on the shape (mm), if any.
     pub fn start_point(&self) -> Option<[f64; 2]> {
-        self.0
+        self.l
             .start
-            .and_then(|f| crate::shapes::point_at_fraction(self.0, f))
+            .and_then(|f| crate::shapes::point_at_fraction(&self.l, f))
+    }
+    /// The native curve the points were read from, for a native shape.
+    pub fn curve(&self) -> Option<Curve<'a>> {
+        self.curve
     }
 }
 
 impl Serialize for Contour<'_> {
-    /// Exactly what the accessors above read: `c` (closed), `pts`, `cr` (circle), `pt` (point), `start`.
+    /// Exactly what the accessors above read: `c` (closed), `pts`, `cr` (circle), `pt` (point), `start`; for a native shape also
+    /// its contour `cv`, its bound `ce` and the tolerance `tol` it was read at (a legacy shape's serialization is unchanged).
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let l = self.0;
-        let mut st = s.serialize_struct("Contour", 5)?;
+        let l = &*self.l;
+        let mut st = s.serialize_struct("Contour", if self.curve.is_some() { 8 } else { 5 })?;
         st.serialize_field("c", &l.c)?;
         st.serialize_field("pts", &l.pts)?;
         st.serialize_field("cr", &l.cr.is_some_and(|v| v != 0.0))?;
         st.serialize_field("pt", &l.pt.is_some())?;
         st.serialize_field("start", &l.start)?;
+        if let Some(c) = &self.curve {
+            st.serialize_field("cv", &crate::model::native::wire(c.contour))?;
+            st.serialize_field("ce", &c.ce)?;
+            st.serialize_field("tol", &c.tol)?;
+        }
         st.end()
     }
 }
@@ -367,6 +436,7 @@ pub fn diag_note(d: Diag, k: usize) -> super::note::Note {
         Diag::NoTool => NoteCode::NoTool,
         Diag::PenCannotCut => NoteCode::PenCannotCut,
         Diag::CutValues | Diag::Depth => NoteCode::CutValues,
+        Diag::CurveTooFine => NoteCode::CurveAccuracy,
     };
     let n = Note::error(code, d.text(k)).op(k);
     match d {
@@ -377,6 +447,8 @@ pub fn diag_note(d: Diag, k: usize) -> super::note::Note {
         Diag::CutValues => n.tool(ToolRole::Main, None),
         // the operation's own depth, as a relief's refusal names it
         Diag::Depth => n.setting(Setting::Depth),
+        // the job accuracy, not the operation, is what makes the curve too fine
+        Diag::CurveTooFine => n,
         _ => n.setting(Setting::Tool),
     }
 }
@@ -404,6 +476,7 @@ pub fn resolve<'a>(
     plan: &PlanEnv,
     k: usize,
     units: Units,
+    read: &Reading,
 ) -> Option<OpInput<'a>> {
     let o = data.ops.get(k)?;
     let find = |id: &str| data.tools.iter().find(|t| t.id == id);
@@ -420,17 +493,25 @@ pub fn resolve<'a>(
             .filter_map(|t| crate::shapes::tab_resolve(&data.loops, o.id, t).map(|r| r.0))
             .collect()
     });
-    let op = crate::opsettings::resolve(&o.p, &tools, &env);
+    let mut op = crate::opsettings::resolve(&o.p, &tools, &env);
+    let mut shapes = Vec::new();
+    for l in data.loops.iter().filter(|l| l.uses_operation(o.id)) {
+        match Contour::read(l, read.budget, read.cancel) {
+            Ok(c) => shapes.push(c),
+            Err(d) => {
+                // the operation cannot be cut: its other reasons, then this one, as its error
+                let mut diags = op.err().unwrap_or_default();
+                diags.push(d);
+                op = Err(diags);
+                shapes.push(Contour::of(l));
+            }
+        }
+    }
     Some(OpInput {
         k,
         kind: o.p.kind,
         manual_tabs,
-        shapes: data
-            .loops
-            .iter()
-            .filter(|l| l.uses_operation(o.id))
-            .map(Contour::of)
-            .collect(),
+        shapes,
         alternatives: alternatives(o.p.kind, main, &data.tools),
         relief: if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) {
             data.relief.as_ref().map(HeightMap::of)
@@ -444,15 +525,32 @@ pub fn resolve<'a>(
     })
 }
 
+/// How the shapes of an operation are read: at the job accuracy's motion share, stopping when `cancel` says so.
+pub struct Reading<'c> {
+    pub budget: Budget,
+    pub cancel: &'c dyn Fn() -> bool,
+}
+
+impl Reading<'static> {
+    /// At `budget`, never cancelled (fingerprints and tests).
+    pub fn at(budget: Budget) -> Self {
+        Reading {
+            budget,
+            cancel: &|| false,
+        }
+    }
+}
+
 /// Resolves every operation of `data` once, in order (see [`resolve`]).
 pub fn resolve_all<'a>(
     data: &'a ProjectData,
     env: OpEnv,
     plan: &PlanEnv,
     units: Units,
+    read: &Reading,
 ) -> Vec<OpInput<'a>> {
     (0..data.ops.len())
-        .filter_map(|k| resolve(data, env, plan, k, units))
+        .filter_map(|k| resolve(data, env, plan, k, units, read))
         .collect()
 }
 
@@ -544,3 +642,6 @@ mod motion_env_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tests;

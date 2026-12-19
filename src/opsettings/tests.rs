@@ -602,6 +602,7 @@ fn resolved(d: &ProjectData) -> Vec<Result<ResolvedOp, Vec<Diag>>> {
         OpEnv::of(d, &m),
         &PlanEnv::of(d, &m),
         crate::model::Units::Metric,
+        &input::Reading::at(Default::default()),
     )
     .into_iter()
     .map(|i| i.op)

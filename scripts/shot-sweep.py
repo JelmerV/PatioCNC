@@ -3,6 +3,7 @@
 
   scripts/shot-sweep.py                  # quick: light theme, two sizes, every state (about 5 minutes)
   scripts/shot-sweep.py --full           # both themes and three sizes (about 15 minutes)
+  scripts/shot-sweep.py --narrow        # tiled windows at 960 and 680 points wide
   scripts/shot-sweep.py --update         # keep this run as the baseline (shot-sweep/baseline)
   scripts/shot-sweep.py --only 3d,gcode  # only the states whose name contains one of these words
   scripts/shot-sweep.py -b path/to/patiocnc
@@ -79,6 +80,12 @@ STATES = [
     ("ops-part-feature", "parts", {"PATIOCNC_STEP": "operations", "PATIOCNC_FEATURE": "1"}, 4),
 ]
 
+NARROW_PART = ("design-part-panel", "parts", {"PATIOCNC_EDIT_PART": "1", "PATIOCNC_PANEL": "left", "PATIOCNC_FONT_SIZE": "22"}, 5)
+NARROW_STATES = [
+    ("ops-open-" + side, "outside_holes", {"PATIOCNC_STEP": "operations", "PATIOCNC_PANEL": side}, 4)
+    for side in ("left", "right")
+]
+
 QUICK_SIZES = ["1354x640", "1500x900"]
 FULL_SIZES = ["1354x640", "1500x900", "1920x985"]
 
@@ -107,10 +114,15 @@ def step_of(env):
 
 
 def problems(path, size, state, env):
-    """What looks wrong in a picture. The step decides the panels: Design has the left one, Operations both, Export the right one."""
+    """Check the canvas and the panels docked at this sweep size (default text scale)."""
     img, w, h = window(path, size)
     step = step_of(env)
-    has_left, has_right = step != "export", step != "design"
+    # At 960, Operations can dock only its inspector. At 680 all panels open on demand.
+    visible = "hidden-panels" not in state
+    has_right = visible and step != "design" and w >= 960
+    has_left = visible and step != "export" and w >= (1354 if has_right else 960)
+    has_left |= env.get("PATIOCNC_PANEL") == "left"
+    has_right |= env.get("PATIOCNC_PANEL") == "right"
     bad = []
     full = Image.open(path).convert("RGB")
     # outside the window: the virtual screen is black there. Inside, the bottom row is the status bar, never black.
@@ -120,17 +132,18 @@ def problems(path, size, state, env):
     bottom = img.crop((0, h - 24, w, h))
     if flat(bottom, (0, 0, w, 24)) > 0.995 and bottom.getpixel((w // 2, 12)) == (0, 0, 0):
         bad.append("the bottom bar is black (the window is smaller than asked, or not drawn)")
-    left_panel = (8, 120, 380, h - 60)
-    if has_left and "hidden-panels" not in state and flat(img, left_panel) > 0.985:
+    left_width = 591 if state == "design-part-panel" else 394
+    left_panel = (8, 120, left_width - 14, h - 60)
+    if has_left and flat(img, left_panel) > 0.985:
         bad.append("the left panel is empty")
     # the Notes tab of a project without notes is empty on purpose
-    if has_right and "hidden-panels" not in state and "tab-notes" not in state:
-        right_panel = (w - 420, 120, w - 20, h - 60)
+    if has_right and "tab-notes" not in state:
+        right_panel = (w - 340, 120, w - 20, h - 60)
         if flat(img, right_panel) > 0.985:
             bad.append("the right panel is empty")
     if step != "export":
         # the canvas sits between the panels the step has
-        canvas = (410 if has_left else 20, 100, w - (450 if has_right else 40), h - 70)
+        canvas = (left_width + 16 if has_left else 20, 100, w - (380 if has_right else 40), h - 70)
         if flat(img, canvas) > 0.998 and not state.startswith("dialog"):
             bad.append("the canvas is empty")
     # egui marks two widgets with the same ID by a red box and a "🔥" text; count strictly red pixels (pure error red)
@@ -164,6 +177,7 @@ def changed_share(a, b):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--narrow", action="store_true", help="use 960x640 and 680x640 instead of desktop sizes")
     ap.add_argument("--full", action="store_true")
     ap.add_argument("--update", action="store_true")
     ap.add_argument("--only", default="")
@@ -174,9 +188,12 @@ def main():
     if not os.access(binary, os.X_OK):
         sys.exit(f"No program at {binary}. Build it first: cargo build -p patiocnc-gui")
     sizes = FULL_SIZES if a.full else QUICK_SIZES
+    if a.narrow:
+        sizes = ["960x640", "680x640"]
     themes = ["light", "dark"] if a.full else ["light"]
     only = [w for w in a.only.split(",") if w]
-    states = [s for s in STATES if not only or any(w in s[0] for w in only)]
+    available = STATES + NARROW_STATES + [NARROW_PART] if a.narrow else STATES
+    states = [s for s in available if not only or any(w in s[0] for w in only)]
     for d in ("out", "diff"):
         shutil.rmtree(os.path.join(OUT, d), ignore_errors=True)
         os.makedirs(os.path.join(OUT, d))

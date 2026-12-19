@@ -5,7 +5,7 @@ doc comment (`//!` at the top of the file) is the authority on what it does; [do
 
 ## Independent verification crate (`crates/patio-verify/src/`)
 
-Zero external or workspace dependencies; enforced at compile time (`compile_fail` doctests in `lib.rs`) and by `tests/independence.rs` (`cargo metadata` graph check + source lint). `patiocnc-core` re-exports these items at their existing paths.
+Zero external or workspace dependencies, held by `tests/dependency_boundary.rs` (`cargo metadata --no-deps`: no dependency of any kind, no build script) and `tests/independence.rs` (source lint), with `compile_fail` doctests in `lib.rs` as examples. `patiocnc-core` re-exports these items at their existing paths ([independence rule](cam.md#from-a-project-to-a-file)).
 
 | Module | Job |
 |---|---|
@@ -67,13 +67,13 @@ Zero external or workspace dependencies; enforced at compile time (`compile_fail
 | Module | Job |
 |---|---|
 | `toolpath/` | Generation pipeline, strategies, cache and dressups ([code layout](cam.md#code-layout)). |
-| `program` | Core re-export of the neutral IR between the generator and the text (`patio_verify::program`: `Program`, `Event`). |
+| `program` | The IR between the generator and the text (`Program`, `Event`). Defined in the `patio-verify` crate, re-exported here. |
 | `post/` | Post engine, packages, built-in dialects, checks and property forms ([code layout](cam.md#code-layout), [authoring](../posts/authoring.md)). |
 | `toolnum` | Tool numbers and length offsets from the machine's rack. |
-| `moves`, `role`, `motion`, `sim` | Core re-exports/adapters over `patio_verify::{moves, role, motion}` (`Move`, `ToolRole`, `Motion`, `Rates`, `retime`), plus `ToolRoles`/`OpParams::roles`, `Machine::{rates, motion}`, and material-removal simulation (`sim`). |
+| `moves`, `role`, `motion`, `sim` | The move record and which of its operation's tools cuts it (`ToolRole`), and which tool id fills each role by kind (`ToolRoles`, `OpParams::roles`); acceleration-aware timing; material-removal simulation. `Move`, `ToolRole` and the timing live in `patio-verify` (re-exported here); `ToolRoles` and `impl Machine { rates, motion }` stay in core. |
 | `relief`, `photo`, `flute`, `rest`, `feeds` | 3D relief passes; photo V-carve; Flute math; pocket rest machining; feeds and speeds. |
 | `pieces`, `split` | Inlay plug pieces; splitting a program into files. |
-| `replay`, `verify`, `crosscheck`, `summary` | Core facades over `patio_verify::{replay, verify, crosscheck, summary}`: builds `ReplayContext` from `ProjectData`, binds `CoreI18n` translation, and formats project-level summaries and G-code headers (`summary::describe`, `add_header`). |
+| `replay`, `verify`, `crosscheck`, `summary` | The final text read back independently: 3D replay, safety and ATC checks, motion cross-check, summary. The readers live in `patio-verify` and share no code with `toolpath` or `post`; the core modules of these names are facades that add the app's language (`verify::atc_check`, `crosscheck::checker`), the project adapter (`replay::context_from_project`) and, for `summary`, the setup-sheet rows and header, which do use the generator's output. |
 | `checks` | Ordered drawing and CAM checks. `CHECKS` binds each stable ID to a typed stage. Drawing receives the document, CAM limits and contact replay share the expanded cutting view. The workspace Checks list (U4a) is to adapt these results; the verifier stays a separate reader. |
 | `stale`, `gcodelink`, `path_cues` | Which operations an edit made stale; G-code line ↔ preview step; direction cues for the canvas. |
 | `opstate` | One state per operation (Updating, Error, Warning, Nothing to cut, Up to date), first match wins, from `OpSignals`: the stale set and findings of the toolpath on screen (matched to the current operations by id), the drawing findings and what generation reported. |
@@ -88,6 +88,7 @@ Zero external or workspace dependencies; enforced at compile time (`compile_fail
 | `backup` | Export and import of the whole app setup (`.patiobackup`); [setup recovery](../user/recovery.md). |
 | `persist`, `legacy` | Atomic writes and unreadable-config protection; PutiaCNC name translation ([compatibility](../legacy.md)). |
 | `persistence/` | The one project loader, `load_project_with_report` (`load_project` without its notes), with `compat`, its rules for older shapes of a project file, and `validate_and_normalize`, the current-format stage `Document::new` shares; the save adapter `save_to`/`to_wire` (name from the file stem, unused tools dropped) ([compatibility](../legacy.md), [persistence plan](../plans/persistence.md)). |
+| `usage/` | Usage and performance recording without content: the `Event` type (names are `Code`s, `&'static str` from the source), the preallocated `Ring`, buckets, the frame histogram, the `Summary`, the JSON-lines form (`wire`), the journal's rotation rule and the bundle zip (`bundle`: write and a size-limited read); no clock, files or network ([usage plan](../plans/usage.md)). |
 | `i18n`, `i18n_tools` | Translated UI text (G-code comments stay English: the replay reads them); translator tooling. |
 | `bin/` | The CLIs: `patio-gcode` (project in, G-code out; `--check-post`) and `patio-i18n`. |
 
@@ -104,6 +105,8 @@ core; it decides nothing that changes the project.
 | `panels/` | Menu, bottom bar, the status bar (`status.rs`: three fixed zones, workspace decision W9; the left and middle zones are filled after the views by `status::fill`), dialogs, the project sidebar and its operation cards (`project/cards/`, read from `opkind`, every row on `fields::row`: drawn in the sections of `opkind::section` with a heading each (`cards/sections.rs`): the main rows in `cards/rows.rs`, the rows behind Advanced options in `cards/advanced.rs`, custom feeds in `cards/feeds.rs`, the photo and relief cards in `cards/picture_relief.rs`; the header's state and mode badges in `opstate.rs`, from `App::op_states` and `App::job_failed` in `app/doc_memos.rs`), stock and clamps. |
 | `view3d.rs`, `viewcube.rs`, `zoomcard.rs` | The 3D preview and its cards. |
 | `jobs.rs`, `memo.rs` | Background jobs that wake the UI; single-entry memo cache for derived UI state. |
+| `usage.rs` | The usage recorder: `record` into a thread-local ring on the UI thread, the hooks' helpers (actions with their surface, clicks and drags by part of the window, crashes) and the end-of-frame state sampler; only the plan's choke points call it (`lints/usage.rs`). `usage/journal.rs`: the day files in `usage/` of the config folder, the install id and *Save bundle…* ([usage plan](../plans/usage.md)). |
+| `usageui.rs` | Help → *Usage data*: the journal line by line, newest first (read on a job), *Save bundle…* and *Delete…*. |
 | `preview.rs` | Ghost previews: a tool runs on a scratch copy and applying does exactly what was shown. |
 | `toolhost.rs`, `fields.rs` | The common shell of every registered shape tool (`patiocnc_core::tools`): values, status line, notes, preview, Apply/Close or OK/Cancel, picked points; the `extras`, `lead`, `face` and `reopen` adapters (Clean up's loose ends in `cleanup.rs`, Align's buttons in `align.rs`, the Box tool editing a selected box, Fit joints' summary, joints one by one and fitted-set editing in `fitjoints.rs`); the one renderer for settings forms and the one control per field kind (`fields::value`) that the operation cards and the multi-operation card draw too; `fields::row::Section` lays a group of form rows out by one calculation (labels beside or above, unit, reset, help) and `fields::number` sizes a numeric control to its text (`need_width`, `need_plain` for a speed or feed; `length` for a panel that places its own fields). |
 | Tool windows | Tools with a window of their own are registered adapters in `app/tool_windows.rs` (`WINDOWS`, each with why it stays): `tile_fill`, `array`, `surface`, `reliefgen`. Not tools, by design: `text` and `editpoints` (canvas modes, step 4c), `trace`, `imagechoice`, `model3d` and `picrelief` (importers, step 6). |
@@ -111,6 +114,6 @@ core; it decides nothing that changes the project.
 | Panels and cues | `objlist`, `histui`, `multiopui`, `startpt`, `layers`, `usedby`, `opdrag`, `presetui`, `hoverlink`, `cutcues`, `checkui`, `osnap`, `dynin`, `commands`. |
 | Files | `app/import` binds catalogue filters, dispatch, placement and preview actions. `backup` (app setup export/import), `clipboard` (pasting artwork and pictures). |
 | Questions | `delask`, `groupask`, `compareui`, `wsui`, `setup`, `tour`, `exportui`, `timeui`, `units`. |
-| Shell | `icons`, `theme`, `widgets`, `csd`, `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
+| Shell | `icons`, `theme`, `widgets`, `csd`, `frame` (which panels dock or open on demand, the overlay and its dismissal), `about`, `update`, `prefs`, `prefwin`, `shortcuts`, `msg`, `colorpick`, `display_dpi`, `wmstate`, `recovery` (crash recovery copies). |
 | Tests only | `audit` (every dialog in every size and unit, machine-manager walk-through), `fuzz`, `perf`, `walkthrough`, `tips`, `gallery` (component gallery page). |
 | `lints/` | Source lints run as tests: `app` (`App` architecture, no `.unwrap()`/`.expect()` outside tests), `colour` and `style` (from the theme), `disabled` (a greyed-out control says why), `writers` (who may write a project). |

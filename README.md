@@ -56,6 +56,8 @@ See the [roadmap](ROADMAP.md) for priorities and the [documentation guide](docs/
 
 Help → About shows the version, licence, this repository and the upstream project, and buttons to open the config folder and copy version info for a bug report (version, system and kernel, desktop session, CPU and memory, window scale, graphics driver, config folder; no user or computer name).
 
+A release build keeps a record of what you do in it and how long that takes (actions, tools, which part of the window was clicked, times and counts; never file names, drawings or text) in the config folder, to help fix bugs. PatioCNC never sends it: Help → Usage data shows it line by line and saves it as a file for you to send by hand. Turn it off in Preferences → Privacy. See [docs/user/usage-data.md](docs/user/usage-data.md).
+
 ### Build from source
 
 PatioCNC needs Rust 1.95 or newer (the core crate and the command-line tool alone build with 1.89). The desktop app is Rust, but on Linux it links against OpenSSL, so the OpenSSL development files and `pkg-config` are needed; the core crate and the command-line tool need no C compiler. Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
@@ -110,18 +112,21 @@ Choose English, Italian, Dutch or German under File → Preferences → Language
 
     cargo run --release --bin patio-gcode -- project.patio [--machine <folder>] [--imperial] [-o out.nc]
     cargo run --release --bin patio-gcode -- --check-post <folder | post.toml | builtin:grbl>
+    cargo run --release --bin patio-gcode -- usage bundle.zip… [--csv <folder>] [--actions <file>]
 
 The project's machine decides the post (a built-in, or the machine's own `post.toml`, which the project carries). `--machine`
 uses the machine in a folder (`machine.json`, and `post.toml` for a post of its own) instead; `-o` without an extension takes the
 post's. `--check-post` lints a post and prints the test program it writes ([docs/posts/authoring.md](docs/posts/authoring.md)).
+`usage` reads usage bundles people sent and prints the standard reports ([docs/engineering/usage-reports.md](docs/engineering/usage-reports.md)).
 
 ---
 
 # patiocnc-core
 
-The workspace has two crates: **`patiocnc-core`** (the repository root, `src/`), the calculation core described below, which has
-no GUI dependency and also builds the command-line tool, and **`patiocnc-gui`** (`gui/`), the desktop app, built with egui/eframe
-(OpenGL).
+The workspace has three crates: **`patiocnc-core`** (the repository root, `src/`), the calculation core described below, which has
+no GUI dependency and also builds the command-line tool; **`patio-verify`** (`crates/patio-verify/`), the dependency-free neutral
+side of the independent G-code checks (the IR, the move record, motion timing); and **`patiocnc-gui`** (`gui/`), the desktop app,
+built with egui/eframe (OpenGL).
 
 The calculation core of PatioCNC, in Rust: project model, geometry and G-code generation.
 It turns a project into a program of events (the IR) that the machine's post processor writes as G-code; its output is pinned by
@@ -141,9 +146,9 @@ golden files and read back by an independent G-code verifier. How the parts fit:
 | `src/reliefshapes.rs` | Relief from shapes: closed shapes to a height map (flat, rounded, dome, slope profiles; holes by nesting). |
 | `src/grblsettings.rs` | Reads a Grbl `$$` dump into a machine profile. |
 | `src/sim.rs` | Height-field material-removal simulation used by the 3D preview. |
-| `src/program.rs`, `src/post/` | The IR (`Program`, `Event`) and the post processors: the engine, the package format, the five built-ins. |
+| `crates/patio-verify/src/program.rs`, `src/post/` | The IR (`Program`, `Event`, re-exported as `patiocnc_core::program`) and the post processors: the engine, the package format, the five built-ins. |
 | `src/machines/`, `src/toolnum.rs` | Machine folders and `.patiomachine`; tool numbers and length offsets from the rack. |
-| `src/verify.rs`, `src/crosscheck.rs` | The independent read-back of the written G-code and the motion cross-check. |
+| `crates/patio-verify/src/{verify,crosscheck,replay}.rs` | The independent read-back of the written G-code, the motion cross-check and the 3D replay (core's `src/verify.rs`, `src/crosscheck.rs`, `src/replay.rs` are facades that add the app's language and the project). |
 | `src/bin/patio-gcode.rs` | Command line: `patio-gcode project.patio [--machine <folder>] [--imperial] [-o out.nc]`, `patio-gcode --check-post <post>` |
 | `src/i18n.rs`, `locales/` | The interface in other languages: texts go through `tr(...)`, translations are `locales/<code>.json`. See [docs/translating.md](docs/translating.md). |
 | `tests/golden.rs` | Golden tests: snapshots of the generator's own output, and the matrix of every built-in post (`tests/golden/`). |

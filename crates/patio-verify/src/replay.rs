@@ -25,10 +25,10 @@ pub struct StockFrame {
     pub width_mm: f64,
     pub height_mm: f64,
     pub thickness_mm: f64,
-    /// XY zero key (`"ll"`, `"lr"`, `"ul"`, `"ur"`, `"c"`; anything else is lower-left).
-    pub xy_zero: String,
-    /// Z zero key (`"top"`, or table/bottom with `z_height_mm`).
-    pub z_zero: String,
+    /// Where X0 Y0 is on the stock.
+    pub xy_zero: XyZero,
+    /// Where Z0 is: the top surface, or `z_height_mm` above the bottom.
+    pub z_zero: ZZero,
     pub z_height_mm: f64,
 }
 
@@ -38,11 +38,31 @@ impl Default for StockFrame {
             width_mm: 0.0,
             height_mm: 0.0,
             thickness_mm: 0.0,
-            xy_zero: "ll".into(),
-            z_zero: "top".into(),
+            xy_zero: XyZero::LowerLeft,
+            z_zero: ZZero::Top,
             z_height_mm: 0.0,
         }
     }
+}
+
+/// The corner (or centre) of the stock that is X0 Y0. The reader's own copy of the project's choice: the adapter in core maps the
+/// project's value onto it with an exhaustive `match`, so a new choice there cannot reach the replay as a silent lower-left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum XyZero {
+    LowerLeft,
+    LowerRight,
+    UpperLeft,
+    UpperRight,
+    Center,
+}
+
+/// Where Z0 is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZZero {
+    /// The top surface of the stock.
+    Top,
+    /// [`StockFrame::z_height_mm`] above the bottom of the stock.
+    Height,
 }
 
 /// Raw tool names for one operation's roles; `replay` normalizes them itself to match comments.
@@ -208,16 +228,14 @@ fn split_into(
     }
 }
 
-/// Where the job's XY zero is on the drawing, from the stock frame: the text's X0 Y0 is this point. `xy_zero` names a corner of the
-/// stock, its first letter lower or upper (Y at 0 or at the stock's height), its second left or right (X at 0 or at the width); `c`
-/// is the centre. Anything else is the lower-left corner.
+/// Where the job's XY zero is on the drawing, from the stock frame: the text's X0 Y0 is this point.
 fn work_zero(st: &StockFrame) -> (f64, f64) {
-    match st.xy_zero.as_str() {
-        "lr" => (st.width_mm, 0.0),
-        "ul" => (0.0, st.height_mm),
-        "ur" => (st.width_mm, st.height_mm),
-        "c" => (st.width_mm / 2.0, st.height_mm / 2.0),
-        _ => (0.0, 0.0),
+    match st.xy_zero {
+        XyZero::LowerLeft => (0.0, 0.0),
+        XyZero::LowerRight => (st.width_mm, 0.0),
+        XyZero::UpperLeft => (0.0, st.height_mm),
+        XyZero::UpperRight => (st.width_mm, st.height_mm),
+        XyZero::Center => (st.width_mm / 2.0, st.height_mm / 2.0),
     }
 }
 
@@ -263,10 +281,9 @@ pub fn replay_with_context(lines: &[String], ctx: &ReplayContext) -> Replay {
     let rates = ctx.rates;
     let st = &ctx.stock;
     let (ox, oy) = work_zero(st);
-    let zt = if st.z_zero == "top" {
-        0.0
-    } else {
-        st.thickness_mm - st.z_height_mm
+    let zt = match st.z_zero {
+        ZZero::Top => 0.0,
+        ZZero::Height => st.thickness_mm - st.z_height_mm,
     };
     // seconds per unit of G4's P, as the controller reads it: milliseconds on Marlin, else seconds
     let p_secs = match ctx.dwell {
@@ -574,20 +591,18 @@ mod tests {
             width_mm: 300.0,
             height_mm: 200.0,
             thickness_mm: 12.0,
-            xy_zero: String::new(),
-            z_zero: "top".into(),
+            xy_zero: XyZero::LowerLeft,
+            z_zero: ZZero::Top,
             z_height_mm: 0.0,
         };
         for (zr, want) in [
-            ("ll", (0.0, 0.0)),
-            ("lr", (300.0, 0.0)),
-            ("ul", (0.0, 200.0)),
-            ("ur", (300.0, 200.0)),
-            ("c", (150.0, 100.0)),
-            ("", (0.0, 0.0)),
-            ("xx", (0.0, 0.0)),
+            (XyZero::LowerLeft, (0.0, 0.0)),
+            (XyZero::LowerRight, (300.0, 0.0)),
+            (XyZero::UpperLeft, (0.0, 200.0)),
+            (XyZero::UpperRight, (300.0, 200.0)),
+            (XyZero::Center, (150.0, 100.0)),
         ] {
-            st.xy_zero = zr.into();
+            st.xy_zero = zr;
             assert_eq!(work_zero(&st), want, "{zr:?}");
         }
     }

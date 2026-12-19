@@ -59,6 +59,8 @@ pub struct Scenes {
     pub mach_tab: Option<MachTab>,
     /// `PATIOCNC_HIDE=left,right,machine,toolpaths,step`: hide side panels, machine area, toolpaths, or the 3D preview's step highlight.
     pub hide: Option<String>,
+    /// `PATIOCNC_PANEL=left|right`: open this step's side panel, on demand if necessary.
+    pub panel: Option<crate::frame::Side>,
     /// `PATIOCNC_SHOW_CONFIRM`: mark project modified and open the unsaved-changes quit prompt.
     pub show_confirm: bool,
     /// `PATIOCNC_STEP=design|operations|export`: the step of the workflow.
@@ -129,6 +131,8 @@ pub struct Scenes {
     pub show_shortcuts: bool,
     /// `PATIOCNC_SHOW_ABOUT`: open the About window.
     pub show_about: bool,
+    /// `PATIOCNC_SHOW_USAGE`: open the Usage data window.
+    pub show_usage: bool,
     /// `PATIOCNC_SHOW_PREFS`: open the Preferences window.
     pub show_prefs: bool,
     /// `PATIOCNC_SHOW_SETUP_IMPORT=file`: open the Import app setup window with that setup backup.
@@ -228,7 +232,7 @@ pub struct Scenes {
 }
 
 impl Scenes {
-    /// Puts the window in the step `PATIOCNC_STEP` / `PATIOCNC_OPS_SPLIT` ask for (nothing when neither is set). Also run after a
+    /// Puts the window in the step `PATIOCNC_STEP` / `PATIOCNC_OPS_SPLIT` ask for, then opens the requested panel. Also run after a
     /// scene that loads a project, since loading a sample chooses its own step.
     pub(crate) fn apply_step(&self, ui: &mut crate::app::Chrome) {
         if self.ops_split {
@@ -237,6 +241,9 @@ impl Scenes {
         }
         if let Some(v) = &self.step {
             ui.step = Step::parse(v);
+        }
+        if let Some(side) = self.panel {
+            ui.reveal_panel(side);
         }
     }
     /// Reads all start-up scene hooks from the process environment.
@@ -295,6 +302,11 @@ impl Scenes {
             export_split: var("PATIOCNC_EXPORT_SPLIT"),
             mach_tab,
             hide: var("PATIOCNC_HIDE"),
+            panel: match var("PATIOCNC_PANEL").as_deref() {
+                Some("left") => Some(crate::frame::Side::Left),
+                Some("right") => Some(crate::frame::Side::Right),
+                _ => None,
+            },
             show_confirm: flag("PATIOCNC_SHOW_CONFIRM"),
             step: var("PATIOCNC_STEP"),
             ops_split: flag("PATIOCNC_OPS_SPLIT"),
@@ -331,6 +343,7 @@ impl Scenes {
             align: flag("PATIOCNC_ALIGN"),
             show_shortcuts: flag("PATIOCNC_SHOW_SHORTCUTS"),
             show_about: flag("PATIOCNC_SHOW_ABOUT"),
+            show_usage: flag("PATIOCNC_SHOW_USAGE"),
             show_prefs: flag("PATIOCNC_SHOW_PREFS"),
             show_setup_import: var("PATIOCNC_SHOW_SETUP_IMPORT"),
             show_array: flag("PATIOCNC_SHOW_ARRAY"),
@@ -610,6 +623,10 @@ impl App {
         }
         if s.show_about {
             a.ui.win.about = true;
+        }
+        if s.show_usage {
+            let ctx = a.ctx.clone();
+            a.ui.usage.open(&ctx);
         }
         if s.show_prefs {
             a.ui.win.prefs = true;

@@ -1,0 +1,32 @@
+# Workspace editor · Session 3A
+
+## U1a work contract
+
+```text
+Target:      main
+Base:        46721843b3b81197699016c2252641dfb411527f
+Scope:       Responsive frame and header only. Preserve panel contents, CAM, persistence and Checks semantics.
+Owns:        gui/src/, locales/, docs/features/interface.md, docs/testing.md, scripts/shot-sweep.py, docs/devlog/sprint-workspace-editor/, affected walkthroughs. Open PR overlap: none.
+Depends on:  U0 #203, U3a through #218 (360 points), W1–W13 approved
+Plan:        docs/plans/workspace.md#roadmap and docs/plans/workspace-layout.md
+Acceptance:  W10 panel table, header at 680, narrow sweeps and common visual and interaction gates. No golden drift.
+Verify:      integration
+Evidence:    Pending implementation.
+```
+
+Delivery order is U1a, U2a, U2b, U3c. Serialize all frame and language changes.
+Use the [audit](../sprint-workspace-audit/audit.md) for counts and H1–H12. Clean F1 and F2 maintainer timings are unavailable.
+
+## U1a implementation and first review
+
+[PR #219](https://github.com/JelmerV/PatioCNC/pull/219) targets main. The frame uses actual panel widths.
+Until U2a moves setup to the inspector the project form still needs 394 points. W10 reserves the inspector first.
+At 1354×640 the Operations inspector stays docked at 1.25, where [U0 P1-6](../sprint-workspace-audit/audit.md)
+lost it. At 1.5 the effective width is about 903 points, below the 920 threshold, so either panel opens from
+the header. The new Checks action opens the existing warnings window. The unified list belongs to U4a.
+
+- 7dd2704f passed 57 focused GUI tests. The independent reviewer requested changes after finding that the Part
+  editing bar could obscure the project panel. Reproduced at 680×640 with 22 px text on the parts fixture.
+- Correction cycle 1 adds a narrow sweep scene for that conflict alongside the two Operations panel scenes.
+  No existing state removed. Check for an unobstructed panel, then dismiss it and confirm Part editing continues.
+  See the PR for candidate-specific results and the evidence branch.

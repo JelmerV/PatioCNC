@@ -23,20 +23,17 @@ ProjectData ──► toolpath::generate ──► Program (IR: events) ──�
    motion events in order, and for a tool changer `verify::AtcCheck` checks every change (the spindle stopped by one `M5`, a `G43` with
    the tool's `H` before the first Z move, X and Y before Z after the change). A post that drops, swaps, mis-scales or bends a move, or changes a tool unsafely, stops the export.
 
-**The independence rule:** `verify`, `replay`, `crosscheck`, and the read-side G-code `summary` reader see only the final text and
-live in the zero-dependency workspace crate `patio-verify` (`crates/patio-verify/src/`), alongside the neutral program and move IR
-(`units`, `role`, `moves`, `motion`, `program`, `text`). They share no code with `toolpath`, `post`, or the `patiocnc-core` facade
-(not even a number parser or `serde`), so a mistake in the generator or a post cannot hide itself in the check or the 3D preview.
-`patiocnc-core` depends one-way on `patio-verify` and provides thin core facades (`src/verify.rs` binding `CoreI18n`,
-`src/replay.rs` adapting `ProjectData` to `ReplayContext`, and re-exports/adapters in `src/crosscheck.rs`, `src/moves.rs`,
-`src/program.rs`, `src/motion.rs`, and `src/role.rs`) plus project-level summary formatting (`src/summary.rs`). `crosscheck` gets
-the program's events from the neutral `program` IR, but pairs moves by order, never through the post's source map, which a broken
-post could get wrong. What the replay needs from the project (stock frame, machine limits, dwell unit, tool names) arrives as a
-neutral `ReplayContext`; the move record it builds, like the generator, is plain data in `moves`. Independence is enforced at two
-layers: compile-time crate boundaries (`patio-verify` has an empty `[dependencies]` table and `compile_fail` doctests proving
-`patiocnc_core::toolpath`, `patiocnc_core::post`, `patiocnc_core::ProjectData`, `rhai`, and `i_overlay` cannot be imported), and
-`tests/independence.rs` (which validates `cargo metadata --format-version 1 --locked --offline` across normal, build, dev, and
-transitive edges with negative tests, and scans all of `crates/patio-verify/src` and the core facades for forbidden paths).
+**The independence rule:** `verify`, `replay` and `crosscheck`'s reader see only the final text. They share no code with `toolpath`
+or the posts (not even a number parser), so a mistake in the generator or a post cannot hide itself in the check. `crosscheck` gets
+the program's events from the generator, but pairs moves by order, never through the post's source map, which a broken post could
+get wrong. What the replay needs from the project (where the work zero is, how a stop line carries its message, a tool's name as a
+comment writes it) it works out itself; the move record it builds, like the generator, is plain data in `moves`. That plain data (the
+IR, `moves`, `role`, `motion` timing) and the readers themselves (`verify`, `replay`, `crosscheck`, the text side of `summary`) live in the
+`patio-verify` crate, which depends on nothing: neither core nor any external crate. Core keeps facades of the same names that add
+the app's language and the project adapter. Two tests hold it:
+`tests/dependency_boundary.rs` checks from `cargo metadata` that `patio-verify` has no dependency of any kind and no build script,
+and that core depends on it by path; `tests/independence.rs` reads the crate's source and fails on any `patiocnc_core` path or any
+`#[path]` / `include!` of another file, and reads core's facades and fails on any path into `toolpath` or `post`, naming the line.
 
 
 ## Code layout

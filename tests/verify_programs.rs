@@ -226,7 +226,7 @@ fn independent_readers_verify_custom_posts_dwell_units_and_text_summary() {
     use patiocnc_core::summary::inspect_text;
     use patiocnc_core::verify::{read_with, AtcCheck, AtcExpect, Comments, Dwell, English};
 
-    // 1. Marlin dwell in milliseconds vs GRBL dwell in seconds
+    // 1. Marlin dwell in milliseconds vs GRBL's read-back, which dwells in seconds
     let mut marlin = sample("outside_holes");
     marlin.machine.get_or_insert_with(Default::default).post =
         Some(patiocnc_core::post::Dialect::Marlin.post_ref());
@@ -267,12 +267,14 @@ fn independent_readers_verify_custom_posts_dwell_units_and_text_summary() {
     .collect();
     let tr_ms = read_with(&ms_lines, &marlin_rb, &mut |_| {}, &English);
     assert!((tr_ms.dwell_s - 2.5).abs() < 1e-9, "got {}", tr_ms.dwell_s);
-    let tr_sec = read_with(
-        &ms_lines,
-        &patiocnc_core::verify::ReadBack::default(),
-        &mut |_| {},
-        &English,
-    );
+    let mut grbl = marlin.clone();
+    grbl.machine.get_or_insert_with(Default::default).post =
+        Some(patiocnc_core::post::Dialect::Grbl.post_ref());
+    let grbl_rb = for_machine(grbl.machine.as_ref().unwrap())
+        .unwrap()
+        .read_back(Units::Metric);
+    assert_eq!(grbl_rb.dwell, Dwell::Seconds);
+    let tr_sec = read_with(&ms_lines, &grbl_rb, &mut |_| {}, &English);
     assert!(
         (tr_sec.dwell_s - 2500.0).abs() < 1e-9,
         "got {}",
@@ -306,7 +308,12 @@ fn independent_readers_verify_custom_posts_dwell_units_and_text_summary() {
     );
     let mut tx_atc = AtcCheck::new_with(
         AtcExpect {
-            stop_before_change: Some(true),
+            // as the export derives it (toolpath/readback.rs): the post's own property
+            stop_before_change: patiocnc_core::post::bool_prop_of(
+                &*tx_post,
+                &tx.machine.as_ref().unwrap().post_props,
+                patiocnc_core::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE,
+            ),
             length_offset: tx_post.caps().length_offset,
             tools: tools.clone(),
         },
@@ -328,10 +335,20 @@ fn independent_readers_verify_custom_posts_dwell_units_and_text_summary() {
     // 3. Independent read-side TextSummary matches TX-35 racked tools and lift/spindle/end facts
     let ts = inspect_text(&tx_out.lines, &tx_out.program, tx.wcs_name());
     assert_eq!(ts.racked.len(), tools.len());
-    for (got, (num, off)) in ts.racked.iter().zip(&tools) {
+    let names: Vec<&str> = tx_out
+        .program
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            patiocnc_core::program::Event::ToolChange { tool } => Some(tool.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, ["6 mm flat end mill", "3 mm flat end mill"]);
+    for ((got, (num, off)), name) in ts.racked.iter().zip(&tools).zip(&names) {
         assert_eq!(got.number, *num as i64);
         assert_eq!(got.offset, Some(*off as i64));
-        assert!(!got.name.is_empty());
+        assert_eq!(got.name, *name);
     }
     assert!(ts.end_spindle_stop);
     assert!(ts.deepest_cut_z.is_some());

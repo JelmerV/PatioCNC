@@ -1,0 +1,15 @@
+{"session":{"schema":1,"run":10,"date":20261216,"version":"0.8.0","os":"linux","arch":"x86_64","renderer":"gpu","language":"en","units":"mm","scale_pct":100}}
+{"t":0,"e":"step","step":"design"}
+{"t":1000,"e":"action","action":"Fit","surface":"menu","refused":false}
+{"t":2000,"e":"action","action":"Array","surface":"palette","refused":false}
+{"t":2001,"e":"tool_window","window":"array","phase":"opened"}
+{"t":2100,"e":"edit","outcome":"changed"}
+{"t":2200,"e":"tool_window","window":"array","phase":"applied"}
+{"t":4000,"e":"undo"}
+{"t":5000,"e":"palette_miss","escaped":true}
+{"t":6000,"e":"step","step":"operations"}
+{"t":7000,"e":"generation","ms":300,"cancelled":false,"kinds":["pocket"],"shapes":1,"moves":3,"cache_hit":false}
+{"t":9000,"e":"step","step":"export"}
+{"t":10000,"e":"first_export"}
+{"t":10000,"e":"file","kind":"export","format":"gcode","size":4,"ms":20,"error":null}
+{"t":12000,"e":"end","active_ms":8000}

@@ -129,6 +129,15 @@ pub fn install_hook(config_dir: Option<PathBuf>) {
             let bt = std::backtrace::Backtrace::force_capture().to_string();
             let _ = record_panic(dir, thread, main, &msg, &place, &bt);
         }
+        // after the crash report, so a fault in the journal's write cannot cost it: the usage journal keeps that it
+        // crashed and where in the code (`src/…` only), never the message
+        if let Some(l) = info.location() {
+            crate::usage::crash(
+                std::thread::current().id() == main_thread,
+                patiocnc_core::usage::Code::source_location(l.file()),
+                l.line(),
+            );
+        }
         prev(info);
     }));
 }

@@ -84,6 +84,48 @@ fn languages_switch_and_fall_back_to_english() {
     assert_eq!(tr_f("shape {n}", &[("n", &4)]), "forma 4");
     // a text with no translation is shown in English
     assert_eq!(tr("A text nobody translated"), "A text nobody translated");
+    // the independent checks word their refusals in the app's language through the core constructors, and in English through
+    // patio-verify's own (which knows no locale table)
+    {
+        use patiocnc_core::verify::{atc_check, read, AtcCheck, AtcExpect, ReadBack};
+        let text: Vec<String> = ["G21 G90", "T5 M6", "G0 Z5", "M30"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let exp = || AtcExpect {
+            stop_before_change: Some(true),
+            length_offset: true,
+            tools: vec![(5, 5)],
+        };
+        let run = |mut c: AtcCheck<'static>| {
+            read(&text, &ReadBack::default(), &mut |f| c.fact(f));
+            c.finish().unwrap_err().text
+        };
+        i18n::set_language(i18n::PSEUDO);
+        let (app, english) = (run(atc_check(exp())), run(AtcCheck::new(exp())));
+        assert_ne!(app, english, "atc_check follows the app's language");
+        assert!(app.starts_with("[! "), "{app}");
+
+        use patiocnc_core::crosscheck::{checker, Checker, Tol};
+        use patiocnc_core::program::{Event, Xyz};
+        let events = [Event::Rapid {
+            to: Xyz::new(Some(10.0), None, None),
+        }];
+        let lines: Vec<String> = ["G21 G90", "G0 X20"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let rb = ReadBack::default();
+        let run = |mut c: Checker| {
+            read(&lines, &rb, &mut |f| c.fact(f));
+            c.finish().unwrap_err().text
+        };
+        let app = run(checker(&events, &[], &rb, Tol::new(&rb, 1.0)));
+        let english = run(Checker::new(&events, &[], &rb, Tol::new(&rb, 1.0)));
+        assert_ne!(app, english, "checker follows the app's language");
+        assert!(app.starts_with("[! "), "{app}");
+        i18n::set_language("en");
+    }
     // the G-code file is the same in every language: its comments and the summary at its top stay English, while the
     // notes and the "What this will do" rows are in the language in use
     let data = |name: &str| {

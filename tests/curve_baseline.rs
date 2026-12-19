@@ -416,6 +416,17 @@ fn report(name: &str, src: f64, d: &ProjectData, side: Side, r: &Reference) {
                 assert!(row.gouge <= 0.02, "{name}: gouge {:.4} mm", row.gouge);
                 assert!(row.excess <= 0.02, "{name}: excess {:.4} mm", row.excess);
             }
+            // CV3c: a slot of lines and native arcs is cut with its exact arcs in every operation (mm, arcs on)
+            if name.starts_with("DXF slot (native)") && arcs && units == Units::Metric {
+                assert!(row.gouge <= 0.001, "{name}: gouge {:.6} mm", row.gouge);
+                assert!(row.excess <= 0.001, "{name}: excess {:.6} mm", row.excess);
+            }
+            // Maintainer, 19 December 2026: a native circle with arcs on is cut within the motion share (0.005 mm at the default
+            // accuracy), mm and inch, in every operation
+            if name.starts_with("native circle") && arcs {
+                assert!(row.gouge <= 0.005, "{name}: gouge {:.6} mm", row.gouge);
+                assert!(row.excess <= 0.005, "{name}: excess {:.6} mm", row.excess);
+            }
         }
     }
 }
@@ -591,7 +602,8 @@ fn pocket_moves(
 }
 
 /// CV3c review: the loops of a trochoidal Pocket reach the wall, so they too are offset within the kernel share: around a
-/// native island they stay within the job accuracy (0.0212 mm into it with the legacy 0.02 mm thinning).
+/// native island they stay well within the job accuracy (0.0212 mm into it with the legacy 0.02 mm thinning; 0.0074 at most
+/// with the kernel).
 #[test]
 fn trochoidal_pocket_keeps_off_a_native_island() {
     for r in [7.3, 21.1, 30.0] {
@@ -616,7 +628,7 @@ fn trochoidal_pocket_keeps_off_a_native_island() {
             .map(|p| (p[0] - 50.0).hypot(p[1] - 50.0))
             .fold(f64::INFINITY, f64::min);
         let gouge = r + TOOL_R - nearest;
-        assert!(gouge <= 0.02, "island r {r}: gouge {gouge:.6} mm");
+        assert!(gouge <= 0.01, "island r {r}: gouge {gouge:.6} mm");
     }
 }
 

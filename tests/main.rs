@@ -61,6 +61,7 @@ mod lift;
 mod limits;
 mod mirror_copy;
 mod motion;
+mod native_walls;
 mod open_lines;
 mod operation_names;
 mod opkind_cards;

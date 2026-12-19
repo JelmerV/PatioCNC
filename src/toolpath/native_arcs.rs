@@ -343,9 +343,9 @@ pub(super) fn restore(
     Ok(made)
 }
 
-/// The longest run of cuts at the start of `items` along one circle, and the arc it becomes: two or more cuts, or a single one
-/// that goes on along the circle the arc just made (`prev`: its centre and direction) follows. That is how a full lap ends: a
-/// run stops short of a whole turn, and its last chord would otherwise stay a straight cut inside the circle.
+/// The longest run of cuts at the start of `items` along one circle, and the arc it becomes: two or more cuts, or a single cut
+/// right after an arc (`prev`: that arc's centre and direction) that goes on along the same circle the same way. That is how a
+/// full lap ends: a run stops short of a whole turn, and its last chord would otherwise stay a straight cut inside the circle.
 fn run_at(
     items: &[Item],
     cur: [f64; 3],

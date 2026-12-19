@@ -93,6 +93,16 @@ fn a_full_lap_ends_on_its_arc_and_a_lone_chord_stays_straight() {
     assert_eq!(made, 2);
     assert!(items.iter().all(|i| matches!(i, Item::Arc(_))), "{items:?}");
     assert_eq!(arcs_of(&items)[1].to, p[256]);
+    // a chord back the other way after the lap does not go on along it: it stays straight
+    let mut back: Vec<Item> = p[1..].iter().map(|q| cut(q[0], q[1], 1000.0)).collect();
+    back.push(cut(p[255][0], p[255][1], 1000.0));
+    restore(
+        &mut back,
+        [p[0][0], p[0][1], -1.0],
+        std::slice::from_ref(&c),
+        0.005,
+    );
+    assert!(matches!(back.last(), Some(Item::Move(_))), "{back:?}");
     // the same chord on its own, with no arc before it, is not taken for the circle
     let mut lone = vec![cut(p[256][0], p[256][1], 1000.0)];
     assert_eq!(

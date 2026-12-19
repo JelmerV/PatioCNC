@@ -289,14 +289,13 @@ struct Row {
     lines: usize,
 }
 
-/// A V-carve (6 mm deep, no flat) or an inlay pocket (1 mm deep, the library's flat end mill clearing) of `loops`.
-fn run(
+/// A V-carve (6 mm deep, no flat) or an inlay pocket (1 mm deep, the library's flat end mill clearing) of `loops`, and the
+/// flat end mill's radius.
+fn project(
     loops: Vec<patiocnc_core::model::LoopData>,
-    r: &Reference,
-    units: Units,
     arcs: bool,
     kind: OpKind,
-) -> Row {
+) -> (ProjectData, f64) {
     let mut d: ProjectData = shapes::blank_project().data;
     d.loops = loops;
     ids::normalize(&mut d);
@@ -330,13 +329,24 @@ fn run(
         "arcs",
         post::PropValue::Bool(arcs),
     );
+    (d, flat.dia / 2.0)
+}
+
+fn run(
+    loops: Vec<patiocnc_core::model::LoopData>,
+    r: &Reference,
+    units: Units,
+    arcs: bool,
+    kind: OpKind,
+) -> Row {
+    let (d, flat_r) = project(loops, arcs, kind);
     let g = generate(&d, units).expect("generate").gcode();
     assert_eq!(
         g,
         generate(&d, units).expect("generate").gcode(),
         "not deterministic"
     );
-    let discs = decode(&g, flat.dia / 2.0);
+    let discs = decode(&g, flat_r);
     assert!(!discs.is_empty(), "no cutting moves");
     let gouge = discs
         .iter()
@@ -473,4 +483,22 @@ fn inlay_pockets_of_the_leaf_and_the_ring() {
         &r,
         None,
     );
+}
+
+/// The case that cannot be proven is refused, never cut: at the finest job accuracy the post's share (0.00125 mm) is less than
+/// an inch post rounds X and Y by, so a native V-carve or inlay is not exported in inch; in mm it is.
+#[test]
+fn a_native_cut_the_post_cannot_round_within_its_share_is_refused() {
+    for kind in [OpKind::VCarve, OpKind::Inlay] {
+        let (mut d, _) = project(ring_native(), false, kind);
+        d.job.acc = Some(0.005);
+        assert!(generate(&d, Units::Metric).is_ok(), "{kind:?} in mm");
+        let refused = generate(&d, Units::Imperial).err().map(|e| e.to_string());
+        assert!(
+            refused
+                .as_deref()
+                .is_some_and(|e| e.contains("rounds X and Y")),
+            "{kind:?} in inch: {refused:?}"
+        );
+    }
 }

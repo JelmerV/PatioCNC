@@ -118,6 +118,28 @@ fn a_closed_run_of_arcs_on_one_circle_is_that_circle() {
         .arc([-1.0, 0.0], 1.0)
         .arc([1.0, 0.0], 1.0);
     assert_eq!(open.circle(), None);
+    // four quarter arcs with bulges rounded as files write them (tan 22.5° = 0.41421356…) are still the circle
+    for (r, b) in [(10.0, 0.414214), (1.0, 0.4142136), (250.0, 0.414214)] {
+        let q = Curve0::new([r, 0.0])
+            .arc([0.0, r], b)
+            .arc([-r, 0.0], b)
+            .arc([0.0, -r], b)
+            .arc([r, 0.0], b)
+            .close()
+            .unwrap();
+        let (c, rr) = q.circle().unwrap();
+        assert!(
+            c[0].abs() < 1e-3 && c[1].abs() < 1e-3 && (rr - r).abs() < 1e-3,
+            "{r}: {c:?} {rr}"
+        );
+    }
+    // but arcs whose centres are a hundredth apart are not one circle
+    let off = Curve0::new([1.0, 0.0])
+        .arc([-1.0, 0.0], 1.0)
+        .arc([1.0, 0.0], 1.02)
+        .close()
+        .unwrap();
+    assert_eq!(off.circle(), None);
     let back = Curve0::new([1.0, 0.0])
         .arc([-1.0, 0.0], 1.0)
         .arc([1.0, 0.0], -1.0)

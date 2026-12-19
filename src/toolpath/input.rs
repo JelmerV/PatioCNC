@@ -117,7 +117,7 @@ impl<'a> Contour<'a> {
     pub fn is_circle(&self) -> bool {
         crate::shapes::is_circle(&self.l) || self.circle().is_some()
     }
-    /// A native circle's exact centre and radius (mm); `None` for a legacy shape, whose circle is fitted to its points.
+    /// A native circle's centre and radius as drawn (mm, [`crate::curve::Contour::circle`]); `None` for a legacy shape, whose circle is fitted to its points.
     pub fn circle(&self) -> Option<([f64; 2], f64)> {
         self.curve.and_then(|c| c.contour.circle())
     }

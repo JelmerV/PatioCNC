@@ -44,6 +44,10 @@ pub const MIN_LEN_MM: f64 = 1e-6;
 pub const MIN_BULGE: f64 = 1e-9;
 /// Largest bulge magnitude, `tan(sweep / 4)`: a sweep of about 359.9°. A full circle is two arcs.
 pub const MAX_BULGE: f64 = 2000.0;
+/// How far apart (mm) the centres and radii of arcs may be and still be one circle
+/// ([`Contour::circle`]): a fifth of the 0.005 mm source share, and more than the rounding of
+/// bulges written to six decimals moves a centre at radii up to about 900 mm.
+pub const CIRCLE_TOL_MM: f64 = 1e-3;
 
 /// One segment of a contour, from the previous end point to `to`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -356,14 +360,16 @@ impl Contour {
         None
     }
 
-    /// The circle a closed contour draws exactly: centre and radius, when every segment is an
-    /// arc of one circle (centres within [`MIN_LEN_MM`], radii within a millionth) turning one
-    /// way once round. Cubics that look round are not a circle: nothing is fitted.
+    /// The circle a closed contour draws: centre and radius, when every segment is an arc of one
+    /// circle turning one way once round. Arcs count as one circle when their centres and radii
+    /// agree within [`CIRCLE_TOL_MM`], so a circle written with rounded bulges (0.414214) is one;
+    /// the result is their mean. Cubics that look round are not a circle: nothing is fitted.
     pub fn circle(&self) -> Option<(Pt, f64)> {
         if !self.closed {
             return None;
         }
         let (mut c0, mut r0, mut turn) = (None::<Pt>, 0.0, 0.0);
+        let (mut sum, mut rsum) = ([0.0, 0.0], 0.0);
         for (i, s) in self.segs.iter().enumerate() {
             let Seg::Arc { to, bulge } = *s else {
                 return None;
@@ -375,13 +381,19 @@ impl Contour {
             match c0 {
                 None => (c0, r0) = (Some(g.center), g.radius),
                 Some(c)
-                    if dist(c, g.center) <= MIN_LEN_MM && (g.radius - r0).abs() <= 1e-6 * r0 => {}
+                    if dist(c, g.center) <= CIRCLE_TOL_MM
+                        && (g.radius - r0).abs() <= CIRCLE_TOL_MM => {}
                 Some(_) => return None,
             }
+            sum = [sum[0] + g.center[0], sum[1] + g.center[1]];
+            rsum += g.radius;
             turn += g.sweep;
         }
-        let c = c0?;
-        ((turn.abs() - std::f64::consts::TAU).abs() < 1e-6).then_some((c, r0))
+        c0?;
+        let n = self.segs.len() as f64;
+        // arcs on one circle that close turn a whole number of times; once round, either way
+        ((turn.abs() - std::f64::consts::TAU).abs() < 1e-3)
+            .then_some(([sum[0] / n, sum[1] / n], rsum / n))
     }
 }
 

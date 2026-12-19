@@ -142,6 +142,11 @@ Verify:      shared contract
 Evidence:    <commands, exact SHA, outputs, skips, accuracy and golden diff at completion>
 ```
 
+Carried from CV3a (its [devlog](../devlog/sprint-native-curves/cv3a.md#increment-2)): the kernel share. Compensated
+toolpaths thin offsets at 0.02 mm and chord round joins at 0.01 mm (`toolpath/geom.rs`), which alone spends the default
+budget (CV0). Tightening that for native input, measured against these thresholds and the paired-run latency limit, is
+CV3c's to claim together with the shared offset helpers.
+
 ### CV3d — V-carve/inlay and remaining contour consumers
 
 ```text

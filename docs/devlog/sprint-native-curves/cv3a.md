@@ -53,14 +53,23 @@ Still owed after increment 1: the kernel share, and Drill/Bore's treatment of na
 
 ## Increment 2
 
-- **Drill and Bore take a native circle as drawn.** A native shape carries no `cr` hint (CV2a), so a circle imported with
-  its curves (a DXF `CIRCLE`, an SVG `<circle>`) was "not a circle" to both: Bore skipped it, and Drill drilled it at the
-  centre of its points' box with a warning. `curve::Contour::circle` now gives the exact centre and radius of a closed
-  contour whose segments are all arcs of one circle turning one way once round; `input::Contour::is_circle` accepts it,
-  Bore cuts that circle instead of fitting one to the points, and Drill drills its exact centre. Cubics that look round
-  are not a circle and nothing is fitted to them: Bore skips them and Drill warns, as the plan asks ("reject curves
-  masquerading as holes"). Legacy shapes are recognised and fitted as before. A native circle bores within 0.0015 mm of
-  the same drawn circle (whose radius is fitted to its points) and gives the same program at any job accuracy.
+- **Drill and Bore take a native circle as drawn.** A native shape carries no `cr` hint (CV2a), so a native circle was
+  "not a circle" to both: Bore skipped it, and Drill drilled the centre of its points' box with a warning. A DXF `CIRCLE`
+  and an SVG `<circle>` are not affected: both imports keep making legacy circles with the hint. Native circles come from
+  DXF `LWPOLYLINE` bulge circles, DXF `ARC`s joined into a circle, SVG arc paths that `drawn_circle` does not snap, and
+  later CV2d's drawing tools. `curve::Contour::circle` now gives the centre and radius of a closed contour whose segments
+  are all arcs of one circle, turning one way once round. Arcs count as one circle when their centres and radii agree
+  within `CIRCLE_TOL_MM` (0.001 mm, a fifth of the source share). That tolerance is what lets a circle written with
+  bulges rounded to six decimals (0.414214) be recognised up to about 900 mm of radius. The result is the arcs' mean
+  centre and radius. `input::Contour::is_circle` accepts such a circle. Bore cuts it instead of fitting a circle to the
+  points, and Drill drills its centre.
+  - Cubics that look round are not a circle, and nothing is fitted to them: Bore skips them and Drill warns, as the plan
+    asks ("reject curves masquerading as holes").
+  - Legacy shapes are recognised and fitted as before.
+  - A native circle bores within 0.0015 mm of the same drawn circle, whose radius is fitted to its points, and gives the
+    same program at any job accuracy.
+  - Bore drops a hole drawn twice by comparing points. A legacy circle and a native circle at the same place are two holes
+    now, where before the native one was skipped (review, accepted).
 - **Review items from increment 1.** The cancellation test now does reach the lowering. `Writer::push` polls every 256
   points, and the first test's slot never got that far. A slot of radius 200 mm polls at every non-default accuracy. A
   direct test counts the polls of one reading and stops it at each in turn. A Part with a start point and a manual tab
@@ -87,6 +96,6 @@ Still owed after increment 1: the kernel share, and Drill/Bore's treatment of na
 - **Still open:** manual tabs are placed on the 0.005 mm points (within tolerance). Nothing here is validated on a machine.
 
 Tests (`src/toolpath/input/tests/holes.rs`, `input/tests.rs`): what is and is not a circle (three arcs either way, two
-half circles, cubics, a slot, two radii, open, turning back); Bore and Drill on native circles, compared with the drawn
+half circles, quarter arcs with rounded bulges, cubics, a slot, two radii, centres 0.02 mm apart, open, turning back); Bore and Drill on native circles, compared with the drawn
 circle and invariant to the accuracy (both fail without the fix); round cubics refused by both; the polling test; the
 wide-slot cancellation test; the Part start-and-tab test.

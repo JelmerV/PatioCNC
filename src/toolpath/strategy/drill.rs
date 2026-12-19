@@ -52,7 +52,7 @@ impl Strategy for Drill {
         {
             cancel.check_every(i, 1024)?;
             let Some(b) = l.bbox() else { continue };
-            // a native circle is drilled at its exact centre, any other shape at the centre of its box
+            // a native circle is drilled at its centre as drawn, any other shape at the centre of its box
             holes.push(
                 l.circle()
                     .map_or([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], |(c, _)| c),

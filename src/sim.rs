@@ -11,6 +11,41 @@ fn rise(g: &ToolGeo, rho: f64) -> f64 {
     g.rise(rho)
 }
 
+/// The height a grid point at distance `rho` from the cutter's axis is cut to, with the tip at `z` (`None`: not lowered).
+/// `tab` is the rise table (step `step`, last entry the rise at the rim), `r` the cutter's radius and `cell` the grid spacing.
+///
+/// A grid point stands for the cell around it, so the rim is drawn as an edge band one cell wide centred on the rim: the height
+/// blends from the rim's cut height (`z` plus the rise there) half a cell inside to the stock top half a cell outside. The wall then
+/// comes out where the cutter really is, at most about two cells wide whatever its depth. A band reaching only outwards (as this once
+/// was, 1.5 cells wide) moves every wall that far out and turns a shallow pass into a wide chamfer on a coarse grid.
+/// The height never gets lower further from the axis (when the table does not), which the level sweep relies on.
+fn cut_height(tab: &[f32], r: f64, step: f64, cell: f64, z: f64, rho: f64) -> Option<f32> {
+    let half = cell / 2.0;
+    if rho > r + half {
+        return None;
+    }
+    let b = z + *tab.last().unwrap_or(&0.0) as f64;
+    // a rim above the stock (a shallow V-carve) leaves no wall to draw
+    let edge = if b < 0.0 {
+        b * ((r + half - rho) / cell).clamp(0.0, 1.0)
+    } else {
+        f64::NEG_INFINITY
+    };
+    let v = if rho <= r {
+        let k = ((rho / step).round() as usize).min(tab.len().saturating_sub(1));
+        let cut = z + tab.get(k).copied().unwrap_or(0.0) as f64;
+        // further in, a ball or V-bit is lower than its rim: only the outer half cell is part of the wall
+        if rho > r - half {
+            cut.max(edge)
+        } else {
+            cut
+        }
+    } else {
+        edge
+    };
+    (v < 0.0 && v.is_finite()).then_some(v as f32)
+}
+
 pub struct Sim {
     pub nx: usize,
     pub ny: usize,
@@ -64,9 +99,7 @@ impl Sim {
                     Some(t) => {
                         let g = ToolGeo::new(t);
                         let step = cell / 2.0;
-                        // The wall is a thin ramp of fixed width (1.5 cells) instead of a one-cell step: a cell
-                        // beside the wall then stores where the edge really is inside it, so edges come out
-                        // smooth while staying within ~0.1 mm of vertical at any depth.
+                        // the rim is drawn as an edge band one cell wide (`cut_height`)
                         // a cutter metres wide would need a table of millions of entries: it is not drawn
                         if !(g.r.is_finite() && g.r / step < 200_000.0) {
                             return (0.0, vec![0.0]);
@@ -147,9 +180,7 @@ impl Sim {
         let Some((r, tab)) = self.tools.get(op) else {
             return;
         };
-        let r0 = *tab.last().unwrap_or(&0.0) as f64;
-        let wall = self.cell * 1.5;
-        let (r, ext) = (*r, *r + wall);
+        let (r, ext) = (*r, *r + self.cell / 2.0);
         if r <= 0.0 {
             return;
         }
@@ -168,19 +199,8 @@ impl Sim {
             for ix in ix0..=ix1 {
                 let dx = ix as f64 * self.cell - x;
                 let rho = (dx * dx + dy * dy).sqrt();
-                if rho > ext {
+                let Some(v) = cut_height(tab, r, step, self.cell, z, rho) else {
                     continue;
-                }
-                let v = if rho <= r {
-                    let k = ((rho / step).round() as usize).min(tab.len() - 1);
-                    (z + tab[k] as f64) as f32
-                } else {
-                    // thin wall ramp: climbs from the cut height to the stock top (0) over `wall`
-                    let b = z + r0;
-                    if b >= 0.0 {
-                        continue;
-                    }
-                    (b * (1.0 - (rho - r) / wall)) as f32
                 };
                 let c = &mut self.z[iy * self.nx + ix];
                 if v < *c {
@@ -254,20 +274,19 @@ impl Sim {
 
     /// Cuts the part of a move between fractions `f0` and `f1` of its length.
     /// Cuts a level stretch from `a` to `b` at height `z` in one sweep: every cell takes the cutter's height at its distance from the
-    /// stretch. The same as stamping the cutter all along it, because the cutter (and its wall ramp) never gets lower further out.
+    /// stretch. The same as stamping the cutter all along it, because the cutter (and its edge band) never gets lower further out.
     fn stamp_level(&mut self, slot: usize, a: [f64; 2], b: [f64; 2], z: f64) {
         let Some((r, tab)) = self.tools.get(slot) else {
             return;
         };
         let r0 = *tab.last().unwrap_or(&0.0) as f64;
-        let wall = self.cell * 1.5;
-        let (r, ext) = (*r, *r + wall);
+        let (r, ext) = (*r, *r + self.cell / 2.0);
         if r <= 0.0 {
             return;
         }
         let bottom = -self.t as f32;
         // the cutter only lowers cells where its surface is below the stock top: past the first table entry that reaches z = 0 (and with
-        // no wall ramp above the stock) nothing changes, so the sweep is cut down to that radius (a shallow V-carve ring needs a few mm, not the whole cone)
+        // no edge band above the stock) nothing changes, so the sweep is cut down to that radius (a shallow V-carve ring needs a few mm, not the whole cone)
         let step = self.cell / 2.0;
         let ext = if z + r0 >= 0.0 {
             let k = tab.partition_point(|&h| z + (h as f64) < 0.0);
@@ -324,15 +343,8 @@ impl Sim {
                 if rho > ext {
                     continue;
                 }
-                let v = if rho <= r {
-                    let k = ((rho / step).round() as usize).min(tab.len() - 1);
-                    (z + tab[k] as f64) as f32
-                } else {
-                    let b = z + r0;
-                    if b >= 0.0 {
-                        continue;
-                    }
-                    (b * (1.0 - (rho - r) / wall)) as f32
+                let Some(v) = cut_height(tab, r, step, self.cell, z, rho) else {
+                    continue;
                 };
                 let c = &mut self.z[iy * self.nx + ix];
                 if v < *c {
@@ -434,7 +446,7 @@ impl Sim {
 
     /// How far (mm) the stock stands inside the cutter when its tip is at (x, y, z): the largest height of the
     /// surface above the cutter's own surface, over the cutter's footprint. The outer 1.5 cells and 0.05 mm are
-    /// left out, because the walls of earlier cuts are a thin slope that reaches that far.
+    /// left out: the walls of earlier cuts are an edge band reaching half a cell inside the cutter's rim, plus a cell of slack.
     pub fn inside_cutter(&self, slot: usize, x: f64, y: f64, z: f64) -> f64 {
         let Some((r, tab)) = self.tools.get(slot) else {
             return 0.0;
@@ -631,6 +643,46 @@ mod tests {
                 "z {z}: the sweep differs from stamping by {worst}"
             );
             assert!(a.z.iter().any(|&x| x < 0.0), "z {z}: something is cut");
+        }
+    }
+
+    #[test]
+    fn a_wall_stands_at_the_cutter_rim_even_on_a_coarse_grid() {
+        // a coarse grid (as a whole sheet gets in the 3D view): a cutter's wall used to be smeared 1.5 cells outwards, so every pass
+        // looked chamfered and the cut looked wider than the cutter
+        let mut d = proj();
+        d.stock.w = 100.0;
+        d.stock.h = 50.0;
+        d.stock.t = 20.0;
+        for cells in [2_000, 20_000, 200_000] {
+            let mut s = Sim::new(&d, cells);
+            let (r, c) = (s.tool_radius(0), s.cell);
+            s.stamp_level(0, [10.0, 25.0], [90.0, 25.0], -6.0);
+            let ix = (50.0 / c) as usize;
+            // walk out from the slot's middle: the surface reaches half the depth within a quarter cell of the rim
+            let ys: Vec<(f64, f64)> = (0..s.ny)
+                .map(|iy| (iy as f64 * c - 25.0, s.at(ix, iy) as f64))
+                .filter(|&(y, _)| y >= 0.0)
+                .collect();
+            let i = ys.iter().position(|&(_, h)| h > -3.0).unwrap();
+            let (y0, h0) = ys[i - 1];
+            let (y1, h1) = ys[i];
+            let mid = y0 + (y1 - y0) * (-3.0 - h0) / (h1 - h0);
+            assert!(
+                (mid - r).abs() <= c * 0.3,
+                "cell {c}: the wall's middle is at {mid}, the rim at {r}"
+            );
+            // stock more than half a cell outside the rim is untouched, more than half a cell inside it is cut to depth
+            for &(y, h) in &ys {
+                if y > r + c * 0.5 + 1e-9 {
+                    assert_eq!(h, 0.0, "cell {c}: cut at {y}, outside the rim {r}");
+                } else if y < r - c * 0.5 - 1e-9 {
+                    assert_eq!(
+                        h, -6.0,
+                        "cell {c}: not cut to depth at {y}, inside the rim {r}"
+                    );
+                }
+            }
         }
     }
 

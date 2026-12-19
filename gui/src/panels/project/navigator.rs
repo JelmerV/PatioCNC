@@ -7,6 +7,10 @@ use eframe::egui::{self, Ui};
 use patiocnc_core::i18n::tr;
 use patiocnc_core::ids::OperationId;
 
+mod rows;
+#[cfg(test)]
+mod tests;
+
 fn alternate(step: Step) -> &'static str {
     match step {
         Step::Design => "design.objects",
@@ -40,6 +44,7 @@ impl App {
         if self.ui.step != Step::Export {
             self.doc.sel_mut().clear();
             self.ui.op_sel.clear();
+            self.doc.set_active_op(None);
         }
         self.ui.inspector =
             (self.ui.step != Step::Design).then_some((self.ui.step, super::Subject::Job));
@@ -53,8 +58,15 @@ impl App {
         self.doc.set_active_op(Some(id));
         self.ui.op_sel.clear();
         self.ui.show_operations();
-        self.ui.collapsed.remove(&id);
+        self.ui.op_sel.insert(id);
+        choose(ctx, Step::Operations, false);
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique("op_scroll_target"), id));
+    }
+
+    pub(crate) fn open_operation_gallery(&mut self, ctx: &egui::Context) {
+        self.ui.step = Step::Operations;
+        choose(ctx, self.ui.step, false);
+        self.ui.reveal_panel(crate::frame::Side::Left);
     }
 
     fn job_card(&mut self, ui: &mut Ui) {
@@ -88,8 +100,7 @@ impl App {
         }
     }
 
-    /// Returns true for the existing object tree. Operation links reveal the
-    /// existing operation cards without clearing the geometry selection.
+    /// Returns true for the object tree. Export retains its existing navigation links.
     pub(super) fn navigator(&mut self, ui: &mut Ui) -> bool {
         self.job_card(ui);
         let step = self.ui.step;
@@ -104,6 +115,11 @@ impl App {
         });
         if objects {
             return true;
+        }
+        if step != Step::Export {
+            self.operation_gallery(ui);
+            self.operation_rows(ui);
+            return false;
         }
         ui.separator();
         let mut target = None;
@@ -151,4 +167,123 @@ fn remembered_navigator_views_are_independent_and_preserve_folded_sections() {
     choose(&restored, Step::Design, true);
     choose(&restored, Step::Operations, false);
     assert_eq!(sidebar_collapsed(&restored), ["clamps"]);
+}
+
+impl App {
+    /// Explicit row selection follows the geometry of the chosen operations.
+    /// Picking geometry itself never calls this or changes the inspector subject.
+    fn pick_operation(&mut self, id: OperationId, add: bool) {
+        let d = self.doc.data();
+        let selected = &mut self.ui.op_sel;
+        if !add && self.ui.step == Step::Operations && d.act == Some(id) && selected.len() <= 1 {
+            selected.clear();
+            self.doc.set_active_op(None);
+            self.ui.inspector = None;
+            return;
+        }
+        if add && selected.is_empty() && self.ui.step == Step::Operations {
+            selected.extend(d.act);
+        }
+        *selected = crate::multiopui::click(selected, id, add);
+        let active = if selected.contains(&id) {
+            Some(id)
+        } else {
+            selected.first().copied()
+        };
+        let geometry = d
+            .loops
+            .iter()
+            .chain(d.parts.iter().flat_map(|p| &p.loops))
+            .filter(|l| {
+                d.ops
+                    .iter()
+                    .any(|o| selected.contains(&o.id) && d.op_cuts(o, l))
+            })
+            .map(|l| l.id)
+            .collect();
+        self.doc.set_selection(geometry);
+        self.doc.set_active_op(active);
+        self.ui.show_operations();
+    }
+
+    pub(crate) fn save_operation_preset(
+        &mut self,
+        id: OperationId,
+        p: patiocnc_core::op_presets::Preset,
+    ) {
+        let name = p.name.clone();
+        let presets = &mut self.ui.prefs.operation_presets;
+        match presets.iter_mut().find(|x| x.name == name) {
+            Some(x) => *x = p,
+            None => presets.push(p),
+        }
+        let r = patiocnc_core::commands::project::link_preset(&mut self.doc, id, name);
+        self.command(r);
+    }
+
+    /// The order shortcuts also work when the navigator is on demand.
+    pub(crate) fn operation_order_keys(&mut self, ctx: &egui::Context) -> bool {
+        if self.ui.step != Step::Operations
+            || self.ui.op_sel.len() > 1
+            || ctx.egui_wants_keyboard_input()
+        {
+            return false;
+        }
+        let d = self.doc.data();
+        let Some(i) = d.ops.iter().position(|o| Some(o.id) == d.act) else {
+            return false;
+        };
+        let id = d.ops[i].id;
+        for (key, up) in [(egui::Key::ArrowUp, true), (egui::Key::ArrowDown, false)] {
+            if ctx.input_mut(|x| x.consume_key(egui::Modifiers::ALT, key)) {
+                if patiocnc_core::why::move_op(i, d.ops.len(), up).is_none() {
+                    self.order_operation(ctx, id, if up { -1 } else { 1 });
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    fn order_operation(&mut self, ctx: &egui::Context, id: OperationId, by: i32) {
+        self.operation_intent(
+            ctx,
+            id,
+            patiocnc_core::commands::panel::Intent::ShiftOperation(id, by),
+        );
+    }
+
+    fn operation_intent(
+        &mut self,
+        ctx: &egui::Context,
+        id: OperationId,
+        intent: patiocnc_core::commands::panel::Intent,
+    ) {
+        let r = patiocnc_core::commands::panel::apply(&mut self.doc, &intent);
+        self.command(r);
+        if self.doc.data().ops.iter().any(|o| o.id == id) {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("op_scroll_target"), id));
+        } else {
+            self.ui.op_sel.remove(&id);
+            if self.canvas.solo_op == Some(id) {
+                self.canvas.solo_op = None;
+            }
+            if let Some(&next) = self.ui.op_sel.first() {
+                self.doc.set_active_op(Some(next));
+            }
+        }
+        ctx.request_repaint();
+    }
+
+    fn operation_eye(&mut self, id: OperationId, only: bool) {
+        if !only {
+            self.doc.toggle_hidden_op(id);
+            return;
+        }
+        let d = self.doc.data();
+        let others: Vec<_> = d.ops.iter().map(|o| o.id).filter(|&x| x != id).collect();
+        let restore = others.iter().all(|x| d.hidden_ops.contains(x));
+        self.doc
+            .set_hidden_ops(if restore { Vec::new() } else { others });
+    }
 }

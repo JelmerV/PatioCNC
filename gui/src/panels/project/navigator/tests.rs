@@ -1,0 +1,151 @@
+use super::*;
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect};
+
+struct List {
+    app: App,
+    ctx: egui::Context,
+    time: f64,
+}
+
+impl List {
+    fn new() -> Self {
+        let mut file = patiocnc_core::load_project(include_str!(
+            "../../../../../tests/data/two_ops_toolchange.project.json"
+        ))
+        .unwrap();
+        let d = &mut file.data;
+        for i in 2..10 {
+            let mut op = d.ops[i % 2].clone();
+            op.id = d.new_operation_id();
+            d.ops.push(op);
+        }
+        d.act = None;
+        let mut app = App::new(None);
+        app.doc.replace(file, String::new());
+        app.ui.step = Step::Operations;
+        app.ui.show_left = true;
+        app.ui.show_right = true;
+        let mut list = Self {
+            app,
+            ctx: crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE),
+            time: 0.,
+        };
+        list.settle();
+        list
+    }
+    fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
+        self.time += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1354., 640.))),
+            time: Some(self.time),
+            events,
+            modifiers,
+            ..Default::default()
+        };
+        let _ = crate::headless::run_ui(&self.ctx, input, |ui| self.app.ui_frame(ui));
+    }
+    fn settle(&mut self) {
+        for _ in 0..4 {
+            self.frame(vec![], Modifiers::NONE);
+        }
+    }
+    fn rows(&self) -> (Vec<(OperationId, Rect)>, Rect) {
+        self.ctx
+            .data(|d| d.get_temp(egui::Id::unique("test_op_rows")))
+            .unwrap()
+    }
+    fn click(&mut self, index: usize, modifiers: Modifiers) {
+        let pos = self.rows().0[index].1.center();
+        self.frame(vec![Event::PointerMoved(pos)], modifiers);
+        for pressed in [true, false] {
+            self.frame(
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers,
+                }],
+                modifiers,
+            );
+        }
+        self.settle();
+    }
+}
+
+#[test]
+fn ten_operation_job_keeps_eight_whole_rows_visible_with_the_inspector_open() {
+    let mut list = List::new();
+    list.click(1, Modifiers::NONE);
+    assert_eq!(list.app.doc.data().act, Some(list.app.doc.data().ops[1].id));
+    assert!(list.app.ui.panel_visible(crate::frame::Side::Right));
+    let (rows, clip) = list.rows();
+    assert_eq!(rows.len(), 10);
+    assert!(
+        rows.iter().filter(|(_, r)| clip.contains_rect(*r)).count() >= 8,
+        "{clip:?} {rows:?}"
+    );
+    list.click(2, Modifiers::CTRL);
+    assert_eq!(list.app.ui.op_sel.len(), 2);
+    list.click(1, Modifiers::SHIFT);
+    assert_eq!(list.app.doc.data().act, Some(list.app.doc.data().ops[2].id));
+    list.click(2, Modifiers::NONE);
+    assert_eq!(list.app.doc.data().act, None);
+    assert!(list.app.ui.op_sel.is_empty());
+}
+
+#[test]
+fn alt_up_reorders_the_active_operation_and_undo_restores_the_job_order() {
+    let mut list = List::new();
+    let before: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+    list.click(1, Modifiers::NONE);
+    list.frame(
+        vec![Event::Key {
+            key: Key::ArrowUp,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::ALT,
+        }],
+        Modifiers::ALT,
+    );
+    list.settle();
+    assert_eq!(list.app.doc.data().ops[0].id, before[1]);
+    assert_eq!(list.app.doc.data().act, Some(before[1]));
+    list.app.do_undo();
+    assert_eq!(
+        list.app
+            .doc
+            .data()
+            .ops
+            .iter()
+            .map(|o| o.id)
+            .collect::<Vec<_>>(),
+        before
+    );
+}
+
+#[test]
+fn the_eye_changes_only_preview_visibility() {
+    let mut list = List::new();
+    let (id, rect) = list.rows().0[0];
+    let pos = egui::pos2(
+        rect.right() - crate::theme::button::MEDIUM / 2.,
+        rect.center().y,
+    );
+    list.frame(vec![Event::PointerMoved(pos)], Modifiers::NONE);
+    for pressed in [true, false] {
+        list.frame(
+            vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+            Modifiers::NONE,
+        );
+    }
+    list.settle();
+    assert!(list.app.doc.data().hidden_ops.contains(&id));
+    assert!(list.app.doc.data().act.is_none());
+    assert!(!list.app.doc.dirty());
+}

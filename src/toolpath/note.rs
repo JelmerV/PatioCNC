@@ -254,6 +254,16 @@ note_codes! {
     BoreHoleNotWider => "geometry.bore-hole-not-wider-than-tool", Geometry;
     /// Holes smaller than the tool.
     BoreHoleSmaller => "geometry.bore-hole-smaller-than-tool", Geometry;
+    /// A Chamfer needs a cone tool (V-bit, engraving bit or tapered ball nose).
+    ChamferNeedsCone => "tool.chamfer-needs-cone", Tool;
+    /// A Chamfer wider than the cone of its tool can cut.
+    ChamferTooWide => "tool.chamfer-too-wide", Tool;
+    /// A Chamfer's tip goes less deep than its automatic overrun: what limited it.
+    ChamferOverrunReduced => "operation.chamfer-overrun-reduced", Operation;
+    /// A Chamfer without overrun: the tip forms the lower edge of the chamfer.
+    ChamferTipEdge => "operation.chamfer-tip-edge", Operation;
+    /// How deep a Chamfer's tip goes and how far beyond the edge the tool reaches.
+    ChamferReach => "operation.chamfer-reach", Operation;
     /// Draw fill without closed shapes.
     DrawNoClosedShapes => "operation.draw-no-closed-shapes", Operation;
     /// The Draw fill would need too many lines.

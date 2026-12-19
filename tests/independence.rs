@@ -165,39 +165,43 @@ fn group_items(code: &str, open: usize) -> Vec<(usize, String)> {
     items
 }
 
-/// Every path in `code` (already through `code_only`) that starts `crate::` and goes on with one of `names`, directly or as an item
-/// of a `crate::{…}` group: (byte position, the name).
+/// Every path in `code` (already through `code_only`) that starts `crate::` or `super::` and goes on with one of `names`, directly or
+/// as an item of a `{…}` group: (byte position, the name). The facades are top-level modules, so `super::` is the crate root there.
 fn crate_paths(code: &str, names: &[String]) -> Vec<(usize, String)> {
     let mut out = Vec::new();
-    let mut from = 0;
-    while let Some(k) = code[from..].find("crate") {
-        let pos = from + k;
-        from = pos + 5;
-        if code[..pos].chars().next_back().is_some_and(ident)
-            || code[pos + 5..].chars().next().is_some_and(ident)
-        {
-            continue;
-        }
-        let rest = &code[pos + 5..];
-        let after = rest.trim_start();
-        let Some(after) = after.strip_prefix("::") else {
-            continue;
-        };
-        let lead = after.len() - after.trim_start().len();
-        let at = code.len() - after.len() + lead;
-        if code[at..].starts_with('{') {
-            out.extend(
-                group_items(code, at)
-                    .into_iter()
-                    .filter(|(_, n)| names.contains(n)),
-            );
-        } else {
-            let name: String = code[at..].chars().take_while(|&c| ident(c)).collect();
-            if names.contains(&name) {
-                out.push((at, name));
+    for prefix in ["crate", "super"] {
+        let len = prefix.len();
+        let mut from = 0;
+        while let Some(k) = code[from..].find(prefix) {
+            let pos = from + k;
+            from = pos + len;
+            if code[..pos].chars().next_back().is_some_and(ident)
+                || code[pos + len..].chars().next().is_some_and(ident)
+            {
+                continue;
+            }
+            let rest = &code[pos + len..];
+            let after = rest.trim_start();
+            let Some(after) = after.strip_prefix("::") else {
+                continue;
+            };
+            let lead = after.len() - after.trim_start().len();
+            let at = code.len() - after.len() + lead;
+            if code[at..].starts_with('{') {
+                out.extend(
+                    group_items(code, at)
+                        .into_iter()
+                        .filter(|(_, n)| names.contains(n)),
+                );
+            } else {
+                let name: String = code[at..].chars().take_while(|&c| ident(c)).collect();
+                if names.contains(&name) {
+                    out.push((at, name));
+                }
             }
         }
     }
+    out.sort_by_key(|(pos, _)| *pos);
     out
 }
 
@@ -454,6 +458,15 @@ fn the_lint_finds_a_path_into_the_generator_or_a_post() {
     assert_eq!(
         lines("use crate::toolpath::Move;\nfn f() { crate::post::x(); }"),
         [1, 2]
+    );
+    assert_eq!(
+        lines("use super::toolpath::Move;\nfn f() { super::{model, post}::x(); }"),
+        [1, 2],
+        "super:: is the crate root in a top-level facade"
+    );
+    assert_eq!(
+        lines("use super::*;\nfn f() { superpost::x(); }"),
+        [] as [usize; 0]
     );
 }
 

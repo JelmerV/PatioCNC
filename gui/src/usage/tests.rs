@@ -19,12 +19,13 @@ fn state_events() -> Vec<Event> {
         .collect()
 }
 
-/// What was recorded since the last call, without the frame histogram.
+/// What was recorded since the last call, without frame timing: the histogram, and a slow frame, which depends on how fast the
+/// machine running the tests is (a first frame on a loaded CI runner can take over 50 ms).
 fn events() -> Vec<Event> {
     take()
         .into_iter()
         .map(|s| s.event)
-        .filter(|e| !matches!(e, Event::Frames { .. }))
+        .filter(|e| !matches!(e, Event::Frames { .. } | Event::SlowFrame { .. }))
         .collect()
 }
 

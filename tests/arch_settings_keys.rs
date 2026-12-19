@@ -96,6 +96,8 @@ fn full(kind: OpKind, tools: &[String; 3], d: &ProjectData) -> OpParams {
         preset: Some("Rough cut".into()),
         layers: vec![LayerId::FIRST],
         flute: Some(Flute::default()),
+        side: Some("inside".into()),
+        overrun: Some(0.5),
     }
 }
 
@@ -138,7 +140,7 @@ fn every_serde_key_is_in_the_table_once() {
         .cloned()
         .collect();
     let table: Vec<&str> = WIRE_KEYS.iter().map(|w| w.key).collect();
-    assert_eq!(table.len(), 52);
+    assert_eq!(table.len(), 54);
     let unique: BTreeSet<&str> = table.iter().copied().collect();
     assert_eq!(unique.len(), table.len(), "a key is listed twice");
     assert_eq!(
@@ -171,6 +173,7 @@ fn listed(s: Setting) -> bool {
         S::DetailStepover | S::FluteProfile | S::FlutePattern => true,
         S::HelixCircle | S::HelixAngle | S::TabCount | S::TabWidth | S::TabHeight => true,
         S::HatchAngle | S::HatchGap => true,
+        S::ChamferSide | S::Overrun => true,
     }
 }
 
@@ -347,11 +350,12 @@ fn the_multi_operation_card_and_the_operation_card_disagree_on_these_kinds() {
     }
     use Field as F;
     use OpKind as K;
-    // M19 (Ext 7d): the multi-operation card offers what the operation card shows, except the depth of a relief, a photo and a
-    // drawing, which mean something else than a cut's depth
+    // M19 (Ext 7d): the multi-operation card offers what the operation card shows, except the depth of a chamfer (its width), a
+    // relief, a photo and a drawing, which mean something else than a cut's depth
     assert_eq!(
         only_card,
         [
+            (F::Depth, K::Chamfer),
             (F::Depth, K::Relief),
             (F::Depth, K::Photo),
             (F::Depth, K::Draw)
@@ -480,6 +484,13 @@ fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
         (
             K::Bore,
             with(&["flat", "helix", "leadR", "rest", "tabs", "tool2"]),
+        ),
+        (
+            K::Chamfer,
+            with(&[
+                "corners", "depth", "flat", "helix", "leadR", "overrun", "passD", "rest", "side",
+                "tabs", "tool", "tool2", "wLeave",
+            ]),
         ),
         (K::Inlay, with(&[])),
         (K::Plug, with(&[])),

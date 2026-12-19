@@ -782,6 +782,7 @@ fn every_operation_card_shows_help_on_labels_and_fields() {
         patiocnc_core::opkind::OpKind::VCarve,
         patiocnc_core::opkind::OpKind::Drill,
         patiocnc_core::opkind::OpKind::Bore,
+        patiocnc_core::opkind::OpKind::Chamfer,
         patiocnc_core::opkind::OpKind::Inlay,
         patiocnc_core::opkind::OpKind::Plug,
         patiocnc_core::opkind::OpKind::Draw,

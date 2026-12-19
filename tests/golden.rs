@@ -888,6 +888,14 @@ mod matrix {
                 posts: ALL,
             },
             Case {
+                slug: "opt-chamfer",
+                make: chamfer_edges,
+                opts: PLAIN,
+                units: METRIC,
+                arcs: NOARCS,
+                posts: ALL,
+            },
+            Case {
                 slug: "opt-vcarve-flat",
                 make: vcarve_flat,
                 opts: PLAIN,
@@ -1094,6 +1102,10 @@ mod matrix {
     #[test]
     fn golden_opt_bore() {
         check_case("opt-bore");
+    }
+    #[test]
+    fn golden_opt_chamfer() {
+        check_case("opt-chamfer");
     }
     #[test]
     fn golden_opt_vcarve_flat() {
@@ -1850,6 +1862,50 @@ mod matrix {
         }
         d.oid = 2;
         d.act = OperationId::from_wire(2);
+        d
+    }
+
+    /// Chamfers after the cuts that clear their sides, on a 100 x 60 x 6 mm stock: a 6 mm end mill pockets a 16 mm circle 4 mm deep
+    /// and cuts a 35 x 40 mm part out with tabs; a 90° V-bit then breaks the part's outside 1 mm wide (automatic overrun, 1 mm) and
+    /// the pocket's rim 0.8 mm wide (0.5 mm overrun, conventional).
+    fn chamfer_edges(_: Units) -> ProjectData {
+        use patiocnc_core::opkind::OpKind;
+        let mut d = blank();
+        d.stock.w = 100.0;
+        d.stock.h = 60.0;
+        d.stock.t = 6.0;
+        let mill = tool_id(&d, "6 mm flat end mill");
+        let vbit = tool_id(&d, "90° V-bit (6 mm)");
+        let op = |kind: OpKind, tool: &str, depth: f64| {
+            let mut p = shapes::default_op_params(tool);
+            p.kind = kind;
+            p.depth = depth;
+            p.tabs = false;
+            p
+        };
+        let pocket = op(OpKind::Pocket, &mill, 4.0);
+        let mut outline = op(OpKind::Outside, &mill, 6.2);
+        outline.tabs = true;
+        let edge = op(OpKind::Chamfer, &vbit, 1.0);
+        let mut rim = op(OpKind::Chamfer, &vbit, 0.8);
+        rim.side = Some("inside".into());
+        rim.overrun = Some(0.5);
+        rim.dir = "conv".into();
+        for (n, p) in [(1, pocket), (2, outline), (3, edge), (4, rim)] {
+            d.ops.push(Operation {
+                name: String::new(),
+                id: OperationId::from_wire(n).unwrap(),
+                p,
+            });
+        }
+        let mut hole = shapes::new_circle([25.0, 30.0], 8.0, OperationId::from_wire(1));
+        hole.ops.push(OperationId::from_wire(4).unwrap());
+        d.loops.push(hole);
+        let mut part = shapes::new_rect([55.0, 10.0], [90.0, 50.0], 0.0, OperationId::from_wire(2));
+        part.ops.push(OperationId::from_wire(3).unwrap());
+        d.loops.push(part);
+        d.oid = 4;
+        d.act = OperationId::from_wire(4);
         d
     }
 

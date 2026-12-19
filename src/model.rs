@@ -1193,6 +1193,13 @@ pub struct OpParams {
     /// (a smooth taper in and out). Kept when the kind changes, so switching back restores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flute: Option<crate::flute::Flute>,
+    /// Chamfer: which side of the shape is chamfered, `"inside"` (a hole, a cut-out, a pocket's rim); `None` = outside (a part).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<String>,
+    /// Chamfer: how much deeper than the chamfer the tip goes (mm), so the flank cuts the edge and the tip runs in the cleared
+    /// side; `None` = automatic (1 mm where the tool, the stock and the shape leave room).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overrun: Option<f64>,
 }
 
 /// How a Draw operation fills closed shapes: parallel lines (and a second set across them when `cross`).

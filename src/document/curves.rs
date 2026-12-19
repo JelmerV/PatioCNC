@@ -9,8 +9,19 @@ use crate::ids::ObjectId;
 use crate::model::native::{self, MAX_LOAD_POINTS};
 use crate::model::{LoopData, PartDef, ProjectData};
 
+/// What a shape's contour costs, read from the contour it holds without checking that its points still come from it: a
+/// check over every derived coordinate would run on every frame of a drag. A shape whose points were changed without its
+/// contour is counted until it is saved as a polyline, which can only refuse more.
 fn shape_cost(l: &LoopData) -> usize {
-    l.native().map_or(0, native::Native::cost)
+    l.cv.as_ref().map_or(0, native::Native::cost)
+}
+
+fn total(d: &ProjectData) -> usize {
+    d.loops
+        .iter()
+        .chain(d.parts.iter().flat_map(|p| p.loops.iter()))
+        .map(shape_cost)
+        .sum()
 }
 
 fn part_cost(p: &PartDef) -> usize {
@@ -32,7 +43,7 @@ pub(crate) fn check_points(d: &ProjectData, changes: &[Change]) -> Result<(), Ed
     if !adds {
         return Ok(());
     }
-    let before = native::points_cost(d);
+    let before = total(d);
     // each shape's and Part's cost as the batch leaves it, by id; the first write of an id replaces what it had
     let mut shapes: HashMap<ObjectId, (usize, usize)> = HashMap::new();
     let mut parts: HashMap<ObjectId, (usize, usize)> = HashMap::new();

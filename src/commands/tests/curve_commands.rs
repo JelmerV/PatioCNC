@@ -153,7 +153,7 @@ fn an_edit_past_the_point_budget_is_refused_and_changes_nothing() {
     // and so the project opens again
     let text = crate::save_project(d.file()).expect("saves");
     crate::load_project(&text).expect("opens");
-    // an edit that lowers the total still passes
+    // at the limit, an edit that brings curves but lowers the total still passes: a coil made a slot
     let first = d
         .data()
         .loops
@@ -161,7 +161,62 @@ fn an_edit_past_the_point_budget_is_refused_and_changes_nothing() {
         .find(|l| l.is_native())
         .expect("one")
         .id;
+    curves::set_contour(&mut d, first, slot(), false).expect("fewer points pass");
     curves::convert_to_polylines(&mut d, &[first].into_iter().collect()).expect("converts");
+}
+
+#[test]
+fn a_lossy_drag_is_noted_once_at_its_end_and_a_cancelled_one_not_at_all() {
+    let (mut d, id) = with_curve();
+    let sel: Selection = [id].into_iter().collect();
+    for dx in [100, 200, 300] {
+        edit_shapes(&mut d, None, &sel, true, |l| {
+            shapes::make_polygon(l);
+            l.pts[0] += dx;
+        })
+        .expect("frame");
+    }
+    d.end_continuous();
+    let note = d.take_follow_note().expect("a note");
+    assert!(note.contains("polyline"), "{note}");
+    assert!(d.take_follow_note().is_none(), "one shape, noted once");
+    d.undo(Scope::All).expect("undo");
+    assert!(shape(&d, id).is_native());
+
+    for dx in [100, 200] {
+        edit_shapes(&mut d, None, &sel, true, |l| {
+            shapes::make_polygon(l);
+            l.pts[0] += dx;
+        })
+        .expect("frame");
+    }
+    d.cancel_continuous();
+    assert!(shape(&d, id).is_native(), "cancelled: still a curve");
+    assert!(d.take_follow_note().is_none(), "nothing became a polyline");
+}
+
+#[test]
+fn converting_keeps_an_earlier_note_and_reversing_without_a_start_leaves_none() {
+    let (mut d, a) = with_curve();
+    let b = curves::add_contour(&mut d, slot()).expect("adds").value;
+    edit_shapes(&mut d, None, &[a].into_iter().collect(), false, |l| {
+        shapes::make_polygon(l);
+        l.pts[0] += 100;
+    })
+    .expect("lossy");
+    curves::convert_to_polylines(&mut d, &[b].into_iter().collect()).expect("converts");
+    let note = d
+        .take_follow_note()
+        .expect("the earlier edit is still reported");
+    assert!(
+        note.starts_with("A curved shape"),
+        "one shape, the lossy one: {note}"
+    );
+
+    let (mut d, id) = with_curve();
+    assert_eq!(shape(&d, id).start, None);
+    curves::reverse_curves(&mut d, &[id].into_iter().collect()).expect("reverses");
+    assert_eq!(shape(&d, id).start, None);
 }
 
 #[test]

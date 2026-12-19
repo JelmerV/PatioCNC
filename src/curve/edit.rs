@@ -1,7 +1,7 @@
 //! Node edits on a contour (native curves CV2a, increment 3): move a node or a handle, change a segment's kind, open or close.
 //! Each returns a new contour, checked with [`Contour::validate`], and leaves `self` as it is. Splitting and reversing are
 //! in `ops` (CV1b).
-use super::{arc_geom, Contour, CurveError, Pt, Seg};
+use super::{arc_geom, dist, Contour, CurveError, Pt, Seg, MIN_LEN_MM};
 
 /// The kind a segment can be changed to ([`Contour::with_kind`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,7 +36,7 @@ impl Contour {
         let from = self.node(n).ok_or(CurveError::NoSuchSeg)?;
         let d = sub(to, from);
         let mut c = self.clone();
-        let last = c.segs.len() - 1;
+        let last = c.segs.len().checked_sub(1).ok_or(CurveError::Empty)?;
         // the segment that ends at node n, and the one that starts there
         let ending = if n == 0 {
             c.closed.then_some(last)
@@ -106,12 +106,13 @@ impl Contour {
         Ok(c)
     }
 
-    /// The contour opened or closed. Closing an open contour whose end is not its start adds a line back to the start;
+    /// The contour opened or closed. Closing an open contour whose end is not at its start adds a line back to the start;
     /// opening keeps every segment, so the open contour ends where it starts until a node is moved.
     pub fn with_closed(&self, closed: bool) -> Result<Contour, CurveError> {
         let mut c = self.clone();
         if closed && !c.closed {
-            if c.end() != c.start {
+            // an end within MIN_LEN_MM of the start is moved onto it by `close`; a line that short would be degenerate
+            if dist(c.end(), c.start) > MIN_LEN_MM {
                 let start = c.start;
                 c.segs.push(Seg::Line { to: start });
             }

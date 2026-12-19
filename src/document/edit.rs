@@ -62,7 +62,7 @@ impl std::fmt::Display for EditError {
             Self::InvalidReference(what) => write!(f, "a broken reference ({what})"),
             Self::InvalidShapeCounter => write!(f, "a shape id above the id counter"),
             Self::TooManyCurvePoints => {
-                write!(f, "more curve points than a project can be opened with")
+                write!(f, "curves needing more points than a saved file can hold")
             }
             Self::FollowUp(e) => write!(
                 f,

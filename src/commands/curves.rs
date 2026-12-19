@@ -131,27 +131,22 @@ pub fn reverse_curves(
     sel: &Selection,
 ) -> Result<Outcome<usize>, CurveCommandError> {
     editable(doc, sel)?;
-    let mut n = 0;
-    let mut failed = None;
+    // every reversed shape is made first, so a failure changes nothing
+    let mut done = std::collections::HashMap::new();
+    for l in doc.data().loops.iter().filter(|l| sel.contains(&l.id)) {
+        let Some(nat) = l.native() else { continue };
+        let mut r = l.clone();
+        r.set_native(nat.contour().reversed().0, nat.error_bound())?;
+        r.start = r.start.map(|f| if f > 0.0 { 1.0 - f } else { 0.0 });
+        done.insert(l.id, r);
+    }
+    let n = done.len();
     let label = i18n::tr("Reverse curve");
     let o = super::edit_shapes(doc, Some(label), sel, false, |l| {
-        let Some((c, ce)) = l
-            .native()
-            .map(|n| (n.contour().reversed().0, n.error_bound()))
-        else {
-            return;
-        };
-        match l.set_native(c, ce) {
-            Ok(()) => {
-                l.start = l.start.map(|f| if f > 0.0 { 1.0 - f } else { 0.0 });
-                n += 1;
-            }
-            Err(e) => failed = Some(e),
+        if let Some(r) = done.get(&l.id) {
+            *l = r.clone();
         }
     })?;
-    if let Some(e) = failed {
-        return Err(e.into());
-    }
     Ok(Outcome {
         value: n,
         changed: o.changed,
@@ -167,6 +162,7 @@ pub fn convert_to_polylines(
 ) -> Result<Outcome<usize>, CurveCommandError> {
     editable(doc, sel)?;
     let mut n = 0;
+    let earlier = doc.lost_curve_count();
     let label = i18n::tr("Convert to polyline");
     let o = super::edit_shapes(doc, Some(label), sel, false, |l| {
         if l.is_native() {
@@ -175,7 +171,7 @@ pub fn convert_to_polylines(
         }
     })?;
     // the person asked for it: no note that curves became polylines
-    doc.forget_lost_curves();
+    doc.forget_lost_curves_from(earlier);
     Ok(Outcome {
         value: n,
         changed: o.changed,

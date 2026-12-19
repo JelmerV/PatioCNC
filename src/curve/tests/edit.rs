@@ -92,3 +92,15 @@ fn closing_adds_a_line_back_and_opening_keeps_every_segment() {
     assert!(!again.closed);
     assert_eq!(again.segs, closed.segs);
 }
+
+#[test]
+fn closing_an_end_a_hair_from_the_start_moves_it_on_and_an_empty_contour_is_refused() {
+    let open = Contour::new([0.0, 0.0])
+        .line([10.0, 0.0])
+        .line([10.0, 10.0])
+        .line([0.0, 1e-7]);
+    let closed = open.with_closed(true).expect("closes");
+    assert_eq!(closed.segs.len(), 3, "no degenerate line added");
+    assert_eq!(closed.end(), closed.start);
+    assert!(Contour::new([0.0, 0.0]).with_node(0, [1.0, 1.0]).is_err());
+}

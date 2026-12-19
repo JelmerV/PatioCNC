@@ -198,7 +198,7 @@ with CV2d on today's toolbar.
   back if needed, or opens keeping every segment; `arc_radius` reads a radius. Each result is validated.
 - **Commands (`commands::curves`).** `add_contour` adds a native shape on the active layer and selects it.
   `set_contour` replaces a shape's contour as one undo step, or as continuous frames of a drag that end in one step; it
-  keeps the bound `ce` and the start point's fraction of the perimeter. Manual tabs keep their place in the shape's box, as
+  keeps the bound `ce`, and moves a chosen start to the nearest point to where it was. Manual tabs keep their place in the shape's box, as
   for every shape. `reverse_curves` reverses native shapes and keeps their start where it was (fraction `f` becomes
   `1 − f`). `convert_to_polylines` drops the contour on purpose. All refuse a locked, linked, generated or Part-placed
   shape with its reason, and a polyline with `NotCurved`. Undo restores the whole shape record, contour included.
@@ -213,6 +213,19 @@ with CV2d on today's toolbar.
   `convert_to_polylines` gives no note.
 - **Review items carried from increment 2.** The derived-points cache counts a per-entry overhead and keeps keys at
   their exact size, so its 16 MB bound holds. The architecture page states how `ce` grows under a stretch.
+
+### From the increment 3 review
+
+- The budget reads each shape's contour cost without checking that its points still come from it, so a drag frame does
+  not hash every derived coordinate of the project; a shape whose points changed without its contour is counted until
+  saved, which can only refuse more.
+- `reverse_curves` makes every reversed shape before it applies any, so a failure changes nothing.
+- A gesture taken back because it could not be recorded leaves no polyline note; a cancelled gesture that had to be kept
+  keeps its note; converting on purpose forgets only its own shapes, so an earlier lossy step is still reported.
+- `with_closed` moves an end within `MIN_LEN_MM` of the start onto it instead of adding a degenerate line; `with_node`
+  refuses a contour without segments.
+- Tests: a lossy drag is noted once at its end and a cancelled one not at all; an earlier note survives a conversion;
+  reversing without a start leaves none; an edit that brings curves but lowers the total passes at the limit.
 
 ### Not in this increment
 

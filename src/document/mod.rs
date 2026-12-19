@@ -380,7 +380,7 @@ impl Document {
             self.working = None;
             // what followed is taken back with the gesture: nothing to say about it
             self.followed = None;
-            self.lost.clear();
+            let lost = std::mem::take(&mut self.lost);
             let mut sel = self.sel.clone();
             match gesture.cancel(&mut self.file.data, &mut sel) {
                 Ok((c, revised)) => {
@@ -395,6 +395,8 @@ impl Document {
                 Err(error) => {
                     match gesture.commit(&mut self.hist, &mut self.file.data, &self.sel) {
                         Ok(true) => {
+                            // the change stays, and so does what it turned into polylines
+                            self.lost = lost;
                             self.modified = true;
                             self.gesture_failure = Some(GestureFailure::Kept { error });
                         }
@@ -437,6 +439,8 @@ impl Document {
                         self.sel = sel;
                         self.bump();
                         self.modified = before_modified;
+                        // taken back: no shape became a polyline after all
+                        self.lost.clear();
                         self.gesture_failure = Some(GestureFailure::RolledBack { error });
                     }
                     Err(_) => self.strand_gesture(error),
@@ -617,10 +621,15 @@ impl Document {
         }
     }
 
-    /// Forgets which curved shapes the steps since the last note turned into polylines: for a command that converts them on
-    /// purpose (`commands::curves::convert_to_polylines`).
-    pub fn forget_lost_curves(&mut self) {
-        self.lost.clear();
+    /// How many curved shapes the steps since the last note turned into polylines.
+    pub fn lost_curve_count(&self) -> usize {
+        self.lost.len()
+    }
+
+    /// Forgets the curved shapes turned into polylines after the first `n` of them: for a command that converts them on
+    /// purpose (`commands::curves::convert_to_polylines`), so earlier steps are still reported.
+    pub fn forget_lost_curves_from(&mut self, n: usize) {
+        self.lost.truncate(n);
     }
 
     /// What the shapes that follow an edit said since the last call, if anything, and which curved shapes became polylines

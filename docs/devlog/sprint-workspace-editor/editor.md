@@ -103,3 +103,9 @@ Acceptance:  Fixed row from 680 to 1920, accessible overflow, docked tools and z
 Verify:      integration
 Evidence:    Pending.
 ```
+
+#241 targets main. The header overflow interaction and width/language checks passed on f642bdaf.
+32f5c458 docked the tools and e0df9ca4 moved scoped drawing history into Edit → History.
+The first focused run caught test discovery and mutable App helper lint failures.
+92958e72 uses the repository's tests.rs convention and an App method. The screenshot sweep adds
+empty Design, interactive rotation and drawing history. Check the PR for the tested head and final evidence.

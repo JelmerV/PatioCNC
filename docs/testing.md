@@ -238,7 +238,15 @@ On the machine: put no paper under the pen for the first run, start, and watch t
 
 ## Drawing and workspace regression walkthrough
 
-After `cargo test --workspace`, build the GUI and open `tests/data/two_ops_toolchange.project.json`.
+After `cargo test --workspace`, build the GUI. Start at 1354×640 with an empty project.
+Open Draw, Import and Sample projects in turn. Press Esc to dismiss each menu.
+Choose Rectangle from Draw. The entry actions should disappear, the column should highlight Rectangle
+and its corner radius should be accessible above the drawing. Drag on the stock, press V and select the rectangle.
+Compare the inspector and handles with the selection count. Narrow the window to 680, open the context
+overflow and try the remaining actions. Check that Fit and the zoom menu stay on the same row.
+Edit points with N, leave with Esc, then check Edit → History… → Drawing and global Ctrl+Z separately.
+
+Open `tests/data/two_ops_toolchange.project.json` for the rest of the walkthrough.
 
 1. Drag a rectangle or ellipse while holding Alt: the start stays at its centre. Add Shift for a square/circle. Release in each drag direction and compare the finished shape with its preview.
 2. In Preferences, set Length step to `0.1`. Click a length field's small up/down arrows; it changes by exactly 0.1 mm. Dragging or scrolling over the number must not change it. Click the number to type, and check Tab/Shift+Tab.

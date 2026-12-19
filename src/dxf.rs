@@ -610,7 +610,7 @@ pub fn import_with(data: &[u8], keep_curves: bool) -> Result<Imported, String> {
 
 /// The refusal of a drawing whose kept curves need more points than a project can hold (the maintainer's point budget
 /// rule of 19 December): refused whole, so which curves are kept never depends on their order in the file.
-fn too_many() -> String {
+pub(crate) fn too_many() -> String {
     tr("The drawing's curves need more points than a project can hold. Import it without keeping curves.").into()
 }
 

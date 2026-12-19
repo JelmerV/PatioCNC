@@ -17,9 +17,11 @@ where its points are, a chain closed where its ends meet.
 - **LINE, ARC, LWPOLYLINE and POLYLINE bulges:** lines and arcs, exact. An arc is cut into pieces of at most half a
   turn. A bulge too flat for an arc becomes a line, off by at most its sagitta, which is added to the shape's bound
   `ce`. An arc whose circle leaves the range (its centre is written as I/J) once mapped to millimetres becomes a line
-  too when its sagitta is within 0.001 mm; a more curved one keeps the shape a polyline. The contour is validated only
-  in millimetres, after the units and any block scale: a drawing in micrometres keeps an arc whose circle is out of
-  range in its own numbers but not in millimetres.
+  too when its sagitta is within 0.001 mm; a more curved one keeps the shape a polyline. The contour is validated in
+  millimetres, after the units and any block scale: a drawing in micrometres keeps an arc whose circle is out of range
+  in its own numbers but not in millimetres. Under an uneven block scale the arcs become cubics first, and
+  `arc_to_cubics` checks each source arc in the drawing's units, so there such an arc keeps the shape a polyline (safe;
+  corrected after the CV2b review, in CV2c).
 - **CIRCLE:** under a uniform transform it stays the drawn-circle shape it was. Under an uneven block scale it becomes
   native: two half circles mapped as below.
 - **ELLIPSE:** the unit circle's arc mapped onto the major axis and `ratio` times its perpendicular. Arcs become cubics

@@ -44,7 +44,7 @@ pub static FORMATS: &[Importer] = &[
         extensions: &["svg", "svgz"],
         filter: Some(n_("SVG drawing")),
         probe: None,
-        decode: |b, _| crate::svg::import(&gunzip(b)?).map(Artifact::Drawing),
+        decode: |b, o| crate::svg::import_with(&gunzip(b)?, o.keep_curves).map(Artifact::Drawing),
     },
     Importer {
         id: "dxf",

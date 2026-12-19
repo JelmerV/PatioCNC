@@ -1,0 +1,80 @@
+# Native curves, CV2c: SVG native import
+
+[Package contract](../../plans/native-curves-work.md#cv2c--svg-native-import). Built on CV2b (#244). Like the DXF import,
+the curve-keeping SVG import is opt-in until CV4b ([Recorded decisions](../../plans/native-curves.md#recorded-decisions)):
+`svg::import` and every importer call without options read files exactly as before; `svg::import_with(data, true)` and
+`imports::Options { keep_curves: true }` keep curves. The GUI setting comes with the GUI packages.
+
+## What usvg hands over
+
+usvg resolves units, styles, `use`, transforms and text (to glyph outlines) and gives each path as lines, quadratics
+and cubics in f32 pixels, with the transform beside it. It has already turned every arc (path `A` commands, `circle`,
+`ellipse`, rounded `rect`) into cubics with kurbo's `Arc::to_cubic_beziers(0.1)`, in the path's own user units, before
+the viewBox and outer transforms. Each piece is at most a quarter turn, and for a circular arc it is the standard cubic
+(handles 4/3·tan(φ/4)·r).
+
+## What it keeps
+
+The polyline walk is unchanged and still makes every path's points (one loop per subpath, closed by `Z` or by ending
+where it starts, a round outline still becoming a circle of the app). With the option, `svg::native` reads the same
+path again, before its transform, and maps each point to millimetres in f64 with the composed transform. The
+subpaths are matched one for one with the flushes of the polyline walk. If the two readings ever disagree, the path
+keeps its polylines and is named.
+
+- **Lines and cubics:** kept as drawn. **Quadratics:** raised exactly to cubics.
+- **Arcs:** when the path's source has arcs, a cubic that is the standard cubic of a circular arc of at most a quarter
+  turn becomes that arc again (`as_arc`, with the f32 rounding as its tolerance). When the source has no cubics of its
+  own (no C/S/Q/T command, no text), the file meant the arc, and it is exact up to rounding. Otherwise the file may
+  have meant the cubic, and the arc's distance from its standard cubic (`arc_cubic_rel_err`, twice the exact maximum)
+  goes into the bound.
+- **Ellipses, and arcs under an uneven transform:** they stay cubics, and the path's bound includes kurbo's tolerance,
+  doubled, times the transform's largest stretch. It is applied in the path's own units, so on a page whose user unit
+  is a millimetre the bound is 0.2 mm. That is what usvg's reading costs, and the polylines carry the same error. A
+  better bound needs the ellipse itself from the source and is left to CV4b's review.
+- **Circles:** a round outline stays the circle of the app it already was (Bore and Drill know it). Native shapes carry
+  no circle hint until CV2d.
+- **Which source:** `Sources::scan` reads the file once more with roxmltree. A path whose id names exactly one shape
+  element (`path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`; usvg keeps the id, and Inkscape names
+  every element) is judged by that element's own arcs and cubics. Any other path is judged by the whole file. A
+  rectangle counts as rounded when `rx` or `ry` is set, appears in its `style`, or the file has a style sheet. A file
+  that is not readable as text is assumed to have both.
+
+## The bound
+
+A shape's `ce` is the moves the builder made to join it (summed), plus the largest error of any one segment: its f32
+rounding (2^-21 of the magnitude, room for usvg composing the transforms), its arc snap and usvg's approximation. The
+segments are disjoint pieces of the shape, so a point is off by its own segment's error plus the moves. Rounding is in
+`ce` but is not reported. The warning counts shapes whose bound beyond rounding reaches 0.0001 mm, and names the
+largest.
+
+## Shared with CV2b
+
+The contour builder moved from `dxf::native` to `curve::Builder` (with `NOISE_MM`), unchanged, and now returns
+`CurveError`. `dxf::too_many` gives both imports the same refusal: an import whose kept curves would take more than
+`MAX_LOAD_POINTS` derived points is refused as soon as the total passes it, and nothing more is derived.
+
+From the CV2b review (carried here):
+
+- The micrometre range test used a bulge whose reach equalled `MAX_ABS_MM`, so rounding decided it. It now reaches half
+  the range.
+- The CV2b devlog said every contour is validated only in millimetres. Under an uneven block scale `arc_to_cubics`
+  checks the source arc in drawing units, and the devlog now says so.
+
+## Tests
+
+`src/svg/tests/native_import.rs`, plus the existing SVG tests (moved to `src/svg/tests.rs`, unchanged):
+
+- off by default, and the option through the registry, gzipped too;
+- cubic, line and quadratic kept as drawn;
+- a path arc and a rounded rectangle back as arcs, centre and radius checked;
+- a circle stays the app's circle;
+- the snap bound in a file with its own cubics, and none when every element is named;
+- the ellipse bound;
+- transforms and viewBox in double precision;
+- polylines, closure and layers the same as the plain import;
+- text;
+- out-of-range coordinates, which stay a polyline and are named;
+- broken files, which give the same error;
+- the budget refusal;
+- the source scan;
+- `as_arc` on the standard cubic, the reversed arc, a moved handle and a half turn.

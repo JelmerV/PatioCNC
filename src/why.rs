@@ -273,6 +273,10 @@ pub fn compatible_cutter(d: &ProjectData, kind: OpKind) -> Reason {
         (!d.tools.iter().any(|t| kind.tool_fits(t))).then_some(n_(
             "Choose a compatible cutter: Bore needs a flat end mill, add one to the tool library",
         ))
+    } else if kind == OpKind::Chamfer {
+        (!d.tools.iter().any(|t| kind.tool_fits(t))).then_some(n_(
+            "Choose a compatible cutter: Chamfer needs a V-bit, add one to the tool library",
+        ))
     } else {
         d.tools.iter().all(pen).then_some(n_(
             "Choose a compatible cutter: the tool list has only pens, add an end mill or a V-bit",

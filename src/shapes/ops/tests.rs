@@ -3,6 +3,8 @@ use crate::shapes::*;
 use crate::{generate, load_project, save_project, Units};
 use std::f64::consts::PI;
 
+mod tabs;
+
 #[test]
 fn mirroring_a_selection_flips_it_about_its_own_centre() {
     let mut loops = vec![

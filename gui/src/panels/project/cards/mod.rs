@@ -16,6 +16,7 @@ use super::{dflt, rec};
 
 mod advanced;
 mod bore;
+mod chamfer;
 mod feeds;
 mod picture_relief;
 mod rows;
@@ -202,6 +203,8 @@ pub(super) fn show_card_body(
             tw_of(ui, tr("Flat depth")).max(tw_of(ui, tr("Clear with")))
         } else if opkind::shows(p.kind, Setting::BoreAngle, p) {
             tw_of(ui, tr("Helix angle"))
+        } else if opkind::shows(p.kind, Setting::Overrun, p) {
+            tw_of(ui, tr("Deeper by"))
         } else {
             0.0
         });
@@ -238,12 +241,14 @@ pub(super) fn show_card_body(
             (changed, open_tools) = (out.changed, out.open_tools);
         } else if opkind::shows(k, Setting::Lift, p) {
             changed |= rows::pen_depth_rows(ui, id, p, l1);
+        } else if opkind::shows(k, Setting::Overrun, p) {
+            changed |= chamfer::depth_rows(ui, id, p, tools, stock_t, adv, l1);
         } else if opkind::shows(k, Setting::PassDepth, p) {
             changed |= rows::depth_rows(ui, id, p, tools, stock_t, l1);
         }
         changed |= rows::flat_rows(ui, id, p, tools, l1);
         changed |= rows::finish_steps(ui, id, p, tools, l1);
-        if p.depth > stock_t + 1e-6 && !k.is_pen() {
+        if p.depth > stock_t + 1e-6 && !k.is_pen() && !opkind::shows(k, Setting::Overrun, p) {
             let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
             crate::checkui::warn_line(ui, col, &tr_f("Depth is more than the stock thickness ({t} mm): the cutter would go through into the spoilboard.", &[("t", &stock_t)]));
         }
@@ -265,6 +270,9 @@ pub(super) fn show_card_body(
         changed |= rows::fit_row(ui, id, p, l1);
         if opkind::shows(k, Setting::BoreAngle, p) {
             changed |= bore::angle_row(ui, id, p, l1);
+        }
+        if opkind::shows(k, Setting::ChamferSide, p) {
+            changed |= chamfer::side_row(ui, id, p, l1);
         }
         if opkind::shows(k, Setting::FluteProfile, p) {
             rec(Setting::FluteProfile);

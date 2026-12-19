@@ -39,6 +39,9 @@ pub enum OpKind {
     Drill,
     /// Bores a circle to size with a cutter smaller than the hole: a helix down, then rings out to the wall.
     Bore,
+    /// Breaks the edge of a shape with a cone tool: the profile of the edge, offset away from the material and deeper where there
+    /// is room (`toolpath::strategy::chamfer`).
+    Chamfer,
     /// The pocket of an inlay.
     Inlay,
     /// The plug of an inlay.
@@ -55,7 +58,7 @@ pub enum OpKind {
 
 impl OpKind {
     /// Every kind, in the order of the lists the user sees.
-    pub const ALL: [OpKind; 13] = [
+    pub const ALL: [OpKind; 14] = [
         OpKind::Outside,
         OpKind::Inside,
         OpKind::Online,
@@ -64,6 +67,7 @@ impl OpKind {
         OpKind::Flute,
         OpKind::Drill,
         OpKind::Bore,
+        OpKind::Chamfer,
         OpKind::Inlay,
         OpKind::Plug,
         OpKind::Relief,
@@ -81,6 +85,7 @@ impl OpKind {
             OpKind::VCarve => "vcarve",
             OpKind::Drill => "drill",
             OpKind::Bore => "bore",
+            OpKind::Chamfer => "chamfer",
             OpKind::Inlay => "inlay",
             OpKind::Plug => "plug",
             OpKind::Relief => "relief",
@@ -105,6 +110,7 @@ impl OpKind {
             OpKind::VCarve => n_("V-carve"),
             OpKind::Drill => n_("Drill"),
             OpKind::Bore => n_("Bore (helical)"),
+            OpKind::Chamfer => n_("Chamfer"),
             OpKind::Inlay => n_("Inlay pocket"),
             OpKind::Plug => n_("Inlay plug"),
             OpKind::Relief => n_("3D relief"),
@@ -144,6 +150,7 @@ impl OpKind {
                 OpKind::VCarve => &OpKind::VCarve,
                 OpKind::Drill => &OpKind::Drill,
                 OpKind::Bore => &OpKind::Bore,
+                OpKind::Chamfer => &OpKind::Chamfer,
                 OpKind::Inlay => &OpKind::Inlay,
                 OpKind::Plug => &OpKind::Plug,
                 OpKind::Relief => &OpKind::Relief,
@@ -184,11 +191,13 @@ impl OpKind {
     }
 
     /// Whether `tool` may be the operation's (main) tool: a pen for Draw and only there; a V-bit, engraving bit or tapered ball nose
-    /// for a photo V-carve; a flat or bull nose end mill for Bore.
+    /// for a photo V-carve and a Chamfer (only the flank of a cone cuts the chamfer); a flat or bull nose end mill for Bore.
     pub fn tool_fits(self, tool: &Tool) -> bool {
         match self {
             OpKind::Draw => tool.shape == "pen",
-            OpKind::Photo => matches!(tool.shape.as_str(), "vbit" | "engrave" | "taper"),
+            OpKind::Photo | OpKind::Chamfer => {
+                matches!(tool.shape.as_str(), "vbit" | "engrave" | "taper")
+            }
             // the hole comes out to size only with a cutter that is its full diameter at the tip
             OpKind::Bore => matches!(tool.shape.as_str(), "flat" | "bull"),
             _ => tool.shape != "pen",
@@ -370,6 +379,10 @@ pub enum Setting {
     PassDepth,
     /// Bore: the steepest angle of the helix down (`OpParams.helix_a`).
     BoreAngle,
+    /// Chamfer: the side of the shape it breaks, outside or inside (`OpParams.side`).
+    ChamferSide,
+    /// Chamfer: how much deeper the tip goes than the chamfer, or automatic (`OpParams.overrun`).
+    Overrun,
     /// Draw: pen up height.
     Lift,
     /// Draw: how many times the drawing is gone over.
@@ -458,7 +471,7 @@ pub enum Setting {
 
 impl Setting {
     /// The rows of a card (every setting but the fields within a row).
-    pub const ROWS: [Setting; 48] = [
+    pub const ROWS: [Setting; 50] = [
         Setting::Shapes,
         Setting::Layers,
         Setting::Preset,
@@ -472,6 +485,8 @@ impl Setting {
         Setting::Depth,
         Setting::PassDepth,
         Setting::BoreAngle,
+        Setting::ChamferSide,
+        Setting::Overrun,
         Setting::Lift,
         Setting::Repeat,
         Setting::Dwell,
@@ -555,13 +570,14 @@ pub fn shows(kind: OpKind, s: Setting, p: &OpParams) -> bool {
         S::Tool => !kind.is_relief() || !p.f_off,
         S::Ramp => matches!(
             kind,
-            K::Outside | K::Inside | K::Online | K::Pocket | K::Inlay | K::Plug
+            K::Outside | K::Inside | K::Online | K::Pocket | K::Inlay | K::Plug | K::Chamfer
         ),
         S::Rest => kind == K::Pocket || (kind == K::Relief && !p.f_off),
         S::Corners | S::WallLeave | S::Helix | S::CornerSlow => walls(kind),
         S::FinishPass => walls(kind) && p.w_leave.is_some(),
         S::PassDepth => !matches!(kind, K::Draw | K::Photo) && (kind != K::Relief || !p.r_off),
         S::BoreAngle => kind == K::Bore,
+        S::ChamferSide | S::Overrun => kind == K::Chamfer,
         S::Lift | S::Repeat | S::Dwell | S::Join | S::Hatch => kind == K::Draw,
         S::HatchLines => kind == K::Draw && p.hatch.is_some(),
         S::Tool2 => {
@@ -659,7 +675,8 @@ pub fn group(kind: OpKind, s: Setting) -> Group {
         | S::Custom2
         | S::FlatStock
         | S::FlatCusp
-        | S::FlutePattern => Group::Advanced,
+        | S::FlutePattern
+        | S::Overrun => Group::Advanced,
         _ => Group::Basic,
     }
 }
@@ -674,6 +691,7 @@ pub fn is_on(s: Setting, p: &OpParams) -> bool {
         S::CornerSlow => p.cslow.is_some(),
         S::Lead => p.lead.is_some(),
         S::Air => p.air,
+        S::Overrun => p.overrun.is_some(),
         S::Pause => p.pause.is_some(),
         S::Custom | S::Custom2 => p.custom.is_some() || p.custom2.is_some(),
         S::FlatStock => p.vcarve_wall_stock() > 0.0,
@@ -709,6 +727,7 @@ pub fn advanced_on(p: &OpParams, tools: &[Tool]) -> usize {
         clearing_tool(p, tools).is_some() && p.vcarve_wall_stock() > 0.0,
         visible(K::VCarve, S::FlatCusp, p, tools) && p.vcarve_floor_cusp().is_some(),
         p.kind == K::Flute && is_on(S::FlutePattern, p),
+        p.kind == K::Chamfer && p.overrun.is_some(),
     ]
     .iter()
     .filter(|b| **b)
@@ -721,6 +740,8 @@ pub fn range(kind: OpKind, s: Setting) -> (f64, f64) {
     match s {
         S::Depth => match kind {
             K::Photo => (0.05, 50.0),
+            // a chamfer's width on the top face
+            K::Chamfer => (0.05, 50.0),
             K::Draw => (0.0, 20.0),
             _ => (0.01, 1000.0),
         },
@@ -730,6 +751,7 @@ pub fn range(kind: OpKind, s: Setting) -> (f64, f64) {
         S::FlatCusp => (0.005, 1.0),
         S::FinishPass => (0.1, 1000.0),
         S::WallLeave | S::Fit => (0.0, 2.0),
+        S::Overrun => (0.0, MAX_OVERRUN),
         S::Lift => (0.1, 50.0),
         S::Repeat => (1.0, 20.0),
         S::Dwell => (0.0, 30.0),
@@ -763,6 +785,7 @@ pub fn default(kind: OpKind, s: Setting) -> Option<f64> {
         S::CornerSlow => 60.0,
         S::HelixCircle => 100.0,
         S::HelixAngle | S::BoreAngle => 3.0,
+        S::Overrun => AUTO_OVERRUN,
         S::Adaptive => 12.0,
         S::Trochoidal => 20.0,
         S::TabCount => 4.0,
@@ -785,6 +808,16 @@ pub fn default(kind: OpKind, s: Setting) -> Option<f64> {
     })
 }
 
+/// How much deeper than its chamfer a Chamfer's tip goes when its overrun is automatic, at most (mm).
+pub const AUTO_OVERRUN: f64 = 1.0;
+/// The most a Chamfer's overrun may be set to (mm).
+pub const MAX_OVERRUN: f64 = 2.0;
+
+/// Whether a Chamfer breaks the inside of its shapes (`OpParams.side` is `"inside"`); any other value is the outside.
+pub fn chamfer_inside(p: &OpParams) -> bool {
+    p.side.as_deref() == Some("inside")
+}
+
 /// The radius a lead-in arc gets when it is turned on: the tool's diameter (3 mm without a tool), at least 1 mm.
 pub fn default_lead(tool_dia: Option<f64>) -> f64 {
     tool_dia.unwrap_or(3.0).max(1.0)
@@ -805,6 +838,9 @@ pub fn label(kind: OpKind, s: Setting) -> Option<&'static str> {
         (S::PassDepth, K::Drill) => n_("Peck"),
         (S::PassDepth, _) => n_("Pass"),
         (S::BoreAngle, _) => n_("Helix angle"),
+        (S::Depth, K::Chamfer) => n_("Width"),
+        (S::ChamferSide, _) => n_("Side"),
+        (S::Overrun, _) => n_("Deeper by"),
         (S::Air, K::Draw) => n_("Air run (pen 10 mm above the paper)"),
         (S::Air, _) => n_("Air cut (run without cutting)"),
         _ => return None,
@@ -822,6 +858,9 @@ pub fn tip(kind: OpKind, s: Setting) -> Option<&'static str> {
         (S::Tool2, K::Inlay) => n_("Flat end mill that clears the pocket floor"),
         (S::Tool2, K::Relief) => n_("Flat end mill that removes the bulk before the finishing pass (leave empty to finish only)"),
         (S::Tool2, _) => n_("Flat end mill that cuts the plug out of the stock"),
+        (S::Depth, K::Chamfer) => n_("How far the chamfer reaches in from the edge on the top face. Its depth follows from the bit's angle (the same as the width for a 90° V-bit)"),
+        (S::ChamferSide, _) => n_("Outside breaks the edge of a part; inside breaks the edge of a hole, a cut-out or a pocket"),
+        (S::Overrun, _) => n_("The tip goes this much deeper than the chamfer and the same distance further from the material, so the flank of the bit cuts the edge cleanly. Off: as deep as the bit, the stock and the shape allow, up to 1 mm. The cut that clears that side should run before the Chamfer"),
         (S::BoreAngle, _) => n_("How steeply the tool spirals down into the hole. A lower angle is gentler on the cutter and takes more turns; one turn never goes down more than the pass depth"),
         (S::PassDepth, K::Drill) => n_("Depth of one peck: the drill goes this deep, lifts to clear the chips and goes in again until the full depth is reached"),
         (S::PassDepth, _) => n_("Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached"),

@@ -801,7 +801,7 @@ mod layout_tests {
     use patiocnc_core::model::{Clamp, Operation};
 
     /// Every kind of operation, the Inlay plug included.
-    const KINDS: [patiocnc_core::opkind::OpKind; 13] = patiocnc_core::opkind::OpKind::ALL;
+    const KINDS: [patiocnc_core::opkind::OpKind; 14] = patiocnc_core::opkind::OpKind::ALL;
 
     /// Runs a few frames (layouts settle over two) and returns the panel and content widths of the last one.
     fn widths(ctx: &egui::Context, app: &mut App) -> [f32; 4] {

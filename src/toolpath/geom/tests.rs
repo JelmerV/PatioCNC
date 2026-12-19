@@ -41,7 +41,7 @@ fn legacy_kernel_is_the_old_offset() {
             thin: S * 0.02
         }
     );
-    assert_eq!(k.off(&square(), 3.0 * S), off(&square(), 3.0 * S));
+    assert_eq!(k.off(&square(), 3.0 * S), clean_paths(&off_raw(&square(), 3.0 * S)));
     assert_eq!(k.off_raw(&square(), -3.0 * S), off_raw(&square(), -3.0 * S));
     assert_eq!(
         k.clean(&off_raw(&square(), 3.0 * S)),

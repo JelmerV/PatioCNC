@@ -52,7 +52,9 @@ into the island. A legacy drawn circle stores points 0.0006 mm apart, so it only
   walls the reading's bound with the µm rounding (≤ 0.0012 mm), plus that rounding for the units and bit: half a step in X
   and Y together (√2 · q) and half a step in Z, which moves a cone's edge `tan(half angle)` times as far (q · tn). q is
   0.0005 mm in mm and 0.00127 mm in inch (3 and 4 decimals). So a 90° bit keeps 0.0024 mm in mm and 0.0043 mm in inch, and
-  a 150° bit in inch 0.0077 mm (`Boundary::with_margin`, threaded through `medial::graphs`). A strategy does not see the
+  a 150° bit in inch 0.0077 mm (`Boundary::with_margin`, threaded through `medial::graphs`). The margin holds at the sampled
+  points; moves between samples are checked against the walls without it, so chords and simplification can spend part of it.
+  A tipped cone takes the cone's slope, though near its tip sphere a step of Z moves its edge further. A strategy does not see the
   post, so q is the units' standard precision, which every built-in post writes. A custom post writing fewer decimals rounds
   further, but CV3b's post check holds its X and Y rounding to the post share of the job accuracy, so the cut still stays
   within that accuracy. A bit that is not a cone (ball, arc) keeps the fixed margin on top of the bound, since its wall's
@@ -78,7 +80,8 @@ Candidate against the baseline above (arcs on and off alike for the V-carve):
 
 The excess is the margin (0.0024 mm, inch 0.0043) plus the medial path's own chords. The gouge, at most 0.0015 mm, is the
 oracle's reading of the rounded text: the margin covers the rounding of each coordinate on its own, but the oracle reads a
-cone between written points too. Every row's gouge and excess is within 0.02 mm. The native ring program is longer (255
+cone between written points too, and the path's chords and simplification spend part of the margin between samples.
+Every row's gouge and excess is within 0.02 mm. The native ring program is longer (255
 lines against 178): its path follows the finer region. With the bound alone as margin (this PR before review cycle 1) the
 excess was 0.0043 / 0.0053 (leaf) and 0.0029 / 0.0039 (ring), but the gouge of a 150° bit in inch reached 0.0050 mm, past the
 post share.
@@ -116,8 +119,8 @@ and exported in mm (`a_native_cut_the_post_cannot_round_within_its_share_is_refu
 - **Drill, Bore:** a native circle's exact centre and radius (`Contour::circle`).
 - **Flute:** follows the shape's points, read at the motion share; within the budget, no arcs restored.
 - **Relief, Photo:** read no shapes.
-- **Not changed, within the job accuracy:** a V-carve's flat clearing layers and the offset paths of a non-sharp V-carve
-  tool still offset the (finer) region with the legacy 0.01 mm joins. The existing V-carve floor and clearing tests
+- **Not changed:** a V-carve's flat clearing layers and the offset paths of a tipped V-carve tool still offset the (finer)
+  region with the legacy 0.01 mm joins. The offset paths are not within the job accuracy (see the known items). The existing V-carve floor and clearing tests
   (`tests/vcarve_optimization.rs` and the `vcarve` unit tests) still pass.
 
 ## Known items
@@ -127,6 +130,26 @@ and exported in mm (`a_native_cut_the_post_cannot_round_within_its_share_is_refu
   here alike; native 0.0253 / 0.0261 on the parent `bc8bb39`, 0.0190 / 0.0211 here. It predates CV3d, which narrows it. The
   maintainer recorded it for CV4b's accuracy and regression review (19 December); until then the test prints the rows and
   holds them to 0.025 mm so that it cannot grow unnoticed.
+- **A wide bit in inch** (review cycle 2, `vcarve_with_a_wide_bit`, 150°, arcs off). At 150° a step of Z moves the cone's
+  edge 3.7 times as far, so in inch the rounding margin is 0.0077 mm, its rounding part (0.0065) more than the post share.
+  The native leaf in inch leaves its wall 0.0204 mm away (mm 0.0148; today's import 0.0179 / 0.0188); the native ring
+  0.0077 / 0.0172. The margin adds to about 0.013 mm of the path's own simplification along the leaf's flanks; capping the
+  rounding part at the post share does not change it (0.0204), at 0.004 mm it gives 0.0184. With the bound alone as margin
+  the leaf was 0.0159 but its gouge 0.0043 mm, which the rounding margin brings to 0.0002 (the test holds the native gouge to
+  0.001, so it fails if the margin is the bound alone). The maintainer kept the rounding margin and recorded this for CV4b,
+  to tighten the path's simplification for native regions (19 December); the native rows are held to 0.021 until then.
+- **A tipped V-bit** (review cycle 2, `vcarve_ring_with_a_tipped_bit_known_item`, ring, arcs off, excess mm / inch). A bit
+  with a tip sphere is cut along offset paths, which predate CV3d:
+
+  | Bit | Today's import | Native |
+  |---|---|---|
+  | 90°, tip 0.25 | 0.0217 / 0.0222 | 0.0202 / 0.0222 |
+  | 150°, tip 0.1 | 0.0209 / 0.0200 | 0.0202 / 0.0224 |
+
+  No gouge. The native 150° row in inch is worse than today's import. The maintainer recorded this for CV4b (19 December);
+  the rows are held to 0.023 mm until then.
+- **The inlay plug** follows the same kernel offsets as the pocket, but the oracle measures only the pocket; the plan's
+  inlay/plug gap stays unmeasured.
 - **A silent fallback:** an operation with any legacy shape, or a curve past `MAX_SHAPE_POINTS` at `READ_MM`, is cut from
   the shapes' points with the fixed margin, without a note.
 - **Cost:** the reading at `READ_MM` is about three times the points of the motion share, limited per shape, not per
@@ -135,7 +158,7 @@ and exported in mm (`a_native_cut_the_post_cannot_round_within_its_share_is_refu
 ## Tests
 
 - `tests/curve_vcarve.rs`: every V-carve and inlay row within 0.02 mm; the native V-carve rows within the approved
-  thresholds; the refusal; the flat-depth known item. On the parent the ring thresholds, the native inlay ring and the
+  thresholds; the refusal; the flat-depth, wide-bit and tipped-bit rows. The oracle's cone takes the bit's tip sphere. On the parent the ring thresholds, the native inlay ring and the
   flat-depth known item fail.
 - `vcarve::native::tests`: the reading's bound and points, legacy and mixed regions keep the fixed margin, cancellation, and
   the rounding margin for mm, inch, a wider cone and a bit that is not a cone.

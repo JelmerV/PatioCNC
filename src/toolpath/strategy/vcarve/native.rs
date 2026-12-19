@@ -1,8 +1,8 @@
 //! CV3d: a V-carve of native shapes. A legacy shape's points are all the V-carve knows of it, so the cone keeps a fixed
 //! [`MARGIN`](super::medial::MARGIN) from them, which also covers the post's rounding. A native shape is read again, finer than
 //! its motion share ([`READ_MM`]), and the cone keeps that reading's own bound from it plus the rounding of the final text
-//! ([`margin`]): the region then stands within about a micrometre and a half of the drawn curves, and rounding cannot push
-//! the bit into a wall. An inlay reads its native shapes the same way, so its pocket and plug follow the drawn
+//! ([`margin`]): the region then stands within about a micrometre and a half of the drawn curves, and the rounding of a sampled
+//! point cannot push the bit into a wall. An inlay reads its native shapes the same way, so its pocket and plug follow the drawn
 //! curves rather than their coarser points.
 use super::super::super::input::Contour;
 use super::super::super::oppath::{Cancel, GenError};
@@ -25,10 +25,13 @@ fn half_step(imperial: bool) -> f64 {
 
 /// The margin a V-carve cone keeps from the walls of a native region (mm): the reading's `bound`, plus the rounding of the
 /// final text, so that the post's X and Y rounding and its Z rounding (which moves a cone's edge by `tn` times as much) cannot
-/// push the bit into a wall (CV3d, the maintainer's rounding margin). A strategy does not see the post: the rounding is that of
-/// the units' standard precision. A post that writes fewer decimals rounds further, but no further than the post's share of
-/// the job accuracy, which a native job's post check holds it to. A bit that is not a cone keeps the fixed
-/// [`MARGIN`](super::medial::MARGIN) too, as its wall's slope is not one number.
+/// push the bit into a wall at a sampled point (CV3d, the maintainer's rounding margin). Moves between samples are checked
+/// against the walls without it, so the path's chords and simplification can spend part of it. A strategy does not see the
+/// post: the rounding is that of the units' standard precision. A post that writes fewer decimals rounds further; a native
+/// job's post check holds its X and Y rounding to the post's share of the job accuracy. A tipped cone takes the cone's slope
+/// too, though near its tip sphere a step of Z moves its edge further. A bit that is not a cone keeps the fixed
+/// [`MARGIN`](super::medial::MARGIN), as its wall's slope is not one number. For a wide bit in inch the rounding alone is
+/// more than the post's share (0.0065 mm at 150°): a known item, with its excess, for CV4b.
 pub(super) fn margin(bound: f64, imperial: bool, cone_tn: Option<f64>) -> f64 {
     let q = half_step(imperial);
     match cone_tn {
@@ -165,7 +168,7 @@ mod tests {
         // a steeper Z term for a wider cone, and the fixed guard for a bit that is not a cone
         assert!(margin(b, false, Some(1.7)) > mm);
         assert_eq!(margin(b, false, None), b + super::super::medial::MARGIN);
-        // never less than the legacy guard covers in X and Y alone at the default precision
+        // a 90-degree cone in mm keeps less than the fixed legacy guard
         assert!(mm < super::super::medial::MARGIN);
     }
 }

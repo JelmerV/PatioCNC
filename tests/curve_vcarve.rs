@@ -22,6 +22,19 @@ type Pt = [f64; 2];
 
 /// The V-bit: 90 degrees, sharp, 12 mm across (cuts up to 6 mm deep).
 const ANGLE: f64 = 90.0;
+
+/// A V-bit of the library: its angle (degrees) and its tip sphere's radius (mm, 0 for a sharp bit).
+#[derive(Clone, Copy)]
+struct Bit {
+    angle: f64,
+    tip: f64,
+}
+
+/// The oracle's 90° sharp V-bit.
+const SHARP: Bit = Bit {
+    angle: ANGLE,
+    tip: 0.0,
+};
 const DIA: f64 = 12.0;
 
 /// One sample of the tool tip: where, and the radius of the disc its cone cuts at the stock top.
@@ -31,8 +44,16 @@ struct Disc {
     r: f64,
 }
 
-fn cone_r(z: f64) -> f64 {
-    ((-z).max(0.0) * (ANGLE.to_radians() / 2.0).tan()).min(DIA / 2.0)
+fn cone_r(z: f64, bit: Bit) -> f64 {
+    let (d, a) = ((-z).max(0.0), bit.angle.to_radians() / 2.0);
+    // a tip sphere of radius `tip` meets the cone where its surface turns to the cone's slope
+    let (rho_t, z_t) = (bit.tip * a.cos(), bit.tip * (1.0 - a.sin()));
+    let r = if d <= z_t {
+        (2.0 * bit.tip * d - d * d).max(0.0).sqrt()
+    } else {
+        rho_t + (d - z_t) * a.tan()
+    };
+    r.min(DIA / 2.0)
 }
 
 /// The V-bit's name, which the program's tool comments carry: any other tool is the flat end mill.
@@ -40,7 +61,7 @@ const VBIT: &str = "V-bit 90";
 
 /// Every cutting move below the stock top, sampled with its height. After a tool comment naming another tool than the V-bit,
 /// a cut is read as the flat end mill's: a disc of `flat_r`.
-fn decode(gcode: &str, flat_r: f64) -> Vec<Disc> {
+fn decode(gcode: &str, flat_r: f64, bit: Bit) -> Vec<Disc> {
     let mut scale = 1.0;
     let (mut p, mut z) = ([0.0_f64; 2], 0.0_f64);
     let mut flat = false;
@@ -49,7 +70,7 @@ fn decode(gcode: &str, flat_r: f64) -> Vec<Disc> {
         if let Some(t) = l.split("(Tool:").nth(1) {
             flat = !t.contains(VBIT);
         }
-        let radius = |z: f64| if flat { flat_r } else { cone_r(z) };
+        let radius = |z: f64| if flat { flat_r } else { cone_r(z, bit) };
         let l = l
             .split('(')
             .next()
@@ -296,6 +317,7 @@ fn project(
     arcs: bool,
     kind: OpKind,
     flat_depth: Option<f64>,
+    bit: Bit,
 ) -> (ProjectData, f64) {
     let mut d: ProjectData = shapes::blank_project().data;
     d.loops = loops;
@@ -310,9 +332,9 @@ fn project(
     vbit.id = "vbit-90".into();
     vbit.name = VBIT.into();
     vbit.shape = "vbit".into();
-    vbit.angle = ANGLE;
+    vbit.angle = bit.angle;
     vbit.dia = DIA;
-    vbit.tip = 0.0;
+    vbit.tip = bit.tip;
     vbit.pd = 10.0;
     d.tools.push(vbit);
     let sel: patiocnc_core::selection::Selection = d.loops.iter().map(|l| l.id).collect();
@@ -343,15 +365,16 @@ fn run(
     arcs: bool,
     kind: OpKind,
     flat_depth: Option<f64>,
+    bit: Bit,
 ) -> Row {
-    let (d, flat_r) = project(loops, arcs, kind, flat_depth);
+    let (d, flat_r) = project(loops, arcs, kind, flat_depth, bit);
     let g = generate(&d, units).expect("generate").gcode();
     assert_eq!(
         g,
         generate(&d, units).expect("generate").gcode(),
         "not deterministic"
     );
-    let discs = decode(&g, flat_r);
+    let discs = decode(&g, flat_r, bit);
     assert!(!discs.is_empty(), "no cutting moves");
     let gouge = discs
         .iter()
@@ -393,7 +416,7 @@ fn report(
         );
         for units in [Units::Metric, Units::Imperial] {
             for arcs in [false, true] {
-                let row = run(loops.clone(), r, units, arcs, kind, None);
+                let row = run(loops.clone(), r, units, arcs, kind, None, SHARP);
                 println!(
                     "| {name}{} | {} | {} | {:.6} | {:.6} | {} |",
                     if keep == 1 { " (native)" } else { "" },
@@ -495,7 +518,7 @@ fn inlay_pockets_of_the_leaf_and_the_ring() {
 #[test]
 fn a_native_cut_the_post_cannot_round_within_its_share_is_refused() {
     for kind in [OpKind::VCarve, OpKind::Inlay] {
-        let (mut d, _) = project(ring_native(), false, kind, None);
+        let (mut d, _) = project(ring_native(), false, kind, None, SHARP);
         d.job.acc = Some(0.005);
         assert!(generate(&d, Units::Metric).is_ok(), "{kind:?} in mm");
         let refused = generate(&d, Units::Imperial).err().map(|e| e.to_string());
@@ -521,7 +544,15 @@ fn vcarve_ring_with_a_flat_depth_known_item() {
         ("ring (native)", ring_native()),
     ] {
         for units in [Units::Metric, Units::Imperial] {
-            let row = run(loops.clone(), &r, units, false, OpKind::VCarve, Some(1.0));
+            let row = run(
+                loops.clone(),
+                &r,
+                units,
+                false,
+                OpKind::VCarve,
+                Some(1.0),
+                SHARP,
+            );
             println!(
                 "| V-carve {name}, flat 1 mm | {} | off | {:.6} | {:.6} | {} |",
                 if units == Units::Metric { "mm" } else { "inch" },
@@ -535,6 +566,84 @@ fn vcarve_ring_with_a_flat_depth_known_item() {
                 "{name}: excess {:.6} mm",
                 row.excess
             );
+        }
+    }
+}
+
+/// A wide bit: at 150° a step of Z moves the cone's edge 3.7 times as far, so in inch the rounding margin is 0.0077 mm. The
+/// native gouge stays at the text's rounding, which a margin of the reading's bound alone does not hold (0.0043 mm on the
+/// leaf in inch). Known item, fixed in CV4b (the maintainer, 19 December): the native leaf in inch leaves its wall 0.0204 mm
+/// away, the margin added to the path's own simplification along the flanks; held to 0.021 until then.
+#[test]
+fn vcarve_with_a_wide_bit() {
+    const WIDE: Bit = Bit {
+        angle: 150.0,
+        tip: 0.0,
+    };
+    let (leaf_svg, leaf_r) = leaf();
+    let (ring_svg, ring_r) = ring();
+    let fixtures = [
+        ("leaf", svg_loops(leaf_svg, false), &leaf_r, false),
+        ("leaf (native)", svg_loops(leaf_svg, true), &leaf_r, true),
+        ("ring", svg_loops(ring_svg, false), &ring_r, false),
+        ("ring (native)", ring_native(), &ring_r, true),
+    ];
+    for (name, loops, r, native) in fixtures {
+        for units in [Units::Metric, Units::Imperial] {
+            let row = run(loops.clone(), r, units, false, OpKind::VCarve, None, WIDE);
+            println!(
+                "| V-carve {name}, 150° | {} | off | {:.6} | {:.6} | {} |",
+                if units == Units::Metric { "mm" } else { "inch" },
+                row.gouge,
+                row.excess,
+                row.lines,
+            );
+            let (gouge, excess) = if native { (0.001, 0.021) } else { (0.02, 0.02) };
+            assert!(row.gouge <= gouge, "{name}: gouge {:.6} mm", row.gouge);
+            assert!(row.excess <= excess, "{name}: excess {:.6} mm", row.excess);
+        }
+    }
+}
+
+/// Known item, fixed in CV4b (the maintainer, 19 December): a V-bit with a tip sphere is cut along offset paths, which leave
+/// the ring's wall 0.020 to 0.022 mm away on today's import and natively alike. Printed, and held to 0.023 mm until then.
+#[test]
+fn vcarve_ring_with_a_tipped_bit_known_item() {
+    const KNOWN_MAX: f64 = 0.023;
+    let (svg, r) = ring();
+    let bits = [
+        Bit {
+            angle: 90.0,
+            tip: 0.25,
+        },
+        Bit {
+            angle: 150.0,
+            tip: 0.1,
+        },
+    ];
+    for bit in bits {
+        for (name, loops) in [
+            ("ring", svg_loops(svg, false)),
+            ("ring (native)", ring_native()),
+        ] {
+            for units in [Units::Metric, Units::Imperial] {
+                let row = run(loops.clone(), &r, units, false, OpKind::VCarve, None, bit);
+                println!(
+                    "| V-carve {name}, {}° tip {} | {} | off | {:.6} | {:.6} | {} |",
+                    bit.angle,
+                    bit.tip,
+                    if units == Units::Metric { "mm" } else { "inch" },
+                    row.gouge,
+                    row.excess,
+                    row.lines,
+                );
+                assert!(row.gouge <= 0.02, "{name}: gouge {:.6} mm", row.gouge);
+                assert!(
+                    row.excess <= KNOWN_MAX,
+                    "{name}: excess {:.6} mm",
+                    row.excess
+                );
+            }
         }
     }
 }

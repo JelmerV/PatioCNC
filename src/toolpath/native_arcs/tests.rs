@@ -6,6 +6,8 @@ use crate::opkind::OpKind;
 use crate::program::Event;
 use crate::toolpath::oppath::{arc_points_within, Seg, ARC_CHORD_TOL};
 
+mod walls;
+
 fn cut(x: f64, y: f64, feed: f64) -> Item {
     Item::Move(Seg::new(
         false,
@@ -19,7 +21,7 @@ fn cut(x: f64, y: f64, feed: f64) -> Item {
 
 /// [`super::restore`] that is never cancelled.
 fn restore(items: &mut Vec<Item>, from: [f64; 3], circles: &[Circle], tol: f64) -> usize {
-    super::restore(items, from, circles, tol, &Cancel::new()).expect("not cancelled")
+    super::restore(items, from, circles, tol, tol, &Cancel::new()).expect("not cancelled")
 }
 
 fn circle(c: [f64; 2], r: f64, a0: f64, sweep: f64) -> Circle {
@@ -206,8 +208,7 @@ fn on_line_profile_cuts_a_native_slot_with_its_exact_arcs() {
     // a shape of points only gets no planned arcs (the post's fitter still may), and arcs off writes none
     assert!(arc_centres(&slot_job(OpKind::Online, false, true), Units::Metric).is_empty());
     assert!(arc_centres(&slot_job(OpKind::Online, true, false), Units::Metric).is_empty());
-    // only on the line: an outside profile follows an offset, not the drawing
-    assert!(arc_centres(&slot_job(OpKind::Outside, true, true), Units::Metric).is_empty());
+    // compensated walls: `tests/walls.rs`
 }
 
 #[test]
@@ -359,7 +360,14 @@ fn many_circles_match_through_the_grid_and_cancel_stops() {
     let cancel = Cancel::new();
     cancel.cancel();
     assert!(matches!(
-        super::restore(&mut items, [p[0][0], p[0][1], -1.0], &many, 0.005, &cancel),
+        super::restore(
+            &mut items,
+            [p[0][0], p[0][1], -1.0],
+            &many,
+            0.005,
+            0.005,
+            &cancel
+        ),
         Err(GenError::Cancelled)
     ));
 }

@@ -34,6 +34,8 @@ struct ProfileReady {
     open: Vec<Path>,
     zs: Vec<f64>,
     fz: Vec<f64>,
+    /// The offset distances of the walls ([`wall_dists`]).
+    walls: Vec<f64>,
 }
 
 struct NoToolpathInfo {
@@ -47,6 +49,34 @@ enum ProfilePrep {
     Empty,
     NoToolpath(Box<NoToolpathInfo>),
     Ready(Box<ProfileReady>),
+}
+
+/// The tool's radius at the wall: narrower than the tool when a ball or arc tool does not reach its full width.
+fn wall_r(geo: &ToolGeo, rr: f64, depth: f64) -> f64 {
+    if matches!(geo.shape, ShapeKind::Ball | ShapeKind::Arc) && depth < geo.z_full {
+        geo.r_at(depth)
+    } else {
+        rr
+    }
+}
+
+/// The distances (mm) a Profile or Pocket offsets its shapes by for its walls, for [`native_arcs::apply_walls`]: the tool's
+/// radius at each depth of a tapered tool, or the wall radius and, with stock left on the walls, that plus the stock.
+pub(super) fn wall_dists(
+    wall: &WallSettings,
+    geo: &ToolGeo,
+    rr: f64,
+    depth: f64,
+    by_pass: bool,
+    zs: &[f64],
+) -> Vec<f64> {
+    if by_pass {
+        return zs.iter().map(|&z| geo.r_at(-z)).collect();
+    }
+    let rm = wall_r(geo, rr, depth);
+    let mut v = vec![rm];
+    v.extend(wall.finish.as_ref().map(|f| rm + f.leave));
+    v
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -70,11 +100,7 @@ pub(super) fn prepare_jobs(
     cancel: &Cancel,
 ) -> Result<(Vec<Job>, Vec<Job>), GenError> {
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
-    let rm = if matches!(geo.shape, ShapeKind::Ball | ShapeKind::Arc) && depth < geo.z_full {
-        geo.r_at(depth)
-    } else {
-        rr
-    };
+    let rm = wall_r(geo, rr, depth);
     if rm < rr - 1e-6 && kind != OpKind::Online {
         notes.push(
             Note::signed(tr_f(
@@ -276,6 +302,14 @@ impl Strategy for Profile {
         Ok(Prepared::new(
             notes,
             ProfilePrep::Ready(Box::new(ProfileReady {
+                walls: wall_dists(
+                    &ps.wall,
+                    &setup.geo,
+                    setup.rr,
+                    setup.depth,
+                    by_pass,
+                    &setup.zs,
+                ),
                 kind,
                 tool: setup.tool,
                 geo: setup.geo,
@@ -388,6 +422,16 @@ impl Strategy for Profile {
             // on the line the tool centre follows the drawing: its arcs are cut as the arcs they are (after the corner
             // slowdown, whose changed feeds end a run)
             crate::toolpath::native_arcs::apply(&mut path, from, &input.shapes, cancel)?;
+        } else {
+            // a compensated wall of a drawn arc is the concentric arc (CV3c)
+            crate::toolpath::native_arcs::apply_walls(
+                &mut path.items,
+                from,
+                &input.shapes,
+                &ready.walls,
+                ready.ctx.kern,
+                cancel,
+            )?;
         }
         Ok(Planned {
             path,

@@ -11,6 +11,9 @@
 //! circle within [`ON_ARC`], each chord's middle lies inside the circle by no more than the motion share (plus the µm rounding of its ends) and
 //! within the span of one of the drawing's arcs on that circle, and the run turns one way by less than a full turn. Anything
 //! else (a tab, a ramp, a lead, a corner slowdown that changes the feed) ends the run, and what is left stays as it was.
+//!
+//! A compensated wall (Outside, Inside, Pocket) is matched the same way against the circles concentric with the drawing's at
+//! the operation's offset distances ([`apply_walls`], CV3c).
 use super::input::Contour;
 use super::oppath::{arc_sweep, ArcSeg, Cancel, GenError, Item, MoveKind, OpPath};
 use crate::curve::{arc_geom, Seg as CurveSeg};
@@ -107,6 +110,17 @@ fn flat_cut(it: &Item, cur: [f64; 3]) -> Option<([f64; 2], f64, u32, MoveKind, b
     Some((to, s.feed, s.pass, s.kind, s.lap))
 }
 
+/// A straight cut along the wall (`MoveKind::Cut`, or `Ramp` descending along it), flat or sloping: its end, the height at its
+/// end, feed, pass, kind and lap.
+fn any_cut(it: &Item, cur: [f64; 3]) -> Option<([f64; 2], f64, f64, u32, MoveKind, bool)> {
+    let Item::Move(s) = it else { return None };
+    if s.rapid || !matches!(s.kind, MoveKind::Cut | MoveKind::Ramp) {
+        return None;
+    }
+    let to = [s.x().unwrap_or(cur[0]), s.y().unwrap_or(cur[1])];
+    Some((to, s.z().unwrap_or(cur[2]), s.feed, s.pass, s.kind, s.lap))
+}
+
 /// Where the tool is after `it`, from `cur`.
 fn after(it: &Item, cur: [f64; 3]) -> [f64; 3] {
     match it {
@@ -155,9 +169,58 @@ pub(super) fn apply(
     cancel: &Cancel,
 ) -> Result<(), GenError> {
     if let Some((circles, tol)) = circles(shapes) {
-        restore(&mut path.items, from, &circles, tol, cancel)?;
+        restore(&mut path.items, from, &circles, tol, tol, cancel)?;
     }
     Ok(())
+}
+
+/// [`restore`] on a compensated wall (CV3c): the wall of a native arc at distance `d` from it is the concentric arc of radius
+/// `r + d` or `r - d` over the same angles, so a run of cuts on such a circle becomes that arc, with the drawn centre. `dists`
+/// are the distances (mm) the operation offsets its shapes by: the tool's radius at each depth, with any stock left on the
+/// walls. `kern` is the kernel share the walls were offset within (`OpCtx::kern`): a chord of the wall may stand inside its
+/// circle by that and the motion share. Nothing is fitted: a run is matched only against those circles, as on the line.
+pub(super) fn apply_walls(
+    items: &mut Vec<Item>,
+    from: [f64; 3],
+    shapes: &[Contour],
+    dists: &[f64],
+    kern: Option<f64>,
+    cancel: &Cancel,
+) -> Result<(), GenError> {
+    if let Some((drawn, tol)) = circles(shapes) {
+        let walls = concentric(&drawn, dists);
+        if !walls.is_empty() {
+            // the wall's chords stand inside its circle by the points' motion share and the offset's kernel share
+            restore(items, from, &walls, tol, tol + kern.unwrap_or(0.0), cancel)?;
+        }
+    }
+    Ok(())
+}
+
+/// The circles at each of `dists` (mm) from `drawn`, outside and inside (where a radius is left), over the same spans.
+pub(super) fn concentric(drawn: &[Circle], dists: &[f64]) -> Vec<Circle> {
+    let mut ds: Vec<f64> = dists
+        .iter()
+        .copied()
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .collect();
+    ds.sort_by(f64::total_cmp);
+    ds.dedup_by(|a, b| (*a - *b).abs() <= 1e-9);
+    let mut out = Vec::with_capacity(drawn.len() * ds.len() * 2);
+    for c in drawn {
+        for &d in &ds {
+            for r in [c.r + d, c.r - d] {
+                if r > ON_ARC {
+                    out.push(Circle {
+                        c: c.c,
+                        r,
+                        spans: c.spans.clone(),
+                    });
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The circles near a point, by a grid over their bounding boxes, so a path is matched against the few circles it can lie on
@@ -237,6 +300,7 @@ pub(super) fn restore(
     from: [f64; 3],
     circles: &[Circle],
     tol: f64,
+    sag: f64,
     cancel: &Cancel,
 ) -> Result<usize, GenError> {
     let grid = Grid::new(circles);
@@ -252,12 +316,12 @@ pub(super) fn restore(
         // a cut that does not move, right before a run (the first cut after a plunge, there only to set the feed): the arc writes
         // its own feed, and a line with no motion between the plunge and the arc is one the independent cross-check cannot pair
         let still = flat_cut(&items[i], cur).is_some_and(|(q, ..)| q == [cur[0], cur[1]]);
-        if still && run_at(&items[i + 1..], cur, circles, &grid, tol).is_some() {
+        if still && run_at(&items[i + 1..], cur, circles, &grid, tol, sag).is_some() {
             i += 1;
             continue;
         }
-        if let Some((n, arc)) = run_at(&items[i..], cur, circles, &grid, tol) {
-            cur = [arc.to[0], arc.to[1], cur[2]];
+        if let Some((n, arc)) = run_at(&items[i..], cur, circles, &grid, tol, sag) {
+            cur = [arc.to[0], arc.to[1], arc.z.unwrap_or(cur[2])];
             out.push(Item::Arc(Box::new(arc)));
             made += 1;
             i += n;
@@ -278,30 +342,40 @@ fn run_at(
     circles: &[Circle],
     grid: &Grid,
     tol: f64,
+    sag: f64,
 ) -> Option<(usize, ArcSeg)> {
-    let (q1, feed, pass, kind, lap) = flat_cut(items.first()?, cur)?;
+    let (q1, z1, feed, pass, kind, lap) = any_cut(items.first()?, cur)?;
     let p0 = [cur[0], cur[1]];
     let mut best: Option<(usize, ArcSeg)> = None;
     for c in grid.near(p0).into_iter().map(|i| &circles[i]) {
         for ccw in [true, false] {
-            if !on(c, p0, q1, ccw, tol) {
+            if !on(c, p0, q1, ccw, sag) {
                 continue;
             }
-            let (mut n, mut p, mut swept) = (1, q1, 0.0);
-            swept += arc_sweep(p0, c.c, q1, ccw).abs();
+            let first = arc_sweep(p0, c.c, q1, ccw).abs();
+            // a ramp descends evenly with the angle (a helix); a flat run keeps its height exactly
+            let slope = (z1 - cur[2]) / first;
+            let (mut n, mut p, mut z, mut swept) = (1, q1, z1, first);
             while let Some(next) = items.get(n) {
-                let Some((q, f, ps, k, l)) = flat_cut(next, [p[0], p[1], cur[2]]) else {
+                let Some((q, zq, f, ps, k, l)) = any_cut(next, [p[0], p[1], z]) else {
                     break;
                 };
                 let step = arc_sweep(p, c.c, q, ccw).abs();
+                let level = if slope == 0.0 {
+                    zq == z
+                } else {
+                    (zq - (cur[2] + slope * (swept + step))).abs() <= tol
+                };
                 if (f, ps, k, l) != (feed, pass, kind, lap)
-                    || !on(c, p, q, ccw, tol)
+                    || !level
+                    || !on(c, p, q, ccw, sag)
                     || swept + step >= TAU - 1e-9
                 {
                     break;
                 }
                 swept += step;
                 p = q;
+                z = zq;
                 n += 1;
             }
             if n >= 2 && best.as_ref().is_none_or(|b| n > b.0) {
@@ -310,7 +384,7 @@ fn run_at(
                     ArcSeg {
                         center: c.c,
                         to: p,
-                        z: None,
+                        z: (z != cur[2]).then_some(z),
                         ccw,
                         feed,
                         pass,

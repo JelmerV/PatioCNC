@@ -19,12 +19,14 @@ native arcs.
 - **Which walls.** Every offset that is a wall uses the operation's kernel:
   - the Profile wall (`plan.rs`);
   - the Pocket's first ring;
-  - the trochoidal Pocket's plain wall ring and its loops ring (the loops reach the wall);
+  - the trochoidal Pocket's plain wall ring and its loops ring (the loops reach the wall; that ring is offset twice in a row,
+    so in the worst case it is a little over the share: at accuracy 0.005 the review measured 0.0008 mm more gouge than plain
+    clearing, within the job accuracy);
   - the finish pass of a Pocket profile (`strategy/profile.rs`);
-  - a rest tool's rings (`strategy/pocket.rs`), which meet the wall where the leftover does.
+  - a rest tool's first ring (`strategy/pocket.rs`), which meets the wall where the leftover does.
 
   The rings inside the first keep the legacy thinning: they are a stepover or more from any wall, and thinning them finer
-  only cost points. Chamfer walls go through the same Profile offsets (`mk_jobs`), so a native Chamfer's walls are finer
+  only cost points. Chamfer walls go through the same Profile offsets (`mk_jobs_cancel`), so a native Chamfer's walls are finer
   too. V-carve clearing and Inlay keep the legacy kernel (CV3d).
 - **Mixed selections.** One native shape in an operation is enough: its kernel then applies to the operation's legacy
   shapes as well. `kern` is the tolerance the native shapes were read at (the motion share). It equals the kernel share

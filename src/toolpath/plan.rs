@@ -125,7 +125,8 @@ pub(super) fn mk_jobs_cancel(
             // by the loop radius so the loops just reach the wall); the rings inside it are plain, as they only take a light stepover. A plain ring
             // along the wall goes last, for the scallops the loops leave and the corners. A pocket too narrow for the loops is cut with plain rings.
             if let Some((rl, _)) = c.troch {
-                // the loops reach the wall, so their ring is offset and thinned within the kernel share too
+                // the loops reach the wall, so their ring takes the kernel's joins and thinning too (two offsets in a row: in the worst
+                // case a little over the kernel share, within the job accuracy)
                 let first = kern.off_raw(&clip::thin(&cur, LEAN_TOL), -rl * S);
                 if !first.is_empty() {
                     for p in kern.clean(&cur) {

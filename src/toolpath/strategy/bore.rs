@@ -170,10 +170,14 @@ impl Strategy for Bore {
         {
             // a circle fitted to each shape
             cancel.check_every(i, 64)?;
+            // a native circle is taken as drawn
             let Some((c, r)) = l
-                .is_circle()
-                .then(|| crate::shapes::fit_circle(l.pts(), ROUND_TOL))
-                .flatten()
+                .circle()
+                .or_else(|| {
+                    l.is_circle()
+                        .then(|| crate::shapes::fit_circle(l.pts(), ROUND_TOL))
+                        .flatten()
+                })
                 .filter(|(_, r)| *r > 0.0)
             else {
                 odd += 1;

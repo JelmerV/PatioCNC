@@ -1,5 +1,5 @@
 //! Edit points. The tool: a click on a shape starts editing its points. The session (started by the tool, a double click in
-//! Select or the Edit points window): drag a point (the selected points follow), drag a box to select points, click an edge to
+//! Select or the Edit points context row): drag a point (the selected points follow), drag a box to select points, click an edge to
 //! add a point, click another shape to edit that one; Delete removes the selected points, the arrows move them, a tool's key
 //! leaves for that tool, and Esc drops the point selection, then ends the session.
 use super::{CanvasEvent, CanvasKey, Hooks, Session, ToolFrame};

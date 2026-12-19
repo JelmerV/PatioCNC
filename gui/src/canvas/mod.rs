@@ -7,6 +7,7 @@ use eframe::egui::{
 use patiocnc_core::shapes;
 mod backdrop;
 mod draw;
+mod empty;
 mod handles;
 mod hint;
 mod nodes;
@@ -405,6 +406,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     render::paint(ui, &painter, &resp, app, &frame, &inter, &prep);
 
     if app.ui.overlay().is_none() && !app.ui.win.tools && !app.ui.win.machines {
+        app.empty_actions(&ctx, rect);
         let frac = app.canvas.scale
             / crate::zoomcard::actual_scale(
                 crate::zoomcard::display_dpi(&ctx, app.ui.prefs.display_dpi),

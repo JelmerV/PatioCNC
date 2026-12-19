@@ -482,7 +482,7 @@ fn mut_app_functions_allowlist() {
         ("csd.rs", "header"),
         ("dynin.rs", "add_points"),
         ("dynin.rs", "drive"),
-        ("editpoints.rs", "dialog"),
+        ("editpoints.rs", "context"),
         ("exportui.rs", "window"),
         ("histui.rs", "window"),
         ("machmgr.rs", "body"),

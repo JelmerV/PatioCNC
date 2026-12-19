@@ -208,7 +208,7 @@ pub(super) fn tool_options_bar(ui: &mut Ui, app: &mut App) {
 impl App {
     /// Reserve the whole row before splitting the view. Neither a split nor a change
     /// of mode can squeeze the zoom controls out of the drawing.
-    pub(crate) fn drawing_docks(&mut self, root: &mut Ui) {
+    pub(crate) fn drawing_docks(&mut self, root: &mut Ui) -> (Rect, Rect) {
         let ctx = root.ctx().clone();
         let show = self.ui.overlay().is_none() && !self.ui.win.tools && !self.ui.win.machines;
         let frame = crate::bar_frame(&ctx, self.ui.theme.header());
@@ -270,6 +270,7 @@ impl App {
         crate::tour::note(&ctx, "tools", rail.response.rect);
         crate::csd::allow_tab(&ctx, row.response.rect);
         crate::csd::allow_tab(&ctx, rail.response.rect);
+        (row.response.rect, rail.response.rect)
     }
 
     fn context_row(&mut self, ui: &mut Ui) {
@@ -292,6 +293,8 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 4.;
                 if self.canvas.tab_edit.is_some() {
                     tab_bar(ui, self);
+                } else if self.canvas.node_edit.is_some() {
+                    crate::editpoints::context(ui, self);
                 } else if self.canvas.rotate_mode
                     && self.canvas.mode == Mode::Select
                     && !self.doc.selection().is_empty()
@@ -309,7 +312,7 @@ impl App {
                             self.finish_part_edit();
                         }
                     } else {
-                        let n = self.doc.selection().len();
+                        let n = self.sel_info().obj_count;
                         let title = if self.canvas.mode == Mode::Select && n > 0 {
                             patiocnc_core::i18n::tr_n(
                                 n as u64,
@@ -408,7 +411,7 @@ impl App {
             .iter()
             .find(|o| Some(o.id) == d.act && o.p.tabs && o.p.tab_pts.is_some())
             .map(|o| o.id);
-        let start = crate::startpt::target(self).and_then(|id| crate::startpt::position(self, id));
+        let start = crate::startpt::target(self);
         let labels = [tr("Place tabs"), tr("Start point")];
         let mut draw = |ui: &mut Ui, index: usize| {
             let button = egui::Button::new(labels[index]);
@@ -427,7 +430,7 @@ impl App {
                 ))
                 .clicked()
             {
-                if let Some([x, y]) = start {
+                if let Some([x, y]) = start.and_then(|id| crate::startpt::position(self, id)) {
                     let c = central_rect(ui.ctx()).size() * 0.5;
                     self.canvas.offset = c - Vec2::new(x as f32, -(y as f32)) * self.canvas.scale;
                     self.canvas.view_touched = true;

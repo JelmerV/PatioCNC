@@ -245,7 +245,8 @@ fn clicks_drags_and_scrolls_are_recorded_by_part_of_the_window() {
     let mut t = 0.0;
     frame(&ctx, &mut a, &mut t, vec![]);
     let _ = events();
-    let mid = Pos2::new(W / 2.0, H / 2.0);
+    // Aim above the empty-project action menu, at uncovered stock.
+    let mid = crate::canvas::central_rect(&ctx).center() - egui::vec2(0., 130.);
     let top = Pos2::new(W / 2.0, 3.0);
     let primary = egui::PointerButton::Primary;
     frame(
@@ -312,7 +313,8 @@ fn a_drag_records_its_start_and_end_in_the_part_it_began() {
     let mut t = 0.0;
     frame(&ctx, &mut a, &mut t, vec![]);
     let _ = events();
-    let p = Pos2::new(W / 2.0, H / 2.0);
+    // Start on uncovered stock, clear of the empty-project action menu.
+    let p = crate::canvas::central_rect(&ctx).center() - egui::vec2(0., 130.);
     let primary = egui::PointerButton::Primary;
     frame(
         &ctx,
@@ -587,5 +589,43 @@ fn a_click_in_a_side_panel_over_the_canvas_is_in_that_panel() {
         })
         .collect();
     assert_eq!(areas, ["left", "canvas"], "not \"window\"");
+    stop();
+}
+
+#[test]
+fn drawing_docks_use_the_existing_toolbar_area() {
+    start_for_test();
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    let mut t = 0.;
+    for _ in 0..3 {
+        frame(&ctx, &mut a, &mut t, vec![]);
+    }
+    let _ = events();
+    let drawing = crate::canvas::central_rect(&ctx);
+    for p in [
+        drawing.left_top() + egui::vec2(-20., 20.),
+        drawing.center_top() - egui::vec2(0., 20.),
+    ] {
+        frame(
+            &ctx,
+            &mut a,
+            &mut t,
+            vec![
+                egui::Event::PointerMoved(p),
+                click(p, egui::PointerButton::Primary, true),
+            ],
+        );
+        frame(
+            &ctx,
+            &mut a,
+            &mut t,
+            vec![click(p, egui::PointerButton::Primary, false)],
+        );
+        assert!(events().contains(&Event::Input {
+            gesture: Gesture::Click,
+            area: Code::new("toolbar")
+        }));
+    }
     stop();
 }

@@ -102,7 +102,7 @@ impl Default for SnapGrid {
 }
 
 /// The options of the drawing tools on the canvas (not the shapes they make): how a circle, a rectangle, a polygon and
-/// a point pattern are laid out. These are what the option bar under the palette edits.
+/// a point pattern are laid out. These are set in the drawing context row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShapeOptions {
     /// Ellipse tool: draw circles from the centre (size by radius or diameter) instead of ellipses by their box.

@@ -30,3 +30,60 @@ the header. The new Checks action opens the existing warnings window. The unifie
 - Correction cycle 1 adds a narrow sweep scene for that conflict alongside the two Operations panel scenes.
   No existing state removed. Check for an unobstructed panel, then dismiss it and confirm Part editing continues.
   See the PR for candidate-specific results and the evidence branch.
+
+## U2a work contract
+
+```text
+Target:      ai/workspace-editor-frame
+Base:        ea2938a67c1293a0b2dfc126e5ecb1b8391487bf
+Scope:       U2a Design inspector, Shapes, Job setup, job card and navigator. Preserve editing capabilities. No CAM or data changes.
+Owns:        gui/src/, src/workflow.rs, locales/, docs/features/, docs/testing.md, scripts/shot-sweep.py, docs/devlog/sprint-workspace-editor/. Serial handoff from same-session #219 on its completed head. No other overlap.
+Depends on:  #219, merged U3a
+Plan:        docs/plans/workspace.md#roadmap and docs/plans/workspace-layout.md W1 W3 W7
+Acceptance:  Only selection handles over drawing, field parity, Tab order, panels and job setup accessible, U0 visual and interaction checks. No golden drift.
+Verify:      integration
+Evidence:    Pending.
+```
+
+### Handoff and U2a checkpoints
+
+- [#219](https://github.com/JelmerV/PatioCNC/pull/219) ready at ea2938a67c1293a0b2dfc126e5ecb1b8391487bf.
+  The correction passed 128 focused checks, both workspace suites (2450 passed each, 22 skipped or ignored),
+  formatting, Clippy, docs, sizes, fixture diff and CI. A fresh reviewer approved the correction.
+  [Frame evidence](https://github.com/JelmerV/PatioCNC/tree/91aefc5d2ceb9c0aceb44faea93812953bddc25b/U1a)
+  includes the failed and corrected Part scene. The sweep used a render-ready wait and the repository image
+  checks on 276 captures. The scale and language matrix was sampled visually, with some early frames.
+- [#224](https://github.com/JelmerV/PatioCNC/pull/224) follows #219. The other open contracts at handoff
+  (#220–#223) own verification and reader boundaries, with no GUI or workflow overlap. The Design sweep adds
+  a single selection and on-demand shape and setup scenes. W10 now uses the 264-point navigator and 360-point
+  inspector. The job card targets U0 F6, the shape inspector targets S2 and the object tree targets S5.
+- 8081a769 moves job setup. Its CI flagged a nested conditional, the Part overlay interaction and the tool-window
+  button audit. Check the subsequent inspector commit and PR evidence before relying on that intermediate build.
+
+### U2a correction and updated base
+
+- ece887d6 passed the dialog and layout audit. Independent review caught the inspector using a trimmed display
+  label while typing a name. fc192df3 preserved the raw names and showed the machine reselection prompt.
+  A fresh review approved that SHA. All 47 focused tests, CI and both local suites (2455 passed, 22 skipped
+  or ignored) passed there. The 290 scene captures had one flag, the full-width Shortcuts window obscuring
+  the inspector. The inspector was visible in the corresponding drawing scene. The scale matrix captured 270.
+- #219 merged outside this session. GitHub retargeted #224 to main. 2eae464b incorporates main at
+  70da3b282a070443a84b90cf24187f67d10ec2d9, including the frame follow-up and usage monitoring.
+  Only the interface guide conflicted. The inspector patch to main.rs and locales was unchanged by integration.
+- The combined branch exceeded two size limits. Job setup now lives beside the job card. The remaining
+  40241-byte gui/src/main.rs needs a layout-test split. #235 also changes that test module and operation cards,
+  and #235 and #237 touch the locale template. No new edits to their files. Recheck ownership and the actual
+  base before resuming. U2b must include the newly documented header overflow. U3c follows U2b.
+
+### U2a unblocked on main 12dda12
+
+- #235 merged, which releases main.rs, the operation cards and the locale template. Main at
+  12dda125 merged without conflicts. `layout_tests` moved unchanged to gui/src/tests/layout.rs, a
+  `#[cfg(test)] mod tests;` the source lints recognise as test code. The child-process filter follows the
+  new path, `tests::layout::panel_width_in_one_language`. main.rs is now about 31 KB.
+- A fresh independent review of the merge approved it with no blockers. Two of its minor findings are fixed.
+  Esc now leaves a canvas session, tool window, drag or drawing tool before it closes a docked inspector
+  override. A floating panel still closes first. The stock card shows an unknown appearance or material as
+  the default without writing it to the project while drawing.
+- Still open (minor): Change stock clears the Design selection, import cards appear only in Design's Job setup,
+  the Clamps header lost its keep-out subtitle, and the Inspector menu label also toggles Export's tabs.

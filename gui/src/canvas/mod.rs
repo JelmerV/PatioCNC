@@ -36,6 +36,16 @@ use self::rulers::*;
 use self::snap::*;
 use self::tabs::*;
 
+/// Whether Esc belongs to the drawing this frame: a session (tabs, points), an open tool window, a drag, rotate handles or a
+/// drawing tool. Those answer Esc before a docked inspector override is dismissed (a floating panel still closes first).
+pub fn claims_escape(app: &App) -> bool {
+    tools::session(app).is_some()
+        || app.tools.any_open()
+        || !matches!(app.canvas.drag, Drag::None)
+        || app.canvas.rotate_mode
+        || (app.canvas.mode != Mode::Select && app.ui.canvas_policy().draw)
+}
+
 pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // a right-click on the drawing counts as Esc: it is fed in as the key, so every place that listens for Esc answers it
     if std::mem::take(&mut app.ui.esc_request) {

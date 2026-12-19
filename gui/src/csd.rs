@@ -183,7 +183,7 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
                 let tip = if app.ui.step == Step::Export {
                     tr("Show / hide the export panel")
                 } else {
-                    tr("Show / hide the operations panel")
+                    tr("Show / hide the inspector")
                 };
                 let response = panel_toggle(ui, false, app.ui.panel_visible(Side::Right), tip);
                 out.right = Some(response.rect);

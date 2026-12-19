@@ -2,7 +2,6 @@
 use crate::app::{Action, App, ExportTab, Level, Step};
 use crate::csd::ShowFollowing;
 use crate::icons::{icon_text_button, paint_icon, small_icon_button, Icon};
-use crate::toolmgr::rlabel;
 use eframe::egui::{self, Color32, Ui};
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::ids::OperationId;
@@ -67,9 +66,7 @@ pub(super) fn tool_pd_of(tools: &[patiocnc_core::model::Tool], id: &str) -> Opti
 
 pub fn right_panel(ui: &mut Ui, app: &mut App) {
     let theme = app.ui.theme;
-    // `Operations` has the operation cards; `Export` its three tabs
-    if app.ui.step != Step::Export {
-        ops_panel(ui, app);
+    if app.inspect_project(ui) {
         return;
     }
     crate::view3d::tabs_badged(

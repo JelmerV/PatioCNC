@@ -5,11 +5,17 @@ use crate::app::actions::ActionId;
 use crate::app::Mode;
 use patiocnc_core::usage::{EditOutcome, Event, Gesture, Phase, Surface};
 
-/// What the sampler records: the state changes, without the work that runs on its own (generation, jobs).
+/// State transitions only. The duration of a frame depends on runner load.
+/// Frame timing events are checked separately in usage_perf.
 fn state_events() -> Vec<Event> {
     events()
         .into_iter()
-        .filter(|e| !matches!(e, Event::Job { .. } | Event::Generation { .. }))
+        .filter(|e| {
+            !matches!(
+                e,
+                Event::Job { .. } | Event::Generation { .. } | Event::SlowFrame { .. }
+            )
+        })
         .collect()
 }
 
@@ -501,6 +507,39 @@ fn the_list_of_action_names_for_the_reports_is_current() {
     assert!(
         kept == names,
         "tests/data/usage/actions.txt is out of date: run `UPDATE_SNAPSHOTS=1 cargo test -p patiocnc-gui the_list_of_action_names`"
+    );
+}
+
+#[test]
+fn the_job_card_records_one_panel_action() {
+    start_for_test();
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    let mut t = 0.0;
+    for _ in 0..3 {
+        frame(&ctx, &mut a, &mut t, vec![]);
+    }
+    let pos = Pos2::new(80., 80.);
+    let primary = egui::PointerButton::Primary;
+    frame(
+        &ctx,
+        &mut a,
+        &mut t,
+        vec![egui::Event::PointerMoved(pos), click(pos, primary, true)],
+    );
+    frame(&ctx, &mut a, &mut t, vec![click(pos, primary, false)]);
+    let actions: Vec<_> = events()
+        .into_iter()
+        .filter(|e| matches!(e, Event::Action { .. }))
+        .collect();
+    stop();
+    assert_eq!(
+        actions,
+        vec![Event::Action {
+            action: action_code(ActionId::Stock),
+            surface: Surface::Panel,
+            refused: false,
+        }]
     );
 }
 

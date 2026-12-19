@@ -1156,21 +1156,6 @@ pub fn check(ui: &mut Ui, on: &mut bool, label: impl Into<egui::WidgetText>) -> 
     resp
 }
 
-/// `check` that can be switched off (greyed out and not clickable), saying `why` when it is.
-pub fn check_if(
-    ui: &mut Ui,
-    enabled: bool,
-    on: &mut bool,
-    label: impl Into<egui::WidgetText>,
-    why: &str,
-) -> Response {
-    why_ui(
-        ui.add_enabled_ui(enabled, |ui| check(ui, on, label)),
-        (!enabled).then_some(why),
-    )
-    .inner
-}
-
 /// A label that has been drawn and is waiting for the field beside it, so that the field's hover help can be shown on the label too.
 #[derive(Clone)]
 struct PendingLabel {
@@ -2419,7 +2404,7 @@ pub fn why_ui<R>(r: egui::InnerResponse<R>, why: Option<&str>) -> egui::InnerRes
     if !resp.contains_pointer() {
         return r;
     }
-    // egui shows one tooltip per layer, and the help of the control may be given after this call (`check_if(..).tip(..)`),
+    // egui shows one tooltip per layer, and the help of the control may be given after this call (`check(..).tip(..)`),
     // so the two are shown together at the end of the frame; the innermost block (the first one here) wins
     let ctx = &resp.ctx;
     let frame = ctx.cumulative_frame_nr();

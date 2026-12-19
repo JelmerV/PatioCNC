@@ -197,7 +197,7 @@ fn build_memo(
     })
 }
 
-fn object_index(ui: &Ui, d: &ProjectData, edit_ver: u64) -> Arc<objects::ObjectIndex> {
+pub(crate) fn object_index(ui: &Ui, d: &ProjectData, edit_ver: u64) -> Arc<objects::ObjectIndex> {
     if let Some((version, index)) =
         ui.data(|x| x.get_temp::<(u64, Arc<objects::ObjectIndex>)>(index_id()))
     {

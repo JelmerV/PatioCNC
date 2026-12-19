@@ -1,4 +1,4 @@
-//! The tool palette, the options bar under it, and the overlays (zoom card, selection bar).
+//! The tool palette, the options bar under it, and the zoom card.
 use super::*;
 use patiocnc_core::i18n::tr;
 
@@ -398,9 +398,6 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
     tool_options_bar(ctx, app, rect);
     if app.canvas.tab_edit.is_some() {
         tab_bar(ctx, app, rect);
-    } else if app.canvas.node_edit.is_some() { /* the Edit points window */
-    } else {
-        selection_bar(ctx, app, rect);
     }
     // the hint line is in the status bar (`panels::status`), not over the drawing
 }

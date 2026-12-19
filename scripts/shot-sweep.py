@@ -32,6 +32,7 @@ OUT = os.path.join(ROOT, "shot-sweep")
 # name, project, extra environment, seconds to wait
 STATES = [
     ("design", "outside_holes", {}, 4),
+    ("design-shape", "outside_holes", {"PATIOCNC_SELECT": "0"}, 4),
     ("design-selected", "outside_holes", {"PATIOCNC_SELECT_ALL": "1"}, 4),
     ("design-measure", "outside_holes", {"PATIOCNC_MEASURE": "20,20,140,90"}, 4),
     ("design-line", "outside_holes", {"PATIOCNC_LINE": "20,20,140,20,140,90"}, 4),
@@ -80,10 +81,13 @@ STATES = [
     ("ops-part-feature", "parts", {"PATIOCNC_STEP": "operations", "PATIOCNC_FEATURE": "1"}, 4),
 ]
 
-NARROW_PART = ("design-part-panel", "parts", {"PATIOCNC_EDIT_PART": "1", "PATIOCNC_PANEL": "left", "PATIOCNC_FONT_SIZE": "22"}, 5)
 NARROW_STATES = [
     ("ops-open-" + side, "outside_holes", {"PATIOCNC_STEP": "operations", "PATIOCNC_PANEL": side}, 4)
     for side in ("left", "right")
+] + [
+    ("design-part-panel", "parts", {"PATIOCNC_EDIT_PART": "1", "PATIOCNC_PANEL": "left", "PATIOCNC_FONT_SIZE": "22"}, 5),
+    ("design-setup-panel", "outside_holes", {"PATIOCNC_PANEL": "right"}, 4),
+    ("design-shape-panel", "outside_holes", {"PATIOCNC_SELECT": "0", "PATIOCNC_PANEL": "right"}, 4),
 ]
 
 QUICK_SIZES = ["1354x640", "1500x900"]
@@ -117,10 +121,12 @@ def problems(path, size, state, env):
     """Check the canvas and the panels docked at this sweep size (default text scale)."""
     img, w, h = window(path, size)
     step = step_of(env)
-    # At 960, Operations can dock only its inspector. At 680 all panels open on demand.
+    # W10 uses effective workspace width. Design and Operations now share the same docks.
+    scale = max(1.0, min(1.5, float(env.get("PATIOCNC_FONT_SIZE", 0)) / (11 * 96 / 72)))
+    effective = w / scale
     visible = "hidden-panels" not in state
-    has_right = visible and step != "design" and w >= 960
-    has_left = visible and step != "export" and w >= (1354 if has_right else 960)
+    has_right = visible and effective >= (880 if step == "export" else 920)
+    has_left = visible and step != "export" and effective >= 1184
     has_left |= env.get("PATIOCNC_PANEL") == "left"
     has_right |= env.get("PATIOCNC_PANEL") == "right"
     bad = []
@@ -132,18 +138,19 @@ def problems(path, size, state, env):
     bottom = img.crop((0, h - 24, w, h))
     if flat(bottom, (0, 0, w, 24)) > 0.995 and bottom.getpixel((w // 2, 12)) == (0, 0, 0):
         bad.append("the bottom bar is black (the window is smaller than asked, or not drawn)")
-    left_width = 591 if state == "design-part-panel" else 394
+    left_width = round(264 * scale)
+    right_width = round(360 * scale)
     left_panel = (8, 120, left_width - 14, h - 60)
     if has_left and flat(img, left_panel) > 0.985:
         bad.append("the left panel is empty")
     # the Notes tab of a project without notes is empty on purpose
     if has_right and "tab-notes" not in state:
-        right_panel = (w - 340, 120, w - 20, h - 60)
+        right_panel = (w - right_width + 20, 120, w - 20, h - 60)
         if flat(img, right_panel) > 0.985:
             bad.append("the right panel is empty")
     if step != "export":
         # the canvas sits between the panels the step has
-        canvas = (left_width + 16 if has_left else 20, 100, w - (380 if has_right else 40), h - 70)
+        canvas = (left_width + 16 if has_left else 20, 100, w - (right_width + 20 if has_right else 40), h - 70)
         if flat(img, canvas) > 0.998 and not state.startswith("dialog"):
             bad.append("the canvas is empty")
     # egui marks two widgets with the same ID by a red box and a "🔥" text; count strictly red pixels (pure error red)
@@ -192,7 +199,7 @@ def main():
         sizes = ["960x640", "680x640"]
     themes = ["light", "dark"] if a.full else ["light"]
     only = [w for w in a.only.split(",") if w]
-    available = STATES + NARROW_STATES + [NARROW_PART] if a.narrow else STATES
+    available = STATES + NARROW_STATES if a.narrow else STATES
     states = [s for s in available if not only or any(w in s[0] for w in only)]
     for d in ("out", "diff"):
         shutil.rmtree(os.path.join(OUT, d), ignore_errors=True)

@@ -566,3 +566,108 @@ fn svg_cubic_s_curve() {
         report(&format!("{n} on line"), src, &d, Side::Online, &r);
     }
 }
+
+/// A Pocket of `loops` with the 6 mm tool at one depth, its settings changed by `set`: the cutting moves at the final depth.
+fn pocket_moves(
+    loops: Vec<patiocnc_core::model::LoopData>,
+    set: impl Fn(&mut ProjectData),
+) -> Vec<Vec<Pt>> {
+    let mut d = with_loops(loops);
+    ids::normalize(&mut d);
+    let sel: patiocnc_core::selection::Selection = d.loops.iter().map(|l| l.id).collect();
+    shapes::add_operation(&mut d, &sel, OpKind::Pocket);
+    d.ops[0].p.kind = OpKind::Pocket;
+    d.ops[0].p.depth = DEPTH;
+    d.ops[0].p.pass_depth = Some(DEPTH);
+    d.ops[0].p.tool = d
+        .tools
+        .iter()
+        .find(|t| (t.dia - 2.0 * TOOL_R).abs() < 0.01)
+        .expect("a 6 mm tool")
+        .id
+        .clone();
+    set(&mut d);
+    decode(&generate(&d, Units::Metric).expect("generate").gcode())
+}
+
+/// CV3c review: the loops of a trochoidal Pocket reach the wall, so they too are offset within the kernel share: around a
+/// native island they stay within the job accuracy (0.0212 mm into it with the legacy 0.02 mm thinning).
+#[test]
+fn trochoidal_pocket_keeps_off_a_native_island() {
+    for r in [7.3, 21.1, 30.0] {
+        let island = patiocnc_core::curve::Contour::new([50.0 + r, 50.0])
+            .arc([50.0 - r, 50.0], 1.0)
+            .arc([50.0 + r, 50.0], 1.0)
+            .close()
+            .expect("a circle");
+        let mut l =
+            shapes::new_poly(&[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], true, None).expect("a shape");
+        l.set_native(island, None).expect("native");
+        let square = shapes::new_poly(
+            &[[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]],
+            true,
+            None,
+        )
+        .expect("a square");
+        let moves = pocket_moves(vec![square, l], |d| d.ops[0].p.troch = true);
+        let nearest = moves
+            .iter()
+            .flatten()
+            .map(|p| (p[0] - 50.0).hypot(p[1] - 50.0))
+            .fold(f64::INFINITY, f64::min);
+        let gouge = r + TOOL_R - nearest;
+        assert!(gouge <= 0.02, "island r {r}: gouge {gouge:.6} mm");
+    }
+}
+
+/// CV3c review: where the leftover meets the wall, the rest tool's ring is the wall: a native fillet is reached within the job
+/// accuracy (0.0231 mm short with the legacy 0.02 mm thinning).
+#[test]
+fn rest_machining_reaches_a_native_fillet() {
+    // a 60 x 50 mm rectangle with 2 mm corner radii: the 6 mm tool leaves the corners to a 2 mm rest tool
+    let (x0, y0, x1, y1, f) = (20.0, 20.0, 80.0, 70.0, 2.0);
+    let b = (TAU / 16.0).tan(); // a quarter turn
+    let c = patiocnc_core::curve::Contour::new([x0 + f, y0])
+        .line([x1 - f, y0])
+        .arc([x1, y0 + f], b)
+        .line([x1, y1 - f])
+        .arc([x1 - f, y1], b)
+        .line([x0 + f, y1])
+        .arc([x0, y1 - f], b)
+        .line([x0, y0 + f])
+        .arc([x0 + f, y0], b)
+        .close()
+        .expect("a rounded rectangle");
+    let mut l =
+        shapes::new_poly(&[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], true, None).expect("a shape");
+    l.set_native(c, None).expect("native");
+    let moves = pocket_moves(vec![l], |d| {
+        let mut small = d
+            .tools
+            .iter()
+            .find(|t| (t.dia - 2.0 * TOOL_R).abs() < 0.01)
+            .expect("a 6 mm tool")
+            .clone();
+        small.id = "rest-2mm".into();
+        small.dia = 2.0;
+        d.tools.push(small);
+        d.ops[0].p.rest = Some("rest-2mm".into());
+    });
+    let grid = Grid::new(&moves);
+    // the fillets' wall points, which only the 2 mm tool (radius 1) reaches
+    let centres = [
+        [x1 - f, y0 + f],
+        [x1 - f, y1 - f],
+        [x0 + f, y1 - f],
+        [x0 + f, y0 + f],
+    ];
+    let mut short = 0.0_f64;
+    for (i, c) in centres.iter().enumerate() {
+        for k in 1..40 {
+            let a = TAU / 4.0 * (i as f64 - 1.0 + k as f64 / 40.0);
+            let w = [c[0] + f * a.cos(), c[1] + f * a.sin()];
+            short = short.max(grid.nearest(w) - 1.0);
+        }
+    }
+    assert!(short <= 0.02, "the fillets are left {short:.6} mm short");
+}

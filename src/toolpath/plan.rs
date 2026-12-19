@@ -6,7 +6,7 @@ use super::dressup::{
 };
 use super::geom::{
     clean_paths, component_of, dist2, group_by_component, inside_eo, narrowest_width,
-    nearest_on_ring, nearest_order, off_lean, path_f, S,
+    nearest_on_ring, nearest_order, off_lean, path_f, LEAN_TOL, S,
 };
 use super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::{num, to_fixed, tool_label};
@@ -125,7 +125,8 @@ pub(super) fn mk_jobs_cancel(
             // by the loop radius so the loops just reach the wall); the rings inside it are plain, as they only take a light stepover. A plain ring
             // along the wall goes last, for the scallops the loops leave and the corners. A pocket too narrow for the loops is cut with plain rings.
             if let Some((rl, _)) = c.troch {
-                let first = off_lean(&cur, -rl * S);
+                // the loops reach the wall, so their ring is offset and thinned within the kernel share too
+                let first = kern.off_raw(&clip::thin(&cur, LEAN_TOL), -rl * S);
                 if !first.is_empty() {
                     for p in kern.clean(&cur) {
                         jb.push(Job {
@@ -141,7 +142,7 @@ pub(super) fn mk_jobs_cancel(
                             relief_r: 0.0,
                         });
                     }
-                    for p in clean_paths(&first) {
+                    for p in kern.clean(&first) {
                         jb.push(Job {
                             p,
                             closed: true,
@@ -207,7 +208,13 @@ pub(super) fn mk_jobs_cancel(
                 } else {
                     cur.clone()
                 };
-                let q = kern.clean(if shown.is_empty() { &cur } else { &shown });
+                // only the first ring is the wall: the rings inside it keep the legacy thinning, which is cheaper
+                let thin = if gen == 0 {
+                    kern
+                } else {
+                    super::geom::Kernel::of(None)
+                };
+                let q = thin.clean(if shown.is_empty() { &cur } else { &shown });
                 if q.is_empty() {
                     break;
                 }

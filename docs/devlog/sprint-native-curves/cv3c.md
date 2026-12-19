@@ -13,13 +13,27 @@ native arcs.
   tolerances for an operation. An operation of legacy shapes keeps the old values, so every legacy output and golden is
   unchanged. An operation that cuts native shapes (`OpCtx::kern`, the tolerance its native shapes were read at) gives the
   joins and the thinning half each of what the µm grid leaves of the kernel share: (0.005 − 0.0007) / 2 ≈ 0.00215 mm at
-  the default accuracy, never finer than `LEAN_TOL` (0.5 µm). The Profile wall (`plan.rs`), the Pocket's first ring, its
-  trochoidal wall and its ring output, and the finish pass of a Pocket profile (`strategy/profile.rs`) use it. The rings
-  inside a pocket still chain `off_lean`, which never thinned at 0.02 mm.
+  the default accuracy, never finer than `LEAN_TOL` (0.5 µm). At the smallest job accuracy (0.005 mm, a kernel share of
+  0.00125 mm) that floor gives 0.0005 + 0.0005 + 0.0007 = 0.0017 mm, a little over the share. Measured there in review, a
+  native r25 circle is still cut within 0.0020 mm, outside and pocket: inside the job accuracy.
+- **Which walls.** Every offset that is a wall uses the operation's kernel:
+  - the Profile wall (`plan.rs`);
+  - the Pocket's first ring;
+  - the trochoidal Pocket's plain wall ring and its loops ring (the loops reach the wall);
+  - the finish pass of a Pocket profile (`strategy/profile.rs`);
+  - a rest tool's rings (`strategy/pocket.rs`), which meet the wall where the leftover does.
+
+  The rings inside the first keep the legacy thinning: they are a stepover or more from any wall, and thinning them finer
+  only cost points. Chamfer walls go through the same Profile offsets (`mk_jobs`), so a native Chamfer's walls are finer
+  too. V-carve clearing and Inlay keep the legacy kernel (CV3d).
+- **Mixed selections.** One native shape in an operation is enough: its kernel then applies to the operation's legacy
+  shapes as well. `kern` is the tolerance the native shapes were read at (the motion share). It equals the kernel share
+  because the four shares are equal (CV0).
 - **The native arc matcher scales (carried from CV3b).** `native_arcs` tried every circle of the operation for every move,
   and grouped arcs into circles by comparing every pair. A grid over the circles' boxes now gives the few a move can lie on
   (a circle larger than 64 cells is tried everywhere), in the drawing's order, so the matches are the same. Duplicate circles
-  are found through a 1e-6 mm hash. The matcher checks cancellation every 256 items, and `apply` returns `Cancelled`.
+  are found through a 1e-6 mm hash. The matcher checks cancellation every 256 steps (a step is one item or one whole
+  run), and `apply` returns `Cancelled` without changing the path.
 
 ### Measurements
 
@@ -79,7 +93,17 @@ Against the [CV3 thresholds](cv0.md#improvement-thresholds-for-cv3):
   lap becomes `G3` (CV3b restores flat runs only). This is within the on-line threshold. Helical native arcs are a possible
   follow-up.
 - `tests/curve_baseline.rs` now asserts that every native row is within 0.02 mm. With the kernel share turned off (`kern`
-  forced to `None`), three of its four tests fail.
+  forced to `None`), three of its four fixture tests fail.
+- Review cycle 1 found two native walls still at the legacy kernel, both beyond the job accuracy. The fixes take them within
+  it, and two new harness tests fail without the fixes:
+
+  | Case | Before the fix | After |
+  |---|---|---|
+  | Trochoidal Pocket around a native circle island, r 7.3 / 21.1 / 30 mm: gouge | 0.0207 / 0.0212 / 0.0210 | 0.0057 to 0.0074 (review's measurement) |
+  | Rest machining (2 mm tool) of a native 60 × 50 mm rectangle with 2 mm fillets: wall left | 0.0229 | within 0.02 (asserted; 0.0047 in review) |
+
+- Thinning only the first pocket ring finely leaves every figure above unchanged and cuts the native pockets' programs, arcs
+  off: native circle 1588 → 947 lines, DXF slot 761 → 497, SVG cubic 940 → 593.
 
 ### Latency
 
@@ -105,10 +129,18 @@ same host in one session). Medians of 5 cold runs per workload, all legacy jobs:
 - tx35-atc's round-1 +6.2 % is 0.05 ms on a sub-millisecond job; its faster run is 1.3 % quicker than the parent's. The legacy
   threshold (≤ 5 % median slowdown, cancellation p95 within 1 ms, RSS within 5 %) is met.
 - **Native jobs pay for the accuracy.** A scratch timing of 100 native shapes (a half circle and a cubic each), release,
-  medians of 7 cold runs, alternated: Outside 13.3–13.7 ms and 15 111 lines on the parent, 26.2–27.3 ms and 34 511 lines
-  here; Pocket 130.0–131.4 ms and 34 847 lines, 158.0–159.6 ms and 73 042 lines. The wall now keeps the points that the
-  native curve was read at, where 0.02 mm thinning had dropped about half of them. The latency thresholds cover legacy jobs,
-  and the cost falls only on operations that cut native shapes.
+  medians of 7 cold runs, alternated twice:
+
+  | Operation | Parent, ms | Parent lines | CV3c, ms | CV3c lines |
+  |---|---|---|---|---|
+  | Outside | 13.25, 13.43 | 15 111 | 25.69, 25.68 | 34 511 |
+  | Pocket | 126.90, 129.23 | 34 847 | 140.81, 142.65 | 44 942 |
+
+  The wall now keeps the points the native curve was read at, where 0.02 mm thinning had dropped more than half of them.
+  Before review cycle 1 every pocket ring was thinned finely (Pocket 158–160 ms, 73 042 lines). The latency thresholds
+  cover legacy jobs, and the cost falls only on operations that cut native shapes.
+- The legacy table above was measured on `0441ded`. The cycle-1 fixes change nothing on a legacy path: the rest context
+  and the loops ring take `kern`, which is `None` for legacy shapes, and the inner rings use the legacy kernel either way.
 - The matcher's grid: 6 401 circles (80 × 80 holes and one around them), 20 000 moves on none of them and then a run on
   one: 4.4 ms against 1.59 s for the old scan (debug test build). The test
   (`many_circles_match_through_the_grid_and_cancel_stops`) checks that the arc found is the one found against that circle
@@ -120,4 +152,5 @@ same host in one session). Medians of 5 cold runs per workload, all legacy jobs:
   square at the native kernel stays within the 0.005 mm share, which the legacy kernel misses on the same corners; the
   floor at `LEAN_TOL`.
 - `src/toolpath/native_arcs/tests.rs`: the grid and cancellation test above.
-- `tests/curve_baseline.rs`: the native circle fixture; every native row within 0.02 mm.
+- `tests/curve_baseline.rs`: the native circle fixture; every native row within 0.02 mm;
+  `trochoidal_pocket_keeps_off_a_native_island` and `rest_machining_reaches_a_native_fillet` (review cycle 1).

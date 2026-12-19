@@ -180,7 +180,8 @@ fn prepare_rest(
         slow: 0.0,
         troch: None,
         corners: None,
-        kern: None,
+        // where the leftover meets the pocket's wall, the rest tool's ring is that wall: offset as finely as the main tool's
+        kern: main.kern,
     };
     let jobs = mk_jobs_cancel(&rctx, &area, &[], &[], rt.dia / 2.0, cancel)?;
     if jobs.is_empty() {

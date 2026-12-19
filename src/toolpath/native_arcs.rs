@@ -244,8 +244,11 @@ pub(super) fn restore(
     let mut cur = from;
     let mut made = 0;
     let mut i = 0;
+    let mut step = 0;
     while i < items.len() {
-        cancel.check_every(i, 256)?;
+        // counted per step, not per item: a run moves `i` by its length and could skip every multiple
+        cancel.check_every(step, 256)?;
+        step += 1;
         // a cut that does not move, right before a run (the first cut after a plunge, there only to set the feed): the arc writes
         // its own feed, and a line with no motion between the plunge and the arc is one the independent cross-check cannot pair
         let still = flat_cut(&items[i], cur).is_some_and(|(q, ..)| q == [cur[0], cur[1]]);

@@ -33,7 +33,8 @@ pub(super) fn off(region: &[Path], d: f64) -> Vec<Path> {
 /// How a wall is offset and thinned for an operation (CV3c). Legacy: [`off_raw`]'s 0.01 mm round joins and [`clean_paths`]'
 /// 0.02 mm thinning, as always. For an operation that cuts native shapes, the kernel share `k` of the job accuracy (mm): the
 /// joins and the thinning each get half of what the µm grid leaves of it (`QUANT_ERR_MM`), so the three together stay within
-/// `k`; never finer than [`LEAN_TOL`].
+/// `k`; never finer than [`LEAN_TOL`] (at the smallest job accuracy that floor takes the three a little over `k`, 0.0017
+/// against 0.00125 mm).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Kernel {
     /// Round-join tolerance, µm.

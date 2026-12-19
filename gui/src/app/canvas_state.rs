@@ -167,11 +167,7 @@ pub struct CanvasState {
     pub canvas_left: f32,
     /// Right edge of the drawing area on screen, so panels that hang off the palette can stay inside it.
     pub canvas_right: f32,
-    /// How much taller the tool palette is than one row (it wraps in a narrow canvas); the bars below move down by it.
-    pub palette_extra: f32,
-    /// The palette height the last Fit made room for, and whether the view was moved or zoomed by hand since.
-    pub fit_extra: f32,
-    /// Bottom edge of the palette and the option bar under it, on screen: tool dialogs open just below.
+    /// Top of the unobstructed drawing, where tool dialogs open.
     pub bars_bottom: f32,
     /// What the zoom card asked for this frame, applied by the drawing or the 3D view.
     pub zoom_act: Option<crate::zoomcard::Act>,
@@ -242,8 +238,6 @@ impl Default for CanvasState {
             view_touched: false,
             canvas_left: 0.0,
             canvas_right: 0.0,
-            palette_extra: 0.0,
-            fit_extra: 0.0,
             bars_bottom: 0.0,
             zoom_act: None,
 

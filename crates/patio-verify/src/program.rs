@@ -1,9 +1,8 @@
 //! The intermediate representation (IR) between the toolpath generator and the G-code text (the design:
 //! `docs/architecture/cam.md`).
 //!
-//! `toolpath::generate` asks the job's post (`crate::post`) what the controller can do, walks the operations and pushes
-//! [`Event`]s, in program order, into a [`Program`]; the post turns the program into text (`crate::post`: the post engine with the
-//! built-in packages). Every line of the output comes from one event (or from the machine's own start and end code), so the post
+//! The generator in `patiocnc-core` (`toolpath::generate`) asks the job's post what the controller can do, walks the operations
+//! and pushes [`Event`]s, in program order, into a [`Program`]; core's post engine turns the program into text. Every line of the output comes from one event (or from the machine's own start and end code), so the post
 //! also returns which event each line came from.
 //!
 //! Values are millimetres, mm/min and seconds, in absolute work coordinates: what the emitter writes as `x - ox`, `y - oy` and

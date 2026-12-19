@@ -8,7 +8,7 @@ Concurrent open PR at start: `#219` (`ai/workspace-editor-frame`, owns `gui/src/
 
 Production module edges measured on `4672184` (`python3 -I scripts/modgraph.py .`):
 
-| Module | Production edges on `4672184` | Coupling that blocks crate extraction | Neutral boundary |
+| Module | Production edges on `4672184` | Coupling that blocks crate extraction | Neutral boundary (9a adds the neutral types and `ON_CIRCLE`; moves into `patio-verify` are planned for 9b) |
 |---|---|---|---|
 | `verify` | `i18n` | `tr` / `tr_f` / `tr_n` for hazard and ATC failure text | `Translator` trait + `English` default in `patio-verify`; core passes `CoreI18n` |
 | `crosscheck` | `arcs`, `i18n`, `program`, `verify` | `arcs::ON_CIRCLE` (`0.005` mm) and `i18n` | `ON_CIRCLE` constant owned neutrally (`arcs::ON_CIRCLE` re-exports it); `Translator` trait |
@@ -36,16 +36,18 @@ Host: Linux `6.18.65` x86_64, 4 CPUs, `rustc 1.100.0 (0ef1bc386 2026-11-09)`, `c
   - `src/toolpath/mod.rs`: `cargo check` `5.61s`
   - `src/model.rs`: `cargo check` `5.66s`
 
-## Delivered Stacked PRs (Merge Order 1 → 5)
+## Delivered Stacked PRs
 
-| Order | PR | Branch | Base | Candidate SHA | Scope |
+| Order | PR | Branch | Base | Measured SHA | Scope |
 |---|---|---|---|---|---|
 | 1 | #220 | `ai/verification-boundaries-9a-neutral-inputs` | `main` (`4672184`) | `53a727070f4249c7f730767a53c5e7757b7c71a0` | Ext 9a: neutral reader inputs (`ReplayContext`, `Translator`, read-side `TextSummary`), `ON_CIRCLE` neutral ownership, `ToolRole` / `MotionEnv` decoupling, independent parser/replay/dwell/custom-post equivalence tests. |
 | 2 | #221 | `ai/verification-boundaries-9b-neutral-ir` | #220 (`53a7270`) | `015d20309bb4ce6cca84a9e89b25a181085e6499` | Ext 9b (1/3): zero-dependency `crates/patio-verify` crate with neutral types & IR (`units`, `role`, `moves`, `motion`, `program`, `text`) and transparent `patiocnc-core` re-exports. |
 | 3 | #222 | `ai/verification-boundaries-9b-extract-readers` | #221 (`015d203`) | `712146fe6b52105e415da96d47d1ea45f665e513` | Ext 9b (2/3): mechanical move of `verify` (+ tests), `crosscheck`, context-based `replay`, and read-side `summary` into `crates/patio-verify`; thin localized core facades; `patio-i18n` & `tests/i18n.rs` scan update (zero locale diff). |
-| 4 | #223 | `ai/verification-boundaries-9b-graph-guards` | #222 (`712146f`) | `19c0709185467984cb262d1cb52f516e151a8a60` | Ext 9b (3/3): expand `patio-verify` `compile_fail,E0432` doctests (5 forbidden targets), scan all of `crates/patio-verify/src` + `CORE_FACADES` in `tests/independence.rs`, and enforce `cargo metadata` transitive/normal/build/dev graph boundaries with negative tests. |
-| 5 | #225 | `ai/verification-boundaries-9c-measure-and-docs` | #223 (`19c0709`) | `3f95789f5e7441bbe27a04c88c79d5ce0c586b04` | Ext 9c: post-extraction build/dependency measurements, objective evaluation of pure-geometry crate extraction, and architecture doc updates (`README.md`, `cam.md`, `modules.md`, devlog). |
-| 6 | PR 6 | `ai/verification-boundaries-9c-followups` | #225 (`3f95789`) | (this PR) | Non-blocking review follow-ups: harden `check_metadata_graph` fail-closed & normal-edge checks, add negative tests (manifest-only, cycles, renamed, malformed, dev-only), cover `super::` and `src/{motion,role}.rs` in `tests/independence.rs`, and tighten doc wording. |
+| 4 | #223 | `ai/verification-boundaries-9b-graph-guards` | #222 (`712146f`) | `19c0709185467984cb262d1cb52f516e151a8a60` | Ext 9b (3/3): expand `patio-verify` `compile_fail,E0432` doctests (5 forbidden targets), scan all of `crates/patio-verify/src` + `CORE_FACADES` in `tests/independence.rs`, and enforce `cargo metadata` transitive/normal/build/dev graph boundaries with negative tests. Review fixes before merge (`204049d`, merged head `130da10`) replaced the resolve walk with `tests/dependency_boundary.rs` on `cargo metadata --no-deps` (works offline on a fresh `CARGO_HOME`), added `#[path]`/`include!` and build-script guards, and dropped the redundant `ProjectData` doctest (4 remain). |
+| 5 | #225 | `ai/verification-boundaries-9c-measure-and-docs` | #223 (`19c0709`), main merged in | `a385518` | Ext 9c: post-extraction build/dependency measurements, objective evaluation of pure-geometry crate extraction, and architecture doc updates (`README.md`, `cam.md`, `modules.md`, devlog). |
+| 6 | #228 | `ai/verification-boundaries-9c-followups` | #225 | (this PR) | Review follow-ups: the source lint also catches `super::` paths into `toolpath` or `post` from the top-level facades; `tests/dependency_boundary.rs` fails closed when `patio-verify`'s `dependencies` or `targets` list is missing; and doc precision (`clip` also uses `rayon`; `post/describe.rs` production edges). The other planned items (`motion`/`role` facades, normal-edge and malformed-metadata checks, renamed/dev/target dependency fixtures) were already on main through #223's review fixes. |
+
+Merged heads: #220 `cfd387b`, #221 `cf1be91`, #222 `335257f`, #223 `130da10`. The measurements below were taken on the pre-review candidate `19c0709`; the review fixes changed small parts of the readers, their facades, tests and docs, but no manifest or the dependency graph.
 
 ## Before vs After Build and Dependency Metrics (Ext 9c)
 

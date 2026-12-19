@@ -79,6 +79,7 @@ pub mod verify;
 #[allow(clippy::unwrap_used)]
 pub mod toolpath;
 pub mod trim;
+pub mod usage;
 
 pub use model::{ProjectData, ProjectFile, Units};
 pub use toolpath::{generate, generate_with, Output};

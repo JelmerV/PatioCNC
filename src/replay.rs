@@ -1,21 +1,16 @@
 //! Core adapter over [`patio_verify::replay`]: builds the neutral [`ReplayContext`] from a project
 //! and plays the final G-code text back independently of `toolpath` and `post`.
 use crate::model::ProjectData;
-use crate::verify::Dwell;
 
 pub use patio_verify::replay::{
-    replay_with_context, Info, Kind, OpTools, Replay, ReplayContext, StockFrame,
+    replay_with_context, Info, Kind, OpTools, Replay, ReplayContext, StockFrame, XyZero, ZZero,
 };
 
 /// Builds a neutral [`ReplayContext`] from a project (core adapter).
 pub fn context_from_project(data: &ProjectData) -> ReplayContext {
     let machine = data.machine.clone().unwrap_or_default();
     let st = &data.stock;
-    let dwell = if (data.dwell_p_seconds() - 0.001).abs() < 1e-6 {
-        Dwell::Milliseconds
-    } else {
-        Dwell::Seconds
-    };
+    let dwell = data.dwell_unit();
     let op_tools = data
         .ops
         .iter()
@@ -40,8 +35,18 @@ pub fn context_from_project(data: &ProjectData) -> ReplayContext {
             width_mm: st.w,
             height_mm: st.h,
             thickness_mm: st.t,
-            xy_zero: st.zr.clone(),
-            z_zero: st.zm.clone(),
+            // exhaustive: a new choice in the project must be given its place here, not fall back silently
+            xy_zero: match st.xy_zero() {
+                crate::modes::XyZero::LowerLeft => XyZero::LowerLeft,
+                crate::modes::XyZero::LowerRight => XyZero::LowerRight,
+                crate::modes::XyZero::UpperLeft => XyZero::UpperLeft,
+                crate::modes::XyZero::UpperRight => XyZero::UpperRight,
+                crate::modes::XyZero::Center => XyZero::Center,
+            },
+            z_zero: match st.z_zero() {
+                crate::modes::ZZero::Top => ZZero::Top,
+                crate::modes::ZZero::Height => ZZero::Height,
+            },
             z_height_mm: st.zh,
         },
         rapid_mm_min: machine.rapid,

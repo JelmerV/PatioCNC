@@ -265,7 +265,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                 app.menu_item(ui, id);
             }
             ui.separator();
-            for id in [A::ShowLeft, A::ShowRight] {
+            for id in [A::ShowLeft, A::ShowRight, A::Checks] {
                 app.menu_item(ui, id);
             }
         });
@@ -279,6 +279,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             app.menu_item(ui, A::Shortcuts);
             ui.separator();
             app.menu_item(ui, A::Updates);
+            app.menu_item(ui, A::UsageData);
             ui.separator();
             app.menu_item(ui, A::About);
         });
@@ -298,6 +299,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
         .config(crate::widgets::menu_config())
         .ui(ui, |ui| {
             menu_style(ui);
+            ui.spacing_mut().button_padding.x = crate::csd::HEADER_PAD;
             menus(ui, app)
         })
         .inner

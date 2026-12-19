@@ -508,6 +508,8 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
     let Some(pos) = app.canvas.ctx_menu else {
         return;
     };
+    // the menu rows below are right-click rows for the usage recorder
+    let _surface = crate::usage::MenuSurface::enter(patiocnc_core::usage::Surface::RightClick);
     if app.doc.selection().is_empty() || app.canvas.mode != Mode::Select {
         app.canvas.ctx_menu = None;
         return;
@@ -564,7 +566,11 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                         if let Some(k) =
                             submenu(ctx, ui, "mirror", tr("Mirror"), &mirrors.map(short))
                         {
-                            app.run_action(ctx, mirrors[k]);
+                            app.run_action_from(
+                                ctx,
+                                mirrors[k],
+                                patiocnc_core::usage::Surface::RightClick,
+                            );
                             close = true;
                         }
                         // with more than one layer: move the selection to one of them

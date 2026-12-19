@@ -44,6 +44,8 @@ pub struct Settings {
     pub colours: Option<String>,
     /// Use the desktop's UI and monospace fonts instead of the bundled Inter and IBM Plex Mono (default false).
     pub desktop_fonts: Option<bool>,
+    /// Usage recording is off (Preferences, Privacy): it is on unless the person turned it off (`docs/plans/usage.md`).
+    pub usage_off: bool,
     /// The setup assistant was finished or skipped (absent in settings saved by older versions).
     pub setup_done: Option<bool>,
     pub window: Option<Win>,

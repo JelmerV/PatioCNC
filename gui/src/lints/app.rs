@@ -18,9 +18,11 @@ pub(super) const GUI_TEST_ONLY: &[&str] = &[
     "fuzz.rs",
     "lints/app.rs",
     "lints/disabled.rs",
+    "lints/usage.rs",
     "lints/writers.rs",
     "perf.rs",
     "tips.rs",
+    "usage_perf.rs",
     "walkthrough.rs",
     "walkthrough/panel_intents.rs",
 ];
@@ -516,6 +518,7 @@ fn mut_app_functions_allowlist() {
         ("toolmgr.rs", "tool_form"),
         ("toolmgr.rs", "tool_list"),
         ("toolmgr.rs", "tool_manager"),
+        ("usageui.rs", "window"),
         ("view3d.rs", "ensure_prep"),
         ("view3d.rs", "prepare"),
         ("view3d.rs", "preview"),
@@ -727,6 +730,7 @@ fn every_part_constructor_sets_the_fields_it_names() {
         "tour",         // the first-run tour, not started
         "recovery",     // no recovery scan yet
         "win",          // every window starts closed
+        "usage",        // the Usage data window, closed and not read yet
     ];
     let unexpected: Vec<&&str> = silent
         .iter()

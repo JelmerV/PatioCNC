@@ -136,13 +136,14 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_PLAY=0..1` (or `-n`: at the n-th stop for the operator), `PATIOCNC_SPEED=n`, `PATIOCNC_T_FILE=path` | Playback position, speed index, or a file whose number sets the time. |
 | `PATIOCNC_PART=n`, `PATIOCNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
 | `PATIOCNC_ZOOM=f` | Scales the 3D camera distance. |
+| `PATIOCNC_PANEL=left\|right` | Opens the requested panel in the chosen step, over the drawing when it cannot dock. |
 | `PATIOCNC_HIDE=left,right,machine,toolpaths,step` | Hides the side panels, the machine area outline, the toolpath lines, or the highlight of the step the 3D preview is at (any mix). |
 | `PATIOCNC_OBJ_QUERY=text` | Sets the initial search query in the Objects panel. |
 | `PATIOCNC_SELECT=1,4,7` / `PATIOCNC_SELECT_ALL` / `PATIOCNC_SELECT_ONE` | Selects shapes by index (no expansion to their group), all shapes, or only shape 0. |
 | `PATIOCNC_EDIT_PART=1` | Opens the first placed Part instance in the Part editor (Design): the edit bar, the Part's shapes and the rest of the drawing dimmed. |
 | `PATIOCNC_FEATURE=id` | Selects the Part shape with that id in Operations: the feature lit on every instance, its start marker on the first, and "Part feature · N instances" in the status bar. |
 | `PATIOCNC_CTX_MENU=x,y` | Opens the canvas right-click menu at window position `(x, y)` (for screenshots). |
-| `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `FITJOINTS`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`) | Opens that dialog, banner, tour step, or popover (`PATIOCNC_ALIGN` opens Align without changing the selection; `PATIOCNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
+| `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `FITJOINTS`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`, `USAGE`) | Opens that dialog, banner, tour step, or popover (`PATIOCNC_ALIGN` opens Align without changing the selection; `PATIOCNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
 | `PATIOCNC_SPEED_UNIT=n` | The speed unit of the tool library window (and of the custom feeds block), with the lengths view it belongs to (0-2 mm, 3-5 inches): 0 mm/min, 1 mm/s, 2 m/min, 3 in/min, 4 in/s, 5 ft/min. |
 | `PATIOCNC_TAB_GCODE`, `PATIOCNC_TAB_NOTES`, `PATIOCNC_COLLAPSE=1,2` | The tab of `Export`'s panel (opens `Export` unless `PATIOCNC_STEP` says otherwise); folds operations by number. |
 | `PATIOCNC_IMPORT2=file`, `PATIOCNC_TRACE_MODE=outline\|centre` | Opens a bitmap in the Import picture dialog; with the second, straight in the Import bitmap (trace) dialog, tracing outlines or centre lines. |
@@ -168,9 +169,9 @@ variables below, and can be repeated. The same variables work when you start the
 
 ### Sweeping every state, size and theme
 
-`scripts/shot-sweep.py` takes a picture of about 33 states (the design with and without a selection, folded operations, tabs, the 3D
+`scripts/shot-sweep.py` takes a picture of each state (the design with and without a selection, folded operations, tabs, the 3D
 preview in three moments, the G-code and Notes tabs, the banners, every dialog, the machine manager's Post and Tool rack tabs, Test post,
-the import window, a TX-35 G-code line with its step, hidden panels) at the smallest window size and at
+the import window, a TX-35 G-code line with its step, hidden panels) at 1354x640 and at
 1500x900, in the light theme (`--full`: also 1920x985 and the dark theme, about 15 minutes), and checks each picture by itself: the
 window is drawn, the panels and the canvas are not empty, nothing is drawn outside the window, and egui's red duplicate-ID marker is
 not on screen. It also compares every picture with the baseline of an earlier run (`shot-sweep/baseline`, not in git) and lists the ones
@@ -179,6 +180,11 @@ the program looks the way you want, and again after a change to the layout: only
 comparison (it shows the pointer position). A difference is where to look, not a failure; a layout that looks wrong in a way the checks
 cannot see still needs your eyes.
 
+Run `scripts/shot-sweep.py --narrow` for tiled windows at 960×640 and 680×640. Add `--full` for both themes.
+The narrow sweep includes each Operations panel opened from its own scene. Check dismissal separately. In Operations open the project panel at 960, press Esc and check that the
+operation settings stay visible. At 680 open each panel in turn, then click outside. Check that the drawing
+selection stays put and that Checks and Export are reachable in every step.
+
 Things to know:
 - Shift and Ctrl clicks are hard to send through Xvfb, so use `PATIOCNC_SELECT` instead.
 - The toolpath checks need up to a minute on a big project before their markers appear.
@@ -186,7 +192,7 @@ Things to know:
 
 The `Screenshots` workflow (started by hand from the Actions tab) does the same on Linux, macOS and Windows.
 
-`tests/verify_programs.rs` reads the generated G-code back with `verify::trace` (see `src/verify.rs`) for every sample project in many variants and fails on any warning or when the cutting length or depth read from the text differs from the generator's own figures. Add a variant there when a new option changes the text.
+`tests/verify_programs.rs` reads the generated G-code back with `verify::trace` (see `crates/patio-verify/src/verify.rs`) for every sample project in many variants and fails on any warning or when the cutting length or depth read from the text differs from the generator's own figures. Add a variant there when a new option changes the text.
 
 ## Before a release
 

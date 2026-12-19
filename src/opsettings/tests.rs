@@ -745,6 +745,14 @@ fn settings_are_resolved_once() {
     let mut files = Vec::new();
     rs_files(&root.join("src"), &mut files);
     rs_files(&root.join("gui/src"), &mut files);
+    // the workspace's other crates (patio-verify) follow the same rule
+    rs_files(&root.join("crates"), &mut files);
+    assert!(
+        files
+            .iter()
+            .any(|f| f.starts_with(root.join("crates/patio-verify/src"))),
+        "patio-verify is scanned"
+    );
     let (mut calls, mut builds) = (Vec::new(), Vec::new());
     // test-only files (a `tests.rs`, or under `tests/`, like this one) name the patterns without calling them
     files

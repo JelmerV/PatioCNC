@@ -10,7 +10,7 @@ fn nodes(v: &str) -> Option<Vec<Node>> {
         .split(',')
         .map(|v| v.trim().parse::<f64>().ok().filter(|v| v.is_finite()))
         .collect::<Option<_>>()?;
-    (!n.is_empty() && n.len() % 4 == 0).then(|| {
+    (!n.is_empty() && n.len().is_multiple_of(4)).then(|| {
         n.chunks_exact(4)
             .map(|c| Node::smooth([c[0], c[1]], [c[2], c[3]]))
             .collect()

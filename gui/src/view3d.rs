@@ -151,8 +151,7 @@ impl Prepared {
             out.map(|o| patiocnc_core::replay::replay(&o.lines, data))
                 .unwrap_or_default(),
         );
-        let mut sim = Sim::for_moves(data, &rp.moves, GRID);
-        sim.skip = hid;
+        let sim = Sim::for_moves(data, &rp.moves, &hid, GRID);
         let mut total = 0.0;
         let cum: Vec<_> = rp
             .moves
@@ -2125,7 +2124,8 @@ out vec4 o;
 // the grid covers only what the program cuts (from u_o on): the stock around it is uncut
 float Hc(int i, int j) { return (i < 0 || j < 0 || i >= u_n.x || j >= u_n.y) ? 0.0 : texelFetch(u_h, ivec2(i, j), 0).r; }
 float H(vec2 p) {
-    vec2 g = (p - u_o) / u_cell; vec2 f = floor(g); vec2 a = g - f; int i = int(f.x), j = int(f.y);
+    vec2 q = clamp(p, vec2(0.0), u_box.xy);
+    vec2 g = (q - u_o) / u_cell; vec2 f = floor(g); vec2 a = g - f; int i = int(f.x), j = int(f.y);
     return mix(mix(Hc(i, j), Hc(i + 1, j), a.x), mix(Hc(i, j + 1), Hc(i + 1, j + 1), a.x), a.y);
 }
 const vec3 L = vec3(-0.45, -0.55, 0.75) / 1.0;
@@ -2168,11 +2168,14 @@ vec4 shade(vec2 pix) {
     if (p.z <= H(p.xy) + 1e-4) { hit = true; face = fn.z == 0.0; }
     else {
         float prev = t;
+        float span = tout - tin;
         // steps of a little over half a cell, or half a pixel where a pixel is larger (zoomed out on a fine grid): the search below
         // finds the surface within the step, and detail smaller than a pixel cannot be seen anyway
         for (int i = 0; i < 2000; i++) {
-            float pix = 2.0 * (u_ortho > 0.0 ? u_ortho : t * u_tanh) / u_res.y;
-            float st = max(u_cell * 0.6, pix * 0.5) * (1.0 + (t - tin) * 0.004);
+            float px = 2.0 * (u_ortho > 0.0 ? u_ortho : t * u_tanh) / u_res.y;
+            float base = max(u_cell * 0.6, px * 0.5);
+            // grow step gently with step count and guarantee the loop reaches `tout` even when zoomed in on a fine grid
+            float st = max(base * (1.0 + float(i) * 0.004), span / 2000.0);
             t += st;
             bool last = false;
             if (t > tout) { t = tout; last = true; }
@@ -2190,6 +2193,7 @@ vec4 shade(vec2 pix) {
     vec3 Ln = normalize(L);
     float flat_ = 0.45 + 0.55 * Ln.z;
     vec3 c;
+    bool through = false;
     if (face) {
         c = u_side * (0.55 + 0.45 * max(dot(fn, Ln), 0.0));
         // darker towards the bottom edge, like a real cross-section
@@ -2202,12 +2206,12 @@ vec4 shade(vec2 pix) {
         vec3 n = normalize(vec3(-gx, -gy, 1.0));
         float k = (0.45 + 0.55 * max(dot(n, Ln), 0.0)) / flat_;
         k *= 1.0 - 0.32 * clamp(-p.z / u_box.z, 0.0, 1.0);
-        bool through = H(p.xy) <= -u_box.z + 1e-3;
+        through = H(p.xy) <= -u_box.z + 1e-3;
         c = (through ? u_floor : u_wood) * k;
     }
     if (u_grain > 0.0) c *= 1.0 + u_grain * 0.28 * grain(p);
-    if (u_brush > 0.0 && (face || H(p.xy) > -u_box.z + 1e-3)) c *= 1.0 + u_brush * 0.05 * brushed(face ? vec3(p.x, p.y + p.z * 1.4, p.z) : p);
-    if (u_rings > 0.0 && (face || H(p.xy) > -u_box.z + 1e-3)) c *= 1.0 + u_rings * 0.075 * wood(face ? vec3(p.x, p.y + p.z * 1.4, p.z) : p);
+    if (u_brush > 0.0 && (face || !through)) c *= 1.0 + u_brush * 0.05 * brushed(face ? vec3(p.x, p.y + p.z * 1.4, p.z) : p);
+    if (u_rings > 0.0 && (face || !through)) c *= 1.0 + u_rings * 0.075 * wood(face ? vec3(p.x, p.y + p.z * 1.4, p.z) : p);
     return vec4(c, 1.0);
 }
 
@@ -2350,21 +2354,48 @@ fn draw_gl(
         gl.bind_texture(glow::TEXTURE_2D, r.tex);
         if let Some(up) = pending.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let (nx, ny) = up.n;
+            let [x0, y0, x1, y1] = up.rect;
+            let valid = x0 <= x1
+                && y0 <= y1
+                && x1 < nx
+                && y1 < ny
+                && up.z.len() == (x1 + 1 - x0) * (y1 + 1 - y0);
+            let whole = valid && x0 == 0 && y0 == 0 && x1 + 1 == nx && y1 + 1 == ny;
+            let mut uploaded_all = false;
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
             if r.dims != (nx, ny) {
-                // a grid of a new size: make the texture (uncut until the heights below arrive; a new grid is sent whole)
-                let zero = vec![0.0_f32; nx * ny];
-                let bytes = std::slice::from_raw_parts(zero.as_ptr() as *const u8, zero.len() * 4);
-                gl.tex_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    glow::R32F as i32,
-                    nx as i32,
-                    ny as i32,
-                    0,
-                    glow::RED,
-                    glow::FLOAT,
-                    glow::PixelUnpackData::Slice(Some(bytes)),
-                );
+                // a grid of a new size: upload the whole grid directly when we have it, otherwise zero-init first
+                if whole {
+                    let bytes =
+                        std::slice::from_raw_parts(up.z.as_ptr() as *const u8, up.z.len() * 4);
+                    gl.tex_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        glow::R32F as i32,
+                        nx as i32,
+                        ny as i32,
+                        0,
+                        glow::RED,
+                        glow::FLOAT,
+                        glow::PixelUnpackData::Slice(Some(bytes)),
+                    );
+                    uploaded_all = true;
+                } else {
+                    let zero = vec![0.0_f32; nx * ny];
+                    let bytes =
+                        std::slice::from_raw_parts(zero.as_ptr() as *const u8, zero.len() * 4);
+                    gl.tex_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        glow::R32F as i32,
+                        nx as i32,
+                        ny as i32,
+                        0,
+                        glow::RED,
+                        glow::FLOAT,
+                        glow::PixelUnpackData::Slice(Some(bytes)),
+                    );
+                }
                 gl.tex_parameter_i32(
                     glow::TEXTURE_2D,
                     glow::TEXTURE_MIN_FILTER,
@@ -2387,10 +2418,8 @@ fn draw_gl(
                 );
                 r.dims = (nx, ny);
             }
-            let [x0, y0, x1, y1] = up.rect;
-            if x1 < nx && y1 < ny && up.z.len() == (x1 + 1 - x0) * (y1 + 1 - y0) {
+            if valid && !uploaded_all {
                 let bytes = std::slice::from_raw_parts(up.z.as_ptr() as *const u8, up.z.len() * 4);
-                gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
                 gl.tex_sub_image_2d(
                     glow::TEXTURE_2D,
                     0,

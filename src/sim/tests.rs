@@ -205,7 +205,7 @@ fn a_small_design_on_a_big_sheet_gets_a_fine_grid_over_only_what_is_cut() {
         work: f64::INFINITY,
     };
     let whole = Sim::new(&d, lim.cells);
-    let mut s = Sim::for_moves(&d, &out.moves, lim);
+    let mut s = Sim::for_moves(&d, &out.moves, &[], lim);
     assert!(
         s.cell < whole.cell / 10.0,
         "cells of {} mm over the design, {} over the sheet",
@@ -244,7 +244,7 @@ fn a_long_program_gets_coarser_cells_so_it_is_cut_in_reasonable_time() {
         finest: 0.05,
         work: f64::INFINITY,
     };
-    let fine = Sim::for_moves(&d, &out.moves, free);
+    let fine = Sim::for_moves(&d, &out.moves, &[], free);
     assert_eq!(fine.cell, 0.05, "a small job gets the finest cells");
     let cuts: Vec<_> = out
         .moves
@@ -262,6 +262,7 @@ fn a_long_program_gets_coarser_cells_so_it_is_cut_in_reasonable_time() {
     let s = Sim::for_moves(
         &d,
         &out.moves,
+        &[],
         GridLimits {
             work: budget,
             ..free
@@ -301,7 +302,7 @@ fn a_grid_over_part_of_the_stock_cuts_the_same_as_one_over_all_of_it() {
         finest: 0.25,
         work: f64::INFINITY,
     };
-    let mut part = Sim::for_moves(&d, &out.moves, lim);
+    let mut part = Sim::for_moves(&d, &out.moves, &[], lim);
     let mut whole = Sim::over(&d, [0.0, 0.0, d.stock.w, d.stock.h], lim);
     assert_eq!(part.cell, whole.cell);
     part.advance(&out.moves, out.moves.len());
@@ -646,5 +647,157 @@ fn tool_profile_and_its_inverse_agree() {
             );
         }
         assert!(g.z_full > 0.0 && (g.r_at(g.z_full) - g.r).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn diagonal_level_sweep_matches_stamping_for_flat_and_curved_tools() {
+    let mut d = proj();
+    d.stock.w = 80.0;
+    d.stock.h = 80.0;
+    d.stock.t = 20.0;
+    // op 0 uses default flat end mill; add a bull-nose (tight convex arc) as op 1
+    let mut bull = tool("arc", 1.5, 8.0, 0.0);
+    bull.id = "bull".into();
+    d.tools.push(bull);
+    let mut p = shapes::default_op_params("bull");
+    p.kind = OpKind::Pocket;
+    p.depth = 4.0;
+    d.ops.push(crate::model::Operation {
+        name: String::new(),
+        id: crate::ids::OperationId::from_wire(2).unwrap(),
+        p,
+    });
+    for (slot, p0, p1, z) in [
+        (0, [12.0, 15.0], [65.0, 62.0], -5.0),
+        (0, [62.0, 14.0], [18.0, 66.0], -5.0),
+        (3, [14.0, 20.0], [64.0, 58.0], -4.0),
+    ] {
+        let mut a = Sim::new(&d, 40_000);
+        let mut b = Sim::new(&d, 40_000);
+        a.stamp_level(slot, p0, p1, z);
+        let n = 2000;
+        for i in 0..=n {
+            let f = i as f64 / n as f64;
+            b.stamp(
+                slot,
+                p0[0] + (p1[0] - p0[0]) * f,
+                p0[1] + (p1[1] - p0[1]) * f,
+                z,
+            );
+        }
+        let worst =
+            a.z.iter()
+                .zip(&b.z)
+                .map(|(x, y)| (x - y).abs())
+                .fold(0.0_f32, f32::max);
+        assert!(worst < 0.02, "slot {slot}: diff {worst}");
+        assert!(a.z.iter().any(|&v| v < -1.0));
+    }
+}
+
+#[test]
+fn coarsened_sub_grid_keeps_an_uncut_border() {
+    let mut d = proj();
+    d.stock.w = 100.0;
+    d.stock.h = 100.0;
+    d.loops[0] = shapes::new_rect(
+        [45.0, 45.0],
+        [55.0, 55.0],
+        0.0,
+        crate::ids::OperationId::from_wire(1),
+    );
+    let out = generate(&d, Units::Metric).unwrap();
+    // force a coarse cell (~3 mm) on a small stock whose initial pad0 would only be ~1.15 mm
+    let lim = GridLimits {
+        cells: 4_000_000,
+        side: 4096,
+        finest: 0.05,
+        work: 500.0,
+    };
+    let mut s = Sim::for_moves(&d, &out.moves, &[], lim);
+    assert!(s.cell > 2.0, "expected coarse cells, got {}", s.cell);
+    s.advance(&out.moves, out.moves.len());
+    let border = (0..s.nx)
+        .flat_map(|ix| [(ix, 0), (ix, s.ny - 1)])
+        .chain((0..s.ny).flat_map(|iy| [(0, iy), (s.nx - 1, iy)]));
+    assert!(
+        border.into_iter().all(|(ix, iy)| s.at(ix, iy) == 0.0),
+        "edge band clipped at grid border (cell {})",
+        s.cell
+    );
+}
+
+#[test]
+fn hidden_operations_are_excluded_from_for_moves_bounds() {
+    let mut d = small_design_on_a_big_sheet();
+    let mut p = shapes::default_op_params(&d.tools[0].id);
+    p.kind = OpKind::Pocket;
+    p.depth = 3.0;
+    d.ops.push(crate::model::Operation {
+        name: String::new(),
+        id: crate::ids::OperationId::from_wire(2).unwrap(),
+        p,
+    });
+    d.oid = 2;
+    // distant second operation near the opposite corner of the 1200x600 sheet
+    d.loops.push(shapes::new_rect(
+        [20.0, 20.0],
+        [40.0, 40.0],
+        0.0,
+        crate::ids::OperationId::from_wire(2),
+    ));
+    let out = generate(&d, Units::Metric).unwrap();
+    let lim = GridLimits {
+        cells: 200_000,
+        side: 4096,
+        finest: 0.05,
+        work: f64::INFINITY,
+    };
+    let both = Sim::for_moves(&d, &out.moves, &[false, false], lim);
+    let only_first = Sim::for_moves(&d, &out.moves, &[false, true], lim);
+    assert!(
+        only_first.cell < both.cell / 5.0,
+        "hiding distant op should refine cells: {} vs {}",
+        only_first.cell,
+        both.cell
+    );
+    assert!(only_first.ox > 400.0, "ox {}", only_first.ox);
+}
+
+#[test]
+fn inside_cutter_sees_uncut_stock_outside_a_sub_grid() {
+    let d = small_design_on_a_big_sheet();
+    let out = generate(&d, Units::Metric).unwrap();
+    let lim = GridLimits {
+        cells: 200_000,
+        side: 4096,
+        finest: 0.05,
+        work: f64::INFINITY,
+    };
+    let mut s = Sim::for_moves(&d, &out.moves, &[], lim);
+    s.advance(&out.moves, out.moves.len());
+    // (100, 100) is uncut stock well outside the simulated sub-grid (around 500, 300)
+    let ex = s.inside_cutter(0, 100.0, 100.0, -3.0);
+    assert!((ex - 3.0).abs() < 0.05, "expected 3 mm intrusion, got {ex}");
+}
+
+#[test]
+fn grid_side_never_exceeds_limit() {
+    let d = small_design_on_a_big_sheet();
+    for side in [64, 512, 4096] {
+        let lim = GridLimits {
+            cells: 100_000_000,
+            side,
+            finest: 0.001,
+            work: f64::INFINITY,
+        };
+        let s = Sim::over(&d, [13.7, 29.3, 1187.9, 571.1], lim);
+        assert!(
+            s.nx <= side && s.ny <= side,
+            "side {side}: got {}x{}",
+            s.nx,
+            s.ny
+        );
     }
 }

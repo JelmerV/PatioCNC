@@ -19,31 +19,52 @@ fn rise(g: &ToolGeo, rho: f64) -> f64 {
 /// comes out where the cutter really is, at most about two cells wide whatever its depth. A band reaching only outwards (as this once
 /// was, 1.5 cells wide) moves every wall that far out and turns a shallow pass into a wide chamfer on a coarse grid.
 /// The height never gets lower further from the axis (when the table does not), which the level sweep relies on.
-fn cut_height(tab: &[f32], r: f64, step: f64, cell: f64, z: f64, rho: f64) -> Option<f32> {
-    let half = cell / 2.0;
-    if rho > r + half {
-        return None;
-    }
-    let b = z + *tab.last().unwrap_or(&0.0) as f64;
-    // a rim above the stock (a shallow V-carve) leaves no wall to draw
-    let edge = if b < 0.0 {
-        b * ((r + half - rho) / cell).clamp(0.0, 1.0)
-    } else {
-        f64::NEG_INFINITY
-    };
-    let v = if rho <= r {
-        let k = ((rho / step).round() as usize).min(tab.len().saturating_sub(1));
-        let cut = z + tab.get(k).copied().unwrap_or(0.0) as f64;
-        // further in, a ball or V-bit is lower than its rim: only the outer half cell is part of the wall
-        if rho > r - half {
-            cut.max(edge)
-        } else {
-            cut
+/// Precomputed per-slot cutter table used during simulation.
+struct SimTool {
+    r: f64,
+    /// Rise above tip at step `cell / 2`, last entry at the rim.
+    tab: Vec<f32>,
+    /// True when `tab` never decreases with radius, so `stamp_move` can sweep level stretches.
+    monotonic: bool,
+    /// Radius inside which `tab` equals `tab[0]` (flat bottom fast path).
+    flat_r: f64,
+    /// Rise at the rim (`*tab.last()`).
+    rim_rise: f64,
+}
+
+impl SimTool {
+    fn cut_height(
+        &self,
+        inv_step: f64,
+        inv_cell: f64,
+        half: f64,
+        b: f64,
+        z: f64,
+        rho: f64,
+    ) -> Option<f32> {
+        if rho > self.r + half {
+            return None;
         }
-    } else {
-        edge
-    };
-    (v < 0.0 && v.is_finite()).then_some(v as f32)
+        // a rim above the stock (a shallow V-carve) leaves no wall to draw
+        let edge = if b < 0.0 {
+            b * ((self.r + half - rho) * inv_cell).clamp(0.0, 1.0)
+        } else {
+            f64::NEG_INFINITY
+        };
+        let v = if rho <= self.r {
+            let k = ((rho * inv_step).round() as usize).min(self.tab.len().saturating_sub(1));
+            let cut = z + self.tab.get(k).copied().unwrap_or(0.0) as f64;
+            // further in, a ball or V-bit is lower than its rim: only the outer half cell is part of the wall
+            if rho > self.r - half {
+                cut.max(edge)
+            } else {
+                cut
+            }
+        } else {
+            edge
+        };
+        (v < 0.0 && v.is_finite()).then_some(v as f32)
+    }
 }
 
 /// How fine a grid may be: at most `cells` grid points, at most `side` on either side (a texture's limit), no finer than `finest` mm,
@@ -84,7 +105,7 @@ pub struct Sim {
     pub z: Vec<f32>,
     /// Number of moves applied so far.
     pub done: usize,
-    tools: Vec<(f64, Vec<f32>)>, // two per operation (tool, second tool): radius, rise table with step = cell / 2
+    tools: Vec<SimTool>, // three per operation (tool, second tool, detail tool)
     pub tip: [f64; 3],
     /// Bumped whenever the surface changes (the GUI uploads it again when this moves).
     pub rev: u64,
@@ -121,9 +142,9 @@ impl Sim {
         Sim::over(data, [0.0, 0.0, st.w, st.h], lim)
     }
 
-    /// A grid over only the part of the stock that `moves` can cut (the reach of each cutting move's tool, and a margin), so a small
-    /// design on a big sheet gets fine cells. The whole stock when nothing is cut.
-    pub fn for_moves(data: &ProjectData, moves: &[Move], lim: GridLimits) -> Sim {
+    /// A grid over only the part of the stock that `moves` can cut (the reach of each non-skipped cutting move's tool, and a margin),
+    /// so a small design on a big sheet gets fine cells. The whole stock when nothing is cut.
+    pub fn for_moves(data: &ProjectData, moves: &[Move], skip: &[bool], lim: GridLimits) -> Sim {
         let st = &data.stock;
         let radii = Sim::slot_tools(data)
             .map(|t| t.map_or(0.0, |g| g.r))
@@ -137,7 +158,11 @@ impl Sim {
             f64::NEG_INFINITY,
         ];
         for m in moves {
-            if !m.cut || m.from[2].min(m.to[2]) > 0.0 || draws.get(m.op).copied().unwrap_or(false) {
+            if !m.cut
+                || m.from[2].min(m.to[2]) > 0.0
+                || draws.get(m.op).copied().unwrap_or(false)
+                || skip.get(m.op).copied().unwrap_or(false)
+            {
                 continue;
             }
             let r = radii.get(m.slot()).copied().unwrap_or(0.0);
@@ -156,14 +181,17 @@ impl Sim {
         }
         // a margin of a millimetre (and a few cells of the coarsest grid the stock could get) leaves the edge band and the walls
         // inside the grid, with uncut stock all round
-        let pad = 1.0 + 3.0 * ((st.w * st.h).max(1.0) / lim.cells.max(1000) as f64).sqrt();
-        let area = [
-            (b[0] - pad).max(0.0),
-            (b[1] - pad).max(0.0),
-            (b[2] + pad).min(st.w),
-            (b[3] + pad).min(st.h),
-        ];
-        if area[2] > area[0] && area[3] > area[1] {
+        let pad0 = 1.0 + 3.0 * ((st.w * st.h).max(1.0) / lim.cells.max(1000) as f64).sqrt();
+        let bounded = |pad: f64| {
+            [
+                (b[0] - pad).max(0.0),
+                (b[1] - pad).max(0.0),
+                (b[2] + pad).min(st.w),
+                (b[3] + pad).min(st.h),
+            ]
+        };
+        let area = bounded(pad0);
+        let mut sim = if area[2] > area[0] && area[3] > area[1] {
             // the cells the memory and the texture allow, coarser where cutting the program on them would take too long
             let mut c = Sim::cell_for(area, lim);
             if sweep_work(&cuts, c) > lim.work {
@@ -181,6 +209,8 @@ impl Sim {
                 }
                 c = hi;
             }
+            // keep the margin wide enough for the edge band and walls even if the work budget coarsened `c`
+            let area = bounded(pad0.max(1.0 + 2.0 * c));
             Sim::over(
                 data,
                 area,
@@ -191,7 +221,9 @@ impl Sim {
             )
         } else {
             Sim::over(data, [0.0, 0.0, st.w, st.h], lim)
-        }
+        };
+        sim.skip = skip.to_vec();
+        sim
     }
 
     /// The tool of every slot (three per operation, `Move::slot`), as cutter geometry.
@@ -208,7 +240,8 @@ impl Sim {
     /// The cells of a grid over `area` within the memory, texture and `finest` limits.
     fn cell_for(area: [f64; 4], lim: GridLimits) -> f64 {
         let (aw, ah) = ((area[2] - area[0]).max(0.0), (area[3] - area[1]).max(0.0));
-        let side = lim.side.max(3) as f64 - 2.0;
+        // leave 3 cells of headroom for floor(origin), ceil(end), endpoint +1, and float rounding
+        let side = lim.side.max(4) as f64 - 3.0;
         (aw * ah / lim.cells.max(1000) as f64)
             .sqrt()
             .max(aw.max(ah) / side)
@@ -228,6 +261,13 @@ impl Sim {
         let nx = (((area[2] - ox) / cell).ceil() as usize).max(2) + 1;
         let ny = (((area[3] - oy) / cell).ceil() as usize).max(2) + 1;
         // three slots per operation, one per role (`Move::slot`): its tool, its second tool (inlays, roughing) and its detail tool
+        let empty_tool = || SimTool {
+            r: 0.0,
+            tab: vec![0.0],
+            monotonic: true,
+            flat_r: 0.0,
+            rim_rise: 0.0,
+        };
         let tools = Sim::slot_tools(data)
             .map(|g| match g {
                 Some(g) => {
@@ -235,15 +275,32 @@ impl Sim {
                     // the rim is drawn as an edge band one cell wide (`cut_height`)
                     // a cutter metres wide would need a table of millions of entries: it is not drawn
                     if !(g.r.is_finite() && g.r / step < 200_000.0) {
-                        return (0.0, vec![0.0]);
+                        return empty_tool();
                     }
                     let n = (g.r / step).ceil() as usize + 1;
                     let tab: Vec<f32> = (0..=n)
                         .map(|k| rise(&g, (k as f64 * step).min(g.r)) as f32)
                         .collect();
-                    (g.r, tab)
+                    let monotonic = tab.windows(2).all(|w| w[1] >= w[0]);
+                    let rim_rise = *tab.last().unwrap_or(&0.0) as f64;
+                    let base = tab.first().copied().unwrap_or(0.0);
+                    let flat_k = tab.iter().take_while(|&&h| h == base).count();
+                    let flat_r = if flat_k >= tab.len() {
+                        g.r
+                    } else if flat_k > 0 {
+                        ((flat_k as f64 - 0.5 - 1e-6).max(0.0) * step).min(g.r)
+                    } else {
+                        0.0
+                    };
+                    SimTool {
+                        r: g.r,
+                        tab,
+                        monotonic,
+                        flat_r,
+                        rim_rise,
+                    }
                 }
-                None => (0.0, vec![0.0]),
+                None => empty_tool(),
             })
             .collect();
         Sim {
@@ -341,30 +398,33 @@ impl Sim {
 
     fn stamp(&mut self, op: usize, x: f64, y: f64, z: f64) {
         let (x, y) = (x - self.ox, y - self.oy);
-        let Some((r, tab)) = self.tools.get(op) else {
+        let Some(tool) = self.tools.get(op) else {
             return;
         };
         let mut changed = false;
-        let (r, ext) = (*r, *r + self.cell / 2.0);
+        let half_cell = self.cell * 0.5;
+        let (r, ext) = (tool.r, tool.r + half_cell);
         if r <= 0.0 {
             return;
         }
+        let inv_cell = 1.0 / self.cell;
+        let inv_step = 2.0 * inv_cell;
+        let b_rim = z + tool.rim_rise;
         let bottom = -self.t as f32;
         let (ix0, ix1) = (
-            (((x - ext) / self.cell).floor().max(0.0)) as usize,
-            (((x + ext) / self.cell).ceil().max(0.0) as usize).min(self.nx - 1),
+            (((x - ext) * inv_cell).floor().max(0.0)) as usize,
+            (((x + ext) * inv_cell).ceil().max(0.0) as usize).min(self.nx - 1),
         );
         let (iy0, iy1) = (
-            (((y - ext) / self.cell).floor().max(0.0)) as usize,
-            (((y + ext) / self.cell).ceil().max(0.0) as usize).min(self.ny - 1),
+            (((y - ext) * inv_cell).floor().max(0.0)) as usize,
+            (((y + ext) * inv_cell).ceil().max(0.0) as usize).min(self.ny - 1),
         );
-        let step = self.cell / 2.0;
         for iy in iy0..=iy1 {
             let dy = iy as f64 * self.cell - y;
             for ix in ix0..=ix1 {
                 let dx = ix as f64 * self.cell - x;
                 let rho = (dx * dx + dy * dy).sqrt();
-                let Some(v) = cut_height(tab, r, step, self.cell, z, rho) else {
+                let Some(v) = tool.cut_height(inv_step, inv_cell, half_cell, b_rim, z, rho) else {
                     continue;
                 };
                 let c = &mut self.z[iy * self.nx + ix];
@@ -449,21 +509,24 @@ impl Sim {
             [a[0] - self.ox, a[1] - self.oy],
             [b[0] - self.ox, b[1] - self.oy],
         );
-        let Some((r, tab)) = self.tools.get(slot) else {
+        let Some(tool) = self.tools.get(slot) else {
             return;
         };
         let mut changed = false;
-        let r0 = *tab.last().unwrap_or(&0.0) as f64;
-        let (r, ext) = (*r, *r + self.cell / 2.0);
+        let half_cell = self.cell * 0.5;
+        let (r, ext) = (tool.r, tool.r + half_cell);
         if r <= 0.0 {
             return;
         }
+        let inv_cell = 1.0 / self.cell;
+        let inv_step = 2.0 * inv_cell;
+        let b_rim = z + tool.rim_rise;
         let bottom = -self.t as f32;
         // the cutter only lowers cells where its surface is below the stock top: past the first table entry that reaches z = 0 (and with
         // no edge band above the stock) nothing changes, so the sweep is cut down to that radius (a shallow V-carve ring needs a few mm, not the whole cone)
-        let step = self.cell / 2.0;
-        let ext = if z + r0 >= 0.0 {
-            let k = tab.partition_point(|&h| z + (h as f64) < 0.0);
+        let step = half_cell;
+        let ext = if b_rim >= 0.0 {
+            let k = tool.tab.partition_point(|&h| z + (h as f64) < 0.0);
             ext.min((k as f64 + 1.0) * step)
         } else {
             ext
@@ -481,19 +544,32 @@ impl Sim {
             a[1].max(b[1]),
         );
         let (ix0, ix1) = (
-            ((x0 / self.cell).floor().max(0.0)) as usize,
-            ((x1 / self.cell).ceil().max(0.0) as usize).min(self.nx - 1),
+            ((x0 * inv_cell).floor().max(0.0)) as usize,
+            ((x1 * inv_cell).ceil().max(0.0) as usize).min(self.nx - 1),
         );
         let (iy0, iy1) = (
-            ((y0 / self.cell).floor().max(0.0)) as usize,
-            ((y1 / self.cell).ceil().max(0.0) as usize).min(self.ny - 1),
+            ((y0 * inv_cell).floor().max(0.0)) as usize,
+            ((y1 * inv_cell).ceil().max(0.0) as usize).min(self.ny - 1),
         );
         let (ux, uy) = (b[0] - a[0], b[1] - a[1]);
         let l2 = ux * ux + uy * uy;
         let inv_l2 = if l2 > 0.0 { 1.0 / l2 } else { 0.0 };
         let ext2 = ext * ext;
+        // for diagonal stretches, intersect each scanline with the infinite strip of perpendicular distance `ext`
+        let (inv_uy, strip_w) = if uy.abs() > 1e-9 {
+            (1.0 / uy, ext * l2.sqrt() / uy.abs())
+        } else {
+            (0.0, f64::INFINITY)
+        };
         // no grid point gets lower than the cutter's tip: one already that deep is left at once (passes overlap, so most are)
-        let deepest = (z + tab.first().copied().unwrap_or(0.0) as f64).max(-self.t) as f32;
+        let deepest = (z + tool.tab.first().copied().unwrap_or(0.0) as f64).max(-self.t) as f32;
+        // inside the flat bottom and clear of the edge band, every cell gets `deepest` without `sqrt` or `cut_height`
+        let flat_in = tool.flat_r.min(r - half_cell).max(0.0);
+        let flat_in2 = if flat_in > 0.0 {
+            flat_in * flat_in
+        } else {
+            -1.0
+        };
         for iy in iy0..=iy1 {
             let py = iy as f64 * self.cell;
             // the cells of this row that can be within `ext` of the stretch
@@ -507,9 +583,21 @@ impl Sim {
             if dyc > ext {
                 continue;
             }
-            let half = (ext * ext - dyc * dyc).sqrt();
-            let rx0 = (((sx0 - half) / self.cell).floor().max(0.0) as usize).max(ix0);
-            let rx1 = (((sx1 + half) / self.cell).ceil().max(0.0) as usize).min(ix1);
+            let half = (ext2 - dyc * dyc).sqrt();
+            let (mut lo, mut hi) = (sx0 - half, sx1 + half);
+            if inv_uy != 0.0 {
+                let xc = a[0] + ux * (py - a[1]) * inv_uy;
+                lo = lo.max(xc - strip_w);
+                hi = hi.min(xc + strip_w);
+            }
+            if lo > hi || hi < 0.0 {
+                continue;
+            }
+            let rx0 = ((lo * inv_cell).floor().max(0.0) as usize).max(ix0);
+            let rx1 = ((hi * inv_cell).ceil().max(0.0) as usize).min(ix1);
+            if rx0 > rx1 {
+                continue;
+            }
             let row = iy * self.nx;
             let (qy, ay) = (py - a[1], (py - a[1]) * uy);
             for ix in rx0..=rx1 {
@@ -524,7 +612,13 @@ impl Sim {
                 if d2 > ext2 {
                     continue;
                 }
-                let Some(v) = cut_height(tab, r, step, self.cell, z, d2.sqrt()) else {
+                if d2 <= flat_in2 {
+                    *c = deepest;
+                    changed = true;
+                    continue;
+                }
+                let Some(v) = tool.cut_height(inv_step, inv_cell, half_cell, b_rim, z, d2.sqrt())
+                else {
                     continue;
                 };
                 if v < *c {
@@ -550,11 +644,7 @@ impl Sim {
         // when the cutter never gets lower further out (almost every tool), the move is swept in level pieces: one piece for a level move,
         // pieces at most 0.01 mm apart in height for a ramp (each cut at its lower end, so a ramp is never left too high), and one piece at
         // the bottom for a plunge. Much faster than stamping the cutter every 0.7 cell, above all for big cutters.
-        if self
-            .tools
-            .get(slot)
-            .is_some_and(|(_, tab)| tab.windows(2).all(|w| w[1] >= w[0]))
-        {
+        if self.tools.get(slot).is_some_and(|t| t.monotonic) {
             let at = |f: f64| {
                 [
                     m.from[0] + (m.to[0] - m.from[0]) * f,
@@ -625,24 +715,24 @@ impl Sim {
 
     /// Radius of the cutter in this tool slot (three per operation), 0 if there is none.
     pub fn tool_radius(&self, slot: usize) -> f64 {
-        self.tools.get(slot).map_or(0.0, |t| t.0)
+        self.tools.get(slot).map_or(0.0, |t| t.r)
     }
 
     /// How far (mm) the stock stands inside the cutter when its tip is at (x, y, z): the largest height of the
     /// surface above the cutter's own surface, over the cutter's footprint. The outer 1.5 cells and 0.05 mm are
     /// left out: the walls of earlier cuts are an edge band reaching half a cell inside the cutter's rim, plus a cell of slack.
     pub fn inside_cutter(&self, slot: usize, x: f64, y: f64, z: f64) -> f64 {
-        let Some((r, tab)) = self.tools.get(slot) else {
+        let Some(tool) = self.tools.get(slot) else {
             return 0.0;
         };
         // below the stock's bottom there is the table, not stock: the surface cannot be lower than that
         let z = z.max(-self.t);
-        let r_in = (*r - self.cell * 1.5 - 0.05).max(0.0);
+        let r_in = (tool.r - self.cell * 1.5 - 0.05).max(0.0);
         let step = self.cell / 2.0;
         let mut worst = 0.0_f64;
         self.for_cells(x, y, r_in, |rho, s| {
-            let k = ((rho / step).round() as usize).min(tab.len() - 1);
-            worst = worst.max(s as f64 - (z + tab[k] as f64));
+            let k = ((rho / step).round() as usize).min(tool.tab.len() - 1);
+            worst = worst.max(s as f64 - (z + tool.tab[k] as f64));
         });
         worst
     }
@@ -658,24 +748,30 @@ impl Sim {
         worst
     }
 
-    /// Calls `f(distance, surface height)` for every grid point within `r` of (x, y).
+    /// Calls `f(distance, surface height)` for every stock grid point within `r` of (x, y); stock outside the simulated sub-grid is uncut (0).
     fn for_cells(&self, x: f64, y: f64, r: f64, mut f: impl FnMut(f64, f32)) {
         let (x, y) = (x - self.ox, y - self.oy);
-        let (ix0, ix1) = (
-            (((x - r) / self.cell).floor().max(0.0)) as usize,
-            (((x + r) / self.cell).ceil().max(0.0) as usize).min(self.nx - 1),
-        );
-        let (iy0, iy1) = (
-            (((y - r) / self.cell).floor().max(0.0)) as usize,
-            (((y + r) / self.cell).ceil().max(0.0) as usize).min(self.ny - 1),
-        );
+        let min_ix = (-self.ox / self.cell).ceil() as isize;
+        let max_ix = ((self.w - self.ox) / self.cell).floor() as isize;
+        let min_iy = (-self.oy / self.cell).ceil() as isize;
+        let max_iy = ((self.h - self.oy) / self.cell).floor() as isize;
+        let ix0 = (((x - r) / self.cell).floor() as isize).max(min_ix);
+        let ix1 = (((x + r) / self.cell).ceil() as isize).min(max_ix);
+        let iy0 = (((y - r) / self.cell).floor() as isize).max(min_iy);
+        let iy1 = (((y + r) / self.cell).ceil() as isize).min(max_iy);
         for iy in iy0..=iy1 {
             let dy = iy as f64 * self.cell - y;
+            let in_y = iy >= 0 && (iy as usize) < self.ny;
             for ix in ix0..=ix1 {
                 let dx = ix as f64 * self.cell - x;
                 let rho = (dx * dx + dy * dy).sqrt();
                 if rho <= r {
-                    f(rho, self.z[iy * self.nx + ix]);
+                    let h = if in_y && ix >= 0 && (ix as usize) < self.nx {
+                        self.z[iy as usize * self.nx + ix as usize]
+                    } else {
+                        0.0
+                    };
+                    f(rho, h);
                 }
             }
         }

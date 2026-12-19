@@ -9,6 +9,7 @@ use crate::machmgr::MachTab;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::shapes;
+mod pen;
 
 /// Start-up overrides and screenshot scenes read from `PATIOCNC_*` environment variables.
 ///
@@ -171,6 +172,8 @@ pub struct Scenes {
     pub measure: Option<[[f64; 2]; 2]>,
     /// `PATIOCNC_LINE=x1,y1,x2,y2,x3,y3`: the Line tool with three points placed and the line not ended yet (mm).
     pub line: Option<[[f64; 2]; 3]>,
+    /// `PATIOCNC_PATH=x1,y1,hx1,hy1,...`: the Path tool mid-drawing (`scenes::pen`).
+    pub path: Option<String>,
     /// `PATIOCNC_TEXT_FONT=label`: select a font by label in the Text tool window.
     pub text_font: Option<String>,
     /// `PATIOCNC_TEXT_SHAPE=inside|outside`: flow text along the first closed shape on that side.
@@ -367,6 +370,7 @@ impl Scenes {
             line: var("PATIOCNC_LINE")
                 .and_then(|s| finite_numbers::<6>(&s))
                 .map(|[x1, y1, x2, y2, x3, y3]| [[x1, y1], [x2, y2], [x3, y3]]),
+            path: var("PATIOCNC_PATH"),
             text_font: var("PATIOCNC_TEXT_FONT"),
             text_shape: var("PATIOCNC_TEXT_SHAPE"),
             text_deg: parse("PATIOCNC_TEXT_DEG"),
@@ -803,6 +807,9 @@ impl App {
         if let Some(pts) = s.line {
             a.choose_tool(Mode::Line);
             a.canvas.poly = pts.to_vec();
+        }
+        if let Some(v) = &s.path {
+            a.apply_path_scene(v);
         }
         if let Some(text) = &s.show_text {
             a.canvas.mode = Mode::Text;

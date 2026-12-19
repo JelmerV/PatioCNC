@@ -235,6 +235,7 @@ fn hints_are_whole(code: &str) {
         Mode::Select,
         Mode::Node,
         Mode::Line,
+        Mode::Path,
         Mode::Rect,
         Mode::Ellipse,
         Mode::Polygon,

@@ -160,6 +160,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             ui.separator();
             for id in [
                 A::ToolLine,
+                A::ToolPath,
                 A::ToolRect,
                 A::ToolEllipse,
                 A::ToolPolygon,

@@ -154,6 +154,33 @@ pub enum TabRef {
     Part { part: ObjectId, index: usize },
 }
 
+/// What the Path tool has placed and is dragging (`canvas::tools::path`).
+#[derive(Clone, Debug, Default)]
+pub struct PenInput {
+    pub nodes: Vec<patiocnc_core::curve::pen::Node>,
+    /// The drag that sets a node's outgoing handle, while the button is down.
+    pub drag: Option<PenDrag>,
+}
+
+/// A press-drag of the Path tool: the node whose handle it sets and whether the release closes the shape (the drag began on
+/// the first node).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PenDrag {
+    pub node: usize,
+    pub close: bool,
+}
+
+impl PenInput {
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+    /// Drops the nodes and the drag.
+    pub fn clear(&mut self) {
+        self.nodes.clear();
+        self.drag = None;
+    }
+}
+
 pub struct CanvasState {
     // View & layout
     pub scale: f32,
@@ -186,6 +213,8 @@ pub struct CanvasState {
     /// The selection the rotate mode belongs to: it ends when the selection changes.
     pub rot_sel: Selection,
     pub poly: Vec<[f64; 2]>,
+    /// The Path tool: the nodes placed so far and the drag setting a handle. Never saved.
+    pub pen: PenInput,
     /// The Measure tool: the first point, then the second (a finished measurement stays until the next click or Esc). Never saved.
     pub measure: Vec<[f64; 2]>,
     /// Operation whose holding tabs are being placed on the canvas, and the tab being dragged.
@@ -253,6 +282,7 @@ impl Default for CanvasState {
             rot_pivot: None,
             rot_sel: BTreeSet::new(),
             poly: Vec::new(),
+            pen: PenInput::default(),
             measure: Vec::new(),
             tab_edit: None,
             tab_drag: None,

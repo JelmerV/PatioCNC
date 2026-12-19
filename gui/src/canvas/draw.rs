@@ -237,17 +237,28 @@ pub(super) fn commit_draw(app: &mut App, e: DrawEval) {
 /// on its first point. Closing by coming near the first point is a snap of its own: Alt or Ctrl turns it off (C still closes), and
 /// with Shift it closes only when the first point lies on the constrained direction.
 pub(super) fn line_point(app: &App, view: &View, raw: [f64; 2], keys: Keys) -> (Resolved, bool) {
-    let poly = &app.canvas.poly;
-    let r = match poly.last() {
+    point_after(app, view, &app.canvas.poly, 3, raw, keys)
+}
+
+/// [`line_point`] after the points `placed` (the Line tool's, or the Path tool's nodes): closing needs `min_close` of them.
+pub(super) fn point_after(
+    app: &App,
+    view: &View,
+    placed: &[[f64; 2]],
+    min_close: usize,
+    raw: [f64; 2],
+    keys: Keys,
+) -> (Resolved, bool) {
+    let r = match placed.last() {
         Some(&last) if keys.constrain() => resolve_directional(app, last, raw, keys.free()),
         _ => resolve_point(app, raw, keys.free()),
     };
-    let close = poly.len() >= 3
+    let close = placed.len() >= min_close.max(1)
         && !keys.free()
-        && view.w2s(poly[0]).distance(view.w2s(r.p)) < 10.0
+        && view.w2s(placed[0]).distance(view.w2s(r.p)) < 10.0
         && (!keys.constrain() || {
-            let last = poly[poly.len() - 1];
-            let d = [poly[0][0] - last[0], poly[0][1] - last[1]];
+            let last = placed[placed.len() - 1];
+            let d = [placed[0][0] - last[0], placed[0][1] - last[1]];
             let c = patiocnc_core::alignment::constrain(d).0;
             (c[0] - d[0]).abs() < 1e-6 && (c[1] - d[1]).abs() < 1e-6
         });

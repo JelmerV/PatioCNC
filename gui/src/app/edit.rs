@@ -668,6 +668,28 @@ impl App {
         self.canvas.poly.clear();
     }
 
+    /// Adds a native curve shape drawn on the canvas (the Path tool) as one undo step, on the layer new shapes go on and
+    /// selected, and hands control back to Select. A refused edit (past the points a file can be opened with) is said.
+    pub fn add_contour(&mut self, c: patiocnc_core::curve::Contour) {
+        use patiocnc_core::commands::curves::{add_contour, CurveCommandError};
+        match add_contour(&mut self.doc, c) {
+            Ok(o) => {
+                self.command(Ok(o));
+            }
+            Err(CurveCommandError::Edit(e)) => {
+                let msg = tr_f("The shape was not added: {e}", &[("e", &e)]);
+                self.command::<ObjectId>(Err(e));
+                self.say(Level::Error, msg);
+            }
+            Err(e) => self.say(
+                Level::Error,
+                tr_f("The shape was not added: {e}", &[("e", &e)]),
+            ),
+        }
+        self.canvas.mode = Mode::Select;
+        self.canvas.pen.clear();
+    }
+
     /// The object snap point near `p`, if object snap is on and one is close. Hidden shapes and the shapes being moved or edited
     /// (`snap.skip`) are left out; the shapes of visible placed Parts (`snap.extra`) count like any other.
     pub fn object_snap(&self, p: [f64; 2]) -> Option<crate::osnap::Hit> {

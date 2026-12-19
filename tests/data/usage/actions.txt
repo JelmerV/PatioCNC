@@ -39,6 +39,7 @@ SkipCut
 ToolSelect
 ToolNode
 ToolLine
+ToolPath
 ToolRect
 ToolEllipse
 ToolPolygon

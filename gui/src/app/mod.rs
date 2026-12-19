@@ -15,7 +15,7 @@ mod tile_fill;
 pub mod tool_windows;
 pub use tool_windows::ToolWindows;
 pub mod canvas_state;
-pub use canvas_state::{CanvasState, Overlays, TabRef};
+pub use canvas_state::{CanvasState, Overlays, PenDrag, TabRef};
 pub mod chrome;
 pub use chrome::Chrome;
 mod edit;
@@ -31,6 +31,7 @@ pub enum Mode {
     Select,
     Node,
     Line,
+    Path,
     Rect,
     Ellipse,
     Polygon,

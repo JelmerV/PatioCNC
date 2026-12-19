@@ -957,7 +957,7 @@
   "Time and checks": "Zeit und Prüfungen",
   "Time correction ×": "Zeitkorrektur ×",
   "Tip radius": "Spitzenradius",
-  "Tip {d} mm deep, {p} mm from the edge; reaches {r} mm beyond it · {passes}": "Spitze {d} mm tief, {p} mm von der Kante; reicht {r} mm darüber hinaus · {passes}",
+  "Tip {d} deep, {p} from the edge; reaches {r} beyond it · {passes}": "Spitze {d} tief, {p} von der Kante; reicht {r} darüber hinaus · {passes}",
   "To each other": "Zueinander",
   "To outlines": "In Konturen",
   "To shapes": "In Formen",

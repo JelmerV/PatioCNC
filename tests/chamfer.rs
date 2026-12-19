@@ -318,6 +318,11 @@ fn a_chamfer_runs_after_the_clearing_cut_and_before_the_part_comes_loose() {
     let mut d = chamfer();
     add_op(&mut d, 0, OpKind::Outside, MILL, 9.8, false, false);
     assert_eq!(sequence(&d), []);
+    // tabs turned on but placed by hand with none on the shape hold nothing
+    let mut d = chamfer();
+    add_op(&mut d, 0, OpKind::Outside, MILL, 10.2, true, false);
+    d.ops[0].p.tab_pts = Some(vec![]);
+    assert_eq!(sequence(&d), [(Kind::CutLoose, 0), (Kind::ChamferOrder, 1)]);
 }
 
 /// C1: the tool's reach beyond the edge must land where an earlier cut has cleared at least as deep as the tip goes.
@@ -346,6 +351,15 @@ fn a_chamfer_reaching_into_uncleared_material_warns() {
     let mut d = project(VBIT, 2.0, false, None, 10.0);
     add_op(&mut d, 0, OpKind::Outside, MILL, 10.2, true, false);
     assert_eq!(sequence(&d), []);
+    // the edge of the stock itself (a board cut to size): the tool reaches into air there, nothing to clear
+    let mut d = project(VBIT, 1.0, false, None, 10.0);
+    let id = d.ops[0].id;
+    d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 80.0], 0.0, Some(id))];
+    assert_eq!(sequence(&d), []);
+    // a part whose edge lies partly on the stock's edge: only the side inside the stock needs clearing
+    let mut d = project(VBIT, 1.0, false, None, 10.0);
+    d.loops = vec![shapes::new_rect([0.0, 20.0], [60.0, 60.0], 0.0, Some(id))];
+    assert_eq!(sequence(&d), [(Kind::ChamferReach, 0)]);
     // the inside of a hole: a pocket deep enough, then one too shallow for the tip
     for (depth, want) in [(5.0, vec![]), (1.0, vec![(Kind::ChamferReach, 1)])] {
         let mut d = project(VBIT, 1.0, true, None, 10.0);

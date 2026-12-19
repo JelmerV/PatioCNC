@@ -10,6 +10,7 @@ use super::super::{dflt, label_for, rec, row_on, tip_of};
 use super::rows::{card_section, changed_if};
 use crate::fields::row::seg_width;
 use crate::panels::tool_pd_of;
+use crate::widgets::fmt_len;
 
 /// Width, pass depth and the overrun (behind *Advanced options* unless set), then a line with how deep the tip goes and how far
 /// the tool reaches beyond the edge. Returns whether something changed.
@@ -91,11 +92,11 @@ pub(super) fn depth_rows(
             let pd = p.pass_depth.or(tool_pd).unwrap_or(back).max(0.001);
             let n = ((c.depth / pd) - 1e-9).ceil().max(1.0) as u64;
             ui.weak(tr_f(
-                "Tip {d} mm deep, {p} mm from the edge; reaches {r} mm beyond it · {passes}",
+                "Tip {d} deep, {p} from the edge; reaches {r} beyond it · {passes}",
                 &[
-                    ("d", &format!("{:.2}", c.depth)),
-                    ("p", &format!("{:.2}", c.offset)),
-                    ("r", &format!("{:.2}", c.reach)),
+                    ("d", &fmt_len(ui, c.depth)),
+                    ("p", &fmt_len(ui, c.offset)),
+                    ("r", &fmt_len(ui, c.reach)),
                     ("passes", &tr_n(n, "{n} pass", "{n} passes")),
                 ],
             ))

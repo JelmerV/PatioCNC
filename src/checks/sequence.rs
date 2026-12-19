@@ -29,11 +29,17 @@ fn through(d: &ProjectData, j: usize) -> bool {
     !p.air && d.stock.t > 0.0 && p.depth >= d.stock.t - 0.01
 }
 
-/// Whether operation `j`'s holding tabs hold the part: on, and lower than the cut (else the generator skips them).
+/// Whether operation `j`'s holding tabs hold the part: on, lower than the cut (else the generator skips them), wider than nothing
+/// and, when placed by hand, at least one of them on one of the operation's shapes.
 fn tabs_hold(d: &ProjectData, j: usize) -> bool {
-    let p = &d.ops[j].p;
+    let o = &d.ops[j];
+    let p = &o.p;
     let h = p.tab_h.unwrap_or(2.0);
-    p.tabs && h > 0.0 && h < p.depth - 1e-6
+    let placed = p.tab_pts.as_ref().is_none_or(|pts| {
+        pts.iter()
+            .any(|t| crate::shapes::tab_resolve(&d.loops, o.id, t).is_some())
+    });
+    p.tabs && h > 0.0 && h < p.depth - 1e-6 && p.tab_w.unwrap_or(5.0) > 0.0 && placed
 }
 
 /// What operation `j` clears at least `depth` deep, seen from above (scaled paths): `None` when it clears nothing there.
@@ -64,6 +70,15 @@ fn left(band: &[Path], clear: &[Path]) -> Vec<Path> {
     let grown = clip::offset(clear, SLACK * S, S * 0.01);
     let rest = clip::boolean(BoolKind::Difference, band, &grown);
     clip::offset(&rest, -0.05 * S, S * 0.01)
+}
+
+/// The stock seen from above, from the drawing's origin to its width and height (scaled path).
+fn stock_rect(d: &ProjectData) -> Path {
+    let (w, h) = (
+        (d.stock.w * S).round() as i64,
+        (d.stock.h * S).round() as i64,
+    );
+    vec![[0, 0], [w, 0], [w, h], [0, h]]
 }
 
 /// A point of `paths`, mm.
@@ -156,6 +171,12 @@ pub(super) fn sequence(d: &ProjectData, out: &Output) -> Vec<Finding> {
                 &clip::offset(r, reach * S, S * 0.01),
                 r,
             )
+        };
+        // only the stock can be grooved: an edge on the stock's own edge (a board cut to size) reaches into air there
+        let band = if d.stock.w > 0.0 && d.stock.h > 0.0 {
+            clip::boolean(BoolKind::Intersect, &band, &[stock_rect(d)])
+        } else {
+            band
         };
         let clears = |js: &mut dyn Iterator<Item = usize>| -> Vec<Path> {
             js.filter_map(|j| cleared(d, j, depth, &regions[j]))

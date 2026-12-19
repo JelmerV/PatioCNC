@@ -134,23 +134,14 @@ fn broken(c: &ChamferCut, flute: f64, stock_t: f64, inside: Option<&[Path]>) -> 
         return Some(Limit::Stock);
     }
     if let Some(region) = inside {
-        // the flanks on opposite sides of a narrow shape must not cut into each other's chamfer
-        if clip::offset(
-            region,
-            -(c.offset + 0.0).max(0.0) * S - c_width(c) * S,
-            S * 0.01,
-        )
-        .is_empty()
-        {
+        // the tip runs `offset` inside the edge: a shape narrower than twice that has no path for it. Every point of the path is at
+        // least `offset` from every edge, so the flank cuts no edge past its own chamfer, and the chamfers on opposite sides lie
+        // in the material away from each other: the width plays no part here.
+        if clip::offset(region, -c.offset * S, S * 0.01).is_empty() {
             return Some(Limit::Shape);
         }
     }
     None
-}
-
-/// The width a cut was made for: what the flank reaches inside the edge at the top face.
-fn c_width(c: &ChamferCut) -> f64 {
-    c.reach - 2.0 * c.offset
 }
 
 /// The deepest overrun up to `want` (mm) that every limit allows, in steps of [`OVERRUN_STEP`], with the limit that lowered it.
@@ -508,15 +499,21 @@ mod tests {
         let (c, l) = fit(&g, 1.0, 1.0, 0.0, 1.6, None);
         assert!(c.depth <= 1.6 + 1e-9 && c.overrun > 0.5, "{c:?}");
         assert_eq!(l, Some(Limit::Stock));
-        // the inside of a 4 mm wide slot: offset plus width must fit in its 2 mm half-width
-        let slot = vec![vec![
-            [0, 0],
-            [(40.0 * S) as i64, 0],
-            [(40.0 * S) as i64, (4.0 * S) as i64],
-            [0, (4.0 * S) as i64],
-        ]];
-        let (c, l) = fit(&g, 1.5, 1.0, 0.0, 19.0, Some(&slot));
-        assert!(c.offset + 1.5 <= 2.0 + 1e-6 && c.overrun > 0.3, "{c:?}");
+        // the inside of a slot: the tip's path needs the offset to fit in the half-width, whatever the chamfer's width
+        let slot = |w: f64| {
+            vec![vec![
+                [0, 0],
+                [(40.0 * S) as i64, 0],
+                [(40.0 * S) as i64, (w * S) as i64],
+                [0, (w * S) as i64],
+            ]]
+        };
+        // 4 mm wide: a 1 mm offset fits, even for a 1.5 mm chamfer
+        let (c, l) = fit(&g, 1.5, 1.0, 0.0, 19.0, Some(&slot(4.0)));
+        assert!((c.overrun - 1.0).abs() < 1e-9 && l.is_none(), "{c:?}");
+        // 1.6 mm wide: the offset (the overrun, for a 90° bit) is lowered below the 0.8 mm half-width
+        let (c, l) = fit(&g, 1.5, 1.0, 0.0, 19.0, Some(&slot(1.6)));
+        assert!(c.offset < 0.8 && c.overrun > 0.6, "{c:?}");
         assert_eq!(l, Some(Limit::Shape));
         // nothing fits: no overrun at all, and the limit is named
         let (c, l) = fit(&g, 1.0, 1.0, 0.0, 0.9, None);

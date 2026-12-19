@@ -1,0 +1,219 @@
+//! Exact arcs for paths that follow a native curve on its line (CV3b): a run of straight cuts whose ends all lie on one arc of
+//! an operation's native curves becomes that arc ([`oppath::ArcSeg`]), with the drawn centre and radius. Nothing is fitted: a
+//! run is matched only against arcs the drawing holds, so a polygon, a cubic or a legacy shape keeps its straight cuts.
+//!
+//! The planner works on the derived points, which lie on the arc to within the µm grid, and its chords stay within the job
+//! accuracy's motion share of it. A matched run is replaced by the arc it came from; the emitter writes it as `G2`/`G3` when
+//! the post may and its rounding keeps both ends on one radius, else as chords within the same motion share (`ArcSeg::tol`),
+//! so a post without arcs cuts no worse than the points did.
+//!
+//! A run is matched only when every move in it is a straight XY cut at one height, feed, pass and kind, each end lies on the
+//! circle within [`ON_ARC`], each chord's middle lies inside the circle by no more than the motion share (plus the µm rounding of its ends) and
+//! within the span of one of the drawing's arcs on that circle, and the run turns one way by less than a full turn. Anything
+//! else (a tab, a ramp, a lead, a corner slowdown that changes the feed) ends the run, and what is left stays as it was.
+use super::input::Contour;
+use super::oppath::{arc_sweep, ArcSeg, Item, MoveKind, OpPath};
+use crate::curve::{arc_geom, Seg as CurveSeg};
+use std::f64::consts::TAU;
+
+/// How far (mm) a planned point may be from a native arc's circle and still be on it: the derived points are on the arc before
+/// rounding to the µm grid (0.0007 mm), and transforms and offsets of zero add a little floating-point noise.
+pub(super) const ON_ARC: f64 = 0.002;
+
+/// The arcs of an operation's native shapes, grouped by circle: one entry per circle, with the angular spans of its arcs.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Circle {
+    pub(super) c: [f64; 2],
+    pub(super) r: f64,
+    /// `(start angle, signed sweep)` of each arc on this circle, radians.
+    pub(super) spans: Vec<(f64, f64)>,
+}
+
+impl Circle {
+    /// Whether the direction `a` (radians) lies within one of the arcs, `slack` radians wider at each end.
+    fn covers(&self, a: f64, slack: f64) -> bool {
+        self.spans.iter().any(|&(a0, sw)| {
+            // the angle from the arc's start, measured the way the arc turns, in [0, 2π)
+            let d = if sw >= 0.0 { a - a0 } else { a0 - a };
+            let d = d.rem_euclid(TAU);
+            d <= sw.abs() + slack || d >= TAU - slack
+        })
+    }
+}
+
+/// The circles of the native shapes among `shapes`, and the motion share their points were read at (the smallest, if they
+/// differ). `None` when no shape holds an arc.
+pub(super) fn circles(shapes: &[Contour]) -> Option<(Vec<Circle>, f64)> {
+    let mut out: Vec<Circle> = Vec::new();
+    let mut tol = f64::INFINITY;
+    for s in shapes {
+        let Some(cv) = s.curve() else { continue };
+        for (i, seg) in cv.contour.segs.iter().enumerate() {
+            let CurveSeg::Arc { to, bulge } = *seg else {
+                continue;
+            };
+            let g = arc_geom(cv.contour.seg_from(i), to, bulge);
+            if !(g.radius.is_finite() && g.radius > 0.0) {
+                continue;
+            }
+            tol = tol.min(cv.tol);
+            let same = |c: &Circle| {
+                (c.c[0] - g.center[0]).hypot(c.c[1] - g.center[1]) <= 1e-6
+                    && (c.r - g.radius).abs() <= 1e-6
+            };
+            match out.iter_mut().find(|c| same(c)) {
+                Some(c) => c.spans.push((g.a0, g.sweep)),
+                None => out.push(Circle {
+                    c: g.center,
+                    r: g.radius,
+                    spans: vec![(g.a0, g.sweep)],
+                }),
+            }
+        }
+    }
+    (!out.is_empty() && tol.is_finite()).then_some((out, tol))
+}
+
+/// A straight XY cut (`MoveKind::Cut`) at the height it starts at: its end, feed, pass, kind and lap.
+fn flat_cut(it: &Item, cur: [f64; 3]) -> Option<([f64; 2], f64, u32, MoveKind, bool)> {
+    let Item::Move(s) = it else { return None };
+    if s.rapid || s.kind != MoveKind::Cut || s.z().is_some_and(|z| z != cur[2]) {
+        return None;
+    }
+    let to = [s.x().unwrap_or(cur[0]), s.y().unwrap_or(cur[1])];
+    Some((to, s.feed, s.pass, s.kind, s.lap))
+}
+
+/// Where the tool is after `it`, from `cur`.
+fn after(it: &Item, cur: [f64; 3]) -> [f64; 3] {
+    match it {
+        Item::Move(s) => [
+            s.x().unwrap_or(cur[0]),
+            s.y().unwrap_or(cur[1]),
+            s.z().unwrap_or(cur[2]),
+        ],
+        Item::Arc(a) => [a.to[0], a.to[1], a.z.unwrap_or(cur[2])],
+        _ => cur,
+    }
+}
+
+/// Whether the chord `p`–`q` stands for a piece of `c` turning `ccw`: both ends on the circle, its middle inside the circle by
+/// at most `tol` (a chord of the arc, not a line that only touches it), turning the right way by less than a half turn, within
+/// one of the drawing's arcs.
+fn on(c: &Circle, p: [f64; 2], q: [f64; 2], ccw: bool, tol: f64) -> bool {
+    let dist = |a: [f64; 2]| (a[0] - c.c[0]).hypot(a[1] - c.c[1]);
+    if (dist(p) - c.r).abs() > ON_ARC || (dist(q) - c.r).abs() > ON_ARC {
+        return false;
+    }
+    let mid = [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0];
+    let sag = c.r - dist(mid);
+    // a chord of the derived points stands at most `tol` inside, plus the µm rounding of its ends (QUANT_ERR_MM)
+    if sag < -ON_ARC || sag > tol + crate::curve::QUANT_ERR_MM {
+        return false;
+    }
+    let (u, v) = (
+        [p[0] - c.c[0], p[1] - c.c[1]],
+        [q[0] - c.c[0], q[1] - c.c[1]],
+    );
+    let turn = (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]);
+    if turn == 0.0 || (turn > 0.0) != ccw {
+        return false;
+    }
+    let slack = ON_ARC / c.r;
+    let am = (mid[1] - c.c[1]).atan2(mid[0] - c.c[0]);
+    c.covers(am, slack)
+}
+
+/// [`restore`] on a planned path from `from`, against the arcs of `shapes` (nothing to do when none holds one).
+pub(super) fn apply(path: &mut OpPath, from: [f64; 3], shapes: &[Contour]) {
+    if let Some((circles, tol)) = circles(shapes) {
+        restore(&mut path.items, from, &circles, tol);
+    }
+}
+
+/// Replace, in `items` (from `from`), each run of two or more straight cuts along one arc of `circles` by that arc. `tol` is the
+/// motion share: the most a chord of the run may stand inside the circle, and how finely the arc is written as chords when the
+/// post cannot write it. Returns how many runs became arcs.
+pub(super) fn restore(
+    items: &mut Vec<Item>,
+    from: [f64; 3],
+    circles: &[Circle],
+    tol: f64,
+) -> usize {
+    let mut out: Vec<Item> = Vec::with_capacity(items.len());
+    let mut cur = from;
+    let mut made = 0;
+    let mut i = 0;
+    while i < items.len() {
+        // a cut that does not move, right before a run (the first cut after a plunge, there only to set the feed): the arc writes
+        // its own feed, and a line with no motion between the plunge and the arc is one the independent cross-check cannot pair
+        let still = flat_cut(&items[i], cur).is_some_and(|(q, ..)| q == [cur[0], cur[1]]);
+        if still && run_at(&items[i + 1..], cur, circles, tol).is_some() {
+            i += 1;
+            continue;
+        }
+        if let Some((n, arc)) = run_at(&items[i..], cur, circles, tol) {
+            cur = [arc.to[0], arc.to[1], cur[2]];
+            out.push(Item::Arc(Box::new(arc)));
+            made += 1;
+            i += n;
+        } else {
+            cur = after(&items[i], cur);
+            out.push(items[i].clone());
+            i += 1;
+        }
+    }
+    *items = out;
+    made
+}
+
+/// The longest run of cuts at the start of `items` (two or more) along one circle, and the arc it becomes.
+fn run_at(items: &[Item], cur: [f64; 3], circles: &[Circle], tol: f64) -> Option<(usize, ArcSeg)> {
+    let (q1, feed, pass, kind, lap) = flat_cut(items.first()?, cur)?;
+    let p0 = [cur[0], cur[1]];
+    let mut best: Option<(usize, ArcSeg)> = None;
+    for c in circles {
+        for ccw in [true, false] {
+            if !on(c, p0, q1, ccw, tol) {
+                continue;
+            }
+            let (mut n, mut p, mut swept) = (1, q1, 0.0);
+            swept += arc_sweep(p0, c.c, q1, ccw).abs();
+            while let Some(next) = items.get(n) {
+                let Some((q, f, ps, k, l)) = flat_cut(next, [p[0], p[1], cur[2]]) else {
+                    break;
+                };
+                let step = arc_sweep(p, c.c, q, ccw).abs();
+                if (f, ps, k, l) != (feed, pass, kind, lap)
+                    || !on(c, p, q, ccw, tol)
+                    || swept + step >= TAU - 1e-9
+                {
+                    break;
+                }
+                swept += step;
+                p = q;
+                n += 1;
+            }
+            if n >= 2 && best.as_ref().is_none_or(|b| n > b.0) {
+                best = Some((
+                    n,
+                    ArcSeg {
+                        center: c.c,
+                        to: p,
+                        z: None,
+                        ccw,
+                        feed,
+                        pass,
+                        kind,
+                        tol,
+                        lap,
+                    },
+                ));
+            }
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+mod tests;

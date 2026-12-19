@@ -12,6 +12,7 @@ mod dressup;
 mod emit;
 mod geom;
 pub mod input;
+mod native_arcs;
 pub mod note;
 pub mod oppath;
 mod pipeline;

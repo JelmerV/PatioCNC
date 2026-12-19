@@ -2140,6 +2140,7 @@
   "The installed machine now uses the built-in post {name}.": "",
   "The instance stays in the drawing but no operation cuts it": "",
   "The job": "",
+  "The job accuracy ({acc} mm) leaves {share} mm for the post, but this post rounds X and Y by up to {r} mm. Choose a coarser accuracy, millimetres, or a post that writes more decimals.": "",
   "The job accuracy ({v} mm) must be between {min} and {max} mm.": "",
   "The joints take a sheet this thick, whatever the stock": "",
   "The language of the menus and windows. Automatic follows the system.": "",

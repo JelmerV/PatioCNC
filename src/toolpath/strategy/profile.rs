@@ -383,6 +383,11 @@ impl Strategy for Profile {
         b.pause(op.common.pause.as_deref(), k, ready.ctx.sz);
         let (mut path, marks, lead_skipped, helix_skipped) = b.finish();
         corner_slow::apply(&mut path, ready.ctx.dia * 0.75, ready.ctx.slow);
+        if ready.kind == OpKind::Online {
+            // on the line the tool centre follows the drawing: its arcs are cut as the arcs they are (after the corner
+            // slowdown, whose changed feeds end a run)
+            crate::toolpath::native_arcs::apply(&mut path, from, &input.shapes);
+        }
         Ok(Planned {
             path,
             tools: ResolvedTools::main(ready.tool.clone()),

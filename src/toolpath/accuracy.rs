@@ -98,6 +98,48 @@ pub(super) fn curve_note(data: &ProjectData) -> Option<super::note::Note> {
     })
 }
 
+/// Whether the job asks for its accuracy: it sets one, or one of its operations cuts a native shape. A job of points only at the
+/// default keeps today's output whatever the post (legacy jobs are unchanged).
+pub(super) fn opted_in(data: &ProjectData) -> bool {
+    data.job.acc.is_some()
+        || data
+            .loops
+            .iter()
+            .any(|l| l.is_native() && data.ops.iter().any(|o| l.uses_operation(o.id)))
+}
+
+/// The most the post's rounding of X and Y moves a point, mm: half a step of each axis's last decimal, together. `0` when the post
+/// writes every digit.
+pub(super) fn post_rounding_mm(post: &dyn crate::post::Post, units: crate::model::Units) -> f64 {
+    let rb = post.read_back(units);
+    let half = |d: Option<u32>| d.map_or(0.0, |d| 0.5 * 10f64.powi(-(d as i32)) * units.factor());
+    half(rb.decimals[0]).hypot(half(rb.decimals[1]))
+}
+
+/// The refusal of a job whose accuracy the post's precision cannot keep: its rounding of X and Y alone is more than the post share
+/// ([`Budget::post`]). Never silently a coarser accuracy (the plan's rule); `None` for a legacy job (see [`opted_in`]).
+pub(super) fn post_refusal(
+    data: &ProjectData,
+    post: &dyn crate::post::Post,
+    units: crate::model::Units,
+) -> Option<String> {
+    if !opted_in(data) {
+        return None;
+    }
+    let b = Budget::of(data).ok()?;
+    let r = post_rounding_mm(post, units);
+    (r > b.post() + 1e-12).then(|| {
+        crate::i18n::tr_f(
+            "The job accuracy ({acc} mm) leaves {share} mm for the post, but this post rounds X and Y by up to {r} mm. Choose a coarser accuracy, millimetres, or a post that writes more decimals.",
+            &[
+                ("acc", &super::to_fixed(b.job(), 4)),
+                ("share", &super::to_fixed(b.post(), 5)),
+                ("r", &super::to_fixed(r, 4)),
+            ],
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

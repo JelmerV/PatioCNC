@@ -85,6 +85,10 @@ pub(super) fn resolve_job<'a>(
             crate::post::inch_refused(post, &machine),
         ));
     }
+    // a job that asks for its accuracy (CV3b) is refused when the post's rounding alone spends more than the post share
+    if let Some(e) = super::accuracy::post_refusal(&data, post, units) {
+        return Err(GenError::failed(NoteCode::JobAccuracy, e));
+    }
     // the tools themselves are held when each operation's inputs are resolved (`input::resolve`); here only what was held is said
     let notes = input::held_tool_notes(&data, &machine.limits(), units)
         .into_iter()

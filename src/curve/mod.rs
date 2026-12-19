@@ -48,7 +48,7 @@ pub const MAX_BULGE: f64 = 2000.0;
 /// ([`Contour::circle`]): a fifth of the 0.005 mm source share. Each arc is compared with the
 /// first and the result is their mean, so a drawn arc may lie up to about four times this from
 /// the circle returned, still inside the share. Bulges written to six decimals stay within it up
-/// to about 470 mm of radius for quarter arcs (280 mm for eighths); a larger circle so written
+/// to about 470 mm of radius for quarter arcs (270 mm for eighths); a larger circle so written
 /// is not one, and Bore skips it.
 pub const CIRCLE_TOL_MM: f64 = 1e-3;
 

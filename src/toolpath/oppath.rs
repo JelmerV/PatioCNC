@@ -188,7 +188,8 @@ pub struct OpPath {
 #[derive(Debug, Clone)]
 pub enum Item {
     Move(Seg),
-    /// An exact circular cut. Boxed, so that `Item` stays compact: only a strategy that plans true circles makes these (Bore).
+    /// An exact circular cut. Boxed, so that `Item` stays compact: only true circles make these (Bore's holes, and the native arcs
+    /// an on-line Profile or a Draw follows: `toolpath::native_arcs`).
     Arc(Box<ArcSeg>),
     Comment {
         kind: CommentKind,
@@ -285,6 +286,11 @@ pub struct ArcSeg {
     pub feed: f64,
     pub pass: u32,
     pub kind: MoveKind,
+    /// The largest gap between a chord and the arc when it is written as chords, mm: [`ARC_CHORD_TOL`], or for an arc of a
+    /// native curve the job accuracy's motion share (`toolpath::native_arcs`).
+    pub tol: f64,
+    /// Part of the levelling lap after ramped passes (`Seg::lap`).
+    pub lap: bool,
 }
 
 /// The largest gap between a chord and the arc it stands for, mm (the replay cuts an arc it reads into chords this fine too).
@@ -294,8 +300,13 @@ pub const ARC_CHORD_TOL: f64 = 0.01;
 /// radian at most). Unlike the helical entry's own count (`dressup::entry`), the step has no lower limit, so a wide ring holds the
 /// tolerance too: these chords are a hole's finished wall.
 pub fn arc_steps(r: f64) -> usize {
-    let step = if r > ARC_CHORD_TOL {
-        (2.0 * (1.0 - ARC_CHORD_TOL / r).acos()).min(0.5)
+    arc_steps_within(r, ARC_CHORD_TOL)
+}
+
+/// [`arc_steps`] for chords within `tol` mm of the circle.
+pub fn arc_steps_within(r: f64, tol: f64) -> usize {
+    let step = if r > tol {
+        (2.0 * (1.0 - tol / r).acos()).min(0.5)
     } else {
         0.5
     };
@@ -339,8 +350,21 @@ pub fn arc_point(from: [f64; 3], center: [f64; 2], sweep: f64, z_end: f64, t: f6
 /// The chord ends of an arc from `from` around `center` through `sweep` radians to exactly `to` (`to[2]` the height at the end):
 /// evenly spaced, each chord within [`ARC_CHORD_TOL`] of the arc, the last point `to` itself. Never empty.
 pub fn arc_points(from: [f64; 3], center: [f64; 2], sweep: f64, to: [f64; 3]) -> Vec<[f64; 3]> {
+    arc_points_within(from, center, sweep, to, ARC_CHORD_TOL)
+}
+
+/// [`arc_points`] with each chord within `tol` mm of the arc.
+pub fn arc_points_within(
+    from: [f64; 3],
+    center: [f64; 2],
+    sweep: f64,
+    to: [f64; 3],
+    tol: f64,
+) -> Vec<[f64; 3]> {
     let r = (from[0] - center[0]).hypot(from[1] - center[1]);
-    let n = ((arc_steps(r) as f64 * sweep.abs() / std::f64::consts::TAU).ceil() as usize).max(1);
+    let n = ((arc_steps_within(r, tol) as f64 * sweep.abs() / std::f64::consts::TAU).ceil()
+        as usize)
+        .max(1);
     (1..=n)
         .map(|k| {
             if k == n {
@@ -466,6 +490,8 @@ impl PathBuilder {
             feed: fd,
             pass: self.pn,
             kind,
+            tol: ARC_CHORD_TOL,
+            lap: self.lap,
         })));
     }
 

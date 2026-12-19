@@ -471,9 +471,6 @@ fn dxf_arcs_and_lines_slot() {
         "0\nARC\n8\n0\n10\n30\n20\n50\n40\n15\n50\n90\n51\n270\n",
     ]
     .concat();
-    let imp = patiocnc_core::dxf::import(&dxf(4, &body)).expect("import");
-    assert_eq!(imp.loops.len(), 1, "the slot joins into one loop");
-    let d = with_loops(imp.loops);
     let mut wall = Vec::new();
     for (c, a0) in [([70.0, 50.0], -TAU / 4.0), ([30.0, 50.0], TAU / 4.0)] {
         let n = (TAU / 2.0 * 15.0 / 0.05).ceil() as usize;
@@ -493,10 +490,22 @@ fn dxf_arcs_and_lines_slot() {
         },
         wall,
     };
-    let src = source_error(&d, &r);
-    report("DXF slot outside", src, &d, Side::Outside, &r);
-    report("DXF slot pocket", src, &d, Side::Pocket, &r);
-    report("DXF slot on line", src, &d, Side::Online, &r);
+    // today's import, and (CV3) the same file imported with its curves kept
+    for keep in [false, true] {
+        let imp = patiocnc_core::dxf::import_with(&dxf(4, &body), keep).expect("import");
+        assert_eq!(imp.loops.len(), 1, "the slot joins into one loop");
+        assert_eq!(imp.loops[0].is_native(), keep);
+        let d = with_loops(imp.loops);
+        let n = if keep {
+            "DXF slot (native)"
+        } else {
+            "DXF slot"
+        };
+        let src = source_error(&d, &r);
+        report(&format!("{n} outside"), src, &d, Side::Outside, &r);
+        report(&format!("{n} pocket"), src, &d, Side::Pocket, &r);
+        report(&format!("{n} on line"), src, &d, Side::Online, &r);
+    }
 }
 
 #[test]
@@ -504,9 +513,6 @@ fn svg_cubic_s_curve() {
     // SVG y runs down from the top of a 100 mm page; the importer flips it (y = 100 - y_svg).
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
         <path d="M 10 60 C 40 0 60 120 90 60 L 90 20 L 10 20 Z"/></svg>"#;
-    let imp = patiocnc_core::svg::import(svg.as_bytes()).expect("import");
-    assert_eq!(imp.loops.len(), 1);
-    let d = with_loops(imp.loops);
     let flip = |p: [f64; 2]| [p[0], 100.0 - p[1]];
     let (p0, p1, p2, p3) = (
         flip([10.0, 60.0]),
@@ -524,8 +530,19 @@ fn svg_cubic_s_curve() {
         shape: Shape::UnderCubic { p, top: 80.0 },
         wall,
     };
-    let src = source_error(&d, &r);
-    report("SVG cubic outside", src, &d, Side::Outside, &r);
-    report("SVG cubic pocket", src, &d, Side::Pocket, &r);
-    report("SVG cubic on line", src, &d, Side::Online, &r);
+    for keep in [false, true] {
+        let imp = patiocnc_core::svg::import_with(svg.as_bytes(), keep).expect("import");
+        assert_eq!(imp.loops.len(), 1);
+        assert_eq!(imp.loops[0].is_native(), keep);
+        let d = with_loops(imp.loops);
+        let n = if keep {
+            "SVG cubic (native)"
+        } else {
+            "SVG cubic"
+        };
+        let src = source_error(&d, &r);
+        report(&format!("{n} outside"), src, &d, Side::Outside, &r);
+        report(&format!("{n} pocket"), src, &d, Side::Pocket, &r);
+        report(&format!("{n} on line"), src, &d, Side::Online, &r);
+    }
 }

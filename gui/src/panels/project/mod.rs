@@ -11,7 +11,10 @@ use super::*;
 
 mod cards;
 mod imports;
+mod inspector;
+mod navigator;
 mod operations;
+pub use navigator::show_objects;
 mod placement;
 
 use imports::{imports_section, GroupAct};
@@ -65,7 +68,9 @@ pub(crate) fn reset_button(ui: &mut Ui, tip: &str) -> bool {
 }
 
 pub fn left_panel(ui: &mut Ui, app: &mut App) {
-    project_panel(ui, app, false);
+    if app.navigator(ui) {
+        project_panel(ui, app, Subject::Objects);
+    }
 }
 
 /// Design's drawing warnings (`checks::drawing`), at the top of the left panel: what is wrong with the drawing, known without a
@@ -83,59 +88,65 @@ fn drawing_warnings_card(ui: &mut Ui, found: &[patiocnc_core::checks::Finding]) 
     ui.add_space(4.0);
 }
 
-/// Operations' Machine & Stock chip: which machine and stock are on, in two lines, and *Edit in Design*. True when that is clicked.
-fn machine_stock_chip(ui: &mut Ui, d: &patiocnc_core::model::ProjectData, machine: &str) -> bool {
-    let st = &d.stock;
-    let size = format!(
-        "{} × {} × {}",
-        crate::widgets::fmt_len(ui, st.w),
-        crate::widgets::fmt_len(ui, st.h),
-        crate::widgets::fmt_len(ui, st.t)
-    );
-    let material = patiocnc_core::feeds::material(&st.cut).map(|m| tr(m.label));
-    let z = super::ZMODES
-        .iter()
-        .find(|(k, _)| *k == st.z_zero().wire())
-        .map(|(_, l)| tr(l))
-        .unwrap_or_default();
-    let mut edit = false;
-    egui::Frame::group(ui.style())
-        .corner_radius(crate::theme::radius::M)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.strong(if machine.is_empty() {
-                    tr("No machine")
-                } else {
-                    machine
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    edit = ui
-                        .link(tr("Edit in Design"))
-                        .on_hover_text(tr("Machine and stock are set in Design"))
-                        .clicked();
-                });
-            });
-            let mut line = size;
-            if let Some(m) = material {
-                line = format!("{line} · {m}");
-            }
-            if !z.is_empty() {
-                line = format!("{line} · Z0 {z}");
-            }
-            ui.weak(line);
-        });
-    ui.add_space(4.0);
-    edit
-}
-/// The Operations tab of the right panel.
-pub fn ops_panel(ui: &mut Ui, app: &mut App) {
-    project_panel(ui, app, true);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Subject {
+    Objects,
+    Shapes,
+    Job,
+    Operations,
 }
 
-/// One body for both panels: `ops` picks the Operations section (right panel) or the
-/// Name / Stock / Selection / Tools sections (left panel), so editing and undo logic is shared.
-pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
+impl App {
+    /// Export keeps its own tabs. An explicit Job setup task can temporarily replace
+    /// either the operation cards or those tabs without navigating away.
+    pub(super) fn inspect_project(&mut self, ui: &mut Ui) -> bool {
+        let selected = !self.doc.selection().is_empty();
+        if !selected && matches!(self.ui.inspector, Some((_, Subject::Shapes))) {
+            self.ui.inspector = None;
+        }
+        let subject = match self.ui.inspector {
+            Some((step, subject)) if step == self.ui.step => subject,
+            _ => match self.ui.step {
+                Step::Design if selected => Subject::Shapes,
+                Step::Design => Subject::Job,
+                Step::Operations => Subject::Operations,
+                Step::Export => return false,
+            },
+        };
+        if subject == Subject::Shapes {
+            if self.ui.step == Step::Operations && ui.button(tr("Operations")).clicked() {
+                self.ui.inspector = None;
+            }
+            self.shape_inspector(ui);
+            return true;
+        }
+        if subject == Subject::Operations && selected && ui.button(tr("Shapes")).clicked() {
+            self.ui.inspector = Some((self.ui.step, Subject::Shapes));
+        }
+        if subject == Subject::Job {
+            ui.horizontal_wrapped(|ui| {
+                ui.heading(tr("Job setup"));
+                if self.ui.step != Step::Design {
+                    let back = if self.ui.step == Step::Export {
+                        tr("Back to summary")
+                    } else {
+                        tr("Operations")
+                    };
+                    if ui.button(back).clicked() {
+                        self.ui.inspector = None;
+                    }
+                }
+            });
+        }
+        project_panel(ui, self, subject);
+        true
+    }
+}
+
+/// Draw from the current document, then apply panel intents in the order received.
+pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
+    let ops = subject == Subject::Operations;
+    let job = subject == Subject::Job;
     if ops {
         crate::hoverlink::operation(ui.ctx(), None);
     }
@@ -214,10 +225,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     };
     let mut mach_pick: Option<String> = None;
     let mut open_machines = false;
-    let in_ops = !ops && app.ui.step == crate::app::Step::Operations;
-    let drawing_warnings =
-        (!ops && app.ui.step == crate::app::Step::Design).then(|| app.drawing_findings());
-    let mut edit_in_design = false;
+    let design = app.ui.step == Step::Design;
+    let drawing_warnings = (subject == Subject::Objects && design).then(|| app.drawing_findings());
     let mut group_act: Option<(Option<i64>, GroupAct)> = None;
     let mut obj_action: Option<crate::objlist::PanelAction> = None;
     let mut piece_act: Option<(
@@ -240,6 +249,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let mut sel_copy = app.doc.selection().clone();
     let mut eye_out: Option<(patiocnc_core::ids::OperationId, bool)> = None;
     egui::ScrollArea::vertical()
+        .id_salt(subject)
         .auto_shrink([false, false])
         .show_following(ui, |ui| {
             let sel = &mut sel_copy;
@@ -269,10 +279,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             if let Some(found) = drawing_warnings.as_deref().filter(|f| !f.is_empty()) {
                 drawing_warnings_card(ui, found);
             }
-            if in_ops {
-                edit_in_design = machine_stock_chip(ui, doc.data(), &mach_name);
-            }
-            if !ops && !in_ops && crate::widgets::sidebar_header(ui, "machine", tr("Machine")) {
+            if job && crate::widgets::sidebar_header(ui, "machine", tr("Machine")) {
                 ui.horizontal(|ui| {
                     let mw = (ui.available_width() - 10.0).max(80.0);
                     egui::ComboBox::from_id_salt("project_machine")
@@ -301,12 +308,12 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             }
             let d = doc.data();
             let out = &mut asked;
-            if !ops && !in_ops {
-                let _ = stock_card(ui, d, out);
-            }
-            if in_ops {
-                let aw = ui.available_width();
-                clamps_card(ui, d, show_clamps, aw - 12.0, aw, out);
+            if job {
+                stock_card(ui, d, out);
+                clamps_card(ui, d, show_clamps, out);
+                if design {
+                    imports_section(ui, d, edit_ver, rebuilding, &mut group_act, out);
+                }
             }
             if ops {
                 let res = operations_section(
@@ -340,21 +347,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 preset_update = res.preset_update;
                 piece_act = res.piece_act;
             }
-            if !ops {
+            if subject == Subject::Objects {
                 obj_action = crate::objlist::section(ui, d, sel, edit_ver, out);
-                if !in_ops {
-                    imports_section(ui, d, edit_ver, rebuilding, &mut group_act, out);
-                }
             }
         });
-    if edit_in_design {
-        // the stock card unfolds, so the click lands on what it named
-        let mut c = crate::widgets::sidebar_collapsed(ui.ctx());
-        c.retain(|k| k != "stock" && k != "machine");
-        crate::widgets::set_sidebar_collapsed(ui.ctx(), c);
-        let ctx = ui.ctx().clone();
-        app.run_action(&ctx, crate::app::actions::ActionId::StepDesign);
-    }
     if !asked.is_empty() {
         // the cards drew the project as it was: draw it again as it is now
         ui.ctx().request_repaint();

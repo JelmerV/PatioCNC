@@ -8,6 +8,7 @@ use eframe::egui::{self, Key, Modifiers, Ui};
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::tools::{Chord, ToolDescriptor};
+use patiocnc_core::usage::Surface;
 use patiocnc_core::workflow::{self, StepOf};
 
 /// One action. The order of the variants is the order of [`ACTIONS`].
@@ -129,6 +130,7 @@ pub enum ActionId {
     SetupAssistant,
     Shortcuts,
     Updates,
+    UsageData,
     About,
 }
 
@@ -466,7 +468,7 @@ pub static ACTIONS: &[Action] = &[
     act!(Rename, n_("Rename…"), Edit, Any, keys: [plain(Key::F2)], palette: Some("name object"), why: |a| (patiocnc_core::selection::unit_count(a.doc.data(), a.doc.selection()) != 1).then(|| tr("Select one object").into()), run: |a, ctx| {
         // the object list is in the left panel, which `Export` does not have
         if a.ui.step == Step::Export { a.ui.step = Step::Design; }
-        if let Some(&id) = a.doc.selection().iter().next() { a.ui.reveal_panel(Side::Left); crate::objlist::start_rename(ctx, id); }
+        if let Some(&id) = a.doc.selection().iter().next() { a.ui.reveal_panel(Side::Left); crate::panels::show_objects(ctx, a.ui.step); crate::objlist::start_rename(ctx, id); }
     }),
     act!(Group, n_("Group"), Edit, Any, keys: [cmd(Key::G)], palette: Some("join together"), why: |a| some(patiocnc_core::why::group(a.doc.data(), a.doc.selection())), run: |a, _| a.group_selection()),
     act!(Ungroup, n_("Ungroup"), Edit, Any, keys: [cmd_shift(Key::G)], palette: Some("split apart"), why: |a| if a.sel_in_group() { None } else { some(patiocnc_core::why::ungroup(a.doc.data(), a.doc.selection())).or_else(|| Some(tr("Select a group").into())) }, run: |a, _| a.ungroup_selection()),
@@ -552,18 +554,13 @@ pub static ACTIONS: &[Action] = &[
     overlay_act!(JOINTS),
     act!(ShowLeft, n_("Project panel"), View, Any, keys: [], palette: Some("show hide side panel left"), why: ok,
         run: |a,_| a.ui.toggle_panel(Side::Left), checked: |a| a.ui.panel_visible(Side::Left)),
-    act!(ShowRight, n_("Operations / Export panel"), View, Any, keys: [], palette: Some("show hide side panel right"), why: ok,
+    act!(ShowRight, n_("Inspector"), View, Any, keys: [], palette: Some("show hide side panel right"), why: ok,
         run: |a,_| a.ui.toggle_panel(Side::Right), checked: |a| a.ui.panel_visible(Side::Right)),
     act!(Checks, n_("Checks"), View, Any, keys: [], palette: Some("toolpath warnings"), why: |a| crate::checkui::unavailable(&a.tp).map(str::to_owned),
         run: |a,_| { a.ui.win.checks = true; a.ui.check_sel = None; }, tip: n_("All the warnings about the toolpath")),
     act!(Arrange, n_("Arrange shapes"), View, Operations, keys: [plain(Key::A)], palette: Some("move shapes pick safe operations"), why: ok,
         run: |a, _| a.ui.arrange = !a.ui.arrange, checked: |a| a.ui.arrange),
-    act!(Stock, n_("Change stock"), View, Design, keys: [], palette: Some("material size zero thickness project"), why: ok, run: |a, ctx| {
-        a.ui.reveal_panel(Side::Left);
-        let mut folded = crate::widgets::sidebar_collapsed(ctx);
-        folded.retain(|s| s != "stock");
-        crate::widgets::set_sidebar_collapsed(ctx, folded);
-    }),
+    act!(Stock, n_("Change stock"), View, Any, keys: [], palette: Some("material size zero thickness project"), why: ok, run: App::open_job_setup),
     // Steps
     act!(StepDesign, n_("Design"), Steps, Design, keys: [cmd(Key::Num1)], palette: Some("step drawing draw"), why: ok, run: |_, _| {}, tip: n_("Draw and set up the job: machine, stock, shapes")),
     act!(StepOperations, n_("Operations"), Steps, Operations, keys: [cmd(Key::Num2)], palette: Some("step toolpaths cuts"), why: ok, run: |_, _| {}, tip: n_("Add operations, tabs, start points and clamps")),
@@ -574,6 +571,7 @@ pub static ACTIONS: &[Action] = &[
     act!(SetupAssistant, n_("Setup assistant…"), Help, Any, keys: [], palette: Some("help first run wizard"), why: ok, run: |a, _| a.ui.setup.start(false), tip: n_("Set up a machine and a starter set of tools; nothing you have is deleted")),
     act!(Shortcuts, n_("Keyboard shortcuts"), Help, Any, keys: [plain(Key::F1)], palette: Some("help keys"), why: ok, run: |a, _| a.ui.win.shortcuts = !a.ui.win.shortcuts),
     act!(Updates, n_("Check for updates…"), Help, Any, keys: [], palette: Some("help version release"), why: ok, run: |a, ctx| { a.ui.updater.open = true; a.ui.updater.check(ctx, false); }, tip: n_("Asks GitHub for the latest release; nothing is contacted unless you ask")),
+    act!(UsageData, n_("Usage data…"), Help, Any, keys: [], palette: Some("help usage statistics diagnostics bundle privacy report"), why: ok, run: |a, ctx| a.ui.usage.open(ctx), tip: n_("What PatioCNC has recorded on this computer to help fix bugs; save it as a file to send, or delete it")),
     act!(About, n_("About PatioCNC…"), Help, Any, keys: [], palette: Some("help version license"), why: ok, run: |a, _| a.ui.win.about = true),
 ];
 
@@ -606,9 +604,18 @@ pub fn key_text(a: &Action) -> String {
 
 impl App {
     /// Runs `id`: nothing when it cannot run now; otherwise it switches to the action's step first (`workflow::step_for`).
+    /// Started from a panel or window; [`App::run_action_from`] names another surface.
     pub fn run_action(&mut self, ctx: &egui::Context, id: ActionId) {
+        self.run_action_from(ctx, id, Surface::Panel);
+    }
+
+    /// [`App::run_action`], started from `surface` (the menu bar, the palette, a key, the right-click menu, the header):
+    /// the usage recorder keeps which, and whether the action could run.
+    pub fn run_action_from(&mut self, ctx: &egui::Context, id: ActionId, surface: Surface) {
         let a = action(id);
-        if (a.why)(self).is_some() {
+        let refused = (a.why)(self).is_some();
+        crate::usage::action(id, surface, refused);
+        if refused {
             return;
         }
         if let Some(step) = workflow::step_for(a.step, self.ui.step) {
@@ -626,7 +633,7 @@ impl App {
             .shortcuts()
             .any(|k| ctx.input_mut(|i| i.consume_key(k.mods, k.key)))
         {
-            self.run_action(ctx, ActionId::Palette);
+            self.run_action_from(ctx, ActionId::Palette, Surface::Shortcut);
         }
         if self.ui.commands.open
             || self.ui.delete_ask.is_some()
@@ -659,7 +666,7 @@ impl App {
             });
             if hit {
                 // F (fit) belongs to whichever view the pointer is over beside the 3D view; `fit_view` frames both
-                self.run_action(ctx, id);
+                self.run_action_from(ctx, id, Surface::Shortcut);
             }
         }
     }
@@ -686,6 +693,7 @@ impl App {
         if let Some(checked) = a.checked {
             let mut on = checked(self);
             if crate::widgets::check(ui, &mut on, &text).changed() {
+                crate::usage::action(id, crate::usage::menu_surface(), false);
                 (a.run)(self, ui.ctx());
             }
             return false;
@@ -704,7 +712,7 @@ impl App {
         if r.clicked() {
             ui.close();
             let ctx = ui.ctx().clone();
-            self.run_action(&ctx, id);
+            self.run_action_from(&ctx, id, crate::usage::menu_surface());
             return true;
         }
         false
@@ -728,7 +736,7 @@ impl App {
             .on_hover_text(tip);
         if r.clicked() {
             let ctx = ui.ctx().clone();
-            self.run_action(&ctx, id);
+            self.run_action_from(&ctx, id, Surface::Header);
             return true;
         }
         false
@@ -752,7 +760,7 @@ impl App {
         let r = crate::icons::icon_button_why(ui, icon, false, why.as_deref(), &tip);
         if r.clicked() && why.is_none() {
             let ctx = ui.ctx().clone();
-            self.run_action(&ctx, id);
+            self.run_action_from(&ctx, id, Surface::Header);
             return true;
         }
         false

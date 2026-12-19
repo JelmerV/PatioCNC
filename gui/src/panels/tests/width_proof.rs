@@ -8,7 +8,7 @@
 //! a scroll bar's lane narrower than the candidate (a card taller than the window has one beside it), in a window tall
 //! enough for the whole card (the panel draws only what is in view).
 //!
-//! The language is a global setting, so each language runs in a child process of its own (as `layout_tests` does); the
+//! The language is a global setting, so each language runs in a child process of its own (as `tests::layout` does); the
 //! parent prints the table and fails when the shipped width (`RIGHT_W`) fails in any case.
 use crate::app::App;
 use crate::fields::number::tests::styled;

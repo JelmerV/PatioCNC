@@ -126,6 +126,18 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   them, everything is short lines within 0.01 mm of the circle. A project with a Bore operation is saved with the new type
   `"bore"`: an older version refuses that file as an unknown operation type. The paths are checked by replaying the written
   G-code against the hole's size; they have not been cut on a machine yet, so run an air cut and a piece of scrap first.
+- **Chamfer**: a new operation that breaks the edge of a shape with a V-bit, engraving bit or tapered ball nose, on its outside
+  (a part) or its inside (a hole, a cut-out, a pocket's rim). Set the chamfer's *Width* on the top face; its depth follows from
+  the bit's angle. The tip runs offset away from the material and 1 mm deeper than the chamfer by default, so the flank of the
+  bit cuts the edge rather than its tip; less where the bit's cone, its cutting length, the stock or a narrow shape leave no room
+  (a note says why), and up to 2 mm under *Advanced options*. The card says how deep the tip goes and how far the bit reaches
+  beyond the edge. A chamfer wider than the bit can cut, or a tool that is not a cone, is refused. A project with a Chamfer is
+  saved with the new type `"chamfer"` and the keys `side` and `overrun`: an older version refuses that file as an unknown
+  operation type. Checked by replaying the written G-code into a simulated stock; not yet cut on a machine, so run an air cut
+  and a piece of scrap first.
+- **New warnings about the order of the cuts.** A profile that cuts a part completely free (through the stock, no holding tabs)
+  is always a warning: leave tabs or a thin skin. A Chamfer warns when it runs after the profile that cuts its part loose, before
+  the cut that clears the side it reaches into, or when no earlier cut clears that side as deep as its tip goes.
 
 ### App setup backups
 

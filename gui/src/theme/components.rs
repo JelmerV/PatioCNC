@@ -101,7 +101,7 @@ pub fn tint(base: Color32, over: Color32, t: f32) -> Color32 {
     )
 }
 
-/// The frame of a bar floating over the drawing (the tool palette, the selection bar, the zoom card): the raised surface with a
+/// The frame of a bar floating over the drawing (the tool palette and zoom card): the raised surface with a
 /// close, light shadow and no outline, so the bars weigh less than the drawing under them. *Colours: Desktop* keeps egui's
 /// popup frame.
 pub fn floating_bar(ui: &Ui) -> egui::Frame {

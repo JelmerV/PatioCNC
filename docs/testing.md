@@ -143,7 +143,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_EDIT_PART=1` | Opens the first placed Part instance in the Part editor (Design): the edit bar, the Part's shapes and the rest of the drawing dimmed. |
 | `PATIOCNC_FEATURE=id` | Selects the Part shape with that id in Operations: the feature lit on every instance, its start marker on the first, and "Part feature · N instances" in the status bar. |
 | `PATIOCNC_CTX_MENU=x,y` | Opens the canvas right-click menu at window position `(x, y)` (for screenshots). |
-| `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `FITJOINTS`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`) | Opens that dialog, banner, tour step, or popover (`PATIOCNC_ALIGN` opens Align without changing the selection; `PATIOCNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
+| `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `FITJOINTS`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`, `USAGE`) | Opens that dialog, banner, tour step, or popover (`PATIOCNC_ALIGN` opens Align without changing the selection; `PATIOCNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
 | `PATIOCNC_SPEED_UNIT=n` | The speed unit of the tool library window (and of the custom feeds block), with the lengths view it belongs to (0-2 mm, 3-5 inches): 0 mm/min, 1 mm/s, 2 m/min, 3 in/min, 4 in/s, 5 ft/min. |
 | `PATIOCNC_TAB_GCODE`, `PATIOCNC_TAB_NOTES`, `PATIOCNC_COLLAPSE=1,2` | The tab of `Export`'s panel (opens `Export` unless `PATIOCNC_STEP` says otherwise); folds operations by number. |
 | `PATIOCNC_IMPORT2=file`, `PATIOCNC_TRACE_MODE=outline\|centre` | Opens a bitmap in the Import picture dialog; with the second, straight in the Import bitmap (trace) dialog, tracing outlines or centre lines. |
@@ -181,7 +181,7 @@ comparison (it shows the pointer position). A difference is where to look, not a
 cannot see still needs your eyes.
 
 Run `scripts/shot-sweep.py --narrow` for tiled windows at 960×640 and 680×640. Add `--full` for both themes.
-The narrow sweep includes each Operations panel opened from its own scene. Check dismissal separately. In Operations open the project panel at 960, press Esc and check that the
+The narrow sweep opens each Operations panel and shows both Job setup and a single shape in Design. At 960 points the inspector docks first. At 680 points both panels open over the drawing. Check dismissal separately. In Operations open the project panel at 960, press Esc and check that the
 operation settings stay visible. At 680 open each panel in turn, then click outside. Check that the drawing
 selection stays put and that Checks and Export are reachable in every step.
 

@@ -36,6 +36,16 @@ use self::rulers::*;
 use self::snap::*;
 use self::tabs::*;
 
+/// Whether Esc belongs to the drawing this frame: a session (tabs, points), an open tool window, a drag, rotate handles or a
+/// drawing tool. Those answer Esc before a docked inspector override is dismissed (a floating panel still closes first).
+pub fn claims_escape(app: &App) -> bool {
+    tools::session(app).is_some()
+        || app.tools.any_open()
+        || !matches!(app.canvas.drag, Drag::None)
+        || app.canvas.rotate_mode
+        || (app.canvas.mode != Mode::Select && app.ui.canvas_policy().draw)
+}
+
 pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // a right-click on the drawing counts as Esc: it is fed in as the key, so every place that listens for Esc answers it
     if std::mem::take(&mut app.ui.esc_request) {
@@ -136,6 +146,11 @@ pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
     d.clamps
         .iter()
         .rposition(|c| w[0] >= c.x && w[0] <= c.x + c.w && w[1] >= c.y && w[1] <= c.y + c.h)
+}
+
+/// The name of the canvas tool of `m` (its `TOOLS` id), for the usage recorder's sampler.
+pub(crate) fn tool_name(m: Mode) -> &'static str {
+    tools::of(m).id
 }
 
 /// The scale and offset that frame the stock, plus the machine work area when it is shown, in `rect` (the free band between the

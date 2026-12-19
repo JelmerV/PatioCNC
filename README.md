@@ -56,6 +56,8 @@ See the [roadmap](ROADMAP.md) for priorities and the [documentation guide](docs/
 
 Help → About shows the version, licence, this repository and the upstream project, and buttons to open the config folder and copy version info for a bug report (version, system and kernel, desktop session, CPU and memory, window scale, graphics driver, config folder; no user or computer name).
 
+A release build keeps a record of what you do in it and how long that takes (actions, tools, which part of the window was clicked, times and counts; never file names, drawings or text) in the config folder, to help fix bugs. PatioCNC never sends it: Help → Usage data shows it line by line and saves it as a file for you to send by hand. Turn it off in Preferences → Privacy. See [docs/user/usage-data.md](docs/user/usage-data.md).
+
 ### Build from source
 
 PatioCNC needs Rust 1.95 or newer (the core crate and the command-line tool alone build with 1.89). The desktop app is Rust, but on Linux it links against OpenSSL, so the OpenSSL development files and `pkg-config` are needed; the core crate and the command-line tool need no C compiler. Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
@@ -110,10 +112,12 @@ Choose English, Italian, Dutch or German under File → Preferences → Language
 
     cargo run --release --bin patio-gcode -- project.patio [--machine <folder>] [--imperial] [-o out.nc]
     cargo run --release --bin patio-gcode -- --check-post <folder | post.toml | builtin:grbl>
+    cargo run --release --bin patio-gcode -- usage bundle.zip… [--csv <folder>] [--actions <file>]
 
 The project's machine decides the post (a built-in, or the machine's own `post.toml`, which the project carries). `--machine`
 uses the machine in a folder (`machine.json`, and `post.toml` for a post of its own) instead; `-o` without an extension takes the
 post's. `--check-post` lints a post and prints the test program it writes ([docs/posts/authoring.md](docs/posts/authoring.md)).
+`usage` reads usage bundles people sent and prints the standard reports ([docs/engineering/usage-reports.md](docs/engineering/usage-reports.md)).
 
 ---
 

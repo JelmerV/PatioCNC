@@ -73,7 +73,16 @@ fn ordinary_jobs_raise_nothing() {
         d.machine = None;
         // a tool whose cutting length is known and reaches (with none set, a through cut past three diameters is asked about)
         d.tools[0].flute = 15.0;
+        // an outline cut through holds the part with tabs: without them it is cut loose, which is always asked about
+        d.ops[0].p.tabs = true;
         assert_eq!(kinds(&d), vec![], "{k}");
+        d.ops[0].p.tabs = false;
+        let loose = if k == "outside" {
+            vec![Kind::CutLoose]
+        } else {
+            vec![]
+        };
+        assert_eq!(kinds(&d), loose, "{k} without tabs");
     }
 }
 
@@ -586,7 +595,12 @@ fn check_ids_and_stages_are_stable() {
         .collect();
     assert_eq!(
         stages,
-        [("drawing", false), ("limits", true), ("contacts", true)]
+        [
+            ("drawing", false),
+            ("limits", true),
+            ("contacts", true),
+            ("sequence", true)
+        ]
     );
 }
 

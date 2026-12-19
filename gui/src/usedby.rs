@@ -12,46 +12,106 @@ pub struct Outcome {
     /// Attach the selected shapes to an operation or detach them from it: the caller applies it through the selection bar
     /// command (`commands::modify::selection_bar_frame`).
     pub action: Option<(OperationId, Membership)>,
+    pub add: bool,
     pub navigate: Option<OperationId>,
 }
 
 pub fn row(ui: &mut egui::Ui, d: &ProjectData, sel: &Selection) -> Outcome {
-    let total = sel.len();
-    // cut by the operation (linked, or on one of its layers), and linked to it by hand: only a link can be detached
+    let features = patiocnc_core::parts::feature_ids(d, sel);
+    let picked: Vec<_> = d
+        .loops
+        .iter()
+        .filter(|l| sel.contains(&l.id))
+        .chain(
+            d.parts
+                .iter()
+                .flat_map(|p| p.loops.iter())
+                .filter(|l| features.contains(&l.id)),
+        )
+        .collect();
+    let total = picked.len();
     let entries: Vec<_> = d
         .ops
         .iter()
         .map(|op| {
-            let count = d
-                .loops
-                .iter()
-                .filter(|l| sel.contains(&l.id) && d.op_cuts(op, l))
-                .count();
-            let linked = d
-                .loops
-                .iter()
-                .filter(|l| sel.contains(&l.id) && l.uses_operation(op.id))
-                .count();
+            let count = picked.iter().filter(|l| d.op_cuts(op, l)).count();
+            let linked = picked.iter().filter(|l| l.uses_operation(op.id)).count();
             (op.id, crate::panels::operation_name(op), count, linked)
         })
         .collect();
     let mut out = Outcome::default();
-    ui.horizontal_wrapped(|ui|{
-        ui.weak(tr("Used by"));
-        if entries.iter().all(|(_,_,n,_)|*n==0){ui.weak(tr("No operation"));}
-        for (id,name,count,linked) in &entries {
-            if *count==0 {continue;}
-            ui.push_id(("used_by",id),|ui|{
-                let label=if *linked==0{tr_f("{name} (by layer)",&[("name",name)])}else if *count==total{name.clone()}else{tr_f("{name} (some)",&[("name",name)])};
-                if ui.small_button(label).on_hover_text(if *linked==0{tr("Open this operation. It cuts the layer these shapes are on: move them to another layer, or untick the layer on the operation, to stop it")}else{tr("Open this operation")}).clicked(){out.navigate=Some(*id);}
-                if *linked>0&&ui.small_button("×").on_hover_text(tr("Detach the selected shapes from this operation only")).clicked(){out.action=Some((*id,Membership::Remove));}
-            });
+    ui.strong(tr("Used by"));
+    if !features.is_empty() {
+        ui.weak(tr(
+            "Changes to machining assignments apply to every instance of the part.",
+        ));
+    }
+    if entries.iter().all(|(_, _, n, _)| *n == 0) {
+        ui.weak(tr("No operation"));
+    }
+    for (id, name, count, linked) in &entries {
+        if *count == 0 {
+            continue;
         }
-        crate::widgets::menu_button(ui, tr("+ Add operation"),|ui|{
-            for (id,name,count,_) in &entries {if ui.add_enabled(*count<total,egui::Button::new(name)).on_disabled_hover_text(tr("Every selected shape already uses this operation")).clicked(){out.action=Some((*id,Membership::Add));ui.close();}}
-            if entries.is_empty(){ui.weak(tr("Create an operation using the buttons in the operations panel."));}
+        let label = if *count < total {
+            tr_f("{name} (some)", &[("name", name)])
+        } else if *linked == 0 {
+            tr_f("{name} (by layer)", &[("name", name)])
+        } else {
+            name.clone()
+        };
+        let tip = if *linked == 0 {
+            tr("Open this operation. It cuts the layer these shapes are on: move them to another layer, or untick the layer on the operation, to stop it")
+        } else {
+            tr("Open this operation")
+        };
+        ui.push_id(("used_by", id), |ui| {
+            ui.horizontal(|ui| {
+                let remove = crate::panels::tw(ui, "×") + ui.spacing().button_padding.x * 2.;
+                let width =
+                    (ui.available_width() - remove.ceil() - ui.spacing().item_spacing.x - 1.)
+                        .max(0.);
+                if ui
+                    .add_sized(
+                        [width, ui.spacing().interact_size.y],
+                        egui::Button::new(&label).truncate(),
+                    )
+                    .on_hover_text(format!("{label}\n{tip}"))
+                    .clicked()
+                {
+                    out.navigate = Some(*id);
+                }
+                if *linked > 0
+                    && ui
+                        .small_button("×")
+                        .on_hover_text(tr("Detach the selected shapes from this operation only"))
+                        .clicked()
+                {
+                    out.action = Some((*id, Membership::Remove));
+                }
+            })
         });
-    });
+    }
+    if entries.is_empty() {
+        out.add = ui.button(tr("+ Add operation")).clicked();
+    } else {
+        crate::widgets::menu_button(ui, tr("+ Add operation"), |ui| {
+            if ui.button(tr("New operation…")).clicked() {
+                out.add = true;
+                ui.close();
+            }
+            for (id, name, count, _) in &entries {
+                if ui
+                    .add_enabled(*count < total, egui::Button::new(name))
+                    .on_disabled_hover_text(tr("Every selected shape already uses this operation"))
+                    .clicked()
+                {
+                    out.action = Some((*id, Membership::Add));
+                    ui.close();
+                }
+            }
+        });
+    }
     out
 }
 #[cfg(test)]

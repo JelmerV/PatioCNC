@@ -1,0 +1,3 @@
+⚠ Op 2: depth exceeds stock thickness.
+Op 3: the tip runs 1 mm from the edge, 2 mm deep; the tool reaches 3 mm beyond the edge.
+Op 4: the tip runs 0.5 mm from the edge, 1.3 mm deep; the tool reaches 1.8 mm beyond the edge.

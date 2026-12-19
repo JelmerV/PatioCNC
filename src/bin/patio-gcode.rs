@@ -1,6 +1,6 @@
 //! `patio-gcode`: a PatioCNC project written as G-code with its machine's post, from the command line; and `--check-post`, which lints
 //! a post package and prints the test program it writes. Errors go to stderr with exit code 1 (2 for a wrong command line), and no
-//! file is written then.
+//! file is written then. `patio-gcode usage` reads usage bundles people sent (see docs/engineering/usage-reports.md).
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 use patiocnc_core::pieces::{file_suffix, generate_parts};
 use patiocnc_core::{load_project_with_report, machines, Units};
@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 const USAGE: &str = "\
 Usage: patio-gcode <project.json> [--machine <folder>] [--imperial] [-o <out>]
        patio-gcode --check-post <folder | post.toml | builtin:<name>> [--imperial]
+       patio-gcode usage <bundle.zip>... [--csv <folder>] [--actions <file>]
 
 Writes a PatioCNC project (or a PutiaCNC one) as G-code with its machine's post: the built-in the project's machine names, or the machine's own post
 (carried in the project). --machine uses the machine in that folder (machine.json, and post.toml for a post of its own) instead of
@@ -18,7 +19,11 @@ A project with inlay plugs on a separate piece writes one file per piece (out.nc
 
 --check-post loads a post (a machine folder, a folder with post.toml, a post.toml, or builtin:grbl, grblhal, fluidnc, mach,
 marlin), prints what it found to stderr and the test program it writes to stdout; a post that does not load prints the file, the
-line and the fix, and exits with 1.";
+line and the fix, and exits with 1.
+
+usage reads usage bundles (Help > Usage data > Save bundle in the app), joins them by install and prints the standard
+reports; --csv writes each report as <folder>/<report>.csv instead. --actions names every action of the app, one per line,
+so the ones nobody ran are listed too. A file that is not a usage bundle stops it with exit code 1.";
 
 fn fail(msg: &str, code: i32) -> ! {
     eprintln!("{msg}");
@@ -30,6 +35,10 @@ fn main() {
     if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
         eprintln!("{USAGE}");
         std::process::exit(if args.is_empty() { 2 } else { 0 });
+    }
+    if args[0] == "usage" {
+        usage_reports(&args[1..]);
+        return;
     }
     let mut units = Units::Metric;
     let (mut out_path, mut input, mut machine, mut check): (
@@ -173,6 +182,72 @@ fn main() {
             .unwrap_or_else(|e| fail(&format!("error: cannot write {}: {e}", path.display()), 1));
         if files.len() > 1 {
             eprintln!("wrote {}", path.display());
+        }
+    }
+}
+
+/// `patio-gcode usage`: the reports of the usage bundles named in `args`.
+fn usage_reports(args: &[String]) {
+    use patiocnc_core::usage::report;
+    let (mut files, mut csv, mut actions) = (Vec::new(), None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--csv" => {
+                csv = Some(
+                    it.next()
+                        .unwrap_or_else(|| fail(&format!("--csv needs a folder\n\n{USAGE}"), 2)),
+                )
+            }
+            "--actions" => {
+                actions = Some(
+                    it.next()
+                        .unwrap_or_else(|| fail(&format!("--actions needs a file\n\n{USAGE}"), 2)),
+                )
+            }
+            _ if a.starts_with('-') => fail(&format!("unknown option {a}\n\n{USAGE}"), 2),
+            _ => files.push(a),
+        }
+    }
+    if files.is_empty() {
+        fail(&format!("usage needs at least one bundle\n\n{USAGE}"), 2);
+    }
+    let read: Vec<(&str, Vec<u8>)> = files
+        .iter()
+        .map(|f| {
+            // a file larger than any bundle is refused before it is read into memory
+            let size = std::fs::metadata(f).map_or(0, |m| m.len());
+            if size > patiocnc_core::usage::bundle::MAX_READ {
+                fail(&format!("{f}: larger than a usage bundle can be"), 1);
+            }
+            let bytes = std::fs::read(f).unwrap_or_else(|e| fail(&format!("{f}: {e}"), 1));
+            (f.as_str(), bytes)
+        })
+        .collect();
+    let loaded = report::load(read.iter().map(|(f, b)| (*f, b.as_slice())))
+        .unwrap_or_else(|e| fail(&e.to_string(), 1));
+    let known = actions
+        .map(|f| std::fs::read_to_string(f).unwrap_or_else(|e| fail(&format!("{f}: {e}"), 1)))
+        .unwrap_or_default();
+    let known: Vec<&str> = known.lines().collect();
+    let tables = report::reports(&loaded, &known);
+    match csv {
+        Some(dir) => {
+            let dir = Path::new(dir);
+            std::fs::create_dir_all(dir)
+                .unwrap_or_else(|e| fail(&format!("{}: {e}", dir.display()), 1));
+            for t in &tables {
+                let path = dir.join(format!("{}.csv", t.name.replace(' ', "_")));
+                patiocnc_core::persist::write_atomic(&path, t.csv().as_bytes())
+                    .unwrap_or_else(|e| fail(&format!("{}: {e}", path.display()), 1));
+            }
+            eprintln!("{} reports written to {}", tables.len(), dir.display());
+        }
+        None => {
+            let mut out = std::io::stdout().lock();
+            for t in &tables {
+                let _ = writeln!(out, "{}", t.text());
+            }
         }
     }
 }

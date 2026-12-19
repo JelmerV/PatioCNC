@@ -287,7 +287,7 @@ fn the_summary_at_the_top_is_comments_only_and_changes_nothing_else() {
 fn context_from_project_maps_every_field() {
     use patiocnc_core::opkind::OpKind;
     use patiocnc_core::post::Dialect;
-    use patiocnc_core::replay::{context_from_project, OpTools, StockFrame};
+    use patiocnc_core::replay::{context_from_project, OpTools, StockFrame, XyZero, ZZero};
     use patiocnc_core::verify::Dwell;
 
     let mut d = sample("two_ops_toolchange");
@@ -311,8 +311,8 @@ fn context_from_project_maps_every_field() {
             width_mm: 210.0,
             height_mm: 160.0,
             thickness_mm: 13.0,
-            xy_zero: "ur".into(),
-            z_zero: "table".into(),
+            xy_zero: XyZero::UpperRight,
+            z_zero: ZZero::Height,
             z_height_mm: 31.0,
         }
     );
@@ -353,10 +353,39 @@ fn context_from_project_maps_every_field() {
     assert_eq!(ctx.rates, [f64::INFINITY; 3]);
 }
 
+/// Every XY and Z zero the project can name reaches the replay as its own place; unknown values keep the project's own fallback
+/// (lower-left, a height above the bottom).
+#[test]
+fn the_adapter_gives_every_stock_zero_its_place() {
+    use patiocnc_core::replay::{context_from_project, XyZero, ZZero};
+    let mut d = sample("outside_holes");
+    for (zr, want) in [
+        ("ll", XyZero::LowerLeft),
+        ("lr", XyZero::LowerRight),
+        ("ul", XyZero::UpperLeft),
+        ("ur", XyZero::UpperRight),
+        ("c", XyZero::Center),
+        ("xx", XyZero::LowerLeft),
+    ] {
+        d.stock.zr = zr.into();
+        assert_eq!(context_from_project(&d).stock.xy_zero, want, "{zr}");
+    }
+    for (zm, want) in [
+        ("top", ZZero::Top),
+        ("h", ZZero::Height),
+        ("table", ZZero::Height),
+    ] {
+        d.stock.zm = zm.into();
+        assert_eq!(context_from_project(&d).stock.z_zero, want, "{zm}");
+    }
+}
+
 /// A context typed out by hand, with no project in sight, replays the generator's text exactly as the project's replay does.
 #[test]
 fn a_hand_built_context_replays_like_the_project() {
-    use patiocnc_core::replay::{replay_with_context, OpTools, ReplayContext, StockFrame};
+    use patiocnc_core::replay::{
+        replay_with_context, OpTools, ReplayContext, StockFrame, XyZero, ZZero,
+    };
     use patiocnc_core::verify::Dwell;
 
     let d = sample("two_ops_toolchange");
@@ -366,8 +395,8 @@ fn a_hand_built_context_replays_like_the_project() {
             width_mm: 200.0,
             height_mm: 150.0,
             thickness_mm: 12.0,
-            xy_zero: "ll".into(),
-            z_zero: "top".into(),
+            xy_zero: XyZero::LowerLeft,
+            z_zero: ZZero::Top,
             z_height_mm: 0.0,
         },
         rapid_mm_min: 2000.0,
@@ -405,7 +434,9 @@ fn a_hand_built_context_replays_like_the_project() {
 
 #[test]
 fn independent_replay_respects_dwell_units_stock_frames_and_tool_roles() {
-    use patiocnc_core::replay::{replay_with_context, OpTools, ReplayContext, StockFrame};
+    use patiocnc_core::replay::{
+        replay_with_context, OpTools, ReplayContext, StockFrame, XyZero, ZZero,
+    };
     use patiocnc_core::verify::Dwell;
 
     let lines: Vec<String> = [
@@ -431,8 +462,8 @@ fn independent_replay_respects_dwell_units_stock_frames_and_tool_roles() {
             width_mm: 200.0,
             height_mm: 100.0,
             thickness_mm: 18.0,
-            xy_zero: "c".into(),
-            z_zero: "bottom".into(),
+            xy_zero: XyZero::Center,
+            z_zero: ZZero::Height,
             z_height_mm: 0.0,
         },
         dwell: Dwell::Milliseconds,

@@ -717,6 +717,8 @@ mod tests {
                 preset: None,
                 layers: vec![],
                 flute: None,
+                side: None,
+                overrun: None,
             },
         }
     }

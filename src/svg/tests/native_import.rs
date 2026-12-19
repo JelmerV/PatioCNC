@@ -128,7 +128,7 @@ fn arcs_in_a_file_with_cubics_carry_the_snap_bound() {
     ));
     let n = r.loops[0].native().unwrap();
     let ce = n.error_bound().unwrap();
-    assert!(ce > 0.0108 && ce < 0.0112, "{ce}");
+    assert!(ce > 0.0108 && ce < 0.0116, "{ce}");
     // and the file's cubic may be a piece of an ellipse the reader cut, as far as the import can tell: it carries the
     // reader's tolerance, the largest bound reported
     let cubic = r.loops[1].native().unwrap().error_bound().unwrap();
@@ -183,7 +183,7 @@ fn transforms_and_units_are_applied_in_double_precision() {
 }
 
 #[test]
-fn the_polylines_are_those_of_the_plain_import() {
+fn the_shapes_are_those_of_the_plain_import() {
     let svg = page(
         r#"<path d="M10 10 C 30 0, 50 0, 70 10 S 90 40, 70 60 Z M20 20 L 40 20 L 40 40"/><path d="M0 90 L 50 90"/>
            <ellipse cx="50" cy="50" rx="30" ry="10"/><circle cx="10" cy="80" r="3"/>"#,
@@ -302,7 +302,8 @@ fn closure_and_layers_follow_the_polylines() {
 
 #[test]
 fn text_keeps_the_polylines_of_the_plain_import() {
-    // glyph outlines depend on the fonts installed: whatever they are, the same shapes come out, each kept or named
+    // glyph outlines depend on the fonts installed (with none, as on a bare CI host, there are no shapes and this checks
+    // only that nothing fails): whatever they are, the same shapes come out, each kept or named
     let svg = page(r#"<text x="10" y="50" font-size="20">Ob</text>"#);
     let (a, b) = (import(svg.as_bytes()).unwrap(), keep(&svg));
     assert_eq!(a.loops.len(), b.loops.len());
@@ -340,4 +341,105 @@ fn hostile_input_keeps_the_polyline_or_fails_cleanly() {
         let (x, y) = (import(bad), import_with(bad, true));
         assert!(x.is_err() && x.err() == y.err());
     }
+}
+
+/// A page with the SVG, XLink and XML namespaces declared.
+fn ns_page(body: &str) -> String {
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100mm" height="100mm" viewBox="0 0 100 100">{body}</svg>"#
+    )
+}
+
+#[test]
+fn namespaced_attributes_are_read_as_usvg_reads_them() {
+    // an elliptic arc stays cubics with the reader's tolerance (0.2 mm here), however its attributes are spelled
+    let ellipse_bound = |body: &str| {
+        let r = keep(&ns_page(body));
+        let last = r.loops.last().unwrap();
+        let ce = last.native().unwrap().error_bound().unwrap();
+        assert!((0.2..0.202).contains(&ce), "{body}: {ce}");
+        assert_eq!(r.warnings.len(), 1, "{body}: {:?}", r.warnings);
+    };
+    ellipse_bound(r#"<path d="M10 50 A 30 10 0 0 1 70 50 L 70 60 Z"/>"#);
+    ellipse_bound(r#"<path svg:d="M10 50 A 30 10 0 0 1 70 50 L 70 60 Z"/>"#);
+    ellipse_bound(r#"<rect x="10" y="10" width="40" height="30" xlink:rx="8" xlink:ry="4"/>"#);
+    // usvg names the path "p" from xml:id: the line that is also "p" must not speak for it
+    ellipse_bound(
+        r#"<line id="p" x1="0" y1="0" x2="5" y2="5"/><path xml:id="p" d="M10 50 A 30 10 0 0 1 70 50 L 70 60 Z"/>"#,
+    );
+}
+
+#[test]
+fn every_rounded_corner_comes_back_as_an_arc() {
+    // quarter turns measured from f32 points come out a little over a quarter: each corner must still be an arc
+    let mut body = String::new();
+    for i in 0..60 {
+        let (x, rx) = (1.0 + (i % 10) as f64 * 9.7, 0.5 + i as f64 * 0.37);
+        let y = 1.0 + (i / 10) as f64 * 16.3;
+        body += &format!(
+            r#"<rect id="r{i}" x="{x}" y="{y}" width="8.3" height="{}" rx="{}"/>"#,
+            2.0 * rx.min(4.0) + 3.1,
+            rx.min(4.15)
+        );
+    }
+    let r = keep(&page(&body));
+    assert_eq!(r.loops.len(), 60);
+    for l in &r.loops {
+        let c = l.native().unwrap().contour();
+        let arcs = c
+            .segs
+            .iter()
+            .filter(|s| matches!(s, Seg::Arc { .. }))
+            .count();
+        assert!(
+            arcs >= 4 && c.segs.iter().all(|s| !matches!(s, Seg::Cubic { .. })),
+            "{c:?}"
+        );
+    }
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+}
+
+#[test]
+fn the_readers_tolerance_follows_a_group_scale() {
+    // the same ellipse drawn at half size and scaled up 3 x 1: kurbo's 0.1 unit is 0.3 mm at the widest
+    let r = keep(&page(
+        r#"<g transform="scale(3 1)"><ellipse cx="15" cy="50" rx="10" ry="10.5"/></g>"#,
+    ));
+    let ce = r.loops[0].native().unwrap().error_bound().unwrap();
+    assert!((0.6..0.606).contains(&ce), "{ce}");
+}
+
+#[test]
+fn a_mixed_path_is_judged_by_its_own_commands() {
+    // the path itself has an arc and a cubic: its arc may stand for a cubic it meant (the snap bound), and its cubic for
+    // a piece of an elliptic arc the reader cut (the reader's tolerance); the other element, without either, is exact
+    let r = keep(&page(
+        r#"<path id="m" d="M10 50 A 20 20 0 0 1 30 30 C 40 30, 50 40, 50 50 Z"/><rect id="s" x="60" y="60" width="20" height="10"/>"#,
+    ));
+    let m = r.loops[0].native().unwrap();
+    assert!(matches!(m.contour().segs[0], Seg::Arc { .. }));
+    let ce = m.error_bound().unwrap();
+    assert!(ce > 0.2108 && ce < 0.2125, "{ce}");
+    assert!(r.loops[1].native().unwrap().error_bound().unwrap_or(0.0) < 5e-4);
+}
+
+#[test]
+fn subpaths_stay_matched_past_a_dropped_one_and_a_near_closed_one_closes() {
+    // the middle subpath is too small to be a shape and is dropped by both readings; the last ends 0.0005 mm from its
+    // start (inside the 0.001 mm the polyline import closes at) and is closed with a short line
+    let r = keep(&page(
+        r#"<path d="M10 10 L 30 10 L 30 30 Z M50 50 L 50.00001 50 M60 60 C 70 50, 80 50, 90 60 L 60.0005 60"/>"#,
+    ));
+    assert_eq!(r.loops.len(), 2);
+    let (a, b) = (
+        r.loops[0].native().unwrap().contour(),
+        r.loops[1].native().unwrap().contour(),
+    );
+    assert!(a.closed && a.segs.len() == 3, "{a:?}");
+    assert!((a.start[0] - 10.0).abs() < 1e-5);
+    assert!(b.closed && r.loops[1].closed(), "{b:?}");
+    assert!(
+        (b.start[0] - 60.0).abs() < 1e-5 && matches!(b.segs[0], Seg::Cubic { .. }),
+        "{b:?}"
+    );
 }

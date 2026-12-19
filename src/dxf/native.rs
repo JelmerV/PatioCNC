@@ -7,10 +7,6 @@
 use super::{Ent, M, P};
 use crate::curve::{arc_geom, Builder as Build, Contour, Seg, MAX_ABS_MM, MAX_BULGE, MIN_BULGE};
 use crate::i18n::tr;
-
-fn dist(a: P, b: P) -> f64 {
-    (a[0] - b[0]).hypot(a[1] - b[1])
-}
 use crate::model::native::{affine, TRANSFORM_TOL_MM};
 use std::f64::consts::{PI, TAU};
 
@@ -50,6 +46,10 @@ pub(super) enum Native {
     Lost(Lost),
     /// Nothing to draw (a zero-length entity): joins as nothing, as its points do.
     Empty,
+}
+
+fn dist(a: P, b: P) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
 /// An arc or line from `from` to `to` with `bulge`. A bulge too small for an arc is a line, off by at most its sagitta,

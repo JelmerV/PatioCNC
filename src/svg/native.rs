@@ -45,6 +45,19 @@ const UNKNOWN: Source = Source {
     cubics: true,
 };
 
+/// An attribute as usvg reads it: by its local name, with no namespace or the SVG, XLink or XML one, the first in the
+/// element's order (so `svg:d`, `xlink:rx` and `xml:id` count as `d`, `rx` and `id`).
+fn attr<'a>(n: usvg::roxmltree::Node<'a, '_>, name: &str) -> Option<&'a str> {
+    const NS: [&str; 3] = [
+        "http://www.w3.org/2000/svg",
+        "http://www.w3.org/1999/xlink",
+        "http://www.w3.org/XML/1998/namespace",
+    ];
+    n.attributes()
+        .find(|a| a.name() == name && a.namespace().is_none_or(|ns| NS.contains(&ns)))
+        .map(|a| a.value())
+}
+
 /// The source of a file: as a whole, and of each shape element by its id, which usvg keeps on the path it makes (an
 /// Inkscape file gives every element one). A path whose id names no single shape element is judged by the whole file.
 #[derive(Clone, Debug, Default)]
@@ -78,12 +91,11 @@ impl Sources {
         let mut out = Sources::default();
         for n in doc.descendants().filter(|n| n.is_element()) {
             let rounded = |a: &str| {
-                n.attribute(a)
-                    .is_some_and(|v| !v.trim().trim_start_matches(['0', '.']).is_empty())
-                    || n.attribute("style").is_some_and(|st| st.contains(a))
+                attr(n, a).is_some_and(|v| !v.trim().trim_start_matches(['0', '.']).is_empty())
+                    || attr(n, "style").is_some_and(|st| st.contains(a))
             };
             // path data has no letters but its commands (numbers use e for exponents)
-            let d = n.attribute("d").unwrap_or("");
+            let d = attr(n, "d").unwrap_or("");
             let own = match n.tag_name().name() {
                 "path" => Some(Source {
                     arcs: d.contains(['a', 'A']),
@@ -109,7 +121,7 @@ impl Sources {
                 out.all.arcs |= o.arcs;
                 out.all.cubics |= o.cubics;
             }
-            if let Some(id) = n.attribute("id").filter(|id| !id.is_empty()) {
+            if let Some(id) = attr(n, "id").filter(|id| !id.is_empty()) {
                 let shape = own.filter(|_| n.tag_name().name() != "text");
                 out.by_id
                     .entry(id.to_string())
@@ -166,12 +178,14 @@ impl ToMm {
         ]
     }
 
-    /// How far f32 rounding can have moved the image of `p` (mm).
+    /// How far f32 rounding can have moved the image of `p` (mm): relative to the terms of the map, and to the point
+    /// itself times the larger of 1 and the stretch, for transforms that cancel (a rotation inside its inverse leaves
+    /// entries of about 1e-7 that were rounded at the size of the factors).
     fn rounding(&self, p: Point) -> f64 {
         let (x, y) = (f64::from(p.x).abs(), f64::from(p.y).abs());
         let t = self.t.map(f64::abs);
         let m = (t[0] * x + t[2] * y + t[4]).max(t[1] * x + t[3] * y + t[5]);
-        m * F32_REL * PX_MM
+        (m + (x + y) * self.stretch.max(1.0)) * F32_REL * PX_MM
     }
 }
 
@@ -195,7 +209,10 @@ pub(super) fn as_arc(
     // the tangent at the start is the chord turned by −sweep/2
     let alpha = (chord[0] * d0[1] - chord[1] * d0[0]).atan2(chord[0] * d0[0] + chord[1] * d0[1]);
     let phi = -2.0 * alpha;
-    if phi.abs() < 1e-6 || phi.abs() > std::f64::consts::FRAC_PI_2 + 1e-9 {
+    // a quarter turn measured from rounded points can come out a little over (kurbo's own pieces reach π/2·(1 + 2.5e-7)):
+    // allow that and the turn a handle off by `tol` makes; the handle check below still decides
+    let slack = std::f64::consts::FRAC_PI_2 * 1e-6 + 4.0 * tol / len(d0);
+    if phi.abs() < 1e-6 || phi.abs() > std::f64::consts::FRAC_PI_2 + slack {
         return None;
     }
     let r = l / (2.0 * (phi.abs() / 2.0).sin());

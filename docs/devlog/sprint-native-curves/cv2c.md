@@ -36,16 +36,32 @@ keeps its polylines and is named.
 - **Which source:** `Sources::scan` reads the file once more with roxmltree. A path whose id names exactly one shape
   element (`path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`; usvg keeps the id, and Inkscape names
   every element) is judged by that element's own arcs and cubics. Any other path is judged by the whole file. A
-  rectangle counts as rounded when `rx` or `ry` is set, appears in its `style`, or the file has a style sheet. A file
-  that is not readable as text is assumed to have both.
+  rectangle counts as rounded when `rx` or `ry` is set, appears in its `style`, or the file has a style sheet.
+  Attributes are read as usvg reads them: by local name, with no namespace or the SVG, XLink or XML one, the first in
+  the element's order (`svg:d`, `xlink:rx` and `xml:id` count). A file that is not readable as text is assumed to have
+  both. A file with arcs and its own cubics, read without usable ids, gives every unmatched cubic the reader's
+  tolerance; that is conservative and can be large (0.2 mm per millimetre user unit).
 
 ## The bound
 
 A shape's `ce` is the moves the builder made to join it (summed), plus the largest error of any one segment: its f32
-rounding (2^-21 of the magnitude, room for usvg composing the transforms), its arc snap and usvg's approximation. The
+rounding (2^-21 of the terms of the map, and of the point times the larger of 1 and the stretch, for nested transforms that
+cancel), its arc snap and usvg's approximation. The
 segments are disjoint pieces of the shape, so a point is off by its own segment's error plus the moves. Rounding is in
 `ce` but is not reported. The warning counts shapes whose bound beyond rounding reaches 0.0001 mm, and names the
 largest.
+
+## From the review
+
+- The first review found that the scan read only attributes with no namespace, while usvg also reads `svg:d`,
+  `xlink:rx` and `xml:id`. An elliptic arc spelled that way, or a path whose `xml:id` matched a line's `id`, got a bound
+  of rounding only. The scan now reads attributes the way usvg does.
+- About a third of exact quarter turns (rounded corners) measured a little over π/2 from f32 points and were not
+  snapped, giving a 0.2 mm bound. The angle test now allows a relative 1e-6 plus the turn a handle off by the rounding
+  makes; the handle check still decides. A sweep of 60 rounded rectangles checks every corner.
+- The rounding estimate fell short for nested transforms that cancel: it now has a term relative to the point.
+- Tests were added for a group scale, a mixed path judged by its own commands, a dropped middle subpath and a
+  near-closed one, and two test descriptions were corrected.
 
 ## Shared with CV2b
 
@@ -71,10 +87,12 @@ From the CV2b review (carried here):
 - the snap bound in a file with its own cubics, and none when every element is named;
 - the ellipse bound;
 - transforms and viewBox in double precision;
-- polylines, closure and layers the same as the plain import;
-- text;
+- the same shapes (count, closure, circles) and layers as the plain import (the points of a kept shape are derived from
+  its contour);
+- text (with no fonts installed it only checks that nothing fails);
 - out-of-range coordinates, which stay a polyline and are named;
 - broken files, which give the same error;
 - the budget refusal;
 - the source scan;
-- `as_arc` on the standard cubic, the reversed arc, a moved handle and a half turn.
+- `as_arc` on the standard cubic, the reversed arc, a moved handle and a half turn;
+- namespaced attributes, every rounded corner of 60 rectangles, a group scale, a mixed path, and subpath matching.

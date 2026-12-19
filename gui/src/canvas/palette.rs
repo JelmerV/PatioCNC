@@ -211,6 +211,9 @@ impl App {
     pub(crate) fn drawing_docks(&mut self, root: &mut Ui) -> (Rect, Rect) {
         let ctx = root.ctx().clone();
         let show = self.ui.overlay().is_none() && !self.ui.win.tools && !self.ui.win.machines;
+        if !show || self.canvas.node_edit.is_none() || self.canvas.tab_edit.is_some() {
+            self.clear_simplify();
+        }
         let frame = crate::bar_frame(&ctx, self.ui.theme.header());
         let h = crate::theme::button::LARGE.max(root.spacing().interact_size.y);
         let row = egui::Panel::top("drawing_context")

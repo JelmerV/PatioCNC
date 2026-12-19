@@ -9,6 +9,7 @@ struct Rig {
     width: f32,
     time: f64,
     drawing: Rect,
+    overflow: Option<Pos2>,
     labels: Vec<(String, Pos2)>,
 }
 
@@ -23,6 +24,7 @@ impl Rig {
             width,
             time: 0.,
             drawing: Rect::NOTHING,
+            overflow: None,
             labels: vec![],
         };
         r.settle();
@@ -47,6 +49,13 @@ impl Rig {
                     .show(root, |ui| canvas(ui, &mut self.app));
             },
         );
+        // The shared overflow is painted as three dots, without a text glyph.
+        self.overflow = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Circle(c) if c.radius == 1.6 && c.center.y < self.drawing.top() => {
+                Some(c.center)
+            }
+            _ => None,
+        });
         self.labels.clear();
         for s in out.shapes {
             if let egui::Shape::Text(t) = s.shape {
@@ -184,4 +193,52 @@ fn operations_without_arrange_never_offers_a_rotation_field() {
     assert!(r.label("Rotate").is_none());
     assert!(r.label("Place tabs").is_some());
     assert!(r.label("Start point").is_some());
+}
+
+#[test]
+fn point_conversion_is_announced_before_editing_without_opening_a_menu() {
+    for (width, scale) in [(680., 1.5), (730., 1.), (1200., 1.5)] {
+        let mut r = Rig::new(width, scale);
+        let before = r.drawing;
+        r.app
+            .add_loop(shapes::new_rect([20., 20.], [120., 80.], 0., None));
+        let id = r.app.doc.data().loops[0].id;
+        r.app.doc.set_selection([id].into_iter().collect());
+        r.app.choose_tool(Mode::Node);
+        r.settle();
+        assert_eq!(r.drawing, before);
+        assert!(r
+            .labels
+            .iter()
+            .any(|(s, p)| s.contains(tr("Polygon")) && p.y < before.top()));
+        assert!(r.label("Simplify within").is_none());
+        assert_ne!(r.app.canvas.ghost.owner, "simplify");
+    }
+}
+
+#[test]
+fn simplify_only_previews_while_open_and_leaves_fillets_visible_to_the_canvas() {
+    use patiocnc_core::tools::corners;
+    let mut r = Rig::new(730., 1.);
+    let mut shape = shapes::new_rect([20., 20.], [120., 80.], 0., None);
+    shape.rc = None;
+    r.app.add_loop(shape);
+    let id = r.app.doc.data().loops[0].id;
+    r.app.doc.set_selection([id].into_iter().collect());
+    r.app.choose_tool(Mode::Node);
+    r.app.canvas.node_sel = [0].into_iter().collect();
+    r.settle();
+    let snapshot = r.app.doc.file().clone();
+    r.click(r.overflow.expect("point options"));
+    assert_eq!(r.app.canvas.ghost.owner, "simplify");
+    r.click(r.overflow.expect("point options"));
+    assert!(r.app.canvas.ghost.owner.is_empty());
+    r.click(r.label("Fillet").expect("point action"));
+    assert!(r.app.tools.host.is_open(corners::ID));
+    // The host runs after canvas paint. Its result has to survive the next dock pass.
+    r.app.shape_tool_preview(&corners::CORNERS_TOOL);
+    assert!(!r.app.canvas.ghost.loops.is_empty());
+    r.settle();
+    assert_eq!(r.app.canvas.ghost.owner, corners::ID.0);
+    assert_eq!(r.app.doc.file(), &snapshot);
 }

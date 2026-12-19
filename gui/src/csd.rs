@@ -69,7 +69,7 @@ const GAP: f32 = crate::theme::space::M;
 const ICON_W: f32 = 30.0;
 const STEP_PAD: f32 = 14.0;
 
-fn text_w(ui: &Ui, s: &str) -> f32 {
+pub(crate) fn text_w(ui: &Ui, s: &str) -> f32 {
     ui.painter()
         .layout_no_wrap(
             s.to_string(),

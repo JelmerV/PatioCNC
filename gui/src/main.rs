@@ -492,6 +492,8 @@ impl App {
             let (row, rail) = self.drawing_docks(root);
             areas.context = Some(row);
             areas.modes = Some(rail);
+        } else {
+            self.clear_simplify();
         }
         let split = self.ui.split_3d();
         self.canvas.split_rect = None;
@@ -595,7 +597,6 @@ impl App {
         self.layer_edit_window(ctx);
         compareui::window(ctx, self);
         exportui::window(ctx, self);
-        self.clear_inactive_simplify();
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =
             trace::dialog(ctx, &mut self.tools.trace)

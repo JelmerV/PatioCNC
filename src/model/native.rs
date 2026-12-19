@@ -128,9 +128,13 @@ fn fingerprint(pts: &[i64]) -> u64 {
     (h ^ pts.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
 }
 
-/// Most numbers (derived coordinates and key words together) [`derive_pts`] keeps per thread for contours it has already
-/// lowered: 16 MB.
+/// Most numbers (derived coordinates, key words and [`ENTRY_WORDS`] per entry together) [`derive_pts`] keeps per thread
+/// for contours it has already lowered: 16 MB.
 const CACHE_WORDS: usize = 2_000_000;
+
+/// What one cache entry costs besides its key and points, in 8-byte words: two vector headers, the cost and the hash
+/// table's slot, rounded up.
+const ENTRY_WORDS: usize = 10;
 
 /// Points already derived on this thread, by the exact contour (its bits): the display expansion of arrays and Part
 /// instances asks for the same copies every frame. A hit returns what lowering would, so it changes no result.
@@ -177,10 +181,15 @@ fn charge(cost: usize) -> Result<(), NativeError> {
 /// [`with_point_budget`] scope at most what it has left, which they are taken from. They are counted as `LowerLimits`
 /// counts them: the points lowered before rounding merges any, and a closed contour's closing point.
 pub fn derive_pts(c: &Contour) -> Result<Vec<i64>, NativeError> {
+    derive(c).map(|(pts, _)| pts)
+}
+
+/// [`derive_pts`] with what the points cost against a budget.
+fn derive(c: &Contour) -> Result<(Vec<i64>, usize), NativeError> {
     let key = contour_key(c);
     if let Some((cost, pts)) = DERIVED.with(|d| d.borrow().map.get(&key).cloned()) {
         charge(cost)?;
-        return Ok(pts);
+        return Ok((pts, cost));
     }
     let left = BUDGET.with(Cell::get);
     let max_points = left.map_or(MAX_SHAPE_POINTS, |b| b.min(MAX_SHAPE_POINTS));
@@ -195,8 +204,11 @@ pub fn derive_pts(c: &Contour) -> Result<Vec<i64>, NativeError> {
         .to_kernel()
         .map_err(|e| NativeError::Geometry(e.to_string()))?;
     charge(cost)?;
-    let words = key.len() + pts.len();
+    let words = key.len() + pts.len() + ENTRY_WORDS;
     if words <= CACHE_WORDS / 8 {
+        // the key was sized for cubics: keep only what it holds, so the count above is what the entry takes
+        let mut key = key;
+        key.shrink_to_fit();
         DERIVED.with(|d| {
             let mut d = d.borrow_mut();
             if d.words + words > CACHE_WORDS {
@@ -207,7 +219,7 @@ pub fn derive_pts(c: &Contour) -> Result<Vec<i64>, NativeError> {
             d.map.insert(key, (cost, pts.clone()));
         });
     }
-    Ok(pts)
+    Ok((pts, cost))
 }
 
 /// The affine map `x' = a x + c y + e`, `y' = b x + d y + f` (mm), for [`LoopData::transform_native`].
@@ -222,11 +234,17 @@ pub struct Native {
     contour: Contour,
     ce: Option<f64>,
     derived: u64,
+    /// What its points cost against a load's budget ([`with_point_budget`]).
+    cost: usize,
 }
 
 impl Native {
     pub fn contour(&self) -> &Contour {
         &self.contour
+    }
+    /// What the shape's derived points cost against the budget of a load ([`MAX_LOAD_POINTS`]).
+    pub fn cost(&self) -> usize {
+        self.cost
     }
     /// The accumulated bound (mm) of the approximations made since the shape was authored or imported; `None` = exact.
     pub fn error_bound(&self) -> Option<f64> {
@@ -266,7 +284,7 @@ impl LoopData {
     /// changes on an error.
     pub fn set_native(&mut self, c: Contour, ce: Option<f64>) -> Result<(), NativeError> {
         check_bound(ce)?;
-        let pts = derive_pts(&c)?;
+        let (pts, cost) = derive(&c)?;
         self.c = u8::from(c.closed);
         self.rc = None;
         self.cr = None;
@@ -276,6 +294,7 @@ impl LoopData {
             derived: fingerprint(&pts),
             contour: c,
             ce,
+            cost,
         });
         self.pts = pts;
         Ok(())
@@ -618,6 +637,17 @@ pub fn written_version(d: &super::ProjectData, v: u32) -> u32 {
         (false, v) if v >= NATIVE_VERSION => PLAIN_VERSION,
         (_, v) => v,
     }
+}
+
+/// What the current native shapes of `d` (the drawing and its Parts) cost against a load's budget: a project above
+/// [`MAX_LOAD_POINTS`] could be saved but not opened again.
+pub fn points_cost(d: &super::ProjectData) -> usize {
+    d.loops
+        .iter()
+        .chain(d.parts.iter().flat_map(|p| p.loops.iter()))
+        .filter_map(LoopData::native)
+        .map(Native::cost)
+        .sum()
 }
 
 /// Whether `d` holds a shape with current native geometry anywhere it keeps shapes (the drawing and its Parts).

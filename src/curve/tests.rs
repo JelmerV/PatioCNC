@@ -1,6 +1,8 @@
 //! CV1a oracles: analytic values (circle radius, sweep, area, extrema) and dense independent
 //! sampling, never the module's own subdivision compared with itself.
 use super::*;
+mod edit;
+
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 fn close(a: f64, b: f64, tol: f64) -> bool {

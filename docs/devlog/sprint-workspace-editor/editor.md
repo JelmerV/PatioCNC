@@ -96,7 +96,7 @@ The maintainer merged #224 at 8891e061 after splitting the layout tests and prio
 Target:      main
 Base:        8891e061739123f4857a137295a2f28ca22293c8
 Scope:       U2b drawing tools, single-row context bar, header overflow and empty-project actions. Preserve precision, keyboard and mode behavior. No CAM, Preview or persistence changes.
-Owns:        gui/src/canvas/, gui/src/csd.rs, gui/src/csd/, gui/src/frame.rs, gui/src/histui.rs, gui/src/editpoints.rs, gui/src/app/canvas_state.rs, gui/src/zoomcard.rs, gui/src/theme/, gui/src/gallery.rs, gui/src/main.rs, gui/src/tour.rs, gui/src/tests/, gui/src/usage/tests.rs, gui/src/lints/, associated GUI tests, docs/features/, docs/testing.md, scripts/shot-sweep.py, docs/devlog/sprint-workspace-editor/. No overlap. Leave recovery and locales to #226.
+Owns:        gui/src/canvas/, gui/src/csd.rs, gui/src/csd/, gui/src/frame.rs, gui/src/histui.rs, gui/src/editpoints.rs, gui/src/toolhost.rs (remove obsolete Edit points anchor only), gui/src/app/canvas_state.rs, gui/src/zoomcard.rs, gui/src/theme/, gui/src/gallery.rs, gui/src/main.rs, gui/src/tour.rs, gui/src/tests/, gui/src/usage/tests.rs, gui/src/lints/, associated GUI tests, docs/features/, docs/testing.md, scripts/shot-sweep.py, docs/devlog/sprint-workspace-editor/. No overlap. Leave recovery and locales to #226.
 Depends on:  #219 and #224 merged. U3c follows this PR.
 Plan:        docs/plans/workspace.md#roadmap and docs/plans/workspace-layout.md W4
 Acceptance:  Fixed row from 680 to 1920, accessible overflow, docked tools and zoom, empty actions, no floating_bar, no duplicated history buttons. No golden drift.

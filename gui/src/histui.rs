@@ -64,6 +64,51 @@ fn rewound_preview(app: &App, i: usize) -> Preview {
     )
 }
 
+/// Drawing steps may skip unrelated parameter edits. Keep them separate from global history.
+fn drawing_steps(ui: &mut egui::Ui, app: &mut App) {
+    use crate::icons::Icon;
+    ui.horizontal(|ui| {
+        ui.label(tr("Drawing"));
+
+        let undo_tip = match app.doc.history().next_label(Scope::Drawing, true) {
+            Some(l) => tr_f(
+                "Undo drawing change: {step} (Edit menu: undo anything)",
+                &[("step", &l)],
+            ),
+            None => tr("Undo drawing change (Edit menu: undo anything)").to_string(),
+        };
+        let redo_tip = match app.doc.history().next_label(Scope::Drawing, false) {
+            Some(l) => tr_f(
+                "Redo drawing change: {step} (Edit menu: redo anything)",
+                &[("step", &l)],
+            ),
+            None => tr("Redo drawing change (Edit menu: redo anything)").to_string(),
+        };
+        if crate::icons::icon_button_why(
+            ui,
+            Icon::Undo,
+            false,
+            patiocnc_core::why::drawing_step(app.doc.history(), true).map(tr),
+            &undo_tip,
+        )
+        .clicked()
+        {
+            app.do_undo_drawing();
+        }
+        if crate::icons::icon_button_why(
+            ui,
+            Icon::Redo,
+            false,
+            patiocnc_core::why::drawing_step(app.doc.history(), false).map(tr),
+            &redo_tip,
+        )
+        .clicked()
+        {
+            app.do_redo_drawing();
+        }
+    });
+}
+
 pub fn window(ctx: &egui::Context, app: &mut App) {
     if !app.ui.win.history {
         return;
@@ -77,7 +122,6 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         Vec<patiocnc_core::model::LoopData>,
     );
     let mut hover: Option<HistoryHover> = None;
-    let n_undo = app.doc.history().undo_len();
     let at = egui::pos2(
         app.canvas.canvas_right - 12.0,
         app.canvas.bars_bottom + 12.0,
@@ -97,6 +141,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 if crate::csd::dialog_header(ui, tr("History"), true) {
                     close = true;
                 }
+                drawing_steps(ui, app);
+                let n_undo = app.doc.history().undo_len();
                 if n_undo == 0 && app.doc.history().redo_len() == 0 {
                     ui.weak(tr(
                         "Nothing to undo yet. Each change you make is listed here by name.",

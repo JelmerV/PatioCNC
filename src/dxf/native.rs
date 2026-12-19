@@ -44,6 +44,8 @@ pub(super) enum Native {
         ce: f64,
     },
     Lost(Lost),
+    /// Nothing to draw (a zero-length entity): joins as nothing, as its points do.
+    Empty,
 }
 
 /// Segments with their start, joined end to start: a gap too short for a segment is closed by moving the next start
@@ -75,6 +77,10 @@ fn moved(seg: &Seg, gap: f64) -> f64 {
 }
 
 impl Build {
+    fn is_empty(&self) -> bool {
+        self.start.is_none()
+    }
+
     fn end(&self) -> Option<P> {
         self.segs.last().map(Seg::to).or(self.start)
     }
@@ -142,17 +148,13 @@ fn bulge_seg(b: &mut Build, from: P, to: P, bulge: f64) -> Result<(), Lost> {
         return Err(Lost::Geometry);
     }
     if bulge.abs() <= MIN_BULGE {
+        // off by at most the sagitta
+        b.ce += bulge.abs() * dist(from, to) / 2.0;
         b.push(from, Seg::Line { to });
         return Ok(());
     }
-    let g = arc_geom(from, to, bulge);
-    let reach = g.center[0].abs().max(g.center[1].abs()) + g.radius;
-    if reach.is_finite() && reach <= MAX_ABS_MM {
-        b.push(from, Seg::Arc { to, bulge });
-    } else {
-        b.ce += bulge.abs() * dist(from, to) / 2.0;
-        b.push(from, Seg::Line { to });
-    }
+    // an arc whose circle leaves the range once mapped becomes a line in `map`
+    b.push(from, Seg::Arc { to, bulge });
     Ok(())
 }
 
@@ -295,7 +297,8 @@ pub(super) fn poly_vertices(after: &[Ent]) -> Vec<(P, f64)> {
 }
 
 /// The native form of the path the legacy import just made from `ents[0]` (with the vertices after it, for a
-/// POLYLINE), in the drawing's millimetres through `m`. `None` for an entity this module does not read.
+/// POLYLINE), in the drawing's millimetres through `m`. `None` for an entity this module does not read. The contour is
+/// built in the entity's own drawing units: `MIN_LEN_MM` and the rounding allowance apply there, before `m`.
 pub(super) fn piece(ents: &[Ent], m: &M) -> Option<Native> {
     let e = ents.first()?;
     let pt = |x: i32, y: i32| Some([e.f(x)?, e.f(y)?]);
@@ -373,6 +376,9 @@ pub(super) fn piece(ents: &[Ent], m: &M) -> Option<Native> {
         }
         _ => return None,
     };
+    if built.is_ok() && b.is_empty() {
+        return Some(Native::Empty);
+    }
     Some(match built.and_then(|closed| b.finish(closed)) {
         Err(l) => Native::Lost(l),
         Ok((c, ce)) => map(c, ce, &m.after(&local)),
@@ -380,12 +386,27 @@ pub(super) fn piece(ents: &[Ent], m: &M) -> Option<Native> {
 }
 
 /// `c` mapped by `m`: exact for a similarity; arcs become cubics within the tolerance otherwise, adding the error made.
-fn map(c: Contour, ce: f64, m: &M) -> Native {
+fn map(mut c: Contour, mut ce: f64, m: &M) -> Native {
+    let scale = t_scale(m);
+    // an arc so flat that its circle, mapped, leaves the range (its centre is written as I/J) becomes a line, off by at
+    // most its sagitta; checked in millimetres, after the drawing's units and any block scale
+    for i in 0..c.segs.len() {
+        if let Seg::Arc { to, bulge } = c.segs[i] {
+            let from = c.seg_from(i);
+            let g = arc_geom(from, to, bulge);
+            let cm = m.ap(g.center);
+            let reach = cm[0].abs().max(cm[1].abs()) + g.radius * scale;
+            if !(reach.is_finite() && reach <= MAX_ABS_MM) {
+                ce = ce.max(bulge.abs() * dist(from, to) / 2.0);
+                c.segs[i] = Seg::Line { to };
+            }
+        }
+    }
     let [a, b2, c2, d, e, f] = m.0;
     match c.transformed(&affine(a, b2, c2, d, e, f), TRANSFORM_TOL_MM) {
         Ok((t, _)) => Native::Kept {
             c: t.contour,
-            ce: ce * t_scale(m) + t.max_err_mm,
+            ce: ce * scale + t.max_err_mm,
         },
         Err(_) => Native::Lost(Lost::Geometry),
     }
@@ -397,12 +418,13 @@ fn t_scale(m: &M) -> f64 {
     affine(a, b, c, d, e, f).max_scale()
 }
 
-/// Two native forms joined end to start: lost if either is.
+/// Two native forms joined end to start: lost if either is. The pieces cover different parts of the contour, so the
+/// larger of their bounds holds for both, plus what joining moves.
 pub(super) fn cat(a: Native, b: Native) -> Native {
     match (a, b) {
         (Native::Kept { c: x, ce: ex }, Native::Kept { c: y, ce: ey }) => {
             let mut bld = Build {
-                ce: ex + ey,
+                ce: ex.max(ey),
                 ..Build::default()
             };
             bld.extend(&x);
@@ -413,6 +435,7 @@ pub(super) fn cat(a: Native, b: Native) -> Native {
             }
         }
         (Native::Lost(l), _) | (_, Native::Lost(l)) => Native::Lost(l),
+        (Native::Empty, n) | (n, Native::Empty) => n,
     }
 }
 

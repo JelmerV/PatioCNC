@@ -15,8 +15,8 @@ and the join (`dxf::join`, moved out of `dxf.rs`) joins native forms exactly as 
 where its points are, a chain closed where its ends meet.
 
 - **LINE, ARC, LWPOLYLINE and POLYLINE bulges:** lines and arcs, exact. An arc is cut into pieces of at most half a
-  turn. A bulge too flat for its circle to stay in range becomes a line, off by at most its sagitta, which is added to
-  the shape's bound `ce`.
+  turn. A bulge too flat for an arc, or one whose circle leaves the range once mapped to millimetres, becomes a line,
+  off by at most its sagitta, which is added to the shape's bound `ce`.
 - **CIRCLE:** under a uniform transform it stays the drawn-circle shape it was. Under an uneven block scale it becomes
   native: two half circles mapped as below.
 - **ELLIPSE:** the unit circle's arc mapped onto the major axis and `ratio` times its perpendicular. Arcs become cubics
@@ -30,8 +30,10 @@ where its points are, a chain closed where its ends meet.
   multiplied by its largest stretch.
 - **Joins:** ends within 0.01 mm join as before. A gap of at least `MIN_LEN_MM` (1e-6 mm) is bridged by a straight line,
   as the points are; a shorter one moves the next segment's start, and how far that can move its points (at most the
-  gap for a line or cubic, gap × max(1, |bulge|) for an arc) is added to the bound. Gaps up to 1e-9 mm are the rounding
-  of the file's own numbers and spend nothing.
+  gap for a line or cubic, gap × max(1, |bulge|) for an arc) is added to the bound. Gaps up to 1e-9 mm spend nothing.
+  Pieces cover different parts of a chain, so a chain's bound is the largest of its pieces', plus what joining moves.
+  A zero-length entity joins as nothing, as its points do, so it does not turn its chain into a polyline. The contour
+  of an entity is built in its drawing units: these lengths apply there, before the units and any block scale.
 
 ## What it does not keep
 
@@ -41,17 +43,25 @@ A shape stays the legacy polyline, and the import's warnings name why and how ma
   points;
 - a spline of degree above 3 (no verified approximation is offered: it keeps the legacy flattening);
 - a spline given by fit points only, or knots that do not match its control points and degree;
-- a curve out of range or degenerate, and a shape needing more than `MAX_SHAPE_POINTS` derived points or more than the
-  import's budget of `MAX_LOAD_POINTS` (so dense drawings stay polylines).
+- a curve out of range or degenerate, and a shape needing more than `MAX_SHAPE_POINTS` derived points (so dense
+  outlines stay polylines).
 
-A second warning counts the shapes whose curves were approximated (ellipses and arcs under an uneven scale) and gives
-the largest bound.
+A second warning counts the shapes whose bound is at least 0.0001 mm, the precision it is shown at, and gives the
+largest; it names both causes, approximated curves and ends joined. Smaller bounds are the rounding of a file's own
+numbers (an exporter writing six decimals): they are stored, not reported.
+
+A drawing whose kept curves together need more than `MAX_LOAD_POINTS` derived points is refused with a message saying
+to import it without keeping curves (the maintainer's point budget rule of 19 December), so which curves are kept never
+depends on their order in the file.
 
 ## Also
 
 - The legacy spline flattening panicked on a spline of more than 750 control points: its step count was clamped to
   `[4n, 3000]`, and `clamp` panics when the low end passes the high one. The high end is now at least `4n`. Only files
-  that panicked before change.
+  that panicked before change. Its knot-span search now goes on from the last span instead of restarting, so such a
+  spline takes linear time, not quadratic.
+- A POLYLINE whose vertices run to the end of the section without a SEQEND no longer makes the curve-keeping import read
+  past the entity list.
 - `Seg::set_to` is public, for building contours outside the curve module.
 
 ## Tests
@@ -59,13 +69,17 @@ the largest bound.
 `dxf::tests::native_import`:
 
 - a slot of loose lines and arcs joins into one exact closed shape with two arcs; its points lie on the circles within
-  the derived tolerance; the same file without the option gives the same points as the plain import;
-- a closed LWPOLYLINE with bulges keeps two arcs, also inside a block inserted mirrored;
+  the derived tolerance (the legacy import's own output is checked by the existing DXF tests, unchanged);
+- an arc end written with six decimals and a zero-length line at a joint keep the slot an exact curve with no warning;
+- a POLYLINE without SEQEND, a degree-4 spline and a bulge past the limit neither panic nor claim curves, and are named;
+- a single clamped cubic span is exactly its Bézier points, and a uniform quadratic span matches its analytic form;
+- a drawing whose curves pass the point limit is refused, and imports without the option;
+- a closed LWPOLYLINE with bulges keeps two arcs, also inside a block inserted mirrored (the bulges reach outwards);
 - a circle under a 2 × 1 block scale and an ellipse become cubics within 0.001 mm, checked against the analytic ellipses;
 - splines of degree 3, 2 and 1, clamped and unclamped, give one segment per knot span, and every point of the legacy de
   Boor flattening lies on the kept curve within the derived tolerance;
 - a rational spline, bad knots and fit points only stay polylines and are named; equal weights are kept exactly;
 - inch units apply to the curves, and the option passes through the importer registry (off by default);
-- a spline of 900 control points imports, with and without the option.
+- a spline of 20,000 control points imports, with and without the option.
 
 All legacy DXF tests pass unchanged.

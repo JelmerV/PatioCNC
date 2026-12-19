@@ -103,7 +103,9 @@ fn polyline_bulges_stay_arcs_and_a_mirrored_block_keeps_them() {
     let n = l.native().expect("a mirror keeps arcs");
     assert!(n.error_bound().is_none());
     assert!(off(l, [75.0, 5.0]) <= DERIVED, "mirrored far point");
-    assert!(off(l, [125.0, 5.0]) > 1.0);
+    assert!(off(l, [105.0, 5.0]) <= DERIVED, "the other far point");
+    // a bulge whose sign the mirror did not turn would reach inwards, to x = 85 and 95
+    assert!(off(l, [95.0, 5.0]) > 1.0 && off(l, [85.0, 5.0]) > 1.0);
 }
 
 #[test]
@@ -261,14 +263,125 @@ fn units_apply_to_curves_and_the_option_passes_through_the_registry() {
 
 #[test]
 fn a_spline_of_many_control_points_imports_without_a_panic() {
-    let ctrl: Vec<P> = (0..900).map(|i| [i as f64, (i % 7) as f64]).collect();
+    let ctrl: Vec<P> = (0..20_000).map(|i| [i as f64, (i % 7) as f64]).collect();
     let mut knots = vec![0.0; 4];
-    knots.extend((1..900 - 3).map(|i| i as f64));
-    knots.extend([897.0; 4]);
+    knots.extend((1..20_000 - 3).map(|i| i as f64));
+    knots.extend([19_997.0; 4]);
     let body = spline(3, &knots, &ctrl, &[]);
     assert!(import(&dxf(4, &body)).expect("legacy").loops[0]
         .native()
         .is_none());
     let r = keep(&body);
     assert!(r.loops[0].native().is_some(), "{:?}", r.warnings);
+}
+
+#[test]
+fn rounded_numbers_and_a_zero_length_piece_keep_an_exact_curve_without_a_warning() {
+    // an arc's end angle written with six decimals ends a hair off the line's end; a zero-length line sits at a joint
+    let body = [
+        line([0.0, 0.0], [40.0, 0.0]),
+        line([40.0, 0.0], [40.0, 0.0]),
+        arc([40.0, 10.0], 10.0, 270.0, 90.000001),
+        line([40.0, 20.0], [0.0, 20.0]),
+        arc([0.0, 10.0], 10.0, 90.0, 270.0),
+    ]
+    .concat();
+    let r = keep(&body);
+    assert_eq!(r.loops.len(), 1);
+    let n = r.loops[0].native().expect("still a curve");
+    assert!(
+        n.error_bound().is_none_or(|e| e < REPORT_MM),
+        "{:?}",
+        n.error_bound()
+    );
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+}
+
+#[test]
+fn malformed_and_unsupported_entities_neither_panic_nor_claim_curves() {
+    // a POLYLINE whose vertices run to the end of the section, with no SEQEND
+    let no_seqend = "0\nPOLYLINE\n8\n0\n66\n1\n70\n0\n0\nVERTEX\n8\n0\n10\n0\n20\n0\n0\nVERTEX\n8\n0\n10\n20\n20\n0\n42\n1\n";
+    assert_eq!(
+        keep(no_seqend).loops.len(),
+        import(&dxf(4, no_seqend)).expect("legacy").loops.len()
+    );
+    // a degree-4 spline stays a polyline and is named; a bulge past the limit too
+    let ctrl = [
+        [0.0, 0.0],
+        [10.0, 30.0],
+        [30.0, -20.0],
+        [50.0, 25.0],
+        [70.0, 0.0],
+    ];
+    let body = [
+        spline(
+            4,
+            &[0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+            &ctrl,
+            &[],
+        ),
+        "0\nLWPOLYLINE\n8\n0\n70\n0\n10\n200\n20\n0\n42\n5000\n10\n210\n20\n0\n".to_string(),
+    ]
+    .concat();
+    let r = keep(&body);
+    assert!(r.loops.iter().all(|l| l.native().is_none()));
+    let w = r.warnings.join(" ");
+    assert!(
+        w.contains("degree above 3 (1)") && w.contains("out of range or degenerate (1)"),
+        "{w}"
+    );
+}
+
+#[test]
+fn spline_spans_match_their_analytic_bezier_form() {
+    // one clamped cubic span is its own Bézier curve: the same four points
+    let q = [[0.0, 0.0], [10.0, 30.0], [30.0, -20.0], [50.0, 25.0]];
+    let r = keep(&spline(
+        3,
+        &[0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+        &q,
+        &[],
+    ));
+    let c = r.loops[0].native().expect("curve").contour();
+    assert_eq!(c.start, q[0]);
+    assert_eq!(
+        c.segs,
+        vec![Seg::Cubic {
+            c1: q[1],
+            c2: q[2],
+            to: q[3]
+        }]
+    );
+    // a uniform quadratic span runs from the midpoint of its first two control points to that of its last two, with
+    // the middle one as its quadratic control point, raised to a cubic at two thirds
+    let p = [[0.0, 0.0], [30.0, 60.0], [60.0, 0.0]];
+    let r = keep(&spline(2, &[0.0, 1.0, 2.0, 3.0, 4.0, 5.0], &p, &[]));
+    let c = r.loops[0].native().expect("curve").contour();
+    let (q0, q2) = ([15.0, 30.0], [45.0, 30.0]);
+    assert_eq!(c.start, q0);
+    let near = |a: P, b: P| (a[0] - b[0]).abs() < 1e-12 && (a[1] - b[1]).abs() < 1e-12;
+    match c.segs[..] {
+        [Seg::Cubic { c1, c2, to }] => {
+            assert!(
+                near(c1, [25.0, 50.0]) && near(c2, [35.0, 50.0]) && near(to, q2),
+                "{c1:?} {c2:?} {to:?}"
+            );
+        }
+        ref s => panic!("{s:?}"),
+    }
+}
+
+#[test]
+fn a_drawing_whose_curves_pass_the_budget_is_refused_and_imports_without_the_option() {
+    let body = [
+        arc([0.0, 0.0], 1000.0, 0.0, 180.0),
+        arc([0.0, 3000.0], 1000.0, 0.0, 180.0),
+    ]
+    .concat();
+    let one = keep(&arc([0.0, 0.0], 1000.0, 0.0, 180.0));
+    let cost = one.loops[0].native().expect("curve").cost();
+    let refused = import_limited(&dxf(4, &body), true, cost + cost / 2);
+    assert!(refused.is_err_and(|e| e.contains("more points than a project can hold")));
+    assert!(import_limited(&dxf(4, &body), false, cost).is_ok());
+    assert!(import_limited(&dxf(4, &body), true, 2 * cost).is_ok());
 }

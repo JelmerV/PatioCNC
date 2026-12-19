@@ -4,9 +4,9 @@
 //! closed or open shapes. Text, dimensions, hatches and images are skipped and reported.
 //!
 //! Like the SVG import the result keeps the drawing's own frame (Y up); the caller places it.
-use crate::i18n::{tr, tr_f, tr_n};
+use crate::i18n::{tr, tr_f, tr_n, tr_nf};
 use crate::ids::LayerId;
-use crate::model::native::{with_point_budget, NativeError, MAX_LOAD_POINTS};
+use crate::model::native::{NativeError, MAX_LOAD_POINTS};
 use crate::shapes;
 use crate::svg::{ImpLayer, Imported};
 use std::collections::BTreeMap;
@@ -335,14 +335,15 @@ fn spline_pts(degree: usize, knots: &[f64], ctrl: &[P]) -> Vec<P> {
     // at least four steps per control point, even past 3000 (a fixed upper bound below that would panic)
     let steps = ((len / (TOL * 20.0)) as usize).clamp(n * 4, 3000.max(n * 4));
     let mut out = Vec::with_capacity(steps + 1);
+    let mut k = p;
     for s in 0..=steps {
         let t = if s == steps {
             t1
         } else {
             t0 + (t1 - t0) * s as f64 / steps as f64
         };
-        // find the knot span
-        let mut k = p;
+        // find the knot span: t only grows, so the search goes on from the last span (a restart from the first made
+        // a spline of many control points take quadratic time)
         while k + 1 < n && t >= knots[k + 1] {
             k += 1;
         }
@@ -587,7 +588,7 @@ fn entities(
         // the curve-keeping import gives the path just made its native form, from the same entity and transform
         if doc.keep_curves && e.kind != "INSERT" && out.len() == before + 1 {
             if let Some(Item::Path(p)) = out.last_mut() {
-                p.native = native::piece(&ents[first..i], &mm);
+                p.native = native::piece(&ents[first..i.min(ents.len())], &mm);
             }
         }
         while lays.len() < out.len() {
@@ -604,6 +605,14 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
 /// The DXF import; with `keep_curves`, lines, arcs, bulges, ellipses and supported splines are kept as native contours
 /// (CV2b, opt-in until CV4b). What cannot be kept exactly stays a polyline and is named in the warnings.
 pub fn import_with(data: &[u8], keep_curves: bool) -> Result<Imported, String> {
+    import_limited(data, keep_curves, MAX_LOAD_POINTS)
+}
+
+/// The smallest approximation bound (mm) the import reports: the warning shows four decimals.
+const REPORT_MM: f64 = 0.0001;
+
+/// [`import_with`] refusing a drawing whose kept curves need more than `max_points` derived points.
+fn import_limited(data: &[u8], keep_curves: bool, max_points: usize) -> Result<Imported, String> {
     if data.starts_with(b"AutoCAD Binary DXF") {
         return Err(
             tr("Binary DXF files are not supported; save the drawing as ASCII DXF.").into(),
@@ -666,8 +675,8 @@ pub fn import_with(data: &[u8], keep_curves: bool) -> Result<Imported, String> {
     let mut twice = 0;
     // the curve-keeping import: what stayed a polyline and why, and the largest approximation bound kept
     let mut lost: BTreeMap<native::Lost, usize> = BTreeMap::new();
-    let (mut approx, mut worst) = (0usize, 0.0f64);
-    with_point_budget(MAX_LOAD_POINTS, || {
+    let (mut approx, mut worst, mut total) = (0usize, 0.0f64, 0usize);
+    {
         for lay in order {
             let id = lay_of(&lay);
             let (paths, n) = join(by_layer.remove(&lay).unwrap_or_default());
@@ -681,7 +690,9 @@ pub fn import_with(data: &[u8], keep_curves: bool) -> Result<Imported, String> {
                     Some(native::Native::Kept { c, ce }) => {
                         match l.set_native(c, (ce > 0.0).then_some(ce)) {
                             Ok(()) => {
-                                if ce > 0.0 {
+                                total += l.native().map_or(0, |n| n.cost());
+                                // a bound below what the warning can show is rounding of the file's numbers
+                                if ce >= REPORT_MM {
                                     approx += 1;
                                     worst = worst.max(ce);
                                 }
@@ -692,6 +703,7 @@ pub fn import_with(data: &[u8], keep_curves: bool) -> Result<Imported, String> {
                         }
                     }
                     Some(native::Native::Lost(why)) => Some(why),
+                    Some(native::Native::Empty) => Some(native::Lost::Geometry),
                     None => None,
                 };
                 if let Some(why) = why {
@@ -700,7 +712,15 @@ pub fn import_with(data: &[u8], keep_curves: bool) -> Result<Imported, String> {
                 loops.push(l);
             }
         }
-    });
+    }
+    // the maintainer's rule (19 December): an import past the load budget is refused with a message, so the project can
+    // always be opened again; which curves stay curves never depends on their order in the file
+    if total > max_points {
+        return Err(tr(
+            "The drawing's curves need more points than a project can hold. Import it without keeping curves.",
+        )
+        .into());
+    }
     let layers: Vec<ImpLayer> = names
         .iter()
         .map(|n| {
@@ -740,9 +760,11 @@ pub fn import_with(data: &[u8], keep_curves: bool) -> Result<Imported, String> {
     }
     if approx > 0 {
         let tol = format!("{worst:.4}");
-        warnings.push(tr_f(
-            "{n} shapes keep their curves within {tol} mm: ellipses, and arcs under an uneven block scale, became cubic curves.",
-            &[("n", &approx.to_string()), ("tol", &tol)],
+        warnings.push(tr_nf(
+            approx as u64,
+            "{n} shape keeps its curves within {tol} mm of the drawing: ellipses and arcs under an uneven scale became cubic curves, and ends that nearly met were joined.",
+            "{n} shapes keep their curves within {tol} mm of the drawing: ellipses and arcs under an uneven scale became cubic curves, and ends that nearly met were joined.",
+            &[("tol", &tol)],
         ));
     }
     if loops.is_empty() {

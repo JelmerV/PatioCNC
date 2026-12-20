@@ -352,7 +352,11 @@ fn measure_in(
         .filter(|(r, ..)| footer.is_none_or(|f| !f.contains(r.center())))
         .map(|(r, ..)| r.max.y)
         .fold(0.0, f32::max);
-    if bottom > footer.map_or(window_h, |f| f.top()) - 4.0 * size {
+    if ctx
+        .data(|d| d.get_temp::<bool>(egui::Id::unique("operation_form_overflows")))
+        .unwrap_or_default()
+        || bottom > footer.map_or(window_h, |f| f.top()) - 4.0 * size
+    {
         fail(format!(
             "the card's text reaches {bottom:.0} of the {window_h} window: rows below it may not have been drawn"
         ));

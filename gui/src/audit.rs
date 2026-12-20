@@ -1151,7 +1151,14 @@ fn card_rects(shapes: &[egui::epaint::ClippedShape], sw: f32) -> Vec<Rect> {
     }
     let mut out = vec![];
     for c in shapes {
+        // A scrolling frame can extend behind the pinned result. Only its
+        // visible portion can contain text from the same card.
+        let start = out.len();
         walk(&c.shape, sw, &mut out);
+        for rect in &mut out[start..] {
+            rect.min.y = rect.min.y.max(c.clip_rect.min.y);
+            rect.max.y = rect.max.y.min(c.clip_rect.max.y);
+        }
     }
     out
 }

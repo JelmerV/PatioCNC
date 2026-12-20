@@ -148,3 +148,9 @@ The gallery reuses panel intents and the shared forms use the existing core sect
 The duplicate command copies memberships and tabs as one Document step. Individual inlay halves
 stay paired, with the existing Inlay creation route. Both command tests passed. See the PR for
 exact candidate results, review, visual comparisons and any corrections.
+
+Correction 1 for #252 follows the independent review of f96d339a. Reconcile palette creation
+with row selection and stop manual tab editing on row changes. Exercise both transitions in
+the ten-operation window. The walkthrough uses the gallery. Measure actual scroll overflow
+in the negative width control and respect card vertical clipping at the pinned footer in the
+border audit. The 1354 × 640 ten-operation capture showed nine full rows with Depth visible.

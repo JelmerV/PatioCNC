@@ -101,6 +101,7 @@ impl App {
     /// Export keeps its own tabs. An explicit Job setup task can temporarily replace
     /// either the operation cards or those tabs without navigating away.
     pub(super) fn inspect_project(&mut self, ui: &mut Ui) -> bool {
+        self.reconcile_operation_focus();
         let selected = !self.doc.selection().is_empty();
         if !selected && matches!(self.ui.inspector, Some((_, Subject::Shapes))) {
             self.ui.inspector = None;
@@ -222,7 +223,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         ops.then(|| (app.doc.data().act, app.ui.op_sel.clone())),
     );
     let mut sel_copy = app.doc.selection().clone();
-    egui::ScrollArea::vertical()
+    let _form = egui::ScrollArea::vertical()
         .id_salt(scroll_key)
         .auto_shrink([false, false])
         .show_following(ui, |ui| {
@@ -310,6 +311,15 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
                 obj_action = crate::objlist::section(ui, d, sel, edit_ver, out);
             }
         });
+    #[cfg(test)]
+    if ops {
+        ui.data_mut(|d| {
+            d.insert_temp(
+                egui::Id::unique("operation_form_overflows"),
+                _form.content_size.y > _form.inner_rect.height() + 1.0,
+            )
+        });
+    }
     if !asked.is_empty() {
         // the cards drew the project as it was: draw it again as it is now
         ui.ctx().request_repaint();

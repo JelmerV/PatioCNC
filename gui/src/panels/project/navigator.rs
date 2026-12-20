@@ -40,7 +40,25 @@ pub fn show_objects(ctx: &egui::Context, step: Step) {
 }
 
 impl App {
+    // Palette actions and undo can change the active operation outside the list.
+    pub(super) fn reconcile_operation_focus(&mut self) {
+        let d = self.doc.data();
+        let selected = &mut self.ui.op_sel;
+        selected.retain(|id| d.ops.iter().any(|op| op.id == *id));
+        if d.act.is_some_and(|id| !selected.contains(&id)) {
+            selected.clear();
+        }
+        if self
+            .canvas
+            .tab_edit
+            .is_some_and(|id| selected.len() > 1 || d.act.is_some_and(|active| active != id))
+        {
+            self.canvas.tab_edit = None;
+        }
+    }
+
     pub(crate) fn open_job_setup(&mut self, ctx: &egui::Context) {
+        self.canvas.tab_edit = None;
         if self.ui.step != Step::Export {
             self.doc.sel_mut().clear();
             self.ui.op_sel.clear();
@@ -55,6 +73,7 @@ impl App {
     }
 
     pub(crate) fn inspect_operation(&mut self, ctx: &egui::Context, id: OperationId) {
+        self.canvas.tab_edit = None;
         self.doc.set_active_op(Some(id));
         self.ui.op_sel.clear();
         self.ui.show_operations();
@@ -102,6 +121,7 @@ impl App {
 
     /// Returns true for the object tree. Export retains its existing navigation links.
     pub(super) fn navigator(&mut self, ui: &mut Ui) -> bool {
+        self.reconcile_operation_focus();
         self.job_card(ui);
         let step = self.ui.step;
         let mut objects = showing_objects(ui.ctx(), step);
@@ -173,6 +193,7 @@ impl App {
     /// Explicit row selection follows the geometry of the chosen operations.
     /// Picking geometry itself never calls this or changes the inspector subject.
     fn pick_operation(&mut self, id: OperationId, add: bool) {
+        self.canvas.tab_edit = None;
         let d = self.doc.data();
         let selected = &mut self.ui.op_sel;
         if !add && self.ui.step == Step::Operations && d.act == Some(id) && selected.len() <= 1 {
@@ -223,6 +244,7 @@ impl App {
 
     /// Apply a panel shortcut exactly once, including when the navigator is hidden.
     pub(crate) fn operation_shortcuts(&mut self, ctx: &egui::Context) {
+        self.reconcile_operation_focus();
         let active = self.doc.data().act;
         let in_ops = self.ui.step == Step::Operations;
         let Some(key) = self

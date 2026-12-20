@@ -84,6 +84,10 @@ fn the_panel_asks_for_nothing_until_a_click_and_a_click_is_one_undo_step() {
     let project = a.doc.data().clone();
     let shape = project.loops[0].id;
     a.doc.set_selection(Selection::from([shape]));
+    click(&mut a, &ctx, "+ Add operation", &mut t);
+    for _ in 0..3 {
+        frame(&mut a, &ctx, vec![], &mut t);
+    }
     click(&mut a, &ctx, "Pocket", &mut t);
     frame(&mut a, &ctx, vec![], &mut t);
     let d = a.doc.data();

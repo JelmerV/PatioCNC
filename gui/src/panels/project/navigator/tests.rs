@@ -150,3 +150,22 @@ fn the_eye_changes_only_preview_visibility() {
     assert!(list.app.doc.data().act.is_none());
     assert!(!list.app.doc.dirty());
 }
+
+#[test]
+fn palette_creation_exits_multi_edit_and_switching_rows_ends_manual_tabs() {
+    let mut list = List::new();
+    list.click(0, Modifiers::NONE);
+    list.click(1, Modifiers::CTRL);
+    assert_eq!(list.app.ui.op_sel.len(), 2);
+    list.app.run_action(&list.ctx, ActionId::AddProfile);
+    list.settle();
+    let d = list.app.doc.data();
+    assert_eq!(d.ops.len(), 11);
+    assert_eq!(d.act, Some(d.ops[10].id));
+    assert!(list.app.ui.op_sel.is_empty());
+    list.click(1, Modifiers::NONE);
+    list.app.canvas.tab_edit = list.app.doc.data().act;
+    assert!(list.app.canvas.tab_edit.is_some());
+    list.click(2, Modifiers::NONE);
+    assert_eq!(list.app.canvas.tab_edit, None);
+}

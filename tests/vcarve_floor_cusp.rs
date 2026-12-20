@@ -1,18 +1,19 @@
-//! A depth-limited V-carve's floor, read from the final G-code: a known item (the review of #260, CV4b). The medial axis
-//! leaves an edge inside the floor to the floor passes whenever the floor's outline contains it, but in a sliver without
-//! interior passes they do not hold the floor's cusp. A proof that holds it costs too much (the Oval sign 2.3 times as long,
-//! cold generation +54 %), so the maintainer recorded this on 20 December and a later package tries passes along such
-//! slivers instead. Until then this test prints the reading and holds it to what it is, so that it cannot grow unnoticed.
+//! A depth-limited V-carve's floor, read from the final G-code (CV4b, floor slivers). The medial axis leaves an edge inside the
+//! floor to the floor passes whenever the floor's outline contains it, so the floor passes must hold the whole floor to its
+//! cusp. Where the floor is a sliver narrower than two of the rings' stepovers no ring is left inside it, and the floor's
+//! perimeter alone left 0.24 mm in its middle (the known item of the review of #260). `vcarve/sliver.rs` adds passes where the
+//! perimeter and the rings leave the floor above its cusp; this test holds the letter to the cusp.
 //!
 //! The fixture is the letter "t" of the built-in Oval sign (operation 2: a 30° engraving bit, 1 mm deep, no flat end mill,
 //! so the V-bit clears the floor at the default full cusp, 0.12 mm). Its stroke is a little wider than the cone at 1 mm, so
-//! its floor is a sliver a tenth of a millimetre wide. The medial axis drops its edges there because the floor's outline
-//! contains them, while the floor passes leave 0.24 mm of stock in the middle (0.2496 before CV4b's finer outline).
+//! its floor is a sliver a tenth of a millimetre wide. Before the sliver passes the floor kept 0.2430 mm in the middle
+//! (0.2496 before CV4b's finer outline).
 //!
-//! The reader is independent of the generator: it parses the final GRBL text (G0/G1, G21, absolute) and takes, at every point
-//! of a 0.01 mm grid inside the floor, the lowest point of the sharp cone over every move (the exact minimum of the cone swept
-//! along a straight move). The floor is where the drawing leaves the cone room for the full depth: 0.01 mm more than its
-//! radius at 1 mm plus the generator's 0.006 mm wall margin. What it reports is a reading of the program, not a machine test.
+//! The reader is independent of the generator: it parses the final GRBL text (G0/G1 motion only, G21, absolute) and takes, at
+//! every point of a 0.01 mm grid inside the floor, the lowest point of the sharp cone over every move (the exact minimum of the
+//! cone swept along a straight move). The floor is where the drawing leaves the cone room for the full depth: 0.01 mm more
+//! than its radius at 1 mm plus the generator's 0.006 mm wall margin. What it reports is a reading of the program, not a
+//! machine test.
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::opkind::OpKind;
@@ -26,8 +27,6 @@ const DEPTH: f64 = 1.0;
 const CUSP: f64 = 0.12;
 /// The grid's spacing (mm). Between grid points the cone can stand higher by at most half a diagonal over tan(half angle).
 const STEP: f64 = 0.01;
-/// What the floor keeps today (0.2430 mm on this letter), rounded up: the known item's bound.
-const KNOWN_ITEM_MM: f64 = 0.25;
 
 /// The letter "t" of the Oval sign (loop 60), moved by (-150, -20) mm: whole micrometres, as the sample stores it.
 const LETTER: [Pt; 83] = [
@@ -163,6 +162,15 @@ fn moves(gcode: &str) -> Vec<[[f64; 3]; 2]> {
                 .any(|w| matches!(*w, "G2" | "G3" | "G02" | "G03")),
             "arcs are off"
         );
+        // only G0/G1 motion moves the tool here: a machine-coordinate move, a return home or an offset is not a cut
+        if words.iter().any(|w| {
+            matches!(
+                *w,
+                "G53" | "G28" | "G30" | "G92" | "G28.1" | "G30.1" | "G92.1"
+            )
+        }) {
+            continue;
+        }
         let get = |c: char| {
             words
                 .iter()
@@ -290,11 +298,10 @@ fn highest_on_floor(gcode: &str) -> (f64, Pt, usize) {
     (worst, at, count)
 }
 
-/// Known item: the floor of the letter keeps 0.2430 mm in the middle of its sliver, against the full cusp 0.12 plus the
-/// grid's slack (half a diagonal over tan 15°, 0.026 mm). Held to 0.25 until the sliver passes bring it to the cusp; then
-/// the bound becomes `CUSP + slack`.
+/// The floor of the letter stands within the full cusp, 0.12 mm, plus the grid's slack (half a diagonal over tan 15°, 0.026
+/// mm). Before the sliver passes it kept 0.2430 mm in the middle of its sliver.
 #[test]
-fn a_floor_sliver_without_interior_passes_known_item() {
+fn a_floor_sliver_without_interior_passes_is_cleared_to_the_cusp() {
     let gcode = generate(&project(), Units::Metric)
         .expect("generate")
         .gcode();
@@ -308,8 +315,8 @@ fn a_floor_sliver_without_interior_passes_known_item() {
     assert!(count > 1000, "the floor is {count} grid points");
     let slack = STEP * std::f64::consts::SQRT_2 / 2.0 / (ANGLE.to_radians() / 2.0).tan();
     assert!(
-        worst <= KNOWN_ITEM_MM,
-        "the floor keeps {worst:.4} mm at X{:.3} Y{:.3}, over the known item's {KNOWN_ITEM_MM} (cusp {CUSP} + {slack:.4})",
+        worst <= CUSP + slack,
+        "the floor keeps {worst:.4} mm at X{:.3} Y{:.3}, over the cusp {CUSP} + {slack:.4}",
         at[0],
         at[1]
     );

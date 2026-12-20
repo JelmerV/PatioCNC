@@ -9,6 +9,7 @@ mod medial;
 mod native;
 mod route;
 mod simplify;
+mod sliver;
 mod stock;
 
 pub(in crate::toolpath) use arc_guard::{VCarveArcGuard, VCarveOpArcCtx};
@@ -616,6 +617,7 @@ impl Strategy for VCarve {
                 floor::prepare_floor_strategies(
                     floor,
                     left,
+                    &paths,
                     has_flat_clear,
                     vc.floor_cusp,
                     &boundary,

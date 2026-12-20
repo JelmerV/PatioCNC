@@ -192,6 +192,8 @@ pub struct CanvasState {
     pub split_rect: Option<eframe::egui::Rect>,
     pub view_touched: bool,
     pub canvas_left: f32,
+    /// Where the drawing's view starts on screen (`View::origin`) as the last frame drew it.
+    pub view_origin: eframe::egui::Pos2,
     /// Right edge of the drawing area on screen, so panels that hang off the palette can stay inside it.
     pub canvas_right: f32,
     /// How much taller the tool palette is than one row (it wraps in a narrow canvas); the bars below move down by it.
@@ -270,6 +272,7 @@ impl Default for CanvasState {
             split_rect: None,
             view_touched: false,
             canvas_left: 0.0,
+            view_origin: eframe::egui::Pos2::ZERO,
             canvas_right: 0.0,
             palette_extra: 0.0,
             fit_extra: 0.0,

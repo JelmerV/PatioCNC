@@ -10,6 +10,7 @@ use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::shapes;
 mod pen;
+pub(crate) mod pointer;
 
 /// Start-up overrides and screenshot scenes read from `PATIOCNC_*` environment variables.
 ///
@@ -1194,6 +1195,7 @@ mod tests {
             "PATIOCNC_FONT_LIST",
             "PATIOCNC_FONT_SIZE",
             "PATIOCNC_HISTORY_HOVER",
+            "PATIOCNC_POINTER_MM",
             "PATIOCNC_THEME",
             "PATIOCNC_T_FILE",
             "PATIOCNC_UPDATE_URL",

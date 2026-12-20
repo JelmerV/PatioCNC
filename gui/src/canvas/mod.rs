@@ -317,6 +317,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         offset: app.canvas.offset,
         origin: rect.min,
     };
+    app.canvas.view_origin = rect.min;
     let hover_w = resp.hover_pos().map(|p| view.s2w(p));
     // one reading of the pointer and the keys for the whole frame: the press (anchors), the release (commits) and the live keys
     let input = FrameInput::read(&ctx, app, &view, rect);

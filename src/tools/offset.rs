@@ -71,7 +71,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     id: ID,
     name: n_("Offset…"),
     title: n_("Offset"),
-    help: n_("Open shapes are skipped. Outer corners come out rounded."),
+    help: n_("Open shapes are skipped. Outer corners come out rounded. A circle drawn as a curve stays one; the offset of another curved shape is a polyline."),
     needs: n_("Select the shapes to offset first"),
     palette: "grow shrink outline",
     order: 40,

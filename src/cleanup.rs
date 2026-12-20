@@ -15,9 +15,14 @@ fn dist(a: P, b: P) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-/// A plain polyline that cleanup may change: not a rectangle, circle (drawn, or a native one), ellipse or drill point.
+/// A plain polyline that cleanup may change: not a rectangle, circle, ellipse or drill point, and not a curve (native
+/// curves CV4a: Simplify and Join leave a curved shape as drawn, rather than make a polyline of it).
 fn plain(l: &LoopData) -> bool {
-    l.pt.is_none() && l.rc.is_none() && l.el.is_none() && !crate::shapes::is_circle(l)
+    l.pt.is_none()
+        && l.rc.is_none()
+        && l.el.is_none()
+        && !crate::shapes::is_circle(l)
+        && !l.is_native()
 }
 
 /// Open paths (with at least two points) that are not drill points.

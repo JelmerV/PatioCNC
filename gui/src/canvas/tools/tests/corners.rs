@@ -118,6 +118,11 @@ fn undo_and_redo_let_released_nodes_go() {
     assert_eq!(r.now(id), path(), "the drag is undone");
     assert!(r.app.canvas.node_corners.is_empty(), "undo lets go");
     r.act(ActionId::CurveCorner);
+    assert_eq!(
+        r.app.canvas.node_corners,
+        set(&[1]),
+        "released again before the redo"
+    );
     r.app.do_redo();
     assert!(r.app.canvas.node_corners.is_empty(), "redo lets go");
 }

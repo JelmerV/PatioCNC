@@ -86,12 +86,14 @@ pub fn offset(
         notes: vec![],
         select: crate::tools::AfterSelect::Results,
     };
+    let consumed = doc.consumed_curves(&plan.consumed());
     let o = run_selecting(
         doc,
         Some(tr(plan.label)),
         |d| plan.apply_to(d),
         |sel| Some(sel.clone()),
     )?;
+    doc.note_consumed_curves(consumed);
     Ok(Outcome {
         value: skips,
         changed: o.changed,

@@ -133,7 +133,7 @@ pub struct Document {
     /// [`Document::take_follow_note`] last answered.
     followed: Option<String>,
     /// The curved shapes the steps since [`Document::take_follow_note`] last answered turned into polylines (CV2a).
-    lost: Vec<(ObjectId, String)>,
+    lost: Vec<curves::Lost>,
     /// The last gesture that could not be closed as asked, since [`Document::take_gesture_failure`] last asked.
     gesture_failure: Option<GestureFailure>,
     /// A copy equal to the project, kept between frames for the commands that run a project helper on a working copy
@@ -620,10 +620,22 @@ impl Document {
         }
     }
 
+    /// Names the curved shapes `ids` (those of them that are curves now) as having become polylines when the next step
+    /// removes them: for a shape tool whose results, made from them, are polylines (`commands::tools::commit_at`). Call
+    /// [`Document::note_consumed_curves`] with the answer once the step is applied.
+    pub(crate) fn consumed_curves(&self, ids: &[ObjectId]) -> Vec<curves::Lost> {
+        curves::consumed(&self.file.data, ids)
+    }
+
+    /// Adds `lost` (from [`Document::consumed_curves`]) to the curved shapes the next follow note names.
+    pub(crate) fn note_consumed_curves(&mut self, lost: Vec<curves::Lost>) {
+        self.lost.extend(lost);
+    }
+
     /// Forgets that the shapes in `ids` became polylines: for a command that converts them on purpose
     /// (`commands::curves::convert_to_polylines`); other shapes are still reported.
     pub fn forget_lost_curves(&mut self, ids: &Selection) {
-        self.lost.retain(|(id, _)| !ids.contains(id));
+        self.lost.retain(|(id, _, _)| !ids.contains(id));
     }
 
     /// What the shapes that follow an edit said since the last call, if anything, and which curved shapes became polylines

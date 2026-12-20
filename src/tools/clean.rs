@@ -100,7 +100,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     id: ID,
     name: n_("Clean up drawing…"),
     title: n_("Clean up drawing"),
-    help: n_("Rectangles, circles and ellipses are left as they are. Undo restores everything."),
+    help: n_("Rectangles, circles, ellipses and curved shapes are left as they are. Undo restores everything."),
     needs: n_("The drawing is empty"),
     palette: "duplicates join tidy simplify",
     order: 50,

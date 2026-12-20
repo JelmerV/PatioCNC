@@ -316,7 +316,7 @@ corner nodes get two geometry-derived actions.
 - **The exact box for every native shape** (not only circles): object list sizes, fits and the inspector agree with the
   curve. CAM reads the box too (#258 review): Drill on a native shape that is not a circle drills its box centre,
   and an array of native shapes takes its pitch and mirror centre from the boxes, so both move by up to the lowering
-  error (0.005 mm at the default accuracy) against the lowered box. Toolpaths still follow the curve itself.
+  error (0.005 mm at the default accuracy) against the lowered box. Toolpaths still follow the curve, lowered at the job's motion share.
 - **Make smooth on several nodes** smooths the eligible ones and passes over the others without a message; the button is
   greyed out only when none is eligible.
 - **A released node is drawn as a square** before its handle is dragged, so it looks like a corner already.

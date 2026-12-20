@@ -107,9 +107,13 @@ pub(crate) fn check_points(d: &ProjectData, changes: &[Change]) -> Result<(), Ed
     Ok(())
 }
 
+/// A curved shape an edit turned into a polyline: its id, its name, and whether the edit removed it (`true`) rather than
+/// replacing it.
+pub(crate) type Lost = (ObjectId, String, bool);
+
 /// The curved shapes `changes` turn into polylines, by id and name: a shape that is native in `d` and is replaced by one
 /// that is not. Unnamed shapes are counted, not named.
-pub(crate) fn lost_curves(d: &ProjectData, changes: &[Change]) -> Vec<(ObjectId, String)> {
+pub(crate) fn lost_curves(d: &ProjectData, changes: &[Change]) -> Vec<Lost> {
     changes
         .iter()
         .filter_map(|c| match c {
@@ -117,20 +121,37 @@ pub(crate) fn lost_curves(d: &ProjectData, changes: &[Change]) -> Vec<(ObjectId,
                 .loops
                 .iter()
                 .find(|l| l.id == *id && l.is_native())
-                .map(|l| (l.id, l.name.clone())),
+                .map(|l| (l.id, l.name.clone(), false)),
             _ => None,
         })
         .collect()
 }
 
-/// The shapes of `lost` that are polylines in `d` now, each once: a drag frame that lost a curve and a later frame that
-/// brought it back, a cancelled gesture and an undone step leave nothing to say.
-pub(crate) fn still_lost(d: &ProjectData, lost: Vec<(ObjectId, String)>) -> Vec<String> {
+/// The curved shapes among `ids` in `d`, as removed: for a shape tool whose plan removes them to add polyline results
+/// made from them (Combine, an Offset that splits a shape; native curves CV4a), named after the step like a shape replaced
+/// by a polyline.
+pub(crate) fn consumed(d: &ProjectData, ids: &[ObjectId]) -> Vec<Lost> {
+    d.loops
+        .iter()
+        .filter(|l| l.is_native() && ids.contains(&l.id))
+        .map(|l| (l.id, l.name.clone(), true))
+        .collect()
+}
+
+/// The shapes of `lost` that are still lost in `d`, each once: a replaced one that is a polyline now, a removed one that
+/// is still gone. A drag frame that lost a curve and a later frame that brought it back, a cancelled gesture and an undone
+/// step leave nothing to say.
+pub(crate) fn still_lost(d: &ProjectData, lost: Vec<Lost>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     lost.into_iter()
-        .filter(|(id, _)| seen.insert(*id))
-        .filter(|(id, _)| d.loops.iter().any(|l| l.id == *id && !l.is_native()))
-        .map(|(_, name)| name)
+        .filter(|(id, _, _)| seen.insert(*id))
+        .filter(
+            |(id, _, removed)| match d.loops.iter().find(|l| l.id == *id) {
+                Some(l) => !l.is_native(),
+                None => *removed,
+            },
+        )
+        .map(|(_, name, _)| name)
         .collect()
 }
 

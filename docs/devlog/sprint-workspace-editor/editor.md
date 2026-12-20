@@ -174,3 +174,11 @@ A focused keyboard test activates Duplicate and Delete operation with Enter and 
 that the original geometry survives. Chamfer display uses the core ChamferSide setting
 predicate. All 45 focused GUI tests passed. Keep #252 draft pending full verification,
 updated visual evidence and independent review of the pushed follow-up.
+
+Navigation follow-up after the review of c1ba7c46. Rechecked open PR declarations and
+paginated file lists against main 9219c5bf. Scope includes gui/src/compareui.rs and
+gui/src/checkui.rs for existing operation links only. Both routes now replace operation
+selection, open the target inspector and request the row in the navigator. The new
+walkthrough clicks the depth change and the finding link with another operation active,
+including multi-edit, and checks selection and history. All 52 focused tests passed.
+See #252 for exact head verification and fresh review.

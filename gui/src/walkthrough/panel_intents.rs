@@ -154,3 +154,65 @@ fn undo_after_deleting_a_whole_imported_drawing_brings_it_back() {
         "one undo brings the shapes and their drawing back"
     );
 }
+
+#[test]
+fn comparison_and_check_links_focus_only_the_requested_operation() {
+    use patiocnc_core::checks::{Finding, Kind};
+    for compare in [true, false] {
+        let mut a = App::new(None);
+        a.open(
+            root()
+                .join("tests/data/two_ops_toolchange.project.json")
+                .to_str()
+                .unwrap(),
+        );
+        let target = a.doc.data().ops[0].id;
+        let other = a.doc.data().ops[1].id;
+        a.ui.step = Step::Operations;
+        a.doc.set_active_op(Some(other));
+        a.ui.op_sel.insert(other);
+        if compare {
+            a.edit(None, |d| d.ops[0].p.depth += 1.);
+            a.ui.win.compare = true;
+        } else {
+            a.ui.op_sel.insert(target);
+            a.start_generation();
+            a.finish_generation();
+            a.finish_checks();
+            a.tp.state.checks.set(vec![(
+                0,
+                Finding {
+                    kind: Kind::OutOfArea,
+                    op: Some(0),
+                    mv: Some(0),
+                    at: [0.; 3],
+                    count: 1,
+                    msg: "Outside machine".into(),
+                    clamps: vec![],
+                },
+            )]);
+            a.ui.win.checks = true;
+        }
+        let ctx = egui::Context::default();
+        let mut t = 0.;
+        let before = a.doc.history().undo_len();
+        for _ in 0..6 {
+            frame(&mut a, &ctx, vec![], &mut t);
+        }
+        let text = frame(&mut a, &ctx, vec![], &mut t);
+        let label = if compare {
+            &text
+                .iter()
+                .find(|(s, _)| s.starts_with('•') && s.contains("depth"))
+                .expect("depth change in comparison")
+                .0
+        } else {
+            "Go to operation"
+        };
+        click(&mut a, &ctx, label, &mut t);
+        frame(&mut a, &ctx, vec![], &mut t);
+        assert_eq!(a.doc.data().act, Some(target), "{label}");
+        assert_eq!(a.ui.op_sel, [target].into_iter().collect(), "{label}");
+        assert_eq!(a.doc.history().undo_len(), before);
+    }
+}

@@ -39,6 +39,24 @@ pub fn show_objects(ctx: &egui::Context, step: Step) {
     choose(ctx, step, true);
 }
 
+impl crate::app::Chrome {
+    /// An explicit navigation target replaces the previous selection, even
+    /// when the requested operation was already part of a multi-edit.
+    pub(crate) fn focus_operation(
+        &mut self,
+        ctx: &egui::Context,
+        doc: &mut crate::app::Document,
+        id: OperationId,
+    ) {
+        doc.set_active_op(Some(id));
+        self.op_sel.clear();
+        self.show_operations();
+        self.op_sel.insert(id);
+        choose(ctx, Step::Operations, false);
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("op_scroll_target"), id));
+    }
+}
+
 impl App {
     // Palette actions and undo can change the active operation outside the list.
     pub(super) fn reconcile_operation_focus(&mut self) {
@@ -74,12 +92,7 @@ impl App {
 
     pub(crate) fn inspect_operation(&mut self, ctx: &egui::Context, id: OperationId) {
         self.canvas.tab_edit = None;
-        self.doc.set_active_op(Some(id));
-        self.ui.op_sel.clear();
-        self.ui.show_operations();
-        self.ui.op_sel.insert(id);
-        choose(ctx, Step::Operations, false);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("op_scroll_target"), id));
+        self.ui.focus_operation(ctx, &mut self.doc, id);
     }
 
     pub(crate) fn open_operation_gallery(&mut self, ctx: &egui::Context) {

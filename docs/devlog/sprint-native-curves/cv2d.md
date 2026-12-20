@@ -31,6 +31,11 @@ curve-keeping import setting.
 - **Preview.** The contour of `pen::contour`/`with_live`, lowered to a quarter pixel, in the preview colour (the active
   operation's or the accent), the nodes (the first a little larger), the handles of the node being dragged, else of the
   last node, and the live segment's length beside the pointer.
+- **Tile Fill.** The Path tool keeps Tile Fill's "Edit tile" open, as the other drawing tools do, so a custom tile master
+  can be drawn with curves (not covered by a test).
+- **Review of #255.** Replacing the project (new, open, recovery, a sample) now drops the nodes placed so far, as it drops
+  the Line tool's points (`a_new_project_drops_the_nodes_placed_in_the_old_one`). Entering or leaving a Part's editing
+  still keeps both, as before this increment.
 - `PATIOCNC_PATH=x,y,hx,hy,…` sets the tool up mid-drawing for screenshots ([testing](../../testing.md)).
 
 ## Tests
@@ -39,12 +44,12 @@ curve-keeping import setting.
   (corners, smooth ends, a two-node lens); degenerate cases; the preview with a live node equals the commit for every mix
   of node kinds and prefix length.
 - `commands::tests::curve_commands::an_added_contour_goes_on_the_layer_new_shapes_go_on`.
-- `canvas::tools::tests::path` (7): click-click-Enter makes an open native contour of lines, selected, one undo step
+- `canvas::tools::tests::path` (8): click-click-Enter makes an open native contour of lines, selected, one undo step
   (undo removes it, redo brings the exact curve back); a press-drag makes a smooth node and cubics on both sides; the
   preview with the pointer's next node is the shape made; closing by C, by a click on the first node and by a drag from
   it, and ending open by a double click and a right-click, with two corners never closing; Esc leaves no shape and no
   undo step; Shift keeps nodes and handles to eight directions and Alt leaves the grid; a drawn path saves as a version 3
-  file with `cv` and no `pts`, and opens with identical segments.
+  file with `cv` and no `pts`, and opens with identical segments; a new project drops the nodes placed in the old one.
 - The registry tests now list Path (every mode has a tool, picking it clears the selection, the right-click is its own
   as Line's) and the usage action list (`tests/data/usage/actions.txt`) has `ToolPath`.
 

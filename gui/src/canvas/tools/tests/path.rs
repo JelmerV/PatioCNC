@@ -277,3 +277,21 @@ fn a_drawn_path_saves_as_a_curve_and_opens_with_the_same_segments() {
     assert_eq!(contour_of(&b.doc, l[0].id), Some(&drawn));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A path half drawn in one project is not carried into the next (review of #255): the nodes go with the project, as the
+/// Line tool's points do, and the next path starts afresh.
+#[test]
+fn a_new_project_drops_the_nodes_placed_in_the_old_one() {
+    let mut r = Rig::path();
+    r.click(at(10.0, 10.0));
+    r.click(at(40.0, 10.0));
+    r.app.new_project();
+    assert!(r.app.canvas.pen.is_empty(), "no nodes from the old project");
+    r.click(at(10.0, 40.0));
+    r.click(at(40.0, 40.0));
+    r.key(Key::Enter);
+    // the new project fits its view, so the two clicks are wherever they land now: one line between them, nothing more
+    let c = r.drawn();
+    assert_eq!(c.segs.len(), 1, "{c:?}");
+    assert!((c.start[1] - c.end()[1]).abs() < 1e-6, "{c:?}");
+}

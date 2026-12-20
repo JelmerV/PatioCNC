@@ -150,7 +150,9 @@ fn curve_dialog(ctx: &egui::Context, app: &mut App) {
                         });
                         ui.end_row();
                     }
-                    let to = [v[0] + zx, v[1] + zy];
+                    // only a typed axis moves the node: the shown value is not written back
+                    let was = [p[0] - zx, p[1] - zy];
+                    let to = [0, 1].map(|a| if v[a] != was[a] { v[a] + [zx, zy][a] } else { p[a] });
                     if to != p {
                         if let Ok(m) = c.with_node(i, to) {
                             app.set_curve(id, m, true);
@@ -247,6 +249,42 @@ mod tests {
             .try_tool(corners::ID, &dog)
             .unwrap_or_default()
             .contains("stop editing points"));
+    }
+
+    /// The window on a curve shows the selected node's position and arc radius without writing them back: drawing it
+    /// leaves the curve as it is and no undo step.
+    #[test]
+    fn the_curve_window_changes_nothing_by_being_shown() {
+        let mut a = App::new(None);
+        // the XY zero in the middle of an odd-sized stock: shown values do not round-trip exactly
+        a.edit(None, |d| {
+            d.loops.clear();
+            d.stock.zr = "c".into();
+            d.stock.w = 123.456789;
+            d.stock.h = 78.9012345;
+        });
+        let c = patiocnc_core::curve::Contour::new([10.123456789, 10.0])
+            .line([40.0, 10.987654321])
+            .arc([40.0, 30.0], 0.7)
+            .line([10.123456789, 10.0])
+            .close()
+            .expect("closes");
+        a.add_contour(c.clone());
+        let id = a.doc.data().loops[0].id;
+        a.canvas.node_edit = Some(id);
+        // node 0: its X does not survive taking the zero off and putting it back
+        a.canvas.node_sel = [0].into_iter().collect();
+        let steps = a.doc.history().undo_len();
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            let _ = crate::headless::run_pass(&ctx, Default::default(), |ctx| dialog(ctx, &mut a));
+            a.doc.end_continuous();
+        }
+        assert_eq!(a.doc.history().undo_len(), steps);
+        assert_eq!(
+            patiocnc_core::commands::curves::contour_of(&a.doc, id),
+            Some(&c)
+        );
     }
 
     #[test]

@@ -371,3 +371,67 @@ fn notes_read_as_before() {
         Some("1 open shape cannot be offset; 1 shape is too small to shrink by 3 mm.")
     );
 }
+
+fn values_dir(mm: f64, dir: &'static str, keep: bool) -> Values {
+    let ctx = FieldContext::default();
+    let mut v = Values::defaults(offset::DESCRIPTOR.fields);
+    v.set(DISTANCE, FieldValue::Length(mm), &ctx).unwrap();
+    v.set(DIRECTION, FieldValue::Choice(dir), &ctx).unwrap();
+    v.set(KEEP, FieldValue::Bool(keep), &ctx).unwrap();
+    v
+}
+
+#[test]
+fn offset_both_creates_outward_and_inward_in_one_step() {
+    // Single rectangle: keep = true adds 2 shapes (outward + inward), original stays.
+    let mut d = doc();
+    let rect_id = ObjectId::from_wire(1);
+    d.set_selection([rect_id].into_iter().collect());
+    let rect = d.data().loops[0].clone();
+    let want_out = shapes::offset_loop(&rect, 1.5);
+    let want_in = shapes::offset_loop(&rect, -1.5);
+    assert_eq!(want_out.len(), 1);
+    assert_eq!(want_in.len(), 1);
+
+    let p = plan(&d, &values_dir(1.5, offset::BOTH, true));
+    assert!(p.message().is_none());
+    let (after, sel) = p.preview(d.data());
+    let before_count = d.data().loops.len();
+    let o = commit(&mut d, &p).unwrap();
+    assert_eq!(d.data(), &after);
+    assert_eq!(d.selection(), &sel);
+    assert_eq!(o.value.len(), 2);
+    assert_eq!(d.data().loops.len(), before_count + 2);
+    assert!(d.data().loops.iter().any(|l| l.id == rect_id));
+    assert_eq!(d.data().loops[before_count].pts, want_out[0].pts);
+    assert_eq!(d.data().loops[before_count + 1].pts, want_in[0].pts);
+
+    // Single rectangle: keep = false removes original and adds 2 shapes.
+    let mut d = doc();
+    d.set_selection([rect_id].into_iter().collect());
+    let before_count = d.data().loops.len();
+    let p = plan(&d, &values_dir(1.5, offset::BOTH, false));
+    assert!(matches!(p.edits[0], PlanEdit::Remove { id } if id == rect_id));
+    let o = commit(&mut d, &p).unwrap();
+    assert_eq!(o.value.len(), 2);
+    assert_eq!(d.data().loops.len(), before_count + 1);
+    assert!(!d.data().loops.iter().any(|l| l.id == rect_id));
+    assert_eq!(d.history().undo_len(), 1);
+    d.undo(Scope::All).unwrap();
+    assert!(d.data().loops.iter().any(|l| l.id == rect_id));
+
+    // Small circle (r = 2) with distance 3 mm: outward succeeds, inward vanishes and is reported.
+    let mut d = doc();
+    let small_id = ObjectId::from_wire(3);
+    d.set_selection([small_id].into_iter().collect());
+    let p = plan(&d, &values_dir(3.0, offset::BOTH, false));
+    assert_eq!(
+        p.message().as_deref(),
+        Some("1 shape is too small to shrink by 3 mm.")
+    );
+    // Only 1 result (outward), so with keep = false it replaces the original in place.
+    assert_eq!(p.edits.len(), 1);
+    assert!(matches!(p.edits[0], PlanEdit::Replace { id, .. } if id == small_id));
+    commit(&mut d, &p).unwrap();
+    assert!(d.data().loops.iter().any(|l| l.id == small_id));
+}

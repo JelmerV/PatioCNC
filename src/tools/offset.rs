@@ -21,6 +21,7 @@ pub const KEEP: &str = "keep";
 /// [`DIRECTION`] choices.
 pub const OUTWARD: &str = "outward";
 pub const INWARD: &str = "inward";
+pub const BOTH: &str = "both";
 
 const DIRECTIONS: &[Choice] = &[
     Choice {
@@ -32,6 +33,11 @@ const DIRECTIONS: &[Choice] = &[
         key: INWARD,
         label: n_("Inward"),
         tip: Some(n_("Shrink the shapes")),
+    },
+    Choice {
+        key: BOTH,
+        label: n_("Both"),
+        tip: Some(n_("Grow and shrink the shapes at the same time")),
     },
 ];
 
@@ -73,7 +79,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     title: n_("Offset"),
     help: n_("Open shapes are skipped. Outer corners come out rounded."),
     needs: n_("Select the shapes to offset first"),
-    palette: "grow shrink outline",
+    palette: "grow shrink outline both",
     order: 40,
     step: StepOf::Design,
     shortcut: None,
@@ -87,9 +93,18 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     )),
 };
 
-/// Typed parameters: the signed distance (negative shrinks) and whether the originals stay.
+/// Which side(s) of each selected closed shape to offset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Outward,
+    Inward,
+    Both,
+}
+
+/// Typed parameters: direction, positive distance in mm, and whether the originals stay.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
+    pub direction: Direction,
     pub distance_mm: f64,
     pub keep: bool,
 }
@@ -109,10 +124,21 @@ impl TypedTool for Offset {
     fn params(v: &Values) -> Result<Params, FieldError> {
         let missing = |k: &str| FieldError::UnknownField(k.to_string());
         let mm = v.length(DISTANCE).ok_or_else(|| missing(DISTANCE))?;
-        let inward = v.choice(DIRECTION).ok_or_else(|| missing(DIRECTION))? == INWARD;
+        let direction = match v.choice(DIRECTION).ok_or_else(|| missing(DIRECTION))? {
+            OUTWARD => Direction::Outward,
+            INWARD => Direction::Inward,
+            BOTH => Direction::Both,
+            other => {
+                return Err(FieldError::UnknownChoice {
+                    field: DIRECTION,
+                    key: other.to_string(),
+                });
+            }
+        };
         let keep = v.flag(KEEP).ok_or_else(|| missing(KEEP))?;
         Ok(Params {
-            distance_mm: if inward { -mm } else { mm },
+            direction,
+            distance_mm: mm,
             keep,
         })
     }
@@ -131,7 +157,7 @@ impl TypedTool for Offset {
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
-        let (edits, skips) = edits(ctx, p.distance_mm, p.keep);
+        let (edits, skips) = edits_for(ctx, p.direction, p.distance_mm, p.keep);
         Planned::results(edits, note(skips, p.distance_mm).into_iter().collect())
     }
 }
@@ -139,6 +165,20 @@ impl TypedTool for Offset {
 /// The edits for offsetting the selection by `dist` mm (negative shrinks), keeping the originals or not. Also used by
 /// `commands::modify::offset`, which takes any distance (the form's limits are the window's).
 pub fn edits(ctx: &ToolContext, dist: f64, keep: bool) -> (Vec<PlanEdit>, OffsetSkips) {
+    if dist < 0.0 {
+        edits_for(ctx, Direction::Inward, -dist, keep)
+    } else {
+        edits_for(ctx, Direction::Outward, dist, keep)
+    }
+}
+
+/// The edits for offsetting the selection in `direction` by positive `distance_mm`, keeping the originals or not.
+pub fn edits_for(
+    ctx: &ToolContext,
+    direction: Direction,
+    distance_mm: f64,
+    keep: bool,
+) -> (Vec<PlanEdit>, OffsetSkips) {
     let (mut open, mut vanished) = (0, 0);
     let mut out = vec![];
     for pos in ids::positions(ctx.data, ctx.selection) {
@@ -147,11 +187,37 @@ pub fn edits(ctx: &ToolContext, dist: f64, keep: bool) -> (Vec<PlanEdit>, Offset
             open += 1;
             continue;
         }
-        let mut res = shapes::offset_loop(l, dist);
-        if res.is_empty() {
-            vanished += 1;
-            continue;
-        }
+        let mut res = match direction {
+            Direction::Outward => {
+                let r = shapes::offset_loop(l, distance_mm);
+                if r.is_empty() {
+                    vanished += 1;
+                    continue;
+                }
+                r
+            }
+            Direction::Inward => {
+                let r = shapes::offset_loop(l, -distance_mm);
+                if r.is_empty() {
+                    vanished += 1;
+                    continue;
+                }
+                r
+            }
+            Direction::Both => {
+                let mut r = shapes::offset_loop(l, distance_mm);
+                let inward = shapes::offset_loop(l, -distance_mm);
+                if inward.is_empty() {
+                    vanished += 1;
+                } else {
+                    r.extend(inward);
+                }
+                if r.is_empty() {
+                    continue;
+                }
+                r
+            }
+        };
         if keep {
             out.extend(res.into_iter().map(|shape| PlanEdit::Add { shape }));
         } else if res.len() == 1 {

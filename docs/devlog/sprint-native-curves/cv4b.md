@@ -356,8 +356,8 @@ complex-vcarve`): cold +11.5 %, warm +17 %, edit +7.6 %, peak RSS +16 %.
 
 ### The maintainer's exception
 
-The maintainer decided on 20 December 2026 to accept the cost of these passes, held to the 0.12 mm cusp less the slack below (see the review of #261): a recorded latency
-exception for V-carves with flat floors, measured on complex-vcarve above (cold +10.4 %, warm +19.8 %, edit +15.1 %, peak
+The maintainer decided on 20 December 2026 to accept the cost of these passes, held to the 0.12 mm cusp plus the slack
+below (see the review of #261): a recorded latency exception for V-carves with flat floors, measured on complex-vcarve above (cold +10.4 %, warm +19.8 %, edit +15.1 %, peak
 RSS +22.0 %; the Oval sign's program about a fifth longer and 2 minutes longer to cut). No ring-chaining speed-up is bundled.
 Every other fixture keeps the approved thresholds ([recorded decisions](../../plans/native-curves.md#recorded-decisions)).
 
@@ -397,7 +397,8 @@ cut deeper than the parent on the Oval sign, none lies outside the drawing or be
   now used only when every point of it lies inside the floor piece (`centre_inside`), else the part's outline is the pass
   (`a_centre_line_that_leaves_its_part_is_not_used`). No output changed.
 - **N3, an optional pass failing the operation.** A sliver pass the walls leave no room for (`floor_path` gives `None`) is
-  now skipped instead of failing the operation with `VcarveFloorPathInvalid`; its part is checked again in the next round.
-  No output changed.
-- Left as nits: what is left after the fourth round is dropped without a note; a straight pass is checked against the
+  now skipped instead of failing the operation with `VcarveFloorPathInvalid`, and its part is dropped (a retry would build
+  the same pass). No output changed: no fixture skips one. Such a part can keep what the parent left (up to 0.24 mm on
+  the Oval sign), so the floor's bound above holds only while every sliver pass can be placed; no test reaches the skip.
+- Left as nits: what is left after the fourth round, or of a skipped pass, is dropped without a note; a straight pass is checked against the
   thinned core, so its bound is the reach plus `THIN` (0.002 mm).

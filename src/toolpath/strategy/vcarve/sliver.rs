@@ -194,7 +194,8 @@ fn inside(rings: &[Vec<[f64; 2]>], p: [f64; 2]) -> bool {
 
 /// [`centre`], kept only when every point of it lies inside the floor piece `piece` (#261 review): pairing the sides at
 /// equal fractions is a centre line only for a simple sliver, so a part of another shape gets its outline as the pass
-/// instead. The part's own outline is a core at least `SLACK` inside the piece, so its ends are inside it.
+/// instead. Only the centre line's points are checked, not its segments: a pass is still checked against the walls by
+/// `floor_path`, and one that does not hold its part is checked again in the next round.
 fn centre_inside(pts: &[[f64; 2]], piece: &[Vec<[f64; 2]>]) -> Option<Vec<[f64; 2]>> {
     centre(pts).filter(|c| c.iter().all(|&q| inside(piece, q)))
 }
@@ -368,7 +369,7 @@ fn piece_passes(piece: &[Path], lines: &[Line], ctx: &Ctx) -> Result<Vec<Pass>, 
                 None => (centre_inside(&pts, &piece_f).unwrap_or(pts), false),
             };
             // a sliver pass is optional: one the walls do not leave room for is not cut, rather than failing the operation
-            // (#261 review); its part stays outside the passes' reach and is checked again in the next round
+            // (#261 review); its part is dropped without a note, since a retry would build the same pass and fail again
             let Some(cp) = ctx.floor_path(&pts)? else {
                 continue;
             };

@@ -216,12 +216,11 @@ The maintainer decided on 20 December 2026:
 Fixed here: N2, the height-field paragraph above (it said the extra stock was within the floor passes' cusps), and the nit
 (no output changes).
 
-**Open: N1 needs a second decision.** A proof that drops an edge only where the passes the program cuts (the perimeter,
+**N1 went back to the maintainer.** A proof that drops an edge only where the passes the program cuts (the perimeter,
 every candidate set of interior passes, and the area a flat end mill clears) bring the cone within the cusp plus the floor's
 simplification budget, stepping along the edge by the proven slack, holds the letter "t" to 0.139 mm. The test that
 measures it (the Oval sign's letter "t" with its operation 2, read from the final G-code: the exact lowest point of the cone
-over every move on a 0.01 mm grid inside the floor, held to 0.12 mm plus the grid's 0.026 mm) fails on the head at 0.243 mm;
-it waits with the proof, off this branch, for the decision. It is sound but keeps whole edges wherever the floor's own
+over every move on a 0.01 mm grid inside the floor, held to 0.12 mm plus the grid's 0.026 mm) fails on the head at 0.243 mm. It is sound but keeps whole edges wherever the floor's own
 rings, thinned at 0.02 mm, leave a little more than the cusp, and the cost goes far past the approved thresholds. The
 Oval sign (`patio-gcode`, arcs off; latency: `bench_baseline --runs 5 --only complex-vcarve`, paired against the parent):
 
@@ -236,6 +235,12 @@ Oval sign (`patio-gcode`, arcs off; latency: `bench_baseline --runs 5 --only com
 The proof itself is cheap (with every edge proven, cold generation is +2 to +3 %); the cost is the edges it keeps. Keeping
 only the uncovered stretches of an edge (478 mm in all) still gave 140 minutes, so the planner's handling of a kept edge
 inside a floor, not its length, drives the cost; that was not pursued. A cheaper alternative not measured here is to fix the
-floor passes so that the outline proof's assumption holds (a pass along every sliver without one). The goldens stay as #260
-left them until the decision.
+floor passes so that the outline proof's assumption holds (a pass along every sliver without one).
+
+The maintainer decided on 20 December 2026 (superseding decision 2 above): merge #260 with N1 as a **known item**, then
+try passes along slivers in a separate package, held to the 0.12 mm cusp and the 5 % latency threshold; if that fails too,
+it goes back to the maintainer. The goldens stay as #260 left them. `tests/vcarve_floor_cusp.rs`
+(`a_floor_sliver_without_interior_passes_known_item`) prints the letter's reading and holds it to 0.25 mm (0.2430 today),
+so it cannot grow unnoticed; when the sliver passes land, its bound becomes the cusp plus the grid's slack. The strict proof
+is kept off the sprint branch, on the local branch `sprint-native-curves/cv4b-floor-cover-strict` (`11f06ae`).
 

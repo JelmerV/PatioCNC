@@ -309,8 +309,12 @@ impl App {
             if self.canvas.solo_op == Some(id) {
                 self.canvas.solo_op = None;
             }
-            if let Some(&next) = self.ui.op_sel.first() {
-                self.doc.set_active_op(Some(next));
+            // keep the active operation when it survived the delete; move it only off a removed one
+            let act = self.doc.data().act;
+            if act.is_none_or(|a| !self.ui.op_sel.contains(&a)) {
+                if let Some(&next) = self.ui.op_sel.first() {
+                    self.doc.set_active_op(Some(next));
+                }
             }
         }
         ctx.request_repaint();

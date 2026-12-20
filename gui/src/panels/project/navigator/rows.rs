@@ -39,8 +39,47 @@ enum Gesture {
     Drop(usize),
 }
 
+/// The operations that cut a selected shape, kept until the data or the selection changes: a row pick selects the
+/// operation's whole geometry, and asking every operation about every selected loop each frame grows with both.
+fn linked_ops(
+    ui: &Ui,
+    d: &patiocnc_core::model::ProjectData,
+    edit_ver: u64,
+    sel: &patiocnc_core::selection::Selection,
+) -> std::sync::Arc<BTreeSet<OperationId>> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    sel.hash(&mut h);
+    let key = (edit_ver, h.finish());
+    let cid = egui::Id::unique("op_linked_memo");
+    if let Some((k, set)) =
+        ui.data(|x| x.get_temp::<((u64, u64), std::sync::Arc<BTreeSet<OperationId>>)>(cid))
+    {
+        if k == key {
+            return set;
+        }
+    }
+    let set: std::sync::Arc<BTreeSet<OperationId>> = std::sync::Arc::new(if sel.is_empty() {
+        BTreeSet::new()
+    } else {
+        d.loops
+            .iter()
+            .chain(d.parts.iter().flat_map(|p| &p.loops))
+            .filter(|l| sel.contains(&l.id))
+            .flat_map(|l| d.cut_by(l))
+            .collect()
+    });
+    ui.data_mut(|x| x.insert_temp(cid, (key, std::sync::Arc::clone(&set))));
+    set
+}
+
 impl App {
     pub(super) fn operation_rows(&mut self, ui: &mut Ui) {
+        // `ui.collapsed` holds folds asked for by a restored workspace or a screenshot scene: fold those operations' sections
+        if !self.ui.collapsed.is_empty() {
+            let ids = std::mem::take(&mut self.ui.collapsed);
+            crate::panels::project::cards::fold_all(ui.ctx(), ids.into_iter(), true);
+        }
         if self.doc.data().ops.is_empty() {
             ui.weak(tr("Select the shapes, then add an operation for them."));
             return;
@@ -52,13 +91,7 @@ impl App {
             crate::timeui::total_timing(&mut self.tp, &self.doc)
         };
         let d = self.doc.data();
-        let linked: BTreeSet<_> = d
-            .loops
-            .iter()
-            .chain(d.parts.iter().flat_map(|p| &p.loops))
-            .filter(|l| self.doc.selection().contains(&l.id))
-            .flat_map(|l| d.cut_by(l))
-            .collect();
+        let linked = linked_ops(ui, d, self.doc.edit_ver(), self.doc.selection());
         let scroll = ui.data_mut(|x| {
             let key = egui::Id::unique("op_scroll_target");
             let id = x.get_temp::<OperationId>(key);

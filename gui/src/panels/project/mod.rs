@@ -62,6 +62,22 @@ pub(super) fn dflt(k: OpKind, s: Setting) -> f64 {
 }
 
 /// The small round-arrow button that puts a field back to its default: a real button with the usual padding.
+/// The operations whose inspector sections are all folded: what the workspace remembers as collapsed.
+pub(crate) fn folded_operations(app: &App) -> Vec<OperationId> {
+    let ctx = &app.ctx;
+    let mut ids: std::collections::BTreeSet<OperationId> = app
+        .doc
+        .data()
+        .ops
+        .iter()
+        .map(|o| o.id)
+        .filter(|&id| cards::all_folded(ctx, std::iter::once(id)))
+        .collect();
+    // folds asked for (a restored workspace, a screenshot scene) and not drawn yet
+    ids.extend(app.ui.collapsed.iter().copied());
+    ids.into_iter().collect()
+}
+
 pub(crate) fn reset_button(ui: &mut Ui, tip: &str) -> bool {
     ui.add_sized([26.0, ui.spacing().interact_size.y], egui::Button::new("↺"))
         .tip(tip)

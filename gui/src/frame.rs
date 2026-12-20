@@ -153,7 +153,9 @@ impl Chrome {
             && !crate::widgets::numeric_escape(ctx)
             && ctx.memory(|m| m.top_modal_layer().is_none())
         {
-            if operation && !ctx.egui_wants_keyboard_input() && self.op_sel.len() <= 1 {
+            // Text fields are excluded above. Any other focus (a section heading, the row's menu button) keeps Alt+arrows for the
+            // order: egui reports focus on any widget as wanting the keyboard, which left the keys dead after a click.
+            if operation && self.op_sel.len() <= 1 {
                 for key in [egui::Key::ArrowUp, egui::Key::ArrowDown] {
                     if ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, key)) {
                         self.placement.operation_key = Some(key);

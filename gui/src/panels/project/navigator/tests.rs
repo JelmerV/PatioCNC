@@ -249,3 +249,65 @@ fn keyboard_menu_duplicates_and_deletes_the_operation_without_deleting_geometry(
     assert_eq!(list.app.doc.data().ops.len(), 10);
     assert_eq!(list.app.doc.data().loops, shapes);
 }
+
+#[test]
+fn alt_up_still_reorders_after_a_button_takes_focus() {
+    let mut list = List::new();
+    let before: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+    list.click(1, Modifiers::NONE);
+    // a clicked section heading or the row's menu button keeps keyboard focus; only text fields should keep Alt+arrows
+    let menu = list
+        .ctx
+        .data(|d| d.get_temp::<egui::Id>(egui::Id::unique("test_operation_menu")))
+        .unwrap();
+    list.ctx.memory_mut(|m| m.request_focus(menu));
+    list.frame(vec![], Modifiers::NONE);
+    assert!(list.ctx.memory(|m| m.focused().is_some()));
+    list.frame(
+        vec![Event::Key {
+            key: Key::ArrowUp,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::ALT,
+        }],
+        Modifiers::ALT,
+    );
+    list.settle();
+    assert_eq!(list.app.doc.data().ops[0].id, before[1]);
+}
+
+#[test]
+fn deleting_another_row_keeps_the_active_member_of_a_multi_selection() {
+    let mut list = List::new();
+    let ids: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+    list.app.ui.op_sel = [ids[1], ids[3]].into_iter().collect();
+    list.app.doc.set_active_op(Some(ids[3]));
+    let ctx = list.ctx.clone();
+    list.app.operation_intent(
+        &ctx,
+        ids[7],
+        patiocnc_core::commands::panel::Intent::RemoveOperation(ids[7]),
+    );
+    assert!(list.app.doc.data().ops.iter().all(|o| o.id != ids[7]));
+    assert_eq!(list.app.doc.data().act, Some(ids[3]));
+    // removing the active one moves it to a remaining member
+    list.app.operation_intent(
+        &ctx,
+        ids[3],
+        patiocnc_core::commands::panel::Intent::RemoveOperation(ids[3]),
+    );
+    assert_eq!(list.app.doc.data().act, Some(ids[1]));
+}
+
+#[test]
+fn restored_and_scene_folds_reach_the_inspector_sections_and_are_saved_again() {
+    let mut list = List::new();
+    let id = list.app.doc.data().ops[2].id;
+    // a restored workspace (or PATIOCNC_COLLAPSE) asks for the fold before anything is drawn
+    list.app.ui.collapsed = [id].into_iter().collect();
+    list.app.ctx = list.ctx.clone();
+    list.settle();
+    assert!(list.app.ui.collapsed.is_empty(), "the navigator applied it");
+    assert_eq!(list.app.capture_workspace().collapsed, vec![id]);
+}

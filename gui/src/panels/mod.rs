@@ -11,6 +11,7 @@ mod flutecard;
 mod menu;
 pub mod opstate;
 mod project;
+pub(crate) use project::folded_operations;
 pub mod status;
 mod stock;
 #[cfg(test)]

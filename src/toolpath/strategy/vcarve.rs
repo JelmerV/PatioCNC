@@ -366,11 +366,18 @@ impl Strategy for VCarve {
             Some((r, m)) => (r, native::margin(*m, imp, geo.cone.then_some(geo.tn))),
             None => (&setup.region, medial::MARGIN),
         };
-        // the motion share native shapes were read at (the kernel share is the same). Wall paths (offset rings, a floor's
-        // perimeter) are offset and thinned at the kernel share: the job's for native shapes, the default job accuracy's for
-        // legacy ones (CV4b; the legacy 0.02 mm thinning left walls up to 0.022 mm away)
-        let motion = native.as_ref().and(setup.ctx.kern);
-        let kk = Kernel::of(Some(motion.unwrap_or(Budget::default().kernel())));
+        // the motion share native shapes were read at (their tolerance). Wall paths (offset rings, a floor's perimeter) are
+        // offset and thinned at the kernel share: the job's for native shapes, the default job accuracy's for legacy ones
+        // (CV4b; the legacy 0.02 mm thinning left walls up to 0.022 mm away)
+        let motion = native.as_ref().and(
+            input
+                .shapes
+                .iter()
+                .filter_map(|c| c.curve().map(|v| v.tol))
+                .reduce(f64::min),
+        );
+        let kern = native.as_ref().and(setup.ctx.kern);
+        let kk = Kernel::of(Some(kern.unwrap_or(Budget::default().kernel())));
         let ctx = &setup.ctx;
         let (dia, so, depth) = (setup.tool.dia, setup.tool.so, setup.depth);
 

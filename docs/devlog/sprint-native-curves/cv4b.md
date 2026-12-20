@@ -26,8 +26,8 @@ margin CV3d chose stays as it is (bound + √2·q + q·tan(half angle)); removin
   the joins alone change nothing on the ring (no concave corners) but carry the same error into shapes that have them.
 - **The 150° V-bit in inch on a native leaf.** The rounding margin is 0.0077 mm there (q·tan 75° is 0.0047 of it). The
   path's simplification (`SimplifyConfig`) allows an XY error and a swept-envelope error of 0.012 mm, which a 150° cone
-  spends along the leaf's flanks, where the depth changes slowly over a long run. Capping those tolerances at 0.004 mm took
-  the row from 0.0204 to 0.0135.
+  spends along the leaf's flanks, where the depth changes slowly over a long run. Capping those tolerances at the motion
+  share (0.005 mm at the default job accuracy) took the row from 0.0204 to 0.0135.
 
 ### What changed
 
@@ -125,12 +125,14 @@ changes.
   cutting length and time follow (20304 → 19124 mm, 51 min 29 s → 44 min 44 s), and the notes change only in the count of
   arcs written as G2/G3. Every dialect, unit and arcs case changes the same way.
 
-A height field of operations 1 and 2 before and after (0.02 mm grid, the V-bit's cone at every sample) checks that the
-dropped medial edges were covered. Where the new program leaves more stock than the old by over 0.05 mm (operation 2: 1424
-of about 790 000 cut cells; operation 1: 39), it is on the floor, deeper than half the floor depth, within the floor passes'
-existing cusps (the new floor has slightly fewer cells shallower than 80 % of its depth: 174 700 against 177 900 for
-operation 2). Near the floor's edge the new program cuts closer to the walls (operation 1: 490 527 cells deeper by over
-0.01 mm). This is a reading of the program, not a machine test.
+A height field of operations 1 and 2 (the exact lowest point of the V-bit's cone over every move, on a 0.02 mm grid;
+`patio-gcode` on `examples/projects/oval-sign.project.json`, arcs off) compares the cells each program cuts to within
+0.02 mm of the floor with the cells where the other leaves more than the full floor's cusp, 0.12 mm. Operation 2 (30°,
+1 mm): 78 cells that the parent cuts to the floor stand more than 0.12 mm high here, up to 0.241 mm (X166.44 Y30.80, in the
+floor sliver of the letter "t"); none the other way. Operation 1 (60°, 2.4 mm): 2 such cells, up to 0.122 mm; none the
+other way. So not every dropped medial edge was covered: the [review of #260](#review-of-260) found it, and it is open.
+Near the floor's edge the new program cuts closer to the walls (operation 1: 490 527 cells deeper by over 0.01 mm). This is
+a reading of the program, not a machine test.
 
 ### Latency
 
@@ -184,8 +186,56 @@ each binary was checked by its output (the `vcarve_circle` project: 5250 lines o
 - Legacy V-carves offset their wall paths at the default job accuracy's kernel share whatever the project's job accuracy
   says, since legacy shapes do not read it elsewhere either. Tying them to the job accuracy would make a coarser setting
   cheaper and a finer one dearer.
-- A tipped V-bit's program is 2.5 to 4 times as long, and a legacy tipped job about 11 % slower end to end. A coarser
-  legacy thinning (0.005 mm) saves about a quarter of the lines (excess up to 0.0129 mm), at the cost of a second rule
-  beside the kernel share.
+- A tipped V-bit's program is 2.5 to 4 times as long, and a legacy tipped job about 11 % slower end to end. The maintainer
+  accepted that cost on 20 December and rejected the coarser legacy thinning (0.005 mm; about a quarter fewer lines, excess
+  up to 0.0129 mm, over the kernel share): see [review of #260](#review-of-260).
 - Post arc fitting can fit a roughing level whose Z is constant while the levels below it, whose Z varies by a micrometre,
   stay linear. The arc guard bounds the extra engagement; making the levels fit alike would remove it.
+
+## Review of #260
+
+The independent review of #260 (20 December) found:
+
+- **N1, the floor's coverage proof.** The medial axis drops an edge inside a V-carve's floor when the floor's outline contains
+  it (`covered_by_floor` in `vcarve/medial.rs`): it assumes the floor passes cut everything inside the outline. In a sliver of
+  floor with no interior pass that is false. #260's finer perimeter makes the outline contain more medial edges, so more were
+  dropped: the 78 cells above (about 92 spots, 0.24–0.26 mm, where the parent cut a medial leaf). The parent has the same
+  flaw: on the letter "t" alone (the test below, run on `855cb297`) it leaves 0.2496 mm.
+- **N2.** This record said the native simplification was capped at 0.004 mm; the code caps it at the motion share, 0.005 mm
+  at the default accuracy, with which 0.0135 mm was measured. Corrected above.
+- **A nit.** `prepare` filled a variable named `motion` from `ctx.kern`, right only while the shares are equal. It now takes
+  the motion share from the tolerance the native shapes were read at; the kernel share still comes from `ctx.kern`.
+- The author's evidence put the tipped-bit cost to the maintainer.
+
+The maintainer decided on 20 December 2026:
+
+1. **Tipped V-bits:** the cost is accepted. The kernel-share thinning stays (programs 2.5–4× longer, a legacy tipped job
+   about 11 % slower end to end); the cheaper 0.005 mm legacy thinning is rejected.
+2. **Floor coverage proof:** fix it in #260 before merge, with a test, then regenerate and explain the goldens.
+
+Fixed here: N2, the height-field paragraph above (it said the extra stock was within the floor passes' cusps), and the nit
+(no output changes).
+
+**Open: N1 needs a second decision.** A proof that drops an edge only where the passes the program cuts (the perimeter,
+every candidate set of interior passes, and the area a flat end mill clears) bring the cone within the cusp plus the floor's
+simplification budget, stepping along the edge by the proven slack, holds the letter "t" to 0.139 mm. The test that
+measures it (the Oval sign's letter "t" with its operation 2, read from the final G-code: the exact lowest point of the cone
+over every move on a 0.01 mm grid inside the floor, held to 0.12 mm plus the grid's 0.026 mm) fails on the head at 0.243 mm;
+it waits with the proof, off this branch, for the decision. It is sound but keeps whole edges wherever the floor's own
+rings, thinned at 0.02 mm, leave a little more than the cusp, and the cost goes far past the approved thresholds. The
+Oval sign (`patio-gcode`, arcs off; latency: `bench_baseline --runs 5 --only complex-vcarve`, paired against the parent):
+
+| Proof | Lines | Estimated time | Cold generation | Op 2 cells: parent at the floor, > 0.12 mm here | Op 1 | Letter "t" |
+|---|---|---|---|---|---|---|
+| Outline, legacy perimeter (parent) | 35 863 | 58.3 min | — | — | — | 0.2496 |
+| Outline, finer perimeter (#260 head) | 35 395 | 48.6 min | −0.1 % | 78 (up to 0.241) | 2 (0.122) | 0.2430 |
+| Passes within the cusp + simplification budget | 80 022 | 142.3 min | +54 % | 1 (0.120) | 0 | 0.1394 |
+| The same + 0.01 mm | 41 263 | 59.9 min | +26 to +42 % | 70 (0.153) | — | 0.1610 |
+| The same + 0.02 mm (the rings' thinning) | 39 868 | 57.4 min | +22 to +24 % | 72 (0.167) | 0 | 0.1610 |
+
+The proof itself is cheap (with every edge proven, cold generation is +2 to +3 %); the cost is the edges it keeps. Keeping
+only the uncovered stretches of an edge (478 mm in all) still gave 140 minutes, so the planner's handling of a kept edge
+inside a floor, not its length, drives the cost; that was not pursued. A cheaper alternative not measured here is to fix the
+floor passes so that the outline proof's assumption holds (a pass along every sliver without one). The goldens stay as #260
+left them until the decision.
+

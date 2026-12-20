@@ -301,7 +301,7 @@ pub fn part_of_unit(d: &ProjectData, ls: &[LoopData], holes: bool) -> nest::Part
                 && d.ops.iter().any(|o| {
                     l.uses_operation(o.id)
                         && o.p.kind == OpKind::Inside
-                        && o.p.depth >= d.stock.t - 1e-6
+                        && o.p.effective_depth(d.stock.t) >= d.stock.t - 1e-6
                 });
             if through {
                 part.holes.push(poly);

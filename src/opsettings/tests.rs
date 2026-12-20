@@ -786,3 +786,128 @@ fn settings_are_resolved_once() {
     );
     assert_eq!(builds, ["src/toolpath/input.rs"], "who builds an OpInput");
 }
+
+#[test]
+fn cut_through_syncs_depth_with_stock_thickness_and_offset() {
+    let tools = OpTools {
+        main: Some(tool("flat")),
+        second: None,
+        detail: None,
+    };
+    let mut e = env(5.0);
+    e.stock_t = 18.0;
+
+    for kind in [
+        OpKind::Outside,
+        OpKind::Inside,
+        OpKind::Online,
+        OpKind::Pocket,
+        OpKind::Drill,
+        OpKind::Bore,
+    ] {
+        let mut p = new_op(kind);
+        p.depth = 4.0;
+        p.through = true;
+        p.through_offset = None;
+
+        // Exact stock thickness when offset is None.
+        let op = resolve(&p, &tools, &e).unwrap();
+        assert!((op.common.depth - 18.0).abs() < 1e-9, "{kind:?}");
+
+        // Positive offset cuts deeper than stock thickness.
+        p.through_offset = Some(0.25);
+        let op = resolve(&p, &tools, &e).unwrap();
+        assert!((op.common.depth - 18.25).abs() < 1e-9, "{kind:?}");
+
+        // Negative offset leaves material at the bottom (onion skin).
+        p.through_offset = Some(-0.5);
+        let op = resolve(&p, &tools, &e).unwrap();
+        assert!((op.common.depth - 17.5).abs() < 1e-9, "{kind:?}");
+
+        // Stock thickness change updates resolved depth automatically.
+        let mut thinner = e;
+        thinner.stock_t = 12.0;
+        let op = resolve(&p, &tools, &thinner).unwrap();
+        assert!((op.common.depth - 11.5).abs() < 1e-9, "{kind:?}");
+
+        // Negative offset making effective depth <= 0 is refused with Diag::Depth.
+        p.through_offset = Some(-12.0);
+        assert_eq!(resolve(&p, &tools, &thinner), Err(vec![Diag::Depth]));
+
+        // Unchecking through restores authored depth.
+        p.through = false;
+        let op = resolve(&p, &tools, &thinner).unwrap();
+        assert!((op.common.depth - 4.0).abs() < 1e-9, "{kind:?}");
+    }
+
+    // Non-supporting kinds ignore `through` and keep their authored depth.
+    let mut v = new_op(OpKind::VCarve);
+    v.depth = 3.5;
+    v.through = true;
+    v.through_offset = Some(0.2);
+    let op = resolve(&v, &tools, &e).unwrap();
+    assert!((op.common.depth - 3.5).abs() < 1e-9);
+}
+
+#[test]
+fn cut_through_toolpath_generation_updates_when_stock_thickness_changes() {
+    use crate::model::Units;
+    use crate::toolpath::{generate, generate_cached, Cache, Cancel};
+
+    let mut d = crate::shapes::blank_project().data;
+    d.stock.t = 10.0;
+    let tool_id = d
+        .tools
+        .iter()
+        .find(|t| t.shape == "flat")
+        .unwrap()
+        .id
+        .clone();
+    let op_id = crate::ids::OperationId::from_wire(1).unwrap();
+    let mut p = crate::shapes::default_op_params(&tool_id);
+    p.kind = OpKind::Outside;
+    p.depth = 3.0;
+    p.through = true;
+    p.through_offset = Some(0.2);
+    d.ops = vec![crate::model::Operation {
+        name: String::new(),
+        id: op_id,
+        p,
+    }];
+    d.loops = vec![crate::shapes::new_rect(
+        [20.0, 20.0],
+        [60.0, 60.0],
+        0.0,
+        Some(op_id),
+    )];
+    crate::ids::normalize(&mut d);
+
+    let min_z = |out: &crate::toolpath::Output| {
+        out.moves
+            .iter()
+            .filter(|m| m.cut)
+            .map(|m| m.from[2].min(m.to[2]))
+            .fold(f64::INFINITY, f64::min)
+    };
+
+    let cache = Cache::default();
+    let cancel = Cancel::new();
+
+    let out1 = generate_cached(&d, Units::Metric, &cache, &cancel).unwrap();
+    assert!(
+        (min_z(&out1) - (-10.2)).abs() < 1e-6,
+        "got {}",
+        min_z(&out1)
+    );
+
+    // Change stock thickness: cached generation must invalidate and cut to new stock_t + offset.
+    d.stock.t = 16.0;
+    let out2_warm = generate_cached(&d, Units::Metric, &cache, &cancel).unwrap();
+    let out2_cold = generate(&d, Units::Metric).unwrap();
+    assert!(
+        (min_z(&out2_warm) - (-16.2)).abs() < 1e-6,
+        "got {}",
+        min_z(&out2_warm)
+    );
+    assert_eq!(out2_warm.gcode(), out2_cold.gcode());
+}

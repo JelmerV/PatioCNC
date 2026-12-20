@@ -467,11 +467,15 @@ pub enum Setting {
     HatchAngle,
     /// Field of [`Setting::HatchLines`]: line spacing.
     HatchGap,
+    /// Cut all the way through the stock: depth follows stock thickness + optional offset.
+    CutThrough,
+    /// Field of [`Setting::CutThrough`]: optional offset added to stock thickness (positive cuts deeper, negative leaves an onion skin).
+    ThroughOffset,
 }
 
 impl Setting {
     /// The rows of a card (every setting but the fields within a row).
-    pub const ROWS: [Setting; 50] = [
+    pub const ROWS: [Setting; 51] = [
         Setting::Shapes,
         Setting::Layers,
         Setting::Preset,
@@ -482,6 +486,7 @@ impl Setting {
         Setting::Corners,
         Setting::WallLeave,
         Setting::FinishPass,
+        Setting::CutThrough,
         Setting::Depth,
         Setting::PassDepth,
         Setting::BoreAngle,
@@ -540,6 +545,7 @@ impl Setting {
             Setting::HelixCircle | Setting::HelixAngle => Setting::Helix,
             Setting::TabCount | Setting::TabWidth | Setting::TabHeight => Setting::TabLayout,
             Setting::HatchAngle | Setting::HatchGap => Setting::HatchLines,
+            Setting::ThroughOffset => Setting::CutThrough,
             s => s,
         }
     }
@@ -560,13 +566,23 @@ const fn walls(k: OpKind) -> bool {
     matches!(k, K::Outside | K::Inside | K::Pocket)
 }
 
+/// Kinds that can cut all the way through the stock, syncing depth to stock thickness + optional offset.
+pub const fn supports_through(k: OpKind) -> bool {
+    matches!(
+        k,
+        K::Outside | K::Inside | K::Online | K::Pocket | K::Drill | K::Bore
+    )
+}
+
 /// Whether the row is on the card of an operation of `kind` with these settings (the tools aside: see [`visible`]).
 pub fn shows(kind: OpKind, s: Setting, p: &OpParams) -> bool {
     match s.row() {
         S::Shapes => !kind.cuts_model(),
         S::Layers => !kind.cuts_model() && !p.layers.is_empty(),
         S::Preset => p.preset.is_some(),
-        S::Dir | S::Depth | S::Air | S::Pause => true,
+        S::Dir | S::Air | S::Pause => true,
+        S::CutThrough => supports_through(kind),
+        S::Depth => !supports_through(kind) || !p.through,
         S::Tool => !kind.is_relief() || !p.f_off,
         S::Ramp => matches!(
             kind,
@@ -745,6 +761,7 @@ pub fn range(kind: OpKind, s: Setting) -> (f64, f64) {
             K::Draw => (0.0, 20.0),
             _ => (0.01, 1000.0),
         },
+        S::ThroughOffset => (-100.0, 100.0),
         S::PassDepth | S::Flat => (0.01, 1000.0),
         S::FlatPass => (0.01, f64::INFINITY),
         S::FlatStock => (0.0, 1000.0),
@@ -777,6 +794,7 @@ pub fn range(kind: OpKind, s: Setting) -> (f64, f64) {
 /// it is not a number).
 pub fn default(kind: OpKind, s: Setting) -> Option<f64> {
     Some(match s {
+        S::ThroughOffset => 0.0,
         S::Lift => 2.0,
         S::Repeat => 1.0,
         S::Dwell => 0.0,
@@ -850,6 +868,8 @@ pub fn label(kind: OpKind, s: Setting) -> Option<&'static str> {
 /// The tip of a row whose text depends on the kind, untranslated (a key for `tr`); `None` for the others.
 pub fn tip(kind: OpKind, s: Setting) -> Option<&'static str> {
     Some(match (s, kind) {
+        (S::CutThrough, _) => n_("Cut all the way through the stock: depth follows stock thickness automatically"),
+        (S::ThroughOffset, _) => n_("Extra depth past the bottom of the stock (positive cuts deeper, e.g. 0.2 mm; negative leaves material at the bottom)"),
         (S::Ramp, K::Pocket) => n_("Eases the tool down along each ring of the pocket instead of plunging straight down"),
         (S::Ramp, K::Inlay) => n_("Eases the flat end mill down along each ring that clears the pocket floor instead of plunging"),
         (S::Ramp, K::Plug) => n_("Eases the flat end mill down along the cut-out of the plug instead of plunging"),
@@ -897,6 +917,11 @@ pub fn on_change(kind: OpKind, s: Setting, p: &mut OpParams) {
         S::Depth => {
             if kind == K::Relief {
                 p.d_man = true;
+            }
+        }
+        S::ThroughOffset => {
+            if p.through_offset.is_some_and(|v| v.abs() < 1e-9) {
+                p.through_offset = None;
             }
         }
         S::Custom => {

@@ -1,5 +1,8 @@
 use super::*;
 
+mod kernel_eval;
+mod reference;
+
 /// A 40 mm square, counter-clockwise, in µm.
 fn square() -> Vec<Path> {
     vec![vec![[0, 0], [40_000, 0], [40_000, 40_000], [0, 40_000]]]

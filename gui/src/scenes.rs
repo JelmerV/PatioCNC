@@ -1163,9 +1163,11 @@ mod tests {
             .unwrap_or(&scenes_src);
         let in_scenes = extract_patiocnc_vars(prod_scenes);
 
-        let docs_src = std::fs::read_to_string(manifest.join("../docs/testing.md")).unwrap();
+        let docs_src = ["testing", "screenshots"]
+            .map(|f| std::fs::read_to_string(manifest.join(format!("../docs/{f}.md"))).unwrap())
+            .concat();
         let mut in_docs = extract_patiocnc_vars(&docs_src);
-        // Expand the compact `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, ...) table row in docs/testing.md.
+        // Expand the compact `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, ...) table row in the docs.
         if let Some(line) = docs_src.lines().find(|l| l.contains("`PATIOCNC_SHOW_*`")) {
             if let Some(a) = line.find('(') {
                 if let Some(rel_b) = line[a + 1..].find(')') {
@@ -1212,12 +1214,12 @@ mod tests {
 
         assert!(
             undocumented.is_empty(),
-            "PATIOCNC_* vars in gui/src/scenes.rs missing from docs/testing.md:\n{}",
+            "PATIOCNC_* vars in gui/src/scenes.rs missing from the docs:\n{}",
             undocumented.join("\n")
         );
         assert!(
             unknown_in_docs.is_empty(),
-            "PATIOCNC_* vars in docs/testing.md not accounted for by Scenes or non-startup modules:\n{}",
+            "PATIOCNC_* vars in the docs not accounted for by Scenes or non-startup modules:\n{}",
             unknown_in_docs.join("\n")
         );
     }

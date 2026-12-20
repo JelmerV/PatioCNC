@@ -118,7 +118,7 @@ A new value is a change to the scale, reviewed as one, not a literal at the plac
 
 ## Checking it
 
-A change to the window is looked at, not only tested ([screenshots](../testing.md#looking-at-the-window-without-a-screen)):
+A change to the window is looked at, not only tested ([screenshots](../screenshots.md)):
 `scripts/shot.sh` for the state that changed, `scripts/shot-sweep.py` when several windows change, in light and dark, at the
 smallest window and at a 1.5 text scale, with the pseudo-locale when text or widths changed. A missing picture is a failure. Review complete affected workflows as well as individual widgets; check that a user
 can find the next action and retain context. An exception to a design rule must state the workflow benefit and evidence in the

@@ -59,6 +59,7 @@ fn half_length_t(from: Pt, s: &Seg) -> f64 {
 
 impl Contour {
     /// The snap points of the contour (see the module doc), nodes first, then each segment's in order, the centres last.
+    /// It measures every cubic (256 chords each): for a query every frame, use [`Contour::snap_points_near`].
     pub fn snap_points(&self) -> Vec<SnapPoint> {
         self.snap_points_near([0.0, 0.0], f64::INFINITY)
     }
@@ -97,7 +98,9 @@ impl Contour {
             });
             if let Seg::Arc { to, bulge } = *s {
                 let g = arc_geom(from, to, bulge);
-                if !centres.iter().any(|&c| dist(c, g.center) < SAME_MM) {
+                // only a centre within reach is kept, before the duplicate check: a contour of many arcs on their own
+                // circles would otherwise cost the square of their number on every frame (review of #257)
+                if dist(g.center, p) <= r && !centres.iter().any(|&c| dist(c, g.center) < SAME_MM) {
                     centres.push(g.center);
                 }
                 // the quadrant angles strictly inside the sweep, in the arc's direction

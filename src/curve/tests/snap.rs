@@ -159,3 +159,33 @@ fn the_points_near_a_place_are_the_snap_points_within_reach() {
     }
     assert!(c.snap_points_near([500.0, 0.0], 3.0).is_empty());
 }
+
+/// Review of #257: a contour of many arcs on their own circles (a bulged DXF polyline, a fitted outline) is asked for its
+/// points near the pointer every frame; centres out of reach are dropped before the duplicate check, so the query stays
+/// linear in the arcs. Nothing is near a pointer far away, and only the centres in reach come back.
+#[test]
+fn many_arcs_on_their_own_circles_stay_cheap_and_keep_only_centres_in_reach() {
+    let mut c = Contour::new([0.0, 0.0]);
+    for k in 0..20_000 {
+        let b = if k % 2 == 0 { 0.5 } else { -0.5 };
+        c = c.arc([(k + 1) as f64, 0.0], b);
+    }
+    let t = std::time::Instant::now();
+    assert!(c.snap_points_near([0.0, 1000.0], 1.0).is_empty());
+    let took = t.elapsed();
+    // linear: a few milliseconds; the square of 20 000 centres took over half a second
+    assert!(took.as_secs_f64() < 0.25, "{took:?}");
+    let centres = of_near(&c, [10.5, 0.0], 1.0);
+    assert!(
+        !centres.is_empty() && centres.iter().all(|q| (q[0] - 10.5).hypot(q[1]) <= 1.0),
+        "{centres:?}"
+    );
+}
+
+fn of_near(c: &Contour, p: Pt, r: f64) -> Vec<Pt> {
+    c.snap_points_near(p, r)
+        .into_iter()
+        .filter(|s| s.kind == SnapKind::Centre)
+        .map(|s| s.p)
+        .collect()
+}

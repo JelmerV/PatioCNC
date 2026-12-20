@@ -36,7 +36,7 @@ curve-keeping import setting.
 - **Review of #255.** Replacing the project (new, open, recovery, a sample) now drops the nodes placed so far, as it drops
   the Line tool's points (`a_new_project_drops_the_nodes_placed_in_the_old_one`). Entering or leaving a Part's editing
   still keeps both, as before this increment.
-- `PATIOCNC_PATH=x,y,hx,hy,…` sets the tool up mid-drawing for screenshots ([testing](../../testing.md)).
+- `PATIOCNC_PATH=x,y,hx,hy,…` sets the tool up mid-drawing for screenshots ([screenshots](../../screenshots.md)).
 
 ## Tests
 
@@ -241,6 +241,18 @@ tool's icon, and the inspector's "Curve 1" over "Curve (2 lines, 1 arc, 1 curve)
   is ready if one is added. Tangent points and crossings computed on the curve itself are not done.
 - **The arc tolerance follows the job accuracy at the time of the conversion**; changing the accuracy later does not
   convert again (the cubics are the design).
+
+## Review of #257
+
+- **Snapping cost (blocking).** `snap_points_near` dropped duplicate arc centres by scanning every centre kept so far,
+  before the reach filter, so a contour of many arcs on their own circles (a bulged DXF polyline) cost the square of
+  their number on every frame, wherever the pointer was: 99 ms a frame for 8000 arcs. A centre out of reach is now dropped
+  first (`many_arcs_on_their_own_circles_stay_cheap_and_keep_only_centres_in_reach`: 20 000 arcs, fails without the fix).
+- The makeup's separator is translated (`"{list}, {item}"`), and the stated tolerance is rounded up at its last decimal,
+  so it is always a true bound (`fmt_fine_len`, moved next to its one user to keep `widgets.rs` within its size).
+- `docs/testing.md` was at its size limit: the screenshot sections moved to [screenshots](../../screenshots.md), and the
+  test that every `PATIOCNC_*` switch is documented reads both pages.
+- Left as it is: the conversion message says "arcs" for one arc too (the command does not count them).
 
 ## Left for increment 4
 

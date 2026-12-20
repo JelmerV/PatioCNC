@@ -2918,6 +2918,7 @@
   "{len} {un} of cutting, about {time} in all.": "",
   "{len} {un} of drawing, about {time} in all.": "",
   "{list} and {last}": "",
+  "{list}, {item}": "",
   "{machine} uses its own post, but {folder} has no {file}: it cannot export until the file is there.": "",
   "{machine}: {start} and {end} of your own G-code added; the time estimate does not include any moves in them.": "",
   "{msg} (and {n} more)": "",

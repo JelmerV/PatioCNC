@@ -128,7 +128,7 @@ impl App {
 
     /// A small length (a tolerance) in the unit shown, with enough decimals to show it: "0.005 mm", "0.0002 in".
     fn fine_len(&self, mm: f64) -> String {
-        crate::widgets::fmt_fine_len(self.ui.disp_in, mm)
+        fmt_fine_len(self.ui.disp_in, mm)
     }
 
     /// Reverses the curves in the selection; the selected nodes of the edited curve stay on the same points (only when that
@@ -176,5 +176,33 @@ impl App {
         if self.curve_command(r).is_some() {
             self.canvas.node_sel.clear();
         }
+    }
+}
+
+/// A small length such as a tolerance, in inches when `inches`, with as many decimals as it needs (up to 4 in mm, 5 in
+/// inches) and never as a fraction: "0.005 mm", "0.0002 in". `widgets::fmt_len` would round it away.
+/// Rounded up at the last decimal shown, so that a tolerance it states is always a true bound (review of #257).
+fn fmt_fine_len(inches: bool, mm: f64) -> String {
+    let up = |v: f64, d: i32| {
+        let k = 10f64.powi(d);
+        // a value already on a step (0.005 is 49.999… or 50.000…1 steps) stays on it
+        (v * k - 1e-6).ceil() / k
+    };
+    if inches {
+        format!("{} in", crate::widgets::fmt_val(up(mm / 25.4, 5), 5))
+    } else {
+        format!("{} mm", crate::widgets::fmt_val(up(mm, 4), 4))
+    }
+}
+
+#[cfg(test)]
+mod fine_len_tests {
+    #[test]
+    fn a_fine_length_is_rounded_up_so_it_stays_a_bound() {
+        use super::fmt_fine_len as f;
+        assert_eq!(f(false, 0.005), "0.005 mm");
+        assert_eq!(f(false, 0.00125), "0.0013 mm");
+        assert_eq!(f(false, 0.001325), "0.0014 mm");
+        assert_eq!(f(true, 0.005), "0.0002 in");
     }
 }

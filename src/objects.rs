@@ -144,8 +144,9 @@ pub fn curve_makeup(c: &crate::curve::Contour) -> String {
     ]
     .into_iter()
     .flatten()
-    .collect::<Vec<_>>()
-    .join(", ")
+    // the separator is the language's: a list joined item by item through a translated pattern
+    .reduce(|list, item| crate::i18n::tr_f("{list}, {item}", &[("list", &list), ("item", &item)]))
+    .unwrap_or_default()
 }
 
 /// Typed geometry kind of a single shape.

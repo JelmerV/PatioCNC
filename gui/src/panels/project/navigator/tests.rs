@@ -152,7 +152,7 @@ fn the_eye_changes_only_preview_visibility() {
 }
 
 #[test]
-fn palette_creation_exits_multi_edit_and_switching_rows_ends_manual_tabs() {
+fn palette_creation_exits_multi_edit() {
     let mut list = List::new();
     list.click(0, Modifiers::NONE);
     list.click(1, Modifiers::CTRL);
@@ -163,9 +163,55 @@ fn palette_creation_exits_multi_edit_and_switching_rows_ends_manual_tabs() {
     assert_eq!(d.ops.len(), 11);
     assert_eq!(d.act, Some(d.ops[10].id));
     assert!(list.app.ui.op_sel.is_empty());
+}
+
+#[test]
+fn switching_rows_ends_manual_tabs() {
+    let mut list = List::new();
     list.click(1, Modifiers::NONE);
+    list.app.edit(None, |d| {
+        d.ops[1].p.tabs = true;
+        d.ops[1].p.tab_pts = Some(Vec::new());
+    });
     list.app.canvas.tab_edit = list.app.doc.data().act;
+    list.settle();
     assert!(list.app.canvas.tab_edit.is_some());
     list.click(2, Modifiers::NONE);
     assert_eq!(list.app.canvas.tab_edit, None);
+}
+
+#[test]
+fn escape_cancels_a_drag_before_release_without_changing_the_job() {
+    let mut list = List::new();
+    list.click(1, Modifiers::NONE);
+    let before = list.app.doc.data().clone();
+    let steps = list.app.doc.history().undo_len();
+    let rows = list.rows().0;
+    let from = rows[1].1.left_center() + egui::vec2(crate::theme::button::SMALL / 2., 0.);
+    let to = rows[4].1.center();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    list.frame(vec![Event::PointerMoved(from)], Modifiers::NONE);
+    list.frame(vec![button(from, true)], Modifiers::NONE);
+    list.frame(vec![Event::PointerMoved(to)], Modifiers::NONE);
+    assert!(crate::opdrag::active(&list.ctx));
+    list.frame(
+        vec![Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    assert!(!crate::opdrag::active(&list.ctx));
+    list.frame(vec![button(to, false)], Modifiers::NONE);
+    list.settle();
+    assert_eq!(*list.app.doc.data(), before);
+    assert_eq!(list.app.doc.history().undo_len(), steps);
 }

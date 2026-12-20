@@ -154,3 +154,10 @@ with row selection and stop manual tab editing on row changes. Exercise both tra
 the ten-operation window. The walkthrough uses the gallery. Measure actual scroll overflow
 in the negative width control and respect card vertical clipping at the pinned footer in the
 border audit. The 1354 × 640 ten-operation capture showed nine full rows with Depth visible.
+
+Correction 2 follows review of 6a6279d7. Escape cancels a pending operation drag before
+inspector dismissal. A pointer regression checks order and undo count after release.
+Place tabs focuses one profile and the row-switch test now starts with valid manual tabs.
+The Escape fixture targets the active operation. The short-window control uses a single
+advanced V-carve with the wall-stock field it checks. The four localized card audits,
+gallery walkthrough and full width matrix passed in the preceding focused run.

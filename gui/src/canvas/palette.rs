@@ -441,7 +441,10 @@ impl App {
                 if ui.add_enabled(tabs.is_some(),button)
                     .on_disabled_hover_text(tr("Automatic spaces the tabs evenly; manual lets you put each one where you want it"))
                     .on_hover_text(tr("Click on the outline in the drawing to add tabs; drag to move them, right-click to remove")).clicked(){
-                    self.canvas.tab_edit=tabs;
+                    if let Some(id) = tabs {
+                        self.inspect_operation(ui.ctx(), id);
+                        self.canvas.tab_edit = Some(id);
+                    }
                     return true;
                 }
             } else if ui

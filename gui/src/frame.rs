@@ -135,6 +135,13 @@ impl Chrome {
     }
 
     pub fn dismiss_panel(&mut self, ctx: &egui::Context) {
+        // A pending drop owns Escape and blocks keyboard reordering.
+        if crate::opdrag::active(ctx) {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                crate::opdrag::cancel(ctx);
+            }
+            return;
+        }
         let panel = self.placement.open.is_some() || self.inspector.is_some();
         let operation = self.step == Step::Operations && self.placement.operation_active;
         if (panel || operation)
@@ -669,6 +676,7 @@ mod tests {
             p.tab_pts = Some(vec![]);
         });
         rig.app.ui.inspector = Some((Step::Operations, crate::panels::Subject::Shapes));
+        rig.app.doc.set_active_op(Some(op));
         rig.app.canvas.tab_edit = Some(op);
         rig.settle();
         assert_eq!(rig.app.canvas.tab_edit, Some(op));

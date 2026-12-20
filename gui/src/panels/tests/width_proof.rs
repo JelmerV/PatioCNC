@@ -646,9 +646,9 @@ fn the_operation_card_fits_the_inspector() {
 #[test]
 fn a_card_longer_than_the_window_fails_the_proof() {
     crate::widgets::set_mm_decimals(2);
-    let (_, setup) = CASES[6];
+    let (_, setup) = CASES[0];
     let (_, inches, fractions, v, want, stock) = UNITS[0];
-    let mut a = app(setup, true, v, inches, fractions);
+    let mut a = app(setup, false, v, inches, fractions);
     let whole = measure(&mut a, FONT_1, crate::RIGHT_W, &[want, stock], false);
     assert!(whole.failures.is_empty(), "{:?}", whole.failures);
     let short = measure_in(&mut a, FONT_1, crate::RIGHT_W, &[want], false, 600.0);

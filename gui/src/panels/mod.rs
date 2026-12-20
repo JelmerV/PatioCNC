@@ -698,6 +698,7 @@ impl App {
             };
         }
         if let Some(id) = e.edit {
+            self.ui.op_sel.clear();
             self.doc.set_active_op(Some(id));
             self.ui.show_operations();
         }

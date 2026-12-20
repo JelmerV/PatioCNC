@@ -146,8 +146,21 @@ impl App {
             (false, tr("Move down (runs later)"), "Alt+↓"),
         ] {
             let why = patiocnc_core::why::move_op(index, d.ops.len(), up).map(tr);
+            let direction = if up { Icon::Up } else { Icon::Down };
+            let arrow = egui::Atom::paint(vec2(16., 16.), move |ui, args| {
+                crate::icons::paint_icon(
+                    ui.painter(),
+                    direction,
+                    args.rect.center(),
+                    args.fallback_text_color,
+                    theme::icon::SMALL,
+                );
+            });
             if ui
-                .add_enabled(why.is_none(), egui::Button::new(label).shortcut_text(key))
+                .add_enabled(
+                    why.is_none(),
+                    egui::Button::new((arrow, label)).shortcut_text(key),
+                )
                 .on_disabled_hover_text(why.unwrap_or_default())
                 .clicked()
             {

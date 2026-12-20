@@ -71,6 +71,7 @@ fn project() -> App {
         shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Outside)
     });
     a.after_doc_edit();
+    a.doc.set_active_op(Some(a.doc.data().ops[0].id));
     let _ = crate::fuzz::settle(&mut a);
     a
 }

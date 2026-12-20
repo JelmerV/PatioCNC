@@ -249,7 +249,12 @@ pub(super) fn operations_section(
         } else {
             tr("Collapse all operations")
         };
-        if ui.button(label).clicked() {
+        let icon = if folded {
+            crate::icons::Icon::Unfold
+        } else {
+            crate::icons::Icon::Fold
+        };
+        if crate::icons::small_icon_button(ui, icon, true, label).clicked() {
             cards::fold_all(ui.ctx(), d.ops.iter().map(|op| op.id), !folded);
         }
     });

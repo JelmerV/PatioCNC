@@ -38,8 +38,9 @@ impl List {
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1354., 640.))),
             time: Some(self.time),
-            events,
-            modifiers,
+            events: std::iter::once(Event::ModifiersChanged(modifiers))
+                .chain(events)
+                .collect(),
             ..Default::default()
         };
         let _ = crate::headless::run_ui(&self.ctx, input, |ui| self.app.ui_frame(ui));

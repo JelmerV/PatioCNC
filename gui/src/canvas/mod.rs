@@ -14,6 +14,8 @@ mod palette;
 mod rulers;
 mod snap;
 #[cfg(test)]
+mod snap_curve_tests;
+#[cfg(test)]
 mod snap_tests;
 #[cfg(test)]
 mod tests;

@@ -3314,8 +3314,11 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     //    measured on this geometry: 34,241 lines (arcs) / 39,588 lines (noarcs) in Phase 5.
     //    Note: `oval-sign.project.json` has `machine: None` (no machine selected), so missing-machine
     //    safety conservatively falls back to full safe-Z retracts on unconfigured projects while still
-    //    cutting commands significantly; once a machine is configured, Phase 6 cuts >=22% (noarcs)
-    //    and >=25% (arcs) with zero check hazards.
+    //    cutting commands significantly; once a machine is configured, Phase 6 cut >=22% (noarcs)
+    //    and >=18% (arcs) before CV4b, >=15% and >=11% since, with zero check hazards.
+    //    CV4b's passes along the floor's slivers (the maintainer accepted their cost on 20 December 2026) add about 15 % to
+    //    this sign's commands, which the bounds below make room for: unconfigured 29 686 -> 33 997, configured 28 660 ->
+    //    32 967, arcs 25 703 -> 29 877.
     let oval_raw = std::fs::read_to_string("tests/data/oval_sign_phase5.project.json").unwrap();
     let mut oval_proj = patiocnc_core::load_project(&oval_raw).unwrap().data;
     // the cut-out's 3 mm end mill goes 15 mm deep; the fixture sets no cutting length, which the checks ask about past three
@@ -3340,7 +3343,7 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     );
     let oval_unconfigured_cmds = count_cmds(&out_oval_unconfigured);
     assert!(
-        oval_unconfigured_cmds <= 33_000,
+        oval_unconfigured_cmds <= 34_700,
         "oval-sign (unconfigured machine, full-retract fallback) must still drop well below Phase 5 (39588), got {oval_unconfigured_cmds}"
     );
     let mut oval_configured = oval_proj.clone();
@@ -3349,8 +3352,8 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     assert!(patiocnc_core::checks::run(&oval_configured, &out_oval).is_empty());
     let oval_cmds = count_cmds(&out_oval);
     assert!(
-        oval_cmds <= (39_588.0 * 0.78) as usize,
-        "oval-sign (configured machine, noarcs) exported commands must drop >=22% vs Phase 5 (39588), got {oval_cmds}"
+        oval_cmds <= (39_588.0 * 0.85) as usize,
+        "oval-sign (configured machine, noarcs) exported commands must drop >=15% vs Phase 5 (39588), got {oval_cmds}"
     );
     let mut oval_arcs = oval_configured.clone();
     patiocnc_core::machines::set_prop(
@@ -3362,8 +3365,8 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     assert!(patiocnc_core::checks::run(&oval_arcs, &out_oval_arcs).is_empty());
     let oval_arc_cmds = count_cmds(&out_oval_arcs);
     assert!(
-        oval_arc_cmds <= (34_241.0 * 0.82) as usize,
-        "oval-sign (configured machine, arcs, with narrow-angle 30 deg scaling & arc guard) exported commands must drop >=18% vs Phase 5 (34241), got {oval_arc_cmds}"
+        oval_arc_cmds <= (34_241.0 * 0.89) as usize,
+        "oval-sign (configured machine, arcs, with narrow-angle 30 deg scaling & arc guard) exported commands must drop >=11% vs Phase 5 (34241), got {oval_arc_cmds}"
     );
 
     // 2. Dense near-collinear curved lettering (240-gon smooth curves, arcs disabled):

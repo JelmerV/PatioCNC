@@ -446,7 +446,9 @@ fn covered_by_disk(path: &[[f64; 3]], center: Point, radius: f64) -> bool {
 }
 
 /// Drop a chord if the capped floor already cuts its envelope. In the floor
-/// the cap applies everywhere. Outside it, verify both endpoint disks against
+/// the cap applies everywhere: the floor passes (its perimeter, its rings and
+/// the passes along its slivers, `sliver.rs`) hold every point of it to the
+/// floor's cusp. Outside it, verify both endpoint disks against
 /// the same floor-perimeter disk, which also proves coverage in between.
 fn covered_by_floor(
     a: [f64; 3],

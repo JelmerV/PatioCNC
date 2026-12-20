@@ -130,6 +130,7 @@ and exported in mm (`a_native_cut_the_post_cannot_round_within_its_share_is_refu
   here alike; native 0.0253 / 0.0261 on the parent `bc8bb39`, 0.0190 / 0.0211 here. It predates CV3d, which narrows it. The
   maintainer recorded it for CV4b's accuracy and regression review (19 December); until then the test prints the rows and
   holds them to 0.025 mm so that it cannot grow unnoticed.
+  Resolved in [CV4b](cv4b.md#v-carve-known-items): the floor's perimeter is thinned at the kernel share.
 - **A wide bit in inch** (review cycle 2, `vcarve_with_a_wide_bit`, 150°, arcs off). At 150° a step of Z moves the cone's
   edge 3.7 times as far, so in inch the rounding margin is 0.0077 mm, its rounding part (0.0065) more than the post share.
   The native leaf in inch leaves its wall 0.0204 mm away (mm 0.0148; today's import 0.0179 / 0.0188); the native ring
@@ -138,6 +139,7 @@ and exported in mm (`a_native_cut_the_post_cannot_round_within_its_share_is_refu
   the leaf was 0.0159 but its gouge 0.0043 mm, which the rounding margin brings to 0.0002 (the test holds the native gouge to
   0.001, so it fails if the margin is the bound alone). The maintainer kept the rounding margin and recorded this for CV4b,
   to tighten the path's simplification for native regions (19 December); the native rows are held to 0.021 until then.
+  Resolved in [CV4b](cv4b.md#v-carve-known-items): a native region's path is simplified within the motion share.
 - **A tipped V-bit** (review cycle 2, `vcarve_ring_with_a_tipped_bit_known_item`, ring, arcs off, excess mm / inch). A bit
   with a tip sphere is cut along offset paths, which predate CV3d:
 
@@ -151,6 +153,7 @@ and exported in mm (`a_native_cut_the_post_cannot_round_within_its_share_is_refu
   tip 0.1, inch). So CV4b must bring the offset paths' own error within the job accuracy less the rounding margin; removing
   the margin would gouge. This test holds the gouge only to 0.02 mm; the margin is guarded by `vcarve_with_a_wide_bit`. The maintainer recorded this for CV4b (19 December);
   the rows are held to 0.023 mm until then.
+  Resolved in [CV4b](cv4b.md#v-carve-known-items): the offset rings are offset and thinned at the kernel share.
 - **The inlay plug** follows the same kernel offsets as the pocket, but the oracle measures only the pocket; the plan's
   inlay/plug gap stays unmeasured.
 - **A silent fallback:** an operation with any legacy shape, or a curve past `MAX_SHAPE_POINTS` at `READ_MM`, is cut from

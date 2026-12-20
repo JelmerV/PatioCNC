@@ -428,7 +428,7 @@
   "Click to select, Ctrl+click to toggle, Shift+click for range, double-click to rename.": "",
   "Click to select, Ctrl+click to toggle, Shift+click for range, drag to move between layers, double-click to rename.": "",
   "Click two points · Shift locks to X or Y · Alt or Ctrl: no snapping · Esc clears": "",
-  "Click: corner · Drag: curve · Shift: 45° steps · Alt or Ctrl: no snapping · Enter ends · C closes · Esc cancels": "",
+  "Click: corner · Drag: curve · Shift: horizontal, vertical or 45° · Alt or Ctrl: no snapping · Enter ends · C closes · Esc cancels": "",
   "Climb": "",
   "Close": "",
   "Close the part and keep its changes (Esc)": "",

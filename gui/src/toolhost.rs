@@ -183,9 +183,11 @@ impl App {
         if !d.points {
             return None;
         }
+        // a curve's picked nodes are not points of its outline: such a tool works on the whole shape
         self.canvas
             .node_edit
             .filter(|id| self.doc.data().loops.iter().any(|l| l.id == *id))
+            .filter(|_| self.edited_curve().is_none())
     }
 
     /// What tool `d` reads: the document, and the picked points when it works on them.

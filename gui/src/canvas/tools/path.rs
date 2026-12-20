@@ -33,7 +33,7 @@ pub(super) const HOOKS: Hooks = Hooks {
     preview,
     paint: |_, _, _, _| {},
     hint: |_| {
-        tr("Click: corner \u{b7} Drag: curve \u{b7} Shift: 45° steps \u{b7} Alt or Ctrl: no snapping \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels")
+        tr("Click: corner \u{b7} Drag: curve \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels")
     },
 };
 
@@ -100,8 +100,8 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
         // the press places the node (or, on the first node of two or more, is the closing node); the drag sets its handle
         CanvasEvent::DragStart => {
             let Some(press) = f.press else { return };
-            let placed: Vec<Pt> = app.canvas.pen.nodes.iter().map(|n| n.p).collect();
-            let (r, close) = point_after(app, f.view, &placed, 2, press.w, press.keys);
+            // closes on the first node only as a click there would: when the closed shape is valid
+            let (r, close) = path_point(app, f.view, press.w, press.keys);
             let nodes = &mut app.canvas.pen.nodes;
             let node = if close {
                 0

@@ -22,6 +22,7 @@
 mod build;
 mod edit;
 mod lower;
+mod nodes;
 mod ops;
 pub mod pen;
 #[cfg(test)]
@@ -30,6 +31,7 @@ mod tests;
 pub use build::{Builder, NOISE_MM};
 pub use edit::{Handle, SegKind};
 pub use lower::{LowerError, LowerLimits, Lowered, QUANT_ERR_MM};
+pub use nodes::{Nearest, NodeHandle, SegType, SMOOTH_TOL};
 pub(crate) use ops::arc_cubic_rel_err;
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
 
@@ -122,6 +124,12 @@ pub enum CurveError {
     NeedsSplit {
         seg: usize,
     },
+    /// A node edit would leave fewer than two nodes.
+    TooFewNodes,
+    /// A node edit would leave a closed contour with no area.
+    NoArea,
+    /// An arc radius under half the arc's chord.
+    RadiusTooSmall,
 }
 
 impl std::fmt::Display for CurveError {
@@ -155,6 +163,12 @@ impl std::fmt::Display for CurveError {
             CurveError::SingularMap => write!(f, "the transform flattens the drawing"),
             CurveError::OddCoordinates => write!(f, "a point is missing its Y coordinate"),
             CurveError::TooMuchWork => write!(f, "the curve needs more work than the limit allows"),
+            CurveError::TooFewNodes => write!(f, "a curve needs at least two nodes"),
+            CurveError::NoArea => write!(f, "the closed curve would enclose no area"),
+            CurveError::RadiusTooSmall => write!(
+                f,
+                "the radius is less than half the distance between the arc's ends"
+            ),
         }
     }
 }

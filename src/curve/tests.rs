@@ -2,6 +2,7 @@
 //! sampling, never the module's own subdivision compared with itself.
 use super::*;
 mod edit;
+mod nodes;
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 

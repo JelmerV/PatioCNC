@@ -1,0 +1,324 @@
+//! CV2d increment 2: nearest point, node moves, smooth handles, node deletion, segment kinds and arc radius.
+use super::super::*;
+use std::collections::BTreeSet;
+use std::f64::consts::{FRAC_PI_2, PI};
+
+fn set(v: &[usize]) -> BTreeSet<usize> {
+    v.iter().copied().collect()
+}
+
+fn near(a: Pt, b: Pt, tol: f64) -> bool {
+    dist(a, b) <= tol
+}
+
+/// A closed shape of a line, a half circle, a cubic and a line.
+fn mixed() -> Contour {
+    Contour::new([0.0, 0.0])
+        .line([40.0, 0.0])
+        .arc([40.0, 20.0], 1.0)
+        .cubic([30.0, 30.0], [10.0, 30.0], [0.0, 20.0])
+        .line([0.0, 0.0])
+        .close()
+        .expect("closes")
+}
+
+/// Brute force: the nearest of many samples of every segment.
+fn brute(c: &Contour, p: Pt) -> f64 {
+    (0..c.segs.len())
+        .flat_map(|i| (0..=20_000).map(move |k| (i, k as f64 / 20_000.0)))
+        .map(|(i, t)| dist(c.eval(i, t).unwrap(), p))
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn the_nearest_point_matches_dense_sampling_on_every_kind() {
+    let c = mixed();
+    let s = Contour::new([0.0, 0.0]).cubic([30.0, 40.0], [-10.0, 40.0], [20.0, 0.0]);
+    for (c, p) in [
+        (&c, [20.0, -3.0]),
+        (&c, [55.0, 10.0]),
+        (&c, [41.0, 25.0]),
+        (&c, [20.0, 31.0]),
+        (&c, [-2.0, 10.0]),
+        (&c, [20.0, 10.0]),
+        (&s, [8.0, 30.0]),
+        (&s, [10.0, 0.0]),
+        (&s, [25.0, -5.0]),
+    ] {
+        let n = c.nearest(p).expect("a point");
+        let want = brute(c, p);
+        assert!(
+            (n.dist - want).abs() < 1e-6,
+            "{p:?}: {} against {want}",
+            n.dist
+        );
+        assert!(near(c.eval(n.seg, n.t).unwrap(), n.point, 1e-9));
+        assert!((0.0..=1.0).contains(&n.t));
+    }
+    // on the half circle, a point straight out from its middle is nearest its middle
+    let n = c.nearest([55.0, 10.0]).unwrap();
+    assert_eq!(n.seg, 1);
+    assert!((n.t - 0.5).abs() < 1e-9, "{}", n.t);
+    // past an arc's end the nearer end is taken
+    let q = Contour::new([10.0, 0.0]).arc([0.0, 10.0], (FRAC_PI_2 / 4.0).tan());
+    let n = q.nearest([5.0, -20.0]).unwrap();
+    assert_eq!((n.seg, n.t), (0, 0.0));
+    assert!(Contour::new([0.0, 0.0]).nearest([1.0, 1.0]).is_none());
+}
+
+#[test]
+fn moving_several_nodes_carries_the_handles_between_them() {
+    let c = mixed();
+    let m = c
+        .with_nodes_moved(&set(&[2, 3]), [0.0, 5.0])
+        .expect("moves");
+    match (c.segs[2], m.segs[2]) {
+        (
+            Seg::Cubic { c1, c2, to },
+            Seg::Cubic {
+                c1: d1,
+                c2: d2,
+                to: t2,
+            },
+        ) => {
+            assert_eq!(
+                [d1, d2, t2],
+                [
+                    [c1[0], c1[1] + 5.0],
+                    [c2[0], c2[1] + 5.0],
+                    [to[0], to[1] + 5.0]
+                ]
+            );
+        }
+        s => panic!("{s:?}"),
+    }
+    // the arc keeps its bulge, the lines follow
+    assert_eq!(
+        m.segs[1],
+        Seg::Arc {
+            to: [40.0, 25.0],
+            bulge: 1.0
+        }
+    );
+    assert_eq!(m.segs[3], Seg::Line { to: [0.0, 0.0] });
+    assert!(m.closed && m.validate().is_ok());
+    // a move that would collapse a segment is refused
+    assert!(c.with_nodes_moved(&set(&[1]), [-40.0, 0.0]).is_err());
+}
+
+#[test]
+fn a_smooth_node_turns_its_other_handle_and_keeps_its_length() {
+    use pen::Node;
+    let c = pen::contour(
+        &[
+            Node::corner([0.0, 0.0]),
+            Node::smooth([20.0, 10.0], [30.0, 10.0]),
+            Node::corner([40.0, 0.0]),
+        ],
+        false,
+    )
+    .unwrap();
+    assert!(c.is_smooth(1));
+    assert!(!c.is_smooth(0) && !c.is_smooth(2));
+    // the outgoing handle (start of segment 1) goes up and out: the incoming one points the opposite way, 10 mm long
+    let m = c
+        .with_handle_smooth(1, Handle::Start, [26.0, 18.0])
+        .unwrap();
+    let (Some((_, hi)), Some((_, ho))) = m.handles_at(1) else {
+        panic!("two handles")
+    };
+    assert_eq!(ho, [26.0, 18.0]);
+    assert!(near(hi, [14.0, 2.0], 1e-12), "{hi:?}");
+    assert!(m.is_smooth(1));
+    // the incoming handle dragged: the outgoing turns
+    let m = c.with_handle_smooth(0, Handle::End, [20.0, 0.0]).unwrap();
+    assert!(near(m.handles_at(1).1.unwrap().1, [20.0, 20.0], 1e-12));
+    // a corner keeps its other handle: make node 1 a corner by moving one handle off the line, plainly
+    let k = c.with_handle(1, Handle::Start, [30.0, 20.0]).unwrap();
+    assert!(!k.is_smooth(1));
+    let m = k.with_handle_smooth(1, Handle::Start, [30.0, 0.0]).unwrap();
+    assert_eq!(m.handles_at(1).0.unwrap().1, [10.0, 10.0]);
+    // a handle moved onto its node leaves the other alone
+    let m = c
+        .with_handle_smooth(1, Handle::Start, [20.0, 10.0])
+        .unwrap();
+    assert_eq!(m.handles_at(1).0.unwrap().1, [10.0, 10.0]);
+    // across the seam of a closed contour: node 0's handles are the last segment's c2 and the first's c1
+    let lens = pen::contour(
+        &[
+            Node::smooth([0.0, 0.0], [0.0, 10.0]),
+            Node::smooth([20.0, 0.0], [20.0, -10.0]),
+        ],
+        true,
+    )
+    .unwrap();
+    assert!(lens.is_smooth(0) && lens.is_smooth(1));
+    let m = lens
+        .with_handle_smooth(0, Handle::Start, [5.0, 10.0])
+        .unwrap();
+    let hi = m.handles_at(0).0.unwrap().1;
+    assert!(
+        near(
+            hi,
+            [-10.0 / 125f64.sqrt() * 5.0, -10.0 / 125f64.sqrt() * 10.0],
+            1e-12
+        ),
+        "{hi:?}"
+    );
+}
+
+#[test]
+fn deleting_a_node_joins_its_segments_by_a_fixed_rule() {
+    // two lines: one line
+    let l = Contour::new([0.0, 0.0]).line([10.0, 5.0]).line([20.0, 0.0]);
+    assert_eq!(
+        l.without_nodes(&set(&[1])).unwrap(),
+        Contour::new([0.0, 0.0]).line([20.0, 0.0])
+    );
+    // two cubics: one cubic with the outer handles
+    let cc = Contour::new([0.0, 0.0])
+        .cubic([0.0, 10.0], [5.0, 10.0], [10.0, 10.0])
+        .cubic([15.0, 10.0], [20.0, 5.0], [20.0, 0.0]);
+    assert_eq!(
+        cc.without_nodes(&set(&[1])).unwrap().segs,
+        vec![Seg::Cubic {
+            c1: [0.0, 10.0],
+            c2: [20.0, 5.0],
+            to: [20.0, 0.0]
+        }]
+    );
+    // an arc split in two comes back whole; arcs of two circles, and a cubic and a line, become a line
+    let half = Contour::new([10.0, 0.0]).arc([-10.0, 0.0], 1.0);
+    let (split, _) = half.split(0, 0.3).unwrap();
+    let back = split.without_nodes(&set(&[1])).unwrap();
+    match back.segs[0] {
+        Seg::Arc { to, bulge } => {
+            assert_eq!(to, [-10.0, 0.0]);
+            assert!((bulge - 1.0).abs() < 1e-12, "{bulge}");
+        }
+        s => panic!("{s:?}"),
+    }
+    let two = Contour::new([0.0, 0.0])
+        .arc([10.0, 0.0], 0.5)
+        .arc([20.0, 0.0], -0.5);
+    assert_eq!(
+        two.without_nodes(&set(&[1])).unwrap().segs,
+        vec![Seg::Line { to: [20.0, 0.0] }]
+    );
+    let m = mixed();
+    let j = m.without_nodes(&set(&[3])).unwrap();
+    assert_eq!(j.segs[2], Seg::Line { to: [0.0, 0.0] });
+    // an open contour's end nodes take their segment with them
+    assert_eq!(
+        l.without_nodes(&set(&[0])).unwrap(),
+        Contour::new([10.0, 5.0]).line([20.0, 0.0])
+    );
+    assert_eq!(
+        l.without_nodes(&set(&[2])).unwrap(),
+        Contour::new([0.0, 0.0]).line([10.0, 5.0])
+    );
+    // node 0 of a closed contour: the last segment and the first join, the contour starts at the old node 1
+    let z = m.without_nodes(&set(&[0])).unwrap();
+    assert_eq!(z.start, [40.0, 0.0]);
+    assert_eq!(z.segs.len(), 3);
+    assert_eq!(z.segs[2], Seg::Line { to: [40.0, 0.0] });
+    assert!(z.closed && z.validate().is_ok());
+    // several at once, all or nothing: two lines there and back are no shape
+    assert_eq!(m.without_nodes(&set(&[1, 3])), Err(CurveError::NoArea));
+}
+
+#[test]
+fn a_deletion_that_leaves_no_valid_shape_is_refused() {
+    let l = Contour::new([0.0, 0.0]).line([10.0, 5.0]);
+    assert_eq!(l.without_nodes(&set(&[0])), Err(CurveError::TooFewNodes));
+    let m = mixed();
+    assert_eq!(
+        m.without_nodes(&set(&[0, 1, 2])),
+        Err(CurveError::TooFewNodes)
+    );
+    // a square down to two corners is a line there and back: no area
+    let sq = Contour::new([0.0, 0.0])
+        .line([10.0, 0.0])
+        .line([10.0, 10.0])
+        .line([0.0, 10.0])
+        .line([0.0, 0.0])
+        .close()
+        .unwrap();
+    assert_eq!(sq.without_nodes(&set(&[1, 3])), Err(CurveError::NoArea));
+    assert!(sq.without_nodes(&set(&[1])).is_ok(), "a triangle is left");
+    assert_eq!(sq.without_nodes(&set(&[7])), Err(CurveError::NoSuchSeg));
+}
+
+#[test]
+fn segment_kinds_change_at_the_selected_nodes() {
+    let m = mixed();
+    assert_eq!(m.segs_at(&set(&[0])), vec![0, 3]);
+    assert_eq!(m.segs_at(&set(&[1, 2])), vec![0, 1, 2]);
+    // to lines: every segment touching node 2
+    let (l, map) = m.with_seg_kinds(&set(&[2]), SegType::Line, 0.005).unwrap();
+    assert_eq!(l.segs[1], Seg::Line { to: [40.0, 20.0] });
+    assert_eq!(l.segs[2], Seg::Line { to: [0.0, 20.0] });
+    assert_eq!(map.nodes, vec![0, 1, 2, 3]);
+    // a line to an arc: a quarter circle turning counter-clockwise; a cubic to the arc through its ends and middle
+    let (a, _) = m.with_seg_kinds(&set(&[0]), SegType::Arc, 0.005).unwrap();
+    match a.segs[0] {
+        Seg::Arc { bulge, .. } => assert!((bulge - (PI / 8.0).tan()).abs() < 1e-12),
+        s => panic!("{s:?}"),
+    }
+    let (a, _) = m.with_seg_kinds(&set(&[3]), SegType::Arc, 0.005).unwrap();
+    let mid = m.eval(2, 0.5).unwrap();
+    let n = a.nearest(mid).unwrap();
+    assert!(n.dist < 1e-9 && n.seg == 2, "{n:?}");
+    assert!(matches!(a.segs[2], Seg::Arc { .. }));
+    // the half circle to cubics within the tolerance, nodes between them, the later nodes move up
+    let (cu, map) = m.with_seg_kinds(&set(&[1]), SegType::Cubic, 0.005).unwrap();
+    let k = cu.segs.len() - 4;
+    assert!(k >= 1, "at least two pieces for a half turn");
+    assert_eq!(map.nodes, vec![0, 1, 2 + k, 3 + k]);
+    assert_eq!(cu.node(2 + k), m.node(2));
+    for k in 0..=20 {
+        let p = m.eval(1, k as f64 / 20.0).unwrap();
+        assert!(cu.nearest(p).unwrap().dist <= 0.005, "{p:?}");
+    }
+    // a line to a cubic: the same straight segment
+    let (lc, _) = m.with_seg_kinds(&set(&[0]), SegType::Cubic, 0.005).unwrap();
+    assert!(matches!(lc.segs[0], Seg::Cubic { .. }));
+    assert!(near(lc.eval(0, 0.5).unwrap(), [20.0, 0.0], 1e-12));
+    // a closed shape that would lose its area is refused
+    let lens = Contour::new([0.0, 0.0])
+        .arc([10.0, 0.0], 0.5)
+        .arc([0.0, 0.0], 0.5)
+        .close()
+        .unwrap();
+    assert_eq!(
+        lens.with_seg_kinds(&set(&[0]), SegType::Line, 0.005),
+        Err(CurveError::NoArea)
+    );
+}
+
+#[test]
+fn an_arc_takes_a_typed_radius_and_keeps_its_way_round() {
+    let m = mixed();
+    let r = m.with_arc_radius(1, 15.0).unwrap();
+    assert!((r.arc_radius(1).unwrap() - 15.0).abs() < 1e-9);
+    match r.segs[1] {
+        Seg::Arc { to, bulge } => {
+            assert_eq!(to, [40.0, 20.0]);
+            assert!(
+                bulge > 0.0 && bulge < 1.0,
+                "the short way, counter-clockwise: {bulge}"
+            );
+        }
+        s => panic!("{s:?}"),
+    }
+    // the long way round stays long
+    let long = Contour::new([0.0, 0.0]).arc([10.0, 0.0], -2.0);
+    let r = long.with_arc_radius(0, 8.0).unwrap();
+    match r.segs[0] {
+        Seg::Arc { bulge, .. } => assert!(bulge < -1.0, "{bulge}"),
+        s => panic!("{s:?}"),
+    }
+    assert!((r.arc_radius(0).unwrap() - 8.0).abs() < 1e-9);
+    assert_eq!(m.with_arc_radius(1, 9.0), Err(CurveError::RadiusTooSmall));
+    assert_eq!(m.with_arc_radius(0, 30.0), Err(CurveError::NoSuchSeg));
+}

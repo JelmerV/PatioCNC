@@ -107,6 +107,56 @@ pub fn reshape(d: &ProjectData, l: &crate::model::LoopData) -> Reason {
     ))
 }
 
+/// Reverse and Convert to polyline (native curves CV2d): a curved shape in the selection, which can be edited.
+pub fn curves(d: &ProjectData, sel: &Selection) -> Reason {
+    editable(d, sel).or_else(|| {
+        (!picked(d, sel).any(|l| l.is_native())).then_some(n_(
+            "Select a curve: this works on curved shapes (drawn with the Path tool), not on polylines",
+        ))
+    })
+}
+
+/// Open or close a curve: one curved shape selected.
+pub fn curve_close(d: &ProjectData, sel: &Selection) -> Reason {
+    curves(d, sel).or_else(|| {
+        (picked(d, sel).count() != 1).then_some(n_("Select one curve to open or close it"))
+    })
+}
+
+/// Segment kinds (line, arc, curve): the points of a curve being edited (`editing`), with `nodes` of its nodes picked.
+pub fn curve_segments(
+    d: &ProjectData,
+    editing: Option<crate::ids::ObjectId>,
+    nodes: usize,
+) -> Reason {
+    let Some(id) = editing else {
+        return Some(n_("Edit the points of a curve (N) and select a node first"));
+    };
+    let sel: Selection = [id].into_iter().collect();
+    curves(d, &sel).or_else(|| {
+        (nodes == 0).then_some(n_(
+            "Select a node: the segments on either side of it change",
+        ))
+    })
+}
+
+/// What a refused node or segment edit on a curve says.
+pub fn curve_edit(e: &crate::curve::CurveError) -> &'static str {
+    use crate::curve::CurveError as E;
+    match e {
+        E::TooFewNodes => n_("A curve keeps at least two nodes"),
+        E::NoArea => n_("A closed curve keeps an area: it needs more nodes than that"),
+        E::RadiusTooSmall => {
+            n_("The radius must be at least half the distance between the arc's ends")
+        }
+        E::NeedsSplit { .. } | E::TooMuchWork => {
+            n_("The arc is too long to become a curve here: add a node on it first")
+        }
+        E::BadParam => n_("Too near a node: add the node further along the segment"),
+        _ => n_("The curve would not be valid: the edit was not made"),
+    }
+}
+
 /// Offset: a closed outline or an open path to grow or shrink.
 pub fn offset(d: &ProjectData, sel: &Selection) -> Reason {
     selection(d, sel).or_else(|| {
@@ -300,6 +350,35 @@ mod tests {
             .push(shapes::new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, None).unwrap());
         crate::ids::normalize(&mut d);
         d
+    }
+
+    #[test]
+    fn the_curve_actions_say_what_to_select() {
+        let mut d = d();
+        let c = crate::curve::Contour::new([0.0, 0.0])
+            .line([10.0, 0.0])
+            .line([10.0, 10.0]);
+        let mut l = crate::model::LoopData::default();
+        l.set_native(c, None).unwrap();
+        d.loops.push(l);
+        crate::ids::normalize(&mut d);
+        let at = |v: &[usize]| -> Selection { v.iter().map(|&i| d.loops[i].id).collect() };
+        let (poly, curve) = (d.loops.len() - 2, d.loops.len() - 1);
+        assert!(curves(&d, &at(&[poly])).is_some_and(|w| w.starts_with("Select a curve")));
+        assert_eq!(curves(&d, &at(&[poly, curve])), None);
+        assert_eq!(curve_close(&d, &at(&[curve])), None);
+        assert_eq!(
+            curve_close(&d, &at(&[poly, curve])),
+            Some("Select one curve to open or close it")
+        );
+        assert!(curve_segments(&d, None, 1).is_some());
+        assert!(curve_segments(&d, Some(d.loops[poly].id), 1).is_some());
+        assert!(curve_segments(&d, Some(d.loops[curve].id), 0)
+            .is_some_and(|w| w.starts_with("Select a node")));
+        assert_eq!(curve_segments(&d, Some(d.loops[curve].id), 1), None);
+        let one = at(&[curve]);
+        d.loops[curve].lock = true;
+        assert_eq!(curves(&d, &one), Some(LOCKED));
     }
 
     #[test]

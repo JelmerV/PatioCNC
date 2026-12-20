@@ -1,0 +1,446 @@
+//! Node editing on a contour (native curves CV2d, increment 2): the nearest point (where a click splits a segment), moving
+//! several nodes at once, dragging a handle of a smooth node, deleting nodes, changing the kind of the segments at selected
+//! nodes and an arc's radius. Each returns a new validated contour and leaves `self` as it is.
+//!
+//! The rules, so that an edit is predictable:
+//! - **Smooth or corner** is read from the geometry, never stored: a node is smooth when the handles of the two cubics that
+//!   meet there point in opposite directions within [`SMOOTH_TOL`] ([`Contour::is_smooth`]). Dragging one handle of a smooth
+//!   node turns the other with it, keeping that one's length ([`Contour::with_handle_smooth`]); a corner's other handle stays.
+//! - **Deleting** a node joins the segments on either side into one ([`Contour::without_nodes`]): two cubics become one
+//!   cubic with the outer handles, two arcs of one circle turning the same way become that arc, anything else a line. An open
+//!   contour's end node takes its segment with it. A contour keeps two nodes, and a closed one an area
+//!   ([`CurveError::TooFewNodes`], [`CurveError::NoArea`]).
+//! - **Segment kinds** change on every segment that touches a selected node ([`Contour::segs_at`]).
+use super::{arc_geom, cross, dist, len, seg_eval, sub, Contour, CurveError, Pt, Remap, Seg};
+use super::{CIRCLE_TOL_MM, MAX_BULGE, MIN_BULGE};
+use std::collections::BTreeSet;
+use std::f64::consts::{PI, TAU};
+
+/// How far from opposite (radians, as the sine of the angle) two handles may point and still make a smooth node: about
+/// half a degree, so a node read from a file written to six decimals is smooth when it was drawn so.
+pub const SMOOTH_TOL: f64 = 0.01;
+/// The smallest area (mm²) a closed contour keeps after a node edit (as a closed pen shape, `pen::MIN_AREA_MM2`).
+pub const MIN_AREA_MM2: f64 = super::pen::MIN_AREA_MM2;
+
+/// The point of a contour nearest a given point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Nearest {
+    /// The segment it is on.
+    pub seg: usize,
+    /// Its parameter on the segment, in [0, 1] (`Contour::eval`'s).
+    pub t: f64,
+    pub point: Pt,
+    /// Its distance from the given point (mm).
+    pub dist: f64,
+}
+
+/// A handle at a node: the cubic segment it belongs to and where it is.
+pub type NodeHandle = (usize, Pt);
+
+/// The kind a segment is changed to by [`Contour::with_seg_kinds`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SegType {
+    Line,
+    /// An arc: from a cubic, the arc through its ends and its middle; from a line (or a straight cubic), a quarter circle
+    /// turning counter-clockwise; an arc stays as it is.
+    Arc,
+    /// A cubic: a line becomes the same straight cubic; an arc becomes cubics within the tolerance, one per quarter turn at
+    /// most, with nodes between them.
+    Cubic,
+}
+
+fn add(a: Pt, b: Pt) -> Pt {
+    [a[0] + b[0], a[1] + b[1]]
+}
+
+fn scale(a: Pt, k: f64) -> Pt {
+    [a[0] * k, a[1] * k]
+}
+
+fn dot(a: Pt, b: Pt) -> f64 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+/// The nearest point to `p` on one segment from `from`: its parameter and the point.
+fn nearest_on(from: Pt, s: &Seg, p: Pt) -> (f64, Pt) {
+    match *s {
+        Seg::Line { to } => {
+            let d = sub(to, from);
+            let t = (dot(sub(p, from), d) / dot(d, d)).clamp(0.0, 1.0);
+            (t, seg_eval(from, s, t))
+        }
+        Seg::Arc { to, bulge } => {
+            let g = arc_geom(from, to, bulge);
+            let ang = (p[1] - g.center[1]).atan2(p[0] - g.center[0]);
+            // how far round from the start, in the arc's own direction
+            let turned = if g.sweep > 0.0 {
+                (ang - g.a0).rem_euclid(TAU)
+            } else {
+                (g.a0 - ang).rem_euclid(TAU)
+            };
+            let t = turned / g.sweep.abs();
+            if t <= 1.0 {
+                return (t, seg_eval(from, s, t));
+            }
+            // past the end: the nearer end
+            if dist(p, from) <= dist(p, to) {
+                (0.0, from)
+            } else {
+                (1.0, to)
+            }
+        }
+        Seg::Cubic { .. } => {
+            // the best of dense samples, then Newton steps on (B(t) - p) · B'(t) kept inside [0, 1]
+            const N: usize = 64;
+            let mut best = (0.0, f64::INFINITY);
+            for k in 0..=N {
+                let t = k as f64 / N as f64;
+                let d = dist(seg_eval(from, s, t), p);
+                if d < best.1 {
+                    best = (t, d);
+                }
+            }
+            let mut t = best.0;
+            for _ in 0..8 {
+                let q = sub(seg_eval(from, s, t), p);
+                let d1 = super::seg_deriv(from, s, t);
+                let h = 1e-6;
+                let d2 = scale(
+                    sub(
+                        super::seg_deriv(from, s, (t + h).min(1.0)),
+                        super::seg_deriv(from, s, (t - h).max(0.0)),
+                    ),
+                    1.0 / ((t + h).min(1.0) - (t - h).max(0.0)),
+                );
+                let f = dot(q, d1);
+                let df = dot(d1, d1) + dot(q, d2);
+                if df.abs() < 1e-18 {
+                    break;
+                }
+                let next = (t - f / df).clamp(0.0, 1.0);
+                if dist(seg_eval(from, s, next), p) > dist(seg_eval(from, s, t), p) {
+                    break;
+                }
+                t = next;
+            }
+            (t, seg_eval(from, s, t))
+        }
+    }
+}
+
+/// The segment that joins `a` (from `from`) and `b` (from `a`'s end) when the node between them goes.
+fn joined(from: Pt, a: &Seg, b: &Seg) -> Seg {
+    let mid = a.to();
+    let to = b.to();
+    match (*a, *b) {
+        (Seg::Cubic { c1, .. }, Seg::Cubic { c2, .. }) => Seg::Cubic { c1, c2, to },
+        (Seg::Arc { bulge: b1, .. }, Seg::Arc { bulge: b2, .. }) => {
+            let (g1, g2) = (arc_geom(from, mid, b1), arc_geom(mid, to, b2));
+            let sweep = g1.sweep + g2.sweep;
+            let bulge = (sweep / 4.0).tan();
+            let one_circle = dist(g1.center, g2.center) <= CIRCLE_TOL_MM
+                && (g1.radius - g2.radius).abs() <= CIRCLE_TOL_MM
+                && g1.sweep * g2.sweep > 0.0
+                && sweep.abs() < TAU
+                && bulge.abs() <= MAX_BULGE;
+            if one_circle {
+                Seg::Arc { to, bulge }
+            } else {
+                Seg::Line { to }
+            }
+        }
+        _ => Seg::Line { to },
+    }
+}
+
+/// The bulge of the arc from `a` through `m` to `b`, when the three points make one.
+fn bulge_through(a: Pt, m: Pt, b: Pt) -> Option<f64> {
+    let (ma, mb) = (sub(a, m), sub(b, m));
+    if len(ma) < 1e-9 || len(mb) < 1e-9 {
+        return None;
+    }
+    // the angle at m is π minus half the sweep; m right of a → b is a counter-clockwise arc
+    let at_m = cross(ma, mb).abs().atan2(dot(ma, mb));
+    let k = ((PI - at_m) / 2.0).tan();
+    let bulge = -cross(sub(b, a), sub(m, a)).signum() * k;
+    (bulge.is_finite() && bulge.abs() > MIN_BULGE && bulge.abs() <= MAX_BULGE).then_some(bulge)
+}
+
+impl Contour {
+    /// The point of the contour nearest `p` (`None` for a contour with no segments). On a tie the earlier segment wins.
+    pub fn nearest(&self, p: Pt) -> Option<Nearest> {
+        let mut best: Option<Nearest> = None;
+        for (i, s) in self.segs.iter().enumerate() {
+            let (t, point) = nearest_on(self.seg_from(i), s, p);
+            let d = dist(point, p);
+            if best.is_none_or(|b| d < b.dist) {
+                best = Some(Nearest {
+                    seg: i,
+                    t,
+                    point,
+                    dist: d,
+                });
+            }
+        }
+        best
+    }
+
+    /// The segment that ends at node `n` and the one that starts there (a closed contour wraps round at node 0).
+    pub fn segs_of_node(&self, n: usize) -> (Option<usize>, Option<usize>) {
+        if n >= self.node_count() {
+            return (None, None);
+        }
+        let last = self.segs.len().checked_sub(1);
+        let ending = if n == 0 {
+            last.filter(|_| self.closed)
+        } else {
+            Some(n - 1)
+        };
+        (ending, (n < self.segs.len()).then_some(n))
+    }
+
+    /// The segments that touch a node of `nodes`, in order, each once.
+    pub fn segs_at(&self, nodes: &BTreeSet<usize>) -> Vec<usize> {
+        let mut out: BTreeSet<usize> = BTreeSet::new();
+        for &n in nodes {
+            let (a, b) = self.segs_of_node(n);
+            out.extend(a);
+            out.extend(b);
+        }
+        out.into_iter().collect()
+    }
+
+    /// The handles at node `n`: the incoming one (the `c2` of the cubic ending there) and the outgoing one (the `c1` of the
+    /// cubic starting there), each with its segment.
+    pub fn handles_at(&self, n: usize) -> (Option<NodeHandle>, Option<NodeHandle>) {
+        let (a, b) = self.segs_of_node(n);
+        let inc = a.and_then(|i| match self.segs[i] {
+            Seg::Cubic { c2, .. } => Some((i, c2)),
+            _ => None,
+        });
+        let out = b.and_then(|i| match self.segs[i] {
+            Seg::Cubic { c1, .. } => Some((i, c1)),
+            _ => None,
+        });
+        (inc, out)
+    }
+
+    /// Whether node `n` is smooth: two cubics meet there with handles, off the node, pointing in opposite directions within
+    /// [`SMOOTH_TOL`].
+    pub fn is_smooth(&self, n: usize) -> bool {
+        let (Some(p), (Some((_, hi)), Some((_, ho)))) = (self.node(n), self.handles_at(n)) else {
+            return false;
+        };
+        let (a, b) = (sub(hi, p), sub(ho, p));
+        let (la, lb) = (len(a), len(b));
+        if la < super::MIN_LEN_MM || lb < super::MIN_LEN_MM {
+            return false;
+        }
+        (cross(a, b) / (la * lb)).abs() <= SMOOTH_TOL && dot(a, b) < 0.0
+    }
+
+    /// Cubic segment `i`'s handle `h` moved to `to`; when its node is smooth ([`Contour::is_smooth`]) the other handle there
+    /// turns to point the opposite way, keeping its length. A handle moved onto its node leaves the other where it is.
+    pub fn with_handle_smooth(
+        &self,
+        i: usize,
+        h: super::Handle,
+        to: Pt,
+    ) -> Result<Contour, CurveError> {
+        let mut c = self.with_handle(i, h, to)?;
+        let n = match h {
+            super::Handle::Start => i,
+            super::Handle::End => (i + 1) % self.node_count().max(1),
+        };
+        if !self.is_smooth(n) {
+            return Ok(c);
+        }
+        let p = self.node(n).ok_or(CurveError::NoSuchSeg)?;
+        let d = sub(to, p);
+        if len(d) < super::MIN_LEN_MM {
+            return Ok(c);
+        }
+        let (inc, out) = self.handles_at(n);
+        let (other_seg, other) = match h {
+            super::Handle::Start => inc,
+            super::Handle::End => out,
+        }
+        .ok_or(CurveError::NoSuchSeg)?;
+        let keep = dist(other, p);
+        let placed = add(p, scale(d, -keep / len(d)));
+        c = c.with_handle(
+            other_seg,
+            match h {
+                super::Handle::Start => super::Handle::End,
+                super::Handle::End => super::Handle::Start,
+            },
+            placed,
+        )?;
+        Ok(c)
+    }
+
+    /// The nodes of `nodes` all moved by `d` (each with its handles, as [`Contour::with_node`]).
+    pub fn with_nodes_moved(&self, nodes: &BTreeSet<usize>, d: Pt) -> Result<Contour, CurveError> {
+        let mut c = self.clone();
+        for &n in nodes {
+            let p = c.node(n).ok_or(CurveError::NoSuchSeg)?;
+            // moved one by one, a shared segment may be degenerate between two moves: checked once at the end
+            c = c.moved_unchecked(n, add(p, d));
+        }
+        c.validate()?;
+        Ok(c)
+    }
+
+    /// [`Contour::with_node`] without the check.
+    fn moved_unchecked(&self, n: usize, to: Pt) -> Contour {
+        let mut c = self.clone();
+        let Some(from) = c.node(n) else { return c };
+        let d = sub(to, from);
+        let (ending, starting) = c.segs_of_node(n);
+        if n == 0 {
+            c.start = to;
+        }
+        if let Some(i) = ending {
+            c.segs[i].set_to(to);
+            if let Seg::Cubic { c2, .. } = &mut c.segs[i] {
+                *c2 = add(*c2, d);
+            }
+        }
+        if let Some(i) = starting {
+            if let Seg::Cubic { c1, .. } = &mut c.segs[i] {
+                *c1 = add(*c1, d);
+            }
+        }
+        c
+    }
+
+    /// The contour without the nodes of `nodes` (see the module doc for how the segments on either side are joined).
+    /// Refused when fewer than two nodes would be left, or a closed contour would enclose no area; all or nothing.
+    pub fn without_nodes(&self, nodes: &BTreeSet<usize>) -> Result<Contour, CurveError> {
+        if nodes.iter().any(|&n| n >= self.node_count()) {
+            return Err(CurveError::NoSuchSeg);
+        }
+        if self.node_count().saturating_sub(nodes.len()) < 2 {
+            return Err(CurveError::TooFewNodes);
+        }
+        let mut c = self.clone();
+        // from the last, so the indices of those still to go stay put (node 0 of a closed contour goes last)
+        for &n in nodes.iter().rev() {
+            c = c.without_node(n);
+        }
+        c.validate()?;
+        if c.closed && c.signed_area().abs() < MIN_AREA_MM2 {
+            return Err(CurveError::NoArea);
+        }
+        Ok(c)
+    }
+
+    /// One node gone (unchecked; the contour has at least three nodes, or two and it is open).
+    fn without_node(&self, n: usize) -> Contour {
+        let mut c = self.clone();
+        let last = c.segs.len() - 1;
+        if !c.closed {
+            if n == 0 {
+                c.start = c.segs[0].to();
+                c.segs.remove(0);
+            } else if n == c.segs.len() {
+                c.segs.pop();
+            } else {
+                let j = joined(c.seg_from(n - 1), &c.segs[n - 1], &c.segs[n]);
+                c.segs[n - 1] = j;
+                c.segs.remove(n);
+            }
+            return c;
+        }
+        if n == 0 {
+            // the last segment and the first join; the contour now starts at node 1
+            let j = joined(c.seg_from(last), &c.segs[last], &c.segs[0]);
+            c.start = c.segs[0].to();
+            c.segs[last] = j;
+            c.segs.remove(0);
+        } else {
+            let j = joined(c.seg_from(n - 1), &c.segs[n - 1], &c.segs[n]);
+            c.segs[n - 1] = j;
+            c.segs.remove(n);
+        }
+        c
+    }
+
+    /// The segments touching a node of `nodes` changed to `kind` ([`SegType`]), and where each old node went (an arc that
+    /// becomes several cubics adds nodes). `tol_mm` bounds an arc's cubics. Refused, changing nothing, when a result is
+    /// not valid or a closed contour would enclose no area.
+    pub fn with_seg_kinds(
+        &self,
+        nodes: &BTreeSet<usize>,
+        kind: SegType,
+        tol_mm: f64,
+    ) -> Result<(Contour, Remap), CurveError> {
+        let mut c = self.clone();
+        let mut added = vec![0usize; self.segs.len()];
+        for i in self.segs_at(nodes).into_iter().rev() {
+            let from = self.seg_from(i);
+            let seg = self.segs[i];
+            let to = seg.to();
+            let pieces: Vec<Seg> = match (kind, seg) {
+                (SegType::Line, _) => vec![Seg::Line { to }],
+                (SegType::Arc, Seg::Arc { .. }) | (SegType::Cubic, Seg::Cubic { .. }) => vec![seg],
+                (SegType::Arc, _) => {
+                    let mid = seg_eval(from, &seg, 0.5);
+                    let bulge = bulge_through(from, mid, to).unwrap_or((PI / 8.0).tan());
+                    vec![Seg::Arc { to, bulge }]
+                }
+                (SegType::Cubic, Seg::Line { .. }) => {
+                    let d = sub(to, from);
+                    vec![Seg::Cubic {
+                        c1: add(from, scale(d, 1.0 / 3.0)),
+                        c2: add(from, scale(d, 2.0 / 3.0)),
+                        to,
+                    }]
+                }
+                (SegType::Cubic, Seg::Arc { bulge, .. }) => {
+                    super::arc_to_cubics(from, to, bulge, tol_mm)?.0
+                }
+            };
+            added[i] = pieces.len() - 1;
+            c.segs.splice(i..=i, pieces);
+        }
+        c.validate()?;
+        if c.closed && c.signed_area().abs() < MIN_AREA_MM2 {
+            return Err(CurveError::NoArea);
+        }
+        // a node after segment j moves up by the nodes added in segments before it
+        let mut shift = 0;
+        let mut map = Vec::with_capacity(self.node_count());
+        for k in 0..self.node_count() {
+            map.push(k + shift);
+            shift += added.get(k).copied().unwrap_or(0);
+        }
+        Ok((c, Remap { nodes: map }))
+    }
+
+    /// Arc segment `i` with radius `r` (mm): the same ends, turning the same way, and still the short or the long way round.
+    /// Refused for another kind of segment ([`CurveError::NoSuchSeg`]) or a radius under half the chord
+    /// ([`CurveError::RadiusTooSmall`]).
+    pub fn with_arc_radius(&self, i: usize, r: f64) -> Result<Contour, CurveError> {
+        let Some(&Seg::Arc { to, bulge }) = self.segs.get(i) else {
+            return Err(CurveError::NoSuchSeg);
+        };
+        let chord = dist(self.seg_from(i), to);
+        if !r.is_finite() || r < chord / 2.0 {
+            return Err(CurveError::RadiusTooSmall);
+        }
+        let minor = 2.0 * (chord / (2.0 * r)).min(1.0).asin();
+        let sweep = if bulge.abs() <= 1.0 {
+            minor
+        } else {
+            TAU - minor
+        };
+        let mut c = self.clone();
+        c.segs[i] = Seg::Arc {
+            to,
+            bulge: bulge.signum() * (sweep / 4.0).tan(),
+        };
+        c.validate()?;
+        Ok(c)
+    }
+}

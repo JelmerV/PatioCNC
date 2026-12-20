@@ -34,7 +34,7 @@ impl Rig {
         contour_of(&self.app.doc, l[0].id).expect("a curve").clone()
     }
     /// A press at `a`, a drag to `b` and the release there, with `mods` held throughout.
-    fn drag_with(&mut self, a: Pos2, b: Pos2, mods: Modifiers) {
+    pub(super) fn drag_with(&mut self, a: Pos2, b: Pos2, mods: Modifiers) {
         self.frame(vec![Event::PointerMoved(a), Event::ModifiersChanged(mods)]);
         self.frame(vec![Event::PointerButton {
             pos: a,
@@ -193,6 +193,23 @@ fn c_or_a_click_on_the_first_node_closes_and_a_double_or_right_click_ends_open()
         1,
         "the right-click ends the path where it is"
     );
+}
+
+/// A drag from the first node of two corners does what a click there does (#255 review): the closed shape would have no
+/// area, so it places a node (smooth, by the drag) instead of closing the two corners into a lens.
+#[test]
+fn a_drag_from_the_first_of_two_corners_places_a_node_as_a_click_would() {
+    let mut r = Rig::path();
+    r.click(at(10.0, 10.0));
+    r.click(at(40.0, 10.0));
+    r.drag_with(at(10.0, 10.0), at(10.0, 0.0), Modifiers::NONE);
+    assert!(r.app.doc.data().loops.is_empty(), "nothing closed");
+    let nodes = &r.app.canvas.pen.nodes;
+    assert_eq!(nodes.len(), 3, "a third node, on the first");
+    assert!(near(nodes[2].p, [10.0, 10.0]) && nodes[2].handle_out().is_some());
+    r.key(Key::Enter);
+    let c = r.drawn();
+    assert!(!c.closed && c.segs.len() == 2);
 }
 
 #[test]

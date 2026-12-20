@@ -4,6 +4,7 @@ use patiocnc_core::ids::ObjectId;
 use patiocnc_core::shapes;
 use patiocnc_core::{Output, ProjectData, Units};
 pub mod actions;
+mod curve_edit;
 pub mod doc_memos;
 pub use doc_memos::DocMemos;
 pub use patiocnc_core::document::{Changed, Document};
@@ -112,6 +113,22 @@ pub enum NodeDrag {
     },
     Box {
         start: [f64; 2],
+    },
+    /// Moving the selected nodes of a curve: `base` is where the grabbed node was, `from` the contour when the drag began
+    /// (each frame is made from it, so the preview is the contour that commits).
+    Curve {
+        start: [f64; 2],
+        base: [f64; 2],
+        from: patiocnc_core::curve::Contour,
+    },
+    /// Moving handle `h` of cubic segment `seg` of a curve: `base` is where the handle was, `from` the contour when the drag
+    /// began.
+    CurveHandle {
+        start: [f64; 2],
+        base: [f64; 2],
+        seg: usize,
+        h: patiocnc_core::curve::Handle,
+        from: patiocnc_core::curve::Contour,
     },
 }
 

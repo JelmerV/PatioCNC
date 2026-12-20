@@ -51,15 +51,15 @@ pub(super) fn enter_node_edit(app: &mut App, id: ObjectId) {
     if shapes::is_point(l) {
         return;
     }
-    let linked = patiocnc_core::why::reshape(app.doc.data(), l);
-    if app.loop_locked(id) || linked.is_some() {
+    // locked drawings and linked results can't be reshaped: the message bar says why
+    let why = patiocnc_core::why::reshape(app.doc.data(), l)
+        .or_else(|| app.loop_locked(id).then_some(patiocnc_core::why::LOCKED));
+    if let Some(why) = why {
         app.canvas.mode = Mode::Select;
         app.canvas.node_edit = None;
-        if let Some(why) = linked {
-            app.say(crate::app::Level::Info, patiocnc_core::i18n::tr(why).into());
-        }
+        app.say(crate::app::Level::Info, patiocnc_core::i18n::tr(why).into());
         return;
-    } // locked drawings and linked results can't be reshaped
+    }
     app.canvas.mode = Mode::Node;
     app.canvas.poly.clear();
     app.canvas.node_edit = Some(id);

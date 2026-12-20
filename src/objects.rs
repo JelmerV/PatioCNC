@@ -152,7 +152,12 @@ pub fn curve_makeup(c: &crate::curve::Contour) -> String {
 /// Typed geometry kind of a single shape.
 pub fn shape_row_kind(l: &LoopData) -> RowKind {
     if l.is_native() {
-        RowKind::Curve
+        // the Circle tool's exact circle is a circle, as a drawn one is
+        if crate::shapes::is_circle(l) {
+            RowKind::Circle
+        } else {
+            RowKind::Curve
+        }
     } else if l.pt.is_some() {
         RowKind::Point
     } else if l.cr.is_some() {

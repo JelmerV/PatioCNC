@@ -130,7 +130,7 @@ fn curve_dialog(ctx: &egui::Context, app: &mut App) {
         if crate::csd::dialog_header_help(ui, tr("Edit curve"), true, |ui| {
             ui.label(tr("Drag a node to move it, with its handles. Click a node to select it (Shift-click, or drag a box, for several) and use the arrow keys to nudge them, Delete to remove them."));
             ui.add_space(4.0);
-            ui.label(tr("The handles of the selected nodes show: drag one to bend the curve. At a smooth node the other handle turns with it."));
+            ui.label(tr("The handles of the selected nodes show: drag one to bend the curve. At a smooth node the other handle turns with it; Make corner lets the next drag move one handle alone, Make smooth lines both up again."));
             ui.add_space(4.0);
             ui.label(tr("Click on a segment to add a node there."));
         }) { close = true; }
@@ -176,6 +176,11 @@ fn curve_dialog(ctx: &egui::Context, app: &mut App) {
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 for (a, label) in [(ActionId::CurveLines, tr("Lines")), (ActionId::CurveArcs, tr("Arcs")), (ActionId::CurveCubics, tr("Curves"))] {
+                    app.action_button(ui, a, egui::Button::new(label));
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (a, label) in [(ActionId::CurveCorner, tr("Make corner")), (ActionId::CurveSmooth, tr("Make smooth"))] {
                     app.action_button(ui, a, egui::Button::new(label));
                 }
             });

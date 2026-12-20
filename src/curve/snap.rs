@@ -32,6 +32,37 @@ pub struct SnapPoint {
 
 /// Two centres closer than this (mm) are one (the arcs of one circle).
 const SAME_MM: f64 = 1e-6;
+
+/// The centres kept so far, each once: a centre within [`SAME_MM`] of one kept is the same. Looked up in a grid of cells
+/// [`SAME_MM`] wide (the cell and its eight neighbours), so keeping `n` centres costs about `n`, not `n²`, however many are
+/// in reach (review of #257: a dense contour of arcs at extreme zoom-out took 0.6 s a query).
+#[derive(Default)]
+struct Centres {
+    kept: Vec<Pt>,
+    cells: std::collections::HashMap<(i64, i64), Vec<usize>>,
+}
+
+impl Centres {
+    fn cell(p: Pt) -> (i64, i64) {
+        (
+            (p[0] / SAME_MM).floor() as i64,
+            (p[1] / SAME_MM).floor() as i64,
+        )
+    }
+    /// Keeps `p` unless a centre within [`SAME_MM`] is kept already.
+    fn insert(&mut self, p: Pt) {
+        let (x, y) = Self::cell(p);
+        let seen = (x - 1..=x + 1)
+            .flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j)))
+            .filter_map(|k| self.cells.get(&k))
+            .flatten()
+            .any(|&i| dist(self.kept[i], p) < SAME_MM);
+        if !seen {
+            self.cells.entry((x, y)).or_default().push(self.kept.len());
+            self.kept.push(p);
+        }
+    }
+}
 /// How many chords a cubic's half length is found on.
 const CHORDS: usize = 256;
 
@@ -75,7 +106,7 @@ impl Contour {
                 kind: SnapKind::Node,
             })
             .collect();
-        let mut centres: Vec<Pt> = Vec::new();
+        let mut centres = Centres::default();
         for (i, s) in self.segs.iter().enumerate() {
             let from = self.seg_from(i);
             let mid = match *s {
@@ -98,10 +129,9 @@ impl Contour {
             });
             if let Seg::Arc { to, bulge } = *s {
                 let g = arc_geom(from, to, bulge);
-                // only a centre within reach is kept, before the duplicate check: a contour of many arcs on their own
-                // circles would otherwise cost the square of their number on every frame (review of #257)
-                if dist(g.center, p) <= r && !centres.iter().any(|&c| dist(c, g.center) < SAME_MM) {
-                    centres.push(g.center);
+                // only a centre within reach is kept (review of #257), each once
+                if dist(g.center, p) <= r {
+                    centres.insert(g.center);
                 }
                 // the quadrant angles strictly inside the sweep, in the arc's direction
                 let mut quads: Vec<(f64, Pt)> = (0..4)
@@ -131,12 +161,9 @@ impl Contour {
         }
         if self.closed && !self.segs.is_empty() {
             let b = self.bounds();
-            let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-            if !centres.iter().any(|&k| dist(k, c) < SAME_MM) {
-                centres.push(c);
-            }
+            centres.insert([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
         }
-        out.extend(centres.into_iter().map(|p| SnapPoint {
+        out.extend(centres.kept.into_iter().map(|p| SnapPoint {
             p,
             kind: SnapKind::Centre,
         }));

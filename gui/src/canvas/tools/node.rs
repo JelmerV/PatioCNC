@@ -64,6 +64,7 @@ pub(super) const SESSION: Session = Session {
 
 fn end(app: &mut App) {
     app.canvas.node_edit = None;
+    app.canvas.node_corners.clear();
     app.canvas.node_drag = NodeDrag::None;
 }
 
@@ -78,7 +79,14 @@ fn edited(app: &App) -> Option<(patiocnc_core::ids::ObjectId, Vec<[f64; 2]>)> {
 fn begin(app: &mut App) {
     if let Some((_, c)) = app.edited_curve() {
         let n = c.node_count();
+        // a released node that is not smooth any more (its handle was dragged alone, or an undo) is a corner: let go
+        let smooth: std::collections::BTreeSet<usize> =
+            (0..n).filter(|&k| c.is_smooth(k)).collect();
         app.canvas.node_sel.retain(|&i| i < n);
+        // (not during a handle drag, so that Esc gives back a released node as it was)
+        if !matches!(app.canvas.node_drag, NodeDrag::CurveHandle { .. }) {
+            app.canvas.node_corners.retain(|k| smooth.contains(k));
+        }
         return;
     }
     match edited(app) {

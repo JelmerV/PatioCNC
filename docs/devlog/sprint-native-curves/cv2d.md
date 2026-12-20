@@ -252,11 +252,154 @@ tool's icon, and the inspector's "Curve 1" over "Curve (2 lines, 1 arc, 1 curve)
   so it is always a true bound (`fmt_fine_len`, moved next to its one user to keep `widgets.rs` within its size).
 - `docs/testing.md` was at its size limit: the screenshot sections moved to [screenshots](../../screenshots.md), and the
   test that every `PATIOCNC_*` switch is documented reads both pages.
+- `Contour::snap_points` (no reach) measures every cubic; its doc now says so and points per-frame callers at
+  `snap_points_near`.
 - Left as it is: the conversion message says "arcs" for one arc too (the command does not count them).
+- Cycle 2: dropping duplicate centres among those within reach was still quadratic (about 0.6 s a query zoomed far out
+  over a dense contour of arcs). Fixed in increment 4 with a grid of cells (see below).
 
 ## Left for increment 4
 
 - Arc segments while drawing in the Path tool; typed values in the Path tool.
 - Native circles from the Circle tool.
-- Breaking or making a smooth node (a stored node mode or a modifier).
+- Breaking or making a smooth node: by the maintainer's decision of 20 December 2026, Make corner and Make smooth
+  actions, geometry-derived (no stored node mode, no modifier).
 - Snapping to a curve's nodes while its own nodes are dragged (the edited shape is skipped, as for points).
+
+# Increment 4: native circles, Make corner and Make smooth, Path arcs, the #257 cycle 2 items
+
+The last increment of CV2d. The maintainer's decisions of 20 December 2026 ([Recorded
+decisions](../../plans/native-curves.md#recorded-decisions)): the Circle tool draws native circles now, and smooth and
+corner nodes get two geometry-derived actions.
+
+## What was built
+
+- **Native circles.** `Contour::circle_of(c, r)` is the exact circle of two half arcs (bulge 1 each, from the point at
+  0°), the form `Contour::circle` reads back; `commands::curves::add_circle` adds it as one undo step ("Add circle").
+  The Circle tool, a typed circle, and an ellipse in a square box (Shift, or typed) all go through `App::add_circle`; the
+  preview is `shapes::circle_shape`, the same contour lowered. No `cr` hint is written; legacy circles keep theirs.
+- **Every reader of a drawn circle.** `shapes::is_circle` (the `cr` mark, or a native shape whose contour is a circle) is
+  now used by `corner_count`, `round_corners_at` (Fillet, Chamfer, Corners say "needs corners") and Clean up's `plain`
+  (Simplify leaves circles alone). The object list and inspector call it "Circle (2 arcs)" with the circle icon.
+  `toolpath::input` already took a native circle as a hole (CV3a): Drill drills its centre and Bore cuts it, checked from
+  the GUI. Object snap goes through `curve::snap` (centre, the nodes at 0° and 180°, the quadrant points at 90° and 270°).
+  Scaling uses `transform_native` (a uniform scale keeps the circle; a non-uniform one makes bounded cubics, as for every
+  native shape). DXF and SVG import still write legacy circles unless curves are kept; `linked.rs` compares points of
+  linked results only. `shapes::bbox` now unions the lowered points with the contour's exact bounds, because the 0.005 mm
+  lowering put a circle's top 0.005 mm low and the inspector showed 39.995.
+- **Make corner and Make smooth.** Core `Contour::with_node_smooth(n)` lines the two handles at node `n` up through the
+  node, each keeping its length: two cubics take the bisector of their handle directions (one handle on its node: the
+  other's direction; both: the chord between the neighbours), a line or an arc on one side gives its tangent, and a
+  handle on its node gets a third of its segment. It refuses an end node, a node with no cubic and a node with no
+  direction (`EndNode`, `NoHandle`, `NoDirection`). `why::curve_make_smooth` and `why::curve_make_corner` give the
+  greyed-out reasons. In the GUI, `CanvasState::node_corners` holds the released nodes: a handle drag at one moves the
+  handle alone (`with_handle`), else as before (`with_handle_smooth`). The set follows split, segment kinds and reverse,
+  empties on Delete, undo and redo (#258 review), keeps only smooth nodes when a drag begins, and empties when the
+  session ends. Make smooth is one undo step
+  over the eligible selected nodes. Both actions are in the Edit curve window, Modify → Curve and the palette; released
+  nodes are drawn as squares.
+- **Path arcs.** `curve::pen::Node` gains `via`: a node placed with a through-point makes an arc from the node before
+  (`nodes::bulge_through`), or a line if the three points are in a line. In the tool, O arms an arc for the next segment:
+  the first click places the through-point (a ring), the second click or press-drag the end; O again cancels it. An arc
+  can close the path (C or a click on the first node) and its end can take a handle. The hint changes with the state.
+- **Typed values in the Path tool.** The Line tool's panel (X and Y, then length and angle) now drives the Path tool:
+  each Enter places a corner through `PenInput::place`, the same path a click takes; the preview is `pen::with_live`.
+- **#257 cycle 2.** `snap_points_near` keeps each centre once through a grid of cells of the merge distance (the cell
+  and its eight neighbours), so dropping duplicates is linear; the `many_arcs` test went to 50 000 arcs (0.25 s guard)
+  and a new test puts 50 000 distinct centres in reach (0.5 s guard; the quadratic code fails it). `scripts/shot.sh` and
+  the development guide point at `docs/screenshots.md`; the scenes test is now `every_scene_switch_is_documented`.
+
+## Decisions to revisit
+
+- **O, not A, arms an arc:** plain A is Arrange (the action list takes plain letters first). Arc mode lasts one segment,
+  and the arc ignores the handle of the node before it, so a smooth node followed by an arc can make a kink.
+- **The exact box for every native shape** (not only circles): object list sizes, fits and the inspector agree with the
+  curve. CAM reads the box too (#258 review): Drill on a native shape that is not a circle drills its box centre,
+  and an array of native shapes takes its pitch and mirror centre from the boxes, so both move by up to the lowering
+  error (0.005 mm at the default accuracy) against the lowered box. Toolpaths still follow the curve itself.
+- **Make smooth on several nodes** smooths the eligible ones and passes over the others without a message; the button is
+  greyed out only when none is eligible.
+- **A released node is drawn as a square** before its handle is dragged, so it looks like a corner already.
+- **No diameter field:** the inspector's width and height are the circle's diameter, exact.
+- **Esc still drops the whole path**, arc included.
+
+## Tests
+
+- Core: `curve::tests::a_circle_of_two_half_arcs_reads_back_as_its_circle`;
+  `commands::tests::curve_commands::an_added_circle_is_an_exact_native_circle_in_one_step`;
+  `shapes::ops::tests::a_native_circle_is_a_circle_with_its_own_box`; `objects::tests::a_native_circle_is_a_circle` and
+  `a_makeup_of_three_kinds_lists_each_with_its_count` ("2 lines, 1 arc, 1 curve"); `curve::tests::nodes` (2):
+  `make_smooth_aligns_the_handles_and_keeps_their_lengths`, `make_smooth_is_refused_where_it_is_not_defined`;
+  `why::tests::make_smooth_and_make_corner_say_why_not`; `curve::tests::snap` (2 new, 1 raised):
+  `many_centres_in_reach_are_kept_once_in_linear_time`, `a_drawn_circle_offers_its_centre_and_four_quadrant_points`;
+  `curve::pen::tests::a_through_point_makes_a_three_point_arc`, and arc nodes in the preview-equals-commit test.
+- `canvas::tools::tests::circle` (6): a drag draws an exact native circle, selected, in one undo step; the preview is the
+  circle made, and a square ellipse is one too; a typed circle is native; Drill and Bore take it as a hole; its box is
+  exact (20 × 20 for a radius of 10) and a new size from the width and height fields keeps it an exact native circle; it saves as version 3 with `cv` and opens the
+  same.
+- `canvas::tools::tests::corners` (4): Make corner then a handle drag moves one handle alone (one step, the other handle
+  unmoved); a released node stays released through Esc and not past its session; undo and redo let released nodes go;
+  Make smooth lines the handles up in
+  one step, and its greyed-out reasons.
+- `canvas::tools::tests::path_arcs` (3): O and two clicks make a three-point arc, and the next segment is a line; an arc
+  closes the path and its end takes a handle; typed lengths and angles place the nodes.
+- `tests/data/usage/actions.txt` gains `CurveCorner` and `CurveSmooth`. No golden file or CAM snapshot changed.
+
+## Screenshots
+
+Light and dark at 1920 × 985 and at 1354 × 640, on a version 3 project with a native circle under an outside profile
+and a closed curve of two cubics and a line:
+
+- The circle selected: "Circle 1" with the circle icon in the object list, the inspector's "Circle (2 arcs) · Layer 1"
+  with width and height 40, the profile ring around it.
+- `PATIOCNC_NODE_EDIT=1` on the curve: the Edit curve window with the new row "Make corner", "Make smooth" (both
+  enabled: node 0 is a corner, node 1 smooth), node 0 square and node 1 round with its two handles in line.
+- `PATIOCNC_PATH=40,130,40,130,90,130,90,130;115,155` with the pointer at (140, 130): a line, then the arc through its
+  ring to the pointer with "78.54 mm", and the arc hint in the status bar, whole at 1354 × 640.
+
+At 1354 × 640 the Edit curve window covers the left of the drawing, as before.
+
+## Review of #258
+
+A fresh read-only review approved with two non-blocking findings, both fixed in cycle 1:
+
+- The exact box reaches CAM (Drill's centre for a native shape that is not a circle, an array's pitch and mirror
+  centre); "Decisions to revisit" said CAM still read the lowered points. Corrected there.
+- The released set was not renumbered by undo or redo, so another smooth node could inherit a release. Undo and redo
+  now let released nodes go (`App::step`), with a test; the "What was built" line also says Delete empties the set.
+
+Left as nits: Make smooth stays enabled on an aligned node beside a line or arc (running it again is harmless); Italian
+has no text yet for the new actions and arc hints (English shows); O before the first node does nothing although the
+hint shows it; a double click right after the through-point makes a line; the two timing guards (0.25 s, 0.5 s) could
+flake on a loaded runner.
+
+# CV2d status against its contract
+
+[Acceptance](../../plans/native-curves-work.md#cv2d--curve-authoring-and-editing-interaction), item by item:
+
+- [x] **Create a mixed open and closed shape:** Path tool, increment 1 (`tests::path`: lines, cubics, open by Enter,
+  double click, right-click, closed by C, a click or a drag on the first node), and arcs in increment 4
+  (`tests::path_arcs`).
+- [x] **Exact line, arc and cubic edits:** increment 2 (`curve::tests::nodes`, `tests::nodes`: node and handle drags,
+  split, delete, segment kinds, arc radius, reverse, open and close, all on the stored segments), smooth and corner in
+  increment 4 (`tests::corners`).
+- [x] **Click-drag and modifier tests:** `tests::path` (press-drag, Shift to eight directions, Alt off the grid),
+  `tests::nodes` (Shift on a handle), `tests::circle`.
+- [x] **Same preview and commit:** `pen::tests` for every node kind including arcs, `tests::path`, `tests::nodes` (the
+  drawing during a drag is the curve kept), `tests::circle`.
+- [x] **Keyboard, undo and cancel:** Enter, C, O, Delete and the arrows; one undo step per gesture; Esc in the Path tool and
+  during a drag (`tests::path`, `tests::nodes`, `tests::corners`).
+- [x] **Locks:** a locked curve is refused with the reason (`tests::nodes`); a linked one takes the same check.
+- [x] **Light, dark and smallest-width screenshots:** each increment's Screenshots section.
+- [x] **A native fixture saves and reopens:** drawn paths, edited curves and drawn circles save as version 3 with `cv`
+  and open identical (`tests::path`, `tests::nodes`, `tests::circle`).
+- [x] **Legacy goldens unchanged:** no file under `tests/golden` or `tests/data` changed in CV2d except the usage list
+  of actions.
+
+Open after CV2d:
+
+- Snapping to a curve's own nodes while they are dragged (the edited shape is skipped, as for points).
+- A refit, rather than keeping the outer handles, when the node between two cubics is deleted.
+- A handle's length and angle typed; a diameter field for circles.
+- A tangent-arc gesture (an arc that continues the segment before it) and an arc that respects a smooth node's handle.
+- Typed values for a smooth node's handle in the Path tool (typed values place corners only).

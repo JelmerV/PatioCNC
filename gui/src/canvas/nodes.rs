@@ -28,6 +28,7 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
     app.canvas.pen.clear();
     app.canvas.tab_edit = None;
     app.canvas.node_edit = None;
+    app.canvas.node_corners.clear();
     app.canvas.node_drag = NodeDrag::None;
     // the drawing tools start from a clean slate: nothing stays selected behind the new shape
     if super::tools::of(m).clears_selection {
@@ -64,6 +65,7 @@ pub(super) fn enter_node_edit(app: &mut App, id: ObjectId) {
     app.canvas.poly.clear();
     app.canvas.node_edit = Some(id);
     app.canvas.node_sel.clear();
+    app.canvas.node_corners.clear();
     app.canvas.node_drag = NodeDrag::None;
     app.canvas.tab_edit = None;
     app.doc.sel_mut().clear();

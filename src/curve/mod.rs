@@ -132,6 +132,12 @@ pub enum CurveError {
     NoArea,
     /// An arc radius under half the arc's chord.
     RadiusTooSmall,
+    /// Make smooth: the node is an end of an open contour (it has one side).
+    EndNode,
+    /// Make smooth: no cubic meets at the node (lines and arcs have no handle to align).
+    NoHandle,
+    /// Make smooth: the direction through the node is not defined (its neighbours and handles all lie on it).
+    NoDirection,
 }
 
 impl std::fmt::Display for CurveError {
@@ -171,6 +177,9 @@ impl std::fmt::Display for CurveError {
                 f,
                 "the radius is less than half the distance between the arc's ends"
             ),
+            CurveError::EndNode => write!(f, "an end of an open curve has one side"),
+            CurveError::NoHandle => write!(f, "no curve segment meets at the node"),
+            CurveError::NoDirection => write!(f, "the direction through the node is not defined"),
         }
     }
 }
@@ -380,6 +389,21 @@ impl Contour {
         None
     }
 
+    /// The exact circle of centre `c` and radius `r` (mm): two half arcs turning counter-clockwise from the point on its
+    /// right, closed, the form [`Contour::circle`] reads back as `(c, r)` (what the Circle tool draws, native curves
+    /// CV2d increment 4). Validated: a radius under [`MIN_LEN_MM`] or out of range is refused.
+    pub fn circle_of(c: Pt, r: f64) -> Result<Contour, CurveError> {
+        if !(r.is_finite() && r >= MIN_LEN_MM) {
+            return Err(CurveError::Degenerate { seg: 0 });
+        }
+        let k = Contour::new([c[0] + r, c[1]])
+            .arc([c[0] - r, c[1]], 1.0)
+            .arc([c[0] + r, c[1]], 1.0)
+            .close()?;
+        k.validate()?;
+        Ok(k)
+    }
+
     /// The circle a closed contour draws: centre and radius, when every segment is an arc of one
     /// circle turning one way once round. Arcs count as one circle when their centres and radii
     /// agree within [`CIRCLE_TOL_MM`], so a circle written with rounded bulges (0.414214) is one;
@@ -491,7 +515,7 @@ pub(crate) fn lerp(a: Pt, b: Pt, t: f64) -> Pt {
 fn mid(a: Pt, b: Pt) -> Pt {
     lerp(a, b, 0.5)
 }
-fn unit(a: Pt) -> Pt {
+pub(crate) fn unit(a: Pt) -> Pt {
     let l = len(a);
     [a[0] / l, a[1] / l]
 }

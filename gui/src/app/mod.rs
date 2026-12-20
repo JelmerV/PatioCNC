@@ -129,6 +129,8 @@ pub enum NodeDrag {
         seg: usize,
         h: patiocnc_core::curve::Handle,
         from: patiocnc_core::curve::Contour,
+        /// The node was released by Make corner: this handle moves alone.
+        alone: bool,
     },
 }
 

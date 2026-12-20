@@ -268,6 +268,8 @@ impl App {
         } else {
             patiocnc_core::usage::Event::Redo
         });
+        // released nodes are numbered on the curve before the step: let them go rather than release another node
+        self.canvas.node_corners.clear();
         self.doc.sel_mut().retain(|id| !group_selected.contains(id));
         self.after_history(&c);
         let d = self.doc.data();
@@ -671,8 +673,27 @@ impl App {
     /// Adds a native curve shape drawn on the canvas (the Path tool) as one undo step, on the layer new shapes go on and
     /// selected, and hands control back to Select. A refused edit (past the points a file can be opened with) is said.
     pub fn add_contour(&mut self, c: patiocnc_core::curve::Contour) {
-        use patiocnc_core::commands::curves::{add_contour, CurveCommandError};
-        match add_contour(&mut self.doc, c) {
+        let r = patiocnc_core::commands::curves::add_contour(&mut self.doc, c);
+        self.added_curve(r);
+    }
+
+    /// Adds the exact circle of centre `c` and radius `r` that the Circle tool drew (a native shape, native curves CV2d
+    /// increment 4), as [`App::add_contour`] adds a path: one undo step, selected, back to Select.
+    pub fn add_circle(&mut self, c: [f64; 2], r: f64) {
+        let r = patiocnc_core::commands::curves::add_circle(&mut self.doc, c, r);
+        self.added_curve(r);
+        self.canvas.poly.clear();
+    }
+
+    fn added_curve(
+        &mut self,
+        r: Result<
+            patiocnc_core::commands::Outcome<ObjectId>,
+            patiocnc_core::commands::curves::CurveCommandError,
+        >,
+    ) {
+        use patiocnc_core::commands::curves::CurveCommandError;
+        match r {
             Ok(o) => {
                 self.command(Ok(o));
             }

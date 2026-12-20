@@ -953,5 +953,8 @@ fn select_clicks_pick_turn_add_and_clear_and_the_pointer_shows_what_a_press_take
     assert_eq!(r.app.canvas.mode, Mode::Node);
 }
 
+mod circle;
+mod corners;
 mod nodes;
 mod path;
+mod path_arcs;

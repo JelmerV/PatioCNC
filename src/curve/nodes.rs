@@ -6,6 +6,8 @@
 //! - **Smooth or corner** is read from the geometry, never stored: a node is smooth when the handles of the two cubics that
 //!   meet there point in opposite directions within [`SMOOTH_TOL`] ([`Contour::is_smooth`]). Dragging one handle of a smooth
 //!   node turns the other with it, keeping that one's length ([`Contour::with_handle_smooth`]); a corner's other handle stays.
+//!   Make smooth aligns a node's handles ([`Contour::with_node_smooth`]); Make corner is the GUI's session state, after which
+//!   one handle drag moves that handle alone (`Contour::with_handle`), as the maintainer decided on 20 December 2026.
 //! - **Deleting** a node joins the segments on either side into one ([`Contour::without_nodes`]): two cubics become one
 //!   cubic with the outer handles, two arcs of one circle turning the same way become that arc, anything else a line. An open
 //!   contour's end node takes its segment with it. A contour keeps two nodes, and a closed one an area
@@ -157,7 +159,7 @@ fn joined(from: Pt, a: &Seg, b: &Seg) -> Seg {
 }
 
 /// The bulge of the arc from `a` through `m` to `b`, when the three points make one.
-fn bulge_through(a: Pt, m: Pt, b: Pt) -> Option<f64> {
+pub(super) fn bulge_through(a: Pt, m: Pt, b: Pt) -> Option<f64> {
     let (ma, mb) = (sub(a, m), sub(b, m));
     if len(ma) < 1e-9 || len(mb) < 1e-9 {
         return None;
@@ -302,6 +304,75 @@ impl Contour {
             },
             placed,
         )?;
+        Ok(c)
+    }
+
+    /// Node `n` made smooth ("Make smooth"): its two handles collinear through the node, each keeping its own length. With
+    /// a cubic on both sides the direction halves the angle between the outgoing handle and the incoming one turned round; a
+    /// handle on its node takes a third of its segment's chord as its length and the other handle's direction (with both on
+    /// the node, the direction from the node before to the node after). With a line or an arc on one side, the cubic's
+    /// handle follows that segment's tangent, so the curve leaves it without a kink. A node that is smooth already comes
+    /// back aligned exactly. Refused for an end of an open contour ([`CurveError::EndNode`]), a node with no cubic at it
+    /// ([`CurveError::NoHandle`]) and a node whose direction is not defined ([`CurveError::NoDirection`]).
+    pub fn with_node_smooth(&self, n: usize) -> Result<Contour, CurveError> {
+        let p = self.node(n).ok_or(CurveError::NoSuchSeg)?;
+        let (Some(a), Some(b)) = self.segs_of_node(n) else {
+            return Err(CurveError::EndNode);
+        };
+        let (prev, next) = (self.seg_from(a), self.segs[b].to());
+        let (inc, out) = self.handles_at(n);
+        if inc.is_none() && out.is_none() {
+            return Err(CurveError::NoHandle);
+        }
+        let usable = |h: Option<NodeHandle>| {
+            h.map(|(_, q)| sub(q, p))
+                .filter(|v| len(*v) >= super::MIN_LEN_MM)
+        };
+        let (ui, uo) = (usable(inc), usable(out));
+        let dir = match (inc, out) {
+            // a line or an arc on one side: its tangent at the node
+            (None, _) => self.tangent(a, 1.0),
+            (_, None) => self.tangent(b, 0.0),
+            _ => {
+                let both = match (ui, uo) {
+                    (Some(i), Some(o)) => {
+                        let v = sub(super::unit(o), super::unit(i));
+                        (len(v) > 1e-9).then_some(v)
+                    }
+                    (None, Some(o)) => Some(o),
+                    (Some(i), None) => Some(scale(i, -1.0)),
+                    (None, None) => None,
+                };
+                both.or_else(|| {
+                    let v = sub(next, prev);
+                    (len(v) >= super::MIN_LEN_MM).then_some(v)
+                })
+                .map(super::unit)
+            }
+        }
+        .ok_or(CurveError::NoDirection)?;
+        let mut c = self.clone();
+        if let Some((i, q)) = inc {
+            let l = if len(sub(q, p)) >= super::MIN_LEN_MM {
+                dist(q, p)
+            } else {
+                dist(prev, p) / 3.0
+            };
+            if let Seg::Cubic { c2, .. } = &mut c.segs[i] {
+                *c2 = add(p, scale(dir, -l));
+            }
+        }
+        if let Some((i, q)) = out {
+            let l = if len(sub(q, p)) >= super::MIN_LEN_MM {
+                dist(q, p)
+            } else {
+                dist(next, p) / 3.0
+            };
+            if let Seg::Cubic { c1, .. } = &mut c.segs[i] {
+                *c1 = add(p, scale(dir, l));
+            }
+        }
+        c.validate()?;
         Ok(c)
     }
 

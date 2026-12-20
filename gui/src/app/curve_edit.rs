@@ -104,6 +104,9 @@ impl App {
         let r = curves::set_seg_kinds(&mut self.doc, id, &sel, kind);
         if let Some(k) = self.curve_command(r) {
             self.canvas.node_sel = sel.iter().filter_map(|&n| k.remap.node(n)).collect();
+            self.canvas.node_corners = (self.canvas.node_corners.iter())
+                .filter_map(|&n| k.remap.node(n))
+                .collect();
             if k.arc_err.is_some() {
                 let tol = curves::arc_to_cubic_tolerance(self.doc.data());
                 self.say(
@@ -148,8 +151,64 @@ impl App {
                     .iter()
                     .filter_map(|&k| m.node(k))
                     .collect();
+                self.canvas.node_corners = (self.canvas.node_corners.iter())
+                    .filter_map(|&k| m.node(k))
+                    .collect();
             }
         }
+    }
+
+    /// Why Make smooth cannot run now (`why::curve_make_smooth`).
+    pub fn curve_smooth_why(&self) -> Option<String> {
+        let c = self.edited_curve().map(|(_, c)| c);
+        let (sel, released) = (&self.canvas.node_sel, &self.canvas.node_corners);
+        why::curve_make_smooth(self.doc.data(), self.canvas.node_edit, c, sel, released)
+            .map(|k| tr(k).into())
+    }
+
+    /// Why Make corner cannot run now (`why::curve_make_corner`).
+    pub fn curve_corner_why(&self) -> Option<String> {
+        let c = self.edited_curve().map(|(_, c)| c);
+        let (sel, released) = (&self.canvas.node_sel, &self.canvas.node_corners);
+        why::curve_make_corner(self.doc.data(), self.canvas.node_edit, c, sel, released)
+            .map(|k| tr(k).into())
+    }
+
+    /// Make smooth: the selected nodes that can be get their handles aligned (`Contour::with_node_smooth`, one step), and
+    /// a node released by Make corner turns its handles together again. Nodes it is not defined for are left as they are.
+    pub fn make_curve_smooth(&mut self) {
+        let Some((id, c)) = self.edited_curve().map(|(id, c)| (id, c.clone())) else {
+            return;
+        };
+        let sel = self.canvas.node_sel.clone();
+        let mut m = c.clone();
+        for &n in &sel {
+            if let Ok(next) = m.with_node_smooth(n) {
+                m = next;
+            }
+        }
+        self.canvas.node_corners.retain(|n| !sel.contains(n));
+        if m != c {
+            self.set_curve(id, m, false);
+        }
+    }
+
+    /// Make corner: the selected smooth nodes are released, so the next drag of one of their handles moves it alone. Nothing
+    /// moves now; the nodes show as corners and the message bar says what comes next.
+    pub fn make_curve_corner(&mut self) {
+        let Some((_, c)) = self.edited_curve() else {
+            return;
+        };
+        let smooth: Vec<usize> = (self.canvas.node_sel.iter())
+            .copied()
+            .filter(|&n| c.is_smooth(n))
+            .collect();
+        self.canvas.node_corners.extend(smooth);
+        self.say(
+            Level::Info,
+            tr("Drag a handle of the node: it now moves alone, and the node becomes a corner.")
+                .into(),
+        );
     }
 
     /// Opens the selected curve when it is closed (it then ends where it starts), closes it with a line back to its start

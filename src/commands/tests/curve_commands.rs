@@ -38,6 +38,30 @@ fn an_added_contour_is_a_native_selected_shape_and_undo_takes_it_away() {
     assert_eq!(curves::contour_of(&d, id), Some(&slot()));
 }
 
+/// The Circle tool's command (CV2d increment 4): the exact circle of two half arcs, a "Circle", one step.
+#[test]
+fn an_added_circle_is_an_exact_native_circle_in_one_step() {
+    let mut d = doc();
+    let before = d.history().undo_len();
+    let id = curves::add_circle(&mut d, [10.0, 20.0], 5.0).unwrap().value;
+    let l = shape(&d, id);
+    assert!(l.is_native() && l.cr.is_none() && crate::shapes::is_circle(l));
+    assert_eq!(
+        curves::contour_of(&d, id),
+        Contour::circle_of([10.0, 20.0], 5.0).ok().as_ref()
+    );
+    assert_eq!(crate::objects::shape_kind(l), "Circle");
+    assert_eq!(d.history().undo_len(), before + 1);
+    assert_eq!(
+        d.history().undo_step(before).map(|s| s.0),
+        Some("Add circle")
+    );
+    assert!(matches!(
+        curves::add_circle(&mut d, [0.0, 0.0], 0.0),
+        Err(curves::CurveCommandError::Geometry(_))
+    ));
+}
+
 /// A native shape goes on the layer every drawn shape goes on: none on the first layer, else the active one.
 #[test]
 fn an_added_contour_goes_on_the_layer_new_shapes_go_on() {

@@ -47,6 +47,7 @@ impl Rig {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
                     .show(root, |ui| canvas(ui, &mut self.app));
+                crate::toolhost::dialog(root.ctx(), &mut self.app);
             },
         );
         // The shared overflow is painted as three dots, without a text glyph.
@@ -276,4 +277,32 @@ fn modify_actions_keep_words_in_the_row_and_the_overflow_menu() {
     );
     assert!(r.app.tool_window_open(crate::app::ToolWin::Array));
     assert_eq!(r.drawing, before);
+}
+
+#[test]
+fn align_opens_where_the_context_row_has_no_align_button() {
+    let mut r = Rig::new(1200., 1.);
+    r.app.add_loop(patiocnc_core::shapes::new_rect(
+        [0., 0.],
+        [40., 30.],
+        0.0,
+        None,
+    ));
+    let id = r.app.doc.data().loops.last().expect("added").id;
+    r.app.doc.set_selection([id].into_iter().collect());
+    // Operations: the context row holds the operation's actions, never Align; the menus and the palette still open it
+    r.app.ui.step = Step::Operations;
+    r.app
+        .open_tool_window(crate::app::ToolWin::Shape(patiocnc_core::tools::align::ID));
+    r.settle();
+    assert!(r.app.tools.host.is_open(patiocnc_core::tools::align::ID));
+    let pop = r
+        .ctx
+        .memory(|m| m.area_rect(egui::Id::unique("align_pop")))
+        .expect("the Align popover is drawn");
+    assert!(
+        pop.top() >= r.drawing.top(),
+        "{pop:?} under {:?}",
+        r.drawing
+    );
 }

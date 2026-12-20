@@ -419,6 +419,9 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
                 ui.label(tab_label(app.ui.step, true))
                     .on_hover_text(tr(app.ui.step.label()));
                 let _button = overflow(ui, |ui| {
+                    // the step tabs this menu stands in for count as the header, as the tabs themselves do
+                    let _surface =
+                        crate::usage::MenuSurface::enter(patiocnc_core::usage::Surface::Header);
                     for id in [
                         ActionId::StepDesign,
                         ActionId::StepOperations,
@@ -432,6 +435,12 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
                         app.menu_item(ui, ActionId::Generate);
                     }
                 });
+                // the narrow header keeps the Operations badge: out of date or updating shows on the menu that holds the tab
+                if badge != OpsBadge::None {
+                    let corner = Pos2::new(_button.max.x - 4.0, _button.min.y + 4.0);
+                    ui.painter()
+                        .circle_filled(corner, 3.5, ui.visuals().selection.bg_fill);
+                }
                 #[cfg(test)]
                 {
                     out.overflow = Some(_button);

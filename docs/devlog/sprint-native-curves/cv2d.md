@@ -66,3 +66,88 @@ colour, the Path button is active in the palette next to Line, and its hint fits
 - Arc segments while drawing, and native circles (CV2d may draw them, per the maintainer).
 - Typed values for the Path tool (the Line tool's typed-value panel); snapping to curve points (nodes, tangents).
 - Inspector values for native shapes, and tooltips that tell an exact curve from a polyline.
+
+# Increment 2: node editing on native shapes
+
+Built on increment 1 (#255) and CV2a's commands. Per the maintainer's decisions the node editor is the existing Edit
+points tool and session (no new palette button), visible to everyone; a lossy edit runs and the notice names it, and an
+edit past the point budget is refused.
+
+## Before
+
+Edit points on a native shape edited its derived points: a slot-like shape of four segments offered 183 of them (the
+0.005 mm lowering) as editable points, and the first moved point made the shape a polyline (the CV2a notice "A curved
+shape became a polyline. Undo brings its curves back."). Simplify in the window did the same.
+
+## What was built
+
+- **Core, `curve::nodes`.** `Contour::nearest` (segment, parameter, point, distance: exact for lines, by angle for arcs,
+  dense samples refined by Newton steps for cubics); `segs_of_node`, `segs_at` and `handles_at`; `is_smooth` and
+  `with_handle_smooth`; `with_nodes_moved`; `without_nodes`; `with_seg_kinds` (with the `Remap` of the nodes);
+  `with_arc_radius`. New `CurveError`s `TooFewNodes`, `NoArea`, `RadiusTooSmall`. `why::curves`, `curve_close`,
+  `curve_segments` and `curve_edit` give the greyed-out and refusal reasons.
+- **GUI, `canvas/tools/curve_nodes.rs`.** The Edit points session hands over to it when the shape is native
+  (`App::edited_curve`): the hooks for events, keys, Esc, cursor and paint described in [drawing](../../features/drawing.md).
+  A drag keeps the contour it began with in `NodeDrag::Curve` / `CurveHandle` and makes every frame from it, set with
+  `set_contour(.., continuous)`; the frame's `end_continuous` records it as one step. A frame that would make no valid
+  curve is skipped (the curve stays at the last good one). Esc during a drag is `cancel_continuous`.
+- **GUI, `app/curve_edit.rs`.** `set_curve`, `edit_curve` (a refusal says `why::curve_edit`), and the runs of six new
+  actions (Modify → Curve, the palette, the Edit points window): segments to lines, arcs or curves; reverse; open or
+  close; convert to polyline. The Edit points window on a curve (`editpoints::curve_dialog`) types the selected node's X
+  and Y and its arc's radius as frames of one step, and shows the actions; Simplify is not offered on a curve.
+- **Locks.** `enter_node_edit` now says why for a locked shape too (it said it only for a linked result).
+- **Point tools.** Fillet and chamfer, Linked Fillet and Tile Fill read the picked points while points are edited; on a
+  curve the picked nodes are not points of the outline, so they work on the whole shape.
+- **#255 nits.** A drag from the first node closes only when the closed shape is valid, as a click does; on two corners
+  it places a node. The Path tool's hint says Shift as the Line tool's does.
+- The action tests moved to `app/actions/tests.rs` so the list could grow under its size ceiling.
+
+## Decisions to revisit
+
+- **Smooth or corner is read from the geometry**, not stored: a node is smooth when the handles of the two cubics at it
+  point opposite ways within about half a degree. Dragging one handle of a smooth node turns the other, keeping its
+  length (not its symmetry: a Path-tool node stops being symmetric once one handle is dragged). A node between a cubic
+  and a line or arc has no constraint. There is no gesture or action yet to break a smooth node into a corner (or make a
+  corner smooth); converting the segment to a line and back to a curve does it. A stored node mode would need a schema
+  change.
+- **Delete** joins the two segments into one: two cubics into one cubic with the outer handles (not a refit), two arcs of
+  one circle turning one way into that arc (so deleting a split node restores the arc), anything else a line. An open
+  contour's end node takes its segment. A contour keeps two nodes, a closed one an area of 1e-6 mm².
+- **Split** is at the nearest point of the clicked segment (within 6 px), the curve unchanged; within 8 px of a node the
+  click selects the node instead.
+- **Segment kinds** change on every segment that touches a selected node. A line becomes a quarter-circle arc turning
+  counter-clockwise; a cubic the arc through its ends and its middle; an arc becomes cubics within 0.005 mm, one piece
+  per quarter turn at most, so a quarter circle can become two pieces with a node between them. The conversion is the
+  person's choice, so the bound `ce` is not increased.
+- The window is drawn where Edit points always is; at 1354 × 640 it covers the left part of the drawing.
+
+## Tests
+
+- `curve::tests::nodes` (8): nearest point against dense sampling on every kind and past an arc's end; moving several
+  nodes; smooth handles (both handles, a corner, a handle on its node, across a closed seam); deletion rules (lines,
+  cubics, a split arc restored, mixed, end nodes, node 0 of a closed contour) and refusals; segment kinds with the node
+  remap; arc radius, the long way round kept, too small refused. `why::tests::the_curve_actions_say_what_to_select`.
+- `canvas::tools::tests::nodes` (10): nodes and handles shown (cursor over a node, a segment, a handle once its node is
+  selected) with the hint; a node drag and a smooth handle drag, each one step with the drawing during the drag equal to
+  the curve kept, and Shift on a handle; Esc during a drag leaves no step; split by click on a line and an arc, delete
+  restoring the curve, a refused delete with its reason; arrows; segments to arcs, curves and lines through the actions
+  and their greyed-out reasons; reverse, open/close and convert to polyline, each undone to the curve; a locked curve
+  refused with the reason; an edited curve saved and opened identical. The legacy point editor's tests are unchanged.
+- `canvas::tools::tests::path::a_drag_from_the_first_of_two_corners_places_a_node_as_a_click_would`.
+- `tests/data/usage/actions.txt` lists the six new actions.
+
+## Screenshots
+
+Light and dark at 1920 × 985, and light and dark at 1354 × 640, of a closed shape of a cubic, two lines and a half circle
+with nodes 0 and 1 selected (`PATIOCNC_NODE_EDIT=0` on a version 3 project): the cubic's two handles with their lines,
+corners as squares, the selected nodes filled, the Edit curve window with "4 nodes, 2 selected", the segment and curve
+buttons and the hint in the status bar. At the smallest width the window covers the left of the drawing.
+
+## Left for later
+
+- Snapping to curve points (nodes, tangents, arc centres) for the other tools, and object snap to a curve's nodes while
+  its own nodes are dragged (today the edited shape is skipped, as for points).
+- Native circles and arcs while drawing; typed values in the Path tool.
+- Breaking or making a smooth node (a stored node mode, or a modifier); a handle's length and angle typed.
+- Curve / polyline tooltips and inspector labels.
+- A refit (rather than the outer handles) when a node between two cubics is deleted.

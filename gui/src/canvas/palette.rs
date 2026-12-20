@@ -210,6 +210,7 @@ impl App {
     /// of mode can squeeze the zoom controls out of the drawing.
     pub(crate) fn drawing_docks(&mut self, root: &mut Ui) -> (Rect, Rect) {
         let ctx = root.ctx().clone();
+        self.operation_shortcuts(&ctx);
         let show = self.ui.overlay().is_none() && !self.ui.win.tools && !self.ui.win.machines;
         if !show || self.canvas.node_edit.is_none() || self.canvas.tab_edit.is_some() {
             self.clear_simplify();

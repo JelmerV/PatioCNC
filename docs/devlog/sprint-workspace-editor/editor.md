@@ -133,10 +133,18 @@ The settled-frame regression and 39 related tests passed locally. PR #241 tracks
 Target:      ai/workspace-editor-tools (#241)
 Base:        85017af994a7a70404c2e9acac5b3a52d686344c
 Scope:       U3c Operations navigator, gallery, presets, inspector, multi-edit and ordering. Preserve split view and direct interactions. No CAM, persistence, Preview or Checks migration.
-Owns:        src/commands/project.rs and src/commands/project/ (operation duplication only), gui/src/presetui.rs, gui/src/panels/project/, gui/src/panels/mod.rs, gui/src/app/ (operation focus and keyboard only), gui/src/main.rs, gui/src/frame.rs, gui/src/opdrag.rs, gui/src/multiopui.rs, gui/src/tour.rs, gui/src/scenes.rs, gui/src/canvas/ (operation focus), associated GUI tests, lints and audit, scripts/shot-sweep.py, docs/features/interface.md, docs/features/operations.md, docs/testing.md, docs/devlog/sprint-workspace-editor/. Leave #226 recovery and locale template and #251 view3d and preview guide alone.
+Owns:        src/commands/project.rs and src/commands/project/ (operation duplication only), gui/src/presetui.rs, gui/src/panels/project/, gui/src/panels/mod.rs, gui/src/frame.rs, gui/src/multiopui.rs, gui/src/tour.rs, gui/src/canvas/palette.rs (operation key delivery), associated GUI tests, width proof and audit, scripts/shot-sweep.py, docs/features/operations.md, docs/devlog/sprint-workspace-editor/. No shared files with #226 or #258.
 Depends on:  #219, #224 merged. Merge #241 before this PR. U3a and U3b on main.
 Plan:        docs/plans/workspace.md U3c and workspace-layout.md W2, W11, W12, W13
 Acceptance:  Eight of ten operations visible at 1354x640 while editing. Active operation stays selected through geometry edits. Keyboard and drag reorder, shared forms, state, presets and multi-edit available.
 Verify:      integration
 Evidence:    Pending.
 ```
+
+#252 targets #241. Refreshed main at 9219c5bf contains #251. After #226 and #258 expanded into
+the GUI, isolated the overlapping local work and kept those files out of #252. The frame handles
+operation shortcuts. The sweep replaces folded cards with single and multi operation scenes.
+The gallery reuses panel intents and the shared forms use the existing core sections and state.
+The duplicate command copies memberships and tabs as one Document step. Individual inlay halves
+stay paired, with the existing Inlay creation route. Both command tests passed. See the PR for
+exact candidate results, review, visual comparisons and any corrections.

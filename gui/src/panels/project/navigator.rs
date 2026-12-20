@@ -221,28 +221,31 @@ impl App {
         self.command(r);
     }
 
-    /// The order shortcuts also work when the navigator is on demand.
-    pub(crate) fn operation_order_keys(&mut self, ctx: &egui::Context) -> bool {
-        if self.ui.step != Step::Operations
-            || self.ui.op_sel.len() > 1
-            || ctx.egui_wants_keyboard_input()
-        {
-            return false;
-        }
-        let d = self.doc.data();
-        let Some(i) = d.ops.iter().position(|o| Some(o.id) == d.act) else {
-            return false;
+    /// Apply a panel shortcut exactly once, including when the navigator is hidden.
+    pub(crate) fn operation_shortcuts(&mut self, ctx: &egui::Context) {
+        let active = self.doc.data().act;
+        let in_ops = self.ui.step == Step::Operations;
+        let Some(key) = self
+            .ui
+            .take_operation_key(in_ops && (active.is_some() || !self.ui.op_sel.is_empty()))
+        else {
+            return;
         };
-        let id = d.ops[i].id;
-        for (key, up) in [(egui::Key::ArrowUp, true), (egui::Key::ArrowDown, false)] {
-            if ctx.input_mut(|x| x.consume_key(egui::Modifiers::ALT, key)) {
-                if patiocnc_core::why::move_op(i, d.ops.len(), up).is_none() {
-                    self.order_operation(ctx, id, if up { -1 } else { 1 });
-                }
-                return true;
+        if key == egui::Key::Escape {
+            self.doc.set_active_op(None);
+            self.ui.op_sel.clear();
+            self.ui.inspector = None;
+            ctx.request_repaint();
+        } else if let Some(id) = active {
+            let d = self.doc.data();
+            let Some(i) = d.ops.iter().position(|o| o.id == id) else {
+                return;
+            };
+            let up = key == egui::Key::ArrowUp;
+            if patiocnc_core::why::move_op(i, d.ops.len(), up).is_none() {
+                self.order_operation(ctx, id, if up { -1 } else { 1 });
             }
         }
-        false
     }
 
     fn order_operation(&mut self, ctx: &egui::Context, id: OperationId, by: i32) {

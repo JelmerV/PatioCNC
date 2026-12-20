@@ -201,6 +201,7 @@ The independent review of #260 (20 December) found:
   floor with no interior pass that is false. #260's finer perimeter makes the outline contain more medial edges, so more were
   dropped: the 78 cells above (about 92 spots, 0.24–0.26 mm, where the parent cut a medial leaf). The parent has the same
   flaw: on the letter "t" alone (the test below, run on `855cb297`) it leaves 0.2496 mm.
+  Resolved by the passes along the floor's slivers: see [floor slivers](#floor-slivers).
 - **N2.** This record said the native simplification was capped at 0.004 mm; the code caps it at the motion share, 0.005 mm
   at the default accuracy, with which 0.0135 mm was measured. Corrected above.
 - **A nit.** `prepare` filled a variable named `motion` from `ctx.kern`, right only while the shares are equal. It now takes
@@ -243,4 +244,137 @@ it goes back to the maintainer. The goldens stay as #260 left them. `tests/vcarv
 (`a_floor_sliver_without_interior_passes_known_item`) prints the letter's reading and holds it to 0.25 mm (0.2430 today),
 so it cannot grow unnoticed; when the sliver passes land, its bound becomes the cusp plus the grid's slack. The strict proof
 is kept off the sprint branch, on the local branch `sprint-native-curves/cv4b-floor-cover-strict` (`11f06ae`).
+
+## Floor slivers
+
+The package the maintainer asked for after #260 (decision of 20 December above): passes along the parts of a V-carve floor
+that its passes leave above the cusp, so that what `covered_by_floor` assumes is true. Parent: the sprint head `27483bc8`
+(#260 merged).
+
+### Construction
+
+`vcarve/sliver.rs`, called from `prepare_floor_strategies` (`floor.rs`), which now takes the operation's wall paths:
+
+- **What is left.** Per piece of the floor (an outline and its holes, in parallel): the floor less the round-capped stroke
+  (`clip::stroke`) of every pass cut at the floor's depth, the `WallPerimeter` and the baseline rings. A stroke's radius is
+  the cusp's reach, half the rings' stepover (0.12 mm on a 90° bit at the default full cusp), shortened by the pass's
+  height above the floor × tan(half angle), as a pass held off the wall by the margin reaches less far.
+- **What counts.** Parts narrower than 2 × 0.01 mm are dropped: shrunk by 0.01 mm with `clip::offset_keeping_specks`
+  (which, unlike `offset`, keeps a part a few micrometres across), nothing is left of them. 0.01 mm is half the 0.02 mm the
+  floor's rings are thinned at, the ridge that thinning leaves between two rings anyway.
+- **Passes.** Each remaining part gets a point when one holds it, else a straight pass when one holds it (its vertices within
+  the reach less 0.01 mm), else a centre line between its two sides. Every pass is validated by `Boundary::floor_path`, and
+  the parts are checked again against the new passes, up to 4 rounds.
+- **Cutting them.** Each pass is spliced as a detour from the nearest `FloorInterior` pass (out along a link, the pass, back),
+  at most 4 × reach away, both links checked by `Boundary::permits_flat` at the floor's depth; one with no such link is cut
+  on its own. The passes are computed once against the baseline rings and spliced into every candidate (rings, connected
+  contours, raster).
+- Cancellation is checked before each piece, between the strokes of a band (each one call of the polygon engine) and before
+  each splice.
+
+### Before and after
+
+- **The test.** `tests/vcarve_floor_cusp.rs` (`a_floor_sliver_without_interior_passes_is_cleared_to_the_cusp`): the Oval
+  sign's letter "t" (operation 2, 30° bit, 1 mm deep), read from the final G-code on a 0.01 mm grid, held to the cusp
+  0.12 mm plus the grid's slack (0.1464). It reads **0.1392 mm** here, 0.2430 on the parent (fails there).
+- **Height field** of operations 1 and 2 (the exact lowest point of the cone over every move, 0.02 mm grid; the
+  `grbl-metric-noarcs` goldens, parent against here). "At the floor" is within 0.02 mm of it; "high" is more than the cusp,
+  0.12 mm, above it.
+
+| Sample | Operation | Parent at the floor, high here | At the floor here, high on the parent (worst on the parent) | Cells at the floor (parent → here) |
+|---|---|---|---|---|
+| `oval-sign` | 1 (60°, 2.4 mm) | 0 | 6458 (0.245 mm) | 235 643 → 251 126 |
+| `oval-sign` | 2 (30°, 1 mm) | 0 | 2581 (0.268 mm) | 34 786 → 39 033 |
+| `sample-oval` | 1 (60°, 2.4 mm) | 0 | 6458 (0.245 mm) | 235 642 → 251 125 |
+| `sample-oval` | 2 (30°, 1 mm) | 0 | 2581 (0.268 mm) | 34 786 → 39 033 |
+
+The two samples are the same sign (the example file and the built-in sample). This is a reading of the program, not a
+machine test.
+
+- **Oracle rows.** Every gouge and excess of `tests/curve_vcarve.rs` reads as on the parent (the "now" columns of
+  [Measurements](#measurements)); only the flat-depth rows' line counts change, as their floor gains sliver passes: import
+  646 → 802 (mm and inch), native 763 → 804 (mm) and 719 → 796 (inch).
+
+### Golden changes
+
+Only V-carves with a flat floor change; every other operation is byte-identical. `grbl-metric-noarcs`, parent → here;
+every dialect, unit and arcs case changes the same way.
+
+| Golden | Files | Lines | Cutting moves per V-carve operation | Cutting length | Estimated time |
+|---|---|---|---|---|---|
+| `tests/data/vcarve_circle.snapshot` | 2 of 2 | 5329 → 5857 | 5310 → 5838 | 3872.0 → 3971.2 mm | 355.5 → 364.4 s |
+| `opt-vcarve-flat` | 5 of 10 (`.nc`) | 365 → 409 | 132 → 176 | 564.8 → 569.0 mm | 3 min 15 s, unchanged |
+| `oval-sign` | 90 of 160 | 34 807 → 41 984 | op 1: 10 862 → 14 062; op 2: 16 501 → 20 461 | 19 124 → 20 206 mm | 44 min 44 s → 46 min 58 s |
+| `sample-oval` | 90 of 160 | 35 180 → 42 367 | op 1: 11 065 → 14 261; op 2: 16 991 → 20 961 | 21 309 → 22 406 mm | 25 min 11 s → 26 min 21 s |
+
+- `vcarve_circle` (a legacy circle 3 mm deep, 90° V-bit): detours of two to five points from the first floor ring, at both
+  depth levels, to the spots its 0.02 mm-thinned chords leave between it and the perimeter's band.
+- `opt-vcarve-flat`: a detour at each of the four floor corners, where the rings' corners stand more than a stepover apart
+  (the spot on the bisector); two rings start one vertex further along. The notes are unchanged.
+- `oval-sign` and `sample-oval`: sliver passes (the letter "t" among them) and corner spots in both V-carves; rapids change
+  by a few (op 1 324 → 319, op 2 1070 → 1078 on `oval-sign`); the On-line and Outside operations are byte-identical. The notes
+  change only in the count of arcs written as G2/G3 (`oval-sign` metric 590 → 675, imperial 608 → 702).
+- `tests/vcarve_optimization.rs` (phase 6): the sign's Phase 5 geometry gains about 15 % commands (unconfigured 29 686 →
+  33 997, configured 28 660 → 32 967, arcs 25 703 → 29 877); its bounds move to 34 700, at least 15 % (was 22 %) and 11 %
+  (was 18 %) below Phase 5.
+
+### Latency
+
+Paired release runs on one host and session (Intel Xeon 2.30 GHz, 4 threads, rustc 1.97.0): `bench_baseline --runs 5`,
+parent `27483bc8` against this branch's code (`93b68b9f`), two interleaved rounds of the full set, then two interleaved
+rounds of `--only <fixture>` for each fixture's own peak RSS. Medians of the two rounds; IQR is the largest of the four.
+
+| Fixture | Parent cold (ms) | Cold (ms) | Change | IQR | Parent warm | Warm | Change | Parent edit | Edit | Change | Peak RSS KiB (parent → here) | Output | Cache hits/misses |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| small-cli | 1.20 | 1.21 | +0.2 % | 0.08 | 0.32 | 0.31 | −4.2 % | — | — | — | 12 218 → 12 136 (−0.7 %) | identical | same |
+| mixed-toolchange | 0.92 | 0.57 | −37.9 % | 0.24 | 0.24 | 0.21 | −10.3 % | 0.42 | 0.40 | −5.1 % | 13 076 → 12 884 (−1.5 %) | identical | same |
+| tx35-atc | 0.90 | 0.74 | −17.8 % | 0.22 | 0.45 | 0.41 | −9.9 % | 0.68 | 0.65 | −3.8 % | 13 036 → 12 954 (−0.6 %) | identical | same |
+| complex-vcarve | 837.92 | 925.39 | **+10.4 %** | 24.54 | 18.70 | 22.40 | **+19.8 %** | 21.60 | 24.86 | **+15.1 %** | 51 678 → 63 030 (**+22.0 %**) | 35 170 → 42 357 lines | same |
+| large-relief | 103.36 | 103.50 | +0.1 % | 2.08 | 3.73 | 3.72 | −0.4 % | — | — | — | 17 668 → 17 280 (−2.2 %) | identical | same |
+| array-parts-expand | 241.83 | 242.60 | +0.3 % | 6.16 | 10.74 | 10.75 | +0.1 % | 244.48 | 244.50 | +0.0 % | 44 646 → 44 392 (−0.6 %) | identical | same |
+| adaptive-ellipse | 260.74 | 257.86 | −1.1 % | 4.87 | 4.51 | 4.58 | +1.7 % | — | — | — | 17 792 → 17 496 (−1.7 %) | identical | same |
+| pocket-ellipse | 45.68 | 45.19 | −1.1 % | 0.25 | 1.49 | 1.45 | −2.8 % | — | — | — | 13 350 → 12 936 (−3.1 %) | identical | same |
+| trochoidal-ellipse | 51.36 | 51.98 | +1.2 % | 1.68 | 6.37 | 6.35 | −0.4 % | — | — | — | 19 252 → 18 312 (−4.9 %) | identical | same |
+| grid-5k-shapes | 344.65 | 344.19 | −0.1 % | 10.40 | 322.02 | 317.56 | −1.4 % | — | — | — | 304 522 → 303 754 (−0.3 %) | identical | same |
+
+- **complex-vcarve** (the built-in Oval sign, both V-carves with flat floors) is the only fixture over the thresholds, and
+  the only one whose output changes; it is the recorded exception below. Its round medians: cold 850.2 / 825.6 ms on the
+  parent against 945.2 / 905.6 here; peak RSS 54 300 / 49 056 against 63 516 / 62 544 KiB.
+- Every other fixture's output is byte-identical and within the thresholds: no cold slowdown over 1.2 % (trochoidal-ellipse);
+  no warm or edit slowdown over 1.7 % (adaptive-ellipse warm); no peak RSS higher.
+- "Same" cache: identical prepare and plan hits and misses, cold, warm and after an edit, for every fixture.
+- **Cancellation** (`bench_baseline`'s probe, large-relief): p95 0.429 and 0.500 ms on the parent against 0.592 and 0.644
+  here, within parent + 1 ms. The probe does not reach a V-carve, so a scratch probe (not committed) also cancelled the
+  Oval sign (`examples/projects/oval-sign.project.json`) at every 25 ms from 25 to 900 ms, three times, two interleaved
+  rounds: p95 10.4 and 8.3 ms on the parent against 6.8 and 9.0 ms here, the longest 13.2 against 12.6 ms. The new loops
+  add no uninterruptible stretch longer than those already there.
+- The process's peak RSS over the full set is the 5000-shape grid's: 324 040 and 324 688 KiB on the parent, 321 116 and
+  321 880 here.
+
+These are reported as evidence, not asserted in CI. The figures the maintainer saw before deciding (one round, `--only
+complex-vcarve`): cold +11.5 %, warm +17 %, edit +7.6 %, peak RSS +16 %.
+
+### The maintainer's exception
+
+The maintainer decided on 20 December 2026 to accept the cost of these passes, held to the 0.12 mm cusp: a recorded latency
+exception for V-carves with flat floors, measured on complex-vcarve above (cold +10.4 %, warm +19.8 %, edit +15.1 %, peak
+RSS +22.0 %; the Oval sign's program about a fifth longer and 2 minutes longer to cut). No ring-chaining speed-up is bundled.
+Every other fixture keeps the approved thresholds ([recorded decisions](../../plans/native-curves.md#recorded-decisions)).
+
+### Decisions to revisit
+
+- **The 0.01 mm slack.** A part of the floor narrower than 0.02 mm beyond the passes' reach gets no pass, so the floor can
+  stand up to (reach + 0.01 mm) / tan(half angle) high there instead of the cusp: on a 30° bit 0.037 mm over it. Tied to the
+  rings' thinning below.
+- **Floor rings thinned at 0.02 mm.** The rings' chords leave spots between them and the perimeter's band (the
+  `vcarve_circle` detours); thinning them finer would remove those detours and cost ring points instead.
+- **Sliver passes at every pass-depth level.** The floor passes are cut at each depth level, and the detours with them
+  (`vcarve_circle` cuts them at 1.5 and 3 mm). Only the last level holds the floor; the levels above may not need them.
+- **Raster candidates computed against baseline rings.** The passes are made once against the baseline rings and spliced into
+  the connected and raster candidates too, which those candidates may not need where they cut the part already.
+- **The cost.** The cheaper variants measured before the decision either missed the 0.12 mm cusp (0.16–0.18 mm) or bundled
+  a change to every floor ring (the ring-chaining patch, declined for this package); a cheaper sound construction would bring
+  complex-vcarve back within the thresholds.
+- **The phase 6 command bounds** (`tests/vcarve_optimization.rs`) were widened by the sliver passes' 15 %; a cheaper
+  construction should tighten them again.
 

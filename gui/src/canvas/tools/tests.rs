@@ -954,5 +954,6 @@ fn select_clicks_pick_turn_add_and_clear_and_the_pointer_shows_what_a_press_take
 }
 
 mod circle;
+mod corners;
 mod nodes;
 mod path;

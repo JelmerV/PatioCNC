@@ -368,3 +368,99 @@ fn an_arc_takes_a_typed_radius_and_keeps_its_way_round() {
     assert_eq!(m.with_arc_radius(1, 9.0), Err(CurveError::RadiusTooSmall));
     assert_eq!(m.with_arc_radius(0, 30.0), Err(CurveError::NoSuchSeg));
 }
+
+/// The two handles at node `n`, as vectors from the node.
+fn arms(c: &Contour, n: usize) -> (Option<Pt>, Option<Pt>) {
+    let p = c.node(n).unwrap();
+    let (i, o) = c.handles_at(n);
+    (i.map(|(_, q)| sub(q, p)), o.map(|(_, q)| sub(q, p)))
+}
+
+/// Make smooth (CV2d increment 4): the handles end collinear through the node, each keeping its length; a handle on its
+/// node gets a third of its chord; a line or an arc on one side sets the direction; nothing else moves.
+#[test]
+fn make_smooth_aligns_the_handles_and_keeps_their_lengths() {
+    // a corner between two cubics: handles up-left and up-right
+    let c = Contour::new([0.0, 0.0])
+        .cubic([0.0, 10.0], [7.0, 7.0], [10.0, 0.0])
+        .cubic([13.0, 4.0], [20.0, 10.0], [20.0, 0.0]);
+    assert!(!c.is_smooth(1));
+    let s = c.with_node_smooth(1).unwrap();
+    assert!(s.is_smooth(1));
+    let ((bi, bo), (ai, ao)) = (arms(&c, 1), arms(&s, 1));
+    let (bi, bo, ai, ao) = (bi.unwrap(), bo.unwrap(), ai.unwrap(), ao.unwrap());
+    assert!((len(ai) - len(bi)).abs() < 1e-9 && (len(ao) - len(bo)).abs() < 1e-9);
+    assert!(cross(ai, ao).abs() < 1e-9 && dot2(ai, ao) < 0.0);
+    // the direction halves the turn between them: here straight up and right, both 45° off it
+    let d = super::super::unit(ao);
+    assert!(near(
+        d,
+        super::super::unit(sub(super::super::unit(bo), super::super::unit(bi))),
+        1e-12
+    ));
+    // only the two handles moved
+    assert_eq!(s.start, c.start);
+    assert_eq!(s.segs[0].to(), c.segs[0].to());
+    assert_eq!(
+        s.segs[1],
+        Seg::Cubic {
+            c1: s.node(1).map(|p| [p[0] + ao[0], p[1] + ao[1]]).unwrap(),
+            c2: [20.0, 10.0],
+            to: [20.0, 0.0]
+        }
+    );
+    // smooth already: back aligned, the same
+    let again = s.with_node_smooth(1).unwrap();
+    assert!(near(arms(&again, 1).1.unwrap(), ao, 1e-9));
+
+    // a corner of the Path tool between two smooth nodes: both handles on the node; the direction from node 0 to node 2
+    let k = Contour::new([0.0, 0.0])
+        .cubic([0.0, 5.0], [10.0, 0.0], [10.0, 0.0])
+        .cubic([10.0, 0.0], [15.0, 5.0], [30.0, 0.0]);
+    let s = k.with_node_smooth(1).unwrap();
+    let (i, o) = arms(&s, 1);
+    assert!(near(i.unwrap(), [-10.0 / 3.0, 0.0], 1e-9), "{i:?}");
+    assert!(near(o.unwrap(), [20.0 / 3.0, 0.0], 1e-9), "{o:?}");
+    assert!(s.is_smooth(1));
+
+    // a line in, a cubic out: the cubic's handle follows the line
+    let l = Contour::new([0.0, 0.0])
+        .line([10.0, 0.0])
+        .cubic([12.0, 6.0], [20.0, 6.0], [20.0, 0.0]);
+    let s = l.with_node_smooth(1).unwrap();
+    let o = arms(&s, 1).1.unwrap();
+    assert!(near(o, [40f64.sqrt(), 0.0], 1e-9), "{o:?}");
+    // a cubic in, an arc out: the cubic's incoming handle follows the arc's start tangent (straight down at (10, 0))
+    let a = Contour::new([0.0, 0.0])
+        .cubic([3.0, 3.0], [8.0, 4.0], [10.0, 0.0])
+        .arc([20.0, 0.0], -1.0);
+    let s = a.with_node_smooth(1).unwrap();
+    let i = arms(&s, 1).0.unwrap();
+    let t = a.tangent(1, 0.0).unwrap();
+    assert!(cross(i, t).abs() < 1e-9 && dot2(i, t) < 0.0, "{i:?} {t:?}");
+    assert!((len(i) - 20f64.sqrt()).abs() < 1e-9);
+}
+
+#[test]
+fn make_smooth_is_refused_where_it_is_not_defined() {
+    let open = Contour::new([0.0, 0.0])
+        .cubic([0.0, 5.0], [5.0, 5.0], [10.0, 0.0])
+        .line([20.0, 0.0]);
+    assert_eq!(open.with_node_smooth(0), Err(CurveError::EndNode));
+    assert_eq!(open.with_node_smooth(2), Err(CurveError::EndNode));
+    assert_eq!(mixed().with_node_smooth(1), Err(CurveError::NoHandle));
+    assert_eq!(mixed().with_node_smooth(9), Err(CurveError::NoSuchSeg));
+    // there and back along a line, handles on the nodes: no direction through node 1 (its neighbours are one point)
+    let back = Contour::new([0.0, 0.0])
+        .cubic([0.0, 0.0], [10.0, 0.0], [10.0, 0.0])
+        .cubic([10.0, 0.0], [0.0, 0.0], [0.0, 0.0]);
+    back.validate().expect("valid");
+    assert_eq!(back.with_node_smooth(1), Err(CurveError::NoDirection));
+    // the closing node of a closed contour has two sides
+    let closed = mixed();
+    assert!(closed.with_node_smooth(3).is_ok());
+}
+
+fn dot2(a: Pt, b: Pt) -> f64 {
+    a[0] * b[0] + a[1] * b[1]
+}

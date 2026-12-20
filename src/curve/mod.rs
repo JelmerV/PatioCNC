@@ -132,6 +132,12 @@ pub enum CurveError {
     NoArea,
     /// An arc radius under half the arc's chord.
     RadiusTooSmall,
+    /// Make smooth: the node is an end of an open contour (it has one side).
+    EndNode,
+    /// Make smooth: no cubic meets at the node (lines and arcs have no handle to align).
+    NoHandle,
+    /// Make smooth: the direction through the node is not defined (its neighbours and handles all lie on it).
+    NoDirection,
 }
 
 impl std::fmt::Display for CurveError {
@@ -171,6 +177,9 @@ impl std::fmt::Display for CurveError {
                 f,
                 "the radius is less than half the distance between the arc's ends"
             ),
+            CurveError::EndNode => write!(f, "an end of an open curve has one side"),
+            CurveError::NoHandle => write!(f, "no curve segment meets at the node"),
+            CurveError::NoDirection => write!(f, "the direction through the node is not defined"),
         }
     }
 }
@@ -506,7 +515,7 @@ pub(crate) fn lerp(a: Pt, b: Pt, t: f64) -> Pt {
 fn mid(a: Pt, b: Pt) -> Pt {
     lerp(a, b, 0.5)
 }
-fn unit(a: Pt) -> Pt {
+pub(crate) fn unit(a: Pt) -> Pt {
     let l = len(a);
     [a[0] / l, a[1] / l]
 }

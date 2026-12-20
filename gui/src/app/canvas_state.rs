@@ -225,6 +225,10 @@ pub struct CanvasState {
     /// Shape whose points are being edited, the selected points, the running drag and the simplify settings.
     pub node_edit: Option<ObjectId>,
     pub node_sel: BTreeSet<usize>,
+    /// The smooth nodes of the curve being edited that "Make corner" released: their next handle drag moves one handle
+    /// alone. Session state, never saved: cleared when the session starts or ends, and a node leaves it once it is not
+    /// smooth (native curves CV2d increment 4).
+    pub node_corners: BTreeSet<usize>,
     pub node_drag: NodeDrag,
     pub node_tol: f64,
     pub pick_cycle: Option<([f64; 2], Vec<ObjectId>, usize)>,
@@ -291,6 +295,7 @@ impl Default for CanvasState {
             tab_drag: None,
             node_edit: None,
             node_sel: BTreeSet::new(),
+            node_corners: BTreeSet::new(),
             node_drag: NodeDrag::None,
             node_tol: 0.05,
             pick_cycle: None,

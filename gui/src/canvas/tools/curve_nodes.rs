@@ -3,7 +3,8 @@
 //! its derived points, so no point of the curve's flattening is ever offered as a node.
 //!
 //! Drag a node (the selected nodes follow, each with its handles) or a handle shown at a selected node (a smooth node's
-//! other handle turns with it, `Contour::with_handle_smooth`); Shift keeps the move to horizontal, vertical or 45° (a
+//! other handle turns with it, `Contour::with_handle_smooth`, unless Make corner released the node: then it moves alone,
+//! `Contour::with_handle`); Shift keeps the move to horizontal, vertical or 45° (a
 //! handle from its node), Alt or Ctrl leaves snapping. Each frame is made from the contour as it was when the drag began
 //! and set as a frame of one gesture (`commands::curves::set_contour`, continuous), so what is drawn is what is kept and
 //! the drag is one undo step; Esc puts the curve back. A click on a segment adds a node there (`Contour::split` at the
@@ -97,11 +98,16 @@ pub(super) fn event(
                     from: c,
                 }
             } else if let Some(g) = grip_at(app, &grips(&c, &app.canvas.node_sel), w) {
+                let node = match g.h {
+                    Handle::Start => g.seg,
+                    Handle::End => (g.seg + 1) % c.node_count().max(1),
+                };
                 NodeDrag::CurveHandle {
                     start: w,
                     base: g.at,
                     seg: g.seg,
                     h: g.h,
+                    alone: app.canvas.node_corners.contains(&node),
                     from: c,
                 }
             } else {
@@ -124,6 +130,7 @@ pub(super) fn event(
                     seg,
                     h,
                     from,
+                    alone,
                 } => {
                     let raw = [base[0] + cur[0] - start[0], base[1] + cur[1] - start[1]];
                     let node = match h {
@@ -136,7 +143,12 @@ pub(super) fn event(
                         resolve_point(app, raw, f.keys.free())
                     };
                     app.canvas.snap_hit.set(r.hit);
-                    from.with_handle_smooth(*seg, *h, r.p)
+                    // a node released by Make corner: this handle alone
+                    if *alone {
+                        from.with_handle(*seg, *h, r.p)
+                    } else {
+                        from.with_handle_smooth(*seg, *h, r.p)
+                    }
                 }
                 _ => return,
             };
@@ -192,6 +204,9 @@ pub(super) fn event(
                         .filter_map(|&k| remap.node(k))
                         .collect();
                     if app.set_curve(id, n, false) {
+                        app.canvas.node_corners = (app.canvas.node_corners.iter())
+                            .filter_map(|&k| remap.node(k))
+                            .collect();
                         app.canvas.node_sel = kept;
                         if !f.keys.shift {
                             app.canvas.node_sel.clear();
@@ -220,6 +235,7 @@ pub(super) fn key(app: &mut App, k: CanvasKey) {
             let sel = app.canvas.node_sel.clone();
             if app.edit_curve(|c| c.without_nodes(&sel)) {
                 app.canvas.node_sel.clear();
+                app.canvas.node_corners.clear();
             }
         }
         CanvasKey::Arrows { x, y, shift } if !app.canvas.node_sel.is_empty() => {
@@ -321,7 +337,8 @@ pub(super) fn paint(app: &App, painter: &egui::Painter, f: &ToolFrame, c: &Conto
         let fill = if sel { accent } else { ground };
         let stroke = Stroke::new(1.5_f32, accent);
         let size = if hot { 9.0 } else { 7.0 };
-        if c.is_smooth(k) {
+        // a node released by Make corner is drawn as the corner it acts as
+        if c.is_smooth(k) && !app.canvas.node_corners.contains(&k) {
             painter.circle(s, size / 2.0 + 0.5, fill, stroke);
         } else {
             let r = Rect::from_center_size(s, Vec2::splat(size));

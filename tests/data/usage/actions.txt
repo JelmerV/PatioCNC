@@ -71,6 +71,8 @@ Clean
 CurveLines
 CurveArcs
 CurveCubics
+CurveCorner
+CurveSmooth
 CurveReverse
 CurveOpenClose
 CurveToPolyline

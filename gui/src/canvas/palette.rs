@@ -285,7 +285,7 @@ impl App {
         let btn = crate::theme::button::MEDIUM;
         let pct = (54. * crate::theme::text_scale(ui.ctx())).round();
         let available = ui.available_size();
-        let w = available.x - 3. * btn - pct - 3. * 3. - ui.spacing().item_spacing.x;
+        let w = (available.x - 3. * btn - pct - 3. * 3. - ui.spacing().item_spacing.x).max(0.);
         ui.allocate_ui_with_layout(
             Vec2::new(w, available.y),
             egui::Layout::left_to_right(egui::Align::Center),

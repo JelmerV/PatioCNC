@@ -63,7 +63,8 @@ pub fn context(ui: &mut egui::Ui, app: &mut App) {
     if parametric.is_some() {
         crate::msg::sign(ui, Level::Warning);
     }
-    let width = ui.available_width() - fillet_width - crate::theme::button::LARGE - 2. * gap;
+    let width =
+        (ui.available_width() - fillet_width - crate::theme::button::LARGE - 2. * gap).max(0.);
     let text = if let Some(shape) = parametric {
         let change = format!("{shape} → {}", tr("Polygon"));
         let full = format!("{change} · {summary}");

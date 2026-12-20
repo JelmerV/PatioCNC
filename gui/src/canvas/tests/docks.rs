@@ -306,3 +306,18 @@ fn align_opens_where_the_context_row_has_no_align_button() {
         r.drawing
     );
 }
+
+#[test]
+fn a_row_narrower_than_its_fixed_controls_lays_out_without_negative_widths() {
+    // below the window's minimum (680): the remaining widths clamp at zero instead of going negative
+    let mut r = Rig::new(160., 2.);
+    r.app
+        .add_loop(shapes::new_rect([20., 20.], [120., 80.], 0., None));
+    let id = r.app.doc.data().loops[0].id;
+    r.app.doc.set_selection([id].into_iter().collect());
+    for mode in [Mode::Select, Mode::Node, Mode::Rect] {
+        r.app.choose_tool(mode);
+        r.settle();
+        assert!(r.drawing.width() >= 0., "{mode:?}");
+    }
+}

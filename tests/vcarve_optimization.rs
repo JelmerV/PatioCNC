@@ -3314,8 +3314,8 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     //    measured on this geometry: 34,241 lines (arcs) / 39,588 lines (noarcs) in Phase 5.
     //    Note: `oval-sign.project.json` has `machine: None` (no machine selected), so missing-machine
     //    safety conservatively falls back to full safe-Z retracts on unconfigured projects while still
-    //    cutting commands significantly; once a machine is configured, Phase 6 cuts >=22% (noarcs)
-    //    and >=25% (arcs) with zero check hazards.
+    //    cutting commands significantly; once a machine is configured, Phase 6 cut >=22% (noarcs)
+    //    and >=18% (arcs) before CV4b, >=15% and >=11% since, with zero check hazards.
     //    CV4b's passes along the floor's slivers (the maintainer accepted their cost on 20 December 2026) add about 15 % to
     //    this sign's commands, which the bounds below make room for: unconfigured 29 686 -> 33 997, configured 28 660 ->
     //    32 967, arcs 25 703 -> 29 877.

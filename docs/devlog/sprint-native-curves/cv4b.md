@@ -356,7 +356,7 @@ complex-vcarve`): cold +11.5 %, warm +17 %, edit +7.6 %, peak RSS +16 %.
 
 ### The maintainer's exception
 
-The maintainer decided on 20 December 2026 to accept the cost of these passes, held to the 0.12 mm cusp: a recorded latency
+The maintainer decided on 20 December 2026 to accept the cost of these passes, held to the 0.12 mm cusp less the slack below (see the review of #261): a recorded latency
 exception for V-carves with flat floors, measured on complex-vcarve above (cold +10.4 %, warm +19.8 %, edit +15.1 %, peak
 RSS +22.0 %; the Oval sign's program about a fifth longer and 2 minutes longer to cut). No ring-chaining speed-up is bundled.
 Every other fixture keeps the approved thresholds ([recorded decisions](../../plans/native-curves.md#recorded-decisions)).
@@ -378,3 +378,26 @@ Every other fixture keeps the approved thresholds ([recorded decisions](../../pl
 - **The phase 6 command bounds** (`tests/vcarve_optimization.rs`) were widened by the sliver passes' 15 %; a cheaper
   construction should tighten them again.
 
+## Review of #261
+
+A fresh read-only review asked for changes to the record, not the code. It found no gouge: of the points the sliver passes
+cut deeper than the parent on the Oval sign, none lies outside the drawing or below the floor.
+
+- **B1, the floor's reading.** With the 0.01 mm slack, a part narrower than 0.02 mm beyond the passes' reach gets no pass, so
+  the floor is held to the cusp plus 0.01 mm / tan(half angle), not to 0.12 mm: the exact cone over every move, on a 0.02 mm
+  grid, reads at worst 0.1566 mm on operation 2 (30°, X142.71 Y137.53) and 0.1368 mm on operation 1 (60°); 106 of the 107
+  points above 0.146 mm stood there on the parent too, and no point the parent held to 0.12 mm now stands above 0.13 mm.
+  The maintainer accepted that reading on 20 December; `docs/architecture/cam.md` and the recorded decisions now state it.
+- **B2, the figures.** The maintainer accepted the exception on one round's figures (above) and was then shown the final
+  measurement (edit +15.1 %, peak RSS +22.0 %) and confirmed it; the recorded decisions now say both.
+- **N1, the phase-6 bounds.** The widening (about 2 % above the new counts) was put to the maintainer by name and confirmed;
+  the comment above the bounds no longer gives the old percentages as current.
+- **N2, a centre line outside its part.** Pairing a ring's sides at equal fractions is a centre line only for a simple
+  sliver; on a cross 0.04 mm wide it runs through the quadrants. No fixture or synthetic case gouged, but a centre line is
+  now used only when every point of it lies inside the floor piece (`centre_inside`), else the part's outline is the pass
+  (`a_centre_line_that_leaves_its_part_is_not_used`). No output changed.
+- **N3, an optional pass failing the operation.** A sliver pass the walls leave no room for (`floor_path` gives `None`) is
+  now skipped instead of failing the operation with `VcarveFloorPathInvalid`; its part is checked again in the next round.
+  No output changed.
+- Left as nits: what is left after the fourth round is dropped without a note; a straight pass is checked against the
+  thinned core, so its bound is the reach plus `THIN` (0.002 mm).

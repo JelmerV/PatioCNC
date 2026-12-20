@@ -1123,7 +1123,6 @@ pub(super) fn prepare_floor_strategies(
         geo,
         zmax,
         rev,
-        op_index,
         cancel,
     };
     let slivers =

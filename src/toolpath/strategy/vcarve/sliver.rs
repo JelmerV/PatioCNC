@@ -13,9 +13,7 @@
 use super::medial::{Boundary, CutPath};
 use super::route::{PathRole, SegmentKind, Stage, VPath};
 use crate::clip::{self, BoolKind, Path};
-use crate::i18n::tr_f;
 use crate::toolpath::geom::{path_f, S};
-use crate::toolpath::note::NoteCode;
 use crate::toolpath::oppath::{Cancel, GenError};
 use crate::toolpath::ToolGeo;
 
@@ -176,6 +174,31 @@ fn centre(pts: &[[f64; 2]]) -> Option<Vec<[f64; 2]>> {
     )
 }
 
+/// Whether `p` lies inside the region of the closed rings `rings` (mm; even-odd rule, so holes count).
+fn inside(rings: &[Vec<[f64; 2]>], p: [f64; 2]) -> bool {
+    let mut odd = false;
+    for pts in rings {
+        let n = pts.len();
+        for i in 0..n {
+            let (a, b) = (pts[i], pts[(i + 1) % n]);
+            if (a[1] > p[1]) != (b[1] > p[1]) {
+                let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+                if p[0] < x {
+                    odd = !odd;
+                }
+            }
+        }
+    }
+    odd
+}
+
+/// [`centre`], kept only when every point of it lies inside the floor piece `piece` (#261 review): pairing the sides at
+/// equal fractions is a centre line only for a simple sliver, so a part of another shape gets its outline as the pass
+/// instead. The part's own outline is a core at least `SLACK` inside the piece, so its ends are inside it.
+fn centre_inside(pts: &[[f64; 2]], piece: &[Vec<[f64; 2]>]) -> Option<Vec<[f64; 2]>> {
+    centre(pts).filter(|c| c.iter().all(|&q| inside(piece, q)))
+}
+
 /// A point that brings every point of the ring `pts` (mm) within `reach`, if the middle of its two farthest points does.
 fn spot(pts: &[[f64; 2]], reach: f64) -> Option<[f64; 2]> {
     if pts.len() > MAX_STRAIGHT {
@@ -212,7 +235,6 @@ pub(super) struct Ctx<'a> {
     pub geo: &'a ToolGeo,
     pub zmax: f64,
     pub rev: bool,
-    pub op_index: usize,
     pub cancel: &'a Cancel,
 }
 
@@ -316,6 +338,11 @@ fn piece_passes(piece: &[Path], lines: &[Line], ctx: &Ctx) -> Result<Vec<Pass>, 
     let reach = ctx.reach;
     ctx.check()?;
     let mut left = clip::boolean(BoolKind::Difference, piece, &band(lines, ctx)?);
+    let piece_f: Vec<Vec<[f64; 2]>> = piece
+        .iter()
+        .filter(|r| !r.is_empty())
+        .map(|r| path_f(r, ctx.rev, true))
+        .collect();
     let mut out = Vec::new();
     for _ in 0..ROUNDS {
         if left.is_empty() {
@@ -338,16 +365,12 @@ fn piece_passes(piece: &[Path], lines: &[Line], ctx: &Ctx) -> Result<Vec<Pass>, 
             // the core's points within `reach - SLACK` of the pass bring the part around it within `reach`
             let (pts, held) = match straight(&pts, reach - SLACK) {
                 Some(ends) => (ends.to_vec(), true),
-                None => (centre(&pts).unwrap_or(pts), false),
+                None => (centre_inside(&pts, &piece_f).unwrap_or(pts), false),
             };
+            // a sliver pass is optional: one the walls do not leave room for is not cut, rather than failing the operation
+            // (#261 review); its part stays outside the passes' reach and is checked again in the next round
             let Some(cp) = ctx.floor_path(&pts)? else {
-                return Err(GenError::failed(
-                    NoteCode::VcarveFloorPathInvalid,
-                    tr_f(
-                        "Operation {n}: could not validate the V-carve floor path.",
-                        &[("n", &(ctx.op_index + 1))],
-                    ),
-                ));
+                continue;
             };
             let l = ctx.line(&cp);
             // a pass the walls keep above the floor holds less than it was chosen for
@@ -478,6 +501,50 @@ fn detour(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_centre_line_that_leaves_its_part_is_not_used() {
+        // a cross 0.04 mm wide: pairing its sides at equal fractions runs through the quadrants, outside the part
+        let (w, l) = (0.02, 0.5);
+        let cross = vec![
+            [w, w],
+            [l, w],
+            [l, -w],
+            [w, -w],
+            [w, -l],
+            [-w, -l],
+            [-w, -w],
+            [-l, -w],
+            [-l, w],
+            [-w, w],
+            [-w, l],
+            [w, l],
+        ];
+        let raw = super::centre(&cross).expect("a centre line");
+        let region = vec![cross.clone()];
+        assert!(
+            raw.iter().any(|&q| !super::inside(&region, q)),
+            "the raw pairing leaves the cross"
+        );
+        assert_eq!(super::centre_inside(&cross, &region), None);
+        // a straight sliver's centre line lies inside the piece around it and is kept
+        let sliver = vec![
+            [0.0, 0.0],
+            [1.0, 0.0],
+            [2.0, 0.0],
+            [2.0, 0.03],
+            [1.0, 0.03],
+            [0.0, 0.03],
+        ];
+        let piece = vec![vec![
+            [-0.01, -0.01],
+            [2.01, -0.01],
+            [2.01, 0.04],
+            [-0.01, 0.04],
+        ]];
+        let c = super::centre_inside(&sliver, &piece).expect("kept");
+        assert!(c.iter().all(|q| super::inside(&piece, *q)));
+    }
+
     use super::*;
     use crate::model::Tool;
     use crate::toolpath::geom::off_raw;
@@ -558,7 +625,6 @@ mod tests {
             geo: &s.geo,
             zmax: ZMAX,
             rev: false,
-            op_index: 0,
             cancel,
         }
     }

@@ -137,6 +137,16 @@ pub fn evaluate(
     }
 }
 
+/// The circle an ellipse in the square box `a`–`b` is: its centre and radius (an exact native circle is drawn for it).
+fn square_circle(a: [f64; 2], b: [f64; 2]) -> Option<([f64; 2], f64)> {
+    shapes::box_is_square(a, b).then(|| {
+        (
+            [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0],
+            (b[0] - a[0]).abs() / 2.0,
+        )
+    })
+}
+
 /// What Enter would add, as outlines for the preview (world mm): one polyline per outline or mark.
 pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[f64; 2]>>> {
     let d = app.canvas.dyn_in.as_ref()?;
@@ -170,7 +180,7 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
             v.push(p);
             Some(vec![v])
         }
-        Out::Circle(c, r) => Some(vec![closed(shapes::new_circle(c, r, None))]),
+        Out::Circle(c, r) => shapes::circle_shape(c, r).map(|l| vec![closed(l)]),
         Out::Radial(c, r, ang) if app.canvas.mode == Mode::Polygon => {
             let inner = if app.canvas.shapes.poly_star {
                 Some(app.canvas.shapes.poly_inner / 100.0)
@@ -204,7 +214,10 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
         ))),
         Out::Box(a, b) => {
             let l = if app.canvas.mode == Mode::Ellipse {
-                shapes::new_ellipse(a, b, None)
+                // a square box makes the exact circle the commit adds
+                square_circle(a, b)
+                    .and_then(|(c, r)| shapes::circle_shape(c, r))
+                    .unwrap_or_else(|| shapes::new_ellipse(a, b, None))
             } else {
                 shapes::new_rect(a, b, app.canvas.shapes.rect_radius, None)
             };
@@ -466,8 +479,15 @@ pub fn drive(
                 app.canvas.dyn_in = None;
             }
             Some(Out::Circle(c, r)) => {
-                let op = None;
-                app.add_loop(shapes::new_circle(c, r, op));
+                app.add_circle(c, r);
+                app.canvas.dyn_in = None;
+            }
+            Some(Out::Box(a, b))
+                if app.canvas.mode == Mode::Ellipse && square_circle(a, b).is_some() =>
+            {
+                if let Some((c, r)) = square_circle(a, b) {
+                    app.add_circle(c, r);
+                }
                 app.canvas.dyn_in = None;
             }
             Some(Out::Box(a, b)) => {

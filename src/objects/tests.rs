@@ -415,3 +415,29 @@ fn a_curve_says_it_is_one_and_what_it_is_made_of() {
     assert_eq!(r[4].row_kind, RowKind::Shape);
     assert_eq!(r[5].label, "Curve 1");
 }
+
+/// Three kinds in one makeup, plural and singular mixed, in the order lines, arcs, curves (review of #257).
+#[test]
+fn a_makeup_of_three_kinds_lists_each_with_its_count() {
+    let c = crate::curve::Contour::new([0.0, 0.0])
+        .cubic([5.0, 5.0], [10.0, 5.0], [15.0, 0.0])
+        .line([15.0, -10.0])
+        .arc([0.0, -10.0], -1.0)
+        .line([0.0, 0.0]);
+    assert_eq!(curve_makeup(&c), "2 lines, 1 arc, 1 curve");
+}
+
+/// The Circle tool's exact circle (CV2d increment 4) is a "Circle" with the circle's icon, its makeup said as a curve's is.
+#[test]
+fn a_native_circle_is_a_circle() {
+    let mut d = project();
+    d.loops
+        .push(crate::shapes::circle_shape([50.0, 50.0], 5.0).expect("a circle"));
+    crate::ids::normalize(&mut d);
+    let r = rows(&d);
+    let last = r.last().expect("a row");
+    assert_eq!(
+        (last.label.as_str(), last.kind.as_str(), last.row_kind),
+        ("Circle 3", "Circle (2 arcs)", RowKind::Circle)
+    );
+}

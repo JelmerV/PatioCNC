@@ -92,6 +92,16 @@ pub fn add_contour(doc: &mut Document, c: Contour) -> Result<Outcome<ObjectId>, 
     Ok(super::modify::add_shape(doc, l)?)
 }
 
+/// Adds the exact circle of centre `c` and radius `r` (mm), as [`add_contour`] adds a drawn contour: the Circle tool's
+/// shape since native curves CV2d increment 4 (two half arcs, [`Contour::circle_of`]; no `cr` hint). One undo step.
+pub fn add_circle(
+    doc: &mut Document,
+    c: crate::curve::Pt,
+    r: f64,
+) -> Result<Outcome<ObjectId>, CurveCommandError> {
+    add_contour(doc, Contour::circle_of(c, r)?)
+}
+
 /// Sets the shape `id`'s contour to `c`, keeping its bound already spent: the commit of a node, handle or segment edit
 /// (`Contour::with_node`, `with_handle`, `with_kind`, `with_closed`, `split`). Its chosen start stays at the nearest point to
 /// where it was; manual tabs keep their place in the shape's box, as for every shape. With `continuous`, a frame of the open

@@ -69,6 +69,25 @@ fn clockwise_and_large_arcs() {
 }
 
 #[test]
+fn a_circle_of_two_half_arcs_reads_back_as_its_circle() {
+    let c = Contour::circle_of([3.0, -2.0], 7.5).unwrap();
+    assert_eq!(
+        c,
+        Contour::new([10.5, -2.0])
+            .arc([-4.5, -2.0], 1.0)
+            .arc([10.5, -2.0], 1.0)
+            .close()
+            .unwrap()
+    );
+    assert_eq!(c.circle(), Some(([3.0, -2.0], 7.5)));
+    assert!(close(c.signed_area(), PI * 7.5 * 7.5, 1e-9));
+    assert_eq!(c.bounds(), [-4.5, -9.5, 10.5, 5.5]);
+    for r in [0.0, -1.0, 1e-7, f64::NAN, 1e9] {
+        assert!(Contour::circle_of([0.0, 0.0], r).is_err(), "{r}");
+    }
+}
+
+#[test]
 fn full_circle_area_and_square() {
     let circle = Contour::new([5.0, 0.0])
         .arc([-5.0, 0.0], 1.0)

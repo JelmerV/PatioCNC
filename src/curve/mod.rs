@@ -380,6 +380,21 @@ impl Contour {
         None
     }
 
+    /// The exact circle of centre `c` and radius `r` (mm): two half arcs turning counter-clockwise from the point on its
+    /// right, closed, the form [`Contour::circle`] reads back as `(c, r)` (what the Circle tool draws, native curves
+    /// CV2d increment 4). Validated: a radius under [`MIN_LEN_MM`] or out of range is refused.
+    pub fn circle_of(c: Pt, r: f64) -> Result<Contour, CurveError> {
+        if !(r.is_finite() && r >= MIN_LEN_MM) {
+            return Err(CurveError::Degenerate { seg: 0 });
+        }
+        let k = Contour::new([c[0] + r, c[1]])
+            .arc([c[0] - r, c[1]], 1.0)
+            .arc([c[0] + r, c[1]], 1.0)
+            .close()?;
+        k.validate()?;
+        Ok(k)
+    }
+
     /// The circle a closed contour draws: centre and radius, when every segment is an arc of one
     /// circle turning one way once round. Arcs count as one circle when their centres and radii
     /// agree within [`CIRCLE_TOL_MM`], so a circle written with rounded bulges (0.414214) is one;

@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 
 use crate::model::*;
 
-use super::construct::{new_point, rounded_rect};
+use super::construct::{is_circle, new_point, rounded_rect};
 use super::ops::{tab_anchor, GroupCopies};
 use super::query::{bbox, bbox_many, corner_at, fraction_at, point_at_fraction, points, pts_mm};
 use super::{to_i, OFFSET_ARC_TOLERANCE, S};
@@ -48,7 +48,7 @@ pub fn round_corners_at(
     size: f64,
     only: Option<&std::collections::BTreeSet<usize>>,
 ) -> Option<(LoopData, usize, usize)> {
-    if l.cr.is_some() || l.el.is_some() || size <= 1e-6 {
+    if l.el.is_some() || is_circle(l) || size <= 1e-6 {
         return None;
     }
     let closed = l.closed();

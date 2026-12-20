@@ -99,3 +99,37 @@ fn multi_selection_replaces_the_single_form_and_its_estimate() {
     );
     assert!(labels.iter().any(|(s, _)| s == tr("Checks")));
 }
+
+#[test]
+fn a_part_feature_cut_only_by_layer_is_not_an_empty_operation() {
+    use patiocnc_core::ids::{LayerId, ObjectId};
+    use patiocnc_core::model::{PartDef, PartInstance};
+    let mut app = crate::audit::project_for_tests();
+    app.edit(None, |d| {
+        let mut feature = d.loops.remove(0);
+        d.loops.clear();
+        feature.ops.clear();
+        feature.lay = None;
+        let part = ObjectId::from_wire(301);
+        d.parts.push(PartDef {
+            id: part,
+            loops: vec![feature],
+            ..Default::default()
+        });
+        d.instances.push(PartInstance {
+            id: ObjectId::from_wire(302),
+            part,
+            ..Default::default()
+        });
+        d.ops[0].p.layers = vec![LayerId::FIRST];
+    });
+    let id = app.doc.data().ops[0].id;
+    app.doc.set_active_op(Some(id));
+    let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE);
+    draw(&ctx, &mut app, 900.);
+    let labels = draw(&ctx, &mut app, 900.);
+    assert!(labels.iter().any(|(s, _)| s == "Edit shapes…"));
+    assert!(!labels
+        .iter()
+        .any(|(s, _)| s == "This operation has no shapes yet"));
+}

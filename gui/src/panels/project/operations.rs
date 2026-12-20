@@ -307,12 +307,13 @@ pub(super) fn operations_section(
     // the layers, for cutting a whole layer (phase 11): id and name
     let layer_names: Vec<(patiocnc_core::ids::LayerId, String)> =
         d.all_layers().into_iter().map(|l| (l.id, l.name)).collect();
-    // the top-level shapes it cuts by layer only (not linked): Select operation shapes takes them too
+    // the shapes and Part features it cuts by layer only (not linked): Select operation shapes takes them too
     let by_layer: Vec<patiocnc_core::ids::ObjectId> = if edited.p.layers.is_empty() {
         vec![]
     } else {
         d.loops
             .iter()
+            .chain(features.iter().copied())
             .filter(|l| !l.uses_operation(id) && d.op_cuts(&edited, l))
             .map(|l| l.id)
             .collect()

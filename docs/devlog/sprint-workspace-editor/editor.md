@@ -161,3 +161,9 @@ Place tabs focuses one profile and the row-switch test now starts with valid man
 The Escape fixture targets the active operation. The short-window control uses a single
 advanced V-carve with the wall-stock field it checks. The four localized card audits,
 gallery walkthrough and full width matrix passed in the preceding focused run.
+
+Correction 3 follows review of 41af443a. Navigator chamfer depths use the shared tip preview
+and explicitly label width when a preview is unavailable. The inspector includes layer-only
+Part features. Membership controls moved into cards/membership.rs so cards/mod.rs shrinks.
+CI exposed the inspector opening over Done on a narrow window. Place tabs now narrows focus
+in place. See #252 for exact final checks, independent review and visual evidence.

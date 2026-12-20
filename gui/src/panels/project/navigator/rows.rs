@@ -10,6 +10,24 @@ use patiocnc_core::op_presets::Preset;
 use patiocnc_core::opstate::OpState;
 use std::collections::BTreeSet;
 
+// Chamfer stores width in the depth field. A missing preview leaves
+// only the labelled width available, never an inferred cutting depth.
+fn row_depth(
+    d: &patiocnc_core::model::ProjectData,
+    p: &patiocnc_core::model::OpParams,
+    tool: Option<&patiocnc_core::model::Tool>,
+) -> Option<f64> {
+    if p.kind == patiocnc_core::opkind::OpKind::Chamfer {
+        return patiocnc_core::toolpath::chamfer_preview(tool?, p.depth, p.overrun, d.stock.t)
+            .map(|cut| cut.depth);
+    }
+    Some(if patiocnc_core::opkind::depth_follows_model(p) {
+        patiocnc_core::toolpath::relief_depth(d, p)
+    } else {
+        p.depth
+    })
+}
+
 enum Gesture {
     Pick(bool),
     Eye(bool),
@@ -298,12 +316,10 @@ impl App {
         let short = tool
             .map(|t| format!("Ø{}", patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true)))
             .unwrap_or_else(|| tr("no tool").into());
-        let depth = if patiocnc_core::opkind::depth_follows_model(&o.p) {
-            patiocnc_core::toolpath::relief_depth(d, &o.p)
-        } else {
-            o.p.depth
+        let depth = match row_depth(d, &o.p, tool) {
+            Some(depth) => fmt_len(ui, depth),
+            None => format!("{} {}", tr("Width"), fmt_len(ui, o.p.depth)),
         };
-        let depth = fmt_len(ui, depth);
         let summary = format!("{short} · {depth}");
         let measure = |b: &opstate::Badge| opstate::width(ui, std::slice::from_ref(b), &small, 1);
         let sub = ui.visuals().weak_text_color();
@@ -374,4 +390,21 @@ impl App {
         }
         (r, action)
     }
+}
+
+#[test]
+fn chamfer_rows_report_tip_depth_and_never_substitute_width() {
+    let mut d = patiocnc_core::shapes::blank_project().data;
+    d.stock.t = 18.;
+    let mut tool = d.tools[0].clone();
+    tool.shape = "vbit".into();
+    tool.angle = 60.;
+    tool.dia = 10.;
+    let mut p = patiocnc_core::shapes::default_op_params(&tool.id);
+    p.kind = patiocnc_core::opkind::OpKind::Chamfer;
+    p.depth = 1.;
+    p.overrun = Some(0.);
+    let tip = row_depth(&d, &p, Some(&tool));
+    assert!(tip.is_some_and(|depth| depth > p.depth));
+    assert_eq!(row_depth(&d, &p, None), None);
 }

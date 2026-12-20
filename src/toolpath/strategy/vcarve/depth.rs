@@ -451,13 +451,14 @@ pub(super) fn emit_depth_plan(
     sz: f64,
     pass_depth: f64,
     link_step: f64,
+    motion: Option<f64>,
     stock: &mut StockEvidence,
     cancel: &Cancel,
 ) -> Result<(), GenError> {
     if medial_graphs.is_empty() && contour_paths.is_empty() && floor_strategies.is_empty() {
         return Ok(());
     }
-    let simp_cfg = SimplifyConfig::for_operation(geo, floor_strategies.simp_xy_tol_mm);
+    let simp_cfg = SimplifyConfig::for_operation(geo, floor_strategies.simp_xy_tol_mm, motion);
     // Phase 6: simplify constant-Z contour paths (WallPerimeter / OffsetFallback / FloorInterior)
     // ONCE at their full target depth so every derived VRough level and VFinish pass walks
     // bit-for-bit identical XY vertices (zero pass-to-pass lateral mismatch).

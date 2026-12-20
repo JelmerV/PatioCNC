@@ -17,6 +17,7 @@ pub const ID: ToolId = ToolId("offset");
 /// Field keys of the form.
 pub const DIRECTION: &str = "direction";
 pub const DISTANCE: &str = "distance";
+pub const COPIES: &str = "copies";
 pub const CORNERS: &str = "corners";
 pub const KEEP: &str = "keep";
 /// [`DIRECTION`] choices.
@@ -87,6 +88,16 @@ const FIELDS: &[FieldSpec] = &[
         when: When::Always,
     },
     FieldSpec {
+        key: COPIES,
+        label: n_("Copies"),
+        tip: Some(n_(
+            "Number of concentric offsets at multiples of the distance",
+        )),
+        kind: FieldKind::Count { min: 1, max: 50 },
+        default: DefaultValue::Count(1),
+        when: When::Always,
+    },
+    FieldSpec {
         key: CORNERS,
         label: n_("Corners"),
         tip: Some(n_("How outer corners of the offset are joined")),
@@ -132,11 +143,12 @@ pub enum Direction {
     Both,
 }
 
-/// Typed parameters: direction, positive distance in mm, outer-corner join style, and whether the originals stay.
+/// Typed parameters: direction, positive distance in mm, concentric copy count, outer-corner join style, and whether the originals stay.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
     pub direction: Direction,
     pub distance_mm: f64,
+    pub copies: usize,
     pub join: crate::clip::OffsetJoin,
     pub keep: bool,
 }
@@ -156,6 +168,10 @@ impl TypedTool for Offset {
     fn params(v: &Values) -> Result<Params, FieldError> {
         let missing = |k: &str| FieldError::UnknownField(k.to_string());
         let mm = v.length(DISTANCE).ok_or_else(|| missing(DISTANCE))?;
+        let copies = match v.get(COPIES) {
+            Some(crate::settings::FieldValue::Count(n)) => (*n).max(1) as usize,
+            _ => return Err(missing(COPIES)),
+        };
         let direction = match v.choice(DIRECTION).ok_or_else(|| missing(DIRECTION))? {
             OUTWARD => Direction::Outward,
             INWARD => Direction::Inward,
@@ -182,6 +198,7 @@ impl TypedTool for Offset {
         Ok(Params {
             direction,
             distance_mm: mm,
+            copies,
             join,
             keep,
         })
@@ -201,7 +218,7 @@ impl TypedTool for Offset {
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
-        let (edits, skips) = edits_with(ctx, p.direction, p.distance_mm, p.join, p.keep);
+        let (edits, skips) = edits_with(ctx, p.direction, p.distance_mm, p.copies, p.join, p.keep);
         Planned::results(edits, note(skips, p.distance_mm).into_iter().collect())
     }
 }
@@ -227,19 +244,22 @@ pub fn edits_for(
         ctx,
         direction,
         distance_mm,
+        1,
         crate::clip::OffsetJoin::Round,
         keep,
     )
 }
 
-/// The edits for offsetting the selection in `direction` by positive `distance_mm` with the chosen `join` style.
+/// The edits for offsetting the selection in `direction` by `copies` multiples of positive `distance_mm` with the chosen `join` style.
 pub fn edits_with(
     ctx: &ToolContext,
     direction: Direction,
     distance_mm: f64,
+    copies: usize,
     join: crate::clip::OffsetJoin,
     keep: bool,
 ) -> (Vec<PlanEdit>, OffsetSkips) {
+    let copies = copies.max(1);
     let (mut open, mut vanished) = (0, 0);
     let mut out = vec![];
     for pos in ids::positions(ctx.data, ctx.selection) {
@@ -248,37 +268,33 @@ pub fn edits_with(
             open += 1;
             continue;
         }
-        let mut res = match direction {
-            Direction::Outward => {
-                let r = shapes::offset_loop_with_join(l, distance_mm, join);
-                if r.is_empty() {
-                    vanished += 1;
-                    continue;
-                }
-                r
+        let mut res = vec![];
+        if matches!(direction, Direction::Outward | Direction::Both) {
+            for step in 1..=copies {
+                res.extend(shapes::offset_loop_with_join(
+                    l,
+                    distance_mm * step as f64,
+                    join,
+                ));
             }
-            Direction::Inward => {
-                let r = shapes::offset_loop_with_join(l, -distance_mm, join);
+        }
+        if matches!(direction, Direction::Inward | Direction::Both) {
+            for step in 1..=copies {
+                let r = shapes::offset_loop_with_join(l, -distance_mm * step as f64, join);
                 if r.is_empty() {
-                    vanished += 1;
-                    continue;
+                    if step == 1 {
+                        vanished += 1;
+                    }
+                    break;
                 }
-                r
+                res.extend(r);
             }
-            Direction::Both => {
-                let mut r = shapes::offset_loop_with_join(l, distance_mm, join);
-                let inward = shapes::offset_loop_with_join(l, -distance_mm, join);
-                if inward.is_empty() {
-                    vanished += 1;
-                } else {
-                    r.extend(inward);
-                }
-                if r.is_empty() {
-                    continue;
-                }
-                r
-            }
-        };
+        } else if res.is_empty() {
+            vanished += 1;
+        }
+        if res.is_empty() {
+            continue;
+        }
         if keep {
             out.extend(res.into_iter().map(|shape| PlanEdit::Add { shape }));
         } else if res.len() == 1 {

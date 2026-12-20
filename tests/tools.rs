@@ -458,3 +458,25 @@ fn offset_corner_styles_control_outer_corners() {
     assert_eq!(run(offset::BEVEL), 8, "bevel cuts each corner flat");
     assert!(run(offset::ROUND) > 8, "round inserts arc chords");
 }
+
+#[test]
+fn offset_copies_creates_concentric_offsets() {
+    let mut d = doc();
+    let rect_id = ObjectId::from_wire(1); // 30 x 20 rectangle
+    d.set_selection([rect_id].into_iter().collect());
+    let ctx = FieldContext::default();
+
+    // 3 copies outward + inward = 6 new loops
+    let mut v = values_dir(2.0, offset::BOTH, true);
+    v.set(offset::COPIES, FieldValue::Count(3), &ctx).unwrap();
+    let p = plan(&d, &v);
+    assert!(p.message().is_none());
+    assert_eq!(p.edits.len(), 6);
+
+    // 5 copies inward at 3 mm on 30 x 20 rect: 3, 6, 9 mm fit; 12, 15 mm vanish -> 3 loops, no "step 1 vanished" warning
+    let mut v = values_dir(3.0, offset::INWARD, true);
+    v.set(offset::COPIES, FieldValue::Count(5), &ctx).unwrap();
+    let p = plan(&d, &v);
+    assert!(p.message().is_none());
+    assert_eq!(p.edits.len(), 3);
+}

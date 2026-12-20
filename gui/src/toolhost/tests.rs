@@ -643,3 +643,23 @@ fn fit_joints_on_more_shapes_than_a_preview_takes_plans_on_ok_only() {
     assert!(a.tools.host.plan.is_some());
     assert!(a.joint_marks().is_some());
 }
+
+#[test]
+fn offset_both_copies_and_corners_preview_and_apply() {
+    let mut a = app();
+    let rect_id = a.doc.data().loops[0].id;
+    a.doc.set_selection([rect_id].into_iter().collect());
+    set(&mut a, offset::DIRECTION, FieldValue::Choice(offset::BOTH));
+    set(&mut a, offset::DISTANCE, FieldValue::Length(1.0));
+    set(&mut a, offset::COPIES, FieldValue::Count(2));
+    set(&mut a, offset::CORNERS, FieldValue::Choice(offset::SHARP));
+    set(&mut a, offset::KEEP, FieldValue::Bool(true));
+    frame(&mut a);
+    // 2 outward + 2 inward = 4 ghost loops, each a 4-vertex sharp rectangle
+    assert_eq!(a.canvas.ghost.loops.len(), 4);
+    assert!(a.canvas.ghost.loops.iter().all(|l| l.pts.len() == 8));
+    let before = a.doc.data().loops.len();
+    assert!(a.apply_shape_tool(offset::ID));
+    assert_eq!(a.doc.data().loops.len(), before + 4);
+    assert_eq!(a.doc.selection().len(), 4);
+}

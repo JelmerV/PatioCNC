@@ -287,8 +287,8 @@ fn offset_with(
         OffsetJoin::Miter => {
             // Standard 4x miter limit (~28.96° minimum interior angle): keeps 90°/60°/45°/30° corners sharp while
             // clipping extreme spikes.
-            let min_angle = Angle::from_radians(2.0 * 0.25_f64.asin())
-                .unwrap_or(Angle::from_bits(1 << 26));
+            let min_angle =
+                Angle::from_radians(2.0 * 0.25_f64.asin()).unwrap_or(Angle::from_bits(1 << 26));
             IntLineJoin::Miter(min_angle)
         }
         OffsetJoin::Bevel => IntLineJoin::Bevel,

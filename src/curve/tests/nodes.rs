@@ -255,33 +255,42 @@ fn segment_kinds_change_at_the_selected_nodes() {
     assert_eq!(m.segs_at(&set(&[0])), vec![0, 3]);
     assert_eq!(m.segs_at(&set(&[1, 2])), vec![0, 1, 2]);
     // to lines: every segment touching node 2
-    let (l, map) = m.with_seg_kinds(&set(&[2]), SegType::Line, 0.005).unwrap();
+    let (l, map, err) = m.with_seg_kinds(&set(&[2]), SegType::Line, 0.005).unwrap();
+    assert_eq!(err, None, "no arc was approximated");
     assert_eq!(l.segs[1], Seg::Line { to: [40.0, 20.0] });
     assert_eq!(l.segs[2], Seg::Line { to: [0.0, 20.0] });
     assert_eq!(map.nodes, vec![0, 1, 2, 3]);
     // a line to an arc: a quarter circle turning counter-clockwise; a cubic to the arc through its ends and middle
-    let (a, _) = m.with_seg_kinds(&set(&[0]), SegType::Arc, 0.005).unwrap();
+    let (a, _, _) = m.with_seg_kinds(&set(&[0]), SegType::Arc, 0.005).unwrap();
     match a.segs[0] {
         Seg::Arc { bulge, .. } => assert!((bulge - (PI / 8.0).tan()).abs() < 1e-12),
         s => panic!("{s:?}"),
     }
-    let (a, _) = m.with_seg_kinds(&set(&[3]), SegType::Arc, 0.005).unwrap();
+    let (a, _, _) = m.with_seg_kinds(&set(&[3]), SegType::Arc, 0.005).unwrap();
     let mid = m.eval(2, 0.5).unwrap();
     let n = a.nearest(mid).unwrap();
     assert!(n.dist < 1e-9 && n.seg == 2, "{n:?}");
     assert!(matches!(a.segs[2], Seg::Arc { .. }));
     // the half circle to cubics within the tolerance, nodes between them, the later nodes move up
-    let (cu, map) = m.with_seg_kinds(&set(&[1]), SegType::Cubic, 0.005).unwrap();
+    let (cu, map, err) = m.with_seg_kinds(&set(&[1]), SegType::Cubic, 0.005).unwrap();
+    let err = err.expect("an arc was approximated");
+    assert!(err > 0.0 && err <= 0.005, "{err}");
     let k = cu.segs.len() - 4;
     assert!(k >= 1, "at least two pieces for a half turn");
     assert_eq!(map.nodes, vec![0, 1, 2 + k, 3 + k]);
     assert_eq!(cu.node(2 + k), m.node(2));
     for k in 0..=20 {
         let p = m.eval(1, k as f64 / 20.0).unwrap();
-        assert!(cu.nearest(p).unwrap().dist <= 0.005, "{p:?}");
+        assert!(cu.nearest(p).unwrap().dist <= err + 1e-9, "{p:?}");
     }
+    // a finer tolerance takes more pieces and keeps to it
+    let (fine, _, fe) = m
+        .with_seg_kinds(&set(&[1]), SegType::Cubic, 0.0004)
+        .unwrap();
+    assert!(fine.segs.len() > cu.segs.len() && fe.unwrap() <= 0.0004);
     // a line to a cubic: the same straight segment
-    let (lc, _) = m.with_seg_kinds(&set(&[0]), SegType::Cubic, 0.005).unwrap();
+    let (lc, _, le) = m.with_seg_kinds(&set(&[0]), SegType::Cubic, 0.005).unwrap();
+    assert_eq!(le, None, "a line becomes a cubic exactly");
     assert!(matches!(lc.segs[0], Seg::Cubic { .. }));
     assert!(near(lc.eval(0, 0.5).unwrap(), [20.0, 0.0], 1e-12));
     // a closed shape that would lose its area is refused
@@ -294,6 +303,43 @@ fn segment_kinds_change_at_the_selected_nodes() {
         lens.with_seg_kinds(&set(&[0]), SegType::Line, 0.005),
         Err(CurveError::NoArea)
     );
+}
+
+/// An S-shaped cubic whose middle lies on its chord becomes the arc through its ends and its point farthest from the chord;
+/// only a cubic that is straight becomes the counter-clockwise quarter circle a line becomes.
+#[test]
+fn an_s_shaped_cubic_becomes_an_arc_through_its_first_lobe() {
+    // symmetric about its middle (10, 0), which is on the chord; its first lobe bulges up (left of the chord)
+    let s = Contour::new([0.0, 0.0]).cubic([5.0, 10.0], [15.0, -10.0], [20.0, 0.0]);
+    assert!(near(s.eval(0, 0.5).unwrap(), [10.0, 0.0], 1e-12));
+    let (a, _, _) = s.with_seg_kinds(&set(&[0]), SegType::Arc, 0.005).unwrap();
+    let Seg::Arc { bulge, .. } = a.segs[0] else {
+        panic!("{:?}", a.segs[0])
+    };
+    // the farthest point of the first lobe, sampled as the conversion does
+    let top = (1..64)
+        .map(|k| s.eval(0, k as f64 / 64.0).unwrap())
+        .fold(
+            [0.0, f64::MIN],
+            |b, p| if p[1] > b[1] + 1e-12 { p } else { b },
+        );
+    let n = a.nearest(top).unwrap();
+    assert!(n.dist < 1e-9, "the arc passes through the lobe: {n:?}");
+    assert!(
+        bulge < 0.0,
+        "bulging left of the chord is clockwise: {bulge}"
+    );
+    assert!(
+        (bulge - (PI / 8.0).tan()).abs() > 1e-3,
+        "not the quarter circle"
+    );
+    // a straight cubic (handles on the chord) still becomes the quarter circle turning counter-clockwise
+    let st = Contour::new([0.0, 0.0]).cubic([5.0, 0.0], [12.0, 0.0], [20.0, 0.0]);
+    let (q, _, _) = st.with_seg_kinds(&set(&[0]), SegType::Arc, 0.005).unwrap();
+    match q.segs[0] {
+        Seg::Arc { bulge, .. } => assert!((bulge - (PI / 8.0).tan()).abs() < 1e-12),
+        s => panic!("{s:?}"),
+    }
 }
 
 #[test]

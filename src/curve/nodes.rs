@@ -10,7 +10,9 @@
 //!   cubic with the outer handles, two arcs of one circle turning the same way become that arc, anything else a line. An open
 //!   contour's end node takes its segment with it. A contour keeps two nodes, and a closed one an area
 //!   ([`CurveError::TooFewNodes`], [`CurveError::NoArea`]).
-//! - **Segment kinds** change on every segment that touches a selected node ([`Contour::segs_at`]).
+//! - **Segment kinds** change on every segment that touches a selected node ([`Contour::segs_at`]). An arc that becomes
+//!   cubics is approximated within the tolerance given (the GUI passes the source share of the job accuracy,
+//!   `commands::curves::arc_to_cubic_tolerance`), and the largest deviation is returned so that it can be said.
 use super::{arc_geom, cross, dist, len, seg_eval, sub, Contour, CurveError, Pt, Remap, Seg};
 use super::{CIRCLE_TOL_MM, MAX_BULGE, MIN_BULGE};
 use std::collections::BTreeSet;
@@ -41,11 +43,12 @@ pub type NodeHandle = (usize, Pt);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SegType {
     Line,
-    /// An arc: from a cubic, the arc through its ends and its middle; from a line (or a straight cubic), a quarter circle
-    /// turning counter-clockwise; an arc stays as it is.
+    /// An arc: from a cubic, the arc through its ends and its middle; when its middle lies on its chord (an S-shaped
+    /// cubic), the arc through its ends and its point farthest from the chord (the first of equals); from a line, or a
+    /// cubic that is straight, a quarter circle turning counter-clockwise; an arc stays as it is.
     Arc,
-    /// A cubic: a line becomes the same straight cubic; an arc becomes cubics within the tolerance, one per quarter turn at
-    /// most, with nodes between them.
+    /// A cubic: a line becomes the same straight cubic; an arc becomes cubics within the tolerance, at least one per
+    /// quarter turn (more when the tolerance asks for it), with nodes between them.
     Cubic,
 }
 
@@ -164,6 +167,29 @@ fn bulge_through(a: Pt, m: Pt, b: Pt) -> Option<f64> {
     let k = ((PI - at_m) / 2.0).tan();
     let bulge = -cross(sub(b, a), sub(m, a)).signum() * k;
     (bulge.is_finite() && bulge.abs() > MIN_BULGE && bulge.abs() <= MAX_BULGE).then_some(bulge)
+}
+
+/// The point of a cubic from `from` farthest from its chord (of 64 samples, the first of equals), when it is off the chord
+/// by more than a micrometre: `None` for a straight cubic.
+fn farthest_from_chord(from: Pt, s: &Seg) -> Option<Pt> {
+    let to = s.to();
+    let d = sub(to, from);
+    let l = len(d);
+    if l < super::MIN_LEN_MM {
+        return None;
+    }
+    let off = |p: Pt| cross(d, sub(p, from)).abs() / l;
+    let (p, o) = (1..64).map(|k| seg_eval(from, s, k as f64 / 64.0)).fold(
+        ([0.0, 0.0], 0.0_f64),
+        |best, p| {
+            if off(p) > best.1 + 1e-12 {
+                (p, off(p))
+            } else {
+                best
+            }
+        },
+    );
+    (o > 1e-3).then_some(p)
 }
 
 impl Contour {
@@ -366,16 +392,17 @@ impl Contour {
         c
     }
 
-    /// The segments touching a node of `nodes` changed to `kind` ([`SegType`]), and where each old node went (an arc that
-    /// becomes several cubics adds nodes). `tol_mm` bounds an arc's cubics. Refused, changing nothing, when a result is
-    /// not valid or a closed contour would enclose no area.
+    /// The segments touching a node of `nodes` changed to `kind` ([`SegType`]), where each old node went (an arc that
+    /// becomes several cubics adds nodes), and, when an arc became cubics, the farthest (mm) they lie from it: never more
+    /// than `tol_mm`. Refused, changing nothing, when a result is not valid or a closed contour would enclose no area.
     pub fn with_seg_kinds(
         &self,
         nodes: &BTreeSet<usize>,
         kind: SegType,
         tol_mm: f64,
-    ) -> Result<(Contour, Remap), CurveError> {
+    ) -> Result<(Contour, Remap, Option<f64>), CurveError> {
         let mut c = self.clone();
+        let mut arc_err: Option<f64> = None;
         let mut added = vec![0usize; self.segs.len()];
         for i in self.segs_at(nodes).into_iter().rev() {
             let from = self.seg_from(i);
@@ -386,7 +413,9 @@ impl Contour {
                 (SegType::Arc, Seg::Arc { .. }) | (SegType::Cubic, Seg::Cubic { .. }) => vec![seg],
                 (SegType::Arc, _) => {
                     let mid = seg_eval(from, &seg, 0.5);
-                    let bulge = bulge_through(from, mid, to).unwrap_or((PI / 8.0).tan());
+                    let bulge = bulge_through(from, mid, to)
+                        .or_else(|| bulge_through(from, farthest_from_chord(from, &seg)?, to))
+                        .unwrap_or((PI / 8.0).tan());
                     vec![Seg::Arc { to, bulge }]
                 }
                 (SegType::Cubic, Seg::Line { .. }) => {
@@ -398,7 +427,9 @@ impl Contour {
                     }]
                 }
                 (SegType::Cubic, Seg::Arc { bulge, .. }) => {
-                    super::arc_to_cubics(from, to, bulge, tol_mm)?.0
+                    let (pieces, err) = super::arc_to_cubics(from, to, bulge, tol_mm)?;
+                    arc_err = Some(arc_err.map_or(err, |e| e.max(err)));
+                    pieces
                 }
             };
             added[i] = pieces.len() - 1;
@@ -415,7 +446,7 @@ impl Contour {
             map.push(k + shift);
             shift += added.get(k).copied().unwrap_or(0);
         }
-        Ok((c, Remap { nodes: map }))
+        Ok((c, Remap { nodes: map }, arc_err))
     }
 
     /// Arc segment `i` with radius `r` (mm): the same ends, turning the same way, and still the short or the long way round.

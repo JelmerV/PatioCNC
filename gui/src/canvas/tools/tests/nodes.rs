@@ -254,15 +254,23 @@ fn the_segments_at_a_node_change_kind_through_the_actions() {
     let c = r.contour(id);
     assert!(matches!(c.segs[0], Seg::Cubic { .. }));
     assert_eq!(r.app.canvas.node_sel, set(&[0]), "node 0 stays selected");
-    let (want, _) = mixed()
+    let (want, _, err) = mixed()
         .with_seg_kinds(&set(&[0]), SegType::Arc, 0.005)
         .unwrap()
         .0
         .with_seg_kinds(&set(&[0]), SegType::Cubic, 0.005)
         .unwrap();
     assert_eq!(c, want);
+    // the conversion is said, with the tolerance (the source share of the default job accuracy)
+    assert!(err.is_some());
+    assert_eq!(
+        r.app.ui.error.as_deref(),
+        Some("The arcs became curves within 0.005 mm of them. Undo brings the arcs back.")
+    );
     // a quarter arc became two cubics with a node between: the segments at node 0 become lines, the rest stays
+    r.app.ui.error = None;
     r.run(ActionId::CurveLines);
+    assert_eq!(r.app.ui.error, None, "no arc became curves: nothing to say");
     let c = r.contour(id);
     let last = c.segs.len() - 1;
     assert!(matches!(c.segs[0], Seg::Line { .. }) && matches!(c.segs[last], Seg::Line { .. }));
@@ -316,6 +324,54 @@ fn reverse_open_close_and_convert_to_polyline_undo_to_the_curve() {
         .is_some_and(|w| w.starts_with("Select a curve")));
     undo(&mut r);
     assert_eq!(r.contour(id), mixed());
+}
+
+/// Reverse on a selection without the curve whose nodes are edited leaves that curve and its selected nodes alone.
+#[test]
+fn reversing_another_curve_keeps_the_edited_curves_nodes() {
+    let (mut r, id) = Rig::curve(mixed());
+    let other = Contour::new([100.0, 20.0])
+        .line([140.0, 20.0])
+        .line([140.0, 50.0]);
+    r.app.add_contour(other.clone());
+    let oid = r.app.doc.data().loops[1].id;
+    r.app.canvas.node_edit = Some(id);
+    r.app.canvas.node_sel = set(&[1]);
+    r.app.doc.set_selection([oid].into_iter().collect());
+    r.app.reverse_selected_curves();
+    assert_eq!(r.contour(oid), other.reversed().0);
+    assert_eq!(r.contour(id), mixed());
+    assert_eq!(
+        r.app.canvas.node_sel,
+        set(&[1]),
+        "not remapped: its curve did not turn"
+    );
+}
+
+/// The tip of "Segments to curves" says how far an arc may move: the source share of the job accuracy, in the shown unit.
+#[test]
+fn the_curves_tip_states_the_tolerance() {
+    let (mut r, _) = Rig::curve(mixed());
+    let tip = action(ActionId::CurveCubics)
+        .tip_with
+        .expect("a tip with the value");
+    assert!(
+        tip(&r.app).contains("within 0.005 mm of it"),
+        "{}",
+        tip(&r.app)
+    );
+    r.app.edit(None, |d| d.job.acc = Some(0.008));
+    assert!(
+        tip(&r.app).contains("within 0.002 mm of it"),
+        "{}",
+        tip(&r.app)
+    );
+    r.app.ui.disp_in = true;
+    assert!(
+        tip(&r.app).contains("within 0.00008 in of it"),
+        "{}",
+        tip(&r.app)
+    );
 }
 
 /// A locked curve is not edited: the tool says why, and stays out of it.

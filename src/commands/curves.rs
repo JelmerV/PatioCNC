@@ -4,15 +4,17 @@
 //! shape, contour included, so Undo and Redo bring back the exact curve. A shape that is locked, linked, generated or placed
 //! by a Part instance is refused with its reason (`why::editable`). A batch that would take the project past the points a
 //! file can be opened with is refused by the document (`EditError::TooManyCurvePoints`).
-use crate::curve::{Contour, CurveError};
+use crate::curve::{Contour, CurveError, Remap, SegType};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::ids::ObjectId;
 use crate::model::native::NativeError;
-use crate::model::LoopData;
+use crate::model::{LoopData, ProjectData};
 use crate::selection::Selection;
 use crate::shapes;
+use crate::toolpath::accuracy::Budget;
 use crate::{i18n, why};
+use std::collections::BTreeSet;
 
 use super::Outcome;
 
@@ -25,6 +27,8 @@ pub enum CurveCommandError {
     NotCurved,
     /// The contour is not valid, or its points cannot be derived.
     Geometry(NativeError),
+    /// The node or segment edit is refused (too few nodes, no area, a radius too small...): `why::curve_edit` says why.
+    Curve(CurveError),
     /// The document refused the batch.
     Edit(EditError),
 }
@@ -32,7 +36,8 @@ pub enum CurveCommandError {
 impl std::fmt::Display for CurveCommandError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotEditable(why) => f.write_str(why),
+            Self::NotEditable(why) => f.write_str(i18n::tr(why)),
+            Self::Curve(e) => f.write_str(i18n::tr(why::curve_edit(e))),
             Self::NotCurved => f.write_str(i18n::tr("This shape is a polyline, not a curve")),
             Self::Geometry(e) => e.fmt(f),
             Self::Edit(e) => e.fmt(f),
@@ -123,6 +128,46 @@ pub fn set_contour(
         continuous,
         |l| *l = new.clone(),
     )?)
+}
+
+/// How far (mm) the cubics an arc becomes on purpose ([`set_seg_kinds`] to [`SegType::Cubic`]) may lie from it: the source
+/// share of the project's job accuracy ([`Budget::source`], 0.005 mm at the default 0.02 mm; the default's share when the
+/// project's value is out of range). The conversion is the person's choice, so the shape's bound `ce` does not grow: the
+/// cubics are the design from then on. Keeping them within the source share means the design moves by no more than CAM
+/// would allow an import to be off by.
+pub fn arc_to_cubic_tolerance(data: &ProjectData) -> f64 {
+    Budget::of(data).unwrap_or_default().source()
+}
+
+/// What [`set_seg_kinds`] did.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KindsSet {
+    /// Where each old node of the curve went (an arc that became several cubics adds nodes).
+    pub remap: Remap,
+    /// When an arc became cubics, the farthest (mm) they lie from it (within [`arc_to_cubic_tolerance`]); to be said.
+    pub arc_err: Option<f64>,
+}
+
+/// The segments of the curve `id` that touch a node of `nodes` become `kind` (`Contour::with_seg_kinds`), an arc becoming
+/// cubics within [`arc_to_cubic_tolerance`]: one undo step, the bound `ce` kept as it was. A refused edit is
+/// [`CurveCommandError::Curve`].
+pub fn set_seg_kinds(
+    doc: &mut Document,
+    id: ObjectId,
+    nodes: &BTreeSet<usize>,
+    kind: SegType,
+) -> Result<Outcome<KindsSet>, CurveCommandError> {
+    let tol = arc_to_cubic_tolerance(doc.data());
+    let c = contour_of(doc, id).ok_or(CurveCommandError::NotCurved)?;
+    let (n, remap, arc_err) = c
+        .with_seg_kinds(nodes, kind, tol)
+        .map_err(CurveCommandError::Curve)?;
+    let o = set_contour(doc, id, n, false)?;
+    Ok(Outcome {
+        value: KindsSet { remap, arc_err },
+        changed: o.changed,
+        revision: o.revision,
+    })
 }
 
 /// Reverses the direction of the curved shapes in `sel` (polylines in it are left as they are). A chosen start stays at the

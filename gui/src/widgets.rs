@@ -345,6 +345,16 @@ pub fn fmt_len(ui: &Ui, mm: f64) -> String {
     }
 }
 
+/// A small length such as a tolerance, in inches when `inches`, with as many decimals as it needs (up to 4 in mm, 5 in
+/// inches) and never as a fraction: "0.005 mm", "0.0002 in". [`fmt_len`] would round it away.
+pub fn fmt_fine_len(inches: bool, mm: f64) -> String {
+    if inches {
+        format!("{} in", fmt_val(mm / 25.4, 5))
+    } else {
+        format!("{} mm", fmt_val(mm, 4))
+    }
+}
+
 /// What a number field takes: a decimal (comma or point), a fraction (`1/8`, `3/16`) or a mixed number (`1 3/16`, `1-3/16`), with an
 /// optional minus sign. Spaces round it and a trailing inch mark (`"` or `in`) are ignored.
 pub fn parse_number(text: &str) -> Option<f64> {

@@ -166,9 +166,7 @@ fn curve_dialog(ctx: &egui::Context, app: &mut App) {
                         });
                         ui.end_row();
                         if c.arc_radius(s).is_some_and(|was| (was - r).abs() > 1e-9) {
-                            if let Ok(m) = c.with_arc_radius(s, r) {
-                                app.set_curve(id, m, true);
-                            }
+                            app.type_arc_radius(s, r);
                         }
                     }
                 });
@@ -285,6 +283,45 @@ mod tests {
             patiocnc_core::commands::curves::contour_of(&a.doc, id),
             Some(&c)
         );
+    }
+
+    /// A typed radius under half the arc's chord is refused with its reason in the message bar and the curve is left
+    /// as it is; a radius that fits is set.
+    #[test]
+    fn a_radius_too_small_is_refused_and_said() {
+        let mut a = App::new(None);
+        a.edit(None, |d| d.loops.clear());
+        let c = patiocnc_core::curve::Contour::new([0.0, 0.0])
+            .line([20.0, 0.0])
+            .arc([20.0, 20.0], 0.5)
+            .line([0.0, 0.0])
+            .close()
+            .expect("closes");
+        a.add_contour(c.clone());
+        let id = a.doc.data().loops[0].id;
+        a.canvas.node_edit = Some(id);
+        let steps = a.doc.history().undo_len();
+        a.type_arc_radius(1, 5.0);
+        let why = tr(patiocnc_core::why::curve_edit(
+            &patiocnc_core::curve::CurveError::RadiusTooSmall,
+        ));
+        assert_eq!(a.ui.error.as_deref(), Some(why));
+        // dragged further: still refused, the reason still shown
+        a.type_arc_radius(1, 4.0);
+        assert_eq!(a.ui.error.as_deref(), Some(why));
+        a.doc.end_continuous();
+        assert_eq!(a.doc.history().undo_len(), steps);
+        assert_eq!(
+            patiocnc_core::commands::curves::contour_of(&a.doc, id),
+            Some(&c)
+        );
+        a.type_arc_radius(1, 15.0);
+        a.doc.end_continuous();
+        assert_eq!(a.doc.history().undo_len(), steps + 1);
+        let r = patiocnc_core::commands::curves::contour_of(&a.doc, id)
+            .and_then(|c| c.arc_radius(1))
+            .expect("an arc");
+        assert!((r - 15.0).abs() < 1e-9, "{r}");
     }
 
     #[test]

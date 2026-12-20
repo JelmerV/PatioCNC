@@ -9,9 +9,6 @@ use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::why;
 
-/// How far (mm) the cubics an arc becomes may lie from it: the source share of the default job accuracy.
-pub const ARC_TO_CUBIC_MM: f64 = 0.005;
-
 impl App {
     /// The curve whose nodes are being edited, and its contour: the Edit points session on a native shape.
     pub fn edited_curve(&self) -> Option<(ObjectId, &Contour)> {
@@ -25,6 +22,10 @@ impl App {
         match r {
             Ok(o) => self.command(Ok(o)),
             Err(CurveCommandError::Edit(e)) => self.command::<T>(Err(e)),
+            Err(CurveCommandError::Curve(e)) => {
+                self.say_curve_refusal(&e);
+                None
+            }
             Err(e) => {
                 self.say(
                     Level::Error,
@@ -60,8 +61,27 @@ impl App {
         }
     }
 
-    fn say_curve_refusal(&mut self, e: &CurveError) {
-        self.say(Level::Info, tr(why::curve_edit(e)).into());
+    /// The arc segment `seg` of the curve being edited takes the typed radius `r` (a frame of one step, as a drag); a radius
+    /// under half its chord is refused and the reason said.
+    pub fn type_arc_radius(&mut self, seg: usize, r: f64) {
+        let Some((id, c)) = self.edited_curve() else {
+            return;
+        };
+        match c.with_arc_radius(seg, r) {
+            Ok(m) => {
+                self.set_curve(id, m, true);
+            }
+            Err(e) => self.say_curve_refusal(&e),
+        }
+    }
+
+    /// Says why a node or segment edit was refused (`why::curve_edit`), once while it is the message shown: a value dragged
+    /// past what is allowed is refused every frame.
+    pub fn say_curve_refusal(&mut self, e: &CurveError) {
+        let m = tr(why::curve_edit(e));
+        if self.ui.error.as_deref() != Some(m) {
+            self.say(Level::Info, m.into());
+        }
     }
 
     /// Why the segment kinds of the edited curve cannot change now.
@@ -74,26 +94,51 @@ impl App {
         .map(|k| tr(k).into())
     }
 
-    /// The segments at the selected nodes of the edited curve become `kind`; the selected nodes stay selected.
+    /// The segments at the selected nodes of the edited curve become `kind`; the selected nodes stay selected. An arc that
+    /// became cubics is said in the message bar, with how far they may lie from it (the deliberate conversion is visible).
     pub fn curve_segments_to(&mut self, kind: SegType) {
-        let Some((id, c)) = self.edited_curve() else {
+        let Some((id, _)) = self.edited_curve() else {
             return;
         };
         let sel = self.canvas.node_sel.clone();
-        match c.with_seg_kinds(&sel, kind, ARC_TO_CUBIC_MM) {
-            Ok((n, remap)) => {
-                if self.set_curve(id, n, false) {
-                    self.canvas.node_sel = sel.iter().filter_map(|&k| remap.node(k)).collect();
-                }
+        let r = curves::set_seg_kinds(&mut self.doc, id, &sel, kind);
+        if let Some(k) = self.curve_command(r) {
+            self.canvas.node_sel = sel.iter().filter_map(|&n| k.remap.node(n)).collect();
+            if k.arc_err.is_some() {
+                let tol = curves::arc_to_cubic_tolerance(self.doc.data());
+                self.say(
+                    Level::Info,
+                    tr_f(
+                        "The arcs became curves within {tol} of them. Undo brings the arcs back.",
+                        &[("tol", &self.fine_len(tol))],
+                    ),
+                );
             }
-            Err(e) => self.say_curve_refusal(&e),
         }
     }
 
-    /// Reverses the curves in the selection; the selected nodes of the edited curve stay on the same points.
+    /// The tip of "Segments to curves": what it does, and how far an arc may move (the source share of the job accuracy).
+    pub fn curve_cubics_tip(&self) -> String {
+        let tol = curves::arc_to_cubic_tolerance(self.doc.data());
+        tr_f(
+            "The segments at the selected nodes of the curve become curves with handles. An arc becomes curves within {tol} of it (a quarter of the job accuracy).",
+            &[("tol", &self.fine_len(tol))],
+        )
+    }
+
+    /// A small length (a tolerance) in the unit shown, with enough decimals to show it: "0.005 mm", "0.0002 in".
+    fn fine_len(&self, mm: f64) -> String {
+        crate::widgets::fmt_fine_len(self.ui.disp_in, mm)
+    }
+
+    /// Reverses the curves in the selection; the selected nodes of the edited curve stay on the same points (only when that
+    /// curve is in the selection: otherwise it is not reversed and its nodes keep their numbers).
     pub fn reverse_selected_curves(&mut self) {
-        let remap = self.edited_curve().map(|(_, c)| c.reversed().1);
         let sel = self.doc.selection().clone();
+        let remap = self
+            .edited_curve()
+            .filter(|(id, _)| sel.contains(id))
+            .map(|(_, c)| c.reversed().1);
         let r = curves::reverse_curves(&mut self.doc, &sel);
         if self.curve_command(r).is_some() {
             if let Some(m) = remap {

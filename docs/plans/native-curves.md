@@ -58,6 +58,11 @@ Approved by the maintainer on 19 December 2026:
 - **CV2d visibility:** the spline and node tools are visible to everyone once merged into the sprint branch, not behind the opt-in import setting.
 - **Wide and tipped V-bits (known items, after CV3d's review cycle 2):** a 150° V-bit in inch leaves a native leaf's wall 0.0204 mm away with the rounding margin (today's import 0.0188). The rounding margin stays; an oracle row holds the native rows to 0.021 mm, and CV4b tightens the path's simplification for native regions. V-bits with a tip sphere (offset paths) leave 0.020–0.022 mm on today's import and natively alike; an oracle row holds them to 0.023 mm, and CV4b fixes them.
 
+Approved by the maintainer on 20 December 2026:
+
+- **Circle tool draws native circles now:** from CV2d increment 4 the Circle tool draws a native circle, an exact contour of two half arcs (the form `Contour::circle` recognises), not a legacy polyline with a `cr` hint. Projects containing one save as file version 3, which older versions refuse to open; the maintainer accepts that.
+- **Smooth and corner nodes:** "Make corner" and "Make smooth" actions, geometry-derived, with no schema change, in the Edit curve window, Modify → Curve and the palette. Make corner moves nothing but lets the next handle drag of that node move one handle alone (session state, cleared when the session ends or the node stops being smooth). Make smooth aligns both handles of the selected nodes, collinear through the node and each keeping its own length; a node with a line or an arc on one side aligns the cubic's handle to that segment's tangent, and where that is not defined the action greys out with a reason. Smooth stays read from the geometry.
+
 ## Geometry, persistence and editing contract
 
 ### CV1 source geometry

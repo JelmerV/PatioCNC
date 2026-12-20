@@ -159,7 +159,7 @@ fn joined(from: Pt, a: &Seg, b: &Seg) -> Seg {
 }
 
 /// The bulge of the arc from `a` through `m` to `b`, when the three points make one.
-fn bulge_through(a: Pt, m: Pt, b: Pt) -> Option<f64> {
+pub(super) fn bulge_through(a: Pt, m: Pt, b: Pt) -> Option<f64> {
     let (ma, mb) = (sub(a, m), sub(b, m));
     if len(ma) < 1e-9 || len(mb) < 1e-9 {
         return None;

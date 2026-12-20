@@ -6,6 +6,11 @@
 //! second's incoming one, each end point standing in for a missing handle), otherwise a straight line. Closing adds the
 //! segment from the last node back to the first, with the last node's outgoing and the first node's incoming handle.
 //!
+//! **Arcs** (CV2d increment 4): a node may carry the point its incoming segment passes through (`via`): that segment is
+//! then the circular arc from the node before through `via` to it, whatever the handles at its ends (a handle beside an
+//! arc does not bend it). Three points on one line make a line. The first node's `via` is used only when closing: it is
+//! the closing segment's through-point.
+//!
 //! [`contour`] is the only way from nodes to geometry: the tool's preview (the placed nodes plus the one the pointer would
 //! place, [`with_live`]) and the shape it commits are the same call, so the preview is the committed geometry.
 //!
@@ -23,22 +28,47 @@ use super::{dist, Contour, CurveError, Pt, Seg, MIN_LEN_MM};
 /// The smallest area (mm²) a closed pen shape may enclose.
 pub const MIN_AREA_MM2: f64 = 1e-6;
 
-/// A placed node: its point and, for a smooth node, where its outgoing handle is (mm).
+/// A placed node: its point, for a smooth node where its outgoing handle is, and for the end of an arc the point the arc
+/// passes through on its way here (mm).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Node {
     pub p: Pt,
     pub out: Option<Pt>,
+    pub via: Option<Pt>,
 }
 
 impl Node {
     /// A corner node at `p`.
     pub fn corner(p: Pt) -> Self {
-        Node { p, out: None }
+        Node {
+            p,
+            out: None,
+            via: None,
+        }
     }
 
     /// A smooth node at `p` with its outgoing handle at `out` (a corner when `out` is on `p`).
     pub fn smooth(p: Pt, out: Pt) -> Self {
-        Node { p, out: Some(out) }.tidy()
+        Node {
+            p,
+            out: Some(out),
+            via: None,
+        }
+        .tidy()
+    }
+
+    /// The node at `p` that ends an arc through `via` from the node before (a three-point arc).
+    pub fn arc_end(p: Pt, via: Pt) -> Self {
+        Node {
+            p,
+            out: None,
+            via: Some(via),
+        }
+    }
+
+    /// The same node, its incoming segment an arc through `via`.
+    pub fn with_via(self, via: Option<Pt>) -> Self {
+        Node { via, ..self }
     }
 
     /// The outgoing handle, when it is one (not on the point).
@@ -55,8 +85,8 @@ impl Node {
     /// The same node with a handle on its point dropped.
     fn tidy(self) -> Self {
         Node {
-            p: self.p,
             out: self.handle_out(),
+            ..self
         }
     }
 }
@@ -94,6 +124,7 @@ fn merged(nodes: &[Node], closed: bool) -> Vec<Node> {
                     *last = Node {
                         p: last.p,
                         out: n.out,
+                        via: last.via,
                     }
                     .tidy();
                 }
@@ -102,13 +133,23 @@ fn merged(nodes: &[Node], closed: bool) -> Vec<Node> {
         }
     }
     if closed && v.len() > 1 && dist(v[0].p, v[v.len() - 1].p) < MIN_LEN_MM {
-        v.pop();
+        // a closing node on the first gives it the arc it arrived by
+        if let Some(last) = v.pop() {
+            v[0].via = last.via.or(v[0].via);
+        }
     }
     v
 }
 
-/// The segment from node `a` to node `b`.
+/// The segment from node `a` to node `b`: the arc through `b.via` when it has one (a line when the three points are on
+/// one line), else a line or a cubic by the handles.
 fn seg(a: &Node, b: &Node) -> Seg {
+    if let Some(m) = b.via {
+        return match super::nodes::bulge_through(a.p, m, b.p) {
+            Some(bulge) => Seg::Arc { to: b.p, bulge },
+            None => Seg::Line { to: b.p },
+        };
+    }
     match (a.handle_out(), b.handle_in()) {
         (None, None) => Seg::Line { to: b.p },
         (c1, c2) => Seg::Cubic {

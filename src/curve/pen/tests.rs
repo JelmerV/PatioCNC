@@ -137,6 +137,7 @@ fn degenerate_input_is_settled_explicitly() {
     let raw = Node {
         p: [5.0, 0.0],
         out: Some([5.0, 0.0]),
+        via: None,
     };
     let c = contour(&[corner(0.0, 0.0), raw, corner(10.0, 0.0)], false).expect("lines");
     assert!(c.segs.iter().all(|s| matches!(s, Seg::Line { .. })));
@@ -182,9 +183,13 @@ fn the_preview_is_the_committed_geometry() {
         corner(0.0, 0.0),
         Node::smooth([10.0, 10.0], [15.0, 10.0]),
         corner(20.0, 0.0),
-        Node::smooth([30.0, 5.0], [30.0, 12.0]),
+        Node::smooth([30.0, 5.0], [30.0, 12.0]).with_via(Some([27.0, 0.0])),
     ];
-    for live in [corner(40.0, 0.0), Node::smooth([40.0, 0.0], [45.0, -5.0])] {
+    for live in [
+        corner(40.0, 0.0),
+        Node::smooth([40.0, 0.0], [45.0, -5.0]),
+        Node::arc_end([40.0, 0.0], [35.0, -5.0]),
+    ] {
         for k in 0..=placed.len() {
             let mut committed = placed[..k].to_vec();
             committed.push(live);
@@ -200,4 +205,86 @@ fn the_preview_is_the_committed_geometry() {
     let open = with_live(&placed, None).expect("open");
     let closed = contour(&placed, true).expect("closed");
     assert_eq!(closed.segs[..open.segs.len()], open.segs[..]);
+}
+
+/// CV2d increment 4: a node with a through-point ends a three-point arc from the node before, whatever the handles beside
+/// it; three points on a line make a line; the first node's through-point is the closing arc's.
+#[test]
+fn a_through_point_makes_a_three_point_arc() {
+    // a half circle from (0, 0) through (5, 5) to (10, 0): clockwise, bulge -1
+    let bulge = |c: &Contour, i: usize| match c.segs[i] {
+        Seg::Arc { bulge, .. } => bulge,
+        _ => f64::NAN,
+    };
+    let c = contour(
+        &[corner(0.0, 0.0), Node::arc_end([10.0, 0.0], [5.0, 5.0])],
+        false,
+    )
+    .expect("an arc");
+    assert!(
+        (bulge(&c, 0) + 1.0).abs() < 1e-12 && c.end() == [10.0, 0.0],
+        "{c:?}"
+    );
+    assert!(super::super::dist(c.eval(0, 0.5).expect("a point"), [5.0, 5.0]) < 1e-12);
+    // counter-clockwise the other side; a shallow arc
+    let c = contour(
+        &[corner(0.0, 0.0), Node::arc_end([10.0, 0.0], [5.0, -5.0])],
+        false,
+    )
+    .expect("an arc");
+    assert!((bulge(&c, 0) - 1.0).abs() < 1e-12, "{c:?}");
+    let c = contour(
+        &[corner(0.0, 0.0), Node::arc_end([10.0, 0.0], [2.0, 1.0])],
+        false,
+    )
+    .expect("an arc");
+    assert!(
+        c.nearest([2.0, 1.0]).is_some_and(|n| n.dist < 1e-9),
+        "the arc passes through (2, 1)"
+    );
+    // a handle before an arc does not bend it; the cubic after a smooth arc end still uses that node's handle
+    let c = contour(
+        &[
+            Node::smooth([0.0, 0.0], [0.0, 4.0]),
+            Node::smooth([10.0, 0.0], [12.0, 2.0]).with_via(Some([5.0, 5.0])),
+            corner(20.0, 0.0),
+        ],
+        false,
+    )
+    .expect("a path");
+    assert!(matches!(c.segs[0], Seg::Arc { .. }));
+    assert_eq!(
+        c.segs[1],
+        Seg::Cubic {
+            c1: [12.0, 2.0],
+            c2: [20.0, 0.0],
+            to: [20.0, 0.0]
+        }
+    );
+    // on one line: a line
+    let c = contour(
+        &[corner(0.0, 0.0), Node::arc_end([10.0, 0.0], [5.0, 0.0])],
+        false,
+    )
+    .expect("a line");
+    assert_eq!(c.segs, vec![Seg::Line { to: [10.0, 0.0] }]);
+    // closing: an arc back to the first node, by the first node's through-point or a closing node on it
+    let closing = [
+        corner(0.0, 0.0),
+        corner(10.0, 0.0),
+        Node::arc_end([0.0, 0.0], [5.0, 5.0]),
+    ];
+    let c = contour(&closing, true).expect("closed");
+    assert_eq!(c.segs.len(), 2);
+    assert!((bulge(&c, 1) - 1.0).abs() < 1e-12 && c.closed, "{c:?}");
+    let first = [
+        corner(0.0, 0.0).with_via(Some([5.0, 5.0])),
+        corner(10.0, 0.0),
+    ];
+    assert_eq!(contour(&first, true), Ok(c));
+    // open, the first node's through-point is unused
+    assert_eq!(
+        contour(&first, false),
+        contour(&[corner(0.0, 0.0), corner(10.0, 0.0)], false)
+    );
 }

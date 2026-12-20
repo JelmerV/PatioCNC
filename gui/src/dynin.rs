@@ -1,7 +1,11 @@
-//! Typed input while drawing: start typing a number with the Line, Rectangle or Ellipse tool and a small
-//! panel takes the exact values (position, length and angle, or width and height).
+//! Typed input while drawing: start typing a number with the Line, Path, Rectangle or Ellipse tool and a small
+//! panel takes the exact values (position, length and angle, or width and height). The Path tool takes them as the Line
+//! tool does: its first node, then each next node by length and angle from the last (a corner, or with O an arc's
+//! through-point and then its end, `PenInput::place`).
 use crate::app::{App, Mode};
 use eframe::egui::{self, Key, Modifiers, Vec2};
+use patiocnc_core::curve::pen;
+use patiocnc_core::curve::LowerLimits;
 use patiocnc_core::i18n::tr;
 use patiocnc_core::shapes;
 
@@ -137,6 +141,14 @@ pub fn evaluate(
     }
 }
 
+/// The point a typed length and angle start from: the Line tool's last point, the Path tool's last node.
+fn last_point(app: &App) -> Option<[f64; 2]> {
+    match app.canvas.mode {
+        Mode::Path => app.canvas.pen.nodes.last().map(|n| n.p),
+        _ => app.canvas.poly.last().copied(),
+    }
+}
+
 /// The circle an ellipse in the square box `a`–`b` is: its centre and radius (an exact native circle is drawn for it).
 fn square_circle(a: [f64; 2], b: [f64; 2]) -> Option<([f64; 2], f64)> {
     shapes::box_is_square(a, b).then(|| {
@@ -173,8 +185,23 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
             .flat_map(|b| cross([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]))
             .collect()
     };
-    match evaluate(d, app.canvas.poly.last().copied(), hover, zero)? {
+    match evaluate(d, last_point(app), hover, zero)? {
         Out::Point(p) if app.canvas.mode == Mode::Point => Some(cross(p)),
+        // the path with the node Enter would place, as the tool's own preview makes it
+        Out::Point(p) if app.canvas.mode == Mode::Path => {
+            let live = app.canvas.pen.next_node(p);
+            let c = pen::with_live(&app.canvas.pen.nodes, Some(live)).ok()?;
+            let l = c
+                .lower(
+                    0.01,
+                    LowerLimits {
+                        max_points: 200_000,
+                    },
+                    &|| false,
+                )
+                .ok()?;
+            Some(vec![l.pts])
+        }
         Out::Point(p) => {
             let mut v: Vec<[f64; 2]> = app.canvas.poly.clone();
             v.push(p);
@@ -250,8 +277,9 @@ pub fn drive(
 ) {
     let usable = matches!(
         app.canvas.mode,
-        Mode::Line | Mode::Rect | Mode::Ellipse | Mode::Polygon | Mode::Point
+        Mode::Line | Mode::Path | Mode::Rect | Mode::Ellipse | Mode::Polygon | Mode::Point
     ) && app.canvas.tab_edit.is_none()
+        && app.canvas.pen.drag.is_none()
         && app.canvas.node_edit.is_none()
         && matches!(app.canvas.drag, crate::app::Drag::None);
     if !usable {
@@ -262,6 +290,8 @@ pub fn drive(
     let want = match app.canvas.mode {
         Mode::Line if app.canvas.poly.is_empty() => Kind::Start,
         Mode::Line => Kind::Segment,
+        Mode::Path if app.canvas.pen.is_empty() => Kind::Start,
+        Mode::Path => Kind::Segment,
         Mode::Ellipse if app.canvas.shapes.circle_mode => Kind::Circle,
         Mode::Polygon => Kind::Radial,
         Mode::Point if app.canvas.shapes.point_ring => Kind::Radial,
@@ -420,11 +450,15 @@ pub fn drive(
         });
     d.focus = false;
     if enter {
-        let res = hover.and_then(|h| evaluate(&d, app.canvas.poly.last().copied(), h, zero));
+        let res = hover.and_then(|h| evaluate(&d, last_point(app), h, zero));
         match res {
             Some(Out::Point(p)) if app.canvas.mode == Mode::Point => {
                 let op = None;
                 add_points(app, vec![shapes::new_point(p, op)]);
+                app.canvas.dyn_in = None;
+            }
+            Some(Out::Point(p)) if app.canvas.mode == Mode::Path => {
+                app.canvas.pen.place(p);
                 app.canvas.dyn_in = None;
             }
             Some(Out::Point(p)) => {

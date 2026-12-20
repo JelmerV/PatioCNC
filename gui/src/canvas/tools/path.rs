@@ -4,12 +4,18 @@
 //! previous node, or of a handle from its node; Alt or Ctrl: no snapping). Enter, a double click or a right-click ends the
 //! path open; C, a click on the first node or a drag from it closes it. Esc drops the nodes placed so far.
 //!
+//! **Arcs** (CV2d increment 4): O makes the next segment a three-point arc: the next click places the point it passes
+//! through (a small ring), the click after it its end (or the first node, closing the path with the arc), and the segment
+//! after is a line again; O once more goes back to a line. A drag at the end gives that node a handle as usual. O is the
+//! arc's key because A is Arrange's, which every step's action list takes first. Typed values (the Line tool's panel:
+//! X and Y, then length and angle) place a corner, or with O the through-point and then the end (`PenInput::place`).
+//!
 //! The geometry is `curve::pen::contour`'s, for the preview and the commit alike, so what is drawn is what is made; the shape
 //! is made by `commands::curves::add_contour`, one undo step.
 use super::{CanvasEvent, CanvasKey, Hooks, Preview, ToolFrame};
 use crate::app::{App, PenDrag, View};
 use crate::canvas::draw::point_after;
-use crate::canvas::snap::{resolve_directional, resolve_point, same_point, Keys, Resolved};
+use crate::canvas::snap::{resolve_directional, resolve_point, Keys, Resolved};
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use patiocnc_core::curve::pen::{self, Node};
 use patiocnc_core::curve::{Contour, LowerLimits, Pt};
@@ -32,18 +38,26 @@ pub(super) const HOOKS: Hooks = Hooks {
     },
     preview,
     paint: |_, _, _, _| {},
-    hint: |_| {
-        tr("Click: corner \u{b7} Drag: curve \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels")
+    hint: |app| {
+        match (app.canvas.pen.arc, app.canvas.pen.via) {
+        (true, None) => tr("Arc: click a point it passes through \u{b7} O: back to a line \u{b7} Shift: horizontal, vertical or 45° \u{b7} Esc cancels"),
+        (true, Some(_)) => tr("Arc: click its end, or drag to give the end a handle \u{b7} O: back to a line \u{b7} C closes with the arc \u{b7} Esc cancels"),
+        _ => tr("Click: corner \u{b7} Drag: curve \u{b7} O: arc \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
+    }
     },
 };
 
 /// Where a click would place the next node, and whether it would close the path on its first node instead (only when the
 /// closed shape is a valid one: two corner nodes closed are no shape, so the click places a node there).
 fn path_point(app: &App, view: &View, raw: Pt, keys: Keys) -> (Resolved, bool) {
-    let nodes = &app.canvas.pen.nodes;
-    let placed: Vec<Pt> = nodes.iter().map(|n| n.p).collect();
+    let placed: Vec<Pt> = app.canvas.pen.nodes.iter().map(|n| n.p).collect();
     let (r, close) = point_after(app, view, &placed, 2, raw, keys);
-    (r, close && pen::contour(nodes, true).is_ok())
+    // the through-point of an arc is not a closing click
+    let through = app.canvas.pen.arc && app.canvas.pen.via.is_none();
+    (
+        r,
+        close && !through && pen::contour(&app.canvas.pen.closing_nodes(), true).is_ok(),
+    )
 }
 
 /// Where a drag puts the outgoing handle of its node: snapped as a point, or with Shift on one of eight directions from the
@@ -62,8 +76,10 @@ fn handle_point(app: &App, d: PenDrag, raw: Pt, keys: Keys) -> Resolved {
 /// Makes the shape of the nodes placed so far and empties the tool. Closing a path that has no area makes it open; fewer than
 /// two nodes make nothing.
 fn finish(app: &mut App, close: bool) {
+    let closing = app.canvas.pen.closing_nodes();
     let nodes = std::mem::take(&mut app.canvas.pen.nodes);
-    app.canvas.pen.drag = None;
+    let nodes = if close { closing } else { nodes };
+    app.canvas.pen.clear();
     let c = match pen::contour(&nodes, close) {
         Err(_) if close => pen::contour(&nodes, false),
         r => r,
@@ -77,7 +93,8 @@ fn finish(app: &mut App, close: bool) {
 fn dragged(app: &App, f: &ToolFrame) -> Option<(usize, Node)> {
     let (d, w) = (app.canvas.pen.drag?, f.pointer?);
     let n = app.canvas.pen.nodes.get(d.node)?;
-    Some((d.node, Node::smooth(n.p, handle_point(app, d, w, f.keys).p)))
+    let h = handle_point(app, d, w, f.keys).p;
+    Some((d.node, Node::smooth(n.p, h).with_via(n.via)))
 }
 
 fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
@@ -89,10 +106,7 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
                 finish(app, true);
                 return;
             }
-            let nodes = &mut app.canvas.pen.nodes;
-            if nodes.last().is_none_or(|l| !same_point(l.p, r.p)) {
-                nodes.push(Node::corner(r.p));
-            }
+            app.canvas.pen.place(r.p);
             if double {
                 finish(app, false);
             }
@@ -102,14 +116,19 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
             let Some(press) = f.press else { return };
             // closes on the first node only as a click there would: when the closed shape is valid
             let (r, close) = path_point(app, f.view, press.w, press.keys);
-            let nodes = &mut app.canvas.pen.nodes;
+            // an arc's through-point is placed by the press: the drag does nothing more
+            if app.canvas.pen.arc && app.canvas.pen.via.is_none() {
+                app.canvas.pen.place(r.p);
+                return;
+            }
             let node = if close {
+                // the closing arc's through-point goes on the first node, which the drag gives a handle
+                app.canvas.pen.nodes = app.canvas.pen.closing_nodes();
+                app.canvas.pen.via = None;
                 0
             } else {
-                if nodes.last().is_none_or(|l| !same_point(l.p, r.p)) {
-                    nodes.push(Node::corner(r.p));
-                }
-                nodes.len() - 1
+                app.canvas.pen.place(r.p);
+                app.canvas.pen.nodes.len() - 1
             };
             app.canvas.pen.drag = Some(PenDrag { node, close });
         }
@@ -144,6 +163,11 @@ fn key(app: &mut App, k: CanvasKey) {
     match k {
         CanvasKey::Enter => finish(app, false),
         CanvasKey::C => finish(app, true),
+        CanvasKey::O => {
+            let p = &mut app.canvas.pen;
+            p.arc = !p.arc;
+            p.via = None;
+        }
         _ => {}
     }
 }
@@ -165,9 +189,10 @@ pub(crate) fn preview_contour(
     let next = hover
         .filter(|_| app.canvas.dyn_in.is_none())
         .map(|w| path_point(app, view, w, keys));
+    // before an arc's through-point is placed, the line to the pointer shows where it would go
     match next {
-        Some((_, true)) => pen::contour(&pen_in.nodes, true).ok(),
-        Some((r, false)) => pen::with_live(&pen_in.nodes, Some(Node::corner(r.p))).ok(),
+        Some((_, true)) => pen::contour(&app.canvas.pen.closing_nodes(), true).ok(),
+        Some((r, false)) => pen::with_live(&pen_in.nodes, Some(app.canvas.pen.next_node(r.p))).ok(),
         None => pen::with_live(&pen_in.nodes, None).ok(),
     }
 }
@@ -234,6 +259,10 @@ fn preview(
     for (i, n) in pen_in.nodes.iter().enumerate() {
         let r = if i == 0 { 4.0 } else { 3.0 };
         painter.circle_filled(f.view.w2s(n.p), r, p.colour);
+    }
+    // an arc's through-point: a ring
+    if let Some(m) = pen_in.via.filter(|_| pen_in.arc) {
+        painter.circle_stroke(f.view.w2s(m), 4.0, Stroke::new(1.5_f32, p.colour));
     }
     // the length of the segment the pointer is drawing
     let c = c.filter(|_| f.hover.is_some() && pen_in.drag.is_none())?;

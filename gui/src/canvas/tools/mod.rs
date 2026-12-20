@@ -77,6 +77,8 @@ pub(crate) enum CanvasKey {
     Enter,
     /// The C key without Ctrl (Cmd) or Alt.
     C,
+    /// The O key without Ctrl (Cmd) or Alt: the Path tool's arc for the next segment (A is Arrange's).
+    O,
     /// A tool's own key (its action's plain shortcut), without Ctrl (Cmd) or Alt. The action list takes these first, except
     /// while a session runs.
     Tool(Mode),
@@ -109,6 +111,9 @@ pub(super) fn keys(ctx: &egui::Context) -> Vec<CanvasKey> {
         }
         if free && i.key_pressed(Key::C) {
             out.push(CanvasKey::C);
+        }
+        if free && i.key_pressed(Key::O) {
+            out.push(CanvasKey::O);
         }
         for t in TOOLS {
             if free && tool_key(t).is_some_and(|k| i.key_pressed(k)) {

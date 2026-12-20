@@ -240,6 +240,9 @@ pub struct Action {
     pub short: Option<&'static str>,
     /// What it does, shown on hover in the menus (an `n_` key).
     pub tip: Option<&'static str>,
+    /// The tip with a value of the project in it (already translated), where the action's buttons and menu entries show
+    /// it; `tip` stays the plain text for the places without the app.
+    pub tip_with: Option<fn(&App) -> String>,
     /// The keys, the first one shown in the menus; all of them work.
     pub keys: &'static [Shortcut],
     pub step: StepOf,
@@ -374,9 +377,9 @@ impl App {
 }
 
 macro_rules! act {
-    ($id:ident, $label:expr, $group:ident, $step:ident, keys: [$($k:expr),*], palette: $pal:expr, why: $why:expr, run: $run:expr $(, short: $short:expr)? $(, tip: $tip:expr)? $(, checked: $checked:expr)?) => {
+    ($id:ident, $label:expr, $group:ident, $step:ident, keys: [$($k:expr),*], palette: $pal:expr, why: $why:expr, run: $run:expr $(, short: $short:expr)? $(, tip: $tip:expr)? $(, tip_with: $tipw:expr)? $(, checked: $checked:expr)?) => {
         Action {
-            id: ActionId::$id, label: $label, short: act!(@opt $($short)?), tip: act!(@opt $($tip)?), keys: &[$($k),*],
+            id: ActionId::$id, label: $label, short: act!(@opt $($short)?), tip: act!(@opt $($tip)?), tip_with: act!(@optf $($tipw)?), keys: &[$($k),*],
             step: StepOf::$step, group: Group::$group, palette: $pal, why: $why, run: $run, checked: act!(@optf $($checked)?),
             tool: None,
         }
@@ -396,6 +399,7 @@ macro_rules! tool_act {
             label: $desc.name,
             short: None,
             tip: None,
+            tip_with: None,
             keys: &[],
             step: $desc.step,
             group: Group::$group,
@@ -423,6 +427,7 @@ macro_rules! overlay_act {
             label: crate::canvas::overlays::$ov.switch().label,
             short: None,
             tip: None,
+            tip_with: None,
             keys: &[],
             step: StepOf::Any,
             group: Group::View,
@@ -530,7 +535,7 @@ pub static ACTIONS: &[Action] = &[
     tool_act!(Clean, patiocnc_core::tools::clean::DESCRIPTOR, Modify),
     act!(CurveLines, n_("Segments to lines"), Modify, Design, keys: [], palette: Some("curve node segment straight"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Line), tip: n_("The segments at the selected nodes of the curve become straight lines")),
     act!(CurveArcs, n_("Segments to arcs"), Modify, Design, keys: [], palette: Some("curve node segment arc circle round"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Arc), tip: n_("The segments at the selected nodes of the curve become circular arcs")),
-    act!(CurveCubics, n_("Segments to curves"), Modify, Design, keys: [], palette: Some("curve node segment bezier cubic handles"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Cubic), tip: n_("The segments at the selected nodes of the curve become curves with handles")),
+    act!(CurveCubics, n_("Segments to curves"), Modify, Design, keys: [], palette: Some("curve node segment bezier cubic handles"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Cubic), tip: n_("The segments at the selected nodes of the curve become curves with handles. An arc becomes curves within a quarter of the job accuracy of it."), tip_with: |a| a.curve_cubics_tip()),
     act!(CurveReverse, n_("Reverse curve"), Modify, Design, keys: [], palette: Some("curve direction flip"), why: |a| some(patiocnc_core::why::curves(a.doc.data(), a.doc.selection())), run: |a, _| a.reverse_selected_curves()),
     act!(CurveOpenClose, n_("Open or close curve"), Modify, Design, keys: [], palette: Some("curve closed open join"), why: |a| some(patiocnc_core::why::curve_close(a.doc.data(), a.doc.selection())), run: |a, _| a.toggle_curve_closed()),
     act!(CurveToPolyline, n_("Convert to polyline"), Modify, Design, keys: [], palette: Some("curve points flatten"), why: |a| some(patiocnc_core::why::curves(a.doc.data(), a.doc.selection())), run: |a, _| a.selected_curves_to_polylines(), tip: n_("The selected curves become polylines of their points; Undo brings the curves back")),
@@ -720,9 +725,10 @@ impl App {
                 egui::Button::new(text).shortcut_text(key_text(a)),
             )
             .on_disabled_hover_text(why.unwrap_or_default());
-        let r = match a.tip {
-            Some(t) => r.on_hover_text(tr(t)),
-            None => r,
+        let r = match (a.tip_with, a.tip) {
+            (Some(f), _) => r.on_hover_text(f(self)),
+            (None, Some(t)) => r.on_hover_text(tr(t)),
+            (None, None) => r,
         };
         if r.clicked() {
             ui.close();
@@ -739,7 +745,11 @@ impl App {
         let a = action(id);
         let why = (a.why)(self);
         let k = key_text(a);
-        let what = a.tip.map_or_else(|| label(self, a), |t| tr(t).to_string());
+        let what = match (a.tip_with, a.tip) {
+            (Some(f), _) => f(self),
+            (None, Some(t)) => tr(t).to_string(),
+            (None, None) => label(self, a),
+        };
         let tip = if k.is_empty() {
             what
         } else {

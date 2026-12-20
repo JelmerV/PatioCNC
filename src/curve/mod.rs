@@ -25,6 +25,7 @@ mod lower;
 mod nodes;
 mod ops;
 pub mod pen;
+mod snap;
 #[cfg(test)]
 mod tests;
 
@@ -34,6 +35,7 @@ pub use lower::{LowerError, LowerLimits, Lowered, QUANT_ERR_MM};
 pub use nodes::{Nearest, NodeHandle, SegType, SMOOTH_TOL};
 pub(crate) use ops::arc_cubic_rel_err;
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
+pub use snap::{SnapKind, SnapPoint};
 
 /// A point or vector in millimetres.
 pub type Pt = [f64; 2];

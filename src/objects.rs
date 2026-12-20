@@ -74,6 +74,8 @@ pub enum RowKind {
     Line,
     OpenPath,
     Shape,
+    /// A native curve shape (CV2a): lines, arcs and cubics, kept exactly.
+    Curve,
     Text,
     Group,
     Part,
@@ -108,13 +110,50 @@ pub fn shape_kind(l: &LoopData) -> &'static str {
         RowKind::Rect => n_("Rectangle"),
         RowKind::Line => n_("Line"),
         RowKind::OpenPath => n_("Open path"),
+        RowKind::Curve => n_("Curve"),
         _ => n_("Shape"),
     }
 }
 
+/// What kind of shape this is, translated, with a curve's makeup: "Curve (3 lines, 1 arc, 2 curves)", so that a curve
+/// kept exactly is told from a polyline ("Shape", "Open path") wherever the kind is shown.
+pub fn shape_kind_text(l: &LoopData) -> String {
+    let kind = tr_dyn(shape_kind(l));
+    match l.native() {
+        Some(n) => tr_f(
+            "{kind} ({parts})",
+            &[("kind", &kind), ("parts", &curve_makeup(n.contour()))],
+        ),
+        None => kind,
+    }
+}
+
+/// The segments a curve is made of, counted by kind: "3 lines, 1 arc, 2 curves" (kinds it has none of are left out).
+pub fn curve_makeup(c: &crate::curve::Contour) -> String {
+    use crate::curve::Seg;
+    let count = |f: fn(&Seg) -> bool| c.segs.iter().filter(|s| f(s)).count() as u64;
+    let (lines, arcs, cubics) = (
+        count(|s| matches!(s, Seg::Line { .. })),
+        count(|s| matches!(s, Seg::Arc { .. })),
+        count(|s| matches!(s, Seg::Cubic { .. })),
+    );
+    [
+        (lines > 0).then(|| crate::i18n::tr_n(lines, "{n} line", "{n} lines")),
+        (arcs > 0).then(|| crate::i18n::tr_n(arcs, "{n} arc", "{n} arcs")),
+        (cubics > 0).then(|| crate::i18n::tr_n(cubics, "{n} curve", "{n} curves")),
+    ]
+    .into_iter()
+    .flatten()
+    // the separator is the language's: a list joined item by item through a translated pattern
+    .reduce(|list, item| crate::i18n::tr_f("{list}, {item}", &[("list", &list), ("item", &item)]))
+    .unwrap_or_default()
+}
+
 /// Typed geometry kind of a single shape.
 pub fn shape_row_kind(l: &LoopData) -> RowKind {
-    if l.pt.is_some() {
+    if l.is_native() {
+        RowKind::Curve
+    } else if l.pt.is_some() {
         RowKind::Point
     } else if l.cr.is_some() {
         RowKind::Circle
@@ -313,7 +352,7 @@ fn rows_for(d: &ProjectData, units: &[Vec<ObjectId>]) -> Vec<Row> {
                 let rk = shape_row_kind(first);
                 let k = tr_dyn(shape_kind(first));
                 let n = numbered.get(&unit[0]).copied().unwrap_or(0).max(1);
-                (rk, k.clone(), format!("{k} {n}"))
+                (rk, shape_kind_text(first), format!("{k} {n}"))
             };
             let mut lay_ids: Vec<LayerId> = loops.iter().map(|l| layer_of(l)).collect();
             lay_ids.sort_unstable();

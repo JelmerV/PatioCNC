@@ -7,7 +7,7 @@ use eframe::egui::{
 };
 pub use number::{fit_text, num_whole, ARROW_W, TEXT_PAD};
 
-fn fmt_val(v: f64, dec: usize) -> String {
+pub(crate) fn fmt_val(v: f64, dec: usize) -> String {
     let s = format!("{:.*}", dec, v);
     if s.contains('.') {
         s.trim_end_matches('0').trim_end_matches('.').to_string()

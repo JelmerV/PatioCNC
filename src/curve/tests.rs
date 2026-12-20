@@ -3,6 +3,7 @@
 use super::*;
 mod edit;
 mod nodes;
+mod snap;
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 

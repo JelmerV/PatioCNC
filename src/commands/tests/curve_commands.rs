@@ -2,8 +2,9 @@
 //! became polylines.
 use super::*;
 use crate::commands::curves;
-use crate::curve::{Contour, Handle};
+use crate::curve::{Contour, Handle, SegType};
 use crate::model::native::MAX_LOAD_POINTS;
+use std::collections::BTreeSet;
 
 fn slot() -> Contour {
     Contour::new([0.0, 0.0])
@@ -267,4 +268,99 @@ fn an_edit_that_moves_points_without_the_curve_drops_it_and_a_passing_loss_says_
     d.end_continuous();
     assert!(shape(&d, id).is_native());
     assert!(d.take_follow_note().is_none());
+}
+
+/// Segment kinds through the command: an arc becomes cubics within the source share of the project's job accuracy, the
+/// deviation is returned to be said, the bound `ce` stays as it was, and a refusal carries its reason.
+#[test]
+fn an_arc_becomes_cubics_within_the_source_share_of_the_job_accuracy() {
+    // a slot with ends of radius 100 mm: three pieces per half circle within 0.005 mm, four within 0.00125 mm
+    let big = || {
+        Contour::new([0.0, 0.0])
+            .line([400.0, 0.0])
+            .arc([400.0, 200.0], 1.0)
+            .line([0.0, 200.0])
+            .arc([0.0, 0.0], 1.0)
+            .close()
+            .expect("closes")
+    };
+    let with_big = || {
+        let mut d = doc();
+        let id = curves::add_contour(&mut d, big()).expect("adds").value;
+        (d, id)
+    };
+    let (mut d, id) = with_big();
+    assert_eq!(curves::arc_to_cubic_tolerance(d.data()), 0.005);
+    let one: BTreeSet<usize> = [1].into_iter().collect();
+    let r = curves::set_seg_kinds(&mut d, id, &one, SegType::Cubic).expect("converts");
+    let err = r.value.arc_err.expect("the half circle was approximated");
+    assert!(err > 0.0 && err <= 0.005, "{err}");
+    let coarse = curves::contour_of(&d, id)
+        .expect("still a curve")
+        .segs
+        .len();
+    assert_eq!(shape(&d, id).native().and_then(|n| n.error_bound()), None);
+    // the finest job accuracy: a quarter of 0.005 mm, more pieces
+    let (mut d, id) = with_big();
+    crate::commands::scripted::run(&mut d, None, |p| p.job.acc = Some(0.005)).expect("sets");
+    assert_eq!(curves::arc_to_cubic_tolerance(d.data()), 0.00125);
+    let r = curves::set_seg_kinds(&mut d, id, &one, SegType::Cubic).expect("converts");
+    assert!(r.value.arc_err.is_some_and(|e| e <= 0.00125));
+    assert!(curves::contour_of(&d, id).expect("a curve").segs.len() > coarse);
+    // an accuracy out of range: the default's share
+    crate::commands::scripted::run(&mut d, None, |p| p.job.acc = Some(5.0)).expect("sets");
+    assert_eq!(curves::arc_to_cubic_tolerance(d.data()), 0.005);
+    // lines to lines approximate nothing; a refused edit says why and changes nothing
+    let (mut d, id) = with_curve();
+    let r = curves::set_seg_kinds(&mut d, id, &[0].into_iter().collect(), SegType::Line)
+        .expect("lines");
+    assert_eq!(r.value.arc_err, None);
+    let lens = Contour::new([0.0, 0.0])
+        .arc([10.0, 0.0], 0.5)
+        .arc([0.0, 0.0], 0.5)
+        .close()
+        .expect("closes");
+    let lid = curves::add_contour(&mut d, lens.clone())
+        .expect("adds")
+        .value;
+    let e = curves::set_seg_kinds(&mut d, lid, &one, SegType::Line).expect_err("no area");
+    assert_eq!(
+        e,
+        curves::CurveCommandError::Curve(crate::curve::CurveError::NoArea)
+    );
+    assert_eq!(curves::contour_of(&d, lid), Some(&lens));
+}
+
+/// The message of a refused curve command is translated as a whole: the reason of `NotEditable` and `Curve` is looked up,
+/// not written as its English key. Run in a child process in the pseudo-language (the language is the whole process's).
+#[test]
+fn a_refused_curve_command_says_its_reason_in_the_language_in_use() {
+    use crate::i18n;
+    if std::env::var("PATIOCNC_CURVE_LANG").is_ok() {
+        i18n::set_language("pseudo");
+        let why = crate::why::LOCKED;
+        let e = curves::CurveCommandError::NotEditable(why);
+        assert_eq!(e.to_string(), i18n::tr(why));
+        assert_ne!(e.to_string(), why, "translated");
+        let c = curves::CurveCommandError::Curve(crate::curve::CurveError::TooFewNodes);
+        assert_eq!(c.to_string(), i18n::tr("A curve keeps at least two nodes"));
+        assert_ne!(c.to_string(), "A curve keeps at least two nodes");
+        return;
+    }
+    let exe = std::env::current_exe().expect("the test binary");
+    let out = std::process::Command::new(&exe)
+        .args([
+            "--exact",
+            "commands::tests::curve_commands::a_refused_curve_command_says_its_reason_in_the_language_in_use",
+            "--nocapture",
+        ])
+        .env("PATIOCNC_CURVE_LANG", "pseudo")
+        .output()
+        .expect("the child ran");
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success() && log.contains("1 passed"), "{log}");
 }

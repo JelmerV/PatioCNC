@@ -10,7 +10,7 @@ use crate::model::*;
 use super::construct::{is_circle, new_point, rounded_rect};
 use super::ops::{tab_anchor, GroupCopies};
 use super::query::{bbox, bbox_many, corner_at, fraction_at, point_at_fraction, points, pts_mm};
-use super::{to_i, OFFSET_ARC_TOLERANCE, S};
+use super::{to_i, CURVE_EDIT_TOL_MM, S};
 
 /// Move a shape by `dx`, `dy` (mm); a native one (CV2a) by its contour.
 pub fn translate(l: &mut LoopData, dx: f64, dy: f64) {
@@ -51,6 +51,7 @@ pub fn round_corners_at(
     if l.el.is_some() || is_circle(l) || size <= 1e-6 {
         return None;
     }
+    let native = l.is_native();
     let closed = l.closed();
     let p = pts_mm(l);
     let n = p.len();
@@ -107,12 +108,18 @@ pub fn round_corners_at(
         } else {
             -1.0
         };
-        let step = if r > 0.02 {
-            2.0 * (1.0 - 0.02 / r).acos()
+        // a curved shape's fillet is as fine as its other edits (CV4a); a polyline's keeps the 0.02 mm it always had
+        let (tol, most) = if native {
+            (CURVE_EDIT_TOL_MM, 1024)
+        } else {
+            (0.02, 64)
+        };
+        let step = if r > tol {
+            2.0 * (1.0 - tol / r).acos()
         } else {
             sweep
         };
-        let steps = ((sweep / step.max(1e-3)).ceil() as usize).clamp(2, 64);
+        let steps = ((sweep / step.max(1e-3)).ceil() as usize).clamp(2, most);
         for j in 0..=steps {
             let a = dir * sweep * j as f64 / steps as f64;
             let (sn, cs) = a.sin_cos();
@@ -434,33 +441,6 @@ pub fn simplify(l: &mut LoopData, tol: f64) -> (usize, usize) {
     l.pts = kept.iter().flat_map(|p| [to_i(p[0]), to_i(p[1])]).collect();
     make_polygon(l);
     (n, kept.len())
-}
-
-/// A closed shape grown (`delta_mm` > 0) or shrunk (< 0) by a distance, with rounded outer corners.
-/// May give several shapes (a shape pinched in two) or none (shrunk out of existence). Open shapes give none.
-pub fn offset_loop(l: &LoopData, delta_mm: f64) -> Vec<LoopData> {
-    if !l.closed() || l.pts.len() / 2 < 3 {
-        return vec![];
-    }
-    let region = crate::clip::simplify_even_odd(&[l.path()]);
-    let out = crate::clip::offset(&region, delta_mm * S, OFFSET_ARC_TOLERANCE);
-    crate::clip::thin(&out, S * 0.02)
-        .into_iter()
-        .map(|p| LoopData {
-            c: 1,
-            ops: l.ops.clone(),
-            rc: None,
-            cr: None,
-            el: None,
-            pt: None,
-            grp: None,
-            ug: None,
-            lay: l.lay,
-            fj: None,
-            pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(),
-            ..Default::default()
-        })
-        .collect()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

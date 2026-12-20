@@ -339,6 +339,25 @@ pub struct ToolPlan {
 }
 
 impl ToolPlan {
+    /// The shapes the plan removes while it adds shapes that are not curves: what Combine and an Offset that splits a shape
+    /// make their polyline results from (native curves CV4a). Empty when it adds none.
+    pub fn consumed(&self) -> Vec<ObjectId> {
+        let adds_polyline = self
+            .edits
+            .iter()
+            .any(|e| matches!(e, PlanEdit::Add { shape } if !shape.is_native()));
+        if !adds_polyline {
+            return vec![];
+        }
+        self.edits
+            .iter()
+            .filter_map(|e| match e {
+                PlanEdit::Remove { id } => Some(*id),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The notes as one text; `None` when there are none.
     pub fn message(&self) -> Option<String> {
         if self.notes.is_empty() {

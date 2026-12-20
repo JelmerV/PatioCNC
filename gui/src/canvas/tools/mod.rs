@@ -350,7 +350,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         id: "trim",
         mode: Mode::Trim,
         icon: Icon::Trim,
-        tip: n_("Trim and extend (X): click the part of a line to remove, or switch to Extend to run a line out to the next shape"),
+        tip: n_("Trim and extend (X): click the part of a line to remove, or switch to Extend to run a line out to the next shape. The pieces of a trimmed curve are polylines; an extended curve stays a curve"),
         group: 1,
         action: ActionId::ToolTrim,
         allowed: drawing,

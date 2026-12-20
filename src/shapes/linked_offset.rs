@@ -62,7 +62,13 @@ impl LinkedOffset {
             OffsetSide::Inside => -distance,
             OffsetSide::Outside => distance,
         };
-        let result = clip::offset(&region, delta, OFFSET_ARC_TOLERANCE);
+        // a curved source's offset is as fine as its other edits (native curves CV4a)
+        let join = if source.is_native() {
+            S * super::CURVE_EDIT_TOL_MM
+        } else {
+            OFFSET_ARC_TOLERANCE
+        };
+        let result = clip::offset(&region, delta, join);
         if result.is_empty() {
             return Err(EmptyResult);
         }

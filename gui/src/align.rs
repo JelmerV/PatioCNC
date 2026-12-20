@@ -56,10 +56,14 @@ pub fn popover(ctx: &egui::Context, app: &mut App) {
         app.tools.host.close();
         return;
     }
-    let Some(btn) = app.tools.host.anchor else {
-        return;
-    };
     let anchor = crate::csd::anchor(app);
+    // The Align button sets the anchor each frame it is drawn. Opened from a menu, the palette or a context row that has
+    // no Align button (Operations, a drawing tool), there is none: open at the tool dialogs' spot instead of not at all.
+    let btn = app
+        .tools
+        .host
+        .anchor
+        .unwrap_or_else(|| egui::Rect::from_min_size(anchor, Vec2::ZERO));
     let canvas_right = app.canvas.canvas_right;
     let n = units(app).len();
     let mut pick: Option<(bool, u8)> = None;

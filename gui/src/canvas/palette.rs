@@ -211,6 +211,8 @@ impl App {
     pub(crate) fn drawing_docks(&mut self, root: &mut Ui) -> (Rect, Rect) {
         let ctx = root.ctx().clone();
         let show = self.ui.overlay().is_none() && !self.ui.win.tools && !self.ui.win.machines;
+        // The Align button sets this again while it is drawn; a rect from an earlier context row would misplace the popover.
+        self.tools.host.anchor = None;
         if !show || self.canvas.node_edit.is_none() || self.canvas.tab_edit.is_some() {
             self.clear_simplify();
         }
@@ -303,16 +305,15 @@ impl App {
                     && !self.sel_info().locked
                 {
                     rotate_field(ui, self);
+                    // Turning a shape inside a part must not hide the way out of the part.
+                    if self.part_edit_title().is_some() {
+                        ui.separator();
+                        self.part_done(ui);
+                    }
                 } else {
                     if let Some(title) = self.part_edit_title() {
                         caption(ui, &title, (ui.available_width() * 0.45).min(250.));
-                        if ui
-                            .button(tr("Done"))
-                            .on_hover_text(tr("Close the part and keep its changes (Esc)"))
-                            .clicked()
-                        {
-                            self.finish_part_edit();
-                        }
+                        self.part_done(ui);
                     } else {
                         let n = self.sel_info().obj_count;
                         let title = if self.canvas.mode == Mode::Select && n > 0 {
@@ -421,6 +422,17 @@ impl App {
             if hidden.contains(&Align) && self.tools.host.is_open(patiocnc_core::tools::align::ID) {
                 self.tools.host.anchor = Some(more);
             }
+        }
+    }
+
+    /// Done for the part being edited: closes it and keeps its changes, like Esc.
+    fn part_done(&mut self, ui: &mut Ui) {
+        if ui
+            .button(tr("Done"))
+            .on_hover_text(tr("Close the part and keep its changes (Esc)"))
+            .clicked()
+        {
+            self.finish_part_edit();
         }
     }
 

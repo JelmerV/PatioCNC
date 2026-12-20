@@ -408,11 +408,20 @@ pub fn simplify(l: &mut LoopData, tol: f64) -> (usize, usize) {
 /// A closed shape grown (`delta_mm` > 0) or shrunk (< 0) by a distance, with rounded outer corners.
 /// May give several shapes (a shape pinched in two) or none (shrunk out of existence). Open shapes give none.
 pub fn offset_loop(l: &LoopData, delta_mm: f64) -> Vec<LoopData> {
+    offset_loop_with_join(l, delta_mm, crate::clip::OffsetJoin::Round)
+}
+
+/// Like [`offset_loop`], with the chosen outer-corner [`crate::clip::OffsetJoin`].
+pub fn offset_loop_with_join(
+    l: &LoopData,
+    delta_mm: f64,
+    join: crate::clip::OffsetJoin,
+) -> Vec<LoopData> {
     if !l.closed() || l.pts.len() / 2 < 3 {
         return vec![];
     }
     let region = crate::clip::simplify_even_odd(&[l.path()]);
-    let out = crate::clip::offset(&region, delta_mm * S, OFFSET_ARC_TOLERANCE);
+    let out = crate::clip::offset_with_join(&region, delta_mm * S, OFFSET_ARC_TOLERANCE, join);
     crate::clip::thin(&out, S * 0.02)
         .into_iter()
         .map(|p| LoopData {

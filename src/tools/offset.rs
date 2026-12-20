@@ -17,11 +17,16 @@ pub const ID: ToolId = ToolId("offset");
 /// Field keys of the form.
 pub const DIRECTION: &str = "direction";
 pub const DISTANCE: &str = "distance";
+pub const CORNERS: &str = "corners";
 pub const KEEP: &str = "keep";
 /// [`DIRECTION`] choices.
 pub const OUTWARD: &str = "outward";
 pub const INWARD: &str = "inward";
 pub const BOTH: &str = "both";
+/// [`CORNERS`] choices.
+pub const ROUND: &str = "round";
+pub const SHARP: &str = "sharp";
+pub const BEVEL: &str = "bevel";
 
 const DIRECTIONS: &[Choice] = &[
     Choice {
@@ -38,6 +43,24 @@ const DIRECTIONS: &[Choice] = &[
         key: BOTH,
         label: n_("Both"),
         tip: Some(n_("Grow and shrink the shapes at the same time")),
+    },
+];
+
+const CORNER_STYLES: &[Choice] = &[
+    Choice {
+        key: ROUND,
+        label: n_("Round"),
+        tip: Some(n_("Round outer corners with an arc")),
+    },
+    Choice {
+        key: SHARP,
+        label: n_("Sharp"),
+        tip: Some(n_("Keep outer corners sharp (mitered)")),
+    },
+    Choice {
+        key: BEVEL,
+        label: n_("Bevel"),
+        tip: Some(n_("Cut outer corners flat")),
     },
 ];
 
@@ -64,6 +87,14 @@ const FIELDS: &[FieldSpec] = &[
         when: When::Always,
     },
     FieldSpec {
+        key: CORNERS,
+        label: n_("Corners"),
+        tip: Some(n_("How outer corners of the offset are joined")),
+        kind: FieldKind::Choice(CORNER_STYLES),
+        default: DefaultValue::Choice(ROUND),
+        when: When::Always,
+    },
+    FieldSpec {
         key: KEEP,
         label: n_("Keep the original shapes"),
         tip: None,
@@ -77,7 +108,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     id: ID,
     name: n_("Offset…"),
     title: n_("Offset"),
-    help: n_("Open shapes are skipped. Outer corners come out rounded."),
+    help: n_("Open shapes are skipped."),
     needs: n_("Select the shapes to offset first"),
     palette: "grow shrink outline both",
     order: 40,
@@ -101,11 +132,12 @@ pub enum Direction {
     Both,
 }
 
-/// Typed parameters: direction, positive distance in mm, and whether the originals stay.
+/// Typed parameters: direction, positive distance in mm, outer-corner join style, and whether the originals stay.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
     pub direction: Direction,
     pub distance_mm: f64,
+    pub join: crate::clip::OffsetJoin,
     pub keep: bool,
 }
 
@@ -135,10 +167,22 @@ impl TypedTool for Offset {
                 });
             }
         };
+        let join = match v.choice(CORNERS).ok_or_else(|| missing(CORNERS))? {
+            ROUND => crate::clip::OffsetJoin::Round,
+            SHARP => crate::clip::OffsetJoin::Miter,
+            BEVEL => crate::clip::OffsetJoin::Bevel,
+            other => {
+                return Err(FieldError::UnknownChoice {
+                    field: CORNERS,
+                    key: other.to_string(),
+                });
+            }
+        };
         let keep = v.flag(KEEP).ok_or_else(|| missing(KEEP))?;
         Ok(Params {
             direction,
             distance_mm: mm,
+            join,
             keep,
         })
     }
@@ -157,7 +201,7 @@ impl TypedTool for Offset {
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
-        let (edits, skips) = edits_for(ctx, p.direction, p.distance_mm, p.keep);
+        let (edits, skips) = edits_with(ctx, p.direction, p.distance_mm, p.join, p.keep);
         Planned::results(edits, note(skips, p.distance_mm).into_iter().collect())
     }
 }
@@ -172,11 +216,28 @@ pub fn edits(ctx: &ToolContext, dist: f64, keep: bool) -> (Vec<PlanEdit>, Offset
     }
 }
 
-/// The edits for offsetting the selection in `direction` by positive `distance_mm`, keeping the originals or not.
+/// The edits for offsetting the selection in `direction` by positive `distance_mm` with rounded corners.
 pub fn edits_for(
     ctx: &ToolContext,
     direction: Direction,
     distance_mm: f64,
+    keep: bool,
+) -> (Vec<PlanEdit>, OffsetSkips) {
+    edits_with(
+        ctx,
+        direction,
+        distance_mm,
+        crate::clip::OffsetJoin::Round,
+        keep,
+    )
+}
+
+/// The edits for offsetting the selection in `direction` by positive `distance_mm` with the chosen `join` style.
+pub fn edits_with(
+    ctx: &ToolContext,
+    direction: Direction,
+    distance_mm: f64,
+    join: crate::clip::OffsetJoin,
     keep: bool,
 ) -> (Vec<PlanEdit>, OffsetSkips) {
     let (mut open, mut vanished) = (0, 0);
@@ -189,7 +250,7 @@ pub fn edits_for(
         }
         let mut res = match direction {
             Direction::Outward => {
-                let r = shapes::offset_loop(l, distance_mm);
+                let r = shapes::offset_loop_with_join(l, distance_mm, join);
                 if r.is_empty() {
                     vanished += 1;
                     continue;
@@ -197,7 +258,7 @@ pub fn edits_for(
                 r
             }
             Direction::Inward => {
-                let r = shapes::offset_loop(l, -distance_mm);
+                let r = shapes::offset_loop_with_join(l, -distance_mm, join);
                 if r.is_empty() {
                     vanished += 1;
                     continue;
@@ -205,8 +266,8 @@ pub fn edits_for(
                 r
             }
             Direction::Both => {
-                let mut r = shapes::offset_loop(l, distance_mm);
-                let inward = shapes::offset_loop(l, -distance_mm);
+                let mut r = shapes::offset_loop_with_join(l, distance_mm, join);
+                let inward = shapes::offset_loop_with_join(l, -distance_mm, join);
                 if inward.is_empty() {
                     vanished += 1;
                 } else {

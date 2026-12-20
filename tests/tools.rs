@@ -435,3 +435,26 @@ fn offset_both_creates_outward_and_inward_in_one_step() {
     commit(&mut d, &p).unwrap();
     assert!(d.data().loops.iter().any(|l| l.id == small_id));
 }
+
+#[test]
+fn offset_corner_styles_control_outer_corners() {
+    let mut d = doc();
+    let rect_id = ObjectId::from_wire(1);
+    d.set_selection([rect_id].into_iter().collect());
+    let ctx = FieldContext::default();
+
+    let run = |style: &'static str| -> usize {
+        let mut v = values_dir(2.0, offset::OUTWARD, true);
+        v.set(offset::CORNERS, FieldValue::Choice(style), &ctx)
+            .unwrap();
+        let p = plan(&d, &v);
+        match &p.edits[0] {
+            PlanEdit::Add { shape } => shape.pts.len() / 2,
+            other => panic!("expected Add, got {other:?}"),
+        }
+    };
+
+    assert_eq!(run(offset::SHARP), 4, "sharp keeps 4 corners");
+    assert_eq!(run(offset::BEVEL), 8, "bevel cuts each corner flat");
+    assert!(run(offset::ROUND) > 8, "round inserts arc chords");
+}

@@ -531,13 +531,11 @@ fn a_native_cut_the_post_cannot_round_within_its_share_is_refused() {
     }
 }
 
-/// Known item, fixed in CV4b's accuracy and regression review (the maintainer, 19 December): a V-carve of the ring with a
-/// 1 mm flat depth leaves its wall further than the default job accuracy: in inch on today's import, natively in both units.
-/// This predates CV3d, which narrows it (natively 0.0253 / 0.0261 mm on its parent, about 0.019 / 0.021 after); the rows are
-/// printed, and held to a looser bound so that it cannot grow unnoticed.
+/// A V-carve of the ring with a 1 mm flat depth leaves its wall within the default job accuracy, on today's import and natively.
+/// The cone at the flat depth follows the floor's perimeter, which was thinned at 0.02 mm until CV4b (0.0201 mm in inch on
+/// today's import, natively 0.0190 / 0.0211 mm); it is now thinned at the kernel share (CV3d's known item, fixed in CV4b).
 #[test]
-fn vcarve_ring_with_a_flat_depth_known_item() {
-    const KNOWN_MAX: f64 = 0.025;
+fn vcarve_ring_with_a_flat_depth_stays_within_the_job_accuracy() {
     let (svg, r) = ring();
     for (name, loops) in [
         ("ring", svg_loops(svg, false)),
@@ -561,19 +559,15 @@ fn vcarve_ring_with_a_flat_depth_known_item() {
                 row.lines,
             );
             assert!(row.gouge <= 0.02, "{name}: gouge {:.6} mm", row.gouge);
-            assert!(
-                row.excess <= KNOWN_MAX,
-                "{name}: excess {:.6} mm",
-                row.excess
-            );
+            assert!(row.excess <= 0.02, "{name}: excess {:.6} mm", row.excess);
         }
     }
 }
 
 /// A wide bit: at 150° a step of Z moves the cone's edge 3.7 times as far, so in inch the rounding margin is 0.0077 mm. The
 /// native gouge stays at the text's rounding, which a margin of the reading's bound alone does not hold (0.0043 mm on the
-/// leaf in inch). Known item, fixed in CV4b (the maintainer, 19 December): the native leaf in inch leaves its wall 0.0204 mm
-/// away, the margin added to the path's own simplification along the flanks; held to 0.021 until then.
+/// leaf in inch). Every row leaves its wall within the default job accuracy: for a native region the path's simplification is
+/// held to the motion share (CV4b; at 0.012 mm the native leaf in inch was 0.0204 mm away, CV3d's known item).
 #[test]
 fn vcarve_with_a_wide_bit() {
     const WIDE: Bit = Bit {
@@ -598,18 +592,18 @@ fn vcarve_with_a_wide_bit() {
                 row.excess,
                 row.lines,
             );
-            let (gouge, excess) = if native { (0.001, 0.021) } else { (0.02, 0.02) };
+            let gouge = if native { 0.001 } else { 0.02 };
             assert!(row.gouge <= gouge, "{name}: gouge {:.6} mm", row.gouge);
-            assert!(row.excess <= excess, "{name}: excess {:.6} mm", row.excess);
+            assert!(row.excess <= 0.02, "{name}: excess {:.6} mm", row.excess);
         }
     }
 }
 
-/// Known item, fixed in CV4b (the maintainer, 19 December): a V-bit with a tip sphere is cut along offset paths, which leave
-/// the ring's wall 0.020 to 0.022 mm away on today's import and natively alike. Printed, and held to 0.023 mm until then.
+/// A V-bit with a tip sphere is cut along offset paths, whose cone meets the wall at the stock top: they leave the ring's wall
+/// within the default job accuracy, on today's import and natively. Until CV4b the rings were thinned at 0.02 mm and left it
+/// 0.020 to 0.022 mm away (CV3d's known item); they are now offset and thinned at the kernel share.
 #[test]
-fn vcarve_ring_with_a_tipped_bit_known_item() {
-    const KNOWN_MAX: f64 = 0.023;
+fn vcarve_ring_with_a_tipped_bit_stays_within_the_job_accuracy() {
     let (svg, r) = ring();
     let bits = [
         Bit {
@@ -638,11 +632,7 @@ fn vcarve_ring_with_a_tipped_bit_known_item() {
                     row.lines,
                 );
                 assert!(row.gouge <= 0.02, "{name}: gouge {:.6} mm", row.gouge);
-                assert!(
-                    row.excess <= KNOWN_MAX,
-                    "{name}: excess {:.6} mm",
-                    row.excess
-                );
+                assert!(row.excess <= 0.02, "{name}: excess {:.6} mm", row.excess);
             }
         }
     }

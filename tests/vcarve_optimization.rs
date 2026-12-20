@@ -614,11 +614,53 @@ impl PriorSweepIndex {
     }
 }
 
-/// For a G-code line that is a G2/G3 arc (a move with I/J words), how far `replay`'s chords of it
-/// may lie from the real arc (mm): replay's chord sagitta (pieces of at most `step` radians, as
+/// A G2/G3 line's circle as the text gives it (centre from I/J, start and end radius) and the slack of replay's chords of it.
+struct ArcLine {
+    c: [f64; 2],
+    r0: f64,
+    r1: f64,
+    slack: f64,
+}
+
+/// The pieces of one replay chord `a -> b` of an arc line, laid on the arc itself every `0.002` mm of sagitta at most, and the
+/// slack of those pieces: the true arc stands within it, so prior evidence need not give up replay's 0.01 mm chord slack
+/// (CV4b: a roughing arc of radius 65 mm followed by linear deeper passes read 0.017 mm of extra engagement from it alone).
+fn arc_pieces(a: [f64; 3], b: [f64; 3], arc: &ArcLine) -> (Vec<[f64; 3]>, f64) {
+    let (c, r) = (arc.c, arc.r0.max(arc.r1));
+    let (a0, a1) = (
+        (a[1] - c[1]).atan2(a[0] - c[0]),
+        (b[1] - c[1]).atan2(b[0] - c[0]),
+    );
+    let mut da = a1 - a0;
+    if da > std::f64::consts::PI {
+        da -= std::f64::consts::TAU;
+    } else if da < -std::f64::consts::PI {
+        da += std::f64::consts::TAU;
+    }
+    let step = 2.0 * (1.0 - 0.002 / r).clamp(-1.0, 1.0).acos();
+    let n = ((da.abs() / step.max(1e-6)).ceil() as usize).clamp(1, 4096);
+    let ra = (a[0] - c[0]).hypot(a[1] - c[1]);
+    let rb = (b[0] - c[0]).hypot(b[1] - c[1]);
+    let pts = (0..=n)
+        .map(|k| {
+            let f = k as f64 / n as f64;
+            let (ang, rr) = (a0 + da * f, ra + (rb - ra) * f);
+            [
+                c[0] + rr * ang.cos(),
+                c[1] + rr * ang.sin(),
+                a[2] + (b[2] - a[2]) * f,
+            ]
+        })
+        .collect();
+    let sag = r * (1.0 - (0.5 * da.abs() / n as f64).cos());
+    (pts, sag + (arc.r1 - arc.r0).abs() + 1e-6)
+}
+
+/// For a G-code line that is a G2/G3 arc (a move with I/J words), its circle and how far `replay`'s
+/// chords of it may lie from the real arc (mm): replay's chord sagitta (pieces of at most `step` radians, as
 /// `replay::replay` cuts them) plus the start/end radius mismatch the controller blends in.
 /// `None` for any other line. Independent of the generator: it reads only the text.
-fn arc_line_slack(line: &str, ku: f64, start_mm: [f64; 2], end_mm: [f64; 2]) -> Option<f64> {
+fn arc_line(line: &str, ku: f64, start_mm: [f64; 2], end_mm: [f64; 2]) -> Option<ArcLine> {
     let code = line.split(';').next().unwrap_or("");
     let mut out = String::new();
     let mut depth = 0;
@@ -651,7 +693,12 @@ fn arc_line_slack(line: &str, ku: f64, start_mm: [f64; 2], end_mm: [f64; 2]) -> 
         0.5
     }
     .clamp(0.02, 0.5);
-    Some(r0 * (1.0 - (0.5 * step).cos()) + (r1 - r0).abs() + 1e-6)
+    Some(ArcLine {
+        c,
+        r0,
+        r1,
+        slack: r0 * (1.0 - (0.5 * step).cos()) + (r1 - r0).abs() + 1e-6,
+    })
 }
 
 /// Independently verifies replayed G-code for a sharp V-carve operation:
@@ -785,7 +832,7 @@ fn evaluate_sharp_vcarve_lines(
 
     for (mi, mv) in rep.moves.iter().enumerate() {
         // Pieces of a G2/G3 arc: replay's chords may lie up to `slack` from the real arc.
-        let slack = rep
+        let arc = rep
             .info
             .get(mi)
             .and_then(|inf| lines.get(inf.line))
@@ -802,9 +849,9 @@ fn evaluate_sharp_vcarve_lines(
                     .last()
                     .unwrap_or(mi);
                 let (st, en) = (rep.moves[first].from, rep.moves[last].to);
-                arc_line_slack(l, ku, [st[0], st[1]], [en[0], en[1]])
-            })
-            .unwrap_or(0.0);
+                arc_line(l, ku, [st[0], st[1]], [en[0], en[1]])
+            });
+        let slack = arc.as_ref().map_or(0.0, |a| a.slack);
         // Independent clamp, holder-vs-clamp, holder-vs-stock, and machine XY/Z checks on EVERY move.
         let body_r = if mv.role == ToolRole::Second {
             m_body_r
@@ -1087,10 +1134,17 @@ fn evaluate_sharp_vcarve_lines(
                     mv.role != ToolRole::Second,
                 ));
             } else {
-                if mv.role != ToolRole::Second {
-                    prior_vbit.push(SweptSeg::with_slack(mv.from, mv.to, tool, slack));
+                // an arc's piece is recorded as the arc itself, finely, so its evidence keeps only that fine slack
+                let (pieces, piece_slack) = match &arc {
+                    Some(a) => arc_pieces(mv.from, mv.to, a),
+                    None => (vec![mv.from, mv.to], 0.0),
+                };
+                for w in pieces.windows(2) {
+                    if mv.role != ToolRole::Second {
+                        prior_vbit.push(SweptSeg::with_slack(w[0], w[1], tool, piece_slack));
+                    }
+                    prior.push(SweptSeg::with_slack(w[0], w[1], tool, piece_slack));
                 }
-                prior.push(SweptSeg::with_slack(mv.from, mv.to, tool, slack));
             }
         }
         prev_was_cut = true;

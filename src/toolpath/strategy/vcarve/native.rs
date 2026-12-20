@@ -31,7 +31,7 @@ fn half_step(imperial: bool) -> f64 {
 /// job's post check holds its X and Y rounding to the post's share of the job accuracy. A tipped cone takes the cone's slope
 /// too, though near its tip sphere a step of Z moves its edge further. A bit that is not a cone keeps the fixed
 /// [`MARGIN`](super::medial::MARGIN), as its wall's slope is not one number. For a wide bit in inch the rounding alone is
-/// more than the post's share (0.0065 mm at 150°): a known item, with its excess, for CV4b.
+/// more than the post's share (0.0065 mm at 150°), so a native region's path is simplified within the motion share (CV4b).
 pub(super) fn margin(bound: f64, imperial: bool, cone_tn: Option<f64>) -> f64 {
     let q = half_step(imperial);
     match cone_tn {

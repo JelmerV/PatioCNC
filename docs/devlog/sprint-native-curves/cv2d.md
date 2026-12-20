@@ -293,8 +293,9 @@ corner nodes get two geometry-derived actions.
   handle on its node gets a third of its segment. It refuses an end node, a node with no cubic and a node with no
   direction (`EndNode`, `NoHandle`, `NoDirection`). `why::curve_make_smooth` and `why::curve_make_corner` give the
   greyed-out reasons. In the GUI, `CanvasState::node_corners` holds the released nodes: a handle drag at one moves the
-  handle alone (`with_handle`), else as before (`with_handle_smooth`). The set follows split, delete, segment kinds and
-  reverse, keeps only smooth nodes when a drag begins, and empties when the session ends. Make smooth is one undo step
+  handle alone (`with_handle`), else as before (`with_handle_smooth`). The set follows split, segment kinds and reverse,
+  empties on Delete, undo and redo (#258 review), keeps only smooth nodes when a drag begins, and empties when the
+  session ends. Make smooth is one undo step
   over the eligible selected nodes. Both actions are in the Edit curve window, Modify → Curve and the palette; released
   nodes are drawn as squares.
 - **Path arcs.** `curve::pen::Node` gains `via`: a node placed with a through-point makes an arc from the node before
@@ -313,7 +314,9 @@ corner nodes get two geometry-derived actions.
 - **O, not A, arms an arc:** plain A is Arrange (the action list takes plain letters first). Arc mode lasts one segment,
   and the arc ignores the handle of the node before it, so a smooth node followed by an arc can make a kink.
 - **The exact box for every native shape** (not only circles): object list sizes, fits and the inspector agree with the
-  curve, while CAM still reads the lowered points.
+  curve. CAM reads the box too (#258 review): Drill on a native shape that is not a circle drills its box centre,
+  and an array of native shapes takes its pitch and mirror centre from the boxes, so both move by up to the lowering
+  error (0.005 mm at the default accuracy) against the lowered box. Toolpaths still follow the curve itself.
 - **Make smooth on several nodes** smooths the eligible ones and passes over the others without a message; the button is
   greyed out only when none is eligible.
 - **A released node is drawn as a square** before its handle is dragged, so it looks like a corner already.
@@ -334,8 +337,9 @@ corner nodes get two geometry-derived actions.
   circle made, and a square ellipse is one too; a typed circle is native; Drill and Bore take it as a hole; its box is
   exact (20 × 20 for a radius of 10) and a new size from the width and height fields keeps it an exact native circle; it saves as version 3 with `cv` and opens the
   same.
-- `canvas::tools::tests::corners` (3): Make corner then a handle drag moves one handle alone (one step, the other handle
-  unmoved); a released node stays released through Esc and not past its session; Make smooth lines the handles up in
+- `canvas::tools::tests::corners` (4): Make corner then a handle drag moves one handle alone (one step, the other handle
+  unmoved); a released node stays released through Esc and not past its session; undo and redo let released nodes go;
+  Make smooth lines the handles up in
   one step, and its greyed-out reasons.
 - `canvas::tools::tests::path_arcs` (3): O and two clicks make a three-point arc, and the next segment is a line; an arc
   closes the path and its end takes a handle; typed lengths and angles place the nodes.
@@ -354,6 +358,20 @@ and a closed curve of two cubics and a line:
   ring to the pointer with "78.54 mm", and the arc hint in the status bar, whole at 1354 × 640.
 
 At 1354 × 640 the Edit curve window covers the left of the drawing, as before.
+
+## Review of #258
+
+A fresh read-only review approved with two non-blocking findings, both fixed in cycle 1:
+
+- The exact box reaches CAM (Drill's centre for a native shape that is not a circle, an array's pitch and mirror
+  centre); "Decisions to revisit" said CAM still read the lowered points. Corrected there.
+- The released set was not renumbered by undo or redo, so another smooth node could inherit a release. Undo and redo
+  now let released nodes go (`App::step`), with a test; the "What was built" line also says Delete empties the set.
+
+Left as nits: Make smooth stays enabled on an aligned node beside a line or arc (running it again is harmless); Italian
+has no text yet for the new actions and arc hints (English shows); O before the first node does nothing although the
+hint shows it; a double click right after the through-point makes a line; the two timing guards (0.25 s, 0.5 s) could
+flake on a loaded runner.
 
 # CV2d status against its contract
 

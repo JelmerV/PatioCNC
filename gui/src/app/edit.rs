@@ -268,6 +268,8 @@ impl App {
         } else {
             patiocnc_core::usage::Event::Redo
         });
+        // released nodes are numbered on the curve before the step: let them go rather than release another node
+        self.canvas.node_corners.clear();
         self.doc.sel_mut().retain(|id| !group_selected.contains(id));
         self.after_history(&c);
         let d = self.doc.data();

@@ -105,6 +105,24 @@ fn make_corner_lets_the_next_handle_drag_move_one_handle_alone() {
 }
 
 #[test]
+fn undo_and_redo_let_released_nodes_go() {
+    // #258 review: the released set is numbered on the curve before the step, so after it another node could inherit it
+    let (mut r, id) = Rig::editing(path());
+    r.click(at(50.0, 50.0));
+    r.drag_to(at(70.0, 50.0), at(70.0, 55.0));
+    r.release(at(70.0, 55.0));
+    r.app.doc.end_continuous();
+    r.act(ActionId::CurveCorner);
+    assert_eq!(r.app.canvas.node_corners, set(&[1]));
+    r.app.do_undo();
+    assert_eq!(r.now(id), path(), "the drag is undone");
+    assert!(r.app.canvas.node_corners.is_empty(), "undo lets go");
+    r.act(ActionId::CurveCorner);
+    r.app.do_redo();
+    assert!(r.app.canvas.node_corners.is_empty(), "redo lets go");
+}
+
+#[test]
 fn a_released_node_stays_released_through_esc_and_not_past_its_session() {
     let (mut r, id) = Rig::editing(path());
     r.click(at(50.0, 50.0));

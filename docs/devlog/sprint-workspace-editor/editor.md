@@ -167,3 +167,10 @@ and explicitly label width when a preview is unavailable. The inspector includes
 Part features. Membership controls moved into cards/membership.rs so cards/mod.rs shrinks.
 CI exposed the inspector opening over Done on a narrow window. Place tabs now narrows focus
 in place. See #252 for exact final checks, independent review and visual evidence.
+
+Final bounded follow-up after the request to finish the active step, push and stop.
+The single selected operation now exposes the row menu beside the Operations tab.
+A focused keyboard test activates Duplicate and Delete operation with Enter and checks
+that the original geometry survives. Chamfer display uses the core ChamferSide setting
+predicate. All 45 focused GUI tests passed. Keep #252 draft pending full verification,
+updated visual evidence and independent review of the pushed follow-up.

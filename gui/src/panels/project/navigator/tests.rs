@@ -215,3 +215,37 @@ fn escape_cancels_a_drag_before_release_without_changing_the_job() {
     assert_eq!(*list.app.doc.data(), before);
     assert_eq!(list.app.doc.history().undo_len(), steps);
 }
+
+#[test]
+fn keyboard_menu_duplicates_and_deletes_the_operation_without_deleting_geometry() {
+    let mut list = List::new();
+    list.click(1, Modifiers::NONE);
+    let shapes = list.app.doc.data().loops.clone();
+    let enter = |list: &mut List, target: &'static str| {
+        let id = list
+            .ctx
+            .data(|d| d.get_temp::<egui::Id>(egui::Id::unique(target)))
+            .unwrap();
+        list.ctx.memory_mut(|m| m.request_focus(id));
+        for pressed in [true, false] {
+            list.frame(
+                vec![Event::Key {
+                    key: Key::Enter,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+                Modifiers::NONE,
+            );
+        }
+        list.settle();
+    };
+    enter(&mut list, "test_operation_menu");
+    enter(&mut list, "test_operation_duplicate");
+    assert_eq!(list.app.doc.data().ops.len(), 11);
+    enter(&mut list, "test_operation_menu");
+    enter(&mut list, "test_operation_delete");
+    assert_eq!(list.app.doc.data().ops.len(), 10);
+    assert_eq!(list.app.doc.data().loops, shapes);
+}

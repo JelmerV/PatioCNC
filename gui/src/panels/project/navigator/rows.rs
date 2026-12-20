@@ -17,7 +17,7 @@ fn row_depth(
     p: &patiocnc_core::model::OpParams,
     tool: Option<&patiocnc_core::model::Tool>,
 ) -> Option<f64> {
-    if p.kind == patiocnc_core::opkind::OpKind::Chamfer {
+    if patiocnc_core::opkind::shows(p.kind, patiocnc_core::opkind::Setting::ChamferSide, p) {
         return patiocnc_core::toolpath::chamfer_preview(tool?, p.depth, p.overrun, d.stock.t)
             .map(|cut| cut.depth);
     }
@@ -155,6 +155,27 @@ impl App {
         ctx.request_repaint();
     }
 
+    pub(super) fn selected_operation_menu(&mut self, ui: &mut Ui) {
+        let d = self.doc.data();
+        let Some(index) = d.ops.iter().position(|op| Some(op.id) == d.act) else {
+            return;
+        };
+        let id = d.ops[index].id;
+        let menu = crate::widgets::menu_button(ui, "…", |ui| self.row_menu(ui, index));
+        #[cfg(test)]
+        ui.data_mut(|data| {
+            data.insert_temp(egui::Id::unique("test_operation_menu"), menu.response.id)
+        });
+        menu.response.on_hover_text(format!(
+            "{} · {}",
+            tr("Operation"),
+            operation_name(&d.ops[index])
+        ));
+        if let Some(action) = menu.inner.flatten() {
+            self.apply_row_action(ui.ctx(), id, action);
+        }
+    }
+
     fn row_menu(&self, ui: &mut Ui, index: usize) -> Option<Gesture> {
         let d = self.doc.data();
         let op = &d.ops[index];
@@ -186,11 +207,14 @@ impl App {
             }
         }
         let why = project::duplicate_operation_why(op.p.kind);
-        if ui
+        let duplicate = ui
             .add_enabled(why.is_none(), egui::Button::new(tr("Duplicate")))
-            .on_disabled_hover_text(why.unwrap_or_default())
-            .clicked()
-        {
+            .on_disabled_hover_text(why.unwrap_or_default());
+        #[cfg(test)]
+        ui.data_mut(|data| {
+            data.insert_temp(egui::Id::unique("test_operation_duplicate"), duplicate.id)
+        });
+        if duplicate.clicked() {
             chosen = Some(Gesture::Duplicate);
         }
         if let Some(p) = crate::presetui::save_menu(ui, op, d) {
@@ -206,7 +230,10 @@ impl App {
             chosen = Some(Gesture::Solo);
         }
         ui.separator();
-        if ui.button(tr("Delete operation")).clicked() {
+        let delete = ui.button(tr("Delete operation"));
+        #[cfg(test)]
+        ui.data_mut(|data| data.insert_temp(egui::Id::unique("test_operation_delete"), delete.id));
+        if delete.clicked() {
             chosen = Some(Gesture::Delete);
         }
         if chosen.is_some() {

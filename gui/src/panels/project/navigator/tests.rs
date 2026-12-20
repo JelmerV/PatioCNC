@@ -311,3 +311,71 @@ fn restored_and_scene_folds_reach_the_inspector_sections_and_are_saved_again() {
     assert!(list.app.ui.collapsed.is_empty(), "the navigator applied it");
     assert_eq!(list.app.capture_workspace().collapsed, vec![id]);
 }
+
+#[test]
+fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu() {
+    let mut list = List::new();
+    let ids: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+    let shapes = list.app.doc.data().loops.clone();
+    let key = |list: &mut List, key: Key, modifiers: Modifiers| {
+        for pressed in [true, false] {
+            list.frame(
+                vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                }],
+                modifiers,
+            );
+        }
+        list.frame(vec![], Modifiers::NONE);
+    };
+    let id_of = |list: &List, name: egui::Id| {
+        list.ctx
+            .data(|d| d.get_temp::<egui::Id>(name))
+            .expect("recorded")
+    };
+    let focused = |list: &List| list.ctx.memory(|m| m.focused());
+    // Tab (or Shift+Tab) until `target` has focus; every press must leave the focus somewhere
+    let tab_to = |list: &mut List, target: egui::Id, back: bool| {
+        let modifiers = if back {
+            Modifiers::SHIFT
+        } else {
+            Modifiers::NONE
+        };
+        for _ in 0..40 {
+            if focused(list) == Some(target) {
+                return;
+            }
+            key(list, Key::Tab, modifiers);
+            assert!(focused(list).is_some(), "Tab dropped the focus");
+        }
+        panic!("Tab never reached {target:?}");
+    };
+    // start in the navigator: the first row has focus, nothing is open yet
+    let row0 = id_of(&list, egui::Id::unique(("test_op_row", ids[0])));
+    list.ctx.memory_mut(|m| m.request_focus(row0));
+    list.frame(vec![], Modifiers::NONE);
+    let row1 = id_of(&list, egui::Id::unique(("test_op_row", ids[1])));
+    tab_to(&mut list, row1, false);
+    key(&mut list, Key::Enter, Modifiers::NONE);
+    assert_eq!(list.app.doc.data().act, Some(ids[1]));
+    // back up to the selected operation's menu above the rows (forward Tab enters the inspector card, which keeps
+    // Tab inside it), open it and pick Duplicate, still by keyboard
+    let menu = id_of(&list, egui::Id::unique("test_operation_menu"));
+    tab_to(&mut list, menu, true);
+    key(&mut list, Key::Enter, Modifiers::NONE);
+    let duplicate = id_of(&list, egui::Id::unique("test_operation_duplicate"));
+    tab_to(&mut list, duplicate, false);
+    key(&mut list, Key::Enter, Modifiers::NONE);
+    assert_eq!(list.app.doc.data().ops.len(), 11);
+    assert_eq!(list.app.doc.data().ops[1].id, ids[1]);
+    let copy = list.app.doc.data().ops[2].id;
+    // the copy cuts the same shapes; their geometry is untouched
+    for (now, was) in list.app.doc.data().loops.iter().zip(&shapes) {
+        assert_eq!(now.pts, was.pts);
+        assert_eq!(now.uses_operation(copy), was.uses_operation(ids[1]));
+    }
+}

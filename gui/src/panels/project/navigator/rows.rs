@@ -438,6 +438,8 @@ impl App {
             tr("Show the settings")
         };
         let response = response.on_hover_text(format!("{details}\n\n{toggle} · {help}"));
+        #[cfg(test)]
+        ui.data_mut(|data| data.insert_temp(egui::Id::unique(("test_op_row", id)), response.id));
         crate::widgets::context_menu(&response, |ui| {
             if let Some(a) = self.row_menu(ui, i) {
                 action = Some(a);

@@ -89,17 +89,8 @@ pub fn shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
         .and_then(|f| shapes::point_at_fraction(l, f))
         .map(to_w);
     let mut o = l.clone();
-    let mx = if inst.mirror { -1.0 } else { 1.0 };
     // a native shape (CV2a) places its contour and derives its points again
-    let m = Affine {
-        a: mx * c,
-        b: mx * s,
-        c: -s,
-        d: c,
-        e: inst.x,
-        f: inst.y,
-    };
-    if !o.transform_native(&m, true) {
+    if !o.transform_native(&placement(inst), true) {
         for pt in o.pts.chunks_exact_mut(2) {
             let w = to_w([pt[0] as f64 / S, pt[1] as f64 / S]);
             pt[0] = to_i(w[0]);
@@ -117,6 +108,20 @@ pub fn shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
         o.el = None;
     }
     o
+}
+
+/// The map that places a Part's shapes for an instance: mirror in x first, then the turn, then the move.
+fn placement(inst: &PartInstance) -> Affine {
+    let (s, c) = inst.rot_deg.to_radians().sin_cos();
+    let mx = if inst.mirror { -1.0 } else { 1.0 };
+    Affine {
+        a: mx * c,
+        b: mx * s,
+        c: -s,
+        d: c,
+        e: inst.x,
+        f: inst.y,
+    }
 }
 
 /// The Part an instance places.
@@ -156,7 +161,21 @@ pub fn part_bbox(d: &ProjectData, inst: &PartInstance) -> Option<[f64; 4]> {
             any = true;
         }
     }
-    any.then_some([x0 as f64 / S, y0 as f64 / S, x1 as f64 / S, y1 as f64 / S])
+    let mut b = [x0 as f64 / S, y0 as f64 / S, x1 as f64 / S, y1 as f64 / S];
+    // a native shape's box is its placed curve's, as `shapes::bbox` reads a shape's (#258 review): the points can miss an
+    // extreme between two of them, and an array's pitch mixes both boxes. A turn keeps arcs arcs, so nothing is lowered.
+    for n in p.loops.iter().filter_map(|l| l.native()) {
+        if let Ok((t, _)) = n.contour().transformed(&placement(inst), 1.0) {
+            let e = t.contour.bounds();
+            b = [
+                b[0].min(e[0]),
+                b[1].min(e[1]),
+                b[2].max(e[2]),
+                b[3].max(e[3]),
+            ];
+        }
+    }
+    any.then_some(b)
 }
 
 fn bbox_of_instances(d: &ProjectData, ids: &Selection) -> Option<[f64; 4]> {

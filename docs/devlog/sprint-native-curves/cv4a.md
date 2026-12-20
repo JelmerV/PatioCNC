@@ -192,10 +192,24 @@ curve instance, so none changed.
 - `toolpath::geom::tests::kernel_eval` (4 tests, about 5 s in a debug build): offsets of a circle, a slot, a half disc, an
   oval of cubics and the CV0 S curve, both ways, with own error ≤ 0.005 mm and whole error ≤ the lowering's bound plus
   0.005 mm, one ring each and areas within length × error of the closed forms; the legacy tolerances missing the share on a
-  circle; unions, intersections and differences of circles within the share; and the degenerate cases above.
+  circle; unions, intersections and differences of circles within the share; and, of the degenerate cases above, the neck
+  (either ring count accepted at the knife edge), a circle with itself, two rectangles sharing an edge, arcs of a few µm
+  and the self-touching ring. Tangent circles, and the ring counts the table states at the knife edge, come from the
+  harness only.
 - `tests/curve_tools.rs` (11 tests): the table above.
 - `parts::tests::an_instance_box_reads_a_native_shape_by_its_curve`.
 - The existing cleanup, trim, offset, tool and GUI tests pass unchanged; the Make corner redo test gained its assertion.
+
+## Review of #259
+
+A fresh read-only review approved with one non-blocking finding and nits. Fixed in cycle 1: a shape that an edit makes
+a polyline is drawn within about 0.0107 mm, but operations then cut it with the polyline tolerances, outside the job
+accuracy's budget; the feature reference and the `CURVE_EDIT_TOL_MM` comment now say so (the comment's bound was 0.0105
+for 0.0107), and the Tests section above no longer claims the harness-only degenerate rows. Left as nits: an instance
+box can differ from `shapes::bbox` by a µm rounding (≤ 0.0005 mm) at some angles, so the new parts test's exact equality
+holds for its case only; Extend's fallback when the curve cannot be kept moves the last derived vertex along the tangent;
+`concentric` reports an unreachable transform failure as "too small"; Redo of Combine does not repeat the notice; no
+tests yet for Dogbone's notice or a circle offset inward past its radius (checked by probe).
 
 ## Decisions to revisit
 

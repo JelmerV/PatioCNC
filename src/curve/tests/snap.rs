@@ -160,25 +160,77 @@ fn the_points_near_a_place_are_the_snap_points_within_reach() {
     assert!(c.snap_points_near([500.0, 0.0], 3.0).is_empty());
 }
 
+/// A bulged polyline: `n` arcs, each on a circle of its own.
+fn wavy(n: usize) -> Contour {
+    let mut c = Contour::new([0.0, 0.0]);
+    for k in 0..n {
+        let b = if k % 2 == 0 { 0.5 } else { -0.5 };
+        c = c.arc([(k + 1) as f64, 0.0], b);
+    }
+    c
+}
+
 /// Review of #257: a contour of many arcs on their own circles (a bulged DXF polyline, a fitted outline) is asked for its
 /// points near the pointer every frame; centres out of reach are dropped before the duplicate check, so the query stays
 /// linear in the arcs. Nothing is near a pointer far away, and only the centres in reach come back.
 #[test]
 fn many_arcs_on_their_own_circles_stay_cheap_and_keep_only_centres_in_reach() {
-    let mut c = Contour::new([0.0, 0.0]);
-    for k in 0..20_000 {
-        let b = if k % 2 == 0 { 0.5 } else { -0.5 };
-        c = c.arc([(k + 1) as f64, 0.0], b);
-    }
+    let c = wavy(50_000);
     let t = std::time::Instant::now();
     assert!(c.snap_points_near([0.0, 1000.0], 1.0).is_empty());
     let took = t.elapsed();
-    // linear: a few milliseconds; the square of 20 000 centres took over half a second
+    // linear: a few milliseconds; the square of 50 000 centres (before the review of #257) took seconds
     assert!(took.as_secs_f64() < 0.25, "{took:?}");
     let centres = of_near(&c, [10.5, 0.0], 1.0);
     assert!(
         !centres.is_empty() && centres.iter().all(|q| (q[0] - 10.5).hypot(q[1]) <= 1.0),
         "{centres:?}"
+    );
+}
+
+/// Every centre in reach (extreme zoom-out over a dense contour of arcs): each is kept once, in linear time (review of
+/// #257, cycle 2: the duplicate check over the centres kept so far took 0.6 s a query).
+#[test]
+fn many_centres_in_reach_are_kept_once_in_linear_time() {
+    let mut c = wavy(50_000);
+    // and the same circles again, backwards: every centre is a duplicate once
+    let back = c.reversed().0;
+    for s in back.segs {
+        c.segs.push(s);
+    }
+    let t = std::time::Instant::now();
+    let centres = of_near(&c, [25_000.0, 0.0], 1e9);
+    let took = t.elapsed();
+    assert!(took.as_secs_f64() < 0.5, "{took:?}");
+    assert_eq!(centres.len(), 50_000, "one per circle");
+    let mut keys: Vec<(i64, i64)> = centres
+        .iter()
+        .map(|q| ((q[0] * 1e3).round() as i64, (q[1] * 1e3).round() as i64))
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), 50_000, "no two the same");
+}
+
+/// A drawn circle (two half arcs) offers its centre once and its four quadrant points: the ends of its halves and their
+/// middles.
+#[test]
+fn a_drawn_circle_offers_its_centre_and_four_quadrant_points() {
+    let c = Contour::circle_of([10.0, 20.0], 5.0).unwrap();
+    assert_eq!(of(&c, SnapKind::Centre), vec![[10.0, 20.0]]);
+    let mut round: Vec<Pt> = c
+        .snap_points()
+        .into_iter()
+        .filter(|s| s.kind != SnapKind::Centre)
+        .map(|s| s.p)
+        .collect();
+    round.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    round.dedup_by(|a, b| near(*a, *b, 1e-9));
+    let want = [[5.0, 20.0], [10.0, 15.0], [10.0, 25.0], [15.0, 20.0]];
+    assert_eq!(round.len(), 4, "{round:?}");
+    assert!(
+        round.iter().zip(want).all(|(a, b)| near(*a, b, 1e-9)),
+        "{round:?}"
     );
 }
 

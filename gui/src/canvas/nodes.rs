@@ -12,7 +12,7 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
         && app.tools.tile_fill.edit_tile
         && matches!(
             m,
-            Mode::Node | Mode::Line | Mode::Rect | Mode::Ellipse | Mode::Polygon
+            Mode::Node | Mode::Line | Mode::Path | Mode::Rect | Mode::Ellipse | Mode::Polygon
         );
     if m != Mode::Select
         && !tile_edit
@@ -25,6 +25,7 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
     }
     app.canvas.mode = m;
     app.canvas.poly.clear();
+    app.canvas.pen.clear();
     app.canvas.tab_edit = None;
     app.canvas.node_edit = None;
     app.canvas.node_drag = NodeDrag::None;

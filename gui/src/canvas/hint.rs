@@ -73,6 +73,7 @@ pub const HINTS: &[&str] = &[
     n_("Click a shape to edit its points"),
     n_("Drag a point \u{b7} click an edge to add one \u{b7} Del removes"),
     n_("Click points \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
+    n_("Click: corner \u{b7} Drag: curve \u{b7} Shift: 45° steps \u{b7} Alt or Ctrl: no snapping \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
     n_("Drag to draw \u{b7} Shift: square \u{b7} Alt: from centre \u{b7} Ctrl: no snapping"),
     n_("Drag from the centre \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} or type centre X, Y and size"),
     n_("Drag a bounding box \u{b7} Shift: circle \u{b7} Alt: from centre \u{b7} Ctrl: no snapping"),

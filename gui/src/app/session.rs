@@ -130,6 +130,7 @@ impl App {
         self.canvas.solo_op = None;
         self.canvas.drag = Drag::None;
         self.canvas.poly.clear();
+        self.canvas.pen.clear();
         self.doc.clear_dirty();
         self.canvas.fit_pending = true;
         // a toolpath still being worked out belongs to the project that was open before: cancel and forget it, and its results

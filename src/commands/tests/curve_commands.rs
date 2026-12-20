@@ -37,6 +37,19 @@ fn an_added_contour_is_a_native_selected_shape_and_undo_takes_it_away() {
     assert_eq!(curves::contour_of(&d, id), Some(&slot()));
 }
 
+/// A native shape goes on the layer every drawn shape goes on: none on the first layer, else the active one.
+#[test]
+fn an_added_contour_goes_on_the_layer_new_shapes_go_on() {
+    let (d, id) = with_curve();
+    assert_eq!(shape(&d, id).lay, None);
+    let mut d = d;
+    crate::commands::panel::apply(&mut d, &crate::commands::panel::Intent::AddLayer)
+        .expect("a layer");
+    let active = d.data().active_layer;
+    let id = curves::add_contour(&mut d, slot()).expect("adds").value;
+    assert_eq!(shape(&d, id).lay, Some(active));
+}
+
 #[test]
 fn a_node_drag_is_one_step_and_undo_brings_the_exact_curve_back() {
     let (mut d, id) = with_curve();

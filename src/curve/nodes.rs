@@ -34,6 +34,9 @@ pub struct Nearest {
     pub dist: f64,
 }
 
+/// A handle at a node: the cubic segment it belongs to and where it is.
+pub type NodeHandle = (usize, Pt);
+
 /// The kind a segment is changed to by [`Contour::with_seg_kinds`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SegType {
@@ -209,7 +212,7 @@ impl Contour {
 
     /// The handles at node `n`: the incoming one (the `c2` of the cubic ending there) and the outgoing one (the `c1` of the
     /// cubic starting there), each with its segment.
-    pub fn handles_at(&self, n: usize) -> (Option<(usize, Pt)>, Option<(usize, Pt)>) {
+    pub fn handles_at(&self, n: usize) -> (Option<NodeHandle>, Option<NodeHandle>) {
         let (a, b) = self.segs_of_node(n);
         let inc = a.and_then(|i| match self.segs[i] {
             Seg::Cubic { c2, .. } => Some((i, c2)),

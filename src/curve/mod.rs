@@ -31,7 +31,7 @@ mod tests;
 pub use build::{Builder, NOISE_MM};
 pub use edit::{Handle, SegKind};
 pub use lower::{LowerError, LowerLimits, Lowered, QUANT_ERR_MM};
-pub use nodes::{Nearest, SegType, SMOOTH_TOL};
+pub use nodes::{Nearest, NodeHandle, SegType, SMOOTH_TOL};
 pub(crate) use ops::arc_cubic_rel_err;
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
 

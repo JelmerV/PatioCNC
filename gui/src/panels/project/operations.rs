@@ -360,9 +360,11 @@ pub(super) fn operations_section(
             None
         }
         .unwrap_or_else(|| "…".into());
+        let depth_eff =
+            o.p.effective_depth(patiocnc_core::pieces::cut_thickness(o, &d.stock));
         let details = format!(
             "{text}\n{sub} · {} · {timing}",
-            crate::widgets::fmt_len(ui, o.p.depth)
+            crate::widgets::fmt_len(ui, depth_eff)
         );
         let diameter = d
             .tools
@@ -372,7 +374,7 @@ pub(super) fn operations_section(
             .unwrap_or_else(|| tr("no tool").into());
         let sub = format!(
             "{diameter} · {} · {timing}",
-            crate::widgets::fmt_len(ui, o.p.depth)
+            crate::widgets::fmt_len(ui, depth_eff)
         );
         let id = o.id;
         let o_kind = o.p.kind;

@@ -328,3 +328,47 @@ fn a_plug_on_its_own_piece_measures_its_depth_against_the_piece() {
         d.text
     );
 }
+
+#[test]
+fn cut_through_card_shows_offset_and_effective_depth() {
+    crate::widgets::set_mm_decimals(2);
+    let tools: Vec<Tool> = serde_json::from_value(fixture()["tools"].clone()).unwrap();
+    let ctx = crate::fields::number::tests::styled(11.0 * 96.0 / 72.0);
+    let stock_t = patiocnc_core::shapes::blank_project().data.stock.t;
+
+    let mut p = patiocnc_core::shapes::default_op_params("f6");
+    p.kind = OpKind::Outside;
+    p.depth = 4.0;
+    p.through = false;
+
+    // Unchecked: shows Cut through checkbox and Depth from stock top.
+    let d_off = draw(&ctx, &p, &tools, false);
+    assert!(d_off.rows.contains(&Setting::CutThrough));
+    assert!(d_off.rows.contains(&Setting::Depth));
+    assert!(d_off.text.iter().any(|t| t.contains("Cut through")));
+    assert!(d_off.text.iter().any(|t| t.contains("from stock top")));
+
+    // Checked with positive offset: hides Depth, shows Offset and resolved stock_t + 0.2.
+    p.through = true;
+    p.through_offset = Some(0.2);
+    let d_on = draw(&ctx, &p, &tools, false);
+    assert!(d_on.rows.contains(&Setting::CutThrough));
+    assert!(!d_on.rows.contains(&Setting::Depth));
+    assert!(d_on.text.iter().any(|t| t.contains("Offset")));
+    let want = format!("= {:.1} mm", stock_t + 0.2);
+    assert!(
+        d_on.text.iter().any(|t| t.contains(&want)),
+        "expected {want:?} in {:?}",
+        d_on.text
+    );
+
+    // Negative offset: shows stock_t - 0.5.
+    p.through_offset = Some(-0.5);
+    let d_neg = draw(&ctx, &p, &tools, false);
+    let want_neg = format!("= {:.1} mm", stock_t - 0.5);
+    assert!(
+        d_neg.text.iter().any(|t| t.contains(&want_neg)),
+        "expected {want_neg:?} in {:?}",
+        d_neg.text
+    );
+}

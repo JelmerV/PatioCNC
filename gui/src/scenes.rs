@@ -1153,7 +1153,7 @@ mod tests {
     }
 
     #[test]
-    fn scenes_matches_testing_docs() {
+    fn every_scene_switch_is_documented() {
         let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let scenes_src = std::fs::read_to_string(manifest.join("src/scenes.rs")).unwrap();
         // Only inspect non-test code of scenes.rs (before #[cfg(test)]).

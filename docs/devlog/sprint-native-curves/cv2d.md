@@ -134,6 +134,9 @@ shape became a polyline. Undo brings its curves back."). Simplify in the window 
   and their greyed-out reasons; reverse, open/close and convert to polyline, each undone to the curve; a locked curve
   refused with the reason; an edited curve saved and opened identical. The legacy point editor's tests are unchanged.
 - `canvas::tools::tests::path::a_drag_from_the_first_of_two_corners_places_a_node_as_a_click_would`.
+- `editpoints::tests::the_curve_window_changes_nothing_by_being_shown`: drawing the Edit curve window wrote X and Y back
+  through a work-zero round trip that is not exact, a phantom undo step every frame; it now writes only a typed axis (fails
+  without the fix).
 - `tests/data/usage/actions.txt` lists the six new actions.
 
 ## Screenshots

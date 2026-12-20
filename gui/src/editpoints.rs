@@ -1,6 +1,7 @@
 //! The Edit points window: the points of one shape are dragged, added and removed on the canvas; this window says what is being edited and
 //! simplifies the shape. Rounding or bevelling the selected points is the Fillet and chamfer tool (it works on the selected points while
 //! points are being edited).
+use crate::app::actions::ActionId;
 use crate::app::{App, Level, Mode};
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
@@ -26,6 +27,10 @@ impl App {
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
+    if app.edited_curve().is_some() {
+        app.canvas.ghost.clear_if("simplify");
+        return curve_dialog(ctx, app);
+    }
     let Some(li) = app
         .canvas
         .node_edit
@@ -93,6 +98,96 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             app.canvas.node_sel.clear();
         }
     }
+    if close {
+        app.canvas.node_edit = None;
+        app.canvas.mode = Mode::Select;
+    }
+}
+
+/// The Edit points window on a curve (native curves CV2d): what is being edited, the selected node's position and the radius
+/// of its arc, typed (each change a frame of one step, as a drag), and the curve actions.
+fn curve_dialog(ctx: &egui::Context, app: &mut App) {
+    let Some((id, c)) = app.edited_curve().map(|(id, c)| (id, c.clone())) else {
+        return;
+    };
+    let (n, k) = (c.node_count(), app.canvas.node_sel.len());
+    let one = (k == 1)
+        .then(|| app.canvas.node_sel.iter().next().copied())
+        .flatten();
+    // the arc at the selected node: the one starting there, else the one ending there
+    let arc = one.and_then(|n| {
+        let (ending, starting) = c.segs_of_node(n);
+        starting
+            .into_iter()
+            .chain(ending)
+            .find(|&i| c.arc_radius(i).is_some())
+    });
+    let (zx, zy) = app.doc.data().stock.work_zero_xy();
+    let mut close = false;
+    egui::Window::new("Edit points").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
+        .current_pos(crate::csd::spot(ctx, "Edit points", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
+        ui.set_width(crate::csd::dialog_w(376.0));
+        if crate::csd::dialog_header_help(ui, tr("Edit curve"), true, |ui| {
+            ui.label(tr("Drag a node to move it, with its handles. Click a node to select it (Shift-click, or drag a box, for several) and use the arrow keys to nudge them, Delete to remove them."));
+            ui.add_space(4.0);
+            ui.label(tr("The handles of the selected nodes show: drag one to bend the curve. At a smooth node the other handle turns with it."));
+            ui.add_space(4.0);
+            ui.label(tr("Click on a segment to add a node there."));
+        }) { close = true; }
+        crate::csd::scroll(ui, 96.0, |ui| {
+            ui.label(patiocnc_core::i18n::tr_nf(n as u64, "{n} node, {k} selected.", "{n} nodes, {k} selected.", &[("k", &k)]));
+            ui.add_space(6.0);
+            let lw = [tr("X"), tr("Y"), tr("Arc radius")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
+            if let Some(node) = one.and_then(|i| c.node(i).map(|p| (i, p))) {
+                egui::Grid::new("editcurve_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
+                    let (i, p) = node;
+                    let mut v = [p[0] - zx, p[1] - zy];
+                    for (axis, label) in [(0, tr("X")), (1, tr("Y"))] {
+                        crate::toolmgr::rlabel(ui, lw, label);
+                        ui.horizontal(|ui| {
+                            crate::widgets::len(ui, [90.0, 24.0], &mut v[axis], -1e5, 1e5, 0.1, 3, "");
+                            ui.weak(crate::widgets::len_unit(ui));
+                        });
+                        ui.end_row();
+                    }
+                    let to = [v[0] + zx, v[1] + zy];
+                    if to != p {
+                        if let Ok(m) = c.with_node(i, to) {
+                            app.set_curve(id, m, true);
+                        }
+                    }
+                    if let Some((s, mut r)) = arc.and_then(|s| c.arc_radius(s).map(|r| (s, r))) {
+                        crate::toolmgr::rlabel(ui, lw, tr("Arc radius"));
+                        ui.horizontal(|ui| {
+                            crate::widgets::len(ui, [90.0, 24.0], &mut r, 0.001, 1e5, 0.1, 3, "");
+                            ui.weak(crate::widgets::len_unit(ui));
+                        });
+                        ui.end_row();
+                        if c.arc_radius(s).is_some_and(|was| (was - r).abs() > 1e-9) {
+                            if let Ok(m) = c.with_arc_radius(s, r) {
+                                app.set_curve(id, m, true);
+                            }
+                        }
+                    }
+                });
+            } else {
+                ui.weak(tr("Select one node to type its position."));
+            }
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                for (a, label) in [(ActionId::CurveLines, tr("Lines")), (ActionId::CurveArcs, tr("Arcs")), (ActionId::CurveCubics, tr("Curves"))] {
+                    app.action_button(ui, a, egui::Button::new(label));
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (a, label) in [(ActionId::CurveReverse, tr("Reverse")), (ActionId::CurveOpenClose, if c.closed { tr("Open curve") } else { tr("Close curve") }), (ActionId::CurveToPolyline, tr("To polyline"))] {
+                    app.action_button(ui, a, egui::Button::new(label));
+                }
+            });
+            ui.add_space(8.0);
+            if ui.button(tr("Close")).on_hover_text(tr("Stop editing points (Esc)")).clicked() { close = true; }
+        });
+    }));
     if close {
         app.canvas.node_edit = None;
         app.canvas.mode = Mode::Select;

@@ -17,6 +17,7 @@ use eframe::egui::{self, Color32, Key, PointerButton, Response};
 use patiocnc_core::i18n::n_;
 use patiocnc_core::workflow::CanvasPolicy;
 
+mod curve_nodes;
 mod line;
 mod measure;
 mod node;

@@ -12,6 +12,9 @@ pub enum Side {
 pub struct Placement {
     /// Which of this step's two toggles would open over the drawing.
     on_demand: (bool, bool),
+    /// Route operation keys before canvas gestures, even when both panels are on demand.
+    operation_active: bool,
+    operation_key: Option<egui::Key>,
     /// Temporary and specific to the current step. This never goes to preferences.
     open: Option<(Step, Side)>,
 }
@@ -21,6 +24,8 @@ impl Placement {
     pub fn docked() -> Self {
         Self {
             on_demand: (false, false),
+            operation_active: false,
+            operation_key: None,
             open: None,
         }
     }
@@ -130,7 +135,16 @@ impl Chrome {
     }
 
     pub fn dismiss_panel(&mut self, ctx: &egui::Context) {
-        if (self.placement.open.is_some() || self.inspector.is_some())
+        // A pending drop owns Escape and blocks keyboard reordering.
+        if crate::opdrag::active(ctx) {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                crate::opdrag::cancel(ctx);
+            }
+            return;
+        }
+        let panel = self.placement.open.is_some() || self.inspector.is_some();
+        let operation = self.step == Step::Operations && self.placement.operation_active;
+        if (panel || operation)
             && crate::csd::dialog_layer(ctx).is_none_or(|id| id == overlay_id())
             && !self.commands.open
             && !self.tour.open
@@ -138,8 +152,24 @@ impl Chrome {
             && !ctx.text_edit_focused()
             && !crate::widgets::numeric_escape(ctx)
             && ctx.memory(|m| m.top_modal_layer().is_none())
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
+            // Text fields are excluded above. Any other focus (a section heading, the row's menu button) keeps Alt+arrows for the
+            // order: egui reports focus on any widget as wanting the keyboard, which left the keys dead after a click.
+            if operation && self.op_sel.len() <= 1 {
+                for key in [egui::Key::ArrowUp, egui::Key::ArrowDown] {
+                    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, key)) {
+                        self.placement.operation_key = Some(key);
+                        return;
+                    }
+                }
+            }
+            if !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                return;
+            }
+            if !panel {
+                self.placement.operation_key = Some(egui::Key::Escape);
+                return;
+            }
             if self
                 .placement
                 .open
@@ -149,6 +179,10 @@ impl Chrome {
             }
             self.placement.open = None;
         }
+    }
+    pub(crate) fn take_operation_key(&mut self, active: bool) -> Option<egui::Key> {
+        self.placement.operation_active = active;
+        self.placement.operation_key.take().filter(|_| active)
     }
 }
 
@@ -644,6 +678,7 @@ mod tests {
             p.tab_pts = Some(vec![]);
         });
         rig.app.ui.inspector = Some((Step::Operations, crate::panels::Subject::Shapes));
+        rig.app.doc.set_active_op(Some(op));
         rig.app.canvas.tab_edit = Some(op);
         rig.settle();
         assert_eq!(rig.app.canvas.tab_edit, Some(op));
@@ -802,6 +837,28 @@ mod tests {
         rig.app.tp.state.gen_pending = false;
         rig.app.tp.state.out_ver += 1;
         assert!((action.why)(&rig.app).is_some());
+    }
+
+    #[test]
+    fn picking_geometry_keeps_the_operation_until_escape_then_preserves_the_shape() {
+        let mut rig = Rig::new(1354., 1.);
+        let op = rig.app.doc.data().ops[0].id;
+        rig.app.inspect_operation(&rig.ctx, op);
+        rig.app.doc.sel_mut().clear();
+        rig.settle();
+        let shape = &rig.app.doc.data().loops[0];
+        let id = shape.id;
+        let [x, y] = patiocnc_core::shapes::points(shape)[1];
+        let c = &rig.app.canvas;
+        let position = crate::canvas::central_rect(&rig.ctx).min
+            + c.offset
+            + egui::vec2(x as f32, -(y as f32)) * c.scale;
+        rig.click(position);
+        assert!(rig.app.doc.selection().contains(&id));
+        assert_eq!(rig.app.doc.data().act, Some(op));
+        rig.escape();
+        assert_eq!(rig.app.doc.data().act, None);
+        assert!(rig.app.doc.selection().contains(&id));
     }
 
     #[test]

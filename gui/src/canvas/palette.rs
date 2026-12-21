@@ -210,6 +210,7 @@ impl App {
     /// of mode can squeeze the zoom controls out of the drawing.
     pub(crate) fn drawing_docks(&mut self, root: &mut Ui) -> (Rect, Rect) {
         let ctx = root.ctx().clone();
+        self.operation_shortcuts(&ctx);
         let show = self.ui.overlay().is_none() && !self.ui.win.tools && !self.ui.win.machines;
         // The Align button sets this again while it is drawn; a rect from an earlier context row would misplace the popover.
         self.tools.host.anchor = None;
@@ -452,7 +453,14 @@ impl App {
                 if ui.add_enabled(tabs.is_some(),button)
                     .on_disabled_hover_text(tr("Automatic spaces the tabs evenly; manual lets you put each one where you want it"))
                     .on_hover_text(tr("Click on the outline in the drawing to add tabs; drag to move them, right-click to remove")).clicked(){
-                    self.canvas.tab_edit=tabs;
+                    if let Some(id) = tabs {
+                        // Keep Done accessible on narrow windows. Revealing the inspector
+                        // here would cover the context row with an overlay.
+                        self.ui.op_sel.clear();
+                        self.ui.op_sel.insert(id);
+                        self.ui.inspector = None;
+                        self.canvas.tab_edit = Some(id);
+                    }
                     return true;
                 }
             } else if ui

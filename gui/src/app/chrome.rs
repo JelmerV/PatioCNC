@@ -70,7 +70,8 @@ pub struct Chrome {
     /// The tab of `Export`'s panel.
     pub export_tab: ExportTab,
     pub v3: crate::view3d::State,
-    /// Operations whose settings are folded away in the Operations tab (ids; not saved in the project).
+    /// Operations to fold in the inspector, from a restored workspace or a screenshot scene: the navigator folds their
+    /// sections on its next frame and empties this (ids; not saved in the project).
     pub collapsed: BTreeSet<OperationId>,
     /// Operations selected together (Ctrl+click on their headers) to edit their shared settings at once (ids; not saved).
     pub op_sel: BTreeSet<OperationId>,

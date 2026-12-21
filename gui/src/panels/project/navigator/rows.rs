@@ -1,0 +1,472 @@
+//! The operation navigator reads a snapshot and applies one row gesture after layout.
+use super::*;
+use crate::app::fmt_time;
+use crate::icons::Icon;
+use crate::panels::{clean, operation_name, opstate};
+use crate::theme::{self, button, space};
+use egui::{pos2, vec2, Align2, Rect, TextStyle};
+use patiocnc_core::commands::{panel::Intent, project};
+use patiocnc_core::op_presets::Preset;
+use patiocnc_core::opstate::OpState;
+use std::collections::BTreeSet;
+
+// Chamfer stores width in the depth field. A missing preview leaves
+// only the labelled width available, never an inferred cutting depth.
+fn row_depth(
+    d: &patiocnc_core::model::ProjectData,
+    p: &patiocnc_core::model::OpParams,
+    tool: Option<&patiocnc_core::model::Tool>,
+) -> Option<f64> {
+    if patiocnc_core::opkind::shows(p.kind, patiocnc_core::opkind::Setting::ChamferSide, p) {
+        return patiocnc_core::toolpath::chamfer_preview(tool?, p.depth, p.overrun, d.stock.t)
+            .map(|cut| cut.depth);
+    }
+    Some(if patiocnc_core::opkind::depth_follows_model(p) {
+        patiocnc_core::toolpath::relief_depth(d, p)
+    } else {
+        p.depth
+    })
+}
+
+enum Gesture {
+    Pick(bool),
+    Eye(bool),
+    Solo,
+    Move(i32),
+    Duplicate,
+    Delete,
+    Save(Box<Preset>),
+    Drop(usize),
+}
+
+/// The operations that cut a selected shape, kept until the data or the selection changes: a row pick selects the
+/// operation's whole geometry, and asking every operation about every selected loop each frame grows with both.
+fn linked_ops(
+    ui: &Ui,
+    d: &patiocnc_core::model::ProjectData,
+    edit_ver: u64,
+    sel: &patiocnc_core::selection::Selection,
+) -> std::sync::Arc<BTreeSet<OperationId>> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    sel.hash(&mut h);
+    let key = (edit_ver, h.finish());
+    let cid = egui::Id::unique("op_linked_memo");
+    if let Some((k, set)) =
+        ui.data(|x| x.get_temp::<((u64, u64), std::sync::Arc<BTreeSet<OperationId>>)>(cid))
+    {
+        if k == key {
+            return set;
+        }
+    }
+    let set: std::sync::Arc<BTreeSet<OperationId>> = std::sync::Arc::new(if sel.is_empty() {
+        BTreeSet::new()
+    } else {
+        d.loops
+            .iter()
+            .chain(d.parts.iter().flat_map(|p| &p.loops))
+            .filter(|l| sel.contains(&l.id))
+            .flat_map(|l| d.cut_by(l))
+            .collect()
+    });
+    ui.data_mut(|x| x.insert_temp(cid, (key, std::sync::Arc::clone(&set))));
+    set
+}
+
+impl App {
+    pub(super) fn operation_rows(&mut self, ui: &mut Ui) {
+        // `ui.collapsed` holds folds asked for by a restored workspace or a screenshot scene: fold those operations' sections
+        if !self.ui.collapsed.is_empty() {
+            let ids = std::mem::take(&mut self.ui.collapsed);
+            crate::panels::project::cards::fold_all(ui.ctx(), ids.into_iter(), true);
+        }
+        if self.doc.data().ops.is_empty() {
+            ui.weak(tr("Select the shapes, then add an operation for them."));
+            return;
+        }
+        let states = self.op_states();
+        let timing = if self.gen_stale() || self.job_failed() {
+            None
+        } else {
+            crate::timeui::total_timing(&mut self.tp, &self.doc)
+        };
+        let d = self.doc.data();
+        let linked = linked_ops(ui, d, self.doc.edit_ver(), self.doc.selection());
+        let scroll = ui.data_mut(|x| {
+            let key = egui::Id::unique("op_scroll_target");
+            let id = x.get_temp::<OperationId>(key);
+            x.remove::<OperationId>(key);
+            id
+        });
+        let mut pending = None;
+        let footer = ui.text_style_height(&TextStyle::Small) + ui.spacing().item_spacing.y;
+        egui::ScrollArea::vertical()
+            .id_salt("navigator_operations")
+            .max_height((ui.available_height() - footer).max(button::LARGE))
+            .auto_shrink([false, false])
+            .show_following(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = space::XXS;
+                let mut rows = Vec::with_capacity(d.ops.len());
+                for (i, op) in d.ops.iter().enumerate() {
+                    let time = timing
+                        .as_ref()
+                        .and_then(|t| t.ops.get(i))
+                        .map(|t| fmt_time(t.total()));
+                    let (rect, gesture) = ui
+                        .push_id(op.id, |ui| {
+                            self.operation_row(
+                                ui,
+                                i,
+                                states[i],
+                                time.as_deref().unwrap_or("…"),
+                                linked.contains(&op.id),
+                            )
+                        })
+                        .inner;
+                    rows.push((op.id, rect));
+                    if scroll == Some(op.id) {
+                        ui.scroll_to_rect(rect, None);
+                    }
+                    if let Some(action) = gesture {
+                        pending = Some((op.id, action));
+                    }
+                }
+                if let Some((id, slot)) = crate::opdrag::finish(ui, &rows) {
+                    pending = Some((id, Gesture::Drop(slot)));
+                }
+                #[cfg(test)]
+                {
+                    let clip = ui.clip_rect();
+                    ui.data_mut(|d| d.insert_temp(egui::Id::unique("test_op_rows"), (rows, clip)));
+                }
+            });
+        let cuts: BTreeSet<_> = d
+            .ops
+            .iter()
+            .flat_map(|o| {
+                std::iter::once(&o.p.tool)
+                    .chain(o.p.tool2.iter())
+                    .chain(o.p.rest.iter())
+            })
+            .filter(|id| !id.is_empty())
+            .collect();
+        let total = timing
+            .map(|t| fmt_time(t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits))
+            .unwrap_or_else(|| "…".into());
+        let summary = format!(
+            "{} {} · {} {} · {total}",
+            d.ops.len(),
+            tr("Operations"),
+            cuts.len(),
+            tr("Tools")
+        );
+        ui.add(egui::Label::new(egui::RichText::new(&summary).weak().small()).truncate())
+            .on_hover_text(summary);
+        if let Some((id, action)) = pending {
+            self.apply_row_action(ui.ctx(), id, action);
+        }
+    }
+
+    fn apply_row_action(&mut self, ctx: &egui::Context, id: OperationId, action: Gesture) {
+        match action {
+            Gesture::Pick(add) => self.pick_operation(id, add),
+            Gesture::Eye(only) => self.operation_eye(id, only),
+            Gesture::Solo => self.canvas.solo_op = (self.canvas.solo_op != Some(id)).then_some(id),
+            Gesture::Move(by) => self.order_operation(ctx, id, by),
+            Gesture::Drop(slot) => {
+                self.operation_intent(ctx, id, Intent::ReorderOperation(id, slot))
+            }
+            Gesture::Delete => self.operation_intent(ctx, id, Intent::RemoveOperation(id)),
+            Gesture::Save(p) => self.save_operation_preset(id, *p),
+            Gesture::Duplicate => {
+                let r = project::duplicate_operation(&mut self.doc, id);
+                if let Some(new_id) = self.command(r).flatten() {
+                    self.inspect_operation(ctx, new_id);
+                }
+            }
+        }
+        ctx.request_repaint();
+    }
+
+    pub(super) fn selected_operation_menu(&mut self, ui: &mut Ui) {
+        let d = self.doc.data();
+        let Some(index) = d.ops.iter().position(|op| Some(op.id) == d.act) else {
+            return;
+        };
+        let id = d.ops[index].id;
+        let menu = crate::widgets::menu_button(ui, "…", |ui| self.row_menu(ui, index));
+        #[cfg(test)]
+        ui.data_mut(|data| {
+            data.insert_temp(egui::Id::unique("test_operation_menu"), menu.response.id)
+        });
+        menu.response.on_hover_text(format!(
+            "{} · {}",
+            tr("Operation"),
+            operation_name(&d.ops[index])
+        ));
+        if let Some(action) = menu.inner.flatten() {
+            self.apply_row_action(ui.ctx(), id, action);
+        }
+    }
+
+    fn row_menu(&self, ui: &mut Ui, index: usize) -> Option<Gesture> {
+        let d = self.doc.data();
+        let op = &d.ops[index];
+        let mut chosen = None;
+        for (up, label, key) in [
+            (true, tr("Move up (runs earlier)"), "Alt+↑"),
+            (false, tr("Move down (runs later)"), "Alt+↓"),
+        ] {
+            let why = patiocnc_core::why::move_op(index, d.ops.len(), up).map(tr);
+            let direction = if up { Icon::Up } else { Icon::Down };
+            let arrow = egui::Atom::paint(vec2(16., 16.), move |ui, args| {
+                crate::icons::paint_icon(
+                    ui.painter(),
+                    direction,
+                    args.rect.center(),
+                    args.fallback_text_color,
+                    theme::icon::SMALL,
+                );
+            });
+            if ui
+                .add_enabled(
+                    why.is_none(),
+                    egui::Button::new((arrow, label)).shortcut_text(key),
+                )
+                .on_disabled_hover_text(why.unwrap_or_default())
+                .clicked()
+            {
+                chosen = Some(Gesture::Move(if up { -1 } else { 1 }));
+            }
+        }
+        let why = project::duplicate_operation_why(op.p.kind);
+        let duplicate = ui
+            .add_enabled(why.is_none(), egui::Button::new(tr("Duplicate")))
+            .on_disabled_hover_text(why.unwrap_or_default());
+        #[cfg(test)]
+        ui.data_mut(|data| {
+            data.insert_temp(egui::Id::unique("test_operation_duplicate"), duplicate.id)
+        });
+        if duplicate.clicked() {
+            chosen = Some(Gesture::Duplicate);
+        }
+        if let Some(p) = crate::presetui::save_menu(ui, op, d) {
+            chosen = Some(Gesture::Save(Box::new(p)));
+        }
+        let solo = self.canvas.solo_op == Some(op.id);
+        let label = if solo {
+            tr("Exit Solo")
+        } else {
+            tr("Solo this operation in 2D and 3D; click again to show all")
+        };
+        if ui.button(label).clicked() {
+            chosen = Some(Gesture::Solo);
+        }
+        ui.separator();
+        let delete = ui.button(tr("Delete operation"));
+        #[cfg(test)]
+        ui.data_mut(|data| data.insert_temp(egui::Id::unique("test_operation_delete"), delete.id));
+        if delete.clicked() {
+            chosen = Some(Gesture::Delete);
+        }
+        if chosen.is_some() {
+            ui.close();
+        }
+        chosen
+    }
+
+    fn operation_row(
+        &self,
+        ui: &mut Ui,
+        i: usize,
+        state: OpState,
+        time: &str,
+        linked: bool,
+    ) -> (Rect, Option<Gesture>) {
+        let d = self.doc.data();
+        let o = &d.ops[i];
+        let id = o.id;
+        let body = TextStyle::Body.resolve(ui.style());
+        let small = TextStyle::Small.resolve(ui.style());
+        let h1 = ui.text_style_height(&TextStyle::Body);
+        let h2 = ui.text_style_height(&TextStyle::Small);
+        let h = (h1 + h2 + space::XS).max(button::LARGE);
+        let (r, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), h), egui::Sense::click());
+        let active =
+            self.ui.step == Step::Operations && (d.act == Some(id) || self.ui.op_sel.contains(&id));
+        let hidden = d.hidden_ops.contains(&id);
+        let hovered = response.hovered();
+        if hovered {
+            crate::hoverlink::operation(ui.ctx(), Some(id));
+        }
+        let k = theme::tokens(ui.ctx());
+        let fill = if active {
+            theme::components::tint(k.surface_raised, k.selection_bg, 0.18)
+        } else if hovered {
+            k.control_hover
+        } else {
+            k.surface_raised
+        };
+        let p = ui.painter_at(r);
+        p.rect_filled(r, theme::radius::S, fill);
+        if active || linked || crate::hoverlink::active(ui.ctx(), id) {
+            let stroke = if active {
+                egui::Stroke::new(theme::stroke::FOCUS, k.focus)
+            } else {
+                egui::Stroke::new(theme::stroke::HAIRLINE, k.line_strong)
+            };
+            p.rect_stroke(r, theme::radius::S, stroke, egui::StrokeKind::Inside);
+        }
+        if i > 0 && o.p.tool != d.ops[i - 1].p.tool {
+            ui.painter().hline(
+                r.x_range(),
+                r.top() - space::XXS / 2.,
+                egui::Stroke::new(theme::stroke::HAIRLINE, k.line_strong),
+            );
+        }
+        let grip = Rect::from_min_size(r.min, vec2(button::SMALL, h));
+        crate::opdrag::handle(ui, grip, id);
+        let y1 = r.center().y - h2 / 2.;
+        let y2 = r.center().y + h1 / 2.;
+        p.circle_filled(
+            pos2(grip.center().x, y1),
+            space::XS,
+            theme::op_color(i, self.ui.theme.dark),
+        );
+        crate::icons::paint_icon(
+            &p,
+            crate::icons::kind_icon(o.p.kind),
+            pos2(grip.center().x, y2),
+            k.text_primary,
+            theme::icon::INLINE,
+        );
+        let eye = Rect::from_center_size(
+            pos2(r.right() - button::MEDIUM / 2., r.center().y),
+            vec2(button::SMALL, button::SMALL),
+        );
+        let mut action = None;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(eye), |ui| {
+            let tip = if hidden {tr("Hidden in the 3D preview only: it is still exported. Click to show it (Alt-click: show only this one)")} else {tr("Shown in the 3D preview. Click to hide it (Alt-click: show only this one)")};
+            if crate::icons::row_toggle_button(ui,if hidden {Icon::EyeOff} else {Icon::Eye},false,false,tip).clicked(){
+                action = Some(Gesture::Eye(ui.input(|x| x.modifiers.alt)));
+            }
+        });
+        let title = format!("{}. {}", i + 1, operation_name(o));
+        let ink = if hidden && self.ui.shows_3d() {
+            ui.visuals().weak_text_color()
+        } else {
+            k.text_primary
+        };
+        let x = grip.right() + space::XXS;
+        let end = eye.left() - space::XXS;
+        let room = end - x;
+        let time_g = p.layout_no_wrap(time.into(), small.clone(), ui.visuals().weak_text_color());
+        let time_x = end - time_g.size().x;
+        p.galley(
+            pos2(time_x, y1 - time_g.size().y / 2.),
+            time_g,
+            k.text_primary,
+        );
+        let name = crate::panels::elide(ui, &title, (time_x - x - space::XS).max(0.));
+        p.text(pos2(x, y1), Align2::LEFT_CENTER, name, body, ink);
+        let mut badge = opstate::of_state(state, self.job_failed());
+        let tip = badge.tip.clone();
+        let tool = d.tools.iter().find(|t| t.id == o.p.tool);
+        let short = tool
+            .map(|t| format!("Ø{}", patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true)))
+            .unwrap_or_else(|| tr("no tool").into());
+        let depth = match row_depth(d, &o.p, tool) {
+            Some(depth) => fmt_len(ui, depth),
+            None => format!("{} {}", tr("Width"), fmt_len(ui, o.p.depth)),
+        };
+        let summary = format!("{short} · {depth}");
+        let measure = |b: &opstate::Badge| opstate::width(ui, std::slice::from_ref(b), &small, 1);
+        let sub = ui.visuals().weak_text_color();
+        let g = p.layout_no_wrap(summary, small.clone(), sub);
+        if measure(&badge) + space::XS + g.size().x > room
+            && matches!(state, OpState::NothingToCut { .. })
+        {
+            badge.word = state.label().to_owned();
+        }
+        let abbreviation = |s: &str, w: f32| crate::panels::elide(ui, s, w.max(0.));
+        if measure(&badge) > room * 0.55 {
+            badge.word = abbreviation(&badge.word, room * 0.55 - button::SMALL);
+        }
+        let width = measure(&badge);
+        let bx = end - width;
+        let available = bx - space::XXS - x;
+        // Never clip digits off a depth. If the combination is too wide, shorten
+        // the cutter and keep the unabridged specification in the tooltip.
+        let g = if g.size().x > available {
+            let depth_g = p.layout_no_wrap(depth.clone(), small.clone(), sub);
+            let short = abbreviation(&short, available - depth_g.size().x - space::M);
+            if depth_g.size().x + space::M + small.size < available {
+                p.layout_no_wrap(format!("{short}  {depth}"), small.clone(), sub)
+            } else if depth_g.size().x <= available {
+                depth_g
+            } else {
+                p.layout_no_wrap("…".into(), small.clone(), sub)
+            }
+        } else {
+            g
+        };
+        let clip = p.with_clip_rect(Rect::from_min_max(
+            pos2(x, r.top()),
+            pos2(bx - space::XXS, r.bottom()),
+        ));
+        clip.galley(pos2(x, y2 - g.size().y / 2.), g, sub);
+        opstate::paint(
+            ui,
+            &p,
+            pos2(bx, y2),
+            width,
+            std::slice::from_ref(&badge),
+            &small,
+        );
+        let tool = tool
+            .map(|t| clean(&t.name))
+            .unwrap_or_else(|| tr("no tool").into());
+        let details = format!(
+            "{title} · {}\n{tool} · {depth} · {time}\n{tip}",
+            o.p.kind.label()
+        );
+        let help = tr("Click to open or close this operation and select its shapes in the drawing. Ctrl+click or Shift+click more operations to edit their shared settings together.");
+        let toggle = if active {
+            tr("Hide the settings")
+        } else {
+            tr("Show the settings")
+        };
+        let response = response.on_hover_text(format!("{details}\n\n{toggle} · {help}"));
+        #[cfg(test)]
+        ui.data_mut(|data| data.insert_temp(egui::Id::unique(("test_op_row", id)), response.id));
+        crate::widgets::context_menu(&response, |ui| {
+            if let Some(a) = self.row_menu(ui, i) {
+                action = Some(a);
+            }
+        });
+        if response.clicked() && action.is_none() {
+            let adding = |m: &egui::Modifiers| m.ctrl || m.command || m.shift;
+            let add = ui.input(|x| adding(&x.modifiers) || x.events.iter().any(|e| matches!(e,egui::Event::PointerButton{modifiers,..} if adding(modifiers))));
+            action = Some(Gesture::Pick(add));
+        }
+        (r, action)
+    }
+}
+
+#[test]
+fn chamfer_rows_report_tip_depth_and_never_substitute_width() {
+    let mut d = patiocnc_core::shapes::blank_project().data;
+    d.stock.t = 18.;
+    let mut tool = d.tools[0].clone();
+    tool.shape = "vbit".into();
+    tool.angle = 60.;
+    tool.dia = 10.;
+    let mut p = patiocnc_core::shapes::default_op_params(&tool.id);
+    p.kind = patiocnc_core::opkind::OpKind::Chamfer;
+    p.depth = 1.;
+    p.overrun = Some(0.);
+    let tip = row_depth(&d, &p, Some(&tool));
+    assert!(tip.is_some_and(|depth| depth > p.depth));
+    assert_eq!(row_depth(&d, &p, None), None);
+}

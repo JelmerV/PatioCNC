@@ -7,7 +7,7 @@ use patiocnc_core::{i18n::tr, op_presets::Preset};
 pub fn panel(ui: &mut egui::Ui, app: &mut App) {
     let mut apply = None;
     let mut remove = None;
-    crate::widgets::menu_button(ui, tr("Operation presets"), |ui| {
+    crate::widgets::menu_button(ui, tr("Preset"), |ui| {
         if app.ui.prefs.operation_presets.is_empty() {
             ui.weak(tr("Right-click an operation header to save a preset."));
         }
@@ -32,7 +32,9 @@ pub fn panel(ui: &mut egui::Ui, app: &mut App) {
                 });
             });
         }
-    });
+    })
+    .response
+    .on_hover_text(tr("Operation presets"));
     if let Some(i) = remove {
         app.ui.prefs.operation_presets.remove(i);
     }
@@ -40,8 +42,7 @@ pub fn panel(ui: &mut egui::Ui, app: &mut App) {
         let sel = app.doc.selection().clone();
         let r = patiocnc_core::commands::project::apply_preset(&mut app.doc, &p, &sel);
         if let Some(id) = app.command(r).flatten() {
-            app.ui.collapsed.remove(&id);
-            ui.data_mut(|d| d.insert_temp(egui::Id::unique("op_scroll_target"), id));
+            app.inspect_operation(ui.ctx(), id);
         }
     }
 }

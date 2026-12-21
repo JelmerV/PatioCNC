@@ -1,0 +1,381 @@
+use super::*;
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect};
+
+struct List {
+    app: App,
+    ctx: egui::Context,
+    time: f64,
+}
+
+impl List {
+    fn new() -> Self {
+        let mut file = patiocnc_core::load_project(include_str!(
+            "../../../../../tests/data/two_ops_toolchange.project.json"
+        ))
+        .unwrap();
+        let d = &mut file.data;
+        for i in 2..10 {
+            let mut op = d.ops[i % 2].clone();
+            op.id = d.new_operation_id();
+            d.ops.push(op);
+        }
+        d.act = None;
+        let mut app = App::new(None);
+        app.doc.replace(file, String::new());
+        app.ui.step = Step::Operations;
+        app.ui.show_left = true;
+        app.ui.show_right = true;
+        let mut list = Self {
+            app,
+            ctx: crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE),
+            time: 0.,
+        };
+        list.settle();
+        list
+    }
+    fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
+        self.time += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1354., 640.))),
+            time: Some(self.time),
+            events: std::iter::once(Event::ModifiersChanged(modifiers))
+                .chain(events)
+                .collect(),
+            ..Default::default()
+        };
+        let _ = crate::headless::run_ui(&self.ctx, input, |ui| self.app.ui_frame(ui));
+    }
+    fn settle(&mut self) {
+        for _ in 0..4 {
+            self.frame(vec![], Modifiers::NONE);
+        }
+    }
+    fn rows(&self) -> (Vec<(OperationId, Rect)>, Rect) {
+        self.ctx
+            .data(|d| d.get_temp(egui::Id::unique("test_op_rows")))
+            .unwrap()
+    }
+    fn click(&mut self, index: usize, modifiers: Modifiers) {
+        let pos = self.rows().0[index].1.center();
+        self.frame(vec![Event::PointerMoved(pos)], modifiers);
+        for pressed in [true, false] {
+            self.frame(
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers,
+                }],
+                modifiers,
+            );
+        }
+        self.settle();
+    }
+}
+
+#[test]
+fn ten_operation_job_keeps_eight_whole_rows_visible_with_the_inspector_open() {
+    let mut list = List::new();
+    list.click(1, Modifiers::NONE);
+    assert_eq!(list.app.doc.data().act, Some(list.app.doc.data().ops[1].id));
+    assert!(list.app.ui.panel_visible(crate::frame::Side::Right));
+    let (rows, clip) = list.rows();
+    assert_eq!(rows.len(), 10);
+    assert!(
+        rows.iter().filter(|(_, r)| clip.contains_rect(*r)).count() >= 8,
+        "{clip:?} {rows:?}"
+    );
+    list.click(2, Modifiers::CTRL);
+    assert_eq!(list.app.ui.op_sel.len(), 2);
+    list.click(1, Modifiers::SHIFT);
+    assert_eq!(list.app.doc.data().act, Some(list.app.doc.data().ops[2].id));
+    list.click(2, Modifiers::NONE);
+    assert_eq!(list.app.doc.data().act, None);
+    assert!(list.app.ui.op_sel.is_empty());
+}
+
+#[test]
+fn alt_up_reorders_the_active_operation_and_undo_restores_the_job_order() {
+    let mut list = List::new();
+    let before: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+    list.click(1, Modifiers::NONE);
+    list.frame(
+        vec![Event::Key {
+            key: Key::ArrowUp,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::ALT,
+        }],
+        Modifiers::ALT,
+    );
+    list.settle();
+    assert_eq!(list.app.doc.data().ops[0].id, before[1]);
+    assert_eq!(list.app.doc.data().act, Some(before[1]));
+    list.app.do_undo();
+    assert_eq!(
+        list.app
+            .doc
+            .data()
+            .ops
+            .iter()
+            .map(|o| o.id)
+            .collect::<Vec<_>>(),
+        before
+    );
+}
+
+#[test]
+fn the_eye_changes_only_preview_visibility() {
+    let mut list = List::new();
+    let (id, rect) = list.rows().0[0];
+    let pos = egui::pos2(
+        rect.right() - crate::theme::button::MEDIUM / 2.,
+        rect.center().y,
+    );
+    list.frame(vec![Event::PointerMoved(pos)], Modifiers::NONE);
+    for pressed in [true, false] {
+        list.frame(
+            vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+            Modifiers::NONE,
+        );
+    }
+    list.settle();
+    assert!(list.app.doc.data().hidden_ops.contains(&id));
+    assert!(list.app.doc.data().act.is_none());
+    assert!(!list.app.doc.dirty());
+}
+
+#[test]
+fn palette_creation_exits_multi_edit() {
+    let mut list = List::new();
+    list.click(0, Modifiers::NONE);
+    list.click(1, Modifiers::CTRL);
+    assert_eq!(list.app.ui.op_sel.len(), 2);
+    list.app.run_action(&list.ctx, ActionId::AddProfile);
+    list.settle();
+    let d = list.app.doc.data();
+    assert_eq!(d.ops.len(), 11);
+    assert_eq!(d.act, Some(d.ops[10].id));
+    assert!(list.app.ui.op_sel.is_empty());
+}
+
+#[test]
+fn switching_rows_ends_manual_tabs() {
+    let mut list = List::new();
+    list.click(1, Modifiers::NONE);
+    list.app.edit(None, |d| {
+        d.ops[1].p.tabs = true;
+        d.ops[1].p.tab_pts = Some(Vec::new());
+    });
+    list.app.canvas.tab_edit = list.app.doc.data().act;
+    list.settle();
+    assert!(list.app.canvas.tab_edit.is_some());
+    list.click(2, Modifiers::NONE);
+    assert_eq!(list.app.canvas.tab_edit, None);
+}
+
+#[test]
+fn escape_cancels_a_drag_before_release_without_changing_the_job() {
+    let mut list = List::new();
+    list.click(1, Modifiers::NONE);
+    let before = list.app.doc.data().clone();
+    let steps = list.app.doc.history().undo_len();
+    let rows = list.rows().0;
+    let from = rows[1].1.left_center() + egui::vec2(crate::theme::button::SMALL / 2., 0.);
+    let to = rows[4].1.center();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    list.frame(vec![Event::PointerMoved(from)], Modifiers::NONE);
+    list.frame(vec![button(from, true)], Modifiers::NONE);
+    list.frame(vec![Event::PointerMoved(to)], Modifiers::NONE);
+    assert!(crate::opdrag::active(&list.ctx));
+    list.frame(
+        vec![Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    assert!(!crate::opdrag::active(&list.ctx));
+    list.frame(vec![button(to, false)], Modifiers::NONE);
+    list.settle();
+    assert_eq!(*list.app.doc.data(), before);
+    assert_eq!(list.app.doc.history().undo_len(), steps);
+}
+
+#[test]
+fn keyboard_menu_duplicates_and_deletes_the_operation_without_deleting_geometry() {
+    let mut list = List::new();
+    list.click(1, Modifiers::NONE);
+    let shapes = list.app.doc.data().loops.clone();
+    let enter = |list: &mut List, target: &'static str| {
+        let id = list
+            .ctx
+            .data(|d| d.get_temp::<egui::Id>(egui::Id::unique(target)))
+            .unwrap();
+        list.ctx.memory_mut(|m| m.request_focus(id));
+        for pressed in [true, false] {
+            list.frame(
+                vec![Event::Key {
+                    key: Key::Enter,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+                Modifiers::NONE,
+            );
+        }
+        list.settle();
+    };
+    enter(&mut list, "test_operation_menu");
+    enter(&mut list, "test_operation_duplicate");
+    assert_eq!(list.app.doc.data().ops.len(), 11);
+    enter(&mut list, "test_operation_menu");
+    enter(&mut list, "test_operation_delete");
+    assert_eq!(list.app.doc.data().ops.len(), 10);
+    assert_eq!(list.app.doc.data().loops, shapes);
+}
+
+#[test]
+fn alt_up_still_reorders_after_a_button_takes_focus() {
+    let mut list = List::new();
+    let before: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+    list.click(1, Modifiers::NONE);
+    // a clicked section heading or the row's menu button keeps keyboard focus; only text fields should keep Alt+arrows
+    let menu = list
+        .ctx
+        .data(|d| d.get_temp::<egui::Id>(egui::Id::unique("test_operation_menu")))
+        .unwrap();
+    list.ctx.memory_mut(|m| m.request_focus(menu));
+    list.frame(vec![], Modifiers::NONE);
+    assert!(list.ctx.memory(|m| m.focused().is_some()));
+    list.frame(
+        vec![Event::Key {
+            key: Key::ArrowUp,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::ALT,
+        }],
+        Modifiers::ALT,
+    );
+    list.settle();
+    assert_eq!(list.app.doc.data().ops[0].id, before[1]);
+}
+
+#[test]
+fn deleting_another_row_keeps_the_active_member_of_a_multi_selection() {
+    let mut list = List::new();
+    let ids: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+    list.app.ui.op_sel = [ids[1], ids[3]].into_iter().collect();
+    list.app.doc.set_active_op(Some(ids[3]));
+    let ctx = list.ctx.clone();
+    list.app.operation_intent(
+        &ctx,
+        ids[7],
+        patiocnc_core::commands::panel::Intent::RemoveOperation(ids[7]),
+    );
+    assert!(list.app.doc.data().ops.iter().all(|o| o.id != ids[7]));
+    assert_eq!(list.app.doc.data().act, Some(ids[3]));
+    // removing the active one moves it to a remaining member
+    list.app.operation_intent(
+        &ctx,
+        ids[3],
+        patiocnc_core::commands::panel::Intent::RemoveOperation(ids[3]),
+    );
+    assert_eq!(list.app.doc.data().act, Some(ids[1]));
+}
+
+#[test]
+fn restored_and_scene_folds_reach_the_inspector_sections_and_are_saved_again() {
+    let mut list = List::new();
+    let id = list.app.doc.data().ops[2].id;
+    // a restored workspace (or PATIOCNC_COLLAPSE) asks for the fold before anything is drawn
+    list.app.ui.collapsed = [id].into_iter().collect();
+    list.app.ctx = list.ctx.clone();
+    list.settle();
+    assert!(list.app.ui.collapsed.is_empty(), "the navigator applied it");
+    assert_eq!(list.app.capture_workspace().collapsed, vec![id]);
+}
+
+#[test]
+fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu() {
+    let mut list = List::new();
+    let ids: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+    let shapes = list.app.doc.data().loops.clone();
+    let key = |list: &mut List, key: Key, modifiers: Modifiers| {
+        for pressed in [true, false] {
+            list.frame(
+                vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                }],
+                modifiers,
+            );
+        }
+        list.frame(vec![], Modifiers::NONE);
+    };
+    let id_of = |list: &List, name: egui::Id| {
+        list.ctx
+            .data(|d| d.get_temp::<egui::Id>(name))
+            .expect("recorded")
+    };
+    let focused = |list: &List| list.ctx.memory(|m| m.focused());
+    // Tab (or Shift+Tab) until `target` has focus; every press must leave the focus somewhere
+    let tab_to = |list: &mut List, target: egui::Id, back: bool| {
+        let modifiers = if back {
+            Modifiers::SHIFT
+        } else {
+            Modifiers::NONE
+        };
+        for _ in 0..40 {
+            if focused(list) == Some(target) {
+                return;
+            }
+            key(list, Key::Tab, modifiers);
+            assert!(focused(list).is_some(), "Tab dropped the focus");
+        }
+        panic!("Tab never reached {target:?}");
+    };
+    // start in the navigator: the first row has focus, nothing is open yet
+    let row0 = id_of(&list, egui::Id::unique(("test_op_row", ids[0])));
+    list.ctx.memory_mut(|m| m.request_focus(row0));
+    list.frame(vec![], Modifiers::NONE);
+    let row1 = id_of(&list, egui::Id::unique(("test_op_row", ids[1])));
+    tab_to(&mut list, row1, false);
+    key(&mut list, Key::Enter, Modifiers::NONE);
+    assert_eq!(list.app.doc.data().act, Some(ids[1]));
+    // back up to the selected operation's menu above the rows (forward Tab enters the inspector card, which keeps
+    // Tab inside it), open it and pick Duplicate, still by keyboard
+    let menu = id_of(&list, egui::Id::unique("test_operation_menu"));
+    tab_to(&mut list, menu, true);
+    key(&mut list, Key::Enter, Modifiers::NONE);
+    let duplicate = id_of(&list, egui::Id::unique("test_operation_duplicate"));
+    tab_to(&mut list, duplicate, false);
+    key(&mut list, Key::Enter, Modifiers::NONE);
+    assert_eq!(list.app.doc.data().ops.len(), 11);
+    assert_eq!(list.app.doc.data().ops[1].id, ids[1]);
+    let copy = list.app.doc.data().ops[2].id;
+    // the copy cuts the same shapes; their geometry is untouched
+    for (now, was) in list.app.doc.data().loops.iter().zip(&shapes) {
+        assert_eq!(now.pts, was.pts);
+        assert_eq!(now.uses_operation(copy), was.uses_operation(ids[1]));
+    }
+}

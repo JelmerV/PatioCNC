@@ -69,6 +69,16 @@ fn texts_of(s: &egui::Shape, out: &mut Vec<String>) {
 
 /// Draws the card body of `p` for one frame with *Advanced options* `adv`.
 pub(super) fn draw(ctx: &egui::Context, p: &OpParams, tools: &[Tool], adv: bool) -> Drawn {
+    draw_with_count(ctx, p, tools, adv, 1)
+}
+
+fn draw_with_count(
+    ctx: &egui::Context,
+    p: &OpParams,
+    tools: &[Tool],
+    adv: bool,
+    count: usize,
+) -> Drawn {
     let stock = patiocnc_core::shapes::blank_project().data.stock;
     let mut o = Operation {
         id: patiocnc_core::ids::OperationId::from_wire(7).unwrap(),
@@ -82,7 +92,7 @@ pub(super) fn draw(ctx: &egui::Context, p: &OpParams, tools: &[Tool], adv: bool)
     };
     let card = CardCtx {
         op_index: 0,
-        op_count_total: 1,
+        op_count_total: count,
         prev_id: None,
         loops: &[],
         features: &[],
@@ -290,6 +300,11 @@ fn the_advanced_switch_counts_the_options_on_and_shows_them_in_their_section() {
     v.flat = Some(1.0);
     let d0 = draw(&ctx, &v, &tools, false);
     assert!(!d0.rows.contains(&Setting::FlatStock));
+    assert!(d0.text.iter().any(|t| t.contains("Details")));
+    assert!(
+        !d0.text.iter().any(|t| t.contains(" rpm · feed ")),
+        "specifications stay under Details"
+    );
     v.flat_stock = Some(0.3);
     let d1 = draw(&ctx, &v, &tools, false);
     assert!(
@@ -327,4 +342,59 @@ fn a_plug_on_its_own_piece_measures_its_depth_against_the_piece() {
         "{:?}",
         d.text
     );
+}
+
+#[test]
+fn folded_sections_follow_operation_identity_and_preserve_the_advanced_count() {
+    use super::super::{all_folded, fold_all};
+    use patiocnc_core::ids::OperationId;
+    let ctx = crate::fields::number::tests::styled(super::FONT_1);
+    let id = OperationId::from_wire(7).unwrap();
+    let other = OperationId::from_wire(8).unwrap();
+    let tools: Vec<Tool> = serde_json::from_value(fixture()["tools"].clone()).unwrap();
+    let mut p = patiocnc_core::shapes::default_op_params("f6");
+    p.kind = OpKind::Outside;
+    p.air = true;
+    p.tabs = true;
+    p.tab_n = Some(6.);
+    p.depth = 2.;
+    let expanded = draw(&ctx, &p, &tools, false);
+    assert!(!all_folded(&ctx, [id].into_iter()));
+    fold_all(&ctx, [id].into_iter(), true);
+    assert!(all_folded(&ctx, [id].into_iter()));
+    assert!(!all_folded(&ctx, [other].into_iter()));
+    let folded = draw(&ctx, &p, &tools, false);
+    assert_eq!(folded.n_on, expanded.n_on);
+    assert_eq!(folded.headings, expanded.headings);
+    assert!(folded.rows.is_empty(), "{:?}", folded.rows);
+    for value in ["Profile outside", "2 mm", "6 tabs", "Air cut"] {
+        assert!(
+            folded.text.iter().any(|t| t.contains(value)),
+            "{value}: {:?}",
+            folded.text
+        );
+    }
+    // A row that loses its last shape must still provide a way to attach new ones.
+    let empty = draw_with_count(&ctx, &p, &tools, false, 0);
+    assert!(empty.rows.contains(&Setting::Shapes));
+    assert!(empty.text.iter().any(|t| t.contains("Add selected shapes")));
+    fold_all(&ctx, [id].into_iter(), false);
+    let reopened = draw(&ctx, &p, &tools, false);
+    assert_eq!(reopened.rows, expanded.rows);
+}
+
+#[test]
+fn closed_chamfer_shows_width_and_side_and_never_treats_width_as_cut_depth() {
+    let ctx = crate::fields::number::tests::styled(super::FONT_1);
+    let tools: Vec<Tool> = serde_json::from_value(fixture()["tools"].clone()).unwrap();
+    let mut p = patiocnc_core::shapes::default_op_params("v60");
+    p.kind = OpKind::Chamfer;
+    p.side = Some("inside".into());
+    p.depth = 25.0;
+    let id = patiocnc_core::ids::OperationId::from_wire(7).unwrap();
+    super::super::fold_all(&ctx, [id].into_iter(), true);
+    let folded = draw(&ctx, &p, &tools, false);
+    let has = |w: &str| folded.text.iter().any(|t| t.contains(w));
+    assert!(has("Width 25 mm") && has("Inside"), "{:?}", folded.text);
+    assert!(!has("cuts through") && !has("more than the stock thickness"));
 }

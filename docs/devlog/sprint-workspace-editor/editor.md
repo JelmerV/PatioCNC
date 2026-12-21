@@ -124,3 +124,61 @@ Correction 2 follows independent review of e2aadb4e. At 1354×640 with 22-point 
 the first Design fit clipped the work zero. Manual Fit restored it (48% to 44%).
 Remember the size at Fit and refit only while the view has not been adjusted or restored.
 The settled-frame regression and 39 related tests passed locally. PR #241 tracks final verification.
+
+## U3c · Operations
+
+#241 approved independently at 85017af9 after two corrections. CI passed. 2585 nextest, 2589 shared including docs, 22 skipped each. 270 matrix and 340 scenes, two shortcuts-dialog panel flags visually confirmed as occlusion. #226 and #251 checked before reserving U3c.
+
+```text
+Target:      ai/workspace-editor-tools (#241)
+Base:        85017af994a7a70404c2e9acac5b3a52d686344c
+Scope:       U3c Operations navigator, gallery, presets, inspector, multi-edit and ordering. Preserve split view and direct interactions. No CAM, persistence, Preview or Checks migration.
+Owns:        src/commands/project.rs and src/commands/project/ (operation duplication only), gui/src/presetui.rs, gui/src/panels/project/, gui/src/panels/mod.rs, gui/src/frame.rs, gui/src/multiopui.rs, gui/src/tour.rs, gui/src/canvas/palette.rs (operation key delivery), associated GUI tests, width proof and audit, scripts/shot-sweep.py, docs/features/operations.md, docs/devlog/sprint-workspace-editor/. No shared files with #226 or #258.
+Depends on:  #219, #224 merged. Merge #241 before this PR. U3a and U3b on main.
+Plan:        docs/plans/workspace.md U3c and workspace-layout.md W2, W11, W12, W13
+Acceptance:  Eight of ten operations visible at 1354x640 while editing. Active operation stays selected through geometry edits. Keyboard and drag reorder, shared forms, state, presets and multi-edit available.
+Verify:      integration
+Evidence:    Pending.
+```
+
+#252 targets #241. Refreshed main at 9219c5bf contains #251. After #226 and #258 expanded into
+the GUI, isolated the overlapping local work and kept those files out of #252. The frame handles
+operation shortcuts. The sweep replaces folded cards with single and multi operation scenes.
+The gallery reuses panel intents and the shared forms use the existing core sections and state.
+The duplicate command copies memberships and tabs as one Document step. Individual inlay halves
+stay paired, with the existing Inlay creation route. Both command tests passed. See the PR for
+exact candidate results, review, visual comparisons and any corrections.
+
+Correction 1 for #252 follows the independent review of f96d339a. Reconcile palette creation
+with row selection and stop manual tab editing on row changes. Exercise both transitions in
+the ten-operation window. The walkthrough uses the gallery. Measure actual scroll overflow
+in the negative width control and respect card vertical clipping at the pinned footer in the
+border audit. The 1354 × 640 ten-operation capture showed nine full rows with Depth visible.
+
+Correction 2 follows review of 6a6279d7. Escape cancels a pending operation drag before
+inspector dismissal. A pointer regression checks order and undo count after release.
+Place tabs focuses one profile and the row-switch test now starts with valid manual tabs.
+The Escape fixture targets the active operation. The short-window control uses a single
+advanced V-carve with the wall-stock field it checks. The four localized card audits,
+gallery walkthrough and full width matrix passed in the preceding focused run.
+
+Correction 3 follows review of 41af443a. Navigator chamfer depths use the shared tip preview
+and explicitly label width when a preview is unavailable. The inspector includes layer-only
+Part features. Membership controls moved into cards/membership.rs so cards/mod.rs shrinks.
+CI exposed the inspector opening over Done on a narrow window. Place tabs now narrows focus
+in place. See #252 for exact final checks, independent review and visual evidence.
+
+Final bounded follow-up after the request to finish the active step, push and stop.
+The single selected operation now exposes the row menu beside the Operations tab.
+A focused keyboard test activates Duplicate and Delete operation with Enter and checks
+that the original geometry survives. Chamfer display uses the core ChamferSide setting
+predicate. All 45 focused GUI tests passed. Keep #252 draft pending full verification,
+updated visual evidence and independent review of the pushed follow-up.
+
+Navigation follow-up after the review of c1ba7c46. Rechecked open PR declarations and
+paginated file lists against main 9219c5bf. Scope includes gui/src/compareui.rs and
+gui/src/checkui.rs for existing operation links only. Both routes now replace operation
+selection, open the target inspector and request the row in the navigator. The new
+walkthrough clicks the depth change and the finding link with another operation active,
+including multi-edit, and checks selection and history. All 52 focused tests passed.
+See #252 for exact head verification and fresh review.

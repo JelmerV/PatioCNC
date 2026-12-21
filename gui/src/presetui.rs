@@ -9,7 +9,7 @@ pub fn panel(ui: &mut egui::Ui, app: &mut App) {
     let mut remove = None;
     crate::widgets::menu_button(ui, tr("Preset"), |ui| {
         if app.ui.prefs.operation_presets.is_empty() {
-            ui.weak(tr("Right-click an operation header to save a preset."));
+            ui.weak(tr("Right-click an operation row to save a preset."));
         }
         for (i, p) in app.ui.prefs.operation_presets.iter().enumerate() {
             ui.push_id(i, |ui| {

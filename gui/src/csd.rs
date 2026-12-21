@@ -1175,7 +1175,7 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
             }
         }
     }
-    // Tab with nothing focused and no dialog open does nothing: it must not start a walk through the menu, toolbars and panels
+    // Enter the navigator directly, skipping the header and toolbars.
     let (dialog, dynin) = ctx.data(|d| {
         (
             d.get_temp::<(u64, egui::Id, bool)>(egui::Id::unique(OPEN_DIALOG))
@@ -1184,16 +1184,7 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
                 .is_some_and(|st| now <= st + 2),
         )
     });
-    if !dialog && !dynin && ctx.memory(|m| m.focused()).is_none() {
-        raw.events.retain(|e| {
-            !matches!(
-                e,
-                egui::Event::Key {
-                    key: egui::Key::Tab,
-                    ..
-                }
-            )
-        });
+    if !dialog && !dynin && crate::frame::enter_navigator(ctx, raw) {
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TAB_THIS_FRAME), false));
     }
     if let Some(shift) = ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(TAB_PENDING))) {

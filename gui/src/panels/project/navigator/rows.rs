@@ -1,6 +1,7 @@
 //! The operation navigator reads a snapshot and applies one row gesture after layout.
 use super::*;
 use crate::app::fmt_time;
+use crate::csd::ShowFollowing;
 use crate::icons::Icon;
 use crate::panels::{clean, operation_name, opstate};
 use crate::theme::{self, button, space};

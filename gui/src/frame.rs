@@ -35,6 +35,27 @@ pub(crate) fn overlay_id() -> egui::Id {
     egui::Id::unique("panel_overlay")
 }
 
+/// A bare Tab from the canvas enters the first visible navigator control.
+/// Leave popup, text and modal traversal to egui and the dialog trap.
+pub(crate) fn enter_navigator(ctx: &egui::Context, raw: &mut egui::RawInput) -> bool {
+    let Some(index) = raw.events.iter().position(|event| {
+        matches!(event,
+            egui::Event::Key { key: egui::Key::Tab, pressed: true, modifiers, .. }
+            if modifiers.is_none() || *modifiers == egui::Modifiers::SHIFT
+        )
+    }) else {
+        return false;
+    };
+    if ctx.memory(|m| m.focused().is_some() || m.top_modal_layer().is_some())
+        || crate::widgets::any_popup_open(ctx)
+    {
+        return false;
+    }
+    raw.events.remove(index);
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("enter_navigator"), true));
+    true
+}
+
 impl Chrome {
     pub fn panel_visible(&self, side: Side) -> bool {
         let (l, r) = panels(self.step);
@@ -166,6 +187,14 @@ impl Chrome {
             r && self.show_right,
         );
         self.placement.on_demand = (l && !left, r && !right);
+        if ctx
+            .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("enter_navigator")))
+            .is_some()
+            && l
+        {
+            self.reveal_panel(Side::Left);
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("focus_job_card"), true));
+        }
         self.inspector = self.inspector.filter(|(step, _)| *step == self.step);
         self.placement.open = self.placement.open.filter(|&(s, side)| {
             s == self.step

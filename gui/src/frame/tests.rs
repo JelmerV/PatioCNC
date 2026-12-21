@@ -708,3 +708,29 @@ fn dragging_floating_overlay_panel_edge_resizes_without_dismissing() {
         rig.app.ui.left_width
     );
 }
+
+#[test]
+fn tab_from_the_canvas_reveals_the_navigator_and_escape_restores_the_drawing() {
+    for step in [Step::Design, Step::Operations] {
+        let mut rig = Rig::new(680., 1.5);
+        rig.app.ui.step = step;
+        rig.settle();
+        assert_eq!(rig.visible(), (false, false));
+        rig.frame(vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        rig.settle();
+        assert_eq!(rig.visible(), (true, false));
+        let id = rig.ctx.memory(|m| m.focused()).expect("keyboard entry");
+        let focused = rig.ctx.read_response(id).unwrap();
+        assert_eq!(focused.layer_id.id, overlay_id());
+        assert!(focused.interact_rect.is_positive());
+        rig.escape();
+        rig.settle();
+        assert_eq!(rig.visible(), (false, false));
+    }
+}

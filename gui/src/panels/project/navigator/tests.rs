@@ -35,7 +35,7 @@ impl List {
     }
     fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
         self.time += 0.1;
-        let input = egui::RawInput {
+        let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1354., 640.))),
             time: Some(self.time),
             events: std::iter::once(Event::ModifiersChanged(modifiers))
@@ -43,7 +43,11 @@ impl List {
                 .collect(),
             ..Default::default()
         };
-        let _ = crate::headless::run_ui(&self.ctx, input, |ui| self.app.ui_frame(ui));
+        crate::csd::tab_hook(&self.ctx, &mut input);
+        let _ = crate::headless::run_ui(&self.ctx, input, |ui| {
+            self.app.ui_frame(ui);
+            crate::csd::focus_ring(&self.ctx);
+        });
     }
     fn settle(&mut self) {
         for _ in 0..4 {
@@ -74,7 +78,7 @@ impl List {
 }
 
 #[test]
-fn ten_operation_job_keeps_eight_whole_rows_visible_with_the_inspector_open() {
+fn ten_operation_job_keeps_nine_whole_rows_visible_with_the_inspector_open() {
     let mut list = List::new();
     list.click(1, Modifiers::NONE);
     assert_eq!(list.app.doc.data().act, Some(list.app.doc.data().ops[1].id));
@@ -82,7 +86,7 @@ fn ten_operation_job_keeps_eight_whole_rows_visible_with_the_inspector_open() {
     let (rows, clip) = list.rows();
     assert_eq!(rows.len(), 10);
     assert!(
-        rows.iter().filter(|(_, r)| clip.contains_rect(*r)).count() >= 8,
+        rows.iter().filter(|(_, r)| clip.contains_rect(*r)).count() >= 9,
         "{clip:?} {rows:?}"
     );
     list.click(2, Modifiers::CTRL);
@@ -354,10 +358,14 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
         }
         panic!("Tab never reached {target:?}");
     };
-    // start in the navigator: the first row has focus, nothing is open yet
+    // Start on the canvas, with no keyboard focus and the navigator hidden.
+    list.app.ui.show_left = false;
+    list.settle();
+    assert_eq!(focused(&list), None);
+    key(&mut list, Key::Tab, Modifiers::NONE);
+    assert!(list.app.ui.show_left);
     let row0 = id_of(&list, egui::Id::unique(("test_op_row", ids[0])));
-    list.ctx.memory_mut(|m| m.request_focus(row0));
-    list.frame(vec![], Modifiers::NONE);
+    tab_to(&mut list, row0, false);
     let row1 = id_of(&list, egui::Id::unique(("test_op_row", ids[1])));
     tab_to(&mut list, row1, false);
     key(&mut list, Key::Enter, Modifiers::NONE);
@@ -366,6 +374,12 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
     // Tab inside it), open it and pick Duplicate, still by keyboard
     let menu = id_of(&list, egui::Id::unique("test_operation_menu"));
     tab_to(&mut list, menu, true);
+    key(&mut list, Key::Enter, Modifiers::NONE);
+    assert!(crate::widgets::any_popup_open(&list.ctx));
+    key(&mut list, Key::Escape, Modifiers::NONE);
+    assert!(!crate::widgets::any_popup_open(&list.ctx));
+    assert_eq!(list.app.doc.data().act, Some(ids[1]));
+    tab_to(&mut list, menu, false);
     key(&mut list, Key::Enter, Modifiers::NONE);
     let duplicate = id_of(&list, egui::Id::unique("test_operation_duplicate"));
     tab_to(&mut list, duplicate, false);

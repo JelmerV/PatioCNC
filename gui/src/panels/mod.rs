@@ -346,7 +346,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     if let Some(t) = copy {
         ui.ctx().copy_text(t);
     }
-    app.apply_export_ops(&export_ops);
+    app.apply_export_ops(ui.ctx(), &export_ops);
     if let Some(i) = export_checks.show {
         crate::checkui::show_in_3d(&app.tp, &mut app.ui, i);
     }
@@ -687,7 +687,7 @@ impl App {
     }
 
     /// What was clicked in the `Export` tab's operations list.
-    fn apply_export_ops(&mut self, e: &ExportOps) {
+    fn apply_export_ops(&mut self, ctx: &egui::Context, e: &ExportOps) {
         if let Some(id) = e.eye {
             self.doc.toggle_hidden_op(id);
         }
@@ -699,9 +699,7 @@ impl App {
             };
         }
         if let Some(id) = e.edit {
-            self.ui.op_sel.clear();
-            self.doc.set_active_op(Some(id));
-            self.ui.show_operations();
+            self.inspect_operation(ctx, id);
         }
     }
 }

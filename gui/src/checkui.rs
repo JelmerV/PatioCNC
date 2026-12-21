@@ -229,10 +229,10 @@ pub fn window(
                         ui.add_space(2.0);
                         ui.add(egui::Label::new(crate::widgets::localize(ui, &f.msg)).wrap());
                         ui.add_space(8.0);
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             if f.mv.is_some() && crate::panels::dlg_button(ui, crate::icons::Icon::Fit, tr("Show in 3D"), None, None, false).on_hover_text(tr("Jump the preview to the first move that does it")).clicked() { show = Some(i); }
-                            if f.op.is_some() && crate::panels::dlg_button(ui, crate::icons::Icon::ChevR, "Go to operation", None, None, false).clicked() { goto = Some(i); }
+                            if f.op.is_some() && crate::panels::dlg_button(ui, crate::icons::Icon::ChevR, tr("Go to operation"), None, None, false).clicked() { goto = Some(i); }
                         });
                         ui.add_space(4.0);
                     });

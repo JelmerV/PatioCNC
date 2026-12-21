@@ -113,39 +113,27 @@ fn right() -> Vec<Section> {
     ]
 }
 
-/// One key combination as a row of small keycaps.
+/// Keep each chord together. Long mouse instructions wrap inside the same keycap.
 fn keys(ui: &mut Ui, combo: &str) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        for (i, part) in combo.split('+').enumerate() {
-            if i > 0 {
-                ui.weak("+");
-            }
-            // "Ctrl" is Cmd on a Mac
-            let part = if part == "Ctrl" && cfg!(target_os = "macos") {
-                "Cmd"
-            } else {
-                part
-            };
-            let fill = ui.visuals().widgets.inactive.bg_fill;
-            let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
-            egui::Frame::NONE
-                .fill(fill)
-                .stroke(stroke)
-                .corner_radius(crate::theme::radius::S)
-                .inner_margin(egui::Margin::symmetric(6, 1))
-                .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(part)
-                            .monospace()
-                            .size(crate::theme::font_size(
-                                ui.ctx(),
-                                crate::theme::type_scale::SMALL,
-                            )),
-                    );
-                });
-        }
-    });
+    let combo = if cfg!(target_os = "macos") {
+        combo.replace("Ctrl", "Cmd")
+    } else {
+        combo.to_owned()
+    };
+    egui::Frame::NONE
+        .fill(ui.visuals().widgets.inactive.bg_fill)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .corner_radius(crate::theme::radius::S)
+        .inner_margin(egui::Margin::symmetric(6, 1))
+        .show(ui, |ui| {
+            let text = egui::RichText::new(combo)
+                .monospace()
+                .size(crate::theme::font_size(
+                    ui.ctx(),
+                    crate::theme::type_scale::SMALL,
+                ));
+            ui.add(egui::Label::new(text).wrap());
+        });
 }
 
 fn column(ui: &mut Ui, sections: &[Section], id: &str, kw: f32) {
@@ -160,13 +148,10 @@ fn column(ui: &mut Ui, sections: &[Section], id: &str, kw: f32) {
                 ui.horizontal_top(|ui| {
                     ui.allocate_ui_with_layout(
                         egui::vec2(kw, 22.0),
-                        egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                        egui::Layout::top_down(egui::Align::LEFT),
                         |ui| {
                             ui.set_width(kw);
-                            for (i, alt) in k.split(" / ").enumerate() {
-                                if i > 0 {
-                                    ui.weak("/");
-                                }
+                            for alt in k.split(" / ") {
                                 keys(ui, alt);
                             }
                         },

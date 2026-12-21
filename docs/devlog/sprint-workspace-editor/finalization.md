@@ -92,3 +92,20 @@ Also see [680-wide settings](../../images/workspace/editor/settings-pseudo-22_68
 [1920-wide multi-edit](../../images/workspace/editor/multi-it-14_1920x985_dark.png).
 The definitive candidate SHA, gate outcomes and review verdict are recorded on
 [PR #265](https://github.com/JelmerV/PatioCNC/pull/265) so that adding the record does not change the tested commit.
+
+### Review corrections and closure
+
+The dialog audit caught overlapping keycaps for alternative shortcuts. Each combination now occupies one label,
+with alternatives on successive lines. The dialog audit and both shortcut tests passed after correction.
+See the large-text shortcut window in [light](../../images/workspace/editor/dialog-shortcuts-large-light.png)
+and [dark](../../images/workspace/editor/dialog-shortcuts-large-dark.png).
+
+In the native F5 run, four row clicks (three with Ctrl), a Depth click and keyboard entry changed
+[all four depths to 4 mm](../../images/workspace/editor/shared-depth.png) without scrolling. U0 recorded six
+clicks and two scrolls for the shared-depth task. One Ctrl+Z [restored 3 mm](../../images/workspace/editor/undo-depth.png).
+Escape returned to the selected shapes. Selecting Profile and choosing Add operation → Pocket
+[opened the new Pocket](../../images/workspace/editor/new-pocket.png) with one linked shape.
+A separate run moved Profile above Pocket with Alt+Up and restored the order with Ctrl+Z.
+
+U1a, U2a, U2b and U3c are closed as merged packages. The integration corrections are separate, pending merge
+of #265. The remaining U4 and U5 work is outside this session. No CAM, file format or golden changes.

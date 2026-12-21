@@ -3,10 +3,38 @@ use crate::app::{App, Chrome, Step};
 use eframe::egui::{self, Rect};
 use patiocnc_core::workflow::panels;
 
+/// Navigator and inspector widths before text scaling (workspace decisions W1 and W10),
+/// and the range the user may drag each side panel to.
+pub(crate) const LEFT_W: f32 = 264.0;
+pub(crate) const LEFT_MIN_W: f32 = 180.0;
+pub(crate) const LEFT_MAX_W: f32 = 520.0;
+pub(crate) const RIGHT_W: f32 = 360.0;
+pub(crate) const RIGHT_MIN_W: f32 = 280.0;
+pub(crate) const RIGHT_MAX_W: f32 = 640.0;
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Side {
     Left,
     Right,
+}
+
+impl Side {
+    /// `(min, default, max)` unscaled width for this side panel.
+    pub(crate) fn bounds(self) -> (f32, f32, f32) {
+        match self {
+            Side::Left => (LEFT_MIN_W, LEFT_W, LEFT_MAX_W),
+            Side::Right => (RIGHT_MIN_W, RIGHT_W, RIGHT_MAX_W),
+        }
+    }
+
+    pub(crate) fn clamp(self, w: f32) -> f32 {
+        let (min, default, max) = self.bounds();
+        if w.is_finite() {
+            w.clamp(min, max)
+        } else {
+            default
+        }
+    }
 }
 
 pub struct Placement {
@@ -17,6 +45,8 @@ pub struct Placement {
     operation_key: Option<egui::Key>,
     /// Temporary and specific to the current step. This never goes to preferences.
     open: Option<(Step, Side)>,
+    /// Active primary-button resize drag: which side and pointer-to-edge offset at press.
+    resize_grab: Option<(Side, f32)>,
 }
 
 impl Placement {
@@ -27,12 +57,38 @@ impl Placement {
             operation_active: false,
             operation_key: None,
             open: None,
+            resize_grab: None,
         }
     }
 }
 
 pub(crate) fn overlay_id() -> egui::Id {
     egui::Id::unique("panel_overlay")
+}
+
+/// Largest integer unscaled width in `min_u..=max_u` whose scaled width fits `max_w`.
+fn fit_unscaled(
+    target_scaled: f32,
+    min_u: f32,
+    max_u: f32,
+    min_w: f32,
+    max_w: f32,
+    scale: f32,
+) -> f32 {
+    let clamped = target_scaled.clamp(min_w, max_w);
+    let mut unscaled = (clamped / scale).round().clamp(min_u, max_u);
+    while unscaled > min_u && (unscaled * scale).round() > max_w {
+        unscaled -= 1.0;
+    }
+    unscaled
+}
+
+/// Maximum rendered and draggable width for a floating overlay panel, leaving a dismiss strip clear of window resize edges.
+fn floating_max_width(workspace_w: f32, scale: f32, min_w: f32) -> f32 {
+    (workspace_w - 40.0 * scale)
+        .max(min_w)
+        .min(workspace_w)
+        .max(0.0)
 }
 
 impl Chrome {
@@ -84,89 +140,121 @@ impl Chrome {
         self.reveal_panel(side);
     }
 
-    pub fn left_width_scaled(&self, ctx: &egui::Context) -> f32 {
-        (crate::clamp_left_width(self.left_width) * crate::theme::text_scale(ctx)).round()
-    }
-
-    pub fn right_width_scaled(&self, ctx: &egui::Context) -> f32 {
-        (crate::clamp_right_width(self.right_width) * crate::theme::text_scale(ctx)).round()
+    pub fn panel_width_scaled(&self, side: Side, scale: f32) -> f32 {
+        let raw = match side {
+            Side::Left => self.left_width,
+            Side::Right => self.right_width,
+        };
+        (side.clamp(raw) * scale).round()
     }
 
     pub fn resize_panel_edge(
         &mut self,
         ui: &mut egui::Ui,
         side: Side,
+        scale: f32,
         panel_rect: Rect,
         max_budget: f32,
     ) {
         let ctx = ui.ctx();
-        let scale = crate::theme::text_scale(ctx);
-        let (id_str, edge_x, min_u, max_u, default_u, slot) = match side {
-            Side::Left => (
-                "left_panel_resize",
-                panel_rect.right(),
-                crate::LEFT_MIN_W,
-                crate::LEFT_MAX_W,
-                crate::LEFT_W,
-                &mut self.left_width,
-            ),
-            Side::Right => (
-                "right_panel_resize",
-                panel_rect.left(),
-                crate::RIGHT_MIN_W,
-                crate::RIGHT_MAX_W,
-                crate::RIGHT_W,
-                &mut self.right_width,
-            ),
+        let (min_u, default_u, max_u) = side.bounds();
+        let (id_str, edge_x) = match side {
+            Side::Left => ("left_panel_resize", panel_rect.right()),
+            Side::Right => ("right_panel_resize", panel_rect.left()),
         };
         let grab = ctx.global_style().interaction.resize_grab_radius_side;
         let handle_rect =
             Rect::from_x_y_ranges((edge_x - grab)..=(edge_x + grab), panel_rect.y_range());
-        let response = ui.interact(handle_rect, egui::Id::unique(id_str), egui::Sense::drag());
-        let active = response.dragged();
+        // CLICK | DRAG consumes clicks over the grab strip (preventing click-through to canvas/dismissal)
+        // without `Sense::FOCUSABLE`, keeping the divider out of keyboard Tab focus order.
+        let response = ui.interact(
+            handle_rect,
+            egui::Id::unique(id_str),
+            egui::Sense::CLICK | egui::Sense::DRAG,
+        );
+        let active = response.dragged_by(egui::PointerButton::Primary);
         let hovered = response.hovered();
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(origin) = ctx
+                .input(|i| i.pointer.press_origin())
+                .or_else(|| response.interact_pointer_pos())
+            {
+                self.placement.resize_grab = Some((side, origin.x - edge_x));
+            }
+        } else if !active && self.placement.resize_grab.is_some_and(|(s, _)| s == side) {
+            self.placement.resize_grab = None;
+        }
         if active || hovered {
             ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            let k = crate::theme::tokens(ctx);
             let stroke = if active {
-                ui.style().visuals.widgets.active.bg_stroke
+                egui::Stroke::new(crate::theme::stroke::FOCUS, k.focus)
             } else {
-                ui.style().visuals.widgets.hovered.bg_stroke
+                egui::Stroke::new(crate::theme::stroke::FOCUS, k.line_strong)
             };
             ui.painter().vline(edge_x, panel_rect.y_range(), stroke);
         }
         let min_w = (min_u * scale).round();
-        let max_w = (max_u * scale).round().min(max_budget).max(min_w);
-        if hovered
-            && ctx.input(|i| {
-                i.pointer
-                    .button_double_clicked(egui::PointerButton::Primary)
-            })
-        {
-            *slot = default_u;
-        } else if active {
+        let max_w = (max_u * scale).round().min(max_budget.floor()).max(min_w);
+        let slot = match side {
+            Side::Left => &mut self.left_width,
+            Side::Right => &mut self.right_width,
+        };
+        let before = *slot;
+        if response.double_clicked_by(egui::PointerButton::Primary) {
+            *slot = if (default_u * scale).round() <= max_w {
+                default_u
+            } else {
+                fit_unscaled(max_w, min_u, max_u, min_w, max_w, scale)
+            };
+        } else if active && response.drag_delta().x != 0.0 {
             if let Some(pos) = response.interact_pointer_pos() {
+                let offset = self
+                    .placement
+                    .resize_grab
+                    .filter(|(s, _)| *s == side)
+                    .map_or(0.0, |(_, o)| o);
+                let target_edge = pos.x - offset;
                 let raw = match side {
-                    Side::Left => pos.x - panel_rect.left(),
-                    Side::Right => panel_rect.right() - pos.x,
+                    Side::Left => target_edge - panel_rect.left(),
+                    Side::Right => panel_rect.right() - target_edge,
                 };
-                let clamped = raw.clamp(min_w, max_w);
-                *slot = (clamped / scale).clamp(min_u, max_u);
+                *slot = fit_unscaled(raw, min_u, max_u, min_w, max_w, scale);
             }
+        }
+        if (*slot - before).abs() > f32::EPSILON {
+            ctx.request_repaint();
         }
     }
 
-    pub fn place_panels(&mut self, ctx: &egui::Context, width: f32) -> (bool, bool) {
+    pub fn place_panels(&mut self, scale: f32, width: f32) -> (bool, bool) {
         let (l, r) = panels(self.step);
         let (left, right) = fit_panels(
             width,
-            crate::theme::text_scale(ctx),
+            scale,
             self.step,
-            self.left_width_scaled(ctx),
-            self.right_width_scaled(ctx),
+            self.panel_width_scaled(Side::Left, scale),
+            self.panel_width_scaled(Side::Right, scale),
             r && self.show_right,
         );
         self.placement.on_demand = (l && !left, r && !right);
         self.inspector = self.inspector.filter(|(step, _)| *step == self.step);
+        // Shrinking an open floating panel until it fits docked should dock it rather than hide it
+        // if the user previously turned off the docked preference.
+        if let Some((s, side)) = self.placement.open {
+            if s == self.step
+                && self.placement.resize_grab.is_some_and(|(rs, _)| rs == side)
+                && !match side {
+                    Side::Left => self.placement.on_demand.0,
+                    Side::Right => self.placement.on_demand.1,
+                }
+            {
+                match side {
+                    Side::Left => self.show_left = true,
+                    Side::Right => self.show_right = true,
+                }
+            }
+        }
         self.placement.open = self.placement.open.filter(|&(s, side)| {
             s == self.step
                 && match side {
@@ -284,6 +372,7 @@ impl App {
     pub fn panel_over_canvas(
         &mut self,
         ctx: &egui::Context,
+        scale: f32,
         workspace: Rect,
         (step, side): (Step, Side),
     ) -> Option<(Side, Rect)> {
@@ -291,11 +380,9 @@ impl App {
         if step != self.ui.step || self.ui.placement.open != open {
             return None;
         }
-        let width = match side {
-            Side::Left => self.ui.left_width_scaled(ctx),
-            Side::Right => self.ui.right_width_scaled(ctx),
-        }
-        .min(workspace.width());
+        let min_w = (side.bounds().0 * scale).round();
+        let max_w = floating_max_width(workspace.width(), scale, min_w);
+        let width = self.ui.panel_width_scaled(side, scale).min(max_w);
         let mut panel = workspace;
         match side {
             Side::Left => panel.set_width(width),
@@ -332,8 +419,7 @@ impl App {
                         };
                     }),
                 );
-                let max_w = (workspace.width() - 40.0 * crate::theme::text_scale(ctx)).max(0.0);
-                self.ui.resize_panel_edge(ui, side, panel, max_w);
+                self.ui.resize_panel_edge(ui, side, scale, panel, max_w);
                 outside.clicked()
             })
             .inner;

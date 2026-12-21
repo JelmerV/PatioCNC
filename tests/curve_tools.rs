@@ -811,3 +811,85 @@ fn offset_corner_styles_on_a_curve_make_named_polylines() {
         assert_eq!(contour(&d, ids[0]), hairpin(), "{style}");
     }
 }
+
+fn ring_area(l: &LoopData) -> f64 {
+    let p = pts(l);
+    let n = p.len();
+    (0..n)
+        .map(|i| {
+            let j = (i + 1) % n;
+            p[i][0] * p[j][1] - p[j][0] * p[i][1]
+        })
+        .sum::<f64>()
+        / 2.0
+}
+
+/// Corners beside an arc and on a curve that crosses itself (#266 review). Where a line meets an arc, every join gives one
+/// shape and the bevel lies on the chord between the corner's exact offset points (the kernel's bevel of the derived
+/// points missed it and left a sliver shape); a bow tie's lobes wind opposite ways, yet all four corners get their join.
+#[test]
+fn offset_corners_beside_an_arc_and_on_a_crossing_curve() {
+    use patiocnc_core::clip::OffsetJoin;
+    let bound = DERIVED + 2.0 * CURVE_EDIT_TOL_MM + QUANT_ERR_MM;
+    let (s, c) = 10f64.to_radians().sin_cos();
+    let tip = [50.0 * c, 50.0 * s];
+    let needle = Contour::new([0.0, 0.0])
+        .line(tip)
+        .arc([50.0, 0.0], 0.1)
+        .line([0.0, 0.0])
+        .close()
+        .expect("a needle");
+    let (d, ids) = doc_with(vec![needle.clone()]);
+    let l = shape(&d, ids[0]).clone();
+    let (u_in, u_out) = (
+        needle.tangent(0, 1.0).expect("a tangent"),
+        needle.tangent(1, 0.0).expect("a tangent"),
+    );
+    // outward: to the right of a counter-clockwise curve
+    let o = needle.signed_area().signum();
+    let normal = |u: [f64; 2]| [o * u[1], -o * u[0]];
+    let (n_in, n_out) = (normal(u_in), normal(u_out));
+    for dist in [0.5, 1.0, 2.0, 4.0] {
+        for join in [OffsetJoin::Round, OffsetJoin::Miter, OffsetJoin::Bevel] {
+            let out = shapes::offset_loop_with_join(&l, dist, join);
+            assert_eq!(out.len(), 1, "{join:?} at {dist} mm");
+        }
+        let out = shapes::offset_loop_with_join(&l, dist, OffsetJoin::Bevel);
+        let a = [tip[0] + n_in[0] * dist, tip[1] + n_in[1] * dist];
+        let b = [tip[0] + n_out[0] * dist, tip[1] + n_out[1] * dist];
+        for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            let off = to_outline(&out[0], q);
+            assert!(off <= bound, "bevel at {dist} mm, {t}: {off}");
+        }
+    }
+
+    // a bow tie: each corner turns 135°; outward by 1 mm a mitre adds tan(67.5°) − 67.5° rad, a bevel takes away
+    // (135° rad − sin 135°) / 2 against the round join, at every one of the four corners (to 0.1 mm²: the round join's
+    // chords; two corners joined would be 2.5 and 1.6 mm² short)
+    let bow = Contour::new([0.0, 0.0])
+        .line([20.0, 20.0])
+        .line([20.0, 0.0])
+        .line([0.0, 20.0])
+        .line([0.0, 0.0])
+        .close()
+        .expect("a bow tie");
+    let (d, ids) = doc_with(vec![bow]);
+    let l = shape(&d, ids[0]).clone();
+    let area = |join| {
+        shapes::offset_loop_with_join(&l, 1.0, join)
+            .iter()
+            .map(|r| ring_area(r).abs())
+            .sum::<f64>()
+    };
+    let (round, miter, bevel) = (
+        area(OffsetJoin::Round),
+        area(OffsetJoin::Miter),
+        area(OffsetJoin::Bevel),
+    );
+    let phi = 135f64.to_radians();
+    let gain = (phi / 2.0).tan() - phi / 2.0;
+    let loss = (phi - phi.sin()) / 2.0;
+    assert!((miter - round - 4.0 * gain).abs() <= 0.1, "{miter} {round}");
+    assert!((round - bevel - 4.0 * loss).abs() <= 0.1, "{round} {bevel}");
+}

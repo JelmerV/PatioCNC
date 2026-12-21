@@ -121,8 +121,11 @@ fn min_miter_angle() -> f64 {
 /// convex node outward, a concave one inward) the region near the corner is replaced:
 /// - sharp: the mitre wedge built on the curve's exact tangents, added outward, taken away inward (an offset is the union
 ///   of its edges' strips and its corners' joins, so the wedge belongs to it whatever else is near);
-/// - bevel: what lies beyond the bevel's chord within the round join is taken from the kernel's bevelled offset of the
-///   same points instead of the round one, so another part of the shape that reaches the corner keeps its own offset.
+/// - bevel: what lies beyond the bevel's exact chord within the round join is cut away, then given back where another
+///   part of the shape reaches it: from the round offset of the shape with a disc around the corner taken out (outward)
+///   or filled in (inward), wide enough that the disc's own offset stops short of the cut. The kernel's bevelled offset of
+///   the derived points is not used: its chord follows the derived chords' normals, and where a corner meets an arc or a
+///   cubic it misses the exact chord and can leave a sliver of its own (#266 review).
 fn curve_corners(
     region: &[Path],
     c: &Contour,
@@ -132,11 +135,11 @@ fn curve_corners(
 ) -> Vec<Path> {
     use crate::clip::boolean;
     let round = crate::clip::offset(region, delta, tol);
-    let corners = corners_of(c);
+    let corners = corners_of(c, region);
     if corners.is_empty() || !delta.is_finite() || delta == 0.0 {
         return round;
     }
-    let (mut wedges, mut beyond) = (vec![], vec![]);
+    let (mut wedges, mut beyond, mut discs) = (vec![], vec![], vec![]);
     for k in corners {
         // a turn towards the offset gets a join; one away from it is covered by the strips either side
         if k.turn * delta <= 0.0 {
@@ -162,6 +165,7 @@ fn curve_corners(
             wedges.push(z);
         } else {
             beyond.push(z);
+            discs.push(clear_disc(&k, delta, phi, tol));
         }
     }
     let mut out = round;
@@ -174,9 +178,14 @@ fn curve_corners(
         out = boolean(kind, &out, &wedges);
     }
     if !beyond.is_empty() {
-        let bevel = crate::clip::offset_with_join(region, delta, tol, OffsetJoin::Bevel);
+        let kind = if delta > 0.0 {
+            BoolKind::Difference
+        } else {
+            BoolKind::Union
+        };
+        let others = crate::clip::offset(&boolean(kind, region, &discs), delta, tol);
         let kept = boolean(BoolKind::Difference, &out, &beyond);
-        let there = boolean(BoolKind::Intersect, &bevel, &beyond);
+        let there = boolean(BoolKind::Intersect, &others, &beyond);
         out = boolean(BoolKind::Union, &kept, &there);
     }
     out
@@ -194,13 +203,13 @@ struct Corner {
 }
 
 /// The corners of a closed contour: its nodes where the tangent turns by more than a micro-radian. The turn's sign is
-/// positive at a convex node, whichever way the contour runs.
-fn corners_of(c: &Contour) -> Vec<Corner> {
+/// positive at a convex node. Convex or concave is read at each node from `region` (the contour's even-odd area, in
+/// integer units), not from the whole contour's winding: the lobes of a self-crossing curve wind opposite ways.
+fn corners_of(c: &Contour, region: &[Path]) -> Vec<Corner> {
     let n = c.segs.len();
     if !c.closed || n == 0 {
         return vec![];
     }
-    let orient = if c.signed_area() < 0.0 { -1.0 } else { 1.0 };
     (0..n)
         .filter_map(|k| {
             let prev = (k + n - 1) % n;
@@ -208,21 +217,78 @@ fn corners_of(c: &Contour) -> Vec<Corner> {
             let u_out = c.tangent(k, 0.0)?;
             let cross = u_in[0] * u_out[1] - u_in[1] * u_out[0];
             let dot = u_in[0] * u_out[0] + u_in[1] * u_out[1];
-            let turn = orient * cross.atan2(dot);
-            if turn.abs() <= 1e-6 {
+            let left_turn = cross.atan2(dot);
+            if left_turn.abs() <= 1e-6 {
                 return None;
             }
             let v = c.seg_from(k);
-            // outward: to the right of a counter-clockwise contour
+            let v = [v[0] * S, v[1] * S];
+            // a direction into the left side of the node: the bisector of the two left normals, or for a turn near a
+            // reversal (where they cancel) the direction from the incoming tangent to the outgoing one, turned left
+            let lefts = [-u_in[1] - u_out[1], u_in[0] + u_out[0]];
+            let w = if lefts[0].hypot(lefts[1]) > 0.5 {
+                lefts
+            } else {
+                let g = left_turn.signum();
+                [g * (u_out[0] - u_in[0]), g * (u_out[1] - u_in[1])]
+            };
+            let len = w[0].hypot(w[1]);
+            let probe = [v[0] + w[0] / len * PROBE, v[1] + w[1] / len * PROBE];
+            // +1 where the shape lies left of the curve here (counter-clockwise locally)
+            let orient = if even_odd_contains(region, probe) {
+                1.0
+            } else {
+                -1.0
+            };
+            // outward: to the right of a locally counter-clockwise curve
             let normal = |u: [f64; 2]| [orient * u[1], -orient * u[0]];
             Some(Corner {
-                v: [v[0] * S, v[1] * S],
+                v,
                 n_in: normal(u_in),
                 n_out: normal(u_out),
                 u_in,
                 u_out,
-                turn,
+                turn: orient * left_turn,
             })
+        })
+        .collect()
+}
+
+/// How far from a node (integer units, 0.005 mm) [`corners_of`] looks for the shape's side.
+const PROBE: f64 = 5.0;
+
+/// Whether `p` (integer units) lies inside `paths` by the even-odd rule.
+fn even_odd_contains(paths: &[Path], p: [f64; 2]) -> bool {
+    let mut inside = false;
+    for path in paths {
+        let m = path.len();
+        for i in 0..m {
+            let (a, b) = (path[i], path[(i + 1) % m]);
+            let (ay, by) = (a[1] as f64, b[1] as f64);
+            if (ay > p[1]) != (by > p[1]) {
+                let x = a[0] as f64 + (p[1] - ay) / (by - ay) * (b[0] - a[0]) as f64;
+                if x > p[0] {
+                    inside = !inside;
+                }
+            }
+        }
+    }
+    inside
+}
+
+/// A disc around a corner, as a polygon round a circle of radius `d·sin(φ/2)` plus a margin: everything the shape has
+/// within it lies at least the offset distance (and `tol` more) from the bevel's cap beyond the chord, since a point of the
+/// shape near the node lies on the far side of both normals from the cap. Taken out of the shape (or filled in, inward)
+/// before a round offset, it leaves the offset of the shape's other parts that reach the cap, without the corner's own join.
+fn clear_disc(k: &Corner, delta: f64, phi: f64, tol: f64) -> Path {
+    let rad = delta.abs() * (phi / 2.0).sin() + 4.0 * tol + 4.0;
+    let steps = 32;
+    let far = rad / (std::f64::consts::PI / steps as f64).cos();
+    (0..steps)
+        .map(|i| {
+            let t = 2.0 * std::f64::consts::PI * i as f64 / steps as f64;
+            let q = at(k.v, [t.cos(), t.sin()], far);
+            [q[0].round() as i64, q[1].round() as i64]
         })
         .collect()
 }

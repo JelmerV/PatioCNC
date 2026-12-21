@@ -265,7 +265,7 @@ fn the_segments_at_a_node_change_kind_through_the_actions() {
     assert!(err.is_some());
     assert_eq!(
         r.app.ui.error.as_deref(),
-        Some("The arcs became curves within 0.005 mm of them. Undo brings the arcs back.")
+        Some("2 arcs became curves within 0.005 mm of them. Undo brings the arcs back.")
     );
     // a quarter arc became two cubics with a node between: the segments at node 0 become lines, the rest stays
     r.app.ui.error = None;

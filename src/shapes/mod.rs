@@ -42,9 +42,10 @@ pub const S: f64 = 1000.0;
 const OFFSET_ARC_TOLERANCE: f64 = S * 0.01;
 /// The tolerance (mm) of the polylines a design edit makes from a curved shape (native curves CV4a): an offset's round
 /// joins and thinning, and the arcs of a fillet, each get half of what the µm grid leaves of the kernel share of the
-/// default job accuracy (0.005 mm), the same split an operation's walls use (`toolpath::geom::Kernel`). With the derived points the
-/// edit starts from (the source share, 0.005 mm), the drawing stays within about 0.0107 mm of the curve
-/// (0.0057 + 2 × 0.00215 + 0.0007). The polyline it makes is then cut as a polyline, outside the job accuracy's budget.
+/// default job accuracy (0.005 mm), the same split an operation's walls use (`toolpath::geom::Kernel`). With the derived
+/// points the edit starts from (the source share, 0.005 mm, 0.0057 with its grid rounding), the drawing stays within
+/// about 0.0107 mm of the curve (0.0057 + 2 × 0.00215 + 0.0007). The polyline it makes is then cut as a polyline,
+/// outside the job accuracy's budget.
 pub const CURVE_EDIT_TOL_MM: f64 = (0.005 - crate::curve::QUANT_ERR_MM) / 2.0;
 
 pub(super) fn to_i(v: f64) -> i64 {

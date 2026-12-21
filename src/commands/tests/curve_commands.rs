@@ -319,6 +319,7 @@ fn an_arc_becomes_cubics_within_the_source_share_of_the_job_accuracy() {
     let r = curves::set_seg_kinds(&mut d, id, &one, SegType::Cubic).expect("converts");
     let err = r.value.arc_err.expect("the half circle was approximated");
     assert!(err > 0.0 && err <= 0.005, "{err}");
+    assert_eq!(r.value.arcs, 1, "one arc, counted for the message");
     let coarse = curves::contour_of(&d, id)
         .expect("still a curve")
         .segs
@@ -339,6 +340,7 @@ fn an_arc_becomes_cubics_within_the_source_share_of_the_job_accuracy() {
     let r = curves::set_seg_kinds(&mut d, id, &[0].into_iter().collect(), SegType::Line)
         .expect("lines");
     assert_eq!(r.value.arc_err, None);
+    assert_eq!(r.value.arcs, 0);
     let lens = Contour::new([0.0, 0.0])
         .arc([10.0, 0.0], 0.5)
         .arc([0.0, 0.0], 0.5)

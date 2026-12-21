@@ -206,8 +206,8 @@ curve instance, so none changed.
 
 A fresh read-only review approved with one non-blocking finding and nits. Fixed in cycle 1: a shape that an edit makes
 a polyline is drawn within about 0.0107 mm, but operations then cut it with the polyline tolerances, outside the job
-accuracy's budget; the feature reference and the `CURVE_EDIT_TOL_MM` comment now say so (the comment's bound was 0.0105
-for 0.0107), and the Tests section above no longer claims the harness-only degenerate rows. Left as nits: an instance
+accuracy's budget; the feature reference and the `CURVE_EDIT_TOL_MM` comment now say so (the comment gave 0.0105;
+the bound is 0.0107), and the Tests section above no longer claims the harness-only degenerate rows. Left as nits: an instance
 box can differ from `shapes::bbox` by a µm rounding (≤ 0.0005 mm) at some angles, so the new parts test's exact equality
 holds for its case only; Extend's fallback when the curve cannot be kept moves the last derived vertex along the tangent;
 `concentric` reports an unreachable transform failure as "too small"; Redo of Combine does not repeat the notice; no
@@ -231,7 +231,7 @@ The sprint branch took main's #241, #251, #252, #262, #263 and #264 in one merge
     less the two-sided strips and those triangles. So another part of the shape that reaches the cap keeps its offset.
     Convex or concave is read at each node, so every corner of a self-crossing curve gets its join. Joining every chord
     of the derived points with a mitre instead missed the round offset by 0.0136 mm on a 2 mm U-turn offset by 10 mm,
-    outside the 0.0107 mm bound above. Three earlier resolutions failed the #266 reviews:
+    outside the 0.0107 mm bound above. The #266 reviews found four defects in earlier resolutions:
     - the kernel's bevelled offset of the derived points inside the cap left a sliver shape beside a line-to-arc
       corner, since its chord follows the derived chords' normals;
     - taking the shape near each corner out before a round offset lost the far side of a narrow slot;

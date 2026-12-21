@@ -358,7 +358,8 @@ fn piece_passes(piece: &[Path], lines: &[Line], ctx: &Ctx) -> Result<Vec<Pass>, 
         if core.is_empty() {
             break;
         }
-        // a part whose pass is straight is held (its vertices are within reach of it); the others are checked again
+        // a part whose pass is straight and reaches the floor is held (its vertices are within reach of it); what is left
+        // of the others, and of any part whose box meets one of theirs, is checked again in the next round
         let mut lines = Vec::with_capacity(core.len());
         let mut open: Vec<[i64; 4]> = Vec::new();
         for ring in &core {
@@ -369,7 +370,8 @@ fn piece_passes(piece: &[Path], lines: &[Line], ctx: &Ctx) -> Result<Vec<Pass>, 
                 None => (centre_inside(&pts, &piece_f).unwrap_or(pts), false),
             };
             // a sliver pass is optional: one the walls do not leave room for is not cut, rather than failing the operation
-            // (#261 review); its part is dropped without a note, since a retry would build the same pass and fail again
+            // (#261 review); its part is not retried unless its box meets an open one's (a retry would build the same
+            // pass and fail again), and no note names it
             let Some(cp) = ctx.floor_path(&pts)? else {
                 continue;
             };

@@ -357,8 +357,9 @@ complex-vcarve`): cold +11.5 %, warm +17 %, edit +7.6 %, peak RSS +16 %.
 ### The maintainer's exception
 
 The maintainer decided on 20 December 2026 to accept the cost of these passes, held to the 0.12 mm cusp plus the slack
-below (see the review of #261): a recorded latency exception for V-carves with flat floors, measured on complex-vcarve above (cold +10.4 %, warm +19.8 %, edit +15.1 %, peak
-RSS +22.0 %; the Oval sign's program about a fifth longer and 2 minutes longer to cut). No ring-chaining speed-up is bundled.
+below (see the review of #261): a recorded latency exception for V-carves with flat floors, measured on complex-vcarve
+above (cold +10.4 %, warm +19.8 %, edit +15.1 %, peak RSS +22.0 %; the Oval sign's program about a fifth longer and
+2 minutes longer to cut). No ring-chaining speed-up is bundled.
 Every other fixture keeps the approved thresholds ([recorded decisions](../../plans/native-curves.md#recorded-decisions)).
 
 ### Decisions to revisit
@@ -400,5 +401,11 @@ cut deeper than the parent on the Oval sign, none lies outside the drawing or be
   now skipped instead of failing the operation with `VcarveFloorPathInvalid`, and its part is dropped (a retry would build
   the same pass). No output changed: no fixture skips one. Such a part can keep what the parent left (up to 0.24 mm on
   the Oval sign), so the floor's bound above holds only while every sliver pass can be placed; no test reaches the skip.
-- Left as nits: what is left after the fourth round, or of a skipped pass, is dropped without a note; a straight pass is checked against the
-  thinned core, so its bound is the reach plus `THIN` (0.002 mm).
+- Left as nits: what is left after the fourth round, or of a skipped pass, is dropped without a note; a straight pass is
+  checked against the thinned core, so its bound is the reach plus `THIN` (0.002 mm). The `sliver.rs` comments now say
+  so (CV4b closeout).
+
+## Closeout
+
+The accuracy and regression review, the import-default question, the end-to-end test, the latency and golden
+comparison against `main` and the carried items are in [the CV4b review record](cv4b-review.md).

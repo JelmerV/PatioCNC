@@ -2898,6 +2898,7 @@
   "{name} tried to change the relief, which is not its own. Nothing changed.": "",
   "{name}: a path outside the machine's folder; nothing was imported.": "{name}: un percorso fuori dalla cartella della macchina; non è stato importato nulla.",
   "{n} T-bones added.": "Aggiunto {n} T-bone.|Aggiunti {n} T-bone.",
+  "{n} arcs became curves within {tol} of them. Undo brings the arcs back.": "L'arco è diventato curve entro {tol} da esso. Annulla riporta l'arco.|{n} archi sono diventati curve entro {tol} da essi. Annulla riporta gli archi.",
   "{n} arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.": "{n} arco scritto come G2/G3: file più corto; fai prima un taglio a vuoto se questa macchina non ha mai eseguito archi.|{n} archi scritti come G2/G3: file più corto; fai prima un taglio a vuoto se questa macchina non ha mai eseguito archi.",
   "{n} cannot be fitted (red in the drawing).": "",
   "{n} changes since the last save: click to compare": "{n} modifiche dall'ultimo salvataggio: clicca per confrontare",

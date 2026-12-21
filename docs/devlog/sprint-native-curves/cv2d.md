@@ -284,7 +284,8 @@ corner nodes get two geometry-derived actions.
   `toolpath::input` already took a native circle as a hole (CV3a): Drill drills its centre and Bore cuts it, checked from
   the GUI. Object snap goes through `curve::snap` (centre, the nodes at 0° and 180°, the quadrant points at 90° and 270°).
   Scaling uses `transform_native` (a uniform scale keeps the circle; a non-uniform one makes bounded cubics, as for every
-  native shape). DXF and SVG import still write legacy circles unless curves are kept; `linked.rs` compares points of
+  native shape). DXF and SVG import still write legacy circles, curves kept or not (a DXF `CIRCLE` under a uniform map and an
+  SVG `circle` element; corrected in CV4b, `tests/curve_end_to_end.rs`); `linked.rs` compares points of
   linked results only. `shapes::bbox` now unions the lowered points with the contour's exact bounds, because the 0.005 mm
   lowering put a circle's top 0.005 mm low and the inspector showed 39.995.
 - **Make corner and Make smooth.** Core `Contour::with_node_smooth(n)` lines the two handles at node `n` up through the

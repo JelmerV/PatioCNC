@@ -1,0 +1,217 @@
+# Native curves, CV4b: closeout review
+
+[Package contract](../../plans/native-curves-work.md#cv4b--integration-evidence-and-release-readiness),
+[accuracy plan](../../plans/native-curves-accuracy.md), [CV4b record](cv4b.md) (the V-carve fixes, #260 and #261). Built on
+the sprint head after #261 (`a17ec0a7`). This record holds the accuracy and regression review that decides the default of
+the curve-keeping import, the end-to-end test, the comparison against `main` and the carried items.
+
+**Outcome.** Every accuracy threshold holds, and the output of every shape that is not a curve is byte-identical to CV0's
+baseline. But the review found a regression in the import workflow that blocks switching the curve-keeping import on by
+default: Clean up drawing does not join curve shapes, so a drawing made of separate pieces can no longer be closed after
+import ([below](#import-default-blocked)). The default therefore stays off, as decided on 19 December, and the question
+goes back to the maintainer. No hardware evidence exists: machine-cut coupons are owed.
+
+## Accuracy against the CV0 baseline and the CV3 thresholds
+
+`tests/curve_baseline.rs`, `tests/curve_vcarve.rs` and `tests/vcarve_floor_cusp.rs` on this branch, read from the final
+GRBL text by their own readers (CV0's method). Baseline: CV0 (`6820be5`; for V-carve, CV3d's on `0480f34`). Final: this
+branch. Gouge and excess in mm, mm output / inch output, arcs off unless stated. "Native" is the same drawing as a curve
+shape: the DXF and SVG fixtures imported with curves kept, the circle stored as two half arcs (what the Circle tool draws).
+
+| Threshold (approved 18–20 December) | Baseline, mm / inch | Final, mm / inch | Limit | Holds |
+|---|---|---|---|---|
+| DXF slot outside, gouge | 0.035124 / 0.035266 | 0.005435 / 0.006154 | ≤ 0.0200 | yes |
+| Drawn circle outside, gouge | 0.011234 / 0.011729 | native 0.005965 / 0.006899 | ≤ 0.0084 | yes, for native circles |
+| SVG cubic outside, gouge | 0.019590 / 0.020166 | 0.005334 / 0.005060 | ≤ 0.0146 | yes |
+| SVG cubic pocket, gouge | 0.017778 / 0.017843 | 0.004776 / 0.005563 | ≤ 0.0133 | yes |
+| SVG cubic pocket, excess | 0.017975 / 0.017360 | 0.003607 / 0.004473 | ≤ 0.0134 | yes |
+| DXF slot on line | 0.019602 / 0.020043 | 0.005421 / 0.006071 | ≤ 0.0147 | yes |
+| DXF slot, arcs on, every operation (CV3c) | to 0.019260 / 0.020033 (on line) | ≤ 0.000063 (mm) | ≤ 0.001 (mm) | yes |
+| Native circle, arcs on, every operation | — | ≤ 0.001663 / 0.002053 | ≤ 0.005 | yes |
+| Legacy circle, arcs on | ≤ 0.000312 / 0.001907 | identical | baseline + 0.0005 | yes |
+| Every native profile, pocket or on-line row | — | worst 0.006627 / 0.008014 (SVG pocket excess, arcs on) | ≤ 0.02 | yes |
+| V-carve leaf, native, excess | import 0.015301 / 0.017000 | 0.005332 / 0.007834 | ≤ 0.0114 / 0.0127 | yes |
+| V-carve ring, native, excess | import 0.009276 / 0.010113 | 0.006204 / 0.009396 | ≤ 0.0069 / 0.0095 | yes |
+| Every V-carve and inlay row, gouge and excess | flat depth to 0.0211, 150° 0.0204, tipped to 0.0224 | worst 0.018785 (150° leaf, import, inch) | ≤ 0.02 | yes |
+| V-carve floor (Oval sign, read from the program) | 0.2496 mm on the letter "t" (before CV4b) | 0.1392 on the "t"; worst 0.157 (30°) / 0.137 (60°) | cusp + 0.01 / tan(half angle) | as accepted |
+
+- **Legacy output is unchanged.** All 48 rows of CV0's table, the drawing as today's import makes it, have the same
+  G-code hash (FNV-1a) as on CV0's base: no shape that is not a curve cuts differently. The only legacy output changes on
+  the sprint are the V-carve floors and tipped bits of [CV4b](cv4b.md#golden-changes).
+- **The legacy circle stays at CV0's row.** The drawn circle's threshold (≤ 0.0084) is met by native circles, which the
+  Circle tool draws since CV2d. A DXF `CIRCLE` and an SVG `circle` element still import as legacy circles, curves kept or
+  not (they keep their hint for Drill and Bore), so their outside profile with arcs off stays at 0.0108–0.0121 mm: within
+  the job accuracy, but not improved. Arcs on, they are within 0.0019 mm.
+- **V-carve known items.** The flat-depth, 150° and tipped rows that CV3d left past 0.02 mm are within it
+  ([CV4b](cv4b.md#measurements)); with the sliver passes the flat-depth ring's program is longer (646 → 802 lines) and its
+  rows are unchanged.
+
+### Import rows, curves kept and not
+
+The same file through the same importer, `keep_curves` off (today's default) and on. Gouge / excess, mm output, arcs off;
+inch in brackets where it is the worse.
+
+| Fixture | Operation | Curves not kept | Curves kept |
+|---|---|---|---|
+| DXF slot (lines and arcs) | Outside | 0.035124 / 0.000000 (inch 0.035266) | 0.005435 / 0.000641 (inch 0.006154 / 0.001327) |
+| DXF slot | Pocket | 0.000000 / 0.019956 (inch excess 0.020559) | 0.000575 / 0.004903 (inch 0.001645 / 0.006045) |
+| DXF slot | On line | 0.019602 / 0.019583 (inch 0.020043) | 0.005421 / 0.005407 (inch 0.006071) |
+| SVG cubic and lines | Outside | 0.019590 / 0.019433 (inch 0.020166) | 0.005334 / 0.003776 |
+| SVG cubic | Pocket | 0.017778 / 0.017975 | 0.004776 / 0.003607 (inch 0.005563 / 0.004473) |
+| SVG cubic | On line | 0.000945 / 0.000765 (inch 0.002058) | 0.003707 / 0.003642 (inch 0.004900) |
+| DXF circle (mm and inch units) | Outside | 0.010844 / 0.000775 (inch 0.012066) | the same: a legacy circle either way |
+| SVG leaf (V-carve) | V-carve | 0.000000 / 0.015301 (inch 0.017000) | 0.000000 / 0.005332 (inch 0.007834) |
+
+Keeping curves takes every compensated row from up to 0.035 mm to at most 0.0062 mm. The one row it makes worse, the SVG
+cubic on line, stays within the motion share: the native shape is cut at 0.005 mm chords, the polyline at the import's
+finer flattening.
+
+## Import default: blocked
+
+The decision of 19 December switches the default once this review passes. Before switching, the review imported every
+SVG and DXF in the repository (27 files: the brand assets, the documentation's workspace drawings, `tests/data/sample.svg`
+and the two fit-joints fixtures) both ways and ran Clean up drawing's join (0.05 mm) on the result.
+
+| File | Pieces | Open | Closed after Clean up, curves not kept | Curves kept |
+|---|---|---|---|---|
+| `tests/fixtures/fit_joints/box-3mm.svg` | 219 | 219 | 6 shapes, none open | 216 shapes, 216 open |
+| `tests/fixtures/fit_joints/egg-crate-3mm.dxf` | 7 | 2 | 7 shapes, none open | 7 shapes, 2 open |
+| the other 25 files | 3–1266 | 0–5 | unchanged by the setting | unchanged by the setting |
+
+- **The blocker.** Clean up leaves curve shapes alone (CV4a, [decisions to revisit](cv4a.md#decisions-to-revisit)), so a
+  drawing exported as separate lines or arcs (slotfit's boxes, many CAD exports) stays a set of open curves. The import
+  then offers Clean up, which joins nothing, and the shapes cannot be pocketed, profiled as closed parts or fitted. With
+  the default switched, `app::import::tests::fitting_an_import_requires_separate_confirmation` fails for this reason (the
+  box no longer offers Fit joints after Clean up). This is a regression of a shipped workflow, so the switch was not made.
+- **Also found, not blocking alone.** A cubic that is not turned back into an arc keeps the SVG reader's tolerance,
+  0.2 mm per millimetre user unit, whenever its source has arcs and no id names its element
+  ([CV2c](cv2c.md#what-it-keeps); the ellipse's bound was left to this review). In `tests/data/sample.svg` cubics (a heart,
+  letters) sit beside a circle and a rounded rectangle, so two of its shapes import with `ce` 0.2 mm, over the source
+  share (0.005 mm), which CAM warns about. The polylines carry the same error and say nothing; with curves kept by
+  default every such file would warn. The documentation's workspace drawings keep 580–1036 shapes within 0.0529 mm for
+  the same reason.
+- **Circles.** A DXF `CIRCLE` and an SVG `circle` stay legacy circles with curves kept; nothing to decide for the switch.
+- **Ways forward, for the maintainer.** (a) Join curve shapes in Clean up: open curves whose ends meet within the
+  tolerance become one curve (exact, with `curve::Builder`'s bridging), and a curve meeting a polyline becomes a polyline,
+  named, with Undo (CVD4); then switch. (b) Join in the importer: the DXF import already joins pieces whose ends meet within
+  0.01 mm, curves kept; the SVG import would join the ends of different paths the same way; then switch. (c) Switch with an exception: Clean up
+  converts open curve shapes it would join into polylines (named, Undo). (d) Keep the import opt-in and add the
+  Preferences setting (off) so the curve-keeping import can be used at all. Today no setting reaches it: the app imports
+  polylines only, and the feature pages that mention "imported with curves kept" describe a path the app does not offer.
+  The reader's bound needs its own fix (judge such cubics by the elements' geometry, or read an ellipse from the source)
+  or an accepted warning.
+
+The drafted switch (core default, a Preferences checkbox stored as `import_curves`, missing meaning on, tests) is not on
+this branch; it can be applied once the maintainer decides.
+
+## End-to-end test
+
+`tests/curve_end_to_end.rs`: a DXF (two LINEs, two ARCs, two LWPOLYLINE circles of half-circle bulges) and an SVG (a cubic
+closed by lines, and a `circle` element) through the importer registry with curves kept, placed by the import command,
+edited by the curve commands (the slot's right end moved 10 mm with its arc, a cubic handle moved), saved and opened again
+(format 3), and cut. Read from the final text by `curve_vcarve`'s reader against the edited drawing computed in the test:
+
+| Operation | Units | Arcs | Gouge | Excess | Lines |
+|---|---|---|---|---|---|
+| Profile outside, slot | mm | off / on | 0.005581 | 0.000265 | 289 / 157 |
+| Profile outside, slot | inch | off / on | 0.006173 | 0.001343 | 289 / 157 |
+| Pocket, cubic shape and legacy circle | mm | off / on | 0.004471 / 0.004649 | 0.003870 / 0.003099 | 862 / 510 |
+| Pocket, cubic shape and legacy circle | inch | off / on | 0.004261 / 0.004513 | 0.003955 / 0.003239 | 862 / 506 |
+| V-carve, ring of arcs | mm | off / on | 0.000362 | 0.006204 | 255 |
+| V-carve, ring of arcs | inch | off / on | 0.001357 | 0.009239 | 158 |
+
+The profile's gouge is the ramp's: it descends along chords at the motion share, arcs on or off, as decided for native
+circles. A sample project and a coupon description were not added: they belong with the switch.
+
+## Latency against main
+
+Against `main` 9219c5bf (before the sync of #241/#252/#262/#263/#264); `main` gained only #251 (simulation and preview,
+no generation code) since the merge base `8891e061`. `bench_baseline --runs 5`, release, five interleaved rounds of
+`main` and the sprint head on one host; timings are the mean of the round medians, cold medians listed per round.
+
+| Fixture | Cold, main → head (ms) | Cold | Warm | Edit | Readback | Cache | Output |
+|---|---|---|---|---|---|---|---|
+| small-cli | 1.20/1.21/1.29/1.19/1.23 → 1.21/1.22/1.20/1.18/1.14 | −2.6 % | +0.00 ms | — | −0.00 ms | same | same |
+| mixed-toolchange | 0.63/0.82/0.58/0.71/0.56 → 0.67/0.63/0.69/0.64/0.55 | −3.8 % | −0.03 ms | −0.02 ms | −0.01 ms | same | same |
+| tx35-atc | 0.77/0.78/0.80/0.88/0.86 → 0.86/0.80/0.75/0.81/0.74 | −3.3 % | +0.00 ms | −0.03 ms | −0.01 ms | same | same |
+| complex-vcarve | 829.8/831.8/846.5/819.6/819.0 → 903.2/901.2/916.9/900.8/897.0 | +9.0 % | +16.3 % | +14.6 % | +24.2 % | same | differs (33 215 → 40 974 moves) |
+| large-relief | 100.4/101.1/101.2/103.6/100.3 → 103.6/99.9/101.6/103.7/102.4 | +0.9 % | +1.9 % | — | +0.01 ms | same | same |
+| array-parts-expand | 234.1/240.4/238.1/232.1/232.7 → 236.7/230.4/237.2/239.8/239.4 | +0.5 % | −0.8 % | +0.1 % | +0.1 % | same | same |
+| adaptive-ellipse | 260.6/259.6/249.8/253.6/247.1 → 253.1/246.3/249.8/249.8/248.1 | −1.9 % | −1.5 % | — | −0.04 ms | same | same |
+| pocket-ellipse | 46.1/46.0/45.0/45.2/44.4 → 45.4/43.5/45.6/43.7/43.7 | −2.2 % | −0.03 ms | — | −0.02 ms | same | same |
+| trochoidal-ellipse | 52.8/52.3/52.6/50.9/50.7 → 51.8/49.8/51.2/49.5/50.7 | −2.4 % | −2.9 % | — | −3.1 % | same | same |
+| grid-5k-shapes | 358.4/333.1/363.2/335.3/337.8 → 335.3/338.4/337.8/337.3/353.2 | −1.5 % | −3.3 % | — | — | same | same |
+
+Peak RSS, each fixture alone (`--only`, median of five runs; two for the three largest), KiB:
+
+| Fixture | main | head | Change |
+|---|---|---|---|
+| (an empty run, three runs) | 11 192 | 11 796 | +5.4 % (+0.59 MiB) |
+| small-cli | 11 592 | 12 212 | +5.3 % |
+| mixed-toolchange | 12 064 | 12 744 | +5.6 % |
+| tx35-atc | 12 296 | 12 780 | +3.9 % |
+| pocket-ellipse | 12 416 | 13 092 | +5.4 % |
+| large-relief | 16 776 | 17 452 | +4.0 % |
+| adaptive-ellipse | 17 168 | 17 688 | +3.0 % |
+| trochoidal-ellipse | 17 908 | 18 600 | +3.9 % |
+| complex-vcarve | 51 380 | 57 230 | +11.4 % |
+| array-parts-expand | 45 460 | 45 132 | −0.7 % |
+| grid-5k-shapes | 316 212 | 328 692 | +3.9 % (one main run 304 108) |
+
+Cancellation p95 (large-relief), per round: main 0.35–0.62 ms, head 0.41–0.60 ms, within main + 1 ms. The full set's peak
+RSS: 321 464 KiB on `main`, 324 396 here (+0.9 %).
+
+Against the approved thresholds, three exceptions, all recorded decisions:
+
+1. **Tipped V-bits** (20 December): programs 2.5–4 times as long, a legacy tipped job about 11 % slower. No benchmark
+   fixture has one.
+2. **V-carves with flat floors** (20 December): complex-vcarve, accepted at cold +10.4 %, warm +19.8 %, edit +15.1 %,
+   peak RSS +22.0 % against its parent; against `main` here cold +9.0 %, warm +16.3 %, edit +14.6 %, peak RSS +11.4 %.
+   Its readback (+24.2 %) follows its 23 % more moves.
+3. **Startup peak RSS** (21 December): the sprint's binaries carry about 163 KB more code, and a run that generates
+   nothing uses about 0.6 MiB more. That fixed cost alone puts small-cli, mixed-toolchange and pocket-ellipse at
+   +5.3–5.6 %; their output is identical and their timings within the thresholds, and each package passed the check
+   against its own parent. The maintainer was shown the empty run at +4.5 %; these rounds read +4.3 % to +5.7 % (+0.48 to
+   +0.61 MiB), within the 0.5–0.7 MB accepted.
+
+Every other fixture is within the thresholds, with identical output and cache hits and misses.
+
+## Golden changes against main
+
+Against `main` 9219c5bf (before the sync of #241/#252/#262/#263/#264), 188 files, all intended, by package:
+
+| Files | Package | Why |
+|---|---|---|
+| `tests/data/usage/actions.txt` (+9 lines) | CV2d (#242, #255, #256, #258) | the Path tool, Edit points and the curve actions' usage ids |
+| `tests/data/vcarve_circle.snapshot.{nc,json}` | #260, #261 | a legacy V-carve floor's perimeter at the kernel share, then its sliver detours |
+| `tests/golden/oval-sign/`, `tests/golden/sample-oval/` (90 each) | #260, #261 | the same, on both V-carve operations of the Oval sign |
+| `tests/golden/opt-vcarve-flat/` (5) | #261 | the sliver passes of a flat-floored V-carve |
+
+No other golden file differs, and this package changes none.
+
+## Carried items
+
+Done in this package (commit "carried review items"):
+
+- From the #259 review: tests for an inward offset past a circle's radius and for Dogbone's notice; "Segments to curves"
+  counts the arcs it converts; the parts instance-box test allows its micrometre rounding; the `CURVE_EDIT_TOL_MM`
+  comment and the CV4a record give 0.0057 and 0.0107; the drawing reference names the mixed-operation case.
+- From the #245 review (CV2c's four optional items): the angle slack capped (`MAX_TURN_SLACK`), the limit of
+  `ToMm::rounding` stated, `arc_cubic_rel_err`'s doc corrected, and the [CV2c record](cv2c.md#what-it-keeps)'s wording.
+- From the #261 review: the `sliver.rs` comments; the long lines of the CV4b record.
+- The CV2d record no longer says that imported circles become curves when curves are kept.
+
+Recorded, not done:
+
+- **A pilot for exact design offsets** ([CV4a](cv4a.md#left-for-cv4b)): not built; Offset keeps circles exact and makes
+  other curves polylines, as recorded. A later package if users ask.
+- **The SVG reader's bound** ([CV2c](cv2c.md#what-it-keeps)): above, with the import default.
+- **The sample project and the coupon description**: with the import default.
+
+## Owed
+
+- **The import default**: the maintainer's choice among the ways forward above, then the switch, its feature pages,
+  the Preferences text in the locales and the sample project with its coupon.
+- **Hardware evidence**: no coupon has been cut. Every figure here is a reading of the program text, not a machine test.
+- **The comparison against `main`** is refreshed by the coordinator after the sync of #241/#252/#262/#263/#264, of which
+  #262 (cut-through) touches generation.

@@ -51,6 +51,11 @@ pub struct Settings {
     pub window: Option<Win>,
     pub show_left: Option<bool>,
     pub show_right: Option<bool>,
+    /// Custom unscaled widths of the left and right side panels (absent when at the default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_width: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right_width: Option<f32>,
     pub export_tab: Option<String>,
     pub grid_on: Option<bool>,
     pub snap_on: Option<bool>,
@@ -205,6 +210,8 @@ mod tests {
         let mut s = Settings {
             snap_mm: Some(0.5),
             show_left: Some(false),
+            left_width: Some(310.0),
+            right_width: Some(420.0),
             export_tab: Some("gcode".into()),
             ..Default::default()
         };

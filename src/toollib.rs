@@ -719,6 +719,8 @@ mod tests {
                 flute: None,
                 side: None,
                 overrun: None,
+                through: false,
+                through_offset: None,
             },
         }
     }

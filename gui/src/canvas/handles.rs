@@ -4,9 +4,8 @@ use patiocnc_core::i18n::tr;
 #[cfg(test)]
 use patiocnc_core::ids::ObjectId;
 
-/// In rotate mode: a small field above the selection to turn it by a typed angle (counter-clockwise is positive).
-/// While a corner is being dragged it shows the angle turned so far.
-pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
+/// Show the live turn in the context row, or accept a typed angle about the pivot.
+pub(super) fn rotate_field(ui: &mut Ui, app: &mut App) {
     if !app.canvas.rotate_mode || app.canvas.mode != Mode::Select || app.doc.selection().is_empty()
     {
         return;
@@ -16,12 +15,6 @@ pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
         return;
     }
     let Some(b) = info.bbox else { return };
-    let view = View {
-        scale: app.canvas.scale,
-        offset: app.canvas.offset,
-        origin: rect.min,
-    };
-    let top = view.w2s([(b[0] + b[2]) / 2.0, b[3]]);
     let live = if let Drag::Rotate { total, .. } = &app.canvas.drag {
         Some(*total)
     } else {
@@ -30,26 +23,16 @@ pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let mut v = live.unwrap_or(0.0);
     let mut delta: Option<f64> = None;
     let mut typed = false;
-    let pos = Pos2::new(
-        (top.x - 62.0).clamp(
-            rect.min.x + RULER + 4.0,
-            (rect.max.x - 130.0).max(rect.min.x + RULER + 4.0),
-        ),
-        (top.y - 52.0).max(rect.min.y + RULER + 4.0),
-    );
-    egui::Area::new(egui::Id::unique("rotate_popup")).order(egui::Order::Middle).fixed_pos(pos).show(ctx, |ui| {
-        crate::theme::components::floating_bar(ui).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                ui.label(tr("Rotate"));
-                ui.add_space(4.0);
-                let r = crate::widgets::num_kind(ui, [54.0, 24.0], &mut v, -360.0, 360.0, 0.5, 1, "", crate::widgets::NumberKind::Angle)
+    ui.spacing_mut().item_spacing.x = 4.0;
+    ui.label(tr("Rotate"));
+    ui.add_space(4.0);
+    let r = crate::widgets::num_kind(ui, [54.0, 24.0], &mut v, -360.0, 360.0, 0.5, 1, "", crate::widgets::NumberKind::Angle)
                     .on_hover_text(tr("Turn the selection by this many degrees about the centre mark (counter-clockwise is positive). Drag a corner handle to turn it with the mouse; hold Shift to turn in steps of 15°."));
-                if r.changed() && live.is_none() && v != 0.0 { delta = Some(v); typed = !r.dragged(); }
-                ui.weak("°");
-            });
-        });
-    });
+    if r.changed() && live.is_none() && v != 0.0 {
+        delta = Some(v);
+        typed = !r.dragged();
+    }
+    ui.weak("°");
     if let Some(deg) = delta {
         let pivot = app
             .canvas

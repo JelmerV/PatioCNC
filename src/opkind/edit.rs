@@ -12,7 +12,7 @@ use crate::settings::{check_value, FieldContext, FieldError, FieldValue};
 use super::{default, label, on_change, Setting};
 
 /// The settings [`get`] reads and [`set`] writes.
-pub const SETTABLE: [Setting; 26] = [
+pub const SETTABLE: [Setting; 28] = [
     Setting::Tool,
     Setting::Tool2,
     Setting::Rest,
@@ -21,6 +21,8 @@ pub const SETTABLE: [Setting; 26] = [
     Setting::Tabs,
     Setting::Helix,
     Setting::Air,
+    Setting::CutThrough,
+    Setting::ThroughOffset,
     Setting::Depth,
     Setting::PassDepth,
     Setting::BoreAngle,
@@ -76,6 +78,8 @@ pub fn get(p: &OpParams, s: Setting, ctx: &FieldContext) -> Option<FieldValue> {
         S::Tabs => FieldValue::Bool(p.tabs),
         S::Helix => FieldValue::Bool(p.helix),
         S::Air => FieldValue::Bool(p.air),
+        S::CutThrough => FieldValue::Bool(p.through),
+        S::ThroughOffset => len(or_default(p.through_offset))?,
         S::Depth => FieldValue::Length(p.depth),
         S::PassDepth => {
             let tool_pd = followed_pass_depth(p, ctx);
@@ -147,6 +151,8 @@ pub fn set(
         (S::Tabs, FieldValue::Bool(b)) => p.tabs = b,
         (S::Helix, FieldValue::Bool(b)) => p.helix = b,
         (S::Air, FieldValue::Bool(b)) => p.air = b,
+        (S::CutThrough, FieldValue::Bool(b)) => p.through = b,
+        (S::ThroughOffset, FieldValue::Length(x)) => p.through_offset = Some(x),
         (S::Depth, FieldValue::Length(x)) => p.depth = x,
         (S::PassDepth, FieldValue::Length(x)) => {
             let follows = k != super::OpKind::Relief

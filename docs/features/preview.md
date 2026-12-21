@@ -12,4 +12,7 @@ Stock appearance, the replay, the view cube and the 2D + 3D split. Part of the [
 - The 3D preview plays the G-code text: it stops at every `M0` (a pause or a tool change) with the message on the screen until Play is pressed, shows the wait for the spindle, and draws the cutter faded while the spindle is off. In the G-code tab the line the preview is at is highlighted and the list follows it; clicking a line takes the preview to that point.
 - Show or hide operations in the 3D preview: the eye on each operation (shown while the 3D preview is open) leaves it out of the replay and the time line; the choice is saved with the project. The G-code still contains every operation.
 - 3D preview: GPU ray-marched height field of the stock with the toolpath, rapids and cutter
-  marker, and a play bar to replay the job.
+  marker, and a play bar to replay the job. The height field covers only the area the program cuts, so a small design on a big
+  sheet is simulated as finely as on a small one: down to 0.05 mm cells, coarser only for a very long program with a small cutter
+  (about 150 million grid point visits in all; `GRID` in `gui/src/view3d.rs`). Walls are drawn at the cutter's edge, and only the
+  part of the surface that changed is sent to the GPU.

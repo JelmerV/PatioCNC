@@ -304,7 +304,7 @@ impl App {
             self.inspect_operation(ui.ctx(), id);
         }
         if add {
-            self.ui.show_operations();
+            self.request_gallery(ui.ctx());
         }
     }
 }

@@ -78,9 +78,15 @@ pub const fn section(s: Setting) -> Section {
         S::Preset => X::Header,
         S::Shapes | S::Layers | S::Piece | S::PieceStock => X::Shapes,
         S::Tool | S::Tool2 | S::Rest | S::Custom | S::Custom2 => X::Tool,
-        S::Depth | S::PassDepth | S::Flat | S::FlatPass | S::Lift | S::FinishPass | S::Overrun => {
-            X::Depth
-        }
+        S::CutThrough
+        | S::ThroughOffset
+        | S::Depth
+        | S::PassDepth
+        | S::Flat
+        | S::FlatPass
+        | S::Lift
+        | S::FinishPass
+        | S::Overrun => X::Depth,
         S::Dir
         | S::Corners
         | S::WallLeave
@@ -225,6 +231,7 @@ mod tests {
             (
                 X::Depth,
                 &[
+                    S::CutThrough,
                     S::Depth,
                     S::PassDepth,
                     S::Flat,

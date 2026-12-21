@@ -1,4 +1,4 @@
-//! The card at the top of the Operations list while several operations are selected (Ctrl+click or Shift+click their headers): the
+//! The shared inspector when several operations are selected in the navigator with Ctrl+click or Shift+click. The
 //! settings they share, each showing the common value or "Mixed" when their values differ. Changing a value sets it on every selected
 //! operation (one undo step, "Change depth of 3 operations"). A Mixed number shows as a button; clicking it starts from the first
 //! operation's value. What is shared and how is decided in `patiocnc_core::multiop`; the card asks for a value as an intent
@@ -352,27 +352,33 @@ pub fn card(
     if op_sel.len() < 2 {
         return;
     }
-    let ids: Vec<OperationId> = op_sel.iter().copied().collect();
+    // Keep the names, tooltip and the first value of a mixed field in machine order.
+    let ids: Vec<_> = d
+        .ops
+        .iter()
+        .map(|o| o.id)
+        .filter(|id| op_sel.contains(id))
+        .collect();
     let editing_key = egui::Id::unique("multiop_editing");
     let mut editing: Vec<Field> = ui
-        .data(|x| x.get_temp::<Vec<Field>>(editing_key))
+        .data(|x| x.get_temp::<(Vec<OperationId>, Vec<Field>)>(editing_key))
+        .filter(|(previous, _)| *previous == ids)
+        .map(|(_, fields)| fields)
         .unwrap_or_default();
     egui::Frame::group(ui.style())
         .fill(ui.visuals().faint_bg_color)
         .inner_margin(egui::Margin::same(8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.strong(tr_f("{n} operations selected", &[("n", &ids.len())]));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .small_button(tr("Done"))
-                        .on_hover_text(tr("Stop editing these operations together"))
-                        .clicked()
-                    {
-                        op_sel.clear();
-                    }
-                });
+                if ui
+                    .small_button(tr("Done"))
+                    .on_hover_text(tr("Stop editing these operations together"))
+                    .clicked()
+                {
+                    op_sel.clear();
+                }
             });
             let names: Vec<String> = d
                 .ops
@@ -380,19 +386,23 @@ pub fn card(
                 .filter(|o| ids.contains(&o.id))
                 .map(objects::operation_name)
                 .collect();
-            ui.add(egui::Label::new(egui::RichText::new(names.join(" · ")).weak().small()).wrap());
+            let names = names.join(" · ");
+            let short = crate::panels::elide(ui, &names, ui.available_width() - 2.);
+            ui.small(short).on_hover_text(names);
             let fields = multiop::fields(d, &ids);
             if fields.is_empty() {
                 ui.weak(tr("These operations have no settings in common."));
                 return;
             }
             ui.add_space(4.0);
-            fields_section(ui, d, &ids, &fields, &mut editing, out);
+            ui.push_id(&ids, |ui| {
+                fields_section(ui, d, &ids, &fields, &mut editing, out)
+            });
         });
     // a field typed into stays a field until the selection changes
     let offered = multiop::fields(d, &ids);
     editing.retain(|f| offered.contains(f));
-    ui.data_mut(|x| x.insert_temp(editing_key, editing));
+    ui.data_mut(|x| x.insert_temp(editing_key, (ids, editing)));
     ui.add_space(6.0);
 }
 

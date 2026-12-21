@@ -358,12 +358,15 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
                 }
             ));
         }
+        if o.p.through && crate::opkind::supports_through(o.p.kind) {
+            flags.push(esc(tr("cut through")));
+        }
         if crate::pieces::is_piece_op(o) {
             flags.push(esc(tr("separate piece of stock")));
         }
         let t = timing.ops.get(i).map_or(0.0, |t| t.total());
         h += &format!("<tr><td><span class=\"dot\" style=\"background:{}\"></span>{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td>{}</td><td class=\"n\">{}</td></tr>",
-            COLORS[i % COLORS.len()], i + 1, esc(kind_name(o.p.kind)), shapes_n, esc(&tool), len(o.p.depth, units), pass, flags.join(", "), duration(t));
+            COLORS[i % COLORS.len()], i + 1, esc(kind_name(o.p.kind)), shapes_n, esc(&tool), len(o.p.effective_depth(st.t), units), pass, flags.join(", "), duration(t));
     }
     h += "</table>";
 

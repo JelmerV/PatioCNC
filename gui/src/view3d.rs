@@ -6,7 +6,7 @@ use eframe::glow::{self, HasContext};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::replay::{Kind, Replay};
-use patiocnc_core::sim::Sim;
+use patiocnc_core::sim::{GridLimits, Sim};
 use patiocnc_core::toolpath::{Cancel, Move, Output};
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,7 +21,16 @@ pub const SPEEDS: [(f64, &str); 6] = [
     (200.0, "200×"),
     (1000.0, "1000×"),
 ];
-const MAX_CELLS: usize = 800_000;
+/// How fine the simulated stock may be: 4 million grid points (16 MB) over the part of the stock the program cuts, at most 4096 on a
+/// side (the height texture's width) and no finer than 0.05 mm. A small design on a big sheet gets fine cells, because only the area
+/// it cuts is simulated. A long program with a small cutter gets coarser cells, so that cutting all of it visits about 150 million grid
+/// points: about a second on a laptop (`perf::the_preview_of_a_busy_toolpath_keeps_a_usable_frame_time` is such a program).
+const GRID: GridLimits = GridLimits {
+    cells: 4_000_000,
+    side: 4096,
+    finest: 0.05,
+    work: 150e6,
+};
 
 type V3 = [f32; 3];
 fn sub(a: V3, b: V3) -> V3 {
@@ -99,8 +108,16 @@ pub struct State {
     prep_failed: bool,
 }
 
-/// Pending heightmap upload `(nx, ny, heights)` handed from the UI thread to the GL paint callback.
-pub type PendingHeightmap = std::sync::Mutex<Option<(usize, usize, Vec<f32>)>>;
+/// Heights handed from the UI thread to the GL paint callback: the grid points in `rect` (`[ix0, iy0, ix1, iy1]`, inclusive) of a grid of
+/// `n` points, row by row. Only what changed is sent; a new grid is sent whole.
+pub struct HeightUpload {
+    pub n: (usize, usize),
+    pub rect: [usize; 4],
+    pub z: Vec<f32>,
+}
+
+/// The upload waiting for the next paint.
+pub type PendingHeightmap = std::sync::Mutex<Option<HeightUpload>>;
 
 /// What a simulation is made for: the program version, the part and the operations left out.
 type PrepKey = (u64, usize, Vec<bool>);
@@ -130,12 +147,11 @@ struct Prepared {
 
 impl Prepared {
     fn new(data: &ProjectData, out: Option<&Output>, hid: Vec<bool>) -> Self {
-        let mut sim = Sim::new(data, cells(&data.stock));
-        sim.skip = hid;
-        let rp = Arc::new(
+        let rp: Arc<Replay> = Arc::new(
             out.map(|o| patiocnc_core::replay::replay(&o.lines, data))
                 .unwrap_or_default(),
         );
+        let sim = Sim::for_moves(data, &rp.moves, &hid, GRID);
         let mut total = 0.0;
         let cum: Vec<_> = rp
             .moves
@@ -361,11 +377,6 @@ fn hidden(app: &App) -> Vec<bool> {
             None => app.doc.data().hidden_ops.contains(&o.id),
         })
         .collect()
-}
-
-/// How many cells the simulation of `stock` gets: the height texture is at most 4096 texels wide.
-fn cells(stk: &patiocnc_core::model::Stock) -> usize {
-    (stk.w * stk.h / (stk.w.max(stk.h) / 4000.0).powi(2)).min(MAX_CELLS as f64) as usize
 }
 
 /// Starts a preview for this output, or reuses the work started while the viewer was closed.
@@ -1033,13 +1044,12 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         return;
     }
     let cam = Cam::new(&app.ui.v3, rect);
-    let Some(sim) = app.ui.v3.sim.as_ref() else {
+    let gen = app.ui.v3.gen;
+    let Some(sim) = app.ui.v3.sim.as_mut() else {
         return;
     };
-    let (w, h, t) = (sim.w as f32, sim.h as f32, sim.t as f32);
-    let cell = sim.cell as f32;
     // hand the new heights to the GPU only when the simulation changed
-    let stamp = (app.ui.v3.gen, sim.rev as usize);
+    let stamp = (gen, sim.rev as usize);
     // while catching up the copy for the GPU is made a few times a second only
     let due = !app.ui.v3.catching_up
         || app
@@ -1048,11 +1058,44 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             .last_upload
             .is_none_or(|t| t.elapsed().as_millis() > 150);
     if app.ui.v3.uploaded != Some(stamp) && due {
-        *app.ui.v3.pending.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((sim.nx, sim.ny, sim.z.clone()));
+        let n = (sim.nx, sim.ny);
+        let whole = [0, 0, n.0 - 1, n.1 - 1];
+        // only the grid points that changed, or all of a new simulation's
+        let dirty = sim.take_dirty();
+        let mut rect = if app.ui.v3.uploaded.map(|u| u.0) != Some(gen) {
+            Some(whole)
+        } else {
+            dirty
+        };
+        let mut slot = app.ui.v3.pending.lock().unwrap_or_else(|e| e.into_inner());
+        // what was handed over but not painted yet goes again with this
+        if let Some(prev) = slot.take() {
+            let r = if prev.n == n { prev.rect } else { whole };
+            rect = Some(rect.map_or(r, |c| {
+                [
+                    c[0].min(r[0]),
+                    c[1].min(r[1]),
+                    c[2].max(r[2]),
+                    c[3].max(r[3]),
+                ]
+            }));
+        }
+        if let Some(rect) = rect {
+            *slot = Some(HeightUpload {
+                n,
+                rect,
+                z: sim.heights_in(rect),
+            });
+        }
+        drop(slot);
         app.ui.v3.uploaded = Some(stamp);
         app.ui.v3.last_upload = Some(std::time::Instant::now());
     }
+    let Some(sim) = app.ui.v3.sim.as_ref() else {
+        return;
+    };
+    let (w, h, t) = (sim.w as f32, sim.h as f32, sim.t as f32);
+    let cell = sim.cell as f32;
     let col = |c: Color32| {
         [
             c.r() as f32 / 255.0,
@@ -1069,6 +1112,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         ortho: if cam.ortho { cam.half } else { 0.0 },
         bx: [w, h, t],
         cell,
+        org: [sim.ox as f32, sim.oy as f32],
         n: [sim.nx as i32, sim.ny as i32],
         wood: col(app.ui.theme.material(&app.v3_data().stock.mat).top),
         floor: col(if dark {
@@ -2052,6 +2096,8 @@ pub struct Uniforms {
     u: V3,
     tanh: f32,
     ortho: f32,
+    /// Where the height grid starts on the stock, mm.
+    org: [f32; 2],
     bx: V3,
     cell: f32,
     n: [i32; 2],
@@ -2068,16 +2114,18 @@ const VS: &str = "void main(){ vec2 p = vec2(float(gl_VertexID & 1) * 2.0 - 1.0,
 const FS: &str = r#"
 uniform sampler2D u_h;
 uniform vec3 u_eye, u_f, u_r, u_u;
-uniform vec2 u_org, u_res;
+uniform vec2 u_org, u_res, u_o;
 uniform float u_tanh, u_cell, u_ortho;
 uniform vec3 u_box, u_wood, u_floor, u_side;
 uniform float u_grain, u_rings, u_brush;
 uniform ivec2 u_n;
 out vec4 o;
 
-float Hc(int i, int j) { return texelFetch(u_h, ivec2(clamp(i, 0, u_n.x - 1), clamp(j, 0, u_n.y - 1)), 0).r; }
+// the grid covers only what the program cuts (from u_o on): the stock around it is uncut
+float Hc(int i, int j) { return (i < 0 || j < 0 || i >= u_n.x || j >= u_n.y) ? 0.0 : texelFetch(u_h, ivec2(i, j), 0).r; }
 float H(vec2 p) {
-    vec2 g = p / u_cell; vec2 f = floor(g); vec2 a = g - f; int i = int(f.x), j = int(f.y);
+    vec2 q = clamp(p, vec2(0.0), u_box.xy);
+    vec2 g = (q - u_o) / u_cell; vec2 f = floor(g); vec2 a = g - f; int i = int(f.x), j = int(f.y);
     return mix(mix(Hc(i, j), Hc(i + 1, j), a.x), mix(Hc(i, j + 1), Hc(i + 1, j + 1), a.x), a.y);
 }
 const vec3 L = vec3(-0.45, -0.55, 0.75) / 1.0;
@@ -2120,8 +2168,14 @@ vec4 shade(vec2 pix) {
     if (p.z <= H(p.xy) + 1e-4) { hit = true; face = fn.z == 0.0; }
     else {
         float prev = t;
-        for (int i = 0; i < 1200; i++) {
-            float st = u_cell * 0.6 * (1.0 + (t - tin) * 0.004);
+        float span = tout - tin;
+        // steps of a little over half a cell, or half a pixel where a pixel is larger (zoomed out on a fine grid): the search below
+        // finds the surface within the step, and detail smaller than a pixel cannot be seen anyway
+        for (int i = 0; i < 2000; i++) {
+            float px = 2.0 * (u_ortho > 0.0 ? u_ortho : t * u_tanh) / u_res.y;
+            float base = max(u_cell * 0.6, px * 0.5);
+            // grow step gently with step count and guarantee the loop reaches `tout` even when zoomed in on a fine grid
+            float st = max(base * (1.0 + float(i) * 0.004), span / 2000.0);
             t += st;
             bool last = false;
             if (t > tout) { t = tout; last = true; }
@@ -2139,23 +2193,25 @@ vec4 shade(vec2 pix) {
     vec3 Ln = normalize(L);
     float flat_ = 0.45 + 0.55 * Ln.z;
     vec3 c;
+    bool through = false;
     if (face) {
         c = u_side * (0.55 + 0.45 * max(dot(fn, Ln), 0.0));
         // darker towards the bottom edge, like a real cross-section
         c *= 1.0 - 0.18 * clamp(-p.z / u_box.z, 0.0, 1.0);
     } else {
-        float e = u_cell * 2.2;
+        // the slope over a cell and a half each way (or a pixel, zoomed out): wider makes every edge look rounded
+        float e = max(u_cell * 1.5, 2.0 * (u_ortho > 0.0 ? u_ortho : length(p - ro) * u_tanh) / u_res.y);
         float gx = (H(p.xy + vec2(e, 0.0)) - H(p.xy - vec2(e, 0.0))) / (2.0 * e);
         float gy = (H(p.xy + vec2(0.0, e)) - H(p.xy - vec2(0.0, e))) / (2.0 * e);
         vec3 n = normalize(vec3(-gx, -gy, 1.0));
         float k = (0.45 + 0.55 * max(dot(n, Ln), 0.0)) / flat_;
         k *= 1.0 - 0.32 * clamp(-p.z / u_box.z, 0.0, 1.0);
-        bool through = H(p.xy) <= -u_box.z + 1e-3;
+        through = H(p.xy) <= -u_box.z + 1e-3;
         c = (through ? u_floor : u_wood) * k;
     }
     if (u_grain > 0.0) c *= 1.0 + u_grain * 0.28 * grain(p);
-    if (u_brush > 0.0 && (face || H(p.xy) > -u_box.z + 1e-3)) c *= 1.0 + u_brush * 0.05 * brushed(face ? vec3(p.x, p.y + p.z * 1.4, p.z) : p);
-    if (u_rings > 0.0 && (face || H(p.xy) > -u_box.z + 1e-3)) c *= 1.0 + u_rings * 0.075 * wood(face ? vec3(p.x, p.y + p.z * 1.4, p.z) : p);
+    if (u_brush > 0.0 && (face || !through)) c *= 1.0 + u_brush * 0.05 * brushed(face ? vec3(p.x, p.y + p.z * 1.4, p.z) : p);
+    if (u_rings > 0.0 && (face || !through)) c *= 1.0 + u_rings * 0.075 * wood(face ? vec3(p.x, p.y + p.z * 1.4, p.z) : p);
     return vec4(c, 1.0);
 }
 
@@ -2228,7 +2284,11 @@ pub fn warm_gl(ui: &Ui, app: &App) -> bool {
     ui.painter().add(egui::PaintCallback {
         rect,
         callback: Arc::new(eframe::egui_glow::CallbackFn::new(move |info, painter| {
-            let pending = PendingHeightmap::new(Some((1, 1, vec![0.0])));
+            let pending = PendingHeightmap::new(Some(HeightUpload {
+                n: (1, 1),
+                rect: [0, 0, 0, 0],
+                z: vec![0.0],
+            }));
             let u = Uniforms {
                 eye: [2.0, 0.5, 0.0],
                 f: [1.0, 0.0, 0.0],
@@ -2238,6 +2298,7 @@ pub fn warm_gl(ui: &Ui, app: &App) -> bool {
                 ortho: 0.0,
                 bx: [1.0; 3],
                 cell: 1.0,
+                org: [0.0; 2],
                 n: [1, 1],
                 wood: [0.0; 3],
                 side: [0.0; 3],
@@ -2291,20 +2352,50 @@ fn draw_gl(
             r.tex = gl.create_texture().ok();
         }
         gl.bind_texture(glow::TEXTURE_2D, r.tex);
-        if let Some((nx, ny, z)) = pending.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let bytes = std::slice::from_raw_parts(z.as_ptr() as *const u8, z.len() * 4);
+        if let Some(up) = pending.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let (nx, ny) = up.n;
+            let [x0, y0, x1, y1] = up.rect;
+            let valid = x0 <= x1
+                && y0 <= y1
+                && x1 < nx
+                && y1 < ny
+                && up.z.len() == (x1 + 1 - x0) * (y1 + 1 - y0);
+            let whole = valid && x0 == 0 && y0 == 0 && x1 + 1 == nx && y1 + 1 == ny;
+            let mut uploaded_all = false;
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
             if r.dims != (nx, ny) {
-                gl.tex_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    glow::R32F as i32,
-                    nx as i32,
-                    ny as i32,
-                    0,
-                    glow::RED,
-                    glow::FLOAT,
-                    glow::PixelUnpackData::Slice(Some(bytes)),
-                );
+                // a grid of a new size: upload the whole grid directly when we have it, otherwise zero-init first
+                if whole {
+                    let bytes =
+                        std::slice::from_raw_parts(up.z.as_ptr() as *const u8, up.z.len() * 4);
+                    gl.tex_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        glow::R32F as i32,
+                        nx as i32,
+                        ny as i32,
+                        0,
+                        glow::RED,
+                        glow::FLOAT,
+                        glow::PixelUnpackData::Slice(Some(bytes)),
+                    );
+                    uploaded_all = true;
+                } else {
+                    let zero = vec![0.0_f32; nx * ny];
+                    let bytes =
+                        std::slice::from_raw_parts(zero.as_ptr() as *const u8, zero.len() * 4);
+                    gl.tex_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        glow::R32F as i32,
+                        nx as i32,
+                        ny as i32,
+                        0,
+                        glow::RED,
+                        glow::FLOAT,
+                        glow::PixelUnpackData::Slice(Some(bytes)),
+                    );
+                }
                 gl.tex_parameter_i32(
                     glow::TEXTURE_2D,
                     glow::TEXTURE_MIN_FILTER,
@@ -2326,14 +2417,16 @@ fn draw_gl(
                     glow::CLAMP_TO_EDGE as i32,
                 );
                 r.dims = (nx, ny);
-            } else {
+            }
+            if valid && !uploaded_all {
+                let bytes = std::slice::from_raw_parts(up.z.as_ptr() as *const u8, up.z.len() * 4);
                 gl.tex_sub_image_2d(
                     glow::TEXTURE_2D,
                     0,
-                    0,
-                    0,
-                    nx as i32,
-                    ny as i32,
+                    x0 as i32,
+                    y0 as i32,
+                    (x1 + 1 - x0) as i32,
+                    (y1 + 1 - y0) as i32,
                     glow::RED,
                     glow::FLOAT,
                     glow::PixelUnpackData::Slice(Some(bytes)),
@@ -2369,6 +2462,7 @@ fn draw_gl(
         gl.uniform_1_f32(loc("u_tanh").as_ref(), u.tanh);
         gl.uniform_1_f32(loc("u_ortho").as_ref(), u.ortho);
         gl.uniform_1_f32(loc("u_cell").as_ref(), u.cell);
+        gl.uniform_2_f32(loc("u_o").as_ref(), u.org[0], u.org[1]);
         gl.uniform_3_f32_slice(loc("u_box").as_ref(), &u.bx);
         gl.uniform_3_f32_slice(loc("u_wood").as_ref(), &u.wood);
         gl.uniform_3_f32_slice(loc("u_floor").as_ref(), &u.floor);
@@ -2645,6 +2739,87 @@ mod scrub_tests {
                 "at {frac}: {work} moves cut again to reach step {idx} of {n}"
             );
         }
+    }
+
+    /// The GPU gets only the grid points that changed, and what it is handed adds up to the simulated surface, also when a paint is
+    /// missed (the next upload carries both) and after going back along the timeline.
+    #[test]
+    fn the_height_texture_gets_only_what_changed_and_stays_equal_to_the_simulation() {
+        let mut app = App::new(None);
+        app.doc.replace(
+            patiocnc_core::load_project(include_str!(
+                "../../tests/data/two_ops_toolchange.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
+        app.regenerate();
+        app.ui.step = crate::app::Step::Export;
+        let ctx = egui::Context::default();
+        let mut t = 0.0;
+        let mut frame = |app: &mut App| {
+            t += 0.1;
+            let _ = crate::headless::run_ui(
+                &ctx,
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))),
+                    time: Some(t),
+                    ..Default::default()
+                },
+                |ui| app.ui_frame(ui),
+            );
+        };
+        for _ in 0..2000 {
+            frame(&mut app);
+            if app.ui.v3.sim.is_some()
+                && !app.ui.v3.catching_up
+                && app.ui.v3.ver == app.tp.state.out_ver
+            {
+                break;
+            }
+        }
+        frame(&mut app);
+        // what the paint callback does with an upload, on a copy of the texture
+        let (nx, ny) = {
+            let sim = app.ui.v3.sim.as_ref().unwrap();
+            (sim.nx, sim.ny)
+        };
+        let mut tex = vec![f32::NAN; nx * ny];
+        let mut partial = 0;
+        let paint = |app: &App, tex: &mut Vec<f32>, partial: &mut usize| {
+            let Some(up) = app.ui.v3.pending.lock().unwrap().take() else {
+                return;
+            };
+            assert_eq!(up.n, (nx, ny));
+            let [x0, y0, x1, y1] = up.rect;
+            if (x1 + 1 - x0) * (y1 + 1 - y0) < nx * ny {
+                *partial += 1;
+            }
+            for (k, iy) in (y0..=y1).enumerate() {
+                let w = x1 + 1 - x0;
+                tex[iy * nx + x0..=iy * nx + x1].copy_from_slice(&up.z[k * w..(k + 1) * w]);
+            }
+        };
+        paint(&app, &mut tex, &mut partial);
+        assert_eq!(partial, 0, "a new simulation is sent whole");
+        assert_eq!(tex, app.ui.v3.sim.as_ref().unwrap().z);
+        for (i, frac) in [0.3, 0.33, 0.36, 0.6, 0.2, 0.22].into_iter().enumerate() {
+            app.ui.v3.t = app.ui.v3.total * frac;
+            for f in 0..2000 {
+                frame(&mut app);
+                // some paints are missed: the upload waiting then grows to take in the new changes
+                if (f + i) % 3 != 0 {
+                    paint(&app, &mut tex, &mut partial);
+                }
+                if !app.ui.v3.catching_up {
+                    break;
+                }
+            }
+            frame(&mut app);
+            paint(&app, &mut tex, &mut partial);
+            assert_eq!(tex, app.ui.v3.sim.as_ref().unwrap().z, "at {frac}");
+        }
+        assert!(partial > 0, "moving forward sends only part of the grid");
     }
 
     #[test]

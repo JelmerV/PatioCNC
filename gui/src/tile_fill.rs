@@ -368,6 +368,7 @@ fn geometry_dialog(
                                 OffsetSide::Outside,
                                 tr("Outward"),
                             );
+                            ui.selectable_value(&mut offset.side, OffsetSide::Both, tr("Both"));
                         });
                     }
                     Feature::Fillet {

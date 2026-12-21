@@ -146,9 +146,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         }
     }
     if let Some(id) = open_op {
-        app.ui.show_operations();
-        app.ui.collapsed.remove(&id);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("op_scroll_target"), id));
+        app.inspect_operation(ctx, id);
     }
     if close {
         app.ui.win.compare = false;

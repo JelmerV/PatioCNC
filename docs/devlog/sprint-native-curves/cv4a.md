@@ -164,6 +164,8 @@ reason. Tests in `tests/curve_tools.rs` unless named otherwise.
 | Fit joints | (a) | – | `fit_joints_keeps_a_curve` |
 | Offset of a circle | (a) the concentric circle | exact | `offset_keeps_circles_and_names_the_curves_it_converts` |
 | Offset of other curves | (b), named also when it splits a shape | ≤ 0.0057 + 2 × 0.00215 + 0.0007 mm of the exact offset (lowering, joins and thinning, grid) | same |
+| Offset of a circle: both sides, copies, any corner style (main's #263) | (a) the concentric circles | exact | `offset_modes_keep_a_circle_a_circle` |
+| Offset of other curves: sharp or bevelled corners, both sides, copies (main's #263) | (b), named when it replaces or splits a shape | round along the curve, as above; the asked join only at the curve's corners | `offset_corner_styles_on_a_curve_make_named_polylines` |
 | Combine shapes | (b) | ≤ the derived points' 0.0057 mm of the exact result | `combine_names_the_curves_it_makes_a_polyline_of` |
 | Fillet and chamfer, dogbone | (b); a circle has no corner: (c) | fillet arcs within 0.00215 mm, other points on the curve | `corners_round_a_curve_into_a_named_polyline` |
 | Clean up: Simplify, Join, points | (a) left as drawn | – | `clean_up_leaves_curves_as_drawn` |
@@ -210,6 +212,47 @@ box can differ from `shapes::bbox` by a µm rounding (≤ 0.0005 mm) at some ang
 holds for its case only; Extend's fallback when the curve cannot be kept moves the last derived vertex along the tangent;
 `concentric` reports an unreachable transform failure as "too small"; Redo of Combine does not repeat the notice; no
 tests yet for Dogbone's notice or a circle offset inward past its radius (checked by probe).
+
+## Merged with main
+
+The sprint branch took main's #241, #251, #252, #262, #263 and #264 in one merge commit (21 December). What it changed here:
+
+- **Offset's new modes (#263).** Main's Offset gained a direction Both, Copies (concentric offsets at multiples of the
+  distance) and Corners (round, sharp, bevel), through `clip::offset_with_join` and `shapes::offset_loop_with_join`. The
+  latter now lives in `src/shapes/offset.rs` beside CV4a's `offset_loop`:
+  - a circle drawn as a curve has no corner, so every direction, copy and corner style gives the exact concentric circle,
+    still a curve; replacing it by its copies names nothing;
+  - another curve shape gets its sharp or bevelled corners only at its curve's corners (nodes where the tangent turns):
+    the round offset at `CURVE_EDIT_TOL_MM` with, at each such node turning towards the offset, the mitre wedge built on
+    the exact tangents (added outward, taken away inward; cut at four times the distance past a 29° corner and bevelled
+    under a 5° turn, as the kernel does for a polyline), or, for a bevel, the round join cut away beyond the exact chord
+    (the cap). The cap keeps what the bevelled offset holds there: outward the shape, its segments' strips (bands
+    swept by the exact normals on the shape's outside) and the bevel triangles of its other corners; inward the shape
+    less the two-sided strips and those triangles. So another part of the shape that reaches the cap keeps its offset.
+    Convex or concave is read at each node, so every corner of a self-crossing curve gets its join. Joining every chord
+    of the derived points with a mitre instead missed the round offset by 0.0136 mm on a 2 mm U-turn offset by 10 mm,
+    outside the 0.0107 mm bound above. Three earlier resolutions failed the #266 reviews:
+    - the kernel's bevelled offset of the derived points inside the cap left a sliver shape beside a line-to-arc
+      corner, since its chord follows the derived chords' normals;
+    - taking the shape near each corner out before a round offset lost the far side of a narrow slot;
+    - strips alone dropped a neighbouring corner's triangle (a comb's teeth, a slot's mouth, a narrow neck inward);
+    - where an arc is tighter than the distance, a strip's normals cross. Its twisted quadrilateral then cancelled other
+      strips under the non-zero rule, leaving holes outward and islands inward. Such a band is now two triangles
+      (`arcs_tighter_than_the_distance_leave_no_holes`; a fourth correction cycle the maintainer allowed).
+
+    `offset_curves::offset_corners_beside_an_arc_and_on_a_crossing_curve` covers these cases, the bow tie and a near-reversal off the
+    grid. `straight_curve_shapes_offset_as_their_polygons_do` checks that random stars and combs of lines offset with
+    bevels and mitres as the kernel offsets the same polygons;
+  - the results are polylines named under CVD4 (`ToolPlan::consumed` covers the Remove and Add of copies and both sides),
+    and Undo brings the curve back. Polylines keep main's tolerances, so main's Offset results are unchanged.
+  - Linked offset's Both side uses the edit tolerance for a curved source, as its two sides did.
+  - The help says which results stay curves for any corner style (English re-extracted; Italian by hand).
+- **Cut through (#262)** resolves an operation's depth (stock thickness plus the offset) in `opsettings::resolve`, before
+  any strategy reads it; the native reading, kernel and motion shares do not depend on the depth, so a native wall cut
+  through is the program of the same wall at that depth (`native_walls::cut_through_a_native_wall_is_the_wall_at_that_depth`).
+- **Edit points (#252)** moved from a window to the context row above the drawing. On a curve the row now says
+  "Edit curve · n nodes, k selected" with Done; the node's X, Y and arc radius and the curve actions stay in the Edit curve
+  window (`editpoints::curve_dialog`), until U2b moves the curve tools into the tools column.
 
 ## Decisions to revisit
 

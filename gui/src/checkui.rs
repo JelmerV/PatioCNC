@@ -248,8 +248,7 @@ pub fn window(
     if let Some(i) = goto {
         if let Some(op) = tp.state.checks.get(i).and_then(|f| f.op) {
             if let Some(id) = doc.data().ops.get(op).map(|o| o.id) {
-                doc.set_active_op(Some(id));
-                chrome.show_operations();
+                chrome.focus_operation(ctx, doc, id);
             }
         }
     }

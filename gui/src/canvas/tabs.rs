@@ -99,7 +99,7 @@ pub(super) fn hovered_tab(app: &App, op_id: OperationId, w: [f64; 2]) -> Option<
 }
 
 /// Small bar shown while tabs are being placed.
-pub(super) fn tab_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
+pub(super) fn tab_bar(ui: &mut Ui, app: &mut App) {
     let Some(id) = app.canvas.tab_edit else {
         return;
     };
@@ -119,37 +119,18 @@ pub(super) fn tab_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
         .iter()
         .position(|o| o.id == id)
         .map_or(0, |k| k + 1);
-    let mut done = false;
-    let _bar = egui::Area::new(egui::Id::unique("tabbar"))
-        .order(egui::Order::Middle)
-        .fixed_pos(rect.min + Vec2::new(10.0, 66.0 + app.canvas.palette_extra))
-        .show(ctx, |ui| {
-            crate::theme::components::floating_bar(ui)
-                .inner_margin(egui::Margin::symmetric(10, 6))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(patiocnc_core::i18n::tr_nf(
-                            n as u64,
-                            "Placing tabs for operation {k} · {n} tab",
-                            "Placing tabs for operation {k} · {n} tabs",
-                            &[("k", &k)],
-                        ));
-                        ui.add_space(6.0);
-                        if crate::icons::icon_text_button(
-                            ui,
-                            Icon::Check,
-                            patiocnc_core::i18n::tr("Done"),
-                            patiocnc_core::i18n::tr("Stop placing tabs (Esc)"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            done = true;
-                        }
-                    });
-                });
-        });
-    app.canvas.bars_bottom = app.canvas.bars_bottom.max(_bar.response.rect.bottom());
+    let title = patiocnc_core::i18n::tr_nf(
+        n as u64,
+        "Placing tabs for operation {k} · {n} tab",
+        "Placing tabs for operation {k} · {n} tabs",
+        &[("k", &k)],
+    );
+    let done = ui
+        .button(patiocnc_core::i18n::tr("Done"))
+        .on_hover_text(patiocnc_core::i18n::tr("Stop placing tabs (Esc)"))
+        .clicked();
+    ui.add(egui::Label::new(&title).truncate())
+        .on_hover_text(title);
     if done {
         app.canvas.tab_edit = None;
     }

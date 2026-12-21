@@ -3,7 +3,11 @@
 //! heading when it has rows. Which section a setting sits in is the core's (`opkind::section_on`); this file only says which of them
 //! have a row on this card.
 
-use eframe::egui::Ui;
+use super::CardCtx;
+use crate::widgets::fmt_len;
+use eframe::egui::{self, Ui};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{OpParams, Tool};
 use patiocnc_core::opkind::{self, Section, Setting};
 
@@ -22,24 +26,276 @@ pub(super) fn has(p: &OpParams, tools: &[Tool], adv: bool, x: Section) -> bool {
             .any(|s| drawn_in(p, s) == x && row_on(p, s, tools, adv))
 }
 
-/// Draws the heading of section `x` when the card has rows in it; returns whether it has. `first` is the first heading drawn.
+/// Temporary UI state keyed by operation, independent of order and project edits.
+fn key(id: OperationId, section: Section) -> egui::Id {
+    egui::Id::unique(("operation_section", id, section))
+}
+
+pub(in crate::panels::project) fn fold_all(
+    ctx: &egui::Context,
+    ids: impl Iterator<Item = OperationId>,
+    folded: bool,
+) {
+    ctx.data_mut(|d| {
+        for id in ids {
+            for section in Section::BODY {
+                d.insert_temp(key(id, section), folded);
+            }
+        }
+    });
+}
+
+pub(in crate::panels::project) fn all_folded(
+    ctx: &egui::Context,
+    mut ids: impl Iterator<Item = OperationId>,
+) -> bool {
+    ctx.data(|d| {
+        ids.all(|id| {
+            Section::BODY
+                .iter()
+                .all(|&s| d.get_temp(key(id, s)).unwrap_or(false))
+        })
+    })
+}
+
+/// Draw a single-line disclosure, with the full summary available by pointer and keyboard.
+fn disclosure(ui: &mut Ui, key: egui::Id, open: bool, title: &str, values: &str) -> bool {
+    let (arrow, hint) = if open {
+        ("▾", tr("Hide the settings"))
+    } else {
+        ("▸", tr("Show the settings"))
+    };
+    let mut title = format!("{arrow}  {title}");
+    if !values.is_empty() {
+        title.push_str(" · ");
+        title.push_str(values);
+    }
+    let response = ui
+        .push_id(key, |ui| {
+            ui.add(
+                egui::Button::new(egui::RichText::new(title).strong())
+                    .frame(false)
+                    .truncate(),
+            )
+        })
+        .inner;
+    if response.has_focus() && !values.is_empty() {
+        crate::fields::row::focus_help(ui, response.id, response.rect, values);
+    }
+    let clicked = response.clicked();
+    if clicked {
+        response.request_focus();
+        ui.data_mut(|d| d.insert_temp(key, open));
+    }
+    response.on_hover_ui(|ui| {
+        if !values.is_empty() {
+            ui.label(values);
+        }
+        ui.weak(hint);
+    });
+    open != clicked
+}
+
+pub(super) fn details(ui: &mut Ui, id: OperationId) -> bool {
+    let key = egui::Id::unique(("operation_tool_details", id));
+    let open = !ui.data(|d| d.get_temp(key).unwrap_or(true));
+    disclosure(ui, key, open, tr("Details"), "")
+}
+
+/// A section the core says is absent has neither a disclosure nor a body.
 pub(super) fn heading(
     ui: &mut Ui,
+    id: OperationId,
     p: &OpParams,
-    tools: &[Tool],
+    ctx: &CardCtx<'_>,
     adv: bool,
     x: Section,
-    first: &mut bool,
+    stock_t: f64,
 ) -> bool {
-    if !has(p, tools, adv, x) {
+    if !has(p, ctx.tools, adv, x) {
         return false;
     }
-    crate::fields::row::heading(ui, x.label(), *first);
-    *first = false;
     #[cfg(test)]
     super::HEADINGS.with(|h| {
         let at = crate::panels::project::CARD_ROWS.with(|r| r.borrow().0.len());
         h.borrow_mut().push((x, at));
     });
-    true
+    // The first step for an empty operation is to attach outlines, even after Collapse all.
+    if x == Section::Shapes && !p.kind.cuts_model() && ctx.op_count_total == 0 {
+        crate::fields::row::heading(ui, x.label(), false);
+        return true;
+    }
+    let key = key(id, x);
+    let open = !ui.data(|d| d.get_temp(key).unwrap_or(false));
+    let values = if open {
+        String::new()
+    } else {
+        summary(ui, p, ctx, x, stock_t)
+    };
+    disclosure(ui, key, open, x.label(), &values)
+}
+
+fn summary(ui: &Ui, p: &OpParams, ctx: &CardCtx<'_>, section: Section, stock_t: f64) -> String {
+    use Setting as S;
+    let shows = |s| opkind::shows(p.kind, s, p);
+    let mut parts = Vec::new();
+    match section {
+        Section::Header => return String::new(),
+        Section::Shapes => {
+            parts.push(p.kind.label());
+            if shows(S::Shapes) {
+                parts.push(tr_n(ctx.op_count_total as u64, "{n} shape", "{n} shapes"));
+            }
+            if shows(S::Layers) {
+                parts.extend(p.layers.iter().filter_map(|id| {
+                    ctx.layer_names
+                        .iter()
+                        .find(|(lid, _)| lid == id)
+                        .map(|(_, name)| name.clone())
+                }));
+            }
+        }
+        Section::Tool => {
+            let name = |id: &str| super::rows::tool_name(ctx.tools, Some(id), tr("none"));
+            parts.push(name(&p.tool));
+            for (s, id) in [(S::Tool2, &p.tool2), (S::Rest, &p.rest)] {
+                if opkind::visible(p.kind, s, p, ctx.tools) {
+                    if let Some(id) = id {
+                        parts.push(name(id));
+                    }
+                }
+            }
+            if opkind::is_on(S::Custom, p) && shows(S::Custom) {
+                parts.push(tr("Custom feeds and speeds").into());
+            }
+        }
+        Section::Depth => {
+            let eff_depth = p.effective_depth(stock_t);
+            let depth = fmt_len(ui, eff_depth);
+            if shows(S::Overrun) {
+                // For Chamfer the depth parameter means width, never penetration.
+                parts.push(format!("{} {depth}", tr("Width")));
+                if let Some(over) = p.overrun {
+                    parts.push(format!("{} {}", tr("Deeper by"), fmt_len(ui, over)));
+                }
+            } else if p.kind.is_pen() {
+                parts.push(tr_f("{unit} below Z0", &[("unit", &depth)]));
+                let lift = fmt_len(ui, p.lift.unwrap_or(super::dflt(p.kind, S::Lift)));
+                parts.push(tr_f("{unit} above Z0", &[("unit", &lift)]));
+            } else if p.through && opkind::supports_through(p.kind) {
+                parts.push(format!("{} ({depth})", tr("Cut through")));
+            } else {
+                let from = if eff_depth >= stock_t - 1e-9 {
+                    tr("from stock top, cuts through")
+                } else {
+                    tr("from stock top")
+                };
+                parts.push(format!("{depth} {from}"));
+                if let Some(flat) = p.flat.filter(|_| shows(S::Flat)) {
+                    parts.push(format!(
+                        "{} {}",
+                        tr("Flat depth"),
+                        fmt_len(ui, flat.min(eff_depth))
+                    ));
+                }
+            }
+        }
+        Section::Path => {
+            if shows(S::ChamferSide) {
+                parts.push(
+                    if opkind::chamfer_inside(p) {
+                        tr("Inside")
+                    } else {
+                        tr("Outside")
+                    }
+                    .into(),
+                );
+            }
+            if shows(S::BoreAngle) {
+                let a = p.helix_a.unwrap_or(super::dflt(p.kind, S::BoreAngle));
+                parts.push(format!("{} {a}°", tr("Helix angle")));
+            }
+            if opkind::why_off(p.kind, S::Dir, p).is_none() {
+                parts.push(
+                    match p.cut_dir() {
+                        patiocnc_core::modes::CutDir::Climb => tr("Climb"),
+                        patiocnc_core::modes::CutDir::Conventional => tr("Conventional"),
+                    }
+                    .into(),
+                );
+            }
+            if shows(S::Clearing) {
+                parts.push(
+                    if p.adaptive {
+                        tr("Adaptive")
+                    } else if p.troch {
+                        tr("Trochoidal")
+                    } else {
+                        tr("Rings")
+                    }
+                    .into(),
+                );
+            }
+            if shows(S::Rough) && !p.r_off {
+                parts.push(tr("Roughing").into());
+            }
+            if shows(S::Finish) && !p.f_off {
+                parts.push(tr("Finishing").into());
+            }
+            if shows(S::FinishLines) {
+                parts.push(
+                    super::picture_relief::line_name(p.f_dir.as_deref().unwrap_or("x")).into(),
+                );
+            }
+            if shows(S::FluteProfile) {
+                use patiocnc_core::flute::Profile;
+                parts.push(
+                    match p.flute.as_ref().map(|f| f.profile).unwrap_or_default() {
+                        Profile::Ramp { .. } => tr("Ramp"),
+                        Profile::Taper { .. } => tr("Taper"),
+                        Profile::Constant => tr("Constant"),
+                    }
+                    .into(),
+                );
+            }
+            if shows(S::Repeat) {
+                parts.push(format!(
+                    "{} {}",
+                    tr("Repeat"),
+                    p.repeat.map_or(super::dflt(p.kind, S::Repeat), f64::from)
+                ));
+            }
+        }
+        Section::Entry => {
+            if p.lead.is_some() && shows(S::Lead) {
+                parts.push(tr("Lead-in / out").into());
+            }
+            if p.helix && shows(S::Helix) {
+                parts.push(tr("Helical entry").into());
+            }
+            if p.ramp && shows(S::Ramp) && opkind::why_off(p.kind, S::Ramp, p).is_none() {
+                parts.push(tr("Ramp in").into());
+            }
+            if shows(S::TabLayout) {
+                let count = p.tab_pts.as_ref().map_or_else(
+                    || p.tab_n.unwrap_or(super::dflt(p.kind, S::TabCount)) as usize,
+                    |tabs| tabs.len() + ctx.held_tabs,
+                );
+                parts.push(tr_n(count as u64, "{n} tab", "{n} tabs"));
+            }
+        }
+        Section::Machine => {
+            if p.air {
+                parts.push(tr("Air cut").into());
+            }
+            if p.pause.is_some() {
+                parts.push(tr("Pause afterwards").into());
+            }
+        }
+    }
+    if parts.is_empty() {
+        tr("None").into()
+    } else {
+        parts.join(" · ")
+    }
 }

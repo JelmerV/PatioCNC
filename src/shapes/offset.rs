@@ -122,9 +122,10 @@ fn min_miter_angle() -> f64 {
 /// - sharp: the mitre wedge built on the curve's exact tangents, added outward, taken away inward (an offset is the union
 ///   of its edges' strips and its corners' joins, so the wedge belongs to it whatever else is near);
 /// - bevel: the round join beyond the bevel's exact chord (the cap) is cut away and the cap keeps only what the bevelled
-///   offset holds there: outward, the shape itself and the strips of its segments; inward, the shape less those strips.
-///   A strip is the band swept by a segment's exact normals (two-sided, so a self-crossing curve needs no winding), so
-///   another part of the shape that reaches the cap keeps its offset and the corner's own join is the exact chord. The
+///   offset holds there: outward, the shape itself, the strips of its segments and the joins of its other corners;
+///   inward, the shape less those. A strip is the band swept by a segment's exact normals (outward on the shape's
+///   outside, read at each segment; inward on both sides), so another part of the shape that reaches the cap keeps its
+///   offset and the corner's own join is the exact chord. The
 ///   kernel's bevelled offset of the derived points is not used: its chord follows the derived chords' normals and,
 ///   beside an arc or a cubic, missed the exact chord and left a sliver shape of its own (#266 review).
 fn curve_corners(
@@ -140,7 +141,7 @@ fn curve_corners(
     if corners.is_empty() || !delta.is_finite() || delta == 0.0 {
         return round;
     }
-    let (mut wedges, mut beyond) = (vec![], vec![]);
+    let (mut wedges, mut beyond, mut triangles) = (vec![], vec![], vec![]);
     for k in corners {
         // a turn towards the offset gets a join; one away from it is covered by the strips either side
         if k.turn * delta <= 0.0 {
@@ -166,6 +167,17 @@ fn curve_corners(
             wedges.push(z);
         } else {
             beyond.push(z);
+            // the bevel's own triangle: short of its own chord, but it may reach another corner's cap
+            let t = [k.v, at(k.v, k.n_in, delta), at(k.v, k.n_out, delta)];
+            let t: Path = t
+                .iter()
+                .map(|p| [p[0].round() as i64, p[1].round() as i64])
+                .collect();
+            triangles.push(if crate::clip::area(&t) < 0.0 {
+                t.into_iter().rev().collect()
+            } else {
+                t
+            });
         }
     }
     let mut out = round;
@@ -178,8 +190,9 @@ fn curve_corners(
         out = boolean(kind, &out, &wedges);
     }
     if !beyond.is_empty() {
-        let mut q = strips(c, delta, tol, &beyond);
+        let mut q = strips(c, region, delta, tol, &beyond);
         q.extend(wedges);
+        q.extend(triangles);
         let there = if delta > 0.0 {
             boolean(
                 BoolKind::Intersect,
@@ -341,9 +354,13 @@ fn bevel_cap(k: &Corner, delta: f64, phi: f64) -> Vec<[f64; 2]> {
 }
 
 /// The strips of `c`'s segments that reach any of `caps`: for each pair of neighbouring points along a segment, the
-/// quadrilateral swept by its exact normals scaled by the signed `delta`, on both sides (integer units). Points are close
-/// enough that the band's outer edge is within `tol` of the true offset curve.
-fn strips(c: &Contour, delta: f64, tol: f64, caps: &[Path]) -> Vec<Path> {
+/// quadrilateral swept by its exact normals over the distance `|delta|` (integer units). Outward only the side away from
+/// `region` (read beside the segment's middle): the inner side could leave the shape through a thin part and add what is
+/// only the round join's; inward both sides, the outer one lying outside the shape. Points are close enough that the
+/// band's outer edge is within `tol` of the true offset curve (half for the source curve's chords, half for the turn of
+/// the normals).
+fn strips(c: &Contour, region: &[Path], delta: f64, tol: f64, caps: &[Path]) -> Vec<Path> {
+    let tol = tol / 2.0;
     let boxes: Vec<[f64; 4]> = caps
         .iter()
         .map(|z| bbox(z.iter().map(|p| [p[0] as f64, p[1] as f64])))
@@ -365,7 +382,8 @@ fn strips(c: &Contour, delta: f64, tol: f64, caps: &[Path]) -> Vec<Path> {
             crate::curve::Seg::Arc { to, bulge } => {
                 let sweep = 4.0 * bulge.atan();
                 let chord = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
-                let r = chord / (2.0 * (sweep.abs() / 2.0).sin()).max(1e-12);
+                // the offset edge's radius, the larger of the two arcs the chords stand for
+                let r = chord / (2.0 * (sweep.abs() / 2.0).sin()).max(1e-12) + d / S;
                 let sag = 2.0 * (1.0 - (tol_mm / r).min(1.0)).acos();
                 ((sweep.abs() / sag.max(1e-6)).max(sweep.abs() / max_turn)).ceil() as usize
             }
@@ -398,6 +416,31 @@ fn strips(c: &Contour, delta: f64, tol: f64, caps: &[Path]) -> Vec<Path> {
                 Some(([p[0] * S, p[1] * S], c.tangent(i, t)))
             })
             .collect();
+        let sides: &[f64] = if delta > 0.0 {
+            let mid = samples.get(samples.len() / 2);
+            let k = samples.len() / 2;
+            let (p, u) = match (mid, k.checked_sub(1).and_then(|j| samples.get(j))) {
+                // the middle of the middle chord, and the chord's left normal
+                (Some(&(b, _)), Some(&(a, _))) => (
+                    [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0],
+                    [b[0] - a[0], b[1] - a[1]],
+                ),
+                _ => continue,
+            };
+            let l = u[0].hypot(u[1]);
+            if l == 0.0 {
+                continue;
+            }
+            let probe = [p[0] - u[1] / l * PROBE, p[1] + u[0] / l * PROBE];
+            // the shape on the left: its outside, and the outward strip, on the right (side 1)
+            if even_odd_contains(region, probe) {
+                &[1.0]
+            } else {
+                &[-1.0]
+            }
+        } else {
+            &[1.0, -1.0]
+        };
         for w in samples.windows(2) {
             let ((a, ta), (b, tb)) = (w[0], w[1]);
             // a cusp has no tangent: the chord's own direction stands in
@@ -409,7 +452,7 @@ fn strips(c: &Contour, delta: f64, tol: f64, caps: &[Path]) -> Vec<Path> {
             let fallback = [chord[0] / cl, chord[1] / cl];
             let (ua, ub) = (ta.unwrap_or(fallback), tb.unwrap_or(fallback));
             let (na, nb) = ([ua[1] * d, -ua[0] * d], [ub[1] * d, -ub[0] * d]);
-            for side in [1.0, -1.0] {
+            for &side in sides {
                 let quad = [
                     a,
                     b,

@@ -226,17 +226,20 @@ The sprint branch took main's #241, #251, #252, #262, #263 and #264 in one merge
     the round offset at `CURVE_EDIT_TOL_MM` with, at each such node turning towards the offset, the mitre wedge built on
     the exact tangents (added outward, taken away inward; cut at four times the distance past a 29° corner and bevelled
     under a 5° turn, as the kernel does for a polyline), or, for a bevel, the round join cut away beyond the exact chord
-    (the cap). The cap keeps what the bevelled offset holds there: outward the shape and its segments' strips (bands
-    swept by the exact normals, both sides), inward the shape less them, so another part of the shape that reaches the
-    cap keeps its offset. Convex or concave is read at each node, so every corner of a self-crossing curve gets its join.
-    Joining every chord of the derived points with a mitre instead missed the round offset by 0.0136 mm on a 2 mm
-    U-turn offset by 10 mm, outside the 0.0107 mm bound above. Two earlier resolutions failed the #266 review:
+    (the cap). The cap keeps what the bevelled offset holds there: outward the shape, its segments' strips (bands
+    swept by the exact normals on the shape's outside) and the bevel triangles of its other corners; inward the shape
+    less the two-sided strips and those triangles. So another part of the shape that reaches the cap keeps its offset.
+    Convex or concave is read at each node, so every corner of a self-crossing curve gets its join. Joining every chord
+    of the derived points with a mitre instead missed the round offset by 0.0136 mm on a 2 mm U-turn offset by 10 mm,
+    outside the 0.0107 mm bound above. Three earlier resolutions failed the #266 reviews:
     - the kernel's bevelled offset of the derived points inside the cap left a sliver shape beside a line-to-arc
       corner, since its chord follows the derived chords' normals;
-    - taking the shape near each corner out before a round offset lost the far side of a narrow slot.
+    - taking the shape near each corner out before a round offset lost the far side of a narrow slot;
+    - strips alone dropped a neighbouring corner's triangle (a comb's teeth, a slot's mouth, a narrow neck inward).
 
-    `offset_corners_beside_an_arc_and_on_a_crossing_curve` covers these, the bow tie and a near-reversal off the
-    grid;
+    `offset_corners_beside_an_arc_and_on_a_crossing_curve` covers these cases, the bow tie and a near-reversal off the
+    grid. `straight_curve_shapes_offset_as_their_polygons_do` checks that random stars and combs of lines offset with
+    bevels and mitres as the kernel offsets the same polygons;
   - the results are polylines named under CVD4 (`ToolPlan::consumed` covers the Remove and Add of copies and both sides),
     and Undo brings the curve back. Polylines keep main's tolerances, so main's Offset results are unchanged.
   - Linked offset's Both side uses the edit tolerance for a curved source, as its two sides did.

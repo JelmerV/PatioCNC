@@ -913,6 +913,53 @@ fn offset_corners_beside_an_arc_and_on_a_crossing_curve() {
     for q in [[0.4, 11.9], [-0.4, 11.9], [0.3, 11.95]] {
         assert!(inside(&out[0], q), "{q:?} lost");
     }
+    // over the slot itself: each mouth corner's bevel triangle reaches into the other one's cap
+    for q in [[0.09, 11.95], [-0.09, 11.95], [0.05, 11.9]] {
+        assert!(inside(&out[0], q), "{q:?} lost");
+    }
+
+    // a comb offset 4 mm: the triangle of one tooth's corner lies in the cap of the next one's
+    let comb = Contour::new([0.0, 0.0])
+        .line([10.0, 0.0])
+        .line([10.0, 5.0])
+        .line([9.8, 5.0])
+        .line([9.8, 1.0])
+        .line([5.2, 1.0])
+        .line([5.2, 5.0])
+        .line([5.0, 5.0])
+        .line([5.0, 1.0])
+        .line([0.0, 1.0])
+        .line([0.0, 0.0])
+        .close()
+        .expect("a comb");
+    let (d, ids) = doc_with(vec![comb]);
+    let out = shapes::offset_loop_with_join(shape(&d, ids[0]), 4.0, OffsetJoin::Bevel);
+    for q in [[6.513, 6.249], [8.487, 6.249]] {
+        assert!(out.iter().any(|r| inside(r, q)), "{q:?} lost");
+    }
+
+    // two blocks joined by a 0.2 mm neck, shrunk 2 mm: the neck's corner triangles stay cut away
+    let neck = Contour::new([0.0, -10.0])
+        .line([10.0, -10.0])
+        .line([10.0, -0.1])
+        .line([20.0, -0.1])
+        .line([20.0, -10.0])
+        .line([30.0, -10.0])
+        .line([30.0, 10.0])
+        .line([20.0, 10.0])
+        .line([20.0, 0.1])
+        .line([10.0, 0.1])
+        .line([10.0, 10.0])
+        .line([0.0, 10.0])
+        .line([0.0, -10.0])
+        .close()
+        .expect("a neck");
+    let (d, ids) = doc_with(vec![neck]);
+    let out = shapes::offset_loop_with_join(shape(&d, ids[0]), -2.0, OffsetJoin::Bevel);
+    assert!(
+        out.iter().all(|r| !inside(r, [8.1, 0.05])),
+        "a spike in the neck"
+    );
 
     // a spike turning about 173° at an apex off the µm grid: read as convex, so the mitre (cut at four times the
     // distance) reaches past the apex
@@ -942,4 +989,108 @@ fn inside(l: &LoopData, q: P) -> bool {
         }
     }
     c
+}
+
+/// On shapes of straight lines the kernel's own bevel and mitre are exact, so a curve shape of lines must offset like the
+/// same polygon does (#266 review): random stars and combs with narrow gaps, in and out, every point of a grid farther than 0.03 mm from both
+/// outlines on the same side of both.
+#[test]
+fn straight_curve_shapes_offset_as_their_polygons_do() {
+    use patiocnc_core::clip::{self, OffsetJoin};
+    let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+    let mut rnd = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let to_pts = |r: &[[i64; 2]]| -> Vec<P> {
+        r.iter()
+            .map(|p| [p[0] as f64 / 1000.0, p[1] as f64 / 1000.0])
+            .collect()
+    };
+    let near = |rings: &[Vec<P>], q: P| {
+        rings
+            .iter()
+            .any(|r| (0..r.len()).any(|i| seg_dist(r[i], r[(i + 1) % r.len()], q) <= 0.03))
+    };
+    let odd = |rings: &[Vec<P>], q: P| {
+        let mut c = false;
+        for r in rings {
+            for i in 0..r.len() {
+                let (a, b) = (r[i], r[(i + 1) % r.len()]);
+                if (a[1] > q[1]) != (b[1] > q[1])
+                    && q[0] < a[0] + (q[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+                {
+                    c = !c;
+                }
+            }
+        }
+        c
+    };
+    for star in 0..24 {
+        let tips: Vec<P> = if star % 2 == 0 {
+            let n = 5 + star % 6;
+            (0..n)
+                .map(|i| {
+                    let a = std::f64::consts::TAU * (i as f64 + 0.3 * rnd()) / n as f64;
+                    let r = 2.0 + 10.0 * rnd();
+                    [r * a.cos(), r * a.sin()]
+                })
+                .collect()
+        } else {
+            // a comb: teeth up from a bar, the gaps between them 0.1 to 0.8 mm, their tops slanted
+            let mut v = vec![[-12.0, -4.0], [12.0, -4.0]];
+            let mut x = 12.0;
+            while x > -10.0 {
+                let w = 0.5 + 3.0 * rnd();
+                let (h0, h1) = (2.0 + 8.0 * rnd(), 2.0 + 8.0 * rnd());
+                v.push([x, h0]);
+                v.push([(x - w).max(-12.0), h1]);
+                x -= w;
+                if x <= -10.0 {
+                    break;
+                }
+                v.push([x, -2.0]);
+                x -= 0.1 + 0.7 * rnd();
+                v.push([x, -2.0]);
+            }
+            v.push([-12.0, 3.0]);
+            v
+        };
+        let mut c = Contour::new(tips[0]);
+        for p in &tips[1..] {
+            c = c.line(*p);
+        }
+        let c = c.line(tips[0]).close().expect("a star");
+        let (d, ids) = doc_with(vec![c]);
+        let l = shape(&d, ids[0]).clone();
+        let path: Vec<[i64; 2]> = l.pts.chunks(2).map(|q| [q[0], q[1]]).collect();
+        let region = clip::simplify_even_odd(&[path]);
+        for dist in [0.5, 2.0, 5.0, -0.5, -1.5] {
+            for join in [OffsetJoin::Bevel, OffsetJoin::Miter] {
+                let ours: Vec<Vec<P>> = shapes::offset_loop_with_join(&l, dist, join)
+                    .iter()
+                    .map(pts)
+                    .collect();
+                let theirs: Vec<Vec<P>> = clip::offset_with_join(&region, dist * 1000.0, 2.0, join)
+                    .iter()
+                    .map(|r| to_pts(r))
+                    .collect();
+                for gx in 0..90 {
+                    for gy in 0..90 {
+                        let q = [-18.0 + 0.4 * gx as f64, -18.0 + 0.4 * gy as f64];
+                        if near(&ours, q) || near(&theirs, q) {
+                            continue;
+                        }
+                        assert_eq!(
+                            odd(&ours, q),
+                            odd(&theirs, q),
+                            "star {star}, {join:?} {dist}: {q:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

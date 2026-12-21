@@ -59,7 +59,12 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             })
         });
     }
-    if ctx.egui_wants_keyboard_input() || crate::widgets::numeric_escape(ctx) {
+    // egui releases focus at the start of Escape's frame. A menu still owns
+    // that key until its contents are drawn, including a row's command menu.
+    if ctx.egui_wants_keyboard_input()
+        || crate::widgets::numeric_escape(ctx)
+        || (ctx.input(|i| i.key_pressed(Key::Escape)) && crate::widgets::any_popup_open(ctx))
+    {
         return;
     }
     // the shortcuts of the action list (`app::actions`, run by `App::action_keyboard`) are taken before this; what is left here

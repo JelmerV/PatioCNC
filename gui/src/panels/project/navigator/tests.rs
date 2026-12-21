@@ -376,7 +376,13 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
     tab_to(&mut list, menu, true);
     key(&mut list, Key::Enter, Modifiers::NONE);
     assert!(crate::widgets::any_popup_open(&list.ctx));
+    let selected = list.app.doc.selection().clone();
+    assert!(!selected.is_empty());
+    let duplicate = id_of(&list, egui::Id::unique("test_operation_duplicate"));
+    tab_to(&mut list, duplicate, false);
     key(&mut list, Key::Escape, Modifiers::NONE);
+    assert_eq!(list.app.doc.selection(), &selected);
+    assert_eq!(list.app.ui.op_sel, [ids[1]].into_iter().collect());
     assert!(!crate::widgets::any_popup_open(&list.ctx));
     assert_eq!(list.app.doc.data().act, Some(ids[1]));
     tab_to(&mut list, menu, false);

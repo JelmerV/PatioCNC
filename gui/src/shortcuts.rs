@@ -115,7 +115,7 @@ fn right() -> Vec<Section> {
 
 /// One key combination as a row of small keycaps.
 fn keys(ui: &mut Ui, combo: &str) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         for (i, part) in combo.split('+').enumerate() {
             if i > 0 {
@@ -155,17 +155,14 @@ fn column(ui: &mut Ui, sections: &[Section], id: &str, kw: f32) {
         }
         ui.strong(title);
         ui.add_space(2.0);
-        egui::Grid::new((id, si))
-            .num_columns(2)
-            .spacing([14.0, 5.0])
-            .show(ui, |ui| {
-                for (k, d) in rows.iter() {
-                    // the keycaps share a fixed-width cell so the descriptions line up across sections
+        ui.push_id((id, si), |ui| {
+            for (k, d) in rows {
+                ui.horizontal_top(|ui| {
                     ui.allocate_ui_with_layout(
                         egui::vec2(kw, 22.0),
-                        egui::Layout::left_to_right(egui::Align::Center),
+                        egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
                         |ui| {
-                            ui.set_min_size(egui::vec2(kw, 22.0));
+                            ui.set_width(kw);
                             for (i, alt) in k.split(" / ").enumerate() {
                                 if i > 0 {
                                     ui.weak("/");
@@ -174,10 +171,10 @@ fn column(ui: &mut Ui, sections: &[Section], id: &str, kw: f32) {
                             }
                         },
                     );
-                    ui.label(d);
-                    ui.end_row();
-                }
-            });
+                    ui.add(egui::Label::new(d).wrap());
+                });
+            }
+        });
     }
 }
 
@@ -205,23 +202,22 @@ pub fn window(ctx: &egui::Context, open: &mut bool) {
                 if crate::csd::dialog_header(ui, tr("Keyboard shortcuts"), true) {
                     close = true;
                 }
+                let scale = crate::theme::text_scale(ctx);
+                let width = (ctx.content_rect().width() - 80.).min(940. * scale);
+                ui.set_width(width);
                 egui::ScrollArea::vertical()
                     .max_height((ctx.content_rect().height() - 140.0).max(200.0))
                     .auto_shrink([true, true])
                     .show_following(ui, |ui| {
-                        ui.horizontal_top(|ui| {
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(370.0, 0.0),
-                                egui::Layout::top_down(egui::Align::LEFT),
-                                |ui| column(ui, &left(), "sc_l", 160.0),
-                            );
-                            ui.add_space(24.0);
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(450.0, 0.0),
-                                egui::Layout::top_down(egui::Align::LEFT),
-                                |ui| column(ui, &right(), "sc_r", 185.0),
-                            );
-                        });
+                        if width < 900. * scale {
+                            column(ui, &left(), "sc_l", 185. * scale);
+                            column(ui, &right(), "sc_r", 185. * scale);
+                        } else {
+                            ui.columns(2, |cols| {
+                                column(&mut cols[0], &left(), "sc_l", 160. * scale);
+                                column(&mut cols[1], &right(), "sc_r", 185. * scale);
+                            });
+                        }
                     });
                 ui.add_space(6.0);
             }),
@@ -234,6 +230,39 @@ pub fn window(ctx: &egui::Context, open: &mut bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcut_descriptions_stay_inside_the_window() {
+        for (width, scale) in [(680., 1.5), (1354., 1.)] {
+            let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE * scale);
+            let mut open = true;
+            let mut seen = false;
+            for _ in 0..5 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 640.),
+                    )),
+                    ..Default::default()
+                };
+                let out = crate::headless::run_ui(&ctx, input, |_| window(&ctx, &mut open));
+                seen = false;
+                for shape in out.shapes {
+                    if let egui::Shape::Text(t) = shape.shape {
+                        if t.galley.text() == tr("Select / move") {
+                            seen = true;
+                        }
+                        assert!(
+                            t.pos.x >= 0. && t.pos.x + t.galley.size().x <= width,
+                            "{}",
+                            t.galley.text()
+                        );
+                    }
+                }
+            }
+            assert!(seen);
+        }
+    }
 
     #[test]
     fn every_action_with_a_key_is_in_the_window() {

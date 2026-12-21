@@ -132,6 +132,7 @@ impl App {
             .is_some()
         {
             job.request_focus();
+            ui.ctx().request_repaint();
         }
         if job.clicked() {
             self.run_action(ui.ctx(), ActionId::Stock);

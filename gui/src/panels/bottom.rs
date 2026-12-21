@@ -2,7 +2,6 @@
 use super::*;
 use patiocnc_core::i18n::tr;
 
-/// Modal-style prompt shown when an action would discard unsaved changes.
 /// The bar under the view: its toggles follow the step (`Export`: 3D playback; `Operations`: the `2D + 3D` split, the drawing's
 /// options and playback beside it; `Design`: the drawing's options).
 pub fn tool_bar(
@@ -69,9 +68,14 @@ pub fn tool_bar(
         // view toggles on the right (right-to-left, so listed in reverse)
         let h = ui.spacing().interact_size.y;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            guides_menu(ui, canvas);
-            crate::widgets::check(ui, &mut canvas.overlays.rapids, tr("Rapids"));
-            crate::widgets::check(ui, &mut canvas.overlays.toolpath, tr("Toolpaths"));
+            let sp = ui.spacing();
+            let needed = guides_size(ui).x + tw(ui, tr("Rapids")) + tw(ui, tr("Toolpaths"))
+                + 2. * (sp.icon_width + sp.icon_spacing + sp.item_spacing.x);
+            let compact = ui.available_width() < needed;
+            guides_menu(ui, canvas, compact);
+            if !compact {
+                path_toggles(ui, canvas);
+            }
             if split && !two_rows {
                 crate::view3d::speed_box(ui, &mut chrome.v3, 64.0);
                 let w = ui.available_width().max(0.0);
@@ -144,12 +148,33 @@ fn bar_two_rows(ui: &Ui) -> bool {
     ui.available_width() - left - right - 2.0 * gap < 300.0
 }
 
-pub(super) fn guides_menu(ui: &mut Ui, canvas: &mut crate::app::CanvasState) {
-    dropup(ui, "guides_menu", tr("Guides"), |ui| {
+fn path_toggles(ui: &mut Ui, canvas: &mut crate::app::CanvasState) {
+    crate::widgets::check(ui, &mut canvas.overlays.rapids, tr("Rapids"));
+    crate::widgets::check(ui, &mut canvas.overlays.toolpath, tr("Toolpaths"));
+}
+
+// Keep the canvas height stable when translations or a resized inspector leave little room.
+fn guides_menu(ui: &mut Ui, canvas: &mut crate::app::CanvasState, compact: bool) {
+    let label = if ui.available_width() < guides_size(ui).x {
+        "…"
+    } else {
+        tr("Guides")
+    };
+    dropup(ui, "guides_menu", label, |ui| {
         ui.set_width(checks_width(
             ui,
-            &[tr("Rulers"), tr("Axes"), tr("Machine area")],
+            &[
+                tr("Rulers"),
+                tr("Axes"),
+                tr("Machine area"),
+                tr("Rapids"),
+                tr("Toolpaths"),
+            ],
         )); // a set width: a separator would otherwise stretch the menu across the screen
+        if compact {
+            path_toggles(ui, canvas);
+            ui.separator();
+        }
         crate::widgets::check(ui, &mut canvas.overlays.rulers, tr("Rulers")).on_hover_text(tr("Rulers in mm along the top and left of the drawing area; they mark the pointer and the selection"));
         crate::widgets::check(ui, &mut canvas.overlays.axes, tr("Axes")).on_hover_text(tr(
             "Graduated X and Y axes along the stock's lower and left edges",
@@ -277,12 +302,13 @@ mod bar_tests {
     use eframe::egui;
 
     /// The texts of the bottom bars (the tool bar and the status bar) of a window `w` wide: none runs into another.
-    fn overlaps(step: Step, split: bool, w: f32) -> Vec<String> {
+    fn overlaps(step: Step, split: bool, w: f32, scale: f32) -> Vec<String> {
         let mut a = App::new(None);
         a.open(&format!(
             "{}/../tests/data/two_ops_toolchange.project.json",
             env!("CARGO_MANIFEST_DIR")
         ));
+        a.ui.theme.size = crate::theme::DEFAULT_FONT_SIZE * scale;
         a.ui.step = step;
         a.ui.ops_split = split;
         let ctx = egui::Context::default();
@@ -347,10 +373,10 @@ mod bar_tests {
     #[test]
     fn the_bottom_bars_fit_in_every_step() {
         let mut bad = vec![];
-        for w in [1354.0, 1920.0] {
+        for (w, scale) in [(680., 1.5), (960., 1.25), (1354., 1.), (1920., 1.)] {
             for step in patiocnc_core::workflow::STEPS {
                 for split in [false, true] {
-                    bad.extend(overlaps(step, split, w));
+                    bad.extend(overlaps(step, split, w, scale));
                 }
             }
         }

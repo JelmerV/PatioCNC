@@ -17,7 +17,8 @@ pub fn handle(ui: &Ui, rect: Rect, id: OperationId) {
         .interact(
             rect,
             ui.scope_id().with(("operation_grip", id)),
-            egui::Sense::drag(),
+            // The row owns Alt+arrows. A pointer-only grip is a dead Tab stop.
+            egui::Sense::drag() - egui::Sense::focusable_noninteractive(),
         )
         .on_hover_cursor(egui::CursorIcon::Grab)
         .on_hover_text(patiocnc_core::i18n::tr("Drag to reorder operation"));

@@ -144,6 +144,36 @@ fn an_uneven_block_scale_and_an_ellipse_become_cubics_within_the_tolerance() {
     );
 }
 
+/// A circle in a block turned 45° inside a block stretched 2 × 1 (#268 review): the columns of the transform are equal but
+/// not perpendicular, so it is the 40 × 20 mm ellipse, never a circle, with curves kept or not.
+#[test]
+fn a_circle_under_a_nested_shear_is_an_ellipse() {
+    let text = "0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\nC\n10\n0\n20\n0\n0\nCIRCLE\n8\n0\n10\n0\n20\n0\n40\n10\n0\nENDBLK\n\
+         0\nBLOCK\n2\nO\n10\n0\n20\n0\n0\nINSERT\n8\n0\n2\nC\n10\n0\n20\n0\n50\n45\n0\nENDBLK\n0\nENDSEC\n\
+         0\nSECTION\n2\nENTITIES\n0\nINSERT\n8\n0\n2\nO\n10\n0\n20\n0\n41\n2\n42\n1\n0\nENDSEC\n0\nEOF\n";
+    for keep in [true, false] {
+        let r = import_with(text.as_bytes(), keep).expect("imports");
+        assert_eq!(r.loops.len(), 1, "{keep}");
+        let l = &r.loops[0];
+        assert!(l.cr.is_none(), "{keep}: not a circle mark");
+        assert!(
+            (r.width_mm - 40.0).abs() < 0.05 && (r.height_mm - 20.0).abs() < 0.05,
+            "{keep}: {} x {}",
+            r.width_mm,
+            r.height_mm
+        );
+        if keep {
+            let n = l.native().expect("curve");
+            assert!(n.contour().circle().is_none());
+            let ce = n.error_bound().expect("approximated");
+            for k in 0..72 {
+                let t = std::f64::consts::TAU * k as f64 / 72.0;
+                assert!(off(l, [20.0 * t.cos(), 10.0 * t.sin()]) <= DERIVED + ce);
+            }
+        }
+    }
+}
+
 fn spline(degree: usize, knots: &[f64], ctrl: &[P], weights: &[f64]) -> String {
     let mut s = format!(
         "0\nSPLINE\n8\n0\n70\n{}\n71\n{degree}\n",

@@ -417,10 +417,13 @@ fn entities(
             "CIRCLE" => {
                 if let (Some(c), Some(r)) = (pt("10", "20"), e.f(40)) {
                     let c2 = mm.ap(c);
-                    // a uniform similarity keeps it a circle; anything else becomes a polygon
+                    // a similarity (equal, perpendicular columns) keeps it a circle; anything else, a nested
+                    // insert's shear included, becomes a polygon
                     let sx = (mm.0[0].powi(2) + mm.0[1].powi(2)).sqrt();
                     let sy = (mm.0[2].powi(2) + mm.0[3].powi(2)).sqrt();
-                    if (sx - sy).abs() < 1e-9 * sx.max(1e-12) {
+                    let skew = (mm.0[0] * mm.0[2] + mm.0[1] * mm.0[3]).abs();
+                    if (sx - sy).abs() < 1e-9 * sx.max(1e-12) && skew < 1e-9 * (sx * sy).max(1e-12)
+                    {
                         out.push(Item::Circle(c2, r * sx));
                     } else {
                         let mut v = Vec::new();

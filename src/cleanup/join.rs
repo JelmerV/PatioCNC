@@ -167,20 +167,22 @@ pub(super) fn join(
 fn curve(out: &[Option<LoopData>], l: &LoopData, c: &Chain, close: bool) -> Option<LoopData> {
     let mut ce = 0.0f64;
     let mut exact = true;
-    let mut b = Builder::default();
-    for &(j, rev) in &c.links {
-        let n = out[j].as_ref()?.native()?;
-        if let Some(e) = n.error_bound() {
+    for &(j, _) in &c.links {
+        if let Some(e) = out[j].as_ref()?.native()?.error_bound() {
             ce = ce.max(e);
             exact = false;
         }
+    }
+    // the builder starts from the pieces' bound and adds any sub-µm move of a joint's start to it
+    let mut b = Builder::with_bound(ce);
+    for &(j, rev) in &c.links {
+        let n = out[j].as_ref()?.native()?;
         if rev {
             b.extend(&n.contour().reversed().0);
         } else {
             b.extend(n.contour());
         }
     }
-    b.ce = ce;
     let (k, ce) = b.finish(close).ok()?;
     let mut r = l.clone();
     let bound = if exact && ce == 0.0 { None } else { Some(ce) };

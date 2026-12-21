@@ -189,3 +189,18 @@ fn simplify_still_leaves_curves_alone() {
     assert_eq!(n, 0);
     assert_eq!(contour(&l[0]), &slot());
 }
+
+/// A joint whose ends miss by less than a micrometre (#268 review): the next start moves onto the last end, and that move
+/// stays in the joined curve's bound instead of being overwritten by the pieces' (here none).
+#[test]
+fn a_sub_micrometre_joint_move_stays_in_the_bound() {
+    let pieces = vec![
+        Contour::new([0.0, 0.0]).arc([20.0, 0.0], 1.0),
+        Contour::new([20.0, 0.0000008]).arc([0.0, 0.0], 1.0),
+    ];
+    let l: Vec<LoopData> = pieces.into_iter().map(|c| curve(c, None)).collect();
+    let (r, _, rep) = clean(&l, None, join(0.05));
+    assert_eq!(r.len(), 1, "{rep:?}");
+    let ce = r[0].native().and_then(|n| n.error_bound());
+    assert!(matches!(ce, Some(e) if e > 0.0 && e < 1e-5), "{ce:?}");
+}

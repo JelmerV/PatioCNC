@@ -21,11 +21,18 @@ pub enum Artifact {
     Model { mesh: Mesh, y_up: bool },
 }
 /// Choices that change how a file is read.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
-    /// Keep a drawing's curves as native contours instead of polylines (CV2b/CV2c). Off by default: the curve-keeping
-    /// import is an advanced, opt-in setting until CV4b's accuracy and regression review.
+    /// Keep a drawing's curves as native contours instead of polylines (CV2b/CV2c). On by default since CV4b's accuracy
+    /// and regression review and Clean up joining curves (the maintainer's decisions of 19 and 21 December 2026); the
+    /// app's Preferences can turn it off, and `false` reads a file exactly as before the curve-keeping import.
     pub keep_curves: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { keep_curves: true }
+    }
 }
 
 pub struct Importer {

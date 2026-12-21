@@ -1,6 +1,6 @@
 //! SVG import. Parsing, style/units/transform resolution and text-to-outline conversion are done
 //! by `usvg`; this module flattens the resulting paths into polylines (loops) in millimetres. The curve-keeping import
-//! (opt-in until CV4b) also gives each path its native contour: see [`native`].
+//! (the app's default since CV4b, through `imports::Options`) also gives each path its native contour: see [`native`].
 //!
 //! The result uses the SVG page as the coordinate frame with the origin at its lower-left corner
 //! (Y up, like the editor); the caller decides where to place it.
@@ -33,6 +33,8 @@ pub struct Imported {
     pub warnings: Vec<String>,
 }
 
+/// The SVG import as before the curve-keeping import: every path becomes polylines. The app's import goes through
+/// [`crate::imports`], whose options keep curves by default.
 pub fn import(data: &[u8]) -> Result<Imported, String> {
     import_with(data, false)
 }
@@ -352,7 +354,7 @@ fn add_path(path: &usvg::tiny_skia_path::Path, ctx: &mut Ctx) -> Vec<Option<usiz
 }
 
 /// Give the loops `path` became their native contours, when the curve-keeping import is on. A circle that became a
-/// circle of the app keeps that (native shapes carry no circle hint until CV2d).
+/// circle of the app becomes the exact circle when usvg's cubics are its arcs again, and stays the app's circle otherwise.
 fn keep_curves(path: &usvg::Path, flushes: &[Option<usize>], ctx: &mut Ctx) {
     let Some(k) = ctx.keep.as_mut() else {
         return;
@@ -372,16 +374,22 @@ fn keep_curves(path: &usvg::Path, flushes: &[Option<usize>], ctx: &mut Ctx) {
         let Some(l) = f.and_then(|i| ctx.loops.get_mut(i)) else {
             continue;
         };
-        if l.cr.is_some() {
-            continue;
-        }
         let closed = l.closed();
-        let kept = native::finish(s, closed, &to)
-            .map_err(|_| ())
-            .and_then(|(c, ce, approx)| {
-                l.set_native(c, (ce > 0.0).then_some(ce)).map_err(|_| ())?;
-                Ok(approx)
-            });
+        let read = native::finish(s, closed);
+        // a round outline the polyline walk made a circle of the app becomes the exact circle when its arcs are one
+        // (native curves CV4b), as the Circle tool draws it; otherwise it stays that circle, which Bore and Drill know
+        let read = match (l.cr.is_some(), read) {
+            (false, r) => r,
+            (true, Ok((c, ce, approx))) => match native::as_circle(&c) {
+                Some((k, off)) => Ok((k, ce + off, approx + off)),
+                None => continue,
+            },
+            (true, Err(_)) => continue,
+        };
+        let kept = read.map_err(|_| ()).and_then(|(c, ce, approx)| {
+            l.set_native(c, (ce > 0.0).then_some(ce)).map_err(|_| ())?;
+            Ok(approx)
+        });
         match kept {
             Ok(approx) => {
                 k.total += l.native().map_or(0, |n| n.cost());

@@ -168,7 +168,7 @@ reason. Tests in `tests/curve_tools.rs` unless named otherwise.
 | Offset of other curves: sharp or bevelled corners, both sides, copies (main's #263) | (b), named when it replaces or splits a shape | round along the curve, as above; the asked join only at the curve's corners | `offset_corner_styles_on_a_curve_make_named_polylines` |
 | Combine shapes | (b) | ≤ the derived points' 0.0057 mm of the exact result | `combine_names_the_curves_it_makes_a_polyline_of` |
 | Fillet and chamfer, dogbone | (b); a circle has no corner: (c) | fillet arcs within 0.00215 mm, other points on the curve | `corners_round_a_curve_into_a_named_polyline` |
-| Clean up: Simplify, Join, points | (a) left as drawn | – | `clean_up_leaves_curves_as_drawn` |
+| Clean up: Simplify, Join, points | (a) left as drawn (Join since CV4b: curves with curves (a), exact; with a polyline (b), named) | – | `clean_up_simplify_leaves_curves_as_drawn`; CV4b `tests/curve_cleanup.rs` |
 | Trim | (b) the pieces | the derived points | `trim_makes_named_polyline_pieces` |
 | Extend | (a) along the exact tangent | exact | `extend_keeps_a_curve` |
 | Point edits on the outline (`shapes::move_points`) | (b) | the derived points | `a_point_edit_names_the_curve_it_converts` |
@@ -260,7 +260,10 @@ The sprint branch took main's #241, #251, #252, #262, #263 and #264 in one merge
   curve at a crossing and filleting between lines and arcs could keep the curve, with more code in `curve::ops`. CV4b or
   later, if users ask.
 - **Clean up leaves curve shapes alone,** Join too: an open curve whose end meets a polyline's end is not joined into one
-  shape. Joining a curve to a curve, or to a polyline as a curve, would keep them; not built.
+  shape. Joining a curve to a curve, or to a polyline as a curve, would keep them; not built. *Revisited in CV4b (the maintainer, 21 December
+  2026): Join takes curve shapes. Curves joined to curves stay one exact curve (gaps bridged by a line), a curve joined to a
+  polyline becomes part of the polyline, named, with Undo; Simplify still leaves curves alone (`cleanup::join`,
+  `tests/curve_cleanup.rs`).*
 - **The edit tolerance is fixed** at the default accuracy's shares (0.00215 mm). A project with a finer job accuracy gets
   design edits at the default's; the operation's kernel follows the job.
 - **The linked offset of a circle** is a polyline within the share, not the exact circle the Offset tool now makes; a

@@ -32,7 +32,8 @@ keeps its polylines and is named.
   is a millimetre the bound is 0.2 mm. That is what usvg's reading costs, and the polylines carry the same error. A
   better bound needs the ellipse itself from the source and is left to CV4b's review.
 - **Circles:** a round outline stays the circle of the app it already was (Bore and Drill know it). Native shapes carry
-  no circle hint until CV2d.
+  no circle hint until CV2d. *(CV4b: when its cubics snap back to arcs of one circle, it becomes the exact circle of two
+  half arcs, `Contour::circle_of`, which Bore and Drill know too; its bound adds how far those arcs are from it.)*
 - **Which source:** `Sources::scan` reads the file once more with roxmltree. A path whose id names exactly one shape
   element (`path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`; usvg keeps the id, and Inkscape names
   every element) is judged by that element's own arcs and cubics. Any other path is judged by the whole file. A
@@ -43,6 +44,20 @@ keeps its polylines and is named.
   or not the source has cubics of its own; so a file with arcs, read without usable ids, gives every such cubic that
   tolerance. That is conservative and can be large (0.2 mm per millimetre user unit). (Wording corrected in CV4b, from
   the #245 review, which read the earlier "arcs and its own cubics" as narrower than the code.)
+- **CV4b, the bound of a cubic that stays a cubic.** The reader's tolerance above is gone. Every piece kurbo makes is
+  the image, under an affine map, of a unit circular arc's standard cubic of at most a quarter turn, and such a cubic
+  satisfies `d0 + d1 = μ·chord` (arms `d0 = c1 − p0`, `d1 = p3 − c2`) with `μ = 2/3·(1 − tan²(φ/4))` between 0.5523 and
+  2/3 (`svg::native::piece_of_ellipse`). A cubic that fails this test beyond what f32 rounding allows cannot be usvg's:
+  it is the file's own and keeps only its rounding. One that passes is within `σ(A)` times the unit arc's bound
+  (`arc_cubic_rel_err`, twice the exact) of the ellipse it may stand for, with φ read at the low end of what rounding
+  allows and σ raised by what rounding adds; never more than the reader's tolerance. A quadratic raised to a cubic passes
+  with φ = 0, so its bound is its rounding. A chord too short to test (under about 32 times the rounding) gets the size
+  of the region a piece and its arc share. This is exact in what it claims: the test is necessary for every usvg piece,
+  so no ellipse piece escapes it; the bound of a passing cubic is the honest one when the file did mean an ellipse, and
+  an overstatement only when a cubic of the file's own happens to have that form. `tests/data/sample.svg` (a heart,
+  text, a circle and a rounded square, no ids) now imports with every bound at most 0.004973 mm (the circle of radius
+  8: its arc snap, 0.00436, and the rounding allowance), under the source share; an ellipse of radii 30 and 10 mm gets
+  0.0164 mm, its pieces' real distance, where it had 0.2.
 
 ## The bound
 

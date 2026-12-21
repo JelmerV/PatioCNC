@@ -1,5 +1,5 @@
-//! CV2b: DXF entities as native contours, for the curve-keeping import (opt-in until CV4b). Lines, arcs, polyline bulges
-//! and non-rational splines up to degree 3 are kept exactly (a spline span is its Bézier form, a quadratic raised to a
+//! CV2b: DXF entities as native contours, for the curve-keeping import (the app's default since CV4b). Lines, arcs,
+//! polyline bulges and non-rational splines up to degree 3 are kept exactly (a spline span is its Bézier form, a quadratic raised to a
 //! cubic). An ellipse, and an arc under a non-uniform block scale, become cubics within
 //! [`TRANSFORM_TOL_MM`](crate::model::native::TRANSFORM_TOL_MM), and the error is the shape's bound `ce`. What cannot
 //! be kept exactly (a rational or higher-degree spline, a spline given only by fit points, bad knots) keeps the legacy

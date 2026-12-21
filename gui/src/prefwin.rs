@@ -157,6 +157,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.label(egui::RichText::new(tr("Decimals and fractions only change how values are shown: what you type is kept in full.")).weak());
             ui.label(egui::RichText::new(tr("The G-code units are set by the machine, not here.")).weak());
             ui.add_space(8.0);
+            section(ui, tr("Drawing import"));
+            let mut keep = crate::prefs::keep_curves(&app.ui.prefs);
+            if crate::widgets::check(ui, &mut keep, tr("Keep curves of SVG and DXF drawings")).tip(tr("Lines, arcs and curves of an imported drawing become curve shapes: their nodes can be edited, and operations cut them within the job accuracy. Off, they become polylines as in earlier versions.")).changed() {
+                app.ui.prefs.import_curves = Some(keep);
+            }
+            ui.weak(tr("Only for drawings imported from now on: shapes already in a project stay as they are."));
+            ui.add_space(8.0);
             section(ui, tr("Recovery"));
             let mut autosave=app.ui.prefs.autosave_enabled.unwrap_or(true);
             if crate::widgets::check(ui,&mut autosave,tr("Save recovery copies automatically")).changed(){app.ui.prefs.autosave_enabled=Some(autosave);}

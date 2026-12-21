@@ -3,8 +3,8 @@
 //! ([`ToolContext::points`]) a fillet or chamfer touches only the picked points. A rectangle keeps being a rectangle under a
 //! fillet: only its corner radius changes. A placed text whose letters change becomes plain outlines.
 use super::{
-    reshape_refusal, AfterSelect, Finish, PlanEdit, Planned, Points, Scope, ToolContext,
-    ToolDescriptor, ToolId, ToolNote, Typed, TypedTool, Unavailable,
+    reshape_refusal, Finish, PlanEdit, Planned, Points, Scope, ToolContext, ToolDescriptor, ToolId,
+    ToolNote, Typed, TypedTool, Unavailable,
 };
 use crate::i18n::{n_, tr, tr_f, tr_n};
 use crate::ids;
@@ -611,7 +611,7 @@ pub fn dogbones(ctx: &ToolContext, dia: f64, cut: Cut, relief: Relief, undercut:
         edits,
         notes,
         label: Some(n_("Dog-bone corners")),
-        select: AfterSelect::Results,
+        ..Planned::results(vec![], vec![])
     }
 }
 

@@ -45,14 +45,17 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, out: &mut Vec<Intent>) {
         .custom("zm", tr("Z zero"), combo_width(ui, ZMODES), |ui, w| {
             combo(ui, "stock_z", w, &mut stock.zm, ZMODES)
         })
+        .narrows()
         .tip(tr("Where Z0 is measured from"));
     if height {
         rows = rows.number("zh", "Z0", len(0., 1000.), &mut stock.zh);
     }
     let result=rows
         .custom("cut",tr("Material"),combo_width(ui,&materials),|ui,w|combo(ui,"stock_cut",w,&mut stock.cut,&materials))
+        .narrows()
         .tip(tr("What you are cutting. An operation's Suggest button uses it to fill in spindle speed, feeds, stepover and depth per pass. The stock's look changes to match; change Appearance afterwards if you like"))
         .custom("look",tr("Appearance"),combo_width(ui,MATERIALS),|ui,w|combo(ui,"stock_mat",w,&mut stock.mat,MATERIALS))
+        .narrows()
         .tip(tr("How the stock looks in the drawing and the 3D preview"))
         .show(ui);
     if result.changed("cut") {

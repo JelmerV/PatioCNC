@@ -18,30 +18,30 @@ use patiocnc_core::opkind::OpKind;
 use patiocnc_core::{generate, ids, machines, post, shapes, Units};
 use std::f64::consts::TAU;
 
-type Pt = [f64; 2];
+pub(crate) type Pt = [f64; 2];
 
 /// The V-bit: 90 degrees, sharp, 12 mm across (cuts up to 6 mm deep).
 const ANGLE: f64 = 90.0;
 
 /// A V-bit of the library: its angle (degrees) and its tip sphere's radius (mm, 0 for a sharp bit).
 #[derive(Clone, Copy)]
-struct Bit {
-    angle: f64,
-    tip: f64,
+pub(crate) struct Bit {
+    pub(crate) angle: f64,
+    pub(crate) tip: f64,
 }
 
 /// The oracle's 90° sharp V-bit.
-const SHARP: Bit = Bit {
+pub(crate) const SHARP: Bit = Bit {
     angle: ANGLE,
     tip: 0.0,
 };
-const DIA: f64 = 12.0;
+pub(crate) const DIA: f64 = 12.0;
 
 /// One sample of the tool tip: where, and the radius of the disc its cone cuts at the stock top.
 #[derive(Clone, Copy)]
-struct Disc {
-    p: Pt,
-    r: f64,
+pub(crate) struct Disc {
+    pub(crate) p: Pt,
+    pub(crate) r: f64,
 }
 
 fn cone_r(z: f64, bit: Bit) -> f64 {
@@ -57,11 +57,16 @@ fn cone_r(z: f64, bit: Bit) -> f64 {
 }
 
 /// The V-bit's name, which the program's tool comments carry: any other tool is the flat end mill.
-const VBIT: &str = "V-bit 90";
+pub(crate) const VBIT: &str = "V-bit 90";
 
 /// Every cutting move below the stock top, sampled with its height. After a tool comment naming another tool than the V-bit,
 /// a cut is read as the flat end mill's: a disc of `flat_r`.
 fn decode(gcode: &str, flat_r: f64, bit: Bit) -> Vec<Disc> {
+    decode_sampled(gcode, flat_r, bit, None)
+}
+
+/// [`decode`] with lines sampled at most `step` mm apart (at least 64 times), for long straight walls.
+pub(crate) fn decode_sampled(gcode: &str, flat_r: f64, bit: Bit, step: Option<f64>) -> Vec<Disc> {
     let mut scale = 1.0;
     let (mut p, mut z) = ([0.0_f64; 2], 0.0_f64);
     let mut flat = false;
@@ -106,8 +111,11 @@ fn decode(gcode: &str, flat_r: f64, bit: Bit) -> Vec<Disc> {
         let cuts = z < 0.0 || zn < 0.0;
         match cmd {
             "1" if cuts => {
-                for k in 0..=64 {
-                    let f = k as f64 / 64.0;
+                let n = step.map_or(64, |s| {
+                    ((q[0] - p[0]).hypot(q[1] - p[1]) / s).ceil().max(64.0) as usize
+                });
+                for k in 0..=n {
+                    let f = k as f64 / n as f64;
                     out.push(Disc {
                         p: [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f],
                         r: radius(z + (zn - z) * f),
@@ -242,12 +250,12 @@ fn inside(poly: &[Pt], q: Pt) -> bool {
 }
 
 /// Points bucketed by cell, for nearest-point searches.
-struct Grid<T> {
+pub(crate) struct Grid<T> {
     cell: f64,
     map: std::collections::HashMap<(i64, i64), Vec<T>>,
 }
 
-trait At {
+pub(crate) trait At {
     fn at(&self) -> Pt;
 }
 impl At for Pt {
@@ -262,7 +270,7 @@ impl At for Disc {
 }
 
 impl<T: At + Copy> Grid<T> {
-    fn new(items: Vec<T>, cell: f64) -> Self {
+    pub(crate) fn new(items: Vec<T>, cell: f64) -> Self {
         let mut map: std::collections::HashMap<(i64, i64), Vec<T>> = Default::default();
         for it in items {
             let p = it.at();
@@ -273,7 +281,7 @@ impl<T: At + Copy> Grid<T> {
         Grid { cell, map }
     }
     /// The items within `reach` cells' rings of `q`'s cell, nearest ring first, stopping once `done` is satisfied.
-    fn around(&self, q: Pt, max_ring: i64, mut visit: impl FnMut(&T)) {
+    pub(crate) fn around(&self, q: Pt, max_ring: i64, mut visit: impl FnMut(&T)) {
         let (cx, cy) = (
             (q[0] / self.cell).floor() as i64,
             (q[1] / self.cell).floor() as i64,
@@ -289,7 +297,7 @@ impl<T: At + Copy> Grid<T> {
 }
 
 impl Grid<Pt> {
-    fn nearest(&self, q: Pt) -> f64 {
+    pub(crate) fn nearest(&self, q: Pt) -> f64 {
         // widen until something is found, then one ring more (a nearer point may sit in the next ring)
         for ring in 1..64 {
             let mut best = f64::INFINITY;

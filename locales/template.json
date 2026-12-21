@@ -1687,7 +1687,7 @@
   "Rectangle": "",
   "Rectangle (R, Shift = square, Alt = from centre)": "",
   "Rectangles on the table that the tool must not touch. X and Y are measured from the stock's lower-left corner; Width is the size along X, Length along Y, and Rise is how far the clamp stands above the stock top. The toolpath warnings check them": "",
-  "Rectangles, circles, ellipses and curved shapes are left as they are. Undo restores everything.": "",
+  "Rectangles, circles and ellipses are left as they are, and Simplify leaves curved shapes alone. Curves joined to curves stay curves; a curve joined to a polyline becomes part of it. Undo restores everything.": "",
   "Red rings: nothing meets this end. Amber rings: another end is within the tolerance": "",
   "Redo": "",
   "Redo drawing change (Edit menu: redo anything)": "",

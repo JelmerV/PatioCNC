@@ -520,9 +520,9 @@ fn corners_round_a_curve_into_a_named_polyline() {
     assert_eq!(contour(&d, ids[1]), triangle());
 }
 
-/// Clean up: Simplify and Join leave a curve as it was drawn, even with a polyline's end on its end.
+/// Clean up: Simplify leaves a curve as it was drawn. (Join takes curves since CV4b: `curve_cleanup.rs`.)
 #[test]
-fn clean_up_leaves_curves_as_drawn() {
+fn clean_up_simplify_leaves_curves_as_drawn() {
     let (mut d, ids) = doc_with(vec![path(), slot()]);
     let line = shapes::new_poly(&[[90.0, 80.0], [120.0, 80.0]], false, None).expect("a line");
     commands::add_shapes(&mut d, None, vec![line]).expect("adds");
@@ -531,6 +531,8 @@ fn clean_up_leaves_curves_as_drawn() {
     let mut v = Values::defaults(tools::clean::DESCRIPTOR.fields);
     v.set(tools::clean::SIMPLIFY, FieldValue::Bool(true), &ctx)
         .expect("simplify");
+    v.set(tools::clean::JOIN, FieldValue::Bool(false), &ctx)
+        .expect("no join");
     v.set(
         tools::clean::SIMPLIFY_TOLERANCE,
         FieldValue::Length(0.5),

@@ -85,6 +85,7 @@ pub fn offset(
         edits,
         notes: vec![],
         select: crate::tools::AfterSelect::Results,
+        to_polyline: vec![],
     };
     let consumed = doc.consumed_curves(&plan.consumed());
     let o = run_selecting(

@@ -1653,7 +1653,7 @@
   "Rectangle": "Rettangolo",
   "Rectangle (R, Shift = square, Alt = from centre)": "Rettangolo (R, Maiusc = quadrato, Alt = dal centro)",
   "Rectangles on the table that the tool must not touch. X and Y are measured from the stock's lower-left corner; Width is the size along X, Length along Y, and Rise is how far the clamp stands above the stock top. The toolpath warnings check them": "Rettangoli sul piano che l'utensile non deve toccare. X e Y si misurano dall'angolo in basso a sinistra del materiale; Larghezza è la dimensione lungo X, Lunghezza lungo Y, e Altezza è quanto il morsetto sporge sopra il materiale. Gli avvisi dei percorsi li controllano",
-  "Rectangles, circles, ellipses and curved shapes are left as they are. Undo restores everything.": "Rettangoli, cerchi, ellissi e forme curve restano come sono. Annulla ripristina tutto.",
+  "Rectangles, circles and ellipses are left as they are, and Simplify leaves curved shapes alone. Curves joined to curves stay curves; a curve joined to a polyline becomes part of it. Undo restores everything.": "Rettangoli, cerchi ed ellissi restano come sono, e Semplifica non tocca le forme curve. Le curve unite a curve restano curve; una curva unita a una polilinea ne diventa parte. Annulla ripristina tutto.",
   "Red rings: nothing meets this end. Amber rings: another end is within the tolerance": "Anelli rossi: nulla tocca questa estremità. Anelli ambra: un'altra estremità è entro la tolleranza",
   "Redo": "Ripeti",
   "Redo drawing change (Edit menu: redo anything)": "Ripeti modifica al disegno (menu Modifica: ripeti qualsiasi cosa)",

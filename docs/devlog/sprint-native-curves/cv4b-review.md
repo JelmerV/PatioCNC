@@ -120,7 +120,7 @@ The last CV4b package, in the order decided:
 1. **Clean up joins curve shapes** (`cleanup::join`). Join takes open curve shapes with the open polylines. A chain of
    curves only becomes one curve, exactly: each piece keeps its segments, reversed where it runs the other way (an arc's
    bulge turns sign, a cubic's handles swap), and `curve::Builder` bridges a gap between two ends with a straight line
-   (under 1 µm it moves the next start, which goes into the bound); the chain closes when its ends meet within the
+   (under 1 nm, `MIN_LEN_MM`, it moves the next start, which goes into the bound); the chain closes when its ends meet within the
    tolerance, and keeps the largest bound of its pieces. A chain with a polyline in it becomes a polyline of the
    pieces' points (a curve's derived points, within 0.0057 mm of it), as before; the curves it took in are named after
    the step ("… became polylines. Undo brings their curves back."): a curve in the joined path's place because the edit
@@ -231,6 +231,56 @@ Against the approved thresholds, three exceptions, all recorded decisions:
 
 Every other fixture is within the thresholds, with identical output and cache hits and misses.
 
+### Against current main, after the sync (#268)
+
+Against `main` ff9c6c0 (after #262's cut-through and the other main changes the sprint took in with #266), with this
+package's head 1701041: `bench_baseline --runs 5`, release, five interleaved rounds on one host, a slower host than the
+table above. Timings are the mean of the round medians; under 2 ms, the change is in ms.
+
+| Fixture | Cold, main → head (ms) | Cold | Warm | Edit | Readback | Output and cache |
+|---|---|---|---|---|---|---|
+| small-cli | 1.70/1.69/1.74/1.67/1.68 → 1.74/1.71/1.75/1.74/1.69 | +0.03 ms | +0.02 ms | — | +0.00 ms | same |
+| mixed-toolchange | 1.17/1.14/1.01/1.06/0.97 → 1.23/1.20/1.18/1.28/1.20 | +0.15 ms | +0.02 ms | +0.03 ms | +0.02 ms | same |
+| tx35-atc | 1.28/1.43/1.44/1.42/1.25 → 1.43/1.40/1.30/1.51/1.35 | +0.03 ms | −0.06 ms | −0.00 ms | −0.00 ms | same |
+| complex-vcarve | 1181/1177/1190/1218/1189 → 1309/1305/1364/1326/1299 | +10.9 % | +15.5 % | +17.6 % | +22.7 % | differs (33 215 → 40 974 moves) |
+| large-relief | 151.8/149.1/151.7/153.3/148.2 → 151.5/144.9/148.9/146.2/143.9 | −2.5 % | +1.8 % | — | +0.05 ms | same |
+| array-parts-expand | 338.3/339.4/340.2/346.5/354.9 → 339.6/346.7/350.7/337.2/336.4 | −0.5 % | −1.0 % | +0.6 % | −0.9 % | same |
+| adaptive-ellipse | 358.7/358.2/362.8/364.4/359.9 → 362.8/376.7/371.0/361.9/365.6 | +1.9 % | +0.1 % | — | +2.5 % | same |
+| pocket-ellipse | 63.4/63.7/64.1/64.0/63.9 → 63.4/74.2/64.2/63.8/64.6 | +3.5 % (median +0.4 %) | +2.1 % | — | +0.01 ms | same |
+| trochoidal-ellipse | 72.1/72.1/72.3/72.8/72.5 → 71.9/105.8/73.1/72.7/73.4 | +9.7 % (median +1.1 %) | +12.6 % | — | +8.4 % | same |
+| grid-5k-shapes | 467.7/461.0/486.6/475.3/461.1 → 458.4/475.3/472.1/483.5/460.7 | −0.1 % | −1.1 % | — | — | same |
+
+- The head's second round was disturbed: pocket-ellipse and trochoidal-ellipse were slower in that round alone (74.2 and
+  105.8 ms, an IQR of 7.8 ms on pocket-ellipse), and both are within 1.1 % by the medians of the five rounds.
+- mixed-toolchange's +0.15 ms (cold, under 2 ms) is noise: eight more interleaved runs of it alone read 1.01 → 1.03 ms.
+- Cancellation p95 per round: main 0.61–0.86 ms, head 0.55–1.21 ms, within main + 1 ms.
+- complex-vcarve is the V-carve flat-floor exception. Against its parent it was accepted at cold +10.4 %, warm +19.8 %,
+  edit +15.1 %, peak RSS +22.0 %. Against main on this host it reads cold +10.9 %, warm +15.5 %, edit +17.6 %, peak RSS
+  +15.1 %. Its edit and cold figures are above the accepted ones; on the faster host above they were +14.6 % and
+  +9.0 %. This package changes no generation code.
+
+Peak RSS, each fixture alone (`--only`, median of five runs, ten for the empty run, tx35-atc and small-cli, two to four
+for the largest), KiB:
+
+| Fixture | main | head | Change |
+|---|---|---|---|
+| (an empty run) | 10 688 | 11 428 | +6.9 % (+0.72 MiB) |
+| small-cli | 11 504 | 11 976 | +4.1 % |
+| mixed-toolchange | 11 888 | 12 420 | +4.5 % |
+| tx35-atc | 11 888 | 12 500 | +5.1 % |
+| pocket-ellipse | 12 268 | 12 932 | +5.4 % |
+| large-relief | 15 392 | 15 912 | +3.4 % |
+| adaptive-ellipse | 16 520 | 17 192 | +4.1 % |
+| trochoidal-ellipse | 16 588 | 17 172 | +3.5 % |
+| complex-vcarve | 44 716 | 51 448 | +15.1 % |
+| array-parts-expand | 41 208 | 41 606 | +1.0 % |
+| grid-5k-shapes | 303 404 | 303 706 | +0.1 % |
+
+The binary's text is 166 KB larger than main's, the same as before. The startup cost reads +0.72 MiB here (ten runs each,
+spread 0.6–0.95 MiB), just above the 0.5–0.7 MB the maintainer accepted. It puts tx35-atc and pocket-ellipse at +5.1–5.4 %
+with identical output; every other fixture that does not carry an exception is within 5 %. The full set's peak RSS is
+about +0.8 % (medians of five rounds).
+
 ## Golden changes against main
 
 Against `main` 9219c5bf (before the sync of #241/#252/#262/#263/#264), 188 files, all intended, by package:
@@ -285,5 +335,6 @@ Recorded from the #266 reviews (the offset of curve shapes with Sharp or Bevel c
   with a 90° V-bit; and the same slot imported without curves kept beside it. What it would show is whether the 0.03 mm the native
   profile gains over the polyline's is visible over the machine's own error; the program text says nothing about that.
 - **Hardware evidence**: no coupon has been cut. Every figure here is a reading of the program text, not a machine test.
-- **The comparison against `main`** is refreshed by the coordinator after the sync of #241/#252/#262/#263/#264, of which
-  #262 (cut-through) touches generation.
+- **The comparison against `main`** after the sync is done ([against current main](#against-current-main-after-the-sync-268)).
+  The startup RSS (+0.72 MiB) and complex-vcarve's cold and edit figures read slightly above the accepted exceptions
+  there; the maintainer accepted them as the final figures on 21 December.

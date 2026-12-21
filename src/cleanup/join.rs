@@ -173,7 +173,7 @@ fn curve(out: &[Option<LoopData>], l: &LoopData, c: &Chain, close: bool) -> Opti
             exact = false;
         }
     }
-    // the builder starts from the pieces' bound and adds any sub-µm move of a joint's start to it
+    // the builder starts from the pieces' bound and adds any sub-nanometre move of a joint's start to it
     let mut b = Builder::with_bound(ce);
     for &(j, rev) in &c.links {
         let n = out[j].as_ref()?.native()?;

@@ -190,10 +190,10 @@ fn simplify_still_leaves_curves_alone() {
     assert_eq!(contour(&l[0]), &slot());
 }
 
-/// A joint whose ends miss by less than a micrometre (#268 review): the next start moves onto the last end, and that move
+/// A joint whose ends miss by less than a nanometre (`MIN_LEN_MM`) (#268 review): the next start moves onto the last end, and that move
 /// stays in the joined curve's bound instead of being overwritten by the pieces' (here none).
 #[test]
-fn a_sub_micrometre_joint_move_stays_in_the_bound() {
+fn a_sub_nanometre_joint_move_stays_in_the_bound() {
     let pieces = vec![
         Contour::new([0.0, 0.0]).arc([20.0, 0.0], 1.0),
         Contour::new([20.0, 0.0000008]).arc([0.0, 0.0], 1.0),

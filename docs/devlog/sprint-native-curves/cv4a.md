@@ -237,7 +237,7 @@ The sprint branch took main's #241, #251, #252, #262, #263 and #264 in one merge
     - taking the shape near each corner out before a round offset lost the far side of a narrow slot;
     - strips alone dropped a neighbouring corner's triangle (a comb's teeth, a slot's mouth, a narrow neck inward).
 
-    `offset_corners_beside_an_arc_and_on_a_crossing_curve` covers these cases, the bow tie and a near-reversal off the
+    `offset_curves::offset_corners_beside_an_arc_and_on_a_crossing_curve` covers these cases, the bow tie and a near-reversal off the
     grid. `straight_curve_shapes_offset_as_their_polygons_do` checks that random stars and combs of lines offset with
     bevels and mitres as the kernel offsets the same polygons;
   - the results are polylines named under CVD4 (`ToolPlan::consumed` covers the Remove and Add of copies and both sides),

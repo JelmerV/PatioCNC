@@ -52,3 +52,43 @@ steps, without projecting their savings onto a complete timed job.
 The [walkthrough](../../ux-followups.md#keyboard-and-selection-regression) records the repeatable steps.
 U4a's prerequisites are present. Coordinate the shared GUI files with other sessions before starting.
 U4b, U4c and the complete U5 human validation remain sequential.
+
+## Verification and visual evidence
+
+The initial focused runs passed 41 navigation and walkthrough tests and 14 bottom bar tests.
+After the menu fix, 44 navigation, shortcut and frame tests passed. Review of 5a801cbf caught an older
+test and reference still expecting Tab to do nothing. The correction tests the location and text of
+the focused control on the first Tab and keeps the 120-step traversal. A separate Export regression
+starts with multi-edit and a hidden inspector. The translation extractor corrected key order after the first CI run.
+
+The native X11 walkthrough used XTest key events, with no synthetic widget focus. Starting in Operations,
+Tab reached [Job setup](../../images/workspace/editor/entry.png). Enter on the second row, Shift+Tab back to
+the menu, Enter and three Tabs reached [Duplicate](../../images/workspace/editor/menu.png).
+[Escape](../../images/workspace/editor/escape.png) kept the Profile and the one selected shape.
+The frame test also activates Duplicate and verifies geometry and memberships.
+
+The capture run used parallel private Xvfb displays, isolated preferences, the repository sweep's states,
+waits and picture checks with Pillow root captures. It covered 294 full-size sweep pictures and 216 narrow
+pictures (both themes), plus 540 editor pictures. The ten-row fixture copies alternating operation parameters
+from two_ops_toolchange with fresh IDs 3–10, preserving the original memberships. For each of 680×640,
+960×640, 1354×640, 1354×820 and 1920×985, both themes and scales 1, 1.25 and 1.5, the settings captures
+cross English, Italian and pseudo with mm, decimal inches and fractional inches. Shape, row and multi-edit
+captures pair those locales and units in order. One early blank capture was repeated with additional startup
+time. All 1,050 PNGs passed file and dimension checks. Review used contact sheets and selected full-size
+images. The matrix covers the visual fixes in 3e08cb5c, with the popup Escape behavior verified separately
+by the native walkthrough. No tracked pixel baseline existed. Representative captures are stored here.
+
+| State at 1354 × 640 | Light | Dark |
+|---|---|---|
+| Shapes | [1×](../../images/workspace/editor/shape-en-14-light.png) · [1.5×](../../images/workspace/editor/shape-en-22-light.png) | [1×](../../images/workspace/editor/shape-en-14-dark.png) · [1.5×](../../images/workspace/editor/shape-en-22-dark.png) |
+| Operations and Depth | [Nine rows](../../images/workspace/editor/settings-en-14-light.png) · [1.5×](../../images/workspace/editor/settings-en-22-light.png) | [Nine rows](../../images/workspace/editor/settings-en-14-dark.png) · [1.5×](../../images/workspace/editor/settings-en-22-dark.png) |
+| Navigator at 1.5× | [Light](../../images/workspace/editor/rows-en-22-light.png) | [Dark](../../images/workspace/editor/rows-en-22-dark.png) |
+| Italian multi-edit at 1.5× | [Light](../../images/workspace/editor/multi-it-22-light.png) | [Dark](../../images/workspace/editor/multi-it-22-dark.png) |
+| Shortcuts | [Light](../../images/workspace/editor/dialog-shortcuts-light.png) | [Dark](../../images/workspace/editor/dialog-shortcuts-dark.png) |
+
+Also see [680-wide settings](../../images/workspace/editor/settings-pseudo-22_680x640_light.png),
+[680-wide shortcuts](../../images/workspace/editor/dialog-shortcuts_680x640_dark.png),
+[960-wide split](../../images/workspace/editor/ops-split_960x640_light.png) and
+[1920-wide multi-edit](../../images/workspace/editor/multi-it-14_1920x985_dark.png).
+The definitive candidate SHA, gate outcomes and review verdict are recorded on
+[PR #265](https://github.com/JelmerV/PatioCNC/pull/265) so that adding the record does not change the tested commit.

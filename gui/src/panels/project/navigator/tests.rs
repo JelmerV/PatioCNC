@@ -399,3 +399,24 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
         assert_eq!(now.uses_operation(copy), was.uses_operation(ids[1]));
     }
 }
+
+#[test]
+fn export_edit_replaces_multi_selection_and_reveals_the_hidden_inspector() {
+    let mut list = List::new();
+    list.click(0, Modifiers::NONE);
+    list.click(1, Modifiers::CTRL);
+    assert_eq!(list.app.ui.op_sel.len(), 2);
+    list.app.ui.step = Step::Export;
+    list.app.ui.show_right = false;
+    let history = list.app.doc.history().undo_len();
+    let mut action = list.app.export_ops();
+    let id = action.rows[0].0;
+    action.edit = Some(id);
+    list.app.apply_export_ops(&list.ctx, &action);
+    list.settle();
+    assert_eq!(list.app.ui.step, Step::Operations);
+    assert!(list.app.ui.panel_visible(crate::frame::Side::Right));
+    assert_eq!(list.app.doc.data().act, Some(id));
+    assert_eq!(list.app.ui.op_sel, [id].into_iter().collect());
+    assert_eq!(list.app.doc.history().undo_len(), history);
+}

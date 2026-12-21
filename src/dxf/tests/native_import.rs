@@ -255,10 +255,21 @@ fn units_apply_to_curves_and_the_option_passes_through_the_registry() {
     .expect("imports");
     assert!(a.loops[0].native().is_some());
     assert!((a.width_mm - 101.6).abs() < 0.01, "{}", a.width_mm);
+    // on by default since CV4b; `keep_curves: false` reads it as before
     let b = crate::imports::decode(crate::imports::FORMATS, "x.dxf", text.as_bytes().to_vec())
         .and_then(crate::imports::drawing)
         .expect("imports");
-    assert!(b.loops[0].native().is_none(), "off by default");
+    assert!(b.loops[0].native().is_some(), "on by default");
+    let off = crate::imports::Options { keep_curves: false };
+    let c = crate::imports::decode_with(
+        crate::imports::FORMATS,
+        "x.dxf",
+        text.as_bytes().to_vec(),
+        &off,
+    )
+    .and_then(crate::imports::drawing)
+    .expect("imports");
+    assert!(c.loops[0].native().is_none(), "off when asked");
 }
 
 #[test]
@@ -423,4 +434,26 @@ fn an_arcs_range_is_checked_in_millimetres_after_the_units() {
         "{:?}",
         r.warnings
     );
+}
+
+/// A `CIRCLE` becomes the exact circle with curves kept (CV4b): two half arcs as the Circle tool draws them, on its layer,
+/// which Drill and Bore know as a circle; in inches too. Without curves kept it stays the app's legacy circle.
+#[test]
+fn a_circle_entity_becomes_an_exact_circle() {
+    let circle = "0\nCIRCLE\n8\nHoles\n10\n30\n20\n40\n40\n12.5\n";
+    let r = keep(circle);
+    assert_eq!(r.loops.len(), 1);
+    let l = &r.loops[0];
+    let n = l.native().expect("a curve");
+    assert_eq!(
+        n.contour(),
+        &crate::curve::Contour::circle_of([30.0, 40.0], 12.5).unwrap()
+    );
+    assert!(n.error_bound().is_none() && l.cr.is_none() && crate::shapes::is_circle(l));
+    assert!(l.lay.is_some() && r.warnings.is_empty(), "{:?}", r.warnings);
+    let inch = import_with(&dxf(1, circle), true).expect("imports");
+    let (c, rad) = inch.loops[0].native().unwrap().contour().circle().unwrap();
+    assert!((rad - 12.5 * 25.4).abs() < 1e-9 && (c[0] - 30.0 * 25.4).abs() < 1e-9);
+    let old = import_with(&dxf(4, circle), false).expect("imports");
+    assert!(old.loops[0].cr.is_some() && !old.loops[0].is_native());
 }

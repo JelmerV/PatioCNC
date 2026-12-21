@@ -89,6 +89,11 @@ pub struct Settings {
     pub dir_project: Option<String>,
     pub dir_svg: Option<String>,
     pub dir_gcode: Option<String>,
+    /// Imported SVG and DXF drawings keep their lines, arcs and curves as curve shapes (Preferences, Import). Absent means
+    /// on, the default since the native curves sprint (CV4b); `false` is the person's choice to import polylines as before.
+    /// No build before CV4b wrote this key, so an older settings file reads as on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_curves: Option<bool>,
     /// The folder machine files (`.patiomachine`) were last exported to or imported from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir_machine: Option<String>,
@@ -181,6 +186,18 @@ pub fn existing_dir(d: &Option<String>) -> Option<PathBuf> {
     d.as_ref().map(PathBuf::from).filter(|p| p.is_dir())
 }
 
+/// Whether imported drawings keep their curves: on unless the person turned it off.
+pub fn keep_curves(s: &Settings) -> bool {
+    s.import_curves.unwrap_or(true)
+}
+
+/// The import options the settings ask for.
+pub fn import_options(s: &Settings) -> patiocnc_core::imports::Options {
+    patiocnc_core::imports::Options {
+        keep_curves: keep_curves(s),
+    }
+}
+
 /// Puts `path` first in the recent list (no duplicates, at most `MAX_RECENT`).
 pub fn push_recent(list: &mut Vec<String>, path: &str) {
     let abs = std::fs::canonicalize(path)
@@ -203,6 +220,23 @@ mod tests {
             serde_json::from_str(r#"{"window":{"w":1200.0,"h":700.0},"future_key":1}"#).unwrap();
         assert_eq!(s.window.unwrap().w, 1200.0);
         assert!(serde_json::from_str::<Settings>("not json").is_err());
+    }
+
+    #[test]
+    fn curve_keeping_import_is_on_unless_turned_off() {
+        // a settings file from before CV4b has no key: curves are kept, and saving writes no key for it
+        let s: Settings = serde_json::from_str(r#"{"update_check": true}"#).unwrap();
+        assert_eq!(s.import_curves, None);
+        assert!(keep_curves(&s) && import_options(&s).keep_curves);
+        assert!(!serde_json::to_string(&s).unwrap().contains("import_curves"));
+        // an explicit choice is kept either way, and survives a save
+        for on in [false, true] {
+            let s: Settings =
+                serde_json::from_str(&format!(r#"{{"import_curves": {on}}}"#)).unwrap();
+            assert_eq!(keep_curves(&s), on);
+            let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+            assert_eq!(back.import_curves, Some(on));
+        }
     }
 
     #[test]

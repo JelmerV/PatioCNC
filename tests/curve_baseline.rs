@@ -492,6 +492,54 @@ fn dxf_circle_in_mm_and_inch_units() {
     }
 }
 
+/// CV4b: a DXF `CIRCLE` (mm and inch units) and an SVG `circle` imported with curves kept, the app's default, are native
+/// circles, and reach the drawn circle's threshold (outside ≤ 0.0084 mm, approved 18 December) where the legacy circle the
+/// import made before stays at 0.0108–0.0121 mm. Every other native circle rule of `report` holds too.
+#[test]
+fn imported_circles_are_native_with_curves_kept() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><circle cx="50" cy="50" r="25.4"/></svg>"#;
+    let files: [(&str, Vec<u8>, Pt); 3] = [
+        (
+            "native circle (DXF mm)",
+            dxf(4, "0\nCIRCLE\n8\n0\n10\n50\n20\n50\n40\n25.4\n"),
+            [50.0, 50.0],
+        ),
+        (
+            "native circle (DXF inch)",
+            dxf(1, "0\nCIRCLE\n8\n0\n10\n2\n20\n2\n40\n1\n"),
+            [50.8, 50.8],
+        ),
+        ("native circle (SVG)", svg.as_bytes().to_vec(), [50.0, 50.0]),
+    ];
+    for (name, bytes, c) in files {
+        let file = if name.contains("SVG") {
+            "c.svg"
+        } else {
+            "c.dxf"
+        };
+        let imp = patiocnc_core::imports::decode(patiocnc_core::imports::FORMATS, file, bytes)
+            .and_then(patiocnc_core::imports::drawing)
+            .expect("import");
+        assert_eq!(imp.loops.len(), 1);
+        assert!(
+            imp.loops[0].is_native() && shapes::is_circle(&imp.loops[0]),
+            "{name}"
+        );
+        let d = with_loops(imp.loops);
+        let r = Reference::circle(c, 25.4);
+        let src = source_error(&d, &r);
+        report(&format!("{name} outside"), src, &d, Side::Outside, &r);
+        for units in [Units::Metric, Units::Imperial] {
+            let row = run(d.clone(), Side::Outside, units, false, &r);
+            assert!(
+                row.gouge <= 0.0084,
+                "{name} {units:?}: gouge {:.6} mm",
+                row.gouge
+            );
+        }
+    }
+}
+
 #[test]
 fn dxf_arcs_and_lines_slot() {
     // A slot from two LINEs and two ARCs (centres 30,50 and 70,50, radius 15), in mm.

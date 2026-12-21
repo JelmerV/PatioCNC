@@ -6,10 +6,12 @@ the sprint head after #261 (`a17ec0a7`). This record holds the accuracy and regr
 the curve-keeping import, the end-to-end test, the comparison against `main` and the carried items.
 
 **Outcome.** Every accuracy threshold holds, and the output of every shape that is not a curve is byte-identical to CV0's
-baseline. But the review found a regression in the import workflow that blocks switching the curve-keeping import on by
-default: Clean up drawing does not join curve shapes, so a drawing made of separate pieces can no longer be closed after
-import ([below](#import-default-blocked)). The default therefore stays off, as decided on 19 December, and the question
-goes back to the maintainer. No hardware evidence exists: machine-cut coupons are owed.
+baseline. The review found a regression in the import workflow that blocked switching the curve-keeping import on by
+default: Clean up drawing did not join curve shapes, so a drawing made of separate pieces could no longer be closed after
+import ([below](#import-default-blocked)). The maintainer chose way (a) on 21 December: Clean up now joins curve shapes,
+and the curve-keeping import is on by default, with DXF and SVG circles imported as native circles and SVG cubics given
+their own bound ([done](#done-clean-up-joins-curves-then-the-switch)). No hardware evidence exists: machine-cut coupons
+are owed.
 
 ## Accuracy against the CV0 baseline and the CV3 thresholds
 
@@ -39,9 +41,11 @@ shape: the DXF and SVG fixtures imported with curves kept, the circle stored as 
   G-code hash (FNV-1a) as on CV0's base: no shape that is not a curve cuts differently. The only legacy output changes on
   the sprint are the V-carve floors and tipped bits of [CV4b](cv4b.md#golden-changes).
 - **The legacy circle stays at CV0's row.** The drawn circle's threshold (≤ 0.0084) is met by native circles, which the
-  Circle tool draws since CV2d. A DXF `CIRCLE` and an SVG `circle` element still import as legacy circles, curves kept or
-  not (they keep their hint for Drill and Bore), so their outside profile with arcs off stays at 0.0108–0.0121 mm: within
-  the job accuracy, but not improved. Arcs on, they are within 0.0019 mm.
+  Circle tool draws since CV2d. A DXF `CIRCLE` and an SVG `circle` element imported as legacy circles until the last
+  CV4b package, so their outside profile with arcs off stayed at 0.0108–0.0121 mm. With curves kept (now the default)
+  they import as native circles and meet it: 0.006333 / 0.006965 mm (DXF, mm and inch output), 0.006333 / 0.006951
+  (SVG) for a radius of 25.4 mm (`curve_baseline::imported_circles_are_native_with_curves_kept`). Imported without
+  curves kept they stay legacy circles at CV0's row.
 - **V-carve known items.** The flat-depth, 150° and tipped rows that CV3d left past 0.02 mm are within it
   ([CV4b](cv4b.md#measurements)); with the sliver passes the flat-depth ring's program is longer (646 → 802 lines) and its
   rows are unchanged.
@@ -59,7 +63,7 @@ inch in brackets where it is the worse.
 | SVG cubic and lines | Outside | 0.019590 / 0.019433 (inch 0.020166) | 0.005334 / 0.003776 |
 | SVG cubic | Pocket | 0.017778 / 0.017975 | 0.004776 / 0.003607 (inch 0.005563 / 0.004473) |
 | SVG cubic | On line | 0.000945 / 0.000765 (inch 0.002058) | 0.003707 / 0.003642 (inch 0.004900) |
-| DXF circle (mm and inch units) | Outside | 0.010844 / 0.000775 (inch 0.012066) | the same: a legacy circle either way |
+| DXF circle (mm and inch units) | Outside | 0.010844 / 0.000775 (inch 0.012066) | a native circle since the last package: 0.006333 / -0.000339 (inch 0.006965 / 0.000662) |
 | SVG leaf (V-carve) | V-carve | 0.000000 / 0.015301 (inch 0.017000) | 0.000000 / 0.005332 (inch 0.007834) |
 
 Keeping curves takes every compensated row from up to 0.035 mm to at most 0.0062 mm. The one row it makes worse, the SVG
@@ -109,6 +113,48 @@ sprint, imported circles become native circles when curves are kept, and an SVG 
 bound. All three, and the switch, follow in the next CV4b package
 ([recorded decisions](../../plans/native-curves.md#recorded-decisions)).
 
+### Done: Clean up joins curves, then the switch
+
+The last CV4b package, in the order decided:
+
+1. **Clean up joins curve shapes** (`cleanup::join`). Join takes open curve shapes with the open polylines. A chain of
+   curves only becomes one curve, exactly: each piece keeps its segments, reversed where it runs the other way (an arc's
+   bulge turns sign, a cubic's handles swap), and `curve::Builder` bridges a gap between two ends with a straight line
+   (under 1 µm it moves the next start, which goes into the bound); the chain closes when its ends meet within the
+   tolerance, and keeps the largest bound of its pieces. A chain with a polyline in it becomes a polyline of the
+   pieces' points (a curve's derived points, within 0.0057 mm of it), as before; the curves it took in are named after
+   the step ("… became polylines. Undo brings their curves back."): a curve in the joined path's place because the edit
+   replaces it by a polyline, the others through the plan's new `ToolPlan::to_polyline`, which `consumed()` adds to
+   the shapes it names. Simplify still leaves curves alone. Trim's own rejoin leaves curve shapes out, as before (its
+   pieces are polylines, and it names nothing). Tests: `cleanup::join::tests` (exact ends, a gap within and past the
+   tolerance, reversed pieces in any order, closing and open chains, the bound, curve with polyline either way round,
+   Simplify) and `tests/curve_cleanup.rs` (through the tool and the document: no note for curves, three curves named
+   for a polyline, Undo restoring every piece; slotfit's samples).
+2. **The samples close.** `box-3mm.svg` imported with curves kept and cleaned is 6 closed curve shapes, as the polyline
+   import gives, and is offered Fit joints with a design thickness of 3 mm; `egg-crate-3mm.dxf` is 7 closed shapes, none
+   open. The parts' areas differ from the polyline import's by what the gaps change (a 0.02 or 0.04 mm gap is bridged
+   by a line in the curve and closed by moving a point in the polyline). The other 25 files were unchanged by the
+   setting before and are joined the same way.
+3. **The switch.** `imports::Options::default()` keeps curves. The app's Preferences have a "Drawing import" section
+   with *Keep curves of SVG and DXF drawings*, stored as `import_curves` (absent means on; no settings file before this
+   package has the key, so nothing to migrate); the file import and the clipboard's SVG follow it. `svg::import` and
+   `dxf::import` (the sample builder, tests) still read polylines. The two core tests that asserted "off by default" now
+   assert on by default and off when asked; `app::import::tests::fitting_an_import_requires_separate_confirmation`
+   passes with the switch; the Italian texts were added by hand.
+4. **Imported circles are native** with curves kept: a DXF `CIRCLE` under a uniform scale becomes `Contour::circle_of`,
+   exact; an SVG round outline the polyline walk made a circle of the app becomes that form when its cubics snapped back
+   to arcs of one circle (its bound adds how far those arcs are from it), and otherwise stays the app's circle. Projects
+   holding them save as format 3, as decided for the Circle tool. Rows above.
+5. **The SVG cubic bound.** A cubic that stays a cubic in a file with arcs is tested for being a piece of an ellipse as
+   usvg cuts one ([CV2c](cv2c.md#what-it-keeps), CV4b note): one that is not keeps its rounding, one that may be gets its
+   own distance from that ellipse, never more than the reader's tolerance. `tests/data/sample.svg` imports with every
+   bound at most 0.004973 mm (its circle's arc snap, a hair under the source share) and cuts without the CAM warning; an ellipse of radii 30 and 10 mm carries 0.0164 mm, its
+   pieces' real distance (twice the exact maximum), where it carried 0.2. What still carries a bound over the source
+   share: a real ellipse or arc under an uneven transform of a large radius (its pieces are that far off), and an arc
+   snapped from a standard cubic in a file that has cubics of its own and no id for the element (the file may have meant
+   the cubic: 0.000545 × the radius, over 0.005 mm from a radius of about 9.2 mm). Telling those apart needs the source
+   element, which a file without ids does not name.
+
 ## End-to-end test
 
 `tests/curve_end_to_end.rs`: a DXF (two LINEs, two ARCs, two LWPOLYLINE circles of half-circle bulges) and an SVG (a cubic
@@ -120,13 +166,17 @@ edited by the curve commands (the slot's right end moved 10 mm with its arc, a c
 |---|---|---|---|---|---|
 | Profile outside, slot | mm | off / on | 0.005581 | 0.000265 | 289 / 157 |
 | Profile outside, slot | inch | off / on | 0.006173 | 0.001343 | 289 / 157 |
-| Pocket, cubic shape and legacy circle | mm | off / on | 0.004471 / 0.004649 | 0.003870 / 0.003099 | 862 / 510 |
-| Pocket, cubic shape and legacy circle | inch | off / on | 0.004261 / 0.004513 | 0.003955 / 0.003239 | 862 / 506 |
+| Pocket, cubic shape and circle | mm | off / on | 0.004471 / 0.004649 | 0.005598 / 0.005000 | 774 / 465 |
+| Pocket, cubic shape and circle | inch | off / on | 0.004261 / 0.004513 | 0.005848 / 0.005060 | 774 / 461 |
 | V-carve, ring of arcs | mm | off / on | 0.000362 | 0.006204 | 255 |
 | V-carve, ring of arcs | inch | off / on | 0.001357 | 0.009239 | 158 |
 
 The profile's gouge is the ramp's: it descends along chords at the motion share, arcs on or off, as decided for native
-circles. A sample project and a coupon description were not added: they belong with the switch.
+circles. Since the last package the SVG's `circle` element is a native circle (until then the Pocket cut a legacy circle
+beside the curve shape: excess 0.003870 / 0.003099 mm, 862 / 510 lines in mm); the rows above are the native circle's,
+whose pocket wall is now read at the motion share like every native wall. The test also imports
+`tests/data/sample.svg` as the app does and cuts it on its lines: every bound at most the source share, and no
+curve-accuracy warning (`the_sample_drawing_imports_as_curves_and_cuts_without_a_warning`).
 
 ## Latency against main
 
@@ -194,6 +244,10 @@ Against `main` 9219c5bf (before the sync of #241/#252/#262/#263/#264), 188 files
 
 No other golden file differs, and this package changes none.
 
+Against current `main` ff9c6c0: 188 files differ, the same packages; `tests/data/op_card_rows.json` now equals `main`.
+The last CV4b package (Clean up joins curves, the switch) changes no golden file: every golden and snapshot is made from
+projects or from `svg::import` / `dxf::import`, which still read polylines.
+
 ## Carried items
 
 Done in this package (commit "carried review items"):
@@ -210,13 +264,26 @@ Recorded, not done:
 
 - **A pilot for exact design offsets** ([CV4a](cv4a.md#left-for-cv4b)): not built; Offset keeps circles exact and makes
   other curves polylines, as recorded. A later package if users ask.
-- **The SVG reader's bound** ([CV2c](cv2c.md#what-it-keeps)): above, with the import default.
-- **The sample project and the coupon description**: with the import default.
+- **The SVG reader's bound** ([CV2c](cv2c.md#what-it-keeps)): done in the last package, above.
+- **The sample project and the coupon description**: the coupon is described under [Owed](#owed); no sample project
+  was added (a new sample is a golden of its own and a release item).
+
+Recorded from the #266 reviews (the offset of curve shapes with Sharp or Bevel corners, `shapes/offset.rs`), not fixed:
+
+- A cubic with a cusp inside one sample step can still give a twisted strip quad in `strips()`, only inside a bevel cap.
+- The outward side of each segment is read at its middle, which can be wrong for part of a segment of a self-crossing
+  curve; no case was found where that part reaches a cap.
+- The cost of large Bevel or Sharp offsets on large curves is untimed.
 
 ## Owed
 
-- **The import default**: the maintainer's choice among the ways forward above, then the switch, its feature pages,
-  the Preferences text in the locales and the sample project with its coupon.
+- **The import default**: done (way (a), then the switch; [above](#done-clean-up-joins-curves-then-the-switch)), with its
+  feature pages and the Preferences texts in English and Italian. A sample project of imported curves is not added.
+- **A coupon**, to cut when a machine is free: the end-to-end DXF (`tests/curve_end_to_end.rs`: the slot of two lines
+  and two arcs, 70 × 30 mm, and the circles of radius 12 and 9 as a V-carve ring) in 6 mm MDF: the slot's outside
+  profile 3 mm deep with a 6 mm end mill, arcs off and on, measured with calipers across both directions, and the ring
+  with a 90° V-bit; and the same slot imported without curves kept beside it. What it would show is whether the 0.03 mm the native
+  profile gains over the polyline's is visible over the machine's own error; the program text says nothing about that.
 - **Hardware evidence**: no coupon has been cut. Every figure here is a reading of the program text, not a machine test.
 - **The comparison against `main`** is refreshed by the coordinator after the sync of #241/#252/#262/#263/#264, of which
   #262 (cut-through) touches generation.

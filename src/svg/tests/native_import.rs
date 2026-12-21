@@ -34,10 +34,13 @@ fn the_option_passes_through_the_registry_gzipped_too() {
                 .unwrap()
         };
         assert!(get(&opts).loops[0].is_native(), "{name}");
+        // on by default since CV4b; `keep_curves: false` reads it as before
         assert!(
-            !get(&Default::default()).loops[0].is_native(),
-            "{name}: off by default"
+            get(&Default::default()).loops[0].is_native(),
+            "{name}: on by default"
         );
+        let off = crate::imports::Options { keep_curves: false };
+        assert!(!get(&off).loops[0].is_native(), "{name}: off when asked");
     }
 }
 
@@ -112,11 +115,28 @@ fn arcs_come_back_as_arcs() {
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
 }
 
+/// A `circle` element becomes the exact circle, two half arcs as the Circle tool draws it (CV4b): Bore and Drill know it.
 #[test]
-fn a_circle_stays_a_circle_of_the_app() {
+fn a_circle_becomes_an_exact_circle() {
     let r = keep(&page(r#"<circle cx="50" cy="50" r="10"/>"#));
     assert_eq!(r.loops.len(), 1);
-    assert!(crate::shapes::is_circle(&r.loops[0]) && !r.loops[0].is_native());
+    let l = &r.loops[0];
+    assert!(crate::shapes::is_circle(l) && l.is_native() && l.cr.is_none());
+    let n = l.native().unwrap();
+    let (c, rad) = n.contour().circle().unwrap();
+    assert!((c[0] - 50.0).abs() < 1e-4 && (c[1] - 50.0).abs() < 1e-4 && (rad - 10.0).abs() < 1e-4);
+    assert_eq!(
+        n.contour(),
+        &crate::curve::Contour::circle_of(c, rad).unwrap(),
+        "the Circle tool's form"
+    );
+    // the file has no cubics of its own: the arcs are exact up to f32 rounding (the snap's own allowance for it)
+    assert!(
+        n.error_bound().unwrap_or(0.0) < 0.001,
+        "{:?}",
+        n.error_bound()
+    );
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
 }
 
 #[test]
@@ -124,25 +144,30 @@ fn arcs_in_a_file_with_cubics_carry_the_snap_bound() {
     // the file has its own cubic too: the snapped arc may stand for a cubic the file meant, off by up to 2.7e-4 r
     // (the bound kept is twice that, the margin `arc_cubic_rel_err` keeps)
     let r = keep(&page(
-        r#"<path d="M10 50 A 20 20 0 0 1 30 30 L 30 50 Z"/><path d="M60 60 C 70 50, 80 50, 90 60"/>"#,
+        r#"<path d="M10 50 A 20 20 0 0 1 30 30 L 30 50 Z"/><path d="M60 60 C 70 50, 80 50, 90 60"/><path d="M10 90 C 20 80, 40 99, 50 90"/>"#,
     ));
     let n = r.loops[0].native().unwrap();
     let ce = n.error_bound().unwrap();
     assert!(ce > 0.0108 && ce < 0.0116, "{ce}");
-    // and the file's cubic may be a piece of an ellipse the reader cut, as far as the import can tell: it carries the
-    // reader's tolerance, the largest bound reported
-    let cubic = r.loops[1].native().unwrap().error_bound().unwrap();
-    assert!((0.2..0.202).contains(&cubic), "{cubic}");
+    // the file's cubics are no pieces of an ellipse as usvg cuts one (CV4b): the second's arms do not add up along its
+    // chord; the first's do with a sweep of 0, a quadratic raised (its distance from such an arc is nothing). Both are
+    // known within rounding, where CV2c gave them the reader's 0.2 mm.
+    for l in &r.loops[1..] {
+        let cubic = l.native().unwrap().error_bound().unwrap_or(0.0);
+        assert!(cubic < 5e-4, "{cubic}");
+    }
     assert_eq!(r.warnings.len(), 1, "{:?}", r.warnings);
     assert!(
-        r.warnings[0].starts_with("2 shapes") && r.warnings[0].contains("0.2000"),
+        r.warnings[0].starts_with("1 shape") && r.warnings[0].contains("0.01"),
         "{:?}",
         r.warnings
     );
 }
 
+/// An ellipse stays cubics, each within its own distance from the ellipse: the unit arc's bound (twice the exact) times
+/// the largest radius, 30 × 0.000545 for kurbo's quarter pieces, not the reader's 0.2 mm.
 #[test]
-fn an_ellipse_stays_cubics_within_the_readers_tolerance() {
+fn an_ellipse_stays_cubics_within_their_distance_from_it() {
     let r = keep(&page(r#"<ellipse cx="50" cy="50" rx="30" ry="10"/>"#));
     let n = r.loops[0].native().unwrap();
     assert!(n
@@ -150,11 +175,77 @@ fn an_ellipse_stays_cubics_within_the_readers_tolerance() {
         .segs
         .iter()
         .all(|s| matches!(s, Seg::Cubic { .. })));
-    // kurbo's tolerance, doubled, is 0.2 in the path's own units (usvg cuts the arcs before the viewBox scale): 0.2 mm
-    // on this page
+    let want = 30.0 * crate::curve::arc_cubic_rel_err(std::f64::consts::FRAC_PI_2);
     let ce = n.error_bound().unwrap();
-    assert!((0.2..0.202).contains(&ce), "{ce}");
+    assert!(ce >= want && ce < want * 1.01, "{ce} {want}");
+    // every point of the cubics is within half that of the ellipse (the exact maximum)
+    let c = n.contour();
+    let mut worst = 0.0f64;
+    for i in 0..c.segs.len() {
+        for k in 0..=64 {
+            let p = c.eval(i, k as f64 / 64.0).unwrap();
+            let (x, y) = ((p[0] - 50.0) / 30.0, (p[1] - 50.0) / 10.0);
+            // distance to the ellipse, to first order: |F| / |∇F| for F = x² + y² − 1
+            let g = (2.0 * x / 30.0).hypot(2.0 * y / 10.0);
+            worst = worst.max((x * x + y * y - 1.0).abs() / g);
+        }
+    }
+    assert!(worst <= ce / 2.0 + 1e-4, "{worst} {ce}");
     assert_eq!(r.warnings.len(), 1, "{:?}", r.warnings);
+}
+
+/// The repository's sample drawing (a heart of cubics, a circle, a rounded square and text, no ids): with curves kept
+/// nothing is known less well than the source share of the default accuracy (0.005 mm), where CV2c gave the heart and the
+/// letters the reader's 0.2 mm.
+#[test]
+fn the_sample_drawing_stays_within_the_source_share() {
+    let r = keep(include_str!("../../../tests/data/sample.svg"));
+    assert!(r.loops.iter().all(|l| l.is_native()), "every shape a curve");
+    let worst = r
+        .loops
+        .iter()
+        .filter_map(|l| l.native()?.error_bound())
+        .fold(0.0, f64::max);
+    assert!(worst <= 0.005, "{worst}");
+    assert!(
+        r.loops.iter().any(crate::shapes::is_circle),
+        "the circle is a circle"
+    );
+}
+
+/// The test of [`super::super::native::piece_of_ellipse`]: kurbo's pieces of a circle and of a turned ellipse pass, with
+/// their bound; S curves and cubics whose arms are too long or short do not.
+#[test]
+fn pieces_of_an_ellipse_are_told_from_other_cubics() {
+    use super::super::native::piece_of_ellipse;
+    let k = 4.0 / 3.0 * (std::f64::consts::PI / 8.0).tan();
+    let unit = [[1.0, 0.0], [1.0, k], [k, 1.0], [0.0, 1.0]];
+    // the unit quarter under a stretch of 7 by 2 and a turn of 0.3 rad
+    let (s, c) = 0.3f64.sin_cos();
+    let m = |p: [f64; 2]| {
+        let (x, y) = (7.0 * p[0], 2.0 * p[1]);
+        [c * x - s * y + 5.0, s * x + c * y - 3.0]
+    };
+    let q = unit.map(m);
+    let e = piece_of_ellipse(q[0], q[1], q[2], q[3], 1e-9).expect("a piece");
+    let want = 7.0 * crate::curve::arc_cubic_rel_err(std::f64::consts::FRAC_PI_2);
+    assert!(e >= want && e < want * 1.001, "{e} {want}");
+    // an S curve, arms too long, arms too short: the file's own
+    assert_eq!(
+        piece_of_ellipse([0.0, 0.0], [1.0, 1.0], [2.0, -1.0], [3.0, 0.0], 1e-9),
+        None
+    );
+    assert_eq!(
+        piece_of_ellipse([0.0, 0.0], [0.0, 2.0], [3.0, 2.0], [3.0, 0.0], 1e-9),
+        None
+    );
+    assert_eq!(
+        piece_of_ellipse([0.0, 0.0], [0.0, 0.1], [3.0, 0.1], [3.0, 0.0], 1e-9),
+        None
+    );
+    // a quadratic raised to a cubic: a sweep of 0
+    let e = piece_of_ellipse([0.0, 0.0], [1.0, 2.0], [2.0, 2.0], [3.0, 0.0], 1e-9).expect("passes");
+    assert!(e < 1e-9, "{e}");
 }
 
 #[test]
@@ -192,9 +283,10 @@ fn the_shapes_are_those_of_the_plain_import() {
     assert_eq!(a.loops.len(), b.loops.len());
     for (x, y) in a.loops.iter().zip(&b.loops) {
         assert_eq!(x.c, y.c);
-        assert_eq!(x.cr.is_some(), y.cr.is_some());
+        // the app's circle is the exact circle with curves kept (CV4b)
+        assert_eq!(x.cr.is_some(), crate::shapes::is_circle(y));
     }
-    assert_eq!(b.loops.iter().filter(|l| l.is_native()).count(), 4);
+    assert_eq!(b.loops.iter().filter(|l| l.is_native()).count(), 5);
 }
 
 #[test]
@@ -352,12 +444,13 @@ fn ns_page(body: &str) -> String {
 
 #[test]
 fn namespaced_attributes_are_read_as_usvg_reads_them() {
-    // an elliptic arc stays cubics with the reader's tolerance (0.2 mm here), however its attributes are spelled
+    // an elliptic arc stays cubics within its distance from the ellipse (CV4b), however its attributes are spelled: an
+    // arc's source must be read for its cubics to count as pieces of an ellipse (a 30 × 10 half ellipse, an 8 × 4 corner)
     let ellipse_bound = |body: &str| {
         let r = keep(&ns_page(body));
         let last = r.loops.last().unwrap();
         let ce = last.native().unwrap().error_bound().unwrap();
-        assert!((0.2..0.202).contains(&ce), "{body}: {ce}");
+        assert!((0.004..0.02).contains(&ce), "{body}: {ce}");
         assert_eq!(r.warnings.len(), 1, "{body}: {:?}", r.warnings);
     };
     ellipse_bound(r#"<path d="M10 50 A 30 10 0 0 1 70 50 L 70 60 Z"/>"#);
@@ -400,26 +493,28 @@ fn every_rounded_corner_comes_back_as_an_arc() {
 }
 
 #[test]
-fn the_readers_tolerance_follows_a_group_scale() {
-    // the same ellipse drawn at half size and scaled up 3 x 1: kurbo's 0.1 unit is 0.3 mm at the widest
+fn the_ellipse_bound_follows_a_group_scale() {
+    // an ellipse drawn 10 × 10.5 and scaled 3 × 1: its widest radius is 30 mm, and kurbo's quarter pieces are within
+    // 30 × the unit arc's bound of it (where the reader's tolerance, 0.1 unit doubled, was 0.6 mm at the widest)
     let r = keep(&page(
         r#"<g transform="scale(3 1)"><ellipse cx="15" cy="50" rx="10" ry="10.5"/></g>"#,
     ));
     let ce = r.loops[0].native().unwrap().error_bound().unwrap();
-    assert!((0.6..0.606).contains(&ce), "{ce}");
+    let want = 30.0 * crate::curve::arc_cubic_rel_err(std::f64::consts::FRAC_PI_2);
+    assert!(ce >= want && ce < 1.02 * want, "{ce} {want}");
 }
 
 #[test]
 fn a_mixed_path_is_judged_by_its_own_commands() {
-    // the path itself has an arc and a cubic: its arc may stand for a cubic it meant (the snap bound), and its cubic for
-    // a piece of an elliptic arc the reader cut (the reader's tolerance); the other element, without either, is exact
+    // the path itself has an arc and a cubic: its arc may stand for a cubic it meant (the snap bound); its cubic's arms
+    // are too short for a piece of an ellipse (CV4b), so it is its own; the other element, without either, is exact
     let r = keep(&page(
         r#"<path id="m" d="M10 50 A 20 20 0 0 1 30 30 C 40 30, 50 40, 50 50 Z"/><rect id="s" x="60" y="60" width="20" height="10"/>"#,
     ));
     let m = r.loops[0].native().unwrap();
     assert!(matches!(m.contour().segs[0], Seg::Arc { .. }));
     let ce = m.error_bound().unwrap();
-    assert!(ce > 0.2108 && ce < 0.2125, "{ce}");
+    assert!(ce > 0.0108 && ce < 0.0125, "{ce}");
     assert!(r.loops[1].native().unwrap().error_bound().unwrap_or(0.0) < 5e-4);
 }
 

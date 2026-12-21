@@ -597,13 +597,14 @@ fn entities(
     }
 }
 
-/// The DXF import as before: every curve becomes a polyline.
+/// The DXF import as before the curve-keeping import: every curve becomes a polyline. The app's import goes through
+/// [`crate::imports`], whose options keep curves by default.
 pub fn import(data: &[u8]) -> Result<Imported, String> {
     import_with(data, false)
 }
 
 /// The DXF import; with `keep_curves`, lines, arcs, bulges, ellipses and supported splines are kept as native contours
-/// (CV2b, opt-in until CV4b). What cannot be kept exactly stays a polyline and is named in the warnings.
+/// (CV2b; the app's default since CV4b). What cannot be kept exactly stays a polyline and is named in the warnings.
 pub fn import_with(data: &[u8], keep_curves: bool) -> Result<Imported, String> {
     import_limited(data, keep_curves, MAX_LOAD_POINTS)
 }
@@ -660,12 +661,34 @@ fn import_limited(data: &[u8], keep_curves: bool, max_points: usize) -> Result<I
     let mut by_layer: BTreeMap<String, Vec<Path>> = BTreeMap::new();
     let mut order: Vec<String> = Vec::new();
     let mut loops = Vec::new();
+    // the curve-keeping import: what stayed a polyline and why, and the largest approximation bound kept
+    let mut lost: BTreeMap<native::Lost, usize> = BTreeMap::new();
+    let (mut approx, mut worst, mut total) = (0usize, 0.0f64, 0usize);
     for (it, lay) in items.into_iter().zip(lays) {
         match it {
             Item::Circle(c, r) => {
                 if r > 1e-6 {
                     let mut l = shapes::new_circle(c, r, None);
                     l.lay = lay_of(&lay);
+                    // with curves kept, the exact circle, two half arcs as the Circle tool draws it (native curves CV4b):
+                    // Bore and Drill know it as they know the legacy circle, which it stays otherwise
+                    if doc.keep_curves {
+                        let kept = crate::curve::Contour::circle_of(c, r)
+                            .map_err(|_| NativeError::Geometry(String::new()))
+                            .and_then(|k| l.set_native(k, None));
+                        match kept {
+                            Ok(()) => {
+                                total += l.native().map_or(0, |n| n.cost());
+                                if total > max_points {
+                                    return Err(too_many());
+                                }
+                            }
+                            Err(NativeError::TooManyPoints) => {
+                                *lost.entry(native::Lost::TooManyPoints).or_default() += 1
+                            }
+                            Err(_) => *lost.entry(native::Lost::Geometry).or_default() += 1,
+                        }
+                    }
                     loops.push(l);
                 }
             }
@@ -679,9 +702,6 @@ fn import_limited(data: &[u8], keep_curves: bool, max_points: usize) -> Result<I
     }
     // lines and arcs are joined into outlines within their layer only
     let mut twice = 0;
-    // the curve-keeping import: what stayed a polyline and why, and the largest approximation bound kept
-    let mut lost: BTreeMap<native::Lost, usize> = BTreeMap::new();
-    let (mut approx, mut worst, mut total) = (0usize, 0.0f64, 0usize);
     {
         for lay in order {
             let id = lay_of(&lay);

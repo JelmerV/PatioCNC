@@ -1,8 +1,8 @@
 //! Native curves CV4b, end to end: a DXF of lines, arcs and two circles drawn as polylines of half-circle bulges, and an
 //! SVG of a cubic and a circle, are imported with their curves kept (through `imports`, the app's importer registry), placed
 //! with the import command, edited with the curve tools' commands (nodes moved, a handle moved), saved and opened again,
-//! and cut by a Profile, a Pocket and a V-carve. A `circle` element (as a DXF `CIRCLE`) stays the app's drawn circle with
-//! its hint, curves kept or not, so the Pocket also cuts a legacy circle beside a curve shape.
+//! and cut by a Profile, a Pocket and a V-carve. A `circle` element (as a DXF `CIRCLE`) becomes the exact circle with
+//! curves kept (CV4b; before, it stayed the app's drawn circle), so the Pocket cuts a native circle beside a curve shape.
 //! Each cut is read from the final GRBL text by the independent reader of `curve_vcarve` (a disc of the cutter's radius at
 //! the stock top for every cutting move, lines sampled every 0.1 mm) and measured against the drawing as edited, computed here from its own formulas,
 //! never from the generator's geometry: gouge (how far a cut reaches past the drawing) and excess (how far a wall point is
@@ -170,9 +170,8 @@ fn design() -> (Document, ObjectId, [ObjectId; 2], [ObjectId; 2]) {
         let imp = imports::decode_with(imports::FORMATS, name, bytes.to_vec(), &keep)
             .and_then(imports::drawing)
             .expect("imports");
-        // every shape a curve but the SVG's circle element, which stays a drawn circle
-        let legacy = imp.loops.iter().filter(|l| !l.is_native()).count();
-        assert_eq!(legacy, usize::from(name.ends_with(".svg")), "{name}");
+        // every shape a curve, the SVG's circle element the exact circle
+        assert!(imp.loops.iter().all(|l| l.is_native()), "{name}");
         commands::generate::place_import(&mut doc, imp, gid, name.into(), at[0], at[1])
             .expect("placed");
     }
@@ -202,10 +201,14 @@ fn design() -> (Document, ObjectId, [ObjectId; 2], [ObjectId; 2]) {
     assert!(circles
         .iter()
         .all(|&i| contour(i).segs.iter().all(|s| matches!(s, Seg::Arc { .. }))));
-    let (svg_shape, svg_circle) = if native(3) { (3, 4) } else { (4, 3) };
+    let (svg_shape, svg_circle) = if shapes::is_circle(&loops[4]) {
+        (3, 4)
+    } else {
+        (4, 3)
+    };
     assert!(
-        shapes::is_circle(&loops[svg_circle]),
-        "the circle element is a drawn circle"
+        native(svg_circle) && contour(svg_circle).circle().is_some(),
+        "the circle element is the exact circle"
     );
     // the slot's right end, both nodes, 10 mm right: lines and the arc keep their kinds
     let c = contour(slot);
@@ -249,7 +252,7 @@ fn reopened(d: &ProjectData) -> ProjectData {
     let (back, _) = persistence::load_project_with_report(&text).expect("opens");
     assert_eq!(back.v, 3, "a project with curve shapes is format 3");
     let curves = |d: &ProjectData| d.loops.iter().filter(|l| l.is_native()).count();
-    assert_eq!(curves(&back.data), 4);
+    assert_eq!(curves(&back.data), 5);
     assert_eq!(curves(&back.data), curves(d));
     back.data
 }
@@ -380,4 +383,37 @@ fn imported_curves_edited_and_cut_stay_within_the_job_accuracy() {
             }
         }
     }
+}
+
+/// `tests/data/sample.svg` (a heart of cubics, a circle, a rounded square and text, with no element ids) imported as the
+/// app imports it, curves kept by default, and cut along its outlines: every shape a curve, none known less well than
+/// the source share, so CAM has no curve-accuracy warning (with CV2c's reader bound the heart and the letters had 0.2 mm
+/// and warned).
+#[test]
+fn the_sample_drawing_imports_as_curves_and_cuts_without_a_warning() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sample.svg");
+    let imp = imports::load(path, imports::Kind::Drawing)
+        .and_then(imports::drawing)
+        .expect("imports");
+    assert!(imp.loops.iter().all(|l| l.is_native()));
+    let mut doc = Document::new(shapes::blank_project(), String::new());
+    commands::generate::place_import(&mut doc, imp, 1, "sample.svg".into(), 0.0, 0.0)
+        .expect("placed");
+    let ids: Vec<ObjectId> = doc.data().loops.iter().map(|l| l.id).collect();
+    let d = with_operation(doc.data(), &ids, OpKind::Online);
+    let out = generate(&d, Units::Metric).expect("generates");
+    let worst = d
+        .loops
+        .iter()
+        .filter_map(|l| l.native()?.error_bound())
+        .fold(0.0, f64::max);
+    println!("worst bound {worst:.6} mm");
+    assert!(worst <= 0.005, "{worst}");
+    assert!(
+        !out.notes
+            .iter()
+            .any(|n| n.text.contains("only known within")),
+        "{:?}",
+        out.notes.iter().map(|n| &n.text).collect::<Vec<_>>()
+    );
 }

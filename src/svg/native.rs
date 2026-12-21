@@ -1,5 +1,5 @@
-//! CV2c: SVG paths as native contours, for the curve-keeping import (opt-in until CV4b). usvg resolves the file (units,
-//! styles, `use`, transforms, text to outlines) and hands over lines, quadratics and cubics in f32 pixels; it has
+//! CV2c: SVG paths as native contours, for the curve-keeping import (the app's default since CV4b). usvg resolves the
+//! file (units, styles, `use`, transforms, text to outlines) and hands over lines, quadratics and cubics in f32 pixels; it has
 //! already turned every arc (path `A` commands, circles, ellipses, rounded rectangles) into cubics within 0.1 px
 //! (kurbo's `Arc::to_cubic_beziers(0.1)`). So:
 //!
@@ -10,20 +10,21 @@
 //!   C/S/Q/T path command, no text), the source was that arc, so it is exact; otherwise the source may have been the
 //!   cubic, and the arc's distance from its standard cubic goes into the bound;
 //! - when the file has arcs, any other cubic may be part of an ellipse or of an arc under an uneven transform, which
-//!   usvg approximated: the shape's bound then includes kurbo's tolerance, doubled (kurbo says its count of pieces may
-//!   slightly underestimate the error), times the transform's largest stretch. usvg applies that tolerance in the
-//!   path's own units, before the viewBox and outer transforms, so on a page whose user unit is a millimetre the bound is
-//!   0.2 mm.
+//!   usvg approximated. Every piece kurbo makes is an affine image of a circular arc's standard cubic, which a cubic can
+//!   be tested for ([`piece_of_ellipse`], CV4b): one that is not is the file's own and exact up to rounding; one that may
+//!   be gets its distance from that ellipse, at most kurbo's tolerance, doubled, times the transform's largest stretch
+//!   (the reader's 0.2 mm on a page whose user unit is a millimetre, which CV2c gave every such cubic).
 //!
 //! A file without arcs keeps every curve exactly as written, up to f32 rounding. The bound sums what joining moves
 //! (in [`Builder`]) and the largest error of any one segment (rounding, arc snap, usvg's approximation): the segments
 //! are disjoint pieces of the shape, so a point is off by its own segment's error plus the moves.
-use crate::curve::{Builder, Contour, CurveError, Seg};
+use crate::curve::{arc_geom, Builder, Contour, CurveError, Seg};
 use usvg::tiny_skia_path::{Path, PathSegment, Point, Transform};
 
 use super::PX_MM;
 
-/// kurbo's arc tolerance in usvg (the path's own units, before its transform), doubled.
+/// kurbo's arc tolerance in usvg (the path's own units, before its transform), doubled: the most a cubic that may be a
+/// piece of an ellipse is given.
 const ARC_PX: f64 = 0.2;
 
 /// Relative rounding of an f32 number read from the file, with room for usvg composing the transforms (f32 has 24
@@ -143,10 +144,9 @@ pub(super) struct Sub {
     b: Builder,
     /// The largest rounding of any one segment (mm).
     round: f64,
-    /// The largest error of any one segment beyond rounding: an arc snapped from a cubic the file may have meant (mm).
+    /// The largest error of any one segment beyond rounding (mm): an arc snapped from a cubic the file may have meant, or
+    /// a cubic that may be usvg's piece of an ellipse ([`piece_of_ellipse`]).
     model: f64,
-    /// Some cubic stayed a cubic in a file with arcs.
-    unsure: bool,
 }
 
 /// The map from usvg's pixels (y down, `t` applied) to the import's millimetres (y up from the page's foot), in f64.
@@ -239,6 +239,72 @@ pub(super) fn as_arc(
     Some((bulge, crate::curve::arc_cubic_rel_err(phi) * r, tol))
 }
 
+/// Whether the cubic `p0 c1 c2 p3` (mm, each point off by at most `r` from f32 rounding) can be a piece of an ellipse as
+/// usvg makes it, and if so how far from that ellipse it can be (mm); `None` when it is the file's own cubic.
+///
+/// usvg turns every arc, circle, ellipse and rounded corner into cubics with kurbo (`Arc::to_cubic_beziers`), and every
+/// piece kurbo makes is the image, under an affine map `A` (the ellipse's radii and turn, then the file's transforms), of
+/// the standard cubic of a unit circular arc of sweep φ ≤ π/2: handles `4/3·tan(φ/4)` along the tangents. Writing the
+/// arc symmetric about the x axis shows what that leaves of the cubic: with `d0 = c1 − p0`, `d1 = p3 − c2` and the chord
+/// `p3 − p0`, `d0 + d1 = μ·chord` with `μ = 2/3·(1 − tan²(φ/4))`, between 0.5523 (a quarter turn) and 2/3; then
+/// `A = [a b]` with `b = chord / (2 sin(φ/2))` and `a = (d0 − d1) / (2 k sin(φ/2))`, `k = 4/3·tan(φ/4)`. A cubic that
+/// fails this test, beyond what rounding can explain, is no such piece. One that passes is at most `σ(A)` (the map's
+/// largest stretch) times the unit arc's distance from its cubic ([`crate::curve::arc_cubic_rel_err`], which is twice
+/// the exact maximum) from its ellipse; φ is read at the low end of what rounding allows (a larger sweep, a larger
+/// bound), and `σ` is raised by what rounding can add to `a` and `b`. A quadratic raised to a cubic passes with φ = 0: its
+/// bound is then only what rounding leaves. A chord too short for the test to tell gets the size of the region a piece's
+/// cubic and arc both lie in (the arc stays inside the triangle of its chord and tangents, whose sides are at most the
+/// arms over 0.55).
+pub(super) fn piece_of_ellipse(
+    p0: [f64; 2],
+    c1: [f64; 2],
+    c2: [f64; 2],
+    p3: [f64; 2],
+    r: f64,
+) -> Option<f64> {
+    let sub = |a: [f64; 2], b: [f64; 2]| [a[0] - b[0], a[1] - b[1]];
+    let len = |a: [f64; 2]| a[0].hypot(a[1]);
+    let chord = sub(p3, p0);
+    let l = len(chord);
+    // each control point off by `r`: the sum of the arms by 4r, the chord by 2r
+    let slack = 4.0 * r + 1e-9;
+    let (d0, d1) = (sub(c1, p0), sub(p3, c2));
+    if l <= 8.0 * slack {
+        return Some(l + 2.0 * len(d0).max(len(d1)) / 0.55 + slack);
+    }
+    let sum = [d0[0] + d1[0], d0[1] + d1[1]];
+    let mu = (sum[0] * chord[0] + sum[1] * chord[1]) / (l * l);
+    let off = (sum[0] * chord[1] - sum[1] * chord[0]).abs() / l;
+    let dmu = (slack + mu.abs() * 2.0 * slack) / l;
+    // the most a quarter turn can read over π/2 from kurbo's own pieces, as in [`as_arc`]
+    let q_max = (std::f64::consts::FRAC_PI_2 * (1.0 + 1e-6) + MAX_TURN_SLACK) / 4.0;
+    let mu_min = 2.0 / 3.0 * (1.0 - q_max.tan().powi(2));
+    if off > 2.0 * slack || mu + dmu < mu_min || mu - dmu > 2.0 / 3.0 {
+        return None;
+    }
+    // the sweep at the low end of μ, at most what a piece can have
+    let q = (1.0 - 1.5 * (mu - dmu)).max(0.0).sqrt().atan().min(q_max);
+    let e = crate::curve::arc_cubic_rel_err(4.0 * q);
+    if e == 0.0 {
+        return Some(0.0);
+    }
+    let (sh, k) = ((2.0 * q).sin(), 4.0 / 3.0 * q.tan());
+    let a = [
+        (d0[0] - d1[0]) / (2.0 * k * sh),
+        (d0[1] - d1[1]) / (2.0 * k * sh),
+    ];
+    let b = [chord[0] / (2.0 * sh), chord[1] / (2.0 * sh)];
+    // the largest singular value of [a b], raised by what rounding moves the columns
+    let (s, det) = (
+        a[0] * a[0] + a[1] * a[1] + b[0] * b[0] + b[1] * b[1],
+        a[0] * b[1] - a[1] * b[0],
+    );
+    let sigma = ((s + (s * s - 4.0 * det * det).max(0.0).sqrt()) / 2.0).sqrt()
+        + slack / (2.0 * k * sh)
+        + slack / sh;
+    Some(sigma * e)
+}
+
 /// The subpaths of `path` (in usvg's pixels, before `to`) as builders, in order: one for each MoveTo, closed by a Close.
 pub(super) fn subpaths(path: &Path, to: &ToMm, src: Source) -> Vec<(Sub, bool)> {
     let mut out: Vec<(Sub, bool)> = Vec::new();
@@ -249,7 +315,6 @@ pub(super) fn subpaths(path: &Path, to: &ToMm, src: Source) -> Vec<(Sub, bool)> 
         b: Builder::default(),
         round: 0.0,
         model: 0.0,
-        unsure: false,
     };
     for seg in path.segments() {
         match seg {
@@ -314,7 +379,16 @@ pub(super) fn subpaths(path: &Path, to: &ToMm, src: Source) -> Vec<(Sub, bool)> 
                     }
                     None => {
                         s.round = s.round.max(r);
-                        s.unsure |= src.arcs;
+                        // in a file with arcs, a cubic that is a piece of an ellipse as kurbo cuts one may be usvg's:
+                        // its own distance from that ellipse is the bound; any other cubic is the file's own
+                        if let Some(e) = src
+                            .arcs
+                            .then(|| piece_of_ellipse(p0, m1, m2, p3, r))
+                            .flatten()
+                        {
+                            // never more than kurbo's own tolerance, doubled, as the reader applied it
+                            s.model = s.model.max(e.min(ARC_PX * PX_MM * to.stretch));
+                        }
                         s.b.push(
                             p0,
                             Seg::Cubic {
@@ -341,15 +415,32 @@ pub(super) fn subpaths(path: &Path, to: &ToMm, src: Source) -> Vec<(Sub, bool)> 
     out
 }
 
+/// The exact circle (two half arcs, [`Contour::circle_of`]) of a closed contour whose arcs are one circle
+/// ([`Contour::circle`]), and how far it can be from those arcs (mm): the largest distance of an arc's centre from the
+/// circle's plus the difference of their radii.
+pub(super) fn as_circle(c: &Contour) -> Option<(Contour, f64)> {
+    let (centre, r) = c.circle()?;
+    let off = c
+        .segs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| match *s {
+            Seg::Arc { to, bulge } => {
+                let g = arc_geom(c.seg_from(i), to, bulge);
+                Some(
+                    (g.center[0] - centre[0]).hypot(g.center[1] - centre[1]) + (g.radius - r).abs(),
+                )
+            }
+            _ => None,
+        })
+        .fold(0.0, f64::max);
+    Some((Contour::circle_of(centre, r).ok()?, off))
+}
+
 /// The validated contour of a subpath, closed when `closed` (as its polyline was), with its bound `ce` and the part of
 /// it that is more than rounding (what the import reports). [`CurveError::Empty`] when nothing drawable is left.
-pub(super) fn finish(s: Sub, closed: bool, to: &ToMm) -> Result<(Contour, f64, f64), CurveError> {
-    let unsure = if s.unsure {
-        ARC_PX * PX_MM * to.stretch
-    } else {
-        0.0
-    };
+pub(super) fn finish(s: Sub, closed: bool) -> Result<(Contour, f64, f64), CurveError> {
     let (c, moved) = s.b.finish(closed)?;
-    let approx = moved + s.model + unsure;
+    let approx = moved + s.model;
     Ok((c, approx + s.round, approx))
 }

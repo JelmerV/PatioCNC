@@ -63,7 +63,8 @@ impl App {
     pub fn paste_artwork(&mut self) {
         let result = match read_artwork() {
             Ok(Some(Artwork::Svg(bytes))) => {
-                imports::decode(imports::FORMATS, "clipboard.svg", bytes)
+                let options = crate::prefs::import_options(&self.ui.prefs);
+                imports::decode_with(imports::FORMATS, "clipboard.svg", bytes, &options)
                     .and_then(imports::drawing)
                     .map(|drawing| self.place_import(drawing, "Clipboard drawing".into()))
             }
@@ -211,7 +212,9 @@ impl App {
     /// fits, otherwise its lower-left corner is put at the stock origin. New shapes are put
     /// in no operation and become the selection.
     pub fn import_file(&mut self, path: &str) {
-        let imp = match imports::load(path, Kind::Drawing).and_then(imports::drawing) {
+        let options = crate::prefs::import_options(&self.ui.prefs);
+        let imp = match imports::load_with(path, Kind::Drawing, &options).and_then(imports::drawing)
+        {
             Ok(i) => i,
             Err(e) => {
                 self.say(

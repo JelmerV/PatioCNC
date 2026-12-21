@@ -1,22 +1,16 @@
 //! The zoom card: minus, the zoom percentage (a menu), plus and Fit. The 2D drawing and the 3D preview share it, so zoom looks
 //! and works the same in both. The 2D percentage uses the display DPI for actual size.
 use crate::icons::{paint_icon, Icon};
-use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
+use eframe::egui::{self, Color32, Rect, Sense, Vec2};
 use patiocnc_core::i18n::tr;
 
 /// How much one click on plus or minus zooms.
 pub const STEP: f32 = 1.25;
 /// The sizes the percentage menu offers (as fractions of actual size).
 const PRESETS: [f32; 6] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
-const BTN: f32 = 34.0;
-const PCT_W: f32 = 54.0;
-/// The width of the card (buttons, gaps, frame), for deciding where there is room for it.
-pub const ROW_W: f32 = 3.0 * BTN + PCT_W + 3.0 * 5.0;
 /// Width of the row without the Fit button (the 3D card puts Fit next to Persp./Ortho.)
 pub const BW3: f32 = 36.0;
 pub const ROW3_W: f32 = 3.0 * BW3 + 12.0;
-pub const CARD_W: f32 = ROW_W + 8.0 + 2.0;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
     /// Zoom by this factor (more than 1 zooms in).
@@ -315,32 +309,9 @@ pub fn row(
             }
         });
         if button(ui, sq, false, tr("Zoom in (+)"), |p, r, fg| paint_icon(p, Icon::Add, r.center(), fg, crate::theme::icon::for_button(btn.y))).clicked() { act = Some(Act::By(STEP)); }
-        if with_fit && button(ui, sq, false, tr("Fit the stock in view (0 or F)"), |p, r, fg| paint_icon(p, Icon::Fit, r.center(), fg, crate::theme::icon::for_button(BTN))).clicked() { act = Some(Act::Fit); }
+        if with_fit && button(ui, sq, false, tr("Fit the stock in view (0 or F)"), |p, r, fg| paint_icon(p, Icon::Fit, r.center(), fg, crate::theme::icon::for_button(btn.y))).clicked() { act = Some(Act::Fit); }
     });
     act
-}
-
-/// Draws the card with its top right corner at `pos` and returns what was asked, plus the card's rectangle.
-pub fn show(
-    ctx: &egui::Context,
-    id: &str,
-    order: egui::Order,
-    pos: Pos2,
-    frac: f32,
-) -> (Option<Act>, Rect) {
-    let mut act = None;
-    let r = egui::Area::new(egui::Id::unique(id))
-        .order(order)
-        .pivot(egui::Align2::RIGHT_TOP)
-        .fixed_pos(pos)
-        .show(ctx, |ui| {
-            crate::theme::components::floating_bar(ui)
-                .inner_margin(4.0)
-                .show(ui, |ui| {
-                    act = row(ui, id, frac, true, Vec2::splat(BTN), PCT_W, 5.0);
-                });
-        });
-    (act, r.response.rect)
 }
 
 #[cfg(test)]

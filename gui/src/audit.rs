@@ -71,6 +71,7 @@ fn project() -> App {
         shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Outside)
     });
     a.after_doc_edit();
+    a.doc.set_active_op(Some(a.doc.data().ops[0].id));
     let _ = crate::fuzz::settle(&mut a);
     a
 }
@@ -470,7 +471,6 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             all_sel(a);
             a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::corners::ID));
         }),
-        ("edit points", |a| first_shape(a)),
         ("fillet on points", |a| {
             first_shape(a);
             a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::corners::ID));
@@ -879,7 +879,6 @@ fn tool_windows_have_the_agreed_buttons() {
         ("offset", &["Apply", "Close"]),
         ("array", &["Apply", "Close"]),
         ("fillet", &["Apply", "Close"]),
-        ("edit points", &["Apply", "Close"]),
         ("fillet on points", &["Apply", "Close"]),
     ];
     let mut problems = vec![];
@@ -1152,7 +1151,14 @@ fn card_rects(shapes: &[egui::epaint::ClippedShape], sw: f32) -> Vec<Rect> {
     }
     let mut out = vec![];
     for c in shapes {
+        // A scrolling frame can extend behind the pinned result. Only its
+        // visible portion can contain text from the same card.
+        let start = out.len();
         walk(&c.shape, sw, &mut out);
+        for rect in &mut out[start..] {
+            rect.min.y = rect.min.y.max(c.clip_rect.min.y);
+            rect.max.y = rect.max.y.min(c.clip_rect.max.y);
+        }
     }
     out
 }

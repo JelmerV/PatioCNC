@@ -4,6 +4,14 @@ use patiocnc_core::ids::OperationId;
 fn key() -> egui::Id {
     egui::Id::unique("operation_drag")
 }
+pub(crate) fn active(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<OperationId>(key()).is_some())
+}
+
+pub(crate) fn cancel(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<OperationId>(key()));
+}
+
 pub fn handle(ui: &Ui, rect: Rect, id: OperationId) {
     let r = ui
         .interact(

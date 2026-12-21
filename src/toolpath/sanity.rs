@@ -35,7 +35,7 @@ pub(super) fn sanity(data: &ProjectData) -> Result<(), String> {
         return Err(tr("A shape has a point far outside any work area.").into());
     }
     for o in &data.ops {
-        if !ok(o.p.depth, 1e4) {
+        if !ok(o.p.depth, 1e4) || o.p.through_offset.is_some_and(|v| !ok(v, 1e4)) {
             return Err(tr("An operation's depth is out of range.").into());
         }
     }

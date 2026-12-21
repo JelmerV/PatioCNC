@@ -209,7 +209,7 @@ fn setting_names_in_diagnostics_are_pinned() {
     let names: Vec<String> = Setting::ROWS.iter().map(|s| s.name()).collect();
     assert_eq!(
         names.join(" "),
-        "Shapes Layers Preset Dir Tool Ramp Rest Corners WallLeave FinishPass Depth PassDepth BoreAngle ChamferSide Overrun Lift Repeat Dwell Join \
+        "Shapes Layers Preset Dir Tool Ramp Rest Corners WallLeave FinishPass CutThrough Depth PassDepth BoreAngle ChamferSide Overrun Lift Repeat Dwell Join \
          Hatch HatchLines Tool2 Fit Piece PieceStock Flat FlatPass FlatStock FlatCusp Tabs TabLayout Helix Clearing Adaptive \
          Trochoidal CornerSlow Lead Air Pause Custom Custom2 Rough RoughStepover RoughLeave Finish FinishStepover FinishLines \
          DetailStepover FluteProfile FlutePattern"
@@ -222,6 +222,7 @@ fn setting_names_in_diagnostics_are_pinned() {
         Setting::TabHeight,
         Setting::HatchAngle,
         Setting::HatchGap,
+        Setting::ThroughOffset,
     ] {
         assert!(!s.name().is_empty());
     }

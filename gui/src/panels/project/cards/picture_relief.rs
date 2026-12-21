@@ -41,7 +41,7 @@ fn relief_custom(
 }
 
 /// The name of a direction of the lines.
-fn line_name(d: &str) -> &'static str {
+pub(super) fn line_name(d: &str) -> &'static str {
     match d {
         "y" => tr("Along Y"),
         "xy" => tr("Along X, then Y"),

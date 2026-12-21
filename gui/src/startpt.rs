@@ -5,7 +5,7 @@
 //! (`LoopData::start`, `shapes::point_at_fraction`, `toolpath::apply_starts`).
 use crate::app::{App, Mode, View};
 use eframe::egui::{self, Color32, Pos2, Stroke};
-use patiocnc_core::i18n::tr;
+use patiocnc_core::i18n::{n_, tr};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::LoopData;
 use patiocnc_core::{parts, shapes};
@@ -37,31 +37,43 @@ fn placed(app: &App, id: ObjectId) -> Option<LoopData> {
 /// The shape whose start marker is shown: the one selected shape, closed, unlocked, cut by a profile. A selected feature of a placed
 /// Part has one too (on one instance; the start is the Part's, so every instance starts there).
 pub fn target(app: &App) -> Option<ObjectId> {
+    target_with_reason(app).ok()
+}
+
+/// Share the marker's eligibility with the context button, including placed Part features.
+/// Errors are translation keys so hit testing does not have to translate them.
+pub(crate) fn target_with_reason(app: &App) -> Result<ObjectId, &'static str> {
+    let pick = n_("Select one closed outline.");
     if app.canvas.mode != Mode::Select
         || app.doc.selection().len() != 1
         || app.canvas.node_edit.is_some()
         || app.canvas.tab_edit.is_some()
     {
-        return None;
+        return Err(pick);
     }
-    let id = *app.doc.selection().iter().next()?;
+    let id = *app.doc.selection().iter().next().ok_or(pick)?;
     let d = app.doc.data();
+    let visible = n_("Choose visible, unlocked drawing objects and a visible, unlocked layer.");
     let l = match d.loops.iter().find(|l| l.id == id) {
         Some(l) => {
-            if app.loop_locked(id) || d.shape_hidden(l) {
-                return None;
+            if app.loop_locked(id) {
+                return Err(n_("The selection is locked: unlock it in the object list, its layer or its imported drawing"));
+            }
+            if d.shape_hidden(l) {
+                return Err(visible);
             }
             l.clone()
         }
-        None => placed(app, id)?,
+        None => placed(app, id).ok_or(visible)?,
     };
     if !l.closed() || l.pt.is_some() {
-        return None;
+        return Err(pick);
     }
     d.ops
         .iter()
         .any(|o| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str()))
         .then_some(id)
+        .ok_or(n_("Add profile operation"))
 }
 
 /// Where the cut of shape `i` begins now: its start point, else the plunge of the toolpath nearest to its outline, put on the outline.
@@ -348,12 +360,19 @@ mod tests {
             d.loops[0].lock = true;
         });
         assert_eq!(target(&a), None);
+        assert!(target_with_reason(&a).unwrap_err().contains("locked"));
         a.edit(None, |d| {
             d.loops[0].lock = false;
+            d.loops[0].hide = true;
         });
+        let id = a.doc.data().loops[0].id;
+        a.doc.set_selection([id].into_iter().collect());
+        assert!(target_with_reason(&a).unwrap_err().contains("visible"));
+        a.edit(None, |d| d.loops[0].hide = false);
         a.edit(None, |d| {
             d.ops[0].p.kind = patiocnc_core::opkind::OpKind::Pocket;
         });
         assert_eq!(target(&a), None);
+        assert_eq!(target_with_reason(&a), Err("Add profile operation"));
     }
 }

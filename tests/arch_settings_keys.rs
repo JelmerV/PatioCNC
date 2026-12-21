@@ -98,6 +98,8 @@ fn full(kind: OpKind, tools: &[String; 3], d: &ProjectData) -> OpParams {
         flute: Some(Flute::default()),
         side: Some("inside".into()),
         overrun: Some(0.5),
+        through: true,
+        through_offset: Some(0.2),
     }
 }
 
@@ -140,7 +142,7 @@ fn every_serde_key_is_in_the_table_once() {
         .cloned()
         .collect();
     let table: Vec<&str> = WIRE_KEYS.iter().map(|w| w.key).collect();
-    assert_eq!(table.len(), 54);
+    assert_eq!(table.len(), 56);
     let unique: BTreeSet<&str> = table.iter().copied().collect();
     assert_eq!(unique.len(), table.len(), "a key is listed twice");
     assert_eq!(
@@ -173,7 +175,7 @@ fn listed(s: Setting) -> bool {
         S::DetailStepover | S::FluteProfile | S::FlutePattern => true,
         S::HelixCircle | S::HelixAngle | S::TabCount | S::TabWidth | S::TabHeight => true,
         S::HatchAngle | S::HatchGap => true,
-        S::ChamferSide | S::Overrun => true,
+        S::ChamferSide | S::Overrun | S::CutThrough | S::ThroughOffset => true,
     }
 }
 
@@ -475,26 +477,52 @@ fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
     // along. The blank project has no pen, so Draw keeps the cutter; the roughing tool a relief picks is the one it had.
     use OpKind as K;
     let want: BTreeMap<OpKind, BTreeSet<String>> = [
-        (K::Outside, with(&[])),
-        (K::Inside, with(&[])),
-        (K::Online, with(&[])),
+        (K::Outside, with(&["passD", "through", "throughOff"])),
+        (K::Inside, with(&["passD", "through", "throughOff"])),
+        (K::Online, with(&["passD", "through", "throughOff"])),
         (K::Pocket, with(&[])),
-        (K::VCarve, with(&["tool"])),
-        (K::Drill, with(&[])),
+        (K::VCarve, with(&["passD", "through", "throughOff", "tool"])),
+        (K::Drill, with(&["passD", "through", "throughOff"])),
         (
             K::Bore,
-            with(&["flat", "helix", "leadR", "rest", "tabs", "tool2"]),
+            with(&[
+                "flat",
+                "helix",
+                "leadR",
+                "passD",
+                "rest",
+                "tabs",
+                "through",
+                "throughOff",
+                "tool2",
+            ]),
         ),
         (
             K::Chamfer,
             with(&[
-                "corners", "depth", "flat", "helix", "leadR", "overrun", "passD", "rest", "side",
-                "tabs", "tool", "tool2", "wLeave",
+                "corners",
+                "depth",
+                "flat",
+                "helix",
+                "leadR",
+                "overrun",
+                "passD",
+                "rest",
+                "side",
+                "tabs",
+                "through",
+                "throughOff",
+                "tool",
+                "tool2",
+                "wLeave",
             ]),
         ),
-        (K::Inlay, with(&[])),
-        (K::Plug, with(&[])),
-        (K::Relief, with(&["leadR", "passD", "tabs", "tool"])),
+        (K::Inlay, with(&["passD", "through", "throughOff"])),
+        (K::Plug, with(&["passD", "through", "throughOff"])),
+        (
+            K::Relief,
+            with(&["leadR", "passD", "tabs", "through", "throughOff", "tool"]),
+        ),
         (
             K::Photo,
             with(&[
@@ -513,6 +541,8 @@ fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
                 "rOff",
                 "rest",
                 "tabs",
+                "through",
+                "throughOff",
                 "tool",
                 "tool2",
             ]),
@@ -520,12 +550,32 @@ fn a_new_operation_of_another_kind_inherits_every_key_but_these() {
         (
             K::Draw,
             with(&[
-                "air", "custom", "custom2", "depth", "leadR", "passD", "tabs", "tool2",
+                "air",
+                "custom",
+                "custom2",
+                "depth",
+                "leadR",
+                "passD",
+                "tabs",
+                "through",
+                "throughOff",
+                "tool2",
             ]),
         ),
         (
             K::Flute,
-            with(&["flat", "helix", "leadR", "rest", "tabs", "tool", "tool2"]),
+            with(&[
+                "flat",
+                "helix",
+                "leadR",
+                "passD",
+                "rest",
+                "tabs",
+                "through",
+                "throughOff",
+                "tool",
+                "tool2",
+            ]),
         ),
     ]
     .into_iter()

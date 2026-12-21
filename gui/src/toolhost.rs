@@ -393,19 +393,6 @@ impl App {
     }
 }
 
-/// Where a window starts: under the option bars, or, while points are being edited, under the Edit points window.
-fn base(ctx: &egui::Context, app: &App, points: bool) -> egui::Pos2 {
-    let a = crate::csd::anchor(app);
-    if !points {
-        return a;
-    }
-    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("Edit points"));
-    match ctx.memory(|m| m.area_rect(layer.id)) {
-        Some(r) => egui::pos2(a.x, r.bottom() + 8.0),
-        None => egui::pos2(a.x, a.y + 160.0),
-    }
-}
-
 /// The first line of a window: what the tool will work on, or what it needs.
 fn status(app: &App, d: &ToolDescriptor, avail: &Result<(), Unavailable>) -> String {
     if app.tool_points(d).is_some() {
@@ -514,7 +501,6 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             .note_for(owner)
             .map(|m| (Level::Warning, m.clone()))
     });
-    let points = app.tool_points(d).is_some();
     let ready = avail.is_ok();
     let (cancel, apply_tip) = match d.finish {
         Finish::Repeat => (
@@ -532,7 +518,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         .collapsible(false)
         .movable(false)
         .resizable(false)
-        .current_pos(crate::csd::spot(ctx, d.title, base(ctx, app, points)))
+        .current_pos(crate::csd::spot(ctx, d.title, crate::csd::anchor(app)))
         .show(
             ctx,
             crate::csd::trapped(|ui| {

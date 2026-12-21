@@ -195,6 +195,15 @@ fn boolean_raw(kind: BoolKind, subject: &[Path], clip: &[Path]) -> Vec<Vec<Path>
     }
 }
 
+/// How outer corners of an offset are joined.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum OffsetJoin {
+    #[default]
+    Round,
+    Miter,
+    Bevel,
+}
+
 /// Round-join offset of closed polygons (delta in integer units, negative = inward). The round joins are polygons whose
 /// chords stay within `arc_tolerance` of the true arc.
 ///
@@ -202,31 +211,56 @@ fn boolean_raw(kind: BoolKind, subject: &[Path], clip: &[Path]) -> Vec<Vec<Path>
 /// turned over first: the path that reaches lowest (then leftmost) is always an outer outline, so when it runs clockwise every
 /// path is reversed.
 pub fn offset(paths: &[Path], delta: f64, arc_tolerance: f64) -> Vec<Path> {
-    offset_with(paths, delta, arc_tolerance, true, finish_shapes)
+    offset_with(
+        paths,
+        delta,
+        arc_tolerance,
+        OffsetJoin::Round,
+        true,
+        finish_shapes,
+    )
 }
 
 /// [`offset`] keeping the rings smaller than its sliver limit (a part a few micrometres across is still a part): what is left
 /// of a region shrunk by `-delta` says whether the region was wider than that anywhere.
 pub fn offset_keeping_specks(paths: &[Path], delta: f64, arc_tolerance: f64) -> Vec<Path> {
-    offset_with(paths, delta, arc_tolerance, true, |shapes| {
-        shapes
-            .into_iter()
-            .flatten()
-            .filter(|c| c.len() > 2)
-            .collect()
-    })
+    offset_with(
+        paths,
+        delta,
+        arc_tolerance,
+        OffsetJoin::Round,
+        true,
+        |shapes| {
+            shapes
+                .into_iter()
+                .flatten()
+                .filter(|c| c.len() > 2)
+                .collect()
+        },
+    )
+}
+
+/// Offset of closed polygons with the chosen outer-corner `join` (`Round`, `Miter`, or `Bevel`).
+pub fn offset_with_join(
+    paths: &[Path],
+    delta: f64,
+    arc_tolerance: f64,
+    join: OffsetJoin,
+) -> Vec<Path> {
+    offset_with(paths, delta, arc_tolerance, join, true, finish_shapes)
 }
 
 pub(crate) fn valid_offset_delta(delta: f64) -> bool {
     delta.is_finite() && delta.abs() <= MAX_DELTA
 }
 
-/// [`offset`], with `split` false outlining every path in one call of the engine (what the split must equal), the shapes put
-/// into rings by `finish`.
+/// [`offset_with_join`], with `split` false outlining every path in one call of the engine (what the split must equal), the
+/// shapes put into rings by `finish`.
 fn offset_with(
     paths: &[Path],
     delta: f64,
     arc_tolerance: f64,
+    join_kind: OffsetJoin,
     split: bool,
     finish: fn(Vec<Vec<Path>>) -> Vec<Path>,
 ) -> Vec<Path> {
@@ -260,7 +294,17 @@ fn offset_with(
         paths
     };
     let d = delta.round() as i64;
-    let join = IntLineJoin::Round(round(delta.abs(), arc_tolerance));
+    let join = match join_kind {
+        OffsetJoin::Round => IntLineJoin::Round(round(delta.abs(), arc_tolerance)),
+        OffsetJoin::Miter => {
+            // Standard 4x miter limit (~28.96° minimum interior angle): keeps 90°/60°/45°/30° corners sharp while
+            // clipping extreme spikes.
+            let min_angle =
+                Angle::from_radians(2.0 * 0.25_f64.asin()).unwrap_or(Angle::from_bits(1 << 26));
+            IntLineJoin::Miter(min_angle)
+        }
+        OffsetJoin::Bevel => IntLineJoin::Bevel,
+    };
     fn run<I: Engine>(paths: &[Path], d: i64, join: IntLineJoin) -> Option<Vec<Vec<Path>>> {
         let style = IntOutlineStyle::new(I::try_from(d).ok()?).line_join(join);
         let p = to_int::<I>(paths);
@@ -270,7 +314,13 @@ fn offset_with(
     // Paths far enough apart that their outlines cannot meet are outlined on their own, in parallel, and the shapes put back in
     // the order the engine gives one call (by the lowest-leftmost point of each outer outline): the same result, on every core.
     // A pocket of a hundred holes outlines each ring dozens of times, and this was most of its time.
-    let groups = clusters(&paths, d.max(0).saturating_add(4));
+    let reach = if join_kind == OffsetJoin::Miter {
+        d.saturating_abs().saturating_mul(4)
+    } else {
+        d.saturating_abs()
+    };
+    let grow = if d > 0 { reach } else { 0 }.saturating_add(4);
+    let groups = clusters(&paths, grow);
     let all = |small: bool| -> Option<Vec<Vec<Path>>> {
         if !split || groups.len() < 4 {
             return if small {
@@ -300,7 +350,7 @@ fn offset_with(
         shapes.sort_by_key(|sh| sh.first().and_then(|c| c.iter().min().copied()));
         Some(shapes)
     };
-    let small = far.saturating_add(d.saturating_abs()) <= I32_LIMIT;
+    let small = far.saturating_add(reach) <= I32_LIMIT;
     (if small { all(true) } else { None })
         .or_else(|| all(false))
         .map(finish)
@@ -577,8 +627,10 @@ mod tests {
                 }
             }
             for delta in [-200.0, -1_500.0, -6_000.0, 150.0, 2_500.0, 9_000.0] {
-                let together = offset_with(&paths, delta, 10.0, false, finish_shapes);
-                let apart = offset_with(&paths, delta, 10.0, true, finish_shapes);
+                let together =
+                    offset_with(&paths, delta, 10.0, OffsetJoin::Round, false, finish_shapes);
+                let apart =
+                    offset_with(&paths, delta, 10.0, OffsetJoin::Round, true, finish_shapes);
                 assert_eq!(apart, together, "scene {scene}, delta {delta}");
                 split_used += usize::from(clusters(&paths, (delta as i64).max(0) + 4).len() >= 4);
             }
@@ -587,6 +639,34 @@ mod tests {
             split_used > 40,
             "the scenes are split often enough to test it: {split_used}"
         );
+    }
+    #[test]
+    fn offset_join_styles_produce_sharp_bevel_and_round_corners() {
+        let rect = vec![sq(0, 0, 20_000, 10_000)];
+        let sharp = offset_with_join(&rect, 2_000.0, 10.0, OffsetJoin::Miter);
+        assert_eq!(sharp.len(), 1);
+        assert_eq!(sharp[0].len(), 4, "miter keeps a rectangle at 4 vertices");
+        assert_eq!(
+            sharp[0],
+            vec![
+                [22_000, -2_000],
+                [22_000, 12_000],
+                [-2_000, 12_000],
+                [-2_000, -2_000]
+            ]
+        );
+
+        let bevel = offset_with_join(&rect, 2_000.0, 10.0, OffsetJoin::Bevel);
+        assert_eq!(bevel.len(), 1);
+        assert_eq!(
+            bevel[0].len(),
+            8,
+            "bevel cuts each of the 4 corners flat (8 vertices)"
+        );
+
+        let round = offset_with_join(&rect, 2_000.0, 10.0, OffsetJoin::Round);
+        assert_eq!(round.len(), 1);
+        assert!(round[0].len() > 8, "round inserts arc chords at corners");
     }
     fn sq(x0: i64, y0: i64, x1: i64, y1: i64) -> Path {
         vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]

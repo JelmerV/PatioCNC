@@ -231,7 +231,7 @@ The sprint branch took main's #241, #251, #252, #262, #263 and #264 in one merge
     less the two-sided strips and those triangles. So another part of the shape that reaches the cap keeps its offset.
     Convex or concave is read at each node, so every corner of a self-crossing curve gets its join. Joining every chord
     of the derived points with a mitre instead missed the round offset by 0.0136 mm on a 2 mm U-turn offset by 10 mm,
-    outside the 0.0107 mm bound above. Three earlier resolutions failed the #266 reviews:
+    outside the 0.0107 mm bound above. The #266 reviews found four defects in earlier resolutions:
     - the kernel's bevelled offset of the derived points inside the cap left a sliver shape beside a line-to-arc
       corner, since its chord follows the derived chords' normals;
     - taking the shape near each corner out before a round offset lost the far side of a narrow slot;

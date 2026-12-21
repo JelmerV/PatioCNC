@@ -71,6 +71,7 @@ Approved by the maintainer on 20 December 2026:
 Approved by the maintainer on 21 December 2026:
 
 - **Startup peak RSS (CV4b, the sprint against `main`):** a fixed peak-RSS cost of about 0.5–0.7 MB per process is accepted as a latency exception. The sprint's binaries carry about 163 KB more code, and a run that generates nothing already uses about 0.6 MB more; that alone puts the small benchmark jobs without curves (small-cli, mixed-toolchange, pocket-ellipse) at +5.3–5.6 % peak RSS against `main`, over the 5 % threshold, while their G-code is identical, every timing is within its threshold and the whole benchmark set's peak RSS is +0.9 %. Each sprint package passed the check against its own parent; only the sum crosses 5 % ([CV4b review record](../devlog/sprint-native-curves/cv4b-review.md#latency-against-main)).
+- **Import default (CV4b review):** Clean up drawing joins curve shapes: open curves whose ends meet within its tolerance become one curve, exactly, and a curve meeting a polyline becomes a polyline, named, with Undo (CVD4). Then the curve-keeping import switches on by default. In the same sprint, a DXF `CIRCLE` and an SVG `circle` import as native circles when curves are kept, and an SVG cubic that stays a cubic gets its real bound instead of the reader's 0.2 mm ([CV4b review record](../devlog/sprint-native-curves/cv4b-review.md#import-default-blocked)).
 
 ## Geometry, persistence and editing contract
 

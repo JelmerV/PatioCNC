@@ -102,7 +102,12 @@ and the two fit-joints fixtures) both ways and ran Clean up drawing's join (0.05
   or an accepted warning.
 
 The drafted switch (core default, a Preferences checkbox stored as `import_curves`, missing meaning on, tests) is not on
-this branch; it can be applied once the maintainer decides.
+this branch.
+
+**Maintainer's decision (21 December):** way (a). Clean up joins curve shapes, then the default switches. In the same
+sprint, imported circles become native circles when curves are kept, and an SVG cubic that stays a cubic gets its real
+bound. All three, and the switch, follow in the next CV4b package
+([recorded decisions](../../plans/native-curves.md#recorded-decisions)).
 
 ## End-to-end test
 

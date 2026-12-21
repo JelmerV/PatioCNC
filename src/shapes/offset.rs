@@ -354,7 +354,8 @@ fn bevel_cap(k: &Corner, delta: f64, phi: f64) -> Vec<[f64; 2]> {
 }
 
 /// The strips of `c`'s segments that reach any of `caps`: for each pair of neighbouring points along a segment, the
-/// quadrilateral swept by its exact normals over the distance `|delta|` (integer units). Outward only the side away from
+/// quadrilateral swept by its exact normals over the distance `|delta|` (integer units), or, where the normals cross (a
+/// curve tighter than the distance), the two triangles either side of the crossing. Outward only the side away from
 /// `region` (read beside the segment's middle): the inner side could leave the shape through a thin part and add what is
 /// only the round join's; inward both sides, the outer one lying outside the shape. Points are close enough that the
 /// band's outer edge is within `tol` of the true offset curve (half for the source curve's chords, half for the turn of

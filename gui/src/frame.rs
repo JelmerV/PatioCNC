@@ -148,6 +148,15 @@ impl Chrome {
         (side.clamp(raw) * scale).round()
     }
 
+    pub fn panel_widths_at_default(&self) -> bool {
+        (self.left_width - LEFT_W).abs() < 0.5 && (self.right_width - RIGHT_W).abs() < 0.5
+    }
+
+    pub fn reset_panel_widths(&mut self) {
+        self.left_width = LEFT_W;
+        self.right_width = RIGHT_W;
+    }
+
     pub fn resize_panel_edge(
         &mut self,
         ui: &mut egui::Ui,

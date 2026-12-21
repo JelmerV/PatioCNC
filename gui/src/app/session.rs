@@ -538,4 +538,40 @@ mod tests {
         r.step(0.3, false, None);
         assert_eq!(r.step(1.6, false, None), RestoreStep::Done);
     }
+
+    #[test]
+    fn apply_settings_clamps_and_resets_default_panel_widths() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(None);
+        app.ui.left_width = 410.0;
+        app.ui.right_width = 500.0;
+        let saved = app.current_settings(&ctx);
+        assert_eq!(saved.left_width, Some(410.0));
+        assert_eq!(saved.right_width, Some(500.0));
+
+        // Importing settings with omitted (default) panel widths resets custom widths back to defaults.
+        app.apply_settings(crate::prefs::Settings::default());
+        assert_eq!(app.ui.left_width, crate::LEFT_W);
+        assert_eq!(app.ui.right_width, crate::RIGHT_W);
+        let at_default = app.current_settings(&ctx);
+        assert_eq!(at_default.left_width, None);
+        assert_eq!(at_default.right_width, None);
+
+        // Out-of-range and non-finite widths are clamped safely.
+        app.apply_settings(crate::prefs::Settings {
+            left_width: Some(10.0),
+            right_width: Some(9999.0),
+            ..Default::default()
+        });
+        assert_eq!(app.ui.left_width, crate::frame::LEFT_MIN_W);
+        assert_eq!(app.ui.right_width, crate::frame::RIGHT_MAX_W);
+
+        app.apply_settings(crate::prefs::Settings {
+            left_width: Some(f32::NAN),
+            right_width: Some(f32::INFINITY),
+            ..Default::default()
+        });
+        assert_eq!(app.ui.left_width, crate::LEFT_W);
+        assert_eq!(app.ui.right_width, crate::RIGHT_W);
+    }
 }

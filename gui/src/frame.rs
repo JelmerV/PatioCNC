@@ -12,6 +12,9 @@ pub enum Side {
 pub struct Placement {
     /// Which of this step's two toggles would open over the drawing.
     on_demand: (bool, bool),
+    /// Route operation keys before canvas gestures, even when both panels are on demand.
+    operation_active: bool,
+    operation_key: Option<egui::Key>,
     /// Temporary and specific to the current step. This never goes to preferences.
     open: Option<(Step, Side)>,
 }
@@ -21,6 +24,8 @@ impl Placement {
     pub fn docked() -> Self {
         Self {
             on_demand: (false, false),
+            operation_active: false,
+            operation_key: None,
             open: None,
         }
     }
@@ -130,7 +135,16 @@ impl Chrome {
     }
 
     pub fn dismiss_panel(&mut self, ctx: &egui::Context) {
-        if (self.placement.open.is_some() || self.inspector.is_some())
+        // A pending drop owns Escape and blocks keyboard reordering.
+        if crate::opdrag::active(ctx) {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                crate::opdrag::cancel(ctx);
+            }
+            return;
+        }
+        let panel = self.placement.open.is_some() || self.inspector.is_some();
+        let operation = self.step == Step::Operations && self.placement.operation_active;
+        if (panel || operation)
             && crate::csd::dialog_layer(ctx).is_none_or(|id| id == overlay_id())
             && !self.commands.open
             && !self.tour.open
@@ -138,8 +152,24 @@ impl Chrome {
             && !ctx.text_edit_focused()
             && !crate::widgets::numeric_escape(ctx)
             && ctx.memory(|m| m.top_modal_layer().is_none())
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
+            // Text fields are excluded above. Any other focus (a section heading, the row's menu button) keeps Alt+arrows for the
+            // order: egui reports focus on any widget as wanting the keyboard, which left the keys dead after a click.
+            if operation && self.op_sel.len() <= 1 {
+                for key in [egui::Key::ArrowUp, egui::Key::ArrowDown] {
+                    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, key)) {
+                        self.placement.operation_key = Some(key);
+                        return;
+                    }
+                }
+            }
+            if !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                return;
+            }
+            if !panel {
+                self.placement.operation_key = Some(egui::Key::Escape);
+                return;
+            }
             if self
                 .placement
                 .open
@@ -149,6 +179,10 @@ impl Chrome {
             }
             self.placement.open = None;
         }
+    }
+    pub(crate) fn take_operation_key(&mut self, active: bool) -> Option<egui::Key> {
+        self.placement.operation_active = active;
+        self.placement.operation_key.take().filter(|_| active)
     }
 }
 
@@ -375,6 +409,30 @@ mod tests {
                 self.app.ui.panel_visible(Side::Right),
             )
         }
+    }
+
+    #[test]
+    fn fitted_design_keeps_the_bed_above_the_footer_and_respects_manual_zoom() {
+        let mut rig = Rig::new(1354., 1.5);
+        rig.app.ui.step = Step::Design;
+        rig.app.canvas.fit_pending = true;
+        rig.settle();
+        for width in [1354., 680., 1354.] {
+            rig.width = width;
+            rig.settle();
+            let rect = crate::canvas::central_rect(&rig.ctx);
+            let c = &rig.app.canvas;
+            let (scale, offset) = crate::canvas::fit_view(&rig.app, rect);
+            assert_eq!((c.scale, c.offset), (scale, offset));
+            assert!(c.offset.y < rect.height() - 10.);
+            assert!(c.offset.y > rig.app.doc.data().stock.h as f32 * c.scale);
+        }
+        let rect = crate::canvas::central_rect(&rig.ctx);
+        crate::canvas::zoom_centre(&mut rig.app.canvas, rect, 1.25);
+        let manual = (rig.app.canvas.scale, rig.app.canvas.offset);
+        rig.width = 960.;
+        rig.settle();
+        assert_eq!((rig.app.canvas.scale, rig.app.canvas.offset), manual);
     }
 
     #[test]
@@ -620,6 +678,7 @@ mod tests {
             p.tab_pts = Some(vec![]);
         });
         rig.app.ui.inspector = Some((Step::Operations, crate::panels::Subject::Shapes));
+        rig.app.doc.set_active_op(Some(op));
         rig.app.canvas.tab_edit = Some(op);
         rig.settle();
         assert_eq!(rig.app.canvas.tab_edit, Some(op));
@@ -695,6 +754,21 @@ mod tests {
     }
 
     #[test]
+    fn header_overflow_changes_step_and_keeps_checks_and_export_visible() {
+        // Force the last fold independently of the test machine's language.
+        let mut rig = Rig::new(520., 1.5);
+        let header = rig.header();
+        let menu = header.overflow.expect("numbered tabs do not fit");
+        assert!(menu.right() <= header.checks.left());
+        assert!(header.checks.right() <= header.export.left());
+        assert!(header.export.right() <= header.controls.left());
+        rig.click(menu.center());
+        let design = rig.label("Design").expect("Design in overflow");
+        rig.click(design);
+        assert_eq!(rig.app.ui.step, Step::Design);
+    }
+
+    #[test]
     fn narrow_header_opens_the_existing_warnings_and_export_review() {
         for scale in [1., 1.5] {
             let mut rig = Rig::new(680., scale);
@@ -763,6 +837,28 @@ mod tests {
         rig.app.tp.state.gen_pending = false;
         rig.app.tp.state.out_ver += 1;
         assert!((action.why)(&rig.app).is_some());
+    }
+
+    #[test]
+    fn picking_geometry_keeps_the_operation_until_escape_then_preserves_the_shape() {
+        let mut rig = Rig::new(1354., 1.);
+        let op = rig.app.doc.data().ops[0].id;
+        rig.app.inspect_operation(&rig.ctx, op);
+        rig.app.doc.sel_mut().clear();
+        rig.settle();
+        let shape = &rig.app.doc.data().loops[0];
+        let id = shape.id;
+        let [x, y] = patiocnc_core::shapes::points(shape)[1];
+        let c = &rig.app.canvas;
+        let position = crate::canvas::central_rect(&rig.ctx).min
+            + c.offset
+            + egui::vec2(x as f32, -(y as f32)) * c.scale;
+        rig.click(position);
+        assert!(rig.app.doc.selection().contains(&id));
+        assert_eq!(rig.app.doc.data().act, Some(op));
+        rig.escape();
+        assert_eq!(rig.app.doc.data().act, None);
+        assert!(rig.app.doc.selection().contains(&id));
     }
 
     #[test]

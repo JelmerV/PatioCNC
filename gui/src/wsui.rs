@@ -22,7 +22,7 @@ impl App {
             step: self.ui.step.as_str().into(),
             ops_split: self.ui.ops_split,
             split_vertical: self.ui.prefs.split_vertical,
-            collapsed: self.ui.collapsed.iter().copied().collect(),
+            collapsed: crate::panels::folded_operations(self),
             shown: self.canvas.overlays.shown(),
             sidebar_collapsed: self.ui.prefs.sidebar_collapsed.clone(),
             export_tab: self.ui.export_tab.as_str().into(),

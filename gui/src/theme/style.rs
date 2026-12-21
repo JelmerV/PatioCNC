@@ -62,7 +62,7 @@ pub mod icon {
 
 /// Square icon buttons, by context; the icon in each is [`icon::for_button`].
 pub mod button {
-    /// The tool palette and the drawing's floating bars.
+    /// The tool palette and the drawing context bar.
     pub const LARGE: f32 = 36.0;
     /// List rows, the zoom card and other compact bars.
     pub const MEDIUM: f32 = 26.0;
@@ -252,20 +252,7 @@ pub fn apply_style(ctx: &egui::Context, t: &Theme) {
     ctx.set_global_style(s);
     ctx.data_mut(|d| {
         d.insert_temp(egui::Id::unique(TOKENS_KEY), k);
-        d.insert_temp(
-            egui::Id::unique(BRAND_KEY),
-            t.colours == super::Colours::Brand,
-        );
     });
-}
-
-const BRAND_KEY: &str = "patiocnc.theme.brand";
-
-/// Whether [`apply_style`] last applied the PatioCNC colours (the quiet controls) rather than *Colours: Desktop*; true before
-/// the first call.
-pub fn brand_look(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(egui::Id::unique(BRAND_KEY)))
-        .unwrap_or(true)
 }
 
 const TOKENS_KEY: &str = "patiocnc.theme.tokens";

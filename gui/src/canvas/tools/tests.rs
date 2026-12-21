@@ -949,3 +949,32 @@ fn select_clicks_pick_turn_add_and_clear_and_the_pointer_shows_what_a_press_take
     assert_eq!(r.app.canvas.node_edit, Some(b));
     assert_eq!(r.app.canvas.mode, Mode::Node);
 }
+
+#[test]
+fn double_clicking_placed_text_in_operations_enters_design_without_rotate_handles() {
+    let mut r = Rig::new();
+    r.app.tools.text.content = "Test".into();
+    r.app.tools.text.pos = Some([25., 22.]);
+    crate::text::place(&mut r.app);
+    let shape = &r.app.doc.data().loops[0];
+    let group = shape.grp;
+    let [x, y] = patiocnc_core::shapes::points(shape)[0];
+    let pos = at(x, y);
+    r.app.doc.set_selection(Default::default());
+    r.app.choose_tool(Mode::Select);
+    r.app.ui.step = Step::Operations;
+    r.frame(vec![Event::PointerMoved(pos)]);
+    for pressed in [true, false, true, false] {
+        r.frame(vec![Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+    r.frame(vec![]);
+    assert_eq!(r.app.ui.step, Step::Design);
+    assert_eq!(r.app.canvas.mode, Mode::Text);
+    assert!(!r.app.canvas.rotate_mode);
+    assert_eq!(r.app.tools.text.edit_req, group);
+}

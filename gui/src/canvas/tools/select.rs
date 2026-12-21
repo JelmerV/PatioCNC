@@ -479,6 +479,8 @@ fn double_click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
                     Some(g) => {
                         app.doc
                             .set_selection(app.text_siblings(h).into_iter().collect());
+                        app.ui.step = patiocnc_core::workflow::Step::Design;
+                        app.canvas.rotate_mode = false;
                         app.edit_text(g);
                     }
                     None => enter_node_edit(app, h),

@@ -10,6 +10,7 @@ use patiocnc_core::opkind::{self, OpKind, Setting};
 use super::*;
 
 mod cards;
+mod gallery;
 mod imports;
 mod inspector;
 mod navigator;
@@ -18,7 +19,7 @@ pub use navigator::show_objects;
 mod placement;
 
 use imports::{imports_section, GroupAct};
-use operations::{add_op_buttons, operations_section, OpListCtx, OpListState};
+use operations::{operations_section, OpListCtx, OpListState};
 
 // The rows a card drew in this frame (tests only): `card_rows_follow_the_core_table` checks them against `tests/data/op_card_rows.json`.
 #[cfg(test)]
@@ -61,6 +62,22 @@ pub(super) fn dflt(k: OpKind, s: Setting) -> f64 {
 }
 
 /// The small round-arrow button that puts a field back to its default: a real button with the usual padding.
+/// The operations whose inspector sections are all folded: what the workspace remembers as collapsed.
+pub(crate) fn folded_operations(app: &App) -> Vec<OperationId> {
+    let ctx = &app.ctx;
+    let mut ids: std::collections::BTreeSet<OperationId> = app
+        .doc
+        .data()
+        .ops
+        .iter()
+        .map(|o| o.id)
+        .filter(|&id| cards::all_folded(ctx, std::iter::once(id)))
+        .collect();
+    // folds asked for (a restored workspace, a screenshot scene) and not drawn yet
+    ids.extend(app.ui.collapsed.iter().copied());
+    ids.into_iter().collect()
+}
+
 pub(crate) fn reset_button(ui: &mut Ui, tip: &str) -> bool {
     ui.add_sized([26.0, ui.spacing().interact_size.y], egui::Button::new("↺"))
         .tip(tip)
@@ -100,6 +117,7 @@ impl App {
     /// Export keeps its own tabs. An explicit Job setup task can temporarily replace
     /// either the operation cards or those tabs without navigating away.
     pub(super) fn inspect_project(&mut self, ui: &mut Ui) -> bool {
+        self.reconcile_operation_focus();
         let selected = !self.doc.selection().is_empty();
         if !selected && matches!(self.ui.inspector, Some((_, Subject::Shapes))) {
             self.ui.inspector = None;
@@ -109,24 +127,22 @@ impl App {
             _ => match self.ui.step {
                 Step::Design if selected => Subject::Shapes,
                 Step::Design => Subject::Job,
-                Step::Operations => Subject::Operations,
+                Step::Operations if self.doc.data().act.is_some() || self.ui.op_sel.len() > 1 => {
+                    Subject::Operations
+                }
+                Step::Operations if selected => Subject::Shapes,
+                Step::Operations => Subject::Job,
                 Step::Export => return false,
             },
         };
         if subject == Subject::Shapes {
-            if self.ui.step == Step::Operations && ui.button(tr("Operations")).clicked() {
-                self.ui.inspector = None;
-            }
             self.shape_inspector(ui);
             return true;
-        }
-        if subject == Subject::Operations && selected && ui.button(tr("Shapes")).clicked() {
-            self.ui.inspector = Some((self.ui.step, Subject::Shapes));
         }
         if subject == Subject::Job {
             ui.horizontal_wrapped(|ui| {
                 ui.heading(tr("Job setup"));
-                if self.ui.step != Step::Design {
+                if self.ui.step != Step::Design && self.ui.inspector.is_some() {
                     let back = if self.ui.step == Step::Export {
                         tr("Back to summary")
                     } else {
@@ -148,20 +164,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
     let ops = subject == Subject::Operations;
     let job = subject == Subject::Job;
     if ops {
-        crate::hoverlink::operation(ui.ctx(), None);
+        app.pinned_result(ui);
     }
-    if ops && app.canvas.solo_op.is_some() && ui.button(tr("Exit Solo")).clicked() {
-        app.canvas.solo_op = None;
-    }
-    let op_times: Vec<f64> = if ops {
-        let n = app.doc.data().ops.len();
-        crate::timeui::total_timing(&mut app.tp, &app.doc).map_or_else(
-            || vec![0.0; n],
-            |t| t.ops.iter().map(|o| o.total()).collect(),
-        )
-    } else {
-        Vec::new()
-    };
     let timings_ready = app.tp.state.output.is_some() && !app.gen_stale();
     let op_notes: Vec<(usize, String)> = app
         .tp
@@ -177,10 +181,6 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         })
         .filter_map(|note| Some((note.op?, note.plain().to_owned())))
         .collect();
-    let dark = app.ui.theme.dark;
-    if ops {
-        crate::presetui::panel(ui, app);
-    }
     let mut saved_preset = None;
     let mut preset_update: Option<patiocnc_core::model::Operation> = None;
     let edit_ver = app.doc.edit_ver();
@@ -234,22 +234,13 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         patiocnc_core::ids::OperationId,
         Option<patiocnc_core::model::PlugPiece>,
     )> = None;
-    let in3d = app.ui.shows_3d();
-    let add_kind = if ops {
-        add_op_buttons(
-            ui,
-            app.doc.data(),
-            app.doc.selection(),
-            &mut app.ui.collapsed,
-        )
-    } else {
-        None
-    };
-
+    let scroll_key = (
+        subject,
+        ops.then(|| (app.doc.data().act, app.ui.op_sel.clone())),
+    );
     let mut sel_copy = app.doc.selection().clone();
-    let mut eye_out: Option<(patiocnc_core::ids::OperationId, bool)> = None;
-    egui::ScrollArea::vertical()
-        .id_salt(subject)
+    let _form = egui::ScrollArea::vertical()
+        .id_salt(scroll_key)
         .auto_shrink([false, false])
         .show_following(ui, |ui| {
             let sel = &mut sel_copy;
@@ -263,16 +254,9 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
                                 clamps: show_clamps,
                                 ..
                             },
-                        solo_op,
                         ..
                     },
-                ui:
-                    crate::app::Chrome {
-                        collapsed,
-                        op_sel,
-                        prefs,
-                        ..
-                    },
+                ui: crate::app::Chrome { op_sel, prefs, .. },
                 ..
             } = app;
             let presets = prefs.operation_presets.clone();
@@ -321,28 +305,20 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
                     d,
                     OpListState {
                         sel,
-                        collapsed,
                         op_sel,
                         tab_edit,
-                        solo_op,
                     },
                     OpListCtx {
                         edit_ver,
-                        dark,
-                        in3d,
-                        timings_ready,
-                        op_times: &op_times,
                         op_states: &op_states,
                         job_failed,
                         op_notes: &op_notes,
                         presets: &presets,
                         spd,
-                        add_kind,
                     },
                     out,
                 );
                 open_tools |= res.open_tools;
-                eye_out = res.eye_out;
                 saved_preset = res.saved_preset;
                 preset_update = res.preset_update;
                 piece_act = res.piece_act;
@@ -351,33 +327,21 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
                 obj_action = crate::objlist::section(ui, d, sel, edit_ver, out);
             }
         });
+    #[cfg(test)]
+    if ops {
+        ui.data_mut(|d| {
+            d.insert_temp(
+                egui::Id::unique("operation_form_overflows"),
+                _form.content_size.y > _form.inner_rect.height() + 1.0,
+            )
+        });
+    }
     if !asked.is_empty() {
         // the cards drew the project as it was: draw it again as it is now
         ui.ctx().request_repaint();
     }
     for intent in &asked {
-        let r = patiocnc_core::commands::panel::apply(&mut app.doc, intent);
-        match app.command(r).flatten() {
-            Some(Note::Fingers(m)) => {
-                if app.ui.error.is_none() {
-                    app.say(crate::app::Level::Warning, m);
-                }
-            }
-            // Existing references survive: the new operation reuses the selected geometry.
-            Some(Note::GeometryReused) => {
-                let now = ui.input(|i| i.time);
-                ui.ctx().data_mut(|x| {
-                    x.insert_temp(
-                        egui::Id::unique("status_note"),
-                        (
-                            tr("Geometry reused: existing operations keep their links").to_string(),
-                            now,
-                        ),
-                    )
-                });
-            }
-            None => {}
-        }
+        app.apply_panel_intent(ui, intent);
     }
     // what the cards selected, less what an intent of this frame took away (a drawing made into a Part)
     let live = patiocnc_core::ids::all_ids(app.doc.data());
@@ -385,39 +349,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
     if sel_copy != *app.doc.selection() {
         app.doc.set_selection(sel_copy);
     }
-    if let Some((id, only)) = eye_out {
-        if only {
-            let others: Vec<patiocnc_core::ids::OperationId> = app
-                .doc
-                .data()
-                .ops
-                .iter()
-                .map(|o| o.id)
-                .filter(|&x| x != id)
-                .collect();
-            // Alt on the only visible operation brings everything back
-            let all_hidden = others.iter().all(|x| app.doc.data().hidden_ops.contains(x));
-            app.doc
-                .set_hidden_ops(if all_hidden { vec![] } else { others });
-        } else {
-            app.doc.toggle_hidden_op(id);
-        }
-    }
-    // a saved preset replaces one of the same name, and the operation it was saved from is linked to it
     if let Some((id, p)) = saved_preset {
-        let name = p.name.clone();
-        match app
-            .ui
-            .prefs
-            .operation_presets
-            .iter_mut()
-            .find(|x| x.name == name)
-        {
-            Some(x) => *x = p,
-            None => app.ui.prefs.operation_presets.push(p),
-        }
-        let r = patiocnc_core::commands::project::link_preset(&mut app.doc, id, name);
-        app.command(r);
+        app.save_operation_preset(id, p);
     }
     if let Some(op) = preset_update {
         patiocnc_core::op_presets::update_from(

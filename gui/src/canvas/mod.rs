@@ -7,6 +7,7 @@ use eframe::egui::{
 use patiocnc_core::shapes;
 mod backdrop;
 mod draw;
+mod empty;
 mod handles;
 mod hint;
 mod nodes;
@@ -30,8 +31,7 @@ use self::handles::*;
 pub use self::hint::{tool_hint, tool_running, view3d_hint, HINTS};
 use self::interact::CanvasFrame;
 use self::nodes::*;
-use self::palette::*;
-use self::render::{part_edit_bar, sync_textures, RenderPrep};
+use self::render::{sync_textures, RenderPrep};
 use self::rulers::*;
 use self::snap::*;
 use self::tabs::*;
@@ -153,8 +153,6 @@ pub(crate) fn tool_name(m: Mode) -> &'static str {
     tools::of(m).id
 }
 
-/// The scale and offset that frame the stock, plus the machine work area when it is shown, in `rect` (the free band between the
-/// palette at the top and the hint at the bottom). Fit is independent of the actual-size zoom percentage.
 /// What the side panels and bars leave for the canvas this frame (egui's `Context::available_rect` before 0.34); the whole window
 /// until `main` has placed the panels.
 pub(crate) fn central_rect(ctx: &egui::Context) -> Rect {
@@ -176,8 +174,8 @@ pub(super) fn fit_view(app: &App, rect: Rect) -> (f32, Vec2) {
             bh = bh.max(m.y);
         }
     }
-    // the palette floats over the top of the canvas and the hint over the bottom: frame the stock in the free band between them
-    let (top, bottom) = (62.0 + app.canvas.palette_extra, 50.0);
+    // Clear the rulers and leave room for the bottom of the stock.
+    let (top, bottom) = (RULER, 12.0);
     let avail = rect.height() - top - bottom;
     let (band, top) = if avail >= rect.height() * 0.4 {
         (avail, top)
@@ -234,10 +232,10 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     let zero = app.doc.data().stock.work_zero_xy();
 
-    // the tool palette wrapped to another row (or back): frame the stock again below it, unless the view was moved by hand
-    if !app.canvas.view_touched && (app.canvas.palette_extra - app.canvas.fit_extra).abs() > 0.5 {
-        app.canvas.fit_pending = true;
-    }
+    app.canvas.canvas_right = rect.right();
+    app.canvas.canvas_left = rect.left();
+    app.canvas.bars_bottom = rect.top();
+
     // beside the 3D view, the keys go to whichever the pointer is over
     let mine = !app.pointer_in_3d(&ctx);
     let key_act = if mine {
@@ -245,7 +243,12 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     } else {
         None
     };
+    // The footer can grow after its first layout pass, especially at large text sizes.
+    // Follow the available area while fitted. Manual and restored views own their transform.
     if app.canvas.fit_pending
+        || (!app.canvas.view_touched
+            && matches!(app.canvas.drag, Drag::None)
+            && app.canvas.fitted_size.is_some_and(|s| s != rect.size()))
         || key_act == Some(crate::zoomcard::Act::Fit)
         || (mine && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::F)))
     {
@@ -253,7 +256,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         app.canvas.scale = scale;
         app.canvas.offset = offset;
         app.canvas.fit_pending = false;
-        app.canvas.fit_extra = app.canvas.palette_extra;
+        app.canvas.fitted_size = Some(rect.size());
         app.canvas.view_touched = false;
     }
     if let Some(crate::zoomcard::Act::By(f)) = key_act {
@@ -406,25 +409,15 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
             .then(|| app.simplify_marks()),
         joints: overlays::JOINTS.shown(app).then(|| app.joint_marks()),
     };
-    let orect = render::paint(ui, &painter, &resp, app, &frame, &inter, &prep);
+    render::paint(ui, &painter, &resp, app, &frame, &inter, &prep);
 
-    // ---------------------------------------------------------------- floating overlays
-    // The on-demand panel owns the workspace until it closes. Keep the canvas painted,
-    // but do not place a foreground Part editor or other interactive bars over the panel.
-    if app.ui.overlay().is_some() {
-        return;
-    }
-    if part_edit_bar(&ctx, app, rect) {
-        app.finish_part_edit();
-    }
-    if !app.ui.win.tools && !app.ui.win.machines {
+    if app.ui.overlay().is_none() && !app.ui.win.tools && !app.ui.win.machines {
+        app.empty_actions(&ctx, rect);
         let frac = app.canvas.scale
             / crate::zoomcard::actual_scale(
                 crate::zoomcard::display_dpi(&ctx, app.ui.prefs.display_dpi),
                 ctx.pixels_per_point(),
             );
-        overlays(&ctx, app, orect, frac);
-        rotate_popup(&ctx, app, rect);
         // what the zoom card asked for takes effect on the next frame
         match app.canvas.zoom_act.take() {
             Some(crate::zoomcard::Act::By(f)) => {

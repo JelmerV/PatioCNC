@@ -60,6 +60,9 @@ pub struct Chrome {
     // Layout, panels & 3D view
     pub show_left: bool,
     pub show_right: bool,
+    /// Unscaled side panel widths (before `theme::text_scale`).
+    pub left_width: f32,
+    pub right_width: f32,
     pub placement: crate::frame::Placement,
     /// A temporary subject, scoped to the current step. Never written to the project.
     pub inspector: Option<(Step, crate::panels::Subject)>,
@@ -175,6 +178,8 @@ impl Chrome {
             arrange: false,
             show_left: true,
             show_right: true,
+            left_width: crate::LEFT_W,
+            right_width: crate::RIGHT_W,
             placement: crate::frame::Placement::docked(),
             inspector: None,
             step: Step::Design,

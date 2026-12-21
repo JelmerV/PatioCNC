@@ -826,7 +826,8 @@ fn ring_area(l: &LoopData) -> f64 {
 
 /// Corners beside an arc and on a curve that crosses itself (#266 review). Where a line meets an arc, every join gives one
 /// shape and the bevel lies on the chord between the corner's exact offset points (the kernel's bevel of the derived
-/// points missed it and left a sliver shape); a bow tie's lobes wind opposite ways, yet all four corners get their join.
+/// points missed it and left a sliver shape); a bow tie's lobes wind opposite ways, yet all four corners get their join;
+/// a cap reaching over another part keeps that part's offset; a near-reversal off the grid still reads as convex.
 #[test]
 fn offset_corners_beside_an_arc_and_on_a_crossing_curve() {
     use patiocnc_core::clip::OffsetJoin;
@@ -892,4 +893,53 @@ fn offset_corners_beside_an_arc_and_on_a_crossing_curve() {
     let loss = (phi - phi.sin()) / 2.0;
     assert!((miter - round - 4.0 * gain).abs() <= 0.1, "{miter} {round}");
     assert!((round - bevel - 4.0 * loss).abs() <= 0.1, "{round} {bevel}");
+
+    // a 0.2 mm slot in a U, offset 2 mm with bevels: each mouth corner's cap reaches over the other side, whose top edge's
+    // strip still covers it (the first fix took the shape near every corner out and left a hollow there)
+    let u = Contour::new([-10.0, 0.0])
+        .line([10.0, 0.0])
+        .line([10.0, 10.0])
+        .line([0.1, 10.0])
+        .line([0.1, 2.0])
+        .line([-0.1, 2.0])
+        .line([-0.1, 10.0])
+        .line([-10.0, 10.0])
+        .line([-10.0, 0.0])
+        .close()
+        .expect("a U");
+    let (d, ids) = doc_with(vec![u]);
+    let out = shapes::offset_loop_with_join(shape(&d, ids[0]), 2.0, OffsetJoin::Bevel);
+    assert_eq!(out.len(), 1);
+    for q in [[0.4, 11.9], [-0.4, 11.9], [0.3, 11.95]] {
+        assert!(inside(&out[0], q), "{q:?} lost");
+    }
+
+    // a spike turning about 173° at an apex off the µm grid: read as convex, so the mitre (cut at four times the
+    // distance) reaches past the apex
+    let spike = Contour::new([0.0004, 0.0004])
+        .line([50.0, 0.0004])
+        .line([50.0, 6.0])
+        .line([0.0004, 0.0004])
+        .close()
+        .expect("a spike");
+    let (d, ids) = doc_with(vec![spike]);
+    let out = shapes::offset_loop_with_join(shape(&d, ids[0]), 1.0, OffsetJoin::Miter);
+    assert_eq!(out.len(), 1);
+    assert!(inside(&out[0], [-2.0, 0.0]), "the mitre at the apex");
+}
+
+/// Whether `q` lies inside the outline of `l` (even-odd).
+fn inside(l: &LoopData, q: P) -> bool {
+    let p = pts(l);
+    let n = p.len();
+    let mut c = false;
+    for i in 0..n {
+        let (a, b) = (p[i], p[(i + 1) % n]);
+        if (a[1] > q[1]) != (b[1] > q[1])
+            && q[0] < a[0] + (q[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+        {
+            c = !c;
+        }
+    }
+    c
 }

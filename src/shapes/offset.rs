@@ -121,11 +121,12 @@ fn min_miter_angle() -> f64 {
 /// convex node outward, a concave one inward) the region near the corner is replaced:
 /// - sharp: the mitre wedge built on the curve's exact tangents, added outward, taken away inward (an offset is the union
 ///   of its edges' strips and its corners' joins, so the wedge belongs to it whatever else is near);
-/// - bevel: what lies beyond the bevel's exact chord within the round join is cut away, then given back where another
-///   part of the shape reaches it: from the round offset of the shape with a disc around the corner taken out (outward)
-///   or filled in (inward), wide enough that the disc's own offset stops short of the cut. The kernel's bevelled offset of
-///   the derived points is not used: its chord follows the derived chords' normals, and where a corner meets an arc or a
-///   cubic it misses the exact chord and can leave a sliver of its own (#266 review).
+/// - bevel: the round join beyond the bevel's exact chord (the cap) is cut away and the cap keeps only what the bevelled
+///   offset holds there: outward, the shape itself and the strips of its segments; inward, the shape less those strips.
+///   A strip is the band swept by a segment's exact normals (two-sided, so a self-crossing curve needs no winding), so
+///   another part of the shape that reaches the cap keeps its offset and the corner's own join is the exact chord. The
+///   kernel's bevelled offset of the derived points is not used: its chord follows the derived chords' normals and,
+///   beside an arc or a cubic, missed the exact chord and left a sliver shape of its own (#266 review).
 fn curve_corners(
     region: &[Path],
     c: &Contour,
@@ -139,7 +140,7 @@ fn curve_corners(
     if corners.is_empty() || !delta.is_finite() || delta == 0.0 {
         return round;
     }
-    let (mut wedges, mut beyond, mut discs) = (vec![], vec![], vec![]);
+    let (mut wedges, mut beyond) = (vec![], vec![]);
     for k in corners {
         // a turn towards the offset gets a join; one away from it is covered by the strips either side
         if k.turn * delta <= 0.0 {
@@ -165,7 +166,6 @@ fn curve_corners(
             wedges.push(z);
         } else {
             beyond.push(z);
-            discs.push(clear_disc(&k, delta, phi, tol));
         }
     }
     let mut out = round;
@@ -178,14 +178,22 @@ fn curve_corners(
         out = boolean(kind, &out, &wedges);
     }
     if !beyond.is_empty() {
-        let kind = if delta > 0.0 {
-            BoolKind::Difference
+        let mut q = strips(c, delta, tol, &beyond);
+        q.extend(wedges);
+        let there = if delta > 0.0 {
+            boolean(
+                BoolKind::Intersect,
+                &boolean(BoolKind::Union, region, &q),
+                &beyond,
+            )
         } else {
-            BoolKind::Union
+            boolean(
+                BoolKind::Difference,
+                &boolean(BoolKind::Intersect, region, &beyond),
+                &q,
+            )
         };
-        let others = crate::clip::offset(&boolean(kind, region, &discs), delta, tol);
         let kept = boolean(BoolKind::Difference, &out, &beyond);
-        let there = boolean(BoolKind::Intersect, &others, &beyond);
         out = boolean(BoolKind::Union, &kept, &there);
     }
     out
@@ -233,7 +241,14 @@ fn corners_of(c: &Contour, region: &[Path]) -> Vec<Corner> {
                 [g * (u_out[0] - u_in[0]), g * (u_out[1] - u_in[1])]
             };
             let len = w[0].hypot(w[1]);
-            let probe = [v[0] + w[0] / len * PROBE, v[1] + w[1] / len * PROBE];
+            // on the narrow side of a sharp turn the probe goes far enough that the wedge is a few units wide there,
+            // clear of the node's rounding and of the derived chords' departure from the exact tangents
+            let reach = if left_turn > 0.0 {
+                (3.0 / ((std::f64::consts::PI - left_turn) / 2.0).tan()).clamp(PROBE, 50.0 * PROBE)
+            } else {
+                PROBE
+            };
+            let probe = [v[0] + w[0] / len * reach, v[1] + w[1] / len * reach];
             // +1 where the shape lies left of the curve here (counter-clockwise locally)
             let orient = if even_odd_contains(region, probe) {
                 1.0
@@ -254,7 +269,7 @@ fn corners_of(c: &Contour, region: &[Path]) -> Vec<Corner> {
         .collect()
 }
 
-/// How far from a node (integer units, 0.005 mm) [`corners_of`] looks for the shape's side.
+/// How near a node (integer units, 0.005 mm) [`corners_of`] looks for the shape's side, at the least.
 const PROBE: f64 = 5.0;
 
 /// Whether `p` (integer units) lies inside `paths` by the even-odd rule.
@@ -274,23 +289,6 @@ fn even_odd_contains(paths: &[Path], p: [f64; 2]) -> bool {
         }
     }
     inside
-}
-
-/// A disc around a corner, as a polygon round a circle of radius `d·sin(φ/2)` plus a margin: everything the shape has
-/// within it lies at least the offset distance (and `tol` more) from the bevel's cap beyond the chord, since a point of the
-/// shape near the node lies on the far side of both normals from the cap. Taken out of the shape (or filled in, inward)
-/// before a round offset, it leaves the offset of the shape's other parts that reach the cap, without the corner's own join.
-fn clear_disc(k: &Corner, delta: f64, phi: f64, tol: f64) -> Path {
-    let rad = delta.abs() * (phi / 2.0).sin() + 4.0 * tol + 4.0;
-    let steps = 32;
-    let far = rad / (std::f64::consts::PI / steps as f64).cos();
-    (0..steps)
-        .map(|i| {
-            let t = 2.0 * std::f64::consts::PI * i as f64 / steps as f64;
-            let q = at(k.v, [t.cos(), t.sin()], far);
-            [q[0].round() as i64, q[1].round() as i64]
-        })
-        .collect()
 }
 
 fn at(v: [f64; 2], n: [f64; 2], d: f64) -> [f64; 2] {
@@ -340,4 +338,121 @@ fn bevel_cap(k: &Corner, delta: f64, phi: f64) -> Vec<[f64; 2]> {
     z.push(at(k.v, [s * k.n_out[0], s * k.n_out[1]], r));
     z.push(b);
     z
+}
+
+/// The strips of `c`'s segments that reach any of `caps`: for each pair of neighbouring points along a segment, the
+/// quadrilateral swept by its exact normals scaled by the signed `delta`, on both sides (integer units). Points are close
+/// enough that the band's outer edge is within `tol` of the true offset curve.
+fn strips(c: &Contour, delta: f64, tol: f64, caps: &[Path]) -> Vec<Path> {
+    let boxes: Vec<[f64; 4]> = caps
+        .iter()
+        .map(|z| bbox(z.iter().map(|p| [p[0] as f64, p[1] as f64])))
+        .collect();
+    let d = delta.abs();
+    // the turn between neighbouring normals that keeps the offset edge's chords within tol of its arc
+    let max_turn = if d > tol {
+        2.0 * (1.0 - tol / d).acos()
+    } else {
+        std::f64::consts::PI / 4.0
+    }
+    .clamp(1e-3, std::f64::consts::PI / 4.0);
+    let tol_mm = tol / S;
+    let mut out = vec![];
+    for (i, seg) in c.segs.iter().enumerate() {
+        let from = c.seg_from(i);
+        let n = match *seg {
+            crate::curve::Seg::Line { .. } => 1,
+            crate::curve::Seg::Arc { to, bulge } => {
+                let sweep = 4.0 * bulge.atan();
+                let chord = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
+                let r = chord / (2.0 * (sweep.abs() / 2.0).sin()).max(1e-12);
+                let sag = 2.0 * (1.0 - (tol_mm / r).min(1.0)).acos();
+                ((sweep.abs() / sag.max(1e-6)).max(sweep.abs() / max_turn)).ceil() as usize
+            }
+            crate::curve::Seg::Cubic { c1, c2, to } => {
+                let dd = |a: [f64; 2], b: [f64; 2], e: [f64; 2]| {
+                    (a[0] - 2.0 * b[0] + e[0]).hypot(a[1] - 2.0 * b[1] + e[1])
+                };
+                let m = dd(from, c1, c2).max(dd(c1, c2, to));
+                let by_sag = (0.75 * m / tol_mm).sqrt().ceil() as usize;
+                // the cubic's turning, read from its tangents at 32 points
+                let mut turn = 0.0;
+                let mut last = c.tangent(i, 0.0);
+                for j in 1..=32 {
+                    let t = c.tangent(i, j as f64 / 32.0);
+                    if let (Some(a), Some(b)) = (last, t) {
+                        turn += (a[0] * b[1] - a[1] * b[0])
+                            .atan2(a[0] * b[0] + a[1] * b[1])
+                            .abs();
+                    }
+                    last = t;
+                }
+                by_sag.max((turn / max_turn).ceil() as usize)
+            }
+        }
+        .clamp(1, 4096);
+        let samples: Vec<([f64; 2], Option<[f64; 2]>)> = (0..=n)
+            .filter_map(|j| {
+                let t = j as f64 / n as f64;
+                let p = c.eval(i, t)?;
+                Some(([p[0] * S, p[1] * S], c.tangent(i, t)))
+            })
+            .collect();
+        for w in samples.windows(2) {
+            let ((a, ta), (b, tb)) = (w[0], w[1]);
+            // a cusp has no tangent: the chord's own direction stands in
+            let chord = [b[0] - a[0], b[1] - a[1]];
+            let cl = chord[0].hypot(chord[1]);
+            if cl == 0.0 {
+                continue;
+            }
+            let fallback = [chord[0] / cl, chord[1] / cl];
+            let (ua, ub) = (ta.unwrap_or(fallback), tb.unwrap_or(fallback));
+            let (na, nb) = ([ua[1] * d, -ua[0] * d], [ub[1] * d, -ub[0] * d]);
+            for side in [1.0, -1.0] {
+                let quad = [
+                    a,
+                    b,
+                    [b[0] + side * nb[0], b[1] + side * nb[1]],
+                    [a[0] + side * na[0], a[1] + side * na[1]],
+                ];
+                let qb = bbox(quad.iter().copied());
+                if !boxes
+                    .iter()
+                    .any(|z| qb[0] <= z[2] && z[0] <= qb[2] && qb[1] <= z[3] && z[1] <= qb[3])
+                {
+                    continue;
+                }
+                let quad: Path = quad
+                    .iter()
+                    .map(|p| [p[0].round() as i64, p[1].round() as i64])
+                    .collect();
+                out.push(if crate::clip::area(&quad) < 0.0 {
+                    quad.into_iter().rev().collect()
+                } else {
+                    quad
+                });
+            }
+        }
+    }
+    out
+}
+
+fn bbox(pts: impl Iterator<Item = [f64; 2]>) -> [f64; 4] {
+    pts.fold(
+        [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |b, p| {
+            [
+                b[0].min(p[0]),
+                b[1].min(p[1]),
+                b[2].max(p[0]),
+                b[3].max(p[1]),
+            ]
+        },
+    )
 }

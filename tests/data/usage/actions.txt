@@ -94,6 +94,7 @@ ShowOpenEnds
 ShowJoints
 ShowLeft
 ShowRight
+ResetPanelWidths
 Checks
 Arrange
 Stock

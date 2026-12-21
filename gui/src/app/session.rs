@@ -176,12 +176,12 @@ impl App {
         if let Some(v) = p.show_right {
             self.ui.show_right = v;
         }
-        if let Some(w) = p.left_width {
-            self.ui.left_width = crate::clamp_left_width(w);
-        }
-        if let Some(w) = p.right_width {
-            self.ui.right_width = crate::clamp_right_width(w);
-        }
+        self.ui.left_width = p
+            .left_width
+            .map_or(crate::LEFT_W, |w| crate::frame::Side::Left.clamp(w));
+        self.ui.right_width = p
+            .right_width
+            .map_or(crate::RIGHT_W, |w| crate::frame::Side::Right.clamp(w));
         if let Some(t) = p.export_tab.as_deref() {
             self.ui.export_tab = ExportTab::parse(t);
         }
@@ -342,10 +342,10 @@ impl App {
         s.selection_anchor = Some(self.canvas.selection_anchor);
         s.show_left = Some(self.ui.show_left);
         s.show_right = Some(self.ui.show_right);
-        s.left_width = ((self.ui.left_width - crate::LEFT_W).abs() >= 0.5)
-            .then_some(self.ui.left_width.round());
-        s.right_width = ((self.ui.right_width - crate::RIGHT_W).abs() >= 0.5)
-            .then_some(self.ui.right_width.round());
+        let lw = crate::frame::Side::Left.clamp(self.ui.left_width);
+        let rw = crate::frame::Side::Right.clamp(self.ui.right_width);
+        s.left_width = ((lw - crate::LEFT_W).abs() >= 0.5).then_some(lw.round());
+        s.right_width = ((rw - crate::RIGHT_W).abs() >= 0.5).then_some(rw.round());
         s.export_tab = Some(self.ui.export_tab.as_str().to_string());
         s.grid_on = Some(self.canvas.snap.grid_on);
         s.snap_on = Some(self.canvas.snap.snap_on);

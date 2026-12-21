@@ -723,13 +723,6 @@ fn bar_frame(ctx: &egui::Context, fill: egui::Color32) -> egui::Frame {
 #[cfg(test)]
 use frame::LEFT_MIN_W;
 use frame::{LEFT_W, RIGHT_W};
-
-fn clamp_left_width(w: f32) -> f32 {
-    frame::Side::Left.clamp(w)
-}
-fn clamp_right_width(w: f32) -> f32 {
-    frame::Side::Right.clamp(w)
-}
 /// The panels' default widths: the same in every language (only the windows widen), wider with a larger UI font (`theme::text_scale`).
 #[cfg(test)]
 fn left_w(ctx: &egui::Context) -> f32 {

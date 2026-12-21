@@ -87,3 +87,40 @@ Evidence:    Pending.
   the default without writing it to the project while drawing.
 - Still open (minor): Change stock clears the Design selection, import cards appear only in Design's Job setup,
   the Clamps header lost its keep-out subtitle, and the Inspector menu label also toggles Export's tabs.
+
+## U2b · tools and context
+
+The maintainer merged #224 at 8891e061 after splitting the layout tests and prioritizing canvas Esc. #235 also merged. Preserve those changes and the new Chamfer operation. #226 still edits the locale template, so reuse translated actions. #240 owns native curve planning only.
+
+```text
+Target:      main
+Base:        8891e061739123f4857a137295a2f28ca22293c8
+Scope:       U2b drawing tools, single-row context bar, header overflow and empty-project actions. Preserve precision, keyboard and mode behavior. No CAM, Preview or persistence changes.
+Owns:        gui/src/canvas/, gui/src/csd.rs, gui/src/csd/, gui/src/frame.rs, gui/src/histui.rs, gui/src/editpoints.rs, gui/src/startpt.rs (explain existing eligibility), gui/src/toolhost.rs (remove obsolete Edit points anchor only), gui/src/app/canvas_state.rs, gui/src/zoomcard.rs, gui/src/theme/, gui/src/gallery.rs, gui/src/main.rs, gui/src/tour.rs, gui/src/tests/, gui/src/usage.rs, gui/src/usage/tests.rs, gui/src/lints/, associated GUI tests, docs/features/, docs/testing.md, scripts/shot-sweep.py, docs/devlog/sprint-workspace-editor/. No overlap. Leave recovery and locales to #226.
+Depends on:  #219 and #224 merged. U3c follows this PR.
+Plan:        docs/plans/workspace.md#roadmap and docs/plans/workspace-layout.md W4
+Acceptance:  Fixed row from 680 to 1920, accessible overflow, docked tools and zoom, empty actions, no floating_bar, no duplicated history buttons. No golden drift.
+Verify:      integration
+Evidence:    Pending.
+```
+
+#241 targets main. The header overflow interaction and width/language checks passed on f642bdaf.
+32f5c458 docked the tools and e0df9ca4 moved scoped drawing history into Edit → History.
+The first focused run caught test discovery and mutable App helper lint failures.
+92958e72 uses the repository's tests.rs convention and an App method. The screenshot sweep adds
+empty Design, interactive rotation and drawing history. Check the PR for the tested head and final evidence.
+
+Review of 9cbd7ffb requested changes. The first correction covers preview ownership between
+Simplify and Fillet, the point conversion warning, the Arrange guard on Rotate, labelled actions
+and accurate start-point prerequisites. Local checks through clippy passed before stopping the
+superseded run. #242 is a main sync into native curves. Its only conflict resolutions are outside
+the workspace contract. Rechecked #226 and #242 before adding the start-point helper.
+
+Correction 1 also addresses the Linux GUI failures on 9cbd7ffb. Tab stays in side panels.
+The negative-coordinate test points below the stock again. The old Edit points dialog checks
+move to the dock test for Done and Apply. All 23 focused checks passed locally before commit.
+
+Correction 2 follows independent review of e2aadb4e. At 1354×640 with 22-point UI text
+the first Design fit clipped the work zero. Manual Fit restored it (48% to 44%).
+Remember the size at Fit and refit only while the view has not been adjusted or restored.
+The settled-frame regression and 39 related tests passed locally. PR #241 tracks final verification.

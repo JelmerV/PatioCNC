@@ -1,4 +1,4 @@
-//! The Edit points window: the points of one shape are dragged, added and removed on the canvas; this window says what is being edited and
+//! The Edit points context row: the points of one shape are dragged, added and removed on the canvas. Its menu
 //! simplifies the shape. Rounding or bevelling the selected points is the Fillet and chamfer tool (it works on the selected points while
 //! points are being edited).
 use crate::app::{App, Level, Mode};
@@ -25,80 +25,154 @@ impl App {
     }
 }
 
-pub fn dialog(ctx: &egui::Context, app: &mut App) {
+pub fn context(ui: &mut egui::Ui, app: &mut App) {
     let Some(li) = app
         .canvas
         .node_edit
         .and_then(|id| app.doc.data().loops.iter().position(|l| l.id == id))
     else {
-        app.canvas.ghost.clear_if("simplify");
-        if app
-            .tools
-            .note
-            .as_ref()
-            .is_some_and(|(k, _)| *k == "simplify")
-        {
-            app.tools.note = None;
-        }
+        app.clear_simplify();
         return;
     };
-    let tol = app.canvas.node_tol;
-    app.preview("simplify", &[crate::preview::bits(tol)], move |a| {
-        a.simplify_points(tol)
-    });
-    let pnote = app.canvas.ghost.note_of("simplify").map(String::from);
     let l = &app.doc.data().loops[li];
     let (n, k) = (l.pts.len() / 2, app.canvas.node_sel.len());
-    let plain = l.rc.is_none() && l.cr.is_none() && l.el.is_none();
-    let (mut apply, mut close) = (false, false);
-    egui::Window::new("Edit points").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .current_pos(crate::csd::spot(ctx, "Edit points", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
-        ui.set_width(crate::csd::dialog_w(376.0));
-        if crate::csd::dialog_header_help(ui, tr("Edit points"), true, |ui| {
-            ui.label(tr("Drag a point to move it. Click a point to select it (Shift-click, or drag a box, for several) and use the arrow keys to nudge them, Delete to remove them."));
-            ui.add_space(4.0);
-            ui.label(tr("Click on an edge to add a point there."));
-            ui.add_space(4.0);
-            ui.label(tr("To round or bevel selected corners, open Fillet and chamfer: while points are being edited it works on the selected points."));
-        }) { close = true; }
-        crate::csd::scroll(ui, 96.0, |ui| {
-            ui.label(patiocnc_core::i18n::tr_nf(n as u64, "{n} point, {k} selected.", "{n} points, {k} selected.", &[("k", &k)]));
-            if !plain { crate::msg::line(ui, Level::Warning, tr("Changing a point turns this rectangle or ellipse into a plain polygon.")); }
-            ui.add_space(6.0);
-            let lw = crate::panels::tw(ui, tr("Simplify within"));
-            egui::Grid::new("editpoints_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
-                crate::toolmgr::rlabel(ui, lw, tr("Simplify within"));
-                ui.horizontal(|ui| {
-                    crate::widgets::len(ui, [70.0, 24.0], &mut app.canvas.node_tol, 0.01, 5.0, 0.01, 2, "");
-                    ui.weak(crate::widgets::len_unit(ui));
-                });
-                ui.end_row();
-            });
-            let mine = app.tools.note.as_ref().filter(|(k, _)| *k == "simplify").map(|(_, m)| m);
-            if let Some(m) = pnote.as_ref().or(mine) { crate::msg::line(ui, Level::Info, m); }
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(tr("Apply"))).on_hover_text(tr("Remove the points that hardly change the shape, and keep the window open")).clicked() { apply = true; }
-                if ui.button(tr("Close")).on_hover_text(tr("Stop editing points (Esc)")).clicked() { close = true; }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    crate::widgets::check(ui, &mut app.canvas.preview_on, tr("Preview"));
-                });
-            });
-        });
-    }));
-    if apply {
-        let tol = app.canvas.node_tol;
-        app.canvas.ghost.clear();
-        if app.run_tool("simplify", move |a| a.simplify_points(tol)) {
-            app.canvas.node_sel.clear();
+    let parametric = if l.rc.is_some() {
+        Some(tr("Rectangle"))
+    } else if l.cr.is_some() {
+        Some(tr("Circle"))
+    } else if l.el.is_some() {
+        Some(tr("Ellipse"))
+    } else {
+        None
+    };
+    let summary = patiocnc_core::i18n::tr_nf(
+        n as u64,
+        "{n} point, {k} selected.",
+        "{n} points, {k} selected.",
+        &[("k", &k)],
+    );
+    let close = ui
+        .button(tr("Done"))
+        .on_hover_text(tr("Stop editing points (Esc)"))
+        .clicked();
+    let fillet = tr("Fillet");
+    let gap = ui.spacing().item_spacing.x;
+    let fillet_width = crate::csd::text_w(ui, fillet).ceil() + 2. * ui.spacing().button_padding.x;
+    let title = format!("{} · {summary}", tr("Edit points"));
+    let warning = tr("Changing a point turns this rectangle or ellipse into a plain polygon.");
+    if parametric.is_some() {
+        crate::msg::sign(ui, Level::Warning);
+    }
+    let width =
+        (ui.available_width() - fillet_width - crate::theme::button::LARGE - 2. * gap).max(0.);
+    let text = if let Some(shape) = parametric {
+        let change = format!("{shape} → {}", tr("Polygon"));
+        let full = format!("{change} · {summary}");
+        let msg = if crate::panels::tw(ui, &full) <= width {
+            full
+        } else if crate::panels::tw(ui, &change) <= width {
+            change
+        } else {
+            format!("→ {}", tr("Polygon"))
+        };
+        egui::RichText::new(msg).color(crate::msg::colour(Level::Warning, ui.visuals().dark_mode))
+    } else {
+        egui::RichText::new(&title)
+    };
+    let heading = ui.add_sized(
+        [width, ui.spacing().interact_size.y],
+        egui::Label::new(text).truncate(),
+    );
+    heading.on_hover_ui(|ui| {
+        ui.label(title);
+        if parametric.is_some() {
+            crate::msg::line(ui, Level::Warning, warning);
         }
+        ui.label(tr("Drag a point to move it. Click a point to select it (Shift-click, or drag a box, for several) and use the arrow keys to nudge them, Delete to remove them."));
+        ui.label(tr("Click on an edge to add a point there."));
+        ui.label(tr("To round or bevel selected corners, open Fillet and chamfer: while points are being edited it works on the selected points."));
+    });
+    let d = &patiocnc_core::tools::corners::DESCRIPTOR;
+    let why = app.shape_tool_why(d);
+    let r = ui
+        .add_enabled(
+            why.is_none(),
+            egui::Button::new(fillet).selected(app.tools.host.is_open(d.id)),
+        )
+        .on_disabled_hover_text(why.unwrap_or_default())
+        .on_hover_text(tr(d.title));
+    if r.clicked() {
+        app.toggle_tool_window(crate::app::ToolWin::Shape(d.id));
+        app.tools.host.anchor = Some(r.rect);
     }
     if close {
-        app.canvas.node_edit = None;
-        app.canvas.mode = Mode::Select;
+        app.choose_tool(Mode::Select);
+    }
+    // A hosted tool prepares its preview after the canvas paints. Leave it
+    // intact for the next frame and never show two preview controls together.
+    let mut showing = false;
+    if !close && !app.tools.any_open() {
+        crate::csd::overflow(ui, |ui| {
+            showing = true;
+            app.simplify_menu(ui);
+        });
+    }
+    if !showing {
+        app.clear_simplify();
     }
 }
 
+impl App {
+    fn simplify_menu(&mut self, ui: &mut egui::Ui) {
+        ui.set_width(310. * crate::theme::text_scale(ui.ctx()));
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        ui.label(tr("Simplify within"));
+        ui.horizontal(|ui| {
+            crate::widgets::len(
+                ui,
+                [70.0, 24.0],
+                &mut self.canvas.node_tol,
+                0.01,
+                5.0,
+                0.01,
+                2,
+                "",
+            );
+            ui.weak(crate::widgets::len_unit(ui));
+        });
+        crate::widgets::check(ui, &mut self.canvas.preview_on, tr("Preview"));
+        let tol = self.canvas.node_tol;
+        self.preview("simplify", &[crate::preview::bits(tol)], move |a| {
+            a.simplify_points(tol)
+        });
+        let mine = self
+            .tools
+            .note
+            .as_ref()
+            .filter(|(k, _)| *k == "simplify")
+            .map(|(_, m)| m.as_str());
+        if let Some(m) = self.canvas.ghost.note_of("simplify").or(mine) {
+            crate::msg::line(ui, Level::Info, m);
+        }
+        if ui
+            .button(tr("Apply"))
+            .on_hover_text(tr(
+                "Remove the points that hardly change the shape, and keep the window open",
+            ))
+            .clicked()
+        {
+            self.canvas.ghost.clear_if("simplify");
+            if self.run_tool("simplify", move |a| a.simplify_points(tol)) {
+                self.canvas.node_sel.clear();
+            }
+        }
+    }
+
+    pub(crate) fn clear_simplify(&mut self) {
+        self.canvas.ghost.clear_if("simplify");
+        self.tools.clear_note("simplify");
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

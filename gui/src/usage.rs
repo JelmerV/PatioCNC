@@ -431,6 +431,8 @@ pub struct Areas {
     pub header: Option<Rect>,
     pub status: Option<Rect>,
     pub toolbar: Option<Rect>,
+    pub context: Option<Rect>,
+    pub modes: Option<Rect>,
     pub left: Option<Rect>,
     pub right: Option<Rect>,
     /// The 3D view: the split's half, or the whole middle in Export.
@@ -454,6 +456,8 @@ impl Areas {
             (self.toolbar, "toolbar"),
             (self.left, "left"),
             (self.right, "right"),
+            (self.context, "toolbar"),
+            (self.modes, "toolbar"),
             (self.view3d, "view3d"),
             (self.canvas, "canvas"),
         ];

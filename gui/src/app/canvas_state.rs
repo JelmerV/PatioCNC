@@ -102,7 +102,7 @@ impl Default for SnapGrid {
 }
 
 /// The options of the drawing tools on the canvas (not the shapes they make): how a circle, a rectangle, a polygon and
-/// a point pattern are laid out. These are what the option bar under the palette edits.
+/// a point pattern are laid out. These are set in the drawing context row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShapeOptions {
     /// Ellipse tool: draw circles from the centre (size by radius or diameter) instead of ellipses by their box.
@@ -159,6 +159,8 @@ pub struct CanvasState {
     pub scale: f32,
     pub offset: Vec2,
     pub fit_pending: bool,
+    /// Drawing size at the last automatic fit, before any manual zoom or pan.
+    pub fitted_size: Option<Vec2>,
     /// Fit the 3D view (menu or F key while the 3D preview is open).
     pub fit3d_pending: bool,
     /// Where the 3D side of the split view was drawn last frame (None when the split is not showing).
@@ -167,11 +169,7 @@ pub struct CanvasState {
     pub canvas_left: f32,
     /// Right edge of the drawing area on screen, so panels that hang off the palette can stay inside it.
     pub canvas_right: f32,
-    /// How much taller the tool palette is than one row (it wraps in a narrow canvas); the bars below move down by it.
-    pub palette_extra: f32,
-    /// The palette height the last Fit made room for, and whether the view was moved or zoomed by hand since.
-    pub fit_extra: f32,
-    /// Bottom edge of the palette and the option bar under it, on screen: tool dialogs open just below.
+    /// Top of the unobstructed drawing, where tool dialogs open.
     pub bars_bottom: f32,
     /// What the zoom card asked for this frame, applied by the drawing or the 3D view.
     pub zoom_act: Option<crate::zoomcard::Act>,
@@ -237,13 +235,12 @@ impl Default for CanvasState {
             scale: 2.0,
             offset: Vec2::ZERO,
             fit_pending: true,
+            fitted_size: None,
             fit3d_pending: false,
             split_rect: None,
             view_touched: false,
             canvas_left: 0.0,
             canvas_right: 0.0,
-            palette_extra: 0.0,
-            fit_extra: 0.0,
             bars_bottom: 0.0,
             zoom_act: None,
 

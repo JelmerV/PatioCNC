@@ -1,5 +1,7 @@
 # Workspace user flows
 
+The descriptions below preserve the pre-editor baseline. See the [editor comparison](../devlog/sprint-workspace-editor/finalization.md) for what changed.
+
 Eight flows through a job, written to guide the [target layout](workspace-layout.md) and to be the task list of the
 [workspace audit](workspace.md#roadmap) (U0). Each flow says what the person is trying to do, how it goes today, where it
 rubs, and what the layout must provide. The [research](workspace-research.md) supplies the pattern (P) and anti-pattern (A)

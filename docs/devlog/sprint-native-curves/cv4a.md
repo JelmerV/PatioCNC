@@ -235,7 +235,10 @@ The sprint branch took main's #241, #251, #252, #262, #263 and #264 in one merge
     - the kernel's bevelled offset of the derived points inside the cap left a sliver shape beside a line-to-arc
       corner, since its chord follows the derived chords' normals;
     - taking the shape near each corner out before a round offset lost the far side of a narrow slot;
-    - strips alone dropped a neighbouring corner's triangle (a comb's teeth, a slot's mouth, a narrow neck inward).
+    - strips alone dropped a neighbouring corner's triangle (a comb's teeth, a slot's mouth, a narrow neck inward);
+    - where an arc is tighter than the distance, a strip's normals cross. Its twisted quadrilateral then cancelled other
+      strips under the non-zero rule, leaving holes outward and islands inward. Such a band is now two triangles
+      (`arcs_tighter_than_the_distance_leave_no_holes`; a fourth correction cycle the maintainer allowed).
 
     `offset_curves::offset_corners_beside_an_arc_and_on_a_crossing_curve` covers these cases, the bow tie and a near-reversal off the
     grid. `straight_curve_shapes_offset_as_their_polygons_do` checks that random stars and combs of lines offset with

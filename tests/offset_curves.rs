@@ -338,3 +338,45 @@ fn straight_curve_shapes_offset_as_their_polygons_do() {
         }
     }
 }
+
+/// Where an arc is tighter than the offset distance on the side the offset grows to, its strip's normals cross (#266
+/// review 3): the band is two triangles, and no hole (outward) or island (inward) is left where a twisted quadrilateral
+/// would have cancelled the other strips and joins.
+#[test]
+fn arcs_tighter_than_the_distance_leave_no_holes() {
+    use patiocnc_core::clip::OffsetJoin;
+    // a box with a 1 mm semicircular notch in its right side, offset 1.2 to 1.8 mm
+    let notch = Contour::new([0.0, 0.0])
+        .line([10.0, 0.0])
+        .line([10.0, 3.0])
+        .arc([10.0, 5.0], -1.0)
+        .line([10.0, 12.0])
+        .line([0.0, 12.0])
+        .line([0.0, 0.0])
+        .close()
+        .expect("a notch");
+    let (d, ids) = doc_with(vec![notch]);
+    for dist in [1.2, 1.5, 1.8] {
+        for join in [OffsetJoin::Bevel, OffsetJoin::Miter] {
+            let out = shapes::offset_loop_with_join(shape(&d, ids[0]), dist, join);
+            assert_eq!(out.len(), 1, "{join:?} {dist}");
+            assert!(inside(&out[0], [10.37, 3.52]), "{join:?} {dist}");
+        }
+    }
+    // a 1 mm bump up into a box's top, shrunk 1.5 mm: nothing is kept within the distance of it
+    let bump = Contour::new([0.0, 0.0])
+        .line([10.0, 0.0])
+        .line([10.0, 10.0])
+        .line([5.0, 10.0])
+        .arc([3.0, 10.0], 1.0)
+        .line([0.0, 10.0])
+        .line([0.0, 0.0])
+        .close()
+        .expect("a bump");
+    let (d, ids) = doc_with(vec![bump]);
+    for join in [OffsetJoin::Bevel, OffsetJoin::Miter] {
+        let out = shapes::offset_loop_with_join(shape(&d, ids[0]), -1.5, join);
+        assert!(out.iter().all(|r| !inside(r, [4.27, 9.64])), "{join:?}");
+        assert_eq!(out.len(), 1, "{join:?}");
+    }
+}

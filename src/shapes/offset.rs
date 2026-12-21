@@ -453,32 +453,55 @@ fn strips(c: &Contour, region: &[Path], delta: f64, tol: f64, caps: &[Path]) -> 
             let (ua, ub) = (ta.unwrap_or(fallback), tb.unwrap_or(fallback));
             let (na, nb) = ([ua[1] * d, -ua[0] * d], [ub[1] * d, -ub[0] * d]);
             for &side in sides {
-                let quad = [
-                    a,
-                    b,
-                    [b[0] + side * nb[0], b[1] + side * nb[1]],
+                let (a2, b2) = (
                     [a[0] + side * na[0], a[1] + side * na[1]],
-                ];
-                let qb = bbox(quad.iter().copied());
+                    [b[0] + side * nb[0], b[1] + side * nb[1]],
+                );
+                let qb = bbox([a, b, b2, a2].into_iter());
                 if !boxes
                     .iter()
                     .any(|z| qb[0] <= z[2] && z[0] <= qb[2] && qb[1] <= z[3] && z[1] <= qb[3])
                 {
                     continue;
                 }
-                let quad: Path = quad
-                    .iter()
-                    .map(|p| [p[0].round() as i64, p[1].round() as i64])
-                    .collect();
-                out.push(if crate::clip::area(&quad) < 0.0 {
-                    quad.into_iter().rev().collect()
-                } else {
-                    quad
-                });
+                // where the curve is tighter than the distance on this side its two normals cross: the band they
+                // sweep is the two triangles either side of the crossing, not a twisted quadrilateral (whose
+                // negative lobe would cancel other strips and joins under the non-zero rule)
+                let pieces: Vec<Vec<[f64; 2]>> = match crossing(a, a2, b, b2) {
+                    Some(x) => vec![vec![a, b, x], vec![x, b2, a2]],
+                    None => vec![vec![a, b, b2, a2]],
+                };
+                for piece in pieces {
+                    let piece: Path = piece
+                        .iter()
+                        .map(|p| [p[0].round() as i64, p[1].round() as i64])
+                        .collect();
+                    out.push(if crate::clip::area(&piece) < 0.0 {
+                        piece.into_iter().rev().collect()
+                    } else {
+                        piece
+                    });
+                }
             }
         }
     }
     out
+}
+
+/// Where the segments `p0`–`p1` and `q0`–`q1` cross, strictly inside both.
+fn crossing(p0: [f64; 2], p1: [f64; 2], q0: [f64; 2], q1: [f64; 2]) -> Option<[f64; 2]> {
+    let (r, w) = (
+        [p1[0] - p0[0], p1[1] - p0[1]],
+        [q1[0] - q0[0], q1[1] - q0[1]],
+    );
+    let den = r[0] * w[1] - r[1] * w[0];
+    if den.abs() < 1e-12 {
+        return None;
+    }
+    let e = [q0[0] - p0[0], q0[1] - p0[1]];
+    let t = (e[0] * w[1] - e[1] * w[0]) / den;
+    let u = (e[0] * r[1] - e[1] * r[0]) / den;
+    (t > 0.0 && t < 1.0 && u > 0.0 && u < 1.0).then(|| [p0[0] + r[0] * t, p0[1] + r[1] * t])
 }
 
 fn bbox(pts: impl Iterator<Item = [f64; 2]>) -> [f64; 4] {

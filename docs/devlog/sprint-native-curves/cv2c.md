@@ -39,8 +39,10 @@ keeps its polylines and is named.
   rectangle counts as rounded when `rx` or `ry` is set, appears in its `style`, or the file has a style sheet.
   Attributes are read as usvg reads them: by local name, with no namespace or the SVG, XLink or XML one, the first in
   the element's order (`svg:d`, `xlink:rx` and `xml:id` count). A file that is not readable as text is assumed to have
-  both. A file with arcs and its own cubics, read without usable ids, gives every unmatched cubic the reader's
-  tolerance; that is conservative and can be large (0.2 mm per millimetre user unit).
+  both. A cubic that is not snapped back to an arc gets the reader's tolerance whenever its source has arcs, whether
+  or not the source has cubics of its own; so a file with arcs, read without usable ids, gives every such cubic that
+  tolerance. That is conservative and can be large (0.2 mm per millimetre user unit). (Wording corrected in CV4b, from
+  the #245 review, which read the earlier "arcs and its own cubics" as narrower than the code.)
 
 ## The bound
 

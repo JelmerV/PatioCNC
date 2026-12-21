@@ -741,5 +741,10 @@ fn an_instance_box_reads_a_native_shape_by_its_curve() {
         b.iter().zip(c).all(|(x, y)| (x - y).abs() < 1e-9),
         "{b:?} {c:?}"
     );
-    assert_eq!(Some(b), bbox(&placed));
+    // `shapes::bbox` reads the placed shape, which can round by a µm at some angles (#259 review): equal within that
+    let s = bbox(&placed).unwrap();
+    assert!(
+        b.iter().zip(s).all(|(x, y)| (x - y).abs() <= 0.0005),
+        "{b:?} {s:?}"
+    );
 }

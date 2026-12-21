@@ -180,7 +180,9 @@ impl ToMm {
 
     /// How far f32 rounding can have moved the image of `p` (mm): relative to the terms of the map, and to the point
     /// itself times the larger of 1 and the stretch, for transforms that cancel (a rotation inside its inverse leaves
-    /// entries of about 1e-7 that were rounded at the size of the factors).
+    /// entries of about 1e-7 that were rounded at the size of the factors). Not covered: a large translation that a file
+    /// cancels by another (usvg composes them in f32 first, so the rounding is of the translation, not of the point):
+    /// about 0.0026 mm for translations around 123 m, far outside any machine's travel (#245 review).
     fn rounding(&self, p: Point) -> f64 {
         let (x, y) = (f64::from(p.x).abs(), f64::from(p.y).abs());
         let t = self.t.map(f64::abs);
@@ -188,6 +190,9 @@ impl ToMm {
         (m + (x + y) * self.stretch.max(1.0)) * F32_REL * PX_MM
     }
 }
+
+/// The most [`as_arc`] lets a quarter turn read over π/2 for a handle that rounding moved (rad).
+const MAX_TURN_SLACK: f64 = 0.01;
 
 /// The circular arc the cubic from `p0` is the standard cubic of, if it is one of at most a quarter turn: its bulge, how
 /// far that arc is from its exact standard cubic (mm), and `tol`, how far the given points may be off by rounding.
@@ -210,8 +215,9 @@ pub(super) fn as_arc(
     let alpha = (chord[0] * d0[1] - chord[1] * d0[0]).atan2(chord[0] * d0[0] + chord[1] * d0[1]);
     let phi = -2.0 * alpha;
     // a quarter turn measured from rounded points can come out a little over (kurbo's own pieces reach π/2·(1 + 2.5e-7)):
-    // allow that and the turn a handle off by `tol` makes; the handle check below still decides
-    let slack = std::f64::consts::FRAC_PI_2 * 1e-6 + 4.0 * tol / len(d0);
+    // allow that and the turn a handle off by `tol` makes, at most 0.01 rad, so a handle a few `tol` long cannot snap a
+    // half turn (#245 review); the handle check below still decides
+    let slack = std::f64::consts::FRAC_PI_2 * 1e-6 + (4.0 * tol / len(d0)).min(MAX_TURN_SLACK);
     if phi.abs() < 1e-6 || phi.abs() > std::f64::consts::FRAC_PI_2 + slack {
         return None;
     }

@@ -377,6 +377,67 @@ fn offset_keeps_circles_and_names_the_curves_it_converts() {
     assert_eq!(note(&mut d), "");
 }
 
+/// Offset of a circle inward past its radius: the circle is left as it was, nothing became a polyline, and the tool says
+/// the shape is too small to shrink (#259 review).
+#[test]
+fn offset_inward_past_a_circles_radius_leaves_it() {
+    let circle = Contour::circle_of([100.0, 10.0], 10.0).expect("a circle");
+    let (mut d, ids) = doc_with(vec![circle.clone()]);
+    d.set_selection(sel(&ids));
+    let plan = tools::offset::OFFSET
+        .plan(&ToolContext::of(&d), &offset_values(-12.0, false))
+        .expect("plans");
+    let said: Vec<&str> = plan.notes.iter().map(|n| n.text.as_str()).collect();
+    assert!(
+        said.iter()
+            .any(|t| t.contains("too small to shrink by 12 mm")),
+        "{said:?}"
+    );
+    commit(&mut d, &plan).expect("commits");
+    assert_eq!(d.data().loops.len(), 1);
+    assert_eq!(contour(&d, ids[0]), circle);
+    assert_eq!(note(&mut d), "", "nothing became a polyline");
+}
+
+/// Dogbone on a curved shape: the reliefs make a polyline, named afterwards; Undo brings the curve back (#259 review).
+#[test]
+fn dogbones_name_the_curve_they_make_a_polyline_of() {
+    // a square with one side bowed out by an arc: four corners a 6 mm cutter cannot reach inside it
+    let bowed = Contour::new([0.0, 0.0])
+        .line([40.0, 0.0])
+        .line([40.0, 30.0])
+        .arc([0.0, 30.0], 0.3)
+        .line([0.0, 0.0])
+        .close()
+        .expect("a bowed square");
+    let (mut d, ids) = doc_with(vec![bowed.clone()]);
+    d.set_selection(sel(&ids));
+    let ctx = FieldContext::default();
+    let mut v = Values::defaults(tools::corners::DESCRIPTOR.fields);
+    for (k, c) in [
+        (tools::corners::CORNER, tools::corners::DOGBONE),
+        (tools::corners::CUTTER, tools::corners::FROM_SIZE),
+        (tools::corners::CUT, tools::corners::INSIDE),
+        (tools::corners::RELIEF, tools::corners::DIAGONAL),
+    ] {
+        v.set(k, FieldValue::Choice(c), &ctx).expect("a choice");
+    }
+    v.set(tools::corners::DIAMETER, FieldValue::Length(6.0), &ctx)
+        .expect("a diameter");
+    let plan = tools::corners::CORNERS_TOOL
+        .plan(&ToolContext::of(&d), &v)
+        .expect("plans");
+    commit(&mut d, &plan).expect("cuts the reliefs");
+    // the shape with its reliefs replaces the curve: one polyline
+    let after = &d.data().loops;
+    assert_eq!(after.len(), 1);
+    assert!(!after[0].is_native());
+    let said = note(&mut d);
+    assert!(said.contains("became a polyline"), "{said}");
+    d.undo(Scope::All).expect("undo");
+    assert_eq!(contour(&d, ids[0]), bowed);
+}
+
 /// Combine: the result is a polyline within the derived points' bound of the exact union; the curves it was made of are
 /// named, and Undo brings them back.
 #[test]

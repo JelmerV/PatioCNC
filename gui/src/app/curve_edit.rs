@@ -5,7 +5,7 @@ use super::{App, Level};
 use patiocnc_core::commands::curves::{self, CurveCommandError};
 use patiocnc_core::commands::Outcome;
 use patiocnc_core::curve::{Contour, CurveError, SegType};
-use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_f, tr_nf};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::why;
 
@@ -111,8 +111,10 @@ impl App {
                 let tol = curves::arc_to_cubic_tolerance(self.doc.data());
                 self.say(
                     Level::Info,
-                    tr_f(
-                        "The arcs became curves within {tol} of them. Undo brings the arcs back.",
+                    tr_nf(
+                        k.arcs.max(1) as u64,
+                        "The arc became curves within {tol} of it. Undo brings the arc back.",
+                        "{n} arcs became curves within {tol} of them. Undo brings the arcs back.",
                         &[("tol", &self.fine_len(tol))],
                     ),
                 );

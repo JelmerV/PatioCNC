@@ -204,8 +204,8 @@ curve instance, so none changed.
 
 A fresh read-only review approved with one non-blocking finding and nits. Fixed in cycle 1: a shape that an edit makes
 a polyline is drawn within about 0.0107 mm, but operations then cut it with the polyline tolerances, outside the job
-accuracy's budget; the feature reference and the `CURVE_EDIT_TOL_MM` comment now say so (the comment's bound was 0.0105
-for 0.0107), and the Tests section above no longer claims the harness-only degenerate rows. Left as nits: an instance
+accuracy's budget; the feature reference and the `CURVE_EDIT_TOL_MM` comment now say so (the comment gave 0.0105;
+the bound is 0.0107), and the Tests section above no longer claims the harness-only degenerate rows. Left as nits: an instance
 box can differ from `shapes::bbox` by a µm rounding (≤ 0.0005 mm) at some angles, so the new parts test's exact equality
 holds for its case only; Extend's fallback when the curve cannot be kept moves the last derived vertex along the tangent;
 `concentric` reports an unreachable transform failure as "too small"; Redo of Combine does not repeat the notice; no

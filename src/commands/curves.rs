@@ -4,7 +4,7 @@
 //! shape, contour included, so Undo and Redo bring back the exact curve. A shape that is locked, linked, generated or placed
 //! by a Part instance is refused with its reason (`why::editable`). A batch that would take the project past the points a
 //! file can be opened with is refused by the document (`EditError::TooManyCurvePoints`).
-use crate::curve::{Contour, CurveError, Remap, SegType};
+use crate::curve::{Contour, CurveError, Remap, Seg, SegType};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::ids::ObjectId;
@@ -156,6 +156,8 @@ pub struct KindsSet {
     pub remap: Remap,
     /// When an arc became cubics, the farthest (mm) they lie from it (within [`arc_to_cubic_tolerance`]); to be said.
     pub arc_err: Option<f64>,
+    /// How many arcs became cubics (0 when none did), for a message that counts them.
+    pub arcs: usize,
 }
 
 /// The segments of the curve `id` that touch a node of `nodes` become `kind` (`Contour::with_seg_kinds`), an arc becoming
@@ -172,9 +174,25 @@ pub fn set_seg_kinds(
     let (n, remap, arc_err) = c
         .with_seg_kinds(nodes, kind, tol)
         .map_err(CurveCommandError::Curve)?;
+    let count = |c: &Contour| {
+        c.segs
+            .iter()
+            .filter(|s| matches!(s, Seg::Arc { .. }))
+            .count()
+    };
+    // only arcs that became cubics: a kind change to lines or arcs counts none
+    let arcs = if arc_err.is_some() {
+        count(c).saturating_sub(count(&n))
+    } else {
+        0
+    };
     let o = set_contour(doc, id, n, false)?;
     Ok(Outcome {
-        value: KindsSet { remap, arc_err },
+        value: KindsSet {
+            remap,
+            arc_err,
+            arcs,
+        },
         changed: o.changed,
         revision: o.revision,
     })

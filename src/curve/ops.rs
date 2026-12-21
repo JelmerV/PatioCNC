@@ -395,9 +395,10 @@ pub(crate) fn split_seg(from: Pt, s: &Seg, t: f64) -> (Seg, Seg) {
     }
 }
 
-/// Conservative upper bound on the distance from a unit-radius arc of sweep `phi` (|phi| <= π/2)
-/// to its standard cubic (handles `4/3 tan(phi/4)`), relative to the radius. This is twice the
-/// known exact maximum, kept as a safe margin (about 12 % more pieces).
+/// Conservative upper bound on the distance from a unit-radius arc of sweep `phi` to its standard cubic (handles
+/// `4/3 tan(phi/4)`), relative to the radius. This is twice the known exact maximum, kept as a safe margin (about 12 %
+/// more pieces). The pieces made here are at most a quarter turn; the bound stays valid a little past π/2, where the SVG
+/// import's arc snap can read a rounded quarter turn (#245 review).
 pub(crate) fn arc_cubic_rel_err(phi: f64) -> f64 {
     let q = phi.abs() / 4.0;
     4.0 / 27.0 * q.sin().powi(6) / q.cos().powi(2)

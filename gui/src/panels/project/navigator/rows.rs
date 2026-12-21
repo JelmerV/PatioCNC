@@ -16,15 +16,16 @@ fn row_depth(
     d: &patiocnc_core::model::ProjectData,
     p: &patiocnc_core::model::OpParams,
     tool: Option<&patiocnc_core::model::Tool>,
+    stock_t: f64,
 ) -> Option<f64> {
     if patiocnc_core::opkind::shows(p.kind, patiocnc_core::opkind::Setting::ChamferSide, p) {
-        return patiocnc_core::toolpath::chamfer_preview(tool?, p.depth, p.overrun, d.stock.t)
+        return patiocnc_core::toolpath::chamfer_preview(tool?, p.depth, p.overrun, stock_t)
             .map(|cut| cut.depth);
     }
     Some(if patiocnc_core::opkind::depth_follows_model(p) {
         patiocnc_core::toolpath::relief_depth(d, p)
     } else {
-        p.depth
+        p.effective_depth(stock_t)
     })
 }
 
@@ -376,7 +377,8 @@ impl App {
         let short = tool
             .map(|t| format!("Ø{}", patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true)))
             .unwrap_or_else(|| tr("no tool").into());
-        let depth = match row_depth(d, &o.p, tool) {
+        let stock_t = patiocnc_core::pieces::cut_thickness(o, &d.stock);
+        let depth = match row_depth(d, &o.p, tool, stock_t) {
             Some(depth) => fmt_len(ui, depth),
             None => format!("{} {}", tr("Width"), fmt_len(ui, o.p.depth)),
         };
@@ -466,7 +468,14 @@ fn chamfer_rows_report_tip_depth_and_never_substitute_width() {
     p.kind = patiocnc_core::opkind::OpKind::Chamfer;
     p.depth = 1.;
     p.overrun = Some(0.);
-    let tip = row_depth(&d, &p, Some(&tool));
+    let tip = row_depth(&d, &p, Some(&tool), d.stock.t);
     assert!(tip.is_some_and(|depth| depth > p.depth));
-    assert_eq!(row_depth(&d, &p, None), None);
+    assert_eq!(row_depth(&d, &p, None, d.stock.t), None);
+
+    let mut cut = patiocnc_core::shapes::default_op_params(&tool.id);
+    cut.kind = patiocnc_core::opkind::OpKind::Outside;
+    cut.depth = 4.0;
+    cut.through = true;
+    cut.through_offset = Some(0.5);
+    assert_eq!(row_depth(&d, &cut, Some(&tool), d.stock.t), Some(18.5));
 }

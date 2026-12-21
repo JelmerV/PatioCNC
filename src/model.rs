@@ -1024,6 +1024,16 @@ impl OpParams {
     pub fn roles(&self) -> crate::role::ToolRoles<'_> {
         crate::role::ToolRoles::of(self)
     }
+    /// Effective cut depth in mm against a stock of thickness `stock_t`: when `through` is enabled
+    /// on a kind that supports cutting through, this is `stock_t + through_offset.unwrap_or(0.0)`
+    /// so it stays synced with stock thickness changes; otherwise it is the authored `depth`.
+    pub fn effective_depth(&self, stock_t: f64) -> f64 {
+        if self.through && crate::opkind::supports_through(self.kind) {
+            stock_t + self.through_offset.unwrap_or(0.0)
+        } else {
+            self.depth
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -1200,6 +1210,16 @@ pub struct OpParams {
     /// side; `None` = automatic (1 mm where the tool, the stock and the shape leave room).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overrun: Option<f64>,
+    /// Cut all the way through the stock: depth follows stock thickness (`stock.t + through_offset`) instead of `depth`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub through: bool,
+    /// Optional offset (mm) added to stock thickness when `through` is set: positive cuts deeper into the spoilboard, negative leaves material at the bottom.
+    #[serde(
+        default,
+        rename = "throughOff",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub through_offset: Option<f64>,
 }
 
 /// How a Draw operation fills closed shapes: parallel lines (and a second set across them when `cross`).

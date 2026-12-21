@@ -387,8 +387,9 @@ pub(super) fn finish_steps(
     out.changed
 }
 
-/// Depth, the pass depth (no override: the tool's own) and the pass count. The depth says what it is measured from, and
-/// that it cuts through once it reaches the stock thickness `thick` (words only: what is cut does not change).
+/// Depth (or Cut through + optional offset), the pass depth (no override: the tool's own) and the pass count.
+/// When Cut through is checked, depth follows the stock thickness `thick` plus the optional offset instead of being
+/// measured from stock top.
 pub(super) fn depth_rows(
     ui: &mut Ui,
     id: OperationId,
@@ -410,17 +411,47 @@ pub(super) fn depth_rows(
     let back = tool_pd.unwrap_or(dflt(k, Setting::PassDepth));
     let mut pass = p.pass_depth.unwrap_or(back);
     let set = p.pass_depth.is_some();
-    rec(Setting::Depth);
-    rec(Setting::PassDepth);
+    let can_through = opkind::shows(k, Setting::CutThrough, p);
+    let mut through = p.through;
+    let mut offset = p.through_offset.unwrap_or(0.0);
+    let off_set = p.through_offset.is_some();
+    let eff_now = p.effective_depth(thick);
+    let show_depth = opkind::shows(k, Setting::Depth, p);
     let pass_tip = tip_of(k, Setting::PassDepth);
-    let from = if p.depth >= thick - 1e-9 {
-        tr("from stock top, cuts through")
+
+    let mut s = card_section("op_depth", id, lmin);
+    if can_through {
+        rec(Setting::CutThrough);
+        s = s
+            .check("cut_through", tr("Cut through"), &mut through)
+            .tip(tip_of(k, Setting::CutThrough));
+    }
+    if show_depth {
+        rec(Setting::Depth);
+        let from = if p.depth >= thick - 1e-9 {
+            tr("from stock top, cuts through")
+        } else {
+            tr("from stock top")
+        };
+        s = s
+            .setting(k, Setting::Depth, tr("Depth"), &mut p.depth)
+            .note(from);
     } else {
-        tr("from stock top")
-    };
-    let out = card_section("op_depth", id, lmin)
-        .setting(k, Setting::Depth, tr("Depth"), &mut p.depth)
-        .note(from)
+        let note = if eff_now > 0.0 {
+            tr_f("= {d}", &[("d", &widgets::fmt_len(ui, eff_now))])
+        } else {
+            tr("depth must be above 0").to_string()
+        };
+        s = s
+            .setting(k, Setting::ThroughOffset, tr("Offset"), &mut offset)
+            .tip(tip_of(k, Setting::ThroughOffset))
+            .reset(0.0)
+            .overridden(off_set)
+            .reset_tip(tr("Cut to exact stock thickness"))
+            .note(note);
+    }
+    rec(Setting::PassDepth);
+    let out = s
         .setting(
             k,
             Setting::PassDepth,
@@ -433,6 +464,19 @@ pub(super) fn depth_rows(
         .reset_tip(tr("Use the tool's pass depth"))
         .beside()
         .show(ui);
+    if out.changed("cut_through") {
+        p.through = through;
+    }
+    let off_key = Setting::ThroughOffset.name();
+    if out.reset(&off_key) {
+        p.through_offset = None;
+    } else if out.changed(&off_key) {
+        p.through_offset = if offset.abs() < 1e-9 {
+            None
+        } else {
+            Some(offset)
+        };
+    }
     let pass_key = Setting::PassDepth.name();
     if out.reset(&pass_key) {
         p.pass_depth = None;
@@ -443,12 +487,13 @@ pub(super) fn depth_rows(
             Some(pass)
         };
     }
+    let eff = p.effective_depth(thick);
     let pd = p
         .pass_depth
         .or(tool_pd)
         .unwrap_or(dflt(k, Setting::PassDepth))
         .max(0.001);
-    let n = ((p.depth / pd) - 1e-9).ceil().max(1.0) as u64;
+    let n = ((eff.max(0.0) / pd) - 1e-9).ceil().max(1.0) as u64;
     match k.pass_count() {
         Some(PassCount::Pecks) => {
             ui.weak(tr_n(n, "{n} peck", "{n} pecks"));

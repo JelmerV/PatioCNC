@@ -170,7 +170,8 @@ fn summary(ui: &Ui, p: &OpParams, ctx: &CardCtx<'_>, section: Section, stock_t: 
             }
         }
         Section::Depth => {
-            let depth = fmt_len(ui, p.depth);
+            let eff_depth = p.effective_depth(stock_t);
+            let depth = fmt_len(ui, eff_depth);
             if shows(S::Overrun) {
                 // For Chamfer the depth parameter means width, never penetration.
                 parts.push(format!("{} {depth}", tr("Width")));
@@ -181,8 +182,10 @@ fn summary(ui: &Ui, p: &OpParams, ctx: &CardCtx<'_>, section: Section, stock_t: 
                 parts.push(tr_f("{unit} below Z0", &[("unit", &depth)]));
                 let lift = fmt_len(ui, p.lift.unwrap_or(super::dflt(p.kind, S::Lift)));
                 parts.push(tr_f("{unit} above Z0", &[("unit", &lift)]));
+            } else if p.through && opkind::supports_through(p.kind) {
+                parts.push(format!("{} ({depth})", tr("Cut through")));
             } else {
-                let from = if p.depth >= stock_t - 1e-9 {
+                let from = if eff_depth >= stock_t - 1e-9 {
                     tr("from stock top, cuts through")
                 } else {
                     tr("from stock top")
@@ -192,7 +195,7 @@ fn summary(ui: &Ui, p: &OpParams, ctx: &CardCtx<'_>, section: Section, stock_t: 
                     parts.push(format!(
                         "{} {}",
                         tr("Flat depth"),
-                        fmt_len(ui, flat.min(p.depth))
+                        fmt_len(ui, flat.min(eff_depth))
                     ));
                 }
             }

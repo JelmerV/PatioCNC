@@ -361,48 +361,50 @@ impl Diag {
 /// Resolves an operation's settings for a cut: `p` as authored, `tools` already held to `env.limits`
 /// (`toolpath::input::cut_tool`). Every [`Diag`] that applies, in the order the strategy reports them, when it cannot be cut.
 pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp, Vec<Diag>> {
+    let depth = p.effective_depth(env.stock_t);
     let common = CommonSettings {
         op_kind: p.kind,
-        depth: p.depth,
+        depth,
         air: p.air,
         pause: p.pause.clone(),
     };
     // A Plug's end mill cuts the plug free through the whole stock, deeper than its V depth: lift above that.
     let deepest = match p.kind {
-        OpKind::Plug => p.depth.max(env.stock_t),
+        OpKind::Plug => depth.max(env.stock_t),
         // a Chamfer's depth is its height, from its width and the tool's angle, and the overrun below it
-        OpKind::Chamfer => tools.main.as_ref().map_or(p.depth, |t| {
-            chamfer_height(&crate::toolpath::ToolGeo::new(t), p.depth) + crate::opkind::MAX_OVERRUN
+        OpKind::Chamfer => tools.main.as_ref().map_or(depth, |t| {
+            chamfer_height(&crate::toolpath::ToolGeo::new(t), depth) + crate::opkind::MAX_OVERRUN
         }),
-        _ => p.depth,
+        _ => depth,
     };
     let z0 = if common.air { air_lift(deepest) } else { 0.0 };
     let kind = match p.kind {
         OpKind::Draw => KindSettings::Draw(Box::new(draw(p, tools, env, z0)?)),
         OpKind::Drill => KindSettings::Drill(
-            Box::new(cut(p, tools, env, z0)?),
+            Box::new(cut(p, tools, env, depth, z0)?),
             DrillSettings {
                 hop: env.safe.min(1.0),
             },
         ),
-        OpKind::Outside | OpKind::Inside | OpKind::Online => {
-            KindSettings::Profile(Box::new(cut(p, tools, env, z0)?), Box::new(profile(p)))
-        }
+        OpKind::Outside | OpKind::Inside | OpKind::Online => KindSettings::Profile(
+            Box::new(cut(p, tools, env, depth, z0)?),
+            Box::new(profile(p)),
+        ),
         OpKind::Pocket => {
-            let c = cut(p, tools, env, z0)?;
+            let c = cut(p, tools, env, depth, z0)?;
             let pocket = pocket(p, tools);
             KindSettings::Pocket(Box::new(c), Box::new(pocket))
         }
         OpKind::VCarve => {
-            let c = cut(p, tools, env, z0)?;
+            let c = cut(p, tools, env, depth, z0)?;
             KindSettings::VCarve(Box::new(c), Box::new(vcarve(p, tools, env)))
         }
         OpKind::Inlay | OpKind::Plug => {
-            let c = cut(p, tools, env, z0)?;
+            let c = cut(p, tools, env, depth, z0)?;
             KindSettings::Inlay(Box::new(c), Box::new(inlay::resolve(p, tools, env)))
         }
         OpKind::Bore => KindSettings::Bore(
-            Box::new(cut(p, tools, env, z0)?),
+            Box::new(cut(p, tools, env, depth, z0)?),
             BoreSettings {
                 angle: p
                     .helix_a
@@ -412,7 +414,7 @@ pub fn resolve(p: &OpParams, tools: &OpTools, env: &OpEnv) -> Result<ResolvedOp,
             },
         ),
         OpKind::Chamfer => KindSettings::Chamfer(
-            Box::new(cut(p, tools, env, z0)?),
+            Box::new(cut(p, tools, env, depth, z0)?),
             ChamferSettings {
                 width: p.depth,
                 inside: crate::opkind::chamfer_inside(p),
@@ -468,6 +470,7 @@ fn cut(
     p: &OpParams,
     tools: &OpTools,
     env: &OpEnv,
+    depth: f64,
     z0: f64,
 ) -> Result<CommonCutSettings, Vec<Diag>> {
     let main = tools.main.as_ref().ok_or_else(|| vec![Diag::NoTool])?;
@@ -479,7 +482,7 @@ fn cut(
         None => (main.clone(), String::new()),
     };
     let t = &tool;
-    if !(p.depth > 0.0) {
+    if !(depth > 0.0) {
         return Err(vec![Diag::Depth]);
     }
     if !(t.dia > 0.0 && t.pd > 0.0 && t.so > 0.0 && t.feed > 0.0 && t.plunge > 0.0) {

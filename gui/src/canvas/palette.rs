@@ -1,405 +1,525 @@
-//! The tool palette, the options bar under it, and the zoom card.
+//! Docked drawing modes and context controls.
 use super::*;
+use crate::app::actions::action;
 use patiocnc_core::i18n::tr;
 
-pub(super) fn tool_options_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
-    if !matches!(
-        app.canvas.mode,
-        Mode::Point | Mode::Polygon | Mode::Rect | Mode::Ellipse | Mode::Trim
-    ) || app.canvas.tab_edit.is_some()
-        || app.canvas.node_edit.is_some()
-    {
-        return;
+pub(super) fn tool_options_bar(ui: &mut Ui, app: &mut App) {
+    ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
+    if app.canvas.mode == Mode::Point {
+        if ui
+            .selectable_label(
+                !app.canvas.shapes.point_ring && !app.canvas.shapes.point_grid,
+                tr("Point"),
+            )
+            .clicked()
+        {
+            app.canvas.shapes.point_ring = false;
+            app.canvas.shapes.point_grid = false;
+        }
+        if ui
+            .selectable_label(app.canvas.shapes.point_ring, tr("Bolt circle"))
+            .clicked()
+        {
+            app.canvas.shapes.point_ring = true;
+            app.canvas.shapes.point_grid = false;
+        }
+        if ui
+            .selectable_label(app.canvas.shapes.point_grid, tr("Grid"))
+            .clicked()
+        {
+            app.canvas.shapes.point_grid = true;
+            app.canvas.shapes.point_ring = false;
+        }
+        if app.canvas.shapes.point_grid {
+            ui.add_space(6.0);
+            ui.label(tr("Columns"));
+            ui.add_space(6.0);
+            crate::widgets::num(
+                ui,
+                [44.0, 24.0],
+                &mut app.canvas.shapes.grid_cols,
+                1.0,
+                100.0,
+                0.2,
+                0,
+                "",
+            );
+            ui.add_space(8.0);
+            ui.label(tr("Rows"));
+            ui.add_space(6.0);
+            crate::widgets::num(
+                ui,
+                [44.0, 24.0],
+                &mut app.canvas.shapes.grid_rows,
+                1.0,
+                100.0,
+                0.2,
+                0,
+                "",
+            );
+        }
+        if app.canvas.shapes.point_ring {
+            ui.add_space(6.0);
+            ui.label(tr("Holes"));
+            ui.add_space(6.0);
+            crate::widgets::num(
+                ui,
+                [44.0, 24.0],
+                &mut app.canvas.shapes.point_count,
+                1.0,
+                200.0,
+                0.2,
+                0,
+                "",
+            );
+            ui.add_space(8.0);
+            ui.label(tr("Sweep"));
+            ui.add_space(6.0);
+            crate::widgets::num_kind(
+                ui,
+                [56.0, 24.0],
+                &mut app.canvas.shapes.point_sweep,
+                -360.0,
+                360.0,
+                1.0,
+                0,
+                "",
+                crate::widgets::NumberKind::Angle,
+            );
+            ui.add_space(2.0);
+            ui.weak("°");
+        }
     }
-    let _bar = egui::Area::new(egui::Id::unique("tool_options"))
-        .order(egui::Order::Middle)
-        .fixed_pos(rect.min + Vec2::new(10.0, 62.0 + app.canvas.palette_extra))
-        .show(ctx, |ui| {
-            crate::theme::components::floating_bar(ui)
-                .inner_margin(egui::Margin::symmetric(8, 4))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
-                        if app.canvas.mode == Mode::Point {
-                            if ui
-                                .selectable_label(
-                                    !app.canvas.shapes.point_ring && !app.canvas.shapes.point_grid,
-                                    tr("Point"),
-                                )
-                                .clicked()
-                            {
-                                app.canvas.shapes.point_ring = false;
-                                app.canvas.shapes.point_grid = false;
+    if app.canvas.mode == Mode::Polygon {
+        let (c, _) = crate::zoomcard::seg2(
+            ui,
+            [tr("Polygon"), tr("Star")],
+            ["", ""],
+            app.canvas.shapes.poly_star as usize,
+        );
+        if let Some(i) = c {
+            if i == 0 {
+                app.canvas.shapes.poly_star = false;
+                if app.canvas.shapes.poly_sides == 5.0 {
+                    app.canvas.shapes.poly_sides = 6.0;
+                }
+            } else {
+                app.canvas.shapes.poly_star = true;
+                if app.canvas.shapes.poly_sides == 6.0 {
+                    app.canvas.shapes.poly_sides = 5.0;
+                }
+            }
+        }
+        ui.add_space(6.0);
+        ui.label(if app.canvas.shapes.poly_star {
+            tr("Points")
+        } else {
+            tr("Sides")
+        });
+        ui.add_space(6.0);
+        crate::widgets::num(
+            ui,
+            [44.0, 24.0],
+            &mut app.canvas.shapes.poly_sides,
+            3.0,
+            64.0,
+            0.2,
+            0,
+            "",
+        );
+        if app.canvas.shapes.poly_star {
+            ui.add_space(6.0);
+            ui.label(tr("Inner"));
+            ui.add_space(6.0);
+            crate::widgets::num(
+                ui,
+                [48.0, 24.0],
+                &mut app.canvas.shapes.poly_inner,
+                5.0,
+                95.0,
+                0.5,
+                0,
+                "",
+            );
+            ui.add_space(2.0);
+            ui.weak("%");
+        }
+    }
+    if app.canvas.mode == Mode::Ellipse {
+        let (c, _) = crate::zoomcard::seg2(
+            ui,
+            [tr("Ellipse"), tr("Circle")],
+            [
+                tr("Drag a bounding box"),
+                tr("Drag from the centre, or type the centre and size"),
+            ],
+            app.canvas.shapes.circle_mode as usize,
+        );
+        if let Some(i) = c {
+            app.canvas.shapes.circle_mode = i == 1;
+            app.canvas.dyn_in = None;
+        }
+        if app.canvas.shapes.circle_mode {
+            ui.add_space(8.0);
+            let (c, _) = crate::zoomcard::seg2(
+                ui,
+                [tr("Radius"), tr("Diameter")],
+                ["", ""],
+                app.canvas.shapes.circle_diam as usize,
+            );
+            if let Some(i) = c {
+                app.canvas.shapes.circle_diam = i == 1;
+                app.canvas.dyn_in = None;
+            }
+        }
+    }
+    if app.canvas.mode == Mode::Trim {
+        let (c, _) = crate::zoomcard::seg2(
+            ui,
+            [tr("Trim"), tr("Extend")],
+            [
+                tr("Remove the part of a shape between the nearest crossings"),
+                tr("Run the end of an open line on to the next shape"),
+            ],
+            app.canvas.shapes.trim_extend as usize,
+        );
+        if let Some(i) = c {
+            app.canvas.shapes.trim_extend = i == 1;
+        }
+    }
+    if app.canvas.mode == Mode::Rect {
+        ui.label(tr("Corner radius"));
+        ui.add_space(6.0);
+        crate::widgets::len(
+            ui,
+            [56.0, 24.0],
+            &mut app.canvas.shapes.rect_radius,
+            0.0,
+            500.0,
+            0.1,
+            2,
+            "",
+        );
+        ui.add_space(2.0);
+        ui.weak(crate::widgets::len_unit(ui));
+    }
+}
+
+impl App {
+    /// Reserve the whole row before splitting the view. Neither a split nor a change
+    /// of mode can squeeze the zoom controls out of the drawing.
+    pub(crate) fn drawing_docks(&mut self, root: &mut Ui) -> (Rect, Rect) {
+        let ctx = root.ctx().clone();
+        self.operation_shortcuts(&ctx);
+        let show = self.ui.overlay().is_none() && !self.ui.win.tools && !self.ui.win.machines;
+        // The Align button sets this again while it is drawn; a rect from an earlier context row would misplace the popover.
+        self.tools.host.anchor = None;
+        if !show || self.canvas.node_edit.is_none() || self.canvas.tab_edit.is_some() {
+            self.clear_simplify();
+        }
+        let frame = crate::bar_frame(&ctx, self.ui.theme.header());
+        let h = crate::theme::button::LARGE.max(root.spacing().interact_size.y);
+        let row = egui::Panel::top("drawing_context")
+            .resizable(false)
+            .exact_size(h + 4.)
+            .frame(frame.inner_margin(egui::Margin::symmetric(5, 1)))
+            .show(root, |ui| {
+                if show {
+                    ui.horizontal_centered(|ui| self.context_row(ui));
+                }
+            });
+        let rail = egui::Panel::left("drawing_modes")
+            .resizable(false)
+            .exact_size(40.)
+            .frame(frame.inner_margin(1.))
+            .show(root, |ui| {
+                if !show {
+                    return;
+                }
+                let large = ui.available_height()
+                    >= tools::TOOLS.len() as f32 * crate::theme::button::LARGE + 6.;
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    ui.vertical_centered(|ui| {
+                        let mut group = 0;
+                        for t in tools::TOOLS {
+                            if t.group != group {
+                                group = t.group;
+                                ui.add_space(6.);
                             }
-                            if ui
-                                .selectable_label(app.canvas.shapes.point_ring, tr("Bolt circle"))
-                                .clicked()
-                            {
-                                app.canvas.shapes.point_ring = true;
-                                app.canvas.shapes.point_grid = false;
-                            }
-                            if ui
-                                .selectable_label(app.canvas.shapes.point_grid, tr("Grid"))
-                                .clicked()
-                            {
-                                app.canvas.shapes.point_grid = true;
-                                app.canvas.shapes.point_ring = false;
-                            }
-                            if app.canvas.shapes.point_grid {
-                                ui.add_space(6.0);
-                                ui.label(tr("Columns"));
-                                ui.add_space(6.0);
-                                crate::widgets::num(
-                                    ui,
-                                    [44.0, 24.0],
-                                    &mut app.canvas.shapes.grid_cols,
-                                    1.0,
-                                    100.0,
-                                    0.2,
-                                    0,
-                                    "",
-                                );
-                                ui.add_space(8.0);
-                                ui.label(tr("Rows"));
-                                ui.add_space(6.0);
-                                crate::widgets::num(
-                                    ui,
-                                    [44.0, 24.0],
-                                    &mut app.canvas.shapes.grid_rows,
-                                    1.0,
-                                    100.0,
-                                    0.2,
-                                    0,
-                                    "",
-                                );
-                            }
-                            if app.canvas.shapes.point_ring {
-                                ui.add_space(6.0);
-                                ui.label(tr("Holes"));
-                                ui.add_space(6.0);
-                                crate::widgets::num(
-                                    ui,
-                                    [44.0, 24.0],
-                                    &mut app.canvas.shapes.point_count,
-                                    1.0,
-                                    200.0,
-                                    0.2,
-                                    0,
-                                    "",
-                                );
-                                ui.add_space(8.0);
-                                ui.label(tr("Sweep"));
-                                ui.add_space(6.0);
-                                crate::widgets::num_kind(
-                                    ui,
-                                    [56.0, 24.0],
-                                    &mut app.canvas.shapes.point_sweep,
-                                    -360.0,
-                                    360.0,
-                                    1.0,
-                                    0,
-                                    "",
-                                    crate::widgets::NumberKind::Angle,
-                                );
-                                ui.add_space(2.0);
-                                ui.weak("°");
-                            }
-                        }
-                        if app.canvas.mode == Mode::Polygon {
-                            let (c, _) = crate::zoomcard::seg2(
-                                ui,
-                                [tr("Polygon"), tr("Star")],
-                                ["", ""],
-                                app.canvas.shapes.poly_star as usize,
-                            );
-                            if let Some(i) = c {
-                                if i == 0 {
-                                    app.canvas.shapes.poly_star = false;
-                                    if app.canvas.shapes.poly_sides == 5.0 {
-                                        app.canvas.shapes.poly_sides = 6.0;
+                            let selected = self.canvas.mode == t.mode;
+                            let r = ui
+                                .push_id(t.id, |ui| {
+                                    if large {
+                                        icon_button(ui, t.icon, selected, true, tr(t.tip))
+                                    } else {
+                                        crate::icons::small_toggle_button(
+                                            ui,
+                                            t.icon,
+                                            selected,
+                                            tr(t.tip),
+                                        )
                                     }
+                                })
+                                .inner;
+                            if r.clicked() {
+                                if t.mode == Mode::Select {
+                                    self.choose_tool(Mode::Select);
                                 } else {
-                                    app.canvas.shapes.poly_star = true;
-                                    if app.canvas.shapes.poly_sides == 6.0 {
-                                        app.canvas.shapes.poly_sides = 5.0;
-                                    }
+                                    self.run_action(&ctx, t.action);
                                 }
                             }
-                            ui.add_space(6.0);
-                            ui.label(if app.canvas.shapes.poly_star {
-                                tr("Points")
-                            } else {
-                                tr("Sides")
-                            });
-                            ui.add_space(6.0);
-                            crate::widgets::num(
-                                ui,
-                                [44.0, 24.0],
-                                &mut app.canvas.shapes.poly_sides,
-                                3.0,
-                                64.0,
-                                0.2,
-                                0,
-                                "",
-                            );
-                            if app.canvas.shapes.poly_star {
-                                ui.add_space(6.0);
-                                ui.label(tr("Inner"));
-                                ui.add_space(6.0);
-                                crate::widgets::num(
-                                    ui,
-                                    [48.0, 24.0],
-                                    &mut app.canvas.shapes.poly_inner,
-                                    5.0,
-                                    95.0,
-                                    0.5,
-                                    0,
-                                    "",
-                                );
-                                ui.add_space(2.0);
-                                ui.weak("%");
-                            }
-                        }
-                        if app.canvas.mode == Mode::Ellipse {
-                            let (c, _) = crate::zoomcard::seg2(
-                                ui,
-                                [tr("Ellipse"), tr("Circle")],
-                                [
-                                    tr("Drag a bounding box"),
-                                    tr("Drag from the centre, or type the centre and size"),
-                                ],
-                                app.canvas.shapes.circle_mode as usize,
-                            );
-                            if let Some(i) = c {
-                                app.canvas.shapes.circle_mode = i == 1;
-                                app.canvas.dyn_in = None;
-                            }
-                            if app.canvas.shapes.circle_mode {
-                                ui.add_space(8.0);
-                                let (c, _) = crate::zoomcard::seg2(
-                                    ui,
-                                    [tr("Radius"), tr("Diameter")],
-                                    ["", ""],
-                                    app.canvas.shapes.circle_diam as usize,
-                                );
-                                if let Some(i) = c {
-                                    app.canvas.shapes.circle_diam = i == 1;
-                                    app.canvas.dyn_in = None;
-                                }
-                            }
-                        }
-                        if app.canvas.mode == Mode::Trim {
-                            let (c, _) = crate::zoomcard::seg2(
-                                ui,
-                                [tr("Trim"), tr("Extend")],
-                                [
-                                    tr("Remove the part of a shape between the nearest crossings"),
-                                    tr("Run the end of an open line on to the next shape"),
-                                ],
-                                app.canvas.shapes.trim_extend as usize,
-                            );
-                            if let Some(i) = c {
-                                app.canvas.shapes.trim_extend = i == 1;
-                            }
-                        }
-                        if app.canvas.mode == Mode::Rect {
-                            ui.label(tr("Corner radius"));
-                            ui.add_space(6.0);
-                            crate::widgets::len(
-                                ui,
-                                [56.0, 24.0],
-                                &mut app.canvas.shapes.rect_radius,
-                                0.0,
-                                500.0,
-                                0.1,
-                                2,
-                                "",
-                            );
-                            ui.add_space(2.0);
-                            ui.weak(crate::widgets::len_unit(ui));
                         }
                     });
                 });
-        });
-    app.canvas.bars_bottom = app.canvas.bars_bottom.max(_bar.response.rect.bottom());
-}
-
-// ------------------------------------------------------------------- overlays
-
-/// A thin vertical divider as tall as the buttons (a Separator would stretch the whole area).
-pub(super) fn palette_divider(ui: &mut Ui) {
-    let (sep, _) = ui.allocate_exact_size(Vec2::new(8.0, 36.0), egui::Sense::hover());
-    ui.painter().line_segment(
-        [
-            sep.center_top() + Vec2::new(0.0, 6.0),
-            sep.center_bottom() - Vec2::new(0.0, 6.0),
-        ],
-        ui.visuals().widgets.noninteractive.bg_stroke,
-    );
-}
-
-/// One group of palette buttons: 0 Select and Edit points, 1 the drawing tools, 2 modify the selection, 3 undo and redo.
-pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize) {
-    for t in super::tools::TOOLS.iter().filter(|t| t.group == g) {
-        let r = ui.push_id(t.id, |ui| {
-            icon_button(ui, t.icon, app.canvas.mode == t.mode, true, tr(t.tip))
-        });
-        if r.inner.clicked() {
-            set_mode(app, t.mode);
-        }
+            });
+        crate::tour::note(&ctx, "tools", rail.response.rect);
+        (row.response.rect, rail.response.rect)
     }
-    if g == 2 {
-        // the registered shape tools with a palette button, in registry order
-        for t in patiocnc_core::tools::REGISTRY {
-            let d = t.descriptor();
-            let (Some(tip), Some(icon)) = (d.button, crate::icons::of_tool(d.id)) else {
-                continue;
+
+    fn context_row(&mut self, ui: &mut Ui) {
+        let frac = self.canvas.scale
+            / crate::zoomcard::actual_scale(
+                crate::zoomcard::display_dpi(ui.ctx(), self.ui.prefs.display_dpi),
+                ui.ctx().pixels_per_point(),
+            );
+        let btn = crate::theme::button::MEDIUM;
+        let pct = (54. * crate::theme::text_scale(ui.ctx())).round();
+        let available = ui.available_size();
+        let w = (available.x - 3. * btn - pct - 3. * 3. - ui.spacing().item_spacing.x).max(0.);
+        ui.allocate_ui_with_layout(
+            Vec2::new(w, available.y),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
+                ui.set_min_width(w);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                ui.spacing_mut().item_spacing.x = 4.;
+                if self.canvas.tab_edit.is_some() {
+                    tab_bar(ui, self);
+                } else if self.canvas.node_edit.is_some() {
+                    crate::editpoints::context(ui, self);
+                } else if self.canvas.rotate_mode
+                    && self.ui.canvas_policy().move_shapes
+                    && self.canvas.mode == Mode::Select
+                    && !self.doc.selection().is_empty()
+                    && !self.sel_info().locked
+                {
+                    rotate_field(ui, self);
+                    // Turning a shape inside a part must not hide the way out of the part.
+                    if self.part_edit_title().is_some() {
+                        ui.separator();
+                        self.part_done(ui);
+                    }
+                } else {
+                    if let Some(title) = self.part_edit_title() {
+                        caption(ui, &title, (ui.available_width() * 0.45).min(250.));
+                        self.part_done(ui);
+                    } else {
+                        let n = self.sel_info().obj_count;
+                        let title = if self.canvas.mode == Mode::Select && n > 0 {
+                            patiocnc_core::i18n::tr_n(
+                                n as u64,
+                                "{n} shape selected.",
+                                "{n} shapes selected.",
+                            )
+                        } else {
+                            tr(action(tools::of(self.canvas.mode).action).label).to_owned()
+                        };
+                        caption(ui, &title, (w * 0.35).min(200.));
+                    }
+                    match self.canvas.mode {
+                        Mode::Point | Mode::Polygon | Mode::Rect | Mode::Ellipse | Mode::Trim => {
+                            let needed = match self.canvas.mode {
+                                Mode::Point => 570.,
+                                Mode::Polygon => 440.,
+                                Mode::Ellipse => 380.,
+                                _ => 240.,
+                            } * crate::theme::text_scale(ui.ctx());
+                            if ui.available_width() >= needed {
+                                tool_options_bar(ui, self);
+                            } else {
+                                crate::csd::overflow(ui, |ui| {
+                                    ui.set_max_width(580.);
+                                    ui.horizontal_wrapped(|ui| tool_options_bar(ui, self));
+                                });
+                            }
+                        }
+                        Mode::Select
+                            if self.ui.step == patiocnc_core::workflow::Step::Operations =>
+                        {
+                            self.operation_actions(ui)
+                        }
+                        Mode::Select | Mode::Node => self.modify_actions(ui),
+                        _ => {}
+                    }
+                }
+            },
+        );
+        self.canvas.zoom_act =
+            crate::zoomcard::row(ui, "zoomcard2d", frac, true, Vec2::splat(btn), pct, 3.);
+    }
+
+    fn modify_actions(&mut self, ui: &mut Ui) {
+        use crate::app::actions::ActionId::{Align, Array, Combine, Corners, Offset};
+        use crate::app::ToolWin;
+
+        let ids = [Combine, Align, Corners, Offset, Array];
+        let labels = ids.map(|id| match action(id).tool {
+            Some(_) if id == Corners => tr("Fillet"),
+            Some(d) => tr(d.title),
+            None => tr("Array and copy"),
+        });
+        let (slots, spare) = visible_actions(ui, &labels);
+        // Keep familiar icons when they fit without costing an action its place.
+        let icon_size = crate::theme::button::SMALL;
+        let gap = ui.spacing().item_spacing.x;
+        let icons = slots == ids.len() && spare >= (icon_size + gap) * slots as f32;
+        for (&id, label) in ids[..slots].iter().zip(labels) {
+            let a = action(id);
+            let (win, icon, tip) = match a.tool {
+                Some(d) => (ToolWin::Shape(d.id), crate::icons::of_tool(d.id), tr(d.button.unwrap_or(d.title))),
+                None => (ToolWin::Array, Some(Icon::Array), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")),
             };
-            let open = app.tools.host.is_open(d.id);
-            let why = app.shape_tool_why(d);
-            let r = crate::icons::icon_button_why(ui, icon, open, why.as_deref(), tr(tip));
+            let open = self.tool_window_open(win);
+            let why = (a.why)(self);
+            let button = if let Some(icon) = icon.filter(|_| icons) {
+                let symbol = egui::Atom::paint(Vec2::splat(icon_size), move |ui, args| {
+                    crate::icons::paint_icon(
+                        ui.painter(),
+                        icon,
+                        args.rect.center(),
+                        args.fallback_text_color,
+                        crate::theme::icon::SMALL,
+                    );
+                });
+                egui::Button::new((symbol, label)).gap(gap)
+            } else {
+                egui::Button::new(label)
+            };
+            let r = ui
+                .add_enabled(why.is_none(), button.selected(open))
+                .on_disabled_hover_text(why.unwrap_or_default())
+                .on_hover_text(tip);
             if r.clicked() {
-                app.toggle_tool_window(crate::app::ToolWin::Shape(d.id));
-                app.tools.host.anchor = Some(r.rect);
-            } else if open {
-                app.tools.host.anchor = Some(r.rect);
+                if open {
+                    self.close_tool_windows();
+                } else {
+                    self.run_action(ui.ctx(), id);
+                }
+            }
+            if id == Align && self.tool_window_open(win) {
+                self.tools.host.anchor = Some(r.rect);
             }
         }
-        if crate::icons::icon_button_why(
-            ui,
-            Icon::Array,
-            app.tool_window_open(crate::app::ToolWin::Array),
-            patiocnc_core::why::selection(app.doc.data(), app.doc.selection()).map(tr),
-            tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line"),
-        )
-        .clicked()
-        {
-            app.toggle_tool_window(crate::app::ToolWin::Array);
+        let hidden = &ids[slots..];
+        if !hidden.is_empty() {
+            let more = crate::csd::overflow(ui, |ui| {
+                for &id in hidden {
+                    self.menu_item(ui, id);
+                }
+            });
+            // A menu item vanishes on click. Anchor Align to the persistent button instead.
+            if hidden.contains(&Align) && self.tools.host.is_open(patiocnc_core::tools::align::ID) {
+                self.tools.host.anchor = Some(more);
+            }
         }
     }
-    if g == 3 {
-        let undo_tip = match app
-            .doc
-            .history()
-            .next_label(crate::app::Scope::Drawing, true)
+
+    /// Done for the part being edited: closes it and keeps its changes, like Esc.
+    fn part_done(&mut self, ui: &mut Ui) {
+        if ui
+            .button(tr("Done"))
+            .on_hover_text(tr("Close the part and keep its changes (Esc)"))
+            .clicked()
         {
-            Some(l) => patiocnc_core::i18n::tr_f(
-                "Undo drawing change: {step} (Edit menu: undo anything)",
-                &[("step", &l)],
-            ),
-            None => tr("Undo drawing change (Edit menu: undo anything)").to_string(),
-        };
-        let redo_tip = match app
-            .doc
-            .history()
-            .next_label(crate::app::Scope::Drawing, false)
-        {
-            Some(l) => patiocnc_core::i18n::tr_f(
-                "Redo drawing change: {step} (Edit menu: redo anything)",
-                &[("step", &l)],
-            ),
-            None => tr("Redo drawing change (Edit menu: redo anything)").to_string(),
-        };
-        if crate::icons::icon_button_why(
-            ui,
-            Icon::Undo,
-            false,
-            patiocnc_core::why::drawing_step(app.doc.history(), true).map(tr),
-            &undo_tip,
-        )
-        .clicked()
-        {
-            app.do_undo_drawing();
+            self.finish_part_edit();
         }
-        if crate::icons::icon_button_why(
-            ui,
-            Icon::Redo,
-            false,
-            patiocnc_core::why::drawing_step(app.doc.history(), false).map(tr),
-            &redo_tip,
-        )
-        .clicked()
-        {
-            app.do_redo_drawing();
+    }
+
+    fn operation_actions(&mut self, ui: &mut Ui) {
+        let d = self.doc.data();
+        let tabs = d
+            .ops
+            .iter()
+            .find(|o| Some(o.id) == d.act && o.p.tabs && o.p.tab_pts.is_some())
+            .map(|o| o.id);
+        let start = crate::startpt::target_with_reason(self);
+        let labels = [tr("Place tabs"), tr("Start point")];
+        let (slots, _) = visible_actions(ui, &labels);
+        let mut draw = |ui: &mut Ui, index: usize| {
+            let button = egui::Button::new(labels[index]);
+            if index == 0 {
+                if ui.add_enabled(tabs.is_some(),button)
+                    .on_disabled_hover_text(tr("Automatic spaces the tabs evenly; manual lets you put each one where you want it"))
+                    .on_hover_text(tr("Click on the outline in the drawing to add tabs; drag to move them, right-click to remove")).clicked(){
+                    if let Some(id) = tabs {
+                        // Keep Done accessible on narrow windows. Revealing the inspector
+                        // here would cover the context row with an overlay.
+                        self.ui.op_sel.clear();
+                        self.ui.op_sel.insert(id);
+                        self.ui.inspector = None;
+                        self.canvas.tab_edit = Some(id);
+                    }
+                    return true;
+                }
+            } else if ui
+                .add_enabled(start.is_ok(), button)
+                .on_disabled_hover_text(start.err().map(tr).unwrap_or_default())
+                .on_hover_text(tr(
+                    "Start point: drag along the outline to move it, double-click for automatic",
+                ))
+                .clicked()
+            {
+                if let Some([x, y]) = start.ok().and_then(|id| crate::startpt::position(self, id)) {
+                    let c = central_rect(ui.ctx()).size() * 0.5;
+                    self.canvas.offset = c - Vec2::new(x as f32, -(y as f32)) * self.canvas.scale;
+                    self.canvas.view_touched = true;
+                }
+                return true;
+            }
+            false
+        };
+        for index in 0..slots {
+            draw(ui, index);
+        }
+        if slots < labels.len() {
+            crate::csd::overflow(ui, |ui| {
+                for k in slots..labels.len() {
+                    if draw(ui, k) {
+                        ui.close();
+                    }
+                }
+            });
         }
     }
 }
 
-pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac: f32) {
-    app.canvas.canvas_right = rect.right();
-    app.canvas.canvas_left = rect.left();
-    // tool palette
-    let pal = egui::Area::new(egui::Id::unique("palette"))
-        .order(egui::Order::Middle)
-        .fixed_pos(rect.min + Vec2::new(10.0, 10.0))
-        .show(ctx, |ui| {
-            // a narrow canvas wraps the palette onto a second row instead of running under the side panel
-            ui.set_max_width((rect.width() - 28.0 - crate::zoomcard::CARD_W - 12.0).max(240.0));
-            crate::theme::components::floating_bar(ui)
-                .inner_margin(4.0)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
-                    // groups: Select and Edit points | the drawing tools | modify the selection | undo and redo. A row breaks only between groups.
-                    let avail = ui.available_width();
-                    let n_mod = 5.0;
-                    let widths = [
-                        2.0 * 36.0 + 2.0,
-                        7.0 * 36.0 + 12.0,
-                        n_mod * 36.0 + (n_mod - 1.0) * 2.0,
-                        2.0 * 30.0 + 2.0,
-                    ];
-                    let mut rows: Vec<Vec<usize>> = vec![vec![]];
-                    let mut used = 0.0_f32;
-                    for (g, w) in widths.iter().enumerate() {
-                        let first = rows.last().is_some_and(|r| r.is_empty());
-                        let need = *w + if first { 0.0 } else { 12.0 };
-                        if !first && used + need > avail {
-                            rows.push(vec![]);
-                            used = 0.0;
-                        }
-                        used += if rows.last().is_some_and(|r| r.is_empty()) {
-                            *w
-                        } else {
-                            need
-                        };
-                        if let Some(r) = rows.last_mut() {
-                            r.push(g);
-                        }
-                    }
-                    for row in rows {
-                        ui.horizontal(|ui| {
-                            for (i, g) in row.into_iter().enumerate() {
-                                if i > 0 {
-                                    palette_divider(ui);
-                                }
-                                palette_group(ui, app, g);
-                            }
-                        });
-                    }
-                });
-        });
-    // the bars under the palette move down when it wraps (46 px is one row)
-    crate::tour::note(ctx, "tools", pal.response.rect);
-    app.canvas.palette_extra = (pal.response.rect.height() - 46.0).max(0.0);
-    // where the tool dialogs open: under the palette and whatever option bar is showing, at the same left edge
-    app.canvas.bars_bottom = pal.response.rect.bottom();
-    // the zoom card never moves: top right, level with the first palette row (the palette leaves room for it)
-    let card_y = rect.top() + 10.0;
-    let (zact, _) = crate::zoomcard::show(
-        ctx,
-        "zoomcard2d",
-        egui::Order::Middle,
-        Pos2::new(rect.right() - 10.0, card_y),
-        zoom_frac,
-    );
-    if zact.is_some() {
-        app.canvas.zoom_act = zact;
+fn caption(ui: &mut Ui, title: &str, width: f32) {
+    ui.add_sized(
+        [width, ui.spacing().interact_size.y],
+        egui::Label::new(title).truncate(),
+    )
+    .on_hover_text(title);
+}
+
+/// Keep the longest prefix that fits, reserving room for overflow only if needed.
+fn visible_actions(ui: &Ui, labels: &[&str]) -> (usize, f32) {
+    let mut remaining = ui.available_width();
+    let gap = ui.spacing().item_spacing.x;
+    for (i, label) in labels.iter().enumerate() {
+        let width = crate::csd::text_w(ui, label).ceil() + 2. * ui.spacing().button_padding.x;
+        let reserve = if i + 1 == labels.len() {
+            0.
+        } else {
+            gap + crate::theme::button::LARGE
+        };
+        if width + reserve > remaining {
+            return (i, remaining);
+        }
+        remaining -= width + gap;
     }
-    tool_options_bar(ctx, app, rect);
-    if app.canvas.tab_edit.is_some() {
-        tab_bar(ctx, app, rect);
-    }
-    // the hint line is in the status bar (`panels::status`), not over the drawing
+    (labels.len(), remaining + gap)
 }
 
 /// The right-click menu of the selection: the commands used most while shapes are selected, the same names as in the menus.

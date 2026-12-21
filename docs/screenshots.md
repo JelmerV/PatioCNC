@@ -65,7 +65,7 @@ variables below, and can be repeated. The same variables work when you start the
 
 ## Sweeping every state, size and theme
 
-`scripts/shot-sweep.py` takes a picture of each state (the design with and without a selection, folded operations, tabs, the 3D
+`scripts/shot-sweep.py` takes a picture of each state (an empty project, Design with and without a selection, rotation, History, folded operations, tabs, the 3D
 preview in three moments, the G-code and Notes tabs, the banners, every dialog, the machine manager's Post and Tool rack tabs, Test post,
 the import window, a TX-35 G-code line with its step, hidden panels) at 1354x640 and at
 1500x900, in the light theme (`--full`: also 1920x985 and the dark theme, about 15 minutes), and checks each picture by itself: the

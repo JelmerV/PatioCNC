@@ -101,25 +101,6 @@ pub fn tint(base: Color32, over: Color32, t: f32) -> Color32 {
     )
 }
 
-/// The frame of a bar floating over the drawing (the tool palette and zoom card): the raised surface with a
-/// close, light shadow and no outline, so the bars weigh less than the drawing under them. *Colours: Desktop* keeps egui's
-/// popup frame.
-pub fn floating_bar(ui: &Ui) -> egui::Frame {
-    let frame = egui::Frame::popup(ui.style());
-    if !super::style::brand_look(ui.ctx()) {
-        return frame;
-    }
-    let alpha = if ui.visuals().dark_mode { 90 } else { 22 };
-    frame
-        .stroke(egui::Stroke::NONE)
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 1],
-            blur: 6,
-            spread: 0,
-            color: Color32::from_black_alpha(alpha),
-        })
-}
-
 /// The boundary of an input at rest and under the pointer: `line_strong`, 3:1 against every surface. Buttons and combo boxes
 /// have no outline with the PatioCNC colours (`apply_style`), so text and number fields, check boxes and radio buttons draw
 /// this one, and a field stays recognisable as a place to type.

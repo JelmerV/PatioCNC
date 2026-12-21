@@ -679,3 +679,196 @@ fn fit_joints_keeps_a_curve() {
         Err(e) => panic!("{e:?}"),
     }
 }
+
+/// The Offset form with main's modes (#263): `dir` (outward, inward, both), `copies`, `corners` (round, sharp, bevel).
+fn offset_modes(
+    d: &mut Document,
+    ids: &[ObjectId],
+    dir: &'static str,
+    mm: f64,
+    copies: i64,
+    corners: &'static str,
+    keep: bool,
+) {
+    use tools::offset::{COPIES, CORNERS, DIRECTION};
+    let ctx = FieldContext::default();
+    let mut v = offset_values(mm, keep);
+    v.set(DIRECTION, FieldValue::Choice(dir), &ctx)
+        .expect("a direction");
+    v.set(COPIES, FieldValue::Count(copies), &ctx)
+        .expect("copies");
+    v.set(CORNERS, FieldValue::Choice(corners), &ctx)
+        .expect("corners");
+    d.set_selection(sel(ids));
+    let plan = tools::offset::OFFSET
+        .plan(&ToolContext::of(d), &v)
+        .expect("plans");
+    commit(d, &plan).expect("offsets");
+}
+
+/// Offset's directions, copies and corner styles on a circle (merged with main's #263): a circle has no corner, so round,
+/// sharp and bevel all give the exact concentric circles, curves, both ways and in every copy, and nothing is named.
+#[test]
+fn offset_modes_keep_a_circle_a_circle() {
+    use tools::offset::{BEVEL, BOTH, ROUND, SHARP};
+    let same = |a: &[f64], b: &[f64]| {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9)
+    };
+    let circle = Contour::circle_of([100.0, 10.0], 10.0).expect("a circle");
+    for corners in [ROUND, SHARP, BEVEL] {
+        // three copies 2 mm apart, both ways: 12, 14, 16 out and 8, 6, 4 in
+        let (mut d, ids) = doc_with(vec![circle.clone()]);
+        offset_modes(&mut d, &ids, BOTH, 2.0, 3, corners, true);
+        let mut radii: Vec<f64> = d
+            .selection()
+            .iter()
+            .map(|&id| {
+                let (c, r) = contour(&d, id).circle().expect("a circle");
+                assert!((c[0] - 100.0).hypot(c[1] - 10.0) < 1e-9, "{corners}: {c:?}");
+                r
+            })
+            .collect();
+        radii.sort_by(f64::total_cmp);
+        assert!(
+            same(&radii, &[4.0, 6.0, 8.0, 12.0, 14.0, 16.0]),
+            "{corners}: {radii:?}"
+        );
+        assert_eq!(contour(&d, ids[0]), circle);
+        assert_eq!(note(&mut d), "", "{corners}");
+
+        // in place, 4 mm apart: 14, 18, 22 out, and 6, 2 in (the third inward copy vanishes); the circle is replaced by
+        // circles, so nothing became a polyline, and Undo brings the original back
+        let (mut d, ids) = doc_with(vec![circle.clone()]);
+        offset_modes(&mut d, &ids, BOTH, 4.0, 3, corners, false);
+        let mut radii: Vec<f64> = d
+            .data()
+            .loops
+            .iter()
+            .map(|l| {
+                let c = l.native().expect("a curve").contour();
+                c.circle().expect("a circle").1
+            })
+            .collect();
+        radii.sort_by(f64::total_cmp);
+        assert!(
+            same(&radii, &[2.0, 6.0, 14.0, 18.0, 22.0]),
+            "{corners}: {radii:?}"
+        );
+        assert_eq!(note(&mut d), "", "{corners}");
+        d.undo(Scope::All).expect("undo");
+        assert_eq!(d.data().loops.len(), 1);
+        assert_eq!(contour(&d, ids[0]), circle);
+    }
+}
+
+/// A closed curve with two right-angled corners at (0, 0) and (0, 6) and a tight cubic U-turn (radius about 2 mm) on
+/// the right, tangent to its two lines.
+fn hairpin() -> Contour {
+    Contour::new([0.0, 0.0])
+        .line([20.0, 0.0])
+        .cubic([24.0, 0.0], [24.0, 6.0], [20.0, 6.0])
+        .line([0.0, 6.0])
+        .line([0.0, 0.0])
+        .close()
+        .expect("a hairpin")
+}
+
+/// Distance from `q` to the edges of a closed polyline.
+fn to_outline(l: &LoopData, q: P) -> f64 {
+    let p = pts(l);
+    (0..p.len())
+        .map(|i| seg_dist(p[i], p[(i + 1) % p.len()], q))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// Offset's corner styles on a curve with corners (merged with main's #263): each makes a polyline, named, that Undo
+/// turns back into the curve. Along the curve the result stays the round offset within the lowering and the edit's
+/// tolerance (a mitre at every chord of the derived points missed it by 0.0136 mm on the U-turn, offset by
+/// 10 mm); only at the curve's two corners does it take the asked style: the mitre's point, the bevel's chord, the arc.
+#[test]
+fn offset_corner_styles_on_a_curve_make_named_polylines() {
+    use tools::offset::{BEVEL, BOTH, INWARD, OUTWARD, ROUND, SHARP};
+    let bound = DERIVED + 2.0 * CURVE_EDIT_TOL_MM + QUANT_ERR_MM;
+    let corners: [P; 2] = [[0.0, 0.0], [0.0, 6.0]];
+    let near_corner = |q: P, r: f64| {
+        corners
+            .iter()
+            .any(|c| (q[0] - c[0]).hypot(q[1] - c[1]) <= r)
+    };
+    for style in [ROUND, SHARP, BEVEL] {
+        let (mut d, ids) = doc_with(vec![hairpin()]);
+        offset_modes(&mut d, &ids, OUTWARD, 10.0, 1, style, false);
+        let l = shape(&d, ids[0]).clone();
+        assert!(!l.is_native(), "{style}");
+        let said = note(&mut d);
+        assert!(said.contains("became a polyline"), "{style}: {said}");
+        // away from the corners: the round offset of the curve
+        let w = worst(&l, |q| {
+            if near_corner(q, 10.0 * std::f64::consts::SQRT_2 + 0.01) && q[0] < 0.0 {
+                0.0
+            } else {
+                to_contour(&hairpin(), q) - 10.0
+            }
+        });
+        assert!(w <= bound, "{style}: {w}");
+        // at the corners: the mitre's points, the bevel's chords through their middles, the round join's arcs
+        let at = |q: P| to_outline(&l, q);
+        let r = 10.0 * std::f64::consts::FRAC_1_SQRT_2;
+        let probes: [P; 2] = match style {
+            SHARP => [[-10.0, -10.0], [-10.0, 16.0]],
+            BEVEL => [[-5.0, -5.0], [-5.0, 11.0]],
+            _ => [[-r, -r], [-r, 6.0 + r]],
+        };
+        for p in probes {
+            assert!(at(p) <= bound, "{style}: {p:?} {}", at(p));
+        }
+        if style == SHARP {
+            let p = pts(&l);
+            assert!(
+                p.iter().any(|q| (q[0] + 10.0).hypot(q[1] + 10.0) <= 0.002),
+                "the mitre's point is a vertex"
+            );
+        }
+        d.undo(Scope::All).expect("undo");
+        assert_eq!(contour(&d, ids[0]), hairpin(), "{style}");
+    }
+
+    // inward at an inside corner: an L of lines, its corner at (10, 10), shrunk by 2 mm meets there at (8, 8) when sharp,
+    // cuts across through (9, 9) when bevelled and turns round (10, 10) when round
+    let ell = Contour::new([0.0, 0.0])
+        .line([30.0, 0.0])
+        .line([30.0, 10.0])
+        .line([10.0, 10.0])
+        .line([10.0, 30.0])
+        .line([0.0, 30.0])
+        .line([0.0, 0.0])
+        .close()
+        .expect("an L");
+    let r = 10.0 - std::f64::consts::SQRT_2;
+    for (style, probe) in [(SHARP, [8.0, 8.0]), (BEVEL, [9.0, 9.0]), (ROUND, [r, r])] {
+        let (mut d, ids) = doc_with(vec![ell.clone()]);
+        offset_modes(&mut d, &ids, INWARD, 2.0, 1, style, false);
+        let l = shape(&d, ids[0]).clone();
+        assert!(!l.is_native());
+        assert!(
+            to_outline(&l, probe) <= bound,
+            "{style}: {}",
+            to_outline(&l, probe)
+        );
+        assert!(note(&mut d).contains("became a polyline"), "{style}");
+    }
+
+    // both ways in two copies, replacing the curve: four polylines, the curve named, and Undo brings it back alone
+    for style in [ROUND, SHARP, BEVEL] {
+        let (mut d, ids) = doc_with(vec![hairpin()]);
+        offset_modes(&mut d, &ids, BOTH, 1.0, 2, style, false);
+        // inward: 1 mm leaves a strip 4 mm wide; 2 mm a strip 2 mm wide
+        assert_eq!(d.data().loops.len(), 4, "{style}");
+        assert!(d.data().loops.iter().all(|l| !l.is_native()), "{style}");
+        let said = note(&mut d);
+        assert!(said.contains("became a polyline"), "{style}: {said}");
+        d.undo(Scope::All).expect("undo");
+        assert_eq!(d.data().loops.len(), 1);
+        assert_eq!(contour(&d, ids[0]), hairpin(), "{style}");
+    }
+}

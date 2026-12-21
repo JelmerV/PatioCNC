@@ -1,3 +1,4 @@
+mod docks;
 use super::*;
 use patiocnc_core::selection::Selection;
 struct Rig {

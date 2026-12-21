@@ -153,7 +153,8 @@ fn the_pointer_readout_fits_whole_at_the_largest_text() {
         let (z, _) = draw(&mut a, &ctx, 0.0);
         // the bottom left of the drawing, left of and under the stock's corner: both values negative
         let canvas = crate::canvas::central_rect(&ctx);
-        let over = canvas.left_bottom() + egui::vec2(30.0, -60.0);
+        // Stay below the stock even with the context row reserving vertical space.
+        let over = canvas.left_bottom() + egui::vec2(30.0, -10.0);
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1354.0, 640.0))),
             time: Some(1.0),

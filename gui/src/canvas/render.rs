@@ -17,7 +17,6 @@ use super::backdrop::bd_corner;
 use super::handles::handle_screen;
 use super::interact::{CanvasFrame, InteractOut};
 use super::overlays::{self, Layer, OverlayFrame};
-use super::rulers::RULER;
 
 /// Precomputed read-only snapshots prepared before the render phase so [`paint`] and the overlays need only `&App`: memos
 /// of the document version, worked out only for an overlay that is shown.
@@ -87,7 +86,7 @@ pub(super) fn sync_textures(ctx: &egui::Context, doc: &Document, canvas: &mut Ca
     }
 }
 
-/// Paints the entire 2D canvas and returns the inner rect available for floating overlays (inset by rulers when shown).
+/// Paints the 2D drawing inside the space left by the docks.
 pub(super) fn paint(
     ui: &Ui,
     painter: &egui::Painter,
@@ -96,10 +95,9 @@ pub(super) fn paint(
     frame: &CanvasFrame,
     inter: &InteractOut,
     prep: &RenderPrep,
-) -> Rect {
+) {
     let ctx = ui.ctx().clone();
     let policy = frame.policy;
-    let rect = frame.rect;
     let sw = frame.sw;
     let sh = frame.sh;
     let zero = frame.zero;
@@ -660,48 +658,6 @@ pub(super) fn paint(
         crate::panels::status::pointer_at(ui.ctx(), Some([c[0] - zero.0, c[1] - zero.1]));
     }
     overlays::paint(Layer::Frame, &of);
-    // the rulers take a band along the top and the left: the floating overlays go inside it
-    if overlays::RULERS.shown(app) {
-        Rect::from_min_max(rect.min + Vec2::splat(RULER), rect.max)
-    } else {
-        rect
-    }
-}
-
-/// The bar of the Part editor, over the top of the canvas: "Editing part: Side panel (3 instances)" and *Done* (Esc does the same).
-/// True when Done was pressed.
-pub(super) fn part_edit_bar(ctx: &egui::Context, app: &App, rect: Rect) -> bool {
-    let Some(title) = app.part_edit_title() else {
-        return false;
-    };
-    let th = app.ui.theme;
-    let mut done = false;
-    egui::Area::new(egui::Id::unique("part_edit_bar"))
-        .order(egui::Order::Foreground)
-        .pivot(egui::Align2::CENTER_TOP)
-        .fixed_pos(Pos2::new(
-            rect.center().x,
-            rect.top() + 66.0 + app.canvas.palette_extra,
-        ))
-        .show(ctx, |ui| {
-            egui::Frame::popup(ui.style())
-                .fill(th.accent().gamma_multiply(0.18))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(title).strong());
-                        if ui
-                            .button(patiocnc_core::i18n::tr("Done"))
-                            .on_hover_text(patiocnc_core::i18n::tr(
-                                "Close the part and keep its changes (Esc)",
-                            ))
-                            .clicked()
-                        {
-                            done = true;
-                        }
-                    });
-                });
-        });
-    done
 }
 
 #[derive(Clone, PartialEq, Eq)]

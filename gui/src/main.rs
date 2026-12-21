@@ -242,7 +242,7 @@ fn main() -> eframe::Result<()> {
 impl App {
     /// The left panel; the value is the rectangle the content took (with its margin), which must never be wider than the panel.
     fn show_left(&mut self, ui: &mut egui::Ui) -> egui::InnerResponse<egui::Rect> {
-        self.show_left_at(ui, left_w(ui.ctx()))
+        self.show_left_at(ui, self.ui.left_width_scaled(ui.ctx()))
     }
 
     fn show_left_at(&mut self, ui: &mut egui::Ui, w: f32) -> egui::InnerResponse<egui::Rect> {
@@ -266,8 +266,7 @@ impl App {
     }
     /// The right panel (see `show_left`).
     fn show_right(&mut self, ui: &mut egui::Ui) -> egui::InnerResponse<egui::Rect> {
-        let w = right_w(ui.ctx());
-        self.show_right_at(ui, w)
+        self.show_right_at(ui, self.ui.right_width_scaled(ui.ctx()))
     }
 
     /// The right panel `w` points wide (the inspector width proof draws it at each candidate width).
@@ -489,6 +488,13 @@ impl App {
                 .show(root, |ui| checkui::bar(ui, &self.tp, &mut self.ui));
         }
         // dialogs may go anywhere in what the panels and bars leave, over the 3D half of the split view as well
+        if !preview {
+            let (row, rail) = self.drawing_docks(root);
+            areas.context = Some(row);
+            areas.modes = Some(rail);
+        } else {
+            self.clear_simplify();
+        }
         let split = self.ui.split_3d();
         self.canvas.split_rect = None;
         if split && self.ui.prefs.split_vertical {
@@ -532,6 +538,17 @@ impl App {
                     }
                 }
             });
+        let budget = frame::panel_budget(width, theme::text_scale(ctx), self.ui.step);
+        if let Some(rect) = areas.left {
+            let other = areas.right.map_or(0.0, |r| r.width());
+            self.ui
+                .resize_panel_edge(root, frame::Side::Left, rect, budget - other);
+        }
+        if let Some(rect) = areas.right {
+            let other = areas.left.map_or(0.0, |r| r.width());
+            self.ui
+                .resize_panel_edge(root, frame::Side::Right, rect, budget - other);
+        }
         if let Some(overlay) = overlay {
             // a panel drawn over the canvas is still the left or right panel for where a click lands
             match self.panel_over_canvas(ctx, beside_docked, overlay) {
@@ -591,7 +608,7 @@ impl App {
         self.layer_edit_window(ctx);
         compareui::window(ctx, self);
         exportui::window(ctx, self);
-        editpoints::dialog(ctx, self);
+        editpoints::curve_dialog(ctx, self);
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =
             trace::dialog(ctx, &mut self.tools.trace)
@@ -699,17 +716,39 @@ fn bar_frame(ctx: &egui::Context, fill: egui::Color32) -> egui::Frame {
         ))
 }
 
-/// Navigator and inspector widths before text scaling (workspace decisions W1 and W10).
+/// Navigator and inspector widths before text scaling (workspace decisions W1 and W10),
+/// and the range the user may drag each side panel to.
 const LEFT_W: f32 = 264.0;
+const LEFT_MIN_W: f32 = 180.0;
+const LEFT_MAX_W: f32 = 520.0;
 const RIGHT_W: f32 = 360.0;
-/// The panels' widths: the same in every language (only the windows widen), wider with a larger UI font (`theme::text_scale`).
+const RIGHT_MIN_W: f32 = 280.0;
+const RIGHT_MAX_W: f32 = 640.0;
+
+fn clamp_left_width(w: f32) -> f32 {
+    if w.is_finite() {
+        w.clamp(LEFT_MIN_W, LEFT_MAX_W)
+    } else {
+        LEFT_W
+    }
+}
+fn clamp_right_width(w: f32) -> f32 {
+    if w.is_finite() {
+        w.clamp(RIGHT_MIN_W, RIGHT_MAX_W)
+    } else {
+        RIGHT_W
+    }
+}
+/// The panels' default widths: the same in every language (only the windows widen), wider with a larger UI font (`theme::text_scale`).
+#[cfg(test)]
 fn left_w(ctx: &egui::Context) -> f32 {
     (LEFT_W * theme::text_scale(ctx)).round()
 }
+#[cfg(test)]
 fn right_w(ctx: &egui::Context) -> f32 {
     (RIGHT_W * theme::text_scale(ctx)).round()
 }
-/// Smallest canvas that still fits the bottom toolbar (view toggles left and right) and the floating palette.
+/// Smallest canvas that still fits the bottom toolbar (view toggles left and right).
 const MIN_CANVAS_W: f32 = 520.0;
 /// Smallest window. It used to be both panels plus the smallest canvas (1354 x 640), but a window manager only tiles a window
 /// into half the screen when the window may be that small (issue #43: Cinnamon would not tile it, not even to the top edge, where it

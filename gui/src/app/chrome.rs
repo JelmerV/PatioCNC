@@ -60,6 +60,9 @@ pub struct Chrome {
     // Layout, panels & 3D view
     pub show_left: bool,
     pub show_right: bool,
+    /// Unscaled side panel widths (before `theme::text_scale`).
+    pub left_width: f32,
+    pub right_width: f32,
     pub placement: crate::frame::Placement,
     /// A temporary subject, scoped to the current step. Never written to the project.
     pub inspector: Option<(Step, crate::panels::Subject)>,
@@ -70,7 +73,8 @@ pub struct Chrome {
     /// The tab of `Export`'s panel.
     pub export_tab: ExportTab,
     pub v3: crate::view3d::State,
-    /// Operations whose settings are folded away in the Operations tab (ids; not saved in the project).
+    /// Operations to fold in the inspector, from a restored workspace or a screenshot scene: the navigator folds their
+    /// sections on its next frame and empties this (ids; not saved in the project).
     pub collapsed: BTreeSet<OperationId>,
     /// Operations selected together (Ctrl+click on their headers) to edit their shared settings at once (ids; not saved).
     pub op_sel: BTreeSet<OperationId>,
@@ -174,6 +178,8 @@ impl Chrome {
             arrange: false,
             show_left: true,
             show_right: true,
+            left_width: crate::LEFT_W,
+            right_width: crate::RIGHT_W,
             placement: crate::frame::Placement::docked(),
             inspector: None,
             step: Step::Design,

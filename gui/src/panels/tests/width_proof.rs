@@ -344,11 +344,19 @@ fn measure_in(
     let mut failures = vec![];
     let mut fail = |s: String| failures.push(s);
     // egui paints only what is inside the window: a card whose last text is within a row of its bottom may go on below it
+    // The pinned result is deliberately at the bottom. Check its clipping below,
+    // and measure the scrollable form against the space above it.
+    let footer = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("operation_result_rect")));
     let bottom = texts(&out.shapes)
         .iter()
+        .filter(|(r, ..)| footer.is_none_or(|f| !f.contains(r.center())))
         .map(|(r, ..)| r.max.y)
         .fold(0.0, f32::max);
-    if bottom > window_h - 4.0 * size {
+    if ctx
+        .data(|d| d.get_temp::<bool>(egui::Id::unique("operation_form_overflows")))
+        .unwrap_or_default()
+        || bottom > footer.map_or(window_h, |f| f.top()) - 4.0 * size
+    {
         fail(format!(
             "the card's text reaches {bottom:.0} of the {window_h} window: rows below it may not have been drawn"
         ));
@@ -436,8 +444,9 @@ fn width_proof_in_one_language() {
     crate::widgets::set_inch_precision(4, 64);
     for (case, setup) in CASES {
         for (units, inches, fractions, v, want, stock) in UNITS {
-            // the V-carve's Advanced rows must have been drawn
-            let want = if case == CASES[0].0 || case == "several operations" {
+            // The single V-carve shows Advanced. Its mix with Pocket shows
+            // only shared fields, including the common depth checked below.
+            let want = if case == CASES[0].0 {
                 vec![want, stock]
             } else {
                 vec![want]
@@ -637,9 +646,9 @@ fn the_operation_card_fits_the_inspector() {
 #[test]
 fn a_card_longer_than_the_window_fails_the_proof() {
     crate::widgets::set_mm_decimals(2);
-    let (_, setup) = CASES[6];
+    let (_, setup) = CASES[0];
     let (_, inches, fractions, v, want, stock) = UNITS[0];
-    let mut a = app(setup, true, v, inches, fractions);
+    let mut a = app(setup, false, v, inches, fractions);
     let whole = measure(&mut a, FONT_1, crate::RIGHT_W, &[want, stock], false);
     assert!(whole.failures.is_empty(), "{:?}", whole.failures);
     let short = measure_in(&mut a, FONT_1, crate::RIGHT_W, &[want], false, 600.0);

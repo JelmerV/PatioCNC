@@ -31,13 +31,17 @@ OUT = os.path.join(ROOT, "shot-sweep")
 
 # name, project, extra environment, seconds to wait
 STATES = [
+    ("design-empty", "", {}, 4),
+    ("design-rotate", "outside_holes", {"PATIOCNC_SELECT": "0", "PATIOCNC_ROTATE": "1"}, 4),
+    ("dialog-history", "outside_holes", {"PATIOCNC_SHOW_HISTORY": "demo"}, 4),
     ("design", "outside_holes", {}, 4),
     ("design-shape", "outside_holes", {"PATIOCNC_SELECT": "0"}, 4),
     ("design-selected", "outside_holes", {"PATIOCNC_SELECT_ALL": "1"}, 4),
     ("design-measure", "outside_holes", {"PATIOCNC_MEASURE": "20,20,140,90"}, 4),
     ("design-line", "outside_holes", {"PATIOCNC_LINE": "20,20,140,20,140,90"}, 4),
     ("design-points", "outside_holes", {"PATIOCNC_NODE_EDIT": "0"}, 4),
-    ("ops-folded", "two_ops_toolchange", {"PATIOCNC_STEP": "operations", "PATIOCNC_COLLAPSE": "1,2"}, 4),
+    ("ops-single", "two_ops_toolchange", {"PATIOCNC_STEP": "operations", "PATIOCNC_OP": "1"}, 4),
+    ("ops-multi", "two_ops_toolchange", {"PATIOCNC_STEP": "operations", "PATIOCNC_OP_SEL": "1,2"}, 4),
     ("ops-pocket-island", "pocket_island", {"PATIOCNC_STEP": "operations", "PATIOCNC_OP": "1"}, 4),
     ("ops-tabs", "tabs", {"PATIOCNC_STEP": "operations", "PATIOCNC_TAB_EDIT": "1"}, 4),
     ("ops-split", "two_ops_toolchange", {"PATIOCNC_OPS_SPLIT": "1", "PATIOCNC_PLAY": "0.5"}, 7),
@@ -227,7 +231,8 @@ def main():
                     if val.startswith("@"):
                         val = os.path.join(OUT, val[1:])
                     cmd += ["-e", f"{key}={val}"]
-                cmd.append(os.path.join(DATA, proj if proj.endswith(".json") else proj + ".project.json"))
+                if proj:
+                    cmd.append(os.path.join(DATA, proj if proj.endswith(".json") else proj + ".project.json"))
                 r = subprocess.run(cmd, capture_output=True, text=True)
                 if r.returncode != 0 or not os.path.exists(out):
                     wrong.append((tag, [f"the screenshot failed: {r.stderr.strip()[:200]}"]))

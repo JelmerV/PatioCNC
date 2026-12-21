@@ -143,7 +143,8 @@ fn review(ui: &mut egui::Ui, doc: &crate::app::Document, tp: &mut crate::app::To
             for(i,o)in d.ops.iter().enumerate(){
                 let tool=o.p.roles().ids().filter_map(|id|d.tools.iter().find(|t|t.id==id)).map(|t|format!("{} (Ø{})",t.name,crate::widgets::fmt_len(ui,t.dia))).collect::<Vec<_>>().join(", ");
                 let t=times.as_ref().and_then(|t|t.ops.get(i)).map(|t|fmt_time(t.total())).unwrap_or_else(||"…".into());
-                ui.label(format!("{}. {} · {} · {} · {}",i+1,crate::panels::operation_name(o),tool,crate::widgets::fmt_len(ui,o.p.depth),t));
+                let eff_d=o.p.effective_depth(patiocnc_core::pieces::cut_thickness(o,s));
+                ui.label(format!("{}. {} · {} · {} · {}",i+1,crate::panels::operation_name(o),tool,crate::widgets::fmt_len(ui,eff_d),t));
             }
             if !tp.state.pieces.is_empty(){ui.weak(tr("Separate plug stock and work zeros are included in the additional files below."));}
             ui.separator();

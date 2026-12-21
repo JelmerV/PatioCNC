@@ -23,7 +23,7 @@ impl Rig {
         app.ui.show_left = true;
         app.ui.show_right = true;
         app.ui.step = Step::Operations;
-        app.ui.collapsed.insert(OperationId::from_wire(1).unwrap());
+        app.doc.set_active_op(OperationId::from_wire(2));
         app.regenerate();
         let mut r = Self {
             app,
@@ -189,6 +189,7 @@ fn creating_a_third_operation_reuses_the_outline_before_new_timings_are_ready() 
     });
     r.app.regenerate();
     r.settle();
+    r.click("+ Add operation");
     r.click("Profile");
     assert_eq!(r.app.doc.data().ops.len(), 3);
     assert_eq!(r.app.doc.data().loops.len(), 1);

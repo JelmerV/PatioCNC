@@ -106,9 +106,11 @@ const LAYERS: WireKey = project("layers");
 const FLUTE: WireKey = k("flute");
 const SIDE: WireKey = k("side");
 const OVERRUN: WireKey = k("overrun");
+const THROUGH: WireKey = k("through");
+const THROUGH_OFF: WireKey = k("throughOff");
 
 /// Every key of `OpParams` in the project file, in the order of the struct's fields.
-pub const WIRE_KEYS: [WireKey; 54] = [
+pub const WIRE_KEYS: [WireKey; 56] = [
     TYPE,
     DIR,
     DEPTH,
@@ -163,6 +165,8 @@ pub const WIRE_KEYS: [WireKey; 54] = [
     FLUTE,
     SIDE,
     OVERRUN,
+    THROUGH,
+    THROUGH_OFF,
 ];
 
 /// Why a setting has no [`FieldSpec`] yet: what the shared vocabulary (`crate::settings`) or the setting would need first.
@@ -179,8 +183,8 @@ pub enum NoSpec {
 
 impl Setting {
     /// Every setting: the rows of a card ([`Setting::ROWS`]), then the fields within a row.
-    pub const ALL: [Setting; 57] = {
-        let mut all = [Setting::Shapes; 57];
+    pub const ALL: [Setting; 59] = {
+        let mut all = [Setting::Shapes; 59];
         let mut i = 0;
         while i < Setting::ROWS.len() {
             all[i] = Setting::ROWS[i];
@@ -194,6 +198,7 @@ impl Setting {
             Setting::TabHeight,
             Setting::HatchAngle,
             Setting::HatchGap,
+            Setting::ThroughOffset,
         ];
         let mut j = 0;
         while j < fields.len() {
@@ -219,6 +224,8 @@ impl Setting {
             S::Corners => &[CORNERS],
             S::WallLeave => &[W_LEAVE],
             S::FinishPass => &[F_PASS],
+            S::CutThrough => &[THROUGH],
+            S::ThroughOffset => &[THROUGH_OFF],
             S::Depth => &[DEPTH],
             S::PassDepth => &[PASS_D],
             S::BoreAngle | S::HelixAngle => &[HELIX_A],
@@ -296,9 +303,14 @@ impl Setting {
             S::Corners => FieldKind::Choice(&CORNER_RELIEFS),
             S::FinishLines => FieldKind::Choice(&LINE_DIRS),
             S::ChamferSide => FieldKind::Choice(&SIDES),
-            S::Ramp | S::Rough | S::Finish | S::Tabs | S::Helix | S::Air | S::Hatch => {
-                FieldKind::Bool
-            }
+            S::Ramp
+            | S::Rough
+            | S::Finish
+            | S::Tabs
+            | S::Helix
+            | S::Air
+            | S::Hatch
+            | S::CutThrough => FieldKind::Bool,
             S::Tool | S::Tool2 | S::Rest => FieldKind::Tool,
             _ if !hi.is_finite() => return Err(NoSpec::Unbounded),
             S::BoreAngle | S::HelixAngle | S::HatchAngle => FieldKind::Angle { min: lo, max: hi },
@@ -430,6 +442,8 @@ const fn key(s: Setting) -> &'static str {
         S::Corners => "corners",
         S::WallLeave => "wall_leave",
         S::FinishPass => "finish_pass",
+        S::CutThrough => "cut_through",
+        S::ThroughOffset => "through_offset",
         S::Depth => "depth",
         S::PassDepth => "pass_depth",
         S::BoreAngle => "bore_angle",
@@ -475,6 +489,8 @@ const fn key(s: Setting) -> &'static str {
 pub(super) const fn fixed_label(s: Setting, kind: OpKind) -> &'static str {
     use Setting as S;
     match s {
+        S::CutThrough => n_("Cut through"),
+        S::ThroughOffset => n_("Offset"),
         S::Depth if matches!(kind, OpKind::Draw) => n_("Pen down"),
         S::Depth => n_("Depth"),
         S::Dir => n_("Direction"),

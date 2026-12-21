@@ -172,3 +172,90 @@ pub fn put_plug_on_piece(
         crate::shapes::put_plug_on_piece(d, pocket, plug, pc);
     })
 }
+
+/// An inlay needs both halves. Direct the user to the existing paired command.
+pub fn duplicate_operation_why(kind: crate::opkind::OpKind) -> Option<&'static str> {
+    use crate::opkind::OpKind;
+    matches!(kind, OpKind::Inlay | OpKind::Plug).then(|| {
+        tr("Add an inlay: a pocket operation and a matching plug operation (a mirrored copy of the selection beside it)")
+    })
+}
+
+/// Copy just the operation, directly after its source. Its parameters already include layer
+/// links and manual tabs on top-level outlines. Explicit memberships and Part-local tabs are
+/// stored on the geometry side, so add the new id there without materialising layer links.
+fn duplicate_changes(
+    d: &crate::model::ProjectData,
+    source: OperationId,
+) -> Option<(OperationId, Vec<Change>)> {
+    use crate::document::edit::ListEdit;
+    use crate::model::PartTabPt;
+
+    let at = d.ops.iter().position(|o| o.id == source)?;
+    let op = &d.ops[at];
+    if duplicate_operation_why(op.p.kind).is_some() {
+        return None;
+    }
+    let highest = d.ops.iter().map(|o| o.id.get()).max()?;
+    let counter = d.oid.max(highest).max(0).checked_add(1)?;
+    let id = OperationId::allocated(counter);
+    let mut copy = op.clone();
+    copy.id = id;
+    let mut changes = vec![
+        Change::Operation(Box::new(ListEdit::Insert {
+            at: at + 1,
+            value: copy,
+        })),
+        Change::SetOpCounter(counter),
+    ];
+    let members = d
+        .loops
+        .iter()
+        .filter(|l| l.uses_operation(source))
+        .map(|l| l.id)
+        .collect();
+    changes.extend(super::update_shapes(d, &members, |l| {
+        l.add_operation(id);
+    }));
+    for part in &d.parts {
+        if !part.loops.iter().any(|l| l.uses_operation(source))
+            && !part.tabs.iter().any(|t| t.op == source)
+        {
+            continue;
+        }
+        let mut value = part.clone();
+        for l in value.loops.iter_mut().filter(|l| l.uses_operation(source)) {
+            l.add_operation(id);
+        }
+        value.tabs.extend(
+            part.tabs
+                .iter()
+                .filter(|t| t.op == source)
+                .map(|t| PartTabPt { op: id, ..*t }),
+        );
+        changes.push(Change::Part(ListEdit::Replace { id: part.id, value }));
+    }
+    changes.push(Change::SetActiveOperation(Some(id)));
+    Some((id, changes))
+}
+
+/// Duplicate an operation as a single undo step. Missing operations, exhausted ids and
+/// individual halves of an inlay leave both the project and its history unchanged.
+pub fn duplicate_operation(
+    doc: &mut Document,
+    source: OperationId,
+) -> Result<Outcome<Option<OperationId>>, EditError> {
+    let Some((id, changes)) = duplicate_changes(doc.data(), source) else {
+        return Ok(super::outcome(
+            doc,
+            None,
+            crate::document::Changed::default(),
+        ));
+    };
+    doc.end_continuous();
+    let result = commit(doc, Some(tr("Duplicate")), changes, false)?;
+    Ok(super::outcome(doc, Some(id), result.changed))
+}
+
+#[cfg(test)]
+mod tests;

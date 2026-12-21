@@ -11,6 +11,7 @@ use super::{OFFSET_ARC_TOLERANCE, S};
 pub enum OffsetSide {
     Inside,
     Outside,
+    Both,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -33,8 +34,8 @@ pub enum LinkedOffsetError {
 
 impl LinkedOffset {
     /// Resolve against the supplied snapshot. Contours use project coordinates in 1/1000 mm,
-    /// with counterclockwise outer boundaries and clockwise holes. An inset may split into
-    /// multiple contours. The caller owns result identity and operation membership.
+    /// with counterclockwise outer boundaries and clockwise holes. An inset or a `Both` offset
+    /// may return multiple contours. The caller owns result identity and operation membership.
     pub fn resolve(&self, project: &ProjectData) -> Result<Vec<Path>, LinkedOffsetError> {
         use LinkedOffsetError::*;
 
@@ -58,17 +59,21 @@ impl LinkedOffset {
             return Err(InvalidOutline);
         }
 
-        let delta = match self.side {
-            OffsetSide::Inside => -distance,
-            OffsetSide::Outside => distance,
-        };
         // a curved source's offset is as fine as its other edits (native curves CV4a)
         let join = if source.is_native() {
             S * super::CURVE_EDIT_TOL_MM
         } else {
             OFFSET_ARC_TOLERANCE
         };
-        let result = clip::offset(&region, delta, join);
+        let result = match self.side {
+            OffsetSide::Inside => clip::offset(&region, -distance, join),
+            OffsetSide::Outside => clip::offset(&region, distance, join),
+            OffsetSide::Both => {
+                let mut out = clip::offset(&region, distance, join);
+                out.extend(clip::offset(&region, -distance, join));
+                out
+            }
+        };
         if result.is_empty() {
             return Err(EmptyResult);
         }
@@ -219,5 +224,26 @@ mod tests {
         let result = offset.resolve(&project).unwrap();
         assert_eq!(result.len(), 2);
         assert!(result.iter().all(|path| clip::area(path) > 0.0));
+    }
+
+    #[test]
+    fn resolves_both_outward_and_inward_contours_and_round_trips() {
+        let (project, mut offset) = fixture();
+        offset.side = OffsetSide::Both;
+        let result = offset.resolve(&project).unwrap();
+        assert_eq!(result.len(), 2);
+        assert_eq!(bounds(&result[0..1]), [-2000, -2000, 22000, 12000]);
+        assert_eq!(bounds(&result[1..2]), [2000, 2000, 18000, 8000]);
+
+        // When the inward offset vanishes, the outward contour still resolves.
+        offset.distance_mm = 6.0;
+        let result = offset.resolve(&project).unwrap();
+        assert_eq!(result.len(), 1);
+        assert_eq!(bounds(&result), [-6000, -6000, 26000, 16000]);
+
+        let json = serde_json::to_string(&offset).unwrap();
+        assert!(json.contains("\"both\""), "{json}");
+        let back: LinkedOffset = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, offset);
     }
 }

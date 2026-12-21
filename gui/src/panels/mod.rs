@@ -11,6 +11,7 @@ mod flutecard;
 mod menu;
 pub mod opstate;
 mod project;
+pub(crate) use project::folded_operations;
 pub mod status;
 mod stock;
 #[cfg(test)]
@@ -698,6 +699,7 @@ impl App {
             };
         }
         if let Some(id) = e.edit {
+            self.ui.op_sel.clear();
             self.doc.set_active_op(Some(id));
             self.ui.show_operations();
         }

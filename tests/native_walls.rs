@@ -1,5 +1,6 @@
 //! CV3c: native arcs restored on compensated walls and as helices export through the independent cross-check, with a lead and
 //! on a post that writes helical arcs (review of #250: a feed that went nowhere before the first arc was left in the program).
+//! Cut through (main's #262) on a native shape takes the same native path as the depth it stands for.
 use crate::common::replay_problems;
 use patiocnc_core::model::{LoopData, ProjectData};
 use patiocnc_core::opkind::OpKind;
@@ -108,5 +109,28 @@ fn native_helices_export_on_a_helical_post() {
             let bad = replay_problems(&d, &o, Units::Metric);
             assert!(bad.is_empty(), "{kind:?} r{r}: {bad:?}");
         }
+    }
+}
+
+/// Cut through (main's #262, merged into the native curves sprint): its depth, the stock's thickness and the offset, is
+/// resolved before generation, so a native wall cut through is the program of the same native wall at that depth, its
+/// arcs restored, and it replays clean.
+#[test]
+fn cut_through_a_native_wall_is_the_wall_at_that_depth() {
+    for kind in [OpKind::Outside, OpKind::Inside, OpKind::Pocket] {
+        let mut set = job(kind, 25.0, None);
+        let t = set.stock.t;
+        assert!(t > 1.0, "a stock to cut through");
+        set.ops[0].p.depth = t + 0.2;
+        let mut through = job(kind, 25.0, None);
+        through.ops[0].p.through = true;
+        through.ops[0].p.through_offset = Some(0.2);
+        assert!(set.loops[0].is_native() && through.loops[0].is_native());
+        let a = generate(&set, Units::Metric).unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+        let b = generate(&through, Units::Metric).unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+        assert_eq!(a.lines, b.lines, "{kind:?}");
+        assert!(arcs(&b.lines) > 0, "{kind:?}: no arcs");
+        let bad = replay_problems(&through, &b, Units::Metric);
+        assert!(bad.is_empty(), "{kind:?}: {bad:?}");
     }
 }

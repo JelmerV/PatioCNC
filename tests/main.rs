@@ -5,6 +5,9 @@
 //! `Cargo.toml` sets `autotests = false`, so a new file in `tests/` runs only once it is listed below (sorted).
 //! `test_registration::every_integration_test_file_is_registered` fails, naming the file, when one is missing.
 
+// Shapes keep their points flat (x, y, x, y ...), so `chunks_exact(2)` is the natural way to read them; newer clippy suggests `as_chunks`.
+#![allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
+
 mod common;
 
 mod accuracy;

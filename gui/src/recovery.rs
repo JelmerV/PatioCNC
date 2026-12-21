@@ -475,6 +475,7 @@ mod tests {
             serde_json::from_slice(&fs::read(&s.own).unwrap()).unwrap();
         assert_eq!(written["project"]["v"], native::NATIVE_VERSION);
         assert!(read(&s.own).unwrap().project.data.loops[0].is_native());
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

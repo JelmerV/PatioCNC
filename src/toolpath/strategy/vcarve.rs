@@ -490,7 +490,7 @@ impl Strategy for VCarve {
                                     .tool(ToolRole::Second, Some(&rt.id))
                                     .value("diameter", rt.dia, Unit::Mm),
                             );
-                            if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, &rctx, -zmax, cancel)? {
+                            if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, &rctx, -zmax, kk, cancel)? {
                                 notes.push(fit_note(k, &pre, fit, fl(fit), un, &rt.id));
                             }
                         } else {
@@ -503,7 +503,7 @@ impl Strategy for VCarve {
                                         .value("diameter", rt.dia, Unit::Mm)
                                         .value("depth", -last.depth, Unit::Mm),
                                 );
-                                if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, &rctx, -zmax, cancel)? {
+                                if let Some(fit) = floor_mill_fit(region, inset_at(-zmax), wall_stock, &rctx, -zmax, kk, cancel)? {
                                     notes.push(fit_note(k, &pre, fit, fl(fit), un, &rt.id));
                                 }
                             } else if wall_stock > 0.0 {
@@ -562,7 +562,7 @@ impl Strategy for VCarve {
                 .map(|layer| (layer, fc.tool.dia / 2.0))
         });
         let floor = if sharp || floor_clear.is_some() {
-            floor_area(region, geo.r_at(zmax), cancel)?
+            floor_area(region, geo.r_at(zmax), kk, cancel)?
         } else {
             Vec::new()
         };

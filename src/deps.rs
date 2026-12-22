@@ -123,8 +123,8 @@ mod tests {
         let mut d = shapes::blank_project().data;
         d.loops = vec![
             shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, None),
-            shapes::new_circle([10.0, 10.0], 2.0, None),
-            shapes::new_circle([90.0, 10.0], 2.0, None),
+            shapes::new_point([10.0, 10.0], None),
+            shapes::new_point([90.0, 10.0], None),
         ];
         crate::ids::normalize(&mut d);
         let ids: Vec<crate::ids::ObjectId> = d.loops.iter().map(|l| l.id).collect();
@@ -140,7 +140,7 @@ mod tests {
             crate::opkind::OpKind::Drill,
         );
         let drill = d.act.unwrap();
-        // the first circle is shared with the profile too
+        // the first point is shared with the profile too
         shapes::edit_operation_shapes(
             &mut d,
             &[ids[1]].into_iter().collect(),
@@ -161,7 +161,7 @@ mod tests {
             impact(&d, &[ids[0], ids[1]].into_iter().collect())[0].text(),
             "Profile outside loses all 2 of its shapes and will have nothing to cut"
         );
-        // detach from the profile only: the circle stays, still drilled
+        // detach from the profile only: the point stays, still drilled
         assert!(detach(&mut d, &sel, profile));
         assert_eq!(d.loops.len(), 3);
         assert!(d.loops[1].uses_operation(drill) && !d.loops[1].uses_operation(profile));

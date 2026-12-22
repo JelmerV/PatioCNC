@@ -39,7 +39,7 @@ pub fn finish(ui: &mut Ui, rows: &[(OperationId, Rect)]) -> Option<(OperationId,
     let mut destination = None;
     if let Some(p) = pointer {
         let clip = ui.clip_rect();
-        if p.x >= clip.left() - 10.0 && p.x <= clip.right() + 10.0 {
+        if clip.contains(p) {
             let slot = rows
                 .iter()
                 .position(|(_, r)| p.y < r.center().y)

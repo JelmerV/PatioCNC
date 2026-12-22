@@ -185,6 +185,38 @@ fn switching_rows_ends_manual_tabs() {
 }
 
 #[test]
+fn dropping_outside_the_list_never_changes_machine_order() {
+    let mut list = List::new();
+    let (rows, clip) = list.rows();
+    let from = rows[1].1.left_center() + egui::vec2(crate::theme::button::SMALL / 2., 0.);
+    let before = list.app.doc.data().clone();
+    let steps = list.app.doc.history().undo_len();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    for to in [
+        egui::pos2(from.x, 80.),
+        clip.center_bottom() + egui::vec2(0., 8.),
+        clip.left_center() - egui::vec2(5., 0.),
+        clip.right_center() + egui::vec2(5., 0.),
+    ] {
+        list.frame(vec![Event::PointerMoved(from)], Modifiers::NONE);
+        list.frame(vec![button(from, true)], Modifiers::NONE);
+        list.frame(vec![Event::PointerMoved(to)], Modifiers::NONE);
+        assert!(crate::opdrag::active(&list.ctx));
+        list.frame(vec![button(to, false)], Modifiers::NONE);
+        list.settle();
+        assert!(!crate::opdrag::active(&list.ctx));
+        assert_eq!(*list.app.doc.data(), before);
+        assert_eq!(list.app.doc.history().undo_len(), steps);
+        assert!(!list.app.doc.dirty());
+    }
+}
+
+#[test]
 fn escape_cancels_a_drag_before_release_without_changing_the_job() {
     let mut list = List::new();
     list.click(1, Modifiers::NONE);

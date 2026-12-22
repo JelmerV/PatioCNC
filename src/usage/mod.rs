@@ -32,7 +32,12 @@ use serde::{Deserialize, Serialize};
 /// a reader skips a session of a newer schema and names it, never guesses. Adding an event variant or a field does not
 /// raise it: an older reader counts a line with an unknown event as unreadable and goes on (an unknown field is ignored, an
 /// unknown operation kind is left out of [`Kinds`]).
-pub const SCHEMA: u32 = 1;
+///
+/// - 1: a job's `ms` runs until its result was collected, which can be long after the worker finished.
+/// - 2: a job's `ms` runs until its worker finished.
+///
+/// An older schema is still read; what it measured differently is reported apart, never mixed in ([`Summary`]).
+pub const SCHEMA: u32 = 2;
 
 /// The largest [`Session::run`]: 2^53 - 1, the largest integer a double holds exactly.
 pub const MAX_RUN: u64 = (1 << 53) - 1;
@@ -233,7 +238,8 @@ pub enum Event {
         moves: Bucket,
         cache_hit: bool,
     },
-    /// A background job finished (`lost`: its worker died without a result).
+    /// A background job's result was collected (`lost`: its worker died without one). `ms` runs from its start to the end
+    /// of its worker, however late that was collected (`t`); in schema 1, to the collection.
     Job {
         name: Code,
         ms: u32,

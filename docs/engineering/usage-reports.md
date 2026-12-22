@@ -36,12 +36,21 @@ cargo run --release --bin patio-gcode -- usage *.zip --csv reports/     # one CS
 | performance by version and platform | generation p50/p95 and cache hits, frame p50/p95 (bin edges of the frame histogram) and slow frames |
 | tools and tool windows | opened, applied and cancelled |
 | interactions | clicks, drags, scrolls and zooms by part of the window |
-| background jobs | how long each kind of job took and how often a worker was lost |
+| background jobs | how long each kind of job took and how often a worker was lost; schema 1 jobs in rows of their own ([older traces](#older-traces)) |
 | files | open, save and export times by format, and failures |
 | crashes | by thread and place in the code |
 
 Frame percentiles are the upper edge of the histogram bin they fall in (2, 4, 8, 16.7, 33.3, 50, 100, 250, 1000 ms; `>1000`
 above). Bucketed counts (shapes, moves, sizes) are powers of ten, so no number identifies a project.
+
+## Older traces
+
+Schema 2 changed what some events mean, not their shape, so schema 1 sessions are read like any other and what they
+measured differently is kept apart.
+
+- **Background jobs.** `ms` runs until the worker finished. In schema 1 it ran until the app collected the result, so a
+  result nobody looked at yet kept counting: a `3d-preview` prepared while the 3D view was closed counted until the view
+  opened. Its rows say `collected (schema 1)`: read them as an upper bound.
 
 ## Where the code is
 

@@ -1,6 +1,6 @@
 //! The reader of received usage bundles (`patio-gcode usage`, `patiocnc_core::usage::report`) on a small fixture: the
-//! day files in `tests/data/usage/` (two installs, three bundles, a session past midnight, a session of a newer schema
-//! and a damaged line), put into bundles here. Every number below is counted by hand from those files.
+//! day files in `tests/data/usage/` (two installs, three bundles, a session past midnight, sessions of schema 1 and 2, one
+//! of a newer schema and a damaged line), put into bundles here. Every number below is counted by hand from those files.
 
 use patiocnc_core::usage::bundle::{self, Manifest};
 use patiocnc_core::usage::report::{self, Loaded, Table};
@@ -52,7 +52,14 @@ fn bundles() -> Vec<(&'static str, Vec<u8>)> {
                 1,
             ),
         ),
-        ("b.zip", make(2, &[(17, "b-2026-12-17.jsonl")], 1)),
+        (
+            "b.zip",
+            make(
+                2,
+                &[(17, "b-2026-12-17.jsonl"), (18, "b-2026-12-18.jsonl")],
+                1,
+            ),
+        ),
         ("future.zip", bundle::write(&future, &[], &[]).unwrap()),
         ("reshaped.zip", reshaped()),
     ]
@@ -102,13 +109,13 @@ fn bundles_join_by_install_and_a_day_sent_twice_counts_once() {
         2,
         "run 10, and run 11 joined across midnight"
     );
-    assert_eq!(l.installs[&2].len(), 1);
+    assert_eq!(l.installs[&2].len(), 2, "runs 20 and 22");
     assert_eq!(
         l.crash_reports, 2,
         "install 1's report, sent twice, counts once"
     );
     assert_eq!(l.bad_lines, 1);
-    assert_eq!(l.newer_sessions, vec![(2, Code::new("1.0.0"))]);
+    assert_eq!(l.newer_sessions, vec![(3, Code::new("1.0.0"))]);
     assert_eq!(
         l.newer_bundles,
         vec![
@@ -125,7 +132,7 @@ fn bundles_join_by_install_and_a_day_sent_twice_counts_once() {
 fn each_report_matches_the_hand_counted_fixture() {
     let t = report::reports(&loaded(), &["Fit", "Array", "Nest"]);
     let o = table(&t, "overview");
-    assert_eq!(row(o, "sessions"), ["sessions", "3"]);
+    assert_eq!(row(o, "sessions"), ["sessions", "4"]);
     assert_eq!(row(o, "installs"), ["installs", "2"]);
     assert_eq!(
         row(o, "sessions ended cleanly"),
@@ -136,7 +143,7 @@ fn each_report_matches_the_hand_counted_fixture() {
     assert!(
         skipped.contains("future.zip (schema 99, 9.0.0)")
             && skipped.contains("reshaped.zip (schema 100)")
-            && skipped.contains("1 session day file(s) (schema 2, 1.0.0)"),
+            && skipped.contains("1 session day file(s) (schema 3, 1.0.0)"),
         "{skipped}"
     );
 
@@ -183,6 +190,23 @@ fn each_report_matches_the_hand_counted_fixture() {
     assert_eq!(
         row(perf, "0.9.0"),
         ["0.9.0", "windows", "gpu", "0", "-", "-", "0", "10", "8.0", "16.7", "0"]
+    );
+
+    // run 20 is schema 1 (one preview, timed until it was collected), run 22 schema 2: the two are never mixed
+    assert_eq!(
+        table(&t, "background jobs").rows,
+        [
+            ["3d-preview", "finished", "2", "40", "60", "0"],
+            ["checks", "finished", "1", "-", "-", "1"],
+            [
+                "3d-preview",
+                "collected (schema 1)",
+                "1",
+                "2400",
+                "2400",
+                "0"
+            ],
+        ]
     );
 
     let tools = table(&t, "tools and tool windows");

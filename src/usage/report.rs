@@ -546,10 +546,17 @@ fn inputs(s: &Summary) -> Table {
 fn jobs(s: &Summary) -> Table {
     let mut t = Table::new(
         "background jobs",
-        &["job", "count", "p50 ms", "p95 ms", "lost"],
+        &["job", "time until", "count", "p50 ms", "p95 ms", "lost"],
     );
-    for (name, times) in &s.jobs {
-        t.row(times_row(n(name.as_str()), times));
+    for (until, jobs) in [
+        ("finished", &s.jobs),
+        ("collected (schema 1)", &s.jobs_collected),
+    ] {
+        for (name, times) in jobs {
+            let mut r = times_row(n(name.as_str()), times);
+            r.insert(1, until.into());
+            t.row(r);
+        }
     }
     t
 }

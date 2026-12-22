@@ -77,6 +77,8 @@ pub struct Summary {
     pub generation: Times,
     pub generation_cache_hits: u32,
     pub jobs: BTreeMap<Code, Times>,
+    /// Jobs of schema 1 sessions: their times run until the result was collected, not until the worker finished.
+    pub jobs_collected: BTreeMap<Code, Times>,
     pub frames: Histogram,
     /// Slow frames by step.
     pub slow_frames: BTreeMap<Code, Times>,
@@ -197,7 +199,12 @@ impl Summary {
                     }
                 }
                 Event::Job { name, ms, lost } => {
-                    let j = self.jobs.entry(name).or_default();
+                    let jobs = if r.session.schema < 2 {
+                        &mut self.jobs_collected
+                    } else {
+                        &mut self.jobs
+                    };
+                    let j = jobs.entry(name).or_default();
                     if lost {
                         j.failed += 1;
                     } else {

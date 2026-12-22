@@ -1,0 +1,4 @@
+{"session":{"schema":2,"run":22,"date":20261218,"version":"0.9.1","os":"windows","arch":"x86_64","renderer":"gpu","language":"nl","units":"mm","scale_pct":125}}
+{"t":100,"e":"job","name":"3d-preview","ms":40,"lost":false}
+{"t":9000,"e":"job","name":"3d-preview","ms":60,"lost":false}
+{"t":9500,"e":"job","name":"checks","ms":5,"lost":true}

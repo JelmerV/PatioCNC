@@ -146,6 +146,50 @@ fn a_job_records_its_name_and_time_once_and_a_lost_one_says_so() {
     stop();
 }
 
+/// The milliseconds a job records when it is polled long after its worker ended, and the most the worker can have taken.
+fn late_poll(f: impl FnOnce() -> u8 + Send + 'static) -> (Event, u32) {
+    const LATE: std::time::Duration = std::time::Duration::from_millis(1500);
+    start_for_test();
+    let ctx = egui::Context::default();
+    let (ending, ended) = std::sync::mpsc::channel();
+    let started = std::time::Instant::now();
+    let job = crate::jobs::Job::spawn(&ctx, "usage-late", move || {
+        let _ = ending.send(());
+        f()
+    });
+    ended.recv().expect("the worker runs");
+    let running = started.elapsed().as_millis() as u32;
+    std::thread::sleep(LATE);
+    let _ = job.poll();
+    let mut jobs: Vec<Event> = events()
+        .into_iter()
+        .filter(|e| matches!(e, Event::Job { .. }))
+        .collect();
+    stop();
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    // generous for a loaded machine, and still well under the wait
+    (jobs.remove(0), running + 1000)
+}
+
+#[test]
+fn a_job_collected_late_records_when_its_worker_finished() {
+    let (e, most) = late_poll(|| 7);
+    assert!(
+        matches!(e, Event::Job { ms, lost: false, .. } if ms < most),
+        "{e:?}, at most {most} ms"
+    );
+}
+
+#[test]
+fn a_lost_job_collected_late_records_when_its_worker_died() {
+    // unwinds as a panic does, without the panic hook's report
+    let (e, most) = late_poll(|| std::panic::resume_unwind(Box::new("lost")));
+    assert!(
+        matches!(e, Event::Job { ms, lost: true, .. } if ms < most),
+        "{e:?}, at most {most} ms"
+    );
+}
+
 #[test]
 fn the_sampler_records_a_step_tool_and_window_change_once_without_a_call_at_the_change() {
     start_for_test();

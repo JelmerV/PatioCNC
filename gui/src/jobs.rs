@@ -5,13 +5,14 @@
 //! (even if the worker panics, via `WakeOnDrop`). The UI thread never needs a timed repaint loop
 //! just to notice that a worker finished.
 //!
-//! The usage recorder's job hook is here: the poll that sees the result records the job's name and the time from spawn
-//! to result (what the person waited, thread start included), or that its worker was lost. The time is taken on the UI
-//! thread at both ends, so nothing crosses threads for it.
+//! The usage recorder's job hook is here: the poll that sees the result records the job's name and the time from spawn to
+//! the moment the worker finished (thread start included), or that its worker was lost. The worker takes the time itself:
+//! a result can wait for its poll for as long as the window that wants it stays closed (the 3D preview).
 use eframe::egui;
 use std::cell::Cell;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::time::Instant;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 /// The most bytes of a thread name the kernel keeps (`PR_SET_NAME` is 16 bytes including the terminator).
 pub const THREAD_NAME_MAX: usize = 15;
@@ -24,10 +25,24 @@ pub enum Poll<T> {
     Lost,
 }
 
-struct WakeOnDrop(egui::Context);
+/// How long the worker took, from the spawn: set once, by the worker, before its result or its loss can be seen.
+type Took = Arc<OnceLock<Duration>>;
+
+struct WakeOnDrop {
+    ctx: egui::Context,
+    started: Instant,
+    took: Took,
+}
+impl WakeOnDrop {
+    fn finished(&self) {
+        let _ = self.took.set(self.started.elapsed());
+    }
+}
 impl Drop for WakeOnDrop {
     fn drop(&mut self) {
-        self.0.request_repaint();
+        // a worker that panicked ends here, before its channel closes (after a result the time is set already)
+        self.finished();
+        self.ctx.request_repaint();
     }
 }
 
@@ -36,6 +51,7 @@ pub struct Job<T> {
     rx: Receiver<T>,
     name: &'static str,
     started: Instant,
+    took: Took,
     /// The result or the loss was recorded already (a lost job may be polled again).
     recorded: Cell<bool>,
 }
@@ -56,10 +72,17 @@ impl<T: Send + 'static> Job<T> {
             name.len()
         );
         let (tx, rx) = mpsc::channel();
-        let wake = WakeOnDrop(ctx.clone());
+        let job = Self::with(rx, name);
+        let wake = WakeOnDrop {
+            ctx: ctx.clone(),
+            started: job.started,
+            took: Arc::clone(&job.took),
+        };
         let body = move || {
-            let _wake = wake;
+            // a local, so a panic in `f` drops it before the captured `tx`
+            let wake = wake;
             let val = f();
+            wake.finished();
             let _ = tx.send(val);
         };
         // If the OS refuses the thread the receiver would only report `Poll::Lost`, exactly like a worker panic,
@@ -70,7 +93,7 @@ impl<T: Send + 'static> Job<T> {
         {
             crate::crash::record_worker_start_failure(name, &e);
         }
-        Self::with(rx, name)
+        job
     }
 
     fn with(rx: Receiver<T>, name: &'static str) -> Self {
@@ -78,6 +101,7 @@ impl<T: Send + 'static> Job<T> {
             rx,
             name,
             started: Instant::now(),
+            took: Took::default(),
             recorded: Cell::new(false),
         }
     }
@@ -86,9 +110,12 @@ impl<T: Send + 'static> Job<T> {
         if self.recorded.replace(true) {
             return;
         }
+        // only a test's job has no worker that set the time
+        let took = self.took.get().copied();
+        let took = took.unwrap_or_else(|| self.started.elapsed());
         crate::usage::record(patiocnc_core::usage::Event::Job {
             name: patiocnc_core::usage::Code::new(self.name),
-            ms: self.started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32,
+            ms: took.as_millis().min(u128::from(u32::MAX)) as u32,
             lost,
         });
     }
@@ -111,7 +138,7 @@ impl<T: Send + 'static> Job<T> {
     /// Waits at most `limit` for the result. Only for the usage journal's last write (a clean exit, a crash of the UI
     /// thread, the Preferences switch turned off), where a write under way must end before the next one starts; no other
     /// frame waits on a job.
-    pub fn wait_up_to(&self, limit: std::time::Duration) -> Poll<T> {
+    pub fn wait_up_to(&self, limit: Duration) -> Poll<T> {
         match self.rx.recv_timeout(limit) {
             Ok(v) => {
                 self.record(false);

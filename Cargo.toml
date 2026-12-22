@@ -21,6 +21,8 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
 i_overlay = "9.2"
 usvg = "0.45"
+# PDF objects and content operators only. Raster image decoding is unnecessary for outlines.
+hayro-syntax = { version = "0.6", default-features = false, features = ["std"] }
 # Unzips .svgz under the import size limit (usvg alone would unzip without one); already in the tree through usvg.
 flate2 = "1"
 ttf-parser = "0.25"

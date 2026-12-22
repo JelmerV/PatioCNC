@@ -12,7 +12,10 @@ fn catalogue_coverage_and_order() {
             assert!(decode(FORMATS, &path, b"bad".to_vec()).is_err());
         }
     }
-    assert_eq!(extensions(FORMATS, Kind::Drawing), ["svg", "svgz", "dxf"]);
+    assert_eq!(
+        extensions(FORMATS, Kind::Drawing),
+        ["svg", "svgz", "dxf", "pdf"]
+    );
     assert_eq!(
         extensions(FORMATS, Kind::Bitmap),
         ["png", "jpg", "jpeg", "bmp"]

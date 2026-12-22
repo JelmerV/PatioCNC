@@ -4,7 +4,7 @@ PatioCNC third-party licenses
 PatioCNC itself is released under the GNU General Public License v3.0 or later (see LICENSE).
 It includes the following third-party components.
 
-* Apache License 2.0 (311 crates)
+* Apache License 2.0 (312 crates)
 * MIT License (104 crates)
 * Unicode License v3 (20 crates)
 * Boost Software License 1.0 (4 crates)
@@ -4149,6 +4149,7 @@ Used by:
   - gethostname 1.1.0 (https://codeberg.org/swsnr/gethostname.rs.git)
   - hashbrown 0.15.5 (https://github.com/rust-lang/hashbrown)
   - hashbrown 0.17.1 (https://github.com/rust-lang/hashbrown)
+  - hayro-syntax 0.6.0 (https://github.com/LaurenzV/hayro)
   - hermit-abi 0.5.3 (https://github.com/hermit-os/hermit-rs)
   - idna 1.1.0 (https://github.com/servo/rust-url/)
   - idna_adapter 1.2.2 (https://github.com/hsivonen/idna_adapter)

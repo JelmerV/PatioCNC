@@ -2,7 +2,7 @@
 
 Drawing tools, snapping, selecting, transforming, arrays, groups and the joinery generators. Part of the [feature reference](../features.md).
 
-- 2D design canvas: rectangles, ellipses, lines and polygons, SVG and DXF import (File → Import vectors), select / move / resize,
+- 2D design canvas: rectangles, ellipses, lines and polygons, SVG, DXF and PDF import (File → Import vectors), select / move / resize,
   snapping, undo and redo (Edit → Undo steps back through any change; Edit → History… → Drawing steps through drawing changes), align to the stock and to each other, distribute (the Align button above the drawing; it is greyed out until something is selected). The node tool (N, or double-click a
   shape) edits its points: drag, add, delete and simplify. Modify → Offset grows or shrinks
   the selected shapes by a distance (inlays, clearances); Modify → Combine shapes does union, subtract, intersect

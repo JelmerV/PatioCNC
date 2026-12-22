@@ -270,7 +270,10 @@ fn dialog_rejects_unsupported_inputs_without_placing_an_object() {
 
 #[test]
 fn picker_filters_name_the_kind_and_list_the_catalogues_extensions() {
-    assert_eq!(filter_label(Kind::Drawing), "Drawings (SVG, SVGZ, DXF)");
+    assert_eq!(
+        filter_label(Kind::Drawing),
+        "Drawings (SVG, SVGZ, DXF, PDF)"
+    );
     assert_eq!(filter_label(Kind::Bitmap), "Pictures (PNG, JPG, JPEG, BMP)");
     assert_eq!(filter_label(Kind::Model), "3D models (STL, OBJ)");
 }

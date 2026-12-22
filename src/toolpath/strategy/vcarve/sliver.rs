@@ -231,6 +231,15 @@ pub(super) struct Pass {
     spot: Option<CutPath>,
 }
 
+#[cfg(test)]
+impl Pass {
+    /// Its length (mm).
+    pub(super) fn len(&self) -> f64 {
+        let d = |w: &[[f64; 3]]| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        self.path.windows(2).map(d).sum()
+    }
+}
+
 /// What the passes are made and checked with: the reach of a pass (mm, half the rings' stepover), the region's walls, the
 /// tool, the floor's depth and the operation's direction, index and cancellation.
 pub(super) struct Ctx<'a> {

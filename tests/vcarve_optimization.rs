@@ -1833,7 +1833,9 @@ fn oracle_mixed_width_two_lobes_and_tree_safety_baseline() {
         ("asymmetric_tree", fixture_asymmetric_tree(2.0), 0.12),
         ("mixed_width_0_to_6", fixture_mixed_width_0_to_6(), 0.12),
         ("two_deep_lobes", fixture_two_deep_lobes(), 0.12),
-        ("diamond", fixture_diamond(), 0.12),
+        // the floor's accepted bound at 90 degrees, cusp + 0.01 mm: its worst point is 0.1223 on a 0.1 mm grid, whichever
+        // way the floor is cleared; this 0.8 mm grid sees it or not by where the passes run
+        ("diamond", fixture_diamond(), 0.13),
         ("acute_star", fixture_acute_star(), 0.16),
         ("island_and_nested", fixture_island_and_nested(), 0.16),
         ("dense_polygon_text", fixture_dense_polygon_text(), 0.24),

@@ -179,6 +179,13 @@ fn column(ui: &mut Ui, sections: &[Section], id: &str, kw: f32) {
     }
 }
 
+/// F1 also works while tabbing through a docked or floating panel.
+pub fn workspace_focus(ctx: &egui::Context) -> bool {
+    !ctx.text_edit_focused()
+        && !crate::widgets::any_popup_open(ctx)
+        && crate::csd::dialog_layer(ctx).is_none_or(|id| id == crate::frame::overlay_id())
+}
+
 pub fn toggle(ctx: &egui::Context, open: &mut bool) {
     if !*open {
         let focus = ctx.memory(|m| m.focused());

@@ -117,6 +117,7 @@ pub enum ActionId {
     ShowJoints,
     ShowLeft,
     ShowRight,
+    ResetPanelWidths,
     Checks,
     Arrange,
     Stock,
@@ -556,6 +557,9 @@ pub static ACTIONS: &[Action] = &[
         run: |a,_| a.ui.toggle_panel(Side::Left), checked: |a| a.ui.panel_visible(Side::Left)),
     act!(ShowRight, n_("Inspector"), View, Any, keys: [], palette: Some("show hide side panel right"), why: ok,
         run: |a,_| a.ui.toggle_panel(Side::Right), checked: |a| a.ui.panel_visible(Side::Right)),
+    act!(ResetPanelWidths, n_("Reset panel widths"), View, Any, keys: [], palette: Some("default side panel width size layout"),
+        why: |a| a.ui.panel_widths_at_default().then(|| tr("Side panels are already at their default widths").into()),
+        run: |a, _| a.ui.reset_panel_widths()),
     act!(Checks, n_("Checks"), View, Any, keys: [], palette: Some("toolpath warnings"), why: |a| crate::checkui::unavailable(&a.tp).map(str::to_owned),
         run: |a,_| { a.ui.win.checks = true; a.ui.check_sel = None; }, tip: n_("All the warnings about the toolpath")),
     act!(Arrange, n_("Arrange shapes"), View, Operations, keys: [plain(Key::A)], palette: Some("move shapes pick safe operations"), why: ok,
@@ -639,11 +643,7 @@ impl App {
         if self.ui.commands.open
             || self.ui.delete_ask.is_some()
             || self.ui.group_ask.is_some()
-            || (focused
-                && (ctx.text_edit_focused()
-                    || crate::widgets::any_popup_open(ctx)
-                    || crate::csd::dialog_layer(ctx)
-                        .is_some_and(|id| id != crate::frame::overlay_id())))
+            || (focused && !crate::shortcuts::workspace_focus(ctx))
             || crate::widgets::numeric_escape(ctx)
         {
             return;

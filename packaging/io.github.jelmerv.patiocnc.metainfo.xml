@@ -30,6 +30,19 @@
   <content_rating type="oars-1.1"/>
   <provides><binary>patiocnc</binary></provides>
   <releases>
+    <release version="0.9.1" date="2026-12-22">
+      <description>
+        <p>The first release under the name PatioCNC: curves kept as curves from drawing to cut, a new workspace layout, and new operations.</p>
+        <ul>
+          <li>Curve shapes of lines, arcs and Bézier curves: a Path tool, node and handle editing, exact circles</li>
+          <li>SVG and DXF import keeps curves; PDF vector import</li>
+          <li>Operations cut curve shapes within the job accuracy, with exact arcs where the post supports them</li>
+          <li>Bore (helical) and Chamfer operations; Fit joints for flat-pack designs</li>
+          <li>Projects save as .patio files; PutiaCNC projects and setup still open and are carried over</li>
+          <li>Dutch and German translations are complete</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.8.0" date="2026-11-29">
       <description>
         <p>Post processors bound to the machine, a tool rack with T and H numbers, and the TX-35 tool changer.</p>

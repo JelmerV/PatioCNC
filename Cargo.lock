@@ -2674,11 +2674,11 @@ dependencies = [
 
 [[package]]
 name = "patio-verify"
-version = "0.8.0"
+version = "0.9.1"
 
 [[package]]
 name = "patiocnc-core"
-version = "0.8.0"
+version = "0.9.1"
 dependencies = [
  "boostvoronoi",
  "flate2",
@@ -2700,7 +2700,7 @@ dependencies = [
 
 [[package]]
 name = "patiocnc-gui"
-version = "0.8.0"
+version = "0.9.1"
 dependencies = [
  "clipboard-rs",
  "eframe",

@@ -5,7 +5,10 @@ These are constraints and options for future work, not a release commitment. Kee
 ## Safety and machine validation
 
 - Try the recent changes on real projects: operation eye, clamp fold and hide, warning signs in 3D, tool dialogs closing on Esc / right-click.
-- Air cut on the real GRBL 1.1 machine (nothing has been cut yet).
+- **Real cuts have been made.** The maintainer reported on 22 December 2026 that PatioCNC's G-code has been used for real cuts.
+  Which machines, posts and operations those jobs covered is not recorded here, so this is not a claim for every post or
+  operation: the per-feature checks below and the air and scrap checks of Bore and Chamfer stay listed until their outcome is
+  reported.
 - **TX-35 checks on the machine** (`examples/machines/tx35/README.md`, "Before the first cut"): the controller's assumptions, the
   work area and rapid rate set (placeholders today), the rack and the `H` registers, an air cut 20 mm above the stock with the offsets
   active, then two tools on scrap. Outcome: not reported yet (the maintainer fills this in).

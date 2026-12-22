@@ -241,8 +241,9 @@ fn steps(len_mm: f64) -> usize {
     ((len_mm / 0.25).ceil() as usize).clamp(2, 400)
 }
 
-/// Add the polylines of `path`, flattening a top-left-origin path at the source format's physical scale. For each subpath (each flush of points read), the index of the loop it became, if any,
-/// in order: the curve-keeping import matches them with the native subpaths.
+/// Add the polylines of `path`, flattening a top-left-origin path at the source format's physical scale. For each subpath
+/// (each flush of points read), the index of the loop it became, if any, in order: the curve-keeping import matches them
+/// with the native subpaths.
 pub(crate) fn add_path(
     path: &usvg::tiny_skia_path::Path,
     h: f64,

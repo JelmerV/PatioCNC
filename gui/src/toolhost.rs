@@ -293,6 +293,7 @@ impl App {
         };
         let ver = self.doc.edit_ver();
         let shape = self.tool_points(d);
+        let curve = self.edited_curve().is_some();
         let points = shape.map(|shape| Points {
             shape,
             picked: &self.canvas.node_sel,
@@ -305,8 +306,10 @@ impl App {
             Err(_) => return false,
         }
         let changed = self.doc.edit_ver() != ver;
-        if changed && shape.is_some() {
+        // a curve that became a polyline has points in place of its nodes, so their numbers changed as well
+        if changed && (shape.is_some() || (curve && self.edited_curve().is_none())) {
             self.canvas.node_sel.clear();
+            self.canvas.node_corners.clear();
         }
         if let Some(m) = plan.message() {
             if changed {

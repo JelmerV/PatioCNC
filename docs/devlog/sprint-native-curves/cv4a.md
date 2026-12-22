@@ -11,8 +11,8 @@ share and the maintainer's CVD4 amendment of 19 December ([recorded decisions](.
   measured by an independent reference written for it (`src/toolpath/geom/tests/reference.rs`: exact lines and arcs,
   cubics as 8192 chords, signed distance by even-odd inside test, exact offsets sampled with their round joins). The
   repository test `toolpath::geom::tests::kernel_eval` holds the existing kernel to the kernel share; the candidate, the
-  timings and the memory are in a harness outside the workspace (`scripts/kernel-eval`), so the workspace gains no
-  dependency.
+  timings and the memory are in a harness outside the workspace, so the workspace gains no dependency
+  (removed since: see [Reproduce](#reproduce)).
 - **The design tool closeout.** Every design tool that changes a shape's geometry now keeps a curve shape, makes a polyline
   of it and names it (the CVD4 notice, Undo restores it), or refuses it with a reason. The table is below; the fixes:
   - Combine and an Offset that splits a shape remove their sources and add polyline results, which the lost-curve notice
@@ -127,10 +127,17 @@ integer micrometres and gives the same rings everywhere, which the golden files 
 
 ```bash
 cargo test --lib kernel_eval                                    # the existing kernel within the share; no timing
+```
+
+The candidate harness, `scripts/kernel-eval`, was removed once the evaluation was decided: nothing built it, so it would only
+stop compiling. To measure again, take it from the merge of #226:
+
+```bash
+git checkout 01a5ea8 -- scripts/kernel-eval
 cargo run --release --manifest-path scripts/kernel-eval/Cargo.toml  # the tables above, with the candidate
 ```
 
-The harness has its own `[workspace]` and lock file (ignored), pins `cavalier_contours = "=0.9.0"` and reads the same
+It has its own `[workspace]` and lock file (ignored), pins `cavalier_contours = "=0.9.0"` and reads the same
 reference module as the test. Timings vary with the host; the errors and topology do not on this host.
 
 ### Recommendation: retain the current kernel

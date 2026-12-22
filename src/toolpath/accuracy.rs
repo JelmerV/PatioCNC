@@ -108,12 +108,14 @@ pub(super) fn opted_in(data: &ProjectData) -> bool {
             .any(|l| l.is_native() && data.ops.iter().any(|o| l.uses_operation(o.id)))
 }
 
-/// The most the post's rounding of X and Y moves a point, mm: half a step of each axis's last decimal, together. `0` when the post
-/// writes every digit.
+/// The most the post's rounding moves a point, mm: half a step of X and Y together, or Z alone when Z is coarser. `0` when
+/// the post writes every digit.
 pub(super) fn post_rounding_mm(post: &dyn crate::post::Post, units: crate::model::Units) -> f64 {
     let rb = post.read_back(units);
     let half = |d: Option<u32>| d.map_or(0.0, |d| 0.5 * 10f64.powi(-(d as i32)) * units.factor());
-    half(rb.decimals[0]).hypot(half(rb.decimals[1]))
+    half(rb.decimals[0])
+        .hypot(half(rb.decimals[1]))
+        .max(half(rb.decimals[2]))
 }
 
 /// The refusal of a job whose accuracy the post's precision cannot keep: its rounding of X and Y alone is more than the post share
@@ -173,5 +175,27 @@ mod tests {
         }
         d.job.acc = Some(0.04);
         assert_eq!(Budget::of(&d).map(|b| b.motion()), Ok(0.01));
+    }
+
+    #[test]
+    fn coarse_z_decimals_are_caught_by_post_rounding() {
+        let toml = include_str!("../post/builtin/grbl/post.toml")
+            .replace(
+                "xyz = { decimals = 3, inch_decimals = 4, length = true }",
+                "xyz = { decimals = 3, inch_decimals = 4, length = true }\nz_coarse = { decimals = 1, inch_decimals = 2, length = true }",
+            )
+            .replace(
+                "Z = { format = \"xyz\", mode = \"as_given\" }",
+                "Z = { format = \"z_coarse\", mode = \"as_given\" }",
+            );
+        let post = crate::post::Package::load("coarse-z.toml", &toml).expect("loads post");
+        let r = post_rounding_mm(&post, crate::model::Units::Metric);
+        assert!(
+            (r - 0.05).abs() < 1e-12,
+            "1-decimal Z half-step must dominate 3-decimal XY: {r}"
+        );
+        let mut d = crate::shapes::blank_project().data;
+        d.job.acc = Some(0.02);
+        assert!(post_refusal(&d, &post, crate::model::Units::Metric).is_some());
     }
 }

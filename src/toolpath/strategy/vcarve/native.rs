@@ -13,27 +13,31 @@ use crate::model::native::MAX_SHAPE_POINTS;
 /// How finely a V-carve reads a native shape (mm): below the kernel grid's own rounding.
 pub(super) const READ_MM: f64 = 0.0005;
 
-/// The half-step of a coordinate the units' standard precision writes (mm): 3 decimals in mm, 4 in inches, as every built-in
-/// post writes them.
-fn half_step(imperial: bool) -> f64 {
-    if imperial {
+/// The half-step of the coarsest standard-or-coarser decimal post that `post_share` (mm) allows (3 decimals in mm, 4 in
+/// inches at default accuracy, stepping up by 10x if a coarser job accuracy admits a 2-decimal mm or 3-decimal inch post).
+fn half_step(imperial: bool, post_share: f64) -> f64 {
+    let mut q = if imperial {
         0.5 * 0.0001 * 25.4
     } else {
         0.5 * 0.001
+    };
+    while q * 10.0 * std::f64::consts::SQRT_2 <= post_share + 1e-12 {
+        q *= 10.0;
     }
+    q
 }
 
 /// The margin a V-carve cone keeps from the walls of a native region (mm): the reading's `bound`, plus the rounding of the
 /// final text, so that the post's X and Y rounding and its Z rounding (which moves a cone's edge by `tn` times as much) cannot
 /// push the bit into a wall at a sampled point (CV3d, the maintainer's rounding margin). Moves between samples are checked
 /// against the walls without it, so the path's chords and simplification can spend part of it. A strategy does not see the
-/// post: the rounding is that of the units' standard precision. A post that writes fewer decimals rounds further; a native
-/// job's post check holds its X and Y rounding to the post's share of the job accuracy. A tipped cone takes the cone's slope
-/// too, though near its tip sphere a step of Z moves its edge further. A bit that is not a cone keeps the fixed
-/// [`MARGIN`](super::medial::MARGIN), as its wall's slope is not one number. For a wide bit in inch the rounding alone is
-/// more than the post's share (0.0065 mm at 150°), so a native region's path is simplified within the motion share (CV4b).
-pub(super) fn margin(bound: f64, imperial: bool, cone_tn: Option<f64>) -> f64 {
-    let q = half_step(imperial);
+/// post: the rounding is that of the coarsest decimal post `post_share` admits (at default accuracy, 3-dec mm / 4-dec inch).
+/// A tipped cone takes the cone's slope too, though near its tip sphere a step of Z moves its edge further. A bit that is not
+/// a cone keeps the fixed [`MARGIN`](super::medial::MARGIN), as its wall's slope is not one number. For a wide bit in inch the
+/// rounding alone is more than the post's share (0.0065 mm at 150°), so a native region's path is simplified within the motion
+/// share (CV4b).
+pub(super) fn margin(bound: f64, imperial: bool, cone_tn: Option<f64>, post_share: f64) -> f64 {
+    let q = half_step(imperial, post_share);
     match cone_tn {
         Some(tn) => bound + q * std::f64::consts::SQRT_2 + q * tn,
         None => bound + super::medial::MARGIN,
@@ -153,22 +157,32 @@ mod tests {
     #[test]
     fn the_cone_keeps_the_bound_and_the_rounding_from_a_native_wall() {
         let b = 0.0012;
+        let def = crate::toolpath::accuracy::Budget::default().post();
         // a 90-degree cone in mm: half a thousandth in X and Y, and half a thousandth of Z moving its edge as far again
-        let mm = margin(b, false, Some(1.0));
+        let mm = margin(b, false, Some(1.0), def);
         assert!(
             (mm - (b + 0.0005 * std::f64::consts::SQRT_2 + 0.0005)).abs() < 1e-12,
             "{mm}"
         );
         // inches round at half a ten-thousandth of an inch
-        let inch = margin(b, true, Some(1.0));
+        let inch = margin(b, true, Some(1.0), def);
         assert!(
             (inch - (b + 0.00127 * (std::f64::consts::SQRT_2 + 1.0))).abs() < 1e-12,
             "{inch}"
         );
         // a steeper Z term for a wider cone, and the fixed guard for a bit that is not a cone
-        assert!(margin(b, false, Some(1.7)) > mm);
-        assert_eq!(margin(b, false, None), b + super::super::medial::MARGIN);
+        assert!(margin(b, false, Some(1.7), def) > mm);
+        assert_eq!(
+            margin(b, false, None, def),
+            b + super::super::medial::MARGIN
+        );
         // a 90-degree cone in mm keeps less than the fixed legacy guard
         assert!(mm < super::super::medial::MARGIN);
+        // a coarser job accuracy (0.04 mm -> post share 0.01 mm) admits a 2-decimal mm post (half-step 0.005 mm)
+        let coarse = margin(b, false, Some(1.0), 0.01);
+        assert!(
+            (coarse - (b + 0.005 * std::f64::consts::SQRT_2 + 0.005)).abs() < 1e-12,
+            "{coarse}"
+        );
     }
 }

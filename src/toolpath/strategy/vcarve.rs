@@ -363,12 +363,8 @@ impl Strategy for VCarve {
         let geo = &setup.geo;
         // native shapes are read again finer, with the cone kept that reading's bound and the rounding from their walls (CV3d)
         let native = native::region(&input.shapes, cancel)?;
-        let (region, margin) = match &native {
-            Some((r, m)) => (r, native::margin(*m, imp, geo.cone.then_some(geo.tn))),
-            None => (&setup.region, medial::MARGIN),
-        };
-        // the motion share native shapes were read at (their tolerance). Wall paths (offset rings, a floor's perimeter) are
-        // offset and thinned at the kernel share: the job's for native shapes, the default job accuracy's for legacy ones
+        // the motion/post share native shapes were read at (their tolerance). Wall paths (offset rings, a floor's perimeter)
+        // are offset and thinned at the kernel share: the job's for native shapes, the default job accuracy's for legacy ones
         // (CV4b; the legacy 0.02 mm thinning left walls up to 0.022 mm away)
         let motion = native.as_ref().and(
             input
@@ -377,6 +373,14 @@ impl Strategy for VCarve {
                 .filter_map(|c| c.curve().map(|v| v.tol))
                 .reduce(f64::min),
         );
+        let post_share = motion.unwrap_or(Budget::default().post());
+        let (region, margin) = match &native {
+            Some((r, m)) => (
+                r,
+                native::margin(*m, imp, geo.cone.then_some(geo.tn), post_share),
+            ),
+            None => (&setup.region, medial::MARGIN),
+        };
         let kern = native.as_ref().and(setup.ctx.kern);
         let kk = Kernel::of(Some(kern.unwrap_or(Budget::default().kernel())));
         let ctx = &setup.ctx;

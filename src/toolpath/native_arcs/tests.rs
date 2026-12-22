@@ -410,3 +410,21 @@ fn many_circles_match_through_the_grid_and_cancel_stops() {
         Err(GenError::Cancelled)
     ));
 }
+
+#[test]
+fn sub_nanometre_chord_after_arc_never_becomes_full_circle() {
+    let c = circle([0.0, 0.0], 10.0, 0.0, TAU / 2.0);
+    // 40 chords along the first quadrant (sagitta ~0.0019 mm < 0.005 mm), followed by a 5e-10 mm tiny chord along the same circle.
+    let mut p = on_circle(c.c, c.r, 0.0, std::f64::consts::FRAC_PI_2 / 40.0, 40);
+    let a_end = std::f64::consts::FRAC_PI_2 + 5e-11; // ~5e-10 mm chord on r=10
+    let tiny = [10.0 * a_end.cos(), 10.0 * a_end.sin()];
+    p.push(tiny);
+    let mut items: Vec<Item> = p[1..].iter().map(|q| cut(q[0], q[1], 1000.0)).collect();
+    let from = [p[0][0], p[0][1], -1.0];
+    let made = restore(&mut items, from, &[c], 0.005);
+    assert_eq!(made, 1, "only the real arc run should be restored");
+    let arcs = arcs_of(&items);
+    assert_eq!(arcs.len(), 1);
+    // The tiny trailing chord must remain a straight move, never an ArcSeg with dist < 1e-9.
+    assert!(matches!(items.last(), Some(Item::Move(_))));
+}

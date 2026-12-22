@@ -407,6 +407,8 @@ pub(super) struct PathBuilder {
     pub(super) marks: Vec<TabMark>,
     pub(super) lead_skipped: usize,
     pub(super) helix_skipped: usize,
+    /// Chord tolerance (mm) when arcs fall back to chords.
+    pub(super) arc_tol: f64,
 }
 
 impl PathBuilder {
@@ -422,6 +424,7 @@ impl PathBuilder {
             marks: Vec::new(),
             lead_skipped: 0,
             helix_skipped: 0,
+            arc_tol: ARC_CHORD_TOL,
         }
     }
 
@@ -491,7 +494,7 @@ impl PathBuilder {
             feed: fd,
             pass: self.pn,
             kind,
-            tol: ARC_CHORD_TOL,
+            tol: self.arc_tol,
             lap: self.lap,
         })));
     }

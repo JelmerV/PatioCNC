@@ -437,6 +437,14 @@ impl Strategy for Pocket {
                 let mut b = PathBuilder::new(k, from);
                 let mut tools = ResolvedTools::default();
                 emit_rest(&mut b, k, rp, *sz, input.units, &mut tools, cancel)?;
+                crate::toolpath::native_arcs::apply_walls(
+                    &mut b.items,
+                    from,
+                    &input.shapes,
+                    &[rp.tool.dia / 2.0],
+                    rp.ctx.kern,
+                    cancel,
+                )?;
                 b.pause(tail()?.0, k, *sz);
                 let (path, marks, lead_skipped, helix_skipped) = b.finish();
                 Ok(Planned {
@@ -507,17 +515,19 @@ impl Strategy for Pocket {
                         cancel,
                     )?;
                     corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);
+                    let mut walls = ready.walls.clone();
+                    if let Some(rp) = &ready.rest {
+                        emit_rest(&mut b, k, rp, ready.ctx.sz, input.units, &mut tools, cancel)?;
+                        walls.push(rp.tool.dia / 2.0);
+                    }
                     crate::toolpath::native_arcs::apply_walls(
                         &mut b.items,
                         from,
                         &input.shapes,
-                        &ready.walls,
+                        &walls,
                         ready.ctx.kern,
                         cancel,
                     )?;
-                    if let Some(rp) = &ready.rest {
-                        emit_rest(&mut b, k, rp, ready.ctx.sz, input.units, &mut tools, cancel)?;
-                    }
                 }
                 b.pause(pause, k, ready.ctx.sz);
                 let (path, marks, lead_skipped, helix_skipped) = b.finish();

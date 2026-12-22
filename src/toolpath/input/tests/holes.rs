@@ -173,14 +173,16 @@ fn bore_cuts_a_native_circle_as_the_drawn_circle_it_is() {
         assert!(d.loops[0].is_native() && d.loops[0].cr.is_none());
         let (c, g) = codes(&d);
         assert!(!c.contains(&NoteCode::BoreNonCircle), "{c:?}");
-        // the drawn circle's radius is fitted to its points, the native one's is exact
-        same_moves(&g, &dg, 0.0015);
-        // taken as drawn, not fitted to its points: the same program at any job accuracy
-        for acc in [0.005, 0.1] {
-            let mut at = d.clone();
-            at.job.acc = Some(acc);
-            assert_eq!(codes(&at).1, g, "at {acc} mm");
-        }
+        // native circle chords honor the motion share (0.005 mm at default 0.02 mm), finer than legacy ARC_CHORD_TOL (0.01 mm)
+        assert!(g.lines().count() > dg.lines().count());
+        // at 0.1 mm job accuracy, motion share (0.025 mm) caps at ARC_CHORD_TOL (0.01 mm), matching the drawn circle's chords
+        let mut coarse = d.clone();
+        coarse.job.acc = Some(0.1);
+        same_moves(&codes(&coarse).1, &dg, 0.0015);
+        // at 0.005 mm job accuracy, chords tighten further to the 0.00125 mm motion share
+        let mut fine = d.clone();
+        fine.job.acc = Some(0.005);
+        assert!(codes(&fine).1.lines().count() > g.lines().count());
     }
 }
 

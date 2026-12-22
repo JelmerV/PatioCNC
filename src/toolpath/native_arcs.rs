@@ -135,8 +135,11 @@ fn after(it: &Item, cur: [f64; 3]) -> [f64; 3] {
 
 /// Whether the chord `p`–`q` stands for a piece of `c` turning `ccw`: both ends on the circle, its middle inside the circle by
 /// at most `tol` (a chord of the arc, not a line that only touches it), turning the right way by less than a half turn, within
-/// one of the drawing's arcs.
+/// one of the drawing's arcs. Rejects sub-nanometre chords (< 1e-6 mm) so `arc_sweep` cannot treat a tiny chord as a full turn.
 fn on(c: &Circle, p: [f64; 2], q: [f64; 2], ccw: bool, tol: f64) -> bool {
+    if (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-6 {
+        return false;
+    }
     let dist = |a: [f64; 2]| (a[0] - c.c[0]).hypot(a[1] - c.c[1]);
     if (dist(p) - c.r).abs() > ON_ARC || (dist(q) - c.r).abs() > ON_ARC {
         return false;
@@ -167,6 +170,9 @@ pub(super) fn apply(
     shapes: &[Contour],
     cancel: &Cancel,
 ) -> Result<(), GenError> {
+    if cancel.is_cancelled() {
+        return Err(GenError::Cancelled);
+    }
     if let Some((circles, tol)) = circles(shapes) {
         restore(&mut path.items, from, &circles, tol, tol, cancel)?;
     }
@@ -186,7 +192,13 @@ pub(super) fn apply_walls(
     kern: Option<f64>,
     cancel: &Cancel,
 ) -> Result<(), GenError> {
+    if cancel.is_cancelled() {
+        return Err(GenError::Cancelled);
+    }
     if let Some((drawn, tol)) = circles(shapes) {
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         let walls = concentric(&drawn, dists);
         if !walls.is_empty() {
             // the wall's chords stand inside its circle by the points' motion share and the offset's kernel share
@@ -235,10 +247,11 @@ struct Grid {
 impl Grid {
     const MAX_CELLS: i64 = 64;
 
-    fn new(circles: &[Circle]) -> Self {
+    fn new(circles: &[Circle], cancel: &Cancel) -> Result<Self, GenError> {
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         let mut sum = 0.0;
-        for c in circles {
+        for (i, c) in circles.iter().enumerate() {
+            cancel.check_every(i, 256)?;
             for k in 0..2 {
                 lo[k] = lo[k].min(c.c[k] - c.r);
                 hi[k] = hi[k].max(c.c[k] + c.r);
@@ -257,6 +270,7 @@ impl Grid {
             big: Vec::new(),
         };
         for (i, c) in circles.iter().enumerate() {
+            cancel.check_every(i, 256)?;
             let a = g.at([c.c[0] - c.r - ON_ARC, c.c[1] - c.r - ON_ARC]);
             let b = g.at([c.c[0] + c.r + ON_ARC, c.c[1] + c.r + ON_ARC]);
             if (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > Self::MAX_CELLS {
@@ -269,7 +283,7 @@ impl Grid {
                 }
             }
         }
-        g
+        Ok(g)
     }
 
     fn at(&self, p: [f64; 2]) -> [i64; 2] {
@@ -277,17 +291,17 @@ impl Grid {
     }
 
     /// The circles whose box holds `p`, in their order in the drawing.
-    fn near(&self, p: [f64; 2]) -> Vec<usize> {
-        let mut v: Vec<usize> = self
-            .cells
-            .get(&self.at(p))
-            .into_iter()
-            .flatten()
-            .copied()
-            .collect();
-        v.extend(&self.big);
+    /// Zero allocation when `self.big` is empty (cells are inserted in ascending circle index order).
+    fn near(&self, p: [f64; 2]) -> std::borrow::Cow<'_, [usize]> {
+        let cell = self.cells.get(&self.at(p)).map_or(&[][..], Vec::as_slice);
+        if self.big.is_empty() {
+            return std::borrow::Cow::Borrowed(cell);
+        }
+        let mut v = Vec::with_capacity(cell.len() + self.big.len());
+        v.extend_from_slice(cell);
+        v.extend_from_slice(&self.big);
         v.sort_unstable();
-        v
+        std::borrow::Cow::Owned(v)
     }
 }
 
@@ -302,7 +316,7 @@ pub(super) fn restore(
     sag: f64,
     cancel: &Cancel,
 ) -> Result<usize, GenError> {
-    let grid = Grid::new(circles);
+    let grid = Grid::new(circles, cancel)?;
     let mut out: Vec<Item> = Vec::with_capacity(items.len());
     let mut cur = from;
     let mut made = 0;
@@ -324,15 +338,11 @@ pub(super) fn restore(
             Some(Item::Arc(a)) => Some((a.center, a.ccw)),
             _ => None,
         };
-        if k > i && run_at(&items[k..], cur, circles, &grid, tol, sag, prev).is_some() {
-            i = k;
-            continue;
-        }
-        if let Some((n, arc)) = run_at(&items[i..], cur, circles, &grid, tol, sag, prev) {
+        if let Some((n, arc)) = run_at(&items[k..], cur, circles, &grid, tol, sag, prev) {
             cur = [arc.to[0], arc.to[1], arc.z.unwrap_or(cur[2])];
             out.push(Item::Arc(Box::new(arc)));
             made += 1;
-            i += n;
+            i = k + n;
         } else {
             cur = after(&items[i], cur);
             out.push(items[i].clone());
@@ -357,8 +367,11 @@ fn run_at(
 ) -> Option<(usize, ArcSeg)> {
     let (q1, z1, feed, pass, kind, lap) = any_cut(items.first()?, cur)?;
     let p0 = [cur[0], cur[1]];
-    let mut best: Option<(usize, ArcSeg)> = None;
-    for c in grid.near(p0).into_iter().map(|i| &circles[i]) {
+    // (chords, max radial error, arc)
+    let mut best: Option<(usize, f64, ArcSeg)> = None;
+    let near = grid.near(p0);
+    for c in near.iter().map(|&i| &circles[i]) {
+        let rerr = |pt: [f64; 2]| ((pt[0] - c.c[0]).hypot(pt[1] - c.c[1]) - c.r).abs();
         for ccw in [true, false] {
             if !on(c, p0, q1, ccw, sag) {
                 continue;
@@ -367,6 +380,7 @@ fn run_at(
             // a ramp descends evenly with the angle (a helix); a flat run keeps its height exactly
             let slope = (z1 - cur[2]) / first;
             let (mut n, mut p, mut z, mut swept) = (1, q1, z1, first);
+            let mut err = rerr(p0).max(rerr(q1));
             while let Some(next) = items.get(n) {
                 let Some((q, zq, f, ps, k, l)) = any_cut(next, [p[0], p[1], z]) else {
                     break;
@@ -384,15 +398,24 @@ fn run_at(
                 {
                     break;
                 }
+                err = err.max(rerr(q));
                 swept += step;
                 p = q;
                 z = zq;
                 n += 1;
             }
+            // Never emit a short arc whose start and end are within 1e-9 mm (arc_sweep treats that as a full turn).
+            if (p[0] - p0[0]).hypot(p[1] - p0[1]) < 1e-9 && swept < TAU - 1e-3 {
+                continue;
+            }
             let goes_on = prev == Some((c.c, ccw));
-            if (n >= 2 || goes_on) && best.as_ref().is_none_or(|b| n > b.0) {
+            let better = best
+                .as_ref()
+                .is_none_or(|b| n > b.0 || (n == b.0 && err < b.1));
+            if (n >= 2 || goes_on) && better {
                 best = Some((
                     n,
+                    err,
                     ArcSeg {
                         center: c.c,
                         to: p,
@@ -408,7 +431,7 @@ fn run_at(
             }
         }
     }
-    best
+    best.map(|(n, _, arc)| (n, arc))
 }
 
 #[cfg(test)]

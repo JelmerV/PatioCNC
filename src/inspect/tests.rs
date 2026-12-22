@@ -1,0 +1,136 @@
+use super::*;
+use crate::shapes::{add_operation, blank_project, new_rect};
+use serde_json::Value as Json;
+
+/// A drawing with rectangles at these corners, each `10 x 10`.
+fn rects(at: &[[f64; 2]]) -> ProjectData {
+    let mut d = blank_project().data;
+    for p in at {
+        d.loops
+            .push(new_rect(*p, [p[0] + 10.0, p[1] + 10.0], 0.0, None));
+    }
+    crate::ids::normalize(&mut d);
+    d
+}
+
+fn assign(d: &mut ProjectData, shape: usize, kind: OpKind) {
+    let sel = [d.loops[shape].id].into_iter().collect();
+    add_operation(d, &sel, kind);
+    assert!(d.loops[shape].uses_operation(d.ops[d.ops.len() - 1].id));
+}
+
+fn keys(p: &Problem) -> Vec<String> {
+    let Json::Object(m) = serde_json::to_value(p).unwrap() else {
+        panic!("an object")
+    };
+    m.keys().cloned().collect()
+}
+
+/// A consumer reads every problem the same way, whoever found it.
+#[test]
+fn every_problem_has_the_fields_of_a_note() {
+    let d = rects(&[]);
+    let cut = expand::for_cutting(&d);
+    let note = Note::warning("text").code(NoteCode::OutsideStock);
+    let note = Problem::note(Stage::Generate, None, note, &cut);
+    let other = Problem::other(Stage::Load, NoteLevel::Warning, "project.x", "text");
+    assert_eq!(keys(&note), keys(&other));
+    assert_eq!((note.level(), other.level()), ("warning", "warning"));
+}
+
+/// Published codes: a line here is only ever added.
+#[test]
+fn finding_codes_are_pinned() {
+    for (kind, code) in [
+        (Kind::TooDeep, "check.too-deep"),
+        (Kind::Spoilboard, "check.spoilboard"),
+        (Kind::OutOfArea, "check.out-of-area"),
+        (Kind::ZTravel, "check.z-travel"),
+        (Kind::RapidCut, "check.rapid-cut"),
+        (Kind::Shank, "check.shank"),
+        (Kind::Clamp, "check.clamp"),
+        (Kind::Holder, "check.holder"),
+        (Kind::TooSmall, "check.too-small"),
+        (Kind::Overcut, "check.overcut"),
+        (Kind::Setting, "check.setting"),
+        (Kind::CutLoose, "check.cut-loose"),
+        (Kind::ChamferOrder, "check.chamfer-order"),
+        (Kind::ChamferReach, "check.chamfer-reach"),
+        (Kind::OutsideStock, "check.outside-stock"),
+        (Kind::StockExceedsMachine, "check.stock-exceeds-machine"),
+        (Kind::NoOperation, "check.no-operation"),
+        (Kind::OpenContour, "check.open-contour"),
+        (Kind::EmptyOperation, "check.empty-operation"),
+        (Kind::AllSkipped, "check.all-skipped"),
+    ] {
+        assert_eq!(finding_code(kind), code);
+    }
+}
+
+/// The findings that count shapes name the same ones the check counted.
+#[test]
+fn drawing_findings_name_their_shapes() {
+    let mut d = rects(&[[10.0, 10.0], [40.0, 10.0], [-5.0, 40.0], [70.0, 10.0]]);
+    assign(&mut d, 0, OpKind::Pocket);
+    d.loops[1].c = 0;
+    let op = d.ops[0].id;
+    d.loops[1].add_operation(op);
+    let cut = expand::for_cutting(&d);
+    let found: Vec<Problem> = checks::drawing(&d)
+        .into_iter()
+        .map(|f| Problem::finding(Stage::Drawing, None, f, &d, &cut))
+        .collect();
+    let of = |code: &str| {
+        let p = found.iter().find(|p| p.code() == code).unwrap();
+        let Diagnostic::Other(o) = &p.diagnostic else {
+            panic!("a finding")
+        };
+        assert_eq!(o.shapes.len(), p.count, "{code}");
+        assert!(o.at.is_some(), "{code}");
+        o.shapes.clone()
+    };
+    let id = |i: usize| d.loops[i].id;
+    assert_eq!(of("check.outside-stock"), [id(2)]);
+    assert_eq!(of("check.no-operation"), [id(2), id(3)]);
+    assert_eq!(of("check.open-contour"), [id(1)]);
+}
+
+/// The copies of a live array are the shape that was drawn.
+#[test]
+fn array_copies_are_reported_as_their_original() {
+    let mut d = rects(&[[10.0, 10.0]]);
+    d.loops[0].arr = Some(1);
+    d.arrays.push(crate::model::GridArray {
+        id: 1,
+        ..Default::default()
+    });
+    let cut = expand::for_cutting(&d);
+    let f = checks::drawing(&d)
+        .into_iter()
+        .find(|f| f.kind == Kind::NoOperation)
+        .unwrap();
+    assert_eq!(f.count, 3);
+    let p = Problem::finding(Stage::Drawing, None, f, &d, &cut);
+    let Diagnostic::Other(o) = &p.diagnostic else {
+        panic!("a finding")
+    };
+    assert_eq!(o.shapes, [d.loops[0].id]);
+}
+
+/// Every operation that cannot be cut is named, where a generation stops at the first; one without shapes is not refused.
+#[test]
+fn setup_names_every_operation_without_a_tool() {
+    let mut d = rects(&[[10.0, 10.0], [40.0, 10.0], [70.0, 10.0]]);
+    for i in 0..3 {
+        assign(&mut d, i, OpKind::Pocket);
+        d.ops[i].p.tool = "gone".into();
+    }
+    d.loops[2].set_operation(None);
+    let cut = expand::for_cutting(&d);
+    let got: Vec<_> = setup_problems(&d, &cut)
+        .iter()
+        .map(|p| (p.code().to_string(), p.op(), p.level()))
+        .collect();
+    let no_tool = |op| ("operation.no-tool".to_string(), Some(op), "error");
+    assert_eq!(got, [no_tool(1), no_tool(2)]);
+}

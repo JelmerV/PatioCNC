@@ -1,7 +1,9 @@
 //! `patio-gcode`: a PatioCNC project written as G-code with its machine's post, from the command line; and `--check-post`, which lints
 //! a post package and prints the test program it writes. Errors go to stderr with exit code 1 (2 for a wrong command line), and no
-//! file is written then. `patio-gcode usage` reads usage bundles people sent (see docs/engineering/usage-reports.md).
+//! file is written then. `patio-gcode inspect` and `validate` report on a project as JSON (`patiocnc_core::inspect`, described in
+//! docs/reference/cli-json.md) and write no file. `patio-gcode usage` reads usage bundles people sent (see docs/engineering/usage-reports.md).
 #![deny(clippy::unwrap_used, clippy::expect_used)]
+use patiocnc_core::inspect::{self, Command};
 use patiocnc_core::pieces::{file_suffix, generate_parts};
 use patiocnc_core::{load_project_with_report, machines, Units};
 use std::io::Write;
@@ -10,6 +12,8 @@ use std::path::{Path, PathBuf};
 const USAGE: &str = "\
 Usage: patio-gcode <project.json> [--machine <folder>] [--imperial] [-o <out>]
        patio-gcode --check-post <folder | post.toml | builtin:<name>> [--imperial]
+       patio-gcode inspect <project.json> [--machine <folder>]
+       patio-gcode validate <project.json> [--machine <folder>] [--imperial]
        patio-gcode usage <bundle.zip>... [--csv <folder>] [--actions <file>]
 
 Writes a PatioCNC project (or a PutiaCNC one) as G-code with its machine's post: the built-in the project's machine names, or the machine's own post
@@ -20,6 +24,10 @@ A project with inlay plugs on a separate piece writes one file per piece (out.nc
 --check-post loads a post (a machine folder, a folder with post.toml, a post.toml, or builtin:grbl, grblhal, fluidnc, mach,
 marlin), prints what it found to stderr and the test program it writes to stdout; a post that does not load prints the file, the
 line and the fix, and exits with 1.
+
+inspect prints what a project holds as JSON on stdout: its shapes, operations, tools and the problems found without making a
+toolpath. validate also makes every program, in memory, and checks it. Neither writes a file. Exit code 0: the report is there (for
+validate: and it holds no error); 1: the project cannot be read; 3: validate found an error. The fields: docs/reference/cli-json.md.
 
 usage reads usage bundles (Help > Usage data > Save bundle in the app), joins them by install and prints the standard
 reports; --csv writes each report as <folder>/<report>.csv instead. --actions names every action of the app, one per line,
@@ -39,6 +47,13 @@ fn main() {
     if args[0] == "usage" {
         usage_reports(&args[1..]);
         return;
+    }
+    if let Some(command) = match args[0].as_str() {
+        "inspect" => Some(Command::Inspect),
+        "validate" => Some(Command::Validate),
+        _ => None,
+    } {
+        report(command, &args[1..]);
     }
     let mut units = Units::Metric;
     let (mut out_path, mut input, mut machine, mut check): (
@@ -184,6 +199,43 @@ fn main() {
             eprintln!("wrote {}", path.display());
         }
     }
+}
+
+/// `patio-gcode inspect` and `patio-gcode validate`: the JSON report on stdout, and its exit code.
+fn report(command: Command, args: &[String]) -> ! {
+    let (mut file, mut machine, mut units) = (None, None, Units::Metric);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--machine" => {
+                machine = Some(
+                    it.next()
+                        .unwrap_or_else(|| fail(&format!("--machine needs a value\n\n{USAGE}"), 2)),
+                )
+            }
+            // the report is in millimetres whatever the project's units; only a program has output units
+            "--imperial" if command == Command::Validate => units = Units::Imperial,
+            _ if a.starts_with('-') => fail(&format!("Unknown option {a}\n\n{USAGE}"), 2),
+            _ if file.is_none() => file = Some(a),
+            _ => fail(&format!("One project at a time: {a}\n\n{USAGE}"), 2),
+        }
+    }
+    let file = file.unwrap_or_else(|| fail(&format!("No project file given.\n\n{USAGE}"), 2));
+    let report = inspect::run(&inspect::Request {
+        command,
+        file,
+        machine: machine.map(String::as_str),
+        units,
+    });
+    let text = report
+        .json()
+        .unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
+    let mut out = std::io::stdout().lock();
+    // a report cut short must not look like a good one
+    if let Err(e) = out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        fail(&format!("error: cannot write the report: {e}"), 1);
+    }
+    std::process::exit(report.exit_code())
 }
 
 /// `patio-gcode usage`: the reports of the usage bundles named in `args`.

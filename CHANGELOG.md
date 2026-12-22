@@ -145,6 +145,12 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   racks and custom posts, and remembered layouts. Import validates the file, stages the replacement and keeps a recovery copy of
   the previous setup, including pending edits. The open project retains its tools and machine.
 
+### Command line
+
+- **A project's contents and problems as JSON.** `patio-gcode inspect` prints a project's shapes, operations, tools and problems for
+  scripts and agents; `patio-gcode validate` also makes every program in memory, checks it, and exits with 3 when it finds an error.
+  Neither changes the project or writes a file ([fields and exit codes](docs/reference/cli-json.md)).
+
 ### Changed
 
 - **Holding tabs survive the finishing pass.** With *Finish* ticked on a profile, the finishing pass placed its tabs along its own

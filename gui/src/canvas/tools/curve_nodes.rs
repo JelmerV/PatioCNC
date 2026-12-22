@@ -230,7 +230,11 @@ fn contour_of(app: &App, id: patiocnc_core::ids::ObjectId) -> Option<Contour> {
 
 pub(super) fn key(app: &mut App, k: CanvasKey) {
     match k {
-        CanvasKey::Tool(m) if m != Mode::Node => set_mode(app, m),
+        // during a drag the curve goes back first, as Esc would: the half-made drag is not kept behind the next tool
+        CanvasKey::Tool(m) if m != Mode::Node => {
+            cancel_drag(app);
+            set_mode(app, m);
+        }
         CanvasKey::Delete if !app.canvas.node_sel.is_empty() => {
             let sel = app.canvas.node_sel.clone();
             if app.edit_curve(|c| c.without_nodes(&sel)) {

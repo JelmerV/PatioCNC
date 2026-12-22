@@ -482,3 +482,18 @@ fn leaving_the_session_leaves_no_picked_or_released_node_behind() {
     crate::canvas::nodes::enter_node_edit(&mut r.app, locked);
     clean(&r, "a locked shape");
 }
+
+/// A tool's key while a node is dragged puts the curve back and leaves no undo step, then switches to the tool.
+#[test]
+fn a_tool_key_during_a_drag_drops_the_drag() {
+    let (mut r, id) = Rig::curve(mixed());
+    let steps = r.steps();
+    r.drag_to(at(80.0, 60.0), at(90.0, 70.0));
+    assert_ne!(r.contour(id), mixed(), "the drag shows");
+    r.key(Key::V);
+    assert_eq!(r.app.canvas.mode, Mode::Select);
+    assert_eq!(r.contour(id), mixed());
+    r.release(at(90.0, 70.0));
+    r.app.doc.end_continuous();
+    assert_eq!((r.contour(id), r.steps()), (mixed(), steps));
+}

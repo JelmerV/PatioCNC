@@ -79,7 +79,8 @@ fn typed_id_migration_preserves_fixture_fingerprints() {
     // re-pinned when the hashed data changes on purpose (slice 8.4: the job has no air-cut switch, so its fingerprint changed;
     // Chamfer: two new operation keys, `side` and `overrun`, each hashed as a skipped field;
     // Cut through: two new operation keys, `through` and `throughOff`, each hashed as a skipped field)
-    assert_eq!(fingerprints, (5545660861280991604, 4431286045692438670));
+    // The drawing now hashes the optional saved fillet. The job and operation keys stay unchanged.
+    assert_eq!(fingerprints, (16422756073120045113, 4431286045692438670));
     // re-pinned when the key's content changes on purpose (Ext 7c: a ported kind is keyed by its resolved settings; slice 8.4:
     // the operation environment has no air-cut switch)
     assert_eq!(

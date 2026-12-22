@@ -2,7 +2,7 @@
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X44.511)
 (                        Y20.025.)
-(Tools:                  6 mm flat end mill. No tool change.)
+(Tools:                  T1 6 mm flat end mill. No tool change.)
 (Cutting:                Down to Z -1 mm. 33 mm of cutting, about 5 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (File 2 of 2: 6 mm flat end mill operation 2)

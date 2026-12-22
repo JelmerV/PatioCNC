@@ -2,7 +2,7 @@
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X45)
 (                        Y13.412.)
-(Tools:                  1/8in flat end mill, 6 mm flat end mill. 1 tool change -M6-.)
+(Tools:                  T1 1/8in flat end mill, T2 6 mm flat end mill. 1 tool change -M6-.)
 (Pauses:                 The program stops 1 time with the spindle off: 'TEST 1: spindle off,)
 (                        tool up. Press Resume'. Resume it when you are ready; the spindle)
 (                        starts again by itself.)

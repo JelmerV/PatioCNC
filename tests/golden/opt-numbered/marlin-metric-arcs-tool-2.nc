@@ -4,7 +4,7 @@ N30 ; Spindle (!):            Not run by the program: it stops -M0- to ask you t
 N40 ; speed shown, and again before a tool change and at the end to stop it.
 N50 ; There is no work coordinate system: jog to the zero of the job and set
 N60 ; it with G92 X0 Y0 Z0 first.
-N70 ; Tools:                  6 mm flat end mill. No tool change.
+N70 ; Tools:                  T1 6 mm flat end mill. No tool change.
 N80 ; Pauses:                 The program stops 2 times with the spindle off: 'Start the spindle at
 N90 ; 18000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
 N100 ; when you are ready; the spindle starts again by itself.

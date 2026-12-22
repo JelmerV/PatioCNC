@@ -663,3 +663,26 @@ fn offset_both_copies_and_corners_preview_and_apply() {
     assert_eq!(a.doc.data().loops.len(), before + 4);
     assert_eq!(a.doc.selection().len(), 4);
 }
+
+#[test]
+fn reopening_a_fillet_restores_its_radius_and_edits_the_same_corners() {
+    use tools::corners::{ID, RADIUS};
+    let mut a = App::new(None);
+    let polygon =
+        shapes::new_poly(&[[0., 0.], [20., 0.], [20., 10.], [0., 10.]], true, None).unwrap();
+    a.add_loop(polygon.clone());
+    assert!(a.apply_shape_tool_with(ID, &[(RADIUS, FieldValue::Length(3.))]));
+    a.tools.host.close();
+
+    a.tools
+        .host
+        .set(ID, RADIUS, FieldValue::Length(1.), &FieldContext::default());
+    a.open_tool_window(ToolWin::Shape(ID));
+    frame(&mut a);
+    assert_eq!(a.tools.host.values_of(ID).unwrap().length(RADIUS), Some(3.));
+    assert!(a.apply_shape_tool_with(ID, &[(RADIUS, FieldValue::Length(2.))]));
+    let expected = shapes::round_corners(&polygon, shapes::CornerKind::Fillet, 2.)
+        .unwrap()
+        .0;
+    assert_eq!(a.doc.data().loops.last().unwrap().pts, expected.pts);
+}

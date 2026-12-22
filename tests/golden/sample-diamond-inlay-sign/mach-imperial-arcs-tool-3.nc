@@ -2,7 +2,7 @@
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X8.6624)
 (                        Y0.7249.)
-(Tools:                  1/8in flat end mill. No tool change.)
+(Tools:                  T1 1/8in flat end mill. No tool change.)
 (Cutting:                Down to Z -0.4724 in. 204.4 in of cutting, about 3 min 40 s in all.)
 (End:                    Lifts to Z 0.1969 in, stops the spindle, goes to X0 Y0.)
 (File 3 of 3: 1/8in flat end mill operation 5)

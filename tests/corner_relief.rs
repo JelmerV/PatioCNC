@@ -357,7 +357,11 @@ fn non_applicable_operations_ignore_corners_setting() {
         d.stock.h = 60.0;
         d.stock.t = 12.0;
         d.loops
-            .push(shapes::new_rect([15.0, 15.0], [55.0, 45.0], 0.0, None));
+            .push(if kind == patiocnc_core::opkind::OpKind::Drill {
+                shapes::new_point([35.0, 30.0], None)
+            } else {
+                shapes::new_rect([15.0, 15.0], [55.0, 45.0], 0.0, None)
+            });
         patiocnc_core::ids::normalize(&mut d);
         let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
         shapes::add_operation(&mut d, &sel, kind);

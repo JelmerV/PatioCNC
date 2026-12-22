@@ -206,7 +206,7 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
             let l = if app.canvas.mode == Mode::Ellipse {
                 shapes::new_ellipse(a, b, None)
             } else {
-                shapes::new_rect(a, b, app.canvas.shapes.rect_radius, None)
+                shapes::new_rect(a, b, app.canvas.shapes.rectangle_radius(), None)
             };
             Some(vec![closed(l)])
         }
@@ -475,7 +475,7 @@ pub fn drive(
                 let l = if app.canvas.mode == Mode::Ellipse {
                     shapes::new_ellipse(a, b, op)
                 } else {
-                    shapes::new_rect(a, b, app.canvas.shapes.rect_radius, op)
+                    shapes::new_rect(a, b, app.canvas.shapes.rectangle_radius(), op)
                 };
                 app.add_loop(l);
                 app.canvas.dyn_in = None;

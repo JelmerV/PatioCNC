@@ -2,7 +2,7 @@
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X3.5613)
 (                        Y3.0649.)
-(Tools:                  30 engraving bit -1/8in-. No tool change.)
+(Tools:                  T1 30 engraving bit -1/8in-. No tool change.)
 (Cutting:                Down to Z -0.1181 in. 41.9 in of cutting, about 2 min 1 s in all.)
 (End:                    Lifts to Z 0.1969 in, stops the spindle, goes to X0 Y0.)
 (File 2 of 2: 30 engraving bit 1/8in operation 3)

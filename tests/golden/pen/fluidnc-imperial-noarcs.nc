@@ -3,7 +3,7 @@
 (Spindle:                Stays off: the pen draws. Put the paper under it, set Z0 on the)
 (                        paper's surface, and make sure the pen is held so that it can lift and)
 (                        lower by Z alone.)
-(Tools:                  Fine pen 0.5 mm. No tool change.)
+(Tools:                  T1 Fine pen 0.5 mm. No tool change.)
 (Pauses:                 The program stops 1 time: 'TEST 1 done in the air. Put paper under the)
 (                        pen, set Z0 on it. Resume'. Resume it when you are ready.)
 (Drawing:                Pen down at Z 0 in. 19.2 in of drawing, about 33 s in all.)

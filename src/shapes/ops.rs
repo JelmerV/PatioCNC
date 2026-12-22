@@ -371,6 +371,9 @@ pub fn add_operation(
     sel: &Selection,
     kind: OpKind,
 ) -> Option<Vec<OperationId>> {
+    if crate::why::drill_selection(d, sel, kind).is_some() {
+        return None;
+    }
     if kind == OpKind::Inlay {
         add_inlay(d, sel);
         return None;
@@ -818,7 +821,11 @@ pub fn edit_operation_shapes(
     op: OperationId,
     how: Membership,
 ) -> bool {
-    if !d.ops.iter().any(|o| o.id == op) {
+    let Some(operation) = d.ops.iter().find(|o| o.id == op) else {
+        return false;
+    };
+    if how != Membership::Remove && crate::why::drill_selection(d, sel, operation.p.kind).is_some()
+    {
         return false;
     }
     let picked: std::collections::BTreeSet<usize> =

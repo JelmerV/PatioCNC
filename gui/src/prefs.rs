@@ -26,6 +26,8 @@ pub struct Settings {
     pub rpm_step: Option<f64>,
     pub autosave_enabled: Option<bool>,
     pub autosave_seconds: Option<u64>,
+    pub rounded_rectangles: bool,
+    pub rect_radius: Option<f64>,
     pub display_dpi: Option<f64>,
     pub split_vertical: bool,
     pub toolpath_opacity: Option<f32>,

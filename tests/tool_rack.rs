@@ -160,6 +160,20 @@ fn rack_slots_are_the_t_numbers_of_the_mach3_text() {
 }
 
 #[test]
+fn export_summary_and_header_show_the_resolved_atc_numbers() {
+    let d = rack();
+    let mut out = generate(&d, Units::Metric).unwrap();
+    let rows = patiocnc_core::summary::describe(&d, &out, Units::Metric, false);
+    let tools = &rows.iter().find(|r| r.label == "Tools").unwrap().text;
+    patiocnc_core::summary::add_header(&mut out, &d, Units::Metric, false);
+    let header = out.lines.iter().find(|l| l.contains("Tools:")).unwrap();
+    for label in [format!("T5 {EIGHTH}"), format!("T7 {SIX}")] {
+        assert!(tools.contains(&label), "{tools}");
+        assert!(header.contains(&label.replace('″', "in")), "{header}");
+    }
+}
+
+#[test]
 fn the_tools_own_number_comes_after_the_rack_and_first_use_skips_it() {
     let mut d = rack();
     let (eighth, six) = (id(&d, EIGHTH), id(&d, SIX));

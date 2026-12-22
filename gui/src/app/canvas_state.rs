@@ -108,6 +108,7 @@ pub struct ShapeOptions {
     /// Ellipse tool: draw circles from the centre (size by radius or diameter) instead of ellipses by their box.
     pub circle_mode: bool,
     pub circle_diam: bool,
+    pub rounded_rectangles: bool,
     /// Corner radius of the rectangle tool, in mm.
     pub rect_radius: f64,
     /// Polygon tool: number of sides (points for a star), star or plain polygon, and the star's inner radius in percent.
@@ -126,12 +127,23 @@ pub struct ShapeOptions {
     pub trim_extend: bool,
 }
 
+impl ShapeOptions {
+    pub fn rectangle_radius(&self) -> f64 {
+        if self.rounded_rectangles {
+            self.rect_radius
+        } else {
+            0.0
+        }
+    }
+}
+
 impl Default for ShapeOptions {
     fn default() -> Self {
         Self {
             circle_mode: false,
             circle_diam: false,
-            rect_radius: 0.0,
+            rounded_rectangles: false,
+            rect_radius: 2.0,
             poly_sides: 6.0,
             poly_star: false,
             poly_inner: 50.0,

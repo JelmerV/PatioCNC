@@ -36,11 +36,16 @@ pub fn choices(ui: &mut egui::Ui, app: &App, needle: &str, manage: bool) -> Opti
             ui.strong(tr("Operation presets"));
             first = false;
         }
+        let why =
+            patiocnc_core::why::drill_selection(app.doc.data(), app.doc.selection(), p.params.kind);
         ui.push_id(i, |ui| {
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(available, egui::Button::new(&p.name).truncate())
-                    .on_disabled_hover_text(tr("Select the shapes first"))
+                    .add_enabled(
+                        available && why.is_none(),
+                        egui::Button::new(&p.name).truncate(),
+                    )
+                    .on_disabled_hover_text(why.map_or_else(|| tr("Select the shapes first"), tr))
                     .clicked()
                 {
                     picked = Some(Choice::Apply(i));

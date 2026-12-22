@@ -4,8 +4,9 @@
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
-; Tools:                  3 mm flat end mill, Fine pen 0.5 mm, 6 mm flat end mill. The program
-; pauses 1 time for you to change the tool -to the pen Fine pen 0.5 mm-.
+; Tools:                  T1 3 mm flat end mill, T2 Fine pen 0.5 mm, T3 6 mm flat end mill. The
+; program pauses 1 time for you to change the tool -to the pen Fine pen
+; 0.5 mm-.
 ; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
 ; does not know how long each tool is.
 ; Pauses:                 The program stops 5 times with the spindle off: 'Start the spindle at

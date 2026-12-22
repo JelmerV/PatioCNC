@@ -270,6 +270,9 @@ impl ProjectData {
     /// Whether operation `o` cuts shape `l` because of the layer it is on. An inlay pocket never takes its own linked plug
     /// this way: the plug is drawn on the pocket's layer by default, and is the other half of the inlay, not more pocket.
     pub fn op_cuts_by_layer(&self, o: &Operation, l: &LoopData) -> bool {
+        if o.p.kind == crate::opkind::OpKind::Drill && l.pt.is_none() {
+            return false;
+        }
         if o.p.layers.is_empty() || !o.p.layers.contains(&self.layer_of(l)) {
             return false;
         }
@@ -1376,6 +1379,14 @@ pub struct FingerSpec {
     pub undercut: Option<f64>,
 }
 
+/// Original coordinates and point selection of the last editable fillet on a polygon.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Fillet {
+    pub source: Vec<i64>,
+    pub radius: f64,
+    pub corners: Option<Vec<usize>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct LoopData {
     /// The shape's stable id, unique in the project (`ids::normalize`); 0 = not given yet, and reserved ids (`0`, `>= ids::EXPANDED_ID`) are never saved.
@@ -1410,6 +1421,8 @@ pub struct LoopData {
     /// How the fingers of this shape were cut, so they can be cut again when the stock thickness changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fj: Option<FingerSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fillet: Option<Box<Fillet>>,
     /// The name the user gave this shape ("Outer edge"); empty = unnamed, the object list shows its kind instead.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,

@@ -2,7 +2,7 @@
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X130.356)
 (                        Y11.5.)
-(Tools:                  3 mm flat end mill. No tool change.)
+(Tools:                  T1 3 mm flat end mill. No tool change.)
 (Cutting:                Down to Z -15 mm. 2999 mm of cutting, about 4 min 43 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (File 3 of 3: 3 mm flat end mill operation 4)

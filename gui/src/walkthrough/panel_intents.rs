@@ -196,6 +196,9 @@ fn comparison_and_check_links_focus_only_the_requested_operation() {
         let ctx = egui::Context::default();
         let mut t = 0.;
         let before = a.doc.history().undo_len();
+        a.ui.prefs
+            .sidebar_collapsed
+            .push("operations.operations".into());
         for _ in 0..6 {
             frame(&mut a, &ctx, vec![], &mut t);
         }
@@ -209,8 +212,17 @@ fn comparison_and_check_links_focus_only_the_requested_operation() {
         } else {
             "Go to operation"
         };
+        let row = egui::Id::unique(("test_op_row", target));
+        assert!(ctx.data(|d| d.get_temp::<egui::Id>(row)).is_none());
         click(&mut a, &ctx, label, &mut t);
-        frame(&mut a, &ctx, vec![], &mut t);
+        for _ in 0..4 {
+            frame(&mut a, &ctx, vec![], &mut t);
+        }
+        let id = ctx
+            .data(|d| d.get_temp::<egui::Id>(row))
+            .expect("operation row");
+        let response = ctx.read_response(id).expect("row remains visible");
+        assert!(response.interact_rect.contains(response.rect.center()));
         assert_eq!(a.doc.data().act, Some(target), "{label}");
         assert_eq!(a.ui.op_sel, [target].into_iter().collect(), "{label}");
         assert_eq!(a.doc.history().undo_len(), before);

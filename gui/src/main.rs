@@ -586,7 +586,6 @@ impl App {
             self.answer_post_question(a);
         }
         self.ui.updater.poll();
-        self.sync_prefs(ctx);
         update::window(ctx, &mut self.ui);
         self.one_tool_window();
         // the registered shape tools' window, then the tools with a window of their own (`app::tool_windows::WINDOWS`)
@@ -620,6 +619,9 @@ impl App {
         }
         self.layer_edit_window(ctx);
         compareui::window(ctx, self);
+        // Checks and Compare can select the Operations view after the panels
+        // draw. Capture that choice before the next frame restores preferences.
+        self.sync_prefs(ctx);
         exportui::window(ctx, self);
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =

@@ -191,22 +191,16 @@ impl App {
             .map(|k| tr(k).into())
     }
 
-    /// Make smooth: the selected nodes that can be get their handles aligned (`Contour::with_node_smooth`, one step), and
+    /// Make smooth: the selected nodes that can be get their handles aligned (`curves::make_smooth`, one step), and
     /// a node released by Make corner turns its handles together again. Nodes it is not defined for are left as they are.
     pub fn make_curve_smooth(&mut self) {
-        let Some((id, c)) = self.edited_curve().map(|(id, c)| (id, c.clone())) else {
+        let Some((id, _)) = self.edited_curve() else {
             return;
         };
         let sel = self.canvas.node_sel.clone();
-        let mut m = c.clone();
-        for &n in &sel {
-            if let Ok(next) = m.with_node_smooth(n) {
-                m = next;
-            }
-        }
-        self.canvas.node_corners.retain(|n| !sel.contains(n));
-        if m != c {
-            self.set_curve(id, m, false);
+        let r = curves::make_smooth(&mut self.doc, id, &sel);
+        if self.curve_command(r).is_some() {
+            self.canvas.node_corners.retain(|n| !sel.contains(n));
         }
     }
 

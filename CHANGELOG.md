@@ -144,7 +144,9 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **The tool in use is drawn in its real shape** at the place the replay is: the cutter with its flutes, the shank and, when its
   size is known, the holder. The part inside the stock shows through faintly.
 - **Zooming in stays quick.** Close to a pocket the picture took several times longer to draw than from far away; it now skips the
-  open space over the pocket, smooths only edges and leaves out the moves that are off the picture.
+  open space over the pocket, smooths only edges and leaves out the moves that are off the picture. A busy toolpath is drawn from fewer points, which also makes playing it smoother.
+- **Smoother walls, finer detail.** Walls cut by V-bits and ball noses no longer show small ripples, and long programs such as
+  reliefs are simulated on several cores, with a finer grid in the same time.
 
 ### App setup backups
 

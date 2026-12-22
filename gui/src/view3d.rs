@@ -13,7 +13,9 @@ use std::time::Duration;
 
 mod cutter;
 mod play_mesh;
+mod run_line;
 mod skip_tiles;
+use run_line::RunLine;
 
 pub const SPEEDS: [(f64, &str); 6] = [
     (1.0, "1×"),
@@ -26,13 +28,16 @@ pub const SPEEDS: [(f64, &str); 6] = [
 /// How fine the simulated stock may be: 4 million grid points (16 MB) over the part of the stock the program cuts, at most 4096 on a
 /// side (the height texture's width) and no finer than 0.05 mm. A small design on a big sheet gets fine cells, because only the area
 /// it cuts is simulated. A long program with a small cutter gets coarser cells, so that cutting all of it visits about 150 million grid
-/// points: about a second on a laptop (`perf::the_preview_of_a_busy_toolpath_keeps_a_usable_frame_time` is such a program).
-const GRID: GridLimits = GridLimits {
-    cells: 4_000_000,
-    side: 4096,
-    finest: 0.05,
-    work: 150e6,
-};
+/// points per cutting thread (four threads' worth at most): about a second on a laptop
+/// (`perf::the_preview_of_a_busy_toolpath_keeps_a_usable_frame_time` is such a program).
+fn grid_limits() -> GridLimits {
+    GridLimits {
+        cells: 4_000_000,
+        side: 4096,
+        finest: 0.05,
+        work: 150e6 * patiocnc_core::sim::cutting_threads().min(4) as f64,
+    }
+}
 
 type V3 = [f32; 3];
 fn sub(a: V3, b: V3) -> V3 {
@@ -155,7 +160,7 @@ impl Prepared {
             out.map(|o| patiocnc_core::replay::replay(&o.lines, data))
                 .unwrap_or_default(),
         );
-        let sim = Sim::for_moves(data, &rp.moves, &hid, GRID);
+        let sim = Sim::for_moves(data, &rp.moves, &hid, grid_limits());
         let mut total = 0.0;
         let cum: Vec<_> = rp
             .moves
@@ -418,7 +423,7 @@ fn ensure_prep(app: &mut App, ctx: &egui::Context, key: PrepKey) {
             if ready.sim.advance_for(
                 &ready.rp.moves,
                 ready.rp.moves.len(),
-                Some(Duration::from_millis(20)),
+                Some(Duration::from_millis(100)),
             ) {
                 return Some(ready);
             }
@@ -1930,30 +1935,8 @@ fn build_3d_toolpath_mesh(
 ) -> (egui::Mesh, egui::Mesh) {
     let mut below: Option<egui::Mesh> = None;
     let mut mesh = egui::Mesh::default();
-    let mut run_path = egui::epaint::PathShape::line(Vec::with_capacity(256), Stroke::NONE);
+    let mut run = RunLine::new(style.ppp);
     let mut run_key: Option<(usize, bool)> = None;
-
-    let flush = |tess: &mut egui::epaint::Tessellator,
-                 mesh: &mut egui::Mesh,
-                 run_path: &mut egui::epaint::PathShape,
-                 key: Option<(usize, bool)>| {
-        if run_path.points.len() >= 2 {
-            if let Some((op, executed)) = key {
-                let c = crate::theme::op_color(op, style.dark);
-                let hot = style.hot_ops.get(op).copied().unwrap_or(false);
-                let (c, wd) = if hot {
-                    (c, 2.8_f32)
-                } else if executed {
-                    (c, 1.6_f32)
-                } else {
-                    (c.gamma_multiply(0.35), 1.0_f32)
-                };
-                run_path.stroke = Stroke::new(wd, c).into();
-                tess.tessellate_path(run_path, mesh);
-            }
-        }
-        run_path.points.clear();
-    };
 
     for (i, m) in o.moves.iter().enumerate() {
         // split only where a stroke in progress can go, so a program without pens builds one mesh in one growing buffer
@@ -1962,7 +1945,7 @@ fn build_3d_toolpath_mesh(
             below = Some(std::mem::take(&mut mesh));
         }
         if style.skip.get(m.op).copied().unwrap_or(false) {
-            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run.flush(run_key, style, &mut tess, &mut mesh);
             run_key = None;
             continue;
         }
@@ -1982,13 +1965,13 @@ fn build_3d_toolpath_mesh(
             }
             // what is drawn is shown as ink, not as a coloured toolpath line over it; what is still to come stays a faint line
             if m.cut && executed {
-                flush(&mut tess, &mut mesh, &mut run_path, run_key);
+                run.flush(run_key, style, &mut tess, &mut mesh);
                 run_key = None;
                 continue;
             }
         }
         if !m.cut {
-            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run.flush(run_key, style, &mut tess, &mut mesh);
             run_key = None;
             if style.show_rapids {
                 if let Some((a, b)) = cam.segment(m, WIDEST) {
@@ -1999,25 +1982,22 @@ fn build_3d_toolpath_mesh(
             continue;
         }
         if !style.show_toolpath {
-            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run.flush(run_key, style, &mut tess, &mut mesh);
             run_key = None;
             continue;
         }
         let key = (m.op, executed);
         if run_key != Some(key) {
-            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run.flush(run_key, style, &mut tess, &mut mesh);
             run_key = Some(key);
         }
         let Some((a, b)) = cam.segment(m, WIDEST) else {
-            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run.flush(run_key, style, &mut tess, &mut mesh);
             continue;
         };
-        if run_path.points.is_empty() {
-            run_path.points.push(a);
-        }
-        run_path.points.push(b);
+        run.push(a, b);
     }
-    flush(&mut tess, &mut mesh, &mut run_path, run_key);
+    run.flush(run_key, style, &mut tess, &mut mesh);
     match below {
         Some(below) => (below, mesh),
         None => (mesh, egui::Mesh::default()),
@@ -3193,7 +3173,7 @@ mod toolpath_mesh_tests {
             mv([10.0, 10.0, 5.0], [10.0, 10.0, 0.0], true, 0),
         ];
         let mut p = [10.0, 10.0, 0.0];
-        for k in 0..12 {
+        for k in 1..=12 {
             let q = [
                 10.0 + 4.0 * (k as f64 * 0.7).cos() * k as f64,
                 10.0 + 3.0 * k as f64,
@@ -3206,7 +3186,7 @@ mod toolpath_mesh_tests {
         m.push(mv([p[0], p[1], 5.0], [-20.0, -20.0, 5.0], false, 1));
         let mut p = [-20.0, -20.0, -1.0];
         m.push(mv([-20.0, -20.0, 5.0], p, true, 1));
-        for k in 0..10 {
+        for k in 1..=10 {
             let q = [-20.0 + (k % 3) as f64 * 6.0, -20.0 + k as f64 * 2.0, -1.0];
             m.push(mv(p, q, true, 1));
             p = q;
@@ -3240,7 +3220,9 @@ mod toolpath_mesh_tests {
                     } else {
                         (c.gamma_multiply(0.35), 1.0_f32)
                     };
-                    out.push(Shape::line(std::mem::take(run), Stroke::new(wd, c)));
+                    // drawn from fewer points since, by a rule with a test of its own
+                    let run = run_line::tests::run_of(run);
+                    out.push(Shape::line(run, Stroke::new(wd, c)));
                 }
             }
             run.clear();

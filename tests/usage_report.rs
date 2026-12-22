@@ -108,7 +108,7 @@ fn bundles_join_by_install_and_a_day_sent_twice_counts_once() {
         "install 1's report, sent twice, counts once"
     );
     assert_eq!(l.bad_lines, 1);
-    assert_eq!(l.newer_sessions, vec![(2, Code::new("1.0.0"))]);
+    assert_eq!(l.newer_sessions, vec![(3, Code::new("1.0.0"))]);
     assert_eq!(
         l.newer_bundles,
         vec![
@@ -136,7 +136,7 @@ fn each_report_matches_the_hand_counted_fixture() {
     assert!(
         skipped.contains("future.zip (schema 99, 9.0.0)")
             && skipped.contains("reshaped.zip (schema 100)")
-            && skipped.contains("1 session day file(s) (schema 2, 1.0.0)"),
+            && skipped.contains("1 session day file(s) (schema 3, 1.0.0)"),
         "{skipped}"
     );
 
@@ -167,6 +167,17 @@ fn each_report_matches_the_hand_counted_fixture() {
     assert_eq!(row(s, "sessions that exported")[1], "1");
     assert_eq!(row(s, "minutes to first export (p50)")[1], "0.2");
 
+    // run 20 (schema 2): two edits, one no-op, one refusal; run 10 (schema 1): one frame that changed something
+    let edits = &table(&t, "edits").rows;
+    assert_eq!(
+        edits,
+        &[
+            ["changed", "2", "1"],
+            ["nothing changed", "1", "0"],
+            ["refused", "1", "0"],
+        ]
+    );
+
     // an undo 2 s and 2.9 s after Array, its own edit between: both count against it
     let u = table(&t, "undone within 5 s");
     assert_eq!(row(u, "Array"), ["Array", "2", "2", "100"]);
@@ -174,6 +185,10 @@ fn each_report_matches_the_hand_counted_fixture() {
 
     let e = table(&t, "errors and refusals");
     assert_eq!(row(e, "message"), ["message", "warning", "Fit", "1"]);
+    assert_eq!(
+        row(e, "edit refused"),
+        ["edit refused", "MissingId", "-", "1"]
+    );
 
     let perf = table(&t, "performance by version and platform");
     assert_eq!(
@@ -194,6 +209,23 @@ fn each_report_matches_the_hand_counted_fixture() {
     assert_eq!(
         row(table(&t, "files"), "export"),
         ["export", "gcode", "1", "20", "20", "0"]
+    );
+    // one preview in run 10 (schema 1, timed until collected), one in run 20 (schema 2): never one row
+    let jobs = &table(&t, "background jobs").rows;
+    assert_eq!(
+        jobs,
+        &[
+            [
+                "3d-preview",
+                "collected (schema 1)",
+                "1",
+                "1800",
+                "1800",
+                "0"
+            ],
+            ["3d-preview", "finished", "1", "40", "40", "0"],
+            ["theme", "finished", "1", "-", "-", "1"],
+        ]
     );
     assert_eq!(
         row(table(&t, "crashes"), "worker"),

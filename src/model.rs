@@ -271,6 +271,9 @@ impl ProjectData {
     /// Whether operation `o` cuts shape `l` because of the layer it is on. An inlay pocket never takes its own linked plug
     /// this way: the plug is drawn on the pocket's layer by default, and is the other half of the inlay, not more pocket.
     pub fn op_cuts_by_layer(&self, o: &Operation, l: &LoopData) -> bool {
+        if o.p.kind == crate::opkind::OpKind::Drill && l.pt.is_none() {
+            return false;
+        }
         if o.p.layers.is_empty() || !o.p.layers.contains(&self.layer_of(l)) {
             return false;
         }
@@ -1381,6 +1384,17 @@ pub struct FingerSpec {
     pub undercut: Option<f64>,
 }
 
+/// Original coordinates and point selection of the last editable fillet on a polygon.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Fillet {
+    pub source: Vec<i64>,
+    pub radius: f64,
+    pub corners: Option<Vec<usize>>,
+    /// Whether `source` holds the derived points of a curve shape, whose fillet is as fine as its other edits.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub curve: bool,
+}
+
 /// A shape. Written and read in [`native`] (CV2a), where its wire fields are: a legacy shape exactly as before, a native one
 /// as its contour (`cv`) without points.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -1406,6 +1420,8 @@ pub struct LoopData {
     pub lay: Option<LayerId>,
     /// How the fingers of this shape were cut, so they can be cut again when the stock thickness changes.
     pub fj: Option<FingerSpec>,
+    /// The fillet these points were made with, so its radius can be changed later.
+    pub fillet: Option<Box<Fillet>>,
     /// The name the user gave this shape ("Outer edge"); empty = unnamed, the object list shows its kind instead.
     pub name: String,
     /// Hidden from the drawing by the object list (like a hidden layer: operations still cut it).

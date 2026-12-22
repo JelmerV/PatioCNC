@@ -11,7 +11,7 @@
 //! A shape whose points were changed by an edit that does not know native geometry is no longer what its contour says:
 //! [`LoopData::native`] then answers `None`, and writing it saves its points as a legacy shape. The contour is never saved
 //! stale.
-use super::{is_false, operation_ids, FingerSpec, LoopData};
+use super::{is_false, operation_ids, Fillet, FingerSpec, LoopData};
 use crate::curve::{Affine, Contour, LowerError, LowerLimits, Seg};
 use crate::i18n;
 use crate::ids::{LayerId, ObjectId, OperationId};
@@ -291,6 +291,7 @@ impl LoopData {
         self.cr = None;
         self.el = None;
         self.pt = None;
+        self.fillet = None;
         self.cv = Some(Native {
             derived: fingerprint(&pts),
             contour: c,
@@ -458,6 +459,8 @@ pub(super) struct LoopWire {
     lay: Option<LayerId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fj: Option<FingerSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fillet: Option<Box<Fillet>>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     name: String,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -501,6 +504,8 @@ struct LoopWireRef<'a> {
     lay: Option<LayerId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     fj: Option<&'a FingerSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fillet: Option<&'a Fillet>,
     #[serde(skip_serializing_if = "str::is_empty")]
     name: &'a str,
     #[serde(skip_serializing_if = "is_false")]
@@ -536,6 +541,7 @@ impl Serialize for LoopData {
             ug,
             lay,
             fj,
+            fillet,
             name,
             hide,
             lock,
@@ -556,6 +562,7 @@ impl Serialize for LoopData {
             ug: *ug,
             lay: *lay,
             fj: fj.as_ref(),
+            fillet: fillet.as_deref(),
             name,
             hide: *hide,
             lock: *lock,
@@ -587,6 +594,7 @@ impl TryFrom<LoopWire> for LoopData {
             ug: w.ug,
             lay: w.lay,
             fj: w.fj,
+            fillet: w.fillet,
             name: w.name,
             hide: w.hide,
             lock: w.lock,

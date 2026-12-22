@@ -1861,6 +1861,58 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/hayro-ccitt/hayro-ccitt-0.4.0.crate",
+        "sha256": "2866f0d976e76497480b853d5e258dab6e4b89ecfe991124e08f15dfa8fd03ad",
+        "dest": "cargo/vendor/hayro-ccitt-0.4.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"2866f0d976e76497480b853d5e258dab6e4b89ecfe991124e08f15dfa8fd03ad\", \"files\": {}}",
+        "dest": "cargo/vendor/hayro-ccitt-0.4.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/hayro-jbig2/hayro-jbig2-0.3.1.crate",
+        "sha256": "000e025850f4592ddcaee85640db70704151f2bafd43b6f431aa5b6a2c6a35a9",
+        "dest": "cargo/vendor/hayro-jbig2-0.3.1"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"000e025850f4592ddcaee85640db70704151f2bafd43b6f431aa5b6a2c6a35a9\", \"files\": {}}",
+        "dest": "cargo/vendor/hayro-jbig2-0.3.1",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/hayro-jpeg2000/hayro-jpeg2000-0.3.5.crate",
+        "sha256": "c75ab947623ef4ccaa7acf0579edf7cbb5a73838e3839a7be73335e522f433a1",
+        "dest": "cargo/vendor/hayro-jpeg2000-0.3.5"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"c75ab947623ef4ccaa7acf0579edf7cbb5a73838e3839a7be73335e522f433a1\", \"files\": {}}",
+        "dest": "cargo/vendor/hayro-jpeg2000-0.3.5",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/hayro-syntax/hayro-syntax-0.6.0.crate",
+        "sha256": "1099009c2a8e3ab8b65b19e74b37e870251e508e4b528ea549ee19a925f081a9",
+        "dest": "cargo/vendor/hayro-syntax-0.6.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"1099009c2a8e3ab8b65b19e74b37e870251e508e4b528ea549ee19a925f081a9\", \"files\": {}}",
+        "dest": "cargo/vendor/hayro-syntax-0.6.0",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/hermit-abi/hermit-abi-0.5.3.crate",
         "sha256": "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284",
         "dest": "cargo/vendor/hermit-abi-0.5.3"

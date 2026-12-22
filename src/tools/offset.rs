@@ -324,20 +324,13 @@ fn plan_with(
         if res.is_empty() {
             continue;
         }
-        if keep {
-            out.extend(res.into_iter().map(|shape| PlanEdit::Add { shape }));
-        } else if res.len() == 1 {
-            out.push(PlanEdit::Replace {
-                id: l.id,
-                shape: res.swap_remove(0),
-            });
-        } else {
+        if !keep {
             if l.is_native() && res.iter().all(|s| s.is_native()) {
                 kept_native.push(l.id);
             }
             out.push(PlanEdit::Remove { id: l.id });
-            out.extend(res.into_iter().map(|shape| PlanEdit::Add { shape }));
         }
+        out.extend(res.into_iter().map(|shape| PlanEdit::Add { shape }));
     }
     (out, OffsetSkips { open, vanished }, kept_native)
 }

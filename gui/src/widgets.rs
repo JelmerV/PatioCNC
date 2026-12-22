@@ -919,45 +919,8 @@ pub fn combo_popup_id(ui: &Ui, id: impl std::hash::Hash + std::fmt::Debug) -> eg
     ui.make_persistent_id(egui::IdSalt::new(id)).with("popup")
 }
 
-/// The app's own popups (an `Area` such as the colour picker's), one at a time as egui's popups are. Since egui 0.32 a popup in
-/// egui's memory closes unless egui's `Popup` shows it every frame, so these keep their open state here. Opening one closes egui's
-/// popups; an egui popup (a combo box, a menu) opening closes it.
-fn app_popup_key() -> egui::Id {
-    egui::Id::unique("app_popup")
-}
-
-pub fn app_popup_is_open(ctx: &egui::Context, id: egui::Id) -> bool {
-    let open = ctx.data(|d| d.get_temp::<egui::Id>(app_popup_key()));
-    if open.is_some() && egui::Popup::is_any_open(ctx) {
-        app_popup_close(ctx);
-        return false;
-    }
-    open == Some(id)
-}
-
-pub fn app_popup_open(ctx: &egui::Context, id: egui::Id) {
-    egui::Popup::close_all(ctx);
-    ctx.data_mut(|d| d.insert_temp(app_popup_key(), id));
-}
-
-pub fn app_popup_close(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.remove::<egui::Id>(app_popup_key()));
-}
-
-pub fn app_popup_toggle(ctx: &egui::Context, id: egui::Id) {
-    if app_popup_is_open(ctx, id) {
-        app_popup_close(ctx);
-    } else {
-        app_popup_open(ctx, id);
-    }
-}
-
-/// Whether any popup is open: egui's (a combo box, a menu) or the app's own.
 pub fn any_popup_open(ctx: &egui::Context) -> bool {
     egui::Popup::is_any_open(ctx)
-        || ctx
-            .data(|d| d.get_temp::<egui::Id>(app_popup_key()))
-            .is_some()
 }
 
 /// egui 0.27's menus stayed open until an item closed them (`ui.close()`); since egui 0.32 any click in a menu closes it. The app

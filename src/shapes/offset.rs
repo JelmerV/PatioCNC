@@ -6,7 +6,7 @@ use crate::model::LoopData;
 
 use super::{CURVE_EDIT_TOL_MM, OFFSET_ARC_TOLERANCE, S};
 
-/// A closed shape grown (`delta_mm` > 0) or shrunk (< 0) by a distance, with rounded outer corners.
+/// A new shape without operations, grown (`delta_mm` > 0) or shrunk (< 0) by a distance, with rounded outer corners.
 /// May give several shapes (a shape pinched in two) or none (shrunk out of existence). Open shapes give none.
 pub fn offset_loop(l: &LoopData, delta_mm: f64) -> Vec<LoopData> {
     offset_loop_with_join(l, delta_mm, OffsetJoin::Round)
@@ -26,7 +26,6 @@ pub fn offset_loop_with_join(l: &LoopData, delta_mm: f64, join: OffsetJoin) -> V
                 .and_then(|c| {
                     let mut o = LoopData {
                         c: 1,
-                        ops: l.ops.clone(),
                         lay: l.lay,
                         ..Default::default()
                     };
@@ -53,7 +52,6 @@ pub fn offset_loop_with_join(l: &LoopData, delta_mm: f64, join: OffsetJoin) -> V
         .into_iter()
         .map(|p| LoopData {
             c: 1,
-            ops: l.ops.clone(),
             rc: None,
             cr: None,
             el: None,

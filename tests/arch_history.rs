@@ -549,7 +549,7 @@ fn undo_never_lowers_the_operation_counter_so_an_undone_operation_id_is_not_hand
     // fixed (phase-0 baseline F4, decision M3): `history::restore` keeps the larger `oid`, like `sid`
     assert_eq!(d.data().oid, 2);
     patiocnc_core::commands::scripted::run(&mut d, Some("add"), |p| {
-        shapes::add_operation(p, &sel, patiocnc_core::opkind::OpKind::Drill)
+        shapes::add_operation(p, &sel, patiocnc_core::opkind::OpKind::Inside)
     })
     .unwrap();
     assert_eq!(

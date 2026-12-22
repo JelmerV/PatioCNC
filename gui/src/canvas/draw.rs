@@ -195,7 +195,7 @@ pub(super) fn evaluate(
                 match circle {
                     Some((c, r)) => shapes::circle_shape(c, r).into_iter().collect(),
                     None if kind == DrawKind::Rect => {
-                        vec![shapes::new_rect(a, b, o.rect_radius, None)]
+                        vec![shapes::new_rect(a, b, o.rectangle_radius(), None)]
                     }
                     None => vec![shapes::new_ellipse(a, b, None)],
                 }

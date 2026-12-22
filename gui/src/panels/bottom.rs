@@ -2,7 +2,6 @@
 use super::*;
 use patiocnc_core::i18n::tr;
 
-/// Modal-style prompt shown when an action would discard unsaved changes.
 /// The bar under the view: its toggles follow the step (`Export`: 3D playback; `Operations`: the `2D + 3D` split, the drawing's
 /// options and playback beside it; `Design`: the drawing's options).
 pub fn tool_bar(
@@ -10,13 +9,14 @@ pub fn tool_bar(
     canvas: &mut crate::app::CanvasState,
     chrome: &mut crate::app::Chrome,
 ) {
+    let guides = dropup_text(ui, tr("Guides"));
+    let guides_w = dropup_width(&guides);
     if chrome.only_3d() {
         // the bar beside the drawing (2D + 3D) without the drawing's own options: every control in the same spot in both views (the place of
         // Guides is kept empty), on one row or on two in the same windows, so switching views moves nothing
-        let slot = guides_size(ui).x;
         let h = ui.spacing().interact_size.y;
         let toggles = |ui: &mut Ui, canvas: &mut crate::app::CanvasState| {
-            ui.allocate_exact_size(egui::vec2(slot, h), egui::Sense::hover());
+            ui.allocate_exact_size(egui::vec2(guides_w, h), egui::Sense::hover());
             crate::widgets::check(ui, &mut canvas.overlays.rapids, tr("Rapids"));
             crate::widgets::check(ui, &mut canvas.overlays.toolpath, tr("Toolpaths"));
         };
@@ -29,7 +29,7 @@ pub fn tool_bar(
                 |ui| crate::view3d::play_bar(ui, v3),
             );
         };
-        if !bar_two_rows(ui) {
+        if !bar_two_rows(ui, guides_w) {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     toggles(ui, canvas);
@@ -54,13 +54,13 @@ pub fn tool_bar(
     let split = chrome.split_3d();
     // beside the 3D view one bar does both jobs: the drawing's options on the left, playback in the middle, the view toggles on the right
     // (when the window is too narrow for that, playback gets a row of its own under them)
-    let two_rows = split && bar_two_rows(ui);
+    let two_rows = split && bar_two_rows(ui, guides_w);
     ui.horizontal(|ui| {
         // Operations draws nothing: its bar has Arrange and the 2D + 3D split where Design has the grid and snapping (the spec's table)
         if chrome.step == crate::app::Step::Operations { split_toggle(ui, chrome, !two_rows); } else {
             crate::widgets::check(ui, &mut canvas.snap.grid_on, tr("Grid"));
             { let r = crate::widgets::len(ui, [if crate::widgets::inches(ui) { 56.0 } else { 54.0 }, ui.spacing().interact_size.y], &mut canvas.snap.snap_mm, 0.01, 500.0, 0.1, 2, ""); ui.weak(crate::widgets::len_unit(ui)); r }.on_hover_text(tr("Grid size (also the snap step)"));
-            dropup(ui, "snap_menu", tr("Snap"), |ui| {
+            dropup(ui, "snap_menu", dropup_text(ui, tr("Snap")), |ui| {
                 ui.set_width(checks_width(ui, &[tr("To the grid"), tr("To shapes")]));
                 crate::widgets::check(ui, &mut canvas.snap.snap_on, tr("To the grid")).on_hover_text(tr("The pointer jumps to the grid; the grid size is the snap step"));
                 crate::widgets::check(ui, &mut canvas.snap.osnap_on, tr("To shapes")).on_hover_text(tr("The pointer jumps to the corners, midpoints, centres and crossings of shapes, and to the stock"));
@@ -69,9 +69,15 @@ pub fn tool_bar(
         // view toggles on the right (right-to-left, so listed in reverse)
         let h = ui.spacing().interact_size.y;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            guides_menu(ui, canvas);
-            crate::widgets::check(ui, &mut canvas.overlays.rapids, tr("Rapids"));
-            crate::widgets::check(ui, &mut canvas.overlays.toolpath, tr("Toolpaths"));
+            let sp = ui.spacing();
+            let needed = guides_w + tw(ui, tr("Rapids")) + tw(ui, tr("Toolpaths"))
+                + 2. * (sp.icon_width + sp.icon_spacing + sp.item_spacing.x);
+            let compact = ui.available_width() < needed;
+            let label = if ui.available_width() < guides_w { dropup_text(ui, "…") } else { guides };
+            guides_menu(ui, canvas, compact, label);
+            if !compact {
+                path_toggles(ui, canvas);
+            }
             if split && !two_rows {
                 crate::view3d::speed_box(ui, &mut chrome.v3, 64.0);
                 let w = ui.available_width().max(0.0);
@@ -99,26 +105,20 @@ pub fn tool_bar(
     }
 }
 
-/// The "Guides" drop-up in the bottom bar: a button with a painted arrow (a text arrow is a box in some fonts) whose panel opens upwards
-/// and stays open while the toggles are clicked.
-pub(super) fn dropup_size(ui: &Ui, label: &str) -> egui::Vec2 {
+fn dropup_text(ui: &Ui, label: &str) -> std::sync::Arc<egui::Galley> {
     let font = egui::TextStyle::Button.resolve(ui.style());
-    let w = ui
-        .painter()
+    ui.painter()
         .layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER)
-        .size()
-        .x;
-    egui::vec2(w + 36.0, ui.spacing().interact_size.y)
 }
 
-pub(super) fn guides_size(ui: &Ui) -> egui::Vec2 {
-    dropup_size(ui, tr("Guides"))
+fn dropup_width(text: &egui::Galley) -> f32 {
+    text.size().x + 36.0
 }
 
 /// Whether the bar under a 3D view (2D + 3D, or 3D preview) needs two rows: when one row would leave the timeline less than 300 pt.
 /// Both views ask what the 2D + 3D bar needs, the fuller of the two, so the bar has the same rows in both and switching views does not
 /// move it; on two rows the timeline is the bottom one in both.
-fn bar_two_rows(ui: &Ui) -> bool {
+fn bar_two_rows(ui: &Ui, guides_w: f32) -> bool {
     let sp = ui.spacing();
     let (gap, extra) = (
         sp.item_spacing.x,
@@ -133,23 +133,40 @@ fn bar_two_rows(ui: &Ui) -> bool {
         + tw(ui, tr("Grid"))
         + field
         + tw(ui, crate::widgets::len_unit(ui))
-        + dropup_size(ui, tr("Snap")).x
+        + dropup_width(&dropup_text(ui, tr("Snap")))
         + 3.0 * gap;
-    let right = guides_size(ui).x
-        + 2.0 * extra
-        + tw(ui, tr("Rapids"))
-        + tw(ui, tr("Toolpaths"))
-        + 64.0
-        + 4.0 * gap;
+    let right =
+        guides_w + 2.0 * extra + tw(ui, tr("Rapids")) + tw(ui, tr("Toolpaths")) + 64.0 + 4.0 * gap;
     ui.available_width() - left - right - 2.0 * gap < 300.0
 }
 
-pub(super) fn guides_menu(ui: &mut Ui, canvas: &mut crate::app::CanvasState) {
-    dropup(ui, "guides_menu", tr("Guides"), |ui| {
+fn path_toggles(ui: &mut Ui, canvas: &mut crate::app::CanvasState) {
+    crate::widgets::check(ui, &mut canvas.overlays.rapids, tr("Rapids"));
+    crate::widgets::check(ui, &mut canvas.overlays.toolpath, tr("Toolpaths"));
+}
+
+// Keep the canvas height stable when translations or a resized inspector leave little room.
+fn guides_menu(
+    ui: &mut Ui,
+    canvas: &mut crate::app::CanvasState,
+    compact: bool,
+    label: std::sync::Arc<egui::Galley>,
+) {
+    dropup(ui, "guides_menu", label, |ui| {
         ui.set_width(checks_width(
             ui,
-            &[tr("Rulers"), tr("Axes"), tr("Machine area")],
+            &[
+                tr("Rulers"),
+                tr("Axes"),
+                tr("Machine area"),
+                tr("Rapids"),
+                tr("Toolpaths"),
+            ],
         )); // a set width: a separator would otherwise stretch the menu across the screen
+        if compact {
+            path_toggles(ui, canvas);
+            ui.separator();
+        }
         crate::widgets::check(ui, &mut canvas.overlays.rulers, tr("Rulers")).on_hover_text(tr("Rulers in mm along the top and left of the drawing area; they mark the pointer and the selection"));
         crate::widgets::check(ui, &mut canvas.overlays.axes, tr("Axes")).on_hover_text(tr(
             "Graduated X and Y axes along the stock's lower and left edges",
@@ -168,17 +185,18 @@ fn checks_width(ui: &Ui, labels: &[&str]) -> f32 {
 }
 
 /// A button with a painted arrow whose panel opens upwards and stays open while its toggles are clicked.
-pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce(&mut Ui)) {
+fn dropup(
+    ui: &mut Ui,
+    name: &str,
+    galley: std::sync::Arc<egui::Galley>,
+    contents: impl FnOnce(&mut Ui),
+) {
     let id = ui.scope_id().with(name);
-    let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
     if std::env::var("PATIOCNC_DROPUP").is_ok_and(|v| v == name) {
-        open = true;
-    } // for screenshots
-    let font = egui::TextStyle::Button.resolve(ui.style());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
-    let size = dropup_size(ui, label);
+        egui::Popup::open_id(ui.ctx(), id);
+    }
+    let open = egui::Popup::is_id_open(ui.ctx(), id);
+    let size = egui::vec2(dropup_width(&galley), ui.spacing().interact_size.y);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let v = ui.style().interact_selectable(&resp, open);
     ui.painter().rect(
@@ -213,34 +231,16 @@ pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce
         col,
         egui::Stroke::NONE,
     ));
-    let mut open_now = open;
-    if resp.clicked() {
-        open_now = !open;
-    }
-    if open_now {
-        let area = egui::Area::new(id)
-            .order(egui::Order::Foreground)
-            .pivot(egui::Align2::RIGHT_BOTTOM)
-            .fixed_pos(rect.right_top() - egui::vec2(0.0, 4.0))
-            .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                    contents(ui);
-                });
-            });
-        let outside = ui.input(|i| i.pointer.any_click())
-            && !resp.clicked()
-            && ui
-                .input(|i| i.pointer.interact_pos())
-                .is_some_and(|p| !area.response.rect.contains(p));
-        if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            open_now = false;
-        }
-    }
-    if open_now != open {
-        ui.data_mut(|d| d.insert_temp(id, open_now));
-        ui.ctx().request_repaint();
-    }
+    egui::Popup::from_toggle_button_response(&resp)
+        .id(id)
+        .align(egui::emath::RectAlign::TOP_END)
+        .gap(4.)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .layout(egui::Layout::top_down(egui::Align::LEFT))
+        .show(|ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            contents(ui);
+        });
 }
 
 /// The `2D + 3D` toggle of `Operations` and, while it is on and `orientation` is set, the orientation of the split.
@@ -275,14 +275,16 @@ fn split_orientation(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
 mod bar_tests {
     use crate::app::{App, Step};
     use eframe::egui;
+    use patiocnc_core::i18n::tr;
 
     /// The texts of the bottom bars (the tool bar and the status bar) of a window `w` wide: none runs into another.
-    fn overlaps(step: Step, split: bool, w: f32) -> Vec<String> {
+    fn overlaps(step: Step, split: bool, w: f32, scale: f32) -> Vec<String> {
         let mut a = App::new(None);
         a.open(&format!(
             "{}/../tests/data/two_ops_toolchange.project.json",
             env!("CARGO_MANIFEST_DIR")
         ));
+        a.ui.theme.size = crate::theme::DEFAULT_FONT_SIZE * scale;
         a.ui.step = step;
         a.ui.ops_split = split;
         let ctx = egui::Context::default();
@@ -315,8 +317,45 @@ mod bar_tests {
             a.background_idle(),
             "{step:?} split={split} {w}px: background work started again while drawing"
         );
+        let out = out.unwrap();
+        // Inspect the original text bounds before intersecting with the clip.
+        // Clipping a whole control must fail just as a partial overlap does.
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h));
+        let visible = |label: &str| {
+            out.shapes.iter().any(|s| {
+                let egui::Shape::Text(t) = &s.shape else {
+                    return false;
+                };
+                let r = t.galley.rect.translate(t.pos.to_vec2());
+                t.galley.text() == label
+                    && r.top() > h - 160.
+                    && r.is_positive()
+                    && !t.galley.elided
+                    && screen.intersect(s.clip_rect).expand(1.).contains_rect(r)
+            })
+        };
+        let required = match step {
+            Step::Design => [tr("Grid"), tr("Snap")],
+            Step::Operations => [tr("Arrange"), tr("2D + 3D")],
+            Step::Export => [tr("Toolpaths"), tr("Rapids")],
+        };
+        for key in required {
+            assert!(
+                visible(key),
+                "{step:?} {w} {scale}: {key} clipped or missing"
+            );
+        }
+        if step != Step::Export {
+            assert!(
+                visible(tr("Guides")) || visible("…"),
+                "{step:?} {w} {scale}: Guides"
+            );
+            assert_eq!(visible(tr("Rapids")), visible(tr("Toolpaths")));
+            if w >= 1354. {
+                assert!(visible(tr("Rapids")));
+            }
+        }
         let texts: Vec<(String, egui::Rect)> = out
-            .unwrap()
             .shapes
             .into_iter()
             .filter_map(|s| match s.shape {
@@ -347,10 +386,10 @@ mod bar_tests {
     #[test]
     fn the_bottom_bars_fit_in_every_step() {
         let mut bad = vec![];
-        for w in [1354.0, 1920.0] {
+        for (w, scale) in [(680., 1.5), (960., 1.25), (1354., 1.), (1920., 1.)] {
             for step in patiocnc_core::workflow::STEPS {
                 for split in [false, true] {
-                    bad.extend(overlaps(step, split, w));
+                    bad.extend(overlaps(step, split, w, scale));
                 }
             }
         }

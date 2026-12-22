@@ -188,13 +188,21 @@ pub(super) fn tool_options_bar(ui: &mut Ui, app: &mut App) {
         }
     }
     if app.canvas.mode == Mode::Rect {
-        ui.label(tr("Corner radius"));
+        crate::widgets::check(
+            ui,
+            &mut app.canvas.shapes.rounded_rectangles,
+            tr("Rounded corners"),
+        );
+        if !app.canvas.shapes.rounded_rectangles {
+            return;
+        }
+        ui.label(tr("Radius"));
         ui.add_space(6.0);
         crate::widgets::len(
             ui,
             [56.0, 24.0],
             &mut app.canvas.shapes.rect_radius,
-            0.0,
+            0.01,
             500.0,
             0.1,
             2,

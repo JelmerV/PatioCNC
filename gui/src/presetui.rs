@@ -4,48 +4,85 @@
 use crate::app::App;
 use eframe::egui;
 use patiocnc_core::{i18n::tr, op_presets::Preset};
-pub fn panel(ui: &mut egui::Ui, app: &mut App) {
-    let mut apply = None;
-    let mut remove = None;
-    crate::widgets::menu_button(ui, tr("Preset"), |ui| {
+pub fn panel(ui: &mut egui::Ui, app: &mut App, label: &str) {
+    let picked = crate::widgets::menu_button(ui, label, |ui| {
         if app.ui.prefs.operation_presets.is_empty() {
-            ui.weak(tr("Right-click an operation header to save a preset."));
+            ui.weak(tr("Right-click an operation row to save a preset."));
         }
-        for (i, p) in app.ui.prefs.operation_presets.iter().enumerate() {
-            ui.push_id(i, |ui| {
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(!app.doc.selection().is_empty(), egui::Button::new(&p.name))
-                        .on_disabled_hover_text(tr("Select the shapes first"))
-                        .clicked()
-                    {
-                        apply = Some(p.clone());
-                        ui.close();
-                    }
-                    if ui
+        choices(ui, app, "", true)
+    });
+    picked.response.on_hover_text(tr(
+        "Add an operation to the selected shapes using a saved preset",
+    ));
+    if let Some(choice) = picked.inner.flatten() {
+        app.preset_choice(ui.ctx(), choice);
+    }
+}
+
+pub enum Choice {
+    Apply(usize),
+    Delete(usize),
+}
+
+pub fn choices(ui: &mut egui::Ui, app: &App, needle: &str, manage: bool) -> Option<Choice> {
+    let mut picked = None;
+    let mut first = true;
+    let available = !patiocnc_core::ids::positions(app.doc.data(), app.doc.selection()).is_empty();
+    for (i, p) in app.ui.prefs.operation_presets.iter().enumerate() {
+        if !p.name.to_lowercase().contains(needle) {
+            continue;
+        }
+        if first && !manage {
+            ui.strong(tr("Operation presets"));
+            first = false;
+        }
+        let why =
+            patiocnc_core::why::drill_selection(app.doc.data(), app.doc.selection(), p.params.kind);
+        ui.push_id(i, |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(
+                        available && why.is_none(),
+                        egui::Button::new(&p.name).truncate(),
+                    )
+                    .on_disabled_hover_text(why.map_or_else(|| tr("Select the shapes first"), tr))
+                    .clicked()
+                {
+                    picked = Some(Choice::Apply(i));
+                    ui.close();
+                }
+                if manage
+                    && ui
                         .small_button("×")
                         .on_hover_text(tr("Delete preset"))
                         .clicked()
-                    {
-                        remove = Some(i);
-                    }
-                });
+                {
+                    picked = Some(Choice::Delete(i));
+                }
             });
-        }
-    })
-    .response
-    .on_hover_text(tr("Operation presets"));
-    if let Some(i) = remove {
-        app.ui.prefs.operation_presets.remove(i);
+        });
     }
-    if let Some(p) = apply {
-        let sel = app.doc.selection().clone();
-        let r = patiocnc_core::commands::project::apply_preset(&mut app.doc, &p, &sel);
-        if let Some(id) = app.command(r).flatten() {
-            app.inspect_operation(ui.ctx(), id);
+    picked
+}
+
+impl App {
+    pub(crate) fn preset_choice(&mut self, ctx: &egui::Context, choice: Choice) {
+        let presets = &mut self.ui.prefs.operation_presets;
+        let preset = match choice {
+            Choice::Delete(i) => {
+                presets.remove(i);
+                return;
+            }
+            Choice::Apply(i) => &presets[i],
+        };
+        let sel = self.doc.selection().clone();
+        let r = patiocnc_core::commands::project::apply_preset(&mut self.doc, preset, &sel);
+        if let Some(id) = self.command(r).flatten() {
+            self.inspect_operation(ctx, id);
         }
     }
 }
+
 pub fn save_menu(
     ui: &mut egui::Ui,
     op: &patiocnc_core::model::Operation,

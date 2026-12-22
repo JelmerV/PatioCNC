@@ -1167,7 +1167,13 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
                 }
             )
         });
-        if let (Some(i), true, false) = (tab, now <= stamp + 2, inside) {
+        // Child menus and combo boxes have their own foreground layer.
+        // Leave focus there until the popup has finished handling the key.
+        if let (Some(i), true, false) = (
+            tab,
+            now <= stamp + 2 && !crate::widgets::any_popup_open(ctx),
+            inside,
+        ) {
             if let egui::Event::Key { modifiers, .. } = raw.events.remove(i) {
                 ctx.memory_mut(|m| m.request_focus(start));
                 ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TAB_PENDING), modifiers.shift));
@@ -1175,7 +1181,7 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
             }
         }
     }
-    // Tab with nothing focused and no dialog open does nothing: it must not start a walk through the menu, toolbars and panels
+    // Enter the navigator directly, skipping the header and toolbars.
     let (dialog, dynin) = ctx.data(|d| {
         (
             d.get_temp::<(u64, egui::Id, bool)>(egui::Id::unique(OPEN_DIALOG))
@@ -1184,16 +1190,7 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
                 .is_some_and(|st| now <= st + 2),
         )
     });
-    if !dialog && !dynin && ctx.memory(|m| m.focused()).is_none() {
-        raw.events.retain(|e| {
-            !matches!(
-                e,
-                egui::Event::Key {
-                    key: egui::Key::Tab,
-                    ..
-                }
-            )
-        });
+    if !dialog && !dynin && crate::frame::enter_navigator(ctx, raw) {
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TAB_THIS_FRAME), false));
     }
     if let Some(shift) = ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(TAB_PENDING))) {
@@ -1223,6 +1220,18 @@ pub fn allow_tab(ctx: &egui::Context, r: Rect) {
         d.insert_temp(egui::Id::unique(TAB_REGIONS), v);
     });
 }
+/// Frontmost dialog from the last pass, before this pass clears the layer list.
+/// A floating side panel has its own Escape handling.
+pub fn top_dialog(ctx: &egui::Context) -> Option<egui::Id> {
+    let dialogs = ctx.data(|d| d.get_temp::<Vec<egui::LayerId>>(egui::Id::unique(TAB_DIALOGS)))?;
+    ctx.memory(|m| {
+        m.layer_ids()
+            .filter(|l| l.id != crate::frame::overlay_id() && dialogs.contains(l))
+            .last()
+            .map(|l| l.id)
+    })
+}
+
 pub fn tab_regions_reset(ctx: &egui::Context) {
     ctx.data_mut(|d| {
         d.insert_temp(egui::Id::unique(TAB_REGIONS), Vec::<Rect>::new());

@@ -4,7 +4,7 @@
 #   scripts/shot.sh [options] [project.json]
 #
 #   -o FILE     where to write the picture (default shot.png)
-#   -w WxH      window size (default 1920x985; the smallest the app allows is about 1354x640)
+#   -w WxH      window size (default 1920x985, minimum 680x360)
 #   -t THEME    light or dark (default light)
 #   -c X,Y,W,H  keep only this part of the screen (default: the whole window)
 #   -s SECONDS  how long to wait before the picture (default 10; toolpath checks need up to 60)

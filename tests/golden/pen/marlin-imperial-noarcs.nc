@@ -4,7 +4,7 @@
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
-; Tools:                  Fine pen 0.5 mm. No tool change.
+; Tools:                  T1 Fine pen 0.5 mm. No tool change.
 ; Pauses:                 The program stops 1 time with the spindle off: 'TEST 1 done in the air
 ; . Put paper under the pen, set Z 0 on it . Resume'. Resume it when you
 ; are ready; the spindle starts again by itself.

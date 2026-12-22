@@ -339,8 +339,8 @@ pub struct ToolPlan {
     /// Curve shapes the plan removes because a polyline it makes took them in (Clean up joining a curve to a polyline;
     /// native curves CV4b): named after the step as curves that became polylines.
     pub to_polyline: Vec<ObjectId>,
-    /// Native shapes removed only because they were replaced by multiple native results (e.g. a native circle offset
-    /// into multiple concentric circles): not converted to polylines.
+    /// Native shapes removed only because native results replaced them (e.g. a circle offset into concentric circles): not
+    /// converted to polylines.
     pub kept_native: Vec<ObjectId>,
 }
 

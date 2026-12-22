@@ -655,6 +655,9 @@ pub fn add_operation_changes(
     sel: &Selection,
     kind: OpKind,
 ) -> Option<(Vec<Change>, OperationId, Vec<OperationId>)> {
+    if crate::why::drill_selection(d, sel, kind).is_some() {
+        return None;
+    }
     if kind == OpKind::Inlay {
         return None;
     }

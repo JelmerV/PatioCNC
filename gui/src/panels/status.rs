@@ -358,7 +358,16 @@ fn time_label(ui: &mut Ui, app: &App, slow: bool) -> bool {
     ]
     .join("\n");
     // the figures of a toolpath that is out of date are drawn faint
-    let mut text = egui::RichText::new(tr_f("Estimated time {t}", &[("t", &fmt_time(tm))]));
+    let duration = fmt_time(tm);
+    let full = tr_f("Estimated time {t}", &[("t", &duration)]);
+    let tip = format!("{full}\n{tip}");
+    let mut text = egui::RichText::new(
+        if text_w(ui, full.clone(), TextStyle::Body) <= ui.available_width() {
+            full
+        } else {
+            duration
+        },
+    );
     if slow || app.gen_deferred() {
         text = text.color(ui.visuals().weak_text_color());
     }

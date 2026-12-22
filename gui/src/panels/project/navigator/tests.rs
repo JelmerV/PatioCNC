@@ -5,6 +5,7 @@ struct List {
     app: App,
     ctx: egui::Context,
     time: f64,
+    size: egui::Vec2,
 }
 
 impl List {
@@ -29,21 +30,26 @@ impl List {
             app,
             ctx: crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE),
             time: 0.,
+            size: egui::vec2(1354., 640.),
         };
         list.settle();
         list
     }
     fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
         self.time += 0.1;
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1354., 640.))),
+        let mut input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
             time: Some(self.time),
             events: std::iter::once(Event::ModifiersChanged(modifiers))
                 .chain(events)
                 .collect(),
             ..Default::default()
         };
-        let _ = crate::headless::run_ui(&self.ctx, input, |ui| self.app.ui_frame(ui));
+        crate::csd::tab_hook(&self.ctx, &mut input);
+        let _ = crate::headless::run_ui(&self.ctx, input, |ui| {
+            self.app.ui_frame(ui);
+            crate::csd::focus_ring(&self.ctx);
+        });
     }
     fn settle(&mut self) {
         for _ in 0..4 {
@@ -56,7 +62,9 @@ impl List {
             .unwrap()
     }
     fn click(&mut self, index: usize, modifiers: Modifiers) {
-        let pos = self.rows().0[index].1.center();
+        self.click_at(self.rows().0[index].1.center(), modifiers);
+    }
+    fn click_at(&mut self, pos: Pos2, modifiers: Modifiers) {
         self.frame(vec![Event::PointerMoved(pos)], modifiers);
         for pressed in [true, false] {
             self.frame(
@@ -74,15 +82,26 @@ impl List {
 }
 
 #[test]
-fn ten_operation_job_keeps_eight_whole_rows_visible_with_the_inspector_open() {
+fn ten_operation_job_keeps_nine_whole_rows_visible_with_the_inspector_open() {
     let mut list = List::new();
     list.click(1, Modifiers::NONE);
     assert_eq!(list.app.doc.data().act, Some(list.app.doc.data().ops[1].id));
     assert!(list.app.ui.panel_visible(crate::frame::Side::Right));
     let (rows, clip) = list.rows();
     assert_eq!(rows.len(), 10);
+    let depth = crate::fields::row::drawn_at(egui::Id::unique(
+        patiocnc_core::opkind::Setting::Depth.name(),
+    ));
+    let (field, _) = list
+        .ctx
+        .data(|d| d.get_temp::<(Rect, Option<Rect>)>(depth))
+        .expect("Depth field");
     assert!(
-        rows.iter().filter(|(_, r)| clip.contains_rect(*r)).count() >= 8,
+        field.left() >= list.size.x - crate::RIGHT_W && field.bottom() < clip.bottom(),
+        "{field:?}"
+    );
+    assert!(
+        rows.iter().filter(|(_, r)| clip.contains_rect(*r)).count() >= 9,
         "{clip:?} {rows:?}"
     );
     list.click(2, Modifiers::CTRL);
@@ -92,6 +111,33 @@ fn ten_operation_job_keeps_eight_whole_rows_visible_with_the_inspector_open() {
     list.click(2, Modifiers::NONE);
     assert_eq!(list.app.doc.data().act, None);
     assert!(list.app.ui.op_sel.is_empty());
+}
+
+#[test]
+fn alt_arrows_wait_for_enter_when_focus_moves_to_another_operation() {
+    let mut list = List::new();
+    list.click(1, Modifiers::NONE);
+    let ids: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+    let row = list
+        .ctx
+        .data(|d| d.get_temp::<egui::Id>(egui::Id::unique(("test_op_row", ids[2]))))
+        .unwrap();
+    list.ctx.memory_mut(|m| m.request_focus(row));
+    list.settle();
+    let history = list.app.doc.history().undo_len();
+    for key in [Key::ArrowDown, Key::ArrowUp] {
+        list.key(key, Modifiers::ALT);
+        assert_eq!(list.app.doc.data().act, Some(ids[1]));
+        assert_eq!(list.app.doc.history().undo_len(), history);
+        list.key(Key::Tab, Modifiers::NONE); // the row's eye
+    }
+    list.key(Key::Tab, Modifiers::SHIFT);
+    list.key(Key::Tab, Modifiers::SHIFT);
+    assert_eq!(list.focus().id, row);
+    list.key(Key::Enter, Modifiers::NONE);
+    assert_eq!(list.app.doc.data().act, Some(ids[2]));
+    list.key(Key::ArrowDown, Modifiers::ALT);
+    assert_eq!(list.app.doc.data().ops[3].id, ids[2]);
 }
 
 #[test]
@@ -178,6 +224,38 @@ fn switching_rows_ends_manual_tabs() {
     assert!(list.app.canvas.tab_edit.is_some());
     list.click(2, Modifiers::NONE);
     assert_eq!(list.app.canvas.tab_edit, None);
+}
+
+#[test]
+fn dropping_outside_the_list_never_changes_machine_order() {
+    let mut list = List::new();
+    let (rows, clip) = list.rows();
+    let from = rows[1].1.left_center() + egui::vec2(crate::theme::button::SMALL / 2., 0.);
+    let before = list.app.doc.data().clone();
+    let steps = list.app.doc.history().undo_len();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    for to in [
+        egui::pos2(from.x, 80.),
+        clip.center_bottom() + egui::vec2(0., 8.),
+        clip.left_center() - egui::vec2(5., 0.),
+        clip.right_center() + egui::vec2(5., 0.),
+    ] {
+        list.frame(vec![Event::PointerMoved(from)], Modifiers::NONE);
+        list.frame(vec![button(from, true)], Modifiers::NONE);
+        list.frame(vec![Event::PointerMoved(to)], Modifiers::NONE);
+        assert!(crate::opdrag::active(&list.ctx));
+        list.frame(vec![button(to, false)], Modifiers::NONE);
+        list.settle();
+        assert!(!crate::opdrag::active(&list.ctx));
+        assert_eq!(*list.app.doc.data(), before);
+        assert_eq!(list.app.doc.history().undo_len(), steps);
+        assert!(!list.app.doc.dirty());
+    }
 }
 
 #[test]
@@ -312,14 +390,10 @@ fn restored_and_scene_folds_reach_the_inspector_sections_and_are_saved_again() {
     assert_eq!(list.app.capture_workspace().collapsed, vec![id]);
 }
 
-#[test]
-fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu() {
-    let mut list = List::new();
-    let ids: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
-    let shapes = list.app.doc.data().loops.clone();
-    let key = |list: &mut List, key: Key, modifiers: Modifiers| {
+impl List {
+    fn key(&mut self, key: Key, modifiers: Modifiers) {
         for pressed in [true, false] {
-            list.frame(
+            self.frame(
                 vec![Event::Key {
                     key,
                     physical_key: None,
@@ -330,8 +404,111 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
                 modifiers,
             );
         }
-        list.frame(vec![], Modifiers::NONE);
-    };
+        self.frame(vec![], Modifiers::NONE);
+    }
+    fn focus(&self) -> egui::Response {
+        let id = self.ctx.memory(|m| m.focused()).expect("keyboard focus");
+        self.ctx.read_response(id).unwrap()
+    }
+}
+
+#[test]
+fn help_opens_from_a_focused_row_and_closes_before_the_navigator() {
+    for width in [680., 1354.] {
+        let mut list = List::new();
+        list.size.x = width;
+        list.settle();
+        for _ in 0..6 {
+            list.key(Key::Tab, Modifiers::NONE);
+        }
+        let row = list.focus().id;
+        assert!(list
+            .focus()
+            .interact_rect
+            .contains(list.rows().0[0].1.center()));
+        list.key(Key::R, Modifiers::NONE);
+        assert_eq!(list.app.ui.step, Step::Operations);
+        list.key(Key::F1, Modifiers::NONE);
+        assert!(list.app.ui.win.shortcuts);
+        list.key(Key::Escape, Modifiers::NONE);
+        assert!(!list.app.ui.win.shortcuts);
+        assert!(list.app.ui.panel_visible(crate::frame::Side::Left));
+        assert_eq!(list.focus().id, row);
+    }
+}
+
+#[test]
+fn minimum_window_keeps_keyboard_rows_visible_at_large_text() {
+    let mut list = List::new();
+    list.size = egui::vec2(680., 360.);
+    list.ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE * 1.5);
+    list.settle();
+    for _ in 0..6 {
+        list.key(Key::Tab, Modifiers::NONE);
+    }
+    for i in 0..list.app.doc.data().ops.len() {
+        if i > 0 {
+            list.key(Key::Tab, Modifiers::NONE); // eye
+            list.key(Key::Tab, Modifiers::NONE);
+        }
+        list.settle();
+        let (rows, clip) = list.rows();
+        let r = rows[i].1;
+        assert!(clip.contains_rect(r), "row {i}: {r:?}, clip {clip:?}");
+        assert!(list.focus().interact_rect.contains(r.center()));
+    }
+    list.key(Key::Enter, Modifiers::NONE);
+    assert_eq!(list.app.doc.data().act, Some(list.app.doc.data().ops[9].id));
+}
+
+#[test]
+fn floating_navigator_menu_owns_tab_until_escape_or_duplicate() {
+    for width in [680., 960.] {
+        let mut list = List::new();
+        list.click(1, Modifiers::NONE);
+        list.size.x = width;
+        list.settle();
+        let selection = list.app.doc.selection().clone();
+        let active = list.app.doc.data().act;
+        let tab = |list: &mut List| list.key(Key::Tab, Modifiers::NONE);
+        tab(&mut list);
+        let menu = list
+            .ctx
+            .data(|d| d.get_temp::<egui::Id>(egui::Id::unique("test_operation_menu")))
+            .unwrap();
+        for _ in 0..3 {
+            tab(&mut list);
+        }
+        assert_eq!(list.focus().id, menu);
+        for finish in [Key::Escape, Key::Enter] {
+            list.key(Key::Enter, Modifiers::NONE);
+            for _ in 0..3 {
+                tab(&mut list);
+                assert_eq!(list.focus().layer_id.order, egui::Order::Foreground);
+            }
+            assert_eq!(
+                Some(list.focus().id),
+                list.ctx
+                    .data(|d| d.get_temp(egui::Id::unique("test_operation_duplicate")))
+            );
+            list.key(finish, Modifiers::NONE);
+            assert!(!crate::widgets::any_popup_open(&list.ctx));
+            if finish == Key::Escape {
+                assert_eq!(list.focus().id, menu);
+                assert_eq!(list.app.doc.selection(), &selection);
+                assert_eq!(list.app.doc.data().act, active);
+            }
+        }
+        assert_eq!(list.app.doc.data().ops.len(), 11);
+    }
+}
+
+#[test]
+fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu() {
+    let mut list = List::new();
+    let ids: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+    let shapes = list.app.doc.data().loops.clone();
+    let key = List::key;
     let id_of = |list: &List, name: egui::Id| {
         list.ctx
             .data(|d| d.get_temp::<egui::Id>(name))
@@ -354,10 +531,14 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
         }
         panic!("Tab never reached {target:?}");
     };
-    // start in the navigator: the first row has focus, nothing is open yet
+    // Start on the canvas, with no keyboard focus and the navigator hidden.
+    list.app.ui.show_left = false;
+    list.settle();
+    assert_eq!(focused(&list), None);
+    key(&mut list, Key::Tab, Modifiers::NONE);
+    assert!(list.app.ui.show_left);
     let row0 = id_of(&list, egui::Id::unique(("test_op_row", ids[0])));
-    list.ctx.memory_mut(|m| m.request_focus(row0));
-    list.frame(vec![], Modifiers::NONE);
+    tab_to(&mut list, row0, false);
     let row1 = id_of(&list, egui::Id::unique(("test_op_row", ids[1])));
     tab_to(&mut list, row1, false);
     key(&mut list, Key::Enter, Modifiers::NONE);
@@ -366,6 +547,18 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
     // Tab inside it), open it and pick Duplicate, still by keyboard
     let menu = id_of(&list, egui::Id::unique("test_operation_menu"));
     tab_to(&mut list, menu, true);
+    key(&mut list, Key::Enter, Modifiers::NONE);
+    assert!(crate::widgets::any_popup_open(&list.ctx));
+    let selected = list.app.doc.selection().clone();
+    assert!(!selected.is_empty());
+    let duplicate = id_of(&list, egui::Id::unique("test_operation_duplicate"));
+    tab_to(&mut list, duplicate, false);
+    key(&mut list, Key::Escape, Modifiers::NONE);
+    assert_eq!(list.app.doc.selection(), &selected);
+    assert_eq!(list.app.ui.op_sel, [ids[1]].into_iter().collect());
+    assert!(!crate::widgets::any_popup_open(&list.ctx));
+    assert_eq!(list.app.doc.data().act, Some(ids[1]));
+    tab_to(&mut list, menu, false);
     key(&mut list, Key::Enter, Modifiers::NONE);
     let duplicate = id_of(&list, egui::Id::unique("test_operation_duplicate"));
     tab_to(&mut list, duplicate, false);
@@ -378,4 +571,59 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
         assert_eq!(now.pts, was.pts);
         assert_eq!(now.uses_operation(copy), was.uses_operation(ids[1]));
     }
+}
+
+#[test]
+fn export_reserves_time_and_edit_space_before_truncating_the_name() {
+    let mut list = List::new();
+    list.app.edit(None, |d| {
+        d.ops[0].name = "Recess for the top mounting plate before the finishing pass".into();
+    });
+    list.app.regenerate();
+    list.click(0, Modifiers::NONE);
+    list.click(1, Modifiers::CTRL);
+    assert_eq!(list.app.ui.op_sel.len(), 2);
+    let id = list.app.doc.data().ops[0].id;
+    list.app.ui.step = Step::Export;
+    list.settle();
+    let (name, time, edit) = list
+        .ctx
+        .data(|d| d.get_temp::<(Rect, Rect, Rect)>(egui::Id::unique(("test_export_edit", id))))
+        .expect("export row with timing");
+    assert!(
+        name.width() > 0. && name.right() < time.left(),
+        "{name:?} {time:?}"
+    );
+    assert!(
+        time.width() > 0. && time.right() < edit.left(),
+        "{time:?} {edit:?}"
+    );
+    assert!(edit.right() <= list.size.x);
+    list.click_at(edit.center(), Modifiers::NONE);
+    assert_eq!(list.app.ui.step, Step::Operations);
+    assert_eq!(list.app.doc.data().act, Some(id));
+    assert_eq!(list.app.ui.op_sel, [id].into_iter().collect());
+}
+
+#[test]
+fn export_edit_replaces_multi_selection_and_reveals_the_hidden_inspector() {
+    let mut list = List::new();
+    list.click(0, Modifiers::NONE);
+    list.click(1, Modifiers::CTRL);
+    assert_eq!(list.app.ui.op_sel.len(), 2);
+    list.app.ui.step = Step::Export;
+    list.app.ui.show_right = false;
+    let history = list.app.doc.history().undo_len();
+    let id = list.app.doc.data().ops[0].id;
+    let action = crate::panels::ExportOps {
+        edit: Some(id),
+        ..Default::default()
+    };
+    list.app.apply_export_ops(&list.ctx, &action);
+    list.settle();
+    assert_eq!(list.app.ui.step, Step::Operations);
+    assert!(list.app.ui.panel_visible(crate::frame::Side::Right));
+    assert_eq!(list.app.doc.data().act, Some(id));
+    assert_eq!(list.app.ui.op_sel, [id].into_iter().collect());
+    assert_eq!(list.app.doc.history().undo_len(), history);
 }

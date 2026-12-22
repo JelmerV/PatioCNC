@@ -1,6 +1,7 @@
 //! The operation navigator reads a snapshot and applies one row gesture after layout.
 use super::*;
 use crate::app::fmt_time;
+use crate::csd::ShowFollowing;
 use crate::icons::Icon;
 use crate::panels::{clean, operation_name, opstate};
 use crate::theme::{self, button, space};
@@ -112,16 +113,10 @@ impl App {
                     let time = timing
                         .as_ref()
                         .and_then(|t| t.ops.get(i))
-                        .map(|t| fmt_time(t.total()));
+                        .map(|t| t.total());
                     let (rect, gesture) = ui
                         .push_id(op.id, |ui| {
-                            self.operation_row(
-                                ui,
-                                i,
-                                states[i],
-                                time.as_deref().unwrap_or("…"),
-                                linked.contains(&op.id),
-                            )
+                            self.operation_row(ui, i, states[i], time, linked.contains(&op.id))
                         })
                         .inner;
                     rows.push((op.id, rect));
@@ -195,7 +190,15 @@ impl App {
             return;
         };
         let id = d.ops[index].id;
-        let menu = crate::widgets::menu_button(ui, "…", |ui| self.row_menu(ui, index));
+        let menu = crate::widgets::menu_button(ui, "…", |ui| {
+            let trap = crate::csd::card_begin(ui, "row_commands");
+            let action = self.row_menu(ui, index);
+            crate::csd::card_end(ui, trap);
+            action
+        });
+        if menu.inner.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            menu.response.request_focus();
+        }
         #[cfg(test)]
         ui.data_mut(|data| {
             data.insert_temp(egui::Id::unique("test_operation_menu"), menu.response.id)
@@ -281,14 +284,12 @@ impl App {
         ui: &mut Ui,
         i: usize,
         state: OpState,
-        time: &str,
+        minutes: Option<f64>,
         linked: bool,
     ) -> (Rect, Option<Gesture>) {
         let d = self.doc.data();
         let o = &d.ops[i];
         let id = o.id;
-        let body = TextStyle::Body.resolve(ui.style());
-        let small = TextStyle::Small.resolve(ui.style());
         let h1 = ui.text_style_height(&TextStyle::Body);
         let h2 = ui.text_style_height(&TextStyle::Small);
         let h = (h1 + h2 + space::XS).max(button::LARGE);
@@ -349,10 +350,31 @@ impl App {
         let mut action = None;
         ui.scope_builder(egui::UiBuilder::new().max_rect(eye), |ui| {
             let tip = if hidden {tr("Hidden in the 3D preview only: it is still exported. Click to show it (Alt-click: show only this one)")} else {tr("Shown in the 3D preview. Click to hide it (Alt-click: show only this one)")};
-            if crate::icons::row_toggle_button(ui,if hidden {Icon::EyeOff} else {Icon::Eye},false,false,tip).clicked(){
+            let toggle = crate::icons::row_toggle_button(
+                ui, if hidden { Icon::EyeOff } else { Icon::Eye }, false, false, tip,
+            );
+            if toggle.clicked() {
                 action = Some(Gesture::Eye(ui.input(|x| x.modifiers.alt)));
             }
+            // Floating panels render after shortcuts, so remember which operation
+            // owns the focused widget and check its ID when consuming a key.
+            for widget in [&response, &toggle] {
+                if widget.has_focus() {
+                    ui.data_mut(|d| d.insert_temp(egui::Id::unique("focused_operation"), (widget.id, id)));
+                }
+            }
         });
+        #[cfg(test)]
+        ui.data_mut(|data| data.insert_temp(egui::Id::unique(("test_op_row", id)), response.id));
+        // Keep every slot, grip and Tab stop for scrolling and drag-and-drop.
+        // Clipped rows need no text layout, cutter lookup or depth calculation.
+        if !ui.is_rect_visible(r) && !response.clicked() && !response.context_menu_opened() {
+            return (r, action);
+        }
+        let body = TextStyle::Body.resolve(ui.style());
+        let small = TextStyle::Small.resolve(ui.style());
+        let time = minutes.map(fmt_time);
+        let time = time.as_deref().unwrap_or("…");
         let title = format!("{}. {}", i + 1, operation_name(o));
         let ink = if hidden && self.ui.shows_3d() {
             ui.visuals().weak_text_color()
@@ -440,8 +462,6 @@ impl App {
             tr("Show the settings")
         };
         let response = response.on_hover_text(format!("{details}\n\n{toggle} · {help}"));
-        #[cfg(test)]
-        ui.data_mut(|data| data.insert_temp(egui::Id::unique(("test_op_row", id)), response.id));
         crate::widgets::context_menu(&response, |ui| {
             if let Some(a) = self.row_menu(ui, i) {
                 action = Some(a);

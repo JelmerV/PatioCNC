@@ -62,6 +62,14 @@ pub static FORMATS: &[Importer] = &[
         decode: |b, o| crate::dxf::import_with(&b, o.keep_curves).map(Artifact::Drawing),
     },
     Importer {
+        id: "pdf",
+        kind: Kind::Drawing,
+        extensions: &["pdf"],
+        filter: Some(n_("PDF drawing")),
+        probe: None,
+        decode: |b, _| pdf::import(b).map(Artifact::Drawing),
+    },
+    Importer {
         id: "bitmap",
         kind: Kind::Bitmap,
         extensions: &["png", "jpg", "jpeg", "bmp"],
@@ -212,6 +220,7 @@ pub fn read(path: &str) -> Result<Vec<u8>, String> {
 }
 
 pub mod passes;
+mod pdf;
 
 /// Unzip gzip-compressed SVG (`.svgz`, or any SVG that starts with the gzip header) under the same limit as a plain
 /// file: usvg would otherwise unzip it with no bound. Other bytes pass through.

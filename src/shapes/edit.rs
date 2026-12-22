@@ -3,14 +3,13 @@
 use crate::ids::ObjectId;
 use crate::model::native::affine;
 use crate::selection::Selection;
-use std::f64::consts::PI;
 
 use crate::model::*;
 
-use super::construct::{is_circle, new_point, rounded_rect};
+use super::construct::{new_point, rounded_rect};
 use super::ops::{tab_anchor, GroupCopies};
-use super::query::{bbox, bbox_many, corner_at, fraction_at, point_at_fraction, points, pts_mm};
-use super::{to_i, CURVE_EDIT_TOL_MM, S};
+use super::query::{bbox, bbox_many, fraction_at, point_at_fraction, points};
+use super::{to_i, S};
 
 /// Move a shape by `dx`, `dy` (mm); a native one (CV2a) by its contour.
 pub fn translate(l: &mut LoopData, dx: f64, dy: f64) {
@@ -29,115 +28,6 @@ pub fn translate(l: &mut LoopData, dx: f64, dy: f64) {
 pub enum CornerKind {
     Fillet,
     Chamfer,
-}
-
-/// Rounds (fillet, `size` = radius) or bevels (chamfer, `size` = distance along each edge) every sharp corner.
-/// A corner too tight for the size gets the largest one that fits. Returns the new shape, the number of
-/// corners done and how many of them had to be made smaller; `None` when there is no corner.
-pub fn round_corners(
-    l: &LoopData,
-    kind: CornerKind,
-    size: f64,
-) -> Option<(LoopData, usize, usize)> {
-    round_corners_at(l, kind, size, None)
-}
-
-/// Like `round_corners`, but only the corners at the listed point numbers (`None` = all of them).
-pub fn round_corners_at(
-    l: &LoopData,
-    kind: CornerKind,
-    size: f64,
-    only: Option<&std::collections::BTreeSet<usize>>,
-) -> Option<(LoopData, usize, usize)> {
-    if l.el.is_some() || is_circle(l) || size <= 1e-6 {
-        return None;
-    }
-    let native = l.is_native();
-    let closed = l.closed();
-    let p = pts_mm(l);
-    let n = p.len();
-    let chosen = |i: usize| only.is_none_or(|s| s.contains(&i));
-    let sharp: Vec<bool> = (0..n)
-        .map(|i| chosen(i) && corner_at(&p, i, closed).is_some())
-        .collect();
-    let (mut done, mut limited) = (0, 0);
-    let mut out: Vec<[f64; 2]> = Vec::new();
-    for i in 0..n {
-        let Some((phi, ua, ub, da, db)) = corner_at(&p, i, closed).filter(|_| chosen(i)) else {
-            out.push(p[i]);
-            continue;
-        };
-        // a neighbour that is a corner too may use half of the shared edge, the other half is its own
-        let (ia, ib) = ((i + n - 1) % n, (i + 1) % n);
-        let (la, lb) = (
-            da * if sharp[ia] { 0.5 } else { 1.0 },
-            db * if sharp[ib] { 0.5 } else { 1.0 },
-        );
-        let want = if kind == CornerKind::Fillet {
-            size / (phi / 2.0).tan()
-        } else {
-            size
-        };
-        let t = want.min(la).min(lb);
-        if t < 1e-4 {
-            out.push(p[i]);
-            continue;
-        }
-        if t < want - 1e-9 {
-            limited += 1;
-        }
-        done += 1;
-        let v = p[i];
-        let (t1, t2) = (
-            [v[0] + ua[0] * t, v[1] + ua[1] * t],
-            [v[0] + ub[0] * t, v[1] + ub[1] * t],
-        );
-        if kind == CornerKind::Chamfer {
-            out.push(t1);
-            out.push(t2);
-            continue;
-        }
-        let r = t * (phi / 2.0).tan();
-        let bis = [ua[0] + ub[0], ua[1] + ub[1]];
-        let bl = bis[0].hypot(bis[1]);
-        let k = r / (phi / 2.0).sin() / bl;
-        let c = [v[0] + bis[0] * k, v[1] + bis[1] * k];
-        let (s0, e0) = ([t1[0] - c[0], t1[1] - c[1]], [t2[0] - c[0], t2[1] - c[1]]);
-        let sweep = PI - phi;
-        let dir = if s0[0] * e0[1] - s0[1] * e0[0] >= 0.0 {
-            1.0
-        } else {
-            -1.0
-        };
-        // a curved shape's fillet is as fine as its other edits (CV4a); a polyline's keeps the 0.02 mm it always had
-        let (tol, most) = if native {
-            (CURVE_EDIT_TOL_MM, 1024)
-        } else {
-            (0.02, 64)
-        };
-        let step = if r > tol {
-            2.0 * (1.0 - tol / r).acos()
-        } else {
-            sweep
-        };
-        let steps = ((sweep / step.max(1e-3)).ceil() as usize).clamp(2, most);
-        for j in 0..=steps {
-            let a = dir * sweep * j as f64 / steps as f64;
-            let (sn, cs) = a.sin_cos();
-            out.push([
-                c[0] + s0[0] * cs - s0[1] * sn,
-                c[1] + s0[0] * sn + s0[1] * cs,
-            ]);
-        }
-    }
-    if done == 0 {
-        return None;
-    }
-    let mut res = l.clone();
-    res.drop_native();
-    res.pts = out.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
-    res.rc = None;
-    Some((res, done, limited))
 }
 
 /// Rotate about a point (mm), counter-clockwise in degrees. A rotated rectangle or ellipse is no longer
@@ -295,6 +185,7 @@ pub fn fit_to_bbox(ls: &mut [&mut LoopData], old: [f64; 4], new: [f64; 4]) {
 pub fn make_polygon(l: &mut LoopData) {
     // a point edit makes a polyline of a native shape too (CV2a): its current points stay, its contour goes
     l.drop_native();
+    l.fillet = None;
     l.rc = None;
     l.cr = None;
     l.el = None;
@@ -918,10 +809,8 @@ mod offset_tests {
         );
         let g = offset_loop(&r, 2.0);
         assert_eq!(g.len(), 1);
-        assert_eq!(
-            g[0].first_operation(),
-            crate::ids::OperationId::from_wire(3)
-        );
+        assert!(g[0].ops.is_empty());
+        assert_eq!(r.first_operation(), crate::ids::OperationId::from_wire(3));
         let b = bbox(&g[0]).unwrap();
         assert!(
             (b[0] + 2.0).abs() < 0.02

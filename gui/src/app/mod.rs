@@ -490,7 +490,7 @@ mod offset_tests {
     }
 
     #[test]
-    fn replacing_keeps_indices_and_leaves_vanishing_shapes_alone() {
+    fn offsets_get_fresh_ids_and_leave_vanishing_shapes_alone() {
         let mut a = app_with_shapes();
         let (id0, id1) = (a.doc.data().loops[0].id, a.doc.data().loops[1].id);
         a.doc.set_selection([id0, id1].into_iter().collect());
@@ -499,15 +499,22 @@ mod offset_tests {
         assert!(note.contains("too small"), "{note}");
         assert_eq!(a.doc.data().loops.len(), 3);
         assert!(a.doc.data().loops[0].rc.is_some(), "untouched original");
-        // shrink the rectangle by 1: replaced in place with the same id
+        // Shrinking by 1 succeeds. Only the new, unassigned shape is selected.
         a.doc.set_selection([id0].into_iter().collect());
         assert!(a.offset_selection(-1.0, false).is_none());
-        let b = shapes::bbox(&a.doc.data().loops[0]).unwrap();
+        let loops = &a.doc.data().loops;
+        assert_eq!(loops.len(), 3);
+        assert!(loops.iter().all(|l| l.id != id0));
+        assert_eq!(a.doc.selection().len(), 1);
+        let result = loops
+            .iter()
+            .find(|l| a.doc.selection().contains(&l.id))
+            .unwrap();
+        assert!(result.ops.is_empty());
+        let b = shapes::bbox(result).unwrap();
         assert!((b[0] - 1.0).abs() < 0.02 && (b[2] - 19.0).abs() < 0.02);
-        assert_eq!(
-            a.doc.selection().iter().copied().collect::<Vec<_>>(),
-            vec![id0]
-        );
+        a.do_undo();
+        assert_eq!(a.doc.data().loops[0].id, id0);
     }
 }
 

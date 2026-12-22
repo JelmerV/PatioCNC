@@ -100,10 +100,14 @@ pub fn row(ui: &mut egui::Ui, d: &ProjectData, sel: &Selection) -> Outcome {
                 out.add = true;
                 ui.close();
             }
-            for (id, name, count, _) in &entries {
+            for ((id, name, count, _), op) in entries.iter().zip(&d.ops) {
+                let why = patiocnc_core::why::drill_selection(d, sel, op.p.kind);
                 if ui
-                    .add_enabled(*count < total, egui::Button::new(name))
-                    .on_disabled_hover_text(tr("Every selected shape already uses this operation"))
+                    .add_enabled(why.is_none() && *count < total, egui::Button::new(name))
+                    .on_disabled_hover_text(why.map_or_else(
+                        || tr("Every selected shape already uses this operation"),
+                        tr,
+                    ))
                     .clicked()
                 {
                     out.action = Some((*id, Membership::Add));

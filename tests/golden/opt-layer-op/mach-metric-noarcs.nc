@@ -1,7 +1,7 @@
 (Summary, written by PatioCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X40 Y8.5.)
-(Tools:                  3 mm flat end mill. No tool change.)
+(Tools:                  T1 3 mm flat end mill. No tool change.)
 (Cutting:                Down to Z -2 mm. 562 mm of cutting, about 36 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - Mach3 / LinuxCNC)

@@ -40,6 +40,9 @@ pub struct Flute {
     /// Stretch or squeeze the waves a little so a whole number of them fits the length of each path (and a closed path joins up).
     #[serde(default = "d_true")]
     pub fit: bool,
+    /// When not fitting, center whole repeats of the longest wave without changing either wavelength.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub center: bool,
     /// Pattern: the waves grow from nothing over this length (mm) at each end of the path; `None` = at full size from the start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fade: Option<f64>,
@@ -55,6 +58,7 @@ impl Default for Flute {
             rise: None,
             side: None,
             fit: true,
+            center: false,
             fade: None,
             alt: false,
         }
@@ -370,6 +374,7 @@ pub fn at(f: &Flute, s: f64, len: f64, depth: f64, scale: f64) -> (f64, f64) {
         Some(fl) => Curve::Smooth.at(s.min(len - s).max(0.0) / fl),
         None => 1.0,
     };
+    let s = s - origin(f, len);
     let rise = f.rise.filter(Wave::ok).map_or(0.0, |w| {
         w.amp * w.shape.lift(s / (w.len * scale) + w.phase / 360.0) * fade
     });
@@ -411,18 +416,33 @@ fn taper_lengths(inl: f64, out: f64, len: f64) -> (f64, f64) {
     }
 }
 
+fn longest_wave(f: &Flute) -> f64 {
+    [f.rise, f.side]
+        .into_iter()
+        .flatten()
+        .filter(Wave::ok)
+        .map(|w| w.len)
+        .fold(0.0, f64::max)
+}
+
+// Translate both waves together so their relative timing stays intact.
+fn origin(f: &Flute, len: f64) -> f64 {
+    if f.center && !f.fit {
+        let period = longest_wave(f);
+        if period > 0.0 {
+            return (len % period) / 2.0;
+        }
+    }
+    0.0
+}
+
 /// How much the waves are stretched on a path `len` long so a whole number of the longest one fits (1 when `fit` is off or there is
 /// no wave). The other wave keeps its ratio to it.
 pub fn fit_scale(f: &Flute, len: f64) -> f64 {
     if !f.fit || len <= 0.0 {
         return 1.0;
     }
-    let longest = [f.rise, f.side]
-        .into_iter()
-        .flatten()
-        .filter(Wave::ok)
-        .map(|w| w.len)
-        .fold(0.0, f64::max);
+    let longest = longest_wave(f);
     if longest <= 0.0 {
         return 1.0;
     }
@@ -518,10 +538,16 @@ pub fn sample(
         if n.saturating_mul(jumps_per.len()) > MAX_POINTS {
             return Err(SampleError::TooMany(n * jumps_per.len()));
         }
+        let shift = origin(f, len);
+        let phase = if shift == 0.0 {
+            w.phase / 360.0
+        } else {
+            (w.phase / 360.0 - shift / wl).rem_euclid(1.0)
+        };
         for i in 0..=n {
             for j in jumps_per {
                 // the jump falls where the wave's own position `s/wl + phase` crosses a whole number plus `j`
-                let s = (i as f64 + j - w.phase / 360.0) * wl;
+                let s = (i as f64 + j - phase) * wl;
                 if s > 1e-9 && s < len - 1e-9 {
                     breaks.push(s);
                 }
@@ -1136,6 +1162,7 @@ mod tests {
             }),
             side: None,
             fit: false,
+            center: false,
             fade: Some(5.0),
             alt: true,
         };

@@ -220,7 +220,7 @@ fn walk(g: &usvg::Group, ctx: &mut Ctx) {
                     continue;
                 };
                 let start = ctx.loops.len();
-                let flushes = add_path(&path, ctx);
+                let flushes = add_path(&path, ctx.h_px, PX_MM, false, &mut ctx.loops);
                 keep_curves(p, &flushes, ctx);
                 let cur = ctx.cur;
                 for l in &mut ctx.loops[start..] {
@@ -233,10 +233,6 @@ fn walk(g: &usvg::Group, ctx: &mut Ctx) {
     }
 }
 
-fn to_mm(p: Point, h_px: f64) -> [f64; 2] {
-    [p.x as f64 * PX_MM, (h_px - p.y as f64) * PX_MM]
-}
-
 fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
@@ -245,12 +241,17 @@ fn steps(len_mm: f64) -> usize {
     ((len_mm / 0.25).ceil() as usize).clamp(2, 400)
 }
 
-/// Add the polylines of `path`. For each subpath (each flush of points read), the index of the loop it became, if any,
+/// Add the polylines of `path`, flattening a top-left-origin path at the source format's physical scale. For each subpath (each flush of points read), the index of the loop it became, if any,
 /// in order: the curve-keeping import matches them with the native subpaths.
-fn add_path(path: &usvg::tiny_skia_path::Path, ctx: &mut Ctx) -> Vec<Option<usize>> {
-    let h = ctx.h_px;
+pub(crate) fn add_path(
+    path: &usvg::tiny_skia_path::Path,
+    h: f64,
+    mm_per_unit: f64,
+    close_subpaths: bool,
+    loops: &mut Vec<LoopData>,
+) -> Vec<Option<usize>> {
+    let to_mm = |p: Point| [p.x as f64 * mm_per_unit, (h - p.y as f64) * mm_per_unit];
     let mut cur: Vec<[f64; 2]> = vec![];
-    let mut closed_flag = false;
     let mut flushes = vec![];
     let mut flush = |cur: &mut Vec<[f64; 2]>, closed: bool, loops: &mut Vec<LoopData>| {
         if cur.is_empty() {
@@ -305,17 +306,16 @@ fn add_path(path: &usvg::tiny_skia_path::Path, ctx: &mut Ctx) -> Vec<Option<usiz
     for seg in path.segments() {
         match seg {
             PathSegment::MoveTo(p) => {
-                flush(&mut cur, closed_flag, &mut ctx.loops);
-                closed_flag = false;
-                last = to_mm(p, h);
+                flush(&mut cur, close_subpaths, loops);
+                last = to_mm(p);
                 cur.push(last);
             }
             PathSegment::LineTo(p) => {
-                last = to_mm(p, h);
+                last = to_mm(p);
                 cur.push(last);
             }
             PathSegment::QuadTo(c, p) => {
-                let (c, p) = (to_mm(c, h), to_mm(p, h));
+                let (c, p) = (to_mm(c), to_mm(p));
                 let n = steps(dist(last, c) + dist(c, p));
                 for i in 1..=n {
                     let t = i as f64 / n as f64;
@@ -328,7 +328,7 @@ fn add_path(path: &usvg::tiny_skia_path::Path, ctx: &mut Ctx) -> Vec<Option<usiz
                 last = p;
             }
             PathSegment::CubicTo(c1, c2, p) => {
-                let (c1, c2, p) = (to_mm(c1, h), to_mm(c2, h), to_mm(p, h));
+                let (c1, c2, p) = (to_mm(c1), to_mm(c2), to_mm(p));
                 let n = steps(dist(last, c1) + dist(c1, c2) + dist(c2, p));
                 for i in 1..=n {
                     let t = i as f64 / n as f64;
@@ -342,12 +342,11 @@ fn add_path(path: &usvg::tiny_skia_path::Path, ctx: &mut Ctx) -> Vec<Option<usiz
                 last = p;
             }
             PathSegment::Close => {
-                flush(&mut cur, true, &mut ctx.loops);
-                closed_flag = false;
+                flush(&mut cur, true, loops);
             }
         }
     }
-    flush(&mut cur, closed_flag, &mut ctx.loops);
+    flush(&mut cur, close_subpaths, loops);
     flushes
 }
 

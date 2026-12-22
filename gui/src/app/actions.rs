@@ -127,6 +127,7 @@ pub enum ActionId {
     ShowJoints,
     ShowLeft,
     ShowRight,
+    ResetPanelWidths,
     Checks,
     Arrange,
     Stock,
@@ -447,7 +448,7 @@ pub static ACTIONS: &[Action] = &[
     // File
     act!(New, n_("New project"), File, Any, keys: [cmd(Key::N)], palette: Some("file blank"), why: ok, run: |a, _| a.request(Request::New)),
     act!(Open, n_("Open project…"), File, Any, keys: [cmd(Key::O)], palette: Some("file load"), why: ok, run: |a, _| a.open_dialog()),
-    act!(ImportVectors, n_("Import vectors…"), File, Design, keys: [cmd(Key::I)], palette: Some("svg dxf file"), why: ok, run: |a, _| a.import_dialog()),
+    act!(ImportVectors, n_("Import vectors…"), File, Design, keys: [cmd(Key::I)], palette: Some("svg dxf pdf file"), why: ok, run: |a, _| a.import_dialog()),
     act!(ImportBitmap, n_("Import bitmap…"), File, Design, keys: [], palette: Some("picture photo image png jpg"), why: ok, run: |a, _| a.import_bitmap_dialog()),
     act!(ImportModel, n_("Import 3D model…"), File, Design, keys: [], palette: Some("stl relief mesh"), why: ok, run: |a, _| a.import_model_dialog()),
     act!(Save, n_("Save"), File, Any, keys: [cmd(Key::S)], palette: Some("file write project"), why: ok, run: |a, _| a.save()),
@@ -580,6 +581,9 @@ pub static ACTIONS: &[Action] = &[
         run: |a,_| a.ui.toggle_panel(Side::Left), checked: |a| a.ui.panel_visible(Side::Left)),
     act!(ShowRight, n_("Inspector"), View, Any, keys: [], palette: Some("show hide side panel right"), why: ok,
         run: |a,_| a.ui.toggle_panel(Side::Right), checked: |a| a.ui.panel_visible(Side::Right)),
+    act!(ResetPanelWidths, n_("Reset panel widths"), View, Any, keys: [], palette: Some("default side panel width size layout"),
+        why: |a| a.ui.panel_widths_at_default().then(|| tr("Side panels are already at their default widths").into()),
+        run: |a, _| a.ui.reset_panel_widths()),
     act!(Checks, n_("Checks"), View, Any, keys: [], palette: Some("toolpath warnings"), why: |a| crate::checkui::unavailable(&a.tp).map(str::to_owned),
         run: |a,_| { a.ui.win.checks = true; a.ui.check_sel = None; }, tip: n_("All the warnings about the toolpath")),
     act!(Arrange, n_("Arrange shapes"), View, Operations, keys: [plain(Key::A)], palette: Some("move shapes pick safe operations"), why: ok,
@@ -593,7 +597,7 @@ pub static ACTIONS: &[Action] = &[
     act!(Palette, n_("Command palette"), Help, Any, keys: [cmd(Key::K)], palette: None, why: ok, run: |a, _| { let c = &mut a.ui.commands; c.toggle(); }),
     act!(Tour, n_("Quick tour"), Help, Any, keys: [], palette: Some("help introduction"), why: ok, run: |a, _| a.ui.tour.start(), tip: n_("A two-minute look at where things are")),
     act!(SetupAssistant, n_("Setup assistant…"), Help, Any, keys: [], palette: Some("help first run wizard"), why: ok, run: |a, _| a.ui.setup.start(false), tip: n_("Set up a machine and a starter set of tools; nothing you have is deleted")),
-    act!(Shortcuts, n_("Keyboard shortcuts"), Help, Any, keys: [plain(Key::F1)], palette: Some("help keys"), why: ok, run: |a, _| a.ui.win.shortcuts = !a.ui.win.shortcuts),
+    act!(Shortcuts, n_("Keyboard shortcuts"), Help, Any, keys: [plain(Key::F1)], palette: Some("help keys"), why: ok, run: |a, ctx| crate::shortcuts::toggle(ctx, &mut a.ui.win.shortcuts)),
     act!(Updates, n_("Check for updates…"), Help, Any, keys: [], palette: Some("help version release"), why: ok, run: |a, ctx| { a.ui.updater.open = true; a.ui.updater.check(ctx, false); }, tip: n_("Asks GitHub for the latest release; nothing is contacted unless you ask")),
     act!(UsageData, n_("Usage data…"), Help, Any, keys: [], palette: Some("help usage statistics diagnostics bundle privacy report"), why: ok, run: |a, ctx| a.ui.usage.open(ctx), tip: n_("What PatioCNC has recorded on this computer to help fix bugs; save it as a file to send, or delete it")),
     act!(About, n_("About PatioCNC…"), Help, Any, keys: [], palette: Some("help version license"), why: ok, run: |a, _| a.ui.win.about = true),
@@ -648,9 +652,9 @@ impl App {
         (a.run)(self, ctx);
     }
 
-    /// Takes every action's keys from this frame's input and runs them. `Ctrl+K` always works; the rest wait while a text field has
-    /// the keyboard, the palette or the delete prompt is open. Plain letter keys are off while tabs are placed or points edited.
-    /// Combinations with more modifiers are tried first, since egui's `consume_key` ignores an extra Shift.
+    /// Ctrl+K always works. Focused workspace controls also allow help.
+    /// Tab placement and point editing reserve plain letters. Try more modifiers first
+    /// because egui's `consume_key` ignores an extra Shift.
     pub fn action_keyboard(&mut self, ctx: &egui::Context) {
         let palette = action(ActionId::Palette);
         if palette
@@ -659,17 +663,22 @@ impl App {
         {
             self.run_action_from(ctx, ActionId::Palette, Surface::Shortcut);
         }
+        let focused = ctx.egui_wants_keyboard_input();
         if self.ui.commands.open
             || self.ui.delete_ask.is_some()
             || self.ui.group_ask.is_some()
-            || self.ui.layer_ask.is_some()
-            || ctx.egui_wants_keyboard_input()
+            || (focused && !crate::shortcuts::workspace_focus(ctx))
             || crate::widgets::numeric_escape(ctx)
         {
             return;
         }
         let modal = self.canvas.tab_edit.is_some() || self.canvas.node_edit.is_some();
-        let mut keys: Vec<(Shortcut, ActionId)> = ACTIONS
+        let actions = if focused {
+            std::slice::from_ref(action(ActionId::Shortcuts))
+        } else {
+            ACTIONS
+        };
+        let mut keys: Vec<(Shortcut, ActionId)> = actions
             .iter()
             .filter(|a| a.id != ActionId::Palette)
             .flat_map(|a| a.shortcuts().map(move |k| (k, a.id)))

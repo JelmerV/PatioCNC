@@ -40,7 +40,7 @@ pub struct ToolHost {
     /// What the open tool is editing ([`reopen`]): the set's key, and the person's own values to give back afterwards.
     editing: Option<(i64, Values)>,
     /// The selection a tool's own values were last made ready for ([`fresh`]).
-    readied: Option<(ToolId, Selection)>,
+    readied: std::collections::HashMap<ToolId, Selection>,
 }
 
 impl ToolHost {
@@ -84,6 +84,8 @@ impl ToolHost {
             self.stop_editing(id);
         }
         self.open = None;
+        // On reopen, restore the applied radius even if the last preview was cancelled.
+        self.readied.remove(&tools::corners::ID);
         self.plan = None;
     }
 
@@ -131,6 +133,36 @@ fn lead(id: ToolId) -> Option<fn(&mut App, &egui::Ui) -> Option<String>> {
 /// for single joints belong to the shapes they were made on, so they start again from what those shapes bring.
 fn fresh(id: ToolId) -> Option<fn(&mut App)> {
     match id {
+        tools::corners::ID => Some(|app| {
+            let selection = app.doc.selection();
+            if selection.len() != 1 {
+                return;
+            }
+            let Some(radius) = app
+                .doc
+                .data()
+                .loops
+                .iter()
+                .find(|l| selection.contains(&l.id))
+                .and_then(patiocnc_core::shapes::fillet_radius)
+            else {
+                return;
+            };
+            let ctx = FieldContext::default();
+            let host = &mut app.tools.host;
+            host.set(
+                tools::corners::ID,
+                tools::corners::CORNER,
+                FieldValue::Choice(tools::corners::FILLET),
+                &ctx,
+            );
+            host.set(
+                tools::corners::ID,
+                tools::corners::RADIUS,
+                FieldValue::Length(radius),
+                &ctx,
+            );
+        }),
         tools::fit_joints::ID => Some(|app| app.fit_joints_fresh()),
         _ => None,
     }
@@ -463,10 +495,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let owner = d.id.0;
     let edit = app.follow_reopen(t);
     if let Some(f) = fresh(d.id).filter(|_| edit.is_none()) {
-        let now = (d.id, app.doc.selection().clone());
-        if app.tools.host.readied.as_ref() != Some(&now) {
+        if app.tools.host.readied.get(&d.id) != Some(app.doc.selection()) {
             f(app);
-            app.tools.host.readied = Some(now);
+            app.tools
+                .host
+                .readied
+                .insert(d.id, app.doc.selection().clone());
         }
     }
     app.tool_values(t);

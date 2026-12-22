@@ -57,6 +57,14 @@ fn doc_with(contours: Vec<Contour>) -> (Document, Vec<ObjectId>) {
     (d, ids)
 }
 
+/// The one selected shape: an offset selects its result, a new shape even when it takes the place of the original.
+fn selected(d: &Document) -> ObjectId {
+    let mut ids = d.selection().iter();
+    let id = *ids.next().expect("selected");
+    assert!(ids.next().is_none(), "one shape selected");
+    id
+}
+
 fn shape(d: &Document, id: ObjectId) -> &LoopData {
     d.data().loops.iter().find(|l| l.id == id).expect("there")
 }
@@ -328,17 +336,20 @@ fn offset_keeps_circles_and_names_the_curves_it_converts() {
 
     // a copy of the circle 3 mm out is the circle of radius 13
     offset(&mut d, &[c], 3.0, true);
-    let new = *d.selection().iter().next().expect("selected");
+    let new = selected(&d);
     assert_eq!(contour(&d, new).circle(), Some(([100.0, 10.0], 13.0)));
     assert_eq!(contour(&d, c), circle);
     // in place, and inward
     offset(&mut d, &[c], -4.0, false);
-    assert_eq!(contour(&d, c).circle(), Some(([100.0, 10.0], 6.0)));
+    assert_eq!(
+        contour(&d, selected(&d)).circle(),
+        Some(([100.0, 10.0], 6.0))
+    );
     assert_eq!(note(&mut d), "");
 
     // the slot 3 mm out: every point 13 mm from its middle line
     offset(&mut d, &[s], 3.0, false);
-    let l = shape(&d, s);
+    let l = shape(&d, selected(&d));
     assert!(!l.is_native());
     let w = worst(l, |q| seg_dist([0.0, 10.0], [40.0, 10.0], q) - 13.0);
     assert!(w <= DERIVED + 2.0 * CURVE_EDIT_TOL_MM + QUANT_ERR_MM, "{w}");
@@ -800,7 +811,7 @@ fn offset_corner_styles_on_a_curve_make_named_polylines() {
     for style in [ROUND, SHARP, BEVEL] {
         let (mut d, ids) = doc_with(vec![hairpin()]);
         offset_modes(&mut d, &ids, OUTWARD, 10.0, 1, style, false);
-        let l = shape(&d, ids[0]).clone();
+        let l = shape(&d, selected(&d)).clone();
         assert!(!l.is_native(), "{style}");
         let said = note(&mut d);
         assert!(said.contains("became a polyline"), "{style}: {said}");
@@ -850,7 +861,7 @@ fn offset_corner_styles_on_a_curve_make_named_polylines() {
     for (style, probe) in [(SHARP, [8.0, 8.0]), (BEVEL, [9.0, 9.0]), (ROUND, [r, r])] {
         let (mut d, ids) = doc_with(vec![ell.clone()]);
         offset_modes(&mut d, &ids, INWARD, 2.0, 1, style, false);
-        let l = shape(&d, ids[0]).clone();
+        let l = shape(&d, selected(&d)).clone();
         assert!(!l.is_native());
         assert!(
             to_outline(&l, probe) <= bound,

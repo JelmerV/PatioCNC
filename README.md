@@ -18,7 +18,7 @@ The [project page](https://jelmerv.github.io/PatioCNC/) shows what it does; this
 
 ## Overview
 
-- **Design.** Draw shapes, text and layers with snapping, typed values and node editing, or import SVG, DXF, bitmaps and STL / OBJ
+- **Design.** Draw shapes, text and layers with snapping, typed values and node editing, or import SVG, DXF, PDF, bitmaps and STL / OBJ
   models. Edit with booleans, offsets, fillets, trim and extend, arrays and nesting on the stock. Text stays editable and can
   follow an arc or the edge of a shape; a built-in single-line font draws with a pen or an engraving bit.
 - **Toolpaths.** Profile, pocket, V-carve, drill, helical bore, inlay, 3D relief, pen drawing and photo V-carve, each with its own tool, depths
@@ -154,7 +154,7 @@ golden files and read back by an independent G-code verifier. How the parts fit:
 | `tests/golden.rs` | Golden tests: snapshots of the generator's own output, and the matrix of every built-in post (`tests/golden/`). |
 | `tests/data/` | The test projects, nine with their reference G-code and time estimate. |
 
-Also in the core: SVG and DXF import (`src/svg.rs`, `src/dxf.rs`), shape helpers (`src/shapes/`), tool and machine libraries (`src/toollib.rs`, `src/machines/`) and the height-field simulation behind the 3D preview (`src/sim.rs`).
+Also in the core: SVG, DXF and PDF import (`src/svg.rs`, `src/dxf.rs`, `src/imports/pdf.rs`), shape helpers (`src/shapes/`), tool and machine libraries (`src/toollib.rs`, `src/machines/`) and the height-field simulation behind the 3D preview (`src/sim.rs`).
 
 ## Build and test
 

@@ -208,7 +208,7 @@ impl App {
         self.say(Level::Info, note.join(" "));
     }
 
-    /// Import an SVG or DXF file into the current project. The drawing is centred on the stock when it
+    /// Import a vector drawing into the current project. The drawing is centred on the stock when it
     /// fits, otherwise its lower-left corner is put at the stock origin. New shapes are put
     /// in no operation and become the selection.
     pub fn import_file(&mut self, path: &str) {

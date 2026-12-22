@@ -7,7 +7,6 @@
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::ProjectData;
 use crate::opkind::OpKind;
-use crate::role::ToolRole;
 use crate::toolpath::Output;
 use crate::Units;
 
@@ -109,54 +108,17 @@ fn describe_until(
         rows.push(row(tr("Spindle"), tr("Stays off: the pen draws. Put the paper under it, set Z0 on the paper's surface, and make sure the pen is held so that it can lift and lower by Z alone.").to_string(), false));
     }
 
-    // tools: the names from the operations, and where the program stops for a change
-    let mut names: Vec<String> = Vec::new();
-    if !piece {
-        let mut add = |id: &str| {
-            if let Some(t) = data.tools.iter().find(|t| t.id == id) {
-                if !names.contains(&t.name) {
-                    names.push(t.name.clone());
-                }
-            }
-        };
-        for (i, o) in data.ops.iter().enumerate().filter(|(_, o)| runs(data, o)) {
-            if o.p.kind == OpKind::Relief {
-                if !o.p.r_off {
-                    if let Some(t) = &o.p.tool2 {
-                        add(t);
-                    }
-                }
-                if !o.p.f_off {
-                    add(&o.p.tool);
-                }
-            } else if let Some(t) = o.p.roles().flat_mill() {
-                if out
-                    .moves
-                    .iter()
-                    .any(|m| m.op == i && m.role == ToolRole::Second && m.cut)
-                {
-                    add(t);
-                }
-                add(&o.p.tool);
-            } else {
-                add(&o.p.tool);
-                if matches!(o.p.kind, OpKind::Inlay | OpKind::Plug) {
-                    if let Some(t) = &o.p.tool2 {
-                        add(t);
-                    }
-                }
-                if o.p.kind == OpKind::Pocket {
-                    if let Some(t) = &o.p.rest {
-                        add(t);
-                    }
-                }
-            }
-        }
-    }
+    // Use this file's actual changes, including split files, secondary cutters and rack assignments.
+    let mut names: Vec<_> = out
+        .program
+        .tools_used()
+        .into_iter()
+        .map(|used| format!("T{} {}", used.tool.number, used.tool.name))
+        .collect();
     let stops = &ts.stop_tool_changes;
     let changes = stops.len().max(ts.m6_changes);
     let racked = &ts.racked;
-    if !racked.is_empty() && !piece {
+    if !racked.is_empty() {
         names = vec![racked
             .iter()
             .map(|rt| {
@@ -623,12 +585,18 @@ mod tests {
             .last_mut()
             .unwrap()
             .set_operation(crate::ids::OperationId::from_wire(99));
-        let out = generate(&f.data, Units::Metric).unwrap();
+        let mut out = generate(&f.data, Units::Metric).unwrap();
         let t = describe(&f.data, &out, Units::Metric, false)
             .into_iter()
             .find(|x| x.label == "Tools")
             .unwrap()
             .text;
+        assert!(
+            t.contains("T1 ") && t.contains("T2 6 mm flat end mill"),
+            "{t}"
+        );
+        add_header(&mut out, &f.data, Units::Metric, false);
+        assert!(out.gcode().contains("T2 6 mm flat end mill"));
         assert!(
             t.contains("pauses 1 time") && t.contains("change the tool"),
             "{t}"

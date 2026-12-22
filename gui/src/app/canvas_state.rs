@@ -108,6 +108,7 @@ pub struct ShapeOptions {
     /// Ellipse tool: draw circles from the centre (size by radius or diameter) instead of ellipses by their box.
     pub circle_mode: bool,
     pub circle_diam: bool,
+    pub rounded_rectangles: bool,
     /// Corner radius of the rectangle tool, in mm.
     pub rect_radius: f64,
     /// Polygon tool: number of sides (points for a star), star or plain polygon, and the star's inner radius in percent.
@@ -126,12 +127,23 @@ pub struct ShapeOptions {
     pub trim_extend: bool,
 }
 
+impl ShapeOptions {
+    pub fn rectangle_radius(&self) -> f64 {
+        if self.rounded_rectangles {
+            self.rect_radius
+        } else {
+            0.0
+        }
+    }
+}
+
 impl Default for ShapeOptions {
     fn default() -> Self {
         Self {
             circle_mode: false,
             circle_diam: false,
-            rect_radius: 0.0,
+            rounded_rectangles: false,
+            rect_radius: 2.0,
             poly_sides: 6.0,
             poly_star: false,
             poly_inner: 50.0,
@@ -297,6 +309,7 @@ pub struct CanvasState {
     pub shapes: ShapeOptions,
     pub snap: SnapGrid,
     pub overlays: Overlays,
+    pub overlay_step: crate::app::Step,
     /// Picture of the 3D model for the 2D view, and which model it is for.
     pub relief_tex: Option<(String, eframe::egui::TextureHandle)>,
     /// The backdrop as a texture (keyed by the picture it was made from).
@@ -353,11 +366,25 @@ impl Default for CanvasState {
 
             shapes: ShapeOptions::default(),
             snap: SnapGrid::default(),
-            overlays: Overlays::default(),
+            overlays: Overlays {
+                toolpath: false,
+                ..Overlays::default()
+            },
+            overlay_step: crate::app::Step::Design,
             relief_tex: None,
             part_edit: None,
             feature_inst: None,
             backdrop_tex: None,
+        }
+    }
+}
+
+impl CanvasState {
+    /// Enter a step with its machining overlays preset. Leave manual switches alone while working there.
+    pub fn enter_step(&mut self, step: crate::app::Step) {
+        if self.overlay_step != step {
+            self.overlays.toolpath = step != crate::app::Step::Design;
+            self.overlay_step = step;
         }
     }
 }

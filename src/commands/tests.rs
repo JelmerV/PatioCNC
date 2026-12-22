@@ -198,7 +198,7 @@ fn p4_add_operation_matches_the_adapter_and_never_reuses_an_id() {
     for kind in [
         OpKind::Pocket,
         OpKind::Outside,
-        OpKind::Drill,
+        OpKind::Inside,
         OpKind::Relief,
     ] {
         equivalent(
@@ -674,4 +674,40 @@ fn a_command_that_selects_its_results_puts_the_earlier_selection_back_on_undo() 
     assert_eq!(d.selection(), &picked);
     assert!(d.redo(Scope::All).is_some());
     assert_eq!(d.selection(), &copies);
+}
+
+#[test]
+fn drill_assignments_require_points_even_for_presets_parts_and_replacements() {
+    let mut f = file();
+    let mut point = shapes::new_point([10., 10.], None);
+    point.id = ObjectId::from_wire(13);
+    f.data.loops.push(point);
+    let mut line = shapes::new_poly(&[[0., 0.], [10., 10.]], false, None).unwrap();
+    line.id = ObjectId::from_wire(14);
+    f.data.loops.push(line);
+    let mut d = Document::new(f, String::new());
+    let (id, _) = add_operation(&mut d, &sel(&[13]), OpKind::Drill)
+        .unwrap()
+        .value
+        .unwrap();
+    let mut data = d.data().clone();
+    let preset =
+        crate::op_presets::Preset::capture("Drill".into(), data.ops.last().unwrap(), &data)
+            .unwrap();
+    assert!(!preset.reapply(&mut data, op1()));
+    for invalid in [sel(&[1]), sel(&[2]), sel(&[12]), sel(&[14]), sel(&[13, 1])] {
+        assert!(crate::why::add_operation(&data, &invalid, OpKind::Drill).is_some());
+        assert!(add_operation(&mut d, &invalid, OpKind::Drill)
+            .unwrap()
+            .value
+            .is_none());
+        assert!(!shapes::edit_operation_shapes(
+            &mut data,
+            &invalid,
+            id,
+            shapes::Membership::Replace
+        ));
+        assert!(preset.apply(&mut data, &invalid).is_none());
+        assert_eq!(&data, d.data());
+    }
 }

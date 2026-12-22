@@ -10,7 +10,7 @@ no picture and prints the app's last output. It needs `xvfb` and `imagemagick`, 
 ```
 scripts/shot.sh -o 2d.png tests/data/outside_holes.project.json
 scripts/shot.sh -t dark -e PATIOCNC_STEP=export -e PATIOCNC_PLAY=0.6 -c 396,44,1084,300 -o 3d.png my.project.json
-scripts/shot.sh -w 1354x800 -e PATIOCNC_SHOW_OFFSET=1 -o smallest.png my.project.json
+scripts/shot.sh -w 680x360 -e PATIOCNC_SHOW_OFFSET=1 -o smallest.png my.project.json
 scripts/shot.sh -h          # all the options
 ```
 
@@ -21,7 +21,7 @@ variables below, and can be repeated. The same variables work when you start the
 | Variable | Effect |
 |---|---|
 | `PATIOCNC_CONFIG_DIR` | Where preferences and libraries are read and written. `shot.sh` uses a throwaway folder; set it in the environment (not with `-e`) to start from a prepared one, e.g. with `machines/tx35` copied from `examples/machines/tx35` (a folder of its own per picture: the app saves its preferences there, the right panel's tab included). |
-| `PATIOCNC_WIN=WxH` | Window size (the smallest allowed is about 1354 wide). |
+| `PATIOCNC_WIN=WxH` | Window size in points. The minimum is 680 × 360. |
 | `PATIOCNC_THEME=light\|dark` | Overrides the desktop theme. |
 | `PATIOCNC_COLOURS=patiocnc\|desktop`, `PATIOCNC_FONTS=bundled\|desktop` | Overrides Preferences → Colours and *Use desktop fonts* (the PatioCNC palette or the desktop's accent on grey; Inter and IBM Plex Mono or the desktop's fonts). |
 | `PATIOCNC_COMPONENT_GALLERY=1` | Covers the window with the component gallery (`gui/src/gallery.rs`, development only): every shared control in each state, the type and colour roles and the semantic variants, in the current theme. |

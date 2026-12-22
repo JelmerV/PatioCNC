@@ -47,6 +47,7 @@ impl App {
             .filter(|id| self.doc.data().ops.iter().any(|o| o.id == *id))
             .collect();
         self.canvas.overlays.set_shown(&ws.shown);
+        self.canvas.overlay_step = self.ui.step;
         self.ui.prefs.sidebar_collapsed = ws.sidebar_collapsed.clone();
         self.ui.export_tab = ExportTab::parse(&ws.export_tab);
         self.ui.ws_written = Some(ws.clone());

@@ -4,7 +4,24 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-**Ext 6** (importers, import passes and checks), which also brings the fit joints import offer. Fit joints J1–J5 (detection, adjustment, the generator and its record, the tool and the `joints` overlay, ported from the maintainer's slotfit; [fit joints plan](docs/plans/fit-joints.md)) are done; J6 (captive nuts, position links, blind housings, corner allowance) comes later. Ext 5 (dependency-driven generators, 5a–5j, with the maintainer's decisions D1–D5 and the approved [saved records](docs/plans/generators.md#persisted-contract)) is done. See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d (operation card forms) can reuse the renderer once Ext 7a–7c are in.
+The next [workspace package](docs/plans/workspace.md#roadmap) in dependency order is U4a, subject to separate authorization.
+Ext 6 (including the checks registry and import offers, #197–199) and structured diagnostics (through #215) have merged.
+
+## Workspace status
+
+| Package | Merged into main |
+|---|---|
+| U0 audit | #203 |
+| U1b status, U3a forms and U3b state and sections | #209, #211–213, #216–217 and #205 |
+| U1a frame | #219 |
+| U2a Design inspector | #224 |
+| U2b tools and context bar | #241 |
+| U3c Operations | #252 |
+
+[Session 3A finalization](docs/devlog/sprint-workspace-editor/finalization.md) tracks the integration fixes separately in
+[PR #265](https://github.com/JelmerV/PatioCNC/pull/265). U4a–c and U5 remain outstanding.
+
+Fit joints J1–J5 (detection, adjustment, the generator and its record, the tool and the `joints` overlay, ported from the maintainer's slotfit; [fit joints plan](docs/plans/fit-joints.md)) are done; J6 (captive nuts, position links, blind housings, corner allowance) comes later. Ext 5 (dependency-driven generators, 5a–5j, with the maintainer's decisions D1–D5 and the approved [saved records](docs/plans/generators.md#persisted-contract)) is done. See the [ownership and acceptance row](docs/plans/model.md#owners-and-order) of Ext 4–6. Ext 7d shipped with U3a.
 
 ## Coordinated work
 
@@ -18,7 +35,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Product and distribution
 
-[Hardware checks, release follow-ups and deferred ideas](docs/plans/product.md) include outstanding dry-run safety work. The [workspace plan](docs/plans/workspace.md) has its layout decisions approved; before it is built it needs its audit (U0), Ext 5 and Ext 7c merged and a sprint authorised, and its Checks package waits for Ext 6 and R4.1. [LightBurn-style layers, unified nested groups and canvas interaction](docs/plans/groups-and-layers.md) (GL1–GL6, decisions G1–G8 approved) unifies Groups, Parts and vector imports into multi-level nested groups with optional linked copies, keeps layers as visual/operation tags with layer-wide selection across groups, fixes edge-only picking within closed loops (including Parts/Groups inside loose outlines), and stops warning banners from resizing the canvas; GL2/GL5/GL6 serialize after workspace U2a. [STEP import of flat parts](docs/plans/step-import.md) (cabinet and furniture panels from a SolidWorks or Fusion assembly) is a proposal too: its decisions need approval before the first increment is claimed. [Drill head beside the routing spindle](docs/plans/drill-head.md) is another proposal: a tool's place on the machine (tool changer or drill head), carried to the post and the read-back. Its decisions need approval, and its post and read-back steps need a reference program from such a machine. [Usage and performance monitoring](docs/plans/usage.md) is built (UM1–UM5): always-on local recording, never sent by the app, handed over as a file by the user and read with `patio-gcode usage`. A few events still need call sites (the plan's UM4 list). Publication, signing and hardware claims require maintainer evidence.
+[Hardware checks, release follow-ups and deferred ideas](docs/plans/product.md) include outstanding dry-run safety work. [LightBurn-style layers, unified nested groups and canvas interaction](docs/plans/groups-and-layers.md) (GL1–GL6, decisions G1–G8 approved) unifies Groups, Parts and vector imports into multi-level nested groups with optional linked copies, keeps layers as visual/operation tags with layer-wide selection across groups, fixes edge-only picking within closed loops (including Parts/Groups inside loose outlines), and stops warning banners from resizing the canvas; GL2/GL5/GL6 serialize after workspace U2a. [STEP import of flat parts](docs/plans/step-import.md) (cabinet and furniture panels from a SolidWorks or Fusion assembly) is a proposal too: its decisions need approval before the first increment is claimed. [Drill head beside the routing spindle](docs/plans/drill-head.md) is another proposal: a tool's place on the machine (tool changer or drill head), carried to the post and the read-back. Its decisions need approval, and its post and read-back steps need a reference program from such a machine. [Usage and performance monitoring](docs/plans/usage.md) is built (UM1–UM5): always-on local recording, never sent by the app, handed over as a file by the user and read with `patio-gcode usage`. A few events still need call sites (the plan's UM4 list). Publication, signing and hardware claims require maintainer evidence.
 
 **Future design direction (not scheduled):** [parametric sketches, driving dimensions and constraints](docs/plans/product.md#future-parametric-design-not-scheduled) follow native curves as a separate proposal; no constraint solver or parametric feature model in CV0–CV4.
 

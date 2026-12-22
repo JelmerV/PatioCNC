@@ -3,7 +3,7 @@
 (Spindle:                Stays off: the pen draws. Put the paper under it, set Z0 on the)
 (                        paper's surface, and make sure the pen is held so that it can lift and)
 (                        lower by Z alone.)
-(Tools:                  Fine pen 0.5 mm. No tool change.)
+(Tools:                  T1 Fine pen 0.5 mm. No tool change.)
 (Drawing:                Pen down at Z 0 mm. 45 mm of drawing, about 4 s in all.)
 (End:                    Lifts to Z 5 mm, goes to X0 Y0.)
 (File 2 of 3: Fine pen 0.5 mm operation 2)

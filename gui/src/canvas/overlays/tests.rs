@@ -83,6 +83,7 @@ fn every_switch_is_its_toggle_action_and_turns_its_overlay_on_and_off() {
         assert_eq!(act.label, s.label, "{}", o.id);
         let mut a = app();
         a.ui.step = o.steps[0];
+        a.canvas.overlays.toolpath = true;
         let before = o.shown(&a);
         assert_eq!(act.checked.map(|c| c(&a)), Some((s.on)(&a)), "{}", o.id);
         a.run_action(&ctx, s.action);
@@ -168,4 +169,20 @@ fn the_joints_are_found_once_per_edit_selection_and_setting() {
     // the switch hides it
     a.canvas.overlays.joints = false;
     assert!(!painted(&mut a).contains(&"joints"));
+}
+
+#[test]
+fn machining_overlays_follow_step_changes_and_allow_manual_toggling() {
+    let mut a = app();
+    for step in [Step::Design, Step::Operations, Step::Design] {
+        a.ui.step = step;
+        a.canvas.enter_step(step);
+        for id in ["tabs", "toolpath", "cut_cues"] {
+            assert_eq!(expected(&a).contains(&id), step == Step::Operations, "{id}");
+        }
+        TOOLPATH.flip(&mut a);
+        a.canvas.enter_step(step);
+        assert_eq!(expected(&a).contains(&"tabs"), step == Step::Design);
+        TOOLPATH.flip(&mut a);
+    }
 }

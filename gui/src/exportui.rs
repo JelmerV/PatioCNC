@@ -140,8 +140,15 @@ fn review(ui: &mut egui::Ui, doc: &crate::app::Document, tp: &mut crate::app::To
             ui.label(tr_f("Work zero: {xy} · Z: {z} · {wcs}",&[("xy",&xy),("z",&z),("wcs",&d.wcs_name())]));
             ui.label(tr_f("Operations: {n}",&[("n",&d.ops.len())]));
             let times=tp.total_timing(d.ops.len());
+            let numbers = (!tp.gen_stale()).then(|| tp.tool_numbers.get(tp.state.out_ver, || {
+                tp.state.output.iter().flat_map(|out| out.program.tools_used())
+                    .map(|used| (used.tool.id.clone(), used.tool.number)).collect()
+            }));
             for(i,o)in d.ops.iter().enumerate(){
-                let tool=o.p.roles().ids().filter_map(|id|d.tools.iter().find(|t|t.id==id)).map(|t|format!("{} (Ø{})",t.name,crate::widgets::fmt_len(ui,t.dia))).collect::<Vec<_>>().join(", ");
+                let tool=o.p.roles().ids().filter_map(|id|d.tools.iter().find(|t|t.id==id)).map(|t|{
+                    let prefix = numbers.and_then(|m| m.get(&t.id)).map_or_else(String::new, |n| format!("T{n} "));
+                    format!("{prefix}{} (Ø{})",t.name,crate::widgets::fmt_len(ui,t.dia))
+                }).collect::<Vec<_>>().join(", ");
                 let t=times.as_ref().and_then(|t|t.ops.get(i)).map(|t|fmt_time(t.total())).unwrap_or_else(||"…".into());
                 let eff_d=o.p.effective_depth(patiocnc_core::pieces::cut_thickness(o,s));
                 ui.label(format!("{}. {} · {} · {} · {}",i+1,crate::panels::operation_name(o),tool,crate::widgets::fmt_len(ui,eff_d),t));

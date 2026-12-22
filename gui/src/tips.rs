@@ -772,6 +772,19 @@ fn the_small_dialogs_show_help_on_labels_and_fields() {
     }
 }
 
+fn project_for_card(kind: patiocnc_core::opkind::OpKind) -> App {
+    let mut a = project();
+    if kind == patiocnc_core::opkind::OpKind::Drill {
+        a.add_loop(shapes::new_point([10., 10.], None));
+    } else {
+        a.doc
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+    }
+    let sel = a.doc.selection().clone();
+    let _ = a.edit(None, |d| shapes::add_operation(d, &sel, kind));
+    a
+}
+
 #[test]
 fn every_operation_card_shows_help_on_labels_and_fields() {
     for kind in [
@@ -787,11 +800,7 @@ fn every_operation_card_shows_help_on_labels_and_fields() {
         patiocnc_core::opkind::OpKind::Plug,
         patiocnc_core::opkind::OpKind::Draw,
     ] {
-        let mut a = project();
-        a.doc
-            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
-        let sel = a.doc.selection().clone();
-        let _ = a.edit(None, |d| shapes::add_operation(d, &sel, kind));
+        let mut a = project_for_card(kind);
         open_last_op(&mut a);
         check_scene(&format!("op-{kind}"), &mut a, true);
     }
@@ -843,10 +852,7 @@ fn the_pass_depth_has_help_on_its_label_and_its_field() {
         (patiocnc_core::opkind::OpKind::Outside, "Pass", "Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached"),
         (patiocnc_core::opkind::OpKind::Drill, "Peck", "Depth of one peck: the drill goes this deep, lifts to clear the chips and goes in again until the full depth is reached"),
     ] {
-        let mut a = project();
-        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
-        let sel = a.doc.selection().clone();
-        let _ = a.edit(None, |d| shapes::add_operation(d, &sel, kind));
+        let mut a = project_for_card(kind);
         open_last_op(&mut a);
         let mut rig = Rig::new();
         rig.settle(&mut a);

@@ -241,8 +241,10 @@ fn main() -> eframe::Result<()> {
 
 impl App {
     /// The left panel; the value is the rectangle the content took (with its margin), which must never be wider than the panel.
+    #[cfg(test)]
     fn show_left(&mut self, ui: &mut egui::Ui) -> egui::InnerResponse<egui::Rect> {
-        self.show_left_at(ui, self.ui.left_width_scaled(ui.ctx()))
+        let scale = theme::text_scale(ui.ctx());
+        self.show_left_at(ui, self.ui.panel_width_scaled(frame::Side::Left, scale))
     }
 
     fn show_left_at(&mut self, ui: &mut egui::Ui, w: f32) -> egui::InnerResponse<egui::Rect> {
@@ -265,8 +267,10 @@ impl App {
             })
     }
     /// The right panel (see `show_left`).
+    #[cfg(test)]
     fn show_right(&mut self, ui: &mut egui::Ui) -> egui::InnerResponse<egui::Rect> {
-        self.show_right_at(ui, self.ui.right_width_scaled(ui.ctx()))
+        let scale = theme::text_scale(ui.ctx());
+        self.show_right_at(ui, self.ui.panel_width_scaled(frame::Side::Right, scale))
     }
 
     /// The right panel `w` points wide (the inspector width proof draws it at each candidate width).
@@ -363,6 +367,20 @@ impl App {
         widgets::set_number_step(ctx, 1.0);
         widgets::set_speed_unit(ctx, self.tool_speed());
         self.sync_grid_units();
+        // A popup or editor above a dialog gets first refusal. Consume the
+        // dismissal before the panel, canvas or another window can see it.
+        if self.ui.pending.is_none()
+            && !self.ui.recovery.prompt()
+            && !self.ui.commands.open
+            && !self.ui.tour.open
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            && !widgets::any_popup_open(ctx)
+            && !widgets::numeric_escape(ctx)
+        {
+            if let Some(id) = csd::top_dialog(ctx) {
+                self.ui.win.dismiss_info(ctx, id);
+            }
+        }
         csd::tab_regions_reset(ctx);
         let dropped: Option<String> = ctx.input(|i| {
             i.raw
@@ -407,7 +425,8 @@ impl App {
         self.part_edit_guard();
 
         let width = root.available_width();
-        self.ui.place_panels(ctx, width);
+        let scale = theme::text_scale(ctx);
+        self.ui.place_panels(ctx, scale, width);
         let before = self.ui.overlay();
         let r = egui::Panel::top("menu")
             .frame(bar_frame(ctx, self.ui.theme.header()).corner_radius(csd::corners(ctx, true)))
@@ -423,20 +442,22 @@ impl App {
         areas.status = Some(r.response.rect);
         let workspace = root.available_rect_before_wrap();
         self.ui.dismiss_from_bars(ctx, workspace, before);
-        let (fit_left, fit_right) = self.ui.place_panels(ctx, width);
+        let layout_step = self.ui.step;
+        self.canvas.enter_step(layout_step);
+        let (fit_left, fit_right) = self.ui.place_panels(ctx, scale, width);
         // An action in a panel or canvas may request a different panel for next frame.
         let overlay = self.ui.overlay();
         // a floating panel covers only what the docked panels leave: a docked inspector stays live beside it
         let mut beside_docked = workspace;
         if fit_left {
-            let r = self.show_left(root);
+            let r = self.show_left_at(root, self.ui.panel_width_scaled(frame::Side::Left, scale));
             tour::note(ctx, "left", r.response.rect);
             areas.left = Some(r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
             beside_docked.min.x = beside_docked.min.x.max(r.response.rect.max.x);
         }
         if fit_right {
-            let r = self.show_right(root);
+            let r = self.show_right_at(root, self.ui.panel_width_scaled(frame::Side::Right, scale));
             tour::note(ctx, "right", r.response.rect);
             areas.right = Some(r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
@@ -538,20 +559,20 @@ impl App {
                     }
                 }
             });
-        let budget = frame::panel_budget(width, theme::text_scale(ctx), self.ui.step);
+        let budget = frame::panel_budget(width, scale, layout_step);
         if let Some(rect) = areas.left {
             let other = areas.right.map_or(0.0, |r| r.width());
             self.ui
-                .resize_panel_edge(root, frame::Side::Left, rect, budget - other);
+                .resize_panel_edge(root, frame::Side::Left, scale, rect, budget - other);
         }
         if let Some(rect) = areas.right {
             let other = areas.left.map_or(0.0, |r| r.width());
             self.ui
-                .resize_panel_edge(root, frame::Side::Right, rect, budget - other);
+                .resize_panel_edge(root, frame::Side::Right, scale, rect, budget - other);
         }
         if let Some(overlay) = overlay {
             // a panel drawn over the canvas is still the left or right panel for where a click lands
-            match self.panel_over_canvas(ctx, beside_docked, overlay) {
+            match self.panel_over_canvas(ctx, scale, beside_docked, overlay) {
                 Some((frame::Side::Left, r)) => areas.left = Some(r),
                 Some((frame::Side::Right, r)) => areas.right = Some(r),
                 None => {}
@@ -573,7 +594,6 @@ impl App {
             self.answer_post_question(a);
         }
         self.ui.updater.poll();
-        self.sync_prefs(ctx);
         update::window(ctx, &mut self.ui);
         self.one_tool_window();
         // the registered shape tools' window, then the tools with a window of their own (`app::tool_windows::WINDOWS`)
@@ -607,6 +627,9 @@ impl App {
         }
         self.layer_edit_window(ctx);
         compareui::window(ctx, self);
+        // Checks and Compare can select the Operations view after the panels
+        // draw. Capture that choice before the next frame restores preferences.
+        self.sync_prefs(ctx);
         exportui::window(ctx, self);
         editpoints::curve_dialog(ctx, self);
         text::dialog(ctx, self);
@@ -716,29 +739,9 @@ fn bar_frame(ctx: &egui::Context, fill: egui::Color32) -> egui::Frame {
         ))
 }
 
-/// Navigator and inspector widths before text scaling (workspace decisions W1 and W10),
-/// and the range the user may drag each side panel to.
-const LEFT_W: f32 = 264.0;
-const LEFT_MIN_W: f32 = 180.0;
-const LEFT_MAX_W: f32 = 520.0;
-const RIGHT_W: f32 = 360.0;
-const RIGHT_MIN_W: f32 = 280.0;
-const RIGHT_MAX_W: f32 = 640.0;
-
-fn clamp_left_width(w: f32) -> f32 {
-    if w.is_finite() {
-        w.clamp(LEFT_MIN_W, LEFT_MAX_W)
-    } else {
-        LEFT_W
-    }
-}
-fn clamp_right_width(w: f32) -> f32 {
-    if w.is_finite() {
-        w.clamp(RIGHT_MIN_W, RIGHT_MAX_W)
-    } else {
-        RIGHT_W
-    }
-}
+#[cfg(test)]
+use frame::LEFT_MIN_W;
+use frame::{LEFT_W, RIGHT_W};
 /// The panels' default widths: the same in every language (only the windows widen), wider with a larger UI font (`theme::text_scale`).
 #[cfg(test)]
 fn left_w(ctx: &egui::Context) -> f32 {

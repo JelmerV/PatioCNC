@@ -237,9 +237,22 @@ pub(super) fn pattern(
             .rows(ui, s, id, &mut rise_on, f.rise.as_mut(), &mut rise_shape);
         let s = Wave3 { key: "flside", title: tr("Side to side"), size: tr("Width"), tip: tr("Moves the tool to either side of the path, by up to the width each way (to the left first)") }
             .rows(ui, s, id, &mut side_on, f.side.as_mut(), &mut side_shape);
+        let names = [tr("Regular"), tr("Center"), tr("Fit")];
+        let selected = if f.fit { 2 } else { usize::from(f.center) };
         let out = s
-            .check("fit", tr("Whole waves on each path"), &mut f.fit)
-            .tip(tr("Stretches or squeezes the waves a little so a whole number of them fits each path: the pattern ends as it starts, and a closed shape joins up"))
+            .custom("placement", tr("Placement"), seg_width(ui, &names), |ui, w| {
+                let (choice, mut response) = crate::fields::choice(ui, ("placement", id), w, &names, &[
+                    tr("Start at the beginning of the path with the specified wavelengths"),
+                    tr("Keep the wavelengths and split the extra length evenly between both ends"),
+                    tr("Scale both waves so the longest repeats a whole number of times"),
+                ], selected);
+                if let Some(i) = choice.filter(|i| *i != selected) {
+                    f.fit = i == 2;
+                    f.center = i == 1;
+                    response.mark_changed();
+                }
+                response
+            }).narrows()
             .number("fade", tr("Fade"), len_kind(flute::ALONG), &mut fade)
             .tip(tr("The waves grow from nothing over this length at each end of the path (0 = at full size straight away)"))
             .show(ui);
@@ -253,9 +266,9 @@ pub(super) fn pattern(
         if let Some(Some(pt)) = preset {
             (f.rise, f.side) = pt.waves(depth, dia);
         }
-        let preview = flute::preview(f, len.min(200.0), depth, 600);
+        let preview = flute::preview(f, len, depth, 600);
         let radii: Vec<f64> = preview.iter().map(|q| tool.map_or(dia / 2.0, |t| flute::cut_radius(t, q[1]))).collect();
-        top_view(ui, &preview, &radii, dia, f.side.map_or(0.0, |w| w.amp), len.min(200.0));
+        top_view(ui, &preview, &radii, dia, f.side.map_or(0.0, |w| w.amp), len);
     });
     changed
 }

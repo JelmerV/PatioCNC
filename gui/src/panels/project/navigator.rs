@@ -179,7 +179,7 @@ impl App {
         });
         if objects {
             if !self.ui.prefs.operation_presets.is_empty() {
-                crate::presetui::panel(ui, self);
+                crate::presetui::panel(ui, self, tr("Apply preset"));
             }
             return true;
         }

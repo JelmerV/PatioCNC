@@ -4,8 +4,8 @@
 use crate::app::App;
 use eframe::egui;
 use patiocnc_core::{i18n::tr, op_presets::Preset};
-pub fn panel(ui: &mut egui::Ui, app: &mut App) {
-    crate::widgets::menu_button(ui, tr("Apply preset"), |ui| {
+pub fn panel(ui: &mut egui::Ui, app: &mut App, label: &str) {
+    crate::widgets::menu_button(ui, label, |ui| {
         if app.ui.prefs.operation_presets.is_empty() {
             ui.weak(tr("Right-click an operation row to save a preset."));
         }

@@ -285,7 +285,7 @@ fn calibration(ui: &mut egui::Ui, saved: &mut Option<f64>) {
         ui.painter().vline(x, rect.y_range(), stroke);
     }
     let id = ui
-        .id()
+        .scope_id()
         .with(("measurement", dpi.to_bits(), length.to_bits()));
     let mut measured = ui.data(|d| d.get_temp::<f64>(id)).unwrap_or(length as f64);
     ui.horizontal_wrapped(|ui| {

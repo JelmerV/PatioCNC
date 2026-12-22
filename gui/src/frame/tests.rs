@@ -765,6 +765,52 @@ fn hiding_the_layer_picker_owner_releases_escape_and_tab() {
 }
 
 #[test]
+fn compact_guides_keeps_both_path_toggles_clickable() {
+    // The German labels fill the bar at the minimum width. Isolate the global language.
+    if std::env::var_os("PATIOCNC_TEST_COMPACT_GUIDES").is_none() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "frame::tests::compact_guides_keeps_both_path_toggles_clickable",
+                "--nocapture",
+            ])
+            .env("PATIOCNC_TEST_COMPACT_GUIDES", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    }
+    let mut rig = Rig::new(680., 1.5);
+    patiocnc_core::i18n::set_language("de");
+    rig.app.ui.theme.size = 22.;
+    crate::theme::apply_style(&rig.ctx, &rig.app.ui.theme);
+    crate::theme::apply_fonts(&rig.ctx, false);
+    rig.app.ui.step = Step::Design;
+    rig.settle();
+    assert!(
+        rig.label("Rapids").is_none(),
+        "{:?}",
+        rig.labels
+            .iter()
+            .filter(|(_, p)| p.y > 485.)
+            .collect::<Vec<_>>()
+    );
+    rig.click(rig.label("Guides").or_else(|| rig.label("…")).unwrap());
+    let before = rig.app.canvas.overlays;
+    rig.click(rig.label("Rapids").unwrap());
+    rig.click(rig.label("Toolpaths").unwrap());
+    assert_ne!(rig.app.canvas.overlays.rapids, before.rapids);
+    assert_ne!(rig.app.canvas.overlays.toolpath, before.toolpath);
+    rig.escape();
+    assert!(!crate::widgets::any_popup_open(&rig.ctx));
+}
+
+#[test]
 fn guides_and_snap_dismiss_before_the_selection_or_operation() {
     for (step, menu) in [(Step::Operations, "Guides"), (Step::Design, "Snap")] {
         let mut rig = Rig::new(1354., 1.);

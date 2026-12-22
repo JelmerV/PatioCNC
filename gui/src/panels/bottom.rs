@@ -275,6 +275,7 @@ fn split_orientation(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
 mod bar_tests {
     use crate::app::{App, Step};
     use eframe::egui;
+    use patiocnc_core::i18n::tr;
 
     /// The texts of the bottom bars (the tool bar and the status bar) of a window `w` wide: none runs into another.
     fn overlaps(step: Step, split: bool, w: f32, scale: f32) -> Vec<String> {
@@ -316,8 +317,45 @@ mod bar_tests {
             a.background_idle(),
             "{step:?} split={split} {w}px: background work started again while drawing"
         );
+        let out = out.unwrap();
+        // Inspect the original text bounds before intersecting with the clip.
+        // Clipping a whole control must fail just as a partial overlap does.
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h));
+        let visible = |label: &str| {
+            out.shapes.iter().any(|s| {
+                let egui::Shape::Text(t) = &s.shape else {
+                    return false;
+                };
+                let r = t.galley.rect.translate(t.pos.to_vec2());
+                t.galley.text() == label
+                    && r.top() > h - 160.
+                    && r.is_positive()
+                    && !t.galley.elided
+                    && screen.intersect(s.clip_rect).expand(1.).contains_rect(r)
+            })
+        };
+        let required = match step {
+            Step::Design => [tr("Grid"), tr("Snap")],
+            Step::Operations => [tr("Arrange"), tr("2D + 3D")],
+            Step::Export => [tr("Toolpaths"), tr("Rapids")],
+        };
+        for key in required {
+            assert!(
+                visible(key),
+                "{step:?} {w} {scale}: {key} clipped or missing"
+            );
+        }
+        if step != Step::Export {
+            assert!(
+                visible(tr("Guides")) || visible("…"),
+                "{step:?} {w} {scale}: Guides"
+            );
+            assert_eq!(visible(tr("Rapids")), visible(tr("Toolpaths")));
+            if w >= 1354. {
+                assert!(visible(tr("Rapids")));
+            }
+        }
         let texts: Vec<(String, egui::Rect)> = out
-            .unwrap()
             .shapes
             .into_iter()
             .filter_map(|s| match s.shape {

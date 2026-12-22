@@ -589,9 +589,11 @@ fn export_edit_replaces_multi_selection_and_reveals_the_hidden_inspector() {
     list.app.ui.step = Step::Export;
     list.app.ui.show_right = false;
     let history = list.app.doc.history().undo_len();
-    let mut action = list.app.export_ops();
-    let id = action.rows[0].0;
-    action.edit = Some(id);
+    let id = list.app.doc.data().ops[0].id;
+    let action = crate::panels::ExportOps {
+        edit: Some(id),
+        ..Default::default()
+    };
     list.app.apply_export_ops(&list.ctx, &action);
     list.settle();
     assert_eq!(list.app.ui.step, Step::Operations);

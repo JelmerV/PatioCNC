@@ -1,4 +1,4 @@
-# The kernel evaluation of native curves CV4a (docs/devlog/sprint-native-curves/cv4a.md): the existing kernel (`clip`,
+# The kernel evaluation of native curves CV4a (the archived log, `git show 01a5ea8:docs/devlog/sprint-native-curves/cv4a.md`): the existing kernel (`clip`,
 # i_overlay) against one candidate, cavalier_contours, on curved offsets and booleans. Not a member of the workspace and
 # never built by CI: the candidate is not a dependency of PatioCNC. Run from the repository root:
 #   cargo run --release --manifest-path scripts/kernel-eval/Cargo.toml

@@ -43,6 +43,70 @@ fn translations_have_no_stale_texts_and_agree_on_placeholders() {
     }
 }
 
+/// A message that quotes a label ("Clear with", “Other”) must quote the words the window shows in that language, or nobody
+/// finds the control it names.
+#[test]
+fn a_text_that_quotes_a_label_uses_the_labels_translation() {
+    let quoted = |text: &str| -> Vec<String> {
+        let mut parts = text.split(['"', '“', '”']).map(str::to_string);
+        let mut out = Vec::new();
+        while let (Some(_), Some(q)) = (parts.next(), parts.next()) {
+            out.push(q);
+        }
+        out
+    };
+    let mut seen = 0;
+    for (code, _, json) in i18n::LANGUAGES.iter().skip(1) {
+        let loc: HashMap<String, String> = serde_json::from_str(json).unwrap();
+        // the option "Other / not listed" is quoted as "Other"
+        let label = |name: &str| {
+            let option = format!("{name} / ");
+            loc.iter()
+                .find(|(k, _)| k.starts_with(&option))
+                .map(|(_, v)| v.split(" / ").next().unwrap_or(v))
+                .or_else(|| loc.get(name).map(String::as_str))
+                .filter(|v| !v.is_empty())
+        };
+        for (text, done) in loc.iter().filter(|(_, v)| !v.is_empty()) {
+            for name in quoted(text) {
+                // a value of a file (`caps.dwell = "none"`) is no label
+                if !name.starts_with(char::is_uppercase) {
+                    continue;
+                }
+                let Some(want) = label(&name) else { continue };
+                seen += 1;
+                assert!(
+                    done.to_lowercase().contains(&want.to_lowercase()),
+                    "{code}: {name:?} is shown as {want:?}, but the text about it says {done:?}"
+                );
+            }
+        }
+    }
+    assert!(seen > 40, "only {seen} quoted labels found");
+}
+
+/// The same English text used in two places shares one translation. These places need another word than the first text's: the
+/// assistant's button and the finishing pass, a corner's relief and 3D relief, a joint's slot and the tool rack's, the fit of a
+/// joint and the view.
+#[test]
+fn words_with_two_meanings_have_a_text_for_each() {
+    let source = |f: &str| std::fs::read_to_string(root().join(f)).unwrap();
+    for (one, other, file) in [
+        ("Finish", "Finishing", "src/opkind/fields.rs"),
+        ("Relief", "3D relief", "gui/src/panels/project/gallery.rs"),
+        ("Slot", "Rack slot", "src/setupsheet.rs"),
+        ("Fit", "Fit to stock", "gui/src/zoomcard.rs"),
+    ] {
+        let code = source(file);
+        assert!(!code.contains(&format!("(\"{one}\")")), "{file}: {one}");
+        assert!(code.contains(&format!("(\"{other}\")")), "{file}: {other}");
+        for (code, _, json) in i18n::LANGUAGES.iter().skip(1) {
+            let loc: HashMap<String, String> = serde_json::from_str(json).unwrap();
+            assert_ne!(loc[one], loc[other], "{code}: {one} and {other}");
+        }
+    }
+}
+
 // the only test that changes the language (the setting is global to the process)
 #[test]
 fn languages_switch_and_fall_back_to_english() {

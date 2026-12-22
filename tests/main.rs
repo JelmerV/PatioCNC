@@ -80,6 +80,7 @@ mod save_tools;
 mod shared_geometry;
 mod spindle;
 mod split;
+mod star_map;
 mod start_points;
 mod step_down;
 mod tabs;

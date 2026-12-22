@@ -5,7 +5,7 @@
 //! from the first mesh up to the play position and the second from it, with only the run of moves at the play position tessellated
 //! again. The pieces, drawn in order, are the mesh `build_3d_toolpath_mesh` makes, vertex for vertex (a test compares them), for a
 //! toolpath without pens (a pen's stroke in progress splits the mesh; those keep the full build).
-use super::{p3, Cam, ToolpathStyle};
+use super::{Cam, ToolpathStyle, WIDEST};
 use eframe::egui::{self, epaint::Tessellator, Stroke};
 use patiocnc_core::replay::Replay;
 use patiocnc_core::toolpath::Move;
@@ -92,7 +92,7 @@ impl<'a> Walk<'a> {
             self.flush();
             self.key = None;
             if self.style.show_rapids {
-                if let (Some(a), Some(b)) = (self.cam.p(p3(m.from)), self.cam.p(p3(m.to))) {
+                if let Some((a, b)) = self.cam.segment(m, WIDEST) {
                     let grey = super::rapid_grey(executed);
                     self.tess.tessellate_line_segment(
                         [a, b],
@@ -113,7 +113,7 @@ impl<'a> Walk<'a> {
             self.flush();
             self.key = Some(key);
         }
-        let (Some(a), Some(b)) = (self.cam.p(p3(m.from)), self.cam.p(p3(m.to))) else {
+        let Some((a, b)) = self.cam.segment(m, WIDEST) else {
             self.flush();
             return;
         };

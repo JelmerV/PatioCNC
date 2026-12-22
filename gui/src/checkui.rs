@@ -2,7 +2,6 @@
 use crate::app::App;
 use crate::csd::ShowFollowing;
 use eframe::egui::{self, Color32, Pos2, Stroke};
-use patiocnc_core::checks::Finding;
 use patiocnc_core::i18n::{tr, tr_f};
 
 pub const RED: Color32 = Color32::from_rgb(0xe0, 0x1b, 0x24);
@@ -213,8 +212,7 @@ pub fn window(
             ui.add(egui::Label::new(egui::RichText::new(tr("The G-code is still written. These are things to look at before cutting; the cutting length and shank of each tool are in the tool manager, clamps are under Stock.")).weak()).wrap());
             ui.add_space(6.0);
             egui::ScrollArea::vertical().max_height(360.0).auto_shrink([false, true]).show_following(ui, |ui| {
-                let list: Vec<(usize, Finding)> = tp.state.checks.rows().map(|(_, f)| f.clone()).enumerate().collect();
-                for (i, f) in list {
+                for (i, (_, f)) in tp.state.checks.rows().enumerate() {
                     let sel = chrome.check_sel == Some(i);
                     egui::Frame::NONE.fill(if sel { ui.visuals().selection.bg_fill.gamma_multiply(0.4) } else { Color32::TRANSPARENT })
                         .inner_margin(egui::Margin::symmetric(6, 5)).corner_radius(4.0).show(ui, |ui| {

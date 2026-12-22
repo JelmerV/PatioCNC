@@ -442,6 +442,7 @@ impl App {
         let workspace = root.available_rect_before_wrap();
         self.ui.dismiss_from_bars(ctx, workspace, before);
         let layout_step = self.ui.step;
+        self.canvas.enter_step(layout_step);
         let (fit_left, fit_right) = self.ui.place_panels(ctx, scale, width);
         // An action in a panel or canvas may request a different panel for next frame.
         let overlay = self.ui.overlay();

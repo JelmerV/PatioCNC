@@ -197,9 +197,6 @@ impl App {
         if let Some(v) = p.snap_mm.filter(|v| *v > 0.0 && *v <= 1000.0) {
             self.canvas.snap.snap_mm = v;
         }
-        if let Some(v) = p.show_toolpath {
-            self.canvas.overlays.toolpath = v;
-        }
         if let Some(v) = p.show_rapids {
             self.canvas.overlays.rapids = v;
         }
@@ -351,7 +348,8 @@ impl App {
         s.snap_on = Some(self.canvas.snap.snap_on);
         s.osnap_on = Some(self.canvas.snap.osnap_on);
         s.snap_mm = Some(self.canvas.snap.snap_mm);
-        s.show_toolpath = Some(self.canvas.overlays.toolpath);
+        // Toolpath visibility belongs to the project workspace and current step.
+        s.show_toolpath = None;
         s.show_rapids = Some(self.canvas.overlays.rapids);
         s.show_machine_area = Some(self.canvas.overlays.machine_area);
         s.show_rulers = Some(self.canvas.overlays.rulers);

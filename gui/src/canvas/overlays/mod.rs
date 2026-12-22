@@ -220,7 +220,7 @@ pub(crate) const TABS: Overlay = Overlay {
     id: "tabs",
     layer: Layer::Marks,
     steps: ANY,
-    visible: |_| true,
+    visible: |a| a.canvas.overlays.toolpath || a.canvas.tab_edit.is_some(),
     switch: None,
     paint: tabs::paint,
 };

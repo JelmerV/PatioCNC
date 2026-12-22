@@ -244,6 +244,7 @@ pub fn trimmed_shapes(l: &LoopData, plan: &TrimPlan) -> Vec<LoopData> {
         .iter()
         .map(|v| {
             let mut r = l.clone();
+            r.drop_native();
             r.c = 0;
             r.rc = None;
             r.cr = None;
@@ -371,6 +372,7 @@ pub fn extended_shape(l: &LoopData, plan: &ExtendPlan) -> LoopData {
         return r;
     }
     let mut r = l.clone();
+    r.drop_native();
     r.rc = None;
     r.cr = None;
     r.el = None;

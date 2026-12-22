@@ -101,9 +101,8 @@ impl LayerRef {
     }
 }
 
-/// What kind of shape this is, untranslated (a key for `tr`).
-pub fn shape_kind(l: &LoopData) -> &'static str {
-    match shape_row_kind(l) {
+fn row_kind_name(rk: RowKind) -> &'static str {
+    match rk {
         RowKind::Point => n_("Point"),
         RowKind::Circle => n_("Circle"),
         RowKind::Ellipse => n_("Ellipse"),
@@ -115,11 +114,17 @@ pub fn shape_kind(l: &LoopData) -> &'static str {
     }
 }
 
+/// What kind of shape this is, untranslated (a key for `tr`).
+pub fn shape_kind(l: &LoopData) -> &'static str {
+    row_kind_name(shape_row_kind(l))
+}
+
 /// What kind of shape this is, translated, with a curve's makeup: "Curve (3 lines, 1 arc, 2 curves)", so that a curve
 /// kept exactly is told from a polyline ("Shape", "Open path") wherever the kind is shown.
 pub fn shape_kind_text(l: &LoopData) -> String {
-    let kind = tr_dyn(shape_kind(l));
-    match l.native() {
+    let native = l.native();
+    let kind = tr_dyn(row_kind_name(shape_row_kind_with(l, native)));
+    match native {
         Some(n) => tr_f(
             "{kind} ({parts})",
             &[("kind", &kind), ("parts", &curve_makeup(n.contour()))],
@@ -149,11 +154,10 @@ pub fn curve_makeup(c: &crate::curve::Contour) -> String {
     .unwrap_or_default()
 }
 
-/// Typed geometry kind of a single shape.
-pub fn shape_row_kind(l: &LoopData) -> RowKind {
-    if l.is_native() {
+fn shape_row_kind_with(l: &LoopData, native: Option<&crate::model::native::Native>) -> RowKind {
+    if let Some(n) = native {
         // the Circle tool's exact circle is a circle, as a drawn one is
-        if crate::shapes::is_circle(l) {
+        if n.contour().circle().is_some() {
             RowKind::Circle
         } else {
             RowKind::Curve
@@ -175,6 +179,11 @@ pub fn shape_row_kind(l: &LoopData) -> RowKind {
     } else {
         RowKind::Shape
     }
+}
+
+/// Typed geometry kind of a single shape.
+pub fn shape_row_kind(l: &LoopData) -> RowKind {
+    shape_row_kind_with(l, l.native())
 }
 
 /// One row of the object list.
@@ -303,12 +312,17 @@ fn rows_for(d: &ProjectData, units: &[Vec<ObjectId>]) -> Vec<Row> {
     // (including individual shapes from an SVG/DXF import), so a number stays with its shape while filtered.
     let mut counts: HashMap<&'static str, usize> = Default::default();
     let mut numbered: HashMap<ObjectId, usize> = Default::default();
+    let mut kinds: HashMap<ObjectId, (RowKind, Option<&crate::model::native::Native>)> =
+        HashMap::with_capacity(d.loops.len());
     for l in d.loops.iter() {
         let in_text = l.grp.is_some_and(|g| text_groups.contains(&g));
         if in_text || l.ug.is_some() {
             continue;
         }
-        let n = counts.entry(shape_kind(l)).or_default();
+        let native = l.native();
+        let rk = shape_row_kind_with(l, native);
+        kinds.insert(l.id, (rk, native));
+        let n = counts.entry(row_kind_name(rk)).or_default();
         *n += 1;
         numbered.insert(l.id, *n);
     }
@@ -354,10 +368,20 @@ fn rows_for(d: &ProjectData, units: &[Vec<ObjectId>]) -> Vec<Row> {
                     .unwrap_or(1);
                 (RowKind::Group, k, tr_f("Group {n}", &[("n", &n)]))
             } else {
-                let rk = shape_row_kind(first);
-                let k = tr_dyn(shape_kind(first));
+                let (rk, native) = kinds.get(&first.id).copied().unwrap_or_else(|| {
+                    let native = first.native();
+                    (shape_row_kind_with(first, native), native)
+                });
+                let k = tr_dyn(row_kind_name(rk));
+                let kind_text = match native {
+                    Some(n) => tr_f(
+                        "{kind} ({parts})",
+                        &[("kind", &k), ("parts", &curve_makeup(n.contour()))],
+                    ),
+                    None => k.clone(),
+                };
                 let n = numbered.get(&unit[0]).copied().unwrap_or(0).max(1);
-                (rk, shape_kind_text(first), format!("{k} {n}"))
+                (rk, kind_text, format!("{k} {n}"))
             };
             let mut lay_ids: Vec<LayerId> = loops.iter().map(|l| layer_of(l)).collect();
             lay_ids.sort_unstable();

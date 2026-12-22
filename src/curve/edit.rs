@@ -111,8 +111,17 @@ impl Contour {
     pub fn with_closed(&self, closed: bool) -> Result<Contour, CurveError> {
         let mut c = self.clone();
         if closed && !c.closed {
+            let end = c.end();
+            if !c.start[0].is_finite() || !c.start[1].is_finite() {
+                return Err(CurveError::NotFinite { seg: None });
+            }
+            if !end[0].is_finite() || !end[1].is_finite() {
+                return Err(CurveError::NotFinite {
+                    seg: c.segs.len().checked_sub(1),
+                });
+            }
             // an end within MIN_LEN_MM of the start is moved onto it by `close`; a line that short would be degenerate
-            if dist(c.end(), c.start) > MIN_LEN_MM {
+            if dist(end, c.start) > MIN_LEN_MM {
                 let start = c.start;
                 c.segs.push(Seg::Line { to: start });
             }

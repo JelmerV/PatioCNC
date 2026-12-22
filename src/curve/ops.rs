@@ -116,6 +116,7 @@ impl Contour {
     /// `i + 1`; later nodes move up by one. The geometry is unchanged (de Casteljau for cubics,
     /// the same circle for arcs).
     pub fn split(&self, i: usize, t: f64) -> Result<(Contour, Remap), CurveError> {
+        self.validate()?;
         let seg = *self.segs.get(i).ok_or(CurveError::NoSuchSeg)?;
         if !(t > 0.0 && t < 1.0) {
             return Err(CurveError::BadParam);
@@ -142,12 +143,28 @@ impl Contour {
     /// in the transformed frame, reported in [`Transformed`]. Node indices are unchanged unless
     /// arcs were converted (each conversion adds nodes; `Remap` says where the old ones went).
     pub fn transformed(&self, m: &Affine, tol_mm: f64) -> Result<(Transformed, Remap), CurveError> {
+        self.validate()?;
+        self.transformed_unchecked(m, tol_mm)
+    }
+
+    /// Like [`Contour::transformed`], without validating `self` in mm first: for a contour still in
+    /// drawing units (`dxf::native`), where range checks only apply after mapping into mm.
+    pub(crate) fn transformed_unchecked(
+        &self,
+        m: &Affine,
+        tol_mm: f64,
+    ) -> Result<(Transformed, Remap), CurveError> {
         if !(tol_mm.is_finite() && tol_mm > 0.0) {
             return Err(CurveError::BadTolerance);
         }
         let det = m.det();
         let scale = m.max_scale();
-        if !det.is_finite() || !scale.is_finite() || det.abs() <= 1e-12 * scale * scale {
+        if !det.is_finite()
+            || !scale.is_finite()
+            || !m.e.is_finite()
+            || !m.f.is_finite()
+            || det.abs() <= 1e-12 * scale * scale
+        {
             return Err(CurveError::SingularMap);
         }
         let similar = m.is_similarity();

@@ -73,7 +73,8 @@ impl Node {
 
     /// The outgoing handle, when it is one (not on the point).
     pub fn handle_out(&self) -> Option<Pt> {
-        self.out.filter(|&h| dist(h, self.p) >= MIN_LEN_MM)
+        self.out
+            .filter(|&h| !h[0].is_finite() || !h[1].is_finite() || dist(h, self.p) >= MIN_LEN_MM)
     }
 
     /// The incoming handle: the outgoing one reflected through the point.

@@ -464,3 +464,22 @@ fn make_smooth_is_refused_where_it_is_not_defined() {
 fn dot2(a: Pt, b: Pt) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }
+
+#[test]
+fn near_straight_arc_falls_back_instead_of_out_of_range() {
+    // 1000 mm chord with 0.02 mm sagitta has radius ~6.25e6 mm > MAX_ABS_MM:
+    // 3-point pen arc must fall back to a line rather than failing validate() with OutOfRange.
+    let nodes = [
+        crate::curve::pen::Node::corner([0.0, 0.0]),
+        crate::curve::pen::Node::arc_end([1000.0, 0.0], [500.0, 0.02]),
+    ];
+    let c = crate::curve::pen::contour(&nodes, false).expect("falls back to valid line");
+    assert!(matches!(c.segs.as_slice(), [Seg::Line { .. }]));
+
+    // Nearly straight cubic converted to Arc must fall back to quarter-circle arc instead of OutOfRange.
+    let flat_cubic = Contour::new([0.0, 0.0]).cubic([33.0, 0.001], [67.0, 0.001], [100.0, 0.0]);
+    let (converted, _, _) = flat_cubic
+        .with_seg_kinds(&[0].into_iter().collect(), SegType::Arc, 0.01)
+        .expect("falls back to valid arc");
+    assert!(matches!(converted.segs.as_slice(), [Seg::Arc { .. }]));
+}

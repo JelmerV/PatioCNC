@@ -321,7 +321,7 @@ fn map(mut c: Contour, mut ce: f64, m: &M) -> Native {
         }
     }
     let [a, b2, c2, d, e, f] = m.0;
-    match c.transformed(&affine(a, b2, c2, d, e, f), TRANSFORM_TOL_MM) {
+    match c.transformed_unchecked(&affine(a, b2, c2, d, e, f), TRANSFORM_TOL_MM) {
         Ok((t, _)) => Native::Kept {
             c: t.contour,
             ce: ce * scale + t.max_err_mm,

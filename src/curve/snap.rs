@@ -52,8 +52,8 @@ impl Centres {
     /// Keeps `p` unless a centre within [`SAME_MM`] is kept already.
     fn insert(&mut self, p: Pt) {
         let (x, y) = Self::cell(p);
-        let seen = (x - 1..=x + 1)
-            .flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j)))
+        let seen = (x.saturating_sub(1)..=x.saturating_add(1))
+            .flat_map(|i| (y.saturating_sub(1)..=y.saturating_add(1)).map(move |j| (i, j)))
             .filter_map(|k| self.cells.get(&k))
             .flatten()
             .any(|&i| dist(self.kept[i], p) < SAME_MM);
@@ -99,13 +99,17 @@ impl Contour {
     /// farther than `r` from `p` is not measured, so asking every frame for the points near the pointer stays cheap on
     /// a drawing of many cubics.
     pub fn snap_points_near(&self, p: Pt, r: f64) -> Vec<SnapPoint> {
-        let mut out: Vec<SnapPoint> = (0..self.node_count())
-            .filter_map(|n| self.node(n))
-            .map(|p| SnapPoint {
-                p,
-                kind: SnapKind::Node,
-            })
-            .collect();
+        let mut out: Vec<SnapPoint> = Vec::new();
+        for n in 0..self.node_count() {
+            if let Some(q) = self.node(n) {
+                if dist(q, p) <= r {
+                    out.push(SnapPoint {
+                        p: q,
+                        kind: SnapKind::Node,
+                    });
+                }
+            }
+        }
         let mut centres = Centres::default();
         for (i, s) in self.segs.iter().enumerate() {
             let from = self.seg_from(i);
@@ -123,51 +127,65 @@ impl Contour {
                     seg_eval(from, s, half_length_t(from, s))
                 }
             };
-            out.push(SnapPoint {
-                p: mid,
-                kind: SnapKind::Midpoint,
-            });
+            if dist(mid, p) <= r {
+                out.push(SnapPoint {
+                    p: mid,
+                    kind: SnapKind::Midpoint,
+                });
+            }
             if let Seg::Arc { to, bulge } = *s {
                 let g = arc_geom(from, to, bulge);
+                let dc = dist(g.center, p);
                 // only a centre within reach is kept (review of #257), each once
-                if dist(g.center, p) <= r {
+                if dc <= r {
                     centres.insert(g.center);
                 }
-                // the quadrant angles strictly inside the sweep, in the arc's direction
-                let mut quads: Vec<(f64, Pt)> = (0..4)
-                    .map(|q| q as f64 * FRAC_PI_2)
-                    .map(|ang| {
+                // skip quadrant trig if the entire circle is farther than r from p
+                if dc <= g.radius + r {
+                    // the quadrant angles strictly inside the sweep, in the arc's direction
+                    let mut quads = [(0.0_f64, [0.0_f64; 2]); 4];
+                    let mut nq = 0usize;
+                    let arc_len = g.sweep.abs() * g.radius;
+                    for q in 0..4 {
+                        let ang = q as f64 * FRAC_PI_2;
                         let turned = if g.sweep > 0.0 {
                             (ang - g.a0).rem_euclid(TAU)
                         } else {
                             (g.a0 - ang).rem_euclid(TAU)
                         };
-                        let p = [
-                            g.center[0] + g.radius * ang.cos(),
-                            g.center[1] + g.radius * ang.sin(),
-                        ];
-                        (turned * g.radius, p)
-                    })
-                    .filter(|(along, _)| {
-                        *along > SAME_MM && *along < g.sweep.abs() * g.radius - SAME_MM
-                    })
-                    .collect();
-                quads.sort_by(|a, b| a.0.total_cmp(&b.0));
-                out.extend(quads.into_iter().map(|(_, p)| SnapPoint {
-                    p,
-                    kind: SnapKind::Quadrant,
-                }));
+                        let along = turned * g.radius;
+                        if along > SAME_MM && along < arc_len - SAME_MM {
+                            let qp = [
+                                g.center[0] + g.radius * ang.cos(),
+                                g.center[1] + g.radius * ang.sin(),
+                            ];
+                            if dist(qp, p) <= r {
+                                quads[nq] = (along, qp);
+                                nq += 1;
+                            }
+                        }
+                    }
+                    quads[..nq].sort_by(|a, b| a.0.total_cmp(&b.0));
+                    for &(_, qp) in &quads[..nq] {
+                        out.push(SnapPoint {
+                            p: qp,
+                            kind: SnapKind::Quadrant,
+                        });
+                    }
+                }
             }
         }
         if self.closed && !self.segs.is_empty() {
             let b = self.bounds();
-            centres.insert([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
+            let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+            if dist(c, p) <= r {
+                centres.insert(c);
+            }
         }
         out.extend(centres.kept.into_iter().map(|p| SnapPoint {
             p,
             kind: SnapKind::Centre,
         }));
-        out.retain(|s| dist(s.p, p) <= r);
         out
     }
 }

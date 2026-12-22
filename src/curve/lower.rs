@@ -275,7 +275,7 @@ pub(crate) fn arc_chords(r: f64, sweep: f64, tol: f64) -> f64 {
 fn lower_arc(w: &mut Writer, from: Pt, to: Pt, b: f64, tol: f64) -> Result<(), LowerError> {
     let g = arc_geom(from, to, b);
     let n = arc_chords(g.radius, g.sweep, tol);
-    if n > w.limits.max_points as f64 {
+    if n > w.limits.max_points.saturating_sub(w.pts.len()) as f64 {
         return Err(LowerError::TooMuchWork);
     }
     let mut n = n as usize;

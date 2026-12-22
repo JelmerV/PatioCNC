@@ -158,7 +158,7 @@ fn joined(from: Pt, a: &Seg, b: &Seg) -> Seg {
     }
 }
 
-/// The bulge of the arc from `a` through `m` to `b`, when the three points make one.
+/// The bulge of the arc from `a` through `m` to `b`, when the three points make a valid arc within [`MAX_ABS_MM`].
 pub(super) fn bulge_through(a: Pt, m: Pt, b: Pt) -> Option<f64> {
     let (ma, mb) = (sub(a, m), sub(b, m));
     if len(ma) < 1e-9 || len(mb) < 1e-9 {
@@ -168,7 +168,12 @@ pub(super) fn bulge_through(a: Pt, m: Pt, b: Pt) -> Option<f64> {
     let at_m = cross(ma, mb).abs().atan2(dot(ma, mb));
     let k = ((PI - at_m) / 2.0).tan();
     let bulge = -cross(sub(b, a), sub(m, a)).signum() * k;
-    (bulge.is_finite() && bulge.abs() > MIN_BULGE && bulge.abs() <= MAX_BULGE).then_some(bulge)
+    if !(bulge.is_finite() && bulge.abs() > MIN_BULGE && bulge.abs() <= MAX_BULGE) {
+        return None;
+    }
+    let g = arc_geom(a, b, bulge);
+    let reach = g.center[0].abs().max(g.center[1].abs()) + g.radius;
+    (reach.is_finite() && reach <= super::MAX_ABS_MM).then_some(bulge)
 }
 
 /// The point of a cubic from `from` farthest from its chord (of 64 samples, the first of equals), when it is off the chord
@@ -382,33 +387,31 @@ impl Contour {
         for &n in nodes {
             let p = c.node(n).ok_or(CurveError::NoSuchSeg)?;
             // moved one by one, a shared segment may be degenerate between two moves: checked once at the end
-            c = c.moved_unchecked(n, add(p, d));
+            c.move_node_unchecked(n, add(p, d));
         }
         c.validate()?;
         Ok(c)
     }
 
-    /// [`Contour::with_node`] without the check.
-    fn moved_unchecked(&self, n: usize, to: Pt) -> Contour {
-        let mut c = self.clone();
-        let Some(from) = c.node(n) else { return c };
+    /// [`Contour::with_node`] in place without the check.
+    fn move_node_unchecked(&mut self, n: usize, to: Pt) {
+        let Some(from) = self.node(n) else { return };
         let d = sub(to, from);
-        let (ending, starting) = c.segs_of_node(n);
+        let (ending, starting) = self.segs_of_node(n);
         if n == 0 {
-            c.start = to;
+            self.start = to;
         }
         if let Some(i) = ending {
-            c.segs[i].set_to(to);
-            if let Seg::Cubic { c2, .. } = &mut c.segs[i] {
+            self.segs[i].set_to(to);
+            if let Seg::Cubic { c2, .. } = &mut self.segs[i] {
                 *c2 = add(*c2, d);
             }
         }
         if let Some(i) = starting {
-            if let Seg::Cubic { c1, .. } = &mut c.segs[i] {
+            if let Seg::Cubic { c1, .. } = &mut self.segs[i] {
                 *c1 = add(*c1, d);
             }
         }
-        c
     }
 
     /// The contour without the nodes of `nodes` (see the module doc for how the segments on either side are joined).
@@ -423,7 +426,7 @@ impl Contour {
         let mut c = self.clone();
         // from the last, so the indices of those still to go stay put (node 0 of a closed contour goes last)
         for &n in nodes.iter().rev() {
-            c = c.without_node(n);
+            c.remove_node_unchecked(n);
         }
         c.validate()?;
         if c.closed && c.signed_area().abs() < MIN_AREA_MM2 {
@@ -432,35 +435,33 @@ impl Contour {
         Ok(c)
     }
 
-    /// One node gone (unchecked; the contour has at least three nodes, or two and it is open).
-    fn without_node(&self, n: usize) -> Contour {
-        let mut c = self.clone();
-        let last = c.segs.len() - 1;
-        if !c.closed {
+    /// One node gone in place (unchecked; the contour has at least three nodes, or two and it is open).
+    fn remove_node_unchecked(&mut self, n: usize) {
+        let last = self.segs.len() - 1;
+        if !self.closed {
             if n == 0 {
-                c.start = c.segs[0].to();
-                c.segs.remove(0);
-            } else if n == c.segs.len() {
-                c.segs.pop();
+                self.start = self.segs[0].to();
+                self.segs.remove(0);
+            } else if n == self.segs.len() {
+                self.segs.pop();
             } else {
-                let j = joined(c.seg_from(n - 1), &c.segs[n - 1], &c.segs[n]);
-                c.segs[n - 1] = j;
-                c.segs.remove(n);
+                let j = joined(self.seg_from(n - 1), &self.segs[n - 1], &self.segs[n]);
+                self.segs[n - 1] = j;
+                self.segs.remove(n);
             }
-            return c;
+            return;
         }
         if n == 0 {
             // the last segment and the first join; the contour now starts at node 1
-            let j = joined(c.seg_from(last), &c.segs[last], &c.segs[0]);
-            c.start = c.segs[0].to();
-            c.segs[last] = j;
-            c.segs.remove(0);
+            let j = joined(self.seg_from(last), &self.segs[last], &self.segs[0]);
+            self.start = self.segs[0].to();
+            self.segs[last] = j;
+            self.segs.remove(0);
         } else {
-            let j = joined(c.seg_from(n - 1), &c.segs[n - 1], &c.segs[n]);
-            c.segs[n - 1] = j;
-            c.segs.remove(n);
+            let j = joined(self.seg_from(n - 1), &self.segs[n - 1], &self.segs[n]);
+            self.segs[n - 1] = j;
+            self.segs.remove(n);
         }
-        c
     }
 
     /// The segments touching a node of `nodes` changed to `kind` ([`SegType`]), where each old node went (an arc that

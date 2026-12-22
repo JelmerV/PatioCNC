@@ -253,7 +253,16 @@ impl Contour {
     pub fn close(mut self) -> Result<Self, CurveError> {
         let start = self.start;
         let last = self.segs.last_mut().ok_or(CurveError::Empty)?;
-        if dist(last.to(), start) > MIN_LEN_MM {
+        let end = last.to();
+        if !start[0].is_finite() || !start[1].is_finite() {
+            return Err(CurveError::NotFinite { seg: None });
+        }
+        if !end[0].is_finite() || !end[1].is_finite() {
+            return Err(CurveError::NotFinite {
+                seg: Some(self.segs.len() - 1),
+            });
+        }
+        if dist(end, start) > MIN_LEN_MM {
             return Err(CurveError::NotClosed);
         }
         last.set_to(start);

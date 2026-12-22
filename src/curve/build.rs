@@ -15,6 +15,19 @@ pub struct Builder {
     segs: Vec<Seg>,
     /// How far the contour can be from what was pushed (mm, or drawing units before a map): the sum of every move.
     pub ce: f64,
+    not_finite: bool,
+}
+
+fn finite_pt(p: Pt) -> bool {
+    p[0].is_finite() && p[1].is_finite()
+}
+
+fn finite_seg(s: &Seg) -> bool {
+    match *s {
+        Seg::Line { to } => finite_pt(to),
+        Seg::Arc { to, bulge } => finite_pt(to) && bulge.is_finite(),
+        Seg::Cubic { c1, c2, to } => finite_pt(c1) && finite_pt(c2) && finite_pt(to),
+    }
 }
 
 fn dist(a: Pt, b: Pt) -> f64 {
@@ -58,6 +71,10 @@ impl Builder {
     /// Add `seg`, drawn from `from`. A segment too short to be valid is left out; the next one then starts where this
     /// one would have, within its length.
     pub fn push(&mut self, from: Pt, seg: Seg) {
+        if !finite_pt(from) || !finite_seg(&seg) {
+            self.not_finite = true;
+            return;
+        }
         let extent = match seg {
             Seg::Cubic { c1, c2, to } => dist(from, c1).max(dist(from, c2)).max(dist(from, to)),
             s => dist(from, s.to()),
@@ -97,10 +114,18 @@ impl Builder {
     /// [`Builder::finish`] without validating: for a contour still in drawing units, to be validated once mapped to
     /// millimetres (a range in drawing units means nothing). [`CurveError::Empty`] when nothing was pushed.
     pub fn unchecked(mut self, closed: bool) -> Result<(Contour, f64), CurveError> {
+        if self.not_finite || !self.ce.is_finite() {
+            return Err(CurveError::NotFinite { seg: None });
+        }
         let start = self.start.ok_or(CurveError::Empty)?;
         if closed {
             let end = self.end().unwrap_or(start);
             let gap = dist(end, start);
+            if !gap.is_finite() {
+                return Err(CurveError::NotFinite {
+                    seg: self.segs.len().checked_sub(1),
+                });
+            }
             if gap >= MIN_LEN_MM {
                 self.segs.push(Seg::Line { to: start });
             } else if let Some(last) = self.segs.last_mut() {

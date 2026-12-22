@@ -627,3 +627,61 @@ fn unvalidated_arcs_terminate() {
         assert!(c.length(0.01).is_err(), "{b}");
     }
 }
+
+#[test]
+fn close_and_builder_refuse_nan_instead_of_overwriting() {
+    let nan_end = Contour::new([0.0, 0.0])
+        .line([10.0, 0.0])
+        .line([f64::NAN, 0.0]);
+    assert!(matches!(
+        nan_end.clone().close(),
+        Err(CurveError::NotFinite { .. })
+    ));
+    assert!(matches!(
+        nan_end.with_closed(true),
+        Err(CurveError::NotFinite { .. })
+    ));
+
+    let mut b = super::Builder::default();
+    b.push([0.0, 0.0], Seg::Line { to: [10.0, 0.0] });
+    b.push([f64::NAN, 0.0], Seg::Line { to: [20.0, 0.0] });
+    assert!(matches!(b.finish(false), Err(CurveError::NotFinite { .. })));
+
+    let mut b2 = super::Builder::default();
+    b2.push([0.0, 0.0], Seg::Line { to: [10.0, 0.0] });
+    b2.push(
+        [10.0, 0.0],
+        Seg::Line {
+            to: [f64::NAN, 0.0],
+        },
+    );
+    assert!(matches!(b2.finish(true), Err(CurveError::NotFinite { .. })));
+}
+
+#[test]
+fn split_and_transformed_validate_input_contour() {
+    // Open contour falsely marked closed with a 50 mm gap must be refused by transformed.
+    let bad_closed = Contour {
+        start: [0.0, 0.0],
+        segs: vec![Seg::Line { to: [50.0, 0.0] }],
+        closed: true,
+    };
+    assert_eq!(
+        bad_closed.transformed(&Affine::IDENTITY, 0.01),
+        Err(CurveError::NotClosed)
+    );
+    // Out-of-range bulge must be refused by split instead of silently becoming valid.
+    let bad_bulge = Contour::new([0.0, 0.0]).arc([10.0, 0.0], 3000.0);
+    assert!(bad_bulge.split(0, 0.5).is_err());
+    // Non-finite translation is a singular map.
+    let ok = Contour::new([0.0, 0.0]).line([10.0, 0.0]);
+    let bad_t = Affine {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        e: f64::NAN,
+        f: 0.0,
+    };
+    assert_eq!(ok.transformed(&bad_t, 0.01), Err(CurveError::SingularMap));
+}

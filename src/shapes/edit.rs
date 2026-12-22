@@ -17,6 +17,7 @@ pub fn translate(l: &mut LoopData, dx: f64, dy: f64) {
     if l.transform_native(&affine(1.0, 0.0, 0.0, 1.0, dx, dy), false) {
         return;
     }
+    l.drop_native();
     let (ix, iy) = (to_i(dx), to_i(dy));
     for c in l.pts.chunks_exact_mut(2) {
         c[0] += ix;
@@ -133,6 +134,7 @@ pub fn round_corners_at(
         return None;
     }
     let mut res = l.clone();
+    res.drop_native();
     res.pts = out.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
     res.rc = None;
     Some((res, done, limited))
@@ -153,6 +155,7 @@ pub fn rotate_about(l: &mut LoopData, cx: f64, cy: f64, deg: f64) {
     if l.transform_native(&m, false) {
         return;
     }
+    l.drop_native();
     for c in l.pts.chunks_exact_mut(2) {
         let (x, y) = (c[0] as f64 / S - cx, c[1] as f64 / S - cy);
         c[0] = to_i(cx + x * cs - y * sn);
@@ -184,6 +187,7 @@ pub fn mirror_x(l: &mut LoopData, cx: f64) {
         restart(l, start);
         return;
     }
+    l.drop_native();
     for c in l.pts.chunks_exact_mut(2) {
         c[0] = to_i(2.0 * cx - c[0] as f64 / S);
     }
@@ -204,6 +208,7 @@ pub fn mirror_y(l: &mut LoopData, cy: f64) {
         restart(l, start);
         return;
     }
+    l.drop_native();
     for c in l.pts.chunks_exact_mut(2) {
         c[1] = to_i(2.0 * cy - c[1] as f64 / S);
     }
@@ -223,6 +228,7 @@ pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
     if l.transform_native(&affine(sx, 0.0, 0.0, sy, ax - sx * ax, ay - sy * ay), false) {
         return;
     }
+    l.drop_native();
     for c in l.pts.chunks_exact_mut(2) {
         c[0] = to_i(ax + (c[0] as f64 / S - ax) * sx);
         c[1] = to_i(ay + (c[1] as f64 / S - ay) * sy);
@@ -275,7 +281,11 @@ pub fn fit_to_bbox(ls: &mut [&mut LoopData], old: [f64; 4], new: [f64; 4]) {
     if sx <= 0.0 || sy <= 0.0 {
         return;
     }
+    let m = affine(sx, 0.0, 0.0, sy, new[0] - sx * old[0], new[1] - sy * old[1]);
     for l in ls.iter_mut() {
+        if l.transform_native(&m, false) {
+            continue;
+        }
         scale_about(l, old[0], old[1], sx, sy);
         translate(l, new[0] - old[0], new[1] - old[1]);
     }

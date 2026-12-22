@@ -4,7 +4,7 @@ Protect project data and machine-safe output while making editing, generation an
 
 ## Next change
 
-The native curves sprint has merged (#226) and 0.9.1 is the release being prepared ([release checks](docs/plans/product.md#release-checks-after-rename)). The next sprint is [groups, layers and selection](docs/plans/groups-and-layers.md#before-the-sprint-starts) (GL1–GL6), subject to separate authorization.
+The native curves sprint has merged (#226) and 0.9.1 is the release being prepared ([release checks](docs/plans/product.md#release-checks-after-rename)). The [groups, layers and selection](docs/plans/groups-and-layers.md#before-the-sprint-starts) sprint (GL1–GL6) is authorized (22 December 2026) and runs on `sprint/groups-and-layers`.
 The next [workspace package](docs/plans/workspace.md#roadmap), U4a, waits until that sprint has merged.
 Ext 6 (including the checks registry and import offers, #197–199) and structured diagnostics (through #215) have merged.
 

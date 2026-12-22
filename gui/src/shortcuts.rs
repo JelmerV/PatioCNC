@@ -13,6 +13,21 @@ const TOOLS_MOUSE: HandRows = &[(
     n_("Cancel, deselect, back to Select (right-click on a shape: its menu)"),
 )];
 const EDITING_KEYS: HandRows = &[(n_("Arrows"), n_("Nudge by the snap step (Shift: ×10)"))];
+const OPERATIONS: HandRows = &[
+    (
+        n_("Tab"),
+        n_("From the canvas, focus Job setup, then Tab to an operation"),
+    ),
+    (n_("Enter"), n_("Select the focused operation")),
+    (
+        n_("Shift+Tab"),
+        n_("Go back to the … menu and press Enter for operation commands"),
+    ),
+    (
+        n_("Alt+Up / Alt+Down"),
+        n_("Move the active operation. If another row has focus, select it first"),
+    ),
+];
 const PREVIEW: HandRows = &[
     (n_("Drag"), n_("Orbit")),
     (n_("Right-drag"), n_("Pan")),
@@ -96,6 +111,7 @@ fn left() -> Vec<Section> {
     vec![
         section(Group::Draw.title(), &[Group::Draw], TOOLS_MOUSE),
         section(Group::Steps.title(), &[Group::Steps], &[]),
+        section(n_("Operations"), &[], OPERATIONS),
         section(Group::File.title(), &[Group::File, Group::Help], &[]),
         section(n_("3D preview"), &[], PREVIEW),
     ]

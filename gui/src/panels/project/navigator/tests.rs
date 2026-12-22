@@ -421,7 +421,7 @@ fn minimum_window_keeps_keyboard_rows_visible_at_large_text() {
     for _ in 0..6 {
         list.key(Key::Tab, Modifiers::NONE);
     }
-    for i in 0..3 {
+    for i in 0..list.app.doc.data().ops.len() {
         if i > 0 {
             list.key(Key::Tab, Modifiers::NONE); // eye
             list.key(Key::Tab, Modifiers::NONE);
@@ -433,7 +433,7 @@ fn minimum_window_keeps_keyboard_rows_visible_at_large_text() {
         assert!(list.focus().interact_rect.contains(r.center()));
     }
     list.key(Key::Enter, Modifiers::NONE);
-    assert_eq!(list.app.doc.data().act, Some(list.app.doc.data().ops[2].id));
+    assert_eq!(list.app.doc.data().act, Some(list.app.doc.data().ops[9].id));
 }
 
 #[test]

@@ -113,16 +113,10 @@ impl App {
                     let time = timing
                         .as_ref()
                         .and_then(|t| t.ops.get(i))
-                        .map(|t| fmt_time(t.total()));
+                        .map(|t| t.total());
                     let (rect, gesture) = ui
                         .push_id(op.id, |ui| {
-                            self.operation_row(
-                                ui,
-                                i,
-                                states[i],
-                                time.as_deref().unwrap_or("…"),
-                                linked.contains(&op.id),
-                            )
+                            self.operation_row(ui, i, states[i], time, linked.contains(&op.id))
                         })
                         .inner;
                     rows.push((op.id, rect));
@@ -290,14 +284,12 @@ impl App {
         ui: &mut Ui,
         i: usize,
         state: OpState,
-        time: &str,
+        minutes: Option<f64>,
         linked: bool,
     ) -> (Rect, Option<Gesture>) {
         let d = self.doc.data();
         let o = &d.ops[i];
         let id = o.id;
-        let body = TextStyle::Body.resolve(ui.style());
-        let small = TextStyle::Small.resolve(ui.style());
         let h1 = ui.text_style_height(&TextStyle::Body);
         let h2 = ui.text_style_height(&TextStyle::Small);
         let h = (h1 + h2 + space::XS).max(button::LARGE);
@@ -372,6 +364,17 @@ impl App {
                 }
             }
         });
+        #[cfg(test)]
+        ui.data_mut(|data| data.insert_temp(egui::Id::unique(("test_op_row", id)), response.id));
+        // Keep every slot, grip and Tab stop for scrolling and drag-and-drop.
+        // Clipped rows need no text layout, cutter lookup or depth calculation.
+        if !ui.is_rect_visible(r) && !response.clicked() && !response.context_menu_opened() {
+            return (r, action);
+        }
+        let body = TextStyle::Body.resolve(ui.style());
+        let small = TextStyle::Small.resolve(ui.style());
+        let time = minutes.map(fmt_time);
+        let time = time.as_deref().unwrap_or("…");
         let title = format!("{}. {}", i + 1, operation_name(o));
         let ink = if hidden && self.ui.shows_3d() {
             ui.visuals().weak_text_color()
@@ -459,8 +462,6 @@ impl App {
             tr("Show the settings")
         };
         let response = response.on_hover_text(format!("{details}\n\n{toggle} · {help}"));
-        #[cfg(test)]
-        ui.data_mut(|data| data.insert_temp(egui::Id::unique(("test_op_row", id)), response.id));
         crate::widgets::context_menu(&response, |ui| {
             if let Some(a) = self.row_menu(ui, i) {
                 action = Some(a);

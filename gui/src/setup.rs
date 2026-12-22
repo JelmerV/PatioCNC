@@ -76,7 +76,10 @@ impl Wizard {
         let post = self.machine.post.clone();
         self.machine = MachineSetup::from_preset(&PRESETS[i]);
         self.machine.name = name;
-        self.machine.post = post;
+        // a post of a catalogue machine's own goes with that machine
+        if Dialect::from_ref(&post).is_some() {
+            self.machine.post = post;
+        }
         self.machine.inches = self.inches;
     }
 }
@@ -138,9 +141,15 @@ pub fn controller_choices() -> Vec<(String, &'static str)> {
         .collect()
 }
 
-/// The name of the post the assistant has chosen (the value itself when it is not a built-in).
-fn post_name(post: &str) -> &str {
-    Dialect::from_ref(post).map_or(post, |d| d.name())
+/// The name of the post the assistant has chosen: a built-in's, or the machine's own (the value itself when it is neither).
+fn post_name(m: &MachineSetup) -> String {
+    match Dialect::from_ref(&m.post) {
+        Some(d) => d.name().to_string(),
+        None => m
+            .own_post()
+            .filter(|(post, _)| *post == m.post)
+            .map_or_else(|| m.post.clone(), |(_, name)| name),
+    }
 }
 
 const NAMES: [&str; STEPS] = [
@@ -687,12 +696,14 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
 
 /// What the machine picker lists: the catalogue entries whose maker and model hold every word typed.
 fn matches(q: &str) -> Vec<usize> {
-    let words: Vec<String> = q.split_whitespace().map(|x| x.to_lowercase()).collect();
+    // "tx35" finds the TX-35
+    let plain = |x: &str| x.to_lowercase().replace('-', "");
+    let words: Vec<String> = q.split_whitespace().map(plain).collect();
     setup::catalog()
         .iter()
         .enumerate()
         .filter(|(_, c)| {
-            let h = format!("{} {}", c.maker, c.model).to_lowercase();
+            let h = plain(&c.name());
             words.iter().all(|x| h.contains(x))
         })
         .map(|(i, _)| i)
@@ -747,7 +758,11 @@ fn machine_step(ui: &mut egui::Ui, w: &mut Wizard) {
                             (
                                 c.model.clone(),
                                 c.maker.clone(),
-                                size_text(c.x, c.y, w.inches),
+                                if c.published() {
+                                    size_text(c.x, c.y, w.inches)
+                                } else {
+                                    tr("I will type the sizes").to_string()
+                                },
                             )
                         }
                     };
@@ -814,9 +829,12 @@ fn machine_step(ui: &mut egui::Ui, w: &mut Wizard) {
 fn details_step(ui: &mut egui::Ui, w: &mut Wizard) {
     title(ui, tr("Name it and check the sizes"));
     ui.add_space(4.0);
+    let picked = w.pick.and_then(|i| setup::catalog().get(i));
     sub(
         ui,
-        if w.pick.is_some() {
+        if picked.is_some_and(|c| !c.published()) {
+            tr("The post is ready. Type your machine's travel and rapid rate: these are placeholders.")
+        } else if picked.is_some() {
             tr("These are the maker's figures. Change any that differ on your machine.")
         } else {
             tr("Pick the closest size class, then type the real values.")
@@ -849,14 +867,18 @@ fn spec_card(ui: &mut egui::Ui, w: &mut Wizard) {
                 egui::Grid::new("setup_facts").num_columns(2).spacing([14.0, 3.0]).show(ui, |ui| {
                     ui.weak(tr("Work area")); ui.label(area); ui.end_row();
                     ui.weak(tr("Spindle")); ui.label(spindle); ui.end_row();
-                    ui.weak(tr("G-code for")); ui.label(post_name(&m.post)); ui.end_row();
+                    ui.weak(tr("G-code for")); ui.label(post_name(m)); ui.end_row();
                 });
             });
         });
         if let Some(c) = w.pick.and_then(|i| setup::catalog().get(i)) {
             ui.add_space(6.0);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Figures published by the maker; check them against your machine's manual.")).weak()).wrap());
-            ui.hyperlink_to(tr("Maker's product page"), &c.source);
+            if c.published() {
+                ui.add(egui::Label::new(egui::RichText::new(tr("Figures published by the maker; check them against your machine's manual.")).weak()).wrap());
+                ui.hyperlink_to(tr("Maker's product page"), &c.source);
+            } else {
+                ui.hyperlink_to(tr("About this machine"), &c.source);
+            }
             if !c.note.is_empty() { ui.add(egui::Label::new(egui::RichText::new(&c.note).weak().small()).wrap()); }
         }
     });
@@ -927,12 +949,19 @@ fn adjust_form(ui: &mut egui::Ui, w: &mut Wizard) {
         "A tool that asks for more is held to the limit in the G-code, with a warning.",
     ));
     section(ui, tr("Controller"));
-    let choices = controller_choices();
-    let gw =
-        crate::widgets::combo_fit(ui, &choices.iter().map(|c| c.1).collect::<Vec<_>>()).max(100.0);
+    let mut choices: Vec<(String, String)> = controller_choices()
+        .into_iter()
+        .map(|(post, name)| (post, name.to_string()))
+        .collect();
+    choices.splice(0..0, w.machine.own_post());
+    let gw = crate::widgets::combo_fit(
+        ui,
+        &choices.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(),
+    )
+    .max(100.0);
     egui::Grid::new("setup_ctl").num_columns(2).spacing([SP, 8.0]).show(ui, |ui| {
         key(ui, tr("G-code output for"));
-        egui::ComboBox::from_id_salt("setup_post").width(gw).selected_text(post_name(&w.machine.post)).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("setup_post").width(gw).selected_text(post_name(&w.machine)).show_ui(ui, |ui| {
             for (post, name) in choices { ui.selectable_value(&mut w.machine.post, post, name); }
         });
         ui.end_row();
@@ -1073,7 +1102,7 @@ fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
                 tr("Millimetres")
             })
             .to_string(),
-            post_name(&m.post).to_string(),
+            post_name(m),
         ),
         (
             tr("Tools"),
@@ -1274,6 +1303,31 @@ mod tests {
     }
 
     #[test]
+    fn the_tx35_is_found_and_brings_its_own_post_to_the_project() {
+        let i = matches("tx35")[0];
+        assert_eq!(matches("TX-35 atc"), [i]);
+        let mut w = wiz(true, true);
+        w.pick_machine(i);
+        assert_eq!(post_name(&w.machine), "TX-35 ATC");
+        let mut a = App::new(None);
+        a.apply_setup(w);
+        let m = a.doc.data().machine.as_ref().unwrap();
+        assert_eq!(
+            (m.name.as_str(), m.post.as_deref()),
+            ("TX-35 ATC", Some("local"))
+        );
+        assert!(m.post_package.is_some());
+        assert_eq!(a.doc.data().post_name(), "TX-35 ATC");
+        assert!(!a.ui.imperial, "its post writes millimetres only");
+        // changing to a machine that is not listed leaves its post behind
+        let mut w = wiz(true, false);
+        w.pick_machine(i);
+        w.pick_other();
+        assert_eq!(w.machine.post, "builtin:grbl");
+        assert!(w.machine.base.is_none());
+    }
+
+    #[test]
     fn going_back_to_other_restores_a_size_class() {
         let mut w = wiz(true, false);
         w.pick_machine(0);
@@ -1324,7 +1378,7 @@ mod tests {
             let mut a = App::new(None);
             let mut w = wiz(true, false);
             w.machine.post = post.clone();
-            assert_eq!(post_name(&w.machine.post), name);
+            assert_eq!(post_name(&w.machine), name);
             // going back to a size class keeps the controller
             w.pick_other();
             assert_eq!(w.machine.post, post);

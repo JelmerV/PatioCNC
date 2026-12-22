@@ -3,6 +3,7 @@
 //! Nothing here knows about windows. The setup assistant of the app collects a `MachineSetup` and a `ToolChoice` and applies them;
 //! these functions make the machine and the tool list, and are tested on their own.
 use crate::model::{Machine, Tool};
+use crate::post::Post;
 use crate::toollib;
 
 /// A typical machine of a size class: travel, rapid rate and limits to start from. Real machines differ: every value can be changed.
@@ -94,6 +95,9 @@ pub struct MachineSetup {
     pub notes: String,
     /// Acceleration in mm/s² (`None` = not known: the time estimate then has no acceleration model).
     pub accel: Option<f64>,
+    /// A catalogue machine that is a whole machine folder (`CatalogMachine::base`): what the assistant does not ask (its own post and
+    /// that post's settings, the safe Z) comes from it.
+    pub base: Option<Machine>,
 }
 
 impl MachineSetup {
@@ -112,25 +116,40 @@ impl MachineSetup {
             inches: false,
             notes: String::new(),
             accel: None,
+            base: None,
         }
+    }
+
+    /// The posts this machine can have besides the built-ins: its own (`"local"`) and that post's name, when it came with one.
+    pub fn own_post(&self) -> Option<(String, String)> {
+        let b = self.base.as_ref()?;
+        let name = crate::post::for_machine(b).ok()?.name().to_string();
+        Some((b.post.clone()?, name))
     }
 
     /// The machine, with a new id and every value in range.
     pub fn into_machine(&self) -> Machine {
-        let mut m = Machine::default();
+        let mut m = self.base.clone().unwrap_or_default();
         m.id = String::new();
         m.name = self.name.clone();
         m.x = self.x;
         m.y = self.y;
         m.z = self.z;
         m.rapid = self.rapid;
-        m.post = Some(self.post.clone());
-        m.safe = Some(5.0);
+        // another post than the one it came with keeps only the settings that post has too
+        if self.base.is_none() {
+            m.post = Some(self.post.clone());
+            m.safe = Some(5.0);
+        } else if m.post.as_ref() != Some(&self.post) {
+            crate::machines::set_post(&mut m, &self.post);
+        }
         m.rpm_max = self.rpm_max;
         m.feed_max = self.feed_max;
         m.plunge_max = self.plunge_max;
         m.rigid = self.rigid.clone();
-        m.inches = Some(self.inches);
+        // a machine's own post writes millimetres only: in inches it could not export
+        m.inches =
+            Some(self.inches && crate::post::for_machine(&m).map_or(true, |p| p.writes_inches()));
         m.notes = self.notes.clone();
         // a known acceleration is modelled in the time estimate, so the correction that stood in for it goes back to 1
         if let Some(a) = self.accel.filter(|a| a.is_finite() && *a > 0.0) {
@@ -267,6 +286,61 @@ pub struct CatalogMachine {
     pub source: String,
     #[serde(default)]
     pub note: String,
+    /// The machine itself when the entry is a machine folder with its own post (`PACKAGES`), not a line of `machines.json`. Its travel
+    /// and rapid rate are then stand-ins for the person to replace, not published figures.
+    #[serde(skip)]
+    pub base: Option<Machine>,
+}
+
+/// A machine folder (`machine.json` and `post.toml`) that is part of the program and listed in the catalogue.
+struct Package {
+    maker: &'static str,
+    model: &'static str,
+    folder: &'static str,
+    machine: &'static str,
+    post: &'static str,
+    source: &'static str,
+    note: &'static str,
+}
+
+const PACKAGES: [Package; 1] = [Package {
+    maker: "TX-35",
+    model: "ATC",
+    folder: "tx35",
+    machine: include_str!("../examples/machines/tx35/machine.json"),
+    post: include_str!("../examples/machines/tx35/post.toml"),
+    source: "https://github.com/JelmerV/patiocnc/blob/main/examples/machines/tx35/README.md",
+    note: "The work area and rapid rate are placeholders: set your machine's. Then give every tool its slot in the Tool rack tab of \
+           File → Machines: the export stops at a tool without one. The post follows the machine's VCarve post and has not been tried \
+           on the machine yet: do an air cut first.",
+}];
+
+impl Package {
+    /// The catalogue entry; `None` when the folder does not read (a test holds every package to it). The tool rack is left empty: which
+    /// tool sits in which slot is each changer's own, and a made-up slot would fetch the wrong tool.
+    fn entry(&self) -> Option<CatalogMachine> {
+        let files = [("post.toml".to_string(), self.post.to_string())].into();
+        let label = format!("{}/{}", crate::machines::MACHINES_DIR, self.folder);
+        let (mut m, _) =
+            crate::machines::parse_folder(self.machine, self.folder, &label, files).ok()?;
+        m.tool_table.clear();
+        Some(CatalogMachine {
+            maker: self.maker.into(),
+            model: self.model.into(),
+            x: m.x,
+            y: m.y,
+            z: m.z,
+            rapid: Some(m.rapid),
+            rpm_max: m.rpm_max,
+            post: m.post.clone()?,
+            rigid: m.rigid.clone(),
+            accel: None,
+            accel_source: String::new(),
+            source: self.source.into(),
+            note: self.note.into(),
+            base: Some(m),
+        })
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -281,6 +355,7 @@ pub fn catalog() -> &'static [CatalogMachine] {
         let mut v = serde_json::from_str::<CatalogFile>(include_str!("../libraries/machines.json"))
             .map(|f| f.machines)
             .unwrap_or_default();
+        v.extend(PACKAGES.iter().filter_map(Package::entry));
         v.sort_by_key(|m| m.maker.to_lowercase()); // stable: a maker's models keep the file's order
         v
     })
@@ -302,9 +377,18 @@ impl CatalogMachine {
         format!("{} {}", self.maker, self.model)
     }
 
+    /// The travel and rapid rate are the maker's; `false` = stand-ins the person has to replace.
+    pub fn published(&self) -> bool {
+        self.base.is_none()
+    }
+
     /// The answers the assistant would collect for this machine.
     pub fn setup(&self) -> MachineSetup {
-        let mut notes = format!("Figures from the maker: {}", self.source);
+        let mut notes = if self.published() {
+            format!("Figures from the maker: {}", self.source)
+        } else {
+            format!("About this machine: {}", self.source)
+        };
         if self.rpm_max.is_some() {
             notes.push_str(
                 "\nThe spindle limit is for the spindle supplied; change it if you fit another.",
@@ -335,6 +419,7 @@ impl CatalogMachine {
             inches: false,
             notes,
             accel: self.accel,
+            base: self.base.clone(),
         }
     }
 }
@@ -352,7 +437,7 @@ mod tests {
             assert!(names.insert(e.name()), "{} twice", e.name());
             assert!(e.source.starts_with("https://"), "{}", e.name());
             assert!(
-                crate::post::Dialect::from_ref(&e.post).is_some(),
+                e.base.is_some() || crate::post::Dialect::from_ref(&e.post).is_some(),
                 "{}: post {:?}",
                 e.name(),
                 e.post
@@ -403,6 +488,47 @@ mod tests {
         let mut sorted = mk.clone();
         sorted.sort_by_key(|m| m.to_lowercase());
         assert_eq!(mk, sorted);
+    }
+
+    #[test]
+    fn the_tx35_comes_with_its_own_post_and_no_made_up_tool_slots() {
+        assert_eq!(
+            catalog().iter().filter(|c| c.base.is_some()).count(),
+            PACKAGES.len()
+        );
+        let c = catalog().iter().find(|c| c.name() == "TX-35 ATC").unwrap();
+        assert!(!c.published());
+        let mut s = c.setup();
+        assert_eq!(s.own_post(), Some(("local".into(), "TX-35 ATC".into())));
+        s.x = 1300.0;
+        s.inches = true;
+        let m = s.into_machine();
+        // the very post of the example folder, ready to export
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/machines/tx35");
+        let (example, _) = crate::machines::read_folder(&dir, "machines/tx35").unwrap();
+        assert_eq!(m.post_package, example.post_package);
+        assert_eq!(m.post_props, example.post_props);
+        assert_eq!(
+            (m.post.as_deref(), m.safe, m.tsc),
+            (Some("local"), Some(14.28), 1.2)
+        );
+        assert!(crate::machines::post_issues(&m).is_empty());
+        assert_eq!(m.x, 1300.0);
+        assert_eq!(m.inches, Some(false), "its post writes millimetres only");
+        assert!(m.tool_table.is_empty() && m.notes.contains("placeholders"));
+        assert!(
+            !m.id.is_empty() && m.id != s.into_machine().id,
+            "adding it twice gives two machines"
+        );
+        // another controller chosen: that post, without the settings only the TX-35's has
+        s.post = "builtin:mach".into();
+        let m = s.into_machine();
+        assert_eq!(
+            (m.post.as_deref(), m.inches),
+            (Some("builtin:mach"), Some(true))
+        );
+        assert!(!m.post_props.contains_key("preselect_next_tool"));
+        assert!(crate::machines::post_issues(&m).is_empty());
     }
 
     #[test]

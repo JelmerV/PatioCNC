@@ -145,6 +145,12 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   racks and custom posts, and remembered layouts. Import validates the file, stages the replacement and keeps a recovery copy of
   the previous setup, including pending edits. The open project retains its tools and machine.
 
+### Machine catalogue
+
+- **The TX-35 ATC is in the machine catalogue.** Pick it in the setup assistant or with *New machine → From the catalogue*: it comes
+  with its own post, the post's settings and its safe Z, with no file to import. Type your machine's travel and rapid rate (the ones
+  shown are placeholders) and give your tools their slots in the *Tool rack* tab; the rack starts empty.
+
 ### Changed
 
 - **Holding tabs survive the finishing pass.** With *Finish* ticked on a profile, the finishing pass placed its tabs along its own

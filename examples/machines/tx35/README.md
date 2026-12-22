@@ -7,7 +7,10 @@ and `post.toml` (the post: the machine's VCarve post-processor `tests/data/tx35/
 (5000 mm/min). Set your machine's in File → Machines… before you rely on the "larger than the work area" warning or the time
 estimate. See [Before the first cut](#before-the-first-cut) for what to check on the machine.
 
-To install it in the app: make a `.patiomachine` of this folder (a zip of `machine.json` and `post.toml`, or File → Export machine… on a
+To install it in the app: pick **TX-35 ATC** in the setup assistant (it opens on the first start; later from Help → Setup assistant), or
+File → Machines → New machine → From the catalogue. That is this folder with an empty tool rack; fill it in the Tool rack tab.
+
+To install it from a file instead: make a `.patiomachine` of this folder (a zip of `machine.json` and `post.toml`, or File → Export machine… on a
 computer that has it) and open it with File → Import machine…: the window shows the machine, its post, its settings and its tool rack
 before anything is imported. Or put the folder in PatioCNC's machine folder (`~/.config/patiocnc/machines/tx35/` on Linux,
 `%APPDATA%\PatioCNC\machines\tx35\` on Windows, `~/Library/Application Support/PatioCNC/machines/tx35/` on a Mac, or

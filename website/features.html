@@ -1,0 +1,228 @@
+<!doctype html>
+<!-- Published from website/ by the manual Pages workflow. A visitor's summary of docs/features/: when a claim changes there, change it here. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PatioCNC feature guide – CAD/CAM tools for CNC routers</title>
+<meta name="description" content="What PatioCNC can do: drawing and nesting, SVG, DXF and STL import, profile, pocket, V-carve, inlay and 3D relief toolpaths, 3D simulation, checked G-code for GRBL, Mach3, LinuxCNC and Marlin, tool libraries and tool changers.">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="favicon-48.png" sizes="48x48">
+<link rel="icon" type="image/png" href="icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="canonical" href="https://jelmerv.github.io/PatioCNC/features.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="PatioCNC feature guide">
+<meta property="og:description" content="Drawing, import, toolpaths, 3D simulation and checked G-code for CNC routers, area by area.">
+<meta property="og:url" content="https://jelmerv.github.io/PatioCNC/features.html">
+<meta property="og:image" content="https://jelmerv.github.io/PatioCNC/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="patiocnc.css">
+<style>
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--surface); color: var(--text); font: 17px/1.6 var(--patio-font-ui); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 20px; }
+  header { padding: 40px 0 8px; }
+  header img { display: block; width: min(480px, 100%); height: auto; }
+  h1, h2 { font-family: var(--patio-font-brand); font-weight: 600; letter-spacing: -0.01em; }
+  h1 { font-size: clamp(1.7rem, 4vw, 2.4rem); line-height: 1.2; margin: 24px 0 12px; }
+  h2 { font-size: 1.4rem; margin: 48px 0 12px; scroll-margin-top: 16px; }
+  p { margin: 0 0 14px; }
+  .lead { font-size: 1.15rem; color: var(--text-muted); max-width: 46em; }
+  .toc { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--patio-radius-l); padding: 16px 20px; margin: 24px 0 0; }
+  .toc ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px 20px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  section > p, section > ul { max-width: 46em; }
+  section li { margin-bottom: 8px; }
+  section ul { margin: 0 0 14px; padding-left: 1.2em; }
+  .more { font-size: 0.95rem; }
+  figure { margin: 28px 0; }
+  figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--patio-radius-l); background: var(--surface-raised); }
+  figcaption { color: var(--text-muted); font-size: 0.95rem; margin-top: 8px; }
+  a { color: var(--accent); }
+  code { font-family: var(--patio-font-mono); font-size: 0.92em; }
+  footer { border-top: 1px solid var(--line); margin-top: 56px; padding: 24px 0 48px; color: var(--text-muted); font-size: 0.95rem; }
+  footer a { margin-right: 16px; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<header class="wrap">
+  <a href="./"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="banner-dark.png">
+    <img src="banner-light.png" alt="PatioCNC" width="960" height="240">
+  </picture></a>
+  <h1>PatioCNC feature guide</h1>
+  <p class="lead">PatioCNC takes a CNC router job from drawing to G-code in one desktop program. This page goes through what it can do, area by area. Each section links to the full reference, which describes every option.</p>
+  <nav class="toc" aria-label="On this page">
+    <ul>
+      <li><a href="#start">Getting started</a></li>
+      <li><a href="#drawing">Drawing and editing</a></li>
+      <li><a href="#import">Text and import</a></li>
+      <li><a href="#joinery">Boxes, joints and nesting</a></li>
+      <li><a href="#toolpaths">Operations and toolpaths</a></li>
+      <li><a href="#relief">3D relief and photo V-carve</a></li>
+      <li><a href="#pen">Pen drawing</a></li>
+      <li><a href="#preview">3D preview and checks</a></li>
+      <li><a href="#gcode">G-code export</a></li>
+      <li><a href="#machines">Machines and tools</a></li>
+      <li><a href="#interface">Workspace and languages</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main class="wrap">
+  <section id="start">
+    <h2>Getting started</h2>
+    <p>The first time it runs, a setup assistant asks for your units, your machine and the tools to start with. A quick tour then shows you around the window.</p>
+    <ul>
+      <li><strong>Machine catalogue:</strong> pick from Carbide 3D Shapeoko 5 Pro, FoxAlien, Genmitsu, Lunyee, NymoLabs, Sienci and VEVOR machines, or enter your own. Travel and speeds are filled in where the maker publishes them.</li>
+      <li><strong>Sample projects:</strong> open a worked example, such as an inlay sign, a name plate, a finger-joint box or a 3D relief, with its operations already set up. There are more in the <a href="gallery.html">project gallery</a>.</li>
+      <li><strong>Air cut:</strong> lift an operation above the stock to try its moves without cutting.</li>
+    </ul>
+    <p class="more"><a href="https://github.com/JelmerV/PatioCNC/blob/main/docs/features/getting-started.md">Getting started: full reference</a></p>
+  </section>
+
+  <section id="drawing">
+    <h2>Drawing and editing</h2>
+    <p>Draw the part in PatioCNC itself, with the mouse or by typing exact sizes.</p>
+    <ul>
+      <li><strong>Shapes:</strong> lines, rectangles, ellipses, circles, polygons, stars, drill points, bolt circles and hole grids.</li>
+      <li><strong>Snapping:</strong> to the grid, and to corners, midpoints, centres and crossings of shapes and the stock.</li>
+      <li><strong>Editing:</strong> edit points, trim and extend, offset, fillet, chamfer, mirror, align, and combine shapes by union, subtraction or intersection.</li>
+      <li><strong>Repeats:</strong> arrays in a grid, around a circle or along a curve, and Tile Fill, which fills an outline with a repeating pattern.</li>
+      <li><strong>Linked features:</strong> linked offsets, fillets, inlays and tile fills update when the shape they came from changes.</li>
+      <li><strong>Organising:</strong> layers with their own colour, visibility and lock, groups, a measuring tool, and undo with a history.</li>
+    </ul>
+    <figure>
+      <img src="screenshot-2d.png" alt="The PatioCNC drawing view: a rounded plate with a pocketed name and four drilled holes" width="1876" height="1077" loading="lazy">
+      <figcaption>The drawing, with the operations that will cut it.</figcaption>
+    </figure>
+    <p class="more"><a href="https://github.com/JelmerV/PatioCNC/blob/main/docs/features/drawing.md">Drawing and editing: full reference</a></p>
+  </section>
+
+  <section id="import">
+    <h2>Text and import</h2>
+    <ul>
+      <li><strong>Text:</strong> use any font installed on your computer, set straight, stacked, on an arc or along a shape. It stays editable after you move, scale or turn it.</li>
+      <li><strong>Single-line fonts:</strong> built-in fonts made of single strokes, for a pen to write.</li>
+      <li><strong>Vector files:</strong> import SVG and DXF drawings with their layers. Clean up drawing joins loose ends and removes duplicates.</li>
+      <li><strong>Pictures:</strong> trace a PNG, JPG or BMP into outlines or centre lines, or place it behind the drawing, set to scale, as a guide.</li>
+      <li><strong>3D models:</strong> import STL and OBJ files to carve as a relief.</li>
+    </ul>
+    <p class="more"><a href="https://github.com/JelmerV/PatioCNC/blob/main/docs/features/text-and-import.md">Text and import: full reference</a></p>
+  </section>
+
+  <section id="joinery">
+    <h2>Boxes, joints and nesting</h2>
+    <ul>
+      <li><strong>Box generator:</strong> type the outside size to get the plates of a finger-joint box, with an optional lid and dividers. The box can follow the thickness of your stock.</li>
+      <li><strong>Finger joints:</strong> cut matching tabs and slots into the edges of plates, with the clearance you choose.</li>
+      <li><strong>Fit joints:</strong> adapt a flat-pack design drawn for one sheet thickness to the sheet you actually have.</li>
+      <li><strong>Dogbones and T-bones:</strong> relieve inside corners so that square parts fit after cutting with a round tool.</li>
+      <li><strong>Nesting:</strong> pack parts onto the stock by their real outline, clear of the clamps, and inside holes that are cut right through.</li>
+    </ul>
+    <p class="more"><a href="https://github.com/JelmerV/PatioCNC/blob/main/docs/features/drawing.md">Joinery tools: full reference</a></p>
+  </section>
+
+  <section id="toolpaths">
+    <h2>Operations and toolpaths</h2>
+    <p>Each operation has its own tool, depth and passes. The toolpath updates in the background as you edit.</p>
+    <ul>
+      <li><strong>Profile:</strong> cut outside, inside or on the line, with holding tabs, lead-in and lead-out arcs, and an optional finishing pass.</li>
+      <li><strong>Pocket:</strong> clear in rings, with a light adaptive stepover, or with trochoidal circles. A smaller tool can then clear the corners the first one could not reach.</li>
+      <li><strong>V-carve:</strong> carve lettering and ornament with a V-bit, to full depth or with a flat floor cleared by an end mill.</li>
+      <li><strong>Inlay:</strong> make a pocket and its matching plug together, with the glue gap you set. The plug can be cut from a separate piece of wood.</li>
+      <li><strong>Drill and bore:</strong> drill in pecks, or mill a hole to size along a helix with a smaller end mill.</li>
+      <li><strong>Chamfer:</strong> break the edges of a part with a V-bit or another cone-shaped tool.</li>
+      <li><strong>Surfacing:</strong> flatten the stock or the spoilboard with a wide cutter.</li>
+      <li><strong>Gentler cutting:</strong> ramp or spiral into the material, and slow down in tight corners.</li>
+      <li><strong>Feeds and speeds:</strong> get starting values for softwood, hardwood, plywood, MDF, acrylic, aluminium or foam. Check them with a test cut.</li>
+    </ul>
+    <p>Bore and chamfer are tested in simulation, but have not yet been cut on a real machine.</p>
+    <p class="more"><a href="https://github.com/JelmerV/PatioCNC/blob/main/docs/features/operations.md">Operations and toolpaths: full reference</a></p>
+  </section>
+
+  <section id="relief">
+    <h2>3D relief and photo V-carve</h2>
+    <ul>
+      <li><strong>3D relief:</strong> carve an STL or OBJ model with a roughing step and a ball-nose finishing step. A smaller ball nose can finish the fine detail. The model is carved from above, so undercuts are left out.</li>
+      <li><strong>Relief from shapes:</strong> turn your own closed shapes into a relief with a flat, rounded, domed or ridged profile, without a 3D model.</li>
+      <li><strong>Photo V-carve:</strong> etch a photo as parallel grooves that are wider and deeper where the picture is darker.</li>
+    </ul>
+    <p class="more"><a href="https://github.com/JelmerV/PatioCNC/blob/main/docs/features/pen-relief-photo.md">Relief and photo V-carve: full reference</a></p>
+  </section>
+
+  <section id="pen">
+    <h2>Pen drawing</h2>
+    <p>Put a pen in the machine and use it as a plotter. The spindle never starts. PatioCNC lifts the pen between strokes, joins strokes that are close together and can fill shapes with hatching. The preview shows the ink in the pen's own colour and width.</p>
+    <p class="more"><a href="https://github.com/JelmerV/PatioCNC/blob/main/docs/features/pen-relief-photo.md">Pen drawing: full reference</a></p>
+  </section>
+
+  <section id="preview">
+    <h2>3D preview and checks</h2>
+    <p>The preview replays the G-code on your stock, so you see the finished cut before the machine moves. You can keep the drawing and the preview side by side while you edit.</p>
+    <p>After every change, PatioCNC checks the job in the background and warns about:</p>
+    <ul>
+      <li>cuts deeper than the tool can reach, or through the bottom of the stock</li>
+      <li>moves outside the machine's work area</li>
+      <li>rapid moves through material</li>
+      <li>the cutter running into a clamp, and the tool holder too if you enter its size</li>
+      <li>a cutter that strays past the lines of your drawing</li>
+      <li>a part that is cut loose without holding tabs</li>
+    </ul>
+    <p>The warnings inform you and do not block the export.</p>
+    <figure>
+      <img src="screenshot-3d.png" alt="The PatioCNC 3D preview: the finished cut in light wood" width="1876" height="1077" loading="lazy">
+      <figcaption>The finished cut in the 3D preview.</figcaption>
+    </figure>
+    <p class="more"><a href="https://github.com/JelmerV/PatioCNC/blob/main/docs/features/preview.md">3D preview: full reference</a></p>
+  </section>
+
+  <section id="gcode">
+    <h2>G-code export</h2>
+    <ul>
+      <li><strong>Controllers:</strong> GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC and Marlin. For Marlin, PatioCNC writes the motion only, and you switch the spindle by hand.</li>
+      <li><strong>Checked before saving:</strong> the G-code is read back by a separate checker and compared with the planned moves.</li>
+      <li><strong>Plain-language summary:</strong> see where the zero is, which tools are used, where the program pauses and how long it takes.</li>
+      <li><strong>Split files:</strong> save one file for the whole job, one per tool or one per operation.</li>
+      <li><strong>Setup sheet:</strong> print a page with the stock, zero, tools, operations and a checklist for the person at the machine.</li>
+      <li><strong>Command line:</strong> <code>patio-gcode</code> writes the G-code of a project without opening the app.</li>
+    </ul>
+    <p class="more"><a href="https://github.com/JelmerV/PatioCNC/blob/main/docs/features/export.md">Export and G-code: full reference</a></p>
+  </section>
+
+  <section id="machines">
+    <h2>Machines and tools</h2>
+    <ul>
+      <li><strong>Machine profiles:</strong> work area, speed limits, controller and your own start and end code. Share a machine as one <code>.patiomachine</code> file, or create one from the <code>$$</code> settings of a Grbl controller.</li>
+      <li><strong>Post processors:</strong> customise a built-in one or write your own, and test it inside the app.</li>
+      <li><strong>Tool changers:</strong> tell PatioCNC which tool is in which slot. Without a changer, the program stops and names the next tool.</li>
+      <li><strong>Tool libraries:</strong> ready-made sets with bits from CMT, Amana, Bosch, Freud, Whiteside and Diablo, plus generic bits and pens. The sizes come from the makers. The speeds and feeds are PatioCNC's own cautious starting values.</li>
+      <li><strong>Time estimate:</strong> enter your machine's acceleration for an estimate that allows for speeding up and slowing down.</li>
+    </ul>
+    <p class="more"><a href="https://github.com/JelmerV/PatioCNC/blob/main/docs/features/machines-and-tools.md">Machines and tools: full reference</a></p>
+  </section>
+
+  <section id="interface">
+    <h2>Workspace and languages</h2>
+    <ul>
+      <li><strong>Three steps:</strong> Design, Operations and Export, with a command palette and keyboard shortcuts.</li>
+      <li><strong>Units:</strong> millimetres or inches, with inches as decimals or fractions.</li>
+      <li><strong>Languages:</strong> English and Italian, with partial Dutch and German.</li>
+      <li><strong>Appearance:</strong> light and dark themes that can follow your desktop.</li>
+      <li><strong>Backups:</strong> save your preferences, tools and machines to one file and restore them later.</li>
+    </ul>
+    <p class="more"><a href="https://github.com/JelmerV/PatioCNC/blob/main/docs/features/interface.md">Workspace and interface: full reference</a></p>
+  </section>
+
+  <p style="margin-top:48px">Ready to try it? <a href="https://github.com/JelmerV/PatioCNC/releases">Download PatioCNC</a> for Linux, macOS or Windows, or see what it makes in the <a href="gallery.html">gallery</a>.</p>
+</main>
+
+<footer class="wrap">
+  <a href="./">PatioCNC</a>
+  <a href="gallery.html">Gallery</a>
+  <a href="https://github.com/JelmerV/PatioCNC">Source on GitHub</a>
+</footer>
+</body>
+</html>

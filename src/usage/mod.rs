@@ -34,7 +34,8 @@ use serde::{Deserialize, Serialize};
 /// unknown operation kind is left out of [`Kinds`]). An older session is read by what its schema meant.
 ///
 /// - 1: the first form. [`Event::Job`]'s `ms` ran until the app collected the result, however late.
-/// - 2: [`Event::Job`]'s `ms` ends when the worker does.
+/// - 2: [`Event::Job`]'s `ms` ends when the worker does, and a check the app repeats on its own (`theme`) is recorded only
+///   when its worker is lost.
 pub const SCHEMA: u32 = 2;
 
 /// The largest [`Session::run`]: 2^53 - 1, the largest integer a double holds exactly.

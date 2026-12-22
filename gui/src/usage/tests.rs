@@ -178,6 +178,49 @@ fn a_job_collected_late_records_when_its_worker_ended() {
 }
 
 #[test]
+fn a_theme_check_is_recorded_only_when_its_worker_is_lost() {
+    start_for_test();
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    let theme_jobs = || -> Vec<bool> {
+        events()
+            .into_iter()
+            .filter_map(|e| match e {
+                Event::Job { name, lost, .. } if name.as_str() == "theme" => Some(lost),
+                _ => None,
+            })
+            .collect()
+    };
+    a.ui.theme_job = None;
+    let long_ago = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(4));
+    a.ui.theme_checked = long_ago.unwrap();
+    a.housekeeping(&ctx);
+    assert!(a.ui.theme_job.is_some(), "the check runs");
+    for _ in 0..2000 {
+        if a.ui.theme_job.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        a.housekeeping(&ctx);
+    }
+    assert!(a.ui.theme_job.is_none(), "its answer was collected");
+    assert!(theme_jobs().is_empty(), "a routine check leaves no trace");
+
+    let dies = || -> crate::theme::Desktop { std::panic::resume_unwind(Box::new("dies")) };
+    a.ui.theme_job = Some(crate::jobs::Job::spawn(&ctx, "theme", dies).routine());
+    a.ui.theme_checked = std::time::Instant::now();
+    for _ in 0..2000 {
+        if a.ui.theme_job.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        a.housekeeping(&ctx);
+    }
+    assert_eq!(theme_jobs(), [true]);
+    stop();
+}
+
+#[test]
 fn the_sampler_records_a_step_tool_and_window_change_once_without_a_call_at_the_change() {
     start_for_test();
     let ctx = egui::Context::default();

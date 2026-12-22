@@ -46,6 +46,8 @@ pub struct Job<T> {
     ended: Arc<OnceLock<Instant>>,
     /// The result or the loss was recorded already (a lost job may be polled again).
     recorded: Cell<bool>,
+    /// Only a loss is recorded ([`Job::routine`]).
+    routine: bool,
 }
 
 impl<T: Send + 'static> Job<T> {
@@ -88,6 +90,13 @@ impl<T: Send + 'static> Job<T> {
         job
     }
 
+    /// A check the app repeats on its own every few seconds, whatever the person does: the usage recorder hears of it only
+    /// when its worker is lost. Recorded one by one, such checks would crowd out what someone did.
+    pub fn routine(mut self) -> Self {
+        self.routine = true;
+        self
+    }
+
     fn with(rx: Receiver<T>, name: &'static str) -> Self {
         Self {
             rx,
@@ -95,11 +104,12 @@ impl<T: Send + 'static> Job<T> {
             started: Instant::now(),
             ended: Arc::default(),
             recorded: Cell::new(false),
+            routine: false,
         }
     }
 
     fn record(&self, lost: bool) {
-        if self.recorded.replace(true) {
+        if self.recorded.replace(true) || (self.routine && !lost) {
             return;
         }
         let ended = self.ended.get().copied().unwrap_or_else(Instant::now);

@@ -51,6 +51,8 @@ Schema 2 changed what some events mean. Sessions of schema 1 stay readable, and 
 - **Job times.** In schema 1 a job's time ran until the app collected the result. A 3D preview made while the view was closed
   counted the time until someone opened it. Those times have rows of their own, *collected (schema 1)*: an upper bound, not the
   job's duration. From schema 2 on (*finished*) the time ends when the worker does.
+- **Theme checks.** Schema 1 recorded every check of the desktop's theme (about 20 a minute). From schema 2 on only a lost one is
+  recorded, so a `theme` row counts failures, not checks.
 
 ## Where the code is
 

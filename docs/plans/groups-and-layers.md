@@ -57,7 +57,7 @@ GL3 to GL5 reach `main` together: between GL3 and GL5 old groups already load as
 Checked against `origin/main` (`01a5ea8`, which holds #226) on 2026-12-22: every file named under `Owns` exists and no other PR is open.
 
 - **Workspace U2a, U2b and U3c (#224, #241, #252)** are merged, so nothing here waits for them. GL6 builds on their navigator; the *Make Part* entries GL5 removes are now also in `gui/src/canvas/palette.rs`.
-- **Workspace U4a** is held until this sprint merges. GL2 keeps `checkui::bar` intact as an overlay so U4a can delete it cleanly.
+- **Workspace U4a** is held until this sprint merges. GL2 keeps `checkui::bar` as one notice of `gui/src/notices.rs` so U4a can delete it cleanly.
 - **PDF import (#273)** uses the same `place_import` command as SVG and DXF, so G4 covers it too.
 
 ## Core contracts
@@ -126,10 +126,10 @@ Replace the current loose-first interior-fallback picking (`pick_where(loops).or
    - In `Operations` (without Arrange): an edge hit inside an instance resolves to the **leaf `LoopData.id`** (`SelItem::PartShape`), remembering the clicked top-level instance for start-point/tab display.
 4. **Cycle picking (`selection::pick_stack`):** Returns every overlapping selectable unit (both loose shapes and top-level group instances) whose visible edge lies within `tol`, ordered closest-first (with enclosing interiors only if no edges overlap or appended behind edge hits so cycling reaches overlapping strokes first).
 
-### 5. Non-jumping warning banners (`gui/src/app/generate.rs`, `gui/src/main.rs`)
+### 5. Non-jumping warning banners (`gui/src/app/generate.rs`, `gui/src/notices.rs`)
 
 - **No flicker during regeneration:** Remove `self.tp.state.checks.clear()` from `App::apply_generated`. Keep the previous `checks` and `clamp_hits` visible (marked stale via `checks_ver != out_ver` if desired) until `App::poll_checks` atomically replaces them with the new run's results (or clears them only when `tp.state.output.is_none()`).
-- **Zero canvas resize:** Do not mount `crashbar`, `msgbar`, `clampbar` or `checksbar` as `egui::Panel::top` above `CentralPanel`. Paint active bars inside a top-anchored floating `egui::Area` constrained to `central_rect` (with solid header background, subtle bottom divider, and pointer capture so clicks don't bleed onto the canvas). The canvas viewport rect and world-to-screen mapping never move when a warning appears or disappears.
+- **Zero canvas resize:** Do not mount `crashbar`, `msgbar`, `clampbar` or `checksbar` as `egui::Panel::top` above `CentralPanel`. Paint active bars inside a top-anchored floating `egui::Area` over the views (`central_rect`, together with the 3D half of a split view, under the ruler; with solid header background, subtle bottom divider, and pointer capture so clicks don't bleed onto the canvas). The canvas viewport rect and world-to-screen mapping never move when a warning appears or disappears.
 
 ### 6. Layer selection & split navigator (`src/objects.rs`, `gui/src/objlist.rs` / `navigator.rs`)
 
@@ -203,7 +203,7 @@ Eliminate vertical canvas resize and flicker during moves/edits by retaining che
 Target:      sprint/groups-and-layers
 Base:        <origin/sprint/groups-and-layers SHA>
 Scope:       Keep tp.state.checks across apply_generated until poll_checks updates them (clear only when output is None); render crashbar, msgbar, clampbar and checksbar as top-anchored floating overlays inside central_rect instead of Panel::top. Does not move Checks into the header (owned by Workspace U4a).
-Owns:        gui/src/app/generate.rs, gui/src/main.rs, gui/src/panels/mod.rs, gui/src/checkui.rs; overlap with open PRs: none
+Owns:        gui/src/notices.rs, gui/src/app/generate.rs, gui/src/app/toolpaths.rs, gui/src/main.rs, gui/src/panels/mod.rs, gui/src/checkui.rs, gui/src/view3d.rs, gui/src/viewcube.rs; overlap with open PRs: none
 Depends on:  none
 Plan:        docs/plans/groups-and-layers.md#gl2-non-jumping-warning-banners
 Acceptance:  GUI tests proving central_rect height is identical with and without checksbar/clampbar/msgbar active, and checksbar does not disappear between apply_generated and poll_checks; screenshot verification via scripts/shot.sh; golden drift: none

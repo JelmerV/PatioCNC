@@ -9,14 +9,7 @@ pub(super) fn paint(f: &OverlayFrame) {
     for (i, c) in app.doc.data().clamps.iter().enumerate() {
         let r = Rect::from_two_pos(f.to_s([c.x, c.y]), f.to_s([c.x + c.w, c.y + c.h]));
         // a clamp the toolpath runs into (from the background checks; the last result stays up while a new one is worked out)
-        let hit_by: Vec<usize> = app
-            .tp
-            .state
-            .clamp_hits
-            .iter()
-            .find(|h| h.0 == i)
-            .map(|h| h.1.clone())
-            .unwrap_or_default();
+        let hit_by = app.tp.clamp_hit_by(i, app.doc.data().clamps.len());
         let hit = !hit_by.is_empty();
         painter.rect_filled(
             r,

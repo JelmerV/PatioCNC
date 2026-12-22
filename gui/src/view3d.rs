@@ -948,6 +948,8 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     let dark = app.ui.theme.dark;
     // what is drawn over the bottom of the view starts here (the navigation hint is in the status bar, `panels::status`)
     let above_bottom = rect.bottom() - 10.0;
+    // and what is written at the top starts under the notices
+    let clear = crate::notices::clear_of(&app.canvas, rect);
 
     // camera controls
     crate::viewcube::step(&mut app.ui.v3, &ctx);
@@ -1320,9 +1322,13 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 painter.line_segment([p, q], Stroke::new(3.5_f32, amber));
             }
         }
-        for i in (0..app.tp.state.checks.len())
-            .filter(|&i| app.tp.state.checks.part(i) == Some(app.ui.v3.part))
-        {
+        // the places of an older program's findings are not marked on this one
+        let found = if app.tp.checks_current() {
+            app.tp.state.checks.len()
+        } else {
+            0
+        };
+        for i in (0..found).filter(|&i| app.tp.state.checks.part(i) == Some(app.ui.v3.part)) {
             let Some(f) = app.tp.state.checks.get(i) else {
                 continue;
             };
@@ -1411,7 +1417,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     }
 
     // where the playback line ends, for the reminder under it
-    let mut label_bottom = rect.top();
+    let mut label_bottom = clear.top();
     // which operation and pass the replay is on. Retracts and rapids carry no pass, so the last real pass is kept; and at high
     // speed the label changes at most a few times a second and its box keeps one width, so it does not flicker
     if let (o, Some(sim)) = (&*rp_arc, app.ui.v3.sim.as_ref()) {
@@ -1561,7 +1567,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 max_w,
             );
             let r = Rect::from_min_size(
-                rect.left_top() + Vec2::new(10.0, 10.0),
+                clear.left_top() + Vec2::new(10.0, 10.0),
                 Vec2::new(wg.size().x.max(g.size().x), g.size().y) + Vec2::new(18.0, 10.0),
             );
             painter.rect_filled(r, 6.0, Color32::from_black_alpha(150));
@@ -1676,7 +1682,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         let r = Rect::from_min_size(
             Pos2::new(
                 rect.left() + 10.0,
-                (rect.top() + 50.0).max(label_bottom + 8.0),
+                (clear.top() + 50.0).max(label_bottom + 8.0),
             ),
             g.size() + Vec2::new(18.0, 8.0),
         );
@@ -1729,7 +1735,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             (rect.width() - 24.0 - 44.0 - 150.0).max(100.0),
         );
         let r = Rect::from_min_size(
-            rect.left_top() + Vec2::new(12.0, 10.0),
+            clear.left_top() + Vec2::new(12.0, 10.0),
             g.size() + Vec2::new(44.0, 20.0),
         );
         painter.rect_filled(r, 8.0, app.ui.theme.header());
@@ -1749,7 +1755,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         painter.galley(r.left_top() + Vec2::new(36.0, 10.0), g, col);
     } else if rp_arc.moves.is_empty() {
         painter.text(
-            rect.center_top() + Vec2::new(0.0, 14.0),
+            clear.center_top() + Vec2::new(0.0, 14.0),
             egui::Align2::CENTER_TOP,
             tr("No toolpaths yet: add an operation to preview the cut"),
             FontId::proportional(13.0),

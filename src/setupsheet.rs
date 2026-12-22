@@ -555,7 +555,7 @@ mod tests {
         // Mach3 / LinuxCNC with a rack: slots 5 and 7, H the slot number
         let s = sheet(&rack());
         assert!(
-            s.contains("<th class=\"n\">Slot</th><th class=\"n\">H</th>")
+            s.contains("<th class=\"n\">Rack slot</th><th class=\"n\">H</th>")
                 && s.contains(">T5</td><td class=\"n\">H5<")
                 && s.contains(">T7</td><td class=\"n\">H7<"),
             "{s}"

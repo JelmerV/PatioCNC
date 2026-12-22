@@ -100,7 +100,7 @@ impl App {
         self.ui.reveal_panel(crate::frame::Side::Left);
     }
 
-    fn job_card(&mut self, ui: &mut Ui) {
+    fn job_card(&mut self, ui: &mut Ui, compact: bool) {
         let d = self.doc.data();
         let st = &d.stock;
         let name = match &d.machine {
@@ -125,8 +125,15 @@ impl App {
         let w = ui.available_width();
         let name = super::elide(ui, name, w - ui.spacing().button_padding.x * 2.);
         let label = format!("{}\n{name}\n{size}\n{zero}", tr("Job setup"));
-        let card = egui::Button::new(label).wrap().min_size(egui::vec2(w, 0.));
-        let job = ui.add(card).on_hover_text(tr("Change stock"));
+        let (card, tip) = if compact {
+            (egui::Button::new(tr("Job setup")).truncate(), label)
+        } else {
+            (
+                egui::Button::new(label).wrap(),
+                tr("Change stock").to_owned(),
+            )
+        };
+        let job = ui.add(card.min_size(egui::vec2(w, 0.))).on_hover_text(tip);
         if ui
             .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("focus_job_card")))
             .is_some()
@@ -142,12 +149,26 @@ impl App {
     /// Returns true for the object tree. Only Design and Operations have a navigator.
     pub(super) fn navigator(&mut self, ui: &mut Ui) -> bool {
         self.reconcile_operation_focus();
-        self.job_card(ui);
+        // Leave a complete operation row below the switches and gallery, even
+        // when larger fonts make the four-line job summary wrap.
+        let compact = ui.available_height() < 10. * ui.spacing().interact_size.y;
+        self.job_card(ui, compact);
         let step = self.ui.step;
         let mut objects = showing_objects(ui.ctx(), step);
         ui.horizontal_wrapped(|ui| {
+            let reserve = ui.spacing().interact_size.y + 2. * ui.spacing().item_spacing.x;
+            let width = ((ui.available_width() - reserve) / 2.).max(0.);
             for (show, label) in [(true, tr("Objects")), (false, tr("Operations"))] {
-                if ui.selectable_label(objects == show, label).clicked() {
+                let choice = if compact {
+                    ui.add_sized(
+                        [width, ui.spacing().interact_size.y],
+                        egui::Button::selectable(objects == show, label).truncate(),
+                    )
+                    .on_hover_text(label)
+                } else {
+                    ui.selectable_label(objects == show, label)
+                };
+                if choice.clicked() {
                     objects = show;
                     choose(ui.ctx(), step, show);
                 }

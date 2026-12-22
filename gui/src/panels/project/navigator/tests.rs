@@ -87,6 +87,17 @@ fn ten_operation_job_keeps_nine_whole_rows_visible_with_the_inspector_open() {
     assert!(list.app.ui.panel_visible(crate::frame::Side::Right));
     let (rows, clip) = list.rows();
     assert_eq!(rows.len(), 10);
+    let depth = crate::fields::row::drawn_at(egui::Id::unique(
+        patiocnc_core::opkind::Setting::Depth.name(),
+    ));
+    let (field, _) = list
+        .ctx
+        .data(|d| d.get_temp::<(Rect, Option<Rect>)>(depth))
+        .expect("Depth field");
+    assert!(
+        field.left() >= list.size.x - crate::RIGHT_W && field.bottom() < clip.bottom(),
+        "{field:?}"
+    );
     assert!(
         rows.iter().filter(|(_, r)| clip.contains_rect(*r)).count() >= 9,
         "{clip:?} {rows:?}"
@@ -370,6 +381,30 @@ impl List {
         let id = self.ctx.memory(|m| m.focused()).expect("keyboard focus");
         self.ctx.read_response(id).unwrap()
     }
+}
+
+#[test]
+fn minimum_window_keeps_keyboard_rows_visible_at_large_text() {
+    let mut list = List::new();
+    list.size = egui::vec2(680., 360.);
+    list.ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE * 1.5);
+    list.settle();
+    for _ in 0..6 {
+        list.key(Key::Tab, Modifiers::NONE);
+    }
+    for i in 0..3 {
+        if i > 0 {
+            list.key(Key::Tab, Modifiers::NONE); // eye
+            list.key(Key::Tab, Modifiers::NONE);
+        }
+        list.settle();
+        let (rows, clip) = list.rows();
+        let r = rows[i].1;
+        assert!(clip.contains_rect(r), "row {i}: {r:?}, clip {clip:?}");
+        assert!(list.focus().interact_rect.contains(r.center()));
+    }
+    list.key(Key::Enter, Modifiers::NONE);
+    assert_eq!(list.app.doc.data().act, Some(list.app.doc.data().ops[2].id));
 }
 
 #[test]

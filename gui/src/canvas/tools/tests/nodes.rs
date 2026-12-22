@@ -419,3 +419,31 @@ fn an_edited_curve_saves_and_opens_identical() {
     assert_eq!(contour_of(&b.doc, l[0].id), Some(&edited));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Open or close curve, whose label in the Edit curve window is the edited curve's, works on that curve, also when the
+/// selection has moved on to another shape; without a session it works on the selected curve.
+#[test]
+fn open_or_close_works_on_the_curve_being_edited() {
+    let (mut r, id) = Rig::curve(mixed());
+    r.app.add_contour(
+        Contour::new([100.0, 20.0])
+            .line([120.0, 20.0])
+            .line([120.0, 40.0]),
+    );
+    let other = r.app.doc.data().loops[1].id;
+    r.app.canvas.node_edit = Some(id);
+    let rect = r.rect([140.0, 20.0], [150.0, 30.0]);
+    for sel in [other, rect] {
+        r.app.doc.set_selection([sel].into_iter().collect());
+        let was = r.contour(id).closed;
+        assert_eq!((action(ActionId::CurveOpenClose).why)(&r.app), None);
+        r.run(ActionId::CurveOpenClose);
+        assert_eq!(r.contour(id).closed, !was, "the edited curve");
+        assert!(!r.contour(other).closed, "the other is as it was");
+    }
+    // the session ended: the selection's
+    r.app.canvas.node_edit = None;
+    r.app.doc.set_selection([other].into_iter().collect());
+    r.run(ActionId::CurveOpenClose);
+    assert!(r.contour(other).closed);
+}

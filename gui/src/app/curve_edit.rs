@@ -7,6 +7,7 @@ use patiocnc_core::commands::Outcome;
 use patiocnc_core::curve::{Contour, CurveError, SegType};
 use patiocnc_core::i18n::{tr, tr_f, tr_nf};
 use patiocnc_core::ids::ObjectId;
+use patiocnc_core::selection::Selection;
 use patiocnc_core::why;
 
 impl App {
@@ -213,10 +214,24 @@ impl App {
         );
     }
 
-    /// Opens the selected curve when it is closed (it then ends where it starts), closes it with a line back to its start
-    /// when it is open.
+    /// The shape Open or close curve works on, as a selection for `why`: the curve whose nodes are being edited (the
+    /// selection can have moved on from it, in the Objects panel say), else the selected shapes.
+    fn open_close_target(&self) -> Selection {
+        match self.edited_curve() {
+            Some((id, _)) => [id].into_iter().collect(),
+            None => self.doc.selection().clone(),
+        }
+    }
+
+    /// Why Open or close curve cannot run now (`why::curve_close`).
+    pub fn curve_close_why(&self) -> Option<String> {
+        why::curve_close(self.doc.data(), &self.open_close_target()).map(|k| tr(k).into())
+    }
+
+    /// Opens the curve being edited, else the selected one, when it is closed (it then ends where it starts), closes it with
+    /// a line back to its start when it is open.
     pub fn toggle_curve_closed(&mut self) {
-        let Some(&id) = self.doc.selection().iter().next() else {
+        let Some(id) = self.open_close_target().iter().next().copied() else {
             return;
         };
         let Some(c) = curves::contour_of(&self.doc, id) else {

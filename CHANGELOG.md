@@ -145,6 +145,15 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   gives it as a PatioCNC project and an SVG: brass pins for the brightest stars, the Moon as an inlay in its phase, the
   constellations and your own words. The same scripts run on the command line (`website/gallery/star-map/`).
 
+### 3D preview
+
+- **The tool in use is drawn in its real shape** at the place the replay is: the cutter with its flutes, the shank and, when its
+  size is known, the holder. The part inside the stock shows through faintly.
+- **Zooming in stays quick.** Close to a pocket the picture took several times longer to draw than from far away; it now skips the
+  open space over the pocket, smooths only edges and leaves out the moves that are off the picture. A busy toolpath is drawn from fewer points, which also makes playing it smoother.
+- **Smoother walls, finer detail.** Walls cut by V-bits and ball noses no longer show small ripples, and long programs such as
+  reliefs are simulated on several cores, with a finer grid in the same time.
+
 ### App setup backups
 
 - **Export and import app setup** from File or Preferences. A `.putiabackup` carries settings, tool libraries, machines with their

@@ -34,8 +34,13 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     (
         "view3d.rs",
-        27,
+        20,
         "the 3D preview's functional colours: cuts, rapids, the tool, markers and their white outlines",
+    ),
+    (
+        "view3d/cutter.rs",
+        7,
+        "the tool in the 3D preview: its steel, the red of a clamp in its way, the dot at a small tip, the holder",
     ),
     ("canvas/rulers.rs", 2, "the guide lines on the drawing"),
     ("canvas/tools/measure.rs", 2, "the measuring tape on the drawing"),

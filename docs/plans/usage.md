@@ -53,7 +53,7 @@ The app already has single places everything passes through. The recorder hooks 
 |---|---|---|
 | `App::run_action` | `gui/src/app/actions.rs` | every menu, palette, shortcut, right-click and header action; sets the "current action" later events are attributed to |
 | `App::command`, `App::report_refusal` | `gui/src/app/edit.rs` | every edit: changed, no-op, refused |
-| `Job::spawn`, `Job::poll` | `gui/src/jobs.rs` | all background work (about 15 call sites today) with its duration, and lost workers |
+| `Job::spawn`, `Job::poll` | `gui/src/jobs.rs` | all background work (about 15 call sites today) with the time until its worker finished, and lost workers |
 | `Chrome::say` | `gui/src/app/chrome.rs` | every banner message, by level |
 | `App::ui_frame` | `gui/src/main.rs` | frame time, the frame's clicks, drags, scrolls and zooms by part of the window, and the **state sampler** below |
 | `apply_generated` | `gui/src/app/generate.rs` | generation time (already measured there) and result size |
@@ -63,7 +63,7 @@ The app already has single places everything passes through. The recorder hooks 
 
 Files (open, save, import, export) are the one area with several entry points in `app/files.rs`; they are covered by the job hook where they run as jobs and by at most four explicit calls where they do not.
 
-**How UM2 built it.** The recorder is a thread-local of the UI thread, so `Chrome::say` and `Job::poll`, which have no `App`, record without one, and each GUI test thread has its own. A job's time runs from `spawn` to the poll that sees its result, both taken on the UI thread: what the person waited, with nothing crossing threads. The surface of an action is passed by its caller (`App::run_action_from`); rows of the right-click menu learn theirs from a guard (`usage::MenuSurface`). A crash's file is cut to the part from `src/` (`Code::source_location`), so no home folder is recorded. A click is put in the part of the window the previous frame showed (`usage::set_areas`, then `usage::input` at the start of the next frame), so a menu the click itself opens does not hide where it landed. A tool's preview runs the tool on a scratch copy (`App::preview`): its edits are not recorded, so closing the window after a preview is a cancel. Setup and tip events (Onboarding) and the post of an export wait for UM3 and UM4.
+**How UM2 built it.** The recorder is a thread-local of the UI thread, so `Chrome::say` and `Job::poll`, which have no `App`, record without one, and each GUI test thread has its own. A job's time runs from `spawn` to the end of its worker, which notes it on its own thread; the poll that sees the result records it. (Until schema 2 it ran to that poll, so a 3D preview made while the view was closed counted the time until someone opened it.) The surface of an action is passed by its caller (`App::run_action_from`); rows of the right-click menu learn theirs from a guard (`usage::MenuSurface`). A crash's file is cut to the part from `src/` (`Code::source_location`), so no home folder is recorded. A click is put in the part of the window the previous frame showed (`usage::set_areas`, then `usage::input` at the start of the next frame), so a menu the click itself opens does not hide where it landed. A tool's preview runs the tool on a scratch copy (`App::preview`): its edits are not recorded, so closing the window after a preview is a cancel. Setup and tip events (Onboarding) and the post of an export wait for UM3 and UM4.
 
 **Enforced, not hoped for.** A source lint in `gui/src/lints/` allows `usage::record` only in the files of the table. A call anywhere else fails the test, with a message that points here.
 
@@ -78,7 +78,7 @@ Each event has milliseconds since the session started, not a wall-clock time. Th
 ### It costs nothing the user can feel
 
 - `record` on the UI thread pushes one `Copy` value into a preallocated ring in `App`: no lock, no allocation, no I/O, no formatting. Off, it is one branch.
-- Worker timing never crosses threads on its own: `Job::spawn` wraps the closure with one `Instant`, the duration travels in the job's existing channel message, and `poll` records it on the UI thread.
+- A worker writes one `Instant` when it ends, also when it panics, into a cell it shares with its `Job`; `poll` reads it and records the duration on the UI thread. The worker never touches the recorder.
 - Frame time is two `Instant::now()` calls and one histogram increment per frame. Idle frames (egui does not repaint) cost nothing.
 - Writing happens on a `Job` ("usage-write") every few minutes and on a clean exit: append JSON lines to `usage/` in the config folder. A failure is silent and never a banner.
 - A full ring drops the oldest events and counts the drops. The journal keeps 90 days and at most 50 MB; beyond either the oldest file goes. Files are one per day, so pruning is a delete, never a rewrite.
@@ -226,7 +226,7 @@ Evidence:
 - **Few bundles.** Data arrives only when someone sends a file, so it comes from engaged users and from people with a problem. Ask for a bundle in the bug-report template; read rankings and ratios, not totals.
 - **Disk and reading cost.** 50 MB of JSON lines is fine to append to and slow to read at once. Day files, pruning by delete and reading on a job keep it off the UI thread; the bundle zips to a fraction.
 - **Hook drift.** A new way to change state that bypasses `run_action` or `App::command` is invisible. The existing lints already push edits and actions through those two; the sampler catches state however it changed.
-- **Schema churn.** `ActionId` indices move when actions are added. The wire form is the variant's name, not its number, and the schema version rises on a removed or renamed field.
+- **Schema churn.** `ActionId` indices move when actions are added. The wire form is the variant's name, not its number, and the schema version rises on a removed or renamed field or a changed meaning. The reader still reads older schemas and keeps apart what they measured differently ([older traces](../engineering/usage-reports.md#older-traces)).
 - **Cost on weak machines.** The budget test runs in release on CI hardware only. The frame histogram itself will show a regression in the field.
 - **Rollback.** Each step is additive. Removing the hooks of UM2 (seven places) turns everything off; the switch of UM3 does the same per user.
 

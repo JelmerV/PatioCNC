@@ -1,10 +1,12 @@
-{"session":{"schema":1,"run":20,"date":20261217,"version":"0.9.0","os":"windows","arch":"x86_64","renderer":"gpu","language":"nl","units":"mm","scale_pct":125}}
+{"session":{"schema":2,"run":20,"date":20261217,"version":"0.9.0","os":"windows","arch":"x86_64","renderer":"gpu","language":"nl","units":"mm","scale_pct":125}}
 {"t":100,"e":"action","action":"Array","surface":"right_click","refused":false}
 {"t":200,"e":"edit","outcome":"changed"}
 {"t":300,"e":"input","gesture":"click","area":"canvas"}
 {"t":3000,"e":"undo"}
+{"t":3050,"e":"job","name":"3d-preview","ms":40,"lost":false}
+{"t":3060,"e":"job","name":"theme","ms":5,"lost":true}
 {"t":3100,"e":"frames","hist":[0,0,8,2,0,0,0,0,0,0]}
 {"t":3200,"e":"crash","thread":"worker","file":"src/x.rs","line":3}
 this line is not JSON
-{"session":{"schema":2,"run":21,"date":20261217,"version":"1.0.0","os":"windows","something":"new"}}
+{"session":{"schema":3,"run":21,"date":20261217,"version":"1.0.0","os":"windows","something":"new"}}
 {"t":1,"e":"a_future_event","x":1}

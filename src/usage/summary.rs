@@ -76,7 +76,9 @@ pub struct Summary {
     pub edits_refused: BTreeMap<Code, u32>,
     pub generation: Times,
     pub generation_cache_hits: u32,
-    pub jobs: BTreeMap<Code, Times>,
+    /// Background jobs by name, and by whether the time ends when the worker did: `false` for a session of schema 1, whose
+    /// times include the wait to be collected and are never mixed with the others.
+    pub jobs: BTreeMap<(Code, bool), Times>,
     pub frames: Histogram,
     /// Slow frames by step.
     pub slow_frames: BTreeMap<Code, Times>,
@@ -197,7 +199,7 @@ impl Summary {
                     }
                 }
                 Event::Job { name, ms, lost } => {
-                    let j = self.jobs.entry(name).or_default();
+                    let j = self.jobs.entry((name, r.session.schema >= 2)).or_default();
                     if lost {
                         j.failed += 1;
                     } else {

@@ -146,6 +146,37 @@ fn a_job_records_its_name_and_time_once_and_a_lost_one_says_so() {
     stop();
 }
 
+/// The recorded duration of the one job polled, `late` after its worker ended.
+fn ms_when_collected_late(f: impl FnOnce() -> u8 + Send + 'static) -> (u32, bool) {
+    let late = std::time::Duration::from_millis(1500);
+    let job = crate::jobs::Job::spawn(&egui::Context::default(), "usage-late", f);
+    std::thread::sleep(late);
+    assert!(!matches!(job.poll(), crate::jobs::Poll::Running));
+    let jobs: Vec<(u32, bool)> = events()
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::Job { ms, lost, .. } => Some((ms, lost)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    jobs[0]
+}
+
+#[test]
+fn a_job_collected_late_records_when_its_worker_ended() {
+    start_for_test();
+    // far under the wait before the poll, with room for a loaded runner to start the thread
+    let (ms, lost) = ms_when_collected_late(|| 7);
+    assert!(
+        !lost && ms < 1000,
+        "{ms} ms: the wait to be collected counted"
+    );
+    let (ms, lost) = ms_when_collected_late(|| std::panic::resume_unwind(Box::new("dies")));
+    assert!(lost && ms < 1000, "{ms} ms: a lost worker's wait counted");
+    stop();
+}
+
 #[test]
 fn the_sampler_records_a_step_tool_and_window_change_once_without_a_call_at_the_change() {
     start_for_test();

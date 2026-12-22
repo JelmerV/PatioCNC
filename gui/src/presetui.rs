@@ -5,24 +5,40 @@ use crate::app::App;
 use eframe::egui;
 use patiocnc_core::{i18n::tr, op_presets::Preset};
 pub fn panel(ui: &mut egui::Ui, app: &mut App) {
-    let mut apply = None;
-    let mut remove = None;
-    crate::widgets::menu_button(ui, tr("Preset"), |ui| {
+    crate::widgets::menu_button(ui, tr("Apply preset"), |ui| {
         if app.ui.prefs.operation_presets.is_empty() {
             ui.weak(tr("Right-click an operation row to save a preset."));
         }
+        choices(ui, app, "", true);
+    })
+    .response
+    .on_hover_text(tr("Add an operation to the selected shapes using a saved preset"));
+}
+
+pub fn choices(ui: &mut egui::Ui, app: &mut App, needle: &str, manage: bool) {
+    let mut apply = None;
+    let mut remove = None;
+    let mut first = true;
+    let available = !patiocnc_core::ids::positions(app.doc.data(), app.doc.selection()).is_empty();
         for (i, p) in app.ui.prefs.operation_presets.iter().enumerate() {
+            if !p.name.to_lowercase().contains(needle) {
+                continue;
+            }
+            if first && !manage {
+                ui.strong(tr("Operation presets"));
+                first = false;
+            }
             ui.push_id(i, |ui| {
                 ui.horizontal(|ui| {
                     if ui
-                        .add_enabled(!app.doc.selection().is_empty(), egui::Button::new(&p.name))
+                        .add_enabled(available, egui::Button::new(&p.name).truncate())
                         .on_disabled_hover_text(tr("Select the shapes first"))
                         .clicked()
                     {
                         apply = Some(p.clone());
                         ui.close();
                     }
-                    if ui
+                    if manage && ui
                         .small_button("×")
                         .on_hover_text(tr("Delete preset"))
                         .clicked()
@@ -32,9 +48,6 @@ pub fn panel(ui: &mut egui::Ui, app: &mut App) {
                 });
             });
         }
-    })
-    .response
-    .on_hover_text(tr("Operation presets"));
     if let Some(i) = remove {
         app.ui.prefs.operation_presets.remove(i);
     }

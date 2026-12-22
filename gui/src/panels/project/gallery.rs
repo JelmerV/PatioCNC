@@ -45,7 +45,7 @@ impl App {
             .horizontal_wrapped(|ui| {
                 let w = ui.available_width();
                 let preset_w =
-                    crate::panels::tw(ui, tr("Preset")) + ui.spacing().button_padding.x * 2. + 18.;
+                    crate::panels::tw(ui, tr("Apply preset")) + ui.spacing().button_padding.x * 2. + 18.;
                 let btn_w = if w >= 120. + preset_w + ui.spacing().item_spacing.x {
                     w * 0.58
                 } else {
@@ -92,6 +92,7 @@ impl App {
                 egui::ScrollArea::vertical()
                     .max_height((ui.ctx().content_rect().height() - 230.).max(140.))
                     .show(ui, |ui| {
+                        crate::presetui::choices(ui, self, &needle, false);
                         pick = self.gallery_items(ui, &needle);
                     });
                 if pick.is_some() {

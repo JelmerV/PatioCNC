@@ -9,8 +9,9 @@ pub(super) type CutPath = Vec<[f64; 3]>;
 type Point = [f64; 2];
 type Segment = [Point; 2];
 
-// Allow for coordinate and depth rounding in metric and imperial posts.
-const MARGIN: f64 = 0.006;
+/// How far the cone keeps from the walls of a region of legacy points (mm): allows for coordinate and depth rounding in metric
+/// and imperial posts. A region read from native curves keeps only its reading's bound (`native::region`).
+pub(super) const MARGIN: f64 = 0.006;
 const CHORD_TOLERANCE: f64 = 0.015;
 // Explicit resource budgets preventing runaway memory/CPU on hostile or degenerate input.
 const MAX_EDGE_SAMPLES: usize = 4_096;
@@ -138,6 +139,8 @@ impl WallTree {
 pub(super) struct Boundary {
     walls: Vec<Segment>,
     tree: WallTree,
+    /// How far the cone keeps from the walls (mm): [`MARGIN`] unless [`Boundary::with_margin`] says otherwise.
+    margin: f64,
 }
 
 impl Boundary {
@@ -149,7 +152,17 @@ impl Boundary {
             .map(|(&a, &b)| [mm(a), mm(b)])
             .collect();
         let tree = WallTree::build(&mut walls);
-        Self { walls, tree }
+        Self {
+            walls,
+            tree,
+            margin: MARGIN,
+        }
+    }
+
+    /// The same walls, with the cone kept `margin` (mm) from them.
+    pub(super) fn with_margin(mut self, margin: f64) -> Self {
+        self.margin = margin;
+        self
     }
 
     fn clearance(&self, p: Point) -> f64 {
@@ -289,10 +302,10 @@ impl Boundary {
     }
 
     pub(super) fn permits_flat(&self, a: Point, b: Point, radius: f64) -> bool {
-        self.safe(a, b, radius + MARGIN, radius + MARGIN)
+        self.safe(a, b, radius + self.margin, radius + self.margin)
     }
 
-    /// Validates a linearly varying sharp-cone move whose endpoint radii already include `MARGIN`.
+    /// Validates a linearly varying sharp-cone move whose endpoint radii already include the margin.
     pub(super) fn permits_cone(&self, a: Point, b: Point, ra: f64, rb: f64) -> bool {
         self.safe(a, b, ra, rb)
     }
@@ -375,7 +388,7 @@ struct Sampling<'a> {
 
 impl Sampling<'_> {
     fn point(&self, p: Point) -> [f64; 3] {
-        let radius = (self.boundary.clearance(p) - MARGIN)
+        let radius = (self.boundary.clearance(p) - self.boundary.margin)
             .max(0.0)
             .min(self.max_radius);
         [p[0], p[1], radius]
@@ -433,7 +446,9 @@ fn covered_by_disk(path: &[[f64; 3]], center: Point, radius: f64) -> bool {
 }
 
 /// Drop a chord if the capped floor already cuts its envelope. In the floor
-/// the cap applies everywhere. Outside it, verify both endpoint disks against
+/// the cap applies everywhere: the floor passes (its perimeter, its rings and
+/// the passes along its slivers, `sliver.rs`) hold every point of it to the
+/// floor's cusp. Outside it, verify both endpoint disks against
 /// the same floor-perimeter disk, which also proves coverage in between.
 fn covered_by_floor(
     a: [f64; 3],
@@ -443,7 +458,7 @@ fn covered_by_floor(
     tolerance: f64,
 ) -> bool {
     let radius = sampling.max_radius;
-    let threshold = (radius - MARGIN).max(0.0);
+    let threshold = (radius - sampling.boundary.margin).max(0.0);
     let [mut a, mut b] = [a, b];
     let a_in = a[2] >= threshold && floor.contains(xy(a));
     let b_in = b[2] >= threshold && floor.contains(xy(b));
@@ -491,6 +506,7 @@ pub(super) fn graphs(
     geo: &ToolGeo,
     depth: f64,
     keep_floor_connections: bool,
+    margin: f64,
     cancel: &Cancel,
 ) -> Result<Option<Vec<super::graph::MedialGraph>>, GenError> {
     let floor = Boundary::new(floor_paths);
@@ -508,6 +524,7 @@ pub(super) fn graphs(
             geo,
             depth,
             keep_floor_connections,
+            margin,
             cancel,
         )?
         else {
@@ -526,6 +543,7 @@ fn component_graph(
     geo: &ToolGeo,
     depth: f64,
     keep_floor_connections: bool,
+    margin: f64,
     cancel: &Cancel,
 ) -> Result<Option<super::graph::MedialGraph>, GenError> {
     use super::graph::{AxisEdge, AxisNode, AxisSample, MedialGraph};
@@ -546,7 +564,7 @@ fn component_graph(
         return Err(GenError::Cancelled);
     }
     let Ok(diagram) = result else { return Ok(None) };
-    let boundary = Boundary::new(region);
+    let boundary = Boundary::new(region).with_margin(margin);
     let sampling = Sampling {
         boundary: &boundary,
         max_radius: geo.r_at(depth),

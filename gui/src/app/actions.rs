@@ -5,6 +5,7 @@
 use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
 use crate::frame::Side;
 use eframe::egui::{self, Key, Modifiers, Ui};
+use patiocnc_core::curve::SegType;
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::tools::{Chord, ToolDescriptor};
@@ -58,6 +59,7 @@ pub enum ActionId {
     ToolSelect,
     ToolNode,
     ToolLine,
+    ToolPath,
     ToolRect,
     ToolEllipse,
     ToolPolygon,
@@ -87,6 +89,14 @@ pub enum ActionId {
     Fingers,
     FitJoints,
     Clean,
+    CurveLines,
+    CurveArcs,
+    CurveCubics,
+    CurveCorner,
+    CurveSmooth,
+    CurveReverse,
+    CurveOpenClose,
+    CurveToPolyline,
     // Generate
     GenBox,
     GenRelief,
@@ -233,6 +243,9 @@ pub struct Action {
     pub short: Option<&'static str>,
     /// What it does, shown on hover in the menus (an `n_` key).
     pub tip: Option<&'static str>,
+    /// The tip with a value of the project in it (already translated), where the action's buttons and menu entries show
+    /// it; `tip` stays the plain text for the places without the app.
+    pub tip_with: Option<fn(&App) -> String>,
     /// The keys, the first one shown in the menus; all of them work.
     pub keys: &'static [Shortcut],
     pub step: StepOf,
@@ -367,9 +380,9 @@ impl App {
 }
 
 macro_rules! act {
-    ($id:ident, $label:expr, $group:ident, $step:ident, keys: [$($k:expr),*], palette: $pal:expr, why: $why:expr, run: $run:expr $(, short: $short:expr)? $(, tip: $tip:expr)? $(, checked: $checked:expr)?) => {
+    ($id:ident, $label:expr, $group:ident, $step:ident, keys: [$($k:expr),*], palette: $pal:expr, why: $why:expr, run: $run:expr $(, short: $short:expr)? $(, tip: $tip:expr)? $(, tip_with: $tipw:expr)? $(, checked: $checked:expr)?) => {
         Action {
-            id: ActionId::$id, label: $label, short: act!(@opt $($short)?), tip: act!(@opt $($tip)?), keys: &[$($k),*],
+            id: ActionId::$id, label: $label, short: act!(@opt $($short)?), tip: act!(@opt $($tip)?), tip_with: act!(@optf $($tipw)?), keys: &[$($k),*],
             step: StepOf::$step, group: Group::$group, palette: $pal, why: $why, run: $run, checked: act!(@optf $($checked)?),
             tool: None,
         }
@@ -389,6 +402,7 @@ macro_rules! tool_act {
             label: $desc.name,
             short: None,
             tip: None,
+            tip_with: None,
             keys: &[],
             step: $desc.step,
             group: Group::$group,
@@ -416,6 +430,7 @@ macro_rules! overlay_act {
             label: crate::canvas::overlays::$ov.switch().label,
             short: None,
             tip: None,
+            tip_with: None,
             keys: &[],
             step: StepOf::Any,
             group: Group::View,
@@ -482,6 +497,7 @@ pub static ACTIONS: &[Action] = &[
     act!(ToolSelect, n_("Select / move"), Draw, Design, keys: [plain(Key::V)], palette: Some("tool selection pointer"), why: ok, run: |a, _| a.choose_tool(Mode::Select)),
     act!(ToolNode, n_("Edit points"), Draw, Design, keys: [plain(Key::N)], palette: Some("tool node vertex"), why: ok, run: |a, _| a.choose_tool(Mode::Node)),
     act!(ToolLine, n_("Line / polyline"), Draw, Design, keys: [plain(Key::L)], palette: Some("tool draw"), why: ok, run: |a, _| a.choose_tool(Mode::Line)),
+    act!(ToolPath, n_("Path / curve"), Draw, Design, keys: [plain(Key::B)], palette: Some("tool draw bezier spline pen node handle smooth"), why: ok, run: |a, _| a.choose_tool(Mode::Path)),
     act!(ToolRect, n_("Rectangle"), Draw, Design, keys: [plain(Key::R)], palette: Some("tool draw square shape"), why: ok, run: |a, _| a.choose_tool(Mode::Rect)),
     act!(ToolEllipse, n_("Ellipse / circle"), Draw, Design, keys: [plain(Key::E)], palette: Some("tool draw round shape"), why: ok, run: |a, _| a.choose_tool(Mode::Ellipse)),
     act!(ToolPolygon, n_("Polygon / star"), Draw, Design, keys: [plain(Key::P)], palette: Some("tool draw hexagon"), why: ok, run: |a, _| a.choose_tool(Mode::Polygon)),
@@ -520,6 +536,14 @@ pub static ACTIONS: &[Action] = &[
         Modify
     ),
     tool_act!(Clean, patiocnc_core::tools::clean::DESCRIPTOR, Modify),
+    act!(CurveLines, n_("Segments to lines"), Modify, Design, keys: [], palette: Some("curve node segment straight"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Line), tip: n_("The segments at the selected nodes of the curve become straight lines")),
+    act!(CurveArcs, n_("Segments to arcs"), Modify, Design, keys: [], palette: Some("curve node segment arc circle round"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Arc), tip: n_("The segments at the selected nodes of the curve become circular arcs")),
+    act!(CurveCubics, n_("Segments to curves"), Modify, Design, keys: [], palette: Some("curve node segment bezier cubic handles"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Cubic), tip: n_("The segments at the selected nodes of the curve become curves with handles. An arc becomes curves within a quarter of the job accuracy of it."), tip_with: |a| a.curve_cubics_tip()),
+    act!(CurveCorner, n_("Make corner"), Modify, Design, keys: [], palette: Some("curve node corner cusp break handle"), why: |a| a.curve_corner_why(), run: |a, _| a.make_curve_corner(), tip: n_("The next drag of a handle of the selected smooth nodes moves that handle alone")),
+    act!(CurveSmooth, n_("Make smooth"), Modify, Design, keys: [], palette: Some("curve node smooth tangent align handle"), why: |a| a.curve_smooth_why(), run: |a, _| a.make_curve_smooth(), tip: n_("The handles of the selected nodes line up through the node, each keeping its length")),
+    act!(CurveReverse, n_("Reverse curve"), Modify, Design, keys: [], palette: Some("curve direction flip"), why: |a| some(patiocnc_core::why::curves(a.doc.data(), a.doc.selection())), run: |a, _| a.reverse_selected_curves()),
+    act!(CurveOpenClose, n_("Open or close curve"), Modify, Design, keys: [], palette: Some("curve closed open join"), why: |a| some(patiocnc_core::why::curve_close(a.doc.data(), a.doc.selection())), run: |a, _| a.toggle_curve_closed()),
+    act!(CurveToPolyline, n_("Convert to polyline"), Modify, Design, keys: [], palette: Some("curve points flatten"), why: |a| some(patiocnc_core::why::curves(a.doc.data(), a.doc.selection())), run: |a, _| a.selected_curves_to_polylines(), tip: n_("The selected curves become polylines of their points; Undo brings the curves back")),
     // Generate
     tool_act!(GenBox, patiocnc_core::tools::boxes::DESCRIPTOR, Generate),
     act!(GenRelief, n_("Relief from shapes…"), Generate, Design, keys: [], palette: Some("3d height raise"), why: |a| (a.closed_selection() == 0).then(|| tr("Select one or more closed shapes").into()), run: |a, _| a.open_tool_window(ToolWin::Relief)),
@@ -714,9 +738,10 @@ impl App {
                 egui::Button::new(text).shortcut_text(key_text(a)),
             )
             .on_disabled_hover_text(why.unwrap_or_default());
-        let r = match a.tip {
-            Some(t) => r.on_hover_text(tr(t)),
-            None => r,
+        let r = match (a.tip_with, a.tip) {
+            (Some(f), _) => r.on_hover_text(f(self)),
+            (None, Some(t)) => r.on_hover_text(tr(t)),
+            (None, None) => r,
         };
         if r.clicked() {
             ui.close();
@@ -733,7 +758,11 @@ impl App {
         let a = action(id);
         let why = (a.why)(self);
         let k = key_text(a);
-        let what = a.tip.map_or_else(|| label(self, a), |t| tr(t).to_string());
+        let what = match (a.tip_with, a.tip) {
+            (Some(f), _) => f(self),
+            (None, Some(t)) => tr(t).to_string(),
+            (None, None) => label(self, a),
+        };
         let tip = if k.is_empty() {
             what
         } else {
@@ -777,114 +806,4 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_list_is_in_the_order_of_its_ids() {
-        for (i, a) in ACTIONS.iter().enumerate() {
-            assert_eq!(a.id as usize, i, "{:?} is out of place", a.id);
-        }
-        assert_eq!(ACTIONS.last().map(|a| a.id), Some(ActionId::About));
-    }
-
-    #[test]
-    fn no_two_actions_share_a_key() {
-        let mut seen: std::collections::BTreeMap<String, ActionId> = Default::default();
-        for a in ACTIONS {
-            for k in a.shortcuts() {
-                if let Some(other) = seen.insert(k.text(), a.id) {
-                    panic!("{} is the key of both {other:?} and {:?}", k.text(), a.id);
-                }
-            }
-        }
-        // the steps are on Ctrl+1/2/3, Make Part on Ctrl+Shift+P
-        assert_eq!(key_text(action(ActionId::StepDesign)), "Ctrl+1");
-        assert_eq!(key_text(action(ActionId::StepExport)), "Ctrl+3");
-        assert_eq!(seen.get("Ctrl+Shift+P"), Some(&ActionId::MakePart));
-    }
-
-    #[test]
-    fn every_label_and_tip_is_a_translation_key() {
-        // an overlay's toggle takes its label from the overlay's switch, marked there
-        let keys: std::collections::BTreeSet<String> = [
-            (include_str!("actions.rs"), "actions.rs"),
-            (
-                include_str!("../canvas/overlays/mod.rs"),
-                "canvas/overlays/mod.rs",
-            ),
-        ]
-        .into_iter()
-        .flat_map(|(src, file)| patiocnc_core::i18n_tools::scan_source(src, file))
-        .map(|f| f.key)
-        .collect();
-        // a registered tool's label is marked where its descriptor is (`patiocnc_core::tools`), checked by the core's i18n test
-        for a in ACTIONS.iter().filter(|a| a.tool.is_none()) {
-            for t in [Some(a.label), a.short, a.tip].into_iter().flatten() {
-                assert!(
-                    keys.contains(t),
-                    "{t:?} of {:?} is not marked with n_()",
-                    a.id
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn an_action_of_another_step_switches_there_and_a_disabled_one_does_nothing() {
-        let ctx = egui::Context::default();
-        let mut a = App::new(None);
-        a.ui.step = Step::Operations;
-        a.run_action(&ctx, ActionId::ToolRect);
-        assert_eq!((a.ui.step, a.canvas.mode), (Step::Design, Mode::Rect));
-        a.ui.step = Step::Export;
-        a.run_action(&ctx, ActionId::MirrorX); // nothing selected
-        assert_eq!(
-            a.ui.step,
-            Step::Export,
-            "a disabled action does not switch step"
-        );
-        a.run_action(&ctx, ActionId::Fit);
-        assert_eq!(a.ui.step, Step::Export, "Any does not switch");
-        a.run_action(&ctx, ActionId::StepOperations);
-        assert_eq!(a.ui.step, Step::Operations);
-    }
-
-    #[test]
-    fn keys_run_their_action_and_letters_wait_while_tabs_are_placed() {
-        let ctx = egui::Context::default();
-        let mut a = App::new(None);
-        let press = |a: &mut App, key: Key, mods: Modifiers| {
-            let input = egui::RawInput {
-                events: vec![
-                    egui::Event::ModifiersChanged(mods),
-                    egui::Event::Key {
-                        key,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers: mods,
-                    },
-                ],
-                ..Default::default()
-            };
-            let _ = crate::headless::run_pass(&ctx, input, |ctx| a.action_keyboard(ctx));
-        };
-        press(&mut a, Key::Num3, Modifiers::COMMAND);
-        assert_eq!(a.ui.step, Step::Export);
-        press(&mut a, Key::R, Modifiers::NONE);
-        assert_eq!((a.ui.step, a.canvas.mode), (Step::Design, Mode::Rect));
-        a.canvas.tab_edit = Some(patiocnc_core::ids::OperationId::from_wire(1).unwrap());
-        press(&mut a, Key::E, Modifiers::NONE);
-        assert_eq!(
-            a.canvas.mode,
-            Mode::Rect,
-            "letters are off while tabs are placed"
-        );
-        press(&mut a, Key::Num2, Modifiers::COMMAND);
-        assert_eq!(a.ui.step, Step::Operations, "Ctrl keys still work");
-        a.canvas.tab_edit = None;
-        press(&mut a, Key::K, Modifiers::COMMAND);
-        assert!(a.ui.commands.open);
-    }
-}
+mod tests;

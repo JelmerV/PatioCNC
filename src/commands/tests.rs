@@ -8,6 +8,7 @@ use crate::document::Document;
 use crate::history::Scope;
 use crate::model::{GridArray, PartDef, PartInstance, TabPt};
 
+mod curve_commands;
 mod panel_intents;
 mod regen;
 

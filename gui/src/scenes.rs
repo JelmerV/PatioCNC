@@ -9,6 +9,8 @@ use crate::machmgr::MachTab;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::shapes;
+mod pen;
+pub(crate) mod pointer;
 
 /// Start-up overrides and screenshot scenes read from `PATIOCNC_*` environment variables.
 ///
@@ -171,6 +173,8 @@ pub struct Scenes {
     pub measure: Option<[[f64; 2]; 2]>,
     /// `PATIOCNC_LINE=x1,y1,x2,y2,x3,y3`: the Line tool with three points placed and the line not ended yet (mm).
     pub line: Option<[[f64; 2]; 3]>,
+    /// `PATIOCNC_PATH=x1,y1,hx1,hy1,...`: the Path tool mid-drawing (`scenes::pen`).
+    pub path: Option<String>,
     /// `PATIOCNC_TEXT_FONT=label`: select a font by label in the Text tool window.
     pub text_font: Option<String>,
     /// `PATIOCNC_TEXT_SHAPE=inside|outside`: flow text along the first closed shape on that side.
@@ -367,6 +371,7 @@ impl Scenes {
             line: var("PATIOCNC_LINE")
                 .and_then(|s| finite_numbers::<6>(&s))
                 .map(|[x1, y1, x2, y2, x3, y3]| [[x1, y1], [x2, y2], [x3, y3]]),
+            path: var("PATIOCNC_PATH"),
             text_font: var("PATIOCNC_TEXT_FONT"),
             text_shape: var("PATIOCNC_TEXT_SHAPE"),
             text_deg: parse("PATIOCNC_TEXT_DEG"),
@@ -804,6 +809,9 @@ impl App {
             a.choose_tool(Mode::Line);
             a.canvas.poly = pts.to_vec();
         }
+        if let Some(v) = &s.path {
+            a.apply_path_scene(v);
+        }
         if let Some(text) = &s.show_text {
             a.canvas.mode = Mode::Text;
             a.tools.text.open = true;
@@ -1145,7 +1153,7 @@ mod tests {
     }
 
     #[test]
-    fn scenes_matches_testing_docs() {
+    fn every_scene_switch_is_documented() {
         let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let scenes_src = std::fs::read_to_string(manifest.join("src/scenes.rs")).unwrap();
         // Only inspect non-test code of scenes.rs (before #[cfg(test)]).
@@ -1155,9 +1163,11 @@ mod tests {
             .unwrap_or(&scenes_src);
         let in_scenes = extract_patiocnc_vars(prod_scenes);
 
-        let docs_src = std::fs::read_to_string(manifest.join("../docs/testing.md")).unwrap();
+        let docs_src = ["testing", "screenshots"]
+            .map(|f| std::fs::read_to_string(manifest.join(format!("../docs/{f}.md"))).unwrap())
+            .concat();
         let mut in_docs = extract_patiocnc_vars(&docs_src);
-        // Expand the compact `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, ...) table row in docs/testing.md.
+        // Expand the compact `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, ...) table row in the docs.
         if let Some(line) = docs_src.lines().find(|l| l.contains("`PATIOCNC_SHOW_*`")) {
             if let Some(a) = line.find('(') {
                 if let Some(rel_b) = line[a + 1..].find(')') {
@@ -1187,6 +1197,7 @@ mod tests {
             "PATIOCNC_FONT_LIST",
             "PATIOCNC_FONT_SIZE",
             "PATIOCNC_HISTORY_HOVER",
+            "PATIOCNC_POINTER_MM",
             "PATIOCNC_THEME",
             "PATIOCNC_T_FILE",
             "PATIOCNC_UPDATE_URL",
@@ -1203,12 +1214,12 @@ mod tests {
 
         assert!(
             undocumented.is_empty(),
-            "PATIOCNC_* vars in gui/src/scenes.rs missing from docs/testing.md:\n{}",
+            "PATIOCNC_* vars in gui/src/scenes.rs missing from the docs:\n{}",
             undocumented.join("\n")
         );
         assert!(
             unknown_in_docs.is_empty(),
-            "PATIOCNC_* vars in docs/testing.md not accounted for by Scenes or non-startup modules:\n{}",
+            "PATIOCNC_* vars in the docs not accounted for by Scenes or non-startup modules:\n{}",
             unknown_in_docs.join("\n")
         );
     }

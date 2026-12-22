@@ -6,7 +6,7 @@ use super::dressup::{
 };
 use super::geom::{
     clean_paths, component_of, dist2, group_by_component, inside_eo, narrowest_width,
-    nearest_on_ring, nearest_order, off, off_lean, off_raw, path_f, S,
+    nearest_on_ring, nearest_order, off_lean, path_f, LEAN_TOL, S,
 };
 use super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::{num, to_fixed, tool_label};
@@ -59,6 +59,9 @@ pub(super) struct OpCtx {
     pub(super) troch: Option<(f64, f64)>,
     /// Corner relief style (dogbone or T-bone) on wall cuts; `None` = round.
     pub(super) corners: Option<CornerRelief>,
+    /// The kernel share of the job accuracy (mm) when the operation cuts native shapes (CV3c): a wall's offset joins and
+    /// thinning keep within it (`geom::Kernel`). `None`: the legacy 0.01 mm joins and 0.02 mm thinning, unchanged.
+    pub(super) kern: Option<f64>,
 }
 
 impl OpCtx {
@@ -116,14 +119,17 @@ pub(super) fn mk_jobs_cancel(
         }
         OpKind::Pocket => {
             let st2 = c.dia * c.so / 100.0 * S;
-            let mut cur = off_raw(region, -r);
+            let kern = super::geom::Kernel::of(c.kern);
+            let mut cur = kern.off_raw(region, -r);
             // trochoidal: the ring along the wall is where the tool is buried in the full width of the slot, so that ring is cut as loops (moved in
             // by the loop radius so the loops just reach the wall); the rings inside it are plain, as they only take a light stepover. A plain ring
             // along the wall goes last, for the scallops the loops leave and the corners. A pocket too narrow for the loops is cut with plain rings.
             if let Some((rl, _)) = c.troch {
-                let first = off_lean(&cur, -rl * S);
+                // the loops reach the wall, so their ring takes the kernel's joins and thinning too (two offsets in a row: in the worst
+                // case a little over the kernel share, within the job accuracy)
+                let first = kern.off_raw(&clip::thin(&cur, LEAN_TOL), -rl * S);
                 if !first.is_empty() {
-                    for p in clean_paths(&cur) {
+                    for p in kern.clean(&cur) {
                         jb.push(Job {
                             p,
                             closed: true,
@@ -137,7 +143,7 @@ pub(super) fn mk_jobs_cancel(
                             relief_r: 0.0,
                         });
                     }
-                    for p in clean_paths(&first) {
+                    for p in kern.clean(&first) {
                         jb.push(Job {
                             p,
                             closed: true,
@@ -203,7 +209,13 @@ pub(super) fn mk_jobs_cancel(
                 } else {
                     cur.clone()
                 };
-                let q = clean_paths(if shown.is_empty() { &cur } else { &shown });
+                // only the first ring is the wall: the rings inside it keep the legacy thinning, which is cheaper
+                let thin = if gen == 0 {
+                    kern
+                } else {
+                    super::geom::Kernel::of(None)
+                };
+                let q = thin.clean(if shown.is_empty() { &cur } else { &shown });
                 if q.is_empty() {
                     break;
                 }
@@ -228,7 +240,7 @@ pub(super) fn mk_jobs_cancel(
         }
         _ => {
             let inside = c.kind != OpKind::Outside;
-            let mut q = off(region, if inside { -r } else { r });
+            let mut q = super::geom::Kernel::of(c.kern).off(region, if inside { -r } else { r });
             // Holes first, then ascending size, so a part is never freed before its holes are cut.
             q.sort_by(|a, b| {
                 let (aa, ab) = (clip::area(a), clip::area(b));

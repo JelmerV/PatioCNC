@@ -22,6 +22,11 @@ pub fn trim(
     else {
         return run(doc, None, |_| ());
     };
+    let consumed = if pieces.is_empty() {
+        vec![]
+    } else {
+        doc.consumed_curves(&[id])
+    };
     let o = run_selecting(
         doc,
         None,
@@ -44,6 +49,7 @@ pub fn trim(
         },
         |sel| Some(sel.clone()),
     )?;
+    doc.note_consumed_curves(consumed);
     Ok(Outcome {
         value: (),
         changed: o.changed,
@@ -96,6 +102,9 @@ fn join_after_trim(d: &mut crate::model::ProjectData, t: usize, n_before: usize)
             scope.insert(j);
         }
     }
+    // a curve shape next to the cut keeps its curve: Clean up's Join would make a polyline of it with the pieces, and
+    // nothing here names it (Trim's own pieces are polylines, native curves CV4a)
+    scope.retain(|&j| !d.loops[j].is_native());
     let opts = crate::cleanup::Options {
         join: true,
         duplicates: false,

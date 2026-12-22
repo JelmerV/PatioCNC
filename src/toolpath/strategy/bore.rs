@@ -109,6 +109,8 @@ struct Hole {
     helix_r: f64,
     /// The rings after the helix at each depth, innermost first (none for a small hole: its helix runs on the wall's own radius).
     rings: Vec<f64>,
+    /// Chord tolerance when arcs fall back to chords: the job accuracy's motion share for native circles, `ARC_CHORD_TOL` for legacy.
+    tol: f64,
 }
 
 struct BoreReady {
@@ -170,10 +172,14 @@ impl Strategy for Bore {
         {
             // a circle fitted to each shape
             cancel.check_every(i, 64)?;
+            // a native circle is taken as drawn
             let Some((c, r)) = l
-                .is_circle()
-                .then(|| crate::shapes::fit_circle(l.pts(), ROUND_TOL))
-                .flatten()
+                .circle()
+                .or_else(|| {
+                    l.is_circle()
+                        .then(|| crate::shapes::fit_circle(l.pts(), ROUND_TOL))
+                        .flatten()
+                })
                 .filter(|(_, r)| *r > 0.0)
             else {
                 odd += 1;
@@ -215,7 +221,15 @@ impl Strategy for Bore {
                     .value("hole", hole, Unit::Mm)
                     .into());
             }
-            holes.push(Hole { c, helix_r, rings });
+            let tol = l.curve().map_or(super::super::oppath::ARC_CHORD_TOL, |cv| {
+                cv.tol.min(super::super::oppath::ARC_CHORD_TOL)
+            });
+            holes.push(Hole {
+                c,
+                helix_r,
+                rings,
+                tol,
+            });
         }
         if odd > 0 {
             notes.push(
@@ -322,6 +336,7 @@ impl Strategy for Bore {
                 return Err(GenError::Cancelled);
             }
             let (h, start) = (&r.holes[i], starts[i]);
+            b.arc_tol = h.tol;
             b.pn = 0;
             b.rapid(None, None, Some(r.sz), MoveKind::Retract);
             b.rapid(Some(start[0]), Some(start[1]), None, MoveKind::Approach);

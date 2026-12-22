@@ -280,6 +280,27 @@ fn circle_flags() {
     assert!(!is_circle(&new_ellipse([0.0, 0.0], [10.0, 4.0], None)));
 }
 
+/// The Circle tool's native circle (CV2d increment 4) is a circle wherever a drawn one was: no corners, left alone by Clean
+/// up, and its box is the circle's own, not its lowering's (whose points can miss the top by the lowering tolerance).
+#[test]
+fn a_native_circle_is_a_circle_with_its_own_box() {
+    let c = circle_shape([100.0, 100.0], 6.0).unwrap();
+    assert!(is_circle(&c) && c.is_native() && c.cr.is_none());
+    assert_eq!(bbox(&c), Some([94.0, 94.0, 106.0, 106.0]));
+    // the lowering alone gives a smaller box: the case the native box is for
+    let lowered = new_poly(&points(&c), true, None).unwrap();
+    let lb = bbox(&lowered).unwrap();
+    assert!(lb[3] < 106.0 - 1e-3 || lb[1] > 94.0 + 1e-3, "{lb:?}");
+    assert_eq!(corner_count(&c), 0);
+    let mut v = vec![c.clone()];
+    assert_eq!(
+        crate::cleanup::simplify(&mut v, &[0].into_iter().collect(), 0.5),
+        0
+    );
+    assert!(v[0].is_native());
+    assert!(circle_shape([0.0, 0.0], 0.0).is_none());
+}
+
 #[test]
 fn scaling_rebuilds_rect_and_moves() {
     let mut l = new_rect([0.0, 0.0], [20.0, 10.0], 4.0, OperationId::from_wire(1));

@@ -63,16 +63,23 @@ impl Default for SimplifyConfig {
 impl SimplifyConfig {
     /// Derive simplification tolerances compatible with cutter geometry (especially narrow-angle
     /// V-bits where lateral shift amplifies vertical error by `1 / geo.tn`) and the active
-    /// floor cusp tolerance budget.
-    pub(super) fn for_operation(geo: &ToolGeo, floor_simp_xy_tol_mm: f64) -> Self {
+    /// floor cusp tolerance budget. `motion` caps the XY and envelope tolerances for a native region: the job accuracy's
+    /// motion share (CV4b), so that the path's own simplification and the rounding margin stay within the job accuracy
+    /// (a 150° V-bit's envelope at 0.012 mm left a native leaf's wall 0.0204 mm away in inch).
+    pub(super) fn for_operation(
+        geo: &ToolGeo,
+        floor_simp_xy_tol_mm: f64,
+        motion: Option<f64>,
+    ) -> Self {
         let angle_scale = if geo.cone && geo.rt == 0.0 {
             geo.tn.min(1.0)
         } else {
             1.0
         };
-        let xy_tol_mm = (0.012 * angle_scale).clamp(0.001, 0.012);
+        let cap = motion.unwrap_or(0.012).min(0.012);
+        let xy_tol_mm = (0.012 * angle_scale).min(cap).clamp(0.001, 0.012);
         let floor_xy_tol_mm = floor_simp_xy_tol_mm.clamp(0.001, xy_tol_mm);
-        let env_tol_mm = (0.012 * angle_scale).clamp(0.001, 0.012);
+        let env_tol_mm = (0.012 * angle_scale).min(cap).clamp(0.001, 0.012);
         Self {
             xy_tol_mm,
             floor_xy_tol_mm,
@@ -714,7 +721,7 @@ mod tests {
     #[test]
     fn narrow_angle_and_floor_cusp_scale_simplification_tolerances() {
         let geo10 = sharp_geo(10.0); // tan(5°) = 0.0875
-        let cfg = SimplifyConfig::for_operation(&geo10, 0.0015);
+        let cfg = SimplifyConfig::for_operation(&geo10, 0.0015, None);
         assert!(
             cfg.xy_tol_mm <= 0.0012,
             "10 deg V-bit xy_tol must scale with tan(5°), got {}",
@@ -739,6 +746,30 @@ mod tests {
             3,
             "10 deg V-bit must preserve 0.005 mm bow"
         );
+    }
+
+    #[test]
+    fn a_native_region_simplifies_within_its_motion_share() {
+        // CV4b: a 150-degree cone keeps the 0.012 mm envelope for legacy shapes; a native region's motion share caps it
+        let wide = sharp_geo(150.0);
+        let legacy = SimplifyConfig::for_operation(&wide, 0.012, None);
+        let native = SimplifyConfig::for_operation(&wide, 0.012, Some(0.005));
+        assert_eq!((legacy.xy_tol_mm, legacy.env_tol_mm), (0.012, 0.012));
+        assert_eq!((native.xy_tol_mm, native.env_tol_mm), (0.005, 0.005));
+        assert!(native.floor_xy_tol_mm <= 0.005);
+        // a bow of 0.008 mm along a flank goes for legacy shapes and stays for a native region
+        let boundary = big_boundary();
+        let vp = VPath::with_role(
+            vec![[0.0, 0.0, -0.5], [1.0, 0.008, -0.5], [2.0, 0.0, -0.5]],
+            PathRole::Medial,
+            true,
+        );
+        let kept = |cfg: &SimplifyConfig| {
+            simplify_vpath(&vp, &boundary, &wide, 2.0, cfg, &Cancel::never())
+                .map(|v| v.points.len())
+        };
+        assert_eq!(kept(&legacy).ok(), Some(2));
+        assert_eq!(kept(&native).ok(), Some(3));
     }
 
     #[test]

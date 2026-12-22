@@ -119,7 +119,7 @@ Save or open the PNGs from **screenshots-linux**, **screenshots-macos**, or
 **screenshots-linux-sweep** on the run summary. The sweep artifact contains
 `shot-sweep/out/` and the build and sweep logs. A fresh runner exercises the
 sweep's per-picture checks. To compare with a saved baseline, use the local
-workflow in [docs/testing.md](../../docs/testing.md#sweeping-every-state-size-and-theme).
+workflow in [docs/screenshots.md](../../docs/screenshots.md#sweeping-every-state-size-and-theme).
 Inspect the pictures even when the checks pass. Logs and any successful captures
 are uploaded if a later capture or picture check fails.
 

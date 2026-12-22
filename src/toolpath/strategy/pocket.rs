@@ -6,7 +6,7 @@ use super::super::plan::{
     finish_pass, mk_jobs_cancel, no_toolpath_reason, run_jobs, FinishSteps, Job, OpCtx,
 };
 use super::super::{num, to_fixed, tool_label, ToolGeo};
-use super::profile::{emit_by_pass, prepare_jobs};
+use super::profile::{emit_by_pass, prepare_jobs, wall_dists};
 use super::{
     jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, Prepared,
     ResolvedTools, Strategy,
@@ -42,6 +42,8 @@ struct PocketReady {
     zs: Vec<f64>,
     fz: Vec<f64>,
     rest: Option<RestPlan>,
+    /// The offset distances of the walls (`profile::wall_dists`).
+    walls: Vec<f64>,
 }
 
 struct PocketNoToolpath {
@@ -180,6 +182,8 @@ fn prepare_rest(
         slow: 0.0,
         troch: None,
         corners: None,
+        // where the leftover meets the pocket's wall, the rest tool's ring is that wall: offset as finely as the main tool's
+        kern: main.kern,
     };
     let jobs = mk_jobs_cancel(&rctx, &area, &[], &[], rt.dia / 2.0, cancel)?;
     if jobs.is_empty() {
@@ -361,6 +365,14 @@ impl Strategy for Pocket {
         Ok(Prepared::new(
             notes,
             PocketPrep::Ready(Box::new(PocketReady {
+                walls: wall_dists(
+                    &ps.wall,
+                    &setup.geo,
+                    setup.rr,
+                    setup.depth,
+                    by_pass,
+                    &setup.zs,
+                ),
                 tool: setup.tool,
                 geo: setup.geo,
                 ctx: setup.ctx,
@@ -425,6 +437,14 @@ impl Strategy for Pocket {
                 let mut b = PathBuilder::new(k, from);
                 let mut tools = ResolvedTools::default();
                 emit_rest(&mut b, k, rp, *sz, input.units, &mut tools, cancel)?;
+                crate::toolpath::native_arcs::apply_walls(
+                    &mut b.items,
+                    from,
+                    &input.shapes,
+                    &[rp.tool.dia / 2.0],
+                    rp.ctx.kern,
+                    cancel,
+                )?;
                 b.pause(tail()?.0, k, *sz);
                 let (path, marks, lead_skipped, helix_skipped) = b.finish();
                 Ok(Planned {
@@ -461,6 +481,15 @@ impl Strategy for Pocket {
                         cancel,
                     )?;
                     corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);
+                    // a wall of a drawn arc is the concentric arc (CV3c)
+                    crate::toolpath::native_arcs::apply_walls(
+                        &mut b.items,
+                        from,
+                        &input.shapes,
+                        &ready.walls,
+                        ready.ctx.kern,
+                        cancel,
+                    )?;
                 } else {
                     let mut jobs = ready.jobs.clone();
                     let mut fin = ready.fin.clone();
@@ -486,9 +515,19 @@ impl Strategy for Pocket {
                         cancel,
                     )?;
                     corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);
+                    let mut walls = ready.walls.clone();
                     if let Some(rp) = &ready.rest {
                         emit_rest(&mut b, k, rp, ready.ctx.sz, input.units, &mut tools, cancel)?;
+                        walls.push(rp.tool.dia / 2.0);
                     }
+                    crate::toolpath::native_arcs::apply_walls(
+                        &mut b.items,
+                        from,
+                        &input.shapes,
+                        &walls,
+                        ready.ctx.kern,
+                        cancel,
+                    )?;
                 }
                 b.pause(pause, k, ready.ctx.sz);
                 let (path, marks, lead_skipped, helix_skipped) = b.finish();

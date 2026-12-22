@@ -353,3 +353,38 @@ fn a_large_drawing_says_joints_were_not_looked_for() {
     assert_eq!(level, crate::app::Level::Info);
     assert!(a.ui.import_offers.is_none());
 }
+
+/// An SVG or DXF drawing keeps its curves unless Preferences turned that off (the default switched in CV4b); the
+/// clipboard's SVG follows the same setting.
+#[test]
+fn drawings_keep_their_curves_unless_the_setting_is_off() {
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><path d="M 10 60 C 40 0 60 120 90 60 L 90 20 L 10 20 Z"/></svg>"#;
+    // a slot of two lines and two arcs
+    let dxf = [
+        "0\nSECTION\n2\nENTITIES\n",
+        "0\nLINE\n8\n0\n10\n30\n20\n35\n11\n70\n21\n35\n",
+        "0\nARC\n8\n0\n10\n70\n20\n50\n40\n15\n50\n-90\n51\n90\n",
+        "0\nLINE\n8\n0\n10\n70\n20\n65\n11\n30\n21\n65\n",
+        "0\nARC\n8\n0\n10\n30\n20\n50\n40\n15\n50\n90\n51\n270\n",
+        "0\nENDSEC\n0\nEOF\n",
+    ]
+    .concat();
+    let dxf = dxf.as_bytes();
+    for (name, bytes) in [("curves.svg", &svg[..]), ("curves.dxf", dxf)] {
+        let path = temp_file(name, bytes);
+        for setting in [None, Some(true), Some(false)] {
+            let mut a = App::new(None);
+            a.ui.prefs.import_curves = setting;
+            let before = a.doc.data().loops.len();
+            a.import_file(&path);
+            let new = &a.doc.data().loops[before..];
+            assert!(!new.is_empty(), "{name}: {:?}", a.ui.error);
+            let kept = setting != Some(false);
+            assert!(
+                new.iter().all(|l| l.is_native() == kept),
+                "{name} {setting:?}: {:?}",
+                new.iter().map(|l| l.is_native()).collect::<Vec<_>>()
+            );
+        }
+    }
+}

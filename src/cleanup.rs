@@ -3,6 +3,8 @@
 use crate::model::LoopData;
 use crate::shapes::S;
 
+mod join;
+
 type P = [f64; 2];
 
 fn pts(l: &LoopData) -> Vec<P> {
@@ -15,9 +17,15 @@ fn dist(a: P, b: P) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-/// A plain polyline that cleanup may change: not a rectangle, circle, ellipse or drill point.
+/// A plain polyline that cleanup may change: not a rectangle, circle, ellipse or drill point, and not a curve (native
+/// curves CV4a: Simplify leaves a curved shape as drawn, rather than make a polyline of it; Join takes curves as curves,
+/// see [`join`]).
 fn plain(l: &LoopData) -> bool {
-    l.pt.is_none() && l.rc.is_none() && l.cr.is_none() && l.el.is_none()
+    l.pt.is_none()
+        && l.rc.is_none()
+        && l.el.is_none()
+        && !crate::shapes::is_circle(l)
+        && !l.is_native()
 }
 
 /// Open paths (with at least two points) that are not drill points.
@@ -35,6 +43,9 @@ pub struct Report {
     pub tiny: usize,
     /// Open contours left afterwards.
     pub open_left: usize,
+    /// Curve shapes Join removed into a polyline (indices in the old list): a curve whose end met a polyline's. A curve
+    /// in the first piece's place, made a polyline, is not listed: the edit replaces it, which names it already.
+    pub to_polyline: Vec<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -259,139 +270,12 @@ pub fn clean(
         }
     }
 
-    // join open paths whose ends meet
+    // join open paths whose ends meet, curves as curves
     if o.join {
         let ids: Vec<usize> = (0..n)
-            .filter(|&i| {
-                in_scope(i) && out[i].as_ref().is_some_and(|l| plain(l) && is_open_path(l))
-            })
+            .filter(|&i| in_scope(i) && out[i].as_ref().is_some_and(join::joinable))
             .collect();
-        let mut paths: Vec<Option<(Vec<P>, usize)>> = ids
-            .iter()
-            .map(|&i| out[i].as_ref().map(|l| (pts(l), i)))
-            .collect();
-        let m = paths.len();
-        let mut closed_set: Vec<usize> = Vec::new();
-        for a in 0..m {
-            loop {
-                let Some((pa, ia)) = paths[a].clone() else {
-                    break;
-                };
-                if closed_set.contains(&ia) {
-                    break;
-                }
-                let tail = pa[pa.len() - 1];
-                // a path whose two ends meet is closed
-                if pa.len() >= 3 && dist(pa[0], tail) <= o.tol {
-                    closed_set.push(ia);
-                    break;
-                }
-                // otherwise the nearest end of another path within the tolerance continues it
-                let mut best: Option<(usize, bool, f64)> = None; // path, true when its last point is the match
-                for b in 0..m {
-                    if b == a {
-                        continue;
-                    }
-                    let Some((pb, jb)) = &paths[b] else { continue };
-                    if closed_set.contains(jb) || loops[ia].ops != loops[*jb].ops {
-                        continue;
-                    }
-                    let (d0, d1) = (dist(tail, pb[0]), dist(tail, pb[pb.len() - 1]));
-                    let (d, rev) = if d0 <= d1 { (d0, false) } else { (d1, true) };
-                    if d <= o.tol && best.is_none_or(|(_, _, bd)| d < bd) {
-                        best = Some((b, rev, d));
-                    }
-                }
-                // or its own start continues it (the pieces are in the other order)
-                let Some((b, rev, _)) = best else { break };
-                let Some((mut pb, _)) = paths[b].take() else {
-                    break;
-                };
-                if rev {
-                    pb.reverse();
-                }
-                let mut merged = pa;
-                // the shared point is kept once
-                // the two ends are one point: the first piece's stays
-                merged.extend(pb.into_iter().skip(1));
-                paths[a] = Some((merged, ia));
-                report.joined += 1;
-            }
-        }
-        // a path can also continue at its start: run the same joining on reversed paths once more
-        for a in 0..m {
-            let Some((mut pa, ia)) = paths[a].clone() else {
-                continue;
-            };
-            if closed_set.contains(&ia) {
-                continue;
-            }
-            pa.reverse();
-            paths[a] = Some((pa, ia));
-        }
-        for a in 0..m {
-            loop {
-                let Some((pa, ia)) = paths[a].clone() else {
-                    break;
-                };
-                if closed_set.contains(&ia) {
-                    break;
-                }
-                let tail = pa[pa.len() - 1];
-                if pa.len() >= 3 && dist(pa[0], tail) <= o.tol {
-                    closed_set.push(ia);
-                    break;
-                }
-                let mut best: Option<(usize, bool, f64)> = None;
-                for b in 0..m {
-                    if b == a {
-                        continue;
-                    }
-                    let Some((pb, jb)) = &paths[b] else { continue };
-                    if closed_set.contains(jb) || loops[ia].ops != loops[*jb].ops {
-                        continue;
-                    }
-                    let (d0, d1) = (dist(tail, pb[0]), dist(tail, pb[pb.len() - 1]));
-                    let (d, rev) = if d0 <= d1 { (d0, false) } else { (d1, true) };
-                    if d <= o.tol && best.is_none_or(|(_, _, bd)| d < bd) {
-                        best = Some((b, rev, d));
-                    }
-                }
-                let Some((b, rev, _)) = best else { break };
-                let Some((mut pb, _)) = paths[b].take() else {
-                    break;
-                };
-                if rev {
-                    pb.reverse();
-                }
-                let mut merged = pa;
-                // the two ends are one point: the first piece's stays
-                merged.extend(pb.into_iter().skip(1));
-                paths[a] = Some((merged, ia));
-                report.joined += 1;
-            }
-        }
-        // write the results back: the first piece's slot keeps the merged path, the others are gone
-        for (k, &i) in ids.iter().enumerate() {
-            match paths[k].take() {
-                None => {
-                    out[i] = None;
-                }
-                Some((mut v, _)) => {
-                    let Some(l) = out[i].as_mut() else { continue };
-                    let close = v.len() >= 3 && dist(v[0], v[v.len() - 1]) <= o.tol;
-                    if close {
-                        v.pop();
-                        l.c = 1;
-                        report.closed += 1;
-                    }
-                    l.pts = v
-                        .iter()
-                        .flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64])
-                        .collect();
-                }
-            }
-        }
+        join::join(loops, &mut out, &ids, o, &mut report);
     }
 
     let removed: Vec<usize> = (0..n).filter(|&i| out[i].is_none()).collect();

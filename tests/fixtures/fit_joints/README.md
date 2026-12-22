@@ -9,6 +9,6 @@ what slotfit is measured against.
 
 | File | What it is | Expected (slotfit) | Tested in |
 |---|---|---|---|
-| `box-3mm.svg` | a finger box 160 × 120 × 80 mm for 3 mm sheet, as SVG `<line>` elements | 6 parts, design 3.0 mm, 24 finger edges | `tests/fit_joints.rs` |
-| `egg-crate-3mm.dxf` | an egg-crate 240 × 160 × 50 mm, 3 × 2 cells, for 3 mm sheet, as DXF `LINE` entities | 7 parts, design 3.0 mm, 24 slots | `tests/fit_joints.rs` |
+| `box-3mm.svg` | a finger box 160 × 120 × 80 mm for 3 mm sheet, as SVG `<line>` elements | 6 parts, design 3.0 mm, 24 finger edges | `tests/fit_joints.rs`; closed as curves: `tests/curve_cleanup.rs` |
+| `egg-crate-3mm.dxf` | an egg-crate 240 × 160 × 50 mm, 3 × 2 cells, for 3 mm sheet, as DXF `LINE` entities | 7 parts, design 3.0 mm, 24 slots | `tests/fit_joints.rs`; closed as curves: `tests/curve_cleanup.rs` |
 | `*.expect.yaml` | slotfit's expectation files for the two samples | — | `tests/fit_joints.rs` reads `parts`, `design` and `features` |

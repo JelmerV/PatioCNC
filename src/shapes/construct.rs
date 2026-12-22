@@ -37,6 +37,22 @@ pub fn new_rect(a: [f64; 2], b: [f64; 2], r: f64, op: Option<OperationId>) -> Lo
     l
 }
 
+/// The exact circle the Circle tool draws (native curves CV2d increment 4): a native shape of two half arcs
+/// ([`crate::curve::Contour::circle_of`]) with its derived points, no `cr` mark; `None` for a radius it cannot have. The
+/// preview draws it and `commands::curves::add_circle` adds the same contour.
+pub fn circle_shape(c: [f64; 2], r: f64) -> Option<LoopData> {
+    let mut l = LoopData::default();
+    let k = crate::curve::Contour::circle_of(c, r).ok()?;
+    l.set_native(k, None).ok()?;
+    Some(l)
+}
+
+/// Whether the box `a`–`b` is square, so that the Ellipse tool's shape in it is a circle (as [`new_ellipse`] marks it).
+pub fn box_is_square(a: [f64; 2], b: [f64; 2]) -> bool {
+    let (rx, ry) = ((b[0] - a[0]).abs() / 2.0, (b[1] - a[1]).abs() / 2.0);
+    (rx - ry).abs() <= 1e-6 * rx.max(ry).max(1e-9)
+}
+
 pub fn new_ellipse(a: [f64; 2], b: [f64; 2], op: Option<OperationId>) -> LoopData {
     let (cx, cy) = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
     let (rx, ry) = ((b[0] - a[0]).abs() / 2.0, (b[1] - a[1]).abs() / 2.0);
@@ -50,7 +66,7 @@ pub fn new_ellipse(a: [f64; 2], b: [f64; 2], op: Option<OperationId>) -> LoopDat
         .collect();
     let mut l = loop_from(&p, true, op);
     l.el = Some(1.0);
-    if (rx - ry).abs() <= 1e-6 * rx.max(ry).max(1e-9) {
+    if box_is_square(a, b) {
         l.cr = Some(1.0);
     }
     l
@@ -250,8 +266,10 @@ pub fn drawn_circle(pts: &[[f64; 2]]) -> Option<([f64; 2], f64)> {
     ((turn.abs() - TAU).abs() < 0.01).then_some((c, r))
 }
 
+/// A circle: a legacy drawn circle (its `cr` mark), or a native shape whose segments are all arcs of one circle
+/// ([`crate::curve::Contour::circle`]), as the Circle tool draws since native curves CV2d increment 4.
 pub fn is_circle(l: &LoopData) -> bool {
-    l.cr.is_some_and(|v| v != 0.0)
+    l.cr.is_some_and(|v| v != 0.0) || l.native().is_some_and(|n| n.contour().circle().is_some())
 }
 
 pub fn is_rect(l: &LoopData) -> bool {
@@ -290,7 +308,7 @@ pub fn seed_tools() -> Vec<Tool> {
 pub fn blank_project() -> ProjectFile {
     ProjectFile {
         app: "patio-cnc".into(),
-        v: crate::persistence::CURRENT_VERSION,
+        v: crate::model::native::PLAIN_VERSION,
         name: "Untitled".into(),
         data: ProjectData {
             stock: Stock {

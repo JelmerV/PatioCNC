@@ -336,9 +336,32 @@ pub struct ToolPlan {
     pub edits: Vec<PlanEdit>,
     pub notes: Vec<ToolNote>,
     pub select: AfterSelect,
+    /// Curve shapes the plan removes because a polyline it makes took them in (Clean up joining a curve to a polyline;
+    /// native curves CV4b): named after the step as curves that became polylines.
+    pub to_polyline: Vec<ObjectId>,
+    /// Native shapes removed only because native results replaced them (e.g. a circle offset into concentric circles): not
+    /// converted to polylines.
+    pub kept_native: Vec<ObjectId>,
 }
 
 impl ToolPlan {
+    /// The shapes the plan removes while it adds shapes that are not curves: what Combine and an Offset that splits a shape
+    /// make their polyline results from (native curves CV4a), and its [`ToolPlan::to_polyline`]. Empty when it adds none
+    /// and has none.
+    pub fn consumed(&self) -> Vec<ObjectId> {
+        let adds_polyline = self
+            .edits
+            .iter()
+            .any(|e| matches!(e, PlanEdit::Add { shape } if !shape.is_native()));
+        let removed = self.edits.iter().filter_map(|e| match e {
+            PlanEdit::Remove { id } if adds_polyline && !self.kept_native.contains(id) => Some(*id),
+            _ => None,
+        });
+        let mut ids = self.to_polyline.clone();
+        ids.extend(removed.filter(|id| !self.to_polyline.contains(id)));
+        ids
+    }
+
     /// The notes as one text; `None` when there are none.
     pub fn message(&self) -> Option<String> {
         if self.notes.is_empty() {
@@ -512,6 +535,10 @@ pub struct Planned {
     /// The undo step's label (a translation key); `None` takes the tool's title.
     pub label: Option<&'static str>,
     pub select: AfterSelect,
+    /// See [`ToolPlan::to_polyline`].
+    pub to_polyline: Vec<ObjectId>,
+    /// See [`ToolPlan::kept_native`].
+    pub kept_native: Vec<ObjectId>,
 }
 
 impl Planned {
@@ -522,6 +549,8 @@ impl Planned {
             notes,
             label: None,
             select: AfterSelect::Results,
+            to_polyline: vec![],
+            kept_native: vec![],
         }
     }
 
@@ -581,6 +610,8 @@ impl<T: TypedTool> ShapeTool for Typed<T> {
             edits: p.edits,
             notes: p.notes,
             select: p.select,
+            to_polyline: p.to_polyline,
+            kept_native: p.kept_native,
         })
     }
 }

@@ -16,7 +16,22 @@ pub fn bbox(l: &LoopData) -> Option<[f64; 4]> {
         y0 = y0.min(c[1]);
         y1 = y1.max(c[1]);
     }
-    Some([x0 as f64 / S, y0 as f64 / S, x1 as f64 / S, y1 as f64 / S])
+    let mut b = [x0 as f64 / S, y0 as f64 / S, x1 as f64 / S, y1 as f64 / S];
+    // a native shape's box is its curve's (native curves CV2d increment 4): its derived points lie on the curve but can miss
+    // an extreme between two of them (a drawn circle's top, 0.005 mm above its lowering), so the selection's size, the
+    // inspector's width and height and a resize would read a circle as smaller than it is. The points stay inside the box.
+    if l.cv.is_some() {
+        if let Some(n) = l.native() {
+            let e = n.contour().bounds();
+            b = [
+                b[0].min(e[0]),
+                b[1].min(e[1]),
+                b[2].max(e[2]),
+                b[3].max(e[3]),
+            ];
+        }
+    }
+    Some(b)
 }
 
 pub fn bbox_many<'a>(ls: impl IntoIterator<Item = &'a LoopData>) -> Option<[f64; 4]> {
@@ -85,7 +100,7 @@ pub(super) fn corner_at(p: &[[f64; 2]], i: usize, closed: bool) -> Option<Corner
 
 /// Number of sharp corners a shape has (circles and ellipses have none).
 pub fn corner_count(l: &LoopData) -> usize {
-    if l.cr.is_some() || l.el.is_some() {
+    if l.el.is_some() || super::is_circle(l) {
         return 0;
     }
     let p = pts_mm(l);

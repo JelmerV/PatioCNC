@@ -560,12 +560,8 @@ pub fn delete_changes(d: &ProjectData, sel: &Selection) -> Vec<Change> {
             .filter(|i| gone_inst.contains(&i.id))
             .map(|i| Change::Instance(ListEdit::Remove { id: i.id })),
     );
-    let used_parts: HashSet<ObjectId> = d
-        .instances
-        .iter()
-        .filter(|i| !gone_inst.contains(&i.id))
-        .map(|i| i.part)
-        .collect();
+    let staying = d.instances.iter().filter(|i| !gone_inst.contains(&i.id));
+    let used_parts = crate::nesting::reachable_from(d, staying.map(|i| i.part));
     out.extend(
         d.parts
             .iter()

@@ -292,7 +292,9 @@ fn describe_until(
     // Visibility is carried onto the copies and placed instances that actually cut.
     if !piece
         && (data.layers.iter().any(|l| l.hidden)
-            || data.instances.iter().any(|i| i.hide)
+            || (data.instances.iter())
+                .chain(data.parts.iter().flat_map(|p| &p.children))
+                .any(|i| i.hide)
             || data
                 .loops
                 .iter()

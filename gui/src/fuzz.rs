@@ -73,12 +73,18 @@ fn broken(a: &App) -> Vec<String> {
     // Parts: ids unique across shapes, Parts, Part shapes and instances; every instance places a Part; every Part is placed; a Part's
     // tabs sit on its own shapes
     let total = d.loops.len()
-        + d.parts.iter().map(|p| 1 + p.loops.len()).sum::<usize>()
+        + d.parts
+            .iter()
+            .map(|p| 1 + p.loops.len() + p.children.len())
+            .sum::<usize>()
         + d.instances.len();
     if patiocnc_core::ids::all_ids(d).len() != total {
         bad.push(format!(
             "ids repeat across shapes, parts and instances ({total} things)"
         ));
+    }
+    if let Err(e) = patiocnc_core::nesting::check(d) {
+        bad.push(format!("nested groups: {e}"));
     }
     if let Some(i) = d
         .instances
@@ -90,11 +96,8 @@ fn broken(a: &App) -> Vec<String> {
             i.id, i.part
         ));
     }
-    if let Some(p) = d
-        .parts
-        .iter()
-        .find(|p| !d.instances.iter().any(|i| i.part == p.id))
-    {
+    let used = patiocnc_core::nesting::used(d);
+    if let Some(p) = d.parts.iter().find(|p| !used.contains(&p.id)) {
         bad.push(format!("part {} has no instance", p.id));
     }
     if let Some(p) = d

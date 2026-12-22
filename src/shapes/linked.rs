@@ -744,8 +744,9 @@ fn refresh_pass(d: &mut ProjectData, memo: &mut Memo) -> bool {
     changed
 }
 
-/// Refuse generation if an assigned feature depends on invalid or outdated outlines.
+/// Refuse generation if nested groups cannot be expanded (`nesting::check`: they would be left out), or an assigned feature depends on invalid or outdated outlines.
 pub fn check_cutting(d: &ProjectData) -> Result<(), String> {
+    crate::nesting::check(d).map_err(|e| e.to_string())?;
     let links = links(d);
     if d.parts
         .iter()

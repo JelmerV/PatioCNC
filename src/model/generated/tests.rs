@@ -180,6 +180,7 @@ fn a_record_in_a_part_holds_against_the_parts_shapes() {
         loops: vec![plate(7, 3)],
         groups: vec![group(3, Some(boxed(&[7], None)))],
         tabs: Vec::new(),
+        children: vec![],
     });
     assert!(!repair(&mut d));
     d.parts[0].loops.clear();
@@ -397,6 +398,7 @@ fn a_reference_to_an_id_two_shapes_share_is_dropped_on_load_not_kept_on_the_firs
         loops: vec![plate(7, 3), plate(7, 3)],
         groups: vec![group(3, Some(boxed(&[7], None))), text(7)],
         tabs: Vec::new(),
+        children: vec![],
     });
     crate::ids::normalize(&mut d);
     assert_eq!(d.parts[0].groups[0].generated, None);

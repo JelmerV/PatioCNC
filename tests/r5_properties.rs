@@ -488,6 +488,7 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
         loops: vec![outer, hole, hidden],
         groups: vec![],
         tabs: vec![],
+        children: vec![],
     });
     d.arrays.push(GridArray {
         id: 1,
@@ -622,6 +623,7 @@ fn project_save_load_roundtrip_preserves_complex_data_and_gcode() {
         loops: vec![part_rect],
         groups: vec![],
         tabs: vec![],
+        children: vec![],
     });
     d.instances.push(PartInstance {
         id: ObjectId::from_wire(200),
@@ -1524,6 +1526,7 @@ fn bracket_part(part_id: u64, first_shape: u64) -> PartDef {
         loops: vec![outer, hole, slot, hidden, on_hidden_layer],
         groups: vec![],
         tabs: vec![],
+        children: vec![],
     }
 }
 

@@ -84,6 +84,7 @@ draft! {
     }
     values {
         active_layer, active_layer_mut: LayerId, Change::SetActiveLayer;
+        cut_order, cut_order_mut: Vec<ObjectId>, Change::SetCutOrder;
         backdrop, backdrop_mut: Option<Backdrop>, Change::SetBackdrop;
         relief, relief_mut: Option<Relief>, Change::SetRelief;
         stock, stock_mut: Stock, Change::SetStock;

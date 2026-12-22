@@ -436,10 +436,15 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
             continue;
         };
         let instance_count = insts.len();
+        // the operations of the groups nested in it are its operations too
+        let holds = crate::nesting::reachable_from(d, [p.id]);
+        let shapes = (d.parts.iter())
+            .filter(|q| holds.contains(&q.id))
+            .flat_map(|q| &q.loops);
         let ops: Vec<OperationId> = d
             .ops
             .iter()
-            .filter(|o| p.loops.iter().any(|l| d.op_cuts(o, l)))
+            .filter(|o| shapes.clone().any(|l| d.op_cuts(o, l)))
             .map(|o| o.id)
             .collect();
         out.push(Row {

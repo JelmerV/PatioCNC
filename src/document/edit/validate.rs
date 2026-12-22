@@ -66,18 +66,19 @@ pub(super) fn project(d: &Staged<'_>, view: bool) -> Result<(), EditError> {
     let shapes = d.loops.get();
     let parts = d.parts.get();
     let instances = d.instances.get();
-    let ids =
-        unique(
-            shapes
-                .iter()
-                .map(|s| s.id)
-                .chain(parts.iter().flat_map(|part| {
-                    std::iter::once(part.id).chain(part.loops.iter().map(|s| s.id))
-                }))
-                .chain(instances.iter().map(|i| i.id)),
-            ObjectId::is_real,
-            "objects",
-        )?;
+    let ids = unique(
+        shapes
+            .iter()
+            .map(|s| s.id)
+            .chain(parts.iter().flat_map(|part| {
+                std::iter::once(part.id)
+                    .chain(part.loops.iter().map(|s| s.id))
+                    .chain(part.children.iter().map(|c| c.id))
+            }))
+            .chain(instances.iter().map(|i| i.id)),
+        ObjectId::is_real,
+        "objects",
+    )?;
     let sid = *d.sid.get();
     if sid >= EXPANDED_ID || ids.iter().any(|id| id.get() > sid) {
         return Err(EditError::InvalidShapeCounter);
@@ -117,7 +118,8 @@ pub(super) fn project(d: &Staged<'_>, view: bool) -> Result<(), EditError> {
         }
     }
 
-    let used_parts: HashSet<_> = instances.iter().map(|i| i.part).collect();
+    crate::nesting::check_parts(parts, instances, d.arrays.get()).map_err(EditError::Nesting)?;
+    let used_parts = crate::nesting::reachable(parts, instances.iter().map(|i| i.part));
     reference(
         parts.len() == used_parts.len() && parts.iter().all(|p| used_parts.contains(&p.id)),
         "Part instance",
@@ -190,12 +192,16 @@ pub(super) fn shapes(d: &Staged<'_>, inverse: &[super::Change]) -> Result<(), Ed
     layers.insert(LayerId::FIRST);
     let groups: HashSet<i64> = d.groups.get().iter().map(|g| g.id).collect();
     let arrays: HashSet<i64> = d.arrays.get().iter().map(|a| a.id).collect();
-    // ids of Parts, their shapes and instances: a new shape id must not collide with them
+    // ids of Parts, their shapes, instances and nested instances: a new shape id must not collide with them
     let others: HashSet<ObjectId> = d
         .parts
         .get()
         .iter()
-        .flat_map(|p| std::iter::once(p.id).chain(p.loops.iter().map(|s| s.id)))
+        .flat_map(|p| {
+            std::iter::once(p.id)
+                .chain(p.loops.iter().map(|s| s.id))
+                .chain(p.children.iter().map(|c| c.id))
+        })
         .chain(d.instances.get().iter().map(|i| i.id))
         .collect();
     for shape in now.values() {

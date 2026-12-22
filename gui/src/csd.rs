@@ -1220,6 +1220,18 @@ pub fn allow_tab(ctx: &egui::Context, r: Rect) {
         d.insert_temp(egui::Id::unique(TAB_REGIONS), v);
     });
 }
+/// Frontmost dialog from the last pass, before this pass clears the layer list.
+/// A floating side panel has its own Escape handling.
+pub fn top_dialog(ctx: &egui::Context) -> Option<egui::Id> {
+    let dialogs = ctx.data(|d| d.get_temp::<Vec<egui::LayerId>>(egui::Id::unique(TAB_DIALOGS)))?;
+    ctx.memory(|m| {
+        m.layer_ids()
+            .filter(|l| l.id != crate::frame::overlay_id() && dialogs.contains(l))
+            .last()
+            .map(|l| l.id)
+    })
+}
+
 pub fn tab_regions_reset(ctx: &egui::Context) {
     ctx.data_mut(|d| {
         d.insert_temp(egui::Id::unique(TAB_REGIONS), Vec::<Rect>::new());

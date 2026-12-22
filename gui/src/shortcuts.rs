@@ -207,7 +207,7 @@ pub fn window(ctx: &egui::Context, open: &mut bool) {
                 ui.add_space(6.0);
             }),
         );
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if close {
         *open = false;
     }
 }

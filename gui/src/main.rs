@@ -362,6 +362,20 @@ impl App {
         widgets::set_number_step(ctx, 1.0);
         widgets::set_speed_unit(ctx, self.tool_speed());
         self.sync_grid_units();
+        // A popup or editor above a dialog gets first refusal. Consume the
+        // dismissal before the panel, canvas or another window can see it.
+        if self.ui.pending.is_none()
+            && !self.ui.recovery.prompt()
+            && !self.ui.commands.open
+            && !self.ui.tour.open
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            && !widgets::any_popup_open(ctx)
+            && !widgets::numeric_escape(ctx)
+        {
+            if let Some(id) = csd::top_dialog(ctx) {
+                self.ui.win.dismiss_info(ctx, id);
+            }
+        }
         csd::tab_regions_reset(ctx);
         let dropped: Option<String> = ctx.input(|i| {
             i.raw

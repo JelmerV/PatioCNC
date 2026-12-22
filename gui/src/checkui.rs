@@ -252,7 +252,7 @@ pub fn window(
             }
         }
     }
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if close {
         chrome.win.checks = false;
     }
 }

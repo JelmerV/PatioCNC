@@ -788,3 +788,29 @@ fn guides_and_snap_dismiss_before_the_selection_or_operation() {
         }
     }
 }
+
+#[test]
+fn dismissing_help_and_checks_preserves_multi_edit_and_geometry() {
+    let mut rig = Rig::new(1354., 1.);
+    let app = &mut rig.app;
+    let selected: std::collections::BTreeSet<_> =
+        app.doc.data().ops.iter().map(|op| op.id).collect();
+    app.ui.op_sel = selected.clone();
+    let shapes: patiocnc_core::selection::Selection =
+        app.doc.data().loops.iter().map(|l| l.id).collect();
+    app.doc.set_selection(shapes.clone());
+    app.ui.win.checks = true;
+    rig.settle();
+    rig.app.ui.win.shortcuts = true;
+    rig.settle();
+    rig.escape();
+    assert!(!rig.app.ui.win.shortcuts);
+    assert!(rig.app.ui.win.checks);
+    rig.escape();
+    assert!(!rig.app.ui.win.checks);
+    assert_eq!(rig.app.ui.op_sel, selected);
+    assert_eq!(rig.app.doc.selection(), &shapes);
+    rig.escape();
+    assert!(rig.app.ui.op_sel.is_empty());
+    assert_eq!(rig.app.doc.selection(), &shapes);
+}

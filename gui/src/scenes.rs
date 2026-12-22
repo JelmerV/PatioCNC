@@ -444,7 +444,9 @@ impl App {
             a.ui.pending = Some(Action::Quit);
         }
         s.apply_step(&mut a.ui);
-        hide::drawn(a, s.hide.as_deref());
+        if let Some(h) = &s.hide {
+            a.apply_hide_scene(h);
+        }
         if let Some(n) = s.part {
             a.ui.v3.part = n;
         }

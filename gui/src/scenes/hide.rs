@@ -1,16 +1,17 @@
 //! `PATIOCNC_HIDE`: what a screenshot leaves out of the drawing and the 3D preview (`scenes.rs` hides the side panels).
 use crate::app::App;
 
-/// Hides the parts named in `list` (`machine`, `toolpaths`, `step`, `checks`) in the step the scene opens. Entering a step sets its
-/// overlays, so it is entered here first: the first frame would show the toolpaths again.
-pub(super) fn drawn(a: &mut App, list: Option<&str>) {
-    let Some(list) = list else { return };
-    let hidden = |part: &str| list.split(',').any(|p| p.trim() == part);
-    a.canvas.enter_step(a.ui.step);
-    a.canvas.overlays.machine_area = !hidden("machine");
-    a.canvas.overlays.toolpath &= !hidden("toolpaths");
-    a.ui.v3.hide_step = hidden("step");
-    a.ui.v3.hide_checks = hidden("checks");
+impl App {
+    /// Hides the parts named in `list` (`machine`, `toolpaths`, `step`, `checks`) in the step the scene opens. Entering a step sets
+    /// its overlays, so it is entered here first: the first frame would show the toolpaths again.
+    pub(super) fn apply_hide_scene(&mut self, list: &str) {
+        let hidden = |part: &str| list.split(',').any(|p| p.trim() == part);
+        self.canvas.enter_step(self.ui.step);
+        self.canvas.overlays.machine_area = !hidden("machine");
+        self.canvas.overlays.toolpath &= !hidden("toolpaths");
+        self.ui.v3.hide_step = hidden("step");
+        self.ui.v3.hide_checks = hidden("checks");
+    }
 }
 
 #[cfg(test)]

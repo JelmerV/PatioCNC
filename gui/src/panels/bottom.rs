@@ -195,10 +195,10 @@ fn checks_width(ui: &Ui, labels: &[&str]) -> f32 {
 /// A button with a painted arrow whose panel opens upwards and stays open while its toggles are clicked.
 pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce(&mut Ui)) {
     let id = ui.scope_id().with(name);
-    let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
     if std::env::var("PATIOCNC_DROPUP").is_ok_and(|v| v == name) {
-        open = true;
-    } // for screenshots
+        egui::Popup::open_id(ui.ctx(), id);
+    }
+    let open = egui::Popup::is_id_open(ui.ctx(), id);
     let font = egui::TextStyle::Button.resolve(ui.style());
     let galley = ui
         .painter()
@@ -238,34 +238,16 @@ pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce
         col,
         egui::Stroke::NONE,
     ));
-    let mut open_now = open;
-    if resp.clicked() {
-        open_now = !open;
-    }
-    if open_now {
-        let area = egui::Area::new(id)
-            .order(egui::Order::Foreground)
-            .pivot(egui::Align2::RIGHT_BOTTOM)
-            .fixed_pos(rect.right_top() - egui::vec2(0.0, 4.0))
-            .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                    contents(ui);
-                });
-            });
-        let outside = ui.input(|i| i.pointer.any_click())
-            && !resp.clicked()
-            && ui
-                .input(|i| i.pointer.interact_pos())
-                .is_some_and(|p| !area.response.rect.contains(p));
-        if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            open_now = false;
-        }
-    }
-    if open_now != open {
-        ui.data_mut(|d| d.insert_temp(id, open_now));
-        ui.ctx().request_repaint();
-    }
+    egui::Popup::from_toggle_button_response(&resp)
+        .id(id)
+        .align(egui::emath::RectAlign::TOP_END)
+        .gap(4.)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .layout(egui::Layout::top_down(egui::Align::LEFT))
+        .show(|ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            contents(ui);
+        });
 }
 
 /// The `2D + 3D` toggle of `Operations` and, while it is on and `orientation` is set, the orientation of the split.

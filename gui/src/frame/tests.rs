@@ -763,3 +763,28 @@ fn hiding_the_layer_picker_owner_releases_escape_and_tab() {
     rig.settle();
     assert!(rig.visible().0);
 }
+
+#[test]
+fn guides_and_snap_dismiss_before_the_selection_or_operation() {
+    for (step, menu) in [(Step::Operations, "Guides"), (Step::Design, "Snap")] {
+        let mut rig = Rig::new(1354., 1.);
+        rig.app.ui.step = step;
+        let id = rig.app.doc.data().ops[0].id;
+        let first = rig.app.doc.data().loops[0].id;
+        rig.app.doc.set_selection([first].into_iter().collect());
+        rig.app.doc.set_active_op(Some(id));
+        rig.settle();
+        rig.click(rig.label(menu).unwrap());
+        assert!(crate::widgets::any_popup_open(&rig.ctx));
+        rig.escape();
+        assert!(!crate::widgets::any_popup_open(&rig.ctx));
+        assert_eq!(rig.app.doc.data().act, Some(id));
+        assert!(rig.app.doc.selection().contains(&first));
+        rig.escape();
+        if step == Step::Operations {
+            assert!(rig.app.doc.data().act.is_none());
+        } else {
+            assert!(rig.app.doc.selection().is_empty());
+        }
+    }
+}

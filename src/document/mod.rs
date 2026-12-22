@@ -172,11 +172,13 @@ impl Document {
     }
 
     /// Replaces this document with a new one (open, new, recovery, sample) without lowering the edit version, so memos keyed on
-    /// it never mistake the new project for the old one.
+    /// it never mistake the new project for the old one. A gesture still open (a value typed in a field that keeps the keyboard)
+    /// ends with the old project, and counts ([`Document::take_gestures_ended`]).
     pub fn replace(&mut self, file: ProjectFile, path: String) {
-        let ver = self.edit_ver;
+        self.end_continuous();
+        let (ver, ended) = (self.edit_ver, self.gestures_ended);
         *self = Document::new(file, path);
-        self.edit_ver = ver;
+        (self.edit_ver, self.gestures_ended) = (ver, ended);
         self.bump();
     }
 

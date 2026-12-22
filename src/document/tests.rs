@@ -775,3 +775,20 @@ fn a_closed_gesture_is_counted_once_by_what_it_left() {
     d.undo(Scope::All);
     assert_eq!(d.take_gestures_ended(), ended(1, 0));
 }
+
+#[test]
+fn a_gesture_open_when_another_project_is_opened_still_counts() {
+    use crate::commands::drag_selection;
+    let mut d = doc();
+    let sel = Selection::from([first_id(&d)]);
+    drag_selection(&mut d, &sel, 1.0, 0.0).unwrap();
+    let other = doc().file().clone();
+    d.replace(other, String::new());
+    assert!(!d.in_continuous() && !d.dirty());
+    assert_eq!(d.history().undo_len(), 0, "no step of the old project");
+    let one = GesturesEnded {
+        steps: 1,
+        unchanged: 0,
+    };
+    assert_eq!(d.take_gestures_ended(), one);
+}

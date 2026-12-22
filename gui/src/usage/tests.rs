@@ -504,6 +504,143 @@ fn app_with_rect() -> App {
     a
 }
 
+fn edits(ev: &[Event]) -> Vec<EditOutcome> {
+    ev.iter()
+        .filter_map(|e| match e {
+            Event::Edit { outcome } => Some(*outcome),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A press on the rectangle's edge and `n` frames that drag it, on the canvas; the button stays down. Where it ended.
+fn drag_rect(ctx: &egui::Context, a: &mut App, t: &mut f64, n: usize) -> Pos2 {
+    let view = crate::app::View {
+        scale: a.canvas.scale,
+        offset: a.canvas.offset,
+        origin: a.canvas.view_origin,
+    };
+    // on the bottom edge, clear of the handles at its corner and middle
+    let b = patiocnc_core::shapes::bbox(&a.doc.data().loops[0]).expect("a rectangle");
+    let from = view.w2s([b[0] + 2.5, b[1]]);
+    let primary = egui::PointerButton::Primary;
+    frame(ctx, a, t, vec![egui::Event::PointerMoved(from)]);
+    frame(ctx, a, t, vec![click(from, primary, true)]);
+    let mut to = from;
+    for _ in 0..n {
+        to.x += 15.0;
+        frame(ctx, a, t, vec![egui::Event::PointerMoved(to)]);
+        // the pointer rests: a frame that changes nothing
+        frame(ctx, a, t, vec![]);
+    }
+    to
+}
+
+#[test]
+fn a_canvas_drag_is_one_edit_recorded_before_the_undo_that_takes_it_back() {
+    start_for_test();
+    let ctx = egui::Context::default();
+    let mut a = app_with_rect();
+    a.canvas.fit_pending = false;
+    a.canvas.view_touched = true;
+    a.canvas.scale = 20.0;
+    a.canvas.offset = egui::vec2(200.0, 400.0);
+    let mut t = 0.0;
+    for _ in 0..3 {
+        frame(&ctx, &mut a, &mut t, vec![]);
+    }
+    let _ = events();
+    let before = a.doc.data().loops[0].pts.clone();
+    let to = drag_rect(&ctx, &mut a, &mut t, 20);
+    assert!(a.doc.in_continuous(), "the drag moves the shape");
+    assert_ne!(a.doc.data().loops[0].pts, before);
+    assert_eq!(edits(&events()), [], "still under way");
+    let up = click(to, egui::PointerButton::Primary, false);
+    frame(&ctx, &mut a, &mut t, vec![up]);
+    frame(&ctx, &mut a, &mut t, vec![]);
+    assert_eq!(edits(&events()), [EditOutcome::Changed]);
+
+    // Esc puts the drag back: an edit that did nothing
+    let to = drag_rect(&ctx, &mut a, &mut t, 5);
+    let esc = egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&ctx, &mut a, &mut t, vec![esc]);
+    let up = click(to, egui::PointerButton::Primary, false);
+    frame(&ctx, &mut a, &mut t, vec![up]);
+    assert_eq!(edits(&events()), [EditOutcome::NoOp]);
+
+    // an undo while the gesture is open closes it first
+    let sel = a.doc.selection().clone();
+    let r = patiocnc_core::commands::drag_selection(&mut a.doc, &sel, 3.0, 0.0);
+    a.command(r);
+    a.run_action(&ctx, ActionId::Undo);
+    let ev: Vec<Event> = events()
+        .into_iter()
+        .filter(|e| matches!(e, Event::Edit { .. } | Event::Undo))
+        .collect();
+    let changed = Event::Edit {
+        outcome: EditOutcome::Changed,
+    };
+    assert_eq!(ev, [changed, Event::Undo]);
+    stop();
+}
+
+#[test]
+fn steps_no_ops_and_refusals_stay_visible_and_a_held_one_counts_once() {
+    use patiocnc_core::commands::{drag_selection, Outcome};
+    use patiocnc_core::document::edit::EditError;
+    start_for_test();
+    let mut a = app_with_rect();
+    a.record_edits(true);
+    let _ = events();
+    let sel = a.doc.selection().clone();
+    let drag = |a: &mut App, dx: f64| {
+        let r = drag_selection(&mut a.doc, &sel, dx, 0.0);
+        a.command(r);
+    };
+    let refuse = |a: &mut App| {
+        let r: Result<Outcome<()>, _> = Err(EditError::MissingId("shapes"));
+        a.command(r);
+    };
+    let refused = EditOutcome::Refused(Code::new("MissingId"));
+    let none = patiocnc_core::selection::Selection::new();
+    // a hold that never changes anything
+    for _ in 0..10 {
+        let r = drag_selection(&mut a.doc, &none, 1.0, 0.0);
+        a.command(r);
+        a.record_edits(false);
+    }
+    a.record_edits(true);
+    assert_eq!(edits(&events()), [EditOutcome::NoOp]);
+    // a refusal is recorded when it comes, once per hold
+    for _ in 0..2 {
+        for _ in 0..10 {
+            refuse(&mut a);
+            a.record_edits(false);
+        }
+        a.record_edits(true);
+    }
+    assert_eq!(edits(&events()), [refused, refused]);
+    // a refusal inside a drag that does change something: both
+    drag(&mut a, 2.0);
+    refuse(&mut a);
+    drag(&mut a, 2.0);
+    // two steps close it, and each is an edit
+    for _ in 0..2 {
+        a.nudge(1.0, 0.0);
+    }
+    a.doc.end_continuous();
+    a.record_edits(true);
+    let changed = EditOutcome::Changed;
+    assert_eq!(edits(&events()), [refused, changed, changed, changed]);
+    stop();
+}
+
 fn window_events(ev: &[Event]) -> Vec<(&str, Phase)> {
     ev.iter()
         .filter_map(|e| match e {

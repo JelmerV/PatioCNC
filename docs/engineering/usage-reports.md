@@ -32,6 +32,7 @@ cargo run --release --bin patio-gcode -- usage *.zip --csv reports/     # one CS
 | palette | searches that ended with no match or with Esc |
 | steps | the share of time in Design, Operations and Export, and the time to the first export |
 | undone within 5 s | actions people take back at once: the ones that surprise |
+| edits | how many edits changed the project, did nothing or were refused; a drag, a held arrow or a typed value is one |
 | errors and refusals | warnings and errors by the action that ran before them, refused edits by their reason (a refusal carries no action: refusals per action are the actions report's "refused" column) |
 | performance by version and platform | generation p50/p95 and cache hits, frame p50/p95 (bin edges of the frame histogram) and slow frames |
 | tools and tool windows | opened, applied and cancelled |
@@ -53,6 +54,8 @@ measured differently is kept apart.
   opened. Its rows say `collected (schema 1)`: read them as an upper bound.
 - **Theme checks.** The desktop theme is read about every 3 seconds. Schema 1 recorded each check as a `theme` job; from
   schema 2 a `theme` row counts lost workers only.
+- **Edits.** A continuous gesture is one edit, recorded when it closes. Schema 1 recorded one per frame, so one drag could
+  be 170: those are counted as `frames (schema 1)`, never as edits. *Undone within 5 s* reads both the same way.
 
 ## Where the code is
 

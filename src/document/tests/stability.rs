@@ -162,6 +162,40 @@ fn a_gesture_that_closes_normally_reports_nothing() {
     assert_eq!(d.history().undo_len(), 1);
 }
 
+/// What the usage recorder counts as one edit: a gesture, however many frames it took and whoever closed it.
+#[test]
+fn a_closed_gesture_is_counted_once_by_what_it_came_to() {
+    let mut d = doc();
+    let sel = [first_id(&d)].into();
+    let ends = |changed, unchanged| GestureEnds { changed, unchanged };
+    for _ in 0..5 {
+        commands::drag_selection(&mut d, &sel, 1.0, 0.0).unwrap();
+    }
+    assert_eq!(d.take_gesture_ends(), ends(0, 0), "still open");
+    d.end_continuous();
+    d.end_continuous();
+    assert_eq!(d.take_gesture_ends(), ends(1, 0));
+    assert_eq!(d.take_gesture_ends(), ends(0, 0), "reported once");
+    // back where it began, then cancelled
+    commands::drag_selection(&mut d, &sel, 1.0, 0.0).unwrap();
+    commands::drag_selection(&mut d, &sel, -1.0, 0.0).unwrap();
+    d.end_continuous();
+    commands::drag_selection(&mut d, &sel, 1.0, 0.0).unwrap();
+    d.cancel_continuous();
+    assert_eq!(d.take_gesture_ends(), ends(0, 2));
+    // a step and an undo close the gesture before them
+    commands::drag_selection(&mut d, &sel, 1.0, 0.0).unwrap();
+    d.apply(Some("Notes"), vec![Change::SetNotes("a".into())])
+        .unwrap();
+    commands::drag_selection(&mut d, &sel, 1.0, 0.0).unwrap();
+    d.undo(Scope::All);
+    assert_eq!(d.take_gesture_ends(), ends(2, 0));
+    // one that could not be closed is a failure, not an end
+    let (mut d, _) = stranded_drag();
+    d.end_continuous();
+    assert_eq!(d.take_gesture_ends(), ends(0, 0));
+}
+
 // --------------------------------------------------------------------------------------- finding 4: replay errors
 
 #[test]

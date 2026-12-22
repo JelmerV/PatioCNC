@@ -13,7 +13,9 @@
 use crate::app::actions::{ActionId, ACTIONS};
 use crate::app::{App, ToolWin};
 use eframe::egui::{self, Pos2, Rect};
-use patiocnc_core::usage::{Code, Event, Gesture, Histogram, Phase, Ring, Stamped, Surface};
+use patiocnc_core::usage::{
+    Code, EditOutcome, Event, Gesture, Histogram, Phase, Ring, Stamped, Surface,
+};
 use patiocnc_core::workflow::Step;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,6 +37,7 @@ struct Recorder {
     /// Actions run and changing edits so far, to tell an applied tool from a cancelled one and a palette miss.
     actions_run: u32,
     edits_changed: u32,
+    held: Held,
     prev: Option<Snapshot>,
     hist: Histogram,
     /// A drag under way, and the part of the window it started in.
@@ -68,6 +71,7 @@ fn start_with(capacity: usize) {
             action: None,
             actions_run: 0,
             edits_changed: 0,
+            held: Held::default(),
             prev: None,
             hist: Histogram::default(),
             drag: None,
@@ -305,6 +309,7 @@ pub fn delete_journal() -> bool {
         rec.last_input = None;
         // the next frame records the step and view the new session starts in
         rec.prev = None;
+        rec.held = Held::default();
         rec.exported = false;
         true
     })
@@ -382,7 +387,7 @@ pub fn record(e: Event) {
                         ..
                     } if action.as_str() != "Palette" => rec.actions_run += 1,
                     Event::Edit {
-                        outcome: patiocnc_core::usage::EditOutcome::Changed,
+                        outcome: EditOutcome::Changed,
                     } => rec.edits_changed += 1,
                     _ => {}
                 }
@@ -390,6 +395,77 @@ pub fn record(e: Event) {
             }
         }
     });
+}
+
+/// What one hold (a button down, or a field with the keyboard) said already, so a drag that repeats it each frame counts
+/// once.
+#[derive(Clone, Copy, Default)]
+struct Held {
+    /// An edit that did nothing, outside a gesture. It waits for the end of the hold: a drag that has not moved anything
+    /// yet does nothing for a few frames, and is then a gesture.
+    no_op: bool,
+    /// The last refusal recorded.
+    refused: Option<Code>,
+}
+
+fn with_held<R>(f: impl FnOnce(&mut Held) -> R) -> Option<R> {
+    REC.with(|r| Some(f(&mut r.try_borrow_mut().ok()?.as_mut()?.held)))
+}
+
+fn put_edit(outcome: EditOutcome) {
+    record(Event::Edit { outcome });
+}
+
+/// Records what became of one edit sent to the document. `in_gesture`: it was a frame of a gesture still open, which is
+/// recorded once, by [`gestures`]; a refusal in it is recorded at once, and once.
+pub fn edit(outcome: EditOutcome, in_gesture: bool) {
+    match outcome {
+        EditOutcome::Refused(code) => {
+            if with_held(|h| h.refused.replace(code) != Some(code)) == Some(true) {
+                put_edit(outcome);
+            }
+        }
+        _ if in_gesture => {}
+        EditOutcome::NoOp => {
+            with_held(|h| h.no_op = true);
+        }
+        EditOutcome::Changed => {
+            put_no_op();
+            put_edit(outcome);
+        }
+    }
+}
+
+/// Records the gestures the document closed, each as one edit: what the undo history made of it.
+pub fn gestures(ends: patiocnc_core::document::GestureEnds) {
+    if ends == Default::default() {
+        return;
+    }
+    // the frames before the gesture's first change were its own; a gesture that was only refused is recorded as that
+    let refused = with_held(|h| {
+        h.no_op = false;
+        h.refused.is_some()
+    });
+    for _ in 0..ends.changed {
+        put_edit(EditOutcome::Changed);
+    }
+    if refused == Some(false) {
+        for _ in 0..ends.unchanged {
+            put_edit(EditOutcome::NoOp);
+        }
+    }
+}
+
+/// The hold ended: an edit that did nothing in it is recorded, and the next refusal is a new one.
+pub fn edits_settled() {
+    put_no_op();
+    with_held(|h| h.refused = None);
+}
+
+fn put_no_op() {
+    if with_held(|h| std::mem::take(&mut h.no_op)) == Some(true) {
+        put_edit(EditOutcome::NoOp);
+    }
 }
 
 /// Takes every event recorded so far, oldest first, with the frame histogram since the last take as an
@@ -824,6 +900,8 @@ pub fn sample(app: &App) {
             .as_ref()
             .map_or((0, 0), |r| (r.actions_run, r.edits_changed))
     });
+    // a gesture still open (a value in a field that keeps the keyboard) counts for the tool it is made with
+    let edits_changed = edits_changed + u32::from(app.doc.in_continuous());
     let mut now = Snapshot {
         step: app.ui.step,
         tool: crate::canvas::tool_name(app.canvas.mode),

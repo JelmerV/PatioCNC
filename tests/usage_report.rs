@@ -151,10 +151,10 @@ fn each_report_matches_the_hand_counted_fixture() {
     assert_eq!(row(v, "0.8.0"), ["0.8.0", "linux", "1", "2"]);
     assert_eq!(row(v, "0.9.0"), ["0.9.0", "windows", "1", "1"]);
 
-    // Fit: run in run 10 and run 11, refused once; Array: once in each install; Nest: never
+    // Fit: run in run 10 and run 11, refused once; Array: once in run 10, once in run 20, twice in run 22; Nest: never
     let a = table(&t, "actions");
     assert_eq!(row(a, "Fit"), ["Fit", "2", "1", "1"]);
-    assert_eq!(row(a, "Array"), ["Array", "2", "0", "2"]);
+    assert_eq!(row(a, "Array"), ["Array", "4", "0", "2"]);
     assert_eq!(row(a, "Nest"), ["Nest", "0", "0", "0"]);
     assert_eq!(
         a.rows.last().unwrap()[0],
@@ -174,12 +174,28 @@ fn each_report_matches_the_hand_counted_fixture() {
     assert_eq!(row(s, "sessions that exported")[1], "1");
     assert_eq!(row(s, "minutes to first export (p50)")[1], "0.2");
 
-    // an undo 2 s and 2.9 s after Array, its own edit between: both count against it
+    // an undo 2 s (runs 10 and 22) and 2.9 s (run 20) after Array, its own edit between: all count against it, an edit
+    // that did nothing in between or not. Run 22's second Array is followed by a drag, which that undo takes back
     let u = table(&t, "undone within 5 s");
-    assert_eq!(row(u, "Array"), ["Array", "2", "2", "100"]);
+    assert_eq!(row(u, "Array"), ["Array", "3", "4", "75"]);
     assert!(u.find("Fit").is_none());
 
+    // run 22 (schema 2) one per gesture; runs 10 and 20 (schema 1) sent one frame each
+    assert_eq!(
+        table(&t, "edits").rows,
+        [
+            ["changed", "3"],
+            ["no change", "1"],
+            ["refused", "1"],
+            ["frames (schema 1)", "2"],
+        ]
+    );
+
     let e = table(&t, "errors and refusals");
+    assert_eq!(
+        row(e, "edit refused"),
+        ["edit refused", "MissingId", "-", "1"]
+    );
     assert_eq!(row(e, "message"), ["message", "warning", "Fit", "1"]);
 
     let perf = table(&t, "performance by version and platform");

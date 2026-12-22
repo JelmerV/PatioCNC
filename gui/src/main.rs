@@ -309,6 +309,8 @@ impl eframe::App for App {
 
     /// A clean exit writes the usage journal's last events now.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.doc.end_continuous();
+        self.record_edits(true);
         usage::finish(self.ui.usage_info.unwrap_or_default());
     }
 
@@ -678,9 +680,11 @@ impl App {
 
         let busy = ctx.input(|i| i.pointer.any_down());
         // a drag or a typed value ends: its frames become one undo step (or none, when it ended where it began)
-        if !busy && !ctx.egui_wants_keyboard_input() {
+        let settled = !busy && !ctx.egui_wants_keyboard_input();
+        if settled {
             self.doc.end_continuous();
         }
+        self.record_edits(settled);
         self.report_dropped_steps();
         self.report_refusal();
         self.poll_checks();

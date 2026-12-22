@@ -34,7 +34,8 @@ use serde::{Deserialize, Serialize};
 /// unknown operation kind is left out of [`Kinds`]).
 ///
 /// - 1: a job's `ms` runs until its result was collected, which can be long after the worker finished.
-/// - 2: a job's `ms` runs until its worker finished; a routine job (the theme check) is recorded only when lost.
+/// - 2: a job's `ms` runs until its worker finished; a routine job (the theme check) is recorded only when lost; a
+///   continuous gesture is one [`Event::Edit`]. In 1 every frame of a drag that sent an edit was one.
 ///
 /// An older schema is still read; what it measured differently is reported apart, never mixed in ([`Summary`]).
 pub const SCHEMA: u32 = 2;
@@ -223,7 +224,8 @@ pub enum Event {
     Tour {
         step: u8,
     },
-    /// An edit was sent to the document.
+    /// An edit was sent to the document. A drag, a held arrow or a value being typed is one, recorded when it closes with
+    /// what the undo history made of it; a refusal in it is recorded when it comes. In schema 1, one per frame.
     Edit {
         outcome: EditOutcome,
     },

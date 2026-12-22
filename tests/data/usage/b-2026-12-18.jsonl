@@ -2,3 +2,12 @@
 {"t":100,"e":"job","name":"3d-preview","ms":40,"lost":false}
 {"t":9000,"e":"job","name":"3d-preview","ms":60,"lost":false}
 {"t":9500,"e":"job","name":"checks","ms":5,"lost":true}
+{"t":10000,"e":"action","action":"Array","surface":"menu","refused":false}
+{"t":10050,"e":"edit","outcome":"changed"}
+{"t":11000,"e":"edit","outcome":"no_op"}
+{"t":12000,"e":"undo"}
+{"t":20000,"e":"action","action":"Array","surface":"menu","refused":false}
+{"t":20050,"e":"edit","outcome":"changed"}
+{"t":21000,"e":"edit","outcome":{"refused":"MissingId"}}
+{"t":22000,"e":"edit","outcome":"changed"}
+{"t":23000,"e":"undo"}

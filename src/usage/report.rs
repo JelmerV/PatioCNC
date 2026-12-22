@@ -267,6 +267,7 @@ pub fn reports(l: &Loaded, actions: &[&str]) -> Vec<Table> {
         palette(&s),
         steps(&s),
         undo_after(&s),
+        edits(&s),
         errors(&s),
         performance(l),
         tools(&s),
@@ -427,6 +428,19 @@ fn undo_after(s: &Summary) -> Table {
     t
 }
 
+fn edits(s: &Summary) -> Table {
+    let mut t = Table::new("edits", &["outcome", "count"]);
+    let sum = |m: &BTreeMap<Code, u32>| m.values().map(|c| u64::from(*c)).sum::<u64>();
+    t.row(vec!["changed".into(), n(s.edits_changed)]);
+    t.row(vec!["no change".into(), n(s.edits_no_op)]);
+    t.row(vec!["refused".into(), n(sum(&s.edits_refused))]);
+    t.row(vec![
+        "frames (schema 1)".into(),
+        n(u64::from(s.edit_frames) + sum(&s.edit_frames_refused)),
+    ]);
+    t
+}
+
 fn errors(s: &Summary) -> Table {
     let mut t = Table::new(
         "errors and refusals",
@@ -443,8 +457,13 @@ fn errors(s: &Summary) -> Table {
             ]);
         }
     }
-    for (code, c) in &s.edits_refused {
-        rows.push(["edit refused".into(), n(code.as_str()), "-".into(), n(c)]);
+    for (kind, refused) in [
+        ("edit refused", &s.edits_refused),
+        ("edit refused, frames (schema 1)", &s.edit_frames_refused),
+    ] {
+        for (code, c) in refused {
+            rows.push([kind.into(), n(code.as_str()), "-".into(), n(c)]);
+        }
     }
     for (code, c) in &s.refusals {
         rows.push(["refusal".into(), n(code.as_str()), "-".into(), n(c)]);

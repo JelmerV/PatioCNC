@@ -37,16 +37,12 @@ impl App {
         &mut self,
         r: Result<patiocnc_core::commands::Outcome<T>, patiocnc_core::document::edit::EditError>,
     ) -> Option<T> {
-        use patiocnc_core::usage::{edit_error_code, EditOutcome, Event};
-        // a tool's preview applies on a scratch copy: that is no edit of the person's
-        if !self.canvas.previewing {
-            let outcome = match &r {
-                Ok(o) if o.changed.any() => EditOutcome::Changed,
-                Ok(_) => EditOutcome::NoOp,
-                Err(e) => EditOutcome::Refused(edit_error_code(e)),
-            };
-            crate::usage::record(Event::Edit { outcome });
-        }
+        use patiocnc_core::usage::{edit_error_code, EditOutcome};
+        self.record_edit(match &r {
+            Ok(o) if o.changed.any() => EditOutcome::Changed,
+            Ok(_) => EditOutcome::NoOp,
+            Err(e) => EditOutcome::Refused(edit_error_code(e)),
+        });
         let o = r.ok()?;
         if o.changed.any() {
             self.after_edit(&o.changed);
@@ -54,13 +50,35 @@ impl App {
         Some(o.value)
     }
 
+    /// Tells the usage recorder what became of an edit: a frame of an open gesture is no edit of its own, the gesture is
+    /// one when it closes ([`App::record_gestures`]).
+    fn record_edit(&mut self, outcome: patiocnc_core::usage::EditOutcome) {
+        // a tool's preview applies on a scratch copy: that is no edit of the person's
+        if self.canvas.previewing {
+            return;
+        }
+        // a step closes the gesture before it
+        self.record_gestures();
+        crate::usage::edit(outcome, self.doc.in_continuous());
+    }
+
+    /// Records the gestures the document closed since the last call, each as one edit.
+    pub(super) fn record_gestures(&mut self) {
+        crate::usage::gestures(self.doc.take_gesture_ends());
+    }
+
+    /// The end of a frame, for the recorder. `settled`: no button is down and no field has the keyboard, which is also when
+    /// an open gesture closes.
+    pub(crate) fn record_edits(&mut self, settled: bool) {
+        self.record_gestures();
+        if settled {
+            crate::usage::edits_settled();
+        }
+    }
+
     /// The reactions to an edit made straight on `self.doc` by a function that has only the document (Align, Trim).
     pub fn after_doc_edit(&mut self) {
-        if !self.canvas.previewing {
-            crate::usage::record(patiocnc_core::usage::Event::Edit {
-                outcome: patiocnc_core::usage::EditOutcome::Changed,
-            });
-        }
+        self.record_edit(patiocnc_core::usage::EditOutcome::Changed);
         self.after_edit(&Changed {
             drawing: true,
             rest: true,
@@ -240,6 +258,8 @@ impl App {
         } else {
             self.doc.try_redo(s)
         };
+        // the step closed an open gesture first: that edit came before the undo
+        self.record_gestures();
         let c = match stepped {
             Ok(Some(c)) => c,
             Ok(None) => return,

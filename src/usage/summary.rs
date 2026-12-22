@@ -74,6 +74,9 @@ pub struct Summary {
     pub edits_changed: u32,
     pub edits_no_op: u32,
     pub edits_refused: BTreeMap<Code, u32>,
+    /// Edits of schema 1 sessions: every frame of a drag was one, so they are no count of what the person did.
+    pub edit_frames: u32,
+    pub edit_frames_refused: BTreeMap<Code, u32>,
     pub generation: Times,
     pub generation_cache_hits: u32,
     pub jobs: BTreeMap<Code, Times>,
@@ -160,6 +163,10 @@ impl Summary {
                 Event::Preference { .. } => {}
                 Event::Edit { outcome } => {
                     match outcome {
+                        EditOutcome::Refused(c) if r.session.schema < 2 => {
+                            *self.edit_frames_refused.entry(c).or_default() += 1
+                        }
+                        _ if r.session.schema < 2 => self.edit_frames += 1,
                         EditOutcome::Changed => self.edits_changed += 1,
                         EditOutcome::NoOp => self.edits_no_op += 1,
                         EditOutcome::Refused(c) => *self.edits_refused.entry(c).or_default() += 1,

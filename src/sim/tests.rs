@@ -820,8 +820,14 @@ fn cutting_on_many_threads_gives_the_same_surface_bit_for_bit() {
             })
         })
         .collect();
-    assert!(moves.len() > 4 * PARALLEL_MOVES, "{} moves", moves.len());
     let (mut one, mut all) = (Sim::new(&d, 90_000), Sim::new(&d, 90_000));
+    let work = |m: &[Move]| m.iter().map(|m| all.work_of(m)).sum::<f64>();
+    assert!(
+        work(&moves) > 4.0 * PARALLEL_WORK
+            && moves
+                .iter()
+                .all(|m| work(std::slice::from_ref(m)) < PARALLEL_WORK)
+    );
     one.take_dirty();
     all.take_dirty();
     for i in 1..=moves.len() {
@@ -890,4 +896,33 @@ fn a_groove_has_the_profile_of_its_cutter() {
             sim.cell
         );
     }
+}
+
+/// A frame of the window gives the replay a few milliseconds: with a big cutter on a fine grid a handful of moves takes that long, so
+/// the time is looked at again after that many, not after a fixed number of moves.
+#[test]
+fn heavy_moves_do_not_overrun_the_time_slice() {
+    let any = crate::generate(&proj(), crate::Units::Metric)
+        .unwrap()
+        .moves[0]
+        .clone();
+    let mut d = proj();
+    (d.stock.w, d.stock.h) = (600.0, 600.0);
+    d.tools[0] = Tool {
+        id: d.tools[0].id.clone(),
+        ..tool("flat", 0.0, 60.0, 0.0)
+    };
+    // 300 passes over the whole width, one deeper than the other, so none is cheap
+    let moves: Vec<Move> = (0..300)
+        .map(|i| {
+            let (y, z) = (30.0 + (i * 37 % 540) as f64, -0.01 * (i + 1) as f64);
+            let mut m = any.clone();
+            (m.cut, m.op, m.from, m.to) = (true, 0, [0.0, y, z], [600.0, y, z]);
+            m
+        })
+        .collect();
+    let mut sim = Sim::new(&d, 4_000_000);
+    let slice = std::time::Duration::from_millis(1);
+    assert!(!sim.advance_for(&moves, moves.len(), Some(slice)));
+    assert!(sim.done < 32, "{} moves in a slice of 1 ms", sim.done);
 }

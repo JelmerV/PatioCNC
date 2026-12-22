@@ -89,16 +89,24 @@ pub struct GridLimits {
     pub work: f64,
 }
 
-/// About how many grid points cutting moves visit on a grid of cells `c` mm, the way `Sim::stamp_move` sweeps them: each piece is
-/// a stretch with the cutter's reach around it. `cuts` holds each cutting move's cutter radius, length across and depth change.
+/// About how many grid points a cutting move visits on a grid of cells `c` mm, the way `Band::stamp_move` sweeps it: each piece is a
+/// stretch with the cutter's reach around it. `r` is the cutter's radius, `horiz` the length across and `dz` the depth change.
+fn move_work((r, horiz, dz): (f64, f64, f64), c: f64) -> f64 {
+    let n = ((dz / 0.01).ceil().min((horiz / (c * 0.7)).ceil())).max(1.0);
+    let ext = r + c / 2.0;
+    n * (2.0 * ext * horiz / n + std::f64::consts::PI * ext * ext) / (c * c)
+}
+
 fn sweep_work(cuts: &[(f64, f64, f64)], c: f64) -> f64 {
-    cuts.iter()
-        .map(|&(r, horiz, dz)| {
-            let n = ((dz / 0.01).ceil().min((horiz / (c * 0.7)).ceil())).max(1.0);
-            let ext = r + c / 2.0;
-            n * (2.0 * ext * horiz / n + std::f64::consts::PI * ext * ext) / (c * c)
-        })
-        .sum()
+    cuts.iter().map(|&k| move_work(k, c)).sum()
+}
+
+/// A move's length across and its depth change, mm.
+fn spans(m: &Move) -> (f64, f64) {
+    (
+        (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]),
+        (m.to[2] - m.from[2]).abs(),
+    )
 }
 
 /// How many threads cut a long program: the cores but one, which is left for the window, and at most eight.
@@ -145,10 +153,13 @@ pub struct Sim {
     dirty: Option<[usize; 4]>,
 }
 
-/// At least this many moves are cut on several threads; fewer are done before the threads have started.
-const PARALLEL_MOVES: usize = 64;
-/// The most moves cut at a time.
-const MOST_MOVES: usize = 4096;
+/// Moves that visit at least this many grid points (`move_work`) are cut on several threads; fewer are done before the threads have
+/// started.
+const PARALLEL_WORK: f64 = 200e3;
+/// The grid points a time slice (`Sim::advance_for`) starts with, before it looks at the clock again: a few milliseconds on one core.
+const FIRST_WORK: f64 = 1e6;
+/// What a move costs that cuts nothing, in grid points, so a run of them is not taken for free.
+const MOVE_WORK: f64 = 100.0;
 
 /// The memory all the copies of the surface (`Sim::checkpoints`) may take together, bytes.
 const CHECKPOINT_BYTES: usize = 96 << 20;
@@ -197,11 +208,8 @@ impl Sim {
             b[1] = b[1].min(m.from[1].min(m.to[1]) - r);
             b[2] = b[2].max(m.from[0].max(m.to[0]) + r);
             b[3] = b[3].max(m.from[1].max(m.to[1]) + r);
-            cuts.push((
-                r,
-                (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]),
-                (m.to[2] - m.from[2]).abs(),
-            ));
+            let (horiz, dz) = spans(m);
+            cuts.push((r, horiz, dz));
         }
         // a margin of a millimetre (and a few cells of the coarsest grid the stock could get) leaves the edge band and the walls
         // inside the grid, with uncut stock all round
@@ -439,12 +447,13 @@ impl Sim {
             self.rewind(upto);
         }
         let start = std::time::Instant::now();
-        // moves cut at a time: with a budget, more while a batch takes less than half of it. The larger the batch the better the threads
-        // share it: a few moves of a raster all lie on the same rows.
-        let mut batch = if budget.is_some() {
-            PARALLEL_MOVES
+        // the work done at a time, in grid points: a move of a big cutter on a fine grid can take thousands of times as long as a short
+        // one, so it is not a number of moves. More while a batch takes less than half of the budget: the larger the batch, the better
+        // the threads share it (a few moves of a raster all lie on the same rows).
+        let mut most = if budget.is_some() {
+            FIRST_WORK
         } else {
-            MOST_MOVES
+            f64::INFINITY
         };
         while self.done < upto {
             let before = start.elapsed();
@@ -452,10 +461,17 @@ impl Sim {
                 return false;
             }
             // never past the place for the next copy
-            let stop = self.done + self.every - self.done % self.every;
-            let end = upto.min(stop).min(self.done + batch);
+            let stop = upto.min(self.done + self.every - self.done % self.every);
+            let (mut end, mut work) = (self.done, 0.0);
+            while end < stop {
+                let w = self.work_of(&moves[end]);
+                if end > self.done && work + w > most {
+                    break;
+                }
+                (end, work) = (end + 1, work + w);
+            }
             let cut = &moves[self.done..end];
-            self.stamp_moves(cut);
+            self.stamp_moves(cut, work);
             self.replayed += cut.len() as u64;
             self.rev += cut.len() as u64;
             self.tip = moves[end - 1].to;
@@ -465,9 +481,9 @@ impl Sim {
             if let Some(b) = budget {
                 let took = start.elapsed() - before;
                 if took * 2 < b {
-                    batch = (batch * 2).min(MOST_MOVES);
+                    most *= 2.0;
                 } else if took > b {
-                    batch = (batch / 2).max(PARALLEL_MOVES);
+                    most *= 0.5;
                 }
             }
         }
@@ -525,10 +541,20 @@ impl Sim {
             .collect()
     }
 
-    /// Cuts whole moves, on all the cores when there are enough of them. Every grid point sees the moves in their order whichever
+    /// About how many grid points cutting this move visits.
+    fn work_of(&self, m: &Move) -> f64 {
+        let r = self.tool_radius(m.slot());
+        if !m.cut || r <= 0.0 {
+            return MOVE_WORK;
+        }
+        let (horiz, dz) = spans(m);
+        MOVE_WORK + move_work((r, horiz, dz), self.cell)
+    }
+
+    /// Cuts whole moves, on all the cores when they are enough `work` (`work_of`). Every grid point sees the moves in their order whichever
     /// thread cuts it, so the surface is the same, bit for bit, as cutting on one.
-    fn stamp_moves(&mut self, moves: &[Move]) {
-        let threads = if moves.len() < PARALLEL_MOVES {
+    fn stamp_moves(&mut self, moves: &[Move], work: f64) {
+        let threads = if work < PARALLEL_WORK {
             1
         } else {
             cutting_threads()

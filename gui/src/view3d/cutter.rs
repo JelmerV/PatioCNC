@@ -174,6 +174,11 @@ fn hidden(sim: &Sim, cam: &Cam, p: V3) -> bool {
     let mut s = cell * 1.5;
     while s < end {
         let q = [p[0] + d[0] * s, p[1] + d[1] * s, p[2] + d[2] * s];
+        s += step;
+        // beside the stock there is nothing (inside it but off the grid it is uncut)
+        if q[0] < 0.0 || q[0] > w || q[1] < 0.0 || q[1] > h {
+            continue;
+        }
         let (ix, iy) = (
             ((q[0] - sim.ox as f32) / cell).round(),
             ((q[1] - sim.oy as f32) / cell).round(),
@@ -186,7 +191,6 @@ fn hidden(sim: &Sim, cam: &Cam, p: V3) -> bool {
         if q[2] > bottom && q[2] < top {
             return true;
         }
-        s += step;
     }
     false
 }
@@ -496,6 +500,20 @@ mod tests {
         assert!(
             hidden(&sim, &cam, [33.0, 30.0, -7.9]),
             "behind the pocket's wall"
+        );
+        // beside the stock, seen from the front and a little from the right: nothing stands in front of it
+        let front = State {
+            yaw: 0.1 - std::f32::consts::FRAC_PI_2,
+            ..back
+        };
+        let cam = Cam::new(&front, cam.view);
+        assert!(
+            !hidden(&sim, &cam, [-5.0, 30.0, -7.9]),
+            "beside the stock's left side"
+        );
+        assert!(
+            hidden(&sim, &cam, [15.0, 65.0, -7.9]),
+            "behind the stock's back"
         );
     }
 

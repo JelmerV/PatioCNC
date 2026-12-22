@@ -686,3 +686,32 @@ fn reopening_a_fillet_restores_its_radius_and_edits_the_same_corners() {
         .0;
     assert_eq!(a.doc.data().loops.last().unwrap().pts, expected.pts);
 }
+
+/// A fillet makes a polyline of the curve being edited: its picked nodes are let go, so applying another radius changes the
+/// saved fillet instead of rounding whatever points now have those numbers.
+#[test]
+fn a_curves_fillet_lets_go_of_its_picked_nodes_and_can_be_changed() {
+    use patiocnc_core::curve::Contour;
+    use tools::corners::{ID, RADIUS};
+    let mut a = App::new(None);
+    let c = Contour::new([0., 0.])
+        .line([40., 0.])
+        .cubic([40., 20.], [20., 40.], [0., 40.])
+        .line([0., 0.])
+        .close()
+        .unwrap();
+    let id = patiocnc_core::commands::curves::add_contour(&mut a.doc, c)
+        .unwrap()
+        .value;
+    let curve = a.doc.data().loops.last().unwrap().clone();
+    a.doc.set_selection([id].into_iter().collect());
+    a.canvas.node_edit = Some(id);
+    a.canvas.node_sel = [1].into_iter().collect();
+    assert!(a.apply_shape_tool_with(ID, &[(RADIUS, FieldValue::Length(3.))]));
+    assert!(a.canvas.node_sel.is_empty());
+    assert!(a.apply_shape_tool_with(ID, &[(RADIUS, FieldValue::Length(5.))]));
+    let expected = shapes::round_corners(&curve, shapes::CornerKind::Fillet, 5.)
+        .unwrap()
+        .0;
+    assert_eq!(a.doc.data().loops.last().unwrap().pts, expected.pts);
+}

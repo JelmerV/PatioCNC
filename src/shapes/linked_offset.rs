@@ -59,12 +59,18 @@ impl LinkedOffset {
             return Err(InvalidOutline);
         }
 
+        // a curved source's offset is as fine as its other edits (native curves CV4a)
+        let join = if source.is_native() {
+            S * super::CURVE_EDIT_TOL_MM
+        } else {
+            OFFSET_ARC_TOLERANCE
+        };
         let result = match self.side {
-            OffsetSide::Inside => clip::offset(&region, -distance, OFFSET_ARC_TOLERANCE),
-            OffsetSide::Outside => clip::offset(&region, distance, OFFSET_ARC_TOLERANCE),
+            OffsetSide::Inside => clip::offset(&region, -distance, join),
+            OffsetSide::Outside => clip::offset(&region, distance, join),
             OffsetSide::Both => {
-                let mut out = clip::offset(&region, distance, OFFSET_ARC_TOLERANCE);
-                out.extend(clip::offset(&region, -distance, OFFSET_ARC_TOLERANCE));
+                let mut out = clip::offset(&region, distance, join);
+                out.extend(clip::offset(&region, -distance, join));
                 out
             }
         };

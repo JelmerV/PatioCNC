@@ -119,7 +119,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     id: ID,
     name: n_("Offset…"),
     title: n_("Offset"),
-    help: n_("Open shapes are skipped."),
+    help: n_("Open shapes are skipped. A circle drawn as a curve stays one, whatever the corners; the offset of another curved shape is a polyline."),
     needs: n_("Select the shapes to offset first"),
     palette: "grow shrink outline both",
     order: 40,
@@ -218,8 +218,12 @@ impl TypedTool for Offset {
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
-        let (edits, skips) = edits_with(ctx, p.direction, p.distance_mm, p.copies, p.join, p.keep);
-        Planned::results(edits, note(skips, p.distance_mm).into_iter().collect())
+        let (edits, skips, kept_native) =
+            plan_with(ctx, p.direction, p.distance_mm, p.copies, p.join, p.keep);
+        Planned {
+            kept_native,
+            ..Planned::results(edits, note(skips, p.distance_mm).into_iter().collect())
+        }
     }
 }
 
@@ -231,6 +235,20 @@ pub fn edits(ctx: &ToolContext, dist: f64, keep: bool) -> (Vec<PlanEdit>, Offset
     } else {
         edits_for(ctx, Direction::Outward, dist, keep)
     }
+}
+
+/// [`edits`] also returning removed native shapes whose results all stayed native.
+pub(crate) fn plan_dist(
+    ctx: &ToolContext,
+    dist: f64,
+    keep: bool,
+) -> (Vec<PlanEdit>, OffsetSkips, Vec<crate::ids::ObjectId>) {
+    let (dir, d) = if dist < 0.0 {
+        (Direction::Inward, -dist)
+    } else {
+        (Direction::Outward, dist)
+    };
+    plan_with(ctx, dir, d, 1, crate::clip::OffsetJoin::Round, keep)
 }
 
 /// The edits for offsetting the selection in `direction` by positive `distance_mm` with rounded corners.
@@ -259,9 +277,22 @@ pub fn edits_with(
     join: crate::clip::OffsetJoin,
     keep: bool,
 ) -> (Vec<PlanEdit>, OffsetSkips) {
+    let (edits, skips, _) = plan_with(ctx, direction, distance_mm, copies, join, keep);
+    (edits, skips)
+}
+
+fn plan_with(
+    ctx: &ToolContext,
+    direction: Direction,
+    distance_mm: f64,
+    copies: usize,
+    join: crate::clip::OffsetJoin,
+    keep: bool,
+) -> (Vec<PlanEdit>, OffsetSkips, Vec<crate::ids::ObjectId>) {
     let copies = copies.max(1);
     let (mut open, mut vanished) = (0, 0);
     let mut out = vec![];
+    let mut kept_native = vec![];
     for pos in ids::positions(ctx.data, ctx.selection) {
         let l = &ctx.data.loops[pos];
         if !l.closed() {
@@ -289,18 +320,19 @@ pub fn edits_with(
                 }
                 res.extend(r);
             }
-        } else if res.is_empty() {
-            vanished += 1;
         }
         if res.is_empty() {
             continue;
         }
         if !keep {
+            if l.is_native() && res.iter().all(|s| s.is_native()) {
+                kept_native.push(l.id);
+            }
             out.push(PlanEdit::Remove { id: l.id });
         }
         out.extend(res.into_iter().map(|shape| PlanEdit::Add { shape }));
     }
-    (out, OffsetSkips { open, vanished })
+    (out, OffsetSkips { open, vanished }, kept_native)
 }
 
 /// The note's id: shapes left alone (open, or too small to shrink).

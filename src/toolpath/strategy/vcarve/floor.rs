@@ -10,6 +10,7 @@
 
 use super::medial::{Boundary, CutPath};
 use super::route::{PathRole, SegmentKind, Stage, StageTask, VPath};
+use super::sliver;
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::Tool;
@@ -1078,6 +1079,7 @@ fn build_complete_raster_candidate(
 pub(super) fn prepare_floor_strategies(
     floor: &[Path],
     left: &[Path],
+    walls: &[VPath],
     has_flat_clear: bool,
     requested_cusp: Option<f64>,
     boundary: &Boundary,
@@ -1111,18 +1113,30 @@ pub(super) fn prepare_floor_strategies(
         let gens = ring_generations(&rest, step, false, op_index, cancel)?;
         (gens, Some(rest))
     } else {
-        let gens = ring_generations(floor, step, true, op_index, cancel)?;
-        if gens.is_empty() {
-            return Ok(FloorStrategies {
-                candidates: Vec::new(),
-                simp_xy_tol_mm: budget.simp_xy_tol_mm,
-            });
-        }
-        (gens, None)
+        (ring_generations(floor, step, true, op_index, cancel)?, None)
     };
+    let mask = rest_patch.as_deref().unwrap_or(floor);
+    // where the rings leave a sliver of the floor (or the whole floor) uncut, passes along it (`sliver`)
+    let sl = sliver::Ctx {
+        reach: step / 2.0,
+        boundary,
+        geo,
+        zmax,
+        rev,
+        cancel,
+    };
+    let slivers =
+        |rings: &[VPath]| sliver::passes(mask, walls.iter().chain(rings).map(|p| &p.points), &sl);
+    let cone_r = geo.r_at(zmax);
     if gens.is_empty() {
+        let mut only = Vec::new();
+        sliver::splice(&mut only, &slivers(&[])?, &sl)?;
         return Ok(FloorStrategies {
-            candidates: Vec::new(),
+            candidates: if only.is_empty() {
+                Vec::new()
+            } else {
+                vec![only]
+            },
             simp_xy_tol_mm: budget.simp_xy_tol_mm,
         });
     }
@@ -1158,8 +1172,7 @@ pub(super) fn prepare_floor_strategies(
         val_gens.push(vg);
     }
 
-    let cone_r = geo.r_at(zmax);
-    let mask = rest_patch.as_deref().unwrap_or(floor);
+    let slivers = slivers(&flat_rings)?;
 
     // 2. Build connected contour-parallel candidate and verify equivalent coverage.
     let connected = build_connected_contours(&val_gens, mask, step, boundary, cone_r, cancel)?;
@@ -1212,6 +1225,9 @@ pub(super) fn prepare_floor_strategies(
         .is_some_and(|c| c.len() == flat_rings.len());
     if !connected_same_count || candidates.is_empty() {
         candidates.push(flat_rings);
+    }
+    for c in &mut candidates {
+        sliver::splice(c, &slivers, &sl)?;
     }
 
     Ok(FloorStrategies {
@@ -1302,9 +1318,20 @@ mod tests {
         let boundary = Boundary::new(&region);
         let floor = off_raw(&region, -geo.r_at(zmax) * S);
         let cancel = Cancel::never();
+        // the floor's perimeter, as `prepare` cuts it
+        let walls: Vec<VPath> = floor
+            .iter()
+            .filter_map(|p| {
+                let cp = boundary
+                    .floor_path(&path_f(p, false, true), &geo, zmax, &cancel)
+                    .unwrap()?;
+                Some(VPath::with_role(cp, PathRole::WallPerimeter, false))
+            })
+            .collect();
         let strats = prepare_floor_strategies(
             &floor,
             &[],
+            &walls,
             false,
             None,
             &boundary,

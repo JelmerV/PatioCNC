@@ -304,6 +304,7 @@ impl eframe::App for App {
         wmstate::apply(raw_input);
         csd::tab_hook(ctx, raw_input);
         clipboard::forward_shortcut(ctx, raw_input);
+        scenes::pointer::hook(ctx, self, raw_input);
     }
 
     /// A clean exit writes the usage journal's last events now.
@@ -630,6 +631,7 @@ impl App {
         // draw. Capture that choice before the next frame restores preferences.
         self.sync_prefs(ctx);
         exportui::window(ctx, self);
+        editpoints::curve_dialog(ctx, self);
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =
             trace::dialog(ctx, &mut self.tools.trace)

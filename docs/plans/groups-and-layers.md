@@ -1,6 +1,6 @@
 # LightBurn-style layers, unified nested groups and canvas interaction
 
-Approved design direction (maintainer decisions recorded 2026-12-18). Nothing here is implemented yet.
+Approved design direction (maintainer decisions G1–G8 recorded 2026-12-18, G9–G13 on 2026-12-22). Nothing here is implemented yet. The plan assumes the native curves sprint (#226) is merged; the sprint itself still needs its [authorization](#before-the-sprint-starts).
 
 PatioCNC currently splits geometry grouping across three overlapping mechanisms — single-layer User Groups (`LoopData.ug`), multi-layer linked Parts (`PartDef`/`PartInstance`), and ungrouped vector import buckets (`ShapeGroup` in the *Imported* sidebar section) — while the Objects list nests shapes inside layer folders. That forces cross-layer grouping through a modal that moves shapes onto one layer, prevents adding loose shapes into a Part, blocks picking a Part surrounded by a loose closed outline, and leaves imported vectors in a separate sidebar bucket. In addition, top warning panels mount and unmount during edits, resizing the canvas vertically.
 
@@ -19,37 +19,48 @@ This plan unifies Groups, Parts and vector imports into **one multi-level nested
 | G7 | **Selection within a closed loop (edge-only for unselected outlines)** | Picking an unselected shape or group/part requires touching an edge within `tol` across all visible loose shapes and nested groups/parts — clicking empty interior space inside an unselected closed outline never grabs that enclosing loop, so inner lines, inner Parts/Groups and box-selection drags starting inside an enclosing outline always work cleanly. Dragging the interior of an *already-selected* closed shape continues to move it. |
 | G8 | **Non-jumping warning banners** | Toolpath regeneration never clears existing checks before the new check run finishes, and warning/message bars paint as non-resizing overlays pinned to the top edge of the canvas so moving shapes never shifts or resizes the viewport. |
 
-### Remaining implementation details (defaults applied unless changed)
+### Decisions of 22 December 2026
 
-| | Detail | Needed for | Default |
+| | Decision | Needed for | Detail |
 |---|---|---|---|
-| G9 | **Resizing a linked group (`ref_count >= 2`)** | GL4, GL5 | Unlinked groups (`ref_count == 1`) scale directly via canvas resize handles (scaling member shapes and unlinked descendants in place). Linked groups (`ref_count >= 2`) keep rigid `(x, y, rot_deg, mirror)` outside edit mode so CNC hole diameters and slot widths are not silently distorted on one copy; scaling inside the group editor updates all linked copies. |
-| G10 | **Moving a cross-group layer selection in Design** | GL4, GL6 | Clicking a layer selects all visible shapes on that layer (`SelItem::Shape` + `SelItem::PartShape`), enabling layer-wide operation assignment, layer reassignment, visibility/lock inspection and canvas highlighting immediately. Direct canvas drag/resize applies only to top-level shapes/instances; dragging a selection containing `PartShape`s outside edit mode shows a clear status note ("Double-click a group to move shapes inside it") rather than silently mutating linked definitions. |
-| G11 | **Format version bump for `PartDef.children`** | GL3 | Bump `persistence::CURRENT_VERSION` from `2` to `3` when `PartDef.children` is added. Older builds ignore unknown JSON keys (`serde` default) and would silently drop nested groups on save; refusing `v = 3` in older builds prevents silent geometry loss. Existing `v <= 2` files continue to open and migrate once at import. |
+| G9 | **Resizing a linked group (`ref_count >= 2`)** | GL4a, GL5 | Unlinked groups (`ref_count == 1`) scale directly via canvas resize handles (scaling member shapes and unlinked descendants in place). Linked groups keep rigid `(x, y, rot_deg, mirror)` outside edit mode so hole diameters and slot widths are not silently distorted on one copy; scaling inside the group editor updates all linked copies. An unlinked group that contains a linked group refuses to resize, with the reason. |
+| G10 | **Moving a cross-group layer selection in Design** | GL4a, GL6 | Clicking a layer selects all visible shapes on it (`SelItem::Shape` + `SelItem::PartShape`) for operation assignment, layer reassignment, visibility/lock inspection and highlighting. Canvas drag/resize applies only to top-level shapes/instances; dragging a selection containing `PartShape`s outside edit mode shows a status note ("Double-click a group to move shapes inside it") rather than silently changing linked definitions. |
+| G11 | **Project format 4, only for nested groups** | GL3 | Format 3 belongs to native curves (#226). A file is written as `v = 4` only when a `PartDef.children` is not empty; otherwise it keeps the lowest version that holds it (3 with native curves, else 2). A #226 build reads up to 3 and ignores unknown keys, so it would drop nested groups on save; `v = 4` makes it refuse the file instead. |
+| G12 | **Design tools work through unlinked groups** | GL4b, GL5 | Offset, Fillet, Combine, Trim, Clean up, Fit joints and the other shape tools act on the shapes of a selected unlinked group without opening it, and the result stays in the group ([contract](#7-design-tools-on-grouped-shapes)). A linked group must be opened first, because the edit changes every copy. |
+| G13 | **Linked features inside groups** | GL4a | A feature that follows sources (Linked Offset/Fillet/Inlay, Tile Fill) can be in a group only together with all its sources, and a generated set (Box, Fit joints, Text) only as a whole. Any command that would separate them is refused, with the reason. This replaces today's blanket refusal in `why::make_part`. |
 
 ## Scope
 
 - **Selection within a closed loop (edge-only picking for unselected outlines):** picking an unselected shape or group/part requires touching a visible edge within `tol` across both loose shapes and Parts/Groups (`Document::pick_shape`, `Document::pick_feature`, `selection::pick_stack`, `canvas::tools::select::press`). Empty interior clicks inside an unselected closed outline never grab that enclosing loop, so inner lines, inner Parts/Groups and box-selection drags inside a loop work cleanly; dragging inside an *already-selected* closed shape continues to move it.
 - **Non-jumping warning banners:** stop clearing checks during background regeneration (`apply_generated`), and render active top warning/message bars as non-resizing overlays pinned to the top edge of the canvas until Workspace U4a moves Checks into the header.
 - **Nested group model & recursive expansion:** `PartDef.children: Vec<PartInstance>`, cycle/depth guards, recursive `expand::for_cutting` and `expand::for_display`, `ids::normalize`, `shapes::repair_refs`, journal memory accounting, and one-time import migration `compat(L-PROJ-05)` for legacy `ug` user groups and bare import `ShapeGroup`s.
+- **Design tools on grouped shapes:** the shape tools and the import offers (Clean up, Fit joints) work on unlinked groups in place (G12).
 - **Unified Group commands:** `group`, `ungroup`, `duplicate_independent` (`Ctrl+D`), `duplicate_linked` (`Ctrl+Shift+D`), `unlink` (`Ctrl+Shift+U`), `add_to_group`, `remove_from_group`, `resize_unlinked`, `fit_to_stock`, recursive picking/boxing, layer-wide selection across nested groups, and vector import as a named cross-layer group.
 - **GUI & sidebar:** recursive group editor stack with breadcrumb (`Drawing › Outer › Inner`), split **Layers** and **Objects** sections in the left navigator, click-layer selection, drag-and-drop reparenting into/out of groups, deletion of `groupask.rs` and vector/text cards in `imports.rs`, plus updated docs, tour, walkthrough and screenshots.
 
 ## Exclusions
 
-- **No change to toolpath strategies, post engine or `patio-verify`:** `expand::for_cutting` still produces flat `ProjectData` with `parts` and `instances` cleared. Golden G-code outputs stay bit-for-bit unchanged.
+- **No change to toolpath strategies, post engine or `patio-verify`:** `expand::for_cutting` still produces flat `ProjectData` with `parts` and `instances` cleared. Golden G-code outputs stay bit-for-bit unchanged, legacy grouped projects included (see the [cutting order gate](#3-legacy-compatibility-docslegacymd-srcpersistence)).
 - **No 1-to-1 LightBurn operation-per-layer rewrite:** `OpParams.layers` stays many-to-many (G6).
 - **No parametric/linked feature redesign:** `ShapeGroup` remains for `text`, `linked` (Linked Offset/Fillet/Inlay, Tile Fill) and `generated` (Box, Fit Joints, Relief from shapes) records; only bare vector import `ShapeGroup`s and `LoopData.ug` are retired.
-- **No replacement of Workspace U4a:** GL2 stops the canvas jump now; Workspace U4a (`docs/plans/workspace.md`) still owns moving Checks into the header and deleting `checksbar` permanently.
+- **No replacement of Workspace U4a:** GL2 stops the canvas jump now; U4a waits until this sprint has merged, and (`docs/plans/workspace.md`) then moves Checks into the header and deletes `checksbar` permanently.
+
+## Before the sprint starts
+
+1. #226 is merged to `main`. It changes `src/model.rs`, `src/persistence/`, `src/shapes/` and `src/parts.rs`, which GL1, GL3 and GL4a also own.
+2. This revision is on `main`.
+3. The maintainer authorizes the sprint: tasks GL1–GL6, target branch (proposed: `sprint/groups-and-layers`, task branches `sprint-groups-and-layers/<task>`), review path and budgets, as [autonomous sprints](../engineering/sprint.md#authorization-and-recovery) describes.
+
+GL3 to GL5 reach `main` together: between GL3 and GL5 old groups already load as Parts while the GUI and the tools do not support that yet.
 
 ## Active branches, PR overlap and existing owners
 
-Checked against `origin/main` (`3d57ef2da4914de04d7b1e39b502602f2bd65703`) on 2026-12-18:
+Checked against `origin/main` (`664dc66`) and `sprint/native-curves` (`e1d743c`) on 2026-12-22:
 
-- **PR #224 (draft — Workspace U2a, `ai/workspace-editor-inspector`):** Owns `gui/src/objlist.rs`, `gui/src/panels/project/{mod,imports,inspector,navigator,placement}.rs`, `gui/src/app/actions.rs`, `gui/src/main.rs`, `gui/src/panels/menu.rs`, `gui/src/audit.rs`, `gui/src/tour.rs`.
-  - **Resolution:** GL1 (picking), GL3 (core model/expansion) and GL4 (core commands/import) do **not** overlap PR #224 and can land first. GL2 (`gui/src/main.rs`), GL5 (`actions.rs`, `imports.rs`, `menu.rs`) and GL6 (`objlist.rs` / `navigator.rs`, `panels/project/`) serialize **after** PR #224 merges (or after U2a relinquishes those files).
-- **Workspace plan (`docs/plans/workspace.md`):** U2a introduces `navigator.rs` and `inspector.rs`; GL6 builds directly on U2a's navigator rather than re-editing the pre-U2a sidebar. U4a owns moving Checks to the header; GL2 keeps `checkui::bar` intact as an overlay so U4a can delete it cleanly.
-- **PRs #225, #228, #231 (Ext 9c verification boundaries), #226/#232/#233 (native curves sprint), #234 (usage monitoring):** No file overlap with GL1–GL6 except minor shared-root files (`src/lib.rs` / `gui/src/main.rs` — verify before claiming each increment).
+- **#226 (native curves)** is the only open PR. Every increment starts after it.
+- **Workspace U2a, U2b and U3c (#224, #241, #252)** are merged, so nothing here waits for them. GL6 builds on their navigator; the *Make Part* entries GL5 removes are now also in `gui/src/canvas/palette.rs`.
+- **Workspace U4a** is held until this sprint merges. GL2 keeps `checkui::bar` intact as an overlay so U4a can delete it cleanly.
+- **PDF import (#273)** uses the same `place_import` command as SVG and DXF, so G4 covers it too.
 
 ## Core contracts
 
@@ -80,6 +91,8 @@ Invariants enforced by `ids::normalize`, `shapes::repair_refs` and `Document::ed
 - **Single ID space:** `ids::all_ids` and `ids::normalize` include `PartDef.children` instance IDs alongside top-level `d.instances`. Every shape, group definition and instance (top-level or nested) has a unique `ObjectId` below `EXPANDED_ID`.
 - **Acyclic DAG with bounded depth:** No `PartDef` may reference itself directly or transitively through `children`, and nesting depth never exceeds `MAX_GROUP_DEPTH = 64`. `shapes::repair_refs` breaks any cyclic or dangling child reference on load (fail-safe against hostile/hand-edited files), and commands refuse cyclic reparenting.
 - **Reference count defines linking:** `parts::ref_count(d, part_id)` counts every `PartInstance` referencing `part_id` across `d.instances` and all `p.children`, plus array multiplicity (`arr.is_some()`). A group with `ref_count == 1` is unlinked; `ref_count >= 2` is linked. Deleting or ungrouping the last instance of a `PartDef` removes the `PartDef`.
+- **Native curves preserved:** Grouping, ungrouping, moving, turning, mirroring, duplicating and reparenting keep a shape's native geometry (`cv`) and its bound (`ce`) under the rules of #226; they never turn a curve into a polyline. Resizing transforms the native geometry, not the derived points. Everything that walks shapes for native geometry (`has_native`, `points_cost`) keeps seeing the shapes of nested groups.
+- **Features and their sources stay together (G13):** `group`, `add_to_group`, `remove_from_group`, `ungroup` and duplicate commands take a feature's result and all its sources, or a whole generated set, or refuse. Refreshing a feature reads and writes only the `PartDef` that holds it. A linked copy of a group with an inlay is refused, as `parts::inlay_refused` already requires one placement.
 - **Per-shape layers preserved:** Every `LoopData` inside any `PartDef` keeps its own `lay: Option<LayerId>`. Grouping, ungrouping, duplicating and reparenting never alter `l.lay` or `l.ops`.
 
 ### 2. Transform composition & expansion (`src/parts.rs`, `src/expand.rs`)
@@ -98,9 +111,10 @@ Because `M` is involutive and `R(a) * M = M * R(-a)`, the composed placement is 
 
 Add one compatibility rule, **`compat(L-PROJ-05)`**, in `persistence::compat` (run once in `load_project_with_report`, documented in `docs/legacy.md` with regression tests):
 
-- **Legacy `LoopData.ug`:** Each distinct `ug` id on `d.loops` is migrated into a 1-instance `PartDef` + `PartInstance` at its joint bbox centre, preserving each shape's `id`, `lay`, `ops`, `name`, `hide`, `lock`, and converting its manual tabs to `PartTabPt`, then clearing `l.ug`. `LoopData.ug` stays deserializable for `compat(L-PROJ-05)` and is never written by new saves (`skip_serializing_if = "Option::is_none"`).
+- **Legacy `LoopData.ug`:** Each distinct `ug` id on `d.loops` is migrated into a 1-instance `PartDef` + `PartInstance` at its joint bbox centre, preserving each shape's `id`, `lay`, `ops`, `name`, `hide`, `lock`, and converting its manual tabs to `PartTabPt`, then clearing `l.ug`. A group whose shapes include a feature without all its sources is not migrated; its shapes stay loose and the load report says so. `LoopData.ug` stays deserializable for `compat(L-PROJ-05)` and is never written by new saves (`skip_serializing_if = "Option::is_none"`).
 - **Legacy bare import `ShapeGroup`s** (`text.is_none() && linked.is_none() && generated.is_none()`): Dropped on load (`l.grp = None` on referencing loops) while keeping the shapes' exact positions, layers, ops and locked state (`l.lock |= g.locked`), so previously saved projects cut identically without re-appearing in an *Imported* bucket.
-- **`CURRENT_VERSION = 3`:** Bump in `src/persistence/mod.rs` (G11). Files with `v <= 2` still load cleanly through `compat`; files saved by this version write `v = 3`.
+- **Cutting order gate:** `expand` appends instance shapes after the loose ones, so migrating a `ug` group whose shapes are interleaved with loose shapes can change the cutting order, and so the G-code. GL3 generates every fixture with `ug` groups before and after migration and compares the programs byte for byte; `tests/data/slow_inlay.json` has two such groups. If any program differs, the migration must keep the old order. If it cannot, GL3 stops and returns to the maintainer; it does not regenerate goldens. The same applies to a new `Ctrl+G`: today it never changes the program, so GL4a tests that grouping and ungrouping interleaved shapes leaves it unchanged.
+- **Format 4 (G11):** `CURRENT_VERSION` becomes 4. `model::native::format_version` and `written_version`, which every writer uses, also look for a non-empty `children`. A file with `children` that says `v < 4` is refused, like native geometry below 3. Files with `v <= 3` still load through `compat`, and a project without nested groups is written in the same version as before.
 
 ### 4. Selection within a closed loop (`src/shapes/query.rs`, `src/document/mod.rs`, `src/parts.rs`, `src/selection.rs`, `gui/src/canvas/tools/select.rs`)
 
@@ -121,32 +135,45 @@ Replace the current loose-first interior-fallback picking (`pick_where(loops).or
 ### 6. Layer selection & split navigator (`src/objects.rs`, `gui/src/objlist.rs` / `navigator.rs`)
 
 - **`objects::select_layer(d, layer_id)`** walks both `d.loops` and every reachable `PartDef.loops` (skipping hidden layers, hidden shapes and shapes inside hidden instances) and returns all matching `ObjectId`s (`SelItem::Shape` + `SelItem::PartShape`).
-- **Operation assignment consistency:** `shapes::add_operation`, `commands::add_operation` and operation-card *"Use selected shapes"* already operate on `ObjectId`s across `d.loops` and `d.parts[*].loops` (`tests/parts.rs` verifies this); GL4 adds explicit tests confirming that selecting a layer with mixed loose + nested-group shapes and adding/updating an operation assigns every shape on that layer in one undo step.
+- **Operation assignment consistency:** `shapes::add_operation`, `commands::add_operation` and operation-card *"Use selected shapes"* already operate on `ObjectId`s across `d.loops` and `d.parts[*].loops` (`tests/parts.rs` verifies this); GL4a adds explicit tests confirming that selecting a layer with mixed loose + nested-group shapes and adding/updating an operation assigns every shape on that layer in one undo step.
 - **Left panel layout:**
   - **Layers section:** Compact rows (swatch, name, active-layer pen button, eye, lock, operation badge `Cut by: …`, quick `+ Op` menu). Left-click on row name selects all visible shapes on that layer; clicking the pen icon sets the active drawing layer; double-click renames; right-click offers *Set active*, *Select all shapes on layer*, *Add operation for layer*, *Rename*, *Hide/Lock*, *Delete*.
   - **Objects section:** Hierarchical tree of top-level items: expandable Groups (showing nested child Groups and leaf shapes, each leaf with its layer colour dot; linked groups show a link icon + `×N` badge), loose shapes, Text, Linked/Generated features, Backdrop, 3D model. Dragging an item onto a Group row moves it into that group (`add_to_group`); dragging out promotes it to the parent scope (`remove_from_group`); dragging onto a Layer row changes its shapes' layer.
 
+### 7. Design tools on grouped shapes
+
+The shape tools read and write `d.loops`; shapes in a group are in `PartDef.loops`. GL4b adds one core adapter that all of them use, instead of teaching each tool about groups:
+
+1. **Lift:** the leaf shapes of the selected unlinked groups are presented to the tool as top-level shapes in world coordinates, as `parts::edit_session` does for one Part, with their ids, layers, operations, tabs and native geometry. A selection may mix groups and loose shapes.
+2. **Run:** the tool's plan, preview and refusals are unchanged.
+3. **Lower:** changed shapes go back to the group they came from. A shape made from sources in one group goes into that group; from sources in several places, into their nearest common parent group, or the top level. Shapes the tool did not change are written back exactly as they were, without a coordinate round trip.
+4. **One undo step.** A group left without shapes or children is removed.
+
+A selection containing a linked group is refused ("Open the group first: this changes every linked copy"). Feature sources follow G13: a linked result is stored beside its sources, and a tool that would need sources in different groups for one linked feature is refused. The import offers (Clean up, Fit joints) act on the new import group through the same adapter.
+
 ## Serial files and parallel boundaries
 
 - **Serial shared contracts (one open PR at a time):** `src/model.rs`, `src/ids.rs`, `src/expand.rs`, `src/parts.rs`, `src/persistence/mod.rs`, `src/persistence/compat.rs`, `src/document/mod.rs`, `src/document/edit.rs`, `src/selection.rs`.
-- **Serial GUI files (also overlapping PR #224):** `gui/src/main.rs`, `gui/src/app/actions.rs`, `gui/src/objlist.rs`, `gui/src/panels/project/`.
-- **Parallelism:** GL1 can run immediately (no overlap with PR #224 or model changes). GL3 can run in parallel with GL1 once GL1's `src/document/mod.rs` / `src/selection.rs` pick edits merge (or sequentially right after GL1). GL2 can run alongside GL3/GL4 once PR #224 clears `gui/src/main.rs`. GL5 and GL6 run sequentially after GL4 + PR #224.
+- **Serial GUI files:** `gui/src/main.rs`, `gui/src/app/actions.rs`, `gui/src/objlist.rs`, `gui/src/panels/project/`.
+- **Parallelism:** GL1 and GL2 have disjoint files and can run at the same time. GL2 can also run alongside GL3. GL3, GL4a, GL4b, GL5 and GL6 run one after another.
+- **File sizes:** several owned files are already over the 40 KB ceiling (`src/parts.rs`, `src/model.rs`, `src/shapes/ops.rs`, `gui/src/objlist.rs`). Put new code in new modules.
 
 ## Ordered increments
 
 | Step | What | Depends on |
 |---|---|---|
-| **GL1** | Selection within a closed loop: unified edge-only picking for unselected outlines across loose shapes and Parts/Groups (`pick_shape`, `pick_feature`, `pick_stack`, `select::press`) | none |
-| **GL2** | Stop clearing checks on `apply_generated` and render warning/message bars as non-resizing canvas overlays | PR #224 (`gui/src/main.rs`) |
-| **GL3** | `PartDef.children`, transform composition, cycle/depth guards, recursive `expand`, `ids::normalize`, journal footprint, `CURRENT_VERSION = 3`, `compat(L-PROJ-05)` | GL1 |
-| **GL4** | Unified Group commands (`group`, `ungroup`, `duplicate_independent`, `duplicate_linked`, `unlink`, `add_to_group`, `remove_from_group`, `resize_unlinked`, `fit_to_stock`), recursive picking/boxing, layer-wide selection across nested groups, vector import as named cross-layer group | GL3 |
-| **GL5** | GUI actions/shortcuts (`Ctrl+G`, `Ctrl+Shift+G`, `Ctrl+D`, `Ctrl+Shift+D`, `Ctrl+Shift+U`, `FitToStock`), recursive group-editor stack with breadcrumb, unlinked resize handles, remove `groupask.rs` and vector/text import cards | GL4, PR #224 |
+| **GL1** | Selection within a closed loop: unified edge-only picking for unselected outlines across loose shapes and Parts/Groups (`pick_shape`, `pick_feature`, `pick_stack`, `select::press`) | #226 |
+| **GL2** | Stop clearing checks on `apply_generated` and render warning/message bars as non-resizing canvas overlays | #226 |
+| **GL3** | `PartDef.children`, transform composition, cycle/depth guards, recursive `expand`, `ids::normalize`, journal footprint, format 4 (G11), `compat(L-PROJ-05)` with the cutting order gate | GL1 |
+| **GL4a** | Unified Group commands (`group`, `ungroup`, `duplicate_independent`, `duplicate_linked`, `unlink`, `add_to_group`, `remove_from_group`, `resize_unlinked`, `fit_to_stock`), recursive picking/boxing, layer-wide selection across nested groups, vector import as named cross-layer group, features with their sources (G13) | GL3 |
+| **GL4b** | Design tools and import offers on unlinked groups through one core adapter (G12) | GL4a |
+| **GL5** | GUI actions/shortcuts (`Ctrl+G`, `Ctrl+Shift+G`, `Ctrl+D`, `Ctrl+Shift+D`, `Ctrl+Shift+U`, `FitToStock`), recursive group-editor stack with breadcrumb, unlinked resize handles, remove `groupask.rs` and vector/text import cards | GL4b |
 | **GL6** | Split Layers & Objects hierarchy tree (click layer = select all shapes on layer, drag reparenting, remove *Mixed layers* and separate *Parts* section), docs, tour, walkthrough, screenshots | GL5 |
 
 ## Rollback risks
 
 - **GL1 & GL2:** Self-contained behaviour fixes with zero file-format impact; reverting restores previous picking/bar layout cleanly.
-- **GL3 (`CURRENT_VERSION = 3`):** Once saved files carry `v = 3` and `PartDef.children`, reverting GL3 makes the build refuse those `v = 3` files (safe fail-closed, no silent corruption). Keep GL3's `compat(L-PROJ-05)` thoroughly tested against every existing fixture in `tests/data/` and `tests/fixtures/` before merging.
+- **GL3 (format 4):** Once saved files carry `v = 4` and `PartDef.children`, reverting GL3 makes the build refuse those files (safe fail-closed, no silent corruption). Keep GL3's `compat(L-PROJ-05)` thoroughly tested against every existing fixture in `tests/data/` and `tests/fixtures/` before merging.
 - **GL4–GL6:** Built on GL3's format; reverting GL5 or GL6 leaves saved projects readable and valid in core.
 
 ---
@@ -158,10 +185,11 @@ Replace the current loose-first interior-fallback picking (`pick_where(loops).or
 Fix picking so touching an inner line or inner Part/Group edge inside a surrounding closed outline always selects it, empty interior clicks inside an unselected closed outline do not grab the enclosing outline (allowing clean box-selection inside a loop), dragging inside an already-selected shape still moves it, and Ctrl/Alt cycle-picking includes Parts/Groups.
 
 ```text
-Base:        <origin/main SHA>
+Target:      sprint/groups-and-layers
+Base:        <origin/sprint/groups-and-layers SHA>
 Scope:       Unified edge-only picking for unselected shapes and Parts/Groups across pick_shape, pick_feature, pick_stack, select::press and select::cursor (retaining interior drag on already-selected shapes only; filtering hidden layers/shapes consistently). No model, persistence or sidebar changes.
-Owns:        src/shapes/query.rs, src/document/mod.rs, src/parts.rs, src/selection.rs, gui/src/canvas/tools/select.rs; overlap with open PRs: none
-Depends on:  none
+Owns:        src/shapes/query.rs, src/document/mod.rs, src/parts.rs, src/selection.rs, gui/src/canvas/tools/select.rs; overlap with open PRs: none once #226 is merged
+Depends on:  #226
 Plan:        docs/plans/groups-and-layers.md#gl1-selection-within-a-closed-loop
 Acceptance:  Core and GUI tests for: Part surrounded by loose closed outline picked on edge; loose inner line inside closed outline picked on edge; empty interior click inside unselected closed loop returns None; drag from empty interior starts selection box instead of moving outer loop; interior drag of already-selected shape still moves it; pick_stack includes Parts; hidden shapes/layers skipped; golden drift: none
 Verify:      shared contract
@@ -173,10 +201,11 @@ Evidence:    <to be filled on completion>
 Eliminate vertical canvas resize and flicker during moves/edits by retaining checks across regeneration until replaced and drawing warning/message banners as non-resizing overlays over the top edge of the canvas.
 
 ```text
-Base:        <origin/main SHA>
+Target:      sprint/groups-and-layers
+Base:        <origin/sprint/groups-and-layers SHA>
 Scope:       Keep tp.state.checks across apply_generated until poll_checks updates them (clear only when output is None); render crashbar, msgbar, clampbar and checksbar as top-anchored floating overlays inside central_rect instead of Panel::top. Does not move Checks into the header (owned by Workspace U4a).
-Owns:        gui/src/app/generate.rs, gui/src/main.rs, gui/src/panels/mod.rs, gui/src/checkui.rs; overlap with open PRs: #224 (wait for #224 to merge or relinquish gui/src/main.rs and gui/src/panels/mod.rs)
-Depends on:  #224
+Owns:        gui/src/app/generate.rs, gui/src/main.rs, gui/src/panels/mod.rs, gui/src/checkui.rs; overlap with open PRs: none once #226 is merged
+Depends on:  #226
 Plan:        docs/plans/groups-and-layers.md#gl2-non-jumping-warning-banners
 Acceptance:  GUI tests proving central_rect height is identical with and without checksbar/clampbar/msgbar active, and checksbar does not disappear between apply_generated and poll_checks; screenshot verification via scripts/shot.sh; golden drift: none
 Verify:      integration
@@ -185,30 +214,48 @@ Evidence:    <to be filled on completion>
 
 ### GL3: Nested group model, recursive expansion and import migration
 
-Extend `PartDef` with `children: Vec<PartInstance>`, enforce DAG/depth invariants, make expansion and ID/reference normalization recursive, bump `CURRENT_VERSION` to 3, and add `compat(L-PROJ-05)` for legacy `ug` groups and bare import `ShapeGroup`s.
+Extend `PartDef` with `children: Vec<PartInstance>`, enforce DAG/depth invariants, make expansion and ID/reference normalization recursive, add project format 4 for nested groups, and add `compat(L-PROJ-05)` for legacy `ug` groups and bare import `ShapeGroup`s.
 
 ```text
-Base:        <origin/main SHA>
-Scope:       Add PartDef.children, transform composition, MAX_GROUP_DEPTH=64 + cycle guard, recursive expand::for_cutting/for_display, ids::normalize, shapes::repair_refs, journal memory accounting, CURRENT_VERSION=3, and compat(L-PROJ-05) migration in persistence::compat + docs/legacy.md. No GUI changes.
-Owns:        src/model.rs, src/ids.rs, src/parts.rs, src/expand.rs, src/shapes/ops.rs, src/persistence/mod.rs, src/persistence/compat.rs, src/history/journal/memory.rs, docs/legacy.md, tests/arch_persistence.rs, tests/parts.rs, tests/legacy_markers.rs; overlap with open PRs: none
+Target:      sprint/groups-and-layers
+Base:        <origin/sprint/groups-and-layers SHA>
+Scope:       Add PartDef.children, transform composition, MAX_GROUP_DEPTH=64 + cycle guard, recursive expand::for_cutting/for_display, ids::normalize, shapes::repair_refs, journal memory accounting, format 4 written only with nested groups, and compat(L-PROJ-05) migration in persistence::compat + docs/legacy.md. No GUI changes.
+Owns:        src/model.rs, src/model/native.rs, src/ids.rs, src/parts.rs, src/expand.rs, src/shapes/ops.rs, src/persistence/mod.rs, src/persistence/compat.rs, src/history/journal/memory.rs, docs/legacy.md, tests/arch_persistence.rs, tests/parts.rs, tests/legacy_markers.rs; overlap with open PRs: none
 Depends on:  GL1
 Plan:        docs/plans/groups-and-layers.md#gl3-nested-group-model-recursive-expansion-and-import-migration
-Acceptance:  Recursive expansion tests (3+ levels, composed rotation + double-mirror winding, skipped/hidden propagation, nested manual tabs, per-layer ops inside nested groups), cycle/depth hostile-input tests, compat(L-PROJ-05) load/save round-trip and v=3 refusal tests, legacy_markers::, arch_ids::, arch_persistence::, arch_history::, independence::; golden drift: none
+Acceptance:  Recursive expansion tests (3+ levels, composed rotation + double-mirror winding, skipped/hidden propagation, nested manual tabs, per-layer ops inside nested groups), cycle/depth hostile-input tests, native curves kept through nested placements, compat(L-PROJ-05) load/save round-trip, programs of every fixture with ug groups byte-identical before and after migration, format tests (4 only with children, 2 and 3 otherwise, children below 4 refused, version above 4 refused), legacy_markers::, arch_ids::, arch_persistence::, arch_history::, independence::; golden drift: none
 Verify:      shared contract
 Evidence:    <to be filled on completion>
 ```
 
-### GL4: Unified Group commands, recursive picking and layer-wide selection
+### GL4a: Unified Group commands, recursive picking and layer-wide selection
 
 Implement unified nested-group commands, independent `Ctrl+D` vs. linked duplicate, unlinked group resizing, reparenting, `fit_to_stock`, recursive picking/boxing, layer-wide selection across nested groups, and vector import as a named cross-layer group.
 
 ```text
-Base:        <origin/main SHA>
-Scope:       Core commands and queries for unified nested groups (group, ungroup, duplicate_independent, duplicate_linked, unlink, add_to_group, remove_from_group, resize_unlinked, fit_to_stock), recursive picking/bbox/box-select, objects::select_layer returning loose + nested PartShape ids, and vector import creating a named cross-layer group. No GUI changes beyond compile fixes if signatures change.
-Owns:        src/commands/parts.rs, src/commands/drawing.rs, src/commands/modify.rs, src/commands/panel.rs, src/parts.rs, src/selection.rs, src/objects.rs, src/why.rs, src/document/mod.rs; overlap with open PRs: none
+Target:      sprint/groups-and-layers
+Base:        <origin/sprint/groups-and-layers SHA>
+Scope:       Core commands and queries for unified nested groups (group, ungroup, duplicate_independent, duplicate_linked, unlink, add_to_group, remove_from_group, resize_unlinked, fit_to_stock), recursive picking/bbox/box-select, objects::select_layer returning loose + nested PartShape ids, vector import (SVG, DXF, PDF) creating a named cross-layer group, and features kept with their sources (G13). No GUI changes beyond compile fixes if signatures change.
+Owns:        src/commands/parts.rs, src/commands/drawing.rs, src/commands/modify.rs, src/commands/panel.rs, src/commands/generate.rs, src/shapes/linked.rs, src/parts.rs, src/selection.rs, src/objects.rs, src/why.rs, src/document/mod.rs; overlap with open PRs: none
 Depends on:  GL3
-Plan:        docs/plans/groups-and-layers.md#gl4-unified-group-commands-recursive-picking-and-layer-wide-selection
-Acceptance:  Core tests for multi-level Ctrl+G/Ctrl+Shift+G (cross-layer, preserving layers/ops/tabs), independent vs linked duplicate + unlink, reparenting + cycle refusal, unlinked resize vs linked rigid guard, recursive pick/box-select, select_layer selecting loose + nested shapes and assigning operations consistently, SVG/DXF import creating a named cross-layer group; golden drift: none
+Plan:        docs/plans/groups-and-layers.md#gl4a-unified-group-commands-recursive-picking-and-layer-wide-selection
+Acceptance:  Core tests for multi-level Ctrl+G/Ctrl+Shift+G (cross-layer, preserving layers/ops/tabs, program unchanged), independent vs linked duplicate + unlink, reparenting + cycle refusal, unlinked resize vs linked rigid guard (native curves kept, linked descendant refused), features grouped with their sources and refused without them, feature refresh inside a group, recursive pick/box-select, select_layer selecting loose + nested shapes and assigning operations consistently, SVG/DXF/PDF import creating a named cross-layer group; golden drift: none
+Verify:      shared contract
+Evidence:    <to be filled on completion>
+```
+
+### GL4b: Design tools on grouped shapes
+
+Let the shape tools and the import offers work on unlinked groups in place, through one adapter in core.
+
+```text
+Target:      sprint/groups-and-layers
+Base:        <origin/sprint/groups-and-layers SHA>
+Scope:       One core adapter that lifts the shapes of unlinked groups to world coordinates, runs the existing tool or command and lowers the result into the right group; used by the shape tools in src/tools/, Trim and Clean up, the curve commands and the import offers. No change to what a tool computes.
+Owns:        a new module beside src/parts.rs, src/tools/, src/commands/tools.rs, src/commands/trim.rs, src/commands/linked.rs, src/commands/curves.rs, src/commands/fit_joints.rs, src/generators/fit_joints.rs, src/why.rs, gui/src/toolhost.rs, gui/src/app/import.rs; overlap with open PRs: none
+Depends on:  GL4a
+Plan:        docs/plans/groups-and-layers.md#gl4b-design-tools-on-grouped-shapes
+Acceptance:  For every shape tool: the result on a grouped shape equals the result on the same loose shape (rotated, mirrored and nested groups within the 0.001 mm grid, unrotated ones exact) and stays in the group; untouched members bit-identical; mixed group + loose and cross-group selections land in the common parent; linked group refused with its reason; native curves stay native where the tool keeps them; one undo step; Clean up and Fit joints offers work right after an import; golden drift: none
 Verify:      shared contract
 Evidence:    <to be filled on completion>
 ```
@@ -218,12 +265,13 @@ Evidence:    <to be filled on completion>
 Wire the unified Group shortcuts and actions in the GUI, upgrade the Part editor into a recursive breadcrumb stack, enable resize handles for unlinked groups, and delete `groupask.rs` plus vector/text cards from `imports.rs`.
 
 ```text
-Base:        <origin/main SHA>
+Target:      sprint/groups-and-layers
+Base:        <origin/sprint/groups-and-layers SHA>
 Scope:       Wire Ctrl+G (Group), Ctrl+Shift+G (Ungroup), Ctrl+D (Duplicate independent), Ctrl+Shift+D (Duplicate linked), Ctrl+Shift+U (Unlink), FitToStock in ACTIONS and menus; remove ActionId::MakePart and gui/src/groupask.rs; upgrade part_edit.rs to a recursive stack with breadcrumb and live ghosts; enable resize handles on unlinked groups; remove vector/text cards from imports.rs while keeping Backdrop and 3D model controls.
-Owns:        gui/src/app/actions.rs, gui/src/app/part_edit.rs, gui/src/app/edit.rs, gui/src/app/import.rs, gui/src/groupask.rs, gui/src/panels/menu.rs, gui/src/panels/project/imports.rs, gui/src/panels/project/mod.rs, gui/src/canvas/tools/select.rs, gui/src/canvas/handles.rs, gui/src/main.rs; overlap with open PRs: #224 (serialized after #224 merges)
-Depends on:  GL4, #224
+Owns:        gui/src/app/actions.rs, gui/src/app/part_edit.rs, gui/src/app/edit.rs, gui/src/app/import.rs, gui/src/groupask.rs, gui/src/panels/menu.rs, gui/src/panels/project/imports.rs, gui/src/panels/project/mod.rs, gui/src/canvas/tools/select.rs, gui/src/canvas/handles.rs, gui/src/canvas/palette.rs, gui/src/app/chrome.rs, gui/src/text.rs, gui/src/main.rs; overlap with open PRs: none
+Depends on:  GL4b
 Plan:        docs/plans/groups-and-layers.md#gl5-unified-group-ui-recursive-group-editor-and-import-bucket-removal
-Acceptance:  GUI tests for cross-layer Ctrl+G without modal, 2-level nested double-click edit + Esc breadcrumb unwind, Ctrl+D independent vs Ctrl+Shift+D linked + Ctrl+Shift+U unlink, SVG/DXF import landing as a selectable named group with no Imported vector card, FitToStock on any selection; screenshots via scripts/shot.sh; golden drift: none
+Acceptance:  GUI tests for cross-layer Ctrl+G without modal, 2-level nested double-click edit + Esc breadcrumb unwind, Ctrl+D independent vs Ctrl+Shift+D linked + Ctrl+Shift+U unlink, SVG/DXF/PDF import landing as a selectable named group with no Imported vector card, FitToStock on any selection; screenshots via scripts/shot.sh; golden drift: none
 Verify:      integration
 Evidence:    <to be filled on completion>
 ```
@@ -233,9 +281,10 @@ Evidence:    <to be filled on completion>
 Split the left navigator into independent **Layers** (left-click selects every visible shape on that layer, loose or nested) and **Objects** (hierarchical Group tree with link badges, layer colour dots, and drag-and-drop reparenting), retire the *Mixed layers* bucket and separate *Parts* section, and update docs and translations.
 
 ```text
-Base:        <origin/main SHA>
+Target:      sprint/groups-and-layers
+Base:        <origin/sprint/groups-and-layers SHA>
 Scope:       Replace layer-nested Objects tree with orthogonal Layers section (left-click selects all visible shapes on layer; pen icon sets active layer; operation badges + quick add) and hierarchical Objects tree (nested groups, link count badges, per-shape layer dots, drag reparenting into/out of groups and onto layers); remove Mixed layers bucket and separate Parts section; update docs, tour, walkthrough, locales and scenes.
-Owns:        gui/src/objlist.rs, gui/src/panels/project/navigator.rs, gui/src/layers.rs, gui/src/scenes.rs, gui/src/tour.rs, gui/src/walkthrough.rs, docs/architecture/document.md, docs/features/interface.md, docs/features/text-and-import.md, locales/; overlap with open PRs: #224 (serialized after #224 merges)
+Owns:        gui/src/objlist.rs, gui/src/panels/project/navigator.rs, gui/src/layers.rs, gui/src/scenes.rs, gui/src/tour.rs, gui/src/walkthrough.rs, docs/architecture/document.md, docs/features/interface.md, docs/features/text-and-import.md, locales/; overlap with open PRs: none
 Depends on:  GL5
 Plan:        docs/plans/groups-and-layers.md#gl6-split-layers-and-objects-hierarchy-tree-and-documentation
 Acceptance:  GUI tests for click-layer selecting loose + nested shapes and assigning an operation, nested tree expand/collapse/search, drag-drop into/out of group and onto layer, link badge rendering, walkthrough::, lints::; light/dark screenshots via scripts/shot.sh; check-docs.py and check-sizes.py clean; golden drift: none

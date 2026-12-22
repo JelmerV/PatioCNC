@@ -40,8 +40,11 @@ impl App {
             return;
         };
         let feature = if fillet {
-            let corners = (self.canvas.node_edit.is_some() && !self.canvas.node_sel.is_empty())
-                .then(|| self.canvas.node_sel.clone());
+            // a curve's picked nodes are not points of its outline: every corner then
+            let corners = (self.canvas.node_edit.is_some()
+                && self.edited_curve().is_none()
+                && !self.canvas.node_sel.is_empty())
+            .then(|| self.canvas.node_sel.clone());
             let point_count = corners.as_ref().and_then(|_| {
                 self.doc
                     .data()
@@ -113,7 +116,7 @@ impl App {
         let picked = app
             .canvas
             .node_edit
-            .filter(|_| !app.canvas.node_sel.is_empty())
+            .filter(|_| !app.canvas.node_sel.is_empty() && app.edited_curve().is_none())
             .and_then(|id| {
                 app.doc
                     .data()

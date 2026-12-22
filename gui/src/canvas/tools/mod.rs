@@ -17,9 +17,11 @@ use eframe::egui::{self, Color32, Key, PointerButton, Response};
 use patiocnc_core::i18n::n_;
 use patiocnc_core::workflow::CanvasPolicy;
 
+mod curve_nodes;
 mod line;
 mod measure;
 mod node;
+mod path;
 mod select;
 mod shape;
 mod tabs;
@@ -75,6 +77,8 @@ pub(crate) enum CanvasKey {
     Enter,
     /// The C key without Ctrl (Cmd) or Alt.
     C,
+    /// The O key without Ctrl (Cmd) or Alt: the Path tool's arc for the next segment (A is Arrange's).
+    O,
     /// A tool's own key (its action's plain shortcut), without Ctrl (Cmd) or Alt. The action list takes these first, except
     /// while a session runs.
     Tool(Mode),
@@ -107,6 +111,9 @@ pub(super) fn keys(ctx: &egui::Context) -> Vec<CanvasKey> {
         }
         if free && i.key_pressed(Key::C) {
             out.push(CanvasKey::C);
+        }
+        if free && i.key_pressed(Key::O) {
+            out.push(CanvasKey::O);
         }
         for t in TOOLS {
             if free && tool_key(t).is_some_and(|k| i.key_pressed(k)) {
@@ -205,7 +212,7 @@ pub(crate) struct CanvasTool {
     /// Picking the tool empties the selection, so nothing stays selected behind what it makes.
     pub clears_selection: bool,
     /// A right-click on the drawing is Esc while the tool is active. `false` for a tool that gives the right-click a meaning of
-    /// its own and answers [`CanvasEvent::SecondaryClick`] itself (Line: it ends or drops the line).
+    /// its own and answers [`CanvasEvent::SecondaryClick`] itself (Line and Path: it ends or drops the line or path).
     pub right_click_is_esc: bool,
     pub hooks: Hooks,
 }
@@ -254,6 +261,18 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         clears_selection: true,
         right_click_is_esc: false,
         hooks: line::HOOKS,
+    },
+    CanvasTool {
+        id: "path",
+        mode: Mode::Path,
+        icon: Icon::Path,
+        tip: n_("Path / curve (B): click for corners, drag for curves"),
+        group: 1,
+        action: ActionId::ToolPath,
+        allowed: drawing,
+        clears_selection: true,
+        right_click_is_esc: false,
+        hooks: path::HOOKS,
     },
     CanvasTool {
         id: "rect",
@@ -331,7 +350,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
         id: "trim",
         mode: Mode::Trim,
         icon: Icon::Trim,
-        tip: n_("Trim and extend (X): click the part of a line to remove, or switch to Extend to run a line out to the next shape"),
+        tip: n_("Trim and extend (X): click the part of a line to remove, or switch to Extend to run a line out to the next shape. The pieces of a trimmed curve are polylines; an extended curve stays a curve"),
         group: 1,
         action: ActionId::ToolTrim,
         allowed: drawing,

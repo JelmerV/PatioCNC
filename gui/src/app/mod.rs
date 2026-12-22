@@ -4,6 +4,7 @@ use patiocnc_core::ids::ObjectId;
 use patiocnc_core::shapes;
 use patiocnc_core::{Output, ProjectData, Units};
 pub mod actions;
+mod curve_edit;
 pub mod doc_memos;
 pub use doc_memos::DocMemos;
 pub use patiocnc_core::document::{Changed, Document};
@@ -15,7 +16,7 @@ mod tile_fill;
 pub mod tool_windows;
 pub use tool_windows::ToolWindows;
 pub mod canvas_state;
-pub use canvas_state::{CanvasState, Overlays, TabRef};
+pub use canvas_state::{CanvasState, Overlays, PenDrag, TabRef};
 pub mod chrome;
 pub use chrome::Chrome;
 mod edit;
@@ -31,6 +32,7 @@ pub enum Mode {
     Select,
     Node,
     Line,
+    Path,
     Rect,
     Ellipse,
     Polygon,
@@ -111,6 +113,24 @@ pub enum NodeDrag {
     },
     Box {
         start: [f64; 2],
+    },
+    /// Moving the selected nodes of a curve: `base` is where the grabbed node was, `from` the contour when the drag began
+    /// (each frame is made from it, so the preview is the contour that commits).
+    Curve {
+        start: [f64; 2],
+        base: [f64; 2],
+        from: patiocnc_core::curve::Contour,
+    },
+    /// Moving handle `h` of cubic segment `seg` of a curve: `base` is where the handle was, `from` the contour when the drag
+    /// began.
+    CurveHandle {
+        start: [f64; 2],
+        base: [f64; 2],
+        seg: usize,
+        h: patiocnc_core::curve::Handle,
+        from: patiocnc_core::curve::Contour,
+        /// The node was released by Make corner: this handle moves alone.
+        alone: bool,
     },
 }
 

@@ -90,7 +90,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     id: ID,
     name: n_("Combine shapes…"),
     title: n_("Combine shapes"),
-    help: n_("The result takes the operation of the base shape. Open shapes are skipped."),
+    help: n_("The result takes the operation of the base shape. Open shapes are skipped. The result is a polyline, also where curved shapes go in."),
     needs: n_("Select two or more closed outlines"),
     palette: "boolean union subtract intersect",
     order: 10,

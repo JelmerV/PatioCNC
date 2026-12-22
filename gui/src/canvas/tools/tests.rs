@@ -13,6 +13,7 @@ fn all_modes() -> Vec<Mode> {
         Mode::Select,
         Mode::Node,
         Mode::Line,
+        Mode::Path,
         Mode::Rect,
         Mode::Ellipse,
         Mode::Polygon,
@@ -26,6 +27,7 @@ fn all_modes() -> Vec<Mode> {
             Mode::Select
             | Mode::Node
             | Mode::Line
+            | Mode::Path
             | Mode::Rect
             | Mode::Ellipse
             | Mode::Polygon
@@ -82,6 +84,7 @@ fn the_steps_allow_the_tools_they_allowed_before() {
 fn picking_a_placing_tool_clears_the_selection() {
     let clearing = [
         Mode::Line,
+        Mode::Path,
         Mode::Rect,
         Mode::Ellipse,
         Mode::Polygon,
@@ -100,7 +103,7 @@ fn picking_a_placing_tool_clears_the_selection() {
     }
 }
 
-/// A right-click is Esc in every tool but Line, which ends or drops the line with it.
+/// A right-click is Esc in every tool but Line and Path, which end or drop the line or path with it.
 #[test]
 fn a_right_click_is_esc_except_where_the_tool_uses_it() {
     let own: Vec<_> = TOOLS
@@ -108,7 +111,7 @@ fn a_right_click_is_esc_except_where_the_tool_uses_it() {
         .filter(|t| !t.right_click_is_esc)
         .map(|t| t.id)
         .collect();
-    assert_eq!(own, ["line"]);
+    assert_eq!(own, ["line", "path"]);
 
     // Measure: Esc drops the measured points, and the tool stays
     let mut r = Rig::new();
@@ -978,3 +981,9 @@ fn double_clicking_placed_text_in_operations_enters_design_without_rotate_handle
     assert!(!r.app.canvas.rotate_mode);
     assert_eq!(r.app.tools.text.edit_req, group);
 }
+
+mod circle;
+mod corners;
+mod nodes;
+mod path;
+mod path_arcs;

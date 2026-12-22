@@ -400,6 +400,10 @@ note_codes! {
     SafeZBeyondTravel => "machine.safe-z-beyond-travel", Machine;
     /// The safe Z is below the stock top.
     SafeZBelowStock => "stock.safe-z-below-top", Stock;
+    /// Job accuracy out of range.
+    JobAccuracy => "general.job-accuracy", General;
+    /// A curve too coarse or fine for it.
+    CurveAccuracy => "geometry.curve-accuracy", Geometry;
 
     /// A fault in the generator (an `internal:` message): report it with the project.
     Internal => "internal.fault", Internal;

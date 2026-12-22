@@ -734,3 +734,32 @@ fn tab_from_the_canvas_reveals_the_navigator_and_escape_restores_the_drawing() {
         assert_eq!(rig.visible(), (false, false));
     }
 }
+
+#[test]
+fn hiding_the_layer_picker_owner_releases_escape_and_tab() {
+    let mut rig = Rig::new(1354., 1.);
+    rig.app.ui.step = Step::Design;
+    let first = rig.app.doc.data().loops[0].id;
+    rig.app.doc.set_selection([first].into_iter().collect());
+    rig.settle();
+    let swatch = egui::pos2(40., rig.label("Layer 1").unwrap().y);
+    rig.click(swatch);
+    assert!(crate::widgets::any_popup_open(&rig.ctx));
+    rig.escape();
+    assert!(rig.app.doc.selection().contains(&first));
+    rig.click(swatch);
+    assert!(crate::widgets::any_popup_open(&rig.ctx));
+    rig.click(rig.header().left.unwrap().center());
+    assert!(!crate::widgets::any_popup_open(&rig.ctx));
+    rig.escape();
+    assert!(rig.app.doc.selection().is_empty());
+    rig.frame(vec![egui::Event::Key {
+        key: egui::Key::Tab,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    rig.settle();
+    assert!(rig.visible().0);
+}

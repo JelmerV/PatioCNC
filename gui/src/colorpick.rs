@@ -96,39 +96,12 @@ pub fn button(
     tip: &str,
 ) -> Response {
     let id = ui.scope_id().with(("colorpick", salt));
-    let mut r = ui.add(
+    let r = ui.add(
         egui::Button::new("")
             .fill(col32(*rgb))
             .min_size(Vec2::new(36.0, ui.spacing().interact_size.y)),
     );
-    if r.clicked() {
-        crate::widgets::app_popup_toggle(ui.ctx(), id);
-    }
-    if !crate::widgets::app_popup_is_open(ui.ctx(), id) {
-        r = r.on_hover_text(tip);
-    }
-    let mut changed = false;
-    if crate::widgets::app_popup_is_open(ui.ctx(), id) {
-        let area = egui::Area::new(id)
-            .order(egui::Order::Foreground)
-            .fixed_pos(r.rect.left_bottom() + Vec2::new(0.0, 4.0))
-            .constrain(true)
-            .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_width(196.0);
-                    changed = panel(ui, id, rgb);
-                });
-            });
-        if ui.input(|i| i.key_pressed(egui::Key::Escape))
-            || (area.response.clicked_elsewhere() && !r.clicked())
-        {
-            crate::widgets::app_popup_close(ui.ctx());
-        }
-    }
-    if changed {
-        r.mark_changed();
-    }
-    r
+    picker(r, id, rgb, tip)
 }
 
 /// Compact colour dot swatch for layer rows in the Objects tree, opening the same colour picker.
@@ -139,7 +112,7 @@ pub fn swatch(
     tip: &str,
 ) -> Response {
     let id = ui.scope_id().with(("colorpick", salt));
-    let (rect, mut r) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+    let (rect, r) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
     let dot = Rect::from_center_size(rect.center(), Vec2::splat(11.0));
     let fill = col32(*rgb);
     let border = if r.hovered() {
@@ -154,34 +127,28 @@ pub fn swatch(
         border,
         egui::StrokeKind::Middle,
     );
-    if r.clicked() {
-        crate::widgets::app_popup_toggle(ui.ctx(), id);
-    }
-    if !crate::widgets::app_popup_is_open(ui.ctx(), id) {
-        r = r.on_hover_text(tip);
-    }
-    let mut changed = false;
-    if crate::widgets::app_popup_is_open(ui.ctx(), id) {
-        let area = egui::Area::new(id)
-            .order(egui::Order::Foreground)
-            .fixed_pos(r.rect.left_bottom() + Vec2::new(0.0, 4.0))
-            .constrain(true)
-            .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_width(196.0);
-                    changed = panel(ui, id, rgb);
-                });
-            });
-        if ui.input(|i| i.key_pressed(egui::Key::Escape))
-            || (area.response.clicked_elsewhere() && !r.clicked())
-        {
-            crate::widgets::app_popup_close(ui.ctx());
+    picker(r, id, rgb, tip)
+}
+
+// Use egui's popup lifetime so a swatch that stops being drawn (e.g. a
+// hidden panel) cannot continue to claim Escape or Tab.
+fn picker(mut r: Response, id: Id, rgb: &mut [u8; 3], tip: &str) -> Response {
+    let shown = egui::Popup::from_toggle_button_response(&r)
+        .id(id)
+        .gap(4.)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(196.);
+            panel(ui, id, rgb)
+        });
+    if let Some(result) = shown {
+        if result.inner {
+            r.mark_changed();
         }
+        r
+    } else {
+        r.on_hover_text(tip)
     }
-    if changed {
-        r.mark_changed();
-    }
-    r
 }
 
 fn swatches(ui: &mut Ui, list: &[[u8; 3]], rgb: &mut [u8; 3], removable: bool) -> bool {

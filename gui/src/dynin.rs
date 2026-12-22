@@ -5,7 +5,6 @@
 use crate::app::{App, Mode};
 use eframe::egui::{self, Key, Modifiers, Vec2};
 use patiocnc_core::curve::pen;
-use patiocnc_core::curve::LowerLimits;
 use patiocnc_core::i18n::tr;
 use patiocnc_core::shapes;
 
@@ -191,16 +190,7 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
         Out::Point(p) if app.canvas.mode == Mode::Path => {
             let live = app.canvas.pen.next_node(p);
             let c = pen::with_live(&app.canvas.pen.nodes, Some(live)).ok()?;
-            let l = c
-                .lower(
-                    0.01,
-                    LowerLimits {
-                        max_points: 200_000,
-                    },
-                    &|| false,
-                )
-                .ok()?;
-            Some(vec![l.pts])
+            Some(vec![crate::canvas::on_screen(&c, app.canvas.scale)])
         }
         Out::Point(p) => {
             let mut v: Vec<[f64; 2]> = app.canvas.poly.clone();

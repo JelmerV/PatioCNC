@@ -16,6 +16,7 @@ use crate::canvas::snap::{self, resolve_directional, resolve_point};
 use eframe::egui::{self, Rect, Stroke, Vec2};
 use patiocnc_core::curve::{Contour, Handle, Pt, Seg};
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 /// A handle of the curve being edited that can be dragged: its segment, which end, where it is and the node it hangs from.
 struct Grip {
@@ -53,6 +54,68 @@ fn grips(c: &Contour, sel: &BTreeSet<usize>) -> Vec<Grip> {
         })
         .flatten()
         .collect()
+}
+
+/// What the marks and the pointer's shape read of the curve in a frame.
+pub(crate) struct Marks {
+    nodes: Vec<Pt>,
+    grips: Vec<Grip>,
+    /// The node under the pointer; else the handle there (an index in `grips`); else where a click would add a node.
+    node: Option<usize>,
+    grip: Option<usize>,
+    split: Option<Pt>,
+}
+
+/// What [`Marks`] are made from.
+#[derive(PartialEq)]
+pub(crate) struct MarksKey {
+    curve: Contour,
+    picked: BTreeSet<usize>,
+    hover: Option<Pt>,
+    tol: f64,
+    scale: f32,
+}
+
+/// The marks of this frame: worked out once and shared by [`cursor`] and [`paint`], and kept while the curve, the picked
+/// nodes, the pointer and the zoom stay as they are.
+fn marks(app: &App, f: &ToolFrame, c: &Contour) -> Rc<Marks> {
+    let mut memo = app.canvas.curve_marks.borrow_mut();
+    let sel = &app.canvas.node_sel;
+    let same = |k: &MarksKey| {
+        k.hover == f.hover
+            && k.tol == f.tol
+            && k.scale == app.canvas.scale
+            && k.picked == *sel
+            && k.curve == *c
+    };
+    if let Some((_, m)) = memo.as_ref().filter(|(k, _)| same(k)) {
+        return m.clone();
+    }
+    let (nodes, grips) = (nodes(c), grips(c, sel));
+    let node = f.hover.and_then(|w| node_at(app, &nodes, w));
+    let grip = (f.hover.filter(|_| node.is_none())).and_then(|w| {
+        let g = grip_at(app, &grips, w)?;
+        grips.iter().position(|x| std::ptr::eq(x, g))
+    });
+    let split = (f.hover.filter(|_| node.is_none() && grip.is_none()))
+        .and_then(|w| split_at(c, w, f.tol))
+        .map(|(_, _, q)| q);
+    let m = Rc::new(Marks {
+        nodes,
+        grips,
+        node,
+        grip,
+        split,
+    });
+    let key = MarksKey {
+        curve: c.clone(),
+        picked: sel.clone(),
+        hover: f.hover,
+        tol: f.tol,
+        scale: app.canvas.scale,
+    };
+    *memo = Some((key, m.clone()));
+    m
 }
 
 /// The handle under the pointer, if any (7 px reach; a node there is taken first by the caller).
@@ -276,13 +339,12 @@ pub(super) fn cursor(app: &App, f: &ToolFrame, c: &Contour) -> Option<egui::Curs
         }
         NodeDrag::Box { .. } | NodeDrag::Move { .. } => None,
         NodeDrag::None => {
-            let w = f.hover?;
-            if node_at(app, &nodes(c), w).is_some()
-                || grip_at(app, &grips(c, &app.canvas.node_sel), w).is_some()
-            {
+            f.hover?;
+            let m = marks(app, f, c);
+            if m.node.is_some() || m.grip.is_some() {
                 return Some(egui::CursorIcon::Grab);
             }
-            split_at(c, w, f.tol).map(|_| egui::CursorIcon::Crosshair)
+            m.split.map(|_| egui::CursorIcon::Crosshair)
         }
     }
 }
@@ -293,8 +355,7 @@ pub(super) fn paint(app: &App, painter: &egui::Painter, f: &ToolFrame, c: &Conto
     let th = app.ui.theme;
     let (accent, ground) = (th.accent(), th.view());
     let to_s = |p: Pt| f.view.w2s(p);
-    let pts = nodes(c);
-    let hov = f.hover.and_then(|w| node_at(app, &pts, w));
+    let m = marks(app, f, c);
     if let NodeDrag::Box { start } = &app.canvas.node_drag {
         if let Some(cur) = f.pointer {
             let r = Rect::from_two_pos(to_s(*start), to_s(cur));
@@ -307,26 +368,17 @@ pub(super) fn paint(app: &App, painter: &egui::Painter, f: &ToolFrame, c: &Conto
             );
         }
     }
-    let grips = grips(c, &app.canvas.node_sel);
-    let hot_grip = f
-        .hover
-        .and_then(|w| grip_at(app, &grips, w))
-        .map(|g| (g.seg, g.h));
     let thin = Stroke::new(1.0_f32, accent.gamma_multiply(0.8));
-    for g in &grips {
+    for g in &m.grips {
         painter.line_segment([to_s(g.node), to_s(g.at)], thin);
     }
-    for g in &grips {
-        let r = if hot_grip == Some((g.seg, g.h)) {
-            4.5
-        } else {
-            3.5
-        };
+    for (i, g) in m.grips.iter().enumerate() {
+        let r = if m.grip == Some(i) { 4.5 } else { 3.5 };
         painter.circle(to_s(g.at), r, ground, Stroke::new(1.5_f32, accent));
     }
     // where a click would add a node
-    if hov.is_none() && hot_grip.is_none() && matches!(app.canvas.node_drag, NodeDrag::None) {
-        if let Some((_, _, q)) = f.hover.and_then(|w| split_at(c, w, f.tol)) {
+    if matches!(app.canvas.node_drag, NodeDrag::None) {
+        if let Some(q) = m.split {
             painter.circle(
                 to_s(q),
                 4.5,
@@ -335,9 +387,9 @@ pub(super) fn paint(app: &App, painter: &egui::Painter, f: &ToolFrame, c: &Conto
             );
         }
     }
-    for (k, p) in pts.iter().enumerate() {
+    for (k, p) in m.nodes.iter().enumerate() {
         let s = to_s(*p);
-        let (sel, hot) = (app.canvas.node_sel.contains(&k), hov == Some(k));
+        let (sel, hot) = (app.canvas.node_sel.contains(&k), m.node == Some(k));
         let fill = if sel { accent } else { ground };
         let stroke = Stroke::new(1.5_f32, accent);
         let size = if hot { 9.0 } else { 7.0 };

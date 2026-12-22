@@ -714,23 +714,38 @@ impl App {
     /// The object snap point near `p`, if object snap is on and one is close. Hidden shapes and the shapes being moved or edited
     /// (`snap.skip`) are left out; the shapes of visible placed Parts (`snap.extra`) count like any other.
     pub fn object_snap(&self, p: [f64; 2]) -> Option<crate::osnap::Hit> {
-        if !self.canvas.snap.osnap_on {
-            return None;
+        self.object_snaps(&[p]).pop().flatten()
+    }
+
+    /// [`App::object_snap`] for each of several points near each other (the key points of a moved box): the shapes that can
+    /// have a snap point near any of them are looked up once.
+    pub fn object_snaps(&self, ps: &[[f64; 2]]) -> Vec<Option<crate::osnap::Hit>> {
+        let snap = &self.canvas.snap;
+        if !snap.osnap_on {
+            return vec![None; ps.len()];
         }
         let d = self.doc.data();
-        let st = &d.stock;
-        let own = d
-            .loops
-            .iter()
-            .enumerate()
-            .filter(|(i, l)| !self.canvas.snap.skip.contains(i) && !d.shape_hidden(l))
+        let own = (d.loops.iter().enumerate())
+            .filter(|(i, l)| !snap.skip.contains(i) && !d.shape_hidden(l))
             .map(|(_, l)| l);
-        crate::osnap::find_in(
-            own.chain(self.canvas.snap.extra.iter()),
-            (st.w, st.h),
-            p,
-            self.canvas.snap.tol_mm,
-        )
+        let around = ps
+            .iter()
+            .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
+                [
+                    b[0].min(p[0]),
+                    b[1].min(p[1]),
+                    b[2].max(p[0]),
+                    b[3].max(p[1]),
+                ]
+            });
+        let near: Vec<&patiocnc_core::model::LoopData> = own
+            .chain(snap.extra.iter())
+            .filter(|l| crate::osnap::reaches(l, around, snap.tol_mm))
+            .collect();
+        let stock = (d.stock.w, d.stock.h);
+        ps.iter()
+            .map(|&p| crate::osnap::find_in(near.iter().copied(), stock, p, snap.tol_mm))
+            .collect()
     }
 
     /// The shapes of the visible placed Parts in the drawing's coordinates, leaving out the instances in `skip` (being moved).

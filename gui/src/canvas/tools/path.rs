@@ -16,7 +16,7 @@ use super::{CanvasEvent, CanvasKey, Hooks, Preview, ToolFrame};
 use crate::app::{App, PenDrag, View};
 use crate::canvas::draw::point_after;
 use crate::canvas::snap::{resolve_directional, resolve_point, Keys, Resolved};
-use eframe::egui::{self, Color32, Pos2, Stroke};
+use eframe::egui::{self, Color32, Stroke};
 use patiocnc_core::curve::pen::{self, Node};
 use patiocnc_core::curve::{Contour, LowerLimits, Pt};
 use patiocnc_core::i18n::tr;
@@ -201,9 +201,10 @@ pub(crate) fn preview_contour(
     }
 }
 
-/// The contour on the screen, within a quarter pixel.
-fn on_screen(c: &Contour, view: &View) -> Vec<Pos2> {
-    let tol = (0.25 / view.scale as f64).max(1e-4);
+/// The points of a previewed contour (mm; closed: the first again at the end), within a quarter pixel at `scale` (pixels per
+/// mm): a preview needs no more, whatever the zoom.
+pub(crate) fn on_screen(c: &Contour, scale: f32) -> Vec<Pt> {
+    let tol = (0.25 / scale as f64).max(1e-4);
     let Ok(l) = c.lower(
         tol,
         LowerLimits {
@@ -213,7 +214,7 @@ fn on_screen(c: &Contour, view: &View) -> Vec<Pos2> {
     ) else {
         return Vec::new();
     };
-    let mut pts: Vec<Pos2> = l.pts.iter().map(|&q| view.w2s(q)).collect();
+    let mut pts = l.pts;
     if l.closed {
         if let Some(&first) = pts.first() {
             pts.push(first);
@@ -249,8 +250,9 @@ fn preview(
     }
     let c = preview_contour(app, f.view, f.hover, f.keys);
     if let Some(c) = &c {
+        let pts = on_screen(c, f.view.scale);
         painter.add(egui::Shape::line(
-            on_screen(c, f.view),
+            pts.iter().map(|&q| f.view.w2s(q)).collect(),
             Stroke::new(2.0_f32, p.colour),
         ));
     }

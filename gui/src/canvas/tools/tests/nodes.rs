@@ -497,3 +497,30 @@ fn a_tool_key_during_a_drag_drops_the_drag() {
     r.app.doc.end_continuous();
     assert_eq!((r.contour(id), r.steps()), (mixed(), steps));
 }
+
+/// The marks are worked out once while nothing changes, by the pointer's shape and the painting alike, and anew when the
+/// pointer, the picked nodes or the curve do.
+#[test]
+fn the_marks_are_worked_out_once_until_something_changes() {
+    let (mut r, id) = Rig::curve(mixed());
+    let now = |r: &Rig| {
+        let m = r.app.canvas.curve_marks.borrow();
+        m.as_ref().map(|(_, m)| m.clone()).expect("painted")
+    };
+    r.frame(vec![Event::PointerMoved(at(50.0, 20.0))]);
+    r.frame(vec![]);
+    let first = now(&r);
+    r.frame(vec![]);
+    assert!(std::rc::Rc::ptr_eq(&first, &now(&r)), "kept");
+    r.frame(vec![Event::PointerMoved(at(60.0, 20.0))]);
+    r.frame(vec![]);
+    let moved = now(&r);
+    assert!(!std::rc::Rc::ptr_eq(&first, &moved), "the pointer moved");
+    r.app.canvas.node_sel = set(&[2]);
+    r.frame(vec![]);
+    let picked = now(&r);
+    assert!(!std::rc::Rc::ptr_eq(&moved, &picked), "a node picked");
+    assert!(r.app.set_curve(id, mixed().reversed().0, false));
+    r.frame(vec![]);
+    assert!(!std::rc::Rc::ptr_eq(&picked, &now(&r)), "the curve changed");
+}

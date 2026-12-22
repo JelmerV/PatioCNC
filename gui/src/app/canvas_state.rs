@@ -1,6 +1,7 @@
 //! 2D canvas state owned by `App.canvas`: camera, active mode/drag/node/tab editing, drawing tool options,
 //! snap/grid toggles, view overlays, and 2D preview textures.
 use crate::app::{Drag, Mode, NodeDrag};
+use crate::canvas::{CurveMarks, CurveMarksKey};
 use eframe::egui::Vec2;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
@@ -306,6 +307,8 @@ pub struct CanvasState {
     /// Shape whose points are being edited, the selected points, the running drag and the simplify settings.
     pub node_edit: Option<ObjectId>,
     pub node_sel: BTreeSet<usize>,
+    /// The marks of the curve being edited, worked out once a frame (`canvas::tools::curve_nodes`).
+    pub curve_marks: std::cell::RefCell<Option<(CurveMarksKey, std::rc::Rc<CurveMarks>)>>,
     /// The smooth nodes of the curve being edited that "Make corner" released: their next handle drag moves one handle
     /// alone. Session state, never saved: cleared when the session starts or ends, and a node leaves it once it is not
     /// smooth (native curves CV2d increment 4).
@@ -376,6 +379,7 @@ impl Default for CanvasState {
             tab_drag: None,
             node_edit: None,
             node_sel: BTreeSet::new(),
+            curve_marks: Default::default(),
             node_corners: BTreeSet::new(),
             node_drag: NodeDrag::None,
             node_tol: 0.05,

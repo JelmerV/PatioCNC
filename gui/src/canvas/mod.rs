@@ -37,6 +37,7 @@ use self::render::{sync_textures, RenderPrep};
 use self::rulers::*;
 use self::snap::*;
 use self::tabs::*;
+pub(crate) use self::tools::{on_screen, CurveMarks, CurveMarksKey};
 
 /// Whether Esc belongs to the drawing this frame: a session (tabs, points), an open tool window, a drag, rotate handles or a
 /// drawing tool. Those answer Esc before a docked inspector override is dismissed (a floating panel still closes first).

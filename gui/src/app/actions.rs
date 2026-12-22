@@ -433,7 +433,7 @@ pub static ACTIONS: &[Action] = &[
     // File
     act!(New, n_("New project"), File, Any, keys: [cmd(Key::N)], palette: Some("file blank"), why: ok, run: |a, _| a.request(Request::New)),
     act!(Open, n_("Open project…"), File, Any, keys: [cmd(Key::O)], palette: Some("file load"), why: ok, run: |a, _| a.open_dialog()),
-    act!(ImportVectors, n_("Import vectors…"), File, Design, keys: [cmd(Key::I)], palette: Some("svg dxf file"), why: ok, run: |a, _| a.import_dialog()),
+    act!(ImportVectors, n_("Import vectors…"), File, Design, keys: [cmd(Key::I)], palette: Some("svg dxf pdf file"), why: ok, run: |a, _| a.import_dialog()),
     act!(ImportBitmap, n_("Import bitmap…"), File, Design, keys: [], palette: Some("picture photo image png jpg"), why: ok, run: |a, _| a.import_bitmap_dialog()),
     act!(ImportModel, n_("Import 3D model…"), File, Design, keys: [], palette: Some("stl relief mesh"), why: ok, run: |a, _| a.import_model_dialog()),
     act!(Save, n_("Save"), File, Any, keys: [cmd(Key::S)], palette: Some("file write project"), why: ok, run: |a, _| a.save()),

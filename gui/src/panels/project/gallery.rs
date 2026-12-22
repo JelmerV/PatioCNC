@@ -92,7 +92,9 @@ impl App {
                 egui::ScrollArea::vertical()
                     .max_height((ui.ctx().content_rect().height() - 230.).max(140.))
                     .show(ui, |ui| {
-                        crate::presetui::choices(ui, self, &needle, false);
+                        if let Some(choice) = crate::presetui::choices(ui, self, &needle, false) {
+                            self.preset_choice(ui.ctx(), choice);
+                        }
                         pick = self.gallery_items(ui, &needle);
                     });
                 if pick.is_some() {

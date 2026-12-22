@@ -290,7 +290,8 @@ fn calibration(ui: &mut egui::Ui, saved: &mut Option<f64>) {
     let mut measured = ui.data(|d| d.get_temp::<f64>(id)).unwrap_or(length as f64);
     ui.horizontal_wrapped(|ui| {
         ui.label(tr("Measured"));
-        crate::widgets::num(ui, [80., 24.], &mut measured, 0.1, 2000., 0.1, 1, " mm");
+        crate::widgets::num(ui, [80., 24.], &mut measured, 0.1, 2000., 0.1, 1, "");
+        ui.weak("mm");
         let corrected = corrected_dpi(dpi, length, measured);
         if ui
             .add_enabled(

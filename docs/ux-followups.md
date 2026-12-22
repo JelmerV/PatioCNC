@@ -8,7 +8,7 @@
 
 4. Drag a selected shape past the edges and centres of another. Object snapping aligns either axis; dashed guides and nearest non-overlapping gaps appear only during the move. Toggle View → Alignment guides and spacing, then undo the move.
 
-5. Drag an operation’s type icon to another row or a list edge. Check the insertion marker, edge scrolling, resulting execution order and scroll target. Undo once restores the whole order; Escape or dropping outside cancels. Repeat with Alt+Up/Down and the row menu.
+5. Drag an operation’s type icon to another row or a list edge. Check the insertion marker, edge scrolling, resulting execution order and scroll target. Undo once restores the whole order; Escape or dropping outside cancels. Release over Job setup and below the footer. Check that the order, undo history and saved state stay the same. Repeat with Alt+Up/Down and the row menu.
 
 6. Right-click an outline operation row → Save as preset, name it, then select geometry and apply it from Preset beside Add operation. Check links to older operations survive, cutter settings are preserved, and undo removes the added operation. Reopen the app to check presets persist; delete a preset using ×.
 
@@ -45,7 +45,11 @@
 ## Keyboard and selection regression
 
 1. In Operations with no focused field, press Tab. Check the focus outline on Job setup, including at 680 wide. At that width Escape must dismiss the panel first.
-2. At 1354 × 640, Tab to the second row and press Enter. Shift+Tab to …, open it and press Escape. Check the same operation remains active. Open it again and choose Duplicate. Check the copy follows the original and uses the same outlines.
+2. At 1354 × 640, Tab to the second row and press Enter. Shift+Tab to …, open it and press Escape. Check the same operation remains active. Open it again and choose Duplicate. Check the copy follows the original and uses the same outlines. Repeat with the navigator floating at 960 × 640. Tab must stay in the menu until dismissal.
 3. Ctrl+click a second row. Apply a saved outline preset to selected geometry. Confirm only the new operation is active, prior links survive and one undo removes the addition.
-4. Change depth and follow the operation link in Compare with saved. Repeat from Checks on a job with a finding. Verify the requested row and inspector agree, including from multi-edit, without another undo entry.
+4. Change depth, switch the navigator to Objects and follow the operation link in Compare with saved. Switch back to Objects and repeat from Checks on a job with a finding. Verify the requested row and inspector agree, including from multi-edit, without another undo entry.
 5. In Design select an outline and open Offset. Compare Both and multiple copies with the applied result, then undo. In Operations check Cut through with an offset against the stock thickness and the depth on the row.
+6. In Design select a shape, open its layer colour picker and hide the navigator. Escape must clear the selection. Tab must reveal Job setup. With the picker visible, Escape closes it first.
+7. With multiple operations selected, open Guides and press Escape. Repeat with F1 over Checks. Each Escape should close just the top window or menu and keep the selection.
+8. Give an operation a long name and open Export. Check that the time and edit button remain readable beside the shortened name. Click the button to open that operation in the inspector.
+9. Also test the minimum height with a multi-operation job. At 680 × 360 with `PATIOCNC_LANG=it` and `PATIOCNC_FONT_SIZE=22`, Tab past Preset and through several rows. The compact Job setup button keeps room for the focused row. Hover over the button to see the machine, stock size and zero. Use F1 and scroll to the final shortcut, then press Escape and check that the selection survives.

@@ -52,6 +52,8 @@ pub struct Job<T> {
     name: &'static str,
     started: Instant,
     took: Took,
+    /// Only a loss is recorded ([`Job::routine`]).
+    routine: bool,
     /// The result or the loss was recorded already (a lost job may be polled again).
     recorded: Cell<bool>,
 }
@@ -102,12 +104,19 @@ impl<T: Send + 'static> Job<T> {
             name,
             started: Instant::now(),
             took: Took::default(),
+            routine: false,
             recorded: Cell::new(false),
         }
     }
 
+    /// For a job the app runs by itself every few seconds: a result is not worth an event, a lost worker still is.
+    pub fn routine(mut self) -> Self {
+        self.routine = true;
+        self
+    }
+
     fn record(&self, lost: bool) {
-        if self.recorded.replace(true) {
+        if self.recorded.replace(true) || (self.routine && !lost) {
             return;
         }
         // only a test's job has no worker that set the time

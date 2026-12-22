@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 /// unknown operation kind is left out of [`Kinds`]).
 ///
 /// - 1: a job's `ms` runs until its result was collected, which can be long after the worker finished.
-/// - 2: a job's `ms` runs until its worker finished.
+/// - 2: a job's `ms` runs until its worker finished; a routine job (the theme check) is recorded only when lost.
 ///
 /// An older schema is still read; what it measured differently is reported apart, never mixed in ([`Summary`]).
 pub const SCHEMA: u32 = 2;

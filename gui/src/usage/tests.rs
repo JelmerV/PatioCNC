@@ -190,6 +190,42 @@ fn a_lost_job_collected_late_records_when_its_worker_died() {
     );
 }
 
+/// The desktop theme is read every few seconds for as long as the app is open: 37 % of a real trace was these jobs.
+#[test]
+fn a_theme_check_is_followed_but_recorded_only_when_its_worker_is_lost() {
+    start_for_test();
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    let long_ago = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(4));
+    a.ui.theme_checked = long_ago.expect("the clock is past 4 s");
+    a.housekeeping(&ctx);
+    assert!(a.ui.theme_job.is_some(), "a theme check is due");
+    // the app knows another desktop than the one the check reads
+    let stale = !a.ui.desktop.dark;
+    a.ui.desktop.dark = stale;
+    for _ in 0..500 {
+        a.housekeeping(&ctx);
+        if a.ui.theme_job.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(a.ui.theme_job.is_none(), "the result was taken");
+    assert_ne!(a.ui.desktop.dark, stale, "the desktop's theme is followed");
+    let is_job = |e: &Event| matches!(e, Event::Job { .. });
+    let ev = events();
+    assert!(!ev.iter().any(is_job), "{ev:?}");
+
+    a.ui.theme_job = Some(crate::jobs::Job::lost().routine());
+    a.housekeeping(&ctx);
+    let ev = events();
+    assert_eq!(ev.iter().filter(|e| is_job(e)).count(), 1, "{ev:?}");
+    assert!(ev
+        .iter()
+        .any(|e| matches!(e, Event::Job { lost: true, .. })));
+    stop();
+}
+
 #[test]
 fn the_sampler_records_a_step_tool_and_window_change_once_without_a_call_at_the_change() {
     start_for_test();

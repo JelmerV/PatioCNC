@@ -51,6 +51,8 @@ measured differently is kept apart.
 - **Background jobs.** `ms` runs until the worker finished. In schema 1 it ran until the app collected the result, so a
   result nobody looked at yet kept counting: a `3d-preview` prepared while the 3D view was closed counted until the view
   opened. Its rows say `collected (schema 1)`: read them as an upper bound.
+- **Theme checks.** The desktop theme is read about every 3 seconds. Schema 1 recorded each check as a `theme` job; from
+  schema 2 a `theme` row counts lost workers only.
 
 ## Where the code is
 

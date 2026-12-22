@@ -122,7 +122,7 @@ impl App {
             tr("Draw"),
             tr("3D relief"),
             tr("Photo"),
-            tr("Flute"),
+            tr("Stroke carving"),
         ];
         let kinds = [
             (Icon::Profile, OpKind::Outside),
@@ -164,7 +164,7 @@ impl App {
                 7 => tr("Add a Draw operation: a pen follows the outlines of the selected shapes (for a plotter: choose a pen tool)").to_string(),
                 8 => tr("Carve the imported 3D model: roughing, then a finishing pass that follows the surface").to_string(),
                 9 => tr("Photo V-carve: etch the imported picture with a V-bit, deeper where it is darker").to_string(),
-                10 => tr("Add a Flute operation: the tool follows the selected paths with a depth that changes along them (tapered flutes, ramps), optionally weaving a pattern").to_string(),
+                10 => tr("Carve along selected paths with variable depth and an optional repeating pattern").to_string(),
                 _ => tr_f("Add a {label} operation for the selected shapes", &[("label", &labels[i])]),
             };
 

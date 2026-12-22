@@ -237,3 +237,26 @@ fn a_rise_taller_than_the_groove_lifts_the_tool_out_of_the_stock() {
         .iter()
         .all(|z| *z >= -0.01 - 1e-9));
 }
+
+#[test]
+fn centered_strokes_keep_the_period_and_move_square_jumps_with_the_preview() {
+    use patiocnc_core::flute::{preview, sample, Flute, Profile, Shape, Wave};
+    let mut f = Flute {
+        profile: Profile::Constant,
+        rise: Some(Wave { shape: Shape::Square, amp: 1.0, len: 10.0, phase: 0.0 }),
+        fit: false,
+        ..Flute::default()
+    };
+    assert_eq!(preview(&f, 24.0, 2.0, 25)[3][1], 1.0);
+    f.center = true;
+    let json = serde_json::to_string(&f).unwrap();
+    assert_eq!(serde_json::from_str::<Flute>(&json).unwrap(), f);
+    let view = preview(&f, 24.0, 2.0, 25);
+    assert_eq!(view[3][1], 2.0);
+    assert_eq!(view[5][1], 1.0);
+    let path = sample(&[[0.,0.],[24.,0.]], false, &f, 2.0, 0.4).unwrap();
+    for x in [4.5, 14.5] {
+        let depths: Vec<_> = path.iter().filter(|p| (p[0]-x).abs()<1e-6).map(|p| p[2]).collect();
+        assert_eq!(depths, [2.0,1.0]);
+    }
+}

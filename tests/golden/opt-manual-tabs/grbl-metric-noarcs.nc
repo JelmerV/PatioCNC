@@ -2,7 +2,7 @@
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X55)
 (                        Y48.588.)
-(Tools:                  1/8in flat end mill. No tool change.)
+(Tools:                  T1 1/8in flat end mill. No tool change.)
 (Cutting:                Down to Z -3 mm. 1017 mm of cutting, about 1 min 44 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - GRBL)

@@ -4,7 +4,8 @@
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
-; Tools:                  1/4in compression bit, 1/4in ball nose. No tool change.
+; Tools:                  T1 1/4in compression bit, T2 1/4in ball nose, T3 6 mm ball nose. No
+; tool change.
 ; Pauses:                 The program stops 6 times with the spindle off: 'Start the spindle at
 ; 18000 rpm, then resume', 'Stop the spindle and change tool to 6.35 mm,
 ; then touch off Z 0 and resume', 'Start the spindle at 18000 rpm, then

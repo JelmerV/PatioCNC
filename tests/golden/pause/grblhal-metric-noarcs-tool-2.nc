@@ -1,7 +1,7 @@
 (Summary, written by PatioCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X45 Y47.)
-(Tools:                  6 mm flat end mill. No tool change.)
+(Tools:                  T1 6 mm flat end mill. No tool change.)
 (Cutting:                Down to Z 7 mm. 476 mm of cutting, about 48 s in all.)
 (End:                    Lifts to Z 15 mm, stops the spindle, goes to X0 Y0.)
 (Air cut (!):            Operation 3 runs lifted off the stock: its lowest move stays at least)

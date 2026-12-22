@@ -4,7 +4,7 @@
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
-; Tools:                  6 mm flat end mill, 90 V-bit -6 mm-. No tool change.
+; Tools:                  T1 6 mm flat end mill, T2 90 V-bit -6 mm-. No tool change.
 ; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
 ; 18000 rpm, then resume', 'Stop the spindle and change tool to 6 mm,
 ; then touch off Z 0 and resume', 'Start the spindle at 18000 rpm, then

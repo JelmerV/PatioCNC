@@ -2,7 +2,7 @@
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X8.6596)
 (                        Y0.9055.)
-(Tools:                  60 V-bit -1/4in-, 1/8in flat end mill. 3 tool changes -M6-.)
+(Tools:                  T1 60 V-bit -1/4in-, T2 1/8in flat end mill. 3 tool changes -M6-.)
 (Cutting:                Down to Z -0.4724 in. 1574.7 in of cutting, about 38 min 26 s in all.)
 (End:                    Lifts to Z 0.1969 in, stops the spindle, goes to X0 Y0.)
 (PatioCNC - Mach3 / LinuxCNC)

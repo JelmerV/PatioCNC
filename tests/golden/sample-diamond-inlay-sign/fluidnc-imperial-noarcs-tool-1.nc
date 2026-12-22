@@ -2,7 +2,7 @@
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X8.6596)
 (                        Y0.9055.)
-(Tools:                  60 V-bit -1/4in-. No tool change.)
+(Tools:                  T1 60 V-bit -1/4in-. No tool change.)
 (Cutting:                Down to Z -0.2038 in. 1089.6 in of cutting, about 28 min 15 s in all.)
 (End:                    Lifts to Z 0.1969 in, stops the spindle, goes to X0 Y0.)
 (File 1 of 3: 60 V-bit 1/4in operations 1, 2)

@@ -4,7 +4,7 @@
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.
-; Tools:                  Fine pen 0.5 mm. No tool change.
+; Tools:                  T1 Fine pen 0.5 mm. No tool change.
 ; Cutting:                Down to Z 0 mm. 45 mm of cutting, about 4 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; File 2 of 3: Fine pen 0.5 mm operation 2

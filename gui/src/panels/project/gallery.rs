@@ -42,10 +42,17 @@ impl App {
             .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("request_gallery")))
             .unwrap_or_default();
         let response = ui
-            .horizontal(|ui| {
+            .horizontal_wrapped(|ui| {
                 let w = ui.available_width();
+                let preset_w =
+                    crate::panels::tw(ui, tr("Preset")) + ui.spacing().button_padding.x * 2. + 18.;
+                let btn_w = if w >= 120. + preset_w + ui.spacing().item_spacing.x {
+                    w * 0.58
+                } else {
+                    w
+                };
                 let button = ui.add_sized(
-                    [w * 0.58, ui.spacing().interact_size.y],
+                    [btn_w, ui.spacing().interact_size.y],
                     egui::Button::new(tr("+ Add operation")).truncate(),
                 );
                 crate::presetui::panel(ui, self);

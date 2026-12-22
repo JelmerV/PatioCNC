@@ -52,9 +52,9 @@ pub struct Settings {
     pub show_left: Option<bool>,
     pub show_right: Option<bool>,
     /// Custom unscaled widths of the left and right side panels (absent when at the default).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub left_width: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub right_width: Option<f32>,
     pub export_tab: Option<String>,
     pub grid_on: Option<bool>,
@@ -224,6 +224,8 @@ mod tests {
         });
         let t: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(s, t);
+        let empty = serde_json::to_string(&Settings::default()).unwrap();
+        assert!(!empty.contains("left_width") && !empty.contains("right_width"));
         let mut r = vec![];
         for i in 0..14 {
             push_recent(&mut r, &format!("/nonexistent/p{i}.json"));

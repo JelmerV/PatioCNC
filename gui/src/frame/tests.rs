@@ -69,7 +69,7 @@ impl Rig {
         rig.settle();
         rig
     }
-    fn frame(&mut self, events: Vec<egui::Event>) {
+    fn frame_out(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
         self.time += 0.1;
         let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(
@@ -83,12 +83,16 @@ impl Rig {
         crate::csd::tab_hook(&self.ctx, &mut input);
         let out = crate::headless::run_ui(&self.ctx, input, |ui| self.app.ui_frame(ui));
         self.labels.clear();
-        for shape in out.shapes {
-            if let egui::Shape::Text(t) = shape.shape {
+        for shape in &out.shapes {
+            if let egui::Shape::Text(t) = &shape.shape {
                 self.labels
                     .push((t.galley.text().into(), t.pos + t.galley.size() * 0.5));
             }
         }
+        out
+    }
+    fn frame(&mut self, events: Vec<egui::Event>) {
+        let _ = self.frame_out(events);
     }
     fn label(&self, key: &'static str) -> Option<egui::Pos2> {
         self.labels
@@ -707,4 +711,247 @@ fn dragging_floating_overlay_panel_edge_resizes_without_dismissing() {
         "got {}",
         rig.app.ui.left_width
     );
+}
+
+fn drag_with(rig: &mut Rig, button: egui::PointerButton, from: egui::Pos2, to: egui::Pos2) {
+    rig.frame(vec![egui::Event::PointerMoved(from)]);
+    rig.frame(vec![egui::Event::PointerButton {
+        pos: from,
+        button,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    rig.frame(vec![egui::Event::PointerMoved(to)]);
+    rig.frame(vec![egui::Event::PointerButton {
+        pos: to,
+        button,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    rig.settle();
+}
+
+#[test]
+fn hover_divider_highlight_is_visible_in_brand_theme() {
+    let mut rig = Rig::new(1440., 1.);
+    let k = crate::theme::tokens(&rig.ctx);
+    let edge = egui::pos2(LEFT_W, 320.);
+    rig.frame(vec![egui::Event::PointerMoved(edge)]);
+    let out = rig.frame_out(vec![egui::Event::PointerMoved(edge)]);
+    let has_hover_vline = out.shapes.iter().any(|cs| match &cs.shape {
+        egui::Shape::LineSegment { points, stroke } => {
+            (points[0].x - LEFT_W).abs() < 0.5
+                && (points[1].x - LEFT_W).abs() < 0.5
+                && (points[1].y - points[0].y).abs() > 100.0
+                && stroke.width > 0.0
+                && stroke.color == k.line_strong
+        }
+        _ => false,
+    });
+    assert!(
+        has_hover_vline,
+        "hovering the left divider in Brand theme must paint a visible line_strong stroke"
+    );
+}
+
+#[test]
+fn clicking_and_double_clicking_outer_grab_strip_does_not_dismiss_floating_or_click_canvas() {
+    // Floating left overlay: outer half of grab strip sits over the dismissal backdrop.
+    let mut rig = Rig::new(1000., 1.);
+    rig.app.ui.toggle_panel(Side::Left);
+    rig.settle();
+    drag(&mut rig, egui::pos2(LEFT_W, 320.), egui::pos2(330., 320.));
+    assert_eq!(rig.app.ui.left_width, 330.);
+    // Single-click 3 pt outside the floating panel edge: stays open and width does not jump.
+    rig.click(egui::pos2(333., 320.));
+    assert_eq!(rig.app.ui.overlay(), Some((Step::Operations, Side::Left)));
+    assert_eq!(rig.app.ui.left_width, 330.);
+    // Double-click 3 pt outside the floating panel edge: stays open and resets to default.
+    double_click(&mut rig, egui::pos2(333., 320.));
+    assert_eq!(rig.app.ui.overlay(), Some((Step::Operations, Side::Left)));
+    assert_eq!(rig.app.ui.left_width, LEFT_W);
+
+    // Docked right panel in Design: outer half of grab strip sits over the 2D canvas.
+    let mut rig = Rig::new(1440., 1.);
+    rig.app.ui.step = Step::Design;
+    let first = rig.app.doc.data().loops[0].id;
+    rig.app.doc.set_selection([first].into_iter().collect());
+    rig.settle();
+    let w = rig.width;
+    drag(
+        &mut rig,
+        egui::pos2(w - RIGHT_W, 320.),
+        egui::pos2(w - 450., 320.),
+    );
+    assert_eq!(rig.app.ui.right_width, 450.);
+    // Click and double-click 3 pt into the canvas side of the grab handle: keeps selection and resets.
+    rig.click(egui::pos2(w - 453., 320.));
+    assert!(
+        rig.app.doc.selection().contains(&first),
+        "clicking outer grab strip must not click through to canvas"
+    );
+    assert_eq!(rig.app.ui.right_width, 450.);
+    double_click(&mut rig, egui::pos2(w - 453., 320.));
+    assert!(
+        rig.app.doc.selection().contains(&first),
+        "double-clicking outer grab strip must not click through to canvas"
+    );
+    assert_eq!(rig.app.ui.right_width, RIGHT_W);
+}
+
+#[test]
+fn secondary_and_middle_drag_on_divider_do_not_resize_panel() {
+    let mut rig = Rig::new(1440., 1.);
+    let w = rig.width;
+    for btn in [egui::PointerButton::Secondary, egui::PointerButton::Middle] {
+        drag_with(
+            &mut rig,
+            btn,
+            egui::pos2(LEFT_W, 320.),
+            egui::pos2(380., 320.),
+        );
+        drag_with(
+            &mut rig,
+            btn,
+            egui::pos2(w - RIGHT_W, 320.),
+            egui::pos2(w - 480., 320.),
+        );
+    }
+    assert_eq!(rig.app.ui.left_width, LEFT_W);
+    assert_eq!(rig.app.ui.right_width, RIGHT_W);
+}
+
+#[test]
+fn non_integer_scale_and_save_roundtrip_never_undock_opposite_panel() {
+    // Non-integer desktop font scale (17 px -> scale = 51/44 ≈ 1.1591): budget at 1354 is 704.9091.
+    let mut rig = Rig::new(1354., 17.0 / crate::theme::DEFAULT_FONT_SIZE);
+    rig.app.ui.left_width = 200.0;
+    rig.settle();
+    assert_eq!(rig.visible(), (true, true));
+    let scale = crate::theme::text_scale(&rig.ctx);
+    let r_edge = rig.width - rig.app.ui.panel_width_scaled(Side::Right, scale);
+    drag(&mut rig, egui::pos2(r_edge, 320.), egui::pos2(100., 320.));
+    assert_eq!(
+        rig.visible(),
+        (true, true),
+        "dragging right past fractional budget must not undock left"
+    );
+    let saved = rig.app.current_settings(&rig.ctx);
+    rig.app.apply_settings(saved);
+    rig.settle();
+    assert_eq!(
+        rig.visible(),
+        (true, true),
+        "reloading saved widths must not undock left"
+    );
+
+    // Exact integer budget at scale 1.5 (1780 - 560*1.5 = 940, left = 396, remaining = 544 -> 544/1.5 = 362.67).
+    let mut rig = Rig::new(1780., 1.5);
+    assert_eq!(rig.visible(), (true, true));
+    let r_edge = rig.width - rig.app.ui.panel_width_scaled(Side::Right, 1.5);
+    drag(&mut rig, egui::pos2(r_edge, 320.), egui::pos2(100., 320.));
+    assert_eq!(rig.visible(), (true, true));
+    let saved = rig.app.current_settings(&rig.ctx);
+    rig.app.apply_settings(saved);
+    rig.settle();
+    assert_eq!(
+        rig.visible(),
+        (true, true),
+        "saving and reloading at scale 1.5 must not round past budget and undock left"
+    );
+}
+
+#[test]
+fn shrinking_floating_panel_when_dock_pref_is_false_docks_without_vanishing() {
+    let mut rig = Rig::new(1150., 1.);
+    rig.app.ui.show_left = false;
+    rig.settle();
+    rig.app.ui.toggle_panel(Side::Left);
+    rig.settle();
+    assert_eq!(rig.app.ui.overlay(), Some((Step::Operations, Side::Left)));
+    // Shrinking left from 264 to 210 makes 210 + 360 = 570 <= 590 (fits docked).
+    drag(&mut rig, egui::pos2(LEFT_W, 320.), egui::pos2(210., 320.));
+    assert_eq!(rig.app.ui.overlay(), None);
+    assert_eq!(
+        rig.visible(),
+        (true, true),
+        "panel must stay visible as docked instead of vanishing mid-drag"
+    );
+    assert!(rig.app.ui.show_left);
+}
+
+#[test]
+fn floating_wide_panel_on_narrow_scaled_window_keeps_dismiss_strip_clear_of_window_edges() {
+    let mut rig = Rig::new(680., 1.5);
+    rig.app.ui.right_width = RIGHT_MAX_W;
+    rig.app.ui.left_width = LEFT_MAX_W;
+    rig.settle();
+    rig.app.ui.toggle_panel(Side::Right);
+    rig.settle();
+    assert_eq!(rig.app.ui.overlay(), Some((Step::Operations, Side::Right)));
+    // Left dismiss strip (60 px at scale 1.5) stays clear of the window's West resize edge.
+    rig.click(egui::pos2(20., 320.));
+    assert_eq!(rig.app.ui.overlay(), None);
+
+    rig.app.ui.toggle_panel(Side::Left);
+    rig.settle();
+    assert_eq!(rig.app.ui.overlay(), Some((Step::Operations, Side::Left)));
+    // Right dismiss strip (60 px at scale 1.5) stays clear of the window's East resize edge.
+    rig.click(egui::pos2(660., 320.));
+    assert_eq!(rig.app.ui.overlay(), None);
+}
+
+#[test]
+fn off_center_click_preserves_width_and_drag_preserves_grab_offset_and_repaints() {
+    let mut rig = Rig::new(1440., 1.);
+    // Stationary click 3 pt off-center must not jump width.
+    rig.click(egui::pos2(LEFT_W + 3., 320.));
+    assert_eq!(rig.app.ui.left_width, LEFT_W);
+    // Dragging +40 pt from 3 pt off-center must move width by +40 pt (not +43 pt).
+    let from = egui::pos2(LEFT_W + 3., 320.);
+    let to = egui::pos2(LEFT_W + 43., 320.);
+    rig.frame(vec![egui::Event::PointerMoved(from)]);
+    rig.frame(vec![egui::Event::PointerButton {
+        pos: from,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    let out = rig.frame_out(vec![egui::Event::PointerMoved(to)]);
+    assert_eq!(rig.app.ui.left_width, LEFT_W + 40.);
+    assert_eq!(
+        out.viewport_output[&egui::ViewportId::ROOT].repaint_delay,
+        std::time::Duration::ZERO,
+        "width change must request an immediate repaint"
+    );
+    rig.frame(vec![egui::Event::PointerButton {
+        pos: to,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    rig.settle();
+}
+
+#[test]
+fn double_click_reset_clamps_to_docked_budget_and_action_resets_both() {
+    let mut rig = Rig::new(1440., 1.);
+    // Budget at 1440 is 880. Shrink left to 180 and widen right to 640 (both docked: 820 <= 880).
+    rig.app.ui.left_width = LEFT_MIN_W;
+    rig.app.ui.right_width = RIGHT_MAX_W;
+    rig.settle();
+    assert_eq!(rig.visible(), (true, true));
+    // Double-clicking left resets as close to LEFT_W (264) as fits without undocking (880 - 640 = 240).
+    double_click(&mut rig, egui::pos2(LEFT_MIN_W, 320.));
+    assert_eq!(rig.app.ui.left_width, 240.);
+    assert_eq!(rig.visible(), (true, true));
+
+    // Action resets both widths to defaults and reports disabled reason once at defaults.
+    let act = crate::app::actions::action(crate::app::actions::ActionId::ResetPanelWidths);
+    assert_eq!((act.why)(&rig.app), None);
+    rig.app
+        .run_action(&rig.ctx, crate::app::actions::ActionId::ResetPanelWidths);
+    assert_eq!(rig.app.ui.left_width, LEFT_W);
+    assert_eq!(rig.app.ui.right_width, RIGHT_W);
+    assert!((act.why)(&rig.app).is_some());
 }

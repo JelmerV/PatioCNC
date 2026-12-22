@@ -176,12 +176,12 @@ impl App {
         if let Some(v) = p.show_right {
             self.ui.show_right = v;
         }
-        if let Some(w) = p.left_width {
-            self.ui.left_width = crate::clamp_left_width(w);
-        }
-        if let Some(w) = p.right_width {
-            self.ui.right_width = crate::clamp_right_width(w);
-        }
+        self.ui.left_width = p
+            .left_width
+            .map_or(crate::LEFT_W, |w| crate::frame::Side::Left.clamp(w));
+        self.ui.right_width = p
+            .right_width
+            .map_or(crate::RIGHT_W, |w| crate::frame::Side::Right.clamp(w));
         if let Some(t) = p.export_tab.as_deref() {
             self.ui.export_tab = ExportTab::parse(t);
         }
@@ -342,10 +342,10 @@ impl App {
         s.selection_anchor = Some(self.canvas.selection_anchor);
         s.show_left = Some(self.ui.show_left);
         s.show_right = Some(self.ui.show_right);
-        s.left_width = ((self.ui.left_width - crate::LEFT_W).abs() >= 0.5)
-            .then_some(self.ui.left_width.round());
-        s.right_width = ((self.ui.right_width - crate::RIGHT_W).abs() >= 0.5)
-            .then_some(self.ui.right_width.round());
+        let lw = crate::frame::Side::Left.clamp(self.ui.left_width);
+        let rw = crate::frame::Side::Right.clamp(self.ui.right_width);
+        s.left_width = ((lw - crate::LEFT_W).abs() >= 0.5).then_some(lw.round());
+        s.right_width = ((rw - crate::RIGHT_W).abs() >= 0.5).then_some(rw.round());
         s.export_tab = Some(self.ui.export_tab.as_str().to_string());
         s.grid_on = Some(self.canvas.snap.grid_on);
         s.snap_on = Some(self.canvas.snap.snap_on);
@@ -537,5 +537,41 @@ mod tests {
         r.step(0.0, false, None);
         r.step(0.3, false, None);
         assert_eq!(r.step(1.6, false, None), RestoreStep::Done);
+    }
+
+    #[test]
+    fn apply_settings_clamps_and_resets_default_panel_widths() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(None);
+        app.ui.left_width = 410.0;
+        app.ui.right_width = 500.0;
+        let saved = app.current_settings(&ctx);
+        assert_eq!(saved.left_width, Some(410.0));
+        assert_eq!(saved.right_width, Some(500.0));
+
+        // Importing settings with omitted (default) panel widths resets custom widths back to defaults.
+        app.apply_settings(crate::prefs::Settings::default());
+        assert_eq!(app.ui.left_width, crate::LEFT_W);
+        assert_eq!(app.ui.right_width, crate::RIGHT_W);
+        let at_default = app.current_settings(&ctx);
+        assert_eq!(at_default.left_width, None);
+        assert_eq!(at_default.right_width, None);
+
+        // Out-of-range and non-finite widths are clamped safely.
+        app.apply_settings(crate::prefs::Settings {
+            left_width: Some(10.0),
+            right_width: Some(9999.0),
+            ..Default::default()
+        });
+        assert_eq!(app.ui.left_width, crate::frame::LEFT_MIN_W);
+        assert_eq!(app.ui.right_width, crate::frame::RIGHT_MAX_W);
+
+        app.apply_settings(crate::prefs::Settings {
+            left_width: Some(f32::NAN),
+            right_width: Some(f32::INFINITY),
+            ..Default::default()
+        });
+        assert_eq!(app.ui.left_width, crate::LEFT_W);
+        assert_eq!(app.ui.right_width, crate::RIGHT_W);
     }
 }

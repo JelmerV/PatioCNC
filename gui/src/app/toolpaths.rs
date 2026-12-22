@@ -95,12 +95,16 @@ pub struct ToolpathState {
     /// operations of the toolpath on screen are out of date (`patiocnc_core::stale`).
     pub gen_from: Option<Arc<ProjectData>>,
     pub out_from: Option<Arc<ProjectData>>,
-    /// Warnings about the toolpath (collisions, gouges), computed on a background thread for `checks_ver`.
+    /// Warnings about the toolpath (collisions, gouges), computed on a background thread for `checks_ver`. They stay while a newer
+    /// toolpath is made and checked, so the notices do not blink off and on; whatever counts them, marks their places or lets
+    /// something go ahead because of them asks [`Toolpaths::checks_current`] first.
     pub checks: Findings,
     pub checks_ver: u64,
     /// The clamps the toolpath runs into, from the last finished check, with the operations that hit them. It stays on screen while a
     /// newer toolpath is being worked out, so the red highlights do not blink off and on with every change.
     pub clamp_hits: Vec<(usize, Vec<usize>)>,
+    /// How many clamps there were for that check. `clamp_hits` names them by position, which means another clamp once one is gone.
+    pub clamps_checked: usize,
 }
 
 impl ToolpathState {
@@ -213,6 +217,30 @@ impl Toolpaths {
         self.state.gen_pending || self.jobs.gen_job.is_some()
     }
 
+    /// True when the findings on hand are about the toolpath on hand. False while its checks run, when they could not run, and when
+    /// there is no toolpath: the findings (or their absence) then say nothing about it.
+    pub fn checks_current(&self) -> bool {
+        self.state.output.is_some() && self.state.checks_ver == self.state.out_ver
+    }
+
+    /// Forgets every finding: there is no program they could be about.
+    pub fn clear_checks(&mut self) {
+        self.state.checks.clear();
+        self.state.clamp_hits.clear();
+        self.state.clamps_checked = 0;
+        self.jobs.checks_job = None;
+    }
+
+    /// The operations that run into clamp `i` of the `count` there are now, by the last finished check. None when a clamp was added
+    /// or removed since: the check's positions may then name other clamps.
+    pub fn clamp_hit_by(&self, i: usize, count: usize) -> &[usize] {
+        if self.state.clamps_checked != count {
+            return &[];
+        }
+        let hit = self.state.clamp_hits.iter().find(|h| h.0 == i);
+        hit.map_or(&[], |h| h.1.as_slice())
+    }
+
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
     /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
     pub fn stale_ops(&mut self, doc: &Document) -> Option<BTreeSet<usize>> {
@@ -249,9 +277,7 @@ impl Toolpaths {
         self.state.out_ver += 1;
         self.state.gen_from = None;
         self.state.out_from = None;
-        self.state.checks.clear();
-        self.state.clamp_hits.clear();
-        self.jobs.checks_job = None;
+        self.clear_checks();
     }
 
     /// The generator's own warnings ("⚠ ..." notes) join the toolpath warnings, skipping any already reported by checks.

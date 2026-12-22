@@ -170,8 +170,10 @@ pub fn bar(ui: &mut egui::Ui, crash_report: &mut Option<PathBuf>, dark: bool) {
     let col = crate::msg::colour(Level::Warning, dark);
     let mut open_folder = false;
     let mut close = false;
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if crate::icons::small_icon_button(ui, crate::icons::Icon::Close, true, tr("Dismiss")).clicked() {
+    crate::notices::line(ui, |ui| {
+        if crate::icons::small_icon_button(ui, crate::icons::Icon::Close, true, tr("Dismiss"))
+            .clicked()
+        {
             close = true;
         }
         if ui

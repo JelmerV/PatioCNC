@@ -34,7 +34,7 @@ pub use self::hint::{tool_hint, tool_running, view3d_hint, HINTS};
 use self::interact::CanvasFrame;
 use self::nodes::*;
 use self::render::{sync_textures, RenderPrep};
-use self::rulers::*;
+pub(crate) use self::rulers::RULER;
 use self::snap::*;
 use self::tabs::*;
 
@@ -236,7 +236,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
 
     app.canvas.canvas_right = rect.right();
     app.canvas.canvas_left = rect.left();
-    app.canvas.bars_bottom = rect.top();
+    app.canvas.bars_bottom = crate::notices::clear_of(&app.canvas, rect).top();
 
     // beside the 3D view, the keys go to whichever the pointer is over
     let mine = !app.pointer_in_3d(&ctx);

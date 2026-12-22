@@ -654,7 +654,12 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("import 3d model", |a| {
             // a pyramid, as an ASCII STL
-            let p = std::env::temp_dir().join("patiocnc_audit_pyramid.stl");
+            // a file of its own: tests run as threads and as processes at once, and a file another one is writing reads as empty
+            let p = std::env::temp_dir().join(format!(
+                "patiocnc_audit_pyramid_{}_{:?}.stl",
+                std::process::id(),
+                std::thread::current().id()
+            ));
             let tri = |a: [f32; 3], b: [f32; 3], c: [f32; 3]| {
                 format!("facet normal 0 0 1\nouter loop\nvertex {} {} {}\nvertex {} {} {}\nvertex {} {} {}\nendloop\nendfacet\n", a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2])
             };
@@ -676,6 +681,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             );
             std::fs::write(&p, s).unwrap();
             a.import_model(p.to_str().unwrap());
+            let _ = std::fs::remove_file(&p);
         }),
         ("ready-made library", |a| {
             a.ui.win.tools = true;

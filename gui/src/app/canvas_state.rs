@@ -255,6 +255,8 @@ pub struct CanvasState {
     pub canvas_right: f32,
     /// Top of the unobstructed drawing, where tool dialogs open.
     pub bars_bottom: f32,
+    /// Where the notices lie over the views this frame (`crate::notices`); None when there are none.
+    pub notices: Option<eframe::egui::Rect>,
     /// What the zoom card asked for this frame, applied by the drawing or the 3D view.
     pub zoom_act: Option<crate::zoomcard::Act>,
 
@@ -335,6 +337,7 @@ impl Default for CanvasState {
             view_origin: eframe::egui::Pos2::ZERO,
             canvas_right: 0.0,
             bars_bottom: 0.0,
+            notices: None,
             zoom_act: None,
 
             mode: Mode::Select,

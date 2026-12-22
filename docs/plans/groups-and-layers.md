@@ -55,10 +55,15 @@ GL3 to GL5 reach `main` together: between GL3 and GL5 old groups already load as
 
 ## Active branches, PR overlap and existing owners
 
-Checked against `origin/main` (`01a5ea8`, which holds #226) on 2026-12-22: every file named under `Owns` exists and no other PR is open.
+Checked against `origin/main` (`01a5ea8`, which holds #226) on 2026-12-22: every file named under `Owns` exists. Open PRs that touch files or facts of this plan; take `main` into the sprint branch when one merges:
+
+- **#279 (usage recorder)** changes `src/document/mod.rs` (GL1, GL4a), `gui/src/main.rs` (GL2, GL5) and `gui/src/app/edit.rs` and `part_edit.rs` (GL5). Its edit count hangs on gestures: a new gesture path must close through `Document::end_continuous` or `cancel_continuous`.
+- **#276 (3D preview)** changes `gui/src/view3d.rs`, which GL2 changed too. #279 also touches `gui/src/usage.rs`.
+- **#281 (cut order)** replaces the ordering that G14 was measured on: Online, Drill and Flute then follow a route over the sheet instead of project order or the nearest shape. Repeat the G14 measurement on the merged code before GL3 fixes the key's scope.
+- **#278 (0.9.1)** completes four languages in `locales/` (GL6) and rewrites two paragraphs of `ROADMAP.md` that this branch also changes.
 
 - **Workspace U2a, U2b and U3c (#224, #241, #252)** are merged, so nothing here waits for them. GL6 builds on their navigator; the *Make Part* entries GL5 removes are now also in `gui/src/canvas/palette.rs`.
-- **Workspace U4a** is held until this sprint merges. GL2 keeps `checkui::bar` intact as an overlay so U4a can delete it cleanly.
+- **Workspace U4a** is held until this sprint merges. GL2 keeps `checkui::bar` as one notice of `gui/src/notices.rs` so U4a can delete it cleanly.
 - **PDF import (#273)** uses the same `place_import` command as SVG and DXF, so G4 covers it too.
 
 ## Core contracts
@@ -113,7 +118,7 @@ Add one compatibility rule, **`compat(L-PROJ-05)`**, in `persistence::compat` (r
 
 - **Legacy `LoopData.ug`:** Each distinct `ug` id on `d.loops` is migrated into a 1-instance `PartDef` + `PartInstance` at its joint bbox centre, preserving each shape's `id`, `lay`, `ops`, `name`, `hide`, `lock`, and converting its manual tabs to `PartTabPt`, then clearing `l.ug`. A group whose shapes include a feature without all its sources is not migrated; its shapes stay loose and the load report says so. `LoopData.ug` stays deserializable for `compat(L-PROJ-05)` and is never written by new saves (`skip_serializing_if = "Option::is_none"`).
 - **Legacy bare import `ShapeGroup`s** (`text.is_none() && linked.is_none() && generated.is_none()`): Dropped on load (`l.grp = None` on referencing loops) while keeping the shapes' exact positions, layers, ops and locked state (`l.lock |= g.locked`), so previously saved projects cut identically without re-appearing in an *Imported* bucket.
-- **Cutting order (G14):** `expand` appends instance shapes after the loose ones. Measured on 2026-12-22, that leaves every 2D fixture and `slow_inlay.json` unchanged, but it changes an Online program on every tested grouping and Drill, Draw and Flute programs when distances tie, because those strategies read project order. So migrating a `ug` group and a new `Ctrl+G` record the shapes' place in the order, and `expand::for_cutting` puts them back there.
+- **Cutting order (G14):** `expand` appends instance shapes after the loose ones. Measured on 2026-12-22, that leaves every 2D fixture and `slow_inlay.json` unchanged, but it changes an Online program on every tested grouping and Drill, Draw and Flute programs when distances tie, because those strategies read project order (before #281, see [open PRs](#active-branches-pr-overlap-and-existing-owners)). So migrating a `ug` group and a new `Ctrl+G` record the shapes' place in the order, and `expand::for_cutting` puts them back there.
   - A project without the key, or a placement the key does not name, expands as today, so existing Parts, linked copies and array copies keep their order.
   - `d.loops` stays the authority for the order of loose shapes; the key only places grouped shapes among them. It survives deleting, adding and reordering other shapes, is repaired on load (unknown and duplicate ids dropped) and takes part in undo, change detection, cache keys and memory accounting.
   - Ungrouping puts the shapes back at that place in `d.loops`, so group then ungroup is the original project order.
@@ -133,10 +138,10 @@ Replace the current loose-first interior-fallback picking (`pick_where(loops).or
 
 GL1 built this in `src/pick.rs` (`edge`, `selected_inside`, `target`, `stack`, `next_in_stack`), the only owner of these rules; the box follows them too: `shapes::touches_box` no longer counts a box wholly inside a closed shape as touching it.
 
-### 5. Non-jumping warning banners (`gui/src/app/generate.rs`, `gui/src/main.rs`)
+### 5. Non-jumping warning banners (`gui/src/app/generate.rs`, `gui/src/notices.rs`)
 
 - **No flicker during regeneration:** Remove `self.tp.state.checks.clear()` from `App::apply_generated`. Keep the previous `checks` and `clamp_hits` visible (marked stale via `checks_ver != out_ver` if desired) until `App::poll_checks` atomically replaces them with the new run's results (or clears them only when `tp.state.output.is_none()`).
-- **Zero canvas resize:** Do not mount `crashbar`, `msgbar`, `clampbar` or `checksbar` as `egui::Panel::top` above `CentralPanel`. Paint active bars inside a top-anchored floating `egui::Area` constrained to `central_rect` (with solid header background, subtle bottom divider, and pointer capture so clicks don't bleed onto the canvas). The canvas viewport rect and world-to-screen mapping never move when a warning appears or disappears.
+- **Zero canvas resize:** Do not mount `crashbar`, `msgbar`, `clampbar` or `checksbar` as `egui::Panel::top` above `CentralPanel`. Paint active bars inside a top-anchored floating `egui::Area` over the views (`central_rect`, together with the 3D half of a split view, under the ruler; with solid header background, subtle bottom divider, and pointer capture so clicks don't bleed onto the canvas). The canvas viewport rect and world-to-screen mapping never move when a warning appears or disappears.
 
 ### 6. Layer selection & split navigator (`src/objects.rs`, `gui/src/objlist.rs` / `navigator.rs`)
 
@@ -194,7 +199,7 @@ Fix picking so touching an inner line or inner Part/Group edge inside a surround
 Target:      sprint/groups-and-layers
 Base:        <origin/sprint/groups-and-layers SHA>
 Scope:       Unified edge-only picking for unselected shapes and Parts/Groups across pick_shape, pick_feature, pick_stack, select::press and select::cursor (retaining interior drag on already-selected shapes only; filtering hidden layers/shapes consistently). No model, persistence or sidebar changes.
-Owns:        src/shapes/query.rs, src/document/mod.rs, src/parts.rs, src/selection.rs, gui/src/canvas/tools/select.rs; overlap with open PRs: none
+Owns:        src/shapes/query.rs, src/document/mod.rs, src/parts.rs, src/selection.rs, gui/src/canvas/tools/select.rs; overlap with open PRs: #279 (src/document/mod.rs)
 Depends on:  none
 Plan:        docs/plans/groups-and-layers.md#gl1-selection-within-a-closed-loop
 Acceptance:  Core and GUI tests for: Part surrounded by loose closed outline picked on edge; loose inner line inside closed outline picked on edge; empty interior click inside unselected closed loop returns None; drag from empty interior starts selection box instead of moving outer loop; interior drag of already-selected shape still moves it; pick_stack includes Parts; hidden shapes/layers skipped; golden drift: none
@@ -210,7 +215,7 @@ Eliminate vertical canvas resize and flicker during moves/edits by retaining che
 Target:      sprint/groups-and-layers
 Base:        <origin/sprint/groups-and-layers SHA>
 Scope:       Keep tp.state.checks across apply_generated until poll_checks updates them (clear only when output is None); render crashbar, msgbar, clampbar and checksbar as top-anchored floating overlays inside central_rect instead of Panel::top. Does not move Checks into the header (owned by Workspace U4a).
-Owns:        gui/src/app/generate.rs, gui/src/main.rs, gui/src/panels/mod.rs, gui/src/checkui.rs; overlap with open PRs: none
+Owns:        gui/src/notices.rs, gui/src/app/generate.rs, gui/src/app/toolpaths.rs, gui/src/main.rs, gui/src/panels/mod.rs, gui/src/checkui.rs, gui/src/view3d.rs, gui/src/viewcube.rs; overlap with open PRs: #279 (gui/src/main.rs)
 Depends on:  none
 Plan:        docs/plans/groups-and-layers.md#gl2-non-jumping-warning-banners
 Acceptance:  GUI tests proving central_rect height is identical with and without checksbar/clampbar/msgbar active, and checksbar does not disappear between apply_generated and poll_checks; screenshot verification via scripts/shot.sh; golden drift: none

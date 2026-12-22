@@ -773,6 +773,7 @@ fn the_toolpath_groups_are_built_field_by_field() {
                 "checks",
                 "checks_ver",
                 "clamp_hits",
+                "clamps_checked",
             ],
         ),
         (

@@ -1,7 +1,7 @@
 //! Rulers and axes along the edges of the drawing.
 use super::*;
 
-pub(super) const RULER: f32 = 20.0;
+pub(crate) const RULER: f32 = 20.0;
 
 /// A tick spacing, in the shown unit (`k` mm each), that keeps labels at least ~70 px apart, and how many minor ticks sit between two labels.
 pub(super) fn tick_step(scale: f32, k: f64) -> (f64, usize) {

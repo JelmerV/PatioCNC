@@ -445,7 +445,12 @@ impl Areas {
     /// drawn over the canvas (a narrow window) is an area too, but it is the left or right panel, and a click beside it
     /// lands on what is underneath.
     fn at(&self, ctx: &egui::Context, pos: Pos2) -> &'static str {
-        if ctx.layer_id_at(pos).is_some_and(|l| {
+        let layer = ctx.layer_id_at(pos);
+        // the notices lie over the views, and are neither the drawing nor a window
+        if layer == Some(crate::notices::layer()) {
+            return "other";
+        }
+        if layer.is_some_and(|l| {
             l.order != egui::Order::Background && l.id != crate::frame::overlay_id()
         }) {
             return "window";

@@ -44,10 +44,11 @@ impl App {
         let response = ui
             .horizontal_wrapped(|ui| {
                 let w = ui.available_width();
-                let preset_w =
-                    crate::panels::tw(ui, tr("Apply preset")) + ui.spacing().button_padding.x * 2. + 18.;
+                let preset_w = crate::panels::tw(ui, tr("Apply preset"))
+                    + ui.spacing().button_padding.x * 2.
+                    + 18.;
                 let btn_w = if w >= 120. + preset_w + ui.spacing().item_spacing.x {
-                    w * 0.58
+                    w - preset_w - ui.spacing().item_spacing.x
                 } else {
                     w
                 };

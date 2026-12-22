@@ -1107,3 +1107,4 @@ fn double_click_reset_clamps_to_docked_budget_and_action_resets_both() {
     assert_eq!(rig.app.ui.right_width, RIGHT_W);
     assert!((act.why)(&rig.app).is_some());
 }
+mod preset;

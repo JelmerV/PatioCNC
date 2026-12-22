@@ -417,8 +417,12 @@ fn taper_lengths(inl: f64, out: f64, len: f64) -> (f64, f64) {
 }
 
 fn longest_wave(f: &Flute) -> f64 {
-    [f.rise, f.side].into_iter().flatten().filter(Wave::ok)
-        .map(|w| w.len).fold(0.0, f64::max)
+    [f.rise, f.side]
+        .into_iter()
+        .flatten()
+        .filter(Wave::ok)
+        .map(|w| w.len)
+        .fold(0.0, f64::max)
 }
 
 // Translate both waves together so their relative timing stays intact.
@@ -535,7 +539,9 @@ pub fn sample(
             return Err(SampleError::TooMany(n * jumps_per.len()));
         }
         let shift = origin(f, len);
-        let phase = if shift == 0.0 { w.phase / 360.0 } else {
+        let phase = if shift == 0.0 {
+            w.phase / 360.0
+        } else {
             (w.phase / 360.0 - shift / wl).rem_euclid(1.0)
         };
         for i in 0..=n {

@@ -12,7 +12,9 @@ pub fn panel(ui: &mut egui::Ui, app: &mut App) {
         choices(ui, app, "", true);
     })
     .response
-    .on_hover_text(tr("Add an operation to the selected shapes using a saved preset"));
+    .on_hover_text(tr(
+        "Add an operation to the selected shapes using a saved preset",
+    ));
 }
 
 pub fn choices(ui: &mut egui::Ui, app: &mut App, needle: &str, manage: bool) {
@@ -20,34 +22,35 @@ pub fn choices(ui: &mut egui::Ui, app: &mut App, needle: &str, manage: bool) {
     let mut remove = None;
     let mut first = true;
     let available = !patiocnc_core::ids::positions(app.doc.data(), app.doc.selection()).is_empty();
-        for (i, p) in app.ui.prefs.operation_presets.iter().enumerate() {
-            if !p.name.to_lowercase().contains(needle) {
-                continue;
-            }
-            if first && !manage {
-                ui.strong(tr("Operation presets"));
-                first = false;
-            }
-            ui.push_id(i, |ui| {
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(available, egui::Button::new(&p.name).truncate())
-                        .on_disabled_hover_text(tr("Select the shapes first"))
-                        .clicked()
-                    {
-                        apply = Some(p.clone());
-                        ui.close();
-                    }
-                    if manage && ui
+    for (i, p) in app.ui.prefs.operation_presets.iter().enumerate() {
+        if !p.name.to_lowercase().contains(needle) {
+            continue;
+        }
+        if first && !manage {
+            ui.strong(tr("Operation presets"));
+            first = false;
+        }
+        ui.push_id(i, |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(available, egui::Button::new(&p.name).truncate())
+                    .on_disabled_hover_text(tr("Select the shapes first"))
+                    .clicked()
+                {
+                    apply = Some(p.clone());
+                    ui.close();
+                }
+                if manage
+                    && ui
                         .small_button("×")
                         .on_hover_text(tr("Delete preset"))
                         .clicked()
-                    {
-                        remove = Some(i);
-                    }
-                });
+                {
+                    remove = Some(i);
+                }
             });
-        }
+        });
+    }
     if let Some(i) = remove {
         app.ui.prefs.operation_presets.remove(i);
     }

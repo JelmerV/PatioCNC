@@ -273,7 +273,10 @@ impl Default for CanvasState {
 
             shapes: ShapeOptions::default(),
             snap: SnapGrid::default(),
-            overlays: Overlays { toolpath: false, ..Overlays::default() },
+            overlays: Overlays {
+                toolpath: false,
+                ..Overlays::default()
+            },
             overlay_step: crate::app::Step::Design,
             relief_tex: None,
             part_edit: None,

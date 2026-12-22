@@ -253,6 +253,53 @@ fn a_grid_of_parts_is_cut_part_by_part_from_the_top() {
     }
 }
 
+/// A hole too narrow for the stock the depth passes leave has only its finishing pass: that too goes before the outline that lets
+/// the part come loose. An inner part whose slot opens into a wider one goes after the passes that open it, with the same piece.
+#[test]
+fn a_hole_with_only_a_finishing_pass_is_cut_before_its_part_comes_loose() {
+    let mut d = job("outside", "3 mm flat", 20.0, 10.0);
+    d.ops[0].p.w_leave = Some(0.3);
+    for x in [10.0, 80.0] {
+        rect(&mut d, 1, [x, 10.0], 40.0, 40.0);
+        circle(&mut d, 1, [x + 12.0, 30.0], 1.7); // 2.8 mm between the walls less the stock to leave: no depth passes
+        circle(&mut d, 1, [x + 28.0, 30.0], 5.0);
+    }
+    let o = run(&d, "narrow holes");
+    let v = visits(&o, |p| {
+        let (side, x) = (p[0] > 65.0, (p[0] - 10.0) % 70.0);
+        let hole = |cx: f64, r: f64| (x - cx).hypot(p[1] - 30.0) < r;
+        (side, hole(12.0, 2.0) || hole(28.0, 5.0))
+    });
+    assert_eq!(v.len(), 4, "each part once, its holes first: {v:?}");
+    assert!(v[0].1 && !v[1].1 && v[2].1 && !v[3].1, "{v:?}");
+}
+
+#[test]
+fn an_inner_part_waits_for_the_passes_that_open_its_slot() {
+    let mut d = job("outside", "3 mm flat", 20.0, 10.0);
+    d.ops[0].p.w_leave = Some(0.3);
+    rect(&mut d, 1, [10.0, 10.0], 120.0, 80.0); // the frame
+    rect(&mut d, 1, [30.0, 30.0], 80.0, 40.0); // its opening
+    rect(&mut d, 1, [33.3, 33.3], 50.0, 33.4); // a part in it: 3.3 mm from the opening on three sides, wide open on the fourth
+    let o = run(&d, "inner part");
+    let frame = |p: [f64; 3]| p[0] < 10.0 || p[0] > 130.0 || p[1] < 10.0 || p[1] > 90.0;
+    assert_eq!(visits(&o, frame), [false, true], "the frame's outline last");
+    // the long left side of its slot has only the finishing pass: after the depth passes in the wide end
+    let first = |x: std::ops::Range<f64>| {
+        let mid = |a: f64, b: f64| (a + b) / 2.0;
+        o.moves
+            .iter()
+            .position(|m| {
+                m.cut
+                    && m.to[2] < -0.01
+                    && x.contains(&mid(m.from[0], m.to[0]))
+                    && (45.0..55.0).contains(&mid(m.from[1], m.to[1]))
+            })
+            .unwrap()
+    };
+    assert!(first(100.0..110.0) < first(30.0..33.0));
+}
+
 /// Lines side by side are cut to and fro, not each from the end it was drawn from.
 #[test]
 fn open_lines_are_cut_to_and_fro() {

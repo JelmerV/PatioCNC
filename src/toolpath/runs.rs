@@ -152,10 +152,7 @@ pub(super) fn run_stages(
         .filter_map(|p| p.iter().max_by(|a, b| size(a).total_cmp(&size(b))))
         .map(place)
         .collect();
-    let mut order = visit_order(&places, [b.cur[0], b.cur[1]], cancel)?;
-    // a piece the depth passes do not reach (too narrow for the stock they leave) has only its finishing pass: last, as it could
-    // otherwise run before the passes of a neighbour that open its slot
-    order.sort_by_key(|&i| pieces[i].first().is_none_or(|a| a.0 > 0));
+    let order = visit_order(&places, [b.cur[0], b.cur[1]], cancel)?;
     let mut steps: Vec<At> = Vec::new();
     for i in order {
         let piece = &pieces[i];
@@ -350,28 +347,47 @@ fn pieces(
             .collect();
         let rings: Vec<Vec<[f64; 2]>> = region.iter().map(|p| path_f(p, false, true)).collect();
         let turns: Vec<bool> = region.iter().map(|p| clip::area(p) > 0.0).collect();
-        for a in &all {
-            cancel.check()?;
+        // the outlines a contour follows: it runs at its stage's distance from them. `same`: those that turn the way it does, else
+        // those that turn the other way
+        let follows = |a: &At, same: bool| -> Vec<usize> {
             let p = &job(a).p;
             let turn = clip::area(p) > 0.0;
             let me = Place::contour(p, true, first_pt(p));
-            // a contour runs at its stage's distance from the outline it follows (and turns the same way)
             let near = stages[a.0].offset + 0.1;
-            let mine: Vec<usize> = (0..region.len())
-                .filter(|&r| turns[r] == turn)
+            let ring = path_f(p, false, true);
+            (0..region.len())
+                .filter(|&r| (turns[r] == turn) == same)
                 .filter(|&r| shapes[r].beside(&me, near))
-                .filter(|&r| {
-                    p.iter().step_by(p.len().div_ceil(64).max(1)).any(|q| {
-                        nearest_on_ring(&rings[r], [q[0] as f64 / S, q[1] as f64 / S]).2 <= near
-                    })
-                })
-                .collect();
+                // corners against edges, both ways round: two straight sides can run beside each other with no corner near
+                .filter(|&r| beside(p, &rings[r], near) || beside(&region[r], &ring, near))
+                .collect()
+        };
+        for a in &all {
+            cancel.check()?;
+            let mine = follows(a, true);
             let first = mine.first().copied().unwrap_or(region.len());
             for r in mine {
                 let (x, y) = (find(&root, first), find(&root, r));
                 root[y] = x;
             }
             of.push(first);
+        }
+        // a shape the first stage does not go round (too narrow for the stock it leaves) belongs to the piece whose contour opens
+        // its slot: a part in an opening, close to its edge on one side only
+        let mut reached = vec![false; root.len()];
+        for (_, &o) in all.iter().zip(&of).filter(|(a, _)| a.0 == 0) {
+            reached[find(&root, o)] = true;
+        }
+        if all.iter().zip(&of).any(|(_, &o)| !reached[find(&root, o)]) {
+            for (a, &o) in all.iter().zip(&of).filter(|(a, _)| a.0 == 0) {
+                cancel.check()?;
+                for r in follows(a, false) {
+                    let (x, y) = (find(&root, o), find(&root, r));
+                    if !reached[y] {
+                        root[y] = x;
+                    }
+                }
+            }
         }
     }
     let mut out: Vec<(usize, Vec<At>)> = Vec::new();
@@ -383,6 +399,13 @@ fn pieces(
         }
     }
     Ok(out.into_iter().map(|p| p.1).collect())
+}
+
+/// Whether a point of `p` (up to 64 of them are looked at) comes within `d` mm of `ring`.
+fn beside(p: &Path, ring: &[[f64; 2]], d: f64) -> bool {
+    p.iter()
+        .step_by(p.len().div_ceil(64).max(1))
+        .any(|q| nearest_on_ring(ring, [q[0] as f64 / S, q[1] as f64 / S]).2 <= d)
 }
 
 fn first_pt(p: &Path) -> [f64; 2] {

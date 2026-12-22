@@ -598,7 +598,7 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
         langs.len().clamp(1, 4)
     };
     let tw = (ui.available_width() - 14.0 * (cols as f32 - 1.0)) / cols as f32;
-    let th = if cols <= 2 { 96.0 } else { 84.0 };
+    let th = 96.0;
     for row in langs.chunks(cols) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
@@ -1238,6 +1238,39 @@ mod tests {
         w.machine.x = 800.0;
         w.tools.ball = true;
         w
+    }
+
+    /// The brand panel paints its texts straight on a panel of fixed width, which cuts off what is longer.
+    #[test]
+    fn the_brand_panel_holds_its_texts_in_every_language() {
+        let ctx = egui::Context::default();
+        crate::theme::apply_fonts(&ctx, false);
+        let _ = crate::headless::run_pass(&ctx, Default::default(), |_| {});
+        let font = egui::FontId::proportional(crate::theme::DEFAULT_FONT_SIZE);
+        for (code, _, json) in patiocnc_core::i18n::LANGUAGES {
+            let loc: std::collections::HashMap<String, String> =
+                serde_json::from_str(json).unwrap_or_default();
+            for (left, text) in [
+                (
+                    28.0,
+                    "Design and CAM software\nfor CNC routers.\nFrom design to machining.",
+                ),
+                (56.0, "Draw or import shapes"),
+                (56.0, "See the toolpath in 3D"),
+                (56.0, "Catch mistakes early"),
+            ] {
+                let shown = loc.get(text).map_or(text, String::as_str).to_string();
+                let p = ctx.debug_painter();
+                let w = p
+                    .layout_no_wrap(shown.clone(), font.clone(), Color32::WHITE)
+                    .size()
+                    .x;
+                assert!(
+                    left + w <= BRAND_W - 6.0,
+                    "{code}: {shown:?} is {w:.0} wide"
+                );
+            }
+        }
     }
 
     #[test]

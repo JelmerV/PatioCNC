@@ -332,7 +332,7 @@
   "Cannot create recovery copies: {error}": "No se pueden crear copias de recuperación: {error}",
   "Carve along selected paths with variable depth and an optional repeating pattern": "Tallar a lo largo de las trayectorias seleccionadas con profundidad variable y un patrón repetido opcional",
   "Carve the imported 3D model: roughing, then a finishing pass that follows the surface": "Tallar el modelo 3D importado: desbaste y después una pasada de acabado que sigue la superficie",
-  "Catch mistakes early": "Detecta los errores a tiempo",
+  "Catch mistakes early": "Detecta errores a tiempo",
   "Cell width and height": "Anchura y altura de la celda",
   "Center": "Centrar",
   "Centre": "Centro",

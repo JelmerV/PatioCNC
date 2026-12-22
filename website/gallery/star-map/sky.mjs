@@ -16,7 +16,11 @@ const rotZ = ([x, y, z], d) => [x * cosd(d) - y * sind(d), x * sind(d) + y * cos
 /** Minutes a time zone is ahead of UTC at an instant. `zone` is a name (Europe/London) or an offset (+02:00). */
 export function offsetMinutes(zone, ms) {
   const m = /^(?:UTC|GMT)?([+-])(\d{1,2}):?(\d{2})?$/i.exec(zone.trim());
-  if (m) return (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] || 0));
+  if (m) {
+    const ahead = Number(m[2]) * 60 + Number(m[3] || 0);
+    if (ahead > 14 * 60 || Number(m[3] || 0) > 59) throw new RangeError(`no zone is ${zone} from UTC`);
+    return m[1] === '-' ? -ahead : ahead;
+  }
   const f = new Intl.DateTimeFormat('en-US', {
     timeZone: zone.trim(), hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
   });
@@ -26,7 +30,7 @@ export function offsetMinutes(zone, ms) {
 
 /** The instant of a local date (2026-01-26) and time (21:00) in a zone. */
 export function instant(date, time, zone) {
-  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date), t = /^(\d{1,2}):(\d{2})/.exec(time);
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date), t = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(time);
   if (!d || !t) throw new Error('Give the date as 2026-01-26 and the time as 21:00.');
   const wall = Date.UTC(+d[1], d[2] - 1, +d[3], +t[1], +t[2]);
   if (new Date(wall).toISOString().slice(0, 10) !== date || +t[1] > 23 || +t[2] > 59) throw new Error(`There is no ${date} ${time}.`);

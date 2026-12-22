@@ -105,7 +105,7 @@ function notes(b, ops) {
     `- A dark board of ${b.stock} x ${b.stock} x ${o.thickness} mm; the finished board is ${b.size} mm across.`,
     ...(inlay ? [`- A piece of light wood ${ops[1].p.piece.w} x ${ops[1].p.piece.h} x ${PLUG_STOCK} mm for the Moon.`] : []),
     ...(o.pinDia ? [`- ${b.pins.length} pins of ${o.pinDia === 3 ? '3 mm' : '1/8 inch (3.175 mm)'} brass rod, ${PIN_DEPTH + 1} mm long.`] : []),
-    `- ${b.planets.length ? `Planets have a ring around them: ${b.planets.map(p => p.name).join(', ')}.` : 'None of the four bright planets was up.'}`,
+    `- ${b.planets.length ? `Planets have a ring around them: ${b.planets.map(p => p.name).join(', ')}.` : 'None of the four bright planets is on the board.'}`,
     '',
     'Operations',
     ...ops.map(x => `${x.id}. ${x.name}`),

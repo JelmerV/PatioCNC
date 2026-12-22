@@ -36,12 +36,12 @@ export function options(given = {}) {
   range('size', 240, 900, 'Diameter (mm)');
   range('thickness', 12, 40, 'Thickness (mm)');
   range('faintest', 3, 5.5, 'Faintest star');
-  if (!(o.pins in PIN_SIZES)) throw new Error('Pins must be 3, 1/8 or none.');
+  if (!Object.hasOwn(PIN_SIZES, o.pins)) throw new Error('Pins must be 3, 1/8 or none.');
   o.pinDia = PIN_SIZES[o.pins];
   try { o.when = instant(o.date, o.time, o.zone); } catch (e) {
     throw e instanceof RangeError ? new Error(`Unknown time zone "${o.zone}": use a name such as Europe/London, or +01:00.`) : e;
   }
-  const year = o.when.getUTCFullYear();
+  const year = Number(o.date.slice(0, 4)); // the local one: New Year's Eve of 2050 is 2051 in UTC west of Greenwich
   if (year < 1900 || year > 2050) throw new Error('The date must be between 1900 and 2050.');
   if (!o.caption) {
     const [y, m, d] = o.date.split('-').map(Number);
@@ -186,7 +186,8 @@ export function chart(given) {
     discs.push({ x: p[0], y: p[1], r });
     return true;
   };
-  for (const pl of sky.planets) pin(pl.dir, pl.name);
+  const crowded = sky.planets.filter(pl => pl.dir[2] > 0 && !pin(pl.dir, pl.name)).map(pl => pl.name);
+  if (crowded.length) notes.push(`No room for ${crowded.join(' and ')}: too close to the horizon, the Moon or another planet.`);
   // bright neighbours share the room between them, so Orion's belt stays three stars
   const bright = sky.stars.filter(s => s.dir[2] > 0 && s.mag <= 3.5).map(s => ({ s, p: place(s.dir) }));
   const room = (s, p) => s.mag > 3.5 ? Infinity : min(...bright.map(b => b.s === s ? Infinity : (hypot(b.p[0] - p[0], b.p[1] - p[1]) - WEB) / 2));
@@ -225,8 +226,14 @@ export function chart(given) {
   const points = [['N', 90], ['E', 180], ['S', 270], ['W', 0]].map(([t, deg]) => arcText(t, small, 0, [c, c], deg === 270 ? band + small : band, deg, deg === 270));
   const big = 8 * k, base = R - 10 * k - big;
   const texts = [...points];
-  if (o.title.trim()) texts.push(fitted(o.title.trim().toUpperCase(), big, base * 2.5, [c, c], base, 90, false));
-  if (o.caption.trim()) texts.push(fitted(o.caption.trim().toUpperCase(), big * 0.7, base * 2.5, [c, c], base + big * 0.85, 270, true));
+  // composed: an accent typed as a character of its own is not in the font
+  const words = s => s.trim().normalize('NFC').toUpperCase();
+  const title = words(o.title), caption = words(o.caption);
+  const lost = [...new Set(title + caption)].filter(ch => ch.trim() && !FONT.glyphs[ch]);
+  if (lost.length) notes.push(`The lettering has no ${lost.join(' ')}, so the board leaves ${lost.length > 1 ? 'them' : 'it'} out.`);
+  const legible = s => [...s].some(ch => ch.trim() && FONT.glyphs[ch]);
+  if (legible(title)) texts.push(fitted(title, big, base * 2.5, [c, c], base, 90, false));
+  if (legible(caption)) texts.push(fitted(caption, big * 0.7, base * 2.5, [c, c], base + big * 0.85, 270, true));
 
   const sunUp = sky.altitude(sky.sun);
   if (sunUp > -6) notes.push(sunUp > 0 ? 'The Sun was up: these stars were overhead, but hidden by daylight.' : 'It was still twilight: only the brightest of these stars could be seen.');

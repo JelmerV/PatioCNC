@@ -139,17 +139,17 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   is always a warning: leave tabs or a thin skin. A Chamfer warns when it runs after the profile that cuts its part loose, before
   the cut that clears the side it reaches into, or when no earlier cut clears that side as deep as its tip goes.
 
-### Gallery
-
-- **A star map of any night, made on the website**: the gallery's new star map page draws the sky over a place at a date and time and
-  gives it as a PatioCNC project and an SVG: brass pins for the brightest stars, the Moon as an inlay in its phase, the
-  constellations and your own words. The same scripts run on the command line (`website/gallery/star-map/`).
-
 ### App setup backups
 
 - **Export and import app setup** from File or Preferences. A `.putiabackup` carries settings, tool libraries, machines with their
   racks and custom posts, and remembered layouts. Import validates the file, stages the replacement and keeps a recovery copy of
   the previous setup, including pending edits. The open project retains its tools and machine.
+
+### Gallery
+
+- **A star map of any night, made on the website**: the gallery's new star map page draws the sky over a place at a date and time and
+  gives it as a PatioCNC project and an SVG: brass pins for the brightest stars, the Moon as an inlay in its phase, the
+  constellations and your own words. The same scripts run on the command line (`website/gallery/star-map/`).
 
 ### Changed
 

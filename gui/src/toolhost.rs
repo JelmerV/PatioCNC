@@ -40,7 +40,7 @@ pub struct ToolHost {
     /// What the open tool is editing ([`reopen`]): the set's key, and the person's own values to give back afterwards.
     editing: Option<(i64, Values)>,
     /// The selection a tool's own values were last made ready for ([`fresh`]).
-    readied: Option<(ToolId, Selection)>,
+    readied: std::collections::HashMap<ToolId, Selection>,
 }
 
 impl ToolHost {
@@ -84,7 +84,8 @@ impl ToolHost {
             self.stop_editing(id);
         }
         self.open = None;
-        self.readied = None;
+        // On reopen, restore the applied radius even if the last preview was cancelled.
+        self.readied.remove(&tools::corners::ID);
         self.plan = None;
     }
 
@@ -492,10 +493,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let owner = d.id.0;
     let edit = app.follow_reopen(t);
     if let Some(f) = fresh(d.id).filter(|_| edit.is_none()) {
-        let now = (d.id, app.doc.selection().clone());
-        if app.tools.host.readied.as_ref() != Some(&now) {
+        if app.tools.host.readied.get(&d.id) != Some(app.doc.selection()) {
             f(app);
-            app.tools.host.readied = Some(now);
+            app.tools
+                .host
+                .readied
+                .insert(d.id, app.doc.selection().clone());
         }
     }
     app.tool_values(t);

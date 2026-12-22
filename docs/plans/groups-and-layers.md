@@ -58,6 +58,7 @@ GL3 to GL5 reach `main` together: between GL3 and GL5 old groups already load as
 Checked against `origin/main` (`01a5ea8`, which holds #226) on 2026-12-22: every file named under `Owns` exists. Open PRs that touch files or facts of this plan; take `main` into the sprint branch when one merges:
 
 - **#279 (usage recorder)** changes `src/document/mod.rs` (GL1, GL4a), `gui/src/main.rs` (GL2, GL5) and `gui/src/app/edit.rs` and `part_edit.rs` (GL5). Its edit count hangs on gestures: a new gesture path must close through `Document::end_continuous` or `cancel_continuous`.
+- **#276 (3D preview)** changes `gui/src/view3d.rs`, which GL2 changed too. #279 also touches `gui/src/usage.rs`.
 - **#281 (cut order)** replaces the ordering that G14 was measured on: Online, Drill and Flute then follow a route over the sheet instead of project order or the nearest shape. Repeat the G14 measurement on the merged code before GL3 fixes the key's scope.
 - **#278 (0.9.1)** completes four languages in `locales/` (GL6) and rewrites two paragraphs of `ROADMAP.md` that this branch also changes.
 

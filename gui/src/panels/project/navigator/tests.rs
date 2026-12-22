@@ -62,7 +62,9 @@ impl List {
             .unwrap()
     }
     fn click(&mut self, index: usize, modifiers: Modifiers) {
-        let pos = self.rows().0[index].1.center();
+        self.click_at(self.rows().0[index].1.center(), modifiers);
+    }
+    fn click_at(&mut self, pos: Pos2, modifiers: Modifiers) {
         self.frame(vec![Event::PointerMoved(pos)], modifiers);
         for pressed in [true, false] {
             self.frame(
@@ -517,6 +519,38 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
         assert_eq!(now.pts, was.pts);
         assert_eq!(now.uses_operation(copy), was.uses_operation(ids[1]));
     }
+}
+
+#[test]
+fn export_reserves_time_and_edit_space_before_truncating_the_name() {
+    let mut list = List::new();
+    list.app.edit(None, |d| {
+        d.ops[0].name = "Recess for the top mounting plate before the finishing pass".into();
+    });
+    list.app.regenerate();
+    list.click(0, Modifiers::NONE);
+    list.click(1, Modifiers::CTRL);
+    assert_eq!(list.app.ui.op_sel.len(), 2);
+    let id = list.app.doc.data().ops[0].id;
+    list.app.ui.step = Step::Export;
+    list.settle();
+    let (name, time, edit) = list
+        .ctx
+        .data(|d| d.get_temp::<(Rect, Rect, Rect)>(egui::Id::unique(("test_export_edit", id))))
+        .expect("export row with timing");
+    assert!(
+        name.width() > 0. && name.right() < time.left(),
+        "{name:?} {time:?}"
+    );
+    assert!(
+        time.width() > 0. && time.right() < edit.left(),
+        "{time:?} {edit:?}"
+    );
+    assert!(edit.right() <= list.size.x);
+    list.click_at(edit.center(), Modifiers::NONE);
+    assert_eq!(list.app.ui.step, Step::Operations);
+    assert_eq!(list.app.doc.data().act, Some(id));
+    assert_eq!(list.app.ui.op_sel, [id].into_iter().collect());
 }
 
 #[test]

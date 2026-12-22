@@ -744,23 +744,36 @@ impl ExportOps {
                 {
                     self.solo = Some(*id);
                 }
-                let t = egui::RichText::new(name);
-                ui.add(egui::Label::new(if *off { t.weak() } else { t }).truncate())
-                    .on_hover_text(tool.as_str());
+                // Reserve the fixed controls before eliding the operation name.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::icons::small_icon_button(
+                    let edit = crate::icons::small_icon_button(
                         ui,
                         crate::icons::Icon::ChevR,
                         true,
                         tr("Edit it in Operations"),
-                    )
-                    .clicked()
-                    {
+                    );
+                    if edit.clicked() {
                         self.edit = Some(*id);
                     }
-                    if *min > 0.0 {
-                        ui.weak(crate::app::fmt_time(*min));
-                    }
+                    let _time = (*min > 0.0).then(|| {
+                        let time = egui::RichText::new(crate::app::fmt_time(*min)).weak();
+                        ui.add(egui::Label::new(time).truncate())
+                    });
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let t = egui::RichText::new(name);
+                        let label =
+                            ui.add(egui::Label::new(if *off { t.weak() } else { t }).truncate());
+                        #[cfg(test)]
+                        if let Some(time) = &_time {
+                            ui.data_mut(|d| {
+                                d.insert_temp(
+                                    egui::Id::unique(("test_export_edit", *id)),
+                                    (label.rect, time.rect, edit.rect),
+                                )
+                            });
+                        }
+                        label.on_hover_text(format!("{name}\n{tool}"));
+                    });
                 });
             });
         }

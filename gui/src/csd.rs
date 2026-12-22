@@ -1167,7 +1167,13 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
                 }
             )
         });
-        if let (Some(i), true, false) = (tab, now <= stamp + 2, inside) {
+        // Child menus and combo boxes have their own foreground layer.
+        // Leave focus there until the popup has finished handling the key.
+        if let (Some(i), true, false) = (
+            tab,
+            now <= stamp + 2 && !crate::widgets::any_popup_open(ctx),
+            inside,
+        ) {
             if let egui::Event::Key { modifiers, .. } = raw.events.remove(i) {
                 ctx.memory_mut(|m| m.request_focus(start));
                 ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TAB_PENDING), modifiers.shift));

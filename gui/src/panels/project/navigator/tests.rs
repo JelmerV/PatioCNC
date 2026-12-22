@@ -5,6 +5,7 @@ struct List {
     app: App,
     ctx: egui::Context,
     time: f64,
+    size: egui::Vec2,
 }
 
 impl List {
@@ -29,6 +30,7 @@ impl List {
             app,
             ctx: crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE),
             time: 0.,
+            size: egui::vec2(1354., 640.),
         };
         list.settle();
         list
@@ -36,7 +38,7 @@ impl List {
     fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
         self.time += 0.1;
         let mut input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1354., 640.))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
             time: Some(self.time),
             events: std::iter::once(Event::ModifiersChanged(modifiers))
                 .chain(events)
@@ -348,14 +350,10 @@ fn restored_and_scene_folds_reach_the_inspector_sections_and_are_saved_again() {
     assert_eq!(list.app.capture_workspace().collapsed, vec![id]);
 }
 
-#[test]
-fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu() {
-    let mut list = List::new();
-    let ids: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
-    let shapes = list.app.doc.data().loops.clone();
-    let key = |list: &mut List, key: Key, modifiers: Modifiers| {
+impl List {
+    fn key(&mut self, key: Key, modifiers: Modifiers) {
         for pressed in [true, false] {
-            list.frame(
+            self.frame(
                 vec![Event::Key {
                     key,
                     physical_key: None,
@@ -366,8 +364,62 @@ fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu()
                 modifiers,
             );
         }
-        list.frame(vec![], Modifiers::NONE);
-    };
+        self.frame(vec![], Modifiers::NONE);
+    }
+    fn focus(&self) -> egui::Response {
+        let id = self.ctx.memory(|m| m.focused()).expect("keyboard focus");
+        self.ctx.read_response(id).unwrap()
+    }
+}
+
+#[test]
+fn floating_navigator_menu_owns_tab_until_escape_or_duplicate() {
+    for width in [680., 960.] {
+        let mut list = List::new();
+        list.click(1, Modifiers::NONE);
+        list.size.x = width;
+        list.settle();
+        let selection = list.app.doc.selection().clone();
+        let active = list.app.doc.data().act;
+        let tab = |list: &mut List| list.key(Key::Tab, Modifiers::NONE);
+        tab(&mut list);
+        let menu = list
+            .ctx
+            .data(|d| d.get_temp::<egui::Id>(egui::Id::unique("test_operation_menu")))
+            .unwrap();
+        for _ in 0..3 {
+            tab(&mut list);
+        }
+        assert_eq!(list.focus().id, menu);
+        for finish in [Key::Escape, Key::Enter] {
+            list.key(Key::Enter, Modifiers::NONE);
+            for _ in 0..3 {
+                tab(&mut list);
+                assert_eq!(list.focus().layer_id.order, egui::Order::Foreground);
+            }
+            assert_eq!(
+                Some(list.focus().id),
+                list.ctx
+                    .data(|d| d.get_temp(egui::Id::unique("test_operation_duplicate")))
+            );
+            list.key(finish, Modifiers::NONE);
+            assert!(!crate::widgets::any_popup_open(&list.ctx));
+            if finish == Key::Escape {
+                assert_eq!(list.focus().id, menu);
+                assert_eq!(list.app.doc.selection(), &selection);
+                assert_eq!(list.app.doc.data().act, active);
+            }
+        }
+        assert_eq!(list.app.doc.data().ops.len(), 11);
+    }
+}
+
+#[test]
+fn keyboard_alone_moves_from_a_row_to_the_next_and_duplicates_it_from_the_menu() {
+    let mut list = List::new();
+    let ids: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+    let shapes = list.app.doc.data().loops.clone();
+    let key = List::key;
     let id_of = |list: &List, name: egui::Id| {
         list.ctx
             .data(|d| d.get_temp::<egui::Id>(name))

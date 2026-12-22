@@ -196,7 +196,15 @@ impl App {
             return;
         };
         let id = d.ops[index].id;
-        let menu = crate::widgets::menu_button(ui, "…", |ui| self.row_menu(ui, index));
+        let menu = crate::widgets::menu_button(ui, "…", |ui| {
+            let trap = crate::csd::card_begin(ui, "row_commands");
+            let action = self.row_menu(ui, index);
+            crate::csd::card_end(ui, trap);
+            action
+        });
+        if menu.inner.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            menu.response.request_focus();
+        }
         #[cfg(test)]
         ui.data_mut(|data| {
             data.insert_temp(egui::Id::unique("test_operation_menu"), menu.response.id)

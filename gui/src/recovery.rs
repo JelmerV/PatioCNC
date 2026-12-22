@@ -273,7 +273,10 @@ impl State {
                     return Ok(hash);
                 }
                 let bytes = serde_json::to_vec(&snapshot).map_err(|e| e.to_string())?;
-                serde_json::from_slice::<Snapshot>(&bytes).map_err(|e| e.to_string())?;
+                native::with_point_budget(native::MAX_LOAD_POINTS, || {
+                    serde_json::from_slice::<Snapshot>(&bytes)
+                })
+                .map_err(|e| e.to_string())?;
                 patiocnc_core::persist::write_atomic_checked(&destination, &bytes, || {
                     *guard.lock().unwrap_or_else(|e| e.into_inner()) == token
                 })

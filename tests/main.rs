@@ -31,6 +31,7 @@ mod coincident;
 mod corner_relief;
 mod corner_slow;
 mod custom_feeds;
+mod cut_order;
 mod dependency_boundary;
 mod diagnostics;
 mod docs_links;

@@ -2,9 +2,8 @@
 use super::super::dressup::corner_slow;
 use super::super::geom::narrowest_width;
 use super::super::oppath::{Cancel, GenError, PathBuilder};
-use super::super::plan::{
-    finish_pass, mk_jobs_cancel, no_toolpath_reason, run_jobs, FinishSteps, Job, OpCtx,
-};
+use super::super::plan::{mk_jobs_cancel, no_toolpath_reason, Job, OpCtx};
+use super::super::runs::{run_jobs, run_with_finish, Finish};
 use super::super::{num, to_fixed, tool_label, ToolGeo};
 use super::profile::{emit_by_pass, prepare_jobs};
 use super::{
@@ -231,8 +230,7 @@ fn emit_rest(
         dia_txt,
         un
     ));
-    let mut jobs = rp.jobs.clone();
-    run_jobs(b, &rp.ctx, &mut jobs, &rp.area, &rp.zs, &[], cancel)
+    run_jobs(b, &rp.ctx, rp.jobs.clone(), &rp.area, &rp.zs, cancel)
 }
 
 impl Strategy for Pocket {
@@ -391,12 +389,14 @@ impl Strategy for Pocket {
             ));
         };
         let k = input.k;
-        // the pause, and whether the finishing pass has its own step; read only where the operation produced a toolpath
-        let tail = || -> Result<(Option<&str>, bool), GenError> {
+        // the pause, the stock left for the finishing pass and whether that has its own step; read only where the operation
+        // produced a toolpath
+        let tail = || -> Result<(Option<&str>, f64, bool), GenError> {
             let op = input.resolved()?;
             let (_, ps) = settings(op)?;
             Ok((
                 op.common.pause.as_deref(),
+                ps.wall.finish.as_ref().map_or(0.0, |f| f.leave),
                 ps.wall.finish.as_ref().is_some_and(|f| f.step.is_some()),
             ))
         };
@@ -438,7 +438,7 @@ impl Strategy for Pocket {
                 })
             }
             PocketPrep::Ready(ready) => {
-                let (pause, own_step) = tail()?;
+                let (pause, leave, own_step) = tail()?;
                 let mut b = PathBuilder::new(k, from);
                 let mut tools = ResolvedTools::main(ready.tool.clone());
                 b.tool(ToolRole::Main, ready.ctx.sz);
@@ -462,23 +462,15 @@ impl Strategy for Pocket {
                     )?;
                     corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);
                 } else {
-                    let mut jobs = ready.jobs.clone();
-                    let mut fin = ready.fin.clone();
-                    run_jobs(
+                    run_with_finish(
                         &mut b,
                         &ready.ctx,
-                        &mut jobs,
-                        &ready.region,
+                        ready.jobs.clone(),
                         &ready.zs,
-                        &[],
-                        cancel,
-                    )?;
-                    finish_pass(
-                        &mut b,
-                        &ready.ctx,
-                        &mut fin,
                         &ready.region,
-                        FinishSteps {
+                        Finish {
+                            jobs: ready.fin.clone(),
+                            leave,
                             depths: &ready.fz,
                             own: own_step,
                             op: k,

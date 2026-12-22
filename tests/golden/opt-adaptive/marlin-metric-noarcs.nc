@@ -8,7 +8,7 @@
 ; Pauses:                 The program stops 2 times with the spindle off: 'Start the spindle at
 ; 18000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
 ; when you are ready; the spindle starts again by itself.
-; Cutting:                Down to Z -3 mm. 3113 mm of cutting, about 1 min 56 s in all.
+; Cutting:                Down to Z -3 mm. 3086 mm of cutting, about 1 min 55 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; PatioCNC - Marlin (no spindle control)
 ; Stock 80 x 60 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface
@@ -853,9 +853,8 @@ G1 X44.123 Y40.156
 G1 X29.879
 G0 Z5
 G0 X13 Y13
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 F3000
 G1 Y45 Z-1.796
@@ -869,9 +868,8 @@ G1 Y13
 G1 X13
 G0 Z5
 G0 X15.58 Y14.08
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1021,9 +1019,8 @@ G1 X17.064 Y16.401
 G1 X16.846 Y16.543
 G0 Z5
 G0 X18.82 Y17.32
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1128,9 +1125,8 @@ G1 X21.206 Y19.48
 G1 X19.48
 G0 Z5
 G0 X22.272 Y18.4
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1140,9 +1136,8 @@ G1 X22.979 Y18.4
 G1 X22.272
 G0 Z5
 G0 X22.454 Y39.372
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1152,9 +1147,8 @@ G1 X22.638 Y39.038
 G1 X22.454 Y39.372
 G0 Z5
 G0 X24.285 Y40.107
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1166,9 +1160,8 @@ G1 X24.415 Y39.717
 G1 X24.285 Y40.107
 G0 Z5
 G0 X23.909 Y17.32
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1198,9 +1191,8 @@ G1 X48.005 Y16.24
 G1 X25.998
 G0 Z5
 G0 X46.029 Y15.16
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1265,9 +1257,8 @@ G1 X58.34 Y15.16
 G1 X46.029
 G0 Z5
 G0 X49.552 Y16.245
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1323,9 +1314,8 @@ G1 X57.26 Y16.24
 G1 X49.552 Y16.245
 G0 Z5
 G0 X51.762 Y17.32
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1433,9 +1423,8 @@ G1 Y20.56
 G1 X54.264
 G0 Z5
 G0 X54.269 Y37.44
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1444,9 +1433,8 @@ G1 Y36.561
 G1 X54.269 Y37.44
 G0 Z5
 G0 X51.02 Y18.4
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1456,9 +1444,8 @@ G1 X51.729 Y18.4
 G1 X51.02
 G0 Z5
 G0 X51.021 Y39.6
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1468,9 +1455,8 @@ G1 X51.358 Y39.042
 G1 X51.021 Y39.6
 G0 Z5
 G0 X48.605 Y17.32
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1482,9 +1468,8 @@ G1 X50.097 Y17.32
 G1 X48.605
 G0 Z5
 G0 X49.081 Y40.265
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1515,9 +1500,8 @@ G1 X47.516 Y40.889
 G1 X47.457 Y40.549
 G0 Z5
 G0 X29.643 Y15.16
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000
@@ -1538,9 +1522,8 @@ G1 X44.358 Y15.16
 G1 X29.643
 G0 Z5
 G0 X44.439 Y20.032
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 F3000
 G1 X44.901 Y20.138 Z-1.51
@@ -1681,9 +1664,8 @@ G1 X43.974
 G1 X44.525 Y18.964
 G0 Z5
 G0 X29.879 Y40.156
-G0 Z0.5
-G1 Z0 F800
-G1 Z-1.5
+G0 Z-1
+G1 Z-1.5 F800
 ; Pass 2
 G1 Z-3
 G1 F3000

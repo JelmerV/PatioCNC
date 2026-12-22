@@ -2,7 +2,7 @@
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 10000 rpm and waits 2 s, then moves to X23 Y23.)
 (Tools:                  T1 6 mm flat end mill. No tool change.)
-(Cutting:                Down to Z -3 mm. 2282 mm of cutting, about 3 min 40 s in all.)
+(Cutting:                Down to Z -3 mm. 2271 mm of cutting, about 3 min 38 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PatioCNC - grblHAL)
 (Stock 200 x 150 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -458,8 +458,8 @@ G1 X54.977 Y29.6
 G1 X56.313 Y29.662
 G0 Z5
 G0 X23 Y23
-G0 Z0.5
-G1 Z0 F300
+G0 Z-1
+G1 Z-1.5 F300
 (Pass 2)
 G1 Z-3
 G1 F1000
@@ -586,8 +586,8 @@ G1 X34.352
 G1 X32.6 F1000
 G0 Z5
 G0 Y57.4
-G0 Z0.5
-G1 Z0 F300
+G0 Z-1
+G1 Z-1.5 F300
 (Pass 2)
 G1 Z-3
 G1 F1000
@@ -608,8 +608,8 @@ G1 Y52.9 F1000
 G1 Y57.4 F500
 G0 Z5
 G0 X59.583 Y27.8
-G0 Z0.5
-G1 Z0 F300
+G0 Z-1
+G1 Z-1.5 F300
 (Pass 2)
 G1 Z-3
 G1 F1000
@@ -658,8 +658,8 @@ G1 X64.083 F1000
 G1 X59.583 F500
 G0 Z5
 G0 X68.746 Y30.2
-G0 Z0.5
-G1 Z0 F300
+G0 Z-1
+G1 Z-1.5 F300
 (Pass 2)
 G1 Z-3
 G1 F1000
@@ -708,8 +708,8 @@ G1 X73.246 F1000
 G1 X68.746 F500
 G0 Z5
 G0 X77.183 Y49.318
-G0 Z0.5
-G1 Z0 F300
+G0 Z-1
+G1 Z-1.5 F300
 (Pass 2)
 G1 Z-3
 G1 F1000
@@ -730,8 +730,8 @@ G1 X77.292 Y48.661
 G1 X77.183 Y49.318 F1000
 G0 Z5
 G0 X73.895 Y32.6
-G0 Z0.5
-G1 Z0 F300
+G0 Z-1
+G1 Z-1.5 F300
 (Pass 2)
 G1 Z-3
 G1 F1000
@@ -752,8 +752,8 @@ G1 X75.648
 G1 X73.895
 G0 Z5
 G0 X56.201 Y32.056
-G0 Z0.5
-G1 Z0 F300
+G0 Z-1
+G1 Z-1.5 F300
 (Pass 2)
 G1 Z-3
 G1 F1000

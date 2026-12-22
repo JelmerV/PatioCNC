@@ -12,7 +12,7 @@
 ; resume', 'Start the spindle at 12000 rpm, then resume', 'Stop the
 ; spindle, then resume'. Resume it when you are ready; the spindle
 ; starts again by itself.
-; Cutting:                Down to Z 7 mm. 1426 mm of cutting, about 2 min 17 s in all.
+; Cutting:                Down to Z 7 mm. 1423 mm of cutting, about 2 min 16 s in all.
 ; End:                    Lifts to Z 15 mm, goes to X0 Y0.
 ; Air cut (!):            Operations 1, 2, 3 run lifted off the stock: their lowest moves stay
 ; at least 2 mm above it, so nothing is cut.
@@ -484,9 +484,8 @@ G1 X75.044 Y24.959
 G1 X74.997 Y24.94
 G0 Z15
 G0 X74.346 Y18.622
-G0 Z10.5
-G1 Z10 F250
-G1 Z9
+G0 Z9.5
+G1 Z9 F250
 ; Pass 2
 G1 F800
 G1 X73.725 Y18.716 Z8.984
@@ -802,9 +801,8 @@ G1 X75.044 Y24.959
 G1 X74.997 Y24.94
 G0 Z15
 G0 X74.346 Y18.622
-G0 Z10.5
-G1 Z10 F250
-G1 Z8
+G0 Z8.5
+G1 Z8 F250
 ; Pass 3
 G1 F800
 G1 X73.725 Y18.716 Z7.984

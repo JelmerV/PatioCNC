@@ -13,9 +13,11 @@ mod geom;
 pub mod input;
 pub mod note;
 pub mod oppath;
+mod order;
 mod pipeline;
 mod plan;
 mod readback;
+mod runs;
 mod sanity;
 mod strategy;
 

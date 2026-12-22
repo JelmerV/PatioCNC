@@ -1,7 +1,9 @@
 //! Inlay pocket and inlay plug operations: V-bit sloped walls paired with a flat end mill clearing / cutout pass.
-use super::super::geom::{clean_paths, off, off_raw, path_f, S};
+use super::super::geom::{clean_paths, component_of, group_by_component, off, off_raw, path_f, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
-use super::super::plan::{cut, mk_jobs_cancel, Job, OpCtx};
+use super::super::order::{visit_order, Place};
+use super::super::plan::{mk_jobs_cancel, Job, OpCtx};
+use super::super::runs::run_jobs;
 use super::super::{num, to_fixed, ToolGeo};
 use super::{
     custom_feeds_note, jobs_bytes, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy,
@@ -21,6 +23,8 @@ struct InlayReady {
     vtool: Tool,
     ftool: Tool,
     rings: Vec<(Path, f64)>,
+    /// The rings of each shape (indices into `rings`), in the order they were made.
+    ring_groups: Vec<Vec<usize>>,
     ring_rev: bool,
     z0: f64,
     sz: f64,
@@ -39,7 +43,7 @@ enum InlayPrep {
 #[allow(clippy::too_many_arguments)] // Ring emitter taking depth and feed parameters for V-bit inlay
 fn emit_rings(
     b: &mut PathBuilder,
-    rings: &[(Path, f64)],
+    rings: &[&(Path, f64)],
     rev: bool,
     z0: f64,
     sz: f64,
@@ -330,6 +334,13 @@ impl Strategy for Inlay {
             (c, zso, jobs)
         };
 
+        // which shape each ring belongs to; a hair wider, as the first ring can run on the outline itself
+        let ring_starts: Vec<[f64; 2]> = rings
+            .iter()
+            .map(|(p, _)| path_f(p, false, true)[0])
+            .collect();
+        let ring_groups =
+            group_by_component(&component_of(&off_raw(region, 0.01 * S), &ring_starts));
         let ring_bytes: usize = rings
             .iter()
             .map(|(p, _)| 32 + p.len() * std::mem::size_of::<[i64; 2]>())
@@ -342,6 +353,7 @@ impl Strategy for Inlay {
                 vtool: setup.tool,
                 ftool: ft,
                 rings,
+                ring_groups,
                 ring_rev,
                 z0,
                 sz,
@@ -393,10 +405,26 @@ impl Strategy for Inlay {
         let ftxt = format!("flat {} {}", fdia, un);
 
         let mut b = PathBuilder::new(k, from);
+        // the rings of one shape after each other, each shape in the depth order they were made in
+        let ring_route = |at: [f64; 3]| -> Result<Vec<&(Path, f64)>, GenError> {
+            let places: Vec<Place> = ready
+                .ring_groups
+                .iter()
+                .filter_map(|g| g.first())
+                .map(|&i| {
+                    let p = &ready.rings[i].0;
+                    Place::contour(p, true, path_f(p, ready.ring_rev, true)[0])
+                })
+                .collect();
+            Ok(visit_order(&places, [at[0], at[1]], cancel)?
+                .into_iter()
+                .flat_map(|g| ready.ring_groups[g].iter().map(|&i| &ready.rings[i]))
+                .collect())
+        };
         if ready.female {
             // 1. flat end mill clears the floor, up to where the walls begin
             if !ready.flat_jobs.is_empty() {
-                let mut jobs = ready.flat_jobs.clone();
+                let jobs = ready.flat_jobs.clone();
                 b.tool(ToolRole::Second, ready.sz);
                 b.op_comment(format!(
                     "Operation {}: {}, clear the floor, {}",
@@ -404,12 +432,7 @@ impl Strategy for Inlay {
                     label,
                     ftxt
                 ));
-                for &z in &ready.flat_zs {
-                    for j in jobs.iter_mut() {
-                        cancel.check()?;
-                        cut(&mut b, &ready.flat_ctx, j, &[z], &[], &[]);
-                    }
-                }
+                run_jobs(&mut b, &ready.flat_ctx, jobs, &[], &ready.flat_zs, cancel)?;
             }
             // 2. V-bit cuts the sloped walls
             b.tool(ToolRole::Main, ready.sz);
@@ -419,9 +442,10 @@ impl Strategy for Inlay {
                 label,
                 vtxt
             ));
+            let rings = ring_route(b.cur)?;
             emit_rings(
                 &mut b,
-                &ready.rings,
+                &rings,
                 ready.ring_rev,
                 ready.z0,
                 ready.sz,
@@ -438,9 +462,10 @@ impl Strategy for Inlay {
                 label,
                 vtxt
             ));
+            let rings = ring_route(b.cur)?;
             emit_rings(
                 &mut b,
-                &ready.rings,
+                &rings,
                 ready.ring_rev,
                 ready.z0,
                 ready.sz,
@@ -450,7 +475,7 @@ impl Strategy for Inlay {
             );
             // 2. flat end mill cuts the plug out, through the stock
             if !ready.flat_jobs.is_empty() {
-                let mut jobs = ready.flat_jobs.clone();
+                let jobs = ready.flat_jobs.clone();
                 b.tool(ToolRole::Second, ready.sz);
                 b.op_comment(format!(
                     "Operation {}: {}, cut out through the stock, {}",
@@ -458,15 +483,7 @@ impl Strategy for Inlay {
                     label,
                     ftxt
                 ));
-                let guard: Vec<Path> = jobs
-                    .iter()
-                    .filter(|j| j.is_guard())
-                    .map(|j| j.p.clone())
-                    .collect();
-                for j in jobs.iter_mut() {
-                    cancel.check()?;
-                    cut(&mut b, &ready.flat_ctx, j, &ready.flat_zs, &guard, &[]);
-                }
+                run_jobs(&mut b, &ready.flat_ctx, jobs, &[], &ready.flat_zs, cancel)?;
             }
         }
         b.pause(input.resolved()?.common.pause.as_deref(), k, ready.sz);

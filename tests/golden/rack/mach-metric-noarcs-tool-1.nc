@@ -3,7 +3,7 @@
 (Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X21.588)
 (                        Y21.588.)
 (Tools:                  T5 1/8in flat end mill. No tool change.)
-(Cutting:                Down to Z -3 mm. 5311 mm of cutting, about 8 min 6 s in all.)
+(Cutting:                Down to Z -3 mm. 5308 mm of cutting, about 8 min 5 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (File 1 of 2: 1/8in flat end mill operation 1)
 (PatioCNC - Mach3 / LinuxCNC)
@@ -99,8 +99,8 @@ G1 Y39.368
 G1 X39.368
 G0 Z5
 G0 X21.588 Y21.588
-G0 Z0.5
-G1 Z0 F250
+G0 Z-0.5
+G1 Z-1 F250
 (Pass 2)
 G1 Z-2
 G1 F800
@@ -181,8 +181,8 @@ G1 Y39.368
 G1 X39.368
 G0 Z5
 G0 X21.588 Y21.588
-G0 Z0.5
-G1 Z0 F250
+G0 Z-1.5
+G1 Z-2 F250
 (Pass 3)
 G1 Z-3
 G1 F800

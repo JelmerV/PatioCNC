@@ -284,12 +284,12 @@ fn tabs_stay_independent_when_the_underlying_outline_is_shared() {
     );
 }
 #[test]
-fn geometry_tools_keep_every_reference_and_repair_drops_only_missing_ids() {
+fn offsets_start_unassigned_combinations_keep_references_and_repair_drops_missing_ids() {
     let mut p = project();
     let source = p.data.loops[0].clone();
     assert!(shapes::offset_loop(&source, 1.0)
         .iter()
-        .all(|l| l.ops == source.ops));
+        .all(|l| l.ops.is_empty()));
     let other = shapes::new_rect([30.0, 30.0], [90.0, 80.0], 0.0, None);
     assert!(
         shapes::combine(&[&source, &other], shapes::BoolOp::Union, false)

@@ -91,13 +91,12 @@ fn plan(doc: &Document, v: &Values) -> ToolPlan {
     offset::OFFSET.plan(&ToolContext::of(doc), v).unwrap()
 }
 
-/// The offset command as it was before the registry (Ext 2), on a working copy: the reference for "no new behaviour".
-fn old_offset(doc: &mut Document, dist: f64, keep: bool) -> (usize, usize) {
+/// Independent reference implementation with fresh, unassigned offsets.
+fn reference_offset(doc: &mut Document, dist: f64, keep: bool) -> (usize, usize) {
     let sel = doc.selection().clone();
     let o = patiocnc_core::commands::scripted::run(doc, Some(tr("Offset")), |d| {
         let (mut open, mut vanished) = (0, 0);
         let mut added: Vec<LoopData> = vec![];
-        let mut replaced: Vec<ObjectId> = vec![];
         let mut removed: Vec<ObjectId> = vec![];
         for pos in ids::positions(d, &sel) {
             let l = d.loops[pos].clone();
@@ -106,22 +105,15 @@ fn old_offset(doc: &mut Document, dist: f64, keep: bool) -> (usize, usize) {
                 open += 1;
                 continue;
             }
-            let mut res = shapes::offset_loop(&l, dist);
+            let res = shapes::offset_loop(&l, dist);
             if res.is_empty() {
                 vanished += 1;
                 continue;
             }
-            if keep {
-                added.extend(res);
-            } else if res.len() == 1 {
-                let mut nl = res.swap_remove(0);
-                nl.id = id;
-                d.loops[pos] = nl;
-                replaced.push(id);
-            } else {
+            if !keep {
                 removed.push(id);
-                added.extend(res);
             }
+            added.extend(res);
         }
         if !removed.is_empty() {
             let rem: std::collections::HashSet<ObjectId> = removed.iter().copied().collect();
@@ -132,7 +124,7 @@ fn old_offset(doc: &mut Document, dist: f64, keep: bool) -> (usize, usize) {
         d.loops.extend(added);
         ids::normalize(d);
         let fresh = d.loops[start..].iter().map(|l| l.id);
-        let s: Selection = replaced.iter().copied().chain(fresh).collect();
+        let s: Selection = fresh.collect();
         (open, vanished, s)
     })
     .unwrap();
@@ -224,7 +216,7 @@ fn duplicate_ids_shortcut_clashes_and_disorder_are_refused() {
 }
 
 #[test]
-fn offset_plans_the_same_result_as_the_command_before_the_registry() {
+fn offset_plans_match_the_reference_and_command() {
     for (mm, inward, keep) in [
         (1.0, false, true),
         (1.0, false, false),
@@ -234,7 +226,7 @@ fn offset_plans_the_same_result_as_the_command_before_the_registry() {
     ] {
         let mut old = doc();
         let dist = if inward { -mm } else { mm };
-        let skips = old_offset(&mut old, dist, keep);
+        let skips = reference_offset(&mut old, dist, keep);
         let mut new = doc();
         let p = plan(&new, &values(mm, inward, keep));
         commit(&mut new, &p).unwrap();
@@ -403,6 +395,10 @@ fn offset_both_creates_outward_and_inward_in_one_step() {
     assert_eq!(o.value.len(), 2);
     assert_eq!(d.data().loops.len(), before_count + 2);
     assert!(d.data().loops.iter().any(|l| l.id == rect_id));
+    assert_eq!(d.data().loops[0].ops, rect.ops);
+    assert!(d.data().loops[before_count..]
+        .iter()
+        .all(|l| l.ops.is_empty()));
     assert_eq!(d.data().loops[before_count].pts, want_out[0].pts);
     assert_eq!(d.data().loops[before_count + 1].pts, want_in[0].pts);
 
@@ -429,11 +425,9 @@ fn offset_both_creates_outward_and_inward_in_one_step() {
         p.message().as_deref(),
         Some("1 shape is too small to shrink by 3 mm.")
     );
-    // Only 1 result (outward), so with keep = false it replaces the original in place.
-    assert_eq!(p.edits.len(), 1);
-    assert!(matches!(p.edits[0], PlanEdit::Replace { id, .. } if id == small_id));
     commit(&mut d, &p).unwrap();
-    assert!(d.data().loops.iter().any(|l| l.id == small_id));
+    assert!(!d.data().loops.iter().any(|l| l.id == small_id));
+    assert_eq!(d.selection().len(), 1);
 }
 
 #[test]

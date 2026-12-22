@@ -358,8 +358,18 @@ impl App {
         let mut action = None;
         ui.scope_builder(egui::UiBuilder::new().max_rect(eye), |ui| {
             let tip = if hidden {tr("Hidden in the 3D preview only: it is still exported. Click to show it (Alt-click: show only this one)")} else {tr("Shown in the 3D preview. Click to hide it (Alt-click: show only this one)")};
-            if crate::icons::row_toggle_button(ui,if hidden {Icon::EyeOff} else {Icon::Eye},false,false,tip).clicked(){
+            let toggle = crate::icons::row_toggle_button(
+                ui, if hidden { Icon::EyeOff } else { Icon::Eye }, false, false, tip,
+            );
+            if toggle.clicked() {
                 action = Some(Gesture::Eye(ui.input(|x| x.modifiers.alt)));
+            }
+            // Floating panels render after shortcuts, so remember which operation
+            // owns the focused widget and check its ID when consuming a key.
+            for widget in [&response, &toggle] {
+                if widget.has_focus() {
+                    ui.data_mut(|d| d.insert_temp(egui::Id::unique("focused_operation"), (widget.id, id)));
+                }
             }
         });
         let title = format!("{}. {}", i + 1, operation_name(o));

@@ -278,6 +278,13 @@ impl App {
             self.ui.inspector = None;
             ctx.request_repaint();
         } else if let Some(id) = active {
+            if let Some((widget, row)) = ctx.data(|d| {
+                d.get_temp::<(egui::Id, OperationId)>(egui::Id::unique("focused_operation"))
+            }) {
+                if row != id && ctx.memory(|m| m.has_focus(widget)) {
+                    return;
+                }
+            }
             let d = self.doc.data();
             let Some(i) = d.ops.iter().position(|o| o.id == id) else {
                 return;

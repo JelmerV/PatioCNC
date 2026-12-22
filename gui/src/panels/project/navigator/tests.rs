@@ -114,6 +114,33 @@ fn ten_operation_job_keeps_nine_whole_rows_visible_with_the_inspector_open() {
 }
 
 #[test]
+fn alt_arrows_wait_for_enter_when_focus_moves_to_another_operation() {
+    let mut list = List::new();
+    list.click(1, Modifiers::NONE);
+    let ids: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+    let row = list
+        .ctx
+        .data(|d| d.get_temp::<egui::Id>(egui::Id::unique(("test_op_row", ids[2]))))
+        .unwrap();
+    list.ctx.memory_mut(|m| m.request_focus(row));
+    list.settle();
+    let history = list.app.doc.history().undo_len();
+    for key in [Key::ArrowDown, Key::ArrowUp] {
+        list.key(key, Modifiers::ALT);
+        assert_eq!(list.app.doc.data().act, Some(ids[1]));
+        assert_eq!(list.app.doc.history().undo_len(), history);
+        list.key(Key::Tab, Modifiers::NONE); // the row's eye
+    }
+    list.key(Key::Tab, Modifiers::SHIFT);
+    list.key(Key::Tab, Modifiers::SHIFT);
+    assert_eq!(list.focus().id, row);
+    list.key(Key::Enter, Modifiers::NONE);
+    assert_eq!(list.app.doc.data().act, Some(ids[2]));
+    list.key(Key::ArrowDown, Modifiers::ALT);
+    assert_eq!(list.app.doc.data().ops[3].id, ids[2]);
+}
+
+#[test]
 fn alt_up_reorders_the_active_operation_and_undo_restores_the_job_order() {
     let mut list = List::new();
     let before: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();

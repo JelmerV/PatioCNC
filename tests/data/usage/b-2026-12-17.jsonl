@@ -5,6 +5,9 @@
 {"t":3000,"e":"undo"}
 {"t":3050,"e":"job","name":"3d-preview","ms":40,"lost":false}
 {"t":3060,"e":"job","name":"theme","ms":5,"lost":true}
+{"t":3070,"e":"edit","outcome":"changed"}
+{"t":3080,"e":"edit","outcome":"no_op"}
+{"t":3090,"e":"edit","outcome":{"refused":"MissingId"}}
 {"t":3100,"e":"frames","hist":[0,0,8,2,0,0,0,0,0,0]}
 {"t":3200,"e":"crash","thread":"worker","file":"src/x.rs","line":3}
 this line is not JSON

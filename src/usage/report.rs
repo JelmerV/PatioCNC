@@ -266,6 +266,7 @@ pub fn reports(l: &Loaded, actions: &[&str]) -> Vec<Table> {
         actions_table(&s, &ran_by, actions),
         palette(&s),
         steps(&s),
+        edits(&s),
         undo_after(&s),
         errors(&s),
         performance(l),
@@ -405,6 +406,19 @@ fn steps(s: &Summary) -> Table {
         ),
         String::new(),
     ]);
+    t
+}
+
+fn edits(s: &Summary) -> Table {
+    let mut t = Table::new("edits", &["outcome", "edits", "frames (schema 1)"]);
+    let (e, f) = (&s.edits, &s.edit_frames);
+    for (outcome, edits, frames) in [
+        ("changed", e.changed, f.changed),
+        ("nothing changed", e.no_op, f.no_op),
+        ("refused", e.refused, f.refused),
+    ] {
+        t.row(vec![outcome.into(), n(edits), n(frames)]);
+    }
     t
 }
 

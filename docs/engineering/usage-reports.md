@@ -32,6 +32,7 @@ cargo run --release --bin patio-gcode -- usage *.zip --csv reports/     # one CS
 | actions | what is used most, what is refused, how many installs use it, and what nobody ran |
 | palette | searches that ended with no match or with Esc |
 | steps | the share of time in Design, Operations and Export, and the time to the first export |
+| edits | how many edits changed the project, did nothing (or were cancelled) or were refused; a drag or a typed value is one |
 | undone within 5 s | actions people take back at once: the ones that surprise |
 | errors and refusals | warnings and errors by the action that ran before them, refused edits by their reason (a refusal carries no action: refusals per action are the actions report's "refused" column) |
 | performance by version and platform | generation p50/p95 and cache hits, frame p50/p95 (bin edges of the frame histogram) and slow frames |
@@ -53,6 +54,10 @@ Schema 2 changed what some events mean. Sessions of schema 1 stay readable, and 
   job's duration. From schema 2 on (*finished*) the time ends when the worker does.
 - **Theme checks.** Schema 1 recorded every check of the desktop's theme (about 20 a minute). From schema 2 on only a lost one is
   recorded, so a `theme` row counts failures, not checks.
+- **Edits.** Schema 1 recorded every frame of a drag or a held step arrow as an edit, so its edits are in a column of their own,
+  *frames (schema 1)*, and its refusals count frames too. From schema 2 on an edit is one undo step (or one refusal or no-op).
+  *Undone within 5 s* reads both alike: an edit that ends over a quarter of a second after an action takes the blame for the
+  next undo, and in both schemas the last event of a drag is its end.
 
 ## Where the code is
 

@@ -10,7 +10,8 @@ easier to use. It stays on your computer. PatioCNC has no code that sends it.
   closed.
 - Clicks, double-clicks, drags, scrolls and zooms, with the part of the window they happened in (canvas, 3D view, header, side
   panels, toolbar, status bar, a window). Never the pointer's position and never a key you typed.
-- Whether an edit changed the drawing, did nothing or was refused, and undo and redo.
+- Whether an edit changed the drawing, did nothing or was refused, and undo and redo. A drag, a held step arrow or a typed value
+  is one edit.
 - How long generation and background jobs took, and slow frames. The check of the desktop's theme, every few seconds, is recorded
   only when it fails.
 - The kind of each message (information, warning, error), crashes by thread and code location, and the PatioCNC version, system,

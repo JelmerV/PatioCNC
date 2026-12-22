@@ -566,6 +566,192 @@ fn a_tool_applied_from_its_window_is_an_edit_and_closing_after_it_is_applied() {
     stop();
 }
 
+fn edits(ev: &[Event]) -> Vec<EditOutcome> {
+    ev.iter()
+        .filter_map(|e| match e {
+            Event::Edit { outcome } => Some(*outcome),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The selected shapes of `a` moved by one frame of a drag.
+fn drag_frame(a: &mut App, dx: f64) {
+    let sel = a.doc.selection().clone();
+    let r = patiocnc_core::commands::drag_selection(&mut a.doc, &sel, dx, 0.0);
+    a.command(r);
+}
+
+/// A window with one selected rectangle and the pointer pressed where nothing is, so edits made now are frames of a gesture.
+fn held() -> (egui::Context, App, f64) {
+    let ctx = egui::Context::default();
+    let mut a = app_with_rect();
+    let mut t = 0.0;
+    frame(&ctx, &mut a, &mut t, vec![]);
+    press(&ctx, &mut a, &mut t, true);
+    let _ = events();
+    (ctx, a, t)
+}
+
+/// Presses or releases the pointer on the header's empty middle: no control and no drawing under it.
+fn press(ctx: &egui::Context, a: &mut App, t: &mut f64, down: bool) {
+    let p = Pos2::new(W / 2.0, 3.0);
+    let button = click(p, egui::PointerButton::Primary, down);
+    frame(ctx, a, t, vec![egui::Event::PointerMoved(p), button]);
+}
+
+#[test]
+fn a_canvas_drag_is_one_edit() {
+    start_for_test();
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    a.edit(None, |d| {
+        let r = patiocnc_core::shapes::new_rect([50.0, 50.0], [150.0, 150.0], 0.0, None);
+        d.loops = vec![r];
+        patiocnc_core::ids::normalize(d);
+    });
+    a.canvas.snap.snap_on = false;
+    a.canvas.snap.osnap_on = false;
+    a.canvas.fit_pending = false;
+    a.canvas.view_touched = true;
+    a.canvas.scale = 2.0;
+    a.canvas.offset = egui::vec2(0.0, 500.0);
+    let mut t = 0.0;
+    for _ in 0..3 {
+        frame(&ctx, &mut a, &mut t, vec![]);
+    }
+    let steps = a.doc.history().undo_len();
+    let _ = events();
+    // the middle of the rectangle's left edge
+    let from = crate::canvas::central_rect(&ctx).min
+        + a.canvas.offset
+        + egui::vec2(50.0, -100.0) * a.canvas.scale;
+    let primary = egui::PointerButton::Primary;
+    let moved = egui::Event::PointerMoved(from);
+    frame(&ctx, &mut a, &mut t, vec![moved]);
+    let down = click(from, primary, true);
+    frame(&ctx, &mut a, &mut t, vec![down]);
+    let mut seen = std::collections::BTreeSet::new();
+    for k in 1..=30 {
+        let to = egui::Event::PointerMoved(from + egui::vec2(4.0 * k as f32, 0.0));
+        frame(&ctx, &mut a, &mut t, vec![to]);
+        seen.insert(a.doc.edit_ver());
+    }
+    assert!(seen.len() > 20, "the shape followed the pointer: {seen:?}");
+    let up = click(from + egui::vec2(120.0, 0.0), primary, false);
+    frame(&ctx, &mut a, &mut t, vec![up]);
+    frame(&ctx, &mut a, &mut t, vec![]);
+    assert_eq!(a.doc.history().undo_len(), steps + 1);
+    assert_eq!(edits(&events()), [EditOutcome::Changed]);
+    stop();
+}
+
+#[test]
+fn a_gesture_is_recorded_when_it_ends_by_what_it_came_to() {
+    start_for_test();
+    let (ctx, mut a, mut t) = held();
+    // back where it began: no undo step, so nothing changed
+    for dx in [1.0, 1.0, -2.0] {
+        drag_frame(&mut a, dx);
+        frame(&ctx, &mut a, &mut t, vec![]);
+    }
+    assert!(edits(&events()).is_empty(), "not before it ends");
+    press(&ctx, &mut a, &mut t, false);
+    assert_eq!(edits(&events()), [EditOutcome::NoOp]);
+
+    // two drags are two edits
+    for _ in 0..2 {
+        press(&ctx, &mut a, &mut t, true);
+        for _ in 0..5 {
+            drag_frame(&mut a, 1.0);
+            frame(&ctx, &mut a, &mut t, vec![]);
+        }
+        press(&ctx, &mut a, &mut t, false);
+    }
+    assert_eq!(edits(&events()), [EditOutcome::Changed; 2]);
+
+    // cancelled: taken back whole
+    press(&ctx, &mut a, &mut t, true);
+    drag_frame(&mut a, 1.0);
+    a.doc.cancel_continuous();
+    press(&ctx, &mut a, &mut t, false);
+    assert_eq!(edits(&events()), [EditOutcome::NoOp]);
+    stop();
+}
+
+#[test]
+fn a_refusal_and_a_no_op_stay_visible_and_a_held_one_counts_once() {
+    start_for_test();
+    let (ctx, mut a, mut t) = held();
+    let missing = EditOutcome::Refused(Code::new("MissingId"));
+    let refuse = |a: &mut App| {
+        let e = patiocnc_core::document::edit::EditError::MissingId("shapes");
+        a.command::<()>(Err(e));
+    };
+    for _ in 0..4 {
+        refuse(&mut a);
+        frame(&ctx, &mut a, &mut t, vec![]);
+    }
+    assert_eq!(edits(&events()), [missing], "at once, and once");
+    press(&ctx, &mut a, &mut t, false);
+    assert!(edits(&events()).is_empty());
+    refuse(&mut a);
+    assert_eq!(
+        edits(&events()),
+        [missing],
+        "the next press is another edit"
+    );
+    frame(&ctx, &mut a, &mut t, vec![]);
+
+    press(&ctx, &mut a, &mut t, true);
+    for _ in 0..4 {
+        drag_frame(&mut a, 0.0);
+        frame(&ctx, &mut a, &mut t, vec![]);
+    }
+    press(&ctx, &mut a, &mut t, false);
+    assert_eq!(edits(&events()), [EditOutcome::NoOp]);
+    stop();
+}
+
+#[test]
+fn an_undo_of_a_drag_is_not_blamed_on_an_action_run_during_it() {
+    use patiocnc_core::usage::{wire::Recording, Session, Summary};
+    start_for_test();
+    let (ctx, mut a, mut t) = held();
+    drag_frame(&mut a, 1.0);
+    a.run_action(&ctx, ActionId::Fit);
+    // longer than an action's own edits may take (`summary::ACTION_EDIT_MS`)
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    drag_frame(&mut a, 1.0);
+    press(&ctx, &mut a, &mut t, false);
+    a.do_undo();
+    let events = take();
+    stop();
+    let i = Info::default();
+    let day = journal::today();
+    let session = Session::this_build(1, day, i.renderer, i.language, i.units, i.scale_pct);
+    let s = Summary::of([&Recording { session, events }]);
+    assert_eq!((s.undos, s.edits.changed), (1, 1));
+    assert!(s.undo_after.is_empty(), "the undo took back the drag");
+}
+
+#[test]
+fn a_typed_value_undone_while_its_field_has_the_keyboard_is_an_edit_before_the_undo() {
+    start_for_test();
+    let (_ctx, mut a, _t) = held();
+    drag_frame(&mut a, 1.0);
+    a.do_undo();
+    let ev: Vec<Event> = events()
+        .into_iter()
+        .filter(|e| matches!(e, Event::Edit { .. } | Event::Undo))
+        .collect();
+    let changed = Event::Edit {
+        outcome: EditOutcome::Changed,
+    };
+    assert_eq!(ev, [changed, Event::Undo]);
+    stop();
+}
+
 /// `tests/data/usage/actions.txt` lists every action's name, for `patio-gcode usage --actions` (the actions nobody ran).
 /// `UPDATE_SNAPSHOTS=1` writes it anew when an action is added, renamed or removed.
 #[test]

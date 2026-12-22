@@ -176,7 +176,10 @@ impl Preset {
     }
     pub fn apply(&self, d: &mut ProjectData, sel: &Selection) -> Option<OperationId> {
         let picked = crate::ids::positions(d, sel);
-        if !supported(self.params.kind) || picked.is_empty() {
+        if !supported(self.params.kind)
+            || picked.is_empty()
+            || crate::why::drill_selection(d, sel, self.params.kind).is_some()
+        {
             return None;
         }
         let p = self.settings_for(d)?;
@@ -195,6 +198,15 @@ impl Preset {
     /// Puts the preset's settings and cutters back on operation `id`, keeping what belongs to the project (its shapes, tab positions, plug
     /// piece, pause). True when the operation changed.
     pub fn reapply(&self, d: &mut ProjectData, id: OperationId) -> bool {
+        // A saved name may have been reused for a different operation kind.
+        if self.params.kind == OpKind::Drill
+            && d.loops
+                .iter()
+                .chain(d.parts.iter().flat_map(|part| &part.loops))
+                .any(|l| l.uses_operation(id) && l.pt.is_none())
+        {
+            return false;
+        }
         let Some(mut p) = self.settings_for(d) else {
             return false;
         };

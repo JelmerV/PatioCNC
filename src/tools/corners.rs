@@ -375,9 +375,9 @@ impl TypedTool for Corners {
 
 /// True when a selected shape has a corner to round (circles and ellipses do not).
 pub fn has_corners(d: &ProjectData, sel: &Selection) -> bool {
-    d.loops
-        .iter()
-        .any(|l| sel.contains(&l.id) && shapes::has_corners(l))
+    d.loops.iter().any(|l| {
+        sel.contains(&l.id) && (shapes::has_corners(l) || shapes::fillet_radius(l).is_some())
+    })
 }
 
 /// Where the cutter of a form's [`CUTTER`] and [`TOOL`] fields comes from (Finger joint and Box use the same keys).
@@ -489,7 +489,7 @@ pub fn corners(ctx: &ToolContext, kind: CornerKind, size: f64) -> Planned {
     for idx in ids::positions(d, ctx.selection) {
         let l = &d.loops[idx];
         // a plain rectangle keeps being a rectangle: only its corner radius changes
-        if kind == CornerKind::Fillet && l.rc.is_some_and(|r| r < 1e-9) {
+        if kind == CornerKind::Fillet && l.rc.is_some() {
             let mut r = l.clone();
             shapes::set_corner_radius(&mut r, size);
             if r.rc.is_some_and(|v| v < size - 1e-9) {
@@ -539,7 +539,13 @@ pub fn points(d: &ProjectData, p: Points, kind: CornerKind, size: f64) -> Planne
     let Some(l) = d.loops.iter().find(|l| l.id == p.shape) else {
         return Planned::nothing(points_not_corners());
     };
-    let Some((r, count, limited)) = shapes::round_corners_at(l, kind, size, Some(p.picked)) else {
+    let repeat = kind == CornerKind::Fillet
+        && p.picked.is_empty()
+        && l.fillet.is_some()
+        && shapes::fillet_radius(l).is_some();
+    let Some((r, count, limited)) =
+        shapes::round_corners_at(l, kind, size, (!repeat).then_some(p.picked))
+    else {
         return Planned::nothing(points_not_corners());
     };
     Planned::keep(

@@ -154,6 +154,11 @@ impl App {
     }
 
     pub(crate) fn apply_settings(&mut self, p: crate::prefs::Settings) {
+        self.canvas.shapes.rounded_rectangles = p.rounded_rectangles;
+        self.canvas.shapes.rect_radius = p
+            .rect_radius
+            .filter(|r| (0.01..=500.).contains(r))
+            .unwrap_or(2.);
         self.ui.updater.auto = p.update_check;
         patiocnc_core::i18n::set_language(
             self.scenes
@@ -334,6 +339,8 @@ impl App {
     pub(crate) fn current_settings(&self, ctx: &eframe::egui::Context) -> crate::prefs::Settings {
         let mut s = self.ui.prefs.clone();
         s.sidebar_collapsed = crate::widgets::sidebar_collapsed(ctx);
+        s.rounded_rectangles = self.canvas.shapes.rounded_rectangles;
+        s.rect_radius = Some(self.canvas.shapes.rect_radius);
         s.update_check = self.ui.updater.auto;
         s.theme = Some(self.ui.theme_mode.clone());
         s.selection_anchor = Some(self.canvas.selection_anchor);
@@ -535,6 +542,21 @@ mod tests {
         r.step(0.0, false, None);
         r.step(0.3, false, None);
         assert_eq!(r.step(1.6, false, None), RestoreStep::Done);
+    }
+
+    #[test]
+    fn rounded_rectangle_default_survives_toggling_and_reopening() {
+        let ctx = egui::Context::default();
+        let mut app = App::new(None);
+        assert_eq!(app.canvas.shapes.rectangle_radius(), 0.);
+        app.canvas.shapes.rounded_rectangles = true;
+        app.canvas.shapes.rect_radius = 4.5;
+        let mut next = App::new(None);
+        next.apply_settings(app.current_settings(&ctx));
+        assert_eq!(next.canvas.shapes.rectangle_radius(), 4.5);
+        next.canvas.shapes.rounded_rectangles = false;
+        assert_eq!(next.canvas.shapes.rectangle_radius(), 0.);
+        assert_eq!(next.canvas.shapes.rect_radius, 4.5);
     }
 
     #[test]

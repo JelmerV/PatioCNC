@@ -6,6 +6,8 @@ use crate::model::LoopData;
 
 mod construct;
 mod edit;
+mod fillet;
+pub use fillet::{fillet_radius, round_corners, round_corners_at};
 pub mod linked;
 mod linked_offset;
 mod ops;
@@ -20,8 +22,8 @@ pub use construct::{
 pub use edit::{
     combine, delete_points, fit_to_bbox, insert_point, make_polygon, min_points,
     mirror_copy_selection, mirror_selection, mirror_x, mirror_y, move_points, offset_loop,
-    offset_loop_with_join, rotate_about, rotate_selection, round_corners, round_corners_at,
-    scale_about, set_corner_radius, simplify, translate, BoolOp, CornerKind,
+    offset_loop_with_join, rotate_about, rotate_selection, scale_about, set_corner_radius,
+    simplify, translate, BoolOp, CornerKind,
 };
 pub use linked_offset::{LinkedOffset, LinkedOffsetError, OffsetSide};
 pub use ops::{

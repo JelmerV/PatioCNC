@@ -1,0 +1,383 @@
+//! Round and bevel polygon corners, including corners on finely sampled curves.
+use super::{
+    query::{corner_at, pts_mm},
+    to_i, CornerKind,
+};
+use crate::model::{Fillet, LoopData};
+use std::collections::{BTreeSet, HashMap};
+use std::f64::consts::PI;
+
+type Point = [f64; 2];
+
+/// Rebuild before reusing a saved source. A later geometry edit must never be overwritten by stale coordinates.
+/// A translation, including that of a pasted copy, is safe to carry back to the original.
+fn original(l: &LoopData) -> Option<(LoopData, Option<BTreeSet<usize>>)> {
+    let saved = l.fillet.as_ref()?;
+    let corners = saved.corners.as_ref().map(|v| v.iter().copied().collect());
+    let mut source = l.clone();
+    source.fillet = None;
+    source.pts.clone_from(&saved.source);
+    let (was, _, _) = round_raw(&source, CornerKind::Fillet, saved.radius, corners.as_ref())?;
+    if was.pts.len() != l.pts.len() || was.pts.len() < 2 {
+        return None;
+    }
+    let delta = [
+        l.pts[0].checked_sub(was.pts[0])?,
+        l.pts[1].checked_sub(was.pts[1])?,
+    ];
+    if !was
+        .pts
+        .iter()
+        .zip(&l.pts)
+        .enumerate()
+        .all(|(i, (a, b))| a.checked_add(delta[i % 2]) == Some(*b))
+    {
+        return None;
+    }
+    for (i, v) in source.pts.iter_mut().enumerate() {
+        *v = v.checked_add(delta[i % 2])?;
+    }
+    Some((source, corners))
+}
+
+pub fn fillet_radius(l: &LoopData) -> Option<f64> {
+    if let Some(radius) = l.rc.filter(|r| *r > 0.) {
+        return Some(radius);
+    }
+    let saved = l.fillet.as_ref()?;
+    original(l).map(|_| saved.radius)
+}
+
+/// Rounds (fillet, `size` = radius) or bevels (chamfer, `size` = distance along each edge) every sharp corner.
+/// A corner too tight for the size gets the largest one that fits. Returns the new shape, the number of
+/// corners done and how many of them had to be made smaller; `None` when there is no corner.
+pub fn round_corners(
+    l: &LoopData,
+    kind: CornerKind,
+    size: f64,
+) -> Option<(LoopData, usize, usize)> {
+    round_corners_at(l, kind, size, None)
+}
+
+/// Like `round_corners`, but only the corners at the listed point numbers (`None` = all of them).
+pub fn round_corners_at(
+    l: &LoopData,
+    kind: CornerKind,
+    size: f64,
+    only: Option<&std::collections::BTreeSet<usize>>,
+) -> Option<(LoopData, usize, usize)> {
+    if kind == CornerKind::Fillet && only.is_none() {
+        if let Some((source, corners)) = original(l) {
+            return round_raw(&source, kind, size, corners.as_ref());
+        }
+    }
+    round_raw(l, kind, size, only)
+}
+
+pub(super) fn round_raw(
+    l: &LoopData,
+    kind: CornerKind,
+    size: f64,
+    only: Option<&std::collections::BTreeSet<usize>>,
+) -> Option<(LoopData, usize, usize)> {
+    if l.cr.is_some() || l.el.is_some() || !size.is_finite() || size <= 1e-6 {
+        return None;
+    }
+    let closed = l.closed();
+    let p = pts_mm(l);
+    let n = p.len();
+    let chosen = |i: usize| only.is_none_or(|s| s.contains(&i));
+    let sharp: Vec<bool> = (0..n)
+        .map(|i| chosen(i) && corner_at(&p, i, closed).is_some())
+        .collect();
+    let bends = bends(&p, closed, &sharp, kind, size);
+    let (mut done, mut limited) = (0, 0);
+    let mut out: Vec<[f64; 2]> = Vec::new();
+    for i in 0..n {
+        if let Some(bend) = bends.get(&i) {
+            if !bend.is_empty() {
+                done += 1;
+            }
+            out.extend_from_slice(bend);
+            continue;
+        }
+        let Some((phi, ua, ub, da, db)) = corner_at(&p, i, closed).filter(|_| chosen(i)) else {
+            out.push(p[i]);
+            continue;
+        };
+        // a neighbour that is a corner too may use half of the shared edge, the other half is its own
+        let (ia, ib) = ((i + n - 1) % n, (i + 1) % n);
+        let (la, lb) = (
+            da * if sharp[ia] { 0.5 } else { 1.0 },
+            db * if sharp[ib] { 0.5 } else { 1.0 },
+        );
+        let want = if kind == CornerKind::Fillet {
+            size / (phi / 2.0).tan()
+        } else {
+            size
+        };
+        let t = want.min(la).min(lb);
+        if t < 1e-4 {
+            out.push(p[i]);
+            continue;
+        }
+        if t < want - 1e-9 {
+            limited += 1;
+        }
+        done += 1;
+        let v = p[i];
+        let (t1, t2) = (
+            [v[0] + ua[0] * t, v[1] + ua[1] * t],
+            [v[0] + ub[0] * t, v[1] + ub[1] * t],
+        );
+        if kind == CornerKind::Chamfer {
+            out.push(t1);
+            out.push(t2);
+            continue;
+        }
+        let r = t * (phi / 2.0).tan();
+        let bis = [ua[0] + ub[0], ua[1] + ub[1]];
+        let bl = bis[0].hypot(bis[1]);
+        let k = r / (phi / 2.0).sin() / bl;
+        let c = [v[0] + bis[0] * k, v[1] + bis[1] * k];
+        let (s0, e0) = ([t1[0] - c[0], t1[1] - c[1]], [t2[0] - c[0], t2[1] - c[1]]);
+        let sweep = PI - phi;
+        let dir = if s0[0] * e0[1] - s0[1] * e0[0] >= 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let step = if r > 0.02 {
+            2.0 * (1.0 - 0.02 / r).acos()
+        } else {
+            sweep
+        };
+        let steps = ((sweep / step.max(1e-3)).ceil() as usize).clamp(2, 64);
+        for j in 0..=steps {
+            let a = dir * sweep * j as f64 / steps as f64;
+            let (sn, cs) = a.sin_cos();
+            out.push([
+                c[0] + s0[0] * cs - s0[1] * sn,
+                c[1] + s0[0] * sn + s0[1] * cs,
+            ]);
+        }
+    }
+    if done == 0 {
+        return None;
+    }
+    let mut res = l.clone();
+    res.fillet = (kind == CornerKind::Fillet).then(|| {
+        Box::new(Fillet {
+            source: l.pts.clone(),
+            radius: size,
+            corners: only.map(|indices| indices.iter().copied().collect()),
+        })
+    });
+    res.pts = out.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
+    res.rc = None;
+    Some((res, done, limited))
+}
+
+fn sub(a: Point, b: Point) -> Point {
+    [a[0] - b[0], a[1] - b[1]]
+}
+fn along(p: Point, u: Point, t: f64) -> Point {
+    [p[0] + t * u[0], p[1] + t * u[1]]
+}
+fn cross(a: Point, b: Point) -> f64 {
+    a[0] * b[1] - a[1] * b[0]
+}
+
+struct Edge {
+    index: usize,
+    start: Point,
+    unit: Point,
+    length: f64,
+    distance: f64,
+}
+
+// Follow one side up to the next true corner or open end. Two selected
+// corners share the available arc length, even across a run of short chords.
+fn side(p: &[Point], i: usize, forward: bool, closed: bool, sharp: &[bool]) -> (Vec<Edge>, f64) {
+    let n = p.len();
+    let mut edges = Vec::new();
+    let mut distance = 0.;
+    let mut a = i;
+    for _ in 0..n {
+        let b = if forward {
+            (a + 1) % n
+        } else {
+            (a + n - 1) % n
+        };
+        let v = sub(p[b], p[a]);
+        let length = v[0].hypot(v[1]);
+        edges.push(Edge {
+            index: a,
+            start: p[a],
+            unit: [v[0] / length, v[1] / length],
+            length,
+            distance,
+        });
+        distance += length;
+        if sharp[b] {
+            return (edges, distance / 2.);
+        }
+        if (!closed && (b == 0 || b + 1 == n)) || corner_at(p, b, closed).is_some() {
+            break;
+        }
+        a = b;
+    }
+    (edges, distance)
+}
+
+// Intersect the inward parallels of the two chords. Advance past a sample
+// whenever the foot of the perpendicular falls beyond that sample.
+fn tangent(a: &[Edge], b: &[Edge], radius: f64) -> Option<(usize, usize, Point, f64, f64)> {
+    let sign = cross(a.first()?.unit, b.first()?.unit).signum();
+    let (mut i, mut j) = (0, 0);
+    loop {
+        let (u, v) = (a.get(i)?, b.get(j)?);
+        let det = cross(u.unit, v.unit);
+        if det * sign < 1e-6 {
+            return None;
+        }
+        let offset = |edge: &Edge, r| along(edge.start, [-edge.unit[1], edge.unit[0]], r);
+        let x = offset(u, sign * radius);
+        let y = offset(v, -sign * radius);
+        let (s, t) = (
+            cross(sub(y, x), v.unit) / det,
+            cross(sub(y, x), u.unit) / det,
+        );
+        if s > u.length + 1e-8 {
+            i += 1;
+            continue;
+        }
+        if t > v.length + 1e-8 {
+            j += 1;
+            continue;
+        }
+        if s < -1e-8 || t < -1e-8 {
+            return None;
+        }
+        return Some((i, j, along(x, u.unit, s), s, t));
+    }
+}
+
+fn bends(
+    p: &[Point],
+    closed: bool,
+    sharp: &[bool],
+    kind: CornerKind,
+    radius: f64,
+) -> HashMap<usize, Vec<Point>> {
+    let mut out = HashMap::new();
+    if kind != CornerKind::Fillet {
+        return out;
+    }
+    for i in 0..p.len() {
+        if !sharp[i] {
+            continue;
+        }
+        let Some((phi, _, _, da, db)) = corner_at(p, i, closed) else {
+            continue;
+        };
+        if radius / (phi / 2.).tan() <= da.min(db) {
+            continue;
+        }
+        let (a, max_a) = side(p, i, false, closed, sharp);
+        let (b, max_b) = side(p, i, true, closed, sharp);
+        let Some((ia, ib, c, s, t)) = tangent(&a, &b, radius) else {
+            continue;
+        };
+        if a[ia].distance + s > max_a + 1e-8 || b[ib].distance + t > max_b + 1e-8 {
+            continue;
+        }
+        let start = sub(along(a[ia].start, a[ia].unit, s), c);
+        let end = sub(along(b[ib].start, b[ib].unit, t), c);
+        let sweep = cross(start, end).atan2(start[0] * end[0] + start[1] * end[1]);
+        let angle = 2. * (1. - 0.02 / radius).clamp(-1., 1.).acos();
+        let count = ((sweep.abs() / angle.max(1e-3)).ceil() as usize).clamp(2, 64);
+        for edge in a[..=ia].iter().chain(&b[..=ib]) {
+            out.insert(edge.index, Vec::new());
+        }
+        let arc = (0..=count)
+            .map(|k| {
+                let (sin, cos) = (sweep * k as f64 / count as f64).sin_cos();
+                [
+                    c[0] + start[0] * cos - start[1] * sin,
+                    c[1] + start[0] * sin + start[1] * cos,
+                ]
+            })
+            .collect();
+        out.insert(i, arc);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shapes::{blank_project, linked::Feature, new_poly, translate};
+
+    #[test]
+    fn a_fillet_crosses_short_samples_on_a_curve_but_stops_at_the_next_corner() {
+        let mut f = blank_project();
+        let mut l = new_poly(
+            &[
+                [0., 0.],
+                [0.2, 0.],
+                [1., 0.02],
+                [4., 0.3],
+                [10., 1.],
+                [10., 10.],
+                [0., 10.],
+                [0., 0.2],
+            ],
+            true,
+            None,
+        )
+        .unwrap();
+        l.id = crate::ids::ObjectId::from_wire(1);
+        let picked = BTreeSet::from([0]);
+        let (r, done, limited) =
+            round_corners_at(&l, CornerKind::Fillet, 2., Some(&picked)).unwrap();
+        assert_eq!((done, limited), (1, 0));
+        let p = pts_mm(&r);
+        assert!(p[0][1] > 2. && p[0][1] < 2.2);
+        assert!(p.iter().all(|q| q[0] > 1. || q[1] > 0.3));
+        let feature = |radius_mm| Feature::Fillet {
+            source: l.id,
+            radius_mm,
+            corners: Some(picked.clone()),
+            point_count: Some(8),
+        };
+        f.data.loops.push(l.clone());
+        assert!(feature(2.).contours(&f.data).is_ok());
+        assert!(feature(20.).contours(&f.data).is_err());
+    }
+
+    #[test]
+    fn changing_a_saved_fillet_uses_its_unrounded_points_and_corner_selection() {
+        let mut f = blank_project();
+        let l = new_poly(&[[0., 0.], [10., 0.], [10., 10.], [0., 10.]], true, None).unwrap();
+        let picked = BTreeSet::from([1]);
+        let make = |r| {
+            round_corners_at(&l, CornerKind::Fillet, r, Some(&picked))
+                .unwrap()
+                .0
+        };
+        f.data.loops.push(make(2.));
+        let back = crate::load_project(&crate::save_project(&f).unwrap()).unwrap();
+        let mut saved = back.data.loops[0].clone();
+        assert_eq!(fillet_radius(&saved), Some(2.));
+        translate(&mut saved, 5., 7.);
+        let mut expected = make(3.);
+        translate(&mut expected, 5., 7.);
+        assert_eq!(
+            round_corners(&saved, CornerKind::Fillet, 3.).unwrap().0.pts,
+            expected.pts
+        );
+        saved.pts[0] += 100;
+        assert_eq!(fillet_radius(&saved), None);
+    }
+}

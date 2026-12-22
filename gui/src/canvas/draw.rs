@@ -186,7 +186,7 @@ pub(super) fn evaluate(
             }
             let loops = if w > 0.01 && h > 0.01 {
                 vec![if kind == DrawKind::Rect {
-                    shapes::new_rect(a, b, o.rect_radius, None)
+                    shapes::new_rect(a, b, o.rectangle_radius(), None)
                 } else {
                     shapes::new_ellipse(a, b, None)
                 }]

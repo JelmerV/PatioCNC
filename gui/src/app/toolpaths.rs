@@ -185,6 +185,7 @@ pub struct Toolpaths {
     pub state: ToolpathState,
     pub jobs: ToolpathJobs,
     pub stale_memo: StaleMemo,
+    pub tool_numbers: Memo<u64, std::collections::HashMap<String, u16>>,
     pub timing_memo: Memo<(u64, usize), Option<Timing>>,
     pub export: ExportJobs,
 }
@@ -201,6 +202,7 @@ impl Toolpaths {
             state: ToolpathState::new(),
             jobs: ToolpathJobs::default(),
             stale_memo: Default::default(),
+            tool_numbers: Default::default(),
             timing_memo: Default::default(),
             export: ExportJobs::default(),
         }

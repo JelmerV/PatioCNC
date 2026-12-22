@@ -23,6 +23,8 @@ pub(super) fn show(
             .filter(|l| l.uses_operation(id) && l.ops.len() > 1)
             .count();
         let to_add = all().any(|l| sel.contains(&l.id) && !l.uses_operation(id));
+        let drill_reason =
+            patiocnc_core::why::drill_members(p.kind, all().filter(|l| sel.contains(&l.id)));
         let to_remove = all().any(|l| sel.contains(&l.id) && l.uses_operation(id));
         if mine == 0 {
             ui.label(tr("This operation has no shapes yet"));
@@ -54,7 +56,8 @@ pub(super) fn show(
                                 (tr("Remove selected shapes"), to_remove, shapes::Membership::Remove),
                                 (tr("Replace with selection"), !sel.is_empty(), shapes::Membership::Replace),
                             ] {
-                                if ui.add_enabled(enabled, egui::Button::new(label)).on_disabled_hover_text(if matches!(action, shapes::Membership::Replace) { tr("Select shapes first") } else if matches!(action, shapes::Membership::Add) { tr("Select shapes that this operation does not cut yet") } else { tr("Select shapes that this operation cuts") }).clicked() { act_use = Some((id, action)); ui.close(); }
+                                let invalid = drill_reason.filter(|_| action != shapes::Membership::Remove);
+                                if ui.add_enabled(enabled && invalid.is_none(), egui::Button::new(label)).on_disabled_hover_text(if let Some(reason) = invalid { tr(reason) } else if matches!(action, shapes::Membership::Replace) { tr("Select shapes first") } else if matches!(action, shapes::Membership::Add) { tr("Select shapes that this operation does not cut yet") } else { tr("Select shapes that this operation cuts") }).clicked() { act_use = Some((id, action)); ui.close(); }
                             }
                             ui.weak(tr("Adding shapes keeps their links to other operations. Removing or replacing affects only this operation."));
                             ui.weak(tr("Shift-click shapes in the drawing to adjust the selection."));

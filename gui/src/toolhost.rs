@@ -84,6 +84,7 @@ impl ToolHost {
             self.stop_editing(id);
         }
         self.open = None;
+        self.readied = None;
         self.plan = None;
     }
 
@@ -131,6 +132,36 @@ fn lead(id: ToolId) -> Option<fn(&mut App, &egui::Ui) -> Option<String>> {
 /// for single joints belong to the shapes they were made on, so they start again from what those shapes bring.
 fn fresh(id: ToolId) -> Option<fn(&mut App)> {
     match id {
+        tools::corners::ID => Some(|app| {
+            let selection = app.doc.selection();
+            if selection.len() != 1 {
+                return;
+            }
+            let Some(radius) = app
+                .doc
+                .data()
+                .loops
+                .iter()
+                .find(|l| selection.contains(&l.id))
+                .and_then(patiocnc_core::shapes::fillet_radius)
+            else {
+                return;
+            };
+            let ctx = FieldContext::default();
+            let host = &mut app.tools.host;
+            host.set(
+                tools::corners::ID,
+                tools::corners::CORNER,
+                FieldValue::Choice(tools::corners::FILLET),
+                &ctx,
+            );
+            host.set(
+                tools::corners::ID,
+                tools::corners::RADIUS,
+                FieldValue::Length(radius),
+                &ctx,
+            );
+        }),
         tools::fit_joints::ID => Some(|app| app.fit_joints_fresh()),
         _ => None,
     }

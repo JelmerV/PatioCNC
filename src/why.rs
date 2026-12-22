@@ -226,8 +226,37 @@ pub fn move_op(index: usize, count: usize, up: bool) -> Reason {
     }
 }
 
+/// A new drill assignment must consist entirely of point geometry, including Part features.
+pub fn drill_selection(d: &ProjectData, sel: &Selection, kind: OpKind) -> Reason {
+    if kind != OpKind::Drill {
+        return None;
+    }
+    let features = crate::parts::feature_ids(d, sel);
+    let selected = d.loops.iter().filter(|l| sel.contains(&l.id)).chain(
+        d.parts
+            .iter()
+            .flat_map(|p| &p.loops)
+            .filter(|l| features.contains(&l.id)),
+    );
+    drill_members(kind, selected)
+}
+
+pub fn drill_members<'a>(
+    kind: OpKind,
+    shapes: impl Iterator<Item = &'a crate::model::LoopData>,
+) -> Reason {
+    let mut selected = shapes.peekable();
+    (kind == OpKind::Drill && (selected.peek().is_none() || selected.any(|l| l.pt.is_none())))
+        .then_some(DRILL_POINTS)
+}
+
+pub const DRILL_POINTS: &str = n_("Select only drill points for a Drill operation.");
+
 /// Adding an operation of `kind` to the selection: the shapes, a model or picture, and a cutter that can do it.
 pub fn add_operation(d: &ProjectData, sel: &Selection, kind: OpKind) -> Reason {
+    if let Some(reason) = drill_selection(d, sel, kind) {
+        return Some(reason);
+    }
     match kind {
         OpKind::Relief => {
             if d.relief.is_none() {

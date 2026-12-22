@@ -413,6 +413,31 @@ impl List {
 }
 
 #[test]
+fn help_opens_from_a_focused_row_and_closes_before_the_navigator() {
+    for width in [680., 1354.] {
+        let mut list = List::new();
+        list.size.x = width;
+        list.settle();
+        for _ in 0..6 {
+            list.key(Key::Tab, Modifiers::NONE);
+        }
+        let row = list.focus().id;
+        assert!(list
+            .focus()
+            .interact_rect
+            .contains(list.rows().0[0].1.center()));
+        list.key(Key::R, Modifiers::NONE);
+        assert_eq!(list.app.ui.step, Step::Operations);
+        list.key(Key::F1, Modifiers::NONE);
+        assert!(list.app.ui.win.shortcuts);
+        list.key(Key::Escape, Modifiers::NONE);
+        assert!(!list.app.ui.win.shortcuts);
+        assert!(list.app.ui.panel_visible(crate::frame::Side::Left));
+        assert_eq!(list.focus().id, row);
+    }
+}
+
+#[test]
 fn minimum_window_keeps_keyboard_rows_visible_at_large_text() {
     let mut list = List::new();
     list.size = egui::vec2(680., 360.);

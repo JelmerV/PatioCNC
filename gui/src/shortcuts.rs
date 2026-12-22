@@ -179,8 +179,27 @@ fn column(ui: &mut Ui, sections: &[Section], id: &str, kw: f32) {
     }
 }
 
+pub fn toggle(ctx: &egui::Context, open: &mut bool) {
+    if !*open {
+        let focus = ctx.memory(|m| m.focused());
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("before_help"), focus));
+        if let Some(id) = focus {
+            ctx.memory_mut(|m| m.surrender_focus(id));
+        }
+    }
+    *open = !*open;
+}
+
 pub fn window(ctx: &egui::Context, open: &mut bool) {
     if !*open {
+        if let Some(id) = ctx
+            .data_mut(|d| d.remove_temp::<Option<egui::Id>>(egui::Id::unique("before_help")))
+            .flatten()
+        {
+            if let Some(control) = ctx.read_response(id) {
+                control.request_focus();
+            }
+        }
         return;
     }
     let mut close = false;

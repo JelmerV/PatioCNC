@@ -569,7 +569,7 @@ pub static ACTIONS: &[Action] = &[
     act!(Palette, n_("Command palette"), Help, Any, keys: [cmd(Key::K)], palette: None, why: ok, run: |a, _| { let c = &mut a.ui.commands; c.toggle(); }),
     act!(Tour, n_("Quick tour"), Help, Any, keys: [], palette: Some("help introduction"), why: ok, run: |a, _| a.ui.tour.start(), tip: n_("A two-minute look at where things are")),
     act!(SetupAssistant, n_("Setup assistant…"), Help, Any, keys: [], palette: Some("help first run wizard"), why: ok, run: |a, _| a.ui.setup.start(false), tip: n_("Set up a machine and a starter set of tools; nothing you have is deleted")),
-    act!(Shortcuts, n_("Keyboard shortcuts"), Help, Any, keys: [plain(Key::F1)], palette: Some("help keys"), why: ok, run: |a, _| a.ui.win.shortcuts = !a.ui.win.shortcuts),
+    act!(Shortcuts, n_("Keyboard shortcuts"), Help, Any, keys: [plain(Key::F1)], palette: Some("help keys"), why: ok, run: |a, ctx| crate::shortcuts::toggle(ctx, &mut a.ui.win.shortcuts)),
     act!(Updates, n_("Check for updates…"), Help, Any, keys: [], palette: Some("help version release"), why: ok, run: |a, ctx| { a.ui.updater.open = true; a.ui.updater.check(ctx, false); }, tip: n_("Asks GitHub for the latest release; nothing is contacted unless you ask")),
     act!(UsageData, n_("Usage data…"), Help, Any, keys: [], palette: Some("help usage statistics diagnostics bundle privacy report"), why: ok, run: |a, ctx| a.ui.usage.open(ctx), tip: n_("What PatioCNC has recorded on this computer to help fix bugs; save it as a file to send, or delete it")),
     act!(About, n_("About PatioCNC…"), Help, Any, keys: [], palette: Some("help version license"), why: ok, run: |a, _| a.ui.win.about = true),
@@ -635,17 +635,27 @@ impl App {
         {
             self.run_action_from(ctx, ActionId::Palette, Surface::Shortcut);
         }
+        let focused = ctx.egui_wants_keyboard_input();
         if self.ui.commands.open
             || self.ui.delete_ask.is_some()
             || self.ui.group_ask.is_some()
-            || self.ui.layer_ask.is_some()
-            || ctx.egui_wants_keyboard_input()
+            || (focused
+                && (ctx.text_edit_focused()
+                    || crate::widgets::any_popup_open(ctx)
+                    || crate::csd::dialog_layer(ctx)
+                        .is_some_and(|id| id != crate::frame::overlay_id())))
             || crate::widgets::numeric_escape(ctx)
         {
             return;
         }
         let modal = self.canvas.tab_edit.is_some() || self.canvas.node_edit.is_some();
-        let mut keys: Vec<(Shortcut, ActionId)> = ACTIONS
+        // Keep help available when tabbing through workspace controls.
+        let actions = if focused {
+            std::slice::from_ref(action(ActionId::Shortcuts))
+        } else {
+            ACTIONS
+        };
+        let mut keys: Vec<(Shortcut, ActionId)> = actions
             .iter()
             .filter(|a| a.id != ActionId::Palette)
             .flat_map(|a| a.shortcuts().map(move |k| (k, a.id)))

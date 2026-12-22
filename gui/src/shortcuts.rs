@@ -203,6 +203,14 @@ pub fn window(ctx: &egui::Context, open: &mut bool) {
                 if crate::csd::dialog_header(ui, tr("Keyboard shortcuts"), true) {
                     close = true;
                 }
+                // Shortcuts and labels are fixed until the language changes.
+                let key = egui::Id::unique(("shortcut_sections", patiocnc_core::i18n::language()));
+                let sections = ctx.data_mut(|d| {
+                    std::sync::Arc::clone(d.get_temp_mut_or_insert_with(key, || {
+                        std::sync::Arc::new((left(), right()))
+                    }))
+                });
+                let (left, right) = sections.as_ref();
                 let scale = crate::theme::text_scale(ctx);
                 let width = (ctx.content_rect().width() - 80.).min(940. * scale);
                 ui.set_width(width);
@@ -211,12 +219,12 @@ pub fn window(ctx: &egui::Context, open: &mut bool) {
                     .auto_shrink([true, true])
                     .show_following(ui, |ui| {
                         if width < 900. * scale {
-                            column(ui, &left(), "sc_l", 185. * scale);
-                            column(ui, &right(), "sc_r", 185. * scale);
+                            column(ui, left, "sc_l", 185. * scale);
+                            column(ui, right, "sc_r", 185. * scale);
                         } else {
                             ui.columns(2, |cols| {
-                                column(&mut cols[0], &left(), "sc_l", 160. * scale);
-                                column(&mut cols[1], &right(), "sc_r", 185. * scale);
+                                column(&mut cols[0], left, "sc_l", 160. * scale);
+                                column(&mut cols[1], right, "sc_r", 185. * scale);
                             });
                         }
                     });
@@ -234,34 +242,61 @@ mod tests {
 
     #[test]
     fn shortcut_descriptions_stay_inside_the_window() {
-        for (width, scale) in [(680., 1.5), (1354., 1.)] {
+        for (width, height, scale) in [(680., 360., 1.5), (1354., 640., 1.)] {
             let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE * scale);
+            crate::theme::apply_fonts(&ctx, false);
             let mut open = true;
-            let mut seen = false;
-            for _ in 0..5 {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+            let mut seen = [false; 3];
+            for frame in 0..100 {
+                let mut events = vec![egui::Event::PointerMoved(screen.center())];
+                if frame >= 5 {
+                    events.push(egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0., -120.),
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Wheel,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
                 let input = egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(width, 640.),
-                    )),
+                    screen_rect: Some(screen),
+                    time: Some(frame as f64 * 0.1),
+                    events,
                     ..Default::default()
                 };
                 let out = crate::headless::run_ui(&ctx, input, |_| window(&ctx, &mut open));
-                seen = false;
+                if frame < 4 {
+                    continue;
+                }
                 for shape in out.shapes {
-                    if let egui::Shape::Text(t) = shape.shape {
-                        if t.galley.text() == tr("Select / move") {
-                            seen = true;
+                    let egui::Shape::Text(t) = shape.shape else {
+                        continue;
+                    };
+                    let r = t.galley.rect.translate(t.pos.to_vec2());
+                    let clip = screen.intersect(shape.clip_rect).expand(1.);
+                    if !clip.intersects(r) {
+                        continue;
+                    }
+                    assert!(
+                        r.left() >= clip.left() && r.right() <= clip.right(),
+                        "{} {r:?} outside {clip:?}",
+                        t.galley.text()
+                    );
+                    for (i, label) in [tr("Select / move"), tr(OPERATIONS[3].1), tr("Finish")]
+                        .iter()
+                        .enumerate()
+                    {
+                        if t.galley.text() == *label && r.is_positive() && clip.contains_rect(r) {
+                            seen[i] = true;
                         }
-                        assert!(
-                            t.pos.x >= 0. && t.pos.x + t.galley.size().x <= width,
-                            "{}",
-                            t.galley.text()
-                        );
                     }
                 }
+                if seen == [true; 3] {
+                    break;
+                }
             }
-            assert!(seen);
+            assert_eq!(seen, [true; 3], "{width} × {height}");
         }
     }
 

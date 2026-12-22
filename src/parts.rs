@@ -9,6 +9,7 @@ use crate::i18n::tr_f;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, TabPt};
 use crate::opkind::OpKind;
+pub use crate::pick::{pick_feature, pick_instance};
 use crate::selection::Selection;
 use crate::shapes::{self, S};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -672,12 +673,6 @@ pub fn set_skip(d: &mut ProjectData, ids: &Selection, skip: bool) -> bool {
     changed
 }
 
-/// The instance under the point `p` (mm), within `tol`: the instance whose drawn shape (`expand::for_display`) is nearest, a live-array
-/// copy of an instance picking its original. Hidden instances are not drawn, so not picked.
-pub fn pick_instance(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<ObjectId> {
-    pick_feature(d, p, tol).map(|(_, i)| i)
-}
-
 /// The instances inside (or, with `touch`, touching) the box `r` (mm), hidden and locked ones left out.
 pub fn instances_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<ObjectId> {
     d.instances
@@ -880,152 +875,6 @@ pub fn session_ghosts(main: &ProjectData, inst: ObjectId, sub: &ProjectData) -> 
 }
 
 // ---------- Part features in the Operations step ----------
-
-/// Conservative world-space AABB for a Part's local bounding box under `inst`, padded by 0.002 mm
-/// to strictly enclose 1/1000 mm integer rounding in `shape_world`. (A native shape's placed points are derived again and
-/// can differ by a few µm more; only pick pruning reads this box.)
-fn inst_world_aabb(inst: &PartInstance, local_bb: [f64; 4]) -> [f64; 4] {
-    let (s, c) = inst.rot_deg.to_radians().sin_cos();
-    let corners = [
-        [local_bb[0], local_bb[1]],
-        [local_bb[2], local_bb[1]],
-        [local_bb[2], local_bb[3]],
-        [local_bb[0], local_bb[3]],
-    ];
-    let (mut x0, mut y0, mut x1, mut y1) = (
-        f64::INFINITY,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        f64::NEG_INFINITY,
-    );
-    for [lx, ly] in corners {
-        let x = if inst.mirror { -lx } else { lx };
-        let wx = inst.x + x * c - ly * s;
-        let wy = inst.y + x * s + ly * c;
-        x0 = x0.min(wx);
-        x1 = x1.max(wx);
-        y0 = y0.min(wy);
-        y1 = y1.max(wy);
-    }
-    [x0 - 0.002, y0 - 0.002, x1 + 0.002, y1 + 0.002]
-}
-
-#[inline]
-fn point_to_aabb_dist_sq(p: [f64; 2], b: [f64; 4]) -> f64 {
-    let dx = if p[0] < b[0] {
-        b[0] - p[0]
-    } else if p[0] > b[2] {
-        p[0] - b[2]
-    } else {
-        0.0
-    };
-    let dy = if p[1] < b[1] {
-        b[1] - p[1]
-    } else if p[1] > b[3] {
-        p[1] - b[3]
-    } else {
-        0.0
-    };
-    dx * dx + dy * dy
-}
-
-/// The feature under the point `p` (mm), within `tol`: the Part shape's id and the instance it was picked on, from what is drawn
-/// (`expand::for_display`). A live-array copy of an instance picks on its original.
-pub fn pick_feature(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<(ObjectId, ObjectId)> {
-    if d.instances.is_empty() || !p[0].is_finite() || !p[1].is_finite() {
-        return None;
-    }
-    let local_bbs: Vec<(ObjectId, Option<[f64; 4]>)> = d
-        .parts
-        .iter()
-        .map(|part| {
-            let bb = shapes::bbox_many(part.loops.iter().filter(|l| !d.shape_hidden(l)));
-            (part.id, bb)
-        })
-        .collect();
-    let part_local_bb = |pid: ObjectId| {
-        local_bbs
-            .iter()
-            .find(|(id, _)| *id == pid)
-            .and_then(|(_, b)| *b)
-    };
-
-    let arrayed;
-    let placed: Vec<(&PartInstance, &PartDef, [f64; 4])> = if d.arrays.is_empty() {
-        d.instances
-            .iter()
-            .filter(|i| !i.hide)
-            .filter_map(|i| {
-                let part = part_of(d, i)?;
-                let lbb = part_local_bb(part.id)?;
-                Some((i, part, inst_world_aabb(i, lbb)))
-            })
-            .collect()
-    } else {
-        arrayed = crate::expand::placements(d);
-        arrayed
-            .iter()
-            .filter(|(i, _)| !i.hide)
-            .filter_map(|(i, _)| {
-                let part = part_of(d, i)?;
-                let lbb = part_local_bb(part.id)?;
-                Some((i, part, inst_world_aabb(i, lbb)))
-            })
-            .collect()
-    };
-    if placed.is_empty() {
-        return None;
-    }
-
-    let prune_tol = tol.is_finite() && p[0].abs().max(p[1].abs()) < 1e100;
-    let mut best_edge: Option<(ObjectId, ObjectId, f64)> = None;
-    if !(prune_tol && tol < 0.0) {
-        for &(inst, part, wb) in &placed {
-            if prune_tol {
-                let limit = best_edge.map_or(tol, |(_, _, bd)| bd);
-                if point_to_aabb_dist_sq(p, wb) > limit * limit + 1e-9 {
-                    continue;
-                }
-            }
-            for pl in part.loops.iter().filter(|l| !d.shape_hidden(l)) {
-                let w = shape_world(inst, pl);
-                let dist = shapes::dist_to_loop(&w, p);
-                if dist <= tol && best_edge.is_none_or(|(_, _, bd)| dist < bd) {
-                    best_edge = Some((pl.id, inst.id, dist));
-                }
-            }
-        }
-    }
-    if let Some((shape_id, inst_id, _)) = best_edge {
-        return Some((shape_id, inst_id));
-    }
-
-    let mut best_inner: Option<(ObjectId, ObjectId, f64)> = None;
-    for &(inst, part, wb) in &placed {
-        if p[0] < wb[0] || p[0] > wb[2] || p[1] < wb[1] || p[1] > wb[3] {
-            continue;
-        }
-        for pl in part
-            .loops
-            .iter()
-            .filter(|l| l.closed() && !d.shape_hidden(l))
-        {
-            let w = shape_world(inst, pl);
-            let Some(b) = shapes::bbox(&w) else { continue };
-            if p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3] {
-                continue;
-            }
-            let area = (b[2] - b[0]) * (b[3] - b[1]);
-            if best_inner.is_some_and(|(_, _, a)| area >= a) {
-                continue;
-            }
-            if shapes::point_in_loop(&w, p) {
-                best_inner = Some((pl.id, inst.id, area));
-            }
-        }
-    }
-    best_inner.map(|(shape_id, inst_id, _)| (shape_id, inst_id))
-}
 
 /// The features (Part shape ids) placed inside (or, with `touch`, touching) the box `r` on any shown instance.
 pub fn features_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<ObjectId> {

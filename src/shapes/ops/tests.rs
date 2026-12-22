@@ -324,8 +324,9 @@ fn picking() {
         new_rect([40.0, 40.0], [60.0, 60.0], 0.0, None),
     ];
     assert_eq!(pick(&ls, [0.2, 50.0], 1.0), Some(0)); // on the outer edge
-    assert_eq!(pick(&ls, [50.0, 50.0], 1.0), Some(1)); // inside both -> smallest
-    assert_eq!(pick(&ls, [20.0, 20.0], 1.0), Some(0));
+    assert_eq!(pick(&ls, [40.5, 50.0], 1.0), Some(1)); // on the inner edge
+    assert_eq!(pick(&ls, [50.0, 50.0], 1.0), None); // inside both
+    assert_eq!(pick(&ls, [20.0, 20.0], 1.0), None);
     assert_eq!(pick(&ls, [200.0, 200.0], 1.0), None);
 }
 

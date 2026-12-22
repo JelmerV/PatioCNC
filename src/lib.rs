@@ -50,6 +50,7 @@ pub mod number;
 pub mod parts;
 pub mod path_cues;
 pub mod photo;
+pub mod pick;
 pub mod pieces;
 pub mod post;
 pub mod program;

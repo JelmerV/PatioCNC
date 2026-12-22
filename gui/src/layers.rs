@@ -288,7 +288,7 @@ mod tests {
             "not picked while hidden"
         );
         assert_eq!(
-            a.pick_shape([20.0, 20.0], 1.0),
+            a.pick_shape([10.0, 20.0], 1.0),
             Some(a.doc.data().loops[0].id),
             "the other layer still is"
         );

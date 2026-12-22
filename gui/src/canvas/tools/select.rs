@@ -134,28 +134,7 @@ fn press(app: &mut App, f: &ToolFrame) {
             Drag::Resize { .. } | Drag::Rotate { .. } | Drag::Pivot { .. }
         ),
     ) {
-        let loops = &app.doc.data().loops;
-        let edge = loops
-            .iter()
-            .map(|l| (l.id, shapes::dist_to_loop(l, w)))
-            .filter(|(_, d)| *d <= tol)
-            .min_by(|a, b| {
-                a.1.total_cmp(&b.1).then_with(|| {
-                    app.doc
-                        .selection()
-                        .contains(&b.0)
-                        .cmp(&app.doc.selection().contains(&a.0))
-                })
-            })
-            .map(|(id, _)| id);
-        let hit = edge
-            .or_else(|| {
-                loops
-                    .iter()
-                    .find(|l| app.doc.selection().contains(&l.id) && shapes::point_in_loop(l, w))
-                    .map(|l| l.id)
-            })
-            .or_else(|| app.pick_shape(w, tol));
+        let hit = app.pick_target(w, tol).map(|h| h.id(policy.features));
         match hit {
             Some(h) => {
                 if !app.doc.selection().contains(&h) {
@@ -451,7 +430,11 @@ fn double_click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
         })
         .is_some();
     if !cycle_pick && !start_reset {
-        if let Some(h) = f.hover.and_then(|w| app.pick_shape(w, tol)) {
+        if let Some(h) = f
+            .hover
+            .and_then(|w| app.pick_target(w, tol))
+            .map(|h| h.id(policy.features))
+        {
             // a placed Part opens in the Part editor (Design)
             if app.doc.data().instances.iter().any(|i| i.id == h) {
                 if policy.move_shapes {
@@ -495,34 +478,39 @@ fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
     let (policy, tol, shift) = (f.policy, f.tol, f.keys.shift);
     if let Some(w) = f.hover {
         let hit = if cycle_pick {
-            let hits = patiocnc_core::selection::pick_stack(app.doc.data(), w, tol);
-            let next = app
-                .canvas
-                .pick_cycle
-                .as_ref()
-                .filter(|(at, prev, _)| (at[0] - w[0]).hypot(at[1] - w[1]) <= tol && *prev == hits)
-                .map_or(0, |(_, _, n)| (n + 1) % hits.len().max(1));
-            let hit = hits.get(next).copied();
-            if hits.len() > 1 {
+            let hits = patiocnc_core::pick::stack(app.doc.data(), w, tol, policy.features);
+            let ids: Vec<ObjectId> = hits.iter().map(|h| h.id(policy.features)).collect();
+            // a click at the same place goes on through the same things, in the order it started with: which outline is nearest
+            // changes with the slightest move of the pointer
+            let same = |prev: &[ObjectId]| {
+                prev.len() == ids.len() && ids.iter().all(|id| prev.contains(id))
+            };
+            let (ids, next) = match app.canvas.pick_cycle.take() {
+                Some((at, prev, n)) if (at[0] - w[0]).hypot(at[1] - w[1]) <= tol && same(&prev) => {
+                    let next = (n + 1) % prev.len().max(1);
+                    (prev, next)
+                }
+                _ => (ids, 0),
+            };
+            let hit = (ids.get(next))
+                .and_then(|id| hits.iter().find(|h| h.id(policy.features) == *id).copied());
+            if ids.len() > 1 {
                 app.ui.note = Some(patiocnc_core::i18n::tr_f(
                     "Selected overlapping object {n} of {total}",
-                    &[("n", &(next + 1)), ("total", &hits.len())],
+                    &[("n", &(next + 1)), ("total", &ids.len())],
                 ));
             }
-            app.canvas.pick_cycle = Some((w, hits, next));
+            app.canvas.pick_cycle = Some((w, ids, next));
             hit
         } else {
             app.canvas.pick_cycle = None;
-            app.pick_shape(w, tol)
+            app.pick_target(w, tol)
         };
         // a feature remembers the instance it was clicked on (its start marker and tabs are shown there)
-        if let Some(h) = hit.filter(|_| policy.features) {
-            if let Some((_, i)) =
-                patiocnc_core::parts::pick_feature(app.doc.data(), w, tol).filter(|(s, _)| *s == h)
-            {
-                app.canvas.feature_inst = Some(i);
-            }
+        if let Some(i) = hit.filter(|_| policy.features).and_then(|h| h.instance) {
+            app.canvas.feature_inst = Some(i);
         }
+        let hit = hit.map(|h| h.id(policy.features));
         match hit {
             Some(h) => {
                 if shift {
@@ -619,19 +607,8 @@ fn cursor(app: &App, f: &ToolFrame) -> Option<egui::CursorIcon> {
     }
     // over a selected shape (its outline, or its inside): the four-way move cursor; unselected shapes keep the arrow
     let w = f.hover?;
-    let loops = &app.doc.data().loops;
-    let edge = loops
-        .iter()
-        .map(|l| (l.id, shapes::dist_to_loop(l, w)))
-        .filter(|(_, d)| *d <= f.tol)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(id, _)| id);
-    let hit = edge.or_else(|| {
-        loops
-            .iter()
-            .find(|l| app.doc.selection().contains(&l.id) && shapes::point_in_loop(l, w))
-            .map(|l| l.id)
-    });
-    hit.filter(|h| app.doc.selection().contains(h) && !app.loop_locked(*h))
-        .map(|_| egui::CursorIcon::AllScroll)
+    let hit = app.pick_target(w, f.tol)?;
+    let moves = f.policy.move_shapes && !info.locked;
+    (moves && app.doc.selection().contains(&hit.id(f.policy.features)))
+        .then_some(egui::CursorIcon::AllScroll)
 }

@@ -2,6 +2,8 @@
 use super::*;
 use patiocnc_core::document::{GestureFailure, StepFailure, StepRefusal};
 use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::model::LoopData;
+use patiocnc_core::pick::{self, Hit};
 use patiocnc_core::selection::Selection;
 
 impl App {
@@ -644,21 +646,45 @@ impl App {
     pub fn loop_hidden(&self, id: ObjectId) -> bool {
         self.doc.loop_hidden(id)
     }
-    /// The shape under a point of the drawing, hidden layers left out.
-    /// The shape under `p`: in Operations (without Arrange) a placed Part gives its feature, elsewhere the whole instance.
+    /// The shape whose outline is nearest to `p`, for picking one that need not be selected (a path to follow, points to edit). In
+    /// Operations (without Arrange) a placed Part gives its feature, elsewhere the whole instance.
     pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
-        if let Some((_, repeats)) =
-            crate::tile_fill::tile_scene(&self.tools.tile_fill, self.doc.data())
-        {
-            if let Some(index) = shapes::pick_where(&repeats, p, tol, |_| true) {
-                return Some(repeats[index].id);
-            }
-        }
-        if self.ui.canvas_policy().features {
-            self.doc.pick_feature(p, tol)
-        } else {
-            self.doc.pick_shape(p, tol)
-        }
+        self.pick_edge(p, tol, &Default::default())
+            .map(|h| h.id(self.ui.canvas_policy().features))
+    }
+
+    /// What the Select tool takes at `p`: the outline it touches (a selected one when outlines lie on each other), else the selected
+    /// shape it is inside.
+    pub fn pick_target(&self, p: [f64; 2], tol: f64) -> Option<Hit> {
+        let sel = self.doc.selection();
+        self.pick_edge(p, tol, sel)
+            .or_else(|| {
+                let features = self.ui.canvas_policy().features;
+                pick::selected_inside(self.doc.data(), p, features, sel)
+            })
+            .or_else(|| {
+                self.pick_repeat(|repeats| {
+                    repeats
+                        .iter()
+                        .position(|l| sel.contains(&l.id) && shapes::point_in_loop(l, p))
+                })
+            })
+    }
+
+    fn pick_edge(&self, p: [f64; 2], tol: f64, sel: &Selection) -> Option<Hit> {
+        let features = self.ui.canvas_policy().features;
+        pick::edge(self.doc.data(), p, tol, features, sel)
+            .or_else(|| self.pick_repeat(|repeats| shapes::pick(repeats, p, tol)))
+    }
+
+    /// The master shape of the repeat that `find` picks, while Tile Fill shows its master tile.
+    fn pick_repeat(&self, find: impl Fn(&[LoopData]) -> Option<usize>) -> Option<Hit> {
+        let (_, repeats) = crate::tile_fill::tile_scene(&self.tools.tile_fill, self.doc.data())?;
+        let shape = repeats.get(find(&repeats)?)?.id;
+        Some(Hit {
+            shape,
+            instance: None,
+        })
     }
 
     pub fn add_loop(&mut self, mut l: patiocnc_core::model::LoopData) {

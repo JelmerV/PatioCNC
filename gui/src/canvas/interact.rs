@@ -108,7 +108,9 @@ impl App {
             && session.is_none()
             && matches!(app.canvas.drag, Drag::None)
         {
-            hover_w.and_then(|w| app.pick_shape(w, tol))
+            hover_w
+                .and_then(|w| app.pick_target(w, tol))
+                .map(|h| h.id(frame.policy.features))
         } else {
             None
         };

@@ -31,7 +31,7 @@ This plan unifies Groups, Parts and vector imports into **one multi-level nested
 
 ## Scope
 
-- **Selection within a closed loop (edge-only picking for unselected outlines):** picking an unselected shape or group/part requires touching a visible edge within `tol` across both loose shapes and Parts/Groups (`Document::pick_shape`, `Document::pick_feature`, `selection::pick_stack`, `canvas::tools::select::press`). Empty interior clicks inside an unselected closed outline never grab that enclosing loop, so inner lines, inner Parts/Groups and box-selection drags inside a loop work cleanly; dragging inside an *already-selected* closed shape continues to move it.
+- **Selection within a closed loop (edge-only picking for unselected outlines):** picking an unselected shape or group/part requires touching a visible edge within `tol` across both loose shapes and Parts/Groups (`Document::pick_shape`, `Document::pick_feature`, `pick::stack`, `canvas::tools::select::press`). Empty interior clicks inside an unselected closed outline never grab that enclosing loop, so inner lines, inner Parts/Groups and box-selection drags inside a loop work cleanly; dragging inside an *already-selected* closed shape continues to move it.
 - **Non-jumping warning banners:** stop clearing checks during background regeneration (`apply_generated`), and render active top warning/message bars as non-resizing overlays pinned to the top edge of the canvas until Workspace U4a moves Checks into the header.
 - **Nested group model & recursive expansion:** `PartDef.children: Vec<PartInstance>`, cycle/depth guards, recursive `expand::for_cutting` and `expand::for_display`, `ids::normalize`, `shapes::repair_refs`, journal memory accounting, and one-time import migration `compat(L-PROJ-05)` for legacy `ug` user groups and bare import `ShapeGroup`s.
 - **Design tools on grouped shapes:** the shape tools and the import offers (Clean up, Fit joints) work on unlinked groups in place (G12).
@@ -124,7 +124,9 @@ Replace the current loose-first interior-fallback picking (`pick_where(loops).or
 3. **Target resolution:**
    - In `Design` (or `Operations` with Arrange on): an edge hit inside an instance resolves to the **top-level `PartInstance` id** (or the current edit scope's direct child instance id while inside the group editor).
    - In `Operations` (without Arrange): an edge hit inside an instance resolves to the **leaf `LoopData.id`** (`SelItem::PartShape`), remembering the clicked top-level instance for start-point/tab display.
-4. **Cycle picking (`selection::pick_stack`):** Returns every overlapping selectable unit (both loose shapes and top-level group instances) whose visible edge lies within `tol`, ordered closest-first (with enclosing interiors only if no edges overlap or appended behind edge hits so cycling reaches overlapping strokes first).
+4. **Cycle picking (`pick::stack`):** Returns every overlapping selectable unit (both loose shapes and top-level group instances) whose visible edge lies within `tol`, ordered closest-first (with enclosing interiors only if no edges overlap or appended behind edge hits so cycling reaches overlapping strokes first).
+
+GL1 built this in `src/pick.rs` (`edge`, `selected_inside`, `target`, `stack`), the only owner of these rules; the box follows them too: `shapes::touches_box` no longer counts a box wholly inside a closed shape as touching it.
 
 ### 5. Non-jumping warning banners (`gui/src/app/generate.rs`, `gui/src/main.rs`)
 

@@ -328,24 +328,6 @@ pub fn bbox_from_anchor(point: [f64; 2], size: [f64; 2], anchor: usize) -> [f64;
     ]
 }
 
-/// Selectable units under a point, front to back: their shape ids. Text/user groups occur once and hidden layers are skipped.
-pub fn pick_stack(d: &ProjectData, point: [f64; 2], tolerance: f64) -> Vec<ObjectId> {
-    let mut seen = BTreeSet::new();
-    let mut hits = Vec::new();
-    for l in d.loops.iter().rev() {
-        if d.shape_hidden(l) || seen.contains(&l.id) {
-            continue;
-        }
-        if crate::shapes::dist_to_loop(l, point) <= tolerance
-            || crate::shapes::point_in_loop(l, point)
-        {
-            seen.extend(unit_of(d, &[l.id]));
-            hits.push(l.id);
-        }
-    }
-    hits
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -490,23 +472,6 @@ mod precision_tests {
             bbox_from_anchor([30.0, 30.0], [80.0, 60.0], 4),
             [-10.0, 0.0, 70.0, 60.0]
         );
-    }
-    #[test]
-    fn overlapping_stack_skips_hidden_shapes_and_groups() {
-        let mut d = crate::shapes::blank_project().data;
-        d.loops = (0..4)
-            .map(|_| crate::shapes::new_circle([20.0, 20.0], 10.0, None))
-            .collect();
-        d.loops[0].ug = Some(1);
-        d.loops[1].ug = Some(1);
-        crate::ids::normalize(&mut d);
-        let (one, two, three) = (d.loops[1].id, d.loops[2].id, d.loops[3].id);
-        assert_eq!(pick_stack(&d, [20.0, 20.0], 1.0), vec![three, two, one]);
-        let layer = d.add_layer("hidden");
-        d.layer_mut(layer).unwrap().hidden = true;
-        d.loops[3].lay = Some(layer);
-        assert_eq!(pick_stack(&d, [20.0, 20.0], 1.0), vec![two, one]);
-        assert!(pick_stack(&d, [200.0, 200.0], 1.0).is_empty());
     }
 }
 

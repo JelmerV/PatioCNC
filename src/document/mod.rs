@@ -827,22 +827,14 @@ impl Document {
         stamp_layer_in(&self.file.data, ls)
     }
 
-    /// The shape under a point of the drawing, hidden layers left out; else the placed Part instance there.
+    /// The shape or placed Part whose visible outline is nearest to a point of the drawing, within `tol`.
     pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
-        let d = &self.file.data;
-        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
-            .and_then(|i| d.loops.get(i))
-            .map(|l| l.id)
-            .or_else(|| crate::parts::pick_instance(d, p, tol))
+        crate::pick::edge(&self.file.data, p, tol, false, &Selection::new()).map(|h| h.id(false))
     }
 
-    /// The shape under `p` in Operations: a top-level shape, else a feature of a placed Part (its Part shape's id).
+    /// Like [`Document::pick_shape`] in Operations: a placed Part gives the feature touched (its Part shape's id).
     pub fn pick_feature(&self, p: [f64; 2], tol: f64) -> Option<ObjectId> {
-        let d = &self.file.data;
-        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
-            .and_then(|i| d.loops.get(i))
-            .map(|l| l.id)
-            .or_else(|| crate::parts::pick_feature(d, p, tol).map(|(s, _)| s))
+        crate::pick::edge(&self.file.data, p, tol, true, &Selection::new()).map(|h| h.id(true))
     }
 
     /// Shape ids belonging to the same text or user group as `seed`.

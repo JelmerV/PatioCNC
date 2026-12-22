@@ -755,15 +755,20 @@ fn machine_step(ui: &mut egui::Ui, w: &mut Wizard) {
                         ),
                         Some(i) => {
                             let c = &setup::catalog()[*i];
-                            (
-                                c.model.clone(),
-                                c.maker.clone(),
-                                if c.published() {
-                                    size_text(c.x, c.y, w.inches)
-                                } else {
-                                    tr("I will type the sizes").to_string()
-                                },
-                            )
+                            if c.published() {
+                                (
+                                    c.model.clone(),
+                                    c.maker.clone(),
+                                    size_text(c.x, c.y, w.inches),
+                                )
+                            } else {
+                                // no travel to show: placeholders are not the machine's size
+                                (
+                                    c.name(),
+                                    String::new(),
+                                    tr("I will type the sizes").to_string(),
+                                )
+                            }
                         }
                     };
                     let (clicked, trect) =

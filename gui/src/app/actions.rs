@@ -624,9 +624,9 @@ impl App {
         (a.run)(self, ctx);
     }
 
-    /// Takes every action's keys from this frame's input and runs them. `Ctrl+K` always works; the rest wait while a text field has
-    /// the keyboard, the palette or the delete prompt is open. Plain letter keys are off while tabs are placed or points edited.
-    /// Combinations with more modifiers are tried first, since egui's `consume_key` ignores an extra Shift.
+    /// Ctrl+K always works. Focused workspace controls also allow help.
+    /// Tab placement and point editing reserve plain letters. Try more modifiers first
+    /// because egui's `consume_key` ignores an extra Shift.
     pub fn action_keyboard(&mut self, ctx: &egui::Context) {
         let palette = action(ActionId::Palette);
         if palette
@@ -649,7 +649,6 @@ impl App {
             return;
         }
         let modal = self.canvas.tab_edit.is_some() || self.canvas.node_edit.is_some();
-        // Keep help available when tabbing through workspace controls.
         let actions = if focused {
             std::slice::from_ref(action(ActionId::Shortcuts))
         } else {

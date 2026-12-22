@@ -116,7 +116,7 @@ impl OpKind {
             OpKind::Relief => n_("3D relief"),
             OpKind::Photo => n_("Photo V-carve"),
             OpKind::Draw => n_("Draw (pen)"),
-            OpKind::Flute => n_("Flute"),
+            OpKind::Flute => n_("Stroke carving"),
         }
     }
 

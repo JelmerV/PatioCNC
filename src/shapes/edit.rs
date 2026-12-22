@@ -405,7 +405,7 @@ pub fn simplify(l: &mut LoopData, tol: f64) -> (usize, usize) {
     (n, kept.len())
 }
 
-/// A closed shape grown (`delta_mm` > 0) or shrunk (< 0) by a distance, with rounded outer corners.
+/// A new shape without operations, grown (`delta_mm` > 0) or shrunk (< 0) by a distance, with rounded outer corners.
 /// May give several shapes (a shape pinched in two) or none (shrunk out of existence). Open shapes give none.
 pub fn offset_loop(l: &LoopData, delta_mm: f64) -> Vec<LoopData> {
     offset_loop_with_join(l, delta_mm, crate::clip::OffsetJoin::Round)
@@ -426,7 +426,6 @@ pub fn offset_loop_with_join(
         .into_iter()
         .map(|p| LoopData {
             c: 1,
-            ops: l.ops.clone(),
             rc: None,
             cr: None,
             el: None,
@@ -906,10 +905,8 @@ mod offset_tests {
         );
         let g = offset_loop(&r, 2.0);
         assert_eq!(g.len(), 1);
-        assert_eq!(
-            g[0].first_operation(),
-            crate::ids::OperationId::from_wire(3)
-        );
+        assert!(g[0].ops.is_empty());
+        assert_eq!(r.first_operation(), crate::ids::OperationId::from_wire(3));
         let b = bbox(&g[0]).unwrap();
         assert!(
             (b[0] + 2.0).abs() < 0.02

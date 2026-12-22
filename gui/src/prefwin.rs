@@ -78,7 +78,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 if crate::widgets::num(ui, [80.0, 24.0], &mut dpi, 30.0, 1000.0, 1.0, 1, "").changed() { app.ui.prefs.display_dpi = Some(dpi); }
                 if ui.small_button(tr("Auto")).clicked() { app.ui.prefs.display_dpi = None; }
             });
-            ui.weak(tr("Auto detects monitor DPI. Adjust only to calibrate actual size against a ruler."));
+            calibration(ui, &mut app.ui.prefs.display_dpi);
             if let Some(dpi) = crate::display_dpi::detected(ctx) {
                 ui.weak(patiocnc_core::i18n::tr_f("Detected: {dpi} DPI", &[("dpi", &format!("{dpi:.1}"))]));
             } else {
@@ -262,4 +262,59 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if close {
         app.ui.win.prefs = false;
     }
+}
+
+/// Keep the physical scale intact on narrow displays by shortening the ruler in whole millimetres.
+fn calibration(ui: &mut egui::Ui, saved: &mut Option<f64>) {
+    let dpi = crate::zoomcard::display_dpi(ui.ctx(), *saved);
+    let scale = crate::zoomcard::actual_scale(dpi, ui.ctx().pixels_per_point());
+    let length = ((ui.available_width() - 2.) / scale)
+        .floor()
+        .clamp(1., 100.);
+    ui.weak(patiocnc_core::i18n::tr_f(
+        "Measure the {length} mm bar with a ruler and enter its actual length.",
+        &[("length", &length)],
+    ));
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(length * scale, ui.spacing().interact_size.y),
+        egui::Sense::hover(),
+    );
+    let stroke = ui.visuals().widgets.noninteractive.fg_stroke;
+    ui.painter().hline(rect.x_range(), rect.center().y, stroke);
+    for x in [rect.left(), rect.right()] {
+        ui.painter().vline(x, rect.y_range(), stroke);
+    }
+    let id = ui
+        .scope_id()
+        .with(("measurement", dpi.to_bits(), length.to_bits()));
+    let mut measured = ui.data(|d| d.get_temp::<f64>(id)).unwrap_or(length as f64);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(format!("{} (mm)", tr("Measured")));
+        crate::widgets::num(ui, [80., 24.], &mut measured, 0.1, 2000., 0.1, 1, "");
+        let corrected = corrected_dpi(dpi, length, measured);
+        if ui
+            .add_enabled(
+                (30.0..=1000.0).contains(&corrected),
+                egui::Button::new(tr("Calibrate")),
+            )
+            .on_disabled_hover_text(tr(
+                "Check the measured length. Display DPI must be between 30 and 1000.",
+            ))
+            .clicked()
+        {
+            *saved = Some(corrected);
+            measured = length as f64;
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, measured));
+}
+
+fn corrected_dpi(dpi: f64, nominal_mm: f32, measured_mm: f64) -> f64 {
+    dpi * f64::from(nominal_mm) / measured_mm
+}
+
+#[test]
+fn calibration_compensates_for_short_and_long_measurements() {
+    assert_eq!(corrected_dpi(96., 100., 80.), 120.);
+    assert_eq!(corrected_dpi(192., 75., 90.), 160.);
 }

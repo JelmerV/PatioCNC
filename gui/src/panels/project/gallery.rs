@@ -55,7 +55,7 @@ impl App {
                     [btn_w, ui.spacing().interact_size.y],
                     egui::Button::new(tr("+ Add operation")).truncate(),
                 );
-                crate::presetui::panel(ui, self);
+                crate::presetui::panel(ui, self, tr("Preset"));
                 button
             })
             .inner;
@@ -92,6 +92,9 @@ impl App {
                 egui::ScrollArea::vertical()
                     .max_height((ui.ctx().content_rect().height() - 230.).max(140.))
                     .show(ui, |ui| {
+                        if let Some(choice) = crate::presetui::choices(ui, self, &needle, false) {
+                            self.preset_choice(ui.ctx(), choice);
+                        }
                         pick = self.gallery_items(ui, &needle);
                     });
                 if pick.is_some() {
@@ -122,7 +125,7 @@ impl App {
             tr("Draw"),
             tr("3D relief"),
             tr("Photo"),
-            tr("Flute"),
+            tr("Stroke carving"),
         ];
         let kinds = [
             (Icon::Profile, OpKind::Outside),
@@ -164,7 +167,7 @@ impl App {
                 7 => tr("Add a Draw operation: a pen follows the outlines of the selected shapes (for a plotter: choose a pen tool)").to_string(),
                 8 => tr("Carve the imported 3D model: roughing, then a finishing pass that follows the surface").to_string(),
                 9 => tr("Photo V-carve: etch the imported picture with a V-bit, deeper where it is darker").to_string(),
-                10 => tr("Add a Flute operation: the tool follows the selected paths with a depth that changes along them (tapered flutes, ramps), optionally weaving a pattern").to_string(),
+                10 => tr("Carve along selected paths with variable depth and an optional repeating pattern").to_string(),
                 _ => tr_f("Add a {label} operation for the selected shapes", &[("label", &labels[i])]),
             };
 

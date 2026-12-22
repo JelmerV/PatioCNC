@@ -307,7 +307,7 @@ fn op_name(d: &ProjectData, op: usize) -> String {
             OpKind::Relief => tr("3D relief"),
             OpKind::Photo => tr("Photo V-carve"),
             OpKind::Draw => tr("Draw (pen)"),
-            OpKind::Flute => tr("Flute"),
+            OpKind::Flute => tr("Stroke carving"),
         })
         .unwrap_or(tr("Operation"));
     tr_f(

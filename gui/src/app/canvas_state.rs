@@ -219,6 +219,7 @@ pub struct CanvasState {
     pub shapes: ShapeOptions,
     pub snap: SnapGrid,
     pub overlays: Overlays,
+    pub overlay_step: crate::app::Step,
     /// Picture of the 3D model for the 2D view, and which model it is for.
     pub relief_tex: Option<(String, eframe::egui::TextureHandle)>,
     /// The backdrop as a texture (keyed by the picture it was made from).
@@ -272,11 +273,25 @@ impl Default for CanvasState {
 
             shapes: ShapeOptions::default(),
             snap: SnapGrid::default(),
-            overlays: Overlays::default(),
+            overlays: Overlays {
+                toolpath: false,
+                ..Overlays::default()
+            },
+            overlay_step: crate::app::Step::Design,
             relief_tex: None,
             part_edit: None,
             feature_inst: None,
             backdrop_tex: None,
+        }
+    }
+}
+
+impl CanvasState {
+    /// Enter a step with its machining overlays preset. Leave manual switches alone while working there.
+    pub fn enter_step(&mut self, step: crate::app::Step) {
+        if self.overlay_step != step {
+            self.overlays.toolpath = step != crate::app::Step::Design;
+            self.overlay_step = step;
         }
     }
 }

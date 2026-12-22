@@ -1,6 +1,6 @@
 # Translating PatioCNC
 
-PatioCNC is written in English and can be shown in other languages. Italian, Dutch and German are available. Dutch and German are complete; Italian shows some newer texts in English. None has been reviewed by a second native speaker yet. This page says how to add a language or improve one.
+PatioCNC is written in English and can be shown in other languages. Italian, Dutch, German, French and Spanish are available. Dutch, German, French and Spanish are complete; Italian shows some newer texts in English. None has been reviewed by a second native speaker yet. This page says how to add a language or improve one.
 
 You do not need to know Rust to translate. You edit one file, `locales/<code>.json`, where `<code>` is the language code (`it` for Italian, `de` for German, `pt` for Portuguese). To try it in the app you need to build the app once (see the README, "Build and test").
 
@@ -28,6 +28,7 @@ You do not need to know Rust to translate. You edit one file, `locales/<code>.js
    ```rust
    ("de", "Deutsch", include_str!("../locales/de.json")),
    ```
+   Give it a flag in `paint_flag` in `gui/src/widgets.rs` (a globe is drawn without one).
    If its words are much longer or shorter than English, give it a width in `width_factor` in the same file (Italian has 1.25): the windows are made that much wider (the side panels keep their width: rows that do not fit must be made to give way, as in `panels/project.rs`).
 3. Translate. Either edit `locales/de.json` directly, or use a spreadsheet (next section).
 4. Check it:
@@ -86,9 +87,11 @@ cargo run -p patiocnc-core --bin patio-i18n -- extract
 cargo run -p patiocnc-core --bin patio-i18n -- sync it
 cargo run -p patiocnc-core --bin patio-i18n -- sync nl
 cargo run -p patiocnc-core --bin patio-i18n -- sync de
+cargo run -p patiocnc-core --bin patio-i18n -- sync fr
+cargo run -p patiocnc-core --bin patio-i18n -- sync es
 ```
 
-Dutch and German are complete: translate the new texts `sync` adds (they are the empty entries) in the same change, so the two stay complete. `check nl` and `check de` count what is missing.
+Dutch, German, French and Spanish are complete: translate the new texts `sync` adds (they are the empty entries) in the same change, so they stay complete. `check <code>` counts what is missing.
 
 `extract` writes `locales/template.json` anew. `sync` keeps what is translated, adds the new texts empty and drops the ones no longer in the code. A changed English text is a new text: its old translation is dropped and it is shown in English until someone translates it. The test `tests/i18n.rs` fails when the template is out of date, when a translation has texts the code no longer has, or when braces or count forms are wrong.
 

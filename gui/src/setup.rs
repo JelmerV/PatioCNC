@@ -578,7 +578,7 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
     ui.add_space(12.0);
     // the language first: everything after it is read in it (the same choice as View > Language)
     // one card per language, like the unit cards below: a flag and the language's own name. With more languages the cards get narrower
-    // (up to four to a row) and wrap onto further rows.
+    // (up to four to a row) and wrap onto further rows of the same length.
     let now = patiocnc_core::i18n::language();
     let mut pick: Option<&str> = None;
     ui.label(
@@ -591,7 +591,12 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
     );
     ui.add_space(8.0);
     let langs = patiocnc_core::i18n::LANGUAGES;
-    let cols = langs.len().clamp(1, 4);
+    // more than four: even rows (six languages are three and three, not four and two)
+    let cols = if langs.len() > 4 {
+        langs.len().div_ceil(2).clamp(1, 4)
+    } else {
+        langs.len().clamp(1, 4)
+    };
     let tw = (ui.available_width() - 14.0 * (cols as f32 - 1.0)) / cols as f32;
     let th = if cols <= 2 { 96.0 } else { 84.0 };
     for row in langs.chunks(cols) {

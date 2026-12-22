@@ -44,7 +44,8 @@ you trust it on your machine.
 
 ### Languages
 
-- **Dutch and German are complete.** Every text of the interface is translated; they were partial before. Italian still shows
+- **French and Spanish are new, and Dutch and German are complete.** Every text of the interface is translated in the four;
+  Dutch and German were partial before. Italian still shows
   some newer texts in English.
 
 ### The new name: PatioCNC

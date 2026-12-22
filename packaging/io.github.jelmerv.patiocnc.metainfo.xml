@@ -39,7 +39,7 @@
           <li>Operations cut curve shapes within the job accuracy, with exact arcs where the post supports them</li>
           <li>Bore (helical) and Chamfer operations; Fit joints for flat-pack designs</li>
           <li>Projects save as .patio files; PutiaCNC projects and setup still open and are carried over</li>
-          <li>Dutch and German translations are complete</li>
+          <li>French and Spanish are new; the Dutch and German translations are complete</li>
         </ul>
       </description>
     </release>

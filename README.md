@@ -33,7 +33,7 @@ The [project page](https://jelmerv.github.io/PatioCNC/) shows what it does; this
   tool libraries and translations are plain files; `patio-gcode` writes G-code from the command line. The CAM core is a separate
   crate with no GUI dependency.
 - **The workspace.** Light and dark themes in the PatioCNC colours with Inter and IBM Plex Mono built in, or the desktop's accent
-  and fonts (Preferences → Appearance); millimetres or inches (decimals or fractions); English, Dutch, German and Italian; a setup assistant, a
+  and fonts (Preferences → Appearance); millimetres or inches (decimals or fractions); English, Dutch, German, French, Spanish and Italian; a setup assistant, a
   quick tour and six sample projects.
 
 Every option is described in [docs/features.md](docs/features.md); what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
@@ -106,7 +106,7 @@ releases page: publishing creates the tag. A failed build leaves only a draft to
 
 ## Languages
 
-Choose English, Italian, Dutch or German under File → Preferences → Language. The default follows the system language. Dutch and German are complete; Italian shows some newer texts in English. The G-code and its comments are always English. To add a language or fix a translation, see [docs/translating.md](docs/translating.md): you edit one file and need no Rust.
+Choose English, Italian, Dutch, German, French or Spanish under File → Preferences → Language. The default follows the system language. Dutch, German, French and Spanish are complete; Italian shows some newer texts in English. The G-code and its comments are always English. To add a language or fix a translation, see [docs/translating.md](docs/translating.md): you edit one file and need no Rust.
 
 ## Command line
 

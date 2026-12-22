@@ -182,7 +182,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                             .id_salt("export_ops")
                             .default_open(true)
                             .show(ui, |ui| {
-                                export_ops.show(ui, app);
+                                export_ops.show(ui, &app.doc, &mut app.tp, app.canvas.solo_op);
                             });
                         egui::CollapsingHeader::new(
                             egui::RichText::new(tr("Checks and warnings")).strong(),
@@ -660,8 +660,14 @@ impl App {
 }
 
 impl ExportOps {
-    fn show(&mut self, ui: &mut Ui, app: &mut App) {
-        let d = app.doc.data();
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        doc: &crate::app::Document,
+        tp: &mut crate::app::Toolpaths,
+        solo_op: Option<OperationId>,
+    ) {
+        let d = doc.data();
         if d.ops.is_empty() {
             crate::theme::components::empty_state(
                 ui,
@@ -669,12 +675,12 @@ impl ExportOps {
             );
             return;
         }
-        let timing = crate::timeui::total_timing(&mut app.tp, &app.doc);
+        let timing = crate::timeui::total_timing(tp, doc);
         for (i, op) in d.ops.iter().enumerate() {
             let id = op.id;
             let name = format!("{}. {}", i + 1, patiocnc_core::objects::operation_name(op));
             let off = d.hidden_ops.contains(&id);
-            let solo = app.canvas.solo_op == Some(id);
+            let solo = solo_op == Some(id);
             let min = timing
                 .as_ref()
                 .and_then(|t| t.ops.get(i))

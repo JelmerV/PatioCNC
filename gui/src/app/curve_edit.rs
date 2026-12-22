@@ -263,8 +263,10 @@ impl App {
     pub fn selected_curves_to_polylines(&mut self) {
         let sel = self.doc.selection().clone();
         let r = curves::convert_to_polylines(&mut self.doc, &sel);
-        if self.curve_command(r).is_some() {
-            self.canvas.node_sel.clear();
+        if self.curve_command(r).is_some()
+            && self.canvas.node_edit.is_some_and(|id| sel.contains(&id))
+        {
+            self.canvas.leave_node_edit();
         }
     }
 }

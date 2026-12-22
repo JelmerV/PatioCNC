@@ -217,7 +217,7 @@ pub fn curve_dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if close {
-        app.canvas.node_edit = None;
+        app.canvas.leave_node_edit();
         app.canvas.mode = Mode::Select;
     }
 }

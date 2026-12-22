@@ -316,10 +316,7 @@ fn reverse_open_close_and_convert_to_polyline_undo_to_the_curve() {
     r.run(ActionId::CurveToPolyline);
     let l = r.app.doc.data().loops.iter().find(|l| l.id == id).unwrap();
     assert!(!l.is_native(), "a polyline now");
-    assert!(
-        r.app.edited_curve().is_none(),
-        "the session edits its points"
-    );
+    assert!(r.app.canvas.node_edit.is_none(), "the session ended");
     assert!((action(ActionId::CurveReverse).why)(&r.app)
         .is_some_and(|w| w.starts_with("Select a curve")));
     undo(&mut r);
@@ -446,4 +443,42 @@ fn open_or_close_works_on_the_curve_being_edited() {
     r.app.doc.set_selection([other].into_iter().collect());
     r.run(ActionId::CurveOpenClose);
     assert!(r.contour(other).closed);
+}
+
+/// Every way out of the session lets go of the picked nodes and of the nodes Make corner released, not only of the shape:
+/// Esc, converting the curve to a polyline, and a click on a shape that cannot be edited.
+#[test]
+fn leaving_the_session_leaves_no_picked_or_released_node_behind() {
+    let picked = |r: &mut Rig| {
+        r.app.canvas.node_sel = set(&[2]);
+        r.app.canvas.node_corners = set(&[2]);
+    };
+    let clean = |r: &Rig, how: &str| {
+        let c = &r.app.canvas;
+        assert!(c.node_edit.is_none(), "{how}: ended");
+        assert!(c.node_sel.is_empty() && c.node_corners.is_empty(), "{how}");
+        assert!(matches!(c.node_drag, crate::app::NodeDrag::None), "{how}");
+    };
+    // Esc with nothing picked (the first Esc drops the picked nodes) ends the session
+    let (mut r, _) = Rig::curve(mixed());
+    picked(&mut r);
+    r.app.canvas.node_sel.clear();
+    (session(&r.app).expect("running").hooks.cancel)(&mut r.app);
+    clean(&r, "Esc");
+
+    let (mut r, _) = Rig::curve(mixed());
+    picked(&mut r);
+    r.run(ActionId::CurveToPolyline);
+    clean(&r, "to polyline");
+
+    // a locked shape clicked during the session is refused, with nothing left of the session
+    let (mut r, _) = Rig::curve(mixed());
+    let locked = r.rect([100.0, 20.0], [120.0, 40.0]);
+    r.app.edit(None, |d| {
+        let l = d.loops.iter_mut().find(|l| l.id == locked).expect("it");
+        l.lock = true;
+    });
+    picked(&mut r);
+    crate::canvas::nodes::enter_node_edit(&mut r.app, locked);
+    clean(&r, "a locked shape");
 }

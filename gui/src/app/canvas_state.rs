@@ -380,6 +380,15 @@ impl Default for CanvasState {
 }
 
 impl CanvasState {
+    /// Lets go of the points being edited: the shape, the picked nodes, the nodes Make corner released and any drag of them,
+    /// always together, so none of them outlives the session and lands on the next shape.
+    pub fn leave_node_edit(&mut self) {
+        self.node_edit = None;
+        self.node_sel.clear();
+        self.node_corners.clear();
+        self.node_drag = NodeDrag::None;
+    }
+
     /// Enter a step with its machining overlays preset. Leave manual switches alone while working there.
     pub fn enter_step(&mut self, step: crate::app::Step) {
         if self.overlay_step != step {

@@ -5,7 +5,8 @@
 //! from the first mesh up to the play position and the second from it, with only the run of moves at the play position tessellated
 //! again. The pieces, drawn in order, are the mesh `build_3d_toolpath_mesh` makes, vertex for vertex (a test compares them), for a
 //! toolpath without pens (a pen's stroke in progress splits the mesh; those keep the full build).
-use super::{p3, Cam, ToolpathStyle};
+use super::run_line::RunLine;
+use super::{Cam, ToolpathStyle, WIDEST};
 use eframe::egui::{self, epaint::Tessellator, Stroke};
 use patiocnc_core::replay::Replay;
 use patiocnc_core::toolpath::Move;
@@ -42,7 +43,7 @@ struct Walk<'a> {
     style: &'a ToolpathStyle,
     tess: Tessellator,
     mesh: egui::Mesh,
-    path: egui::epaint::PathShape,
+    run: RunLine,
     key: Option<(usize, bool)>,
 }
 
@@ -58,28 +59,14 @@ impl<'a> Walk<'a> {
             style,
             tess,
             mesh: egui::Mesh::default(),
-            path: egui::epaint::PathShape::line(Vec::with_capacity(256), Stroke::NONE),
+            run: RunLine::new(style.ppp),
             key,
         }
     }
 
     fn flush(&mut self) {
-        if self.path.points.len() >= 2 {
-            if let Some((op, executed)) = self.key {
-                let c = crate::theme::op_color(op, self.style.dark);
-                let hot = self.style.hot_ops.get(op).copied().unwrap_or(false);
-                let (c, wd) = if hot {
-                    (c, 2.8_f32)
-                } else if executed {
-                    (c, 1.6_f32)
-                } else {
-                    (c.gamma_multiply(0.35), 1.0_f32)
-                };
-                self.path.stroke = Stroke::new(wd, c).into();
-                self.tess.tessellate_path(&self.path, &mut self.mesh);
-            }
-        }
-        self.path.points.clear();
+        self.run
+            .flush(self.key, self.style, &mut self.tess, &mut self.mesh);
     }
 
     fn step(&mut self, m: &Move, executed: bool) {
@@ -92,7 +79,7 @@ impl<'a> Walk<'a> {
             self.flush();
             self.key = None;
             if self.style.show_rapids {
-                if let (Some(a), Some(b)) = (self.cam.p(p3(m.from)), self.cam.p(p3(m.to))) {
+                if let Some((a, b)) = self.cam.segment(m, WIDEST) {
                     let grey = super::rapid_grey(executed);
                     self.tess.tessellate_line_segment(
                         [a, b],
@@ -113,14 +100,11 @@ impl<'a> Walk<'a> {
             self.flush();
             self.key = Some(key);
         }
-        let (Some(a), Some(b)) = (self.cam.p(p3(m.from)), self.cam.p(p3(m.to))) else {
+        let Some((a, b)) = self.cam.segment(m, WIDEST) else {
             self.flush();
             return;
         };
-        if self.path.points.is_empty() {
-            self.path.points.push(a);
-        }
-        self.path.points.push(b);
+        self.run.push(a, b);
     }
 
     fn checkpoint(&self, i: usize) -> Checkpoint {
@@ -145,9 +129,7 @@ impl PlayMesh {
             let mut w = Walk::new(cam, style, style.tessellator(ctx), None);
             let mut cps = Vec::new();
             for (i, m) in o.moves.iter().enumerate() {
-                if w.path.points.is_empty()
-                    && cps.last().is_none_or(|c: &Checkpoint| i - c.i >= EVERY)
-                {
+                if w.run.is_empty() && cps.last().is_none_or(|c: &Checkpoint| i - c.i >= EVERY) {
                     cps.push(w.checkpoint(i));
                 }
                 w.step(m, executed);
@@ -190,7 +172,7 @@ impl PlayMesh {
         let mut w = Walk::new(cam, style, style.tessellator(ctx), None);
         let mut rest = None;
         for (i, m) in o.moves.iter().enumerate().skip(done) {
-            if w.path.points.is_empty() {
+            if w.run.is_empty() {
                 if let Ok(k) = s.cps.binary_search_by_key(&i, |c| c.i) {
                     if s.cps[k].key == w.key {
                         rest = Some(s.cps[k]);

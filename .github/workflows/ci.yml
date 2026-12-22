@@ -62,6 +62,9 @@ jobs:
       - name: File-size ceiling
         if: ${{ !cancelled() }}
         run: python3 .github/ci/check-sizes.py
+      - name: Star map generator of the website
+        if: ${{ !cancelled() }}
+        run: node --test tests/star-map.test.mjs
 
   fmt:
     name: Rust formatting

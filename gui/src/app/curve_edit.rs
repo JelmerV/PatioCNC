@@ -62,6 +62,20 @@ impl App {
         }
     }
 
+    /// Node `n` of the curve being edited goes to the typed position `to` (a frame of one step, as a drag); a position the
+    /// curve cannot take is refused and the reason said.
+    pub fn type_node(&mut self, n: usize, to: patiocnc_core::curve::Pt) {
+        let Some((id, c)) = self.edited_curve() else {
+            return;
+        };
+        match c.with_node(n, to) {
+            Ok(m) => {
+                self.set_curve(id, m, true);
+            }
+            Err(e) => self.say_curve_refusal(&e),
+        }
+    }
+
     /// The arc segment `seg` of the curve being edited takes the typed radius `r` (a frame of one step, as a drag); a radius
     /// under half its chord is refused and the reason said.
     pub fn type_arc_radius(&mut self, seg: usize, r: f64) {

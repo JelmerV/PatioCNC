@@ -6,13 +6,16 @@ use crate::opkind::OpKind;
 use crate::role::ToolRole;
 use crate::toolpath::{Move, ToolGeo};
 
+mod band;
+use band::{union, Band, Grid};
+
 /// Height of the cutter surface above its tip at radial distance `rho` (infinity outside the tool).
 fn rise(g: &ToolGeo, rho: f64) -> f64 {
     g.rise(rho)
 }
 
 /// The height a grid point at distance `rho` from the cutter's axis is cut to, with the tip at `z` (`None`: not lowered).
-/// `tab` is the rise table (step `step`, last entry the rise at the rim), `r` the cutter's radius and `cell` the grid spacing.
+/// `tab` is the rise table (step `step`), `r` the cutter's radius and `cell` the grid spacing.
 ///
 /// A grid point stands for the cell around it, so the rim is drawn as an edge band one cell wide centred on the rim: the height
 /// blends from the rim's cut height (`z` plus the rise there) half a cell inside to the stock top half a cell outside. The wall then
@@ -22,17 +25,27 @@ fn rise(g: &ToolGeo, rho: f64) -> f64 {
 /// Precomputed per-slot cutter table used during simulation.
 struct SimTool {
     r: f64,
-    /// Rise above tip at step `cell / 2`, last entry at the rim.
+    /// Rise above tip at step `cell / 2`. The last entry lies beyond the rim, in line with the entry before it and the rim.
     tab: Vec<f32>,
     /// True when `tab` never decreases with radius, so `stamp_move` can sweep level stretches.
     monotonic: bool,
     /// Radius inside which `tab` equals `tab[0]` (flat bottom fast path).
     flat_r: f64,
-    /// Rise at the rim (`*tab.last()`).
+    /// Rise at the rim.
     rim_rise: f64,
 }
 
 impl SimTool {
+    /// The rise at `k` table steps from the axis, between the entries on a straight line: rounding to the nearest entry instead left
+    /// ripples of up to a quarter of a cell on the walls of V-bits and ball noses.
+    fn rise_at(&self, k: f64) -> f64 {
+        let last = self.tab.len().saturating_sub(1);
+        let i = (k as usize).min(last);
+        let a = self.tab.get(i).copied().unwrap_or(0.0) as f64;
+        let b = self.tab.get(i + 1).copied().unwrap_or(a as f32) as f64;
+        a + (b - a) * (k - i as f64).clamp(0.0, 1.0)
+    }
+
     fn cut_height(
         &self,
         inv_step: f64,
@@ -52,8 +65,7 @@ impl SimTool {
             f64::NEG_INFINITY
         };
         let v = if rho <= self.r {
-            let k = ((rho * inv_step).round() as usize).min(self.tab.len().saturating_sub(1));
-            let cut = z + self.tab.get(k).copied().unwrap_or(0.0) as f64;
+            let cut = z + self.rise_at(rho * inv_step);
             // further in, a ball or V-bit is lower than its rim: only the outer half cell is part of the wall
             if rho > self.r - half {
                 cut.max(edge)
@@ -77,16 +89,31 @@ pub struct GridLimits {
     pub work: f64,
 }
 
-/// About how many grid points cutting moves visit on a grid of cells `c` mm, the way `Sim::stamp_move` sweeps them: each piece is
-/// a stretch with the cutter's reach around it. `cuts` holds each cutting move's cutter radius, length across and depth change.
+/// About how many grid points a cutting move visits on a grid of cells `c` mm, the way `Band::stamp_move` sweeps it: each piece is a
+/// stretch with the cutter's reach around it. `r` is the cutter's radius, `horiz` the length across and `dz` the depth change.
+fn move_work((r, horiz, dz): (f64, f64, f64), c: f64) -> f64 {
+    let n = ((dz / 0.01).ceil().min((horiz / (c * 0.7)).ceil())).max(1.0);
+    let ext = r + c / 2.0;
+    n * (2.0 * ext * horiz / n + std::f64::consts::PI * ext * ext) / (c * c)
+}
+
 fn sweep_work(cuts: &[(f64, f64, f64)], c: f64) -> f64 {
-    cuts.iter()
-        .map(|&(r, horiz, dz)| {
-            let n = ((dz / 0.01).ceil().min((horiz / (c * 0.7)).ceil())).max(1.0);
-            let ext = r + c / 2.0;
-            n * (2.0 * ext * horiz / n + std::f64::consts::PI * ext * ext) / (c * c)
-        })
-        .sum()
+    cuts.iter().map(|&k| move_work(k, c)).sum()
+}
+
+/// A move's length across and its depth change, mm.
+fn spans(m: &Move) -> (f64, f64) {
+    (
+        (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]),
+        (m.to[2] - m.from[2]).abs(),
+    )
+}
+
+/// How many threads cut a long program: the cores but one, which is left for the window, and at most eight.
+pub fn cutting_threads() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, |n| n.get().saturating_sub(1))
+        .clamp(1, 8)
 }
 
 pub struct Sim {
@@ -125,6 +152,14 @@ pub struct Sim {
     /// The grid points changed since `take_dirty` was last called: `[ix0, iy0, ix1, iy1]`, inclusive.
     dirty: Option<[usize; 4]>,
 }
+
+/// Moves that visit at least this many grid points (`move_work`) are cut on several threads; fewer are done before the threads have
+/// started.
+const PARALLEL_WORK: f64 = 200e3;
+/// The grid points a time slice (`Sim::advance_for`) starts with, before it looks at the clock again: a few milliseconds on one core.
+const FIRST_WORK: f64 = 1e6;
+/// What a move costs that cuts nothing, in grid points, so a run of them is not taken for free.
+const MOVE_WORK: f64 = 100.0;
 
 /// The memory all the copies of the surface (`Sim::checkpoints`) may take together, bytes.
 const CHECKPOINT_BYTES: usize = 96 << 20;
@@ -173,11 +208,8 @@ impl Sim {
             b[1] = b[1].min(m.from[1].min(m.to[1]) - r);
             b[2] = b[2].max(m.from[0].max(m.to[0]) + r);
             b[3] = b[3].max(m.from[1].max(m.to[1]) + r);
-            cuts.push((
-                r,
-                (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]),
-                (m.to[2] - m.from[2]).abs(),
-            ));
+            let (horiz, dz) = spans(m);
+            cuts.push((r, horiz, dz));
         }
         // a margin of a millimetre (and a few cells of the coarsest grid the stock could get) leaves the edge band and the walls
         // inside the grid, with uncut stock all round
@@ -277,18 +309,21 @@ impl Sim {
                     if !(g.r.is_finite() && g.r / step < 200_000.0) {
                         return empty_tool();
                     }
-                    let n = (g.r / step).ceil() as usize + 1;
-                    let tab: Vec<f32> = (0..=n)
-                        .map(|k| rise(&g, (k as f64 * step).min(g.r)) as f32)
-                        .collect();
+                    let n = ((g.r / step).ceil() as usize).max(1);
+                    let mut tab: Vec<f32> =
+                        (0..n).map(|k| rise(&g, k as f64 * step) as f32).collect();
+                    // the rim lies between the last two entries, on the line through them
+                    let rim_rise = rise(&g, g.r);
+                    let (inner, before) = ((n - 1) as f64 * step, tab[n - 1] as f64);
+                    let past = (rim_rise - before) * step / (g.r - inner).max(1e-9);
+                    tab.push((before + past) as f32);
                     let monotonic = tab.windows(2).all(|w| w[1] >= w[0]);
-                    let rim_rise = *tab.last().unwrap_or(&0.0) as f64;
                     let base = tab.first().copied().unwrap_or(0.0);
                     let flat_k = tab.iter().take_while(|&&h| h == base).count();
                     let flat_r = if flat_k >= tab.len() {
                         g.r
                     } else if flat_k > 0 {
-                        ((flat_k as f64 - 0.5 - 1e-6).max(0.0) * step).min(g.r)
+                        ((flat_k as f64 - 1.0) * step).min(g.r)
                     } else {
                         0.0
                     };
@@ -342,13 +377,6 @@ impl Sim {
         out
     }
 
-    fn mark(&mut self, ix0: usize, iy0: usize, ix1: usize, iy1: usize) {
-        self.dirty = Some(match self.dirty {
-            Some(d) => [d[0].min(ix0), d[1].min(iy0), d[2].max(ix1), d[3].max(iy1)],
-            None => [ix0, iy0, ix1, iy1],
-        });
-    }
-
     fn mark_all(&mut self) {
         self.dirty = Some([0, 0, self.nx - 1, self.ny - 1]);
     }
@@ -396,49 +424,6 @@ impl Sim {
         self.checkpoints.insert(k, (self.done, self.z.clone()));
     }
 
-    fn stamp(&mut self, op: usize, x: f64, y: f64, z: f64) {
-        let (x, y) = (x - self.ox, y - self.oy);
-        let Some(tool) = self.tools.get(op) else {
-            return;
-        };
-        let mut changed = false;
-        let half_cell = self.cell * 0.5;
-        let (r, ext) = (tool.r, tool.r + half_cell);
-        if r <= 0.0 {
-            return;
-        }
-        let inv_cell = 1.0 / self.cell;
-        let inv_step = 2.0 * inv_cell;
-        let b_rim = z + tool.rim_rise;
-        let bottom = -self.t as f32;
-        let (ix0, ix1) = (
-            (((x - ext) * inv_cell).floor().max(0.0)) as usize,
-            (((x + ext) * inv_cell).ceil().max(0.0) as usize).min(self.nx - 1),
-        );
-        let (iy0, iy1) = (
-            (((y - ext) * inv_cell).floor().max(0.0)) as usize,
-            (((y + ext) * inv_cell).ceil().max(0.0) as usize).min(self.ny - 1),
-        );
-        for iy in iy0..=iy1 {
-            let dy = iy as f64 * self.cell - y;
-            for ix in ix0..=ix1 {
-                let dx = ix as f64 * self.cell - x;
-                let rho = (dx * dx + dy * dy).sqrt();
-                let Some(v) = tool.cut_height(inv_step, inv_cell, half_cell, b_rim, z, rho) else {
-                    continue;
-                };
-                let c = &mut self.z[iy * self.nx + ix];
-                if v < *c {
-                    *c = v.max(bottom);
-                    changed = true;
-                }
-            }
-        }
-        if changed {
-            self.mark(ix0, iy0, ix1, iy1);
-        }
-    }
-
     /// Apply moves up to (not including) index `upto`; moving backwards starts again from the nearest kept copy of the surface before it.
     pub fn advance(&mut self, moves: &[Move], upto: usize) {
         self.advance_for(moves, upto, None);
@@ -462,20 +447,45 @@ impl Sim {
             self.rewind(upto);
         }
         let start = std::time::Instant::now();
+        // the work done at a time, in grid points: a move of a big cutter on a fine grid can take thousands of times as long as a short
+        // one, so it is not a number of moves. More while a batch takes less than half of the budget: the larger the batch, the better
+        // the threads share it (a few moves of a raster all lie on the same rows).
+        let mut most = if budget.is_some() {
+            FIRST_WORK
+        } else {
+            f64::INFINITY
+        };
         while self.done < upto {
+            let before = start.elapsed();
+            if budget.is_some_and(|b| before >= b) {
+                return false;
+            }
+            // never past the place for the next copy
+            let stop = upto.min(self.done + self.every - self.done % self.every);
+            let (mut end, mut work) = (self.done, 0.0);
+            while end < stop {
+                let w = self.work_of(&moves[end]);
+                if end > self.done && work + w > most {
+                    break;
+                }
+                (end, work) = (end + 1, work + w);
+            }
+            let cut = &moves[self.done..end];
+            self.stamp_moves(cut, work);
+            self.replayed += cut.len() as u64;
+            self.rev += cut.len() as u64;
+            self.tip = moves[end - 1].to;
+            self.done = end;
+            self.part = 0.0;
+            self.keep_checkpoint();
             if let Some(b) = budget {
-                if start.elapsed() >= b {
-                    return false;
+                let took = start.elapsed() - before;
+                if took * 2 < b {
+                    most *= 2.0;
+                } else if took > b {
+                    most *= 0.5;
                 }
             }
-            let m = &moves[self.done];
-            self.stamp_move(m, 0.0, 1.0);
-            self.replayed += 1;
-            self.tip = m.to;
-            self.done += 1;
-            self.part = 0.0;
-            self.rev += 1;
-            self.keep_checkpoint();
         }
         if upto == 0 {
             self.tip = [0.0, 0.0, 10.0];
@@ -501,196 +511,102 @@ impl Sim {
         true
     }
 
-    /// Cuts the part of a move between fractions `f0` and `f1` of its length.
-    /// Cuts a level stretch from `a` to `b` at height `z` in one sweep: every cell takes the cutter's height at its distance from the
-    /// stretch. The same as stamping the cutter all along it, because the cutter (and its edge band) never gets lower further out.
-    fn stamp_level(&mut self, slot: usize, a: [f64; 2], b: [f64; 2], z: f64) {
-        let (a, b) = (
-            [a[0] - self.ox, a[1] - self.oy],
-            [b[0] - self.ox, b[1] - self.oy],
-        );
-        let Some(tool) = self.tools.get(slot) else {
-            return;
-        };
-        let mut changed = false;
-        let half_cell = self.cell * 0.5;
-        let (r, ext) = (tool.r, tool.r + half_cell);
-        if r <= 0.0 {
-            return;
-        }
-        let inv_cell = 1.0 / self.cell;
-        let inv_step = 2.0 * inv_cell;
-        let b_rim = z + tool.rim_rise;
-        let bottom = -self.t as f32;
-        // the cutter only lowers cells where its surface is below the stock top: past the first table entry that reaches z = 0 (and with
-        // no edge band above the stock) nothing changes, so the sweep is cut down to that radius (a shallow V-carve ring needs a few mm, not the whole cone)
-        let step = half_cell;
-        let ext = if b_rim >= 0.0 {
-            let k = tool.tab.partition_point(|&h| z + (h as f64) < 0.0);
-            ext.min((k as f64 + 1.0) * step)
-        } else {
-            ext
-        };
-        let (x0, x1, y0, y1) = (
-            a[0].min(b[0]) - ext,
-            a[0].max(b[0]) + ext,
-            a[1].min(b[1]) - ext,
-            a[1].max(b[1]) + ext,
-        );
-        let (sx0, sx1, sy0, sy1) = (
-            a[0].min(b[0]),
-            a[0].max(b[0]),
-            a[1].min(b[1]),
-            a[1].max(b[1]),
-        );
-        let (ix0, ix1) = (
-            ((x0 * inv_cell).floor().max(0.0)) as usize,
-            ((x1 * inv_cell).ceil().max(0.0) as usize).min(self.nx - 1),
-        );
-        let (iy0, iy1) = (
-            ((y0 * inv_cell).floor().max(0.0)) as usize,
-            ((y1 * inv_cell).ceil().max(0.0) as usize).min(self.ny - 1),
-        );
-        let (ux, uy) = (b[0] - a[0], b[1] - a[1]);
-        let l2 = ux * ux + uy * uy;
-        let inv_l2 = if l2 > 0.0 { 1.0 / l2 } else { 0.0 };
-        let ext2 = ext * ext;
-        // for diagonal stretches, intersect each scanline with the infinite strip of perpendicular distance `ext`
-        let (inv_uy, strip_w) = if uy.abs() > 1e-9 {
-            (1.0 / uy, ext * l2.sqrt() / uy.abs())
-        } else {
-            (0.0, f64::INFINITY)
-        };
-        // no grid point gets lower than the cutter's tip: one already that deep is left at once (passes overlap, so most are)
-        let deepest = (z + tool.tab.first().copied().unwrap_or(0.0) as f64).max(-self.t) as f32;
-        // inside the flat bottom and clear of the edge band, every cell gets `deepest` without `sqrt` or `cut_height`
-        let flat_in = tool.flat_r.min(r - half_cell).max(0.0);
-        let flat_in2 = if flat_in > 0.0 {
-            flat_in * flat_in
-        } else {
-            -1.0
-        };
-        for iy in iy0..=iy1 {
-            let py = iy as f64 * self.cell;
-            // the cells of this row that can be within `ext` of the stretch
-            let dyc = if py < sy0 {
-                sy0 - py
-            } else if py > sy1 {
-                py - sy1
-            } else {
-                0.0
-            };
-            if dyc > ext {
-                continue;
-            }
-            let half = (ext2 - dyc * dyc).sqrt();
-            let (mut lo, mut hi) = (sx0 - half, sx1 + half);
-            if inv_uy != 0.0 {
-                let xc = a[0] + ux * (py - a[1]) * inv_uy;
-                lo = lo.max(xc - strip_w);
-                hi = hi.min(xc + strip_w);
-            }
-            if lo > hi || hi < 0.0 {
-                continue;
-            }
-            let rx0 = ((lo * inv_cell).floor().max(0.0) as usize).max(ix0);
-            let rx1 = ((hi * inv_cell).ceil().max(0.0) as usize).min(ix1);
-            if rx0 > rx1 {
-                continue;
-            }
-            let row = iy * self.nx;
-            let (qy, ay) = (py - a[1], (py - a[1]) * uy);
-            for ix in rx0..=rx1 {
-                let c = &mut self.z[row + ix];
-                if *c <= deepest {
-                    continue;
-                }
-                let qx = ix as f64 * self.cell - a[0];
-                let t = ((qx * ux + ay) * inv_l2).clamp(0.0, 1.0);
-                let (dx, dy) = (qx - ux * t, qy - uy * t);
-                let d2 = dx * dx + dy * dy;
-                if d2 > ext2 {
-                    continue;
-                }
-                if d2 <= flat_in2 {
-                    *c = deepest;
-                    changed = true;
-                    continue;
-                }
-                let Some(v) = tool.cut_height(inv_step, inv_cell, half_cell, b_rim, z, d2.sqrt())
-                else {
-                    continue;
-                };
-                if v < *c {
-                    *c = v.max(bottom);
-                    changed = true;
-                }
-            }
-        }
-        if changed {
-            self.mark(ix0, iy0, ix1, iy1);
-        }
+    /// The whole surface, to cut into.
+    fn band(&mut self) -> Band<'_> {
+        self.bands(0..self.ny, self.ny).swap_remove(0)
     }
 
-    fn stamp_move(&mut self, m: &Move, f0: f64, f1: f64) {
-        if !m.cut
-            || f1 <= f0
-            || self.skip.get(m.op).copied().unwrap_or(false)
-            || self.draws.get(m.op).copied().unwrap_or(false)
-        {
-            return;
-        }
-        let slot = m.slot();
-        // when the cutter never gets lower further out (almost every tool), the move is swept in level pieces: one piece for a level move,
-        // pieces at most 0.01 mm apart in height for a ramp (each cut at its lower end, so a ramp is never left too high), and one piece at
-        // the bottom for a plunge. Much faster than stamping the cutter every 0.7 cell, above all for big cutters.
-        if self.tools.get(slot).is_some_and(|t| t.monotonic) {
-            let at = |f: f64| {
-                [
-                    m.from[0] + (m.to[0] - m.from[0]) * f,
-                    m.from[1] + (m.to[1] - m.from[1]) * f,
-                    m.from[2] + (m.to[2] - m.from[2]) * f,
-                ]
-            };
-            let horiz = (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) * (f1 - f0);
-            let dz = (m.to[2] - m.from[2]).abs() * (f1 - f0);
-            let n = ((dz / 0.01).ceil().min((horiz / (self.cell * 0.7)).ceil()) as usize).max(1);
-            for i in 0..n {
-                let (a, b) = (
-                    at(f0 + (f1 - f0) * i as f64 / n as f64),
-                    at(f0 + (f1 - f0) * (i + 1) as f64 / n as f64),
-                );
-                let z = a[2].min(b[2]);
-                if z > 0.0 {
-                    continue;
-                }
-                self.stamp_level(slot, [a[0], a[1]], [b[0], b[1]], z);
-            }
-            return;
-        }
-        let d = ((m.to[0] - m.from[0]).powi(2)
-            + (m.to[1] - m.from[1]).powi(2)
-            + (m.to[2] - m.from[2]).powi(2))
-        .sqrt()
-            * (f1 - f0);
-        let n = ((d / (self.cell * 0.7)).ceil() as usize).max(1);
-        for i in 0..=n {
-            let f = f0 + (f1 - f0) * i as f64 / n as f64;
-            if i == 0 && f0 > 0.0 {
-                continue;
-            }
-            // skip samples clearly above the stock
-            let z = m.from[2] + (m.to[2] - m.from[2]) * f;
-            if z > 0.0 {
-                continue;
-            }
-            self.stamp(
-                m.slot(),
-                m.from[0] + (m.to[0] - m.from[0]) * f,
-                m.from[1] + (m.to[1] - m.from[1]) * f,
+    /// The rows `span` of the surface in strips of `rows` rows, each of which can be cut on its own thread.
+    fn bands(&mut self, span: std::ops::Range<usize>, rows: usize) -> Vec<Band<'_>> {
+        let grid = Grid {
+            nx: self.nx,
+            ny: self.ny,
+            cell: self.cell,
+            ox: self.ox,
+            oy: self.oy,
+            t: self.t,
+            tools: &self.tools,
+            skip: &self.skip,
+            draws: &self.draws,
+        };
+        self.z[span.start * self.nx..span.end * self.nx]
+            .chunks_mut(rows.max(1) * self.nx)
+            .enumerate()
+            .map(|(i, z)| Band {
+                grid,
+                row0: span.start + i * rows.max(1),
                 z,
-            );
+                dirty: None,
+            })
+            .collect()
+    }
+
+    /// About how many grid points cutting this move visits.
+    fn work_of(&self, m: &Move) -> f64 {
+        let r = self.tool_radius(m.slot());
+        if !m.cut || r <= 0.0 {
+            return MOVE_WORK;
         }
+        let (horiz, dz) = spans(m);
+        MOVE_WORK + move_work((r, horiz, dz), self.cell)
+    }
+
+    /// Cuts whole moves, on all the cores when they are enough `work` (`work_of`). Every grid point sees the moves in their order whichever
+    /// thread cuts it, so the surface is the same, bit for bit, as cutting on one.
+    fn stamp_moves(&mut self, moves: &[Move], work: f64) {
+        let threads = if work < PARALLEL_WORK {
+            1
+        } else {
+            cutting_threads()
+        };
+        let mut dirty = None;
+        if threads == 1 {
+            let mut band = self.band();
+            moves.iter().for_each(|m| band.stamp_move(m, 0.0, 1.0));
+            dirty = band.dirty;
+        } else {
+            // only the rows these moves reach are shared out (a raster's moves lie close together), in more strips than threads
+            // because the cutting is rarely spread evenly over them
+            let row = |y: f64| ((y - self.oy) / self.cell).clamp(0.0, self.ny as f64);
+            let (mut lo, mut hi) = (self.ny, 0);
+            for m in moves.iter().filter(|m| m.cut) {
+                let reach = self.tool_radius(m.slot()) + 2.0 * self.cell;
+                lo = lo.min(row(m.from[1].min(m.to[1]) - reach).floor() as usize);
+                hi = hi.max(row(m.from[1].max(m.to[1]) + reach).ceil() as usize);
+            }
+            if lo >= hi {
+                return;
+            }
+            let rows = (hi - lo).div_ceil(threads * 6);
+            let queue = std::sync::Mutex::new(self.bands(lo..hi, rows));
+            let next = || queue.lock().unwrap_or_else(|e| e.into_inner()).pop();
+            let work = || {
+                let mut dirty = None;
+                while let Some(mut band) = next() {
+                    moves.iter().for_each(|m| band.stamp_move(m, 0.0, 1.0));
+                    dirty = union(dirty, band.dirty);
+                }
+                dirty
+            };
+            std::thread::scope(|s| {
+                let helpers: Vec<_> = (1..threads).map(|_| s.spawn(work)).collect();
+                dirty = work();
+                for h in helpers {
+                    match h.join() {
+                        Ok(d) => dirty = union(dirty, d),
+                        Err(e) => std::panic::resume_unwind(e),
+                    }
+                }
+            });
+        }
+        self.dirty = union(self.dirty, dirty);
+    }
+
+    fn stamp_part(&mut self, m: &Move, f0: f64, f1: f64) {
+        let mut band = self.band();
+        band.stamp_move(m, f0, f1);
+        let dirty = band.dirty;
+        self.dirty = union(self.dirty, dirty);
     }
 
     /// Cuts the move at `done` up to fraction `f` of its length, so the material goes away under the
@@ -707,7 +623,7 @@ impl Sim {
             return;
         };
         if f > self.part + 1e-9 {
-            self.stamp_move(m, self.part, f);
+            self.stamp_part(m, self.part, f);
             self.part = f;
             self.rev += 1;
         }
@@ -731,8 +647,7 @@ impl Sim {
         let step = self.cell / 2.0;
         let mut worst = 0.0_f64;
         self.for_cells(x, y, r_in, |rho, s| {
-            let k = ((rho / step).round() as usize).min(tool.tab.len() - 1);
-            worst = worst.max(s as f64 - (z + tool.tab[k] as f64));
+            worst = worst.max(s as f64 - (z + tool.rise_at(rho / step)));
         });
         worst
     }
